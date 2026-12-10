@@ -242,7 +242,7 @@ interface Paragraph {
   hidden: boolean;           // 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
   order_break: boolean;      // 번호 튐 ⚠(툴팁만)
   counts: { lines: number; hidden_lines: number };   // 보이는 줄(대표 줄 포함) · 숨은 줄 수
-  can_attach_up: boolean;    // 문단 행 메뉴(대표 줄로 보내는 조작)를 열지 — 서버 판정(스텝 4 paragraph_edit). 그 전에는 늘 false
+  can_attach_up: boolean;    // 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수)
   can_send_down: boolean;
   can_start: boolean;
 }
@@ -267,8 +267,44 @@ interface Line {
   col_index: number | null;
   icon_tokens: IconToken[];  // 날 토큰(§3.1) — 이름은 화면이 묶음 이름표로 붙인다
   edited: boolean;           // 나누거나 붙인 줄
+  can_start: boolean;        // 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 서버 판정 하나(paragraph_edit), 화면은 셈하지 않는다
+  can_attach_up: boolean;
+  can_send_down: boolean;
 }
 ```
+
+### 2.3 문단 조작 · 줄 손질 — `POST /api/bundles/{id}/paragraph-edits`
+
+두 쪽 같은 API다(한 문단 모델 §6). 구성원(owner · editor)만, 아니면 404. 응답 뒤 화면은 `GET /paragraphs`와 매핑을 다시 읽는다.
+
+```ts
+// POST /paragraph-edits
+interface EditRequest {
+  op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table";
+  document_id: number;
+  line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴는 대표 줄 하나로 같은 op. read_table은 비워 둔다
+  base_revision: number;
+  confirm?: boolean;         // 매핑이 지워지는 조작을 확인하고 보낸다(기본 false)
+  payload?: {
+    at?: number;             // split_line — 뒤 조각이 시작하는 글자 자리(1 이상, 글 끝 앞)
+    cuts?: number[];         // split_line — 여러 자리(오름차순, 겹침 없음, 최대 1,000). at과 cuts 중 하나만
+    table_index?: number;    // read_table
+    read_as?: "paragraphs" | "rows" | "heading";   // read_table
+  };
+}
+interface EditResult {
+  applied: boolean;          // false = 매핑이 지워지는 조작이라 쓰지 않았다 → 확인 창에 mappings_removed, confirm: true로 다시
+  revision: number;
+  edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
+  mappings_removed: number;
+}
+```
+
+- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 문단의 첫 줄 · 대표 줄의 `new_paragraph`는 422 `paragraph_edit_head` — 메뉴의 `can_*`와 같은 판정이다.
+- **label**: 문단을 여는 줄(첫 줄, 표 자리 줄은 건너뜀)이 바뀐 문단만 파싱과 같은 판정으로 `label` · `label_kind` · `level`을 다시 읽는다(번호가 없으면 `""` · `none`). 숨기기 · 보이기는 label을 바꾸지 않는다.
+- **줄 손질**: `split_line`(한 줄 · 조각은 같은 문단, 번호는 첫 조각, 뒤 조각은 원래 줄의 줄 매핑을 물려받는다 — 글 끝 · 빈 조각 자리는 422 `split_at_edge`) · `join_next`(다음 같은 언어 글 줄과, 같은 문단 안에서만 — 422 `join_not_adjacent`(reason `paragraph`) · `join_language_differs`, 뒤 줄의 줄 매핑은 지워진다) · `read_table`(표 하나의 읽는 방식 — 띠 표는 heading ↔ paragraphs, 그 밖은 paragraphs ↔ rows, WI 틀 표는 없다: 422 `table_read_not_allowed`(reason `frame`), 없는 표 404 `line_not_found`). 행 줄 · 목차 · 그림 줄은 나누거나 붙일 수 없다(422 `line_not_editable`).
+- **매핑**: 사라지는 문단이 As-is 대상인 행과 To-be 대상인 행, 사라지는 줄의 줄 매핑이 지워진다. 그런 조작은 `confirm: true` 없이는 쓰지 않는다(`applied: false`, 수만). 매핑을 다른 문단으로 옮겨 주지 않는다.
+- **쓰기**: 묶음 잠금 → 409 `revision_conflict` → 바꾸기 → `structure_edits` 한 줄(줄 · 문단 id와 앞 값, 지운 매핑 스냅숏 — 원문 글 없음) → revision + 1 → `bundle_events` `paragraph.edit` 한 줄 → AI 순위 예시 새로 고침. 이 문서의 줄이 아니면 404 `line_not_found`, 이 묶음의 읽은 문서가 아니면 404 `document_not_found`.
 
 ## 3. (없어짐) As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
 
@@ -344,7 +380,7 @@ interface IconDismissed {
 
 ### 3.2 (없어짐) As-is 손질
 
-`POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo` · `GET /bundles/{id}/asis/lines/{id}/sentence-cuts`는 3.5에서 지웠다(404). 줄 나누기 · 붙이기 · 표 읽는 방식은 스텝 4 문단 조작 API로 옮겨 온다(문장 자리는 2.2절 `…/lines/{line_id}/sentence-cuts`).
+`POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo` · `GET /bundles/{id}/asis/lines/{id}/sentence-cuts`는 3.5에서 지웠다(404). 줄 나누기 · 붙이기 · 표 읽는 방식은 2.3절 문단 조작 API(`split_line` · `join_next` · `read_table`)다(문장 자리는 2.2절 `…/lines/{line_id}/sentence-cuts`).
 
 ### 3.3 문단 Excel — `GET /bundles/{id}/paragraph-excel` · `GET /bundles/{id}/paragraph-sheet`
 
@@ -379,7 +415,7 @@ interface ParagraphImportOut {
 
 ## 4. (없어짐) To-be 섹션 나무
 
-`/api/bundles/{id}/tobe` · `/tobe/lines` · `/tobe/edits` · `/tobe/undo` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places` · `POST /api/documents/{id}/tobe-reread`는 v3 스텝 3.5에서 지웠다(404). To-be도 As-is와 같은 문단 모델이라 읽기는 2.2절 `GET /paragraphs?side=tobe`, 다시 읽기는 2절 `POST /documents/{id}/reread`가 대신한다. 구조 고침(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목 · 묶음 열기 · 닫기)은 스텝 4의 문단 조작(`POST /bundles/{id}/paragraph-edits`)이 대신한다.
+`/api/bundles/{id}/tobe` · `/tobe/lines` · `/tobe/edits` · `/tobe/undo` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places` · `POST /api/documents/{id}/tobe-reread`는 v3 스텝 3.5에서 지웠다(404). To-be도 As-is와 같은 문단 모델이라 읽기는 2.2절 `GET /paragraphs?side=tobe`, 다시 읽기는 2절 `POST /documents/{id}/reread`가 대신한다. 구조 고침(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목 · 묶음 열기 · 닫기)은 2.3절 문단 조작(`POST /bundles/{id}/paragraph-edits`)이 대신한다.
 
 ## 5. 매핑 — `/api/bundles/{id}/mappings` · `/api/justification-phrases`
 

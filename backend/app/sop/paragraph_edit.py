@@ -1,0 +1,998 @@
+"""문단 조작 넷 · 줄 손질 — As-is · To-be 같은 한 길(설계 2026-12-10 한 문단 모델 §6). 메뉴를 켤지(can_*)와 쓰기 거절이 판정 하나
+(EditLayout.read_refusal)를 부르고, 화면은 읽기 API가 실은 그 값을 그린다(G15). 커밋 · 롤백은 라우터가 한다.
+
+- 문단 조작(new_paragraph · attach_up · send_down)은 줄의 paragraph_id만 바꾼다. 문단은 줄이 남는 한 제 id · 매핑을 지키고, 새 문단은
+  매핑이 없고, 줄이 0개가 된 문단은 그 쓰기에서 지운다 — 그 문단이 As-is 대상인 행과 To-be 대상인 행도 함께(확인 없이는 쓰지 않는다).
+  줄 단위 매핑은 줄을 따라간다. 매핑을 옮겨 주지 않는다.
+- 문단을 여는 줄(첫 줄, 표 자리 줄은 건너뜀)이 바뀐 문단만 label · label_kind · level을 paragraphs.read_paragraph_head(줄,
+  build_head_context(...))로 다시 읽는다 — 파싱이 label을 읽은 그 줄이라 둘째 문단 열기 판정이 없다(번호뿐인 칸 · WI 글자 칸처럼 숨은
+  여는 줄도 파싱과 같게 읽는다). 숨기기 · 보이기는 대표 줄(보이는 첫 줄)만 바꾸고 label은 그대로다.
+- 줄 손질(split_line · join_next · read_table)은 옛 As-is 손질(git 이력의 asis_edit.py)의 범위 규칙을 옮겼다. 붙이기는 한 문단 안에서만,
+  표 읽기는 WI 틀 표에 없다. 다시 세운 표 줄은 같은 블록을 품던 옛 줄의 문단에 든다.
+- 쓰기 꼴(K1): 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → structure_edits 한 줄(줄 · 문단 id와 앞 값, 지운 매핑
+  스냅숏 — 원문 글 없음) → revision + 1 → bundle_events 한 줄 → 예시 새로 고침. 기록 한 줄이 되돌리기 한 번이다.
+"""
+
+import asyncio
+import copy
+from collections.abc import Collection, Iterable, Mapping as MappingType, Sequence
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Literal, Protocol, Self, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import and_, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
+
+from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, find_opener
+from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
+from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS
+from app.sop.errors import check_revision, raise_rule
+from app.sop.events import record_event
+from app.sop.examples import refresh_document_examples, refresh_examples
+from app.sop.icon_rules import can_host_icon
+from app.sop.ingest import parse_extract_result
+from app.sop.mappings import MAX_IN_PARAMS, list_affected_paragraphs, snapshot_mapping
+from app.sop.membership import lock_bundle
+from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
+from app.sop.numbering import NUMBER_PAIR, build_number_columns
+from app.sop.paragraph_store import PARSED_LINE_FIELDS, ParagraphsOut, load_extract_result, to_parsed_line
+from app.sop.paragraphs import (
+    CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, pick_head_line, read_paragraph_head,
+)
+from app.sop.segment import build_unit_text, detect_language
+
+EditOp = Literal["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table"]
+EDIT_OPS: tuple[str, ...] = get_args(EditOp)
+if EDIT_OPS != STRUCTURE_EDIT_OPS:  # structure_edits.op CHECK와 같은 값이어야 한다 — 하나를 더하면 다른 쪽과 CHECK 리비전도
+    raise ValueError(f"EditOp {EDIT_OPS} must equal STRUCTURE_EDIT_OPS {STRUCTURE_EDIT_OPS}")
+OP_NEW, OP_ATTACH, OP_SEND, OP_HIDE, OP_SHOW, OP_SPLIT, OP_JOIN, OP_READ_TABLE = EDIT_OPS
+PARAGRAPH_OPS = (OP_NEW, OP_ATTACH, OP_SEND)  # 한 문단 안의 줄만 받는 조작 — 여러 문단에 걸친 범위는 숨기기 · 보이기만
+EVENT_EDIT = "paragraph.edit"
+READY_STATUS = "ready"
+MAX_LINES = 20_000  # 한 조작이 받는 줄 id 수 — 최악 문서(7,000줄)의 문단을 통째로 숨길 수 있게
+MAX_CUTS = 1_000  # 나누기 한 번이 받는 자리 수 — 문장마다 나누기가 긴 표 칸 하나를 문장 수만큼 자르는 데 넉넉하다
+_TABLE_KIND = "table"  # 표 자리 줄(글 없음) — 문단을 여는 줄을 찾을 때 건너뛴다
+_NUMBER_KIND = {"cell": "cell_sentence"}  # 번호 열 읽기(numbering.build_number_columns)가 아는 v1 종류 이름
+# 줄 기록 칸 — 글(text)과 틀 표 행 첫 칸 글(frame_row)은 원문이라 담지 않는다(글은 범위로 블록에서, frame_row는 같은 행 줄에서 다시 읽는다)
+_LINE_SNAPSHOT_FIELDS = tuple(name for name in DocLine.__table__.columns.keys() if name not in ("id", "document_id", "text", "frame_row"))
+_PARAGRAPH_SNAPSHOT_FIELDS = ("order_index", "level", "label", "label_kind")
+_JSON_FIELDS = ("icon_tokens", "spans", "edited_from")
+
+DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
+Revision = Annotated[int, Field(ge=1)]
+TextOffset = Annotated[int, Field(ge=1, le=10_000_000)]
+
+
+# --- 요청 · 응답 ---
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # 모르는 칸은 422 — 오타가 조용히 무시되지 않게
+
+
+class EditPayload(_StrictModel):
+    """조작마다의 값 — split_line은 at(한 자리) 또는 cuts(여러 자리, 오름차순), read_table은 table_index와 read_as."""
+
+    at: TextOffset | None = None  # 줄 글 안에서 뒤 조각이 시작하는 자리
+    cuts: Annotated[list[TextOffset], Field(min_length=1, max_length=MAX_CUTS)] | None = None
+    table_index: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
+    read_as: Literal["paragraphs", "rows", "heading"] | None = None
+
+
+class EditRequest(_StrictModel):
+    """조작 하나 — line_ids는 고른 줄(Shift 범위면 그 줄 전부). 문단 행 메뉴는 대표 줄 하나로 같은 op를 보낸다(별도 op 없음)."""
+
+    op: EditOp
+    document_id: DbId
+    line_ids: Annotated[list[DbId], Field(max_length=MAX_LINES)] = []
+    base_revision: Revision
+    confirm: bool = False  # 매핑이 지워지는 조작을 확인하고 보낸다 — 없으면 쓰지 않고 지울 수만 돌려준다
+    payload: EditPayload = Field(default_factory=EditPayload)
+
+    @model_validator(mode="after")
+    def check_shape(self) -> Self:
+        payload = self.payload
+        if self.op == OP_READ_TABLE:
+            if payload.table_index is None or payload.read_as is None:
+                raise ValueError("read_table takes payload.table_index and payload.read_as")
+        elif not self.line_ids:
+            raise ValueError("line_ids is required")
+        elif payload.table_index is not None or payload.read_as is not None:
+            raise ValueError("table_index and read_as are only for read_table")
+        if self.op == OP_SPLIT:
+            if len(self.line_ids) != 1 or (payload.at is None) == (payload.cuts is None):
+                raise ValueError("split_line takes one line id and either payload.at or payload.cuts")
+            cuts = payload.cuts or []
+            if any(later <= earlier for earlier, later in zip(cuts, cuts[1:], strict=False)):
+                raise ValueError("cuts must be ascending without repeats")
+        elif payload.at is not None or payload.cuts is not None:
+            raise ValueError("at and cuts are only for split_line")
+        if self.op == OP_JOIN and len(self.line_ids) not in (1, 2):
+            raise ValueError("join_next takes the front line id (and optionally the next line id)")
+        return self
+
+
+class EditResult(BaseModel):
+    applied: bool  # false면 매핑이 지워지는 조작이라 쓰지 않았다 — 확인 창에 mappings_removed를 보이고 confirm을 실어 다시 보낸다
+    revision: int
+    edit_id: int | None  # 쓴 기록의 id — 바뀐 것이 없거나 쓰지 않았으면 null
+    mappings_removed: int  # 함께 지워지는(지워진) 매핑 행 수 — 지워지는 문단이 As-is 대상인 행 + To-be 대상인 행 + 사라지는 줄의 행
+
+
+# --- 판정 (메뉴 켜짐과 쓰기 거절이 같은 함수) ---
+
+
+class LineRef(Protocol):
+    """판정이 읽는 줄의 칸 — 저장된 줄(models.DocLine) · 읽기 응답의 줄이 함께 맞춘다."""
+
+    id: int
+    paragraph_id: int
+    kind: str
+    text: str
+    hidden: bool
+    number_hidden_len: int
+
+
+class ParagraphRef(Protocol):
+    id: int
+
+
+@dataclass(frozen=True)
+class EditLayout:
+    """한 문서의 문단 차례 · 문단마다 줄 · 대표 줄 — 한 번 짓고 줄마다 판정을 O(1)로 읽는다(읽기 API가 2만 줄에 부른다)."""
+
+    order: dict[int, int]  # 문단 id → 문서 안 차례
+    heads: dict[int, int | None]  # 문단 id → 대표 줄 id(paragraphs.pick_head_line)
+    paragraph_of: dict[int, int]  # 줄 id → 문단 id
+    position: dict[int, int]  # 줄 id → 문단 안 자리(0부터)
+
+    def read_refusal(self, op: str, line_ids: Sequence[int]) -> str | None:
+        """그 줄들에 op를 할 수 없는 까닭(거절 코드) — 할 수 있으면 None. 숨기기 · 보이기 · 줄 손질은 여기서 막지 않는다."""
+        if op not in PARAGRAPH_OPS:
+            return None
+        paragraphs = {self.paragraph_of[line_id] for line_id in line_ids if line_id in self.paragraph_of}
+        if len(paragraphs) != 1:
+            return "paragraph_edit_span"
+        (paragraph_id,) = paragraphs
+        if op == OP_NEW:
+            # 문단의 첫 줄이나 대표 줄에서는 열 수 없다 — 앞 문단이 비거나(첫 줄) 숨은 줄만 남는다(대표 줄 앞은 숨은 줄뿐이다)
+            first = min((line_id for line_id in line_ids if line_id in self.position), key=self.position.__getitem__)
+            return "paragraph_edit_head" if self.position[first] == 0 or first == self.heads[paragraph_id] else None
+        if op == OP_ATTACH:
+            return "paragraph_edit_first" if self.order[paragraph_id] == 0 else None
+        return "paragraph_edit_last" if self.order[paragraph_id] == len(self.order) - 1 else None
+
+
+def build_edit_layout(lines: Sequence[LineRef], paragraph_ids: Sequence[int] | None = None) -> EditLayout:
+    """문서 차례 줄 → 판정 재료. paragraph_ids가 없으면 줄 차례에서 문단 차례를 읽는다(문단은 비지 않는 이어진 구간이라 같다)."""
+    members: dict[int, list[LineRef]] = {}
+    for line in lines:
+        members.setdefault(line.paragraph_id, []).append(line)
+    ordered = list(paragraph_ids) if paragraph_ids is not None else list(members)
+    heads: dict[int, int | None] = {}
+    position: dict[int, int] = {}
+    for paragraph_id, own in members.items():
+        head = pick_head_line(own)
+        heads[paragraph_id] = head.id if head is not None else None
+        position.update((line.id, index) for index, line in enumerate(own))
+    return EditLayout(
+        order={paragraph_id: index for index, paragraph_id in enumerate(ordered)}, heads=heads,
+        paragraph_of={line.id: line.paragraph_id for line in lines}, position=position,
+    )
+
+
+def can_start_paragraph(lines: Sequence[LineRef], line_ids: Sequence[int]) -> bool:
+    """여기서 새 문단 — 고른 줄이 한 문단 안이고 첫 줄이 그 문단의 첫 줄 · 대표 줄이 아니다."""
+    return build_edit_layout(lines).read_refusal(OP_NEW, line_ids) is None
+
+
+def can_attach_up(paragraphs: Sequence[ParagraphRef], lines: Sequence[LineRef], line_ids: Sequence[int]) -> bool:
+    """위 문단에 붙이기 — 고른 줄이 한 문단 안이고 그 문단이 문서 첫 문단이 아니다."""
+    return build_edit_layout(lines, [paragraph.id for paragraph in paragraphs]).read_refusal(OP_ATTACH, line_ids) is None
+
+
+def can_send_down(paragraphs: Sequence[ParagraphRef], lines: Sequence[LineRef], line_ids: Sequence[int]) -> bool:
+    """다음 문단으로 보내기 — 고른 줄이 한 문단 안이고 그 문단이 문서 끝 문단이 아니다."""
+    return build_edit_layout(lines, [paragraph.id for paragraph in paragraphs]).read_refusal(OP_SEND, line_ids) is None
+
+
+def fill_menu_verdicts(out: ParagraphsOut) -> None:
+    """읽기 응답(GET /bundles/{id}/paragraphs)에 메뉴 판정을 싣는다 — 줄은 그 줄 하나로, 문단 행은 대표 줄로(§6.1). 화면은 셈하지 않는다."""
+    for document in out.documents:
+        layout = build_edit_layout(document.lines, [paragraph.id for paragraph in document.paragraphs])
+        for line in document.lines:
+            line.can_start, line.can_attach_up, line.can_send_down = _read_verdicts(layout, [line.id])
+        for paragraph in document.paragraphs:
+            if paragraph.head_line_id is not None:
+                paragraph.can_start, paragraph.can_attach_up, paragraph.can_send_down = _read_verdicts(layout, [paragraph.head_line_id])
+
+
+def _read_verdicts(layout: EditLayout, line_ids: Sequence[int]) -> tuple[bool, bool, bool]:
+    """(새 문단, 위에 붙이기, 다음으로 보내기)를 켤지."""
+    return (
+        layout.read_refusal(OP_NEW, line_ids) is None, layout.read_refusal(OP_ATTACH, line_ids) is None,
+        layout.read_refusal(OP_SEND, line_ids) is None,
+    )
+
+
+# --- 조작 한 번의 상태 ---
+
+
+@dataclass(frozen=True)
+class _BlockRow:
+    text: str
+    signals: MappingType[str, object] | None
+    xml_path: str
+    row_index: int | None
+    col_index: int | None
+
+
+def _copy_json(value: Any) -> Any:  # noqa: ANN401 -- JSON 칸(목록 · 사전)
+    return copy.deepcopy(value)
+
+
+def snapshot_line(line: DocLine) -> dict[str, Any]:
+    """줄의 값(글 빼고) — 되돌리기가 이 값으로 줄을 되돌리거나 되살린다. frame_row는 있는지만(틀 표 행 첫 칸 글은 원문이다)."""
+    values = {name: getattr(line, name) for name in _LINE_SNAPSHOT_FIELDS}
+    for name in _JSON_FIELDS:
+        values[name] = _copy_json(values[name])
+    return {"id": line.id, **values, "frame_row": line.frame_row if not line.frame_row else True}
+
+
+def snapshot_paragraph(paragraph: DocParagraph) -> dict[str, Any]:
+    return {"id": paragraph.id, **{name: getattr(paragraph, name) for name in _PARAGRAPH_SNAPSHOT_FIELDS}}
+
+
+def _diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any] | None:
+    """바뀐 칸의 앞 값만 — 기록을 줄인다(문단을 옮긴 줄 천 개는 id와 paragraph_id뿐)."""
+    changed = {name: value for name, value in before.items() if name != "id" and after.get(name) != value}
+    return {"id": before["id"], **changed} if changed else None
+
+
+def _read_opening(lines: Sequence[DocLine]) -> DocLine:
+    """문단을 여는 줄 — 첫 줄, 표 자리 줄이면 건너뛴다(파싱도 표 첫 행이 연 문단을 그 표 자리 줄부터 시작한다)."""
+    return next((line for line in lines if line.kind != _TABLE_KIND), lines[0])
+
+
+def _read_opening_key(line: DocLine) -> tuple[int, tuple[tuple[int, ...], ...]]:
+    return line.id, tuple(tuple(span) for span in line.spans)
+
+
+@dataclass
+class _State:
+    session: AsyncSession
+    bundle: Bundle
+    document: Document
+    actor: str
+    lines: list[DocLine]  # 문서 차례 — 조작이 더하고 빼며 차례를 지킨다
+    paragraphs: list[DocParagraph]  # 문서 차례
+    tables: dict[int, LineTable]
+    openings: dict[int, tuple[int, tuple[tuple[int, ...], ...]]]  # 조작 전 문단마다 여는 줄(id, 범위)
+    blocks: dict[int, _BlockRow] = field(default_factory=dict)
+    line_before: dict[int, dict[str, Any]] = field(default_factory=dict)  # 손댄 줄의 조작 전 값
+    line_removed: list[dict[str, Any]] = field(default_factory=list)
+    line_added: list[DocLine] = field(default_factory=list)
+    shift: dict[str, int] | None = None  # 뒤 줄들의 차례를 민 것 {after, delta}
+    paragraph_before: dict[int, dict[str, Any]] = field(default_factory=dict)
+    paragraph_removed: list[dict[str, Any]] = field(default_factory=list)
+    paragraph_added: list[DocParagraph] = field(default_factory=list)
+    dropped: list[DocParagraph] = field(default_factory=list)  # 이 쓰기에서 지울 문단(줄을 옮긴 뒤 지운다 — 줄의 FK가 NO ACTION)
+    reread: set[int] = field(default_factory=set)  # 여는 줄과 상관없이 label을 다시 읽을 문단(새 문단)
+    tables_changed: list[dict[str, Any]] = field(default_factory=list)
+    mappings_removed: list[dict[str, Any]] = field(default_factory=list)
+    mappings_added: list[Mapping] = field(default_factory=list)
+
+    @property
+    def by_id(self) -> dict[int, DocLine]:
+        return {line.id: line for line in self.lines}
+
+    def members(self, paragraph_id: int) -> list[DocLine]:
+        return [line for line in self.lines if line.paragraph_id == paragraph_id]
+
+    def find_paragraph(self, paragraph_id: int) -> DocParagraph:
+        return next(paragraph for paragraph in self.paragraphs if paragraph.id == paragraph_id)
+
+    def touch_line(self, line: DocLine) -> None:
+        """줄을 고치기 전에 부른다 — 처음 값을 남긴다. 이 조작이 더한 줄은 남기지 않는다(되돌리면 지워진다)."""
+        if not any(line is made for made in self.line_added):
+            self.line_before.setdefault(line.id, snapshot_line(line))
+
+    def touch_paragraph(self, paragraph: DocParagraph) -> None:
+        if not any(paragraph is made for made in self.paragraph_added):
+            self.paragraph_before.setdefault(paragraph.id, snapshot_paragraph(paragraph))
+
+    def move_line(self, line: DocLine, paragraph_id: int) -> None:
+        if line.paragraph_id != paragraph_id:
+            self.touch_line(line)
+            line.paragraph_id = paragraph_id
+
+    async def remove_line(self, line: DocLine, *, row_line: bool = False) -> None:
+        snapshot = self.line_before.pop(line.id, None) or snapshot_line(line)
+        self.line_removed.append({**snapshot, "row_line": True} if row_line else snapshot)
+        self.lines = [item for item in self.lines if item is not line]
+        await self.session.delete(line)
+
+    async def remove_mappings(self, rows: Iterable[Mapping]) -> None:
+        for row in rows:
+            if any(row is made for made in self.mappings_added):
+                self.mappings_added = [made for made in self.mappings_added if made is not row]
+            else:
+                self.mappings_removed.append(snapshot_mapping(row))
+            await self.session.delete(row)
+
+    async def load_blocks(self, seqs: Collection[int]) -> None:
+        missing = set(seqs) - set(self.blocks)
+        if not missing:
+            return
+        extraction_id = await self.session.scalar(
+            select(Extraction.id).where(Extraction.document_id == self.document.id).order_by(Extraction.id.desc()).limit(1)
+        )
+        rows = await self.session.execute(
+            select(Block.seq, Block.text, Block.signals, Block.xml_path, Block.row_index, Block.col_index)
+            .where(Block.extraction_id == extraction_id, Block.seq.in_(missing))
+        )
+        for row in rows:
+            self.blocks[row.seq] = _BlockRow(row.text, row.signals, row.xml_path, row.row_index, row.col_index)
+
+    @property
+    def texts(self) -> dict[int, str]:
+        return {seq: block.text for seq, block in self.blocks.items()}
+
+
+async def load_edit_document(session: AsyncSession, bundle: Bundle, document_id: int) -> Document:
+    """이 묶음의 읽은 문서(두 쪽) — 아니면 404 document_not_found."""
+    document = await session.get(Document, document_id)
+    if document is None or document.bundle_id != bundle.id or document.status != READY_STATUS:
+        raise_rule(404, "document_not_found")
+    return document
+
+
+async def load_state(session: AsyncSession, bundle: Bundle, document: Document, actor: str) -> _State:
+    lines = list(await session.scalars(
+        select(DocLine).where(DocLine.document_id == document.id).order_by(DocLine.order_index, DocLine.id)
+        .execution_options(populate_existing=True)
+    ))
+    paragraphs = list(await session.scalars(
+        select(DocParagraph).where(DocParagraph.document_id == document.id).order_by(DocParagraph.order_index, DocParagraph.id)
+        .execution_options(populate_existing=True)
+    ))
+    tables = {
+        table.table_index: table
+        for table in await session.scalars(
+            select(LineTable).where(LineTable.document_id == document.id).execution_options(populate_existing=True)
+        )
+    }
+    members: dict[int, list[DocLine]] = {}
+    for line in lines:
+        members.setdefault(line.paragraph_id, []).append(line)
+    openings = {paragraph_id: _read_opening_key(_read_opening(own)) for paragraph_id, own in members.items()}
+    return _State(
+        session=session, bundle=bundle, document=document, actor=actor, lines=lines, paragraphs=paragraphs, tables=tables,
+        openings=openings,
+    )
+
+
+def pick_lines(state: _State, line_ids: Sequence[int]) -> list[DocLine]:
+    """고른 줄(문서 차례) — 이 문서 줄이 아니면 404 line_not_found."""
+    wanted = set(line_ids)
+    missing = sorted(wanted - {line.id for line in state.lines})
+    if missing:
+        raise_rule(404, "line_not_found", line_ids=missing[:10])
+    return [line for line in state.lines if line.id in wanted]
+
+
+async def _load_line_rows(state: _State, line_ids: Collection[int]) -> dict[int, list[Mapping]]:
+    """줄 자신의 매핑 행(position 차례)."""
+    found: dict[int, list[Mapping]] = {line_id: [] for line_id in line_ids}
+    if not line_ids:
+        return found
+    rows = await state.session.scalars(
+        select(Mapping)
+        .where(Mapping.bundle_id == state.bundle.id, Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(list(line_ids)))
+        .order_by(Mapping.position, Mapping.id).execution_options(populate_existing=True)
+    )
+    for row in rows:
+        found[row.source_id].append(row)
+    return found
+
+
+async def _shift_tail(state: _State, after: int, delta: int) -> None:
+    """order_index가 after보다 큰 줄들을 delta만큼 민다 — 줄마다 UPDATE를 내지 않게 한 문장으로 쓰고 읽어 둔 줄의 값만 맞춘다.
+    한 조작에 한 번이고, 되돌리기가 거꾸로 민다(기록 shift)."""
+    state.shift = {"after": after, "delta": delta}
+    if delta == 0:
+        return
+    await state.session.flush()
+    await state.session.execute(
+        update(DocLine).where(DocLine.document_id == state.document.id, DocLine.order_index > after)
+        .values(order_index=DocLine.order_index + delta).execution_options(synchronize_session=False)
+    )
+    for line in state.lines:
+        if line.order_index > after:
+            set_committed_value(line, "order_index", line.order_index + delta)
+
+
+# --- 문단 조작 넷 ---
+
+
+def _check_paragraph_op(state: _State, op: str, picked: Sequence[DocLine]) -> None:
+    layout = build_edit_layout(state.lines, [paragraph.id for paragraph in state.paragraphs])
+    refusal = layout.read_refusal(op, [line.id for line in picked])
+    if refusal is not None:
+        raise_rule(422, refusal, line_ids=[line.id for line in picked][:10])
+
+
+async def _drop_paragraph(state: _State, paragraph: DocParagraph) -> None:
+    """줄이 0개가 된 문단 — 그 문단이 As-is 대상인 매핑과 To-be 대상인 매핑을 함께 지운다(확인 수에 든다, Review Focus 3)."""
+    state.paragraph_removed.append(state.paragraph_before.pop(paragraph.id, None) or snapshot_paragraph(paragraph))
+    state.paragraphs = [item for item in state.paragraphs if item is not paragraph]
+    state.dropped.append(paragraph)
+    rows = await state.session.scalars(
+        select(Mapping).where(
+            Mapping.bundle_id == state.bundle.id,
+            or_(
+                and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id == paragraph.id),
+                Mapping.target_paragraph_id == paragraph.id,
+            ),
+        ).order_by(Mapping.id).execution_options(populate_existing=True)
+    )
+    await state.remove_mappings(list(rows))
+
+
+async def _apply_new_paragraph(state: _State, request: EditRequest) -> None:
+    """고른 첫 줄부터 문단 끝까지를 바로 뒤 새 문단으로 — 새 문단은 매핑이 없고 label은 그 첫 줄에서 읽는다."""
+    picked = pick_lines(state, request.line_ids)
+    _check_paragraph_op(state, OP_NEW, picked)
+    paragraph = state.find_paragraph(picked[0].paragraph_id)
+    members = state.members(paragraph.id)
+    start = members.index(picked[0])
+    made = DocParagraph(
+        document_id=state.document.id, order_index=paragraph.order_index + 1, level=paragraph.level, label="", label_kind=KIND_NONE,
+    )
+    state.session.add(made)
+    await state.session.flush()
+    state.paragraph_added.append(made)
+    state.paragraphs.insert(state.paragraphs.index(paragraph) + 1, made)
+    state.reread.add(made.id)
+    for line in members[start:]:
+        state.move_line(line, made.id)
+
+
+async def _apply_attach_up(state: _State, request: EditRequest) -> None:
+    """문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 남은 줄이 없으면 문단을 지운다(= 위로 합침)."""
+    picked = pick_lines(state, request.line_ids)
+    _check_paragraph_op(state, OP_ATTACH, picked)
+    paragraph = state.find_paragraph(picked[0].paragraph_id)
+    members = state.members(paragraph.id)
+    end = max(members.index(line) for line in picked)
+    above = state.paragraphs[state.paragraphs.index(paragraph) - 1]
+    for line in members[:end + 1]:
+        state.move_line(line, above.id)
+    if end == len(members) - 1:
+        await _drop_paragraph(state, paragraph)
+
+
+async def _apply_send_down(state: _State, request: EditRequest) -> None:
+    """고른 첫 줄부터 문단 끝까지를 다음 문단 머리로 — 다음 문단의 대표가 바뀌어 label을 다시 읽는다. 첫 줄부터면 문단을 지운다(= 아래로 합침)."""
+    picked = pick_lines(state, request.line_ids)
+    _check_paragraph_op(state, OP_SEND, picked)
+    paragraph = state.find_paragraph(picked[0].paragraph_id)
+    members = state.members(paragraph.id)
+    start = min(members.index(line) for line in picked)
+    below = state.paragraphs[state.paragraphs.index(paragraph) + 1]
+    for line in members[start:]:
+        state.move_line(line, below.id)
+    if start == 0:
+        await _drop_paragraph(state, paragraph)
+
+
+async def _apply_visibility(state: _State, request: EditRequest) -> None:
+    """고른 줄만 숨기거나 보인다 — 까닭 없음, 마지막 줄 지키기 없음(다 숨으면 문단이 숨는다). label은 그대로다."""
+    hidden = request.op == OP_HIDE
+    for line in pick_lines(state, request.line_ids):
+        if line.hidden != hidden:
+            state.touch_line(line)
+            line.hidden = hidden
+
+
+# --- 줄 손질: 나누기 · 붙이기 (옛 asis_edit · v1 editing의 규칙) ---
+
+
+def _ensure_editable(state: _State, lines: Sequence[DocLine]) -> None:
+    """나누고 붙일 수 있는 줄인가 — 글 줄(제목 · 문장 · 칸)이고 목차 · 이력 · 1장 앞 줄이 아니며, 글이 범위 글 그대로다. 행 줄(Rows 표)은
+    칸 글을 " | "로 이은 줄이라 범위로 자를 수 없다 — 표를 Paragraphs로 읽은 뒤에 나눈다. 아니면 422 line_not_editable."""
+    for line in lines:
+        if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+            raise_rule(422, "line_not_editable", line_ids=[line.id], reason="kind")
+        if build_unit_text(line.spans, state.texts) != line.text:
+            raise_rule(422, "line_not_editable", line_ids=[line.id], reason="row_line")
+
+
+def _read_number(state: _State, like: DocLine, kind: str, spans: Sequence[Span]) -> dict[str, object]:
+    """새 범위의 번호 열 — 처음 줄 만들기와 같은 계산이라 번호는 앞 조각에 남고 붙인 줄은 앞 줄의 번호를 갖는다. 번역 조항이
+    물려받은 번호(pair)는 범위가 없어 다시 읽히지 않는다 — 같은 자리에서 시작하는 문장 조각이 그대로 갖는다(v1 _build_draft)."""
+    signals = {seq: block.signals for seq, block in state.blocks.items()}
+    number = build_number_columns(_NUMBER_KIND.get(kind, kind), spans, signals, state.texts, reads_line_starts=True)
+    starts_same = bool(like.spans) and tuple(like.spans[0][:2]) == tuple(spans[0][:2])
+    if starts_same and like.number_source == NUMBER_PAIR and number["number_read"] is None and kind == "sentence":
+        number = {"number_read": like.number, "number_source": NUMBER_PAIR, "number_len": 0}
+    return number
+
+
+def _write_piece(
+    state: _State, line: DocLine, like: DocLine, spans: list[Span], *, kind: str, lang: str | None,
+    tokens: Sequence[MappingType[str, object]], old_spans: Sequence[Span],
+) -> None:
+    """줄에 새 범위를 쓴다 — 글 · 번호 열 · 언어 · 글 속 그림 자리를 범위에서 다시 읽는다. 자리 칸은 첫 범위의 블록."""
+    first = state.blocks[spans[0][0]]
+    text = build_unit_text(spans, state.texts)
+    number = _read_number(state, like, kind, spans)
+    line.kind = kind
+    line.spans = [list(span) for span in spans]
+    line.text = text
+    line.number = str(number["number_read"]) if number["number_read"] is not None else None
+    line.number_hidden_len = int(str(number["number_len"]))
+    line.number_source = str(number["number_source"]) if number["number_source"] is not None else None
+    line.lang = lang or detect_language(text) or like.lang
+    line.block_seq, line.xml_path = spans[0][0], first.xml_path
+    if kind == "cell":  # 칸 줄의 행 · 열은 첫 범위 칸의 것(v1 R33)
+        line.row_index, line.col_index = first.row_index, first.col_index
+    line.icon_tokens = place_tokens(tokens, old_spans, spans)
+
+
+def _can_host(line: DocLine) -> bool:
+    """이 줄이 아이콘 토큰을 품는가 — 줄 만들기와 같은 판정(icon_rules.can_host_icon · asis_lines.find_opener)."""
+    return can_host_icon(line.kind, line.text, opens_group=find_opener(line) is not None, is_noise=line.noise_kind is not None)
+
+
+def _rehost_icons(state: _State, lines: Sequence[DocLine]) -> None:
+    """나누거나 붙인 줄이 아이콘을 품지 못하는 줄(제목 · 번호를 여는 줄)이 됐으면 그 토큰을 줄 만들기와 같은 규칙으로 옮긴다 — 같은
+    부분의 뒤 글 줄 앞, 뒤 글 줄이 없으면 앞 글 줄 끝. 옮길 줄이 없으면 그대로 둔다(토큰을 잃지 않게). 두 쪽이 같은 자리에 아이콘을
+    두어야 바뀌지 않음 판정이 흔들리지 않는다."""
+    for line in lines:
+        if not line.icon_tokens or _can_host(line):
+            continue
+        at = next(index for index, item in enumerate(state.lines) if item is line)
+        md5s = [str(token["md5"]) for token in sorted(line.icon_tokens, key=lambda token: int(str(token["at"])))]
+        after = next((item for item in state.lines[at + 1:] if item.part == line.part and _can_host(item)), None)
+        before = next((item for item in reversed(state.lines[:at]) if item.part == line.part and _can_host(item)), None)
+        host = after or before
+        if host is None:
+            continue
+        state.touch_line(host)
+        state.touch_line(line)
+        if host is after:
+            host.icon_tokens = [*({"at": 0, "md5": md5} for md5 in md5s), *host.icon_tokens]
+        else:
+            host.icon_tokens = [*host.icon_tokens, *({"at": len(host.text), "md5": md5} for md5 in md5s)]
+        line.icon_tokens = []
+
+
+def _list_origin(*lines: DocLine) -> list[int]:
+    """나누거나 붙인 줄의 원래 줄 id들 — 이미 손질한 줄이면 그 줄의 원래 줄을 이어 적는다."""
+    return list(dict.fromkeys(origin for line in lines for origin in (line.edited_from or [line.id])))
+
+
+def _cut_pieces(state: _State, line: DocLine, spans: Sequence[Span], cuts: Sequence[int]) -> list[list[Span]]:
+    """줄의 범위를 자리들(오름차순)에서 잘라 조각 범위 목록(앞 조각부터)으로 — 뒤 자리부터 자른다: 앞 조각의 범위는 앞부분이 그대로라
+    앞 자리 값이 바뀌지 않는다. 한 자리라도 글 끝이거나 빈 조각을 남기면 전부 거절한다(422 split_at_edge)."""
+    pieces: list[list[Span]] = []
+    rest = list(spans)
+    for at in reversed(cuts):
+        located = locate_text_offset(rest, at) if 0 < at < len(line.text) else None
+        if located is None:
+            raise_rule(422, "split_at_edge", line_id=line.id, at=at)
+        left, right = cut_spans(rest, *located, state.texts)
+        if not left or not right:
+            raise_rule(422, "split_at_edge", line_id=line.id, at=at)
+        pieces.append(right)
+        rest = left
+    pieces.append(rest)
+    return pieces[::-1]
+
+
+async def _apply_split(state: _State, request: EditRequest) -> None:
+    """한 자리(at) 또는 여러 자리(cuts)에서 나눈다 — 조각은 같은 문단에 남고 조작 한 번(되돌리기 한 번)이다. 번호는 첫 조각에 남고,
+    뒤 조각들은 원래 줄의 줄 매핑을 물려받는다(새 행 — 되돌리면 지운다)."""
+    line = pick_lines(state, request.line_ids)[0]
+    spans = to_spans(line.spans)
+    await state.load_blocks({span[0] for span in spans})
+    _ensure_editable(state, [line])
+    pieces = _cut_pieces(state, line, spans, request.payload.cuts or [request.payload.at or 0])
+    tokens = list(line.icon_tokens or ())
+    origin = _list_origin(line)
+    backs: list[DocLine] = []
+    for offset, piece in enumerate(pieces[1:], start=1):
+        back = DocLine(
+            document_id=line.document_id, paragraph_id=line.paragraph_id, order_index=line.order_index + offset, part=line.part,
+            kind=line.kind, lang=line.lang, text="", hidden=line.hidden, is_ref=line.is_ref, block_seq=line.block_seq,
+            xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
+            icon_tokens=[], spans=[], edited_from=origin, style=line.style, heading_level=line.heading_level,
+            frame_row=line.frame_row, wi_part=None, noise_kind=None, before_body=line.before_body,
+            in_restarted_list=line.in_restarted_list,
+        )
+        # 원래 줄을 고치기 전에 쓴다 — 번호 열 읽기(_read_number)가 원래 줄의 범위를 견준다
+        _write_piece(state, back, line, piece, kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
+        backs.append(back)
+    await _shift_tail(state, line.order_index, len(backs))
+    state.touch_line(line)
+    _write_piece(state, line, line, pieces[0], kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
+    line.edited_from = origin
+    state.session.add_all(backs)
+    await state.session.flush()
+    state.line_added.extend(backs)
+    at = state.lines.index(line) + 1
+    state.lines[at:at] = backs
+    _rehost_icons(state, [line, *backs])
+    for row in (await _load_line_rows(state, [line.id]))[line.id]:
+        for back in backs:
+            made = Mapping(
+                bundle_id=state.bundle.id, source_kind=SOURCE_LINE, source_id=back.id, target_kind=row.target_kind,
+                target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
+                unchanged_override=row.unchanged_override, origin=row.origin, created_by=state.actor, updated_by=state.actor,
+            )
+            state.session.add(made)
+            state.mappings_added.append(made)
+
+
+def _find_next(state: _State, front: DocLine) -> DocLine | None:
+    """붙일 수 있는 이웃 — 문서 차례로 바로 다음의 같은 언어 글 줄. 사이에는 다른 언어(ko ↔ en)의 글 줄과 표 자리 줄만 올 수 있다
+    (한·영 번갈아 문서의 번역 줄을 건너뛴다). 그림 · 캡션 · 목차 · 이력 줄이나 언어 없는 줄이 끼면 이웃이 아니다."""
+    at = state.lines.index(front)
+    for line in state.lines[at + 1:]:
+        if line.kind == _TABLE_KIND:
+            continue
+        if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+            return None
+        if line.lang == front.lang:
+            return line
+        if "neutral" in (line.lang, front.lang):
+            return None
+    return None
+
+
+def _decide_merged_kind(lines: Sequence[DocLine]) -> str:
+    """붙인 줄의 종류 — 칸 줄끼리면 칸, 아니면 하나라도 문장이면 문장, 모두 제목이면 제목(v1 _decide_merged_kind)."""
+    kinds = {line.kind for line in lines}
+    if "cell" in kinds:
+        return "cell"
+    return "sentence" if "sentence" in kinds else "heading"
+
+
+async def _apply_join(state: _State, request: EditRequest) -> None:
+    """줄을 다음 같은 언어 줄과 붙인다 — 한 문단 안에서만(다른 문단의 줄은 먼저 붙이기 · 보내기로). 뒤 줄이 사라지므로 그 줄의 매핑은
+    지워진다(확인 수에 든다)."""
+    picked = pick_lines(state, request.line_ids)
+    front = picked[0]
+    back = picked[1] if len(picked) > 1 else _find_next(state, front)
+    if back is None:
+        raise_rule(422, "join_not_adjacent", line_ids=[front.id])
+    await state.load_blocks({span[0] for line in (front, back) for span in line.spans})
+    _ensure_editable(state, [front, back])
+    if front.lang != back.lang:
+        raise_rule(422, "join_language_differs", line_ids=[front.id, back.id])
+    is_cell_pair = "cell" in (front.kind, back.kind)
+    same_cell = (
+        front.kind == back.kind and front.col_index is not None
+        and (front.table_index, front.row_index, front.col_index) == (back.table_index, back.row_index, back.col_index)
+    )
+    if _find_next(state, front) is not back or (is_cell_pair and not same_cell):
+        raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id])
+    if front.paragraph_id != back.paragraph_id:
+        raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id], reason="paragraph")
+    await state.remove_mappings((await _load_line_rows(state, [back.id]))[back.id])
+    front_spans, back_spans = to_spans(front.spans), to_spans(back.spans)
+    merged = join_close_spans(sorted([*front_spans, *back_spans], key=lambda span: (span[0], span[1])), state.texts)
+    tokens = [*place_tokens(front.icon_tokens or (), front_spans, merged), *place_tokens(back.icon_tokens or (), back_spans, merged)]
+    origin = _list_origin(front, back)
+    kind = _decide_merged_kind([front, back])
+    state.touch_line(front)
+    back_order = back.order_index
+    await state.remove_line(back)
+    await _shift_tail(state, back_order, -1)
+    _write_piece(state, front, front, merged, kind=kind, lang=front.lang, tokens=tokens, old_spans=merged)
+    front.edited_from = origin
+    _rehost_icons(state, [front])
+
+
+# --- 줄 손질: 표 읽기 (N16-R8) ---
+
+
+def _list_table_family(tables: MappingType[int, LineTable], table_index: int) -> set[int]:
+    """그 표와 그 안의 표들(깊이 끝까지)."""
+    family = {table_index}
+    grew = True
+    while grew:
+        grew = False
+        for table in tables.values():
+            if table.parent_index in family and table.table_index not in family:
+                family.add(table.table_index)
+                grew = True
+    return family
+
+
+def _read_sort_key(line: DocLine) -> tuple[int, int, int]:
+    """원문 자리 — 첫 블록, 그 안 시작 자리(범위 없는 표 자리 줄은 그 칸의 글 앞), 같은 자리면 표 자리 줄이 먼저."""
+    return (line.block_seq, line.spans[0][1] if line.spans else -1, 0 if line.kind == _TABLE_KIND else 1)
+
+
+def _merge_by_place(kept: Sequence[DocLine], fresh: Sequence[DocLine]) -> list[DocLine]:
+    """남는 줄(안쪽 표 줄)과 새 줄을 원문 자리 차례로 합친다 — 두 목록 안의 차례는 그대로 지킨다."""
+    merged: list[DocLine] = []
+    at = 0
+    for line in fresh:
+        while at < len(kept) and _read_sort_key(kept[at]) <= _read_sort_key(line):
+            merged.append(kept[at])
+            at += 1
+        merged.append(line)
+    return [*merged, *kept[at:]]
+
+
+def _is_row_line(line: DocLine) -> bool:
+    return line.kind == "cell" and line.row_index is not None and line.col_index is None
+
+
+async def parse_with_tables(state: _State, read_as: MappingType[int, str]) -> list[ParsedLine]:
+    """저장된 추출을 표마다 고른 읽는 방식으로 다시 파싱한 줄 — 업로드 · 다시 읽기와 같은 파서(ingest.parse_extract_result)다."""
+    result, _ = await load_extract_result(state.session, state.document.id)
+    parsed = await asyncio.to_thread(
+        parse_extract_result, result, state.document.lang_layout or "", state.bundle.output_lang, read_as=dict(read_as)
+    )
+    return parsed.lines
+
+
+def _make_line(document_id: int, parsed: ParsedLine, paragraph_id: int) -> DocLine:
+    return DocLine(document_id=document_id, paragraph_id=paragraph_id, **{name: getattr(parsed, name) for name in PARSED_LINE_FIELDS})
+
+
+async def _apply_read_table(state: _State, request: EditRequest) -> None:
+    """표 하나를 다르게 읽는다 — 그 표의 줄을 다시 세우고(안쪽 표 줄은 남긴다), 새 줄은 같은 블록을 품던 옛 줄의 문단에 든다. 사라지는
+    옛 줄의 줄 매핑은 지워지고(확인), 줄이 0개가 된 문단은 지운다. WI 틀 표는 표 읽기가 없다(422 table_read_not_allowed)."""
+    index, mode = request.payload.table_index, str(request.payload.read_as)
+    table = state.tables.get(index if index is not None else -1)
+    if table is None:
+        raise_rule(404, "line_not_found", table_index=index)
+    if table.is_frame:
+        raise_rule(422, "table_read_not_allowed", table_index=table.table_index, value=mode, reason="frame")
+    # 띠 표는 제목 줄 ↔ 칸 줄(v1 set_layout_table), 그 밖의 표는 칸 줄 ↔ 행 줄만 오간다
+    allowed = (READ_HEADING, READ_PARAGRAPHS) if table.read_as_auto == READ_HEADING else (READ_PARAGRAPHS, READ_ROWS)
+    if mode not in allowed:
+        raise_rule(422, "table_read_not_allowed", table_index=table.table_index, value=mode)
+    if mode == table.read_as:
+        return
+    was_rows = table.read_as == READ_ROWS
+    read_as = {item.table_index: item.read_as for item in state.tables.values()} | {table.table_index: mode}
+    rebuilt = await parse_with_tables(state, read_as)
+    fresh = [line for line in rebuilt if line.table_index == table.table_index]
+    old = [line for line in state.lines if line.table_index == table.table_index]
+    family = _list_table_family(state.tables, table.table_index)
+    region = [line for line in state.lines if line.table_index in family]
+    state.tables_changed.append({"table_index": table.table_index, "before": table.read_as, "after": mode})
+    table.read_as = mode
+    if not region or not fresh:
+        return  # 줄이 없는 표(빈 표)는 값만 바꾼다
+    low, high = region[0].order_index, region[-1].order_index
+    first_at = state.lines.index(region[0])
+    fallback = state.lines[first_at - 1].paragraph_id if first_at > 0 else state.paragraphs[0].id  # 구간 바로 앞 줄의 문단
+    kept = [line for line in state.lines if low <= line.order_index <= high and line.table_index != table.table_index]
+    paragraph_of_block: dict[int, int] = {}
+    for line in old:
+        for span in line.spans:
+            paragraph_of_block.setdefault(span[0], line.paragraph_id)
+    placeholder = next((line.paragraph_id for line in old if line.kind == _TABLE_KIND), old[0].paragraph_id)
+    made = [
+        _make_line(
+            state.document.id, parsed,
+            placeholder if parsed.kind == _TABLE_KIND
+            else next((paragraph_of_block[span[0]] for span in parsed.spans if span[0] in paragraph_of_block), 0),
+        )
+        for parsed in fresh
+    ]
+    rows = await _load_line_rows(state, [line.id for line in old])
+    await state.remove_mappings([row for line in old for row in rows[line.id]])
+    for line in old:
+        await state.remove_line(line, row_line=was_rows and _is_row_line(line))
+    ordered = _merge_by_place(kept, made)
+    _keep_paragraph_order(state, ordered, fallback=fallback)
+    await _shift_tail(state, high, len(ordered) - (high - low + 1))
+    for offset, line in enumerate(ordered):
+        if line.order_index != low + offset:
+            if line.id is not None:
+                state.touch_line(line)
+            line.order_index = low + offset
+    state.session.add_all(made)
+    await state.session.flush()
+    state.line_added.extend(made)
+    state.lines = sorted([*state.lines, *made], key=lambda line: (line.order_index, line.id))
+    if table.read_as_auto == READ_HEADING:
+        # 띠 표만 — 제목 줄 ↔ 칸 줄에서 아이콘을 품는 줄이 표 밖 줄과 바뀐다(칸 줄 ↔ 행 줄은 품는 줄이 그대로다)
+        _refresh_icon_tokens(state, rebuilt, skip=made)
+    used = {line.paragraph_id for line in state.lines}
+    for paragraph in [item for item in state.paragraphs if item.id not in used]:
+        await _drop_paragraph(state, paragraph)
+
+
+def _keep_paragraph_order(state: _State, ordered: Sequence[DocLine], *, fallback: int) -> None:
+    """다시 세운 구간의 줄이 문단 차례를 되돌아가지 않게 한다(문단은 이어진 구간) — 문단을 못 찾은 새 줄(0)은 앞 줄의 문단, 앞 줄보다
+    앞선 문단을 가리키면 앞 줄의 문단을 따른다."""
+    position = {paragraph.id: index for index, paragraph in enumerate(state.paragraphs)}
+    running = fallback
+    for line in ordered:
+        paragraph_id = line.paragraph_id or running
+        if position[paragraph_id] < position[running]:
+            paragraph_id = running
+        if line.id is not None:
+            state.move_line(line, paragraph_id)
+        else:
+            line.paragraph_id = paragraph_id
+        running = paragraph_id
+
+
+def _refresh_icon_tokens(state: _State, rebuilt: Sequence[ParsedLine], *, skip: Collection[DocLine]) -> None:
+    """표를 다르게 읽으면 그 표의 아이콘을 품는 줄이 표 밖의 줄과 바뀔 수 있다(띠 표의 제목 줄은 품지 못해 뒤 글 줄로 보내고, 칸 줄은
+    제가 품는다 — icon_rules.can_host_icon). 표 밖 줄의 토큰도 같은 다시 세운 줄에서 받아, 같은 아이콘이 두 줄에 남거나 사라지지 않게
+    한다. 범위가 그대로인 줄만 고친다(사람이 나누거나 붙인 줄은 그대로)."""
+    tokens_of = {tuple(tuple(span) for span in parsed.spans): parsed.icon_tokens for parsed in rebuilt if parsed.spans}
+    made = {id(line) for line in skip}
+    for line in state.lines:
+        if id(line) in made or not line.spans:
+            continue
+        tokens = tokens_of.get(tuple(tuple(span) for span in line.spans))
+        if tokens is not None and tokens != line.icon_tokens:
+            state.touch_line(line)
+            line.icon_tokens = [dict(token) for token in tokens]
+
+
+# --- label 다시 읽기 · 기록 ---
+
+
+def _relabel(state: _State) -> None:
+    """여는 줄이 바뀐 문단(새 문단 · 머리를 잃거나 얻은 문단 · 여는 줄을 나누거나 붙인 문단 · 다시 세운 표 줄이 연 문단)의 label ·
+    label_kind · level을 파싱과 같은 판정으로 다시 읽는다 — 번호가 없으면 빈 label · none · 지금 level(새 문단은 앞 문단의 level)."""
+    members: dict[int, list[int]] = {}
+    for at, line in enumerate(state.lines):
+        members.setdefault(line.paragraph_id, []).append(at)
+    stale = []
+    for index, paragraph in enumerate(state.paragraphs):
+        at = next((at for at in members[paragraph.id] if state.lines[at].kind != _TABLE_KIND), members[paragraph.id][0])
+        if paragraph.id in state.reread or state.openings.get(paragraph.id) != _read_opening_key(state.lines[at]):
+            stale.append((index, at))
+    if not stale:
+        return
+    position = {paragraph.id: index for index, paragraph in enumerate(state.paragraphs)}
+    parsed_lines = [to_parsed_line(line, position[line.paragraph_id]) for line in state.lines]
+    parsed_paragraphs = [
+        ParsedParagraph(order_index=index, level=paragraph.level, label=paragraph.label, label_kind=paragraph.label_kind)
+        for index, paragraph in enumerate(state.paragraphs)
+    ]
+    for index, at in stale:
+        paragraph = state.paragraphs[index]
+        head = read_paragraph_head(parsed_lines[at], build_head_context(parsed_lines, parsed_paragraphs, at))
+        label, kind, level = (head.label, head.label_kind, head.level) if head is not None else ("", KIND_NONE, paragraph.level)
+        if (paragraph.label, paragraph.label_kind, paragraph.level) != (label, kind, level):
+            state.touch_paragraph(paragraph)
+            paragraph.label, paragraph.label_kind, paragraph.level = label, kind, level
+            parsed_paragraphs[index] = ParsedParagraph(order_index=index, level=level, label=label, label_kind=kind)
+
+
+def _build_payload(state: _State) -> dict[str, Any] | None:
+    """기록 — 줄 · 문단은 바뀐 칸의 앞 값, 지운 것은 값 전부, 더한 것은 id, 매핑은 지운 행 스냅숏과 더한 행 스냅숏. 바뀐 것이 없으면 None."""
+    current_lines = state.by_id
+    lines_before = [
+        diff for line_id, snapshot in state.line_before.items()
+        if line_id in current_lines and (diff := _diff(snapshot, snapshot_line(current_lines[line_id]))) is not None
+    ]
+    current_paragraphs = {paragraph.id: paragraph for paragraph in state.paragraphs}
+    paragraphs_before = [
+        diff for paragraph_id, snapshot in state.paragraph_before.items()
+        if paragraph_id in current_paragraphs
+        and (diff := _diff(snapshot, snapshot_paragraph(current_paragraphs[paragraph_id]))) is not None
+    ]
+    shift = state.shift if state.shift and state.shift["delta"] else None
+    if not (
+        lines_before or state.line_removed or state.line_added or shift or paragraphs_before or state.paragraph_removed
+        or state.paragraph_added or state.tables_changed or state.mappings_removed or state.mappings_added
+    ):
+        return None
+    return {
+        "lines": {"before": lines_before, "removed": state.line_removed, "added": [line.id for line in state.line_added]},
+        "shift": shift,
+        "paragraphs": {
+            "before": paragraphs_before, "removed": state.paragraph_removed, "added": [paragraph.id for paragraph in state.paragraph_added],
+        },
+        "tables": state.tables_changed,
+        "mappings": {"removed": state.mappings_removed, "added": [snapshot_mapping(row) for row in state.mappings_added]},
+    }
+
+
+def list_touched_paragraphs(payload: MappingType[str, Any], lines: Iterable[DocLine]) -> set[int]:
+    """기록이 닿은 문단 — 줄이 들고 나거나 줄 값이 바뀐 문단(앞 · 뒤), label이 바뀌거나 생기거나 지워진 문단."""
+    line_records = payload["lines"]
+    changed = {record["id"] for record in line_records["before"]} | set(line_records["added"])
+    touched = {record["paragraph_id"] for record in [*line_records["before"], *line_records["removed"]] if "paragraph_id" in record}
+    touched.update(line.paragraph_id for line in lines if line.id in changed)
+    paragraph_records = payload["paragraphs"]
+    touched.update(record["id"] for record in [*paragraph_records["before"], *paragraph_records["removed"]])
+    touched.update(paragraph_records["added"])
+    return touched
+
+
+async def refresh_edit_examples(state: _State, touched: Collection[int], snapshots: Iterable[dict[str, Any]]) -> None:
+    """조작 · 되돌리기 뒤 AI 순위 예시를 같은 트랜잭션에서 맞춘다(N12-R1) — As-is 문서면 그 문서의 문단 전부와 사라진 문단, To-be
+    문서면 닿은 문단(touched)으로 간 매핑의 As-is 문단(예시에 To-be 라벨 · 첫 줄이 든다), 어느 쪽이든 지우거나 되살린 매핑의 As-is 문단."""
+    session, bundle_id, document = state.session, state.bundle.id, state.document
+    if document.side == ASIS_SIDE:
+        await refresh_document_examples(session, bundle_id, document.id, touched)
+    keys = {(snapshot["source_kind"], snapshot["source_id"]) for snapshot in snapshots}
+    targets = sorted(touched) if document.side != ASIS_SIDE else []
+    for start in range(0, len(targets), MAX_IN_PARAMS):
+        keys.update(
+            (kind, source_id)
+            for kind, source_id in await session.execute(
+                select(Mapping.source_kind, Mapping.source_id)
+                .where(Mapping.bundle_id == bundle_id, Mapping.target_paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]))
+            )
+        )
+    if keys:
+        await refresh_examples(session, bundle_id, await list_affected_paragraphs(session, keys))
+
+
+async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
+    """문단 차례를 다시 세고 비운 문단을 지운 뒤 label을 다시 읽고 기록한다. 매핑이 지워지는데 confirm이 없으면 쓰지 않고 지울 수만
+    돌려준다 — 그때는 부르는 쪽이 이 트랜잭션을 물린다."""
+    session, bundle = state.session, state.bundle
+    await session.flush()
+    for index, paragraph in enumerate(state.paragraphs):
+        if paragraph.order_index != index:
+            state.touch_paragraph(paragraph)
+            paragraph.order_index = index
+    await session.flush()
+    for paragraph in state.dropped:
+        await session.delete(paragraph)
+    await session.flush()
+    _relabel(state)
+    await session.flush()
+    payload = _build_payload(state)
+    if payload is None:
+        return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=0)
+    removed = len(state.mappings_removed)
+    if removed and not confirm:
+        return EditResult(applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed)
+    edit = StructureEdit(document_id=state.document.id, actor=state.actor, op=op, payload=payload)
+    session.add(edit)
+    bundle.revision += 1
+    await session.flush()
+    record_event(
+        session, bundle_id=bundle.id, actor=state.actor, kind=EVENT_EDIT,
+        payload={
+            "document_id": state.document.id, "edit_id": edit.id, "op": op,
+            "lines": len(payload["lines"]["before"]) + len(state.line_removed) + len(state.line_added),
+            "paragraphs": len(payload["paragraphs"]["before"]) + len(state.paragraph_removed) + len(state.paragraph_added),
+            "mappings_removed": removed,
+        },
+    )
+    await session.flush()
+    await refresh_edit_examples(
+        state, list_touched_paragraphs(payload, state.lines), [*state.mappings_removed, *payload["mappings"]["added"]],
+    )
+    return EditResult(applied=True, revision=bundle.revision, edit_id=edit.id, mappings_removed=removed)
+
+
+_APPLY = {
+    OP_NEW: _apply_new_paragraph, OP_ATTACH: _apply_attach_up, OP_SEND: _apply_send_down, OP_HIDE: _apply_visibility,
+    OP_SHOW: _apply_visibility, OP_SPLIT: _apply_split, OP_JOIN: _apply_join, OP_READ_TABLE: _apply_read_table,
+}
+
+
+async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request: EditRequest) -> EditResult:
+    """조작 하나(§6.1 · §6.2) — 묶음 잠금 → 문서 확인 → revision 대조 → 조작 → 기록. 응답 뒤 화면은 문단 · 매핑을 다시 읽는다."""
+    bundle = await session.get(Bundle, bundle_id)
+    if bundle is None:
+        raise_rule(404, "bundle_not_found")
+    await lock_bundle(session, bundle)
+    document = await load_edit_document(session, bundle, request.document_id)
+    check_revision("bundle", bundle.id, request.base_revision, bundle.revision)
+    state = await load_state(session, bundle, document, actor)
+    await _APPLY[request.op](state, request)
+    return await _finish(state, request.op, confirm=request.confirm)

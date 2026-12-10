@@ -81,11 +81,13 @@ def test_paragraphs_api_same_shape_both_sides(client: TestClient) -> None:
         ("", "none", 1), ("7.4", "clause", 2), ("7.4.1", "clause", 3), ("7.4.1.1", "clause", 4), ("7.4.2", "clause", 3),
         ("7.5", "clause", 2),
     ]
-    # 대표 줄은 문단의 보이는 첫 줄이고, 제목은 그 글에서 번호를 뺀 것 — 조작 판정 칸은 스텝 4 전까지 늘 false
+    # 대표 줄은 문단의 보이는 첫 줄이고, 제목은 그 글에서 번호를 뺀 것 — 메뉴 판정 칸은 서버(paragraph_edit)가 대표 줄로 셈한 값
     lines = {line["id"]: line for line in left_doc[0]["lines"]}
     assert all(lines[p["head_line_id"]]["is_head"] and lines[p["head_line_id"]]["paragraph_id"] == p["id"] for p in paragraphs)
     assert [p["title"] for p in paragraphs[1:3]] == ["합성 세척 준비", "합성 노즐을 점검한다."]
-    assert not any(p["can_attach_up"] or p["can_send_down"] or p["can_start"] for p in paragraphs)
+    assert [(p["can_start"], p["can_attach_up"], p["can_send_down"]) for p in (paragraphs[0], paragraphs[-1])] == [
+        (False, False, True), (False, True, False),
+    ]
     assert paragraphs[4]["counts"] == {"lines": 2, "hidden_lines": 1}
 
 

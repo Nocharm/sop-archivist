@@ -1,5 +1,5 @@
-"""문단 API — 묶음 한 쪽(As-is · To-be)의 문단과 줄 전부, 줄의 문장마다 나누기 자리, 문단 Excel 내려받기와 앱 안 문단 시트(한 문단 모델 §7). 두 쪽 같은 꼴이다.
-원문 글이라 묶음 구성원(owner · editor)만 연다 — 아니면 있는 묶음 · 줄도 404다."""
+"""문단 API — 묶음 한 쪽(As-is · To-be)의 문단과 줄 전부, 줄의 문장마다 나누기 자리, 문단 조작 · 줄 손질(§6), 문단 Excel 내려받기와 앱 안
+문단 시트(한 문단 모델 §7). 두 쪽 같은 꼴이다. 원문 글이라 묶음 구성원(owner · editor)만 연다 — 아니면 있는 묶음 · 줄도 404다."""
 
 from typing import Annotated, Literal
 
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
+from app.sop.paragraph_edit import EditRequest, EditResult, apply_edit, fill_menu_verdicts
 from app.sop.paragraph_excel import create_paragraph_file, load_paragraph_preview
 from app.sop.paragraph_store import ParagraphsOut, load_bundle_paragraphs, load_sentence_cuts
 from app.sop.sheet_model import PreviewSheetOut
@@ -27,7 +28,22 @@ DocumentIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
 async def get_bundle_paragraphs(
     side: Side, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
 ) -> ParagraphsOut:
-    return await load_bundle_paragraphs(session, ctx.bundle, side)
+    out = await load_bundle_paragraphs(session, ctx.bundle, side)
+    fill_menu_verdicts(out)
+    return out
+
+
+@router.post("/{bundle_id}/paragraph-edits", response_model=EditResult)
+async def post_paragraph_edit(
+    body: EditRequest, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> EditResult:
+    """문단 조작 넷 · 줄 손질 하나(두 쪽 같다). 매핑이 지워지는데 confirm이 없으면 쓰지 않고(applied false) 지울 수만 돌려준다."""
+    result = await apply_edit(session, ctx.bundle.id, ctx.login_id, body)
+    if result.applied:
+        await session.commit()
+    else:
+        await session.rollback()
+    return result
 
 
 class SentenceCutsOut(BaseModel):

@@ -11,7 +11,7 @@ import hashlib
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import insert, select, update
@@ -207,9 +207,12 @@ async def _analyze(outcome: WorkerResult, output_lang: str) -> Analysis:
     return Analysis(lang_layout=lang_layout, parsed=parsed)
 
 
-def parse_extract_result(result: ExtractResult, lang_layout: str, output_lang: str) -> ParsedDocument:
-    """추출 결과 → 파서 결과 — 업로드와 다시 읽기(documents.reread_document)가 같은 입력을 짓는 한 자리."""
-    return parse_document(result.blocks, result.tables, lang_layout, _map_figure_md5s(result), output_lang)
+def parse_extract_result(
+    result: ExtractResult, lang_layout: str, output_lang: str, *, read_as: Mapping[int, str] | None = None,
+) -> ParsedDocument:
+    """추출 결과 → 파서 결과 — 업로드 · 다시 읽기(documents.reread_document) · 표 읽기(paragraph_edit)가 같은 입력을 짓는 한 자리.
+    read_as는 표마다 사람이 고른 읽는 방식(없으면 자동)."""
+    return parse_document(result.blocks, result.tables, lang_layout, _map_figure_md5s(result), output_lang, read_as=read_as)
 
 
 def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:

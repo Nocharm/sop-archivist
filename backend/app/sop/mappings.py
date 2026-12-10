@@ -57,7 +57,6 @@ from app.sop.models import (
     Document,
     JustificationPhrase,
     Mapping,
-    MappingExample,
 )
 from app.sop.paragraphs import CONTENT_KINDS, is_content_line
 from app.sop.schemas import NO_NUL
@@ -1112,14 +1111,6 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
     return keys
-
-
-async def delete_source_mappings(session: AsyncSession, kind: str, source_ids: Collection[int]) -> None:
-    """지워지는 As-is 대상을 가리키는 매핑을 지운다 — 옛 As-is 손질(asis.rebuild_groups)만 부른다, 스텝 4가 지운다."""
-    if source_ids:
-        await session.execute(delete(Mapping).where(Mapping.source_kind == kind, Mapping.source_id.in_(source_ids)))
-        if kind == SOURCE_PARAGRAPH:
-            await session.execute(delete(MappingExample).where(MappingExample.paragraph_id.in_(source_ids)))
 
 
 # --- 사유 목록 ---

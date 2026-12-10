@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
+
+- 한 일: `app/sop/paragraph_edit.py` + `POST /bundles/{id}/paragraph-edits` — 두 쪽 같은 문단 조작 넷(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기/보이기)과 줄 손질(나누기 한 자리 · 문장마다, 붙이기, 표 읽기 — 옛 `asis_edit.py` 범위 규칙을 옮김, WI 틀 표는 없음). 메뉴 `can_*`(줄 · 문단, `GET /paragraphs`)와 쓰기 거절이 같은 `EditLayout.read_refusal`. 쓰기는 K1(잠금 · revision · `structure_edits` 한 줄 — 원문 글 없음 · `paragraph.edit` 이벤트 · 예시 새로 고침).
+- 정한 것: label은 대표 줄(보이는 첫 줄)이 아니라 **여는 줄**(첫 줄, 표 자리 줄 건너뜀)이 바뀐 문단만 `read_paragraph_head`로 다시 읽는다 — 파싱이 숨은 여는 줄(번호뿐인 칸 · WI 글자 칸)에서 label을 읽어서다. 매핑이 하나라도 지워지는 조작(사라지는 문단의 As-is · To-be 행, 붙이기의 뒤 줄 · 표 읽기의 옛 줄 줄 매핑)은 `confirm` 없이 쓰지 않는다. 붙이기는 같은 문단 안만, 나눈 뒤 조각은 원래 줄의 줄 매핑을 물려받는다(새 행). 쓰이지 않던 `mappings.delete_source_mappings`는 지웠다.
+
 ## 2026-12-10 — 새 표 · 업로드 · 매핑을 문단으로(v3 스텝 3)
 
 - 한 일: 0016이 `doc_lines`(줄 + 문단 판정 곁 칸 — `paragraph_store.load_parsed_document`가 `ParsedLine`을 되살려 스텝 4가 `build_head_context`를 다시 부른다) · `doc_paragraphs` · `line_tables` · `structure_edits`를 만들고, 업로드 · 쪽 바꾸기 · `POST /documents/{id}/reread`가 두 쪽 같은 `parse_document` → `write_parsed` 길을 탄다. 매핑 대상이 문단이 됐다(As-is `document` · `paragraph` · `line`, To-be `paragraph` · `deleted` · `na`, `target_paragraph_id` FK CASCADE, 물려받기 줄 > 문단 > 문서). Excel 행은 구간 × 대상 문단(Step No. = `format_step_no`, 번호 없는 문단은 윗 번호 문단, 바뀌지 않음은 대상 문단의 보이는 줄 전부), 추천 · AI 순위 · Batch · 예시 · 아이콘 자리가 문단 단위(`ai_suggestions.paragraph_id` · `ai_jobs.paragraph_ids` · `mapping_examples.paragraph_id`, AI 프롬프트 열쇠 `paragraphs` · `paragraph_id`)가 됐다.

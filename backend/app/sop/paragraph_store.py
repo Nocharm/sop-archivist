@@ -28,8 +28,8 @@ from app.sop.segment import build_unit_text
 
 READY_STATUS = "ready"
 # ParsedLine의 칸 가운데 doc_lines에 같은 이름으로 담는 것 — paragraph_index만 문단 id(paragraph_id)로 바뀐다
-_LINE_FIELDS = tuple(field.name for field in fields(ParsedLine) if field.name != "paragraph_index")
-_LINE_COLUMNS = tuple(getattr(DocLine, name) for name in _LINE_FIELDS)
+PARSED_LINE_FIELDS = tuple(field.name for field in fields(ParsedLine) if field.name != "paragraph_index")
+_LINE_COLUMNS = tuple(getattr(DocLine, name) for name in PARSED_LINE_FIELDS)
 
 
 # --- 쓰기 ---
@@ -51,7 +51,7 @@ async def write_parsed(session: AsyncSession, document_id: int, parsed: ParsedDo
     if parsed.lines:
         await session.execute(insert(DocLine), [
             {"document_id": document_id, "paragraph_id": paragraph_ids[line.paragraph_index],
-             **{name: getattr(line, name) for name in _LINE_FIELDS}}
+             **{name: getattr(line, name) for name in PARSED_LINE_FIELDS}}
             for line in parsed.lines
         ])
     if parsed.tables:
@@ -162,6 +162,11 @@ class StoredParse:
     paragraph_ids: list[int]
 
 
+def to_parsed_line(row: Any, paragraph_index: int) -> ParsedLine:  # noqa: ANN401 -- DocLine 행 · 조회 행
+    """저장된 줄 → ParsedLine — 곁 칸까지 같은 이름이라 문단 판정(build_head_context · read_paragraph_head)이 파싱 때와 같은 사정을 본다."""
+    return ParsedLine(paragraph_index=paragraph_index, **{name: getattr(row, name) for name in PARSED_LINE_FIELDS})
+
+
 async def load_parsed_document(session: AsyncSession, document_id: int) -> StoredParse:
     """그 문서의 줄 · 문단 · 표를 파서 결과 꼴로 — 곁 칸까지 저장한 값 그대로라 build_head_context가 파싱 때와 같은 사정을 본다."""
     paragraph_rows = list(await session.execute(
@@ -177,10 +182,7 @@ async def load_parsed_document(session: AsyncSession, document_id: int) -> Store
         select(LineTable).where(LineTable.document_id == document_id).order_by(LineTable.table_index)
     )
     parsed = ParsedDocument(
-        lines=[
-            ParsedLine(paragraph_index=position[row.paragraph_id], **{name: getattr(row, name) for name in _LINE_FIELDS})
-            for row in line_rows
-        ],
+        lines=[to_parsed_line(row, position[row.paragraph_id]) for row in line_rows],
         paragraphs=[
             ParsedParagraph(order_index=index, level=row.level, label=row.label, label_kind=row.label_kind)
             for index, row in enumerate(paragraph_rows)
@@ -331,6 +333,10 @@ class LineOut(BaseModel):
     col_index: int | None
     icon_tokens: list[dict[str, Any]]  # 날 토큰 — 아이콘 이름은 화면이 묶음 이름표로 붙인다
     edited: bool  # 나누거나 붙인 줄
+    # 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
+    can_start: bool = False
+    can_attach_up: bool = False
+    can_send_down: bool = False
 
 
 class ParagraphCountsOut(BaseModel):
@@ -349,7 +355,7 @@ class ParagraphOut(BaseModel):
     hidden: bool  # 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
     order_break: bool  # 번호 튐 ⚠
     counts: ParagraphCountsOut
-    # 문단 행 메뉴(대표 줄로 보내는 조작)를 열어 둘지 — 판정은 서버 한 곳(paragraph_edit, 스텝 4 Task 4.1이 채운다). 그 전에는 늘 false
+    # 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
     can_attach_up: bool = False
     can_send_down: bool = False
     can_start: bool = False
