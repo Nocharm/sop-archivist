@@ -171,6 +171,14 @@ describe("result rows of one document", () => {
     expect(isSheetCut(shown)).toBe(false);
   });
 
+  it("keeps the rows without As-is that the server put after this document's rows, not those of the next document", () => {
+    const added = (tobeId: number, text: string): PreviewRow => ({ cells: [text], meta: { paragraph_id: null, mapping_id: 9, tobe_paragraph_id: tobeId, shared_cols: [] } });
+    const sheet = { ...SHEET, rows: [added(80, "top"), row(1, "a"), added(81, "after a"), row(2, "b"), added(82, "after b"), added(83, "after b too"), row(3, "c"), added(84, "after c")] };
+
+    expect(filterSheetToParagraphs(sheet, new Set([1, 2])).rows.map((item) => item.cells[0])).toEqual(["a", "after a", "b", "after b", "after b too"]);
+    expect(filterSheetToParagraphs(sheet, new Set([3])).rows.map((item) => item.cells[0])).toEqual(["c", "after c"]);
+  });
+
   it("asks for a new window only when the cut sheet lacks the cursor paragraph", () => {
     const cut = { ...SHEET, total: 900 };
 

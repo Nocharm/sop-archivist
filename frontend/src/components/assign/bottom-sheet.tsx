@@ -68,6 +68,8 @@ function RemovedChip({ row, t }: { row: MatchRow; t: TFunc }) {
 }
 
 interface BottomSheetProps {
+  /** Space가 New 탭의 체크다 - 시트는 M · A로 연다 */
+  isSpaceTaken?: boolean;
   bundleId: number;
   /** 매핑 판 - 바뀌면(저장 · 되돌리기) 열린 시트가 미리보기를 다시 받는다 */
   revision: number;
@@ -91,9 +93,9 @@ interface BottomSheetProps {
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
   const { t } = useI18n();
-  const { sheet: state, dispatch } = useBottomSheet();
+  const { sheet: state, dispatch } = useBottomSheet(isSpaceTaken);
   const [height, setHeight] = useState(readSheetHeight);
   const [resize, setResize] = useState<{ startY: number; moved: boolean } | null>(null);
   const [isDownloading, setDownloading] = useState(false);
@@ -267,7 +269,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} />
               {firstSheet !== undefined && isSheetCut(firstSheet) && (
                 <p className="bsh-note" data-testid="assign-sheet-truncated">
                   {t("assign.sheet.truncated", { n: firstSheet.rows.length, total: firstSheet.total })}

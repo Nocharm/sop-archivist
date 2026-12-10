@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
 import { makeCard } from "./paragraph-test-data";
-import { buildDialogChange, buildPickChange, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
+import { buildCardEditCommands, buildDialogChange, buildPickChange, describeCardState, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
 
 const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
 const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
@@ -31,6 +31,38 @@ describe("which cards a pick shows", () => {
     const card = makeCard(1, { mapping_ids: [1, 2, 3, 4] });
     expect(listRemovableIds(card, rows, [11])).toEqual([2]);
     expect(listRemovableIds(card, rows, [])).toEqual([1, 2, 3]);
+  });
+});
+
+describe("a card without As-is (added to the To-be)", () => {
+  it("has no changed chip and nothing to compare", () => {
+    expect(describeCardState(makeCard(1, { line_ids: [] }))).toBeNull();
+    expect(describeCardState(makeCard(1, { line_ids: [10] }))?.tone).toBe("changed");
+  });
+});
+
+describe("editing several cards at once", () => {
+  const read = (commands: ReturnType<typeof buildCardEditCommands>) => commands.map((command) => (command.type === "save" ? command.ops : []));
+
+  it("gives the same justification to every picked card and keeps the Change summary to its own card", () => {
+    const change = { change_summary: { source: "manual" as const, text: "Own text." }, justification_extra: "New rule.", justification_base: "Old rule." };
+
+    expect(read(buildCardEditCommands(2, [1, 2, 3], change))).toEqual([[
+      { op: "edit_row", mapping_id: 1, justification_extra: "New rule.", justification_base: "Old rule." },
+      { op: "edit_row", mapping_id: 2, ...change },
+      { op: "edit_row", mapping_id: 3, justification_extra: "New rule.", justification_base: "Old rule." },
+    ]]);
+  });
+
+  it("edits only the one card when it is not among the picked, or when only the summary changes", () => {
+    expect(read(buildCardEditCommands(9, [1, 2], { justification_extra: "New rule." }))).toEqual([[{ op: "edit_row", mapping_id: 9, justification_extra: "New rule." }]]);
+    expect(read(buildCardEditCommands(1, [1, 2], { change_summary: { source: "manual", text: "a" } }))).toEqual([[{ op: "edit_row", mapping_id: 1, change_summary: { source: "manual", text: "a" } }]]);
+  });
+
+  it("sends ten edits per save, the server's limit", () => {
+    const ids = Array.from({ length: 23 }, (_, index) => index + 1);
+
+    expect(read(buildCardEditCommands(1, ids, { justification_extra: "New rule." })).map((ops) => ops.length)).toEqual([10, 10, 3]);
   });
 });
 

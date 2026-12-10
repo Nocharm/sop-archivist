@@ -23,6 +23,7 @@ import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
+import { NewTab } from "@/components/assign/new-tab";
 import { ObjectGateDialog } from "@/components/assign/object-gate-dialog";
 import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
 import { OriginalPane } from "@/components/assign/original-pane";
@@ -46,11 +47,11 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
-import { listBundleJustifications, type MappingOrigin, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { listBundleJustifications, type MappingOrigin, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
-import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
-import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
 import {
   buildClearCommand,
@@ -121,10 +122,12 @@ import { useAssignQueue, type ObjectsCommand, type ParagraphCommand } from "@/li
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useNewTab } from "@/lib/use-new-tab";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
-import { listPickedCards } from "@/lib/row-card-model";
+import { hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
+import { buildMarkCommands } from "@/lib/tobe-only-model";
 import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -155,7 +158,7 @@ const NO_LINE_IDS: readonly number[] = [];
 const NO_CARDS: readonly RowCard[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
-const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "row_not_editable", "change_summary_same"]); // 뒤의 둘은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것
+const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "row_not_editable", "change_summary_same", "mark_not_tobe", "mark_nothing"]); // row_not_editable · change_summary_same은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것, mark_*는 싣거나 뺄 것이 그새 없어진 것
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 문단(planParagraphRows keep). 접는 움직임이 이 줄은 닫지 않는다
 const PLAIN_CLICK: ClickMods = { shift: false, ctrl: false };
 const SHIFT_CLICK: ClickMods = { shift: true, ctrl: false }; // 표 머리로 고를 때 - 첫 줄을 닻으로 끝 줄까지
@@ -165,6 +168,11 @@ const ASIS_KEPT_ROW = '.asg-para[data-side="asis"][data-cursor]';
 /** 그 문단 줄로 굴린다 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
 function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
   return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
+}
+
+/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 */
+function revealParagraph(paragraphId: number): ScrollTarget {
+  return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]` };
 }
 
 /** 보낸 뒤 머무는 넘어가기(lib/use-advance-motion.ts) - 보낼 때의 고름이 그대로일 때만 from 다음 미배정으로 간다 */
@@ -234,9 +242,13 @@ export interface AssignStart {
   paragraph: string | null;
   /** `?doc=<id>` - Documents 행의 Open in Assign */
   doc: string | null;
+  /** `?tobe=<id>` - As-is가 "-"인 Excel 행(Export 미리보기)의 To-be 문단 */
+  tobe: string | null;
+  /** `?tab=new` - 내보내기 화면 남은 일의 Go("To-be에만 있는 내용") */
+  tab: string | null;
 }
 
-const NO_START: AssignStart = { paragraph: null, doc: null };
+const NO_START: AssignStart = { paragraph: null, doc: null, tobe: null, tab: null };
 
 /** 두 번 누르기의 첫 누르기인가 - 몇 번째인지 모르는 누르기(글쇠로 누른 click은 0)도 첫 누르기다 */
 function isFirstPress(count: number | undefined): boolean {
@@ -295,7 +307,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [asisFolds, setAsisFolds] = useState<TreeFolds>(NO_FOLDS);
   const [tobeFolds, setTobeFolds] = useState<TreeFolds>(NO_FOLDS);
   // To-be Tree에서 고른 문단(보낼 곳) - 화면 · 보내기는 찾기로 숨긴 고름을 뺀 pickedTargetId(아래 readFoundPick)를 읽는다
-  const [rawPickedTargetId, setPickedTargetId] = useState<number | null>(null);
+  const [rawPickedTargetId, setPickedTargetId] = useState<number | null>(startView.tobeParagraphId);
   // To-be 문단을 고른 때의 거름 보기(use-tree-search viewKey) - 그 보기에서 누른 위 문단 · 펼친 틈의 문단은 찾기가 숨긴 고름이 아니다
   const [pickedView, setPickedView] = useState<string | null>(null);
   // To-be 문단을 고른 때의 As-is 커서 문단 - 그 문단에서는 Enter가 첫 추천이 아니라 고른 To-be 문단으로 보낸다
@@ -326,8 +338,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const justKey = `${view.revision}:${justVersion}`;
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
   // Batch 탭 줄을 누른 후보의 To-be 문단(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
-  const [tobeFocus, setTobeFocus] = useState<number | null>(null);
-  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(null);
+  const [tobeFocus, setTobeFocus] = useState<number | null>(startView.tobeParagraphId);
+  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(() => (startView.tobeParagraphId === null ? null : revealParagraph(startView.tobeParagraphId)));
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 매핑을 지울 문단 조작의 확인 창 - 서버가 applied: false와 지울 수를 알렸다
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
@@ -341,12 +353,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
-  const preview = useAssignPreview();
+  const preview = useAssignPreview(start.tab === "new" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
   const [jump, setJump] = useState<PreviewJump | null>(null);
   // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
+  // New 탭 - 접은 칸에서는 보이지 않는다(글쇠도 Send의 뜻 그대로)
+  const isRightFolded = useAssignLayout().rightFolded;
+  const isNewShown = preview.tab === "new" && !isRightFolded;
+  const [isNewMounted, setNewMounted] = useState(false);
+  if (isNewShown && !isNewMounted) setNewMounted(true);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
   // Batch 사유 갈래의 마지막으로 받아들여진 바꾸기에서 사유가 바뀐 행 수와 그 응답의 revision - revision이 움직이면(Ctrl+Z · 다른 쓰기) 결과 줄은 낡아 그리지 않는다
   const [justResult, setJustResult] = useState<{ rows: number; revision: number } | null>(null);
@@ -376,6 +393,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
+      noteMarkWritten(command);
+      if (write.marks_removed > 0) showToast(t("assign.new.marksRemoved", { n: write.marks_removed, key: formatAssignKey("undo") }), "info");
     },
     async onConflict() {
       await reload();
@@ -386,6 +405,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     },
     async onRefused(error, command) {
       showToast(humanizeApiError(error, t), "error");
+      noteMarkRefused(command);
       // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
       if (command.type === "justification_replace") setJustVersion((version) => version + 1);
       // 되돌리기 거절 · 지워진 대상 · 문단 조작의 revision 어긋남처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 문단으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
@@ -423,6 +443,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
+  // 정하지 않은 As-is - 0이면 To-be에만 있는 내용을 훑을 차례다
+  const nUndecided = progress.unassigned + progress.partial;
+  const newTab = useNewTab({ bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
+  const isNewDecided = isNewShown && newTab.view === "decided";
   const changes = useMemo(() => countChangedCards(view.paragraphs.values()), [view.paragraphs]);
   const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs), [asisInfos, view.paragraphs]);
   const documentProgress = useMemo(() => countDocumentProgress(view.paragraphs.values()), [view.paragraphs]);
@@ -1082,7 +1106,40 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
     autoOpenLines("tobe", paragraphId, true);
     setTobeFocus(paragraphId);
-    setTobeScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]` });
+    setTobeScrollTo(revealParagraph(paragraphId));
+  }
+
+  /** New 탭에서 간 문단 - 추천 가리키기와 같이 찾기로 걸러진 Tree는 건드리지 않는다 */
+  function revealFromNew(paragraphId: number) {
+    if (search.tobeHitIds !== null && !search.tobeHitIds.has(paragraphId)) return;
+    revealInTobe(paragraphId);
+  }
+
+  /** 싣기 · 빼기 - 체크한 것(없으면 커서 칸). 저장 하나가 되돌리기 한 번이다 */
+  function markNew(mark: ToBeOnlyMark) {
+    if (!canWrite || newTab.targets.length === 0) return;
+    const { ids, cursor } = newTab.take();
+    for (const command of buildMarkCommands(mark, ids)) enqueue(command);
+    if (cursor !== null) revealFromNew(cursor);
+  }
+
+  // 쓰기 줄의 처리기가 부른다(New 탭의 상태는 줄 뒤에 만들어진다)
+  function noteMarkWritten(command: AssignCommand) {
+    newTab.noteWritten(command);
+  }
+  function noteMarkRefused(command: AssignCommand) {
+    newTab.noteRefused(command);
+  }
+
+  function openNewTab() {
+    preview.openTab("new");
+    unfoldRight();
+  }
+
+  /** New 탭의 막힘에서 As-is로 - Send 탭을 열고 다음 미배정 문단으로 */
+  function leaveNewForUnassigned() {
+    preview.openTab("send");
+    goNextUnassigned(pick.cursor);
   }
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
@@ -1115,7 +1172,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }),
     [view.paragraphs, pending, paragraphTodos, view.documents, documentProgress, tobeIndex, pickedTargetId, handleMenuAction, confirmedParagraphs],
   );
-  const tobeDecor = useMemo<TobeDecor>(() => ({ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: pointedTargetId }), [targetCounts, hover.fromKeys, links, pointedTargetId]);
+  // New 탭의 남은 것을 보는 동안은 그 커서를 짚는다(가리킨 추천과 같은 칠 - 고른 문단과 다르다)
+  const treePointedId = newTab.isListShown ? newTab.cursor : pointedTargetId;
+  const tobeDecor = useMemo<TobeDecor>(() => ({ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: treePointedId, coverage: view.coverage }), [targetCounts, hover.fromKeys, links, treePointedId, view.coverage]);
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     // 문단을 누르면 그 전에 고른 To-be 줄은 푼다(As-is도 문단을 누르면 줄 고름이 빈다)
@@ -1247,7 +1306,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     bundleId,
     revision: view.revision,
     outputLang: bundle?.output_lang ?? "en",
-    cards: pickedCards,
+    // New 탭의 정한 것을 보는 동안은 그 카드들이 글쇠 · 플라이아웃의 것이다
+    cards: isNewDecided ? newTab.added.map((item) => item.card) : pickedCards,
+    together: isNewDecided ? newTab.pickedCards : undefined,
     states: view.paragraphs,
     justifications: ownJustifications.data?.items ?? [],
     canWrite,
@@ -1263,6 +1324,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const from = headInfo === undefined ? "" : `${headInfo.paragraph.label} ${headInfo.paragraph.title}`.trim();
     if (card === null) return from;
     const to = card.target_kind === "deleted" ? t("assign.deleted") : card.target_paragraph_id === null ? "" : formatParagraphLabelWithDoc(card.target_paragraph_id, tobeIndex);
+    if (!hasAsisLines(card)) return to;
     return to === "" ? from : `${from} → ${to}`;
   }
 
@@ -1271,10 +1333,28 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
+    // New 탭의 남은 것에서 Space는 커서 칸의 체크다(시트의 Space보다 먼저 - bottom-sheet isSpaceTaken). 키보드로 간 단추 위라면 그 단추의 것
+    if (hit?.id === "sheet_result" && newTab.isListShown) {
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
+      if (control !== null && hasKeyboardFocus(control)) return;
+      event.preventDefault();
+      if (!event.repeat && canWrite && newTab.cursor !== null) newTab.toggle(newTab.cursor, false);
+      return;
+    }
     // Space · M · A는 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
     if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match" || hit.id === "sheet_paragraphs") return;
     // H는 keyup까지 보는 lib/use-hidden-view.ts의 것이다
     if (hit.id === "peek_hidden") return;
+    // New 탭이 보이는 동안 - ↑ · ↓는 남은 것의 커서, As-is를 보내는 글쇠는 듣지 않는다. X는 그 목록에서만
+    if (hit.id === "new_drop" && !newTab.isListShown) return;
+    if (isNewShown && isSendKeyOnNewTab(hit.id)) return;
+    if (isNewShown && (hit.id === "point_next" || hit.id === "point_prev")) {
+      if (!newTab.isListShown) return;
+      event.preventDefault();
+      const next = newTab.step(hit.id === "point_next" ? 1 : -1);
+      if (next !== null) revealFromNew(next);
+      return;
+    }
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
@@ -1295,9 +1375,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     event.preventDefault();
     if (isCardKey(hit.id)) {
       if (event.repeat) return;
-      // 카드는 Send 탭에 있다 - 다른 탭이거나 칸이 접혔으면 먼저 연다(플라이아웃이 붙을 단추가 그려지게)
-      preview.openTab("send");
-      unfoldRight();
+      // 카드는 Send 탭(과 New 탭의 정한 것)에 있다 - 다른 탭이거나 칸이 접혔으면 먼저 연다(플라이아웃이 붙을 단추가 그려지게)
+      if (!isNewDecided) {
+        preview.openTab("send");
+        unfoldRight();
+      }
       cardPanels.runKey(hit.id);
       return;
     }
@@ -1356,7 +1438,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         break;
       }
       case "assign":
+        // New 탭에서 Enter는 싣기다 - 목록이 없는 때(막힘 · 훑는 중 · 정한 것)에도 보이지 않는 As-is를 보내지 않는다
+        if (isNewShown) {
+          if (newTab.isListShown) markNew("added");
+          break;
+        }
         assign("set", true);
+        break;
+      case "new_drop":
+        markNew("no_row");
         break;
       case "pick_1":
       case "pick_2":
@@ -1391,7 +1481,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         clearSources();
         break;
       case "next_unassigned":
-        goNextUnassigned(pick.cursor);
+        if (isNewShown && newTab.scan.phase === "blocked") leaveNewForUnassigned();
+        else goNextUnassigned(pick.cursor);
         break;
       case "find_row": {
         // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다. 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다.
@@ -1419,6 +1510,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "tab_batch":
         preview.openTab("batch");
         unfoldRight();
+        break;
+      case "tab_new":
+        openNewTab();
         break;
       case "clear_find":
         search.setText("");
@@ -1614,6 +1708,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               focusParagraphId={tobeFocus}
               linkedAnchors={hover.anchors}
               tobe={tobeDecor}
+              isScanning={newTab.scan.isSweeping}
               onParagraphClick={handleTargetClick}
               onBlankClick={clearPicks}
               onLineClick={handleTobeLineClick}
@@ -1679,6 +1774,22 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 />
               ) : null
             }
+            newTab={
+              isNewMounted ? (
+                <NewTab
+                  state={newTab}
+                  undecided={nUndecided}
+                  coverage={view.coverage}
+                  tobe={tobe}
+                  tobeIndex={tobeIndex}
+                  canWrite={canWrite}
+                  cardActions={cardPanels.actions}
+                  onReveal={revealFromNew}
+                  onNextUnassigned={leaveNewForUnassigned}
+                />
+              ) : null
+            }
+            newActions={newTab.view === "decided" ? null : { count: newTab.isListShown ? newTab.targets.length : 0, onMark: markNew }}
             previewDock={preview.dock}
             previewModes={preview.isNarrow ? null : previewModes}
             previewTools={preview.dock === "side" ? null : previewTools}
@@ -1708,6 +1819,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 rows={view.rows}
                 cardActions={cardPanels.actions}
                 canWrite={canWrite}
+                onScanNext={canWrite && nUndecided === 0 && progress.paragraphs > 0 ? openNewTab : null}
                 onTobeFilter={setTobeFilter}
                 onPointCandidate={pressCandidate}
                 onSendCandidate={(candidate) => assign("set", true, candidate)}
@@ -1722,6 +1834,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         </PreviewFloat>
       )}
       <BottomSheet
+        isSpaceTaken={newTab.isListShown}
         bundleId={bundleId}
         revision={view.revision}
         paragraphRevision={view.revision}

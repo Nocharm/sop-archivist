@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
+import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isSendKeyOnNewTab, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
 import { MESSAGES } from "./i18n-messages";
 import { readManualSource } from "./manual-files";
 
@@ -27,8 +27,10 @@ describe("findAssignKey", () => {
     expect(press("Delete", "Delete")).toBe("deleted");
     expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
     expect(press("Escape", "Escape")).toBe("clear_find");
-    // N/A는 없앴다(사용자 결정 2026-12-10) — 맨 N은 아무것도 아니고 Shift+N이 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
-    expect(press("KeyN", "n")).toBeNull();
+    // N/A는 없앴다(사용자 결정 2026-12-10) — 맨 N은 New 탭(새로 더함 설계 2026-12-11), Shift+N이 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
+    expect(press("KeyN", "n")).toBe("tab_new");
+    expect(press("KeyN", "ㅜ")).toBe("tab_new");
+    expect(press("KeyX", "x")).toBe("new_drop");
     expect(press("KeyN", "N", { shiftKey: true })).toBe("new_paragraph");
     expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
@@ -113,6 +115,12 @@ describe("key labels", () => {
     const keys = [...ASSIGN_KEYS.map((entry) => entry.labelKey), ...HELP_ONLY.map((entry) => entry.labelKey)];
 
     expect(keys.filter((key) => !(key in MESSAGES.en) || !(key in MESSAGES.ko))).toEqual([]);
+  });
+});
+
+describe("keys on the New tab", () => {
+  it("does not hear the keys that send an As-is paragraph", () => {
+    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnNewTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
   });
 });
 

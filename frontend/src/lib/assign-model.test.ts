@@ -584,6 +584,7 @@ const MAPPINGS: Mappings = {
   progress: { paragraphs: 4, assigned: 2, split: 0, partial: 0, unassigned: 2 },
   axis_undecided_asis: 0,
   unnamed_icons: 0,
+  coverage: { documents: [{ document_id: 5, received: 1, total: 3 }], marks: [] },
 };
 
 describe("mapping view", () => {
@@ -617,7 +618,8 @@ describe("mapping view", () => {
     const view = buildMappingView(MAPPINGS);
 
     const next = applyMappingWrite(view, {
-      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2], unchanged: {},
+      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2], unchanged: {}, marks_removed: 0,
+      coverage: { documents: [{ document_id: 5, received: 2, total: 3 }], marks: [{ paragraph_id: 12, mark: "no_row" }] },
       documents: [{ id: 2, targets: [target(1, "document", "paragraph", 9)] }],
       paragraphs: [state(102, "assigned", [target(4, "paragraph", "paragraph", 4)]), state(101, "assigned", [target(2, "paragraph", "paragraph", 1)])],
     });
@@ -629,6 +631,8 @@ describe("mapping view", () => {
     expect(next.documents.get(2)?.[0].mapping_id).toBe(9);
     expect(countProgress(next.paragraphs.values())).toMatchObject({ assigned: 3, unassigned: 1 });
     expect(view.rows.size).toBe(3); // 앞 상태는 바꾸지 않는다
+    expect([view.coverage.documents.get(5), next.coverage.documents.get(5)]).toEqual([{ received: 1, total: 3 }, { received: 2, total: 3 }]);
+    expect([view.coverage.marks.get(12), next.coverage.marks.get(12)]).toEqual([undefined, "no_row"]);
     expect([view.revision, next.revision]).toEqual([7, 8]); // 추천을 다시 묻는 열쇠
   });
 });
@@ -681,28 +685,35 @@ describe("commands", () => {
 });
 
 describe("readStartView", () => {
-  const start = (paragraph: string | null, doc: string | null = null) => readStartView({ paragraph, doc }, DOCS, [WI, SOP]);
+  const start = (paragraph: string | null, doc: string | null = null, tobe: string | null = null) => readStartView({ paragraph, doc, tobe }, DOCS, [WI, SOP]);
 
   it("picks the paragraph named in ?paragraph= when this screen has it", () => {
-    expect(start("102")).toEqual({ pick: pickParagraph(102), scrollTo: { selector: '[data-testid="assign-para-102"]', block: "nearest" }, tobeDocumentId: null });
+    expect(start("102")).toEqual({ pick: pickParagraph(102), scrollTo: { selector: '[data-testid="assign-para-102"]', block: "nearest" }, tobeDocumentId: null, tobeParagraphId: null });
     expect(start("999").pick).toEqual(EMPTY_PICK);
     expect(start("1e2").pick).toEqual(EMPTY_PICK);
-    expect(start(null)).toEqual({ pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null });
+    expect(start(null)).toEqual({ pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null, tobeParagraphId: null });
   });
 
   it("opens an As-is document from ?doc= on its first paragraph, its head at the top of the left column", () => {
-    expect(start(null, "2")).toEqual({ pick: pickParagraph(201), scrollTo: { selector: '[data-testid="assign-doc-2"]', block: "start" }, tobeDocumentId: null });
+    expect(start(null, "2")).toEqual({ pick: pickParagraph(201), scrollTo: { selector: '[data-testid="assign-doc-2"]', block: "start" }, tobeDocumentId: null, tobeParagraphId: null });
     expect(start(null, "1").pick).toEqual(pickParagraph(101));
   });
 
   it("skips a hidden first paragraph when it opens a document", () => {
     const hiddenFirst = { ...DOCS[0], paragraphs: DOCS[0].paragraphs.map((paragraph) => (paragraph.id === 101 ? { ...paragraph, hidden: true } : paragraph)) };
 
-    expect(readStartView({ paragraph: null, doc: "1" }, [hiddenFirst], []).pick).toEqual(pickParagraph(102));
+    expect(readStartView({ paragraph: null, doc: "1", tobe: null }, [hiddenFirst], []).pick).toEqual(pickParagraph(102));
   });
 
   it("opens a To-be document from ?doc= in the right tree and picks nothing", () => {
-    expect(start(null, "51")).toEqual({ pick: EMPTY_PICK, scrollTo: { selector: '[data-testid="assign-doc-51"]', block: "start" }, tobeDocumentId: 51 });
+    expect(start(null, "51")).toEqual({ pick: EMPTY_PICK, scrollTo: { selector: '[data-testid="assign-doc-51"]', block: "start" }, tobeDocumentId: 51, tobeParagraphId: null });
+  });
+
+  it("opens the To-be paragraph of a row without As-is from ?tobe=, after the other two", () => {
+    expect(start(null, null, "11")).toEqual({ pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null, tobeParagraphId: 11 });
+    expect(start("102", null, "11")).toEqual(start("102"));
+    expect(start(null, null, "999")).toEqual(start(null)); // 이 화면에 없는 문단
+    expect(start(null, null, "102")).toEqual(start(null)); // As-is 문단
   });
 
   it("lets ?paragraph= win over ?doc= and ignores a document this screen does not have", () => {
@@ -711,7 +722,7 @@ describe("readStartView", () => {
     expect(start(null, "999")).toEqual(start(null));
     expect(start(null, "x2")).toEqual(start(null));
     // 문단이 없는 As-is 문서는 왼쪽 나무에 머리가 없다 - 고르지도 굴리지도 않는다
-    expect(readStartView({ paragraph: null, doc: "3" }, [...DOCS, { ...DOCS[1], id: 3, paragraphs: [], lines: [] }], [])).toEqual(start(null));
+    expect(readStartView({ paragraph: null, doc: "3", tobe: null }, [...DOCS, { ...DOCS[1], id: 3, paragraphs: [], lines: [] }], [])).toEqual(start(null));
   });
 });
 
@@ -940,7 +951,7 @@ describe("unchanged chip and counts", () => {
     const view = buildMappingView({ ...MAPPINGS, rows: [judged(1, { state: "changed", matched: 1, total: 2, override: null })] });
     const after: Unchanged = { state: "same", matched: 1, total: 1, override: null, no_justification: false };
 
-    const next = applyMappingWrite(view, { revision: 8, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: { "1": after, "99": null } });
+    const next = applyMappingWrite(view, { revision: 8, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: { "1": after, "99": null }, coverage: { documents: [], marks: [] }, marks_removed: 0 });
 
     expect(next.rows.get(1)?.unchanged).toEqual(after);
     expect(next.rowsBySource.get("paragraph:101")?.[0].unchanged).toEqual(after);

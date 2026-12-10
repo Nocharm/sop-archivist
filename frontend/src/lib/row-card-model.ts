@@ -66,9 +66,14 @@ export interface CardStateChip {
   byHuman: boolean;
 }
 
-/** 카드의 바뀌지 않음 칩 - 판정하지 않는 카드(Deleted)는 null */
+/** 견줄 As-is가 있는 카드인가 - New 탭에서 실은 카드(새로 더함)는 As-is 줄이 없다. Compare · 바뀜 칩 · AI 제안이 이것을 본다 */
+export function hasAsisLines(card: RowCard): boolean {
+  return card.line_ids.length > 0;
+}
+
+/** 카드의 바뀌지 않음 칩 - 판정하지 않는 카드(Deleted)와 As-is가 없는 카드는 null */
 export function describeCardState(card: RowCard): CardStateChip | null {
-  if (card.state === null) return null;
+  if (card.state === null || !hasAsisLines(card)) return null;
   return { tone: card.state, labelKey: card.state === "same" ? "assign.unchanged.same" : "assign.unchanged.changed", byHuman: card.override !== null };
 }
 
@@ -77,6 +82,22 @@ export function describeCardState(card: RowCard): CardStateChip | null {
 /** 카드의 칸을 고친다 - 칩은 그대로라 낙관 표시가 없다. 저장 한 번 = 되돌리기 한 번 */
 export function buildRowEditCommand(cardId: number, change: Omit<RowEditOp, "op" | "mapping_id">): AssignCommand {
   return { type: "save", ops: [{ op: "edit_row", mapping_id: cardId, ...change }], sources: [], pick: null };
+}
+
+const EDIT_OPS_MAX = 10; // 저장 하나의 op 상한(서버 MappingSaveIn) - 넘는 카드는 다음 저장으로
+
+/**
+ * 카드를 고친다 - 여럿을 골랐으면(together) 사유는 고른 카드 모두에, Change summary는 그 카드에만. 그 카드가 고른 것에 없으면 하나만 고친다.
+ * 카드마다 edit_row 하나라 많으면 저장을 나눈다(되돌리기도 그만큼)
+ */
+export function buildCardEditCommands(cardId: number, together: readonly number[], change: Omit<RowEditOp, "op" | "mapping_id">): AssignCommand[] {
+  const { justification_extra, justification_base } = change;
+  if (justification_extra === undefined || !together.includes(cardId)) return [buildRowEditCommand(cardId, change)];
+  const shared = { justification_extra, ...(justification_base === undefined ? {} : { justification_base }) };
+  const ops: RowEditOp[] = together.map((id) => ({ op: "edit_row", mapping_id: id, ...(id === cardId ? change : shared) }));
+  const commands: AssignCommand[] = [];
+  for (let at = 0; at < ops.length; at += EDIT_OPS_MAX) commands.push({ type: "save", ops: ops.slice(at, at + EDIT_OPS_MAX), sources: [], pick: null });
+  return commands;
 }
 
 export function buildRemoveCommand(mappingIds: readonly number[]): AssignCommand {

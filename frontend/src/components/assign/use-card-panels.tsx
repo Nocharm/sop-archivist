@@ -16,10 +16,12 @@ import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import type { AssignCommand } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import {
+  buildCardEditCommands,
   buildPickChange,
   buildRemoveCommand,
   buildRowEditCommand,
   getFlyAnchor,
+  hasAsisLines,
   listBundleSummaries,
   pickActiveCard,
   readTextLang,
@@ -46,6 +48,8 @@ interface CardPanelsInput {
   outputLang: TextLang;
   /** 고른 줄이 든 카드 */
   cards: readonly RowCard[];
+  /** 함께 고른 카드(New 탭의 정한 것) - 사유는 이 카드 모두에 들어간다 */
+  together?: readonly number[];
   states: ReadonlyMap<number, ParagraphState>;
   justifications: readonly BundleJustification[];
   canWrite: boolean;
@@ -100,8 +104,9 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   const lang = langChoice ?? readTextLang(bundleId, input.outputLang);
   const sources = { lists: lists.data, justifications: input.justifications, summaries };
 
-  // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다
-  const aiCard = editing !== null ? editing.card : panel !== null && panel.kind !== "compare" ? panelCard : null;
+  // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다 - As-is가 없는 카드(새로 더함)는 견줄 글이 없어 읽지 않는다
+  const openCard = editing !== null ? editing.card : panel !== null && panel.kind !== "compare" ? panelCard : null;
+  const aiCard = openCard !== null && hasAsisLines(openCard) ? openCard : null;
   const summaryAi = useSummaryAi(bundleId, aiCard?.state === "changed" ? aiCard.id : null, revision);
 
   function startAi(cardId: number, force: boolean) {
@@ -116,11 +121,15 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
 
   /** 카드에 쓴다 - 있던 글을 갈아 끼웠으면 되돌릴 길을 알린다 */
   function commit(card: RowCard, change: Omit<RowEditOp, "op" | "mapping_id">): AssignCommand {
-    const command = buildRowEditCommand(card.id, change);
-    input.onCommand(command);
-    const isReplaced = (change.change_summary !== undefined && card.change_summary !== null) || (change.justification_extra !== undefined && card.justification !== "");
+    const together = input.together ?? [];
+    const commands = buildCardEditCommands(card.id, together, change);
+    for (const command of commands) input.onCommand(command);
+    const isShared = together.includes(card.id);
+    const isReplaced =
+      (change.change_summary !== undefined && card.change_summary !== null) ||
+      (change.justification_extra !== undefined && cards.some((item) => (item.id === card.id || (isShared && together.includes(item.id))) && item.justification !== ""));
     if (isReplaced) showToast(t("assign.card.replaced", { key: formatAssignKey("undo") }), "info");
-    return command;
+    return commands[0];
   }
 
   function edit(ref: CardRef, field: PickField, drafts: EditStart["drafts"] = {}) {
@@ -152,7 +161,8 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
       return;
     }
     if (id === "compare") {
-      if (activeCard.state === null) showToast(t("assign.card.noCompare"), "info");
+      if (!hasAsisLines(activeCard)) showToast(t("assign.card.noAsis"), "info");
+      else if (activeCard.state === null) showToast(t("assign.card.noCompare"), "info");
       else togglePanel(activeCard.id, "compare");
       return;
     }
@@ -160,6 +170,10 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     const isSummary = id === "ai_summary" || id === "pick_summary" || id === "edit_summary";
     if (isSummary && activeCard.state !== "changed") {
       showToast(t("assign.card.sameNoSummary"), "info");
+      return;
+    }
+    if (id === "ai_summary" && !hasAsisLines(activeCard)) {
+      showToast(t("assign.card.noAsis"), "info");
       return;
     }
     const field: PickField = isSummary ? "change_summary" : "justification";

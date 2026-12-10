@@ -1,16 +1,18 @@
-// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Mark Deleted · Unassign).
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06) · New(N, 2026-12-11), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Mark Deleted · Unassign).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
 // 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본, Batch의 체크가 탭을 오가도 남는다. Preview · Batch는 처음 열 때 붙인다(null이 아닐 때).
 // 탭 줄 끝 도구 ⧉ · ▥(components/assign/preview-tools.tsx, D21): Preview가 떠 있으면 탭 아이콘에 ⧉ 표시, 옆 칸이면 Preview 탭이 빠진다(그때 preview는 null - 원본은 한 자리에만 붙는다).
+// New 탭에서는 판단 단추 자리가 [Excel에 싣기] · [빼기]로 바뀐다(정한 것 갈래에는 단추가 없다) - As-is를 보내는 단추가 그 탭의 Enter와 어긋나지 않게. 접으면 New 탭은 보이지 않으니 레일은 그대로 판단 단추다.
 "use client";
 
-import { Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, Send, Trash2, Unlink, type LucideIcon } from "lucide-react";
+import { CircleOff, Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, Send, SquarePlus, Trash2, Unlink, type LucideIcon } from "lucide-react";
 import { Activity, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import { setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { useI18n } from "@/lib/i18n";
+import type { ToBeOnlyMark } from "@/lib/api-assign";
 import type { PreviewDock, RightTab } from "@/lib/preview-model";
 import { BUTTON_ICON } from "@/lib/ui-classes";
 
@@ -21,6 +23,13 @@ const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: 
   { id: "send", icon: Send, labelKey: "assign.tab.send", keyId: "tab_send" },
   { id: "preview", icon: FileText, labelKey: "assign.tab.preview", keyId: "tab_preview" },
   { id: "batch", icon: CopyCheck, labelKey: "assign.tab.batch", keyId: "tab_batch" },
+  { id: "new", icon: SquarePlus, labelKey: "assign.tab.new", keyId: "tab_new" },
+];
+
+/** New 탭의 바닥 단추 - 싣기는 Enter, 빼기는 X */
+const NEW_ACTIONS: readonly { id: ToBeOnlyMark; icon: LucideIcon; labelKey: string; keyId: AssignKeyId; testId: string }[] = [
+  { id: "added", icon: SquarePlus, labelKey: "assign.new.put", keyId: "assign", testId: "put" },
+  { id: "no_row", icon: CircleOff, labelKey: "assign.new.drop", keyId: "new_drop", testId: "drop" },
 ];
 
 // 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Unassign은 U(사용자 요청 2026-12-10), 풀 것이 없으면 꺼진다.
@@ -52,6 +61,10 @@ interface RightColumnProps {
   preview: ReactNode | null;
   /** Batch 탭의 몸 - 한 번도 열지 않았으면 null */
   batch: ReactNode | null;
+  /** New 탭의 몸 - 한 번도 열지 않았으면 null */
+  newTab: ReactNode | null;
+  /** New 탭의 싣기 · 빼기 - 보낼 칸 수(0이면 꺼진다), null이면 단추를 세우지 않는다(정한 것 갈래) */
+  newActions: { count: number; onMark: (mark: ToBeOnlyMark) => void } | null;
   /** 탭 몸과 판단 단추 사이(도움말) */
   help?: ReactNode;
   /** Preview가 서는 자리 - float면 탭 아이콘에 ⧉, side면 Preview 탭이 빠진다 */
@@ -72,6 +85,8 @@ export function RightColumn(props: RightColumnProps) {
   const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다
   const tabs = props.previewDock === "side" ? TABS.filter((entry) => entry.id !== "preview") : TABS;
+  const isNew = tab === "new";
+  const { newActions } = props;
   const isFloating = props.previewDock === "float";
   const tabLabel = (id: RightTab, labelKey: string) => (id === "preview" && isFloating ? `${t(labelKey)} · ${t("assign.preview.floating")}` : t(labelKey));
 
@@ -151,9 +166,23 @@ export function RightColumn(props: RightColumnProps) {
           {props.preview !== null && <Activity mode={tab === "preview" && !isFolded ? "visible" : "hidden"}>{props.preview}</Activity>}
           {/* 접은 동안에도 숨긴다 - 숨긴 판은 목록을 받지 않는다 */}
           {props.batch !== null && <Activity mode={tab === "batch" && !isFolded ? "visible" : "hidden"}>{props.batch}</Activity>}
+          {/* 접은 동안에도 숨긴다 - 보이지 않는 판은 훑지 않는다 */}
+          {props.newTab !== null && <Activity mode={isNew && !isFolded ? "visible" : "hidden"}>{props.newTab}</Activity>}
         </div>
         {props.help}
-        {canWrite && (
+        {canWrite && isNew && newActions !== null && (
+          <div className="asg-act" data-testid="assign-new-actions">
+            {NEW_ACTIONS.map(({ id, icon: Icon, labelKey, keyId, testId }) => (
+              <button key={id} type="button" className={id === "added" ? "btn pri" : "btn"} disabled={newActions.count === 0} data-testid={`assign-new-${testId}`} onClick={() => newActions.onMark(id)}>
+                <Icon size={15} strokeWidth={1.5} aria-hidden />
+                {t(labelKey)}
+                {id === "added" && newActions.count > 0 && <span className="tabular-nums">{newActions.count}</span>}
+                <kbd>{formatAssignKey(keyId)}</kbd>
+              </button>
+            ))}
+          </div>
+        )}
+        {canWrite && !isNew && (
           <div className="asg-act" data-testid="assign-actions">
             {DECISIONS.slice(0, 2).map(({ id, icon: Icon, labelKey, keyId }) => (
               <button key={id} type="button" className={id === "assign" ? "btn pri" : "btn"} disabled={disabled[id]} data-testid={`assign-do-${id}`} onClick={handlers[id]}>

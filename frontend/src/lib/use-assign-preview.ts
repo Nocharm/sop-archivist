@@ -71,8 +71,8 @@ function measureFloatStart(view: { w: number; h: number }): FloatRect {
   return placeFloatStart(board ?? { left: 0, top: 0, width: 0, height: 0 }, panel?.left ?? 0, view);
 }
 
-export function useAssignPreview(): AssignPreview {
-  const [rawTab, setRawTab] = useState<RightTab>("send");
+export function useAssignPreview(startTab: RightTab = "send"): AssignPreview {
+  const [rawTab, setRawTab] = useState<RightTab>(startTab);
   // Preview 탭을 열기 전의 탭 - O를 다시 누르면 돌아간다(사용자 요청 2026-12-07)
   const [backTab, setBackTab] = useState<RightTab>("send");
   const [mode, setMode] = useState<PreviewMode>("split");

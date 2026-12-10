@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -43,6 +43,9 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "preview_mode", key: "o", shift: true, labelKey: "assign.key.previewMode" },
   // B - Batch 탭(사용자 결정 2026-12-06). 비어 있던 글자에서 탭 이름의 첫 글자를 골랐다
   { id: "tab_batch", key: "b", shift: false, labelKey: "assign.key.tabBatch" },
+  // N - New 탭(To-be에만 있는 내용, 2026-12-11), Shift+N은 그대로 새 문단. X - 그 탭의 빼기(다른 탭에서는 아무 일도 하지 않는다)
+  { id: "tab_new", key: "n", shift: false, labelKey: "assign.key.tabNew" },
+  { id: "new_drop", key: "x", shift: false, labelKey: "assign.key.newDrop" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
   // 바닥 시트(D23) - 누르고 있기 · 탁 · 탭 바꾸기는 시트의 훅(lib/use-bottom-sheet.ts)이 keyup까지 받아 정한다. 줄 펼치기였던 Space는 → · ←가 맡는다
   { id: "sheet_result", key: " ", shift: false, labelKey: "assign.key.sheetResult" },
@@ -106,7 +109,7 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_paragraph", "hide_toggle", "name", "clear"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_drop", "new_paragraph", "hide_toggle", "name", "clear"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);
@@ -117,6 +120,13 @@ const AI_WAIT_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2",
 
 export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
   return AI_WAIT_HELD_KEYS.has(id);
+}
+
+/** New 탭이 보이는 동안 듣지 않는 글쇠 - As-is를 보내는 것들. Enter는 싣기로, ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
+const NEW_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+
+export function isSendKeyOnNewTab(id: AssignKeyId): boolean {
+  return NEW_TAB_HELD_KEYS.has(id);
 }
 
 /** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */

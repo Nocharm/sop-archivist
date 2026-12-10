@@ -2,7 +2,7 @@
 // Covered: the seeded bundle's demo mappings and the bottom sheet (Space tap / hold, M → Match, A → As-is paragraphs tab, Esc), tree rows (indent, fold, 2L / 1L, a pick opens its lines, → keeps them),
 // the original view (Preview paints the picked paragraph, 1100px, split / float / side column, figure and table jumps, To-be pane), the one find bar (filter, gap rows, hit lines, Similar, empty state, F),
 // the Hidden lines button and a held H, sending (Enter, undo, 1:n, a note, D, a line of its own, a whole document inherited, filters), section suggestions (1 sends, Prev after the paragraph before),
-// link lines and the Enter line, Batch (exact text and the justification view), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
+// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
 // the hover links hv1~hv8, the Number jumps chip (a ⚠ is a tooltip only), and the shared paragraph tools:
 // both columns' line menus carry the same paragraph items, New paragraph here, Attach to paragraph above asking before it deletes a paragraph (cancel keeps everything, Ctrl+Z brings it back), Hide line and a held H.
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
@@ -1903,6 +1903,97 @@ export async function run() {
         check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId));
         await item.waitFor({ timeout: T });
         check("the group is a candidate again", (await item.count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // New 탭(새로 더함, 사용자 결정 2026-12-11) - As-is를 다 정한 뒤 To-be에만 있는 내용을 훑어 싣고 빼고, Export에 "-" 행으로 선다. 움직임 줄이기에서는 띠 없이 같은 목록
+  await runStep('assign: the New tab scans once every As-is is decided, adds and drops rows, and Export shows them with "-"', {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, order, nodes }) => {
+        const save = async (ops) => {
+          const { revision } = await readMappings(page, bundleId);
+          const response = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision, ops } });
+          check("the As-is paragraphs are decided", response.status() === 200, String(response.status()));
+        };
+        const scans = [];
+        page.on("response", (response) => { if (response.url().endsWith("/to-be-only")) scans.push(response.status()); });
+        const items = page.locator('[data-testid^="assign-new-item-"]');
+        const readCount = async (view) => Number((await page.locator(`[data-testid="assign-new-view-${view}"] b`).getAttribute("data-count")) ?? Number.NaN);
+        const waitCount = (view, n) => page.locator(`[data-testid="assign-new-view-${view}"] b[data-count="${n}"]`).waitFor({ timeout: T });
+
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-blocked");
+        check("with As-is left the tab asks for them first and scans nothing", scans.length === 0 && (await getText(page, "assign-new-blocked")).includes(String(order.length)), await getText(page, "assign-new-blocked"));
+
+        // 7.3은 WI 2.1로, 나머지는 Deleted로
+        const rest = order.filter((id) => id !== groups["7.3"].id);
+        await save([{ op: "set", sources: [{ kind: "paragraph", id: groups["7.3"].id }], targets: [{ kind: "paragraph", id: nodes["ch2/2.1"] }] }, { op: "set", sources: rest.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }]);
+        await page.reload();
+        await wait(page, "assign-scan-next-go");
+        await page.locator('[data-testid="assign-scan-next-go"]').click();
+        await wait(page, "assign-new-scanning");
+        check("the To-be Tree is scanned together with the list", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 1);
+        await wait(page, "assign-new-list");
+        const server = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const nAll = server.remaining.length;
+        check("the list shows what the server found", nAll > 3 && (await readCount("remaining")) === nAll && scans.length === 1, `${nAll} · ${await readCount("remaining")} · ${scans.length}`);
+
+        // Space = 체크(바닥 시트는 열리지 않는다), 둘을 싣고 다음 하나를 뺀다
+        const [first, second, third] = server.remaining.map((item) => item.paragraph_id);
+        await page.keyboard.press("Space");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Space");
+        check("Space checks rows and leaves the bottom sheet shut", (await page.locator('[data-testid^="assign-new-check-"][aria-checked="true"]').count()) === 2 && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
+        await takeShot("assign-new.png");
+        await page.keyboard.press("Enter");
+        await waitCount("remaining", nAll - 2);
+        await page.locator(`[data-testid="assign-para-${first}-mark"][data-mark="added"]`).waitFor({ timeout: T });
+        check("the cursor stands on the next row", (await page.locator(`[data-testid="assign-new-item-${third}"][data-cursor]`).count()) === 1);
+        await page.keyboard.press("x");
+        await waitCount("remaining", nAll - 3);
+        await waitCount("decided", 3);
+        check("the rows left the list", (await page.locator(`[data-testid="assign-new-item-${first}"], [data-testid="assign-new-item-${second}"], [data-testid="assign-new-item-${third}"]`).count()) === 0 && (await items.count()) > 0);
+
+        // 정한 것 - To-be 글이 저절로 들어가 있고, 고른 카드 둘이 사유 하나를 함께 받는다
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-dropped-${third}"]`).waitFor({ timeout: T });
+        const decided = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const cards = decided.added.map((item) => item.card);
+        check("each added row starts with the To-be text as its Change summary", cards.length === 2 && cards.every((card) => card.change_summary.text.trim() !== ""), JSON.stringify(cards.map((card) => card.change_summary.text)));
+        for (const card of cards) await page.locator(`[data-testid="assign-target-${card.id}-pick"]`).click();
+        await page.keyboard.press("Shift+E");
+        await page.locator('[data-testid="assign-edit-justification"]').fill("SYNTHETIC: new requirement.");
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
+        await page.waitForFunction((n) => [...document.querySelectorAll('[data-testid="assign-new-decided"] .asg-tcard')].filter((card) => card.textContent.includes("SYNTHETIC: new requirement.")).length === n, 2, { timeout: T });
+        await takeShot("assign-new-decided.png");
+
+        // Export - As-is 네 칸이 "-"이고, 번호를 누르면 그 To-be 문단으로 간다
+        const sheet = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`))).sheets[0];
+        const at = sheet.rows.findIndex((row) => row.meta?.tobe_paragraph_id === first);
+        const added = sheet.rows.filter((row) => row.meta !== null && rowParagraphId(row) === null);
+        check('Export carries the two added rows with "-" in the As-is cells', added.length === 2 && added.every((row) => row.cells.slice(0, 4).every((cell) => cell === "-") && row.cells[7] !== "" && row.cells[8].includes("SYNTHETIC: new requirement.")), JSON.stringify(added.map((row) => row.cells)));
+        await page.goto(`${BASE}/bundles/${bundleId}/export`);
+        await page.locator(`[data-testid="export-restructuring-row-${at}-open"]`).click();
+        await wait(page, "assign-board");
+        await page.locator(`[data-testid="assign-para-${first}"][data-picked]`).waitFor({ timeout: T });
+        check("the row opens its To-be paragraph in Assign", new URL(page.url()).searchParams.get("tobe") === String(first), page.url());
+
+        // 빼기 되돌리기 · Ctrl+Z - 새로 연 화면의 되돌리기는 그 화면이 저장한 것부터다
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        check("with reduced motion the list stands without a band", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 0 && (await readCount("remaining")) === nAll - 3);
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-restore-${third}"]`).click();
+        await waitCount("remaining", nAll - 2);
+        await page.keyboard.press("Control+z");
+        await waitCount("remaining", nAll - 3);
+        check("Ctrl+Z leaves the row out again", (await page.locator(`[data-testid="assign-new-dropped-${third}"]`).count()) === 1);
       },
       { asisFiles: RECOMMEND_FILES },
     );

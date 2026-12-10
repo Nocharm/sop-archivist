@@ -12,7 +12,7 @@ import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import { Modal } from "@/components/modal";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import { buildDialogChange, findBlank, getFlyAnchor, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
+import { buildDialogChange, findBlank, getFlyAnchor, hasAsisLines, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 거절된 저장의 글이면 그 칸에 미리 넣는다 */
 export interface EditStart {
@@ -49,7 +49,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const areas = useRef<Partial<Record<PickField, HTMLTextAreaElement | null>>>({});
   const hasSummary = card !== null && card.state === "changed";
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
-  const hasCompare = card !== null && card.state !== null;
+  const hasCompare = card !== null && card.state !== null && hasAsisLines(card);
 
   function setDraft(field: PickField, draft: TextDraft) {
     setDrafts((prev) => ({ ...prev, [field]: draft }));

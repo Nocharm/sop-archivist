@@ -166,6 +166,15 @@ export interface MappingProgress {
   unassigned: number;
 }
 
+/** To-be에만 있는 문단을 어떻게 정했나 - added = Excel에 싣는다, no_row = 싣지 않는다(화면 말은 "뺌") */
+export type ToBeOnlyMark = "added" | "no_row";
+
+/** To-be 쪽의 채움 - 문서 머리 "받음 m / n"과 문단 꼬리표(새 줄은 세지 않는다 - New 탭이 훑을 때만 본다) */
+export interface Coverage {
+  documents: { document_id: number; received: number; total: number }[];
+  marks: { paragraph_id: number; mark: ToBeOnlyMark }[];
+}
+
 export interface Mappings {
   revision: number;
   rows: MappingRow[];
@@ -177,6 +186,7 @@ export interface Mappings {
   axis_undecided_asis: number;
   /** 이름 없는 아이콘 종류 수(N6-R5) - 위쪽 알림. 판은 열 때 따로 읽는다 */
   unnamed_icons: number;
+  coverage: Coverage;
 }
 
 export interface MappingWrite {
@@ -190,6 +200,10 @@ export interface MappingWrite {
   paragraphs: ParagraphState[];
   /** 그 쓰기가 닿은 문서 · 문단의 행마다 다시 계산한 바뀌지 않음(열쇠는 매핑 id) - 바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다 */
   unchanged: Record<string, Unchanged | null>;
+  /** 쓴 뒤의 To-be 쪽 전체 */
+  coverage: Coverage;
+  /** 이 저장이 As-is를 보내며 지운 "새로 더함" 문단 수 - 0이 아니면 알린다 */
+  marks_removed: number;
 }
 
 export type MappingOp =
@@ -198,6 +212,8 @@ export type MappingOp =
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }
+  /** To-be에만 있는 문단을 싣기 · 빼기 - 저장 하나에 혼자(lib/tobe-only-model.ts buildMarkCommands) */
+  | { op: "mark"; mark: ToBeOnlyMark; paragraph_ids: number[] }
   | RowEditOp;
 
 /** 넣을 Change summary - compare는 글을 보내지 않는다(서버가 채운다). 빈 글이면 지운다 */
