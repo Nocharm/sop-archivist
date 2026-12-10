@@ -873,18 +873,22 @@ def test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings(tmp_path: pathlib.Pa
 
 
 _INSERT_AI_JOB = text(
-    "INSERT INTO ai_jobs (bundle_id, kind, status, group_ids, payload, attempts, error, requested_by, request_id, priority,"
+    "INSERT INTO ai_jobs (bundle_id, kind, status, paragraph_ids, payload, attempts, error, requested_by, request_id, priority,"
     " created_at) VALUES (1, :kind, :status, '[1]', '{}', 0, '', 'test', 'r1', 1, '2026-12-04 09:00:00')"
 )
 _INSERT_AI_SUGGESTION = text(
-    "INSERT INTO ai_suggestions (bundle_id, group_id, job_id, ranking, input_hash, created_at)"
-    " VALUES (1, :group_id, :job_id, '[]', 'h', '2026-12-04 09:00:00')"
+    "INSERT INTO ai_suggestions (bundle_id, paragraph_id, job_id, ranking, input_hash, created_at)"
+    " VALUES (1, :paragraph_id, :job_id, '[]', 'h', '2026-12-04 09:00:00')"
 )
 _INSERT_EXAMPLE = text(
-    "INSERT INTO mapping_examples (source, bundle_id, group_id, lang, asis_text, target_kind, tobe_kind, tobe_label,"
+    "INSERT INTO mapping_examples (source, bundle_id, paragraph_id, lang, asis_text, target_kind, tobe_kind, tobe_label,"
     " tobe_title, tobe_head, created_at) VALUES (:source, 1, 1, :lang, 'x', :target, :tobe_kind, '', '', '',"
     " '2026-12-04 09:00:00')"
 )
+# 0015의 꼴(묶음 열쇠) — 0016이 비우기 전 DB에 행을 넣는 시험이 쓴다
+_INSERT_AI_JOB_0015 = text(str(_INSERT_AI_JOB).replace("paragraph_ids", "group_ids"))
+_INSERT_AI_SUGGESTION_0015 = text(str(_INSERT_AI_SUGGESTION).replace("paragraph_id", "group_id"))
+_INSERT_EXAMPLE_0015 = text(str(_INSERT_EXAMPLE).replace("paragraph_id", "group_id"))
 
 
 def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
@@ -897,10 +901,12 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         with engine.begin() as conn:
             conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
             conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
-            for key in ("7.1", "7.2"):
-                conn.execute(text("INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, :key, 0, 1)"), {"key": key})
+            for order, label in enumerate(("7.1", "7.2")):
+                conn.execute(text(
+                    "INSERT INTO doc_paragraphs (document_id, order_index, level, label, label_kind) VALUES (1, :order, 2, :label, 'clause')"
+                ), {"order": order, "label": label})
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
-            conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
+            conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": 1})
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "WI"})
             conn.execute(_INSERT_EXAMPLE, {"source": "seed", "lang": "ko", "target": "deleted", "tobe_kind": None})
             assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
@@ -909,8 +915,8 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         for statement, bad in (
             (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
             (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
-            (_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": None}),  # 묶음 하나에 한 행
-            (_INSERT_AI_SUGGESTION, {"group_id": 99, "job_id": None}),  # 없는 번호 묶음
+            (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 하나에 한 행
+            (_INSERT_AI_SUGGESTION, {"paragraph_id": 99, "job_id": None}),  # 없는 문단
             (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "jp", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "line", "tobe_kind": "WI"}),
@@ -921,7 +927,7 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM ai_jobs"))
             assert conn.execute(text("SELECT job_id FROM ai_suggestions")).scalar() is None
-            conn.execute(text("DELETE FROM asis_groups WHERE id = 1"))
+            conn.execute(text("DELETE FROM doc_paragraphs WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM ai_suggestions")).scalar() == 0
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "done"})
             conn.execute(text("DELETE FROM bundles WHERE id = 1"))
@@ -1118,9 +1124,9 @@ def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -
             conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1/1.1", "level": "step"})
             conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
             conn.execute(_INSERT_NODE_MAPPING)
-            conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "done"})
-            conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
-            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "node", "tobe_kind": "WI"})  # 0015의 꼴
+            conn.execute(_INSERT_AI_JOB_0015, {"kind": "section_rank", "status": "done"})
+            conn.execute(_INSERT_AI_SUGGESTION_0015, {"group_id": 1, "job_id": 1})
+            conn.execute(_INSERT_EXAMPLE_0015, {"source": "bundle", "lang": "ko", "target": "node", "tobe_kind": "WI"})  # 0015의 꼴
             conn.execute(text(
                 "INSERT INTO justification_phrases (text, lang, use_count, last_used_at, created_by, active)"
                 " VALUES ('SYNTHETIC reason', 'ko', 1, '2026-12-04 09:00:00', 'test', 1)"

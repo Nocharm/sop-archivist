@@ -25,8 +25,8 @@ export interface RecentAiRequest {
   bundles: number;
   /** 작업 수 */
   total: number;
-  /** 대상 번호 묶음 수 */
-  groups: number;
+  /** 대상 As-is 문단 수 */
+  paragraphs: number;
   jobs: AiJobCounts;
   error_counts: Record<string, number>;
   /** 모두 미리 돌리기(사람이 고른 묶음이 들지 않음) */

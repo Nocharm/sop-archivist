@@ -66,11 +66,11 @@ const TASK_REPLIES = {
     rankRequests.push(data);
     if (rankRequests.length > KEPT_REQUESTS) rankRequests.shift();
     return {
-      items: (data.groups ?? []).map((group) => {
-        const ids = (group.candidates ?? []).map((candidate) => candidate.id);
-        if (RANK_MODE === "unknown") return { group_id: group.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
-        if (RANK_MODE === "deleted") return { group_id: group.id, ranking: [], deleted_likely: true };
-        return { group_id: group.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
+      items: (data.paragraphs ?? []).map((paragraph) => {
+        const ids = (paragraph.candidates ?? []).map((candidate) => candidate.id);
+        if (RANK_MODE === "unknown") return { paragraph_id: paragraph.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
+        if (RANK_MODE === "deleted") return { paragraph_id: paragraph.id, ranking: [], deleted_likely: true };
+        return { paragraph_id: paragraph.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
       }),
     };
   },

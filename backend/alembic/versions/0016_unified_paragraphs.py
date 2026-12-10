@@ -3,7 +3,8 @@ the parser's ParsedLine incl. the head-reading side columns), doc_paragraphs (a 
 label_kind), line_tables (how each table is read, WI frame tables marked) and structure_edits (one row per paragraph edit, the undo
 material — sqlite_autoincrement so a deleted id is never handed out twice). mappings now point at paragraphs: source kinds document ·
 paragraph · line, target kinds paragraph · deleted · na with target_paragraph_id (FK doc_paragraphs, CASCADE) instead of
-target_node_id; mapping_examples.target_kind follows.
+target_node_id; mapping_examples.target_kind follows. The AI rank (ai_suggestions.paragraph_id, ai_jobs.paragraph_ids) and the examples
+(mapping_examples.paragraph_id) key As-is paragraphs instead of groups.
 
 **Deletes existing rows** (user decision 2026-12-10 "DB 초기화 가능" — production deploy asks again and checks the backup first,
 docs/deploy/backup.md): every document and everything under it (file · extraction · blocks · tables · pictures · As-is lines · groups ·
@@ -97,6 +98,42 @@ def _create_mappings(target_column: str, target_table: str, target_kind: str, wi
         batch_op.create_index(
             without_index, ['bundle_id', 'source_kind', 'source_id'], unique=True, sqlite_where=where, postgresql_where=where
         )
+
+
+def _create_ai_suggestions(column: str, table: str) -> None:
+    """ai_suggestions keyed by an As-is paragraph (0016) or group (0010, for downgrade). Empty at this point (the upgrade cleared it), so it is
+    dropped and recreated instead of rebuilt — the FK, its name and the unique key all follow the key column."""
+    op.create_table('ai_suggestions',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('bundle_id', sa.Integer(), nullable=False),
+    sa.Column(column, sa.Integer(), nullable=False),
+    sa.Column('job_id', sa.Integer(), nullable=True),
+    sa.Column('ranking', sa.JSON(), nullable=False),
+    sa.Column('deleted_likely', sa.Boolean(), server_default=sa.false(), nullable=False),
+    sa.Column('input_hash', sa.String(length=64), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_ai_suggestions_bundle_id_bundles'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint([column], [f'{table}.id'], name=op.f(f'fk_ai_suggestions_{column}_{table}'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['job_id'], ['ai_jobs.id'], name=op.f('fk_ai_suggestions_job_id_ai_jobs'), ondelete='SET NULL'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_ai_suggestions')),
+    sa.UniqueConstraint(column, name=op.f(f'uq_ai_suggestions_{column}'))
+    )
+    with op.batch_alter_table('ai_suggestions', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_ai_suggestions_bundle_id'), ['bundle_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_ai_suggestions_job_id'), ['job_id'], unique=False)
+
+
+def _rename_group_columns(old: str, new: str) -> None:
+    """ai_jobs.<old>_ids -> <new>_ids and mapping_examples.<old>_id -> <new>_id (group <-> paragraph: the AI rank and the examples key As-is
+    paragraphs now). Both tables are empty at this point, so a rename is enough — the index follows the column name by hand."""
+    with op.batch_alter_table('ai_jobs', schema=None) as batch_op:
+        batch_op.alter_column(f'{old}_ids', new_column_name=f'{new}_ids', existing_type=sa.JSON(), existing_nullable=False)
+    with op.batch_alter_table('mapping_examples', schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f(f'ix_mapping_examples_{old}_id'))
+    with op.batch_alter_table('mapping_examples', schema=None) as batch_op:
+        batch_op.alter_column(f'{old}_id', new_column_name=f'{new}_id', existing_type=sa.Integer(), existing_nullable=False)
+    with op.batch_alter_table('mapping_examples', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f(f'ix_mapping_examples_{new}_id'), [f'{new}_id'], unique=False)
 
 
 def _set_example_target_kinds(kinds: str) -> None:
@@ -211,11 +248,18 @@ def upgrade() -> None:
     op.drop_table('mappings')
     _create_mappings('target_paragraph_id', 'doc_paragraphs', 'paragraph', 'uq_mappings_source_without_paragraph')
     _set_example_target_kinds("'paragraph', 'deleted', 'na'")
+    # the AI rank and the examples key As-is paragraphs instead of groups
+    op.drop_table('ai_suggestions')
+    _create_ai_suggestions('paragraph_id', 'doc_paragraphs')
+    _rename_group_columns('group', 'paragraph')
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Schema only — the rows the upgrade deleted are gone (restore docs/deploy/backup.md's dump to get them back)
+    _rename_group_columns('paragraph', 'group')
+    op.drop_table('ai_suggestions')
+    _create_ai_suggestions('group_id', 'asis_groups')
     _set_example_target_kinds("'node', 'deleted', 'na'")
     op.drop_table('mappings')
     _create_mappings('target_node_id', 'tobe_nodes', 'node', 'uq_mappings_source_without_node')

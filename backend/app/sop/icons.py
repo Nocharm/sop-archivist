@@ -21,15 +21,16 @@ from app.routers.admin import KstDatetime
 from app.sop.constants import (
     ICON_ORIGIN_ADMIN,
     ICON_ORIGIN_TEMPLATE,
-    ASIS_SIDE,
     ICON_ACTIVE,
     ICON_CANDIDATE,
     ICON_DISMISSED,
     ICON_SAMPLE_MAX_BYTES,
+    OUTSIDE_FLOW_PARTS,
     TOBE_SIDE,
 )
 from app.sop.documents import IMAGE_FALLBACK_TYPE, SAFE_IMAGE_TYPES, load_image_file
 from app.sop.errors import check_revision, raise_rule
+from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.events import record_event
 from app.sop.icon_dictionary import (
     FIGURE_KIND,
@@ -42,19 +43,15 @@ from app.sop.icon_dictionary import (
 from app.sop.icon_rules import NAME_SUGGESTION, resolve_icon_name
 from app.sop.membership import lock_bundle
 from app.sop.models import (
-    AsisGroup,
-    AsisLine,
     Bundle,
     BundleIconName,
     DocImage,
+    DocLine,
+    DocParagraph,
     Document,
     IconKind,
-    TobeLine,
-    TobeNode,
 )
 from app.sop.segment import NEUTRAL
-from app.sop.tobe_live import select_live_nodes
-from app.sop.tobe_tree import format_node_label
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +86,8 @@ class _Kind:
 async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lang: str) -> dict[str, _Kind]:
     """묶음의 읽은 As-is · To-be 문서 줄 토큰을 문서 차례(As-is 먼저)로 센다 — 종류마다 나온 수 · 처음 나온 자리 둘 · 그림을 읽을 문서.
 
-    흐름 안의 줄만 센다 — 묶음에 드는 As-is 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주는 묶음 밖이라 빠진다)과 To-be 글 줄(그림 줄의
-    토큰은 큰 그림 자리라 뺀다). 수와 자리는 출력 언어 줄에서 세고, 다른 언어 줄에만 나오는 종류는 그 언어 줄로 센다(두 언어가 짝인
+    흐름 안의 줄만 센다 — 잡음(목차 · 앞 · 이력) · 머리말 · 꼬리말 · 각주 · 미주 줄과 그림 줄(토큰은 큰 그림 자리라 뺀다)은 빠진다. 숨은 줄은
+    센다(숨김은 언어 · 사람의 거름이라 그림은 그대로 나온다). 수와 자리는 출력 언어 줄에서 세고, 다른 언어 줄에만 나오는 종류는 그 언어 줄로 센다(두 언어가 짝인
     문서가 두 번 세지 않게)."""
     documents = list(await session.execute(
         select(Document.id, Document.side, Document.doc_no, Document.file_name)
@@ -98,8 +95,6 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
         .order_by(Document.id)
     ))
     names = {row.id: row.doc_no or PurePath(row.file_name).stem for row in documents}  # Excel 문서 칸과 같은 꼴(export_rows.get_doc_label)
-    asis_ids = [row.id for row in documents if row.side == ASIS_SIDE]
-    tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE]
     kinds: dict[str, _Kind] = {}
 
     def count(tokens: Iterable[Mapping[str, Any]], document_id: int, lang: str, place: Any) -> None:
@@ -113,47 +108,36 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
                 if label not in tally.places:
                     tally.places.append(label)
 
-    if asis_ids:
-        keys = dict((await session.execute(
-            select(AsisGroup.id, AsisGroup.key).where(AsisGroup.document_id.in_(asis_ids))
-        )).tuples().all())
-        for line in await session.execute(
-            select(AsisLine.document_id, AsisLine.group_id, AsisLine.lang, AsisLine.icon_tokens)
-            .where(AsisLine.document_id.in_(asis_ids), AsisLine.group_id.is_not(None), AsisLine.is_noise.is_(False))
-            .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
+    document_ids = [row.id for row in documents]
+    if document_ids:
+        steps: dict[int, list[StepParagraph]] = {}
+        places: dict[int, int] = {}
+        for row in await session.execute(
+            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level)
+            .where(DocParagraph.document_id.in_(document_ids))
+            .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
         ):
-            if line.icon_tokens:
-                label = PLACE_JOINER.join((names[line.document_id], keys[line.group_id]))
-                count(line.icon_tokens, line.document_id, line.lang, label)
-    if tobe_ids:
-        nodes = {
-            row.id: row
-            for row in await session.execute(
-                select_live_nodes(
-                    TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.path, TobeNode.level, TobeNode.label,
-                    TobeNode.number_parts,
-                ).where(TobeNode.document_id.in_(tobe_ids))
+            document_steps = steps.setdefault(row.document_id, [])
+            places[row.id] = len(document_steps)
+            document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level))
+        sides = {row.id: row.side for row in documents}
+
+        def place_of(document_id: int, paragraph_id: int) -> str:
+            """문서 이름 › 문단 번호 — To-be는 Excel Step No.(format_step_no), As-is는 문단 번호 글. 번호 없는 문단은 문서 이름만."""
+            document_steps, at = steps[document_id], places[paragraph_id]
+            step_no = format_step_no(document_steps[at], document_steps[:at]) if sides[document_id] == TOBE_SIDE else document_steps[at].label
+            return PLACE_JOINER.join(part for part in (names[document_id], step_no) if part)
+
+        for line in await session.execute(
+            select(DocLine.document_id, DocLine.paragraph_id, DocLine.lang, DocLine.icon_tokens)
+            .where(
+                DocLine.document_id.in_(document_ids), DocLine.noise_kind.is_(None), DocLine.kind != FIGURE_KIND,
+                DocLine.part.not_in(OUTSIDE_FLOW_PARTS),
             )
-        }
-
-        def place_of(node_id: int) -> str:
-            chain: list[str] = []
-            current = nodes.get(node_id)
-            while current is not None and len(chain) <= len(nodes):
-                chain.append(format_node_label(current))
-                current = nodes.get(current.parent_id) if current.parent_id is not None else None
-            node = nodes[node_id]
-            return PLACE_JOINER.join([names[node.document_id], *reversed(chain)])
-
-        for line in await session.execute(
-            select(TobeLine.node_id, TobeLine.lang, TobeLine.icon_tokens, TobeNode.document_id)
-            .join(TobeNode, TobeNode.id == TobeLine.node_id)
-            .where(TobeNode.document_id.in_(tobe_ids), TobeLine.kind != FIGURE_KIND)
-            .order_by(TobeNode.document_id, TobeLine.order_index, TobeLine.id)
+            .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
         ):
             if line.icon_tokens:
-                node_id = line.node_id
-                count(line.icon_tokens, line.document_id, line.lang, lambda node_id=node_id: place_of(node_id))
+                count(line.icon_tokens, line.document_id, line.lang, lambda line=line: place_of(line.document_id, line.paragraph_id))
     return kinds
 
 

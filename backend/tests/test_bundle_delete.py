@@ -80,14 +80,14 @@ def _count_rows(bundle_id: int) -> dict[str, int]:
 
 def _fill_every_table(desk: Desk) -> None:
     """AI 작업 · 제안 · 예시 · Seed 가져오기 · 지움 · 점검 · 아이콘 이름 — 매핑 저장 하나가 예시를 만들고 나머지는 직접 넣는다."""
-    desk.save("7.1", "ch1/1.1")
+    desk.save("7.1", "Chapter 1/1.1")
 
     async def add(session: AsyncSession) -> None:
-        session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="queued", group_ids=[desk.groups["7.2"]], requested_by="qa.member"))
-        session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="running", group_ids=[], requested_by="qa.member"))
-        session.add(AiSuggestion(bundle_id=desk.bundle_id, group_id=desk.groups["7.3"], ranking=[], input_hash="x" * 64))
+        session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="queued", paragraph_ids=[desk.paragraphs["7.2"]], requested_by="qa.member"))
+        session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="running", paragraph_ids=[], requested_by="qa.member"))
+        session.add(AiSuggestion(bundle_id=desk.bundle_id, paragraph_id=desk.paragraphs["7.3"], ranking=[], input_hash="x" * 64))
         session.add(SeedImport(bundle_id=desk.bundle_id, file_name="SYNTHETIC.xlsx", sha256="0" * 64, imported_by="qa.member"))
-        session.add(SeedClear(bundle_id=desk.bundle_id, source_kind="group", source_id=desk.groups["7.4"], cleared_by="qa.member"))
+        session.add(SeedClear(bundle_id=desk.bundle_id, source_kind="group", source_id=desk.paragraphs["7.4"], cleared_by="qa.member"))
         session.add(EvalRun(bundle_id=desk.bundle_id, kind="text", run_by="qa.member"))
         session.add(BundleIconName(bundle_id=desk.bundle_id, md5="a" * 32, name_en="Key", named_by="qa.member"))
         await session.commit()
@@ -109,7 +109,7 @@ def test_every_table_that_points_at_a_bundle_goes_with_it(desk: Desk) -> None:
 
 
 def test_the_overview_tells_what_a_delete_takes_with_it(desk: Desk) -> None:
-    desk.save("7.1", "ch1/1.1")
+    desk.save("7.1", "Chapter 1/1.1")
 
     seen = get_bundle(desk.client, desk.bundle_id)
 
@@ -186,9 +186,9 @@ async def _scalars_count(session: AsyncSession) -> tuple[int, int]:
 
 def test_the_examples_of_a_deleted_bundle_leave_the_example_index(client: TestClient, desk: Desk) -> None:
     other = Desk(client)
-    desk.save("7.1", "ch1/1.1")
-    other.save("7.1", "ch1/1.1")
-    other.save("7.2", "ch1/1.2")
+    desk.save("7.1", "Chapter 1/1.1")
+    other.save("7.1", "Chapter 1/1.1")
+    other.save("7.2", "Chapter 1/1.2")
 
     async def bundle_ids_in_index(session: AsyncSession) -> set[int]:
         index = await load_example_index(session, wait=True)

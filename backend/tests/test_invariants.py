@@ -303,7 +303,7 @@ def test_suggestion_reads_carry_no_score() -> None:
     ]
 
     assert leaked == []
-    assert set(CandidateOut.model_fields) == {"node_id", "basis"}
+    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis"}
 
 
 # --- 저장된 문단 불변식(설계 2026-12-10 §4.1) ---

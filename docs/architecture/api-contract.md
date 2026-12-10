@@ -684,8 +684,8 @@ interface TobeEditOut {
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행의 두 단 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다 |
-| `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것(아래 "Batch") |
-| `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, items: {group_id, node_id}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번) |
+| `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것(아래 "Batch") |
+| `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, items: {paragraph_id, target_paragraph_id}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번) |
 | `GET /bundles/{id}/justifications` | owner · editor | — | `{items: {text, rows, paragraphs}[], revision}` — 이 묶음 행들의 Justification 고유값(아래 "Justification 고유값 · 일괄 바꾸기") |
 | `POST /bundles/{id}/justifications/replace` | owner · editor | `{revision, from, to}` | `MappingWrite` — 사유가 `from`과 같은 행 전부를 `to`로(빈 글이면 지우기), 한 번의 저장 · 되돌리기 한 번 |
 | `GET /justification-phrases` | 로그인(활성 계정) | — | `{phrases: Phrase[]}` — 켜진 사유, 최근에 쓴 것부터 200개까지(전사 공용) |
@@ -805,15 +805,16 @@ interface Compare {
 
 interface ExactMatches {
   revision: number;                    // 읽은 때의 묶음 revision — 화면은 revision이 바뀌면 다시 묻는다
-  items: { group_id: number; group_key: string; heading: string; document_id: number;   // As-is 묶음(heading = /asis의 heading_text)
-           node_id: number; tobe_document_id: number; node_label: string;               // 같은 글의 섹션 하나(node_label = 마디 라벨 "2.1")
-           n_lines: number }[];                                                         // 견준 As-is 줄 수(머리 줄 뺌). As-is 문서 → 묶음 차례
-  counts: { candidates: number; ambiguous: number };   // ambiguous = 같은 글의 섹션이 둘 이상이라 목록에 싣지 않은 묶음 수
+  items: { paragraph_id: number; label: string; title: string; document_id: number;      // As-is 문단(label = 문단 번호 글, title = 대표 줄 글에서 번호를 뺀 것)
+           target_paragraph_id: number; target_document_id: number;                     // 같은 글의 To-be 문단 하나
+           target_label: string; target_title: string;                                  // target_label = Excel Step No. 꼴("B (Chapter 2, 2.1)")
+           n_lines: number }[];                                                         // 견준 As-is 줄 수(머리 줄 뺌). As-is 문서 → 문단 차례
+  counts: { candidates: number; ambiguous: number };   // ambiguous = 같은 글의 To-be 문단이 둘 이상이라 목록에 싣지 않은 As-is 문단 수
 }
 
 interface ExactSend extends MappingWrite {
-  sent: number;                        // 보낸 묶음 수
-  skipped: number;                     // 보내는 순간 다시 판정해 더는 그 섹션의 후보가 아니라(그새 배정됨 · 글이 바뀜) 건너뛴 수
+  sent: number;                        // 보낸 문단 수
+  skipped: number;                     // 보내는 순간 다시 판정해 더는 그 To-be 문단의 후보가 아니라(그새 배정됨 · 글이 바뀜) 건너뛴 수
 }
 
 interface Phrase { id: number; text: string; lang: "ko" | "en"; use_count: number }
@@ -821,7 +822,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 ```
 
 - **바뀌지 않음**(N10, `unchanged_rules.judge_unchanged` 하나): 그 행의 As-is 대상 아래 내용 줄 가운데 물려받기 결과에 그 행의 대상 마디가 든 줄(갈라진 묶음이면 그리로 간 줄만, 출력 언어로 보이는 줄)을, 대상 마디와 그 아래 마디 전부(아래 섹션 포함 — Chapter면 그 Chapter 전부)의 마디 제목 · 줄과 견준다. 같은 언어끼리, 같은 글(`normalize_identity` — 번호 · 글머리 · 공백 · 따옴표 · 끝 마침표만 다르면 같음)을 차례로 한 번씩 맺고, 못 맺은 15자 이상 줄은 To-be 줄을 이은 글 안에 낱말 경계로 통째로 있으면 맺은 것으로 센다(문단 경계만 다름, "log"는 "logbook" 안에서 맺히지 않는다). 약한 글(5자 미만 · 글자 없음)은 세지 않는다. `matched == total`이면 같음, `total == 0`이면 기계 판정 `empty`. 실효 상태는 뒤집은 값 > 적은 Change summary(있으면 바뀜) > 기계 판정(`empty`는 same). To-be에 더 있는 줄은 따지지 않는다. 비교 보기의 쌍은 `align_lines`(같은 글의 가장 긴 차례 줄을 닻, 닻 사이는 차례로)에서 판정이 같은 글로 맺은 짝으로 고친 것이고(차례만 바뀐 같은 글도 `same`), 경계 관대 맞추기로 맺은 As-is 줄의 쌍은 `contained`다.
-- **Batch**(사용자 결정 2026-12-06, backend `exact_match.match_exact_sections` 하나): 후보는 자기 행도 물려받은 행도 없는 묶음(문서째 보낸 묶음 · 줄 하나라도 보낸 묶음은 빠진다) 가운데 견줄 글이 To-be 섹션(`is_section` 마디) **하나**의 견줄 글과 같은 것이다. 견줄 글 = 줄마다 `normalize_identity`(번호 · 글머리 · 공백 · 따옴표 · 줄 끝 마침표만 다르면 같음, 아이콘은 이름째 — 바뀌지 않음과 같은 줄 글)를 차례대로 빈칸 하나로 이은 것, 같은 언어끼리. As-is 쪽은 출력 언어로 보이는 내용 줄에서 맨 앞에 이어진 제목 줄(머리 — To-be에서는 마디 제목이라 견주지 않는다)을 뺀 것, To-be 쪽은 섹션 글(그 마디와 아래의 섹션 아닌 마디의 줄, 그림 · 캡션 빼고 — 마디 제목은 들지 않는다). 본문이 비는 쪽은 제목으로 견준다(1차 I): 그 언어의 섹션 글이 빈 섹션은 그 언어 마디 제목(라벨 · 번호뿐인 제목 `Appendix 1` · `6.2` 제외), 머리 줄을 빼면 줄이 없는 묶음은 머리 줄들. 한 글자 · 줄 차례가 달라도 다르다. 약한 글(5자 미만 · 글자 없음)의 묶음은 빼고, 같은 글의 섹션이 묶음의 To-be 문서 전체에서 둘 이상이면 `ambiguous`로 수만 센다. 보내기는 묶음을 잠그고 다시 판정해 **지금도 그 섹션의 후보인 것만** 매핑 저장 길(`apply_mapping_ops`, `set` · origin `human`)로 한 번에 쓴다 — revision + 1, `mappings.save` 한 줄이라 `POST /mappings/undo` 한 번이 모두 되돌린다. 보낼 것이 없으면 바뀐 것 없는 저장(`changed: false`, revision 그대로)이고 모두 `skipped`다. 같은 글이라 바뀌지 않음은 `same`이고 Change summary는 빈다. 한계: `items` 1~2,000개. 거절은 저장과 같다(`revision_conflict` 등).
+- **Batch**(사용자 결정 2026-12-06, 단위는 문단 — 한 문단 모델 §7, backend `exact_match.match_exact_paragraphs` 하나): 후보는 자기 행도 물려받은 행도 없는 As-is 문단(문서째 보낸 문단 · 줄 하나라도 보낸 문단은 빠진다) 가운데 견줄 글이 To-be 문단 **하나**의 견줄 글과 같은 것이다(줄이 모두 숨은 To-be 문단은 후보가 아니다). 견줄 글 = 줄마다 `normalize_identity`(번호 · 글머리 · 공백 · 따옴표 · 줄 끝 마침표만 다르면 같음, 아이콘은 이름째 — 바뀌지 않음과 같은 줄 글)를 차례대로 빈칸 하나로 이은 것, 같은 언어끼리(`paragraphs.read_shown_lang`). 두 쪽이 같은 읽기를 쓴다: 문단의 보이는 내용 줄에서 머리를 뺀 것 — 머리는 맨 앞에 이어진 제목(heading) 줄이고, WI 틀의 Chapter · 단계 문단은 그 제목 칸(첫 내용 줄)이다. 머리를 빼면 줄이 없는 문단(제목뿐)은 머리 줄들로 견준다(1차 I). 한 글자 · 줄 차례가 달라도 다르다. 약한 글(5자 미만 · 글자 없음)의 문단은 빼고, 같은 글의 To-be 문단이 묶음의 To-be 문서 전체에서 둘 이상이면 `ambiguous`로 수만 센다. 보내기는 묶음을 잠그고 다시 판정해 **지금도 그 To-be 문단의 후보인 것만** 매핑 저장 길(`apply_mapping_ops`, `set` · 원천 `paragraph` · origin `human`)로 한 번에 쓴다 — revision + 1, `mappings.save` 한 줄이라 `POST /mappings/undo` 한 번이 모두 되돌린다. 보낼 것이 없으면 바뀐 것 없는 저장(`changed: false`, revision 그대로)이고 모두 `skipped`다. 같은 글이라 바뀌지 않음은 `same`이고 Change summary는 빈다. 한계: `items` 1~2,000개. 거절은 저장과 같다(`revision_conflict` 등).
 - **문단 상태**는 그 As-is 문단의 내용 줄(숨지 않은 글 있는 제목 · 문장 · 칸 줄, `paragraphs.is_content_line` — 다른 언어 · 잡음은 줄 숨김 하나로 이미 걸렀다)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 보이는 내용 줄이 없음(그림만 · 모두 숨음 — 진행 수와 Excel에서 빠진다). 줄이 모두 숨은 문단(`hidden`)은 상태와 상관없이 진행 수에서 빠진다(묶음 목록 · 개요의 `progress: {paragraphs, assigned}`도 같다).
 - **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 To-be 문단 · As-is 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다.
 - 쓰기마다 `bundles.revision`이 하나 오르고 `bundle_events`에 `mappings.save`(건드린 대상의 행 앞뒤 값, 원문 글 없음) · `mappings.undo` 한 줄이 남는다. 0016 뒤의 매핑 쓰기 · 문서 지우기 · 다시 읽기 기록은 `payload.schema = 3`을 싣고, 되돌리기 · Target removed는 이 값이 있는 기록만 읽는다 — 0016이 문서 이하를 비워 옛 기록의 묶음 · 마디 · 줄 id는 가리킬 것이 없다(새 줄 id와 겹쳐도 잘못 읽지 않는다).
@@ -913,39 +914,39 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 - `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 Restructuring 행) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
-## 7. 섹션 추천 — `POST /api/bundles/{id}/recommendations`
+## 7. 문단 추천 — `POST /api/bundles/{id}/recommendations`
 
-구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 매핑에는 쓰지 않는다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin`을 실어 보낸다: 근거에 `ai`가 있으면 `"ai"`, 글자 겹침 · 앞 묶음뿐이면 `"recommended"`, 나무에서 고른 것은 `"human"`(N12-R8).
+구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 매핑에는 쓰지 않는다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin`을 실어 보낸다: 근거에 `ai`가 있으면 `"ai"`, 글자 겹침 · 앞 문단뿐이면 `"recommended"`, 나무에서 고른 것은 `"human"`(N12-R8). 후보는 보이는 To-be 문단 전부다(한 문단 모델 §7 — 단계 · 글자 행 · 조항 모두, 줄이 모두 숨은 문단은 빠진다).
 
 ```ts
-// 요청 — 화면은 보이는 묶음(과 고른 묶음)만 100개씩 묻는다
+// 요청 — 화면은 보이는 As-is 문단(과 고른 문단)만 100개씩 묻는다
 {
-  group_ids: number[] /* 0~100 */,
+  paragraph_ids: number[] /* As-is 문단 id, 0~100 */,
   tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */,
-  focus_group_id?: number /* 사람이 고른 묶음 — AI 작업을 쌓을 때 그 묶음이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */
+  focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */
 }
 // 응답 200
 {
   items: {
-    group_id: number;
-    candidates: { node_id: number; basis: ("text" | "prev" | "ai")[] }[];
-    deleted_hint: boolean;             // AI가 이 묶음은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
-    ai_pending: boolean;               // 이 묶음의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
+    paragraph_id: number;              // As-is 문단
+    candidates: { paragraph_id: number; basis: ("text" | "prev" | "ai")[] }[];   // 후보 = To-be 문단
+    deleted_hint: boolean;             // AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
+    ai_pending: boolean;               // 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
   }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
   ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
 }
 ```
 
-- `items`는 요청 차례가 아니라 As-is 문서 · 묶음 차례다. 이 묶음의 읽힌 As-is 문서 것이 아닌 `group_id`는 빠진다(거절하지 않는다 — 손질로 지워진 묶음). 101개 이상 · 모르는 칸은 422.
-- `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글 · 예시 글 · AI의 설명 글은 싣지 않는다**(G8 · D5). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 제목은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 묶음(내용 줄이 있고 사람이 확정한)이 간 섹션(최고점의 0.3을 더함), `ai` 사내 모델이 매긴 순위(N12). 글이 전혀 겹치지 않는 섹션은 내지 않는다 — 후보가 없으면 빈 목록.
-- 후보는 묶음 To-be 문서의 섹션 마디(`is_section`)다. 후보 문서 = 공장 · 기기 거름(As-is 문서와 공장 · 기기 값이 맞는 To-be 문서 — 한쪽이 비었으면 공통, 남는 것이 없으면 전부 + `axis_relaxed: true`) ∩ `tobe_doc_ids`(이 묶음의 읽은 To-be 문서만, 교집합이 비면 사람이 고른 문서가 이긴다). 사람이 고른 문서에 섹션이 없으면 후보도 없다.
-- 섹션 색인은 서버 메모리에 묶음 · 출력 언어마다 두고, To-be 문서가 더해지거나 지워지면 다음 요청이 다시 짓는다.
+- `items`는 요청 차례가 아니라 As-is 문서 · 문단 차례다. 이 묶음의 읽힌 As-is 문서 것이 아닌 `paragraph_id`는 빠진다(거절하지 않는다 — 조작 · 다시 읽기로 지워진 문단). 101개 이상 · 모르는 칸은 422.
+- `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글 · 예시 글 · AI의 설명 글은 싣지 않는다**(G8 · D5). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 대표 줄은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 문단(내용 줄이 있고 사람이 확정한)이 간 마지막 To-be 문단(최고점의 0.3을 더함 — 섹션으로 올리지 않고 그 문단 그대로), `ai` 사내 모델이 매긴 순위(N12). 글이 전혀 겹치지 않는 문단은 내지 않는다 — 후보가 없으면 빈 목록.
+- 후보는 묶음 To-be 문서의 보이는 문단(줄이 하나라도 보이는 `doc_paragraphs`) 전부다 — 점수 글 = 대표 줄(보이는 첫 내용 줄) 두 번 + 그 문단의 보이는 내용 줄, As-is 쪽도 같은 함수다(`section_rank.build_paragraph_score_text`). 후보 문서 = 공장 · 기기 거름(As-is 문서와 공장 · 기기 값이 맞는 To-be 문서 — 한쪽이 비었으면 공통, 남는 것이 없으면 전부 + `axis_relaxed: true`) ∩ `tobe_doc_ids`(이 묶음의 읽은 To-be 문서만, 교집합이 비면 사람이 고른 문서가 이긴다). 사람이 고른 문서에 보이는 문단이 없으면 후보도 없다.
+- 후보 색인은 서버 메모리에 묶음마다 두고, To-be 문서가 더해지거나 지워지거나 구조 조작(`structure_edits` id 목록)이 바뀌거나 줄이 새로 들어오면(줄 id 최댓값) 다음 요청이 다시 짓는다.
 - **AI 보조 순위(N12)**: `AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만 돈다 — 아니면 `ai.state`는 `"off"`이고 작업을 쌓지 않는다.
-  - 묶음마다 입력 해시(묶음 점수 글 + 글자 겹침 후보 위 8의 (마디 id, 섹션 글 해시) 집합 + 비슷한 확정 매핑 예시 4개의 내용 집합 — 차례 · 예시 id는 넣지 않는다)가 맞는 AI 제안이 있으면 합친다: AI 순위(그 묶음 후보 가운데 3개까지)가 먼저(`ai`, 글자 겹침 위 셋에도 있으면 그 `text` · `prev`를 뒤에) → 남은 자리는 글자 겹침 차례(겹친 것은 뺀다) → 모두 셋.
-  - 맞는 제안이 없고 미배정(묶음 머리에도 그 안 줄에도 확정이 없음 — Split · Partial은 묻지 않는다)이며 글자 겹침 후보가 있는 묶음은 이 요청이 AI 작업(`section_rank`)을 쌓는다 — 10개씩 한 작업, 한 요청은 한 `request_id`, `focus_group_id`가 든 덩이는 사람 순위 · 나머지는 미리 돌리기 순위(이미 미리 돌리기로 줄 선 focus는 순위를 올린다). 이 요청이 쓰는 것은 작업 행뿐이다. 대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 5분 뒤에 다시 쌓는다. 예시 색인이 저장으로 낡았으면 이 요청은 지난 색인으로 답하고 뒤에서 다시 짓는다(기다리지 않는다). 화면은 덩이 안에서 커서를 옮기면 그 묶음 하나(`group_ids: [id]`, `focus_group_id: id`)를 따로 물어 순위를 올린다.
-  - `ai.state`: `pending` 요청한 묶음 가운데 작업이 대기 · 실행 중(이번에 쌓은 것 포함) · `failed` 마지막 작업이 실패(5분 안) · `ready` 그 밖(맞는 제안이 있거나 물을 것이 없음). 화면은 `pending`이면 상단 바 AI 작업 목록(7.1절)이 바뀔 때 다시 묻는다. AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
-  - `items[].ai_pending`: `ai.state`는 요청한 덩이 전체의 것이라, 묶음 하나가 AI 순위를 기다리는지는 이 칸이 말한다 — 이번에 쌓았거나 대기 · 실행 중인 작업에 든 묶음만 `true`(맞는 제안이 있거나 · 물을 것이 없거나 · 5분 안에 실패한 묶음, AI가 꺼졌으면 `false`). 배정 화면은 이 묶음을 고른 동안 목록 대신 점 넷과 "AI ranking…"을 보이고 숫자 글쇠 · `Enter` · `Ctrl+Enter`와 보내기 단추를 막는다(사용자 요청 2026-12-05 P4 — 20초가 지나면 글 추천으로 떨어진다).
+  - 문단마다 입력 해시(As-is 문단 점수 글 + 글자 겹침 후보 위 8의 (To-be 문단 id, 문단 글 해시) 집합 + 비슷한 확정 매핑 예시 4개의 내용 집합 — 차례 · 예시 id는 넣지 않는다)가 맞는 AI 제안이 있으면 합친다: AI 순위(그 문단 후보 가운데 3개까지)가 먼저(`ai`, 글자 겹침 위 셋에도 있으면 그 `text` · `prev`를 뒤에) → 남은 자리는 글자 겹침 차례(겹친 것은 뺀다) → 모두 셋.
+  - 맞는 제안이 없고 미배정(문단 머리에도 그 안 줄에도 확정이 없음 — Split · Partial은 묻지 않는다)이며 글자 겹침 후보가 있는 문단은 이 요청이 AI 작업(`section_rank`)을 쌓는다 — 10개씩 한 작업(`ai_jobs.paragraph_ids`), 한 요청은 한 `request_id`, `focus_paragraph_id`가 든 덩이는 사람 순위 · 나머지는 미리 돌리기 순위(이미 미리 돌리기로 줄 선 focus는 순위를 올린다). 이 요청이 쓰는 것은 작업 행뿐이다. 대기 · 실행 중인 문단은 다시 쌓지 않고, 마지막 작업이 실패한 문단은 5분 뒤에 다시 쌓는다. 예시 색인이 저장으로 낡았으면 이 요청은 지난 색인으로 답하고 뒤에서 다시 짓는다(기다리지 않는다). 화면은 덩이 안에서 커서를 옮기면 그 문단 하나(`paragraph_ids: [id]`, `focus_paragraph_id: id`)를 따로 물어 순위를 올린다. 프롬프트의 데이터 구간은 `examples`와 `paragraphs`(id · 문서 종류 · 글 · 후보), 답은 `{items: [{paragraph_id, ranking, deleted_likely}]}`다.
+  - `ai.state`: `pending` 요청한 문단 가운데 작업이 대기 · 실행 중(이번에 쌓은 것 포함) · `failed` 마지막 작업이 실패(5분 안) · `ready` 그 밖(맞는 제안이 있거나 물을 것이 없음). 화면은 `pending`이면 상단 바 AI 작업 목록(7.1절)이 바뀔 때 다시 묻는다. AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
+  - `items[].ai_pending`: `ai.state`는 요청한 덩이 전체의 것이라, 문단 하나가 AI 순위를 기다리는지는 이 칸이 말한다 — 이번에 쌓았거나 대기 · 실행 중인 작업에 든 문단만 `true`(맞는 제안이 있거나 · 물을 것이 없거나 · 5분 안에 실패한 문단, AI가 꺼졌으면 `false`). 배정 화면은 이 문단을 고른 동안 목록 대신 점 넷과 "AI ranking…"을 보이고 숫자 글쇠 · `Enter` · `Ctrl+Enter`와 보내기 단추를 막는다(사용자 요청 2026-12-05 P4 — 20초가 지나면 글 추천으로 떨어진다).
 
 ## 7.1 AI 작업 목록 — `GET /api/ai/jobs/recent`
 
@@ -959,7 +960,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
     bundles: number;                   // 든 묶음 수 — 여러 묶음에 걸친 요청도 요청 하나다. 2 이상이면 화면은 대표 묶음 밑이 아니라 "Bundle n개" 머리 아래 한 줄로 둔다
     kind: "section_rank";              // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위". 목록 한 줄은 그 묶음 배정 화면으로 간다
     total: number;                     // 작업 수
-    groups: number;                    // 대상 번호 묶음 수
+    paragraphs: number;                // 대상 As-is 문단 수
     jobs: { queued: number; running: number; done: number; failed: number; stale: number; cancelled: number };
     error_counts: Record<string, number>;   // 실패 코드 → 수(timeout · server_error · connection · client_error · config · invalid_reply · internal · interrupted)
     background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)

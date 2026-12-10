@@ -159,7 +159,7 @@ const aiJobs = ({ queued, done }: { queued: number; done: number }): RecentAiJob
   server_time: "2026-12-05T09:00:00+09:00",
   requests: [
     {
-      request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, groups: 1,
+      request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, paragraphs: 1,
       jobs: { queued, running: 0, done, failed: 0, stale: 0, cancelled: 0 }, error_counts: {}, background: false, requested_by_me: true,
       created_at: "2026-12-05T09:00:00+09:00", started_at: null, finished_at: done > 0 ? "2026-12-05T09:00:05+09:00" : null,
     },

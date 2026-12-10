@@ -874,6 +874,17 @@ def is_content_line(line: ContentLine) -> bool:
     return not line.hidden and line.kind in CONTENT_KINDS and has_visible_char(line.text)
 
 
+class LangLine(Protocol):
+    lang: str
+
+
+def read_shown_lang(lines: Sequence[LangLine], output_lang: str) -> str:
+    """문단이 보이는 언어 — 보이는 내용 줄에 출력 언어가 있거나 언어 없는(neutral) 줄뿐이면 출력 언어, 출력 언어 줄 없이 다른 언어 줄만 보이면
+    그 언어(문서 전체가 그 언어라 숨김이 비어 있다). 예시 · Batch가 같은 함수로 "같은 언어끼리"를 가른다(G15). lines는 보이는 내용 줄이다."""
+    langs = [line.lang for line in lines if line.lang != NEUTRAL]
+    return output_lang if not langs or output_lang in langs else langs[0]
+
+
 _BREAK_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP)  # 차례를 견주는 번호 꼴 — 줄 앞 번호 · 글자 · 부록은 섹션마다 다시 매긴다
 
 

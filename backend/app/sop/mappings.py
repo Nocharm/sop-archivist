@@ -1118,7 +1118,7 @@ async def delete_source_mappings(session: AsyncSession, kind: str, source_ids: C
     if source_ids:
         await session.execute(delete(Mapping).where(Mapping.source_kind == kind, Mapping.source_id.in_(source_ids)))
         if kind == SOURCE_PARAGRAPH:
-            await session.execute(delete(MappingExample).where(MappingExample.group_id.in_(source_ids)))
+            await session.execute(delete(MappingExample).where(MappingExample.paragraph_id.in_(source_ids)))
 
 
 # --- 사유 목록 ---

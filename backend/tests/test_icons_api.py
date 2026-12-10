@@ -65,9 +65,20 @@ def _name(client: TestClient, bundle_id: int, md5: str, headers: dict = OWNER, *
     return client.put(f"/api/bundles/{bundle_id}/icons/{md5}", json={"revision": revision, **names}, headers=headers)
 
 
-def _asis_tokens(client: TestClient, bundle_id: int) -> list[dict]:
-    documents = client.get(f"/api/bundles/{bundle_id}/asis", headers=OWNER).json()["documents"]
-    return [token for document in documents for group in document["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+def _asis_tokens(client: TestClient, bundle_id: int, *, with_hidden: bool = False) -> list[dict]:
+    """As-is 줄의 아이콘 토큰(문서 차례) — 줄 응답은 날 토큰이라 이름은 묶음 아이콘 판의 이름을 md5로 붙인다(화면이 하는 일과 같다)."""
+    names = {kind["md5"]: kind["name"] for kind in _board(client, bundle_id)["kinds"]}
+    response = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": "asis"}, headers=OWNER)
+    return [
+        {**token, "name": names.get(token["md5"])}
+        for document in response.json()["documents"] for line in document["lines"] if with_hidden or not line["hidden"]
+        for token in line["icon_tokens"]
+    ]
+
+
+def _find_paragraph(client: TestClient, bundle_id: int, side: str, label: str) -> dict:
+    response = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
+    return next(item for item in response.json()["documents"][0]["paragraphs"] if item["label"] == label)
 
 
 def _admin(client: TestClient) -> dict:
@@ -131,8 +142,7 @@ def test_ac3_naming_a_kind_follows_every_same_picture_and_drops_the_count(client
 
     assert response.status_code == 200, response.text
     assert response.json()["unnamed"] == 0 and response.json()["kinds"][0]["source"] == "bundle"
-    documents = client.get(f"/api/bundles/{bundle['id']}/asis?with_hidden=1", headers=OWNER).json()["documents"]
-    names = [token["name"] for group in documents[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+    names = [token["name"] for token in _asis_tokens(client, bundle["id"], with_hidden=True)]
     assert names == ["안전", "안전"]  # 숨은 영어 줄의 같은 그림도 따라간다(영어 이름이 없으면 한글 이름)
     assert client.get(f"/api/bundles/{bundle['id']}/mappings", headers=OWNER).json()["unnamed_icons"] == 0
     cleared = _name(client, bundle["id"], kind["md5"], name_ko="", name_en="")
@@ -386,23 +396,19 @@ def test_compare_shows_the_named_icons_it_judged_with(client: TestClient) -> Non
     tobe_doc = _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_SOP-QA-0111 Centrifuge cleaning v2.docx", "tobe")
     md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
     _name(client, bundle["id"], md5, name_ko="안전")
-    group = next(
-        group for group in client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()["documents"][0]["groups"]
-        if group["key"] == "7.1"
-    )
-    tree = client.get(f"/api/bundles/{bundle['id']}/tobe", headers=OWNER).json()["documents"]
-    node = next(node for node in tree[0]["nodes"] if node["path"] == "7.1")
+    paragraph = _find_paragraph(client, bundle["id"], "asis", "7.1")
+    target = _find_paragraph(client, bundle["id"], "tobe", "7.1")
     saved = client.post(
         f"/api/bundles/{bundle['id']}/mappings/save", headers=OWNER,
         json={"revision": get_bundle(client, bundle["id"])["revision"],
-              "ops": [{"op": "set", "sources": [{"kind": "group", "id": group["id"]}], "targets": [{"kind": "node", "node_id": node["id"]}]}]},
+              "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": paragraph["id"]}], "targets": [{"kind": "paragraph", "id": target["id"]}]}]},
     )
     mapping_id = saved.json()["rows_changed"][0]["id"]
 
     compare = client.get(f"/api/bundles/{bundle['id']}/mappings/{mapping_id}/compare", headers=OWNER).json()
 
     assert compare["state"] == "same"
-    asis_doc = client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()["documents"][0]["id"]
+    asis_doc = client.get(f"/api/bundles/{bundle['id']}/paragraphs", params={"side": "asis"}, headers=OWNER).json()["documents"][0]["id"]
     assert [(line["document_id"], token["name"]) for line in compare["asis"] for token in line["icon_tokens"]] == [(asis_doc, "안전")]
     assert {token["name"] for line in compare["tobe"] for token in line["icon_tokens"]} == {"안전"}
     assert {line["document_id"] for line in compare["tobe"]} == {tobe_doc["id"]}

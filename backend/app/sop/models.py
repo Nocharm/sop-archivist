@@ -756,7 +756,7 @@ def generate_request_id() -> str:
 class AiJob(Base):
     """AI 작업 — 요청이 쌓는 큐 한 줄. 실행기(ai.runner)가 queued 중 (priority, id) 차례로 꺼내 load → compute → apply를 돌린다.
 
-    대상은 번호 묶음 id 목록(group_ids, 한 작업에 10개까지)이고 종류별 인자는 payload(section_rank는 사람이 고른 To-be 문서 거름).
+    대상은 As-is 문단 id 목록(paragraph_ids, 한 작업에 10개까지)이고 종류별 인자는 payload(section_rank는 사람이 고른 To-be 문서 거름).
     실패 코드(error)는 정해진 짧은 값만 — 원문 · 서버 메시지는 담지 않는다.
     """
 
@@ -773,7 +773,7 @@ class AiJob(Base):
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(10))
-    group_ids: Mapped[list] = mapped_column(JSON, default=list)  # asis_groups.id — FK 없음(묶음이 다시 셈해 사라질 수 있다)
+    paragraph_ids: Mapped[list] = mapped_column(JSON, default=list)  # doc_paragraphs.id — FK 없음(문서를 다시 읽으면 문단이 사라진다)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(String(40), default="")
@@ -787,17 +787,17 @@ class AiJob(Base):
 
 
 class AiSuggestion(Base):
-    """AI 순위 제안 — 번호 묶음 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
+    """AI 순위 제안 — As-is 문단 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
 
-    input_hash는 작업이 읽은 입력(묶음 점수 글 · 후보 (마디, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
-    ranking은 그 묶음 후보 가운데 마디 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    input_hash는 작업이 읽은 입력(문단 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
+    ranking은 그 문단 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
     """
 
     __tablename__ = "ai_suggestions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    group_id: Mapped[int] = mapped_column(ForeignKey("asis_groups.id", ondelete="CASCADE"), unique=True)
+    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), unique=True)
     # 작업 행을 지워도 제안은 남는다(작업 목록은 기록일 뿐)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), index=True, default=None)
     ranking: Mapped[list] = mapped_column(JSON, default=list)
@@ -810,7 +810,7 @@ class MappingExample(Base):
     """매핑 예시 — 확정 매핑 한 대상을 AI 순위의 본보기(few-shot)로 쓰는 글(N12-R1). 매핑 저장과 같은 트랜잭션에서 바뀐 번호 묶음만
     새로 고친다(examples.refresh_examples). 사내 모델에만 가고 화면 · 로그에는 나가지 않는다(D5 · G10).
 
-    group_id는 지울 때 찾는 열쇠다(FK 없음 — 묶음이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted · N/A 예시에서 비고
+    paragraph_id는 지울 때 찾는 열쇠다(As-is 문단, FK 없음 — 문단이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted · N/A 예시에서 비고
     tobe_kind는 NULL이다.
     """
 
@@ -825,9 +825,9 @@ class MappingExample(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source: Mapped[str] = mapped_column(String(10))
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    group_id: Mapped[int] = mapped_column(Integer, index=True)
+    paragraph_id: Mapped[int] = mapped_column(Integer, index=True)
     lang: Mapped[str] = mapped_column(String(2))
-    asis_text: Mapped[str] = mapped_column(Text)  # 묶음 점수 글(section_rank.build_group_score_text) — 1,000자 상한
+    asis_text: Mapped[str] = mapped_column(Text)  # 문단 점수 글(section_rank.build_paragraph_score_text) — 1,000자 상한
     target_kind: Mapped[str] = mapped_column(String(10))
     tobe_kind: Mapped[str | None] = mapped_column(String(5), default=None)
     tobe_label: Mapped[str] = mapped_column(String(100), default="")  # export_rows.format_step_no

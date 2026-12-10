@@ -57,7 +57,7 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
             </span>
           </span>
           <span className="block truncate text-[12px] text-ink-3" data-testid={`${testId}-status`}>
-            {t(`aiJobs.status.${outcome}`)} · {t("aiJobs.groups", { n: request.groups })}
+            {t(`aiJobs.status.${outcome}`)} · {t("aiJobs.groups", { n: request.paragraphs })}
             {reason !== "" && ` · ${reason}`}
             {time !== "" && ` · ${time}`}
           </span>
