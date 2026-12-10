@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { placeAbove, placeBelow, placeBeside } from "@/components/ui/floating";
+import { placeAbove, placeBelow, placeBeside, placeFlyout } from "@/components/ui/floating";
 
 const rect = (top: number, height = 24, left = 100, width = 200): DOMRect => ({ top, left, width, height, bottom: top + height, right: left + width, x: left, y: top, toJSON: () => ({}) });
 
@@ -35,6 +35,38 @@ describe("placeBelow", () => {
     setViewport(400, 720);
     expect(placeBelow(rect(100, 24, 300, 90), { width: 200, height: 100 }, "start").left).toBe(400 - 200 - 8);
     expect(placeBelow(rect(100, 24, 0, 40), { width: 200, height: 100 }, "end").left).toBe(8);
+  });
+});
+
+describe("placeFlyout", () => {
+  afterEach(() => setViewport(1024, 768));
+
+  // 떠 있는 상자의 위 · 아래 끝 - 내용이 상한까지 길 때
+  const readEdges = (anchorTop: number, side?: "below" | "above") => {
+    const pos = placeFlyout(rect(anchorTop, 24, 900, 90), 420, side);
+    const top = pos.side === "below" ? pos.offset : window.innerHeight - pos.offset - pos.maxHeight;
+    return { side: pos.side, top, bottom: top + pos.maxHeight, height: pos.maxHeight };
+  };
+
+  it("opens right under the button, and above it when only that side has room", () => {
+    setViewport(1248, 720);
+    expect(readEdges(100)).toMatchObject({ side: "below", top: 128 });
+    expect(readEdges(600)).toMatchObject({ side: "above", bottom: 596 });
+  });
+
+  it("stays whole inside the window wherever the button is scrolled to, on the side it opened", () => {
+    // 연 채로 카드 칸을 굴리면 단추가 화면 끝을 지나간다 - 따라 나가거나 납작해지면 읽을 수 없다
+    for (const height of [720, 1080, 1440]) {
+      setViewport(1248, height);
+      for (const side of [undefined, "below", "above"] as const) {
+        for (let top = -600; top <= height + 600; top += 20) {
+          const edges = readEdges(top, side);
+          expect(edges.top, `${side} ${top}/${height}`).toBeGreaterThanOrEqual(8);
+          expect(edges.bottom, `${side} ${top}/${height}`).toBeLessThanOrEqual(height - 8);
+          expect(edges.height, `${side} ${top}/${height}`).toBeGreaterThanOrEqual(200);
+        }
+      }
+    }
   });
 });
 

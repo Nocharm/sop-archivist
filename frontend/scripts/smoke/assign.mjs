@@ -2561,6 +2561,40 @@ export async function run() {
         const anchor = await card("summary-pick").boundingBox();
         check("the Pick list opens next to its button", Math.min(Math.abs(fly.y - (anchor.y + anchor.height)), Math.abs(anchor.y - (fly.y + fly.height))) <= 12, JSON.stringify({ fly, anchor }));
         await takeShot("assign-pick-list.png");
+        // 낮은 창에서 카드 칸을 굴린다 - 연 채로 단추가 나가도, 단추가 안 보일 때 글쇠로 열어도 플라이아웃은 화면 안에 온전히 있다
+        const fullSize = page.viewportSize();
+        await page.setViewportSize({ width: fullSize.width, height: 480 });
+        const readFly = async () => {
+          const [box, button] = [await getBox(page, "assign-fly-pick"), await card("summary-pick").boundingBox()];
+          return { box, button, isInside: box.x >= 0 && box.y >= 0 && box.x + box.width <= fullSize.width && box.y + box.height <= 480 && box.height >= 120 };
+        };
+        const scrollPanel = async (edge) => {
+          const moved = await card("summary-pick").evaluate((button, to) => {
+            const pane = button.closest(".asg-ibd");
+            pane.scrollTop = to === "top" ? 0 : pane.scrollHeight;
+            return pane.scrollHeight - pane.clientHeight;
+          }, edge);
+          await page.waitForTimeout(150);
+          return moved;
+        };
+        for (const edge of ["top", "bottom"]) {
+          const room = await scrollPanel(edge);
+          const now = await readFly();
+          check(`the open Pick list stays inside the window with its panel scrolled to the ${edge}`, room > 100 && now.isInside, JSON.stringify({ room, ...now }));
+        }
+        await page.keyboard.press("Escape");
+        for (const edge of ["top", "bottom"]) {
+          await scrollPanel(edge);
+          const before = await card("summary-pick").boundingBox();
+          await page.keyboard.press("i");
+          await item(plain).waitFor({ timeout: T });
+          const now = await readFly();
+          check(`the key opens the Pick list inside the window from a panel scrolled to the ${edge}`, now.isInside && now.button.y >= 0 && now.button.y + now.button.height <= 480, JSON.stringify({ before, ...now }));
+          await page.keyboard.press("Escape");
+        }
+        await page.setViewportSize(fullSize);
+        await page.keyboard.press("i");
+        await item(plain).waitFor({ timeout: T });
         const revision = (await readMappings(page, bundleId)).revision;
         await page.keyboard.press("Delete");
         await page.waitForTimeout(300);
