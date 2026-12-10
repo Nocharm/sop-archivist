@@ -18,7 +18,6 @@ const MARKS: readonly { chip: Chip; textKey: string }[] = [
   { chip: { ...BASE, tone: "split" }, textKey: "assign.mark.split" },
   { chip: { ...BASE, tone: "partial" }, textKey: "assign.mark.partial" },
   { chip: { ...BASE, tone: "deleted" }, textKey: "assign.mark.deleted" },
-  { chip: { ...BASE, tone: "na" }, textKey: "assign.mark.na" },
 ];
 
 export function AssignHelp() {

@@ -45,7 +45,7 @@ LINE_ROW = Row(3, "line", LINE, "paragraph", 503)
         # 다른 문단 · 다른 줄의 행은 물려받지 않는다
         ([Row(4, "paragraph", 11, "paragraph", 504), Row(5, "line", 101, "paragraph", 505)], []),
         ([Row(6, "paragraph", PARAGRAPH, "deleted")], [Target("deleted", None, "paragraph", 6)]),
-        ([Row(7, "line", LINE, "na"), PARAGRAPH_ROW], [Target("na", None, "line", 7)]),
+        ([Row(7, "line", LINE, "deleted"), PARAGRAPH_ROW], [Target("deleted", None, "line", 7)]),
     ],
 )
 def test_resolve_targets_line_over_paragraph_over_document(rows: list[Row], expected: list[Target]) -> None:

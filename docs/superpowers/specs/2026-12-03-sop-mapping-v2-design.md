@@ -93,7 +93,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 |---|---|---|
 | D1 | Excel 한 행은 As-is 번호 묶음 하나다. 묶음이 여러 곳으로 갈라지면 대상마다 한 행을 둔다. Simple Description은 그 행 첫 줄의 글이다(번호는 빼고 묶음 언어로) | N11 |
 | D2 | To-be Step No. 꼴은 SOP `6.1.2`, WI 섹션 `Chapter 2, 2.1`, WI Chapter만 `Chapter 3`, 부록 `Appendix 1`이다. 2단계 줄 꼴은 `B (Chapter 2, 2.1)`이다 | N11, N15 |
-| D3 | 삭제는 To-be Doc No.와 Step No.에 `Deleted`, 범위 밖은 `N/A`로 적는다 | N09, N11 |
+| D3 | 삭제는 To-be Doc No.와 Step No.에 `Deleted`로 적는다. **바꿈(2026-12-10)**: N/A 대상은 없앴다 — 범위 밖은 문단 숨김이고 Excel에 행이 없다(§2.3) | N09, N11 |
 | D4 | 역할은 묶음 구성원 `owner`·`editor` 둘이다. 관리 권한 `reference.manage`를 새로 둔다(템플릿, 아이콘 사전, 공장·기기 목록, 사유 목록, ~~참고 매핑표 가져오기~~ — 2026-12-10 들어냄). `guideline.manage`·`outline.manage`는 뺀다. 묶음은 구성원과 `bundle.admin`만 본다 | N01 |
 | D5 | AI는 순위만 낸다. 예시로 쓴 남의 묶음 글이나 AI의 설명 글은 화면에 보이지 않는다 | N12 |
 | D6 | 버전은 2.0.0이다. 모음을 `dev`에 합치는 푸시가 2.0.0이고, 그 뒤로는 PATCH를 올린다 | N01, N14 |
@@ -150,8 +150,8 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 - **UI-D4** 펼침: **아래 마디가 있는 줄만 쉐브론**, 없으면 점
 - **UI-D5** 줄 글 **2줄까지**(넘치면 …, 줄 28 → 46px), 판 머리 **2L / 1L**로 1줄 선택(두 Tree 함께, 브라우저 기억)
 - **UI-D6** 문서 사이 10px 띠 + 진한 문서 머리(위에 붙어 다님)
-- **UI-D7** 할 일은 **조용히**(Unassigned 칩 없음, 남은 수는 문서 머리 · 띠). 상태 칩은 **화면 언어와 상관없이 영어**, Deleted만 빨강(글 흐림 + 취소선), N/A 회색
-- **UI-D8** 칩이 여럿이면 **중요한 것 하나 + n** — 순서 Target removed › No summary › Split › 보낸 곳 › Deleted · N/A. +n 호버 · 누르기 = 팝오버(칩 전부 + 할 일), 칩 색은 내용대로
+- **UI-D7** 할 일은 **조용히**(Unassigned 칩 없음, 남은 수는 문서 머리 · 띠). 상태 칩은 **화면 언어와 상관없이 영어**, Deleted만 빨강(글 흐림 + 취소선)
+- **UI-D8** 칩이 여럿이면 **중요한 것 하나 + n** — 순서 Target removed › No summary › Split › 보낸 곳 › Deleted. +n 호버 · 누르기 = 팝오버(칩 전부 + 할 일), 칩 색은 내용대로
 - **UI-D9** 마우스 올린 줄은 **바탕 토큰만** 진하게(번호 · 글 색 그대로 — 다크에서 번호가 묻히던 것 고침)
 - **UI-D10** 판 이름 **As-is Tree · To-be Tree**(한/영 상관없이)
 - **UI-D11** **To-be 흐림**: 커서 묶음과 상관없는 To-be 마디 38%(보낸 곳 · 조상 · 추천 1~3 · 고른 곳만 밝음). 안 보낸 묶음이면 추천만 밝음. 호버하면 밝아짐. 숨은 줄(KO hidden — 흐린 글 + 태그)과 다른 표시. 찾는 동안은 쉼
@@ -160,7 +160,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 - **UI-D14** 찾기는 **두 Tree에 하나**(<kbd>/</kbd>), 범위 Both · As-is · To-be. **Exact(붙은 그대로) 진한 형광 먼저, In order(낱말이 순서대로) 옅은 형광 다음** — 밑줄 없음. 번호도 찾음. Enter · Shift+Enter 이동, Esc 지움
 - **UI-D15** **거름 보기**(찾기 · 거름 칩 같게): 맞는 줄 + 위 조상(톤 다운) + 빠진 줄은 더 낮은 톤 "⋯ n hidden"(누르면 그 자리만 펼침). 커서 줄은 맞지 않아도 남김. 거름 칩은 띠에 한 번만(통계 알약 줄 없앰)
 - **UI-D16** 오른쪽 칸 탭 **Send(S) · Preview(O)** — 아이콘만, 고른 탭만 이름 + 키, 다른 탭은 호버 팝오버. <kbd>]</kbd> = **44px 아이콘 막대로 접기**(기억). 판단 단추는 탭과 상관없이 **바닥 고정**
-- **UI-D17** 아이콘(선 아이콘): Assign = **Enter 키 모양** · Also = ＋ · Deleted = **휴지통** · N/A = 금지 · Clear = 되돌림 · Send = 종이비행기 · Preview = 문서. 접은 막대도 같은 아이콘, 팝오버는 안쪽(왼쪽)으로
+- **UI-D17** 아이콘(선 아이콘): Assign = **Enter 키 모양** · Also = ＋ · Deleted = **휴지통** · Clear = 되돌림 · Send = 종이비행기 · Preview = 문서. 접은 막대도 같은 아이콘, 팝오버는 안쪽(왼쪽)으로
 - **UI-D18** Send 탭 = **인스펙터**: 머리(경로 · 번호 + 제목 16px · 상태 알약) → 묶음 글(흰 상자 + 왼쪽 막대) → **✓ SENT TO**(파란 칠 카드 + ✓, 저장됨) → **SUGGESTED**(흰 카드 + **점선 테** + 번호, 가리킨 것은 실선 테 + 글 3줄) → To-be 문서 거름. 정당화는 머리 줄 ▾에만
 - **UI-D19** **추천 늦게**: SUGGESTED 칸 머리는 바로, 목록 자리에서 **점 넷이 부드럽게 움직이다**(Siri 같은 AI 느낌, 토큰 acc → ai 색) 목록이 페이드로. 보낸 묶음 0.6초 · 안 보낸 묶음 0.15초(AI 순위를 기다리면 그만큼 더). prefers-reduced-motion이면 점 없이 바로
 - **UI-D20** **추천 고르기 = 첫 번째 가리키기, 두 번째 보내기** — 카드 누르기 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 한 번 = 가리킴(카드 · Tree 마디 · 선 · Preview가 따라감), 같은 것 한 번 더 = 보내고 다음 미배정. <kbd>↑</kbd><kbd>↓</kbd>도 가리키기. <kbd>Enter</kbd> = 가리킨 것을 바로 보냄(처음엔 1을 가리킴).
@@ -190,7 +190,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 **Justification · Change summary 나누기(사용자 결정 2026-12-06)** — U4 · U7 · D11 · D12의 "결정 바뀜"과 같은 결정의 세부.
 
 - 두 칸의 뜻: Change summary = 기계(읽을 때 계산, 저장하지 않음 — G9). Justification = 사람(저장, 행마다 사유 하나, 묶음 매핑 행에 쓰면 그 묶음의 줄이 물려받고 줄만 따로 보낸 행은 따로 쓴다). 묶음 사유(`bundles.default_justification`)는 묶음 정보 · Info 시트에만 둔다.
-- Change summary는 그 행 As-is 줄과 맺어진 To-be 줄(같은 글 · 경계 관대로 든 줄 · 내용어 Dice 0.3 이상인 차례 쌍) + 그 사이에 끼인 짝 없는 To-be 줄(add)만 견준 결과다. 범위 밖 To-be 줄은 싣지 않는다(N10 "To-be에 더 있는 줄은 따지지 않는다"). 맺어진 줄이 없으면 As-is 전부 del. Deleted · N/A 행은 빈칸. Excel은 `CellRichText`(same 기본 · del 빨강 취소선 · add 초록), 칸 글 상한(32,767자)을 넘으면 뒤를 자르고 "…". 시트 미리보기 API가 segments를 함께 보내 화면이 같은 색으로 그린다(화면은 계산하지 않는다).
+- Change summary는 그 행 As-is 줄과 맺어진 To-be 줄(같은 글 · 경계 관대로 든 줄 · 내용어 Dice 0.3 이상인 차례 쌍) + 그 사이에 끼인 짝 없는 To-be 줄(add)만 견준 결과다. 범위 밖 To-be 줄은 싣지 않는다(N10 "To-be에 더 있는 줄은 따지지 않는다"). 맺어진 줄이 없으면 As-is 전부 del. Deleted 행은 빈칸. Excel은 `CellRichText`(same 기본 · del 빨강 취소선 · add 초록), 칸 글 상한(32,767자)을 넘으면 뒤를 자르고 "…". 시트 미리보기 API가 segments를 함께 보내 화면이 같은 색으로 그린다(화면은 계산하지 않는다).
 - **줄여 싣기(사용자 요청 2026-12-06)**: 빠짐 · 더함은 다 싣고, 같음 조각은 바뀐 곳 바로 앞 · 뒤의 낱말(띄어 쓴 덩어리 — 영어 낱말 · 한국어 어절) 2개씩만 남기고 나머지는 같음 조각 안의 `…` 하나(맨 앞 같음은 끝 2낱말, 맨 끝 같음은 첫 2낱말, 두 바뀜 사이는 2+2낱말 이하면 그대로). 생략한 구간의 줄바꿈은 `…`에 묻힌다. `change_summary.shorten_segments` 하나 — Excel · 미리보기 · 칸 글이 줄인 조각이다.
 - 다시 쓰기는 글을 복사한다(목록 항목을 가리키지 않는다). 일괄 바꾸기(Batch 탭 "사유" 갈래)는 고유값 목록(오름 · 내림차순 · 거름)에서 같은 글 행 전부를 한 번에 — 한 요청 = revision 하나 = Ctrl+Z 한 번, 같은 글 판정은 서버(앞뒤 공백만 무시).
 - 남은 일 `changedNoJustification`(바뀐 행인데 Justification이 빈 행)과 상단 거름 · 칩 "사유 없음 / No justification"은 같은 판정 함수 하나. `mappings.change_summary` 열은 남기되 쓰지 않는다(쓰기 API는 받아도 무시).
@@ -210,7 +210,8 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 - **파서 하나**(2026-12-10): 두 쪽 업로드 · 다시 읽기가 같은 `paragraphs.parse_document`(블록 → 줄 → 문단)를 부른다 — 같은 docx는 어느 쪽에 올려도 줄 · 문단 · 숨김이 같다. 줄 만들기는 As-is 것(v1 골든 `tests/golden/asis_v1.json`의 줄은 그대로), 문단을 여는지 · label · level은 `read_paragraph_head` 하나(G15). 규칙 스위치(`ParagraphRules`)는 코드 기본값 하나 — 문서 · 묶음마다 고르는 화면 · API는 없다.
 - **저장된 문단**(2026-12-10): 두 쪽 같은 표 `doc_lines` · `doc_paragraphs` · `line_tables` · `structure_edits`. 문단은 이어진 줄 구간이고 비지 않는다(`test_invariants`). 대표 줄(보이는 첫 줄) · 제목 · 문단 숨김(줄이 다 숨으면)은 읽을 때 센다. 떨어진 곳의 같은 번호는 합치지 않는다(D15 "같은 열쇠 = 한 묶음"을 바꿈).
 - **문단 조작 넷 + 줄 손질, 두 쪽 같게**(2026-12-10): **New paragraph here** · **Attach to paragraph above** · **Send to next paragraph** · **Hide / Show**, 그리고 **Split here…** · **Join with next** · **Read table as**. 판정은 `paragraph_edit.py` 하나(서버가 줄 · 문단마다 `can_*`), 메뉴 부품 하나. 줄은 보임 / 숨김 둘뿐 — 까닭 · 잡음 표시 · 마지막 줄 지키기 없음. 번호 · 제목 고치기 · 열쇠 창 · ⚠ 창 · 문단 Excel 되받기는 없다(⚠ 번호 튐은 두 쪽 툴팁만). 문단이 지워져 매핑이 지워지는 조작은 확인 창("매핑 n개")을 거치고 매핑을 옮겨 주지 않는다. 되돌리기는 문서마다 내 마지막 조작 하나(Ctrl+Z, 남의 것 뒤면 409 `undo_conflict`).
-- **매핑은 문단 id**(2026-12-10): As-is 대상 document · paragraph · line, To-be 대상 paragraph(어느 level이든 — U1) · Deleted · N/A(`target_paragraph_id` FK CASCADE). 물려받기 줄 > 문단 > 문서 그대로. **Re-read**는 두 쪽 모두 그 문서의 문단 · 조작 · 매핑을 지우고 새로 짓는다(확인 창에 수 — 1차 B4의 id 지키기를 바꿈). 쪽 바꾸기(Move to As-is)는 다시 파싱 없이 side만 바꾸고 그 문서의 매핑을 지운다.
+- **매핑은 문단 id**(2026-12-10): As-is 대상 document · paragraph · line, To-be 대상 paragraph(어느 level이든 — U1) · Deleted(`target_paragraph_id` FK CASCADE). 물려받기 줄 > 문단 > 문서 그대로. **Re-read**는 두 쪽 모두 그 문서의 문단 · 조작 · 매핑을 지우고 새로 짓는다(확인 창에 수 — 1차 B4의 id 지키기를 바꿈). 쪽 바꾸기(Move to As-is)는 다시 파싱 없이 side만 바꾸고 그 문서의 매핑을 지운다.
+- **범위 밖은 숨김, N/A 대상 없음**(사용자 결정 2026-12-10, 0017): 사람이 문단에 내리는 판단은 보냄 · 삭제(Deleted) · 대상 아님 셋이고, 대상 아님은 줄 · 문단 숨김 하나로 한다 — 숨은 문단은 화면 · 진행 수 · Excel · 추천 · Batch에서 빠진다. Excel에 범위 밖 행이 남지 않아도 된다(사용자 답). 매핑 대상은 paragraph · deleted 둘, 판단 단추 · 메뉴 · `N` 글쇠 · 칩의 N/A를 걷었다. 0017이 기존 N/A 매핑 · 그 AI 예시 행을 지운다(사용자 승인 — 운영은 0016이 이미 비워 지울 행이 없다). 그 앞의 저장 기록에 N/A가 들어 있으면 되돌리기는 409 `undo_conflict`.
 - **Step No.**(2026-12-10): As-is = 문단 label(`(front)` · 빈 label은 빈칸). To-be = `format_step_no`(label · level로 윗 번호 문단을 찾아 지금 꼴 — `6.1.2` · `Chapter 3` · `Chapter 2, 2.1` · `B (Chapter 2, 2.1)` · `1 (6.1.2)` · `Appendix 1` · `Document Information`). **번호 없는 To-be 문단(조작으로 생긴 것)은 가장 가까운 윗 번호 문단의 Step No., 위에 번호 문단이 없으면 대표 줄 제목**(사용자 답 2026-12-10 — 같은 번호가 두 행에 나올 수 있다). Excel 행은 구간마다 대상 문단 하나(1차 G1의 `I, J (Chapter 3)` 한 행 묶기를 바꿈).
 - **대표 줄 견주기**(2026-12-10): 바뀌지 않음 · Change summary · Batch는 대상 문단의 보이는 줄만 견준다(아래 문단까지 모으지 않는다). 대표 줄은 두 쪽 같은 규칙 하나(`paragraphs.is_title_head`) — 제목 꼴 문단(조항 · Chapter · 단계 · 부록 · 부분 제목)의 **제목 모양** 대표 줄은 번호를 떼고 제목만 견주고 Batch에서는 뺀다, 문장인 대표 줄(`7.4.1 Check the nozzle.`)과 글자 · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 견줄 글에 남긴다. 추천 후보는 보이는 To-be 문단 전부, Batch는 As-is 문단 ↔ To-be 문단.
 - **Seed · 추천 점검 들어냄**(2026-12-10): 참고 매핑표 가져오기 · 지운 기록 · Seed 묶음 · origin `seed` · 합성 정답표, 추천 점검(`eval_runs` · `rank_eval`), 관리 Seeds · 추천 점검 탭을 지운다. AI 예시는 사람 매핑에서만(U15를 바꿈). 문단 규칙의 근거는 합성 정답 문단의 채점 틀(`scripts/score_paragraphs.py`)과, 실사례는 :4444에서 고친 수(`structure_edits` — db-viewer 조회문 `docs/qa/2026-12-10-structure-edits-count.sql`).
@@ -278,7 +279,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 | **줄(line)** | 문서를 쪼갠 한 줄이다(Word 문단마다, 한 문단 안에서는 언어마다) — v3부터 As-is · To-be가 같은 파서로 같은 줄을 낸다. 언어(ko · en · neutral), 번호, 종류(heading · sentence · cell · figure · caption · table), 보임 / 숨김이 있다. |
 | **문단(paragraph)** | 문서 안의 이어진 줄 구간이다(v3, 2026-12-10 — 옛 As-is 번호 묶음 · To-be 마디를 대신한다). 파서가 번호 · 제목 · WI 표 행으로 열고(`read_paragraph_head`), label(`6.1.2` · `Chapter 2` · `2.1` · `B` · `Appendix 1`, 없으면 빈 글)과 level이 있다. 사람이 문단 조작 넷으로 고친다. 배정과 Excel 한 행의 기본 단위다. |
 | **To-be 문단 · 섹션** | v3에서 To-be 나무(마디 · 경로 · 국문/영문 세트 합치기)와 섹션 판정(`find_section_node`)은 없어졌다 — To-be도 문단이고, 어느 level의 문단이든 배정 대상이다. 다른 언어 줄은 숨김으로 시작한다. 화면 · 설명서에서 "섹션"은 To-be 문단을 부르는 말로 남는다. |
-| **매핑(mapping)** | 사람이 확정한 "As-is 대상 → To-be 대상"이다. As-is 대상은 문서 · 문단 · 줄 중 하나이고, To-be 대상은 문단 · `Deleted` · `N/A` 중 하나다(v3). 한 As-is 대상이 여러 To-be로 갈 수 있다(1:다). |
+| **매핑(mapping)** | 사람이 확정한 "As-is 대상 → To-be 대상"이다. As-is 대상은 문서 · 문단 · 줄 중 하나이고, To-be 대상은 문단 · `Deleted` 중 하나다(v3 — N/A는 2026-12-10에 없앴다, 범위 밖은 숨김). 한 As-is 대상이 여러 To-be로 갈 수 있다(1:다). |
 | **물려받기** | 위 대상(문서·문단)에 준 매핑은 자기 매핑이 없는 아래 줄이 물려받는다. 가장 구체적인 것이 이긴다(줄 > 문단 > 문서). 판정은 `resolve_targets` 하나다(N09). |
 | **바뀌지 않음(unchanged)** | 매핑된 문단의 내용 줄이 모두 대상 문단 안에 같은 글(`normalize_identity`)로 있다는 뜻이다. 기계가 판정하고, 사람이 뒤집을 수 있다(N10). |
 | **아이콘(icon)** | 그림의 가로와 세로가 모두 1cm(360,000 EMU) 미만인 것이다. 종류는 그림 바이트의 MD5로 가른다. 이름은 사전에서 붙이거나 묶음에서 붙인다(N06). |

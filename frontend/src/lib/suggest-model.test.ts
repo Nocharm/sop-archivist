@@ -117,7 +117,7 @@ describe("a paragraph with a saved target asks for suggestions on Get suggestion
     expect(isSuggestAuto("unassigned")).toBe(true);
     expect(isSuggestAuto("empty")).toBe(true);
     expect(isSuggestAuto(undefined)).toBe(true);
-    expect(isSuggestAuto("assigned")).toBe(false); // 섹션 · Deleted · N/A 모두 assigned다
+    expect(isSuggestAuto("assigned")).toBe(false); // 섹션 · Deleted 모두 assigned다
     expect(isSuggestAuto("split")).toBe(false);
     expect(isSuggestAuto("partial")).toBe(false);
   });

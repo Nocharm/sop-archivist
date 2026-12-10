@@ -85,7 +85,7 @@ class ComparePairOut(BaseModel):
 
 
 class CompareOut(BaseModel):
-    """비교 보기(N10-R5) — 그 묶음의 글이라 싣는다. Deleted · N/A 행은 견주지 않아 상태가 null이고 목록이 비어 있다."""
+    """비교 보기(N10-R5) — 그 묶음의 글이라 싣는다. Deleted 행은 견주지 않아 상태가 null이고 목록이 비어 있다."""
 
     state: str | None
     machine_state: str | None  # same | changed | empty
@@ -156,7 +156,7 @@ class CompareInputs:
         return self._paragraph_lines.get(paragraph_id, [])
 
     def collect_compare_lines(self, row: MappingRow) -> tuple[list[CompareLine], list[CompareLine]]:
-        """견줄 줄(N10-R1) — (As-is 줄, To-be 줄). 대상이 문단이 아닌 행(Deleted · N/A)은 두 쪽 모두 빈 목록."""
+        """견줄 줄(N10-R1) — (As-is 줄, To-be 줄). 대상이 문단이 아닌 행(Deleted)은 두 쪽 모두 빈 목록."""
         if row.target_kind != TARGET_PARAGRAPH or row.target_paragraph_id is None:
             return [], []
         paragraph_id = row.target_paragraph_id
@@ -278,7 +278,7 @@ async def load_compare_inputs(
 async def judge_rows(
     session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Sequence[Mapping]
 ) -> dict[int, UnchangedState | None]:
-    """매핑 행마다 바뀌지 않음 상태 — 대상이 마디가 아닌 행(Deleted · N/A)은 None(판정하지 않는다)."""
+    """매핑 행마다 바뀌지 않음 상태 — 대상이 마디가 아닌 행(Deleted)은 None(판정하지 않는다)."""
     return judge_with_inputs(await load_compare_inputs(session, bundle_id, output_lang, rows, judged), judged)
 
 

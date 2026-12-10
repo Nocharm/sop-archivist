@@ -34,9 +34,10 @@ STRUCTURE_EDIT_OPS = ("new_paragraph", "attach_up", "send_down", "hide", "show",
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 문단 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터. 값을 바꾸면 CHECK 리비전도
 MAPPING_SOURCE_KINDS = ("document", "paragraph", "line")
 SOURCE_DOCUMENT, SOURCE_PARAGRAPH, SOURCE_LINE = MAPPING_SOURCE_KINDS
-# To-be 쪽 대상 — 문단(어느 level이든) · Deleted(삭제) · N/A(범위 밖). deleted · na는 그 대상의 하나뿐인 행이다
-MAPPING_TARGET_KINDS = ("paragraph", "deleted", "na")
-TARGET_PARAGRAPH, TARGET_DELETED, TARGET_NA = MAPPING_TARGET_KINDS
+# To-be 쪽 대상 — 문단(어느 level이든) · Deleted(삭제). deleted는 그 대상의 하나뿐인 행이다. 범위 밖은 매핑이 아니라 숨김이다
+# (N/A 대상은 0017이 없앰, 사용자 결정 2026-12-10). 값을 바꾸면 CHECK 리비전도
+MAPPING_TARGET_KINDS = ("paragraph", "deleted")
+TARGET_PARAGRAPH, TARGET_DELETED = MAPPING_TARGET_KINDS
 # 사람이 무엇을 눌러 받았는지 — human(직접 고름) · recommended(추천) · ai(AI 순위 제안)
 MAPPING_ORIGINS = ("human", "recommended", "ai")
 ORIGIN_HUMAN, ORIGIN_RECOMMENDED, ORIGIN_AI = MAPPING_ORIGINS

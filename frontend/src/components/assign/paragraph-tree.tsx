@@ -1,7 +1,7 @@
 // 배정 화면의 문단 나무 하나 - As-is(왼쪽)와 To-be(오른쪽) 두 기둥이 같은 부품을 쓴다(한 문단 모델 §6, 사용자 결정 2026-12-10 "두 쪽 완전히 같게").
 // 문서 머리 → 문단 행(라벨 · 제목 · 칩) → 펼치면 대표 줄을 뺀 그 문단의 줄. 제목은 서버가 보낸 title(대표 줄에서 번호를 뺀 글)이고, 깊이 · 접기는
 // lib/tree-model.ts planParagraphRows가 정한 줄 차례를 그린다. 숨은 문단 · 줄은 숨은 줄 보기(H · 눈 단추)일 때만 흐리게 보인다.
-// 메뉴는 두 쪽 같은 문단 메뉴(components/assign/paragraph-menu.tsx) - As-is만 앞에 보내기 항목(Assign · Also · Mark Deleted · N/A · Unassign)이 붙는다.
+// 메뉴는 두 쪽 같은 문단 메뉴(components/assign/paragraph-menu.tsx) - As-is만 앞에 보내기 항목(Assign · Also · Mark Deleted · Unassign)이 붙는다.
 // 두 쪽이 다른 것은 고름의 뜻뿐이다: As-is는 커서 · 범위 고름(보낼 것)이고 줄을 따로 고를 수 있다, To-be는 보낼 곳 하나(고른 문단)와 가리킨 추천.
 // 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8), To-be 행 끝에는 받은 수 · 따라온 번호 · 추천 차례.
 // 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
@@ -517,7 +517,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const isAsis = side === "asis";
   const tobeIndex = props.tobeIndex;
   const chips = isAsis && tobeIndex !== undefined ? buildParagraphChips(props.asisState, props.asisPending, tobeIndex, props.needsJustification) : [];
-  const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
+  const decided = chips.find((chip) => chip.tone === "deleted")?.tone;
   const source: SourceRef | null = isAsis && !paragraph.hidden ? { kind: "paragraph", id: paragraph.id } : null;
   const menuId = `assign-menu-paragraph-${paragraph.id}`;
   const label = paragraph.label;

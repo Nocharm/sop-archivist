@@ -435,7 +435,7 @@ interface IconDismissed {
 
 ```ts
 type Source = { kind: "document" | "paragraph" | "line"; id: number };   // paragraph · line은 As-is 문단 · 줄(GET /paragraphs?side=asis의 id)
-type TargetIn = { kind: "paragraph"; id: number } | { kind: "deleted" | "na" };   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
+type TargetIn = { kind: "paragraph"; id: number } | { kind: "deleted" };   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
 type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 옛 값 "seed"는 0016이 매핑과 함께 비웠다(CHECK에도 없다)
 
 type MappingOp =
@@ -476,7 +476,7 @@ interface MappingRow {
   id: number;
   source_kind: "document" | "paragraph" | "line";
   source_id: number;
-  target_kind: "paragraph" | "deleted" | "na";
+  target_kind: "paragraph" | "deleted";
   target_paragraph_id: number | null;  // paragraph일 때만(To-be 문단)
   position: number;                    // 한 As-is 대상 안 차례(0부터)
   justification_extra: string;         // 사람 Justification 전체(묶음 사유는 Excel Info에만 — 2026-12-06)
@@ -484,7 +484,7 @@ interface MappingRow {
   origin: Origin;
   updated_by: string;
   updated_at: string;
-  unchanged: Unchanged | null;         // 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted · N/A 행은 null
+  unchanged: Unchanged | null;         // 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted 행은 null
 }
 
 interface Unchanged {
@@ -496,8 +496,8 @@ interface Unchanged {
 }
 
 interface Target {
-  kind: "paragraph" | "deleted" | "na";
-  paragraph_id: number | null;         // To-be 문단 — Deleted · N/A면 null
+  kind: "paragraph" | "deleted";
+  paragraph_id: number | null;         // To-be 문단 — Deleted면 null
   via: "line" | "paragraph" | "document";  // 어느 대상의 행에서 왔나 — 문단 머리에서 via가 document면 물려받은 것
   mapping_id: number;
 }
@@ -529,7 +529,7 @@ interface MappingWrite {
 }
 
 interface Compare {
-  state: "same" | "changed" | null;    // 실효 상태 — Deleted · N/A 행은 null(목록도 빈다)
+  state: "same" | "changed" | null;    // 실효 상태 — Deleted 행은 null(목록도 빈다)
   machine_state: "same" | "changed" | "empty" | null;
   override: "changed" | "unchanged" | null;
   matched: number;
@@ -604,7 +604,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
 - **한 행 = As-is 문단 하나의 구간 하나 × 대상 문단 하나**: 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
-- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10) · `Deleted` · `N/A` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(문서 · 문단 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 문단의 보이는 줄(아래 문단은 읽지 않는다 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(대상 문단의 다른 줄 · 제목 줄)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · N/A · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
+- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10) · `Deleted` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(문서 · 문단 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 문단의 보이는 줄(아래 문단은 읽지 않는다 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(대상 문단의 다른 줄 · 제목 줄)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
 
 `GET /api/bundles/{id}/export/preview?app_version=&around_paragraph=` → 200
 
@@ -648,7 +648,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 - 시트마다 머리 한 줄(굵게), 첫 행 고정(`A2`), `Restructuring` · `Documents`는 머리 줄에 자동 거름. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글), Change summary 칸은 `write_rich_cell`(openpyxl `CellRichText` — 조각마다 글꼴, 같은 규칙).
 - `Documents`: `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
-- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 Restructuring 행) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
+- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` 행 수 · `Changed rows`(바뀐 Restructuring 행) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
 ## 7. 문단 추천 — `POST /api/bundles/{id}/recommendations`

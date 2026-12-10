@@ -1,10 +1,10 @@
-// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Mark Deleted · N/A · Unassign).
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Mark Deleted · Unassign).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
 // 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본, Batch의 체크가 탭을 오가도 남는다. Preview · Batch는 처음 열 때 붙인다(null이 아닐 때).
 // 탭 줄 끝 도구 ⧉ · ▥(components/assign/preview-tools.tsx, D21): Preview가 떠 있으면 탭 아이콘에 ⧉ 표시, 옆 칸이면 Preview 탭이 빠진다(그때 preview는 null - 원본은 한 자리에만 붙는다).
 "use client";
 
-import { Ban, Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, Send, Trash2, Unlink, type LucideIcon } from "lucide-react";
+import { Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, Send, Trash2, Unlink, type LucideIcon } from "lucide-react";
 import { Activity, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
@@ -15,7 +15,7 @@ import type { PreviewDock, RightTab } from "@/lib/preview-model";
 import { BUTTON_ICON } from "@/lib/ui-classes";
 
 export type { RightTab } from "@/lib/preview-model";
-type DecisionId = "assign" | "also" | "deleted" | "na" | "clear";
+type DecisionId = "assign" | "also" | "deleted" | "clear";
 
 const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: AssignKeyId }[] = [
   { id: "send", icon: Send, labelKey: "assign.tab.send", keyId: "tab_send" },
@@ -29,7 +29,6 @@ const DECISIONS: readonly { id: DecisionId; icon: LucideIcon; labelKey: string; 
   { id: "assign", icon: CornerDownLeft, labelKey: "assign.assign", keyId: "assign", tipKey: null },
   { id: "also", icon: Plus, labelKey: "assign.also", keyId: "also", tipKey: null },
   { id: "deleted", icon: Trash2, labelKey: "assign.markDeleted", keyId: "deleted", tipKey: "assign.markDeletedTip" },
-  { id: "na", icon: Ban, labelKey: "assign.na", keyId: "na", tipKey: "assign.naTip" },
   { id: "clear", icon: Unlink, labelKey: "assign.clear", keyId: null, tipKey: "assign.unassignTip" },
 ];
 
@@ -44,7 +43,6 @@ interface RightColumnProps {
   onAssign: () => void;
   onAlso: () => void;
   onDeleted: () => void;
-  onNa: () => void;
   onClear: () => void;
   /** Send 탭의 몸(고르기 판) */
   send: ReactNode;
@@ -66,8 +64,8 @@ export function RightColumn(props: RightColumnProps) {
   const { t } = useI18n();
   const { tab, canWrite } = props;
   const isFolded = useAssignLayout().rightFolded;
-  const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, na: props.onNa, clear: props.onClear };
-  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, na: false, clear: false };
+  const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, clear: props.onClear };
+  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, clear: false };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
   const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다

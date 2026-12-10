@@ -139,7 +139,7 @@
   .asg-right-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
   .asg-right-body > .asg-col-body { border-right: 0; }
 
-  /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Mark Deleted · N/A · Unassign */
+  /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Mark Deleted · Unassign */
   .asg-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); }
   .asg-act > .btn { height: 34px; justify-content: center; }
   .asg-act-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -251,7 +251,7 @@
   .asg-follow { font: 500 10.5px / 16px var(--font-mono); color: var(--accent); white-space: nowrap; }
   .asg-sug { padding: 0 4px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--accent-tint); font: 600 10px / 14px var(--font-mono); color: var(--accent); }
 
-  /* ---- 칩(시안 .chip · .mn): 보낸 곳은 고정 폭 글꼴, 상태는 영어 낱말(D7). 손볼 것은 주황, Deleted만 빨강, N/A는 회색 ---- */
+  /* ---- 칩(시안 .chip · .mn): 보낸 곳은 고정 폭 글꼴, 상태는 영어 낱말(D7). 손볼 것은 주황, Deleted만 빨강 ---- */
   .asg-chip { display: inline-flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; max-width: 22ch; height: 20px; padding: 0 5px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); font: 500 var(--fs-micro) / 18px var(--font-mono); color: var(--ink-2); white-space: nowrap; }
   .asg-chip:not([data-tone="node"]) { font-family: var(--font-ui); }
   .asg-chip-arrow { flex: none; color: var(--ink-4); }
@@ -260,7 +260,7 @@
   .asg-chip:is([data-tone="noJustification"], [data-tone="partial"]) { border-color: var(--warn-ink); color: var(--warn-ink); }
   .asg-chip[data-tone="split"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); }
   .asg-chip[data-tone="deleted"] { border-color: var(--danger-ink); background: var(--danger-tint); color: var(--danger-ink); }
-  .asg-chip:is([data-tone="na"], [data-tone="empty"]) { color: var(--ink-3); }
+  .asg-chip[data-tone="empty"] { color: var(--ink-3); }
   .asg-chip[data-tone="empty"] { border-style: dashed; }
   /* 줄에는 그리지 않는다(D7) - 도움말의 뜻풀이에만 */
   .asg-chip[data-tone="unassigned"] { border-color: var(--st-hold-line); background: var(--st-hold-tint); color: var(--st-hold-ink); }
@@ -370,7 +370,6 @@
   .asg-tcard[data-kind="sent"] .asg-tcard-n { width: 18px; border-color: var(--accent); border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .asg-tcard[data-kind="sent"] .asg-tcard-p { color: var(--accent); }
   .asg-tcard[data-kind="sent"][data-tone="deleted"] .asg-tcard-p { color: var(--danger-ink); }
-  .asg-tcard[data-kind="sent"][data-tone="na"] .asg-tcard-p { color: var(--ink-2); }
   /* 추천(제안, 저장 안 됨) - 흰 카드 + 점선 테. 가리킨 카드는 실선 파란 테 + 번호 칠 + 첫 줄 3줄까지 */
   .asg-tcard[data-kind="sug"] { border-style: dashed; border-color: var(--line-2); cursor: pointer; }
   .asg-tcard[data-kind="sug"]:not(:disabled):hover { border-color: var(--accent-line); }

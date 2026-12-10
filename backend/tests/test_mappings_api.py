@@ -345,6 +345,26 @@ def test_events_from_before_0016_are_not_read(desk: Desk) -> None:
     assert all(paragraph["target_removed"] is None for paragraph in desk.read()["paragraphs"])
 
 
+def test_a_save_from_before_0017_that_had_na_is_not_undone(desk: Desk) -> None:
+    # 0017은 N/A 대상을 없앴다 — 그 앞의 저장이 되살릴 N/A 행은 CHECK에 걸려 500이 되지 않고 409로 거절한다
+    paragraph = desk.paragraphs["7.4"]
+
+    async def _na_save(session: AsyncSession) -> None:
+        na_row = {
+            "id": 1, "source_kind": "paragraph", "source_id": paragraph, "target_kind": "na", "target_paragraph_id": None, "position": 0,
+        }
+        record_event(session, bundle_id=desk.bundle_id, actor="qa.member", kind="mappings.save", payload={
+            "sources": [["paragraph", paragraph]], "before": [na_row], "after": [], "undone": False, "schema": MAPPING_EVENT_SCHEMA,
+        })
+        await session.commit()
+
+    run_in_session(_na_save)
+
+    refused = desk.undo()
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "undo_conflict")
+    assert desk.states()["7.4"] == "unassigned"
+
+
 @pytest.mark.parametrize(
     ("build", "code"),
     [
@@ -354,9 +374,8 @@ def test_events_from_before_0016_are_not_read(desk: Desk) -> None:
         (lambda desk: _set([{"kind": "paragraph", "id": 999_999}], [desk.target("Chapter 3")]), "source_not_in_bundle"),
         (lambda desk: _set([{"kind": "document", "id": desk.tobe_doc}], [desk.target("Chapter 3")]), "source_not_in_bundle"),
         (lambda desk: _set([desk.source("7.4")], [{"kind": "deleted"}, desk.target("Chapter 3")]), "delete_with_target"),
-        (lambda desk: _set([desk.source("7.4")], [{"kind": "na"}, {"kind": "deleted"}]), "delete_with_target"),
         (lambda desk: _set([desk.source("7.4")], [{"kind": "paragraph"}]), "target_paragraph_required"),
-        (lambda desk: _set([desk.source("7.4")], [{"kind": "na", "id": desk.tobe["Chapter 3"]}]), "target_paragraph_required"),
+        (lambda desk: _set([desk.source("7.4")], [{"kind": "deleted", "id": desk.tobe["Chapter 3"]}]), "target_paragraph_required"),
     ],
 )
 def test_save_rejects_a_bad_target_or_source(desk: Desk, build, code: str) -> None:  # noqa: ANN001 -- 표의 람다
@@ -397,7 +416,7 @@ def test_add_cannot_mix_deleted_with_a_paragraph(desk: Desk) -> None:
 
     mixed = desk.post([{"op": "add", "sources": [desk.source("7.4")], "targets": [desk.target("Chapter 3")]}])
     desk.save(_set([desk.source("7.5")], [desk.target("Chapter 3")]))
-    reverse = desk.post([{"op": "add", "sources": [desk.source("7.5")], "targets": [{"kind": "na"}]}])
+    reverse = desk.post([{"op": "add", "sources": [desk.source("7.5")], "targets": [{"kind": "deleted"}]}])
 
     assert [(r.status_code, r.json()["detail"]["code"]) for r in (mixed, reverse)] == [(422, "delete_with_target")] * 2
     # 같은 Deleted를 또 더하는 것은 "이미 있으면 그대로"다
@@ -481,10 +500,12 @@ def test_edit_of_an_unknown_mapping_is_not_found(desk: Desk) -> None:
         {"revision": 1, "ops": []},
         {"revision": 1, "ops": [{"op": "move", "sources": [{"kind": "paragraph", "id": 1}]}]},
         {"revision": 1, "ops": [{"op": "clear", "sources": []}]},
-        {"revision": 1, "ops": [{"op": "set", "sources": [{"kind": "block", "id": 1}], "targets": [{"kind": "na"}]}]},
+        {"revision": 1, "ops": [{"op": "set", "sources": [{"kind": "block", "id": 1}], "targets": [{"kind": "deleted"}]}]},
         {"revision": 1, "ops": [{"op": "edit", "mapping_id": 1, "justification_extra": "x" * 1001}]},
+        # N/A 대상은 없앴다(0017, 사용자 결정 2026-12-10) — 범위 밖은 숨김이다
+        {"revision": 1, "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": 1}], "targets": [{"kind": "na"}]}]},
         {"revision": 1, "ops": [{"op": "edit", "mapping_id": 1, "unchanged_override": "same"}]},
-        {"revision": 1, "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": 1}], "targets": [{"kind": "na"}], "origin": "robot"}]},
+        {"revision": 1, "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": 1}], "targets": [{"kind": "deleted"}], "origin": "robot"}]},
     ],
 )
 def test_save_validates_the_request_shape(desk: Desk, body: dict) -> None:
@@ -831,7 +852,7 @@ def test_a_mark_does_not_leak_into_another_bundle(client: TestClient, desk: Desk
 
 def test_bundle_list_and_overview_carry_the_progress(client: TestClient, desk: Desk) -> None:
     desk.save(_set([desk.source("7.4"), desk.source("7.5")], [desk.target("Chapter 3")]))
-    desk.save(_set([{"kind": "line", "id": desk.lines["7.4.1"][0]}], [{"kind": "na"}]))
+    desk.save(_set([{"kind": "line", "id": desk.lines["7.4.1"][0]}], [{"kind": "deleted"}]))
 
     listed = client.get("/api/bundles", headers=OWNER).json()
 

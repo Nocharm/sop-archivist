@@ -112,7 +112,7 @@ def test_undo_restores_lines_paragraphs_and_mappings(
     desk = _procedure(client, side)
     if side == "asis":
         desk.save_mapping("paragraph", desk.paragraph("3")["id"], {"kind": "deleted"})
-        desk.save_mapping("line", desk.line("Beta"), {"kind": "na"})
+        desk.save_mapping("line", desk.line("Beta"), {"kind": "deleted"})
     else:  # To-be 문단이 대상인 매핑 — As-is 문서를 하나 더 올려 그 문단을 가리킨다
         source = desk.upload(build_procedure(), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
         desk.save_mapping("paragraph", desk.paragraph("1", source)["id"], {"kind": "paragraph", "id": desk.paragraph("3")["id"]})
@@ -153,7 +153,7 @@ def test_undo_of_split_by_sentence_removes_the_copied_mappings(client: TestClien
     desk = Desk(client)
     desk.upload(CASES["E_SENTENCES"]())
     step = desk.line("7.2.1 Clean")
-    desk.save_mapping("line", step, {"kind": "na"})
+    desk.save_mapping("line", step, {"kind": "deleted"})
     before = _read_state(desk)
     cuts = client.get(f"/api/bundles/{desk.bundle_id}/lines/{step}/sentence-cuts", headers={"X-Dev-User": "qa.member"}).json()["cuts"]
     desk.edit("split_line", [step], cuts=cuts)
@@ -168,7 +168,7 @@ def test_undo_of_read_table_brings_back_the_row_lines(client: TestClient) -> Non
     desk = Desk(client)
     desk.upload(CASES["E_STEP_TABLE"]())
     start = _read_state(desk)
-    desk.save_mapping("line", desk.line("Clean the synthetic nozzle"), {"kind": "na"})
+    desk.save_mapping("line", desk.line("Clean the synthetic nozzle"), {"kind": "deleted"})
     mapped = _read_state(desk)
     desk.edit("read_table", [], table_index=0, read_as="rows", confirm=True)
     rows = _read_state(desk)
@@ -265,9 +265,9 @@ def test_a_mapping_to_a_new_to_be_paragraph_blocks_the_undo(client: TestClient) 
 
 def test_a_changed_copied_mapping_blocks_the_undo(client: TestClient) -> None:
     desk = _procedure(client)
-    desk.save_mapping("line", desk.line("Beta"), {"kind": "na"})
+    desk.save_mapping("line", desk.line("Beta"), {"kind": "deleted"})
     desk.edit("split_line", [desk.line("Beta")], at=len("Beta "))
-    desk.save_mapping("line", desk.line("step text."), {"kind": "deleted"})  # 뒤 조각이 물려받은 행을 고친다
+    desk.clear_mapping("line", desk.line("step text."))  # 뒤 조각이 물려받은 행을 고친다
 
     assert _code(desk.undo()) == (409, "undo_conflict", "mappings")
 

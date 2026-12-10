@@ -312,14 +312,14 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
             conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "paragraph": 2, "override": "unchanged"})  # 1:다
             conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "line", "target_kind": "deleted", "paragraph": None})
-            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "document", "target_kind": "na", "paragraph": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "document", "target_kind": "deleted", "paragraph": None})
             conn.execute(_INSERT_PHRASE, {"text": "Moved to the WI.", "lang": "en"})
             assert conn.execute(text("SELECT active FROM justification_phrases")).scalar() == 1
 
         bad_mappings = (
             {"paragraph": None},  # paragraph인데 문단이 없다
             {"source_id": 2, "target_kind": "deleted"},  # deleted인데 문단이 있다
-            {"source_id": 2, "target_kind": "na"},
+            {"source_id": 2, "target_kind": "na", "paragraph": None},  # N/A 대상은 0017이 없앴다
             {"source_id": 2, "target_kind": "node"},  # 옛 마디 대상
             {"source_id": 2, "source_kind": "group"},  # 옛 묶음 출처
             {"source_id": 2, "origin": "robot"},
@@ -327,7 +327,7 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             {"source_id": 2, "override": "same"},
             {"source_id": 2, "paragraph": 99},  # 없는 문단
             {},  # 같은 대상 → 같은 문단이 두 번
-            {"source_kind": "line", "target_kind": "na", "paragraph": None},  # 그 줄에는 문단 없는 행(deleted)이 이미 있다
+            {"source_kind": "line", "target_kind": "deleted", "paragraph": None},  # 그 줄에는 문단 없는 행(deleted)이 이미 있다
         )
         for bad in bad_mappings:
             with pytest.raises(IntegrityError), engine.begin() as conn:
@@ -798,3 +798,48 @@ def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -
             assert count("justification_phrases") == 1
     finally:
         engine.dispose()
+
+
+def test_migration_0017_drops_na_rows_and_keeps_the_rest(tmp_path: pathlib.Path) -> None:
+    # 0017은 기존 행을 지운다(사용자 승인 2026-12-10): N/A 매핑 · 그 예시만 지우고 문단 · Deleted 행은 남긴다. 표를 다시 지어도
+    # 문단 없는 행의 부분 유일 색인과 지운 id를 다시 쓰지 않는 sqlite_sequence가 남는다(되돌리기가 행을 제 id로 되살린다)
+    db_path = tmp_path / "drop_na.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0016")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "Chapter 1", "kind": "chapter"})
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 2, "target_kind": "deleted", "paragraph": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 3, "target_kind": "na", "paragraph": None})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "deleted", "tobe_kind": None})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "na", "tobe_kind": None})
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0017")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [tuple(row) for row in conn.execute(text("SELECT source_id, target_kind FROM mappings ORDER BY id"))] == [
+                (1, "paragraph"), (2, "deleted"),
+            ]
+            assert [row[0] for row in conn.execute(text("SELECT target_kind FROM mapping_examples"))] == ["deleted"]
+            assert conn.execute(text("SELECT seq FROM sqlite_sequence WHERE name = 'mappings'")).scalar() == 3
+        for statement, bad in (
+            (_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 4, "target_kind": "na", "paragraph": None}),
+            (_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 2, "target_kind": "deleted", "paragraph": None}),  # 부분 유일 색인
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "na", "tobe_kind": None}),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0016")  # 넓히기만 — 지운 행은 돌아오지 않는다

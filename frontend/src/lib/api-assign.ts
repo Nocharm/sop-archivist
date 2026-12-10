@@ -8,7 +8,7 @@ import type { IconToken } from "./api-icons";
 
 export const SOURCE_KINDS = ["document", "paragraph", "line"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
-export type TargetKind = "paragraph" | "deleted" | "na";
+export type TargetKind = "paragraph" | "deleted";
 export type MappingOrigin = "human" | "recommended" | "ai";
 export const PARAGRAPH_STATES = ["unassigned", "assigned", "split", "partial", "empty"] as const;
 export type ParagraphStateName = (typeof PARAGRAPH_STATES)[number];
@@ -22,11 +22,11 @@ export interface SourceRef {
 }
 
 /** id는 To-be 문단(어느 level이든) */
-export type TargetInput = { kind: "paragraph"; id: number } | { kind: "deleted" | "na" };
+export type TargetInput = { kind: "paragraph"; id: number } | { kind: "deleted" };
 
 export interface ResolvedTarget {
   kind: TargetKind;
-  /** To-be 문단 - Deleted · N/A면 null */
+  /** To-be 문단 - Deleted면 null */
   paragraph_id: number | null;
   /** 어느 대상의 행에서 왔나 - 문단 머리에서 document면 물려받은 것 */
   via: SourceKind;
@@ -46,7 +46,7 @@ export interface MappingRow {
   origin: MappingOrigin;
   updated_by: string;
   updated_at: string;
-  /** 바뀌지 않음(N10) - 서버가 읽을 때 계산한 값. Deleted · N/A 행은 null */
+  /** 바뀌지 않음(N10) - 서버가 읽을 때 계산한 값. Deleted 행은 null */
   unchanged: Unchanged | null;
 }
 

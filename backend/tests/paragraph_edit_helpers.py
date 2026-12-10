@@ -99,6 +99,11 @@ class Desk:
         response = self.client.post(f"/api/bundles/{self.bundle_id}/mappings/save", json=body, headers=OWNER)
         assert response.status_code == 200, response.text
 
+    def clear_mapping(self, kind: str, source_id: int) -> None:
+        body = {"revision": self.revision, "ops": [{"op": "clear", "sources": [{"kind": kind, "id": source_id}]}]}
+        response = self.client.post(f"/api/bundles/{self.bundle_id}/mappings/save", json=body, headers=OWNER)
+        assert response.status_code == 200, response.text
+
     def mappings(self) -> list[tuple[int, str, int, str, int | None]]:
         """(id, 대상 종류, 대상 id, To-be 종류, To-be 문단) — DB 그대로."""
 

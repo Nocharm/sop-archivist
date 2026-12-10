@@ -341,7 +341,7 @@ def read_effective_state(row: OverrideRow, judgement: Judgement) -> str:
 
 def is_changed_without_justification(effective_state: str | None, justification: str) -> bool:
     """바뀐 행인데 사람 Justification이 빈 행인가(N10 남은 일 `changedNoJustification` · 거름 "사유 없음" · 칩 "No justification") —
-    이 판정은 이 함수 하나다(G15). effective_state는 실효 상태(판정하지 않은 Deleted · N/A 행은 None — 세지 않는다)."""
+    이 판정은 이 함수 하나다(G15). effective_state는 실효 상태(판정하지 않은 Deleted 행은 None — 세지 않는다)."""
     return effective_state == STATE_CHANGED and not justification.strip()
 
 

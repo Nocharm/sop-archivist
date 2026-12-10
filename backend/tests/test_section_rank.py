@@ -196,7 +196,6 @@ PARAGRAPHS = [PrevParagraph(10, DOC, 2), PrevParagraph(11, DOC, 0), PrevParagrap
         ([Row(1, "paragraph", 10, "paragraph", 501), Row(2, "paragraph", 11, "paragraph", 502)], 12, 501),  # 내용 없는 문단의 행은 보지 않는다
         ([Row(1, "paragraph", 10, "paragraph", 501)], 13, 501),  # 12는 미배정 — 더 앞의 확정을 쓴다
         ([Row(1, "paragraph", 10, "paragraph", 501), Row(2, "paragraph", 12, "deleted")], 13, None),  # 가장 가까운 확정이 Deleted
-        ([Row(1, "paragraph", 12, "na")], 13, None),
         ([Row(1, "paragraph", 12, "paragraph", 501), Row(2, "paragraph", 12, "paragraph", 502, position=1)], 13, 502),  # 1:다 — 마지막
         ([Row(1, "paragraph", 12, "paragraph", 502, position=1), Row(2, "paragraph", 12, "paragraph", 501)], 13, 502),
         ([Row(1, "document", DOC, "paragraph", 509)], 13, 509),  # 문서째 보낸 것을 물려받는다

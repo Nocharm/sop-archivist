@@ -104,7 +104,7 @@ export function isAiRankWaiting({ aiState, isParagraphPending, isSent, failed, i
 
 // --- 보낸 문단은 눌러야 받는다(사용자 요청 2026-12-06) ---
 
-/** 저장된 대상이 있는 문단의 서버 상태(read_paragraph_state) - To-be 문단이든 Deleted · N/A든 사람이 이미 정했으니 추천을 저절로 받지 않는다 */
+/** 저장된 대상이 있는 문단의 서버 상태(read_paragraph_state) - To-be 문단이든 Deleted든 사람이 이미 정했으니 추천을 저절로 받지 않는다 */
 const SAVED_STATES: ReadonlySet<ParagraphStateName> = new Set(["assigned", "split", "partial"]);
 
 /**

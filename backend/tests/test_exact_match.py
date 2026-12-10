@@ -309,7 +309,7 @@ def test_a_sent_or_inherited_paragraph_is_not_listed(client: TestClient) -> None
     desk.save({"op": "clear", "sources": [{"kind": "document", "id": desk.asis_id}]})
     assert [item["paragraph_id"] for item in desk.listed()] == [paragraph["id"]]
 
-    desk.save({"op": "set", "sources": [{"kind": "line", "id": desk.lines["7.4.1.1"][0]["id"]}], "targets": [{"kind": "na"}]})
+    desk.save({"op": "set", "sources": [{"kind": "line", "id": desk.lines["7.4.1.1"][0]["id"]}], "targets": [{"kind": "deleted"}]})
     assert desk.listed() == []  # 줄 하나를 보냈으면 보낸 문단이다(Partial)
 
 

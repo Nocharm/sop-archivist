@@ -773,7 +773,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
     if (action === "clear") enqueue(buildClearCommand([source]));
-    else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
+    else if (action === "deleted") send([source], [{ kind: "deleted" }], "set");
     else if (pickedTargetId === null) askForTarget();
     else send([source], [{ kind: "paragraph", id: pickedTargetId }], action === "also" ? "add" : "set");
   });
@@ -970,9 +970,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         break;
       case "deleted":
         send(sources, [{ kind: "deleted" }], "set");
-        break;
-      case "na":
-        send(sources, [{ kind: "na" }], "set");
         break;
       case "undo":
         enqueue({ type: "undo" });
@@ -1225,7 +1222,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-            onNa={() => send(sources, [{ kind: "na" }], "set")}
             onClear={() => {
               if (sources.length === 0) showToast(t("assign.needSource"), "info");
               else enqueue(buildClearCommand(sources));

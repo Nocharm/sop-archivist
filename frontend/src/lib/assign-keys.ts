@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -30,7 +30,6 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
   // Delete - 지우기 글쇠가 Deleted 표시다(사용자 요청 2026-12-07, 전에는 D). 맥 자판의 delete는 Backspace라 fn+delete
   { id: "deleted", key: "delete", shift: false, labelKey: "assign.key.deleted" },
-  { id: "na", key: "n", shift: false, labelKey: "assign.key.na" },
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
@@ -90,7 +89,7 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "na", "undo"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);

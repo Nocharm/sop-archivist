@@ -35,7 +35,7 @@ interface TargetListProps {
 
 function formatTarget(kind: MappingRow["target_kind"], targetId: number | null, tobeIndex: ParagraphIndex, t: (key: string) => string): string {
   if (kind === "paragraph" && targetId !== null) return formatParagraphLabelWithDoc(targetId, tobeIndex);
-  return t(kind === "na" ? "assign.na" : "assign.deleted");
+  return t("assign.deleted");
 }
 
 export function TargetList({ rows, inherited, tobeIndex, confirmedTargetId = null, canWrite, onRemove, onEditExtra, own, phrases, renderExtra }: TargetListProps) {

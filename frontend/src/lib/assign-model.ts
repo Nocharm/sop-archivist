@@ -382,13 +382,13 @@ export function findNextUnassigned(order: readonly number[], states: ReadonlyMap
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty" | "noJustification" | "targetRemoved";
+export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noJustification" | "targetRemoved";
 
 /**
- * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No justification › Split(Partial) › 보낸 곳 › Deleted · N/A.
+ * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No justification › Split(Partial) › 보낸 곳 › Deleted.
  * Target removed는 서버가 보낸 ParagraphState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
-export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noJustification: 1, split: 2, partial: 2, node: 3, deleted: 4, na: 4, empty: 4, unassigned: 5 };
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noJustification: 1, split: 2, partial: 2, node: 3, deleted: 4, empty: 4, unassigned: 5 };
 
 /** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
 export function sortChips(chips: readonly Chip[]): Chip[] {
@@ -434,7 +434,7 @@ export function describeTargets(targets: readonly TargetLike[], index: Paragraph
   const first = targets[0];
   if (first === undefined) return { tone: "unassigned", label: "", more: 0 };
   const paragraphId = readTargetParagraph(first);
-  if (paragraphId === null) return { tone: first.kind === "na" ? "na" : "deleted", label: "", more: 0 };
+  if (paragraphId === null) return { tone: "deleted", label: "", more: 0 };
   const more = targets.length - 1;
   const short = index.get(paragraphId)?.paragraph;
   return { tone: "node", label: more > 0 ? (short === undefined ? `#${paragraphId}` : short.label || short.title) : formatParagraphLabel(paragraphId, index), more };
@@ -446,9 +446,9 @@ export function shortenChipLabel(label: string): string {
   return at < 0 ? label : label.slice(at + 3);
 }
 
-/** 물려받은 줄 칩의 툴팁 - 무엇을 따르는지와 전체 경로(`Follows the paragraph → Chapter 5 › 5.1`). 대상이 Deleted · N/A면 그 단어 */
+/** 물려받은 줄 칩의 툴팁 - 무엇을 따르는지와 전체 경로(`Follows the paragraph → Chapter 5 › 5.1`). 대상이 Deleted면 그 단어 */
 export function formatFollowTip(chip: Chip, t: TFunc): string {
-  const path = chip.label || t(chip.tone === "na" ? "assign.chip.na" : "assign.chip.deleted");
+  const path = chip.label || t("assign.chip.deleted");
   return t(`assign.chip.follows.${chip.inherited === "document" ? "document" : "paragraph"}`, { path });
 }
 
@@ -678,7 +678,7 @@ export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand 
 export function buildRemoveTargetCommand(source: SourceRef, rows: readonly MappingRow[], mappingId: number): AssignCommand {
   const left = rows.filter((row) => row.id !== mappingId);
   if (left.length === 0) return buildClearCommand([source]);
-  const targets: TargetInput[] = left.map((row) => (row.target_kind === "paragraph" && row.target_paragraph_id !== null ? { kind: "paragraph", id: row.target_paragraph_id } : { kind: row.target_kind === "na" ? "na" : "deleted" }));
+  const targets: TargetInput[] = left.map((row) => (row.target_kind === "paragraph" && row.target_paragraph_id !== null ? { kind: "paragraph", id: row.target_paragraph_id } : { kind: "deleted" }));
   return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
 }
 
@@ -862,7 +862,7 @@ export interface UnchangedChip {
   byHuman: boolean;
 }
 
-/** 대상 행의 바뀌지 않음 칩 - 서버가 보낸 값을 그린다. 판정하지 않는 행(Deleted · N/A)은 null */
+/** 대상 행의 바뀌지 않음 칩 - 서버가 보낸 값을 그린다. 판정하지 않는 행(Deleted)은 null */
 export function describeUnchanged(row: MappingRow): UnchangedChip | null {
   const unchanged = row.unchanged;
   if (unchanged === null) return null;

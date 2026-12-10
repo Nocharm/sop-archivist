@@ -60,7 +60,7 @@ def hash_section_text(text: str) -> str:
 
 @dataclass(frozen=True)
 class PromptExample:
-    """예시 한 줄의 재료 — target_kind가 paragraph가 아니면 Deleted · N/A."""
+    """예시 한 줄의 재료 — target_kind가 paragraph가 아니면 Deleted."""
 
     asis_text: str
     target_kind: str
@@ -91,12 +91,10 @@ def _clean(text: str, limit: int) -> str:
 
 
 def format_example_line(example: PromptExample) -> str:
-    """`OLD: <글 300자> → NEW: <종류> <라벨> "<제목>"` — 삭제 예시는 `→ Deleted`, 범위 밖은 `→ N/A`."""
+    """`OLD: <글 300자> → NEW: <종류> <라벨> "<제목>"` — 삭제 예시는 `→ Deleted`."""
     old = _clean(example.asis_text, PROMPT_EXAMPLE_TEXT)
     if example.target_kind == "deleted":
         return f"OLD: {old} → Deleted"
-    if example.target_kind == "na":
-        return f"OLD: {old} → N/A"
     return f'OLD: {old} → NEW: {example.tobe_kind or "other"} {_clean(example.tobe_label, 100)} "{_clean(example.tobe_title, 200)}"'
 
 

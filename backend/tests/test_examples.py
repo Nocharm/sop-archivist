@@ -155,13 +155,13 @@ def test_examples_go_back_with_the_save_transaction(desk: Desk) -> None:
 
 def test_deleting_the_tobe_document_takes_its_examples(desk: Desk) -> None:
     _save(desk, [{"kind": "paragraph", "id": desk.paragraphs["7.1"]}], [_target(desk, "Chapter 1/1.1")])
-    _save(desk, [{"kind": "paragraph", "id": desk.paragraphs["7.5"]}], [{"kind": "na"}])
+    _save(desk, [{"kind": "paragraph", "id": desk.paragraphs["7.5"]}], [{"kind": "deleted"}])
     revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
 
     deleted = desk.client.delete(f"/api/documents/{desk.wi}?revision={revision}", headers=OWNER)
 
     assert deleted.status_code in (200, 204), deleted.text
-    assert [row.target_kind for row in _examples(desk.bundle_id)] == ["na"]
+    assert [row.target_kind for row in _examples(desk.bundle_id)] == ["deleted"]
 
 
 # --- N12-T2 find_examples ---

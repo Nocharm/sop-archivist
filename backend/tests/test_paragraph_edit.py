@@ -101,7 +101,7 @@ def test_attach_up_whole_paragraph_needs_confirm(client: TestClient) -> None:
     procedure = desk.paragraph("2")["id"]
     alpha = desk.line("Alpha")
     desk.save_mapping("paragraph", procedure, {"kind": "deleted"})
-    desk.save_mapping("line", alpha, {"kind": "na"})
+    desk.save_mapping("line", alpha, {"kind": "deleted"})
     revision = desk.revision
 
     asked = desk.edit("attach_up", [desk.line("Gamma")])  # L = 끝 줄 → P가 통째로 위로 합쳐져 지워진다
@@ -114,7 +114,7 @@ def test_attach_up_whole_paragraph_needs_confirm(client: TestClient) -> None:
     assert (done["applied"], done["mappings_removed"]) == (True, 1)
     assert desk.outline() == [("1", START[0][1] + START[1][1]), START[2]]
     # 문단 매핑은 문단과 함께 지워지고, 줄 매핑은 줄을 따라간다(옮겨 주기 없음)
-    assert [(kind, source, target) for _, kind, source, target, _ in desk.mappings()] == [("line", alpha, "na")]
+    assert [(kind, source, target) for _, kind, source, target, _ in desk.mappings()] == [("line", alpha, "deleted")]
     assert desk.broken() == []
 
 
@@ -321,7 +321,7 @@ def test_split_by_sentence_is_one_edit_and_pieces_inherit_the_line_mapping(clien
     desk = Desk(client)
     desk.upload(CASES["E_SENTENCES"]())
     step = desk.line("7.2.1 Clean")
-    desk.save_mapping("line", step, {"kind": "na"})
+    desk.save_mapping("line", step, {"kind": "deleted"})
     cuts = client.get(f"/api/bundles/{desk.bundle_id}/lines/{step}/sentence-cuts", headers={"X-Dev-User": "qa.member"}).json()["cuts"]
     edits = _count_edits(desk.docs[0])
 
@@ -366,7 +366,7 @@ def test_split_and_join_refusals(client: TestClient) -> None:
 def test_join_drops_the_back_line_mapping_only_with_confirm(client: TestClient) -> None:
     desk = _procedure(client)
     alpha, beta = desk.line("Alpha"), desk.line("Beta")
-    desk.save_mapping("line", beta, {"kind": "na"})
+    desk.save_mapping("line", beta, {"kind": "deleted"})
 
     asked = desk.edit("join_next", [alpha])
     done = desk.edit("join_next", [alpha], confirm=True)
@@ -450,7 +450,7 @@ def test_read_table_refusals(client: TestClient) -> None:
 def test_read_table_drops_line_mappings_only_with_confirm(client: TestClient) -> None:
     desk = Desk(client)
     desk.upload(CASES["E_STEP_TABLE"]())
-    desk.save_mapping("line", desk.line("Item | Value"), {"kind": "na"})
+    desk.save_mapping("line", desk.line("Item | Value"), {"kind": "deleted"})
 
     asked = desk.edit("read_table", [], table_index=1, read_as="paragraphs")
     done = desk.edit("read_table", [], table_index=1, read_as="paragraphs", confirm=True)

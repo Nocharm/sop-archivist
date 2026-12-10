@@ -2,7 +2,7 @@
 DB를 모르는 순수 함수이고, 이 판정은 여기에만 둔다(G15) — 화면 · Excel · 진행 수 · 추천이 모두 이 함수가 낸 값을 쓴다.
 
 As-is 대상은 문서 · 문단 · 줄 셋이고 아래 것이 이긴다(줄 > 문단 > 문서): 줄 자신의 행이 있으면 그것, 없으면 그 문단의 행,
-그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다. To-be 대상은 문단 · Deleted · N/A.
+그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다. To-be 대상은 문단 · Deleted.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -52,8 +52,8 @@ class SourceRef:
 
 @dataclass(frozen=True)
 class Target:
-    kind: str  # paragraph | deleted | na
-    paragraph_id: int | None  # To-be 문단 — Deleted · N/A면 None
+    kind: str  # paragraph | deleted
+    paragraph_id: int | None  # To-be 문단 — Deleted면 None
     via: str  # 어느 대상의 행에서 왔나 — line | paragraph | document
     mapping_id: int
 

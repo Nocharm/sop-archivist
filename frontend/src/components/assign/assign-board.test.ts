@@ -471,7 +471,7 @@ describe("AssignBoard", () => {
     await flush();
 
     expect(chip(101)).toEqual({ tone: "unassigned", text: "", isPending: false });
-    expect(listToasts()[0]?.text).toBe("Deleted or N/A cannot be combined with another target.");
+    expect(listToasts()[0]?.text).toBe("Deleted cannot be combined with another target.");
     expect(saveCalls()).toHaveLength(2);
     expect(chip(102)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
     expect(find("assign-queue-halted")).toBeNull();
@@ -505,18 +505,18 @@ describe("AssignBoard", () => {
     await click("assign-para-101");
     await press("Delete", "Delete");
     await press("KeyJ", "j");
-    await press("KeyN", "n");
+    await press("Delete", "Delete");
     await flush();
 
     expect(find("assign-queue-halted")).not.toBeNull();
     expect(saveCalls()).toHaveLength(1);
-    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", true], ["na", true]]);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", true], ["deleted", true]]);
 
     await click("assign-queue-retry");
     await flush();
 
     expect(saveCalls()).toHaveLength(3);
-    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", false], ["na", false]]);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", false], ["deleted", false]]);
     expect(find("assign-queue-halted")).toBeNull();
   });
 
@@ -961,7 +961,8 @@ describe("AssignBoard", () => {
     await flush();
 
     expect(saveCalls()[0].revision).toBe(5);
-    await press("KeyN", "n");
+    await press("KeyJ", "j");
+    await press("Delete", "Delete");
     await flush();
     expect(saveCalls()[1].revision).toBe(6); // 쓴 뒤에는 응답의 revision
   });

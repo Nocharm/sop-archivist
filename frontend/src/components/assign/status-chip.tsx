@@ -18,7 +18,6 @@ import { useDismiss } from "@/lib/use-dismiss";
 const TONE_LABEL: Partial<Record<ChipTone, string>> = {
   unassigned: "assign.chip.unassigned",
   deleted: "assign.chip.deleted",
-  na: "assign.chip.na",
   split: "assign.chip.split",
   partial: "assign.chip.partial",
   empty: "assign.chip.empty",
@@ -33,7 +32,7 @@ export interface NodeHover {
 }
 
 /** 할 일을 툴팁으로 싣는 칩(hv7) - 보낸 곳(node)은 경로를, 미배정은 줄에 그리지 않는다(D7) */
-const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noJustification", "split", "partial", "deleted", "na", "empty"]);
+const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noJustification", "split", "partial", "deleted", "empty"]);
 
 /** 칩의 툴팁 - 보낸 곳은 온 경로(없으면 띄우지 않는다), 나머지는 할 일 */
 function readChipTip(chip: Chip, t: TFunc, nodeHover: NodeHover | undefined): string | undefined {

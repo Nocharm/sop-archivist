@@ -490,7 +490,7 @@ describe("chips", () => {
   it("orders every mark the D8 way, Target removed first", () => {
     const chip = (tone: Parameters<typeof sortChips>[0][number]["tone"]) => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
-    expect(sortChips(["na", "node", "split", "targetRemoved", "noJustification", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noJustification", "split", "node", "na", "deleted"]);
+    expect(sortChips(["node", "split", "targetRemoved", "noJustification", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noJustification", "split", "node", "deleted"]);
   });
 
   it("asks for a justification only for the paragraph's own rows the server marked no_justification", () => {
@@ -520,7 +520,6 @@ describe("chips", () => {
     expect(buildParagraphChip(state(1, "empty"), undefined, INDEX).tone).toBe("empty");
     expect(buildParagraphChip(state(1, "assigned", [target(2, "paragraph")]), undefined, INDEX)).toEqual({ tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false });
     expect(buildParagraphChip(state(1, "assigned", [target(null, "paragraph", "deleted")]), undefined, INDEX).tone).toBe("deleted");
-    expect(buildParagraphChip(state(1, "assigned", [target(null, "paragraph", "na")]), undefined, INDEX).tone).toBe("na");
   });
 
   it("shortens to the first label and +n for several targets", () => {
@@ -556,7 +555,7 @@ describe("chips", () => {
     // 줄마다의 풀이가 없으면 모든 내용 줄이 문단 머리와 같다
     expect(buildLineChip(state(1, "assigned", [target(1, "document")]), 1002, undefined, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document" });
     expect(buildLineChip(state(1, "unassigned"), 1002, undefined, INDEX)).toBeNull();
-    expect(buildLineChip(state(1, "unassigned"), 1002, { mode: "set", targets: [{ kind: "na" }] }, INDEX)).toMatchObject({ tone: "na", isPending: true });
+    expect(buildLineChip(state(1, "unassigned"), 1002, { mode: "set", targets: [{ kind: "deleted" }] }, INDEX)).toMatchObject({ tone: "deleted", isPending: true });
   });
 
   it("shows a document chip only when the document itself was sent", () => {
@@ -659,13 +658,13 @@ describe("commands", () => {
     const commands: AssignCommand[] = [
       buildSendCommand({ sources, targets: [{ kind: "paragraph", id: 2 }], mode: "set", justificationExtra: "", origin: "human" }),
       { type: "undo" },
-      buildSendCommand({ sources: [{ kind: "paragraph", id: 102 }, { kind: "line", id: 1003 }], targets: [{ kind: "na" }], mode: "set", justificationExtra: "", origin: "human" }),
+      buildSendCommand({ sources: [{ kind: "paragraph", id: 102 }, { kind: "line", id: 1003 }], targets: [{ kind: "deleted" }], mode: "set", justificationExtra: "", origin: "human" }),
     ];
 
     const pending = listPendingPicks(commands);
 
     expect(pending.get("paragraph:101")?.targets).toEqual([{ kind: "paragraph", id: 2 }]);
-    expect(pending.get("paragraph:102")?.targets).toEqual([{ kind: "na" }]);
+    expect(pending.get("paragraph:102")?.targets).toEqual([{ kind: "deleted" }]);
     expect(pending.get("line:1003")?.mode).toBe("set");
     expect([...listPendingParagraphIds(commands)]).toEqual([101, 102]);
   });

@@ -7,7 +7,7 @@ DB를 모르는 순수 계산이다(N11-R1). 읽기는 export.py가 한다.
 캡션 · 표 자리 줄 제외)을, Change summary 조각은 `change_summary.build_change_segments`를, 사유 없음은
 `unchanged_rules.is_changed_without_justification`을 부른다(둘째 구현을 두지 않는다).
 
-내용 글(Simple Description)은 구간 첫 줄이고, 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌이다. 숨은 줄뿐인 문단과 내용 줄이
+내용 글(Simple Description)은 구간 첫 줄이고, 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌이다. 숨은 줄뿐인 문단과 내용 줄이
 없는 문단(empty)은 행이 없다.
 """
 
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import PurePath
 
 from app.sop.change_summary import build_change_segments
-from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_NA, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.mapping_rules import (
@@ -62,7 +62,7 @@ from app.sop.unchanged_rules import (
     make_stored_compare_line,
 )
 
-DELETED_TEXT, NA_TEXT = "Deleted", "N/A"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
+DELETED_TEXT = "Deleted"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
 # 바뀐 행인데 기계 조각이 없을 때(사람이 바뀜으로 뒤집었고 글은 같다)의 Change summary — 묶음 출력 언어로(옛 D12 문구)
 REVISED_TEXT = {"en": "Revised", "ko": "수정"}
 MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
@@ -335,13 +335,11 @@ class TobePlaces:
 
 
 def _build_target_cells(target: Target | None, places: TobePlaces) -> tuple[str, str, str]:
-    """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`, 범위 밖 `N/A`."""
+    """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`(범위 밖은 숨김이라 행이 없다)."""
     if target is None:
         return "", "", ""
     if target.kind == TARGET_DELETED:
         return DELETED_TEXT, "", DELETED_TEXT
-    if target.kind == TARGET_NA:
-        return NA_TEXT, "", NA_TEXT
     document = places.find_document(target.paragraph_id) if target.paragraph_id is not None else None
     if document is None or target.paragraph_id is None:
         return "", "", ""
@@ -374,7 +372,7 @@ class RowSource:
 
     @property
     def state(self) -> str | None:
-        """행의 실효 상태 — 덮는 행 가운데 하나라도 바뀜이면 changed, 판정한 행이 있으면 same, 판정하지 않은 행(Deleted · N/A · 미배정)은 None."""
+        """행의 실효 상태 — 덮는 행 가운데 하나라도 바뀜이면 changed, 판정한 행이 있으면 same, 판정하지 않은 행(Deleted · 미배정)은 None."""
         states = [item.unchanged_state for item in self.covering if item.unchanged_state is not None]
         return STATE_CHANGED if STATE_CHANGED in states else states[0] if states else None
 
@@ -434,7 +432,7 @@ class _ChangeContext:
 
     def build_segments(self, source: RowSource) -> list[ChangeSegment]:
         """Change summary 조각(사용자 결정 2026-12-06) — 행의 실효 상태(RowSource.state)가 바뀜이면 구간의 줄과 대상 문단의 보이는 줄을 견준
-        조각, 같음이면 빈칸(U4). 대상이 문단이 아닌 행(Deleted · N/A)은 빈칸."""
+        조각, 같음이면 빈칸(U4). 대상이 문단이 아닌 행(Deleted)은 빈칸."""
         target = source.target
         if target is None or target.kind != TARGET_PARAGRAPH or target.paragraph_id is None or source.state != STATE_CHANGED:
             return []
@@ -533,7 +531,7 @@ def build_documents_sheet(snapshot: BundleSnapshot) -> Sheet:
 
 @dataclass(frozen=True)
 class ExportCounts:
-    """Info의 수 — As-is 문단(보이는 내용 줄이 있는 것)과 상태별 수, 행 가운데 Deleted · N/A."""
+    """Info의 수 — As-is 문단(보이는 내용 줄이 있는 것)과 상태별 수, 행 가운데 Deleted."""
 
     paragraphs: int
     assigned: int
@@ -541,7 +539,6 @@ class ExportCounts:
     partial: int
     unassigned: int
     deleted_rows: int
-    na_rows: int
 
 
 def count_export(resolved: Sequence[ResolvedParagraph], rows: Sequence[SheetRow]) -> ExportCounts:
@@ -551,7 +548,6 @@ def count_export(resolved: Sequence[ResolvedParagraph], rows: Sequence[SheetRow]
         paragraphs=len(states), assigned=states.count(STATE_ASSIGNED), split=states.count(STATE_SPLIT),
         partial=states.count(STATE_PARTIAL), unassigned=states.count(STATE_UNASSIGNED),
         deleted_rows=sum(1 for row in rows if row.cells[doc_no_col].text == DELETED_TEXT),
-        na_rows=sum(1 for row in rows if row.cells[doc_no_col].text == NA_TEXT),
     )
 
 
@@ -579,7 +575,6 @@ def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: Expo
         ("Partially assigned", str(counts.partial)),
         ("Unassigned", str(counts.unassigned)),
         ("Deleted rows", str(counts.deleted_rows)),
-        ("N/A rows", str(counts.na_rows)),
         ("Changed rows", str(changed_rows)),
         ("Changed rows without justification", str(changed_without_justification)),
         ("Unnamed icons", str(snapshot.unnamed_icons)),

@@ -250,7 +250,7 @@ def find_prev_target(
 ) -> int | None:
     """이 문단 앞의 가장 가까운 문단 가운데 내용 줄이 있고 사람이 확정한 대상(문단 머리의 풀이 — 문단 · 문서 행)이 있는 것의 마지막 To-be 문단.
 
-    풀이(mapping_rules.resolve_targets)가 하나면 그 대상, 여럿이면 마지막(position 차례). 그 대상이 Deleted · N/A면 None이다
+    풀이(mapping_rules.resolve_targets)가 하나면 그 대상, 여럿이면 마지막(position 차례). 그 대상이 Deleted면 None이다
     (더 앞으로 가지 않는다). 줄 자신의 행만 있는 문단은 머리가 미배정이라 건너뛴다. document_paragraphs는 그 문서의 문단 차례다.
     To-be 문단은 모두 후보라 섹션으로 올리지 않는다 — 대상 문단 그대로 낸다.
     """

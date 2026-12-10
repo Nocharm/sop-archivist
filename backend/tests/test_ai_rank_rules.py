@@ -82,16 +82,16 @@ def test_no_ranking_leaves_the_text_order() -> None:
 # --- N12-R4 프롬프트 ---
 
 
-def test_example_lines_name_the_new_section_or_deleted_or_na() -> None:
+def test_example_lines_name_the_new_section_or_deleted() -> None:
     long_text = "a" * 400
 
     node = format_example_line(PromptExample("weigh the sample", "paragraph", "WI", "Chapter 2, 2.1", "Weigh"))
     deleted = format_example_line(PromptExample(long_text, "deleted", None, "", ""))
-    na = format_example_line(PromptExample("old\x00 text", "na", None, "", ""))
+    dirty = format_example_line(PromptExample("old\x00 text", "deleted", None, "", ""))
 
     assert node == 'OLD: weigh the sample → NEW: WI Chapter 2, 2.1 "Weigh"'
     assert deleted == f"OLD: {'a' * 300} → Deleted"
-    assert na == "OLD: old� text → N/A"  # 저장 못 하는 글자는 replace_unstorable_chars를 거친다
+    assert dirty == "OLD: old� text → Deleted"  # 저장 못 하는 글자는 replace_unstorable_chars를 거친다
 
 
 def test_the_payload_carries_paragraphs_with_their_candidates() -> None:
@@ -100,9 +100,9 @@ def test_the_payload_carries_paragraphs_with_their_candidates() -> None:
         candidates=(PromptCandidate(id=101, doc_no="WI-QA-0201", label="Chapter 1, 1.1", title="Level", head="h" * 200),),
     )
 
-    payload = build_rank_payload([PromptExample("t", "na", None, "", "")], [group])
+    payload = build_rank_payload([PromptExample("t", "deleted", None, "", "")], [group])
 
-    assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → N/A"]
+    assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → Deleted"]
     (sent,) = payload["paragraphs"]  # type: ignore[misc]
     assert sent["id"] == 7 and sent["doc_kind"] == "SOP" and len(sent["text"]) == 600
     assert sent["candidates"] == [{"id": 101, "doc_no": "WI-QA-0201", "label": "Chapter 1, 1.1", "title": "Level", "head": "h" * 150}]

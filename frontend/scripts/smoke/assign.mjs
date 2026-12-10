@@ -1242,7 +1242,7 @@ export async function run() {
       await wait(page, "assign-rail");
       check(
         "] folds the right column to a 44px rail with the tab and decision icons",
-        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 8 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
+        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 7 && // 탭 셋 · 펼치기 · 판단 셋(Assign · Also · Deleted) — N/A는 없앴다(사용자 결정 2026-12-10) !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
         String(await panelWidth()),
       );
       // Deleted는 늘 켜져 있다(Assign · Also는 보낼 곳이 있을 때만 켜진다)

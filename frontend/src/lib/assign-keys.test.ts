@@ -27,7 +27,7 @@ describe("findAssignKey", () => {
     expect(press("Delete", "Delete")).toBe("deleted");
     expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
     expect(press("Escape", "Escape")).toBe("clear_find");
-    expect(press("KeyN", "n")).toBe("na");
+    expect(press("KeyN", "n")).toBeNull(); // N/A는 없앴다 — 범위 밖은 숨김(사용자 결정 2026-12-10)
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
@@ -61,7 +61,7 @@ describe("findAssignKey", () => {
 
   it("reads letter keys by position so the Korean input mode does not kill them", () => {
     expect(press("KeyJ", "ㅓ")).toBe("move_next");
-    expect(press("KeyN", "ㅜ")).toBe("na");
+    expect(press("KeyG", "ㅎ")).toBe("next_unassigned");
     expect(readKeyName({ key: "ㅏ", code: "KeyK" })).toBe("k");
   });
 
@@ -120,8 +120,8 @@ describe("keys held while the AI ranks (P4)", () => {
     expect(held).toEqual(["pick_1", "pick_2", "pick_3"]);
   });
 
-  it("lets moving, Deleted · N/A, undo and the tabs through", () => {
-    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "tab_batch", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
+  it("lets moving, Deleted, undo and the tabs through", () => {
+    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "undo", "next_unassigned", "find", "tab_send", "tab_batch", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
   });
 });
 

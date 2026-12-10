@@ -386,21 +386,21 @@ class StructureEdit(Base):
 
 # --- 매핑 · 사유 목록 (0005) ---
 
-_NO_TARGET_PARAGRAPH = text("target_paragraph_id IS NULL")  # Deleted · N/A 행 — To-be 문단이 없다
+_NO_TARGET_PARAGRAPH = text("target_paragraph_id IS NULL")  # Deleted 행 — To-be 문단이 없다
 
 
 class Mapping(Base):
     """사람이 확정한 "As-is 대상 → To-be 대상" 한 행 — 한 As-is 대상이 여러 행을 가질 수 있다(1:다, position 차례).
 
     As-is 대상(source)은 문서 · 문단 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
-    (mappings.delete_document_mappings). To-be 대상은 문단(FK, 문단이 지워지면 함께) · Deleted · N/A. 줄이 무엇을 물려받는지는
+    (mappings.delete_document_mappings). To-be 대상은 문단(FK, 문단이 지워지면 함께) · Deleted. 줄이 무엇을 물려받는지는
     mapping_rules.resolve_targets가 정한다. 사람의 저장만 쓴다(G9) — 추천 · AI는 origin으로 무엇을 눌러 받았는지만 남는다.
     """
 
     __tablename__ = "mappings"
     __table_args__ = (
         UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_paragraph_id"),
-        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted · N/A 행을 막지 못한다 — 문단 없는 행은 대상마다 하나만
+        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted 행을 막지 못한다 — 문단 없는 행은 대상마다 하나만
         Index(
             "uq_mappings_source_without_paragraph", "bundle_id", "source_kind", "source_id", unique=True,
             sqlite_where=_NO_TARGET_PARAGRAPH, postgresql_where=_NO_TARGET_PARAGRAPH,
@@ -608,7 +608,7 @@ class MappingExample(Base):
     """매핑 예시 — 확정 매핑 한 대상을 AI 순위의 본보기(few-shot)로 쓰는 글(N12-R1). 매핑 저장과 같은 트랜잭션에서 바뀐 번호 묶음만
     새로 고친다(examples.refresh_examples). 사내 모델에만 가고 화면 · 로그에는 나가지 않는다(D5 · G10).
 
-    paragraph_id는 지울 때 찾는 열쇠다(As-is 문단, FK 없음 — 문단이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted · N/A 예시에서 비고
+    paragraph_id는 지울 때 찾는 열쇠다(As-is 문단, FK 없음 — 문단이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted 예시에서 비고
     tobe_kind는 NULL이다.
     """
 

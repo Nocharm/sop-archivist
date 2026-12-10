@@ -39,6 +39,13 @@ def test_paragraphs_of_the_worst_bundle_are_fast_and_small(client: TestClient) -
             files={"file": (demo.file_name, demo.build(), DOCX_TYPE)}, headers=OWNER,
         )
         assert response.status_code == 201 and response.json()["document"]["status"] == "ready", response.text
+    # Split을 만들 두 번째 대상 — 같은 파서라 As-is 문서 하나를 To-be로도 올린다(N/A 대상을 없앤 뒤, 사용자 결정 2026-12-10)
+    first = build_worst_asis_documents()[0]
+    response = client.post(
+        f"/api/bundles/{bundle['id']}/documents", data={"side": "tobe"},
+        files={"file": (f"TOBE_{first.file_name}", first.build(), DOCX_TYPE)}, headers=OWNER,
+    )
+    assert response.status_code == 201 and response.json()["document"]["status"] == "ready", response.text
     url = f"/api/bundles/{bundle['id']}/paragraphs?side=asis"
     client.get(url, headers=OWNER)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
 
@@ -61,13 +68,15 @@ def test_paragraphs_of_the_worst_bundle_are_fast_and_small(client: TestClient) -
         {"kind": "line", "id": next(line["id"] for line in document["lines"] if line["kind"] == "sentence" and not line["hidden"] and not line["is_head"])}
         for document in documents
     ]
+    tobe = client.get(f"/api/bundles/{bundle['id']}/paragraphs?side=tobe", headers=OWNER).json()["documents"]
+    target = next(paragraph["id"] for paragraph in tobe[0]["paragraphs"] if not paragraph["hidden"])
     revision = client.get(f"/api/bundles/{bundle['id']}", headers=OWNER).json()["revision"]
     started = time.perf_counter()
     saved = client.post(
         f"/api/bundles/{bundle['id']}/mappings/save", headers=OWNER,
         json={"revision": revision, "ops": [
-            {"op": "set", "sources": paragraphs, "targets": [{"kind": "na"}]},
-            {"op": "set", "sources": lines, "targets": [{"kind": "deleted"}]},
+            {"op": "set", "sources": paragraphs, "targets": [{"kind": "deleted"}]},
+            {"op": "set", "sources": lines, "targets": [{"kind": "paragraph", "id": target}]},
         ]},
     )
     save_seconds = time.perf_counter() - started

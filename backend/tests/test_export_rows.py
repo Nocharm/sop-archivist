@@ -256,7 +256,7 @@ def test_documents_and_info_sheets() -> None:
     assert documents[1][5] == ""  # As-is에는 점수를 쓰지 않는다
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
-    assert (info["Paragraphs"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")
+    assert (info["Paragraphs"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"]) == ("5", "3", "1", "1", "1")
     assert (info["Changed rows"], info["Changed rows without justification"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
     assert info["Bundle justification"] == "Synthetic: per-instrument SOPs regrouped."  # 묶음 사유는 Info에만
     assert info["Unnamed icons"] == "0"  # 이름 없는 아이콘 종류 수(N06) — 묶음을 읽을 때 셈한 값
@@ -379,15 +379,6 @@ def test_the_paragraph_text_stays_when_the_first_line_has_its_own_row_to_the_sam
     assert _segments(rows[0]) == [
         ("del", "First line."), ("same", "\n"), ("del", "Second line."), ("same", "\n"), ("del", "Third line."),
     ]
-
-
-def test_an_out_of_scope_row_reads_na() -> None:
-    document, found = _one_paragraph_document(line("3.1 Out of scope line.", hidden_len=3))
-
-    rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=(SnapMapping(1, "paragraph", found.id, "na", None, 0),))))
-
-    assert rows[0][4:7] == ["N/A", "", "N/A"]
-    assert rows[0][7:] == ["", ""]  # 범위 밖 행은 견주지 않고, 사람 사유가 없으면 Justification도 빈칸(묶음 사유는 Info에만)
 
 
 def test_document_numbers_sort_naturally_in_both_sheets() -> None:

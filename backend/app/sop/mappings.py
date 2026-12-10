@@ -1,7 +1,7 @@
 """매핑 서비스 — 묶음의 매핑 읽기(행 · As-is 문단 상태 · 진행 수), 저장(set · add · clear · edit), 되돌리기, 사유 목록, 묶음의
 Justification 고유값 · 일괄 바꾸기, 문서를 지우거나 다시 읽을 때 그 매핑 지우기. 커밋은 라우터가 한다.
 
-As-is 대상은 문서 · 문단 · 줄, To-be 대상은 문단 · Deleted · N/A다(한 문단 모델 §4.1). 물려받기와 문단 상태는 `mapping_rules`의
+As-is 대상은 문서 · 문단 · 줄, To-be 대상은 문단 · Deleted다(한 문단 모델 §4.1). 물려받기와 문단 상태는 `mapping_rules`의
 함수가 정하고(G15) 여기는 그 결과를 응답 꼴로 싣는다 — 화면은 이 값을 그릴 뿐 다시 풀지 않는다. 쓰기는 묶음 쓰기의 꼴을 따른다:
 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`mappings.save` — 건드린 As-is
 대상의 행 앞뒤 값, 원문 글은 없다). 그 한 줄이 되돌리기 한 번이다.
@@ -22,6 +22,7 @@ from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
 from app.sop.constants import (
     ASIS_SIDE,
+    MAPPING_TARGET_KINDS,
     SOURCE_DOCUMENT,
     SOURCE_LINE,
     SOURCE_PARAGRAPH,
@@ -103,9 +104,9 @@ class SourceIn(_StrictModel):
 
 
 class TargetIn(_StrictModel):
-    """To-be 대상 — paragraph는 id(To-be 문단)가 있어야 하고, deleted · na는 없어야 한다(422 target_paragraph_required)."""
+    """To-be 대상 — paragraph는 id(To-be 문단)가 있어야 하고, deleted는 없어야 한다(422 target_paragraph_required)."""
 
-    kind: Literal["paragraph", "deleted", "na"]
+    kind: Literal["paragraph", "deleted"]
     id: MappingId | None = None
 
 
@@ -183,8 +184,8 @@ class PhraseUpdateIn(_StrictModel):
 
 
 class TargetOut(BaseModel):
-    kind: str  # paragraph | deleted | na
-    paragraph_id: int | None  # To-be 문단 — Deleted · N/A면 null
+    kind: str  # paragraph | deleted
+    paragraph_id: int | None  # To-be 문단 — Deleted면 null
     via: str  # 어느 대상의 행에서 왔나 — line | paragraph | document
     mapping_id: int
 
@@ -193,7 +194,7 @@ class MappingRowOut(BaseModel):
     id: int
     source_kind: str  # document | paragraph | line
     source_id: int
-    target_kind: str  # paragraph | deleted | na
+    target_kind: str  # paragraph | deleted
     target_paragraph_id: int | None
     position: int
     justification_extra: str  # 사람 Justification 전체(사용자 결정 2026-12-06 — 문단 사유는 Excel Info에만)
@@ -201,7 +202,7 @@ class MappingRowOut(BaseModel):
     origin: str
     updated_by: str
     updated_at: KstDatetime
-    # 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted · N/A 행은 null
+    # 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted 행은 null
     unchanged: UnchangedOut | None = None
 
 
@@ -614,7 +615,7 @@ async def _check_sources(session: AsyncSession, bundle_id: int, keys: Collection
 
 
 def _check_target_shape(targets: Sequence[TargetIn]) -> None:
-    """대상 목록의 꼴 — paragraph는 문단 id가 있어야 하고 Deleted · N/A는 없어야 하며(422 target_paragraph_required), Deleted · N/A는
+    """대상 목록의 꼴 — paragraph는 문단 id가 있어야 하고 Deleted는 없어야 하며(422 target_paragraph_required), Deleted는
     그 하나만이어야 한다(delete_with_target)."""
     for target in targets:
         if (target.kind == TARGET_PARAGRAPH) != (target.id is not None):
@@ -703,7 +704,7 @@ class _Writer:
             existing = self.rows.get(key, [])
             has = {(row.target_kind, row.target_paragraph_id) for row in existing}
             fresh = [target for target in wanted if target not in has]
-            # Deleted · N/A는 그 대상의 하나뿐인 행이다 — 이미 Deleted인 대상에 문단을 더하거나, 문단이 있는 대상에 Deleted를 더하지 못한다
+            # Deleted는 그 대상의 하나뿐인 행이다 — 이미 Deleted인 대상에 문단을 더하거나, 문단이 있는 대상에 Deleted를 더하지 못한다
             is_lonely = any(kind != TARGET_PARAGRAPH for kind, _ in has | set(fresh))
             if fresh and is_lonely and len(has | set(fresh)) > 1:
                 raise_rule(422, "delete_with_target")
@@ -1025,7 +1026,9 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
     if sorted(map(_pick_compared, current)) != sorted(map(_pick_compared, payload["after"])):
         raise_rule(409, "undo_conflict", event_id=event.id)
     before: list[dict[str, Any]] = payload["before"]
-    if await _has_lost_references(session, bundle.id, before):
+    # 0017 앞의 저장은 N/A 행을 품을 수 있다 — 그 대상 종류는 없어져 되살리지 못한다
+    is_gone_kind = any(snapshot["target_kind"] not in MAPPING_TARGET_KINDS for snapshot in before)
+    if is_gone_kind or await _has_lost_references(session, bundle.id, before):
         raise_rule(409, "undo_conflict", event_id=event.id)
     for found in rows.values():
         for row in found:

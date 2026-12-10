@@ -97,7 +97,7 @@ function StatePill({ state, lineTargets, t }: { state: ParagraphState | undefine
   const targets = lineTargets ?? state?.targets ?? [];
   const first = targets[0];
   if (first !== undefined && first.kind !== "paragraph") {
-    return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t(first.kind === "na" ? "assign.chip.na" : "assign.chip.deleted")}</span>;
+    return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t("assign.chip.deleted")}</span>;
   }
   return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{targets.length === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n: targets.length })}</span>;
 }
