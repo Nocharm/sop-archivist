@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "clear" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -55,6 +55,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   // Shift+N = New paragraph here(사용자 요청 2026-12-10 - 맨 N이 아니라 Shift와 함께), Shift+H = 숨기기/보이기(H는 숨은 줄 보기), U = Unassign
   { id: "new_paragraph", key: "n", shift: true, labelKey: "assign.key.newParagraph" },
   { id: "hide_toggle", key: "h", shift: true, labelKey: "assign.key.hideToggle" },
+  // F2 = 고른 문단의 이름 넣기(줄 단위 매핑 설계 L-name) - 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 파일 이름 바꾸기와 같은 글쇠
+  { id: "name", key: "f2", shift: false, labelKey: "assign.key.name" },
   { id: "clear", key: "u", shift: false, labelKey: "assign.key.clear" },
   // ? (Shift+/) - 도움말, 찾는 글이 있으면 찾을 곳 돌리기(사용자 요청 2026-12-08)
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
@@ -94,7 +96,7 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_paragraph", "hide_toggle", "clear"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_paragraph", "hide_toggle", "name", "clear"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);

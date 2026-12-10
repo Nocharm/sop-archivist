@@ -343,6 +343,61 @@ describe("table boxes", () => {
 });
 
 
+describe("naming a numberless paragraph at its number spot (line-target design L-name)", () => {
+  const doc = makeDocument(10, "tobe", "WI-QA-0201", [
+    { id: 71, level: 1, label: "7.1", lines: [710] },
+    { id: 72, level: 2, label: "", lines: [720], extra: { can_name: true, name: "" } },
+    { id: 73, level: 2, label: "", lines: [730], extra: { can_name: true, name: "Sample prep" } },
+    { id: 74, level: 2, label: "", lines: [740] },
+  ]);
+  const index = buildParagraphIndex([doc]);
+  const base = { documents: [doc], total: index.size, plan: planParagraphRows([doc], index, { folds: NO_FOLDS, keep: null, showHidden: false }) };
+  const typeName = async (input: HTMLInputElement, value: string, key: string) => {
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  };
+
+  it("shows a button only on can_name paragraphs, · when empty and ✎ name when named", async () => {
+    const naming: unknown[] = [];
+    await render("tobe", { ...base, onNaming: (side, id) => naming.push([side, id]) });
+
+    expect(find("assign-para-72-name")?.textContent).toBe("·");
+    expect(find("assign-para-73-name")?.textContent).toBe("Sample prep");
+    expect(find("assign-para-73-name")?.querySelector("svg")).not.toBeNull();
+    expect(find("assign-para-71-name")).toBeNull();
+    expect(find("assign-para-74-name")).toBeNull();
+    await act(async () => find("assign-para-72-name")?.click());
+    expect(naming).toEqual([["tobe", 72]]);
+  });
+
+  it("Enter sends rename, Esc sends nothing, an empty name clears", async () => {
+    const edits: unknown[] = [];
+    const ends: unknown[] = [];
+    const extra = { ...base, onEdit: (side: Side, input: unknown) => edits.push([side, input]), onNaming: (_side: Side, id: number | null) => ends.push(id) };
+    await render("tobe", { ...extra, namingId: 72 });
+    await typeName(find("assign-para-72-name-input") as HTMLInputElement, " Sample prep ", "Enter");
+    await render("tobe", { ...extra, namingId: 72 });
+    await typeName(find("assign-para-72-name-input") as HTMLInputElement, "Ignored", "Escape");
+    await render("tobe", { ...extra, namingId: 73 });
+    await typeName(find("assign-para-73-name-input") as HTMLInputElement, "", "Enter");
+
+    expect(edits).toEqual([
+      ["tobe", { op: "rename", document_id: 10, line_ids: [720], payload: { name: "Sample prep" } }],
+      ["tobe", { op: "rename", document_id: 10, line_ids: [730], payload: { name: "" } }],
+    ]);
+    expect(ends.filter((id) => id === null).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("only shows the name when the user cannot write", async () => {
+    await render("tobe", { ...base, canWrite: false, onNaming: noop });
+
+    expect(find("assign-para-72-name")).toBeNull();
+    expect(find("assign-para-73-name")?.tagName).toBe("SPAN");
+  });
+});
+
 describe("object rows (tables and figures)", () => {
   it("draws an object with its icon and name, the caption beside it, one step under its paragraph on both sides", async () => {
     for (const side of ["asis", "tobe"] as const) {

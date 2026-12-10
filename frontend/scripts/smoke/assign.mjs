@@ -2571,6 +2571,49 @@ export async function run() {
     });
   });
 
+  // 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) - 새로 연 문단의 번호 자리 · 를 눌러 이름 → ✎ 이름, Export As-is Step No. "Sample prep (7.1)", F2는 같은 입력을 연다
+  await runStep("assign: a numberless paragraph takes a name at its number spot (· then ✎), Export reads it, F2 opens the same input", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.1"];
+      const body = bodyLinesOf(group);
+      await clickAsis(page, group.id);
+      const line = page.locator(`[data-testid="assign-line-${body[1].id}"]`);
+      await line.waitFor({ timeout: T });
+      await line.hover();
+      await page.locator(`[data-testid="assign-line-${body[1].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-new_paragraph"]`).click();
+      const findMade = async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.head_line_id === body[1].id && paragraph.id !== group.id);
+      const made = await readUntil(findMade, (value) => value !== undefined);
+      check("the new paragraph has no number and can take a name", made?.label === "" && made?.can_name === true, JSON.stringify(made));
+      const spot = page.locator(`[data-testid="assign-para-${made.id}-name"]`);
+      await spot.waitFor({ timeout: T });
+      check("its number spot shows ·", (await spot.innerText()).trim() === "·");
+
+      await spot.click();
+      const input = page.locator(`[data-testid="assign-para-${made.id}-name-input"]`);
+      await input.waitFor({ timeout: T });
+      await input.fill("Sample prep");
+      await input.press("Enter");
+      const named = await readUntil(findMade, (value) => value?.name === "Sample prep");
+      check("Enter saves the name", named?.name === "Sample prep", JSON.stringify(named?.name));
+      await readUntil(async () => (await spot.innerText()).trim(), (text) => text === "Sample prep");
+      check("the number spot shows ✎ and the name", (await spot.innerText()).trim() === "Sample prep" && (await spot.locator("svg").count()) === 1);
+      const preview = await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`));
+      const cells = preview.sheets.find((sheet) => sheet.name === "Restructuring").rows.map((row) => row.cells[2]);
+      check("Export As-is Step No. reads Name (number above)", cells.includes("Sample prep (7.1)"), JSON.stringify(cells));
+      await takeShot("assign-name-numberless.png");
+
+      await clickAsis(page, made.id);
+      await page.keyboard.press("F2");
+      await input.waitFor({ timeout: T });
+      check("F2 opens the name input with the name in it", (await input.inputValue()) === "Sample prep");
+      await input.press("Escape");
+      await input.waitFor({ state: "detached", timeout: T });
+      check("Esc closes it and keeps the name", (await findMade())?.name === "Sample prep");
+    });
+  });
+
   // 표 · 그림 오브젝트(설계 2026-12-10) - As-is 그림 줄 ⋯, To-be 표 상자 머리 ⋯에서 New paragraph here → 이름 창(미리 채운 이름) → Create →
   // 원래 문단 아래 오브젝트 행, Export 미리보기에 "Figure 1 (7.3)" 행, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: a figure (line menu) and a table (box head menu) become named object rows on both sides, Export reads them, Ctrl+Z undoes", {}, async ({ page, takeShot }) => {

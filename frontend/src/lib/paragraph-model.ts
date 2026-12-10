@@ -87,6 +87,17 @@ export function listParagraphInfos(documents: readonly SideDocument[], index: Pa
 // --- 줄 ---
 
 /** 표 · 그림 오브젝트 문단인가 - 문단 종류(서버가 정한 label_kind)를 읽기만 한다 */
+/** 번호 자리에서 이름을 넣는 문단인가(줄 단위 매핑 설계 L-name) - 서버 can_name, 오브젝트는 이름 창(Rename…)이라 뺀다 */
+export function canNameInPlace(paragraph: Pick<Paragraph, "label_kind" | "can_name">): boolean {
+  return paragraph.can_name === true && !isObjectParagraph(paragraph);
+}
+
+/** 이름 넣기 요청 - 그 문단의 대표 줄 하나(서버는 한 문단의 줄이면 받는다). 앞뒤 빈칸은 떼고, 빈 이름은 이름 지우기 */
+export function buildNameInput(info: ParagraphInfo, name: string): ParagraphEditInput {
+  const lineId = info.paragraph.head_line_id ?? info.lines[0]?.id;
+  return { op: "rename", document_id: info.document.id, line_ids: lineId === undefined ? [] : [lineId], payload: { name: name.trim() } };
+}
+
 export function isObjectParagraph(paragraph: Pick<Paragraph, "label_kind">): boolean {
   return paragraph.label_kind === "table" || paragraph.label_kind === "figure";
 }

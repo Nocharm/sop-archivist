@@ -227,6 +227,18 @@
   /* As-is 손질 - 묶음 머리의 ⚠, 표 머리 줄, 줄 앞의 꼬리표(사람이 정한 묶음 열쇠 · 숨은 줄의 언어) */
   /* 표 · 그림 오브젝트 행의 번호 자리 - 종류 아이콘 + 이름(설계 2026-12-10 §5.4) */
   .asg-object { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); white-space: nowrap; }
+  /* 번호 없는 문단의 번호 자리(줄 단위 매핑 설계 L-name) - 이름이 없으면 흐린 ·, 있으면 ✎ + 이름. 단추 테두리 없이 번호처럼 앉는다 */
+  .asg-name {
+    display: inline-flex; align-items: center; gap: 3px; max-width: 16em; padding: 0 3px; margin-left: -3px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font: inherit; border-radius: 3px;
+  }
+  button.asg-name { cursor: text; }
+  button.asg-name:hover, button.asg-name:focus-visible { background: var(--hover); color: var(--ink); }
+  .asg-name[data-empty] { color: var(--ink-4); min-width: 1.2em; justify-content: center; }
+  /* 빈 번호 자리 · 는 행에 올리거나 포커스 · 고름일 때만 - 늘 보이면 나무 점(•) 옆에 점이 하나 더 찍힌 것처럼 읽힌다 */
+  .asg-para:not(:hover, :focus-within, [aria-selected="true"], [data-picked]) .asg-name[data-empty] { opacity: 0; }
+  .asg-name svg { flex: none; color: var(--ink-3); }
+  .asg-name-input { width: 12em; height: 22px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--accent); border-radius: 3px; }
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.

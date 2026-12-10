@@ -31,6 +31,8 @@ import {
   readLineTable,
   readMenuLines,
   type MenuSubject,
+  buildNameInput,
+  canNameInPlace,
 } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
 
@@ -462,5 +464,22 @@ describe("planLineChunks (table boxes)", () => {
   it("leaves WI frame tables and lines outside tables as plain lines", () => {
     const lines = [cellLine(2, 0, 0, 0), line(3, 1)];
     expect(planLineChunks(lines, [tbl(0, { is_frame: true })]).map((chunk) => chunk.type)).toEqual(["line", "line"]);
+  });
+});
+
+describe("naming a paragraph (line-target design L-name)", () => {
+  it("names only what the server allows, objects go to the Rename dialog", () => {
+    expect(canNameInPlace({ label_kind: "none", can_name: true })).toBe(true);
+    expect(canNameInPlace({ label_kind: "none" })).toBe(false);
+    expect(canNameInPlace({ label_kind: "table", can_name: true })).toBe(false);
+  });
+
+  it("sends rename on the head line with the trimmed name, empty clears", () => {
+    const doc = makeDocument(10, "tobe", "WI-QA-0201", [{ id: 3, level: 2, label: "", lines: [30, 31] }]);
+    const info = buildParagraphIndex([doc]).get(3);
+    if (info === undefined) throw new Error("no paragraph 3");
+
+    expect(buildNameInput(info, "  Sample prep ")).toEqual({ op: "rename", document_id: 10, line_ids: [30], payload: { name: "Sample prep" } });
+    expect(buildNameInput(info, " ").payload).toEqual({ name: "" });
   });
 });
