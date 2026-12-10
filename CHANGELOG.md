@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.56 — 2026-12-11: Assign: sending a whole table or figure with **Assign** (replace) or **Deleted** now also replaces what single lines inside it were sent to before — they no longer stay on the old target (Excel and the Tree showed them split). One `Ctrl+Z` still brings everything back. Undoing a table/figure send after someone else edited that document now says it was someone else — 게이트 보내기가 안 줄의 따로 매핑도 바꿈
 - v2.3.55 — 2026-12-11: Assign: press the **Similar** count in the find bar to choose how close a line must be — **Wide** (35%), **Normal** (60%, as before) or **Narrow** (80%), each with how many it would find. The browser remembers the choice — 찾기 유사도 수준 세 단계
 - v2.3.54 — 2026-12-11: Assign: while finding, documents without a match are name rows again (not the number strip of v2.3.53), overlapped like cards so they take less than half the room with every name readable; they still do not pile up when you scroll — 찾기 중 안 맞는 문서는 이름 줄 그대로, 카드처럼 포갬
 - v2.3.53 — 2026-12-11: Assign: while finding, documents without a match no longer pile up on top of each other when you scroll, and they take far less room — neighbours share one strip of small document numbers (hover for the full name). Moving to another As-is paragraph no longer rolls the To-be Tree to suggestion 1; it rolls only to where the paragraph was already sent — 찾기 중 안 맞는 문서 겹침 · 자리, 추천으로 저절로 이동 안 함

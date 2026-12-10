@@ -6,7 +6,6 @@
 
 | # | 어디 | 무엇이 잘못되나 | 고치는 방향 |
 |---|---|---|---|
-| G1 | `backend/app/sop/object_send.py` `_swap_sources` · `apply_object_send` | 게이트 보내기가 범위 안 줄의 **줄 자신의 매핑 행을 남긴다** — 표 칸 줄 L이 전에 T1로 따로 보내졌으면, 표 전체를 T2로 보낸 뒤에도 L은 T1(`resolve_targets`는 줄 행 먼저). 오브젝트는 split, Excel의 L 행은 T1. v2.3.50까지는 줄 단위 set이 L을 바꿨으니 퇴행(검토 둘이 같이 짚음, 시험으로 재현) | set · Deleted면 같은 저장에서 범위 줄의 줄 행도 지운다(되돌리기 한 번 유지) — 또는 그런 줄이 있으면 창에 알림 |
 | G2 | `frontend/src/components/assign/assign-board.tsx:786` (`send` 첫 `to.length === 0`) | **As-is 그림만 고르면 게이트가 열리지 않는다** — 보내기 출발(`listPickSources`)이 내용 줄만이라 `to=[]`, 게이트 묻기 전에 "출발 없음"으로 끝. 아래 두 번째 검사(:802)는 죽은 코드. To-be 그림은 됨(두 쪽 같게 어긋남) | 첫 검사를 게이트 묻기 뒤로 |
 | G3 | `assign-board.tsx:798-800` · `:833` · `handleObjectsResult` | 표 줄이 섞인 보내기는 게이트가 아니어도 `send()`가 false — **다음 미배정으로 안 넘어가고**, 묻는 동안 사유 칸이 안 비워져 다른 보내기에 같은 사유가 실리고, 늦게 온 enqueue가 그 뒤 보내기보다 뒤에 서고 `setExtraDraft("")`가 그새 쓴 글을 지운다. 게이트 성공 뒤 지금 고른 줄도 지움 | 묻기 전에 사유 · 명령을 확정해 두고, 게이트 아님이면 기존 흐름(넘어가기) 그대로 — 또는 묻는 동안 쓰기 줄을 잠근다 |
 | F1 | `frontend/src/lib/use-assign-queue.ts:116-121` | 아무것도 안 바뀐 문단 조작(`applied: true, edit_id: null` — 예: Shift+H 빠르게 두 번)도 되돌리기 차례에 쌓여, 다음 Ctrl+Z가 **그 문서의 앞선 진짜 조작을 되돌린다**(그 사이 매핑 저장 대신). 제목 대체 `edits: 2`가 둘째를 안 썼을 때 · 같은 이름 rename도 같은 꼴일 수 있음(미확인) | `edit_id == null`이면 쌓지 않기, 서버 `edits`를 실제 쓴 기록 수로 |
@@ -21,7 +20,6 @@
 - F6 `use-assign-data.ts:71-84` `reloadSide`: 한 쪽만 다시 읽고 매핑 revision을 그대로 받아, 그 사이 남이 다른 쪽을 고쳤으면 그 쪽 Tree · 메뉴 `can_*`가 낡은 채(409가 안 남).
 - F7 `use-assign-queue.ts:144-154`: 매핑 되돌리기가 커밋됐는데 응답이 실패(5xx · 시간 초과)하면 Retry → 409 → 다시 읽기 → 되돌리기 다시 보냄 = 두 번 되돌림.
 - G4 `handleObjectsResult`(:844): 게이트 보내기는 revision이 2 이상 올라 한 쪽 다시 읽기가 늘 전체 읽기 — 맞지만 무겁다.
-- G5 `object_send.py:244`: 남이 그 문서를 뒤에 고쳤을 때도 `later_edits`("내가 뒤에 고쳤다") — `other_editor`가 맞다.
 - G6 `object-gate-dialog.tsx:55`: Send 단추가 `<form>` 밖이라 이름 칸이 둘일 때 Enter로 보내지지 않는다(설계는 Enter = Send).
 - `rule.line_not_editable.kind` 세부 문구 없음(일반 문구로 떨어짐).
 

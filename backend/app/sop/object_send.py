@@ -14,10 +14,10 @@ from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_L
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import (
-    EVENT_SAVE, MAX_OPS, MAX_UNDO_SCAN, AddOp, SetOp, SourceIn, TargetIn, apply_mapping_ops, find_last_save, undo_mappings,
+    EVENT_SAVE, MAX_OPS, MAX_UNDO_SCAN, AddOp, ClearOp, SetOp, SourceIn, TargetIn, apply_mapping_ops, find_last_save, undo_mappings,
 )
 from app.sop.membership import lock_bundle
-from app.sop.models import Bundle, BundleEvent, DocLine, Document, StructureEdit
+from app.sop.models import Bundle, BundleEvent, DocLine, Document, Mapping, StructureEdit
 from app.sop.paragraph_edit import (
     MAX_LINES, OP_MAKE_OBJECT, DbId, EditPayload, EditRequest, ObjectPick, ObjectRange, ParagraphName, Revision, UndoRequest, apply_edit,
     build_object_context, build_object_preview, load_edit_line_document, load_state, read_object_pick, undo_edit,
@@ -157,6 +157,22 @@ def _swap_targets(targets: Sequence[TargetIn], lines: dict[int, int]) -> list[Ta
     return out
 
 
+async def _list_line_rows_to_clear(
+    session: AsyncSession, bundle_id: int, ops: Sequence[SetOp | AddOp], object_lines: dict[int, int]
+) -> list[ClearOp]:
+    """set(· Deleted)이 As-is 오브젝트로 간 보내기면 그 범위 줄 자신의 행도 지운다 — 남기면 물려받기(줄 > 문단)가 줄 행을 먼저 읽어 그 줄만
+    옛 대상에 남는다(v2.3.50까지는 줄 단위 set이 그 줄을 바꿨다). add는 1:다로 더하기만 하니 줄 행을 그대로 둔다."""
+    if not any(isinstance(op, SetOp) and any(s.kind == SOURCE_LINE and s.id in object_lines for s in op.sources) for op in ops):
+        return []
+    line_ids = await session.scalars(
+        select(Mapping.source_id).where(
+            Mapping.bundle_id == bundle_id, Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(list(object_lines))
+        ).distinct()
+    )
+    sources = [SourceIn(kind=SOURCE_LINE, id=line_id) for line_id in sorted(line_ids)]
+    return [ClearOp(op="clear", sources=sources)] if sources else []
+
+
 async def _make_object(session: AsyncSession, bundle: Bundle, actor: str, item: GateObjectIn) -> tuple[MadeObjectOut, ObjectRange, int]:
     """그 쪽 게이트를 다시 판정하고 문단 조작 길로 오브젝트를 만든다 — (만든 것, 범위, 조작 기록 id). 게이트가 아니면 422."""
     document, _state, pick = await _read_pick(session, bundle, item.side, item.line_ids)
@@ -186,9 +202,13 @@ async def apply_object_send(session: AsyncSession, bundle: Bundle, body: ObjectS
         made.append(out)
         edits.append({"document_id": out.document_id, "edit_id": edit_id})
         swaps[item.side].update(dict.fromkeys(found.line_ids, int(out.paragraph_id)))  # type: ignore[arg-type]
+    clears = await _list_line_rows_to_clear(session, bundle.id, body.ops, swaps[ASIS_SIDE])
     ops = [
-        op.model_copy(update={"sources": _swap_sources(op.sources, swaps[ASIS_SIDE]), "targets": _swap_targets(op.targets, swaps[TOBE_SIDE])})
-        for op in body.ops
+        *(
+            op.model_copy(update={"sources": _swap_sources(op.sources, swaps[ASIS_SIDE]), "targets": _swap_targets(op.targets, swaps[TOBE_SIDE])})
+            for op in body.ops
+        ),
+        *clears,  # 같은 저장 — 되돌리기 한 번이 줄 행까지 되살린다
     ]
     last_event = await session.scalar(select(BundleEvent.id).where(BundleEvent.bundle_id == bundle.id).order_by(BundleEvent.id.desc()).limit(1))
     await apply_mapping_ops(session, bundle, bundle.revision, ops, actor=actor)
@@ -224,7 +244,7 @@ async def _find_last_object_send(session: AsyncSession, bundle_id: int, actor: s
 
 async def undo_object_send(session: AsyncSession, bundle: Bundle, body: ObjectUndoIn, *, actor: str) -> ObjectSendOut:
     """부른 사람의 마지막 게이트 보내기를 거꾸로(설계 §4.5) — 매핑 저장을 되돌리고 오브젝트 만들기를 뒤에서부터 되돌린다. 그 저장이 내 마지막
-    저장이 아니거나 그 조작이 그 문서의 마지막 조작이 아니면 409 undo_conflict(later_edits) — 먼저 다 보고 하나라도 어긋나면 아무것도 하지 않는다."""
+    저장이 아니거나 그 조작이 그 문서의 마지막 조작이 아니면 409 undo_conflict(later_edits, 남의 조작이 뒤에 있으면 other_editor) — 먼저 다 보고 하나라도 어긋나면 아무것도 하지 않는다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, body.revision, bundle.revision)
     event = await _find_last_object_send(session, bundle.id, actor)
@@ -237,10 +257,13 @@ async def undo_object_send(session: AsyncSession, bundle: Bundle, body: ObjectUn
         if last_save is None or last_save.id != save_event_id:
             raise_rule(409, "undo_conflict", reason="later_edits", event_id=event.id)
     for item in payload["edits"]:
-        last_edit = await session.scalar(
-            select(StructureEdit.id).where(StructureEdit.document_id == item["document_id"]).order_by(StructureEdit.id.desc()).limit(1)
-        )
-        if last_edit != item["edit_id"]:
+        last_edit = (await session.execute(
+            select(StructureEdit.id, StructureEdit.actor)
+            .where(StructureEdit.document_id == item["document_id"]).order_by(StructureEdit.id.desc()).limit(1)
+        )).first()
+        if last_edit is not None and last_edit.id != item["edit_id"] and last_edit.actor != actor:
+            raise_rule(409, "undo_conflict", reason="other_editor", event_id=event.id)  # 남이 그 문서를 뒤에 고쳤다(undo_edit과 같은 사유)
+        if last_edit is None or last_edit.id != item["edit_id"]:
             raise_rule(409, "undo_conflict", reason="later_edits", event_id=event.id)
     if save_event_id is not None:
         await undo_mappings(session, bundle, revision=bundle.revision, actor=actor)

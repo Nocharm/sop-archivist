@@ -9,7 +9,7 @@ from app.sop.paragraph_edit import ObjectPick, build_object_context, read_object
 from tests.docx_factory import build_docx
 from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES
 from tests.paragraph_edit_helpers import Desk
-from tests.sop_helpers import OWNER
+from tests.sop_helpers import EDITOR, OWNER, add_member
 from tests.test_paragraph_objects import (  # noqa: F401 -- api는 usefixtures가 이름으로 부르는 fixture
     FIGURE_RANGE, LINES, OBJECTS, PARAGRAPHS, START, TABLE_RANGE, TABLES, _code, _Line, _Paragraph, _step_table, _Table, api,
 )
@@ -170,6 +170,26 @@ def test_send_both_sides_and_targets_become_the_object(client: TestClient) -> No
 
 
 @pytest.mark.usefixtures("api")
+def test_send_set_drops_line_rows_inside_the_object(client: TestClient) -> None:
+    desk, asis, tobe = _two_sides(client)
+    picked = _table_pick(desk, asis)
+    cell = next(line["id"] for line in desk.read(asis)["lines"] if line["id"] in picked and line["is_content"])
+    first = desk.paragraph("6.1", tobe)["id"]
+    second = desk.paragraph("6.2", tobe)["id"]
+    desk.save_mapping("line", cell, {"kind": "paragraph", "id": first})  # 표 칸 줄 하나를 전에 따로 보냈다
+
+    response = _send(
+        desk, [{"side": "asis", "line_ids": picked, "name": "Table 1"}],
+        [{"op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in picked], "targets": [{"kind": "paragraph", "id": second}]}],
+    )
+
+    assert response.status_code == 200, response.text
+    assert desk.targets() == [("paragraph", _object_id(desk, asis), "paragraph", second, None)]  # 그 줄 행도 같은 저장에서 지웠다
+    assert _undo(desk).status_code == 200  # 되돌리기 한 번이 줄 행까지 되살린다
+    assert desk.targets() == [("line", cell, "paragraph", first, None)] and desk.outline(asis) == START
+
+
+@pytest.mark.usefixtures("api")
 def test_send_to_deleted_and_recent_names(client: TestClient) -> None:
     desk, asis, tobe = _two_sides(client)
     picked = _table_pick(desk, asis)
@@ -216,3 +236,15 @@ def test_undo_refuses_after_a_later_edit(client: TestClient) -> None:
     assert desk.undo(doc=asis).status_code == 200  # 숨기기를 먼저 되돌리면
     assert _undo(desk).status_code == 200
     assert desk.outline(asis) == START and desk.targets() == []
+
+
+@pytest.mark.usefixtures("api")
+def test_undo_names_another_editor(client: TestClient) -> None:
+    desk, asis, _tobe = _two_sides(client)
+    add_member(client, desk.bundle_id, "qa.lead")
+    picked = _table_pick(desk, asis)
+    ops = [{"op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in picked], "targets": [{"kind": "deleted"}]}]
+    assert _send(desk, [{"side": "asis", "line_ids": picked, "name": "Table 1"}], ops).status_code == 200
+    assert desk.post("hide", [desk.line("Tail", asis)], doc=asis, headers=EDITOR).status_code == 200
+
+    assert _code(_undo(desk)) == (409, "undo_conflict", "other_editor")  # 내가 뒤에 고친 것이 아니다
