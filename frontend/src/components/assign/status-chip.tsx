@@ -8,7 +8,7 @@
 import { ArrowRight, CornerDownRight } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { formatFollowTip, shortenChipLabel, type Chip, type ChipTone } from "@/lib/assign-model";
+import { formatFollowTip, shortenChipLabel, type Chip, type ChipTone, type TodoTone } from "@/lib/assign-model";
 import type { TFunc } from "@/lib/api-errors";
 import { hasKeyboardFocus } from "@/lib/assign-keys";
 import { formatKst } from "@/lib/datetime";
@@ -57,6 +57,11 @@ interface StatusChipProps {
   isCompact?: boolean;
 }
 
+/** 칩 안 점의 할 일 글 - 빈 칸마다 한 문장(태그 설명은 화면 언어와 상관없이 영어, D7) */
+export function formatTodoTip(todos: readonly TodoTone[], t: TFunc): string {
+  return todos.map((tone) => t(`assign.chip.tip.${tone}`)).join(" ");
+}
+
 /** 칩의 할 일 글 - Target removed는 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나)으로. 태그 설명은 화면 언어와 상관없이 영어(D7) */
 export function formatChipTip(chip: Chip, t: TFunc): string {
   if (chip.removal !== undefined) {
@@ -83,6 +88,10 @@ export function StatusChip({ chip, testId, t, tones, isRowPending = false, withT
       {chip.tone === "node" && <ArrowRight size={11} strokeWidth={1.5} className="asg-chip-arrow" aria-hidden />}
       <span className="asg-chip-text">{text}</span>
       {chip.more > 0 && <span className="tabular-nums">+{chip.more}</span>}
+      {chip.todos !== undefined && chip.todos.length > 0 && (
+        // 보낸 행의 빈 칸 - 칩 따로가 아니라 점 하나(사용자 결정 2026-12-11 - No justification 칩이 거의 모든 줄에 깔려 보낸 곳을 +1 뒤로 숨겼다)
+        <span className="asg-chip-todo" role="img" aria-label={formatTodoTip(chip.todos, t)} data-tip={withTip ? formatTodoTip(chip.todos, t) : undefined} data-todo={chip.todos.join(" ")} data-testid={`${testId}-todo`} />
+      )}
       {chip.inherited !== null && (isCompact ? (
         <CornerDownRight size={11} strokeWidth={1.5} className="asg-chip-follow" data-testid={`${testId}-follow`} aria-label={followTip} />
       ) : (
@@ -93,13 +102,13 @@ export function StatusChip({ chip, testId, t, tones, isRowPending = false, withT
 }
 
 /**
- * 줄 하나의 칩들(이미 D8 차례) - 첫 칩은 testId 그대로(줄의 칩 전부를 data-tones로), 나머지는 +n(`<testId>-more`) 뒤의 팝오버(`<testId>-pop`).
+ * 줄 하나의 칩들(이미 D8 차례) - 첫 칩은 testId 그대로(줄의 칩 전부와 칩 안 점의 할 일을 data-tones로), 나머지는 +n(`<testId>-more`) 뒤의 팝오버(`<testId>-pop`).
  * 칩이 없으면(미배정, D7) 아무것도 그리지 않는다. 열림 상태는 칩이 여럿인 줄에만 생긴다(ChipGroup)
  */
 export function StatusChips({ chips, testId, t, nodeHover }: { chips: readonly Chip[]; testId: string; t: TFunc; nodeHover?: NodeHover }) {
   const first = chips[0];
   if (first === undefined) return null;
-  const head = <StatusChip chip={first} testId={testId} t={t} tones={chips.map((chip) => chip.tone).join(" ")} isRowPending={chips.some((chip) => chip.isPending)} nodeHover={nodeHover} />;
+  const head = <StatusChip chip={first} testId={testId} t={t} tones={chips.flatMap((chip) => [chip.tone, ...(chip.todos ?? [])]).join(" ")} isRowPending={chips.some((chip) => chip.isPending)} nodeHover={nodeHover} />;
   if (chips.length === 1) return <span className="asg-chips">{head}</span>;
   return <ChipGroup chips={chips} testId={testId} t={t} head={head} nodeHover={nodeHover} />;
 }
@@ -171,7 +180,10 @@ function ChipGroup({ chips, testId, t, head, nodeHover }: { chips: readonly Chip
           {chips.map((chip, index) => (
             <span key={`${chip.tone}-${index}`} className="asg-chip-pop-row">
               <StatusChip chip={chip} testId={`${testId}-pop-${index}`} t={t} withTip={false} nodeHover={nodeHover} />
-              <span>{chip.tone === "node" && nodeHover !== undefined ? nodeHover.tip : formatChipTip(chip, t)}</span>
+              <span>
+                {chip.tone === "node" && nodeHover !== undefined ? nodeHover.tip : formatChipTip(chip, t)}
+                {chip.todos !== undefined && chip.todos.length > 0 && ` ${formatTodoTip(chip.todos, t)}`}
+              </span>
             </span>
           ))}
         </span>

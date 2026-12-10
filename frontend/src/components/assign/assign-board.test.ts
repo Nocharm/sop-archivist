@@ -350,7 +350,8 @@ describe("AssignBoard", () => {
 
     expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
     expect(find("assign-progress-assigned")?.textContent).toContain("1");
-    expect(find("assign-para-2-count")?.textContent).toBe("1");
+    expect(find("assign-para-2-count")?.textContent).toBe("←1");
+    expect(find("assign-para-3-count")).toBeNull(); // 받지 않은 To-be 문단은 수를 그리지 않는다(0 없음)
     expect(readBundleRevision(BUNDLE_ID)).toBe(6);
   });
 
@@ -1715,20 +1716,17 @@ describe("assign board - unchanged (N10)", () => {
     expect(document.activeElement).toBe(find("assign-tree-search"));
   });
 
-  it("draws both trees with the tree row: No justification first with +1, → · ← open the cursor paragraph's lines, a folded section hides the ones under it", async () => {
+  it("draws both trees with the tree row: the sent-to chip carries an orange dot for the empty texts, → · ← open the cursor paragraph's lines, a folded section hides the ones under it", async () => {
     const target = { kind: "paragraph" as const, paragraph_id: 2 };
     const changed = { ...sentTo(101, target), cards: [cardOf(101, target, { state: "changed" })] };
     api.getBundleMappings.mockResolvedValue({ ...mappings(5, [changed, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2)] });
     await mount();
 
-    // D8: 손볼 것(No justification)이 먼저, 보낸 곳은 +1 뒤 팝오버에
-    expect(chip(101).tone).toBe("noJustification");
-    expect(find("assign-para-101-chip")?.dataset.tones).toBe("noJustification node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
-    expect(find("assign-para-101-chip-more")?.textContent).toBe("+1");
-    expect(find("assign-para-101-chip-pop")).toBeNull(); // 팝오버는 열 때만 그린다
-    await click("assign-para-101-chip-more");
-    expect(cursor()).toBeNaN(); // +n을 누른 것은 줄 고르기로 번지지 않는다
-    expect([0, 1].map((index) => find(`assign-para-101-chip-pop-${index}`)?.dataset.tone)).toEqual(["noJustification", "node"]);
+    // 할 일은 칩 따로가 아니라 보낸 곳 칩 안의 점(사용자 결정 2026-12-11) - 보낸 곳이 늘 첫 칩이고 +1이 없다
+    expect(chip(101).tone).toBe("node");
+    expect(find("assign-para-101-chip-more")).toBeNull();
+    expect(find("assign-para-101-chip-todo")?.dataset.todo).toContain("noJustification");
+    expect(find("assign-para-101-chip")?.dataset.tones).toContain("noJustification"); // 스모크는 첫 칩의 data-tones로 줄의 표시 전부를 읽는다
     expect(chip(102)).toEqual({ tone: "unassigned", text: "", isPending: false }); // D7: 미배정은 칩이 없다
 
     await click("assign-para-102");

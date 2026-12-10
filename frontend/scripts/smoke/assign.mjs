@@ -1405,7 +1405,7 @@ export async function run() {
       await waitCursor(page, groups["7.2"].id);
       check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
       check("the strip counts one assigned", (await count(page, "assigned")) === 1 && (await count(page, "unassigned")) === total - 1);
-      check("the section counts the group sent to it", (await getText(page, `assign-para-${nodes["ch1/1.1"]}-count`)).trim() === "1");
+      check("the section counts the group sent to it", (await getText(page, `assign-para-${nodes["ch1/1.1"]}-count`)).trim() === "←1");
       await takeShot("assign-sent.png");
 
       await page.keyboard.press("Control+z");
@@ -2261,6 +2261,8 @@ export async function run() {
     const count = page.locator(`[data-testid="assign-para-${nodeId}-count"]`);
     const tip = (await count.getAttribute("data-tip")) ?? "";
     check("the count's tooltip lists the As-is numbers sent there", tip.includes("from") && tip.includes(group.key), tip);
+    // 줄에 머물면 칩 칸이 ⋯ 자리만큼 비킨다(styles/tree-row.css) - 다 비킨 뒤 수에 올린다(사람 손도 옮긴 수를 따라간다)
+    await page.waitForTimeout(600);
     await count.hover();
     await wait(page, "paper-tip");
     check("hovering the count shows it", (await getText(page, "paper-tip")).includes(group.key));
