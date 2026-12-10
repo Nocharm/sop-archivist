@@ -58,13 +58,13 @@ WARNING_TRACKED_CHANGES_ACCEPTED = "tracked_changes_accepted"
 SIGNAL_NUMBERS, SIGNAL_PARAS, SIGNAL_TOC, SIGNAL_INLINE = "numbers", "paras", "toc", "inline"
 SIGNAL_SIZE = "size"  # 그림 블록의 크기 {"cx", "cy"}(EMU) — 아이콘 판정(N06 is_icon_size)의 날값
 # 문단 스타일 이름(styles.xml의 w:name, 없으면 styleId — 적힌 대소문자 그대로). 칸 블록은 글이 있는 첫 문단의 것.
-# To-be 나무(tobe_tree)가 템플릿 스타일 꼬리([Kor] · [Eng]) · Appendix title · _Text <k>_ 를 읽는다
+# 문단 파서(paragraphs.py)가 템플릿 스타일 꼬리([Kor] · [Eng]) · Appendix title · _Text <k>_ 를 읽는다
 SIGNAL_STYLE = "style"
 STYLE_NAME_MAX_CHARS = 100  # 신호에 남기는 스타일 이름 길이 — 블록마다 실리므로 조작한 긴 이름이 곱으로 불지 않게
 # 글 없이 자동 번호만 든 문단의 번호 글자 — 글에는 붙이지 않고(번호만 있는 줄이 생기지 않게) 신호로만 남긴다.
 # 칸 블록: "empty_labels" [[그 문단이 놓인 칸 글 안 자리, 번호 글자, 스타일 이름], …]
 # 그 밖: "labels_before" [[번호 글자, 스타일 이름], …] — 바로 앞 블록과 이 블록 사이에 있던 본문 문단들(블록이 없어 뒤 블록에 싣는다)
-# To-be 나무가 자동 번호뿐인 Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다
+# 문단 파서가 자동 번호뿐인 Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다
 SIGNAL_EMPTY_LABELS, SIGNAL_LABELS_BEFORE = "empty_labels", "labels_before"
 EMPTY_LABEL_MAX_CHARS = 60  # 신호에 남기는 번호 글자 길이
 MAX_EMPTY_LABELS = 20  # 블록 하나에 남기는 수 — 빈 번호 문단을 끝없이 넣은 파일이 신호를 불리지 못하게
