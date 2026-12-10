@@ -224,9 +224,9 @@ class SnapMapping:
     target_kind: str
     target_paragraph_id: int | None
     position: int
-    justification_extra: str = ""
-    target_line_id: int | None = None  # 줄 대상의 To-be 줄(0019) — 줄의 문단은 BundleSnapshot.line_paragraph  # 사람 Justification 전체(사용자 결정 2026-12-06 — 묶음 사유는 Info에만)
+    justification_extra: str = ""  # 사람 Justification 전체(사용자 결정 2026-12-06 — 묶음 사유는 Info에만)
     unchanged_state: str | None = None  # 바뀌지 않음 실효 상태(N10, unchanged.judge_rows) — same | changed, 판정하지 않은 행은 None
+    target_line_id: int | None = None  # 줄 대상의 To-be 줄(0019) — Excel의 줄 대상 풀이는 스텝 3(Task 3.2)
 
 
 @dataclass(frozen=True)

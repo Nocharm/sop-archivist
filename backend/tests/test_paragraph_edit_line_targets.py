@@ -189,7 +189,32 @@ def test_show_does_not_restore(client: TestClient) -> None:
     assert pair.desk.targets() == []
 
 
+def test_title_take_over_drops_the_hidden_title_line_targets(client: TestClient) -> None:
+    # 검토 지적: 제목 대체(새 문단 → 제목 줄 숨김)도 숨기기라 숨긴 제목 줄로 보낸 행을 지운다
+    pair = Pair(client)
+    title = pair.tobe_line("2. Procedure")
+    pair.to_line("1", "2. Procedure")
+
+    done = pair.edit("new_paragraph", [pair.tobe_line("Alpha")])
+
+    assert (done["edits"], done["mappings_removed"]) == (2, 1)
+    assert title not in pair.line_targets()
+
+
 # --- 되돌리기 ---
+
+
+def test_undo_of_show_conflicts_when_the_line_took_a_mapping(client: TestClient) -> None:
+    # 검토 지적: 보이기를 되돌리면 줄이 다시 숨는다 — 그 사이 그 줄로 보냈으면 숨은 줄에 매핑이 남으니 409
+    pair = Pair(client)
+    beta = pair.tobe_line("Beta")
+    pair.edit("hide", [beta])
+    pair.edit("show", [beta])
+    pair.to_line("1", "Beta")
+
+    response = pair.desk.undo(doc=pair.tobe)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "undo_conflict")
 
 
 def test_undo_hide_restores_mappings(client: TestClient) -> None:

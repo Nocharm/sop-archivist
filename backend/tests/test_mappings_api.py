@@ -1047,6 +1047,19 @@ def test_undo_of_a_save_whose_target_line_was_joined_away_is_a_conflict(desk: De
     assert (response.status_code, response.json()["detail"]["code"]) == (409, "undo_conflict")
 
 
+def test_undo_back_to_a_hidden_target_line_is_a_conflict(desk: Desk) -> None:
+    # 검토 지적: 되살릴 줄 대상이 그 사이 숨었으면 잃은 것으로 본다(숨은 줄에는 매핑이 없어야 한다)
+    _, lines = _tobe_lines(desk)
+    target = lines[0]["id"]
+    desk.save(_set([desk.source("7.4.1")], [_line(target)]))
+    desk.save(_set([desk.source("7.4.1")], [desk.target("Chapter 3")]))
+    assert _edit_tobe(desk, "hide", [target], confirm=True).status_code == 200
+
+    response = desk.undo()
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "undo_conflict")
+
+
 def test_undo_restores_line_targets(desk: Desk) -> None:
     _, (first, second, *_) = _tobe_lines(desk)
     desk.save(_set([desk.source("7.4")], [_line(first["id"]), _line(second["id"])]))

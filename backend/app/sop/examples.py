@@ -139,6 +139,14 @@ def _as_paragraph_target(target: Target) -> Target:
     return Target(kind=TARGET_PARAGRAPH, paragraph_id=target.paragraph_id, via=target.via, mapping_id=target.mapping_id)
 
 
+def _dedupe_paragraph_targets(targets: Sequence[Target]) -> list[Target]:
+    """문단 대상으로 바꾼 뒤 (종류, 문단)이 같은 것은 처음 하나만 — 같은 문단의 줄 둘 · 문단째와 그 안 줄은 예시 하나다."""
+    seen: dict[tuple[str, int | None], Target] = {}
+    for target in map(_as_paragraph_target, targets):
+        seen.setdefault((target.kind, target.paragraph_id), target)
+    return list(seen.values())
+
+
 def _plan_paragraph_examples(
     paragraph_id: int, document_id: int, lines: Sequence[Any], by_source: Any, output_lang: str, *, object_paragraph: bool,
     line_paragraph: dict[int, int] | None = None,
@@ -148,12 +156,9 @@ def _plan_paragraph_examples(
     if not content:
         return []
     per_line = [
-        list(dict.fromkeys(
-            _as_paragraph_target(target)
-            for target in resolve_targets(
-                SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), by_source, line_paragraph
-            )
-        ))
+        _dedupe_paragraph_targets(
+            resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), by_source, line_paragraph)
+        )
         for line in content
     ]
     state = read_paragraph_state(per_line)

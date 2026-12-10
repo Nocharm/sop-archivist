@@ -1065,8 +1065,8 @@ async def _has_lost_references(session: AsyncSession, bundle_id: int, snapshots:
         if alive != len(paragraph_ids):
             return True
     line_ids = {snapshot["target_line_id"] for snapshot in snapshots if snapshot.get("target_line_id") is not None}
-    if line_ids:  # 붙이기 · 표 다시 읽기로 사라진 줄
-        alive = await session.scalar(select(func.count(DocLine.id)).where(DocLine.id.in_(line_ids)))
+    if line_ids:  # 붙이기 · 표 다시 읽기로 사라졌거나 숨은 줄(숨은 줄에는 매핑이 없어야 한다 — 숨기기가 지운다)
+        alive = await session.scalar(select(func.count(DocLine.id)).where(DocLine.id.in_(line_ids), DocLine.hidden.is_(False)))
         return alive != len(line_ids)
     return False
 

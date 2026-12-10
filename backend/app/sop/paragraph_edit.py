@@ -721,6 +721,7 @@ async def _remove_line_mappings(state: _State, line_ids: Collection[int]) -> Non
     """줄이 사라지거나 숨을 때 — 그 줄이 As-is 대상인 행과 그 줄로 보낸 행을 함께 지운다(확인 수에 든다, 줄 단위 매핑 설계 §5.4)."""
     sources, targets = await _load_line_rows(state, line_ids), await _load_line_targets(state, line_ids)
     await state.remove_mappings([row for line_id in line_ids for row in (*sources[line_id], *targets[line_id])])
+    await state.session.flush()  # 줄을 지우기 전에 — 줄의 FK CASCADE가 먼저 지우면 ORM의 행 DELETE가 빈손이 되어 경고를 남긴다
 
 
 async def _shift_tail(state: _State, after: int, delta: int) -> None:
@@ -811,10 +812,11 @@ async def _apply_take_title(state: _State, request: EditRequest) -> None:
     first = pick_lines(state, request.line_ids)[0]
     made = state.find_paragraph(first.paragraph_id)
     above = state.paragraphs[state.paragraphs.index(made) - 1]
-    for line in state.members(above.id):
-        if not line.hidden:
-            state.touch_line(line)
-            line.hidden = True
+    titles = [line for line in state.members(above.id) if not line.hidden]
+    for line in titles:
+        state.touch_line(line)
+        line.hidden = True
+    await _remove_line_mappings(state, [line.id for line in titles])  # 숨긴 제목 줄의 행 — 숨기기와 같다(문단은 고른 줄이 남아 보인다)
     for line in state.members(made.id):
         state.move_line(line, above.id)
     await _drop_paragraph(state, made)
@@ -1515,7 +1517,7 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     result = await _finish(state, request.op, confirm=request.confirm)
     if not takes_title or result.edit_id is None:
         return result
-    # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 지울 매핑은 방금 만든 빈 새 문단뿐이라 없다
+    # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 숨긴 제목 줄의 매핑은 지운다(숨기기와 같다 — 응답 mappings_removed)
     state = await load_state(session, bundle, document, actor)
     await _apply_take_title(state, request)
     second = await _finish(state, OP_HIDE, confirm=True)
@@ -1579,6 +1581,37 @@ class UndoRequest(_StrictModel):
     base_revision: Revision
 
 
+async def _check_rehidden_mappings(state: _State, payload: MappingType[str, Any]) -> None:
+    """되돌리기가 다시 숨길 줄(보이기를 되돌림)에 그 뒤 매핑이 생겼으면 409 — 숨은 줄 · 숨은 문단에는 매핑이 없어야 한다(숨기기가 지운다).
+    다시 숨는 줄의 두 쪽 행과, 그 줄들로 보이는 줄이 0이 될 문단의 두 쪽 행을 본다."""
+    by_id = state.by_id
+    rehidden = {
+        record["id"] for record in payload["lines"]["before"]
+        if record.get("hidden") and (line := by_id.get(record["id"])) is not None and not line.hidden
+    }
+    if not rehidden:
+        return
+    emptied = sorted({
+        by_id[line_id].paragraph_id for line_id in rehidden
+        if all(member.hidden or member.id in rehidden for member in state.members(by_id[line_id].paragraph_id))
+    })
+    ids = sorted(rehidden)
+    conditions = [
+        or_(
+            and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(ids[start:start + MAX_IN_PARAMS])),
+            Mapping.target_line_id.in_(ids[start:start + MAX_IN_PARAMS]),
+        )
+        for start in range(0, len(ids), MAX_IN_PARAMS)
+    ]
+    if emptied:
+        conditions.append(or_(
+            and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id.in_(emptied)), Mapping.target_paragraph_id.in_(emptied),
+        ))
+    for condition in conditions:
+        if await state.session.scalar(select(Mapping.id).where(Mapping.bundle_id == state.bundle.id, condition).limit(1)) is not None:
+            raise_rule(409, "undo_conflict", reason="mappings")
+
+
 async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) -> None:
     """조작 뒤에 그 조작이 만든 것에 매핑이 생겼거나 물려준 매핑이 바뀌었으면 되돌리지 않는다(409 undo_conflict, reason mappings) —
     되돌리면 사람이 저장한 행이 말없이 사라진다. 다시 보내도 같으므로 화면은 알리기만 한다."""
@@ -1597,6 +1630,7 @@ async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) ->
     sources = _list_removed_sources(payload["mappings"]["removed"])
     if sources and not _is_same_rows(await list_source_snapshots(session, bundle_id, sources), payload["mappings"]["sources_after"]):
         raise_rule(409, "undo_conflict", reason="mappings")
+    await _check_rehidden_mappings(state, payload)
     line_ids, paragraph_ids = list(payload["lines"]["added"]), list(payload["paragraphs"]["added"])
     conditions = [
         or_(
@@ -1669,6 +1703,7 @@ async def _reverse_edit(state: _State, payload: MappingType[str, Any]) -> int:
     for start in range(0, len(added_mappings), MAX_IN_PARAMS):
         for row in await session.scalars(select(Mapping).where(Mapping.id.in_(added_mappings[start:start + MAX_IN_PARAMS]))):
             await session.delete(row)
+    await session.flush()  # 더한 줄을 지우기 전에 — 줄 대상 행은 줄의 FK CASCADE와 겹친다(_remove_line_mappings와 같은 까닭)
     added_lines = set(lines_record["added"])
     for line in [line for line in state.lines if line.id in added_lines]:
         await session.delete(line)
