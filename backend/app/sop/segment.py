@@ -548,6 +548,12 @@ def is_heading_like(text: str) -> bool:
     return not (len(body) > HEADING_SENTENCE_MIN_CHARS and body.rstrip(SENTENCE_CLOSERS).endswith((".", "。")))
 
 
+def is_title_shaped(text: str) -> bool:
+    """제목 꼴인가 — 제목다움(is_heading_like)에 더해 문장 끝 글자로 끝나지 않는다. is_heading_like는 짧은 문장("합성 노즐을 점검한다.")도
+    제목으로 보므로, 줄 하나가 제목인지 내용인지 가를 때(부록 제목 · 문단 대표 줄)는 이 함수 하나를 쓴다."""
+    return not text.endswith(tuple(SENTENCE_TERMINATORS)) and is_heading_like(text)
+
+
 def _is_terminated(text: str, start: int, end: int) -> bool:
     """문장 범위가 문장 끝 글자(와 닫는 글자)로 끝나는가 — 라벨 마침표("Chapter 1.")는 split_sentences가 이미 범위 안에 묶는다."""
     return text[start:end].rstrip(SENTENCE_CLOSERS)[-1:] in tuple(SENTENCE_TERMINATORS)

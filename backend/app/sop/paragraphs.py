@@ -21,6 +21,7 @@ from app.sop.segment import (
     has_visible_char,
     is_blank_char,
     is_heading_like,
+    is_title_shaped,
     trim_blank_range,
 )
 
@@ -350,7 +351,7 @@ def _read_appendix_head(line: ParsedLine, rules: ParagraphRules) -> Head | None:
     style = line.style.casefold()
     if _APPENDIX_TITLE_STYLE in style:
         return Head(f"Appendix {int(found.group(1))}" if found is not None else "Appendix", KIND_APPENDIX, 1)
-    if found is None or _APPENDIX_STYLE in style or text.endswith(tuple(SENTENCE_TERMINATORS)) or not is_heading_like(text):
+    if found is None or _APPENDIX_STYLE in style or not is_title_shaped(text):
         return None
     return Head(f"Appendix {int(found.group(1))}", KIND_APPENDIX, 1)
 
@@ -891,8 +892,8 @@ def pick_head_line(lines: Sequence[HL]) -> HL | None:
     return next((line for line in lines if line.kind != _TABLE_KIND and has_visible_char(line.text)), lines[0] if lines else None)
 
 
-# 대표 줄이 제목인 문단 — 그 줄은 번호 + 제목이라 Batch는 빼고 견주고, 견줄 글은 번호를 뗀 제목이다(unchanged_rules.make_stored_compare_line).
-# 글자(WI 틀 A · A-1) · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용 줄이다
+# 대표 줄이 제목일 수 있는 문단 — 그 줄이 제목 꼴이면(is_title_head) Batch는 빼고 견주고, 견줄 글은 번호를 뗀 제목이다
+# (unchanged_rules.make_stored_compare_line). 글자(WI 틀 A · A-1) · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용 줄이다
 HEAD_TITLE_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX, KIND_TITLE)
 
 
@@ -919,6 +920,13 @@ def find_title_start(line: HeadLine, label: str) -> int:
 def build_paragraph_title(line: HeadLine, label: str) -> str:
     """문단 제목 — 대표 줄 글에서 번호를 뺀 것(원칙 1 "제목은 한 번만", 자리는 find_title_start)."""
     return _flatten(line.text[find_title_start(line, label):])
+
+
+def is_title_head(line: HeadLine, label: str, label_kind: str) -> bool:
+    """대표 줄이 제목인가 — 제목 문단(HEAD_TITLE_KINDS)이고 번호 뒤 글이 제목 꼴(segment.is_title_shaped)이다. 번호 문장("7.4.1 합성 노즐을
+    점검한다.")은 조항 문단의 대표 줄이어도 내용이다. Batch(대표 줄 빼기)와 견줄 글(번호 뗀 제목 — unchanged_rules.make_stored_compare_line)이
+    두 쪽 모두 이 판정 하나를 쓴다."""
+    return label_kind in HEAD_TITLE_KINDS and is_title_shaped(build_paragraph_title(line, label))
 
 
 CONTENT_KINDS = ("heading", "sentence", "cell")  # 배정 · 진행 수 · Excel이 세는 줄 종류 — 그림 · 캡션 · 표 자리 줄은 세지 않는다

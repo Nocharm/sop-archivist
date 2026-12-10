@@ -281,6 +281,14 @@ def test_a_head_line_compares_by_its_title_on_both_sides() -> None:
     assert chapter.text == "Chapter 3. 시약 준비"  # 비교 보기 · Change summary는 원문 줄을 그대로 받는다
 
 
+def test_a_sentence_head_line_compares_as_an_ordinary_line() -> None:
+    # 문장인 대표 줄은 제목이 아니라 내용이다 — 번호 떼기는 보통 줄과 같다(normalize_identity가 타자 번호만 뗀다)
+    sentence = make_stored_compare_line(_Stored(1, "ko", "Chapter 3. 합성 노즐을 점검한다."), title_of=("Chapter 3", "chapter"))
+    plain = make_stored_compare_line(_Stored(2, "ko", "Chapter 3. 합성 노즐을 점검한다."))
+
+    assert sentence.key == plain.key != "합성 노즐을 점검한다"
+
+
 def test_a_head_line_icon_before_the_title_stays_with_the_title() -> None:
     icon = ({"at": 0, "md5": "a" * 32},)
     names = {"a" * 32: "Safety"}
