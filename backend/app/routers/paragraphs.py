@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
-from app.sop.paragraph_edit import EditRequest, EditResult, UndoRequest, apply_edit, fill_menu_verdicts, undo_edit
+from app.sop.paragraph_edit import (
+    EditRequest, EditResult, ObjectPreviewOut, UndoRequest, apply_edit, fill_menu_verdicts, load_object_preview, undo_edit,
+)
 from app.sop.paragraph_excel import create_paragraph_file, load_paragraph_preview
 from app.sop.paragraph_store import ParagraphsOut, load_bundle_paragraphs, load_sentence_cuts
 from app.sop.sheet_model import PreviewSheetOut
@@ -22,6 +24,7 @@ _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 Side = Annotated[Literal["asis", "tobe"], Query()]
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DocumentIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
+LineIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
 
 
 @router.get("/{bundle_id}/paragraphs", response_model=ParagraphsOut)
@@ -31,6 +34,14 @@ async def get_bundle_paragraphs(
     out = await load_bundle_paragraphs(session, ctx.bundle, side)
     fill_menu_verdicts(out)
     return out
+
+
+@router.get("/{bundle_id}/paragraphs/object-preview", response_model=ObjectPreviewOut)
+async def get_object_preview(
+    line_id: LineIdQuery, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ObjectPreviewOut:
+    """표 · 그림 오브젝트 이름 창을 열 때 — 이름 미리 채움 · 범위 줄 수 · 물려받지 않게 되는 줄 수. 못 만들면 422 object_not_allowed."""
+    return await load_object_preview(session, ctx.bundle, line_id)
 
 
 @router.post("/{bundle_id}/paragraph-edits", response_model=EditResult)

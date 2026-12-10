@@ -24,7 +24,7 @@ from app.sop.models import (
 )
 from app.sop.paragraphs import (
     CONTENT_KINDS, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
-    pick_head_line,
+    is_object_kind, pick_head_line,
 )
 from app.sop.segment import build_unit_text
 
@@ -265,6 +265,15 @@ _VIEW_COLUMNS = (
 )
 
 
+def _read_title(row: Any, lines: Sequence[Any], head: Any) -> str:  # noqa: ANN401 -- 문단 · 줄 행
+    """문단 행 글 — 보통 문단은 대표 줄 글에서 번호를 뺀 것, 오브젝트는 캡션(보이는 것 먼저 — 다른 언어 캡션은 숨어 있다), 없으면 이름."""
+    if is_object_kind(row.label_kind):
+        captions = [line for line in lines if line.kind == "caption"]
+        shown = [line for line in captions if not line.hidden] or captions
+        return shown[0].text if shown else row.name
+    return build_paragraph_title(head, row.label) if head is not None else ""
+
+
 def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[Any], line_rows: Sequence[Any]) -> DocumentParagraphs:
     """한 문서의 문단 · 줄 행(차례대로) → 화면 꼴. 대표 줄 · 제목 · 숨김 · 번호 튐을 여기서 셈한다(저장하지 않는다)."""
     members: dict[int, list[Any]] = {row.id: [] for row in paragraph_rows}
@@ -279,7 +288,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
         heads[row.id] = head.id if head is not None else None
         paragraphs.append(ParagraphView(
             id=row.id, document_id=document_id, order_index=row.order_index, level=row.level, label=row.label,
-            label_kind=row.label_kind, title=build_paragraph_title(head, row.label) if head is not None else "",
+            label_kind=row.label_kind, title=_read_title(row, lines, head),
             head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
             n_lines=sum(1 for line in lines if not line.hidden), n_hidden=sum(1 for line in lines if line.hidden),
             order_break_from=breaks.get(index, ""), name=row.name,
@@ -331,6 +340,14 @@ class RowCellOut(BaseModel):
     text: str
 
 
+class LineObjectOut(BaseModel):
+    """이 줄의 New paragraph here가 오브젝트 만들기가 될 때 — 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수)."""
+
+    kind: str  # table | figure
+    can_make: bool
+    refusal: str | None = None  # 못 만드는 사유(rule.object_not_allowed.<사유>)
+
+
 class LineOut(BaseModel):
     id: int
     paragraph_id: int
@@ -358,6 +375,9 @@ class LineOut(BaseModel):
     can_send_down: bool = False
     can_split: bool = False  # 나누기… — 글 줄이고 목차 · 이력 · 행 줄이 아니다(paragraph_edit.read_line_edit_refusal)
     can_join: bool = False  # 다음 줄과 붙이기 — 같은 문단 안에 붙일 이웃이 있다(paragraph_edit.read_join_refusal)
+    # 표 · 그림 오브젝트 시작점(표 자리 줄 · 표 밖 그림 · 그 캡션)만 — 아니면 null(그때 New paragraph here는 can_start). 칸 셋을 줄마다
+    # 펼쳐 싣지 않는 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale)
+    object: LineObjectOut | None = None
     noise_kind: str | None = Field(default=None, exclude=True)  # 판정 재료 — 응답에는 없다
 
 
@@ -383,6 +403,8 @@ class ParagraphOut(BaseModel):
     can_attach_up: bool = False
     can_send_down: bool = False
     can_start: bool = False
+    can_release: bool = False  # Back into the paragraph — 오브젝트 문단만
+    can_rename: bool = False  # Rename… — 오브젝트 문단만
 
 
 class TableOut(BaseModel):

@@ -14,6 +14,7 @@ from tests.access_helpers import add_grant
 from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, figure, h, table
 from tests.paragraph_edit_helpers import Desk
+from tests.sop_helpers import OWNER
 
 
 @dataclass
@@ -266,3 +267,151 @@ def test_make_object_refusals(client: TestClient) -> None:
     assert desk.post("hide", [desk.line("Intro")], name="X").status_code == 422  # 이름은 make_object · rename만
     desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
     assert _code(desk.post("make_object", [_kind_line(desk, "table")], name="X")) == (422, "object_not_allowed", "already_object")
+
+
+# --- 풀기 · 이름 · 이웃 거절 · 메뉴 판정 · 미리보기 ---
+
+
+def _object(desk: Desk) -> dict:
+    return next(item for item in desk.read()["paragraphs"] if item["label_kind"] in ("table", "figure"))
+
+
+@pytest.mark.usefixtures("api")
+def test_release_object_returns_lines_to_original_place(client: TestClient) -> None:
+    desk = _objects(client)
+    before = desk.stored_lines()
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    desk.edit("hide", [desk.line("Tail")])  # 되돌리기가 아니라 풀기로 돌아오는지 — 사이에 다른 조작
+
+    result = desk.edit("release_object", [desk.line("Item")])
+
+    assert (result["applied"], result["mappings_removed"]) == (True, 0)
+    assert desk.outline() == START
+    assert [line[:5] + line[6:] for line in desk.stored_lines()] == [line[:5] + line[6:] for line in before]  # 숨김만 다르다
+    assert desk.broken() == []
+
+
+@pytest.mark.usefixtures("api")
+def test_release_after_host_merged(client: TestClient) -> None:
+    # Review Focus 4 — 원래 문단(6.1)이 위(6)에 합쳐진 뒤 풀면 합쳐진 문단의 원문 자리로
+    desk = _objects(client)
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    desk.edit("attach_up", desk.lines_of(desk.paragraph("6.1")["id"]))
+
+    desk.edit("release_object", [_kind_line(desk, "table")])
+
+    assert desk.outline() == [("6", START[0][1] + START[1][1]), START[2]]
+    assert desk.broken() == []
+
+
+@pytest.mark.usefixtures("api")
+def test_release_removes_object_mappings_with_confirm(client: TestClient) -> None:
+    desk = _objects(client)
+    tobe = desk.upload(build_docx(OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA), "tobe")
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    target = desk.paragraph("6.2", tobe)["id"]
+    desk.save_mapping("paragraph", _object(desk)["id"], {"kind": "paragraph", "id": target})
+
+    preview = desk.edit("release_object", [_kind_line(desk, "table")])
+    assert (preview["applied"], preview["mappings_removed"]) == (False, 1)
+    assert len(desk.mappings()) == 1
+    done = desk.edit("release_object", [_kind_line(desk, "table")], confirm=True)
+    assert (done["applied"], done["mappings_removed"]) == (True, 1)
+    assert desk.mappings() == []
+    assert desk.undo().status_code == 200  # 풀기도 되돌린다 — 매핑까지 제 id로
+    assert len(desk.mappings()) == 1 and _object(desk)["name"] == "Table 1"
+
+
+@pytest.mark.usefixtures("api")
+def test_rename(client: TestClient) -> None:
+    desk = _objects(client)
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    revision = desk.revision
+
+    assert desk.edit("rename", [_kind_line(desk, "table")], name=" Table 7 (Limits) ")["revision"] == revision + 1
+    assert _object(desk)["name"] == "Table 7 (Limits)"
+    same = desk.edit("rename", [desk.line("Item")], name="Table 7 (Limits)")
+    assert (same["edit_id"], same["revision"]) == (None, revision + 1)  # 같은 이름 — 바뀐 것 없음
+    assert _code(desk.post("rename", [desk.line("Intro")], name="X")) == (422, "object_not_allowed", "not_object")
+    assert desk.undo().status_code == 200
+    assert _object(desk)["name"] == "Table 1"
+
+
+@pytest.mark.usefixtures("api")
+def test_object_refuses_inside_and_neighbour_ops(client: TestClient) -> None:
+    desk = _objects(client)
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    item, value = desk.line("Item"), desk.line("Value")
+    for op, ids in (("new_paragraph", [value]), ("attach_up", [item]), ("send_down", [item])):
+        assert _code(desk.post(op, ids)) == (422, "object_paragraph", None), op
+    assert _code(desk.post("split_line", [item], at=2)) == (422, "object_paragraph", None)
+    assert _code(desk.post("join_next", [item])) == (422, "object_paragraph", None)
+    after = desk.lines_of(desk.paragraph("6.2")["id"])
+    assert _code(desk.post("attach_up", after[:1])) == (422, "object_paragraph", None)  # 오브젝트 바로 뒤 문단을 위로
+    assert _code(desk.post("send_down", [desk.line("Tail")])) == (422, "object_paragraph", None)  # H 끝 줄을 아래로
+    assert desk.edit("hide", [item])["applied"] is True
+
+
+@pytest.mark.usefixtures("api")
+def test_read_table_inside_object_keeps_lines_in_the_object(client: TestClient) -> None:
+    # Review Focus 5 — 오브젝트 안 표를 Rows로 다시 읽으면 새 줄도 오브젝트 안
+    desk = _objects(client)
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+
+    desk.edit("read_table", [], table_index=0, read_as="rows")
+
+    assert desk.outline()[2] == ("", ["Table 1. Login fields", "", "Item | Value", "A | 1"])
+    assert _object(desk)["label_kind"] == "table" and desk.broken() == []
+    assert desk.undo().status_code == 200
+    assert desk.outline()[2] == ("", TABLE_LINES)
+
+
+@pytest.mark.usefixtures("api")
+def test_menu_verdicts_match_refusals(client: TestClient) -> None:
+    desk = _objects(client)
+    lines = {line["id"]: line for line in desk.read()["lines"]}
+    for line_id, line in lines.items():
+        response = desk.post("make_object", [line_id], name="X")
+        refusal = None if response.status_code == 200 else response.json()["detail"].get("reason")
+        if response.status_code == 200:
+            assert desk.undo().status_code == 200
+        expected = None if refusal == "not_object_start" else {"kind": line["object"]["kind"], "can_make": refusal is None, "refusal": refusal}
+        assert line["object"] == expected, line
+    kinds = {line["text"] or line["kind"]: (line["object"] or {}).get("kind") for line in lines.values()}
+    assert (kinds["table"], kinds["figure"], kinds["Table 1. Login fields"], kinds["Figure 2 Rotor"], kinds["Item"]) == (
+        "table", "figure", "table", "figure", None,
+    )
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+    document = desk.read()
+    obj = next(item for item in document["paragraphs"] if item["label_kind"] == "table")
+    host = next(item for item in document["paragraphs"] if item["label"] == "6.1")
+    assert (obj["can_release"], obj["can_rename"], obj["can_start"], obj["can_attach_up"], obj["can_send_down"]) == (
+        True, True, False, False, False,
+    )
+    assert (host["can_release"], host["can_send_down"], obj["title"]) == (False, False, "Table 1. Login fields")
+    inside = [line for line in document["lines"] if line["paragraph_id"] == obj["id"]]
+    assert not any(line["can_split"] or line["can_join"] or line["can_start"] for line in inside)
+
+
+@pytest.mark.usefixtures("api")
+def test_object_preview(client: TestClient) -> None:
+    desk = _objects(client)
+    tobe = desk.upload(build_docx(OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA), "tobe")
+    url = f"/api/bundles/{desk.bundle_id}/paragraphs/object-preview"
+    table_line = _kind_line(desk, "table")
+
+    def preview(line_id: int) -> Any:  # noqa: ANN401 -- httpx 응답
+        return client.get(url, params={"line_id": line_id}, headers=OWNER)
+
+    assert preview(table_line).json() == {
+        "kind": "table", "name": "Table 1", "n_lines": 6, "n_captions": 1, "host_label": "6.1", "n_uninherited": 0,
+    }
+    desk.save_mapping("paragraph", desk.paragraph("6.1")["id"], {"kind": "paragraph", "id": desk.paragraph("6.2", tobe)["id"]})
+    assert preview(table_line).json()["n_uninherited"] == 4  # 칸 넷(캡션 · 표 자리 줄은 아직 내용 줄이 아니다 — 스텝 2)
+    desk.clear_mapping("paragraph", desk.paragraph("6.1")["id"])
+    desk.save_mapping("document", desk.docs[0], {"kind": "deleted"})
+    assert preview(table_line).json()["n_uninherited"] == 0  # 문서째 보낸 곳은 잃지 않는다
+    assert _code(preview(desk.line("Intro"))) == (422, "object_not_allowed", "not_object_start")
+    assert preview(10_000_000).status_code == 404
+    other = Desk(client)
+    assert client.get(f"/api/bundles/{other.bundle_id}/paragraphs/object-preview", params={"line_id": table_line}, headers=OWNER).status_code == 404

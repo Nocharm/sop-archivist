@@ -257,6 +257,9 @@ interface Paragraph {
   can_attach_up: boolean;    // 문단 행 메뉴(문단의 줄 전부로 보내는 조작 — 문단 통째로 위 · 아래)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수를 그 범위로)
   can_send_down: boolean;
   can_start: boolean;
+  name: string;              // 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" — 그 밖의 문단은 ""
+  can_release: boolean;      // Back into the paragraph — 오브젝트 문단만
+  can_rename: boolean;       // Rename… — 오브젝트 문단만
 }
 
 interface Line {
@@ -285,6 +288,9 @@ interface Line {
   can_send_down: boolean;
   can_split: boolean;        // Split here… — 글 줄이고 목차 · 이력 · 행 줄이 아니며 보이는 글이 있다(read_line_edit_refusal)
   can_join: boolean;         // Join with next — 같은 문단 · 같은 칸에 붙일 같은 언어의 다음 줄이 있다(read_join_refusal, 쓰기 거절과 같은 함수)
+  // 이 줄의 New paragraph here가 오브젝트 만들기가 되나(표 자리 줄 · 표 밖 그림 · 그 캡션) — null이면 can_start를 읽는다.
+  // 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수). 칸 셋을 줄마다 펼치지 않는다(최악 문서 응답 5MiB 예산)
+  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening
 }
 ```
 
@@ -295,7 +301,8 @@ interface Line {
 ```ts
 // POST /paragraph-edits
 interface EditRequest {
-  op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table";
+  op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table"
+    | "make_object" | "release_object" | "rename";   // 오브젝트: make_object는 시작 줄 하나 + name, release_object · rename은 오브젝트의 줄
   document_id: number;
   line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(= 문단 통째로), 행의 줄 손질은 대표 줄 하나. read_table은 비워 둔다
   base_revision: number;
@@ -305,6 +312,7 @@ interface EditRequest {
     cuts?: number[];         // split_line — 여러 자리(오름차순, 겹침 없음, 최대 1,000). at과 cuts 중 하나만
     table_index?: number;    // read_table
     read_as?: "paragraphs" | "rows" | "heading";   // read_table
+    name?: string;           // make_object · rename만(그 둘엔 필수) — 앞뒤 빈칸을 떼고 1~80자
   };
 }
 interface EditResult {
@@ -316,6 +324,15 @@ interface EditResult {
 }
 // POST /paragraph-edits/undo
 interface UndoRequest { document_id: number; base_revision: number }   // 응답 EditResult(applied true)
+// GET /paragraphs/object-preview?line_id= — 오브젝트 이름 창을 열 때. 못 만들면 422 object_not_allowed(reason), 남의 줄 404
+interface ObjectPreview {
+  kind: "table" | "figure";
+  name: string;              // 캡션 머리에서 미리 채운 이름("Table 1" · "Fig. 3" → "Figure 3" · "표 2"), 없으면 ""
+  n_lines: number; n_captions: number;
+  host_label: string;        // 원래 문단의 번호
+  n_uninherited: number;     // 원래 문단의 매핑을 물려받던 내용 줄 가운데 잃는 수(문서째 매핑은 잃지 않는다) — 0이면 창에 줄 없음
+}
+// 오브젝트 거절: object_not_allowed(reason — 위 사유 + not_object_start · not_object), object_paragraph(오브젝트 안 · 이웃에서 넘기는 문단 조작 · 나누기 · 붙이기)
 ```
 
 - **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).

@@ -36,6 +36,11 @@ export interface Paragraph {
   can_attach_up: boolean;
   can_send_down: boolean;
   can_start: boolean;
+  /** 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" - 그 밖의 문단은 "" · 없음 */
+  name?: string;
+  /** Back into the paragraph · Rename… - 오브젝트 문단만(서버 판정). 오지 않으면 꺼짐 */
+  can_release?: boolean;
+  can_rename?: boolean;
 }
 
 /** 줄 하나 - paragraph_id로 문단에 든다 */
@@ -73,6 +78,15 @@ export interface ParagraphLine {
   /** 나누기… · 다음 줄과 붙이기 - 서버 판정(paragraph_edit.read_line_edit_refusal · read_join_refusal). 오지 않으면 꺼짐 */
   can_split?: boolean;
   can_join?: boolean;
+  /** 이 줄의 New paragraph here가 오브젝트 만들기가 될 때만(표 자리 줄 · 표 밖 그림 · 그 캡션) - 서버 판정(find_object_range). null · 없음이면 can_start */
+  object?: LineObject | null;
+}
+
+export interface LineObject {
+  kind: "table" | "figure";
+  can_make: boolean;
+  /** 못 만드는 사유 - rule.object_not_allowed.<사유> */
+  refusal: string | null;
 }
 
 /** 행 줄의 칸 하나 - col은 격자 열(두 언어 표의 행 줄은 빈 열이 있다) */
