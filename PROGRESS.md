@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 3차 새로 더함 설계(`feat/tobe-only`, 구현 전)
+
+- 설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`. 사용자 결정: New 탭 · 문단마다 따로 셈 · 받은 문단 안의 새 줄은 접은 목록 · As-is를 보내면 표시를 지움 · 맞는 As-is까지 한 번에(임베딩) · **As-is를 다 정한 뒤 탭에 들어올 때 훑고 애니메이션으로 보임**.
+- 표시는 새 표가 아니라 `mappings`의 As-is 종류 둘로 둔다 — 되돌리기 · 두 칸 · AI 요약 · 문단 붙이기를 다시 만들지 않으려고. 대신 매핑을 읽는 곳이 표시를 As-is로 세지 않는지 시험으로 막는다.
+
 ## 2026-12-11 — 뜻으로 찾기(v2.3.67, `feat/meaning-find`)
 
 - 사용자 결정: 재지 않고 바로 만들되 임베딩 서버가 안 되면 기능이 꺼지고, 되는지는 활성 상태로 보이게. Claude로 먼저 시험해 글자 찾기가 못 찾는 줄을 뜻으로 찾을 수 있음을 봤다.
