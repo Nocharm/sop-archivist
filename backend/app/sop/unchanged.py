@@ -15,10 +15,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_PARAGRAPH
+from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import DocLine, DocParagraph, Document, Mapping
+from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind
 from app.sop.unchanged_rules import (
     CompareLine,
@@ -32,6 +33,7 @@ from app.sop.unchanged_rules import (
 )
 
 READY_STATUS = "ready"
+JUDGED_KINDS = (TARGET_PARAGRAPH, TARGET_LINE)  # 글을 견주는 대상 — Deleted는 견줄 To-be 글이 없어 판정하지 않는다
 LOAD_CHUNK = 500  # To-be 줄을 문단 id로 읽는 묶음 크기 — SQL 변수 수를 묶는다
 
 
@@ -116,9 +118,10 @@ class CompareInputs:
 
     def __init__(
         self, rows: Sequence[MappingRow], asis_by_doc: dict[int, list[_AsisRef]], places: dict[int, _Place],
-        paragraph_lines: dict[int, list[CompareLine]],
+        paragraph_lines: dict[int, list[CompareLine]], line_paragraph: MappingOf[int, int] | None = None,
     ) -> None:
         self._by_source = index_rows(rows)
+        self._line_paragraph = line_paragraph or {}
         self._asis_by_doc = asis_by_doc
         self._asis_by_paragraph: dict[int, list[_AsisRef]] = {}
         self._asis_by_line: dict[int, _AsisRef] = {}
@@ -129,8 +132,11 @@ class CompareInputs:
                     self._asis_by_line[ref.line.id] = ref
         self._places = places
         self._paragraph_lines = paragraph_lines
-        self._resolved: dict[int, frozenset[int]] = {}
-        self._index_cache: dict[int, TobeIndex] = {}  # 대상 문단마다 한 번 — 같은 문단으로 간 행이 많아도 다시 짜지 않는다
+        self._resolved: dict[int, tuple[frozenset[int], frozenset[int]]] = {}
+        # 견줄 To-be 줄마다 한 번(대상 문단 · 줄 묶음) — 같은 곳으로 간 행이 많아도 다시 짜지 않는다
+        self._index_cache: dict[tuple[int, tuple[int, ...]], TobeIndex] = {}
+        # 줄 대상 묶음은 (As-is 대상, To-be 문단)마다 한 번 — 대상 하나가 줄 수천으로 가도 행마다 형제를 다시 훑지 않는다
+        self._group_cache: dict[tuple[str, int, int], tuple[int, ...]] = {}
 
     def _list_source_refs(self, source_kind: str, source_id: int) -> list[_AsisRef]:
         if source_kind == SOURCE_DOCUMENT:
@@ -140,38 +146,71 @@ class CompareInputs:
         ref = self._asis_by_line.get(source_id)
         return [] if ref is None else [ref]
 
-    def _read_target_paragraphs(self, ref: _AsisRef) -> frozenset[int]:
-        """그 줄이 물려받아 가는 To-be 문단들(resolve_targets) — 줄마다 한 번 푼다."""
+    def _read_targets(self, ref: _AsisRef) -> tuple[frozenset[int], frozenset[int]]:
+        """그 줄이 물려받아 가는 (To-be 문단 대상들, To-be 줄 대상들)(resolve_targets) — 줄마다 한 번 푼다."""
         line_id = ref.line.id or 0
         found = self._resolved.get(line_id)
         if found is None:
             targets = resolve_targets(SourceRef(line_id=line_id, paragraph_id=ref.paragraph_id, document_id=ref.document_id), self._by_source)
-            found = self._resolved[line_id] = frozenset(
-                t.paragraph_id for t in targets if t.kind == TARGET_PARAGRAPH and t.paragraph_id is not None
+            found = self._resolved[line_id] = (
+                frozenset(t.paragraph_id for t in targets if t.kind == TARGET_PARAGRAPH and t.paragraph_id is not None),
+                frozenset(t.line_id for t in targets if t.kind == TARGET_LINE and t.line_id is not None),
             )
         return found
+
+    def read_target_paragraph(self, row: MappingRow) -> int | None:
+        """견줄 To-be 문단 — 문단 대상은 그 문단, 줄 대상은 그 줄의 지금 문단(없는 줄이면 None), Deleted는 None."""
+        if row.target_kind == TARGET_PARAGRAPH:
+            return row.target_paragraph_id
+        if row.target_kind == TARGET_LINE and row.target_line_id is not None:
+            return self._line_paragraph.get(row.target_line_id)
+        return None
+
+    def _list_line_group(self, row: MappingRow, paragraph_id: int) -> tuple[int, ...]:
+        """줄 대상 행의 견줄 줄 묶음 — 같은 As-is 대상이 같은 To-be 문단으로 보낸 줄 전부(Excel 행 묶음과 같다, 설계 §5.6)."""
+        key = (row.source_kind, row.source_id, paragraph_id)
+        found = self._group_cache.get(key)
+        if found is None:
+            siblings = self._by_source.get((row.source_kind, row.source_id), ())
+            found = self._group_cache[key] = tuple(sorted({
+                item.target_line_id for item in siblings
+                if item.target_kind == TARGET_LINE and item.target_line_id is not None and self._line_paragraph.get(item.target_line_id) == paragraph_id
+            }))
+        return found
+
+    def _is_sent_to_group(self, ref: _AsisRef, paragraph_id: int, group: frozenset[int]) -> bool:
+        """그 As-is 줄이 그 To-be 문단에서 가는 줄이 꼭 그 묶음인가 — Excel은 같은 곳으로 가는 줄끼리 한 행이라, 겹치기만 하는 줄(제 행으로
+        다른 줄 묶음에 간 줄)을 넣으면 판정이 Excel 행과 다른 줄을 견준다."""
+        lines = self._read_targets(ref)[1]
+        return bool(lines & group) and frozenset(line for line in lines if self._line_paragraph.get(line) == paragraph_id) == group
 
     def list_target_lines(self, paragraph_id: int) -> list[CompareLine]:
         """대상 To-be 문단의 견줄 줄(보이는 내용 줄, 문서 차례) — 판정과 Change summary(change_summary.build_change_segments)가 쓴다."""
         return self._paragraph_lines.get(paragraph_id, [])
 
     def collect_compare_lines(self, row: MappingRow) -> tuple[list[CompareLine], list[CompareLine]]:
-        """견줄 줄(N10-R1) — (As-is 줄, To-be 줄). 대상이 문단이 아닌 행(Deleted)은 두 쪽 모두 빈 목록."""
-        if row.target_kind != TARGET_PARAGRAPH or row.target_paragraph_id is None:
+        """견줄 줄(N10-R1) — (As-is 줄, To-be 줄). 줄 대상은 그 묶음(_list_line_group)으로 간 As-is 줄과 묶음의 보이는 줄만(설계 §5.6).
+        대상이 글이 아닌 행(Deleted) · 없는 줄은 두 쪽 모두 빈 목록."""
+        paragraph_id = self.read_target_paragraph(row)
+        if paragraph_id is None:
             return [], []
-        paragraph_id = row.target_paragraph_id
-        asis = [
-            ref.line for ref in self._list_source_refs(row.source_kind, row.source_id) if paragraph_id in self._read_target_paragraphs(ref)
-        ]
+        refs = self._list_source_refs(row.source_kind, row.source_id)
+        if row.target_kind == TARGET_LINE:
+            group = frozenset(self._list_line_group(row, paragraph_id))
+            asis = [ref.line for ref in refs if self._is_sent_to_group(ref, paragraph_id, group)]
+            return asis, [line for line in self.list_target_lines(paragraph_id) if line.id in group]
+        asis = [ref.line for ref in refs if paragraph_id in self._read_targets(ref)[0]]
         return asis, self.list_target_lines(paragraph_id)
 
     def judge(self, row: MappingRow) -> Judgement:
         asis, tobe = self.collect_compare_lines(row)
-        if row.target_paragraph_id is None:
+        paragraph_id = self.read_target_paragraph(row)
+        if paragraph_id is None:
             return judge_unchanged(asis, tobe)
-        index = self._index_cache.get(row.target_paragraph_id)
+        key = (paragraph_id, self._list_line_group(row, paragraph_id) if row.target_kind == TARGET_LINE else ())
+        index = self._index_cache.get(key)
         if index is None:
-            index = self._index_cache[row.target_paragraph_id] = TobeIndex(tobe)
+            index = self._index_cache[key] = TobeIndex(tobe)
         return judge_unchanged(asis, index)
 
     def find_asis_document(self, line_id: int) -> int:
@@ -267,12 +306,21 @@ async def load_compare_inputs(
     session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Iterable[MappingRow]
 ) -> CompareInputs:
     """judged 행들을 견줄 재료 — rows는 묶음의 매핑 행 전부(물려받기를 풀려면 모두 있어야 한다)."""
-    judged = [row for row in judged if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None]
+    judged = [
+        row for row in judged
+        if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None or row.target_kind == TARGET_LINE and row.target_line_id is not None
+    ]
     keys = {(row.source_kind, row.source_id) for row in judged}
     names = await load_icon_names(session, bundle_id, output_lang) if judged else {}  # 견줄 글의 아이콘 이름(N6-R8)
     asis = await _load_asis(session, bundle_id, await _find_source_documents(session, keys), names) if keys else {}
-    places, lines = await _load_tobe(session, {row.target_paragraph_id for row in judged if row.target_paragraph_id is not None}, names)
-    return CompareInputs(rows, asis, places, lines)
+    # 줄 대상의 지금 문단 — 묶음(같은 As-is 대상의 같은 문단 줄)을 맞추려 판정하지 않는 행의 줄까지
+    line_paragraph = await load_line_paragraphs(
+        session, [row.target_line_id for row in rows if row.target_kind == TARGET_LINE and row.target_line_id is not None],
+    ) if any(row.target_kind == TARGET_LINE for row in judged) else {}
+    paragraph_ids = {row.target_paragraph_id for row in judged if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None}
+    paragraph_ids |= {line_paragraph[row.target_line_id] for row in judged if row.target_line_id is not None and row.target_line_id in line_paragraph}
+    places, lines = await _load_tobe(session, paragraph_ids, names)
+    return CompareInputs(rows, asis, places, lines, line_paragraph)
 
 
 async def judge_rows(
@@ -286,7 +334,7 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
     """이미 읽은 재료로 판정 — 결과 Excel이 같은 재료로 Change summary까지 지을 때(export.load_snapshot)."""
     states: dict[int, UnchangedState | None] = {}
     for row in judged:
-        if row.target_kind != TARGET_PARAGRAPH or row.target_paragraph_id is None:
+        if row.target_kind not in JUDGED_KINDS or inputs.read_target_paragraph(row) is None:
             states[row.id] = None
             continue
         judgement = inputs.judge(row)
@@ -297,9 +345,12 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
 async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], row: Mapping) -> CompareOut:
     """비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍(align_with_judgement — 판정이 같은 글로 맺은 줄은 그 짝으로, 경계 관대 맞추기로 맺은 줄은
     contained)."""
-    if row.target_kind != TARGET_PARAGRAPH or row.target_paragraph_id is None:
-        return CompareOut(state=None, machine_state=None, override=row.unchanged_override, matched=0, total=0, asis=[], tobe=[], pairs=[])
+    empty = CompareOut(state=None, machine_state=None, override=row.unchanged_override, matched=0, total=0, asis=[], tobe=[], pairs=[])
+    if row.target_kind not in JUDGED_KINDS:
+        return empty
     inputs = await load_compare_inputs(session, bundle_id, output_lang, rows, [row])
+    if inputs.read_target_paragraph(row) is None:
+        return empty
     asis, tobe = inputs.collect_compare_lines(row)
     judgement = judge_unchanged(asis, tobe)
     pairs = align_with_judgement(asis, tobe, judgement)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.sop.export_rows import StepParagraph, format_step_no
+from app.sop.export_rows import StepParagraph, format_line_step_no, format_step_no
 
 
 def sp(label: str, kind: str, level: int, title: str = "", name: str = "") -> StepParagraph:
@@ -90,3 +90,28 @@ TABLE_1, FIGURE_3 = sp("", "table", 4, name="Table 1"), sp("", "figure", 3, name
 )
 def test_step_no_of_objects(paragraph: StepParagraph, preceding: list[StepParagraph], expected: str) -> None:
     assert format_step_no(paragraph, preceding) == expected
+
+
+# --- 줄 대상의 Step No.(줄 단위 매핑 설계 §5.2 L-step) — 번호 있는 줄의 표지 + 쉼표 꼴 괄호, 표지가 없으면 문단의 Step No. ---
+
+CH1, S12, A_OF_12 = sp("Chapter 1", "chapter", 1), sp("1.2", "step", 2), sp("A", "letter", 3)
+C611, TABLE1 = sp("6.1.1", "clause", 3), sp("", "table", 4, name="Table 1")
+
+
+@pytest.mark.parametrize(
+    ("markers", "paragraph", "preceding", "expected"),
+    [
+        (["1)"], S21, [CH2], "1) (Chapter 2, 2.1)"),  # b 줄 하나
+        (["1)", "2)"], S21, [CH2], "1), 2) (Chapter 2, 2.1)"),  # c 줄 둘
+        ([], S21, [CH2], "Chapter 2, 2.1"),  # d 표지 없음 — 문단의 Step No.
+        (["2)", ""], S21, [CH2], "2) (Chapter 2, 2.1)"),  # e 번호 없는 줄은 표지를 내지 않는다
+        ([""], A_OF_12, [CH1, S12], "A (Chapter 1, 1.2)"),  # f 글자 문단 안 번호 없는 줄
+        (["1)"], B, [CH2, S21], "1) (B, Chapter 2, 2.1)"),  # 글자 문단 안 — 괄호는 쉼표로 편다
+        (["1)"], TABLE1, [C611], "1) (Table 1, 6.1.1)"),  # 오브젝트 안
+        (["1)"], sp("", "none", 3), [CH2, S21], "1) (Chapter 2, 2.1)"),  # 번호 없는 문단(이름 없음) — 위 번호 문단
+        (["1)"], sp("", "none", 1, "폐기 기록"), [], "1) (폐기 기록)"),  # 위 번호 문단이 없으면 제목
+        (["1)"], sp("", "none", 1), [], "1)"),  # 제목도 없으면 표지만
+    ],
+)
+def test_line_step_no_cases(markers: list[str], paragraph: StepParagraph, preceding: list[StepParagraph], expected: str) -> None:
+    assert format_line_step_no(markers, paragraph, preceding) == expected

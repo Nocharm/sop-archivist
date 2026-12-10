@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.sop.axis import is_plant_undecided, load_axis_names
-from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
 from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
@@ -30,6 +30,7 @@ from app.sop.export_rows import (
     SnapLine,
     SnapMapping,
     SnapParagraph,
+    SnapTargetLine,
     build_documents_sheet,
     build_info_sheet,
     build_restructuring_rows,
@@ -69,8 +70,16 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         ).where(Document.bundle_id == bundle.id).order_by(Document.id)
     ))
     axis_names = await load_axis_names(session)
+    rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
+    wanted_lines = {row.target_line_id for row in rows if row.target_kind == TARGET_LINE and row.target_line_id is not None}
     paragraphs_of: dict[int, tuple[SnapParagraph, ...]] = {}
+    line_places: dict[int, SnapTargetLine] = {}
     for view in [*await load_side(session, bundle.id, ASIS_SIDE), *await load_side(session, bundle.id, TOBE_SIDE)]:
+        if view.side == TOBE_SIDE and wanted_lines:  # 줄 대상의 자리 — 행 묶음 · Step No. 표지(설계 §5.6)
+            line_places.update(
+                (line.id, SnapTargetLine(paragraph_id=line.paragraph_id, marker=line.marker, order=line.order_index))
+                for line in view.lines if line.id in wanted_lines
+            )
         lines_of: dict[int, list[SnapLine]] = {}
         if view.side == ASIS_SIDE:  # To-be 줄은 견줄 줄(target_lines)로만 쓴다 — 두 번 싣지 않는다
             for line in view.lines:
@@ -85,13 +94,12 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             )
             for item in view.paragraphs
         )
-    rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
     # 바뀌지 않음(N10-R8)과 Change summary가 같은 견줄 재료를 쓴다 — 대상 문단마다 To-be 줄을 한 번 읽는다
     inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, rows, rows)
     states = judge_with_inputs(inputs, rows)
     target_paragraphs = {
         row.target_paragraph_id for row in rows if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None
-    }
+    } | {place.paragraph_id for place in line_places.values()}
     icon_names = await load_icon_names(session, bundle.id, bundle.output_lang)  # Simple Description의 `[이름]`(N06)
     mappings = tuple(
         SnapMapping(
@@ -119,6 +127,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         mappings=mappings, icon_names=icon_names,
         unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
         target_lines={paragraph_id: tuple(inputs.list_target_lines(paragraph_id)) for paragraph_id in target_paragraphs},
+        tobe_line_places=line_places,
     )
 
 

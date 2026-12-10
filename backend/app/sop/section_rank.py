@@ -17,7 +17,7 @@ from typing import Protocol
 
 import numpy as np
 
-from app.sop.constants import TARGET_PARAGRAPH
+from app.sop.constants import TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.identity_text import normalize_wording
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, resolve_targets
 from app.sop.numbering import get_content_start
@@ -250,12 +250,14 @@ class PrevParagraph:
 
 
 def find_prev_target(
-    paragraph_id: int, document_paragraphs: Sequence[PrevParagraph], rows_by_source: Mapping[SourceKey, Sequence[MappingRow]]
+    paragraph_id: int, document_paragraphs: Sequence[PrevParagraph], rows_by_source: Mapping[SourceKey, Sequence[MappingRow]],
+    line_paragraph: Mapping[int, int] | None = None,
 ) -> int | None:
     """이 문단 앞의 가장 가까운 문단 가운데 내용 줄이 있고 사람이 확정한 대상(문단 머리의 풀이 — 문단 · 문서 행)이 있는 것의 마지막 To-be 문단.
 
     풀이(mapping_rules.resolve_targets)가 하나면 그 대상, 여럿이면 마지막(position 차례). 그 대상이 Deleted면 None이다
-    (더 앞으로 가지 않는다). 줄 자신의 행만 있는 문단은 머리가 미배정이라 건너뛴다. document_paragraphs는 그 문서의 문단 차례다.
+    (더 앞으로 가지 않는다). 줄 대상이면 그 줄의 지금 문단(line_paragraph — 없는 줄이면 None). 줄 자신의 행만 있는 문단은 머리가
+    미배정이라 건너뛴다. document_paragraphs는 그 문서의 문단 차례다.
     To-be 문단은 모두 후보라 섹션으로 올리지 않는다 — 대상 문단 그대로 낸다.
     """
     position = next((index for index, item in enumerate(document_paragraphs) if item.id == paragraph_id), None)
@@ -264,9 +266,9 @@ def find_prev_target(
     for item in reversed(document_paragraphs[:position]):
         if item.n_content_lines == 0:
             continue
-        targets = resolve_targets(SourceRef(line_id=None, paragraph_id=item.id, document_id=item.document_id), rows_by_source)
+        targets = resolve_targets(SourceRef(line_id=None, paragraph_id=item.id, document_id=item.document_id), rows_by_source, line_paragraph)
         if not targets:
             continue
         last = targets[-1]
-        return last.paragraph_id if last.kind == TARGET_PARAGRAPH else None
+        return last.paragraph_id if last.kind in (TARGET_PARAGRAPH, TARGET_LINE) else None
     return None
