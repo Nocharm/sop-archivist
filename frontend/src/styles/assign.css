@@ -256,6 +256,9 @@
   .asg-para[data-head-whole] .tree-tx { -webkit-line-clamp: none; }
   /* 숨은 줄이 나타나고 사라질 때(사용자 요청 2026-12-08) - 나타날 때는 옅게 들어오고, 끌 때는 판의 data-hidden-leaving 동안 흐려진 뒤 빠진다(HIDDEN_FADE_MS와 같은 160ms) */
   :is(.asg-line, .asg-para)[data-hidden] { animation: asg-hidden-in 180ms ease-out; }
+  /* 숨은 것을 보일 때 - 배정됨 · 내용 아닌 줄(data-dim 글색)보다 한 단 더 흐리게, 짚거나 고르면 거의 원래대로(사용자 요청 2026-12-10 - 숨김이 눈에 안 띄었다) */
+  :is(.asg-line, .asg-para)[data-hidden] { opacity: 0.45; transition: opacity var(--dur-base) var(--ease-enter, ease-out); }
+  :is(.asg-line, .asg-para)[data-hidden]:is(:hover, :focus-visible, :focus-within, [data-linked], [data-cursor], [data-picked], [data-selected]) { opacity: 0.85; }
   .asg-board[data-hidden-leaving] :is(.asg-line, .asg-para)[data-hidden] { animation: asg-hidden-out 160ms ease-in forwards; }
   @media (prefers-reduced-motion: reduce) {
     :is(.asg-line, .asg-para)[data-hidden], .asg-board[data-hidden-leaving] :is(.asg-line, .asg-para)[data-hidden] { animation: none; }
