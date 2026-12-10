@@ -475,6 +475,7 @@ interface IconDismissed {
 | `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것(아래 "Batch") |
 | `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, items: {paragraph_id, target_paragraph_id}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번) |
 | `GET /bundles/{id}/to-be-only` | owner · editor | — | `ToBeOnly` — To-be에만 있는 내용(아래). New 탭에 들어올 때와 매핑이 바뀌었을 때만 부른다 |
+| `GET /bundles/{id}/to-be-only/{paragraph_id}/asis` | owner · editor | — | `{ items: { paragraph_id; basis: "text" \| "meaning" }[]; used_meaning: boolean }` — 남은 것 하나에 맞는 As-is 문단 다섯까지(차례가 순위, 점수는 싣지 않는다). 아래 |
 | `GET /bundles/{id}/justifications` | owner · editor | — | `{items: {text, rows, paragraphs}[], revision}` — 이 묶음 행들의 Justification 고유값(아래 "Justification 고유값 · 일괄 바꾸기") |
 | `POST /bundles/{id}/justifications/replace` | owner · editor | `{revision, from, to}` | `MappingWrite` — 사유가 `from`과 같은 행 전부를 `to`로(빈 글이면 지우기), 한 번의 저장 · 되돌리기 한 번 |
 | `GET /pick-lists` | 로그인(활성 계정) | — | `{justification: Pick[], change_summary: Pick[]}` — 관리자가 목록에 둔 켜진 문구, 칸마다 최근에 쓴 것부터 200개까지(전사 공용) |
@@ -532,6 +533,7 @@ type Place = { paragraph_id: number; document_id: number; label: string; title: 
 ```
 
 - `remaining`의 `paragraph`는 As-is가 오지 않은 문단(`lines`는 제목 아래 첫 줄 하나, `n_more`는 나머지 수), `lines`는 As-is를 받았지만 어느 것과도 맺지 않은 새 줄이 있는 문단(앞의 둘, `n_new`는 새 줄 수). `n_lines`가 0이면 문단째다. 한 문단의 새 줄을 나눠 정했으면 `added`와 `dropped`에 함께 나온다.
+- 맞는 As-is(`…/{paragraph_id}/asis`): 받지 않은 문단이면 문단 글, 받은 문단이면 새 줄의 글로 찾는다. 글자 순위와 저장된 벡터의 뜻 순위를 자리로 섞고(`1 / (60 + 자리)`), `basis`는 더 앞선 쪽(같으면 `text`)이다. 임베딩 서버를 부르지 않는다 — 설정이 없거나 벡터가 없으면 `used_meaning: false`로 글자만. 이미 보낸 As-is도 나오고 숨은 문단은 나오지 않는다. 번호 · 제목 · 지금 보낸 곳은 화면이 가진 문단 · 매핑 응답에서 그린다. 남은 것이 아닌 문단이면 422 `mark_nothing`.
 
 **Justification 고유값 · 일괄 바꾸기**(사용자 결정 2026-12-06 — Batch 탭 "사유" 갈래):
 
@@ -696,7 +698,7 @@ interface SummaryState {
 | 422 | `target_paragraph_required` | `paragraph` · `line`인데 `id`가 없거나 `deleted`인데 있음 | `kind` |
 | 422 | `target_line_not_in_bundle` | 대상 줄이 이 묶음의 읽은 To-be 문서 줄이 아님(As-is 줄 포함) — 화면은 문단을 다시 읽는다 | `line_ids` |
 | 422 | `mark_not_tobe` | `mark`의 문단이 이 묶음의 읽은 To-be 문단이 아니다 | `paragraph_ids` |
-| 422 | `mark_nothing` | 싣거나 뺄 것이 없는 문단 — 세지 않는 문단(WI 앞부분 · 제목만) · 새 줄이 없는 받은 문단 | `paragraph_ids` |
+| 422 | `mark_nothing` | 싣거나 뺄 것이 없는 문단(맞는 As-is 찾기에서는 남은 것이 아닌 문단) — 세지 않는 문단(WI 앞부분 · 제목만) · 새 줄이 없는 받은 문단 | `paragraph_ids` |
 | 422 | `target_line_hidden` | 대상 줄이 숨은 줄(숨기면 매핑을 지우므로 숨은 줄로는 보내지 않는다) | `line_ids` |
 | 422 | `target_line_not_pickable` | 대상 줄을 고를 수 없음 — 내용 줄도(`is_content`) 오브젝트 시작 줄도(`object.can_pick`) 아님(빈 줄 · 목차 등) | `line_ids` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |

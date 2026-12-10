@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.auth import get_current_user
 from app.db import get_session
+from app.sop.asis_rank import AsisCandidatesOut, load_asis_candidates
 from app.sop.change_summary_ai import SummaryStateOut, load_summary_state, request_summary
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.exact_match import ExactMatchesOut, ExactSendIn, ExactSendOut, load_exact_matches, send_exact_matches
@@ -128,6 +129,14 @@ async def get_to_be_only(
 ) -> ToBeOnlyOut:
     """New 탭 — To-be에만 있는 내용 가운데 남은 것 · Excel에 실을 것 · 뺀 것(사용자 결정 2026-12-11). 읽기만 한다."""
     return await load_to_be_only(session, ctx.bundle)
+
+
+@router.get("/bundles/{bundle_id}/to-be-only/{paragraph_id}/asis", response_model=AsisCandidatesOut)
+async def get_asis_candidates(
+    paragraph_id: int, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> AsisCandidatesOut:
+    """New 탭의 남은 것 하나에 맞는 As-is 다섯 — 읽기만 한다. 임베딩 서버를 부르지 않는다(저장된 벡터만)."""
+    return await load_asis_candidates(session, ctx.bundle, paragraph_id)
 
 
 @router.get("/bundles/{bundle_id}/exact-matches", response_model=ExactMatchesOut)

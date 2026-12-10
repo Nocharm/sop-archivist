@@ -3,15 +3,19 @@
 
 import time
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop import ingest
+from app.settings import settings
+from app.sop import ingest, meaning
+from app.sop.asis_rank import load_asis_candidates
+from app.sop.meaning_rules import normalize_vectors, pack_vector
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Bundle, Mapping
+from app.sop.models import Bundle, LineVector, Mapping
 from app.sop.tobe_coverage import list_remaining, load_coverage
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
@@ -23,6 +27,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 COVERAGE_SECONDS = scale_budget(0.1)  # 저장 · 읽기마다 더해진다(설계 §13, 계획 Task 2.1 — 100ms를 넘으면 읽기를 줄인다)
 SCAN_SECONDS = scale_budget(1.0)  # 훑기 한 번
+ASIS_SECONDS = scale_budget(1.0)  # 맞는 As-is 한 번(색인 · 벡터를 읽어 둔 뒤) — 사람이 누르고 기다린다
 
 
 @pytest.fixture
@@ -34,7 +39,7 @@ def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("inline_extract")
-def test_coverage_and_scan_on_the_worst_bundle(client: TestClient) -> None:
+def test_coverage_and_scan_on_the_worst_bundle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     bundle_id = create_bundle(client)["id"]
     for demo in build_worst_documents():
         response = client.post(
@@ -48,6 +53,24 @@ def test_coverage_and_scan_on_the_worst_bundle(client: TestClient) -> None:
         return [paragraph["id"] for document in documents for paragraph in document["paragraphs"] if not paragraph["hidden"]]
 
     asis, tobe = list_shown("asis"), list_shown("tobe")
+
+    async def measure_asis(session: AsyncSession) -> tuple[float, float, bool]:
+        """(첫 번 — 색인을 짓고 벡터를 읽는다, 그다음 번, 뜻을 썼나). 벡터는 서버 모델과 같은 1,024차원으로 심는다."""
+        rng = np.random.default_rng(1)
+        texts = await meaning._load_texts(session, bundle_id)
+        session.add_all(
+            LineVector(bundle_id=bundle_id, model="fake-embed", text_hash=key, vector=pack_vector(vector))
+            for key, vector in zip(texts.texts, normalize_vectors(rng.normal(size=(len(texts.texts), 1024))), strict=True)
+        )
+        await session.commit()
+        bundle = await session.get_one(Bundle, bundle_id)
+        (first, *_, last) = await list_remaining(session, bundle)
+        started = time.perf_counter()
+        await load_asis_candidates(session, bundle, first.paragraph.id)
+        first_seconds = time.perf_counter() - started
+        started = time.perf_counter()
+        found = await load_asis_candidates(session, bundle, last.paragraph.id)
+        return first_seconds, time.perf_counter() - started, found.used_meaning
 
     async def measure(session: AsyncSession) -> tuple[float, float, int, int]:
         session.add_all(  # 차례로 돌려 가며 하나씩 — 저장 흐름을 1,300번 돌지 않게 행을 바로 넣는다
@@ -77,3 +100,10 @@ def test_coverage_and_scan_on_the_worst_bundle(client: TestClient) -> None:
     assert n_counted > 1_000 and n_remaining > 0
     assert coverage_seconds < COVERAGE_SECONDS
     assert scan_seconds < SCAN_SECONDS
+
+    monkeypatch.setattr(settings, "embed_enabled", True)
+    monkeypatch.setattr(settings, "embed_base_url", "http://embed.test")  # 부르지 않는다 — 설정이 있어야 벡터를 읽는다
+    monkeypatch.setattr(settings, "embed_model", "fake-embed")
+    first_seconds, asis_seconds, used_meaning = run_in_session(measure_asis)
+    print(f"asis candidates worst: first={first_seconds:.3f}s next={asis_seconds:.3f}s")  # noqa: T201 — 보고에 적을 숫자
+    assert used_meaning and asis_seconds < ASIS_SECONDS
