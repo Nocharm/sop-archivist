@@ -274,13 +274,15 @@ class _MappingRow:
     source_id: int
     target_kind: str
     target_paragraph_id: int | None
+    target_line_id: int | None
     position: int
 
 
 async def _load_mapping_rows(session: AsyncSession, bundle_id: int) -> dict[SourceKey, list[MappingRow]]:
     rows = await session.execute(
         select(
-            Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.position
+            Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id,
+            Mapping.target_line_id, Mapping.position,
         ).where(Mapping.bundle_id == bundle_id)
     )
     return index_rows(_MappingRow(*row) for row in rows)

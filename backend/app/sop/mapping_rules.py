@@ -2,7 +2,8 @@
 DB를 모르는 순수 함수이고, 이 판정은 여기에만 둔다(G15) — 화면 · Excel · 진행 수 · 추천이 모두 이 함수가 낸 값을 쓴다.
 
 As-is 대상은 문서 · 문단 · 줄 셋이고 아래 것이 이긴다(줄 > 문단 > 문서): 줄 자신의 행이 있으면 그것, 없으면 그 문단의 행,
-그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다. To-be 대상은 문단 · Deleted.
+그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다. To-be 대상은 문단 · 줄 · Deleted —
+줄 대상의 문단은 행에 없고 읽는 쪽이 그 줄의 지금 문단을 준다(line_paragraph, 줄 단위 매핑 설계 §5.2).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, TypeVar
 
-from app.sop.constants import PARAGRAPH_STATES, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH
+from app.sop.constants import PARAGRAPH_STATES, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE
 
 STATE_UNASSIGNED, STATE_ASSIGNED, STATE_SPLIT, STATE_PARTIAL, STATE_EMPTY = PARAGRAPH_STATES
 SourceKey = tuple[str, int]  # (source_kind, source_id)
@@ -35,6 +36,9 @@ class MappingRow(Protocol):
     def target_paragraph_id(self) -> int | None: ...
 
     @property
+    def target_line_id(self) -> int | None: ...
+
+    @property
     def position(self) -> int: ...
 
 
@@ -52,10 +56,16 @@ class SourceRef:
 
 @dataclass(frozen=True)
 class Target:
-    kind: str  # paragraph | deleted
-    paragraph_id: int | None  # To-be 문단 — Deleted면 None
+    kind: str  # paragraph | line | deleted
+    paragraph_id: int | None  # To-be 문단(줄 대상이면 그 줄의 지금 문단) — Deleted면 None
     via: str  # 어느 대상의 행에서 왔나 — line | paragraph | document
     mapping_id: int
+    line_id: int | None = None  # 줄 대상의 To-be 줄 — 그 밖에는 None
+
+    @property
+    def key(self) -> tuple[str, int | None, int | None]:
+        """대상 집합의 열쇠 — 같은 문단이라도 문단째와 줄, 다른 줄은 다른 대상이다."""
+        return self.kind, self.paragraph_id, self.line_id
 
 
 def index_rows(rows: Iterable[RowT]) -> dict[SourceKey, list[RowT]]:
@@ -68,17 +78,27 @@ def index_rows(rows: Iterable[RowT]) -> dict[SourceKey, list[RowT]]:
     return by_source
 
 
-def resolve_targets(line: SourceRef, rows_by_source: Mapping[SourceKey, Sequence[MappingRow]]) -> list[Target]:
+def resolve_targets(
+    line: SourceRef, rows_by_source: Mapping[SourceKey, Sequence[MappingRow]], line_paragraph: Mapping[int, int] | None = None,
+) -> list[Target]:
     """줄의 To-be 대상 — 줄 자신의 행 → 그 문단의 행 → 그 문서의 행 가운데 처음 있는 것. 다 없으면 빈 목록(미배정).
 
-    rows_by_source의 목록은 position 차례여야 한다(index_rows). 자리가 없는 수준(문단 머리의 줄)은 건너뛴다.
+    rows_by_source의 목록은 position 차례여야 한다(index_rows). 자리가 없는 수준(문단 머리의 줄)은 건너뛴다. line_paragraph는 To-be
+    줄 → 지금 문단(줄 대상의 paragraph_id를 채운다) — 주지 않으면 줄 대상의 paragraph_id는 None이다.
     """
     levels = ((SOURCE_LINE, line.line_id), (SOURCE_PARAGRAPH, line.paragraph_id), (SOURCE_DOCUMENT, line.document_id))
     for kind, source_id in levels:
         rows = rows_by_source.get((kind, source_id)) if source_id is not None else None
         if rows:
-            return [Target(kind=row.target_kind, paragraph_id=row.target_paragraph_id, via=kind, mapping_id=row.id) for row in rows]
+            return [_make_target(row, kind, line_paragraph) for row in rows]
     return []
+
+
+def _make_target(row: MappingRow, via: str, line_paragraph: Mapping[int, int] | None) -> Target:
+    if row.target_kind == TARGET_LINE and row.target_line_id is not None:
+        paragraph_id = (line_paragraph or {}).get(row.target_line_id)
+        return Target(kind=row.target_kind, paragraph_id=paragraph_id, via=via, mapping_id=row.id, line_id=row.target_line_id)
+    return Target(kind=row.target_kind, paragraph_id=row.target_paragraph_id, via=via, mapping_id=row.id)
 
 
 def read_paragraph_state(resolved_lines: Sequence[Sequence[Target]]) -> str:
@@ -89,7 +109,7 @@ def read_paragraph_state(resolved_lines: Sequence[Sequence[Target]]) -> str:
     """
     if not resolved_lines:
         return STATE_EMPTY
-    target_sets = {frozenset((target.kind, target.paragraph_id) for target in targets) for targets in resolved_lines}
+    target_sets = {frozenset(target.key for target in targets) for targets in resolved_lines}
     if frozenset() in target_sets:
         return STATE_UNASSIGNED if len(target_sets) == 1 else STATE_PARTIAL
     return STATE_ASSIGNED if len(target_sets) == 1 else STATE_SPLIT

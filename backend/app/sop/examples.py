@@ -22,7 +22,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import SessionLocal
-from app.sop.constants import ASIS_SIDE, EXAMPLE_SOURCE_BUNDLE, TARGET_PARAGRAPH
+from app.sop.constants import ASIS_SIDE, EXAMPLE_SOURCE_BUNDLE, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.mapping_rules import (
     STATE_ASSIGNED,
@@ -34,6 +34,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping, MappingExample
+from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, pick_head_line, read_shown_lang
 from app.sop.section_rank import SectionEntry, SectionIndex, build_paragraph_score_text, build_section_index, score_sections
 
@@ -131,14 +132,30 @@ class _ExamplePlan:
     target: Target
 
 
+def _as_paragraph_target(target: Target) -> Target:
+    """줄 대상을 그 줄의 문단 대상으로 — 예시는 문단 단위다(줄 단위 매핑 설계 L-others). 같은 문단의 줄들은 한 대상이 된다."""
+    if target.kind != TARGET_LINE:
+        return target
+    return Target(kind=TARGET_PARAGRAPH, paragraph_id=target.paragraph_id, via=target.via, mapping_id=target.mapping_id)
+
+
 def _plan_paragraph_examples(
     paragraph_id: int, document_id: int, lines: Sequence[Any], by_source: Any, output_lang: str, *, object_paragraph: bool,
+    line_paragraph: dict[int, int] | None = None,
 ) -> list[_ExamplePlan]:
     """As-is 문단 하나의 예시 — assigned면 대상마다 문단 글 전체, split이면 대상마다 그 대상으로 간 줄의 글. 그 밖의 상태는 없다."""
     content = [line for line in lines if is_content_line(line, object_paragraph=object_paragraph)]
     if not content:
         return []
-    per_line = [resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), by_source) for line in content]
+    per_line = [
+        list(dict.fromkeys(
+            _as_paragraph_target(target)
+            for target in resolve_targets(
+                SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), by_source, line_paragraph
+            )
+        ))
+        for line in content
+    ]
     state = read_paragraph_state(per_line)
     lang = read_shown_lang(content, output_lang)
     if state == STATE_ASSIGNED:
@@ -186,10 +203,14 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
         )).all())
     if not paragraphs:
         return []
-    by_source = index_rows((await session.execute(
-        select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.position)
-        .where(Mapping.bundle_id == bundle_id)
-    )).all())
+    mapping_rows = (await session.execute(
+        select(
+            Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id,
+            Mapping.target_line_id, Mapping.position,
+        ).where(Mapping.bundle_id == bundle_id)
+    )).all()
+    by_source = index_rows(mapping_rows)
+    line_paragraph = await load_line_paragraphs(session, (row.target_line_id for row in mapping_rows if row.target_line_id is not None))
     lines_of: dict[int, list[Any]] = {}
     for chunk in _iter_chunks([paragraph.id for paragraph in paragraphs]):
         for line in await session.execute(
@@ -203,7 +224,7 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
         for paragraph in paragraphs
         for plan in _plan_paragraph_examples(
             paragraph.id, paragraph.document_id, lines_of.get(paragraph.id, []), by_source, output_lang,
-            object_paragraph=is_object_kind(paragraph.label_kind),
+            object_paragraph=is_object_kind(paragraph.label_kind), line_paragraph=line_paragraph,
         )
     ]
     briefs = await load_paragraph_briefs(

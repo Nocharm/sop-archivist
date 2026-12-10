@@ -7,7 +7,7 @@
 
 - 결정판 `8e318908` · 경우별 시안 `8759fd93`(두 차례)의 사용자 답을 설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md` §3에 옮겼다. 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`(스텝 1 모델 · 2 화면 · 3 Excel · 4 이름 · 5 오브젝트 줄).
 - 고른 길: `mappings.target_line_id`(0019, 더하기만) — 줄의 문단은 읽을 때 찾아 문단 조작 뒤에도 행이 줄을 따라간다. 숨기면 매핑도 지우고(확인 창 없이 알림 + Undo), Step No. 줄 번호는 번호 있는 줄의 표지만.
-- 스텝 1(`feat/line-target-1-model`): 0019 — `mappings.target_line_id`(줄 FK CASCADE), target_kind line, Deleted 부분 유일 색인은 `target_kind = 'deleted'`만 보고 줄 행은 (출처, 줄) 유일. AI 예시 표는 줄을 받지 않는다(`EXAMPLE_TARGET_KINDS`). 내리기는 줄 행이 있으면 거절(지우지 않는다). 줄 머리 표지 `read_line_marker`(`1)` · `(a)` · `가.` · `①`, 글에 없으면 자동 번호) 하나를 `/lines` 줄 `marker`로 싣는다 — 칩 · Excel이 같은 값을 쓴다.
+- 스텝 1(`feat/line-target-1-model`): 0019 — `mappings.target_line_id`(줄 FK CASCADE), target_kind line, Deleted 부분 유일 색인은 `target_kind = 'deleted'`만 보고 줄 행은 (출처, 줄) 유일. AI 예시 표는 줄을 받지 않는다(`EXAMPLE_TARGET_KINDS`). 내리기는 줄 행이 있으면 거절(지우지 않는다). 줄 머리 표지 `read_line_marker`(`1)` · `(a)` · `가.` · `①`, 글에 없으면 자동 번호) 하나를 `/lines` 줄 `marker`로 싣는다 — 칩 · Excel이 같은 값을 쓴다. 저장 API는 `{kind:"line", id}`를 받는다(이 묶음 To-be · 보이는 줄 · 내용 줄만 — 거절 셋). 줄 대상의 문단은 `load_line_paragraphs`로 읽을 때 채우고(`Target.line_id`, 대상 열쇠 `(kind, 문단, 줄)`), 스냅숏 · 되돌리기 · 문서 지우기가 줄을 싣는다. AI 예시는 줄 대상을 그 줄의 문단으로 센다(예시 표는 line을 받지 않으므로 지금 함께).
 
 ## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
 

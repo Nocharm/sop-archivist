@@ -6,7 +6,7 @@ find_label_breaks 하나씩이다(G15). 문단 판정의 곁 칸까지 줄에 �
 paragraphs.build_head_context · read_paragraph_head를 그대로 부른다.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
@@ -310,6 +310,23 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
         for line in line_rows
     ]
     return DocumentParagraphs(document_id=document_id, side=side, paragraphs=paragraphs, lines=views)
+
+
+LINE_PARAGRAPH_CHUNK = 1000  # 한 IN 질의에 늘어놓는 줄 id 수 — 질의 매개변수 상한(sqlite · postgres) 아래로 나눠 묻는다
+
+
+async def load_line_paragraphs(session: AsyncSession, line_ids: Iterable[int]) -> dict[int, int]:
+    """To-be 줄 → 그 줄의 지금 문단 — 줄 대상 매핑 행에는 문단이 없어(줄 단위 매핑 설계 §5.2) 읽는 쪽이 이것으로 채운다. 없는 줄은 빠진다."""
+    wanted = sorted(set(line_ids))
+    found: dict[int, int] = {}
+    for start in range(0, len(wanted), LINE_PARAGRAPH_CHUNK):
+        found.update(
+            (row.id, row.paragraph_id)
+            for row in await session.execute(
+                select(DocLine.id, DocLine.paragraph_id).where(DocLine.id.in_(wanted[start:start + LINE_PARAGRAPH_CHUNK]))
+            )
+        )
+    return found
 
 
 async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[DocumentParagraphs]:

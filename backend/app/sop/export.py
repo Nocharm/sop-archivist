@@ -96,8 +96,8 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
     mappings = tuple(
         SnapMapping(
             id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
-            target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
-            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
+            target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
+            justification_extra=row.justification_extra, unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
         )
         for row in rows
     )

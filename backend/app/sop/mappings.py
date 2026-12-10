@@ -26,6 +26,8 @@ from app.sop.constants import (
     SOURCE_DOCUMENT,
     SOURCE_LINE,
     SOURCE_PARAGRAPH,
+    TARGET_DELETED,
+    TARGET_LINE,
     TARGET_PARAGRAPH,
     TOBE_SIDE,
 )
@@ -40,6 +42,7 @@ from app.sop.mapping_rules import (
     STATE_PARTIAL,
     STATE_SPLIT,
     STATE_UNASSIGNED,
+    MappingRow,
     SourceKey,
     SourceRef,
     Target,
@@ -59,6 +62,7 @@ from app.sop.models import (
     JustificationPhrase,
     Mapping,
 )
+from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import OBJECT_CONTENT_KINDS, is_content_line, is_object_kind
 from app.sop.schemas import NO_NUL
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
@@ -104,9 +108,9 @@ class SourceIn(_StrictModel):
 
 
 class TargetIn(_StrictModel):
-    """To-be 대상 — paragraph는 id(To-be 문단)가 있어야 하고, deleted는 없어야 한다(422 target_paragraph_required)."""
+    """To-be 대상 — paragraph는 id(To-be 문단), line은 id(To-be 줄)가 있어야 하고, deleted는 없어야 한다(422 target_paragraph_required)."""
 
-    kind: Literal["paragraph", "deleted"]
+    kind: Literal["paragraph", "line", "deleted"]
     id: MappingId | None = None
 
 
@@ -184,18 +188,20 @@ class PhraseUpdateIn(_StrictModel):
 
 
 class TargetOut(BaseModel):
-    kind: str  # paragraph | deleted
-    paragraph_id: int | None  # To-be 문단 — Deleted면 null
+    kind: str  # paragraph | line | deleted
+    paragraph_id: int | None  # To-be 문단(줄 대상이면 그 줄의 지금 문단) — Deleted면 null
     via: str  # 어느 대상의 행에서 왔나 — line | paragraph | document
     mapping_id: int
+    line_id: int | None = None  # 줄 대상의 To-be 줄 — 그 밖에는 null
 
 
 class MappingRowOut(BaseModel):
     id: int
     source_kind: str  # document | paragraph | line
     source_id: int
-    target_kind: str  # paragraph | deleted
+    target_kind: str  # paragraph | line | deleted
     target_paragraph_id: int | None
+    target_line_id: int | None = None  # 줄 대상의 To-be 줄(0019)
     position: int
     justification_extra: str  # 사람 Justification 전체(사용자 결정 2026-12-06 — 문단 사유는 Excel Info에만)
     unchanged_override: str | None
@@ -313,21 +319,28 @@ def _build_row_out(row: Mapping, states: dict[int, UnchangedState | None] | None
     state = (states or {}).get(row.id)
     return MappingRowOut(
         id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
-        target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
-        unchanged_override=row.unchanged_override, origin=row.origin,
+        target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
+        justification_extra=row.justification_extra, unchanged_override=row.unchanged_override, origin=row.origin,
         updated_by=row.updated_by, updated_at=row.updated_at,
         unchanged=state.to_out(row.unchanged_override, row.justification_extra) if state is not None else None,
     )
 
 
 def _build_targets_out(targets: Iterable[Target]) -> list[TargetOut]:
-    return [TargetOut(kind=t.kind, paragraph_id=t.paragraph_id, via=t.via, mapping_id=t.mapping_id) for t in targets]
+    return [
+        TargetOut(kind=t.kind, paragraph_id=t.paragraph_id, via=t.via, mapping_id=t.mapping_id, line_id=t.line_id) for t in targets
+    ]
 
 
 async def _load_rows(session: AsyncSession, bundle_ids: Collection[int]) -> list[Mapping]:
     return list(await session.scalars(
         select(Mapping).where(Mapping.bundle_id.in_(bundle_ids)).order_by(Mapping.id).execution_options(populate_existing=True)
     ))
+
+
+async def load_target_line_paragraphs(session: AsyncSession, rows: Iterable[MappingRow]) -> dict[int, int]:
+    """줄 대상 행의 To-be 줄 → 그 줄의 지금 문단(resolve_targets의 line_paragraph) — 행에는 문단이 없어 줄이 옮겨 가도 따라간다."""
+    return await load_line_paragraphs(session, (row.target_line_id for row in rows if row.target_line_id is not None))
 
 
 @dataclass(frozen=True)
@@ -354,6 +367,7 @@ async def _load_paragraph_views(
     if paragraph_ids is not None and not paragraph_ids:
         return []
     by_source = index_rows(rows)
+    line_paragraph = await load_target_line_paragraphs(session, rows)
     query = (
         select(DocParagraph.id, DocParagraph.document_id, Document.bundle_id)
         .join(Document, Document.id == DocParagraph.document_id)
@@ -381,13 +395,15 @@ async def _load_paragraph_views(
             content_of.setdefault(line.paragraph_id, []).append(line.id)
     views = []
     for paragraph in paragraphs:
-        head = resolve_targets(SourceRef(line_id=None, paragraph_id=paragraph.id, document_id=paragraph.document_id), by_source)
+        head = resolve_targets(
+            SourceRef(line_id=None, paragraph_id=paragraph.id, document_id=paragraph.document_id), by_source, line_paragraph
+        )
         content = content_of.get(paragraph.id, [])
         line_targets: dict[int, list[Target]] | None = None
         if any(by_source.get((SOURCE_LINE, line_id)) for line_id in content):
             line_targets = {
                 line_id: resolve_targets(
-                    SourceRef(line_id=line_id, paragraph_id=paragraph.id, document_id=paragraph.document_id), by_source
+                    SourceRef(line_id=line_id, paragraph_id=paragraph.id, document_id=paragraph.document_id), by_source, line_paragraph
                 )
                 for line_id in content
             }
@@ -524,11 +540,12 @@ async def _load_document_targets(
     if document_ids is not None:
         query = query.where(Document.id.in_(list(document_ids)))
     by_source = index_rows(rows)
+    line_paragraph = await load_target_line_paragraphs(session, rows)
     return [
         DocumentTargetsOut(
             id=document_id,
             targets=_build_targets_out(
-                resolve_targets(SourceRef(line_id=None, paragraph_id=None, document_id=document_id), by_source)
+                resolve_targets(SourceRef(line_id=None, paragraph_id=None, document_id=document_id), by_source, line_paragraph)
             ),
         )
         for document_id in await session.scalars(query)
@@ -566,14 +583,14 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
     """기록에 남기는 행의 값 — 되돌리기가 이 값으로 행을 되살린다. 원문 글은 없다(사유 · 요약은 사람이 쓴 글)."""
     return {
         "id": row.id, "source_kind": row.source_kind, "source_id": row.source_id, "target_kind": row.target_kind,
-        "target_paragraph_id": row.target_paragraph_id, "position": row.position, "justification_extra": row.justification_extra,
-        "unchanged_override": row.unchanged_override, "origin": row.origin,
+        "target_paragraph_id": row.target_paragraph_id, "target_line_id": row.target_line_id, "position": row.position,
+        "justification_extra": row.justification_extra, "unchanged_override": row.unchanged_override, "origin": row.origin,
         "created_by": row.created_by, "created_at": row.created_at.isoformat(),
     }
 
 
 _COMPARED = (
-    "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "position", "justification_extra",
+    "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "target_line_id", "position", "justification_extra",
     "unchanged_override", "origin",
 )
 
@@ -616,12 +633,12 @@ async def _check_sources(session: AsyncSession, bundle_id: int, keys: Collection
 
 
 def _check_target_shape(targets: Sequence[TargetIn]) -> None:
-    """대상 목록의 꼴 — paragraph는 문단 id가 있어야 하고 Deleted는 없어야 하며(422 target_paragraph_required), Deleted는
+    """대상 목록의 꼴 — paragraph · line은 id가 있어야 하고 Deleted는 없어야 하며(422 target_paragraph_required), Deleted는
     그 하나만이어야 한다(delete_with_target)."""
     for target in targets:
-        if (target.kind == TARGET_PARAGRAPH) != (target.id is not None):
+        if (target.kind != TARGET_DELETED) != (target.id is not None):
             raise_rule(422, "target_paragraph_required", kind=target.kind)
-    if len(targets) > 1 and any(target.kind != TARGET_PARAGRAPH for target in targets):
+    if len(targets) > 1 and any(target.kind == TARGET_DELETED for target in targets):
         raise_rule(422, "delete_with_target")
 
 
@@ -643,8 +660,43 @@ async def _check_target_paragraphs(session: AsyncSession, bundle_id: int, paragr
         raise_rule(422, "target_paragraph_not_in_bundle", paragraph_ids=missing[:10])
 
 
+async def _check_target_lines(session: AsyncSession, bundle_id: int, line_ids: Collection[int]) -> None:
+    """대상 줄이 이 묶음의 읽은 To-be 문서 줄이고(422 target_line_not_in_bundle) 보이며(target_line_hidden — 숨기면 매핑도 지우므로) 고를
+    수 있는 줄인지(target_line_not_pickable — 내용 줄, paragraphs.is_content_line 하나로) 본다(줄 단위 매핑 설계 §5.3)."""
+    if not line_ids:
+        return
+    rows = {
+        row.id: row
+        for row in await session.execute(
+            select(DocLine.id, DocLine.kind, DocLine.text, DocLine.hidden, DocParagraph.label_kind)
+            .join(Document, Document.id == DocLine.document_id)
+            .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
+            .where(
+                DocLine.id.in_(list(line_ids)), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE,
+                Document.status == READY_STATUS,
+            )
+        )
+    }
+    missing = sorted(set(line_ids) - set(rows))
+    if missing:
+        raise_rule(422, "target_line_not_in_bundle", line_ids=missing[:10])
+    hidden = sorted(line_id for line_id, row in rows.items() if row.hidden)
+    if hidden:
+        raise_rule(422, "target_line_hidden", line_ids=hidden[:10])
+    refused = sorted(
+        line_id for line_id, row in rows.items() if not is_content_line(row, object_paragraph=is_object_kind(row.label_kind))
+    )
+    if refused:
+        raise_rule(422, "target_line_not_pickable", line_ids=refused[:10])
+
+
 def _dedupe_targets(targets: Sequence[TargetIn]) -> list[tuple[str, int | None]]:
     return list(dict.fromkeys((target.kind, target.id) for target in targets))
+
+
+def _read_row_target(row: Mapping) -> tuple[str, int | None]:
+    """행의 대상 열쇠 — 요청의 (kind, id)와 같은 꼴(줄 대상이면 줄 id, 그 밖에는 문단 id)."""
+    return row.target_kind, row.target_line_id if row.target_kind == TARGET_LINE else row.target_paragraph_id
 
 
 class _Writer:
@@ -666,9 +718,11 @@ class _Writer:
         await self.session.flush()
 
     def _add(self, key: SourceKey, target: tuple[str, int | None], position: int, extra: str, origin: str) -> None:
+        is_line = target[0] == TARGET_LINE
         row = Mapping(
             bundle_id=self.bundle_id, source_kind=key[0], source_id=key[1], target_kind=target[0],
-            target_paragraph_id=target[1], position=position, justification_extra=extra,
+            target_paragraph_id=None if is_line else target[1], target_line_id=target[1] if is_line else None,
+            position=position, justification_extra=extra,
             unchanged_override=None, origin=origin, created_by=self.actor, updated_by=self.actor,
         )
         self.session.add(row)
@@ -682,8 +736,8 @@ class _Writer:
         wanted = _dedupe_targets(op.targets)
         for key in _list_keys(op.sources):
             existing = self.rows.get(key, [])
-            await self._drop(key, [row for row in existing if (row.target_kind, row.target_paragraph_id) not in wanted])
-            kept = {(row.target_kind, row.target_paragraph_id): row for row in self.rows.get(key, [])}
+            await self._drop(key, [row for row in existing if _read_row_target(row) not in wanted])
+            kept = {_read_row_target(row): row for row in self.rows.get(key, [])}
             for position, target in enumerate(wanted):
                 row = kept.get(target)
                 if row is None:
@@ -703,10 +757,10 @@ class _Writer:
         wanted = _dedupe_targets(op.targets)
         for key in _list_keys(op.sources):
             existing = self.rows.get(key, [])
-            has = {(row.target_kind, row.target_paragraph_id) for row in existing}
+            has = {_read_row_target(row) for row in existing}
             fresh = [target for target in wanted if target not in has]
             # Deleted는 그 대상의 하나뿐인 행이다 — 이미 Deleted인 대상에 문단을 더하거나, 문단이 있는 대상에 Deleted를 더하지 못한다
-            is_lonely = any(kind != TARGET_PARAGRAPH for kind, _ in has | set(fresh))
+            is_lonely = any(kind == TARGET_DELETED for kind, _ in has | set(fresh))
             if fresh and is_lonely and len(has | set(fresh)) > 1:
                 raise_rule(422, "delete_with_target")
             start = max((row.position for row in existing), default=-1) + 1
@@ -864,11 +918,14 @@ async def apply_mapping_ops(
     keys = list(dict.fromkeys(key for op in ops for key in _list_op_keys(op)))
     await _check_sources(session, bundle.id, keys)
     paragraph_ids: set[int] = set()
+    line_ids: set[int] = set()
     for op in ops:
         if isinstance(op, SetOp | AddOp):
             _check_target_shape(op.targets)
-            paragraph_ids.update(target.id for target in op.targets if target.id is not None)
+            paragraph_ids.update(target.id for target in op.targets if target.id is not None and target.kind == TARGET_PARAGRAPH)
+            line_ids.update(target.id for target in op.targets if target.id is not None and target.kind == TARGET_LINE)
     await _check_target_paragraphs(session, bundle.id, paragraph_ids)
+    await _check_target_lines(session, bundle.id, line_ids)
 
     all_keys = list(dict.fromkeys([*keys, *((row.source_kind, row.source_id) for row in edited.values())]))
     rows = await _load_source_rows(session, bundle.id, all_keys)
@@ -1005,7 +1062,12 @@ async def _has_lost_references(session: AsyncSession, bundle_id: int, snapshots:
     paragraph_ids = {snapshot["target_paragraph_id"] for snapshot in snapshots if snapshot["target_paragraph_id"] is not None}
     if paragraph_ids:
         alive = await session.scalar(select(func.count(DocParagraph.id)).where(DocParagraph.id.in_(paragraph_ids)))
-        return alive != len(paragraph_ids)
+        if alive != len(paragraph_ids):
+            return True
+    line_ids = {snapshot["target_line_id"] for snapshot in snapshots if snapshot.get("target_line_id") is not None}
+    if line_ids:  # 붙이기 · 표 다시 읽기로 사라진 줄
+        alive = await session.scalar(select(func.count(DocLine.id)).where(DocLine.id.in_(line_ids)))
+        return alive != len(line_ids)
     return False
 
 
@@ -1035,17 +1097,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
         for row in found:
             await session.delete(row)
     await session.flush()
-    restored = [
-        Mapping(
-            id=snapshot["id"], bundle_id=bundle.id, source_kind=snapshot["source_kind"], source_id=snapshot["source_id"],
-            target_kind=snapshot["target_kind"], target_paragraph_id=snapshot["target_paragraph_id"], position=snapshot["position"],
-            justification_extra=snapshot["justification_extra"],
-            unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
-            created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]),
-            updated_by=actor,
-        )
-        for snapshot in before
-    ]
+    restored = [restore_mapping(bundle.id, snapshot, actor=actor) for snapshot in before]
     session.add_all(restored)
     event.payload = {**payload, "undone": True}
     bundle.revision += 1
@@ -1077,10 +1129,11 @@ def _build_source_filter(model: type[Mapping], document_id: int) -> Any:
 
 
 def _build_document_filter(document_id: int) -> Any:
-    """그 문서를 가리키는 매핑 — As-is 쪽(문서 · 그 문서의 문단 · 줄)과 To-be 쪽(그 문서의 문단으로 간 행)."""
+    """그 문서를 가리키는 매핑 — As-is 쪽(문서 · 그 문서의 문단 · 줄)과 To-be 쪽(그 문서의 문단 · 줄로 간 행)."""
     return or_(
         _build_source_filter(Mapping, document_id),
         Mapping.target_paragraph_id.in_(select(DocParagraph.id).where(DocParagraph.document_id == document_id)),
+        Mapping.target_line_id.in_(select(DocLine.id).where(DocLine.document_id == document_id)),
     )
 
 
@@ -1210,8 +1263,8 @@ def restore_mapping(bundle_id: int, snapshot: dict[str, Any], *, actor: str, sou
     return Mapping(
         id=snapshot["id"], bundle_id=bundle_id, source_kind=snapshot["source_kind"],
         source_id=snapshot["source_id"] if source_id is None else source_id, target_kind=snapshot["target_kind"],
-        target_paragraph_id=snapshot["target_paragraph_id"], position=snapshot["position"],
-        justification_extra=snapshot["justification_extra"],
+        target_paragraph_id=snapshot["target_paragraph_id"], target_line_id=snapshot.get("target_line_id"),
+        position=snapshot["position"], justification_extra=snapshot["justification_extra"],
         unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
         created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]), updated_by=actor,
     )
