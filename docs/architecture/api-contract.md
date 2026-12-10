@@ -292,6 +292,7 @@ interface Line {
   // 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수). 칸 셋을 줄마다 펼치지 않는다(최악 문서 응답 5MiB 예산)
   object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening
   is_content: boolean;       // 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트면 캡션 · 그림 · 표 자리 줄도). 화면의 고를 수 있는 줄 · 흐림은 이 값만
+  marker: string;            // 줄 머리 표지("1)" · "(a)" · "①" · "가." — paragraphs.read_line_marker, 글 먼저 · 없으면 자동 번호). 없으면 "". 줄 대상의 Step No. 재료(줄 단위 매핑 설계 §5.6)
 }
 ```
 
@@ -320,8 +321,9 @@ interface EditResult {
   applied: boolean;          // false = 매핑이 지워지는 조작이라 쓰지 않았다 → 확인 창에 mappings_removed, confirm: true로 다시
   revision: number;
   edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
-  mappings_removed: number;
+  mappings_removed: number;  // 지워지는(지운) 행 — 사라지는 · 숨긴 줄의 두 쪽 행, 사라지는 · 보이는 줄이 0이 된 문단의 두 쪽 행
   edits: number;             // 남긴 기록 수(되돌리기 횟수) — 제목 대체는 2, 그 밖은 1
+  mappings_following: number; // 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수 — 확인 창 "{n} mappings to its lines follow them"
 }
 // POST /paragraph-edits/undo
 interface UndoRequest { document_id: number; base_revision: number }   // 응답 EditResult(applied true)
@@ -336,7 +338,7 @@ interface ObjectPreview {
 // 오브젝트 거절: object_not_allowed(reason — 위 사유 + not_object_start · not_object), object_paragraph(오브젝트 안 · 이웃에서 넘기는 문단 조작 · 나누기 · 붙이기)
 ```
 
-- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).
+- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨는다. **숨기면 매핑을 두 쪽 다 지운다**: 숨긴 줄의 행(그 줄이 As-is 대상 · 그 줄로 보낸 행)과 보이는 줄이 0이 된 문단의 행, 문서째 행은 그대로 — `confirm` 없이는 다른 조작처럼 `applied: false`, 화면은 확인 창 없이 `confirm: true`로 보내고 "Hidden · n mappings removed · Undo" 토스트를 띄운다. `show`는 되살리지 않는다 — 되돌리기만, 사용자 결정 2026-12-10). **줄 대상**(0019): 줄로 보낸 행은 줄을 따라간다(새 문단 · 붙이기 · 보내기 — 문단이 없어져도, `mappings_following`), `split_line`은 조각마다 베끼고(확인 없음), `join_next` · `read_table`로 사라지는 줄의 행은 지운다(확인 수). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).
 - **label**: 문단을 여는 줄(첫 줄, 표 자리 줄은 건너뜀)이 바뀐 문단만 파싱과 같은 판정으로 `label` · `label_kind` · `level`을 다시 읽는다(번호가 없으면 `""` · `none`). 숨기기 · 보이기는 label을 바꾸지 않는다.
 - **줄 손질**: `split_line`(한 줄 · 조각은 같은 문단, 번호는 첫 조각, 뒤 조각은 원래 줄의 줄 매핑을 물려받는다 — 글 끝 · 빈 조각 자리는 422 `split_at_edge`) · `join_next`(다음 같은 언어 글 줄과, 같은 문단 안에서만 — 422 `join_not_adjacent`(reason `paragraph`) · `join_language_differs`, 뒤 줄의 줄 매핑은 지워진다) · `read_table`(표 하나의 읽는 방식 — 띠 표는 heading ↔ paragraphs, 그 밖은 paragraphs ↔ rows, WI 틀 표는 없다: 422 `table_read_not_allowed`(reason `frame`), 없는 표 404 `line_not_found`). 행 줄 · 목차 · 그림 줄은 나누거나 붙일 수 없다(422 `line_not_editable`).
 - **매핑**: 사라지는 문단이 As-is 대상인 행과 To-be 대상인 행, 사라지는 줄의 줄 매핑이 지워진다. 그런 조작은 `confirm: true` 없이는 쓰지 않는다(`applied: false`, 수만). 매핑을 다른 문단으로 옮겨 주지 않는다.
@@ -458,7 +460,10 @@ interface IconDismissed {
 
 ```ts
 type Source = { kind: "document" | "paragraph" | "line"; id: number };   // paragraph · line은 As-is 문단 · 줄(GET /paragraphs?side=asis의 id)
-type TargetIn = { kind: "paragraph"; id: number } | { kind: "deleted" };   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
+type TargetIn =
+  | { kind: "paragraph"; id: number }   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
+  | { kind: "line"; id: number }        // id는 To-be 줄 — 보이는 내용 줄(is_content)만(0019, 줄 단위 매핑 설계 §5.3)
+  | { kind: "deleted" };
 type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 옛 값 "seed"는 0016이 매핑과 함께 비웠다(CHECK에도 없다)
 
 type MappingOp =
@@ -499,8 +504,9 @@ interface MappingRow {
   id: number;
   source_kind: "document" | "paragraph" | "line";
   source_id: number;
-  target_kind: "paragraph" | "deleted";
+  target_kind: "paragraph" | "line" | "deleted";
   target_paragraph_id: number | null;  // paragraph일 때만(To-be 문단)
+  target_line_id: number | null;       // line일 때만(To-be 줄) — 줄의 문단은 행에 없고 Target.paragraph_id가 읽을 때 채운다
   position: number;                    // 한 As-is 대상 안 차례(0부터)
   justification_extra: string;         // 사람 Justification 전체(묶음 사유는 Excel Info에만 — 2026-12-06)
   unchanged_override: "changed" | "unchanged" | null;
@@ -519,10 +525,11 @@ interface Unchanged {
 }
 
 interface Target {
-  kind: "paragraph" | "deleted";
-  paragraph_id: number | null;         // To-be 문단 — Deleted면 null
+  kind: "paragraph" | "line" | "deleted";
+  paragraph_id: number | null;         // To-be 문단(line이면 그 줄의 지금 문단 — 조작으로 줄이 옮겨 가면 따라간다) — Deleted면 null
   via: "line" | "paragraph" | "document";  // 어느 대상의 행에서 왔나 — 문단 머리에서 via가 document면 물려받은 것
   mapping_id: number;
+  line_id: number | null;              // line일 때 To-be 줄. 같은 문단이라도 문단째와 줄, 다른 줄은 다른 대상(상태 split 판정도)
 }
 
 interface ParagraphState {
@@ -596,7 +603,10 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
 | 409 | `revision_conflict` | 요청의 `revision`이 지금과 다름 — 화면은 다시 읽고 이어 보낸다 | `conflicts[…]` |
 | 422 | `target_paragraph_not_in_bundle` | 대상 문단이 이 묶음의 읽은 To-be 문서 문단이 아님(As-is 문단 포함) — 화면은 문단을 다시 읽는다 | `paragraph_ids` |
-| 422 | `target_paragraph_required` | `paragraph`인데 `id`가 없거나 `deleted` · `na`인데 있음 | `kind` |
+| 422 | `target_paragraph_required` | `paragraph` · `line`인데 `id`가 없거나 `deleted`인데 있음 | `kind` |
+| 422 | `target_line_not_in_bundle` | 대상 줄이 이 묶음의 읽은 To-be 문서 줄이 아님(As-is 줄 포함) — 화면은 문단을 다시 읽는다 | `line_ids` |
+| 422 | `target_line_hidden` | 대상 줄이 숨은 줄(숨기면 매핑을 지우므로 숨은 줄로는 보내지 않는다) | `line_ids` |
+| 422 | `target_line_not_pickable` | 대상 줄이 내용 줄이 아님(`is_content` false — 빈 줄 · 목차 · 오브젝트 밖 그림 자리 등) | `line_ids` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |
 | 422 | `delete_with_target` | `deleted` · `na`가 다른 대상과 함께 있음(`set`의 목록, `add`로 섞임) | — |
 | 404 | `mapping_not_found` | `edit`의 행이 이 묶음에 없음 | `mapping_ids` |
