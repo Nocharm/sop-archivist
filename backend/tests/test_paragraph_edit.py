@@ -615,7 +615,10 @@ def _list_start_slips(desk: Desk, doc: int | None = None) -> list[str]:
     slips = []
     for paragraph in document["paragraphs"]:
         own = [line for line in document["lines"] if line["paragraph_id"] == paragraph["id"]]
-        head = next(index for index, line in enumerate(own) if line["id"] == paragraph["head_line_id"])
+        # 조작의 대표 줄(paragraphs.pick_head_line - 보이는 첫 줄). head_line_id는 행에 그리는 줄이라 글 없는 그림 줄이면 없다(pick_row_head_line)
+        head = next((index for index, line in enumerate(own) if not line["hidden"]), None)
+        if head is None:
+            continue
         slips += [repr(line["text"]) for index, line in enumerate(own) if line["can_start"] and index <= head]
     return slips
 

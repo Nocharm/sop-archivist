@@ -24,7 +24,7 @@ from app.sop.models import (
 )
 from app.sop.paragraphs import (
     CONTENT_KINDS, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
-    is_content_line, is_object_kind, pick_head_line, read_line_marker,
+    is_content_line, is_object_kind, pick_row_head_line, read_line_marker,
 )
 from app.sop.numbering import NUMBER_AUTO
 from app.sop.segment import build_unit_text
@@ -268,12 +268,10 @@ _VIEW_COLUMNS = (
 )
 
 
-def _read_title(row: Any, lines: Sequence[Any], head: Any) -> str:  # noqa: ANN401 -- 문단 · 줄 행
-    """문단 행 글 — 보통 문단은 대표 줄 글에서 번호를 뺀 것, 오브젝트는 캡션(보이는 것 먼저 — 다른 언어 캡션은 숨어 있다), 없으면 이름."""
+def _read_title(row: Any, head: Any) -> str:  # noqa: ANN401 -- 문단 · 줄 행
+    """문단 행 글 — 보통 문단은 대표 줄 글에서 번호를 뺀 것, 오브젝트는 대표 줄인 캡션(pick_row_head_line — 보이는 것 먼저), 없으면 이름."""
     if is_object_kind(row.label_kind):
-        captions = [line for line in lines if line.kind == "caption"]
-        shown = [line for line in captions if not line.hidden] or captions
-        return shown[0].text if shown else row.name
+        return head.text if head is not None else row.name
     return build_paragraph_title(head, row.label) if head is not None else ""
 
 
@@ -288,11 +286,11 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
     paragraphs = []
     for index, row in enumerate(paragraph_rows):
         lines = members[row.id]
-        head = pick_head_line(lines)
+        head = pick_row_head_line(row.label_kind, lines)
         heads[row.id] = head.id if head is not None else None
         paragraphs.append(ParagraphView(
             id=row.id, document_id=document_id, order_index=row.order_index, level=row.level, label=row.label,
-            label_kind=row.label_kind, title=_read_title(row, lines, head),
+            label_kind=row.label_kind, title=_read_title(row, head),
             head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
             n_lines=sum(1 for line in lines if not line.hidden), n_hidden=sum(1 for line in lines if line.hidden),
             order_break_from=breaks.get(index, ""), name=row.name,

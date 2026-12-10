@@ -13,9 +13,11 @@ export interface LinesOpen {
   auto: number | null;
   /** 앞서 저절로 열었다가 닫히는 중인 줄 - 움직임이 끝나면 settleClosing으로 뺀다 */
   closing: number | null;
+  /** 사람이 닫은 줄 - 다른 줄을 고르거나 다시 열 때까지 숨은 줄 보기도 펴지 않는다(isClosedByPerson) */
+  closed: number | null;
 }
 
-export const NO_LINES_OPEN: LinesOpen = { manual: new Set(), auto: null, closing: null };
+export const NO_LINES_OPEN: LinesOpen = { manual: new Set(), auto: null, closing: null, closed: null };
 
 /**
  * 줄을 골랐다(누르기 · J/K · G · 찾기 결과 - Shift · Ctrl 넓히기는 부르지 않는다). 바뀐 것이 없으면 같은 값.
@@ -23,21 +25,27 @@ export const NO_LINES_OPEN: LinesOpen = { manual: new Set(), auto: null, closing
  */
 export function pickAutoOpen(state: LinesOpen, id: number, hasBelow = true): LinesOpen {
   const auto = state.manual.has(id) || !hasBelow ? null : id;
-  if (auto === state.auto) return state;
-  return { manual: state.manual, auto, closing: state.auto ?? state.closing };
+  const closed = state.closed === id ? id : null;
+  if (auto === state.auto && closed === state.closed) return state;
+  return { manual: state.manual, auto, closing: auto === state.auto ? state.closing : (state.auto ?? state.closing), closed };
 }
 
 /** → · 점으로 열었다 - 저절로 연 줄이면 사람의 것이 되어 다음 고름에도 남는다 */
 export function openLinesByPerson(state: LinesOpen, id: number): LinesOpen {
   if (state.manual.has(id)) return state;
-  return { manual: new Set([...state.manual, id]), auto: state.auto === id ? null : state.auto, closing: state.closing === id ? null : state.closing };
+  return { manual: new Set([...state.manual, id]), auto: state.auto === id ? null : state.auto, closing: state.closing === id ? null : state.closing, closed: state.closed === id ? null : state.closed };
 }
 
-/** ← · 점으로 닫았다 - 다시 고를 때까지 저절로 열지 않는다 */
+/** ← · 점으로 닫았다 - 다시 고를 때까지 저절로 열지 않는다. 숨은 줄 보기로만 열려 있던 줄도 닫힌 것으로 남긴다(closed) */
 export function closeLinesByPerson(state: LinesOpen, id: number): LinesOpen {
-  if (!isLinesOpen(state, id)) return state;
+  if (state.closed === id && !isLinesOpen(state, id)) return state;
   const manual = state.manual.has(id) ? new Set([...state.manual].filter((other) => other !== id)) : state.manual;
-  return { manual, auto: state.auto === id ? null : state.auto, closing: state.closing === id ? null : state.closing };
+  return { manual, auto: state.auto === id ? null : state.auto, closing: state.closing === id ? null : state.closing, closed: id };
+}
+
+/** 사람이 닫은 줄인가 - 숨은 줄 보기가 고른 문단을 펼칠 때(addHiddenLinesOpen) 이 줄은 건너뛴다(사용자 보고 2026-12-10: 다시 눌러 접으면 바로 다시 펴져 튀었다) */
+export function isClosedByPerson(state: LinesOpen, id: number | null): boolean {
+  return id !== null && state.closed === id;
 }
 
 /** 닫히는 움직임이 끝났다 - 그 줄이 아직 닫히는 중이면 뺀다(그사이 다른 줄이 닫히기 시작했으면 그대로) */

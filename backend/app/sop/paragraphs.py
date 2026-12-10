@@ -955,6 +955,21 @@ def pick_head_line(lines: Sequence[HL]) -> HL | None:
     return next((line for line in lines if line.kind != _TABLE_KIND and has_visible_char(line.text)), lines[0] if lines else None)
 
 
+_TEXTLESS_KINDS = ("figure", _TABLE_KIND)  # 글이 없는 줄 — 문단 행에 그릴 글이 없어 행의 대표 줄로 삼지 않는다
+
+
+def pick_row_head_line(label_kind: str, lines: Sequence[HL]) -> HL | None:
+    """문단 행에 그리는 대표 줄 — 화면은 이 줄을 문단 행 글로 그리고 펼친 줄에서 뺀다(paragraph_store가 head_line_id · is_head로 보낸다).
+    오브젝트는 행 글이 캡션(보이는 것 먼저)이라 그 캡션 줄, 캡션이 없으면 없음 — 표 첫 행 · 그림 줄이 펼친 줄에 남는다(사용자 보고 2026-12-10:
+    표를 오브젝트로 만들자 첫 행이 숨김 보기에서도 사라졌다). 보통 문단은 pick_head_line이되, 그 줄이 그림 · 표 자리 줄이면 없음(글이 없어 행에 그리지 못한다).
+    문단 조작 판정(paragraph_edit)은 pick_head_line 그대로다."""
+    if is_object_kind(label_kind):
+        captions = [line for line in lines if line.kind == "caption"]
+        return next((line for line in captions if not line.hidden), captions[0] if captions else None)
+    head = pick_head_line(lines)
+    return None if head is None or head.kind in _TEXTLESS_KINDS else head
+
+
 # 대표 줄이 제목일 수 있는 문단 — 그 줄이 제목 꼴이면(is_title_head) Batch는 빼고 견주고, 견줄 글은 번호를 뗀 제목이다
 # (unchanged_rules.make_stored_compare_line). 글자(WI 틀 A · A-1) · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용 줄이다
 HEAD_TITLE_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX, KIND_TITLE)

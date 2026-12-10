@@ -145,7 +145,7 @@ import {
   type SuggestPointer,
 } from "@/lib/suggest-model";
 import { listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
-import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -517,9 +517,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const asisAncestors = listAsisSelectedAncestors(cursorParagraphId, pick.lines, (id) => asisIndex.get(id)?.parentId);
   const tobeAncestors = listSelectedAncestors(pickedTargetId, (id) => tobeIndex.get(id)?.parentId);
   const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
-  // 숨은 줄 보기 동안 고른 문단에 숨은 줄이 있으면 펼쳐 보인다(사용자 요청 2026-12-10) - 상태가 아니라 보이는 동안만 더한다(끄면 원래대로)
-  const shownOpenAsis = useMemo(() => addHiddenLinesOpen(openAsis, showHidden ? pick.cursor : null, asisIndex), [openAsis, showHidden, pick.cursor, asisIndex]);
-  const shownOpenTobe = useMemo(() => addHiddenLinesOpen(openTobe, showHidden ? pickedTargetId : null, tobeIndex), [openTobe, showHidden, pickedTargetId, tobeIndex]);
+  // 숨은 줄 보기 동안 고른 문단에 숨은 줄이 있으면 펼쳐 보인다(사용자 요청 2026-12-10) - 상태가 아니라 보이는 동안만 더한다(끄면 원래대로).
+  // 사람이 닫은 문단은 더하지 않는다 - 더하면 다시 눌러 접을 때 접혔다 바로 펴져 튄다(사용자 보고 2026-12-10)
+  const hiddenOpenAsis = showHidden && !isClosedByPerson(asisLines, pick.cursor) ? pick.cursor : null;
+  const hiddenOpenTobe = showHidden && !isClosedByPerson(tobeLines, pickedTargetId) ? pickedTargetId : null;
+  const shownOpenAsis = useMemo(() => addHiddenLinesOpen(openAsis, hiddenOpenAsis, asisIndex), [openAsis, hiddenOpenAsis, asisIndex]);
+  const shownOpenTobe = useMemo(() => addHiddenLinesOpen(openTobe, hiddenOpenTobe, tobeIndex), [openTobe, hiddenOpenTobe, tobeIndex]);
   const pickedTargets = useMemo(() => (pickedTargetIds.length === 0 ? NO_IDS : new Set(pickedTargetIds)), [pickedTargetIds]);
   const readHoverEnds = (paragraphId: number | null) => listHoverEnds(paragraphId, links, paragraphId === null ? undefined : view.paragraphs.get(paragraphId), tobeIndex, tobeShown, openAsis);
   const jumpBasis = formatJumpBasis(pick, pickedTargetId, pointedTargetId);
@@ -573,7 +576,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       else foldMotion.open(() => update((prev) => openLinesByPerson(prev, id)));
       return;
     }
-    if (!isLinesOpen(state, id)) return;
+    // 숨은 줄 보기로만 펼친 문단도 닫는다 - closeLinesByPerson이 닫은 것으로 남겨 다시 펴지 않는다
+    if (!isLinesOpen(state, id) && !(side === "asis" ? shownOpenAsis : shownOpenTobe).has(id)) return;
     foldMotion.close(`[data-testid="assign-para-${id}"]`, "block", () => update((prev) => closeLinesByPerson(prev, id)));
   }
 
@@ -630,7 +634,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   /** 고른 문단을 다시 눌렀다 - 펼칠 줄이 있으면 여닫고, 두 번 누르기의 둘째 누르기는 건너뛴다(첫 누르기가 이미 했다) */
   function toggleOnReclick(side: Side, id: number, count: number | undefined) {
     if (!isFirstPress(count) || !readHasLinesBelow(side, id)) return;
-    const wasOpen = (side === "asis" ? openAsis : openTobe).has(id);
+    const wasOpen = (side === "asis" ? shownOpenAsis : shownOpenTobe).has(id);
     reclickFold.current = { side, id, wasOpen };
     setLinesOpen(side, id, !wasOpen);
   }
@@ -719,8 +723,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeLinePick(EMPTY_PICK);
     flashArmedLine(paragraphId, lineId);
   });
-  const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !openAsis.has(paragraphId)));
-  const handleToggleTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, !openTobe.has(paragraphId)));
+  // 화살표는 보이는 펼침(숨은 줄 보기가 더한 것 포함)을 뒤집는다 - Tree가 그리는 isOpen과 같은 집합
+  const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !shownOpenAsis.has(paragraphId)));
+  const handleToggleTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, !shownOpenTobe.has(paragraphId)));
   // 저절로 연 줄의 "+ n more" - 사람이 연 것으로 바꿔 모두 보인다
   const handleShowAllAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, true));
   const handleShowAllTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, true));
