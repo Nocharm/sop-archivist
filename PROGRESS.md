@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 표 · 그림 오브젝트 스텝 1 모델(모음 `feat/table-object`, 진행 중)
+
+- 0018(더하기만): 문단 이름 `doc_paragraphs.name`(오브젝트의 "Table 1", 그 밖 ""), label 꼴 table · figure, 조작 make_object · release_object · rename. sqlite 표 다시 짓기는 FK 없는 이전 연결이라 매핑에 번지지 않고 지운 id를 다시 쓰지 않는다(시험으로 확인). downgrade는 오브젝트를 none으로 · 오브젝트 기록만 지운다.
+
 ## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
 
 - 표를 Tree에서 상자로(설계 T-range): 서버가 격자 재료를 보낸다 — 행 줄의 칸 글 `cells`(범위가 가리키는 칸 블록의 열로 나눔, `{col, text}` — 두 언어 표의 행 줄은 제 언어 칸만 품어 열이 비므로 계획의 `list[str]` 대신 열을 실음), 표의 `grid`(`is_grid_table` — 바깥 표 · 안쪽 표 없음 · 띠 · 틀 표 아님 · 병합 칸 없음). 화면은 `planLineChunks`가 같은 바깥 표의 이어진 줄을 상자로 묶고 서버 값만 읽는다.

@@ -55,6 +55,7 @@ from app.sop.constants import (
     MAPPING_TARGET_KINDS,
     MEMBER_ROLES,
     NUMBER_SOURCES,
+    OBJECT_NAME_MAX,
     OUTPUT_LANGS,
     PARAGRAPH_LABEL_KINDS,
     PARAGRAPH_LABEL_MAX,
@@ -289,6 +290,8 @@ class DocParagraph(Base):
     level: Mapped[int] = mapped_column(Integer)  # 1부터 — 번호 꼴에서 정한다(조항 마디 수 · Chapter 1 · step 2 · 글자 3 …)
     label: Mapped[str] = mapped_column(String(PARAGRAPH_LABEL_MAX), default="")  # 대표 줄에서 읽은 번호 글("6.1.2" · "Chapter 2" · "B"), 없으면 ""
     label_kind: Mapped[str] = mapped_column(String(14))
+    # 오브젝트(label_kind table · figure)의 이름("Table 1") — 그 밖의 문단은 "". Excel · 화면이 label 대신 쓴다
+    name: Mapped[str] = mapped_column(String(OBJECT_NAME_MAX), default="", server_default="")
 
 
 class DocLine(Base):

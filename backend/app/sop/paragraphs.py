@@ -50,7 +50,14 @@ class ParagraphRules:
 
 DEFAULT_RULES = ParagraphRules()
 LABEL_KINDS = PARAGRAPH_LABEL_KINDS  # doc_paragraphs.label_kind CHECK와 같은 튜플
-KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE = LABEL_KINDS
+KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE, KIND_TABLE, KIND_FIGURE = LABEL_KINDS
+OBJECT_KINDS = (KIND_TABLE, KIND_FIGURE)  # 오브젝트 문단 — 파서는 만들지 않고 사람의 make_object만 만든다(paragraph_edit)
+
+
+def is_object_kind(label_kind: str) -> bool:
+    """표 · 그림 오브젝트 문단의 꼴인가."""
+    return label_kind in OBJECT_KINDS
+
 # 줄 앞 번호 문단을 여는 섹션 — 글자 행(WI A · B) · 앞쪽 부분 · 번호 없는 문단 아래에서는 열지 않는다(G3)
 _FRONT_NUMBER_SECTIONS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX)
 _OPENING_KINDS = ("heading", "sentence", "cell")  # 문단을 열 수 있는 줄 — 그림 · 캡션 · 표 자리 줄은 열지 않는다

@@ -7,7 +7,8 @@ import type { IconToken } from "./api-icons";
 
 export type Side = "asis" | "tobe";
 
-export type LabelKind = "clause" | "chapter" | "step" | "letter" | "front_number" | "appendix" | "title" | "none";
+export type LabelKind =
+  | "clause" | "chapter" | "step" | "letter" | "front_number" | "appendix" | "title" | "none" | "table" | "figure";
 
 export type TableReadAs = "paragraphs" | "rows" | "heading";
 

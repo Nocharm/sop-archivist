@@ -843,3 +843,58 @@ def test_migration_0017_drops_na_rows_and_keeps_the_rest(tmp_path: pathlib.Path)
         engine.dispose()
 
     command.downgrade(config, "0016")  # 넓히기만 — 지운 행은 돌아오지 않는다
+
+
+def test_migration_0018_adds_paragraph_names_and_object_kinds(tmp_path: pathlib.Path) -> None:
+    # 0018은 더하기만(표 · 그림 오브젝트 설계 §5.1): 문단 이름 칸(빈 글 기본), label 꼴 table · figure, 조작 make_object · release_object ·
+    # rename. 표를 다시 지어도 기존 문단 · 그 문단을 가리키는 매핑(CASCADE)이 그대로이고 지운 id를 다시 쓰지 않는다
+    db_path = tmp_path / "objects.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0017")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "Chapter 1", "kind": "chapter"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 1, "label": "1.1", "kind": "step"})
+            conn.execute(text("DELETE FROM doc_paragraphs WHERE id = 2"))
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_STRUCTURE_EDIT, {"op": "hide"})
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0018")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [tuple(row) for row in conn.execute(text("SELECT id, label, name FROM doc_paragraphs"))] == [(1, "Chapter 1", "")]
+            assert conn.execute(text("SELECT count(*) FROM mappings")).scalar() == 1
+            assert conn.execute(text("SELECT seq FROM sqlite_sequence WHERE name = 'doc_paragraphs'")).scalar() == 2
+            conn.execute(
+                text("INSERT INTO doc_paragraphs (document_id, order_index, level, label, label_kind, name) VALUES (1, 1, 2, '', 'table', 'Table 1')")
+            )
+            conn.execute(_INSERT_PARAGRAPH, {"order": 2, "label": "", "kind": "figure"})
+            for op in ("make_object", "release_object", "rename"):
+                conn.execute(_INSERT_STRUCTURE_EDIT, {"op": op})
+            assert [row[0] for row in conn.execute(text("SELECT id FROM doc_paragraphs ORDER BY id"))] == [1, 3, 4]
+        for statement, bad in (
+            (_INSERT_PARAGRAPH, {"order": 3, "label": "", "kind": "bogus"}),
+            (_INSERT_STRUCTURE_EDIT, {"op": "bogus"}),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0017")  # 오브젝트 문단은 none으로, 새 조작 기록은 지운다
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [row[0] for row in conn.execute(text("SELECT label_kind FROM doc_paragraphs ORDER BY id"))] == ["chapter", "none", "none"]
+            assert [row[0] for row in conn.execute(text("SELECT op FROM structure_edits ORDER BY id"))] == ["hide"]
+    finally:
+        engine.dispose()

@@ -44,11 +44,13 @@ from app.sop.paragraphs import (
 )
 from app.sop.segment import build_unit_text, detect_language, has_visible_char
 
-EditOp = Literal["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table"]
+EditOp = Literal[
+    "new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table", "make_object", "release_object", "rename",
+]
 EDIT_OPS: tuple[str, ...] = get_args(EditOp)
 if EDIT_OPS != STRUCTURE_EDIT_OPS:  # structure_edits.op CHECK와 같은 값이어야 한다 — 하나를 더하면 다른 쪽과 CHECK 리비전도
     raise ValueError(f"EditOp {EDIT_OPS} must equal STRUCTURE_EDIT_OPS {STRUCTURE_EDIT_OPS}")
-OP_NEW, OP_ATTACH, OP_SEND, OP_HIDE, OP_SHOW, OP_SPLIT, OP_JOIN, OP_READ_TABLE = EDIT_OPS
+OP_NEW, OP_ATTACH, OP_SEND, OP_HIDE, OP_SHOW, OP_SPLIT, OP_JOIN, OP_READ_TABLE, OP_MAKE_OBJECT, OP_RELEASE_OBJECT, OP_RENAME = EDIT_OPS
 PARAGRAPH_OPS = (OP_NEW, OP_ATTACH, OP_SEND)  # 한 문단 안의 줄만 받는 조작 — 여러 문단에 걸친 범위는 숨기기 · 보이기만
 EVENT_EDIT = "paragraph.edit"
 EVENT_UNDO = "paragraph.undo"
@@ -59,7 +61,7 @@ _TABLE_KIND = "table"  # 표 자리 줄(글 없음) — 문단을 여는 줄을 
 _NUMBER_KIND = {"cell": "cell_sentence"}  # 번호 열 읽기(numbering.build_number_columns)가 아는 v1 종류 이름
 # 줄 기록 칸 — 글(text)과 틀 표 행 첫 칸 글(frame_row)은 원문이라 담지 않는다(글은 범위로 블록에서, frame_row는 같은 행 줄에서 다시 읽는다)
 _LINE_SNAPSHOT_FIELDS = tuple(name for name in DocLine.__table__.columns.keys() if name not in ("id", "document_id", "text", "frame_row"))
-_PARAGRAPH_SNAPSHOT_FIELDS = ("order_index", "level", "label", "label_kind")
+_PARAGRAPH_SNAPSHOT_FIELDS = ("order_index", "level", "label", "label_kind", "name")
 _JSON_FIELDS = ("icon_tokens", "spans", "edited_from")
 
 DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
