@@ -135,6 +135,8 @@ class CompareInputs:
         self._resolved: dict[int, tuple[frozenset[int], frozenset[int]]] = {}
         # 견줄 To-be 줄마다 한 번(대상 문단 · 줄 묶음) — 같은 곳으로 간 행이 많아도 다시 짜지 않는다
         self._index_cache: dict[tuple[int, tuple[int, ...]], TobeIndex] = {}
+        # 줄 대상 묶음은 (As-is 대상, To-be 문단)마다 한 번 — 대상 하나가 줄 수천으로 가도 행마다 형제를 다시 훑지 않는다
+        self._group_cache: dict[tuple[str, int, int], tuple[int, ...]] = {}
 
     def _list_source_refs(self, source_kind: str, source_id: int) -> list[_AsisRef]:
         if source_kind == SOURCE_DOCUMENT:
@@ -166,11 +168,21 @@ class CompareInputs:
 
     def _list_line_group(self, row: MappingRow, paragraph_id: int) -> tuple[int, ...]:
         """줄 대상 행의 견줄 줄 묶음 — 같은 As-is 대상이 같은 To-be 문단으로 보낸 줄 전부(Excel 행 묶음과 같다, 설계 §5.6)."""
-        siblings = self._by_source.get((row.source_kind, row.source_id), ())
-        return tuple(sorted({
-            item.target_line_id for item in siblings
-            if item.target_kind == TARGET_LINE and item.target_line_id is not None and self._line_paragraph.get(item.target_line_id) == paragraph_id
-        }))
+        key = (row.source_kind, row.source_id, paragraph_id)
+        found = self._group_cache.get(key)
+        if found is None:
+            siblings = self._by_source.get((row.source_kind, row.source_id), ())
+            found = self._group_cache[key] = tuple(sorted({
+                item.target_line_id for item in siblings
+                if item.target_kind == TARGET_LINE and item.target_line_id is not None and self._line_paragraph.get(item.target_line_id) == paragraph_id
+            }))
+        return found
+
+    def _is_sent_to_group(self, ref: _AsisRef, paragraph_id: int, group: frozenset[int]) -> bool:
+        """그 As-is 줄이 그 To-be 문단에서 가는 줄이 꼭 그 묶음인가 — Excel은 같은 곳으로 가는 줄끼리 한 행이라, 겹치기만 하는 줄(제 행으로
+        다른 줄 묶음에 간 줄)을 넣으면 판정이 Excel 행과 다른 줄을 견준다."""
+        lines = self._read_targets(ref)[1]
+        return bool(lines & group) and frozenset(line for line in lines if self._line_paragraph.get(line) == paragraph_id) == group
 
     def list_target_lines(self, paragraph_id: int) -> list[CompareLine]:
         """대상 To-be 문단의 견줄 줄(보이는 내용 줄, 문서 차례) — 판정과 Change summary(change_summary.build_change_segments)가 쓴다."""
@@ -185,7 +197,7 @@ class CompareInputs:
         refs = self._list_source_refs(row.source_kind, row.source_id)
         if row.target_kind == TARGET_LINE:
             group = frozenset(self._list_line_group(row, paragraph_id))
-            asis = [ref.line for ref in refs if self._read_targets(ref)[1] & group]
+            asis = [ref.line for ref in refs if self._is_sent_to_group(ref, paragraph_id, group)]
             return asis, [line for line in self.list_target_lines(paragraph_id) if line.id in group]
         asis = [ref.line for ref in refs if paragraph_id in self._read_targets(ref)[0]]
         return asis, self.list_target_lines(paragraph_id)
