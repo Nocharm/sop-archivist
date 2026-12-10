@@ -105,7 +105,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildParagraphIndex, hasLinesBelow, listParagraphInfos, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildParagraphIndex, hasLinesBelow, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -731,8 +731,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const isHiding = command.type === "paragraph_edit" && command.input.op === "hide" && !showHidden;
       const index = command.side === "asis" ? asisIndex : tobeIndex;
       const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const)) : [];
+      // 숨은 줄 보기에서 제목 줄을 숨기면 제목이 바뀌고(숨은 영어 짝 줄 등) 숨긴 줄은 그 문단 안으로 들어간다 - 다시 읽은 커밋에서 그 문단을 펼친다(사용자 요청 2026-12-10)
+      const reveal = command.type === "paragraph_edit" && command.input.op === "hide" && showHidden ? listParagraphsToRevealAfterHide(command.input.line_ids, index) : [];
+      const updateLines = command.side === "asis" ? setAsisLines : setTobeLines;
+      const reload = async () => {
+        await store.applyParagraphEdit(command.side, result.revision);
+        if (reveal.length > 0) updateLines((prev) => reveal.reduce(openLinesByPerson, prev));
+      };
       // 바뀐 제목은 조작이면 아래에서 올라오고(제목 대체 - 아래 줄이 제목이 됨), 되돌리기면 위에서 내려온다(돌아온 제목이 그 줄을 밀어냄)
-      await foldMotion.playEdit(leaving, () => store.applyParagraphEdit(command.side, result.revision), command.type === "paragraph_undo" ? "down" : "up");
+      await foldMotion.playEdit(leaving, reload, command.type === "paragraph_undo" ? "down" : "up");
       // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
       else setTobeLinePick(EMPTY_PICK);

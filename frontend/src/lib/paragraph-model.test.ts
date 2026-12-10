@@ -9,6 +9,7 @@ import {
   formatParagraphLabel,
   hasLinesBelow,
   listBodyLines,
+  listParagraphsToRevealAfterHide,
   listPickableLines,
   menuItemsFor,
   peekUndo,
@@ -178,6 +179,14 @@ describe("buildEditInput", () => {
     const index = buildParagraphIndex([doc("asis")]);
     expect(planCursorAfterEdit(buildEditInput("attach_up", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 1 });
     expect(planCursorAfterEdit(buildEditInput("send_down", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 3 });
+  });
+
+  it("reveals after a hide only the paragraphs whose head line went hidden, and only when lines stay below", () => {
+    const index = buildParagraphIndex([doc("asis")]);
+    // 2의 대표 줄(20)을 숨겼다 - 제목이 바뀌고 20은 줄 안으로. 11은 대표 줄이 아니다. 4는 줄이 하나뿐이라 펼칠 것이 없다
+    expect(listParagraphsToRevealAfterHide([20, 11], index)).toEqual([2]);
+    expect(listParagraphsToRevealAfterHide([40], index)).toEqual([]);
+    expect(listParagraphsToRevealAfterHide([21, 22], index)).toEqual([]);
   });
 
   it("sends the picked lines when the menu opened on one of them", () => {

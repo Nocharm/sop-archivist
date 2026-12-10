@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.39 — 2026-12-10: Assign: with hidden lines showing, hiding a paragraph's title line opens that paragraph — the title switches to the next line (in a bilingual document often the hidden other-language twin) and the hidden line now sits inside it, in both Trees — 숨은 줄 보기에서 제목 줄 숨기면 그 문단 펼침
 - v2.3.38 — 2026-12-10: Assign: a paragraph with lines below shows a chevron like a title; one with nothing to open shows a dot that does not open. A short H press switches hidden lines on and off (holding still peeks). While hidden lines show, the picked paragraph opens if it holds hidden lines; switching them off scrolls the picked rows back into view — 쉐브론/점 구분 · H 짧게 켜고 끄기 · 숨은 줄 자동 펼침 · 끌 때 굴림
 - v2.3.37 — 2026-12-10: Assign: a paragraph title cut off by 2L · 1L shows its whole text in a tooltip on hover or focus, in both Trees — titles that fit show none — 잘린 문단 제목 툴팁
 - v2.3.36 — 2026-12-10: Assign: the title take-over shows what happened — the new title slides up into the paragraph row and the row flashes; its undo slides the old title down and the pushed-out line opens as a new paragraph with a flash. Also fixes the take-over not firing when a hidden line (an other-language twin title) sat above the visible title — 제목 대체 전환 효과 · 숨은 짝 제목 위에서도 대체

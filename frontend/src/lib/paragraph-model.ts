@@ -303,6 +303,19 @@ export function planCursorAfterEdit(input: Pick<ParagraphEditInput, "op" | "docu
   return receiver === undefined ? null : { removedId: owner.paragraph.id, receiverId: receiver.id };
 }
 
+/**
+ * 숨은 줄 보기에서 숨긴 뒤 펼칠 문단 - 대표 줄을 숨긴 문단(줄이 둘 이상). 대표 줄이 숨으면 제목이 다음 보이는 줄이나 숨은 번역 짝(영어) 줄로 바뀌고
+ * 숨긴 줄은 그 문단의 줄 안으로 들어간다 - 펼쳐 어디로 갔는지 보인다(사용자 요청 2026-12-10). 새 대표 줄은 서버가 다시 정한다(여기서 셈하지 않는다)
+ */
+export function listParagraphsToRevealAfterHide(lineIds: readonly number[], index: ParagraphIndex): number[] {
+  const hidden = new Set(lineIds);
+  const found: number[] = [];
+  for (const info of index.values()) {
+    if (info.lines.length > 1 && info.lines.some((line) => line.is_head && hidden.has(line.id))) found.push(info.paragraph.id);
+  }
+  return found;
+}
+
 /** 확인할 매핑 수 - 서버가 쓰지 않고(applied: false) 지울 매핑 수를 보냈을 때만, 아니면 null */
 export function readConfirmCount(result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
   return !result.applied && result.mappings_removed > 0 ? result.mappings_removed : null;
