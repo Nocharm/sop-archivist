@@ -33,8 +33,6 @@ const ORIGINAL_T = 60000;
 
 const json = async (response) => response.json();
 
-/** 줄 종류 가운데 글이 있는 것 - 그림 · 캡션 · 표 줄은 내용 줄이 아니다 */
-const CONTENT_KINDS = new Set(["heading", "sentence", "cell"]);
 /** 한 쪽(asis | tobe)의 문서마다 문단 · 줄을 읽어 온다 - 문단에 그 줄(대표 줄 포함)을 붙이고, 열쇠(key)는 문단 라벨(번호 없는 문단은 "(front)")이다 */
 async function readSide(page, bundleId, side) {
   const documents = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=${side}`))).documents;
@@ -45,7 +43,8 @@ async function readSide(page, bundleId, side) {
 }
 /** 문단 행 밑에 펼쳐지는 줄 - 대표 줄(문단 행이 그리는 줄)과 숨은 줄은 뺀다 */
 const bodyLinesOf = (paragraph) => paragraph.lines.filter((line) => !line.is_head && !line.hidden);
-const contentLinesOf = (paragraph) => bodyLinesOf(paragraph).filter((line) => CONTENT_KINDS.has(line.kind));
+/** 내용 줄 - 서버가 줄마다 보낸 is_content(오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도) */
+const contentLinesOf = (paragraph) => bodyLinesOf(paragraph).filter((line) => line.is_content);
 /** 윗 문단 - 바로 앞 문단 가운데 level이 더 낮은 것(들여쓰기 나무의 부모) */
 const parentOf = (document, paragraph) => document.paragraphs.slice(0, document.paragraphs.indexOf(paragraph)).findLast((other) => other.level < paragraph.level);
 /** 매핑 읽기의 문단 상태 · 결과 미리보기 행이 가리키는 As-is 문단 id */
@@ -640,7 +639,7 @@ export async function run() {
       if (picked !== null || group.id === cursorId || group.hidden) continue;
       const head = `${group.key} ${group.title}`.toLowerCase();
       for (const line of bodyLinesOf(group).filter((item) => item.text.trim() !== "")) {
-        if (!CONTENT_KINDS.has(line.kind) || line.icon_tokens.length > 0) continue;
+        if (!line.is_content || line.icon_tokens.length > 0) continue;
         const word = (line.text.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !head.includes(candidate.toLowerCase()));
         if (word !== undefined) {
           picked = { groupId: group.id, lineId: line.id, word };
@@ -682,7 +681,7 @@ export async function run() {
     for (const group of groups) {
       if (picked !== null || group.id === cursorId || group.hidden) continue;
       for (const line of bodyLinesOf(group).filter((item) => item.text.trim() !== "")) {
-        if (!CONTENT_KINDS.has(line.kind) || line.icon_tokens.length > 0) continue;
+        if (!line.is_content || line.icon_tokens.length > 0) continue;
         const words = line.text.toLowerCase().match(/[a-z]+/g) ?? [];
         if (words.length < 5 || words.at(-1).length < 4 || words.at(-2).length < 4 || words.at(-1) === words.at(-2)) continue;
         const swapped = [...words.slice(0, -2), words.at(-1), words.at(-2)];
@@ -2569,6 +2568,84 @@ export async function run() {
       const madeText = await madeRow.locator(".tree-tx").innerText();
       // 새 문단의 행 글은 대표 줄(고른 줄)의 글이고, 그 줄은 원래 문단의 줄 목록에서 빠졌다
       check("the new paragraph is drawn as a row of its own, titled by that line", madeText.trim() !== "" && body[1].text.includes(madeText.trim().slice(0, 12)) && (await page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="assign-line-${body[1].id}"]`).count()) === 0, madeText);
+    });
+  });
+
+  // 표 · 그림 오브젝트(설계 2026-12-10) - As-is 그림 줄 ⋯, To-be 표 상자 머리 ⋯에서 New paragraph here → 이름 창(미리 채운 이름) → Create →
+  // 원래 문단 아래 오브젝트 행, Export 미리보기에 "Figure 1 (7.3)" 행, Ctrl+Z 한 번이 되돌린다
+  await runStep("assign: a figure (line menu) and a table (box head menu) become named object rows on both sides, Export reads them, Ctrl+Z undoes", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const countSide = async (side) => (await readSide(page, bundleId, side)).reduce((sum, document) => sum + document.paragraphs.length, 0);
+      const findStart = async (side, kind) => {
+        for (const document of await readSide(page, bundleId, side)) {
+          for (const paragraph of document.paragraphs.filter((item) => !item.hidden)) {
+            const line = paragraph.lines.find((item) => item.kind === kind && item.object?.can_make === true && (kind === "table" || !item.hidden));
+            if (line !== undefined) return { paragraph, line };
+          }
+        }
+        return null;
+      };
+      const create = async (side, expectName) => {
+        const dialog = page.locator('[data-testid="assign-object-dialog"]');
+        await dialog.waitFor({ timeout: T });
+        const name = await page.locator('[data-testid="assign-object-name"]').inputValue();
+        check(`the ${side} name dialog is prefilled from the caption or left for a person`, expectName === null || name === expectName, JSON.stringify(name));
+        if (name.trim() === "") await page.locator('[data-testid="assign-object-name"]').fill("Table 9");
+        const typed = await page.locator('[data-testid="assign-object-name"]').inputValue();
+        await page.locator('[data-testid="assign-object-create"]').click();
+        await dialog.waitFor({ state: "detached", timeout: T });
+        return typed.trim();
+      };
+
+      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(그림 줄은 내용 줄이 아니라 고르지 못한다 - 메뉴로)
+      const figure = await findStart("asis", "figure");
+      check("an As-is figure outside tables can become an object", figure !== null);
+      const asisBefore = await countSide("asis");
+      await clickAsis(page, figure.paragraph.id);
+      const figureRow = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      await figureRow.waitFor({ timeout: T });
+      await figureRow.hover();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}-menu"]`).click();
+      const makeItem = page.locator(`[data-testid="assign-menu-line-${figure.line.id}-para-make_object"]`);
+      check("the figure line's New paragraph here makes an object", await makeItem.isEnabled());
+      await makeItem.click();
+      const figureName = await create("asis", null);
+      check("the As-is name is prefilled from the figure caption", /^(Figure|그림) 1$/.test(figureName), JSON.stringify(figureName));
+      const asisAfter = await readUntil(() => countSide("asis"), (n) => n === asisBefore + 1);
+      check("the As-is side has one more paragraph - the object", asisAfter === asisBefore + 1, `${asisBefore} -> ${asisAfter}`);
+      const asisObject = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === figureName);
+      check("the object is a figure paragraph with its name", asisObject?.label_kind === "figure", JSON.stringify(asisObject?.label_kind));
+      const objectMark = page.locator(`[data-testid="assign-para-${asisObject.id}-object"]`);
+      await objectMark.waitFor({ timeout: T });
+      check("the object row shows its name with the figure icon", (await objectMark.innerText()).trim() === figureName && (await objectMark.getAttribute("data-kind")) === "figure");
+      const preview = await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`));
+      const rows = preview.sheets.find((sheet) => sheet.name === "Restructuring").rows;
+      const objectRow = rows.find((row) => row.cells[2] === `${figureName} (${figure.paragraph.label})`);
+      check("Export has the object row as Name (host number), unassigned", objectRow !== undefined && objectRow.cells[4] === "", JSON.stringify(rows.map((row) => row.cells[2])));
+      await takeShot("assign-object-asis.png");
+
+      // To-be - 표 상자 머리 ⋯(표 자리 줄 메뉴)의 New paragraph here
+      const table = await findStart("tobe", "table");
+      check("a To-be table can become an object", table !== null);
+      const tobeBefore = await countSide("tobe");
+      await clickTobe(page, table.paragraph.id);
+      const boxMenu = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-menu"]`);
+      await boxMenu.waitFor({ timeout: T });
+      await boxMenu.click();
+      await page.locator(`[data-testid="assign-menu-line-${table.line.id}-para-make_object"]`).click();
+      const tableName = await create("tobe", null);
+      const tobeAfter = await readUntil(() => countSide("tobe"), (n) => n === tobeBefore + 1);
+      check("the To-be side has one more paragraph - the table object", tobeAfter === tobeBefore + 1, `${tobeBefore} -> ${tobeAfter}`);
+      const tobeObject = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === tableName);
+      check("the To-be object is a table paragraph", tobeObject?.label_kind === "table", JSON.stringify(tobeObject?.label_kind));
+      await page.locator(`[data-testid="assign-para-${tobeObject.id}-object"]`).waitFor({ timeout: T });
+
+      // Ctrl+Z 두 번 - 표, 그다음 그림이 원래 문단으로 돌아간다
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z takes the To-be object back", (await readUntil(() => countSide("tobe"), (n) => n === tobeBefore)) === tobeBefore);
+      await page.keyboard.press("Control+z");
+      check("a second Ctrl+Z takes the As-is object back", (await readUntil(() => countSide("asis"), (n) => n === asisBefore)) === asisBefore);
     });
   });
 

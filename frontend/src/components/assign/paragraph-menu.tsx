@@ -30,7 +30,8 @@ const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
 };
 
 // 글쇠가 있는 항목(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄 · 문단에 같은 조작
-const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", make_object: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
+// 오브젝트 만들기는 글쇠 표시가 없다 - 그림 · 캡션 · 표 자리 줄은 내용 줄이 아니라 고르지 못해 Shift+N이 닿지 않는다(메뉴로만)
+const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
 
 /** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기 · 오브젝트 이름(만들기 · 바꾸기)은 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
 export type ParagraphMenuPick =

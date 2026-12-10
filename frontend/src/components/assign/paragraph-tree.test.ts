@@ -363,3 +363,25 @@ describe("object rows (tables and figures)", () => {
     }
   });
 });
+
+describe("table box head (object start)", () => {
+  it("opens the hidden table line's menu from the box head, where New paragraph here makes an object", async () => {
+    const base = makeDocument(10, "asis", "SOP-QA-0101", [{ id: 71, level: 1, label: "7.1", lines: [710, 711, 712, 713] }]);
+    const doc: SideDocument = {
+      ...base,
+      lines: base.lines.map((line) =>
+        line.id === 711 ? { ...line, kind: "table", text: "", hidden: true, is_content: false, table_index: 0, object: { kind: "table", can_make: true, refusal: null } }
+        : line.id === 712 || line.id === 713 ? { ...line, kind: "cell", table_index: 0, row_index: 0, col_index: line.id - 712 }
+        : line),
+      tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 712 }],
+    };
+    const index = buildParagraphIndex([doc]);
+    const onOpenObject = vi.fn();
+    await render("asis", { documents: [doc], total: index.size, openLines: new Set([71]), onOpenObject, plan: planParagraphRows([doc], index, { folds: NO_FOLDS, keep: null, showHidden: false }) });
+    await act(async () => find("assign-table-box-71-0-menu")?.click());
+    const item = find("assign-menu-line-711-para-make_object");
+    expect(item?.textContent).toContain("New paragraph here");
+    await act(async () => item?.click());
+    expect(onOpenObject).toHaveBeenCalledWith("asis", expect.objectContaining({ kind: "line", line: expect.objectContaining({ id: 711 }) }), "create");
+  });
+});

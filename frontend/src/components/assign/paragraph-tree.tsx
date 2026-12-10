@@ -604,6 +604,21 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       onJump={props.onJump}
     />
   );
+  // 표 상자 머리의 ⋯ - 표 자리 줄(숨은 줄이라 펼친 줄에 없다)의 줄 메뉴. 그 줄의 New paragraph here가 오브젝트 만들기다(설계 T-start "표 머리 줄")
+  const renderBoxMenu = (tableIndex: number) => {
+    const placeholder = info.lines.find((line) => line.kind === "table" && line.table_index === tableIndex);
+    if (!props.canWrite || isObject || placeholder?.object == null) return null;
+    const id = `assign-menu-line-${placeholder.id}`;
+    return (
+      <MoreButton
+        className="asg-more"
+        label={t("assign.para.lineMenu")}
+        testId={`assign-table-box-${paragraph.id}-${tableIndex}-menu`}
+        isExpanded={props.menuId === id}
+        onOpen={(event) => props.onMenu({ anchor: event.currentTarget, source: null, subject: { kind: "line", info, line: placeholder, lines: [placeholder] }, id })}
+      />
+    );
+  };
   const openRowMenu = (anchor: HTMLElement) => {
     // 고른 것 위에서 열면 고름을 그대로 둔다(As-is) - 보내기가 고른 문단 전부에 닿는다
     if (isAsis && !props.isSelected) props.onParagraphClick(paragraph.id, { shift: false, ctrl: false });
@@ -732,6 +747,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 key={`b${chunk.lines[0].id}`}
                 box={chunk.box}
                 lines={chunk.lines}
+                name={isObject ? paragraph.name : undefined}
+                menu={renderBoxMenu(chunk.box.tableIndex)}
                 testId={`assign-table-box-${paragraph.id}-${chunk.box.tableIndex}`}
                 isFolded={props.foldedBoxes.has(key)}
                 t={t}
@@ -750,6 +767,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
 interface TableBoxViewProps {
   box: TableBox;
   lines: readonly ParagraphLine[];
+  /** 오브젝트 안의 표 - 머리에 "Table · n rows" 대신 이름 */
+  name?: string;
+  /** 머리 옆 ⋯(표 자리 줄의 메뉴) - 없으면 그리지 않는다 */
+  menu?: ReactNode;
   testId: string;
   isFolded: boolean;
   t: TFunc;
@@ -761,7 +782,7 @@ interface TableBoxViewProps {
  * 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
-function TableBoxView({ box, lines, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+function TableBoxView({ box, lines, name, menu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const draw = (id: number) => {
     const line = byId.get(id);
@@ -769,11 +790,14 @@ function TableBoxView({ box, lines, testId, isFolded, t, onToggle, renderLine }:
   };
   return (
     <div className="asg-tbox" data-testid={testId} data-table-index={box.tableIndex} data-folded={isFolded ? "" : undefined} data-grid={box.grid ? "" : undefined}>
-      <button type="button" className="asg-tbox-head" aria-expanded={!isFolded} data-testid={`${testId}-toggle`} onClick={onToggle} onDoubleClick={(event) => event.stopPropagation()}>
-        <Table2 size={12} strokeWidth={1.5} aria-hidden />
-        <span>{t("assign.table.box", { n: box.rows })}</span>
-        <ChevronDown size={12} strokeWidth={1.5} className="asg-tbox-chev" aria-hidden />
-      </button>
+      <div className="asg-tbox-top">
+        <button type="button" className="asg-tbox-head" aria-expanded={!isFolded} data-testid={`${testId}-toggle`} onClick={onToggle} onDoubleClick={(event) => event.stopPropagation()}>
+          <Table2 size={12} strokeWidth={1.5} aria-hidden />
+          <span>{name !== undefined && name !== "" ? name : t("assign.table.box", { n: box.rows })}</span>
+          <ChevronDown size={12} strokeWidth={1.5} className="asg-tbox-chev" aria-hidden />
+        </button>
+        {menu}
+      </div>
       <Collapse open={!isFolded}>
         <div className="asg-tbox-body">
           {box.grid ? (

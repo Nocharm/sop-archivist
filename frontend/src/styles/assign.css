@@ -232,6 +232,9 @@
   .asg-tbox { margin: 2px 0; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); }
   .asg-tbox-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 6px; font-size: var(--fs-micro); color: var(--ink-3); text-align: left; cursor: pointer; }
   .asg-tbox-head:hover { background: var(--row-hover); color: var(--ink-2); }
+  .asg-tbox-top { display: flex; align-items: center; }
+  .asg-tbox-top > .asg-tbox-head { flex: 1; min-width: 0; }
+  .asg-tbox-top:is(:hover, :focus-within) > .asg-more { opacity: 1; }
   .asg-tbox-chev { margin-left: auto; transition: transform var(--dur-base) var(--ease-move); }
   .asg-tbox[data-folded] .asg-tbox-chev { transform: rotate(-90deg); }
   .asg-tbox-body { display: grid; gap: 1px; padding: 0 4px 4px; }

@@ -245,3 +245,15 @@
 - [ ] **Step 3:** 스모크 단계 — As-is · To-be 각각 표 자리 줄에서 Shift+N → 이름 확인 → Create → 오브젝트 행 보임 → Export 미리보기 `Table n (…)` 행 → Ctrl+Z로 원래대로(시드를 되돌림). 메인 세션: `scripts/dev-worktree.sh reset` → `QUIET=1 ONLY="assign:,export:" node scripts/pw-smoke-sop.mjs` 초록.
 - [ ] **Step 4:** 실사례 확인은 사용자 몫(:4444) — SOP-QC-00176 6.1.1(Figure 1 · Table 1), SOP-QC-00092 7.8 Table 5, SOP-QC-00077 9.1.2 Figure 3을 PROGRESS에 확인 거리로 적는다.
 - [ ] **Step 5:** 버전 PATCH · CHANGELOG(배포 메모 "리비전 0018 — 열 · CHECK 더하기만") 커밋 `docs(assign): manual, contract and smoke for table objects — 오브젝트 설명서 · 스모크`. 스텝 3 diff 검토 → 모음에 합침 → 모음을 `dev`에(시험 · 고친 화면 스모크만) → 푸시 → 작업 브랜치 지움.
+
+## 구현 메모 — 계획과 어긋난 곳(코드에 맞춤, 2026-12-10)
+
+- 0.1: `LineOut.cells`는 `[{col, text}]`(두 언어 행 줄은 한 언어 칸만 있어 열 자리가 필요), `is_grid_table`은 줄이 아니라 블록의 병합 칸을 읽고 WI 틀 표를 뺀다.
+- 0.2: WI 틀 표는 상자 없음, 접기는 공용 `Collapse`, 상자는 `gridRows` · `colWeights` · `loose`, testid `assign-table-box-<문단>-<표>`.
+- 1.x: 시험은 새 파일 `tests/test_paragraph_objects.py`. `find_object_range`에 `caption_of` 인자 없음(캡션은 이웃 + 낱말로 짐작 — 메뉴와 쓰기가 같은 답). 줄 판정은 평평한 세 칸 대신 `LineOut.object {kind, can_make, refusal}` 하나(최악 응답 5MiB 예산). `ParagraphOut.name`은 1.3에서.
+- 2.2: 오브젝트의 괄호 번호는 level이 아니라 바로 앞 번호 문단에서(저장된 level은 원래 문단이 합쳐지면 낡는다 — 스텝 2 검토).
+- 2.3: 2.1 · 2.2로 이미 따라와 시험만 더했다.
+- 3.1: `is_content`는 필수 칸, 화면 `isContentLine`은 `source-rules` "content line verdict"가 막는다.
+- 3.2: 이름 창은 배정 화면 한 곳(나무는 `onOpenObject`로 부른다), 컴포넌트 시험(`.test.tsx`) 대신 `planObjectDialog` 모델 시험 + 스모크. 행 testid는 그대로 `assign-para-<id>`.
+- 3.3: 그림 · 캡션 · 표 자리 줄은 내용 줄이 아니라 고르지 못해 Shift+N이 닿지 않는다 — 메뉴로만(줄 ⋯, 표는 숨은 자리 줄 대신 표 상자 머리 ⋯). 시드는 그대로(As-is 캡션 그림 · To-be 보통 표가 이미 있다).
+
