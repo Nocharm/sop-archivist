@@ -10,11 +10,11 @@
   .tree-lines { display: inline-grid; place-items: center; height: 24px; min-width: 28px; padding: 0 6px; border-radius: var(--r-2); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-3); cursor: pointer; }
   .tree-lines:hover { background: var(--hover); color: var(--ink); }
 
-  /* ---- 줄: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽][⋯ 18], 위 정렬 - 글이 두 줄이 되어도 번호 · 칩은 첫 줄에 ---- */
+  /* ---- 줄: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽], 위 정렬 - 글이 두 줄이 되어도 번호 · 칩은 첫 줄에. ⋯는 칸 없이 오른쪽 끝 위에 뜬다(아래 .tree-menu) ---- */
   .tree-row {
     position: relative;
     display: grid;
-    grid-template-columns: calc(var(--d, 0) * var(--ind)) 16px minmax(44px, max-content) minmax(0, 1fr) auto 18px;
+    grid-template-columns: calc(var(--d, 0) * var(--ind)) 16px minmax(44px, max-content) minmax(0, 1fr) auto;
     align-items: start;
     column-gap: 6px;
     min-height: var(--row);
@@ -66,9 +66,19 @@
   .tree-tg[data-open] .tree-chev { transform: rotate(90deg); }
   .tree-dot { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-4); opacity: 0.7; }
 
-  /* ⋯ 메뉴 - 줄에 올리거나 포커스 · 커서일 때만(글을 덮지도 자리를 비우지도 않는다: 칸이 늘 18px) */
-  .tree-menu { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); color: var(--ink-3); opacity: 0; cursor: pointer; transition: opacity var(--dur-fast); }
-  .tree-row:is(:hover, :focus-within, [data-cursor]) .tree-menu, .tree-menu[aria-expanded="true"], .tree-menu:focus-visible { opacity: 1; }
+  /* ⋯ 메뉴 - 칸을 두지 않고 줄 오른쪽 끝 칩 위에 뜬다(사용자 요청 2026-12-11 - 늘 비어 있는 ⋯ 칸이 칩을 끝에서 떼어 놓았다).
+     올리면 잠깐 머문 뒤에만(스치면 안 보인다), 포커스 · 연 동안은 바로. 보이기 전에는 누르기를 받지 않는다 - 빨리 누른 칩 자리가 메뉴를 열지 않게
+     (pointer-events도 같은 늦춤 - transition-behavior: allow-discrete). 커서 · 고른 줄이라고 늘 보이지 않는다(칩을 덮는다) */
+  .tree-row > .tree-more { position: absolute; top: calc((var(--row) - 18px) / 2); right: 6px; }
+  .tree-menu {
+    --menu-reveal-delay: 250ms; /* 올린 뒤 ⋯가 뜨기까지 - 줄이면 스칠 때도 깜박이고, 늘리면 메뉴를 찾는 손이 기다린다 */
+    display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1);
+    background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); color: var(--ink-3);
+    opacity: 0; pointer-events: none; cursor: pointer;
+    transition: opacity var(--dur-fast), pointer-events 0s; transition-behavior: allow-discrete;
+  }
+  .tree-row:hover .tree-menu { opacity: 1; pointer-events: auto; transition-delay: var(--menu-reveal-delay); }
+  .tree-row:focus-within .tree-menu, .tree-menu[aria-expanded="true"] { opacity: 1; pointer-events: auto; transition-delay: 0s; }
   .tree-menu:hover { background: var(--menu-hover); color: var(--ink); }
 
   /* ---- 문서: 사이 10px 띠 + 진한 머리 32px(위에 붙어 다닌다, D6) ---- */

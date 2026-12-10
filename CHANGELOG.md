@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.66 — 2026-12-11: Assign: in both Trees the chips of a paragraph row now sit at the right edge — the row's ⋯ no longer keeps an empty slot beside them. It floats over the chip end when the pointer rests on the row for a moment (passing over does not show it, and it cannot be clicked before it shows) or when focus is in the row, and no longer stays shown on the cursor row — 칩을 줄 오른쪽 끝에, ⋯는 잠깐 머물거나 포커스일 때만 칩 위에
 - v2.3.65 — 2026-12-11: Assign: the **Compare** and **Pick list** boxes no longer leave the window — scrolling the card panel while one is open keeps it whole on the screen, and opening it with a key (`C` · `I` · `Shift+I`) first scrolls the card into view when it was out of sight — 비교 · 고르기 상자가 화면 밖으로 나가지 않음
 - v2.3.64 — 2026-12-11: Pick lists: a text picked from "Used in this bundle" is no longer gathered as a candidate when the card it came from was removed or rewritten in the meantime — its origin can no longer be checked, so it counts as AI or Compare text.
 - v2.3.63 — 2026-12-11: Pick lists: a Change summary or Justification that came from the AI or from Compare no longer turns into a candidate on Admin › Pick lists after someone edits it — in the card, in the dialog, with Batch replace or by reusing it on another paragraph (before, only the unedited text was kept out). Clear the field first to write a text of your own that can be gathered.
