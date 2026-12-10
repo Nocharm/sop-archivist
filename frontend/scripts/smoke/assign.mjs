@@ -2754,6 +2754,50 @@ export async function run() {
     });
   });
 
+  // 표 · 그림 게이트(설계 2026-12-10 table-figure-gate) - As-is 표 상자 머리로 표 전체를 고르고 To-be 문단으로 Enter → 이름 창(미리 채운 이름) → Send →
+  // 표가 오브젝트가 되고 그 오브젝트가 보내진다. Ctrl+Z 한 번이 오브젝트와 매핑을 함께 되돌린다
+  await runStep("assign: sending a whole As-is table opens the gate, Send makes the object and maps it, one Ctrl+Z undoes both", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const countSide = async (side) => (await readSide(page, bundleId, side)).reduce((sum, document) => sum + document.paragraphs.length, 0);
+      const table = (await readSide(page, bundleId, "asis"))
+        .flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "table" && item.object?.can_make === true) })))
+        .find((item) => item.line !== undefined);
+      check("an As-is table can become an object", table !== undefined);
+      const target = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((item) => !item.hidden && item.label !== "" && item.label_kind !== "table");
+      const before = await countSide("asis");
+      const mappedBefore = (await readMappings(page, bundleId)).rows.length;
+      await clickAsis(page, table.paragraph.id);
+      const head = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-head"]`);
+      await head.waitFor({ timeout: T });
+      await head.click();
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}"][data-picked]`).waitFor({ timeout: T });
+      await clickTobe(page, target.id);
+      await page.keyboard.press("Enter");
+      const gate = page.locator('[data-testid="assign-gate"]');
+      await gate.waitFor({ timeout: T });
+      const name = await page.locator('[data-testid="assign-gate-name-asis"]').inputValue();
+      check("the gate opens with the name prefilled (prefix, caption number)", /^(Table|표)( \d+)?$/.test(name), JSON.stringify(name));
+      await takeShot("assign-gate.png");
+      await page.locator('[data-testid="assign-gate-send"]').click();
+      await gate.waitFor({ state: "detached", timeout: T });
+      // 창이 닫히면 쓰기가 줄에 선 것뿐이다 - 화면이 오브젝트 행을 그린 뒤(쓰기 · 다시 읽기 끝) API를 읽는다
+      await page.locator('[data-testid="assign-asis"] [data-testid^="assign-para-"][data-testid$="-object"]', { hasText: name }).first().waitFor({ timeout: T });
+      const after = await readUntil(() => countSide("asis"), (n) => n === before + 1);
+      check("Send makes the table an object paragraph", after === before + 1, `${before} -> ${after}`);
+      const made = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.label_kind === "table" && item.name === name);
+      check("the object carries the gate name", made !== undefined);
+      const rows = await readUntil(async () => (await readMappings(page, bundleId)).rows, (list) => list.some((row) => row.source_kind === "paragraph" && row.source_id === made?.id));
+      const sent = rows.filter((row) => row.source_kind === "paragraph" && row.source_id === made.id);
+      check("the object itself is sent to the picked To-be paragraph", sent.length === 1 && sent[0].target_paragraph_id === target.id, JSON.stringify(sent));
+      await page.locator(`[data-testid="assign-para-${made.id}-object"]`).waitFor({ timeout: T });
+      await takeShot("assign-gate-sent.png");
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z takes the object back", (await readUntil(() => countSide("asis"), (n) => n === before)) === before);
+      check("and its mapping with it", (await readUntil(async () => (await readMappings(page, bundleId)).rows.length, (n) => n === mappedBefore)) === mappedBefore);
+    });
+  });
+
   // 위 문단에 붙이기가 문단을 지우면(매핑이 딸려 지워질 때) 먼저 묻는다 - 취소하면 그대로, 확인하면 지워지고 Ctrl+Z가 되살린다
   await runStep("assign: Attach to paragraph above that would delete a paragraph asks first, cancel keeps everything", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {

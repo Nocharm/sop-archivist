@@ -1,7 +1,7 @@
 // 문단 나무 모델 - 두 쪽 같은 메뉴(켜짐은 서버 can_* 값만), 깊이(level), 펼칠 줄 · 고를 줄, 라벨, 조작이 닿을 줄, 확인 수, 되돌리기 차례.
 import { describe, expect, it } from "vitest";
 
-import type { LineTable, Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import type { LineTable, ObjectGate, Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import {
   addHiddenLinesOpen,
   buildEditInput,
@@ -34,6 +34,13 @@ import {
   buildNameInput,
   isPickableLine,
   canNameInPlace,
+  buildGateObjects,
+  listGateFields,
+  listGateRecent,
+  listLinesById,
+  planObjectGate,
+  shouldAskObjectGate,
+  startGateNames,
 } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
 
@@ -270,7 +277,7 @@ describe("objects (tables and figures)", () => {
 });
 
 describe("planObjectDialog", () => {
-  const preview = { kind: "table" as const, name: "Table 1", n_lines: 8, n_captions: 2, host_label: "6.1.1", n_uninherited: 3 };
+  const preview = { kind: "table" as const, name: "Table 1", recent: [], n_lines: 8, n_captions: 2, host_label: "6.1.1", n_uninherited: 3 };
 
   it("names the range and the lost inheritance when making an object", () => {
     expect(planObjectDialog("table", "create", preview)).toEqual({
@@ -500,5 +507,56 @@ describe("pickable lines (line-target design L-objline)", () => {
 
     expect(lines.map(isPickableLine)).toEqual([true, true, true, false, false]);
     expect(listPickableLines(info)).toEqual([31, 32]);
+  });
+});
+
+
+describe("table · figure gate (server verdicts only)", () => {
+  const gate = (extra: Partial<ObjectGate> = {}): ObjectGate => ({
+    state: "object", kind: "table", start_line_id: 5, refusal: null, name: "Table 1", recent: ["Table 9"], n_lines: 6, n_captions: 1,
+    host_label: "6.1", n_uninherited: 0, ...extra,
+  });
+
+  it("asks the server only when a picked line carries the object mark", () => {
+    expect(shouldAskObjectGate([{ object: null, table_index: null }, { object: undefined, table_index: null }])).toBe(false);
+    expect(shouldAskObjectGate([{ object: null, table_index: null }, { object: { kind: "figure", can_make: true, refusal: null, can_pick: true }, table_index: null }])).toBe(true);
+    expect(shouldAskObjectGate([{ object: null, table_index: 2 }])).toBe(true);
+  });
+
+  it("finds picked lines in any paragraph", () => {
+    const index = buildParagraphIndex([makeDocument(1, "asis", "SOP-1", [{ id: 1, level: 1, label: "1", lines: [10] }, { id: 2, level: 1, label: "2", lines: [20, 21] }])]);
+    expect(listLinesById(index, [21, 10]).map((item) => item.id)).toEqual([10, 21]);
+    expect(listLinesById(index, [])).toEqual([]);
+  });
+
+  it("opens the dialog when a side is an object, sends lines with a notice when only refused", () => {
+    const refused = gate({ state: "refused", refusal: "includes_opening", name: "" });
+    expect(planObjectGate({ asis: gate(), tobe: refused })).toEqual({ kind: "dialog", asis: gate(), tobe: null, refusals: ["includes_opening"] });
+    expect(planObjectGate({ asis: refused, tobe: null })).toEqual({ kind: "refused", refusals: ["includes_opening"] });
+    expect(planObjectGate({ asis: null, tobe: null })).toEqual({ kind: "none" });
+  });
+
+  it("uses one same-name field on both sides by default, prefilled from To-be", () => {
+    const asis = gate({ name: "표 1", recent: ["표 3"] });
+    const tobe = gate({ name: "Table 1", recent: ["Table 9", "Table 2"] });
+    const names = startGateNames(asis, tobe);
+    expect(names).toEqual({ same: true, shared: "Table 1", asis: "표 1", tobe: "Table 1" });
+    expect(listGateFields(asis, tobe, names)).toEqual(["shared"]);
+    expect(listGateRecent("shared", asis, tobe)).toEqual(["Table 9", "Table 2"]);
+    const picked = { asis: [5, 6], tobe: [50] };
+    expect(buildGateObjects(asis, tobe, { ...names, shared: " Table 4 " }, picked)).toEqual([
+      { side: "asis", line_ids: [5, 6], name: "Table 4" }, { side: "tobe", line_ids: [50], name: "Table 4" },
+    ]);
+    const apart = { ...names, same: false };
+    expect(listGateFields(asis, tobe, apart)).toEqual(["asis", "tobe"]);
+    expect(buildGateObjects(asis, tobe, apart, picked)?.map((item) => item.name)).toEqual(["표 1", "Table 1"]);
+    expect(buildGateObjects(asis, tobe, { ...apart, tobe: "  " }, picked)).toBeNull();
+  });
+
+  it("has one field for a one-sided gate", () => {
+    const names = startGateNames(null, gate({ kind: "figure", name: "Figure" }));
+    expect(names.same).toBe(false);
+    expect(listGateFields(null, gate(), names)).toEqual(["tobe"]);
+    expect(buildGateObjects(null, gate(), names, { asis: [], tobe: [7] })).toEqual([{ side: "tobe", line_ids: [7], name: "Figure" }]);
   });
 });

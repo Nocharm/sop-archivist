@@ -179,8 +179,10 @@ export interface ParagraphEditResult {
 /** 그 줄에서 오브젝트를 만들면 - 이름 창이 미리 채울 이름과 범위 · 물려받기 줄(서버가 쓰기와 같은 범위 고르기로 센다). 못 만들면 422 object_not_allowed */
 export interface ObjectPreview {
   kind: "table" | "figure";
-  /** 캡션 번호로 지은 이름 - 번호가 없으면 "" */
+  /** 미리 채울 이름 - 접두어는 그 쪽 문서 언어(표 · 그림 · Table · Figure), 번호는 캡션 번호(없으면 접두어만) */
   name: string;
+  /** 이 묶음의 같은 종류 오브젝트 이름 최근 둘(새것부터, 미리 채운 이름 빼고) - 칩을 누르면 이름 칸을 채운다 */
+  recent: string[];
   n_lines: number;
   n_captions: number;
   /** 원래 문단의 번호 - "6.1.1이 보낸 곳을 더는 물려받지 않습니다" */
@@ -191,6 +193,48 @@ export interface ObjectPreview {
 
 export function getObjectPreview(bundleId: number, lineId: number): Promise<ObjectPreview> {
   return apiFetch<ObjectPreview>(`/bundles/${bundleId}/paragraphs/object-preview?line_id=${lineId}`);
+}
+
+// --- 표 · 그림 게이트 (설계 2026-12-10 table-figure-gate) ---
+
+/** 한 쪽의 게이트 - object면 이름 창 값, refused면 사유만(화면은 줄로 보내고 알림 한 줄). 판정은 서버 하나(paragraph_edit.read_object_pick) */
+export interface ObjectGate extends ObjectPreview {
+  state: "object" | "refused";
+  start_line_id: number;
+  /** refused일 때 사유 - rule.object_not_allowed.<사유> 문구 */
+  refusal: string | null;
+}
+
+export interface ObjectGates {
+  asis: ObjectGate | null;
+  tobe: ObjectGate | null;
+}
+
+/** 보낼 때 두 쪽에서 고른 줄이 표 · 그림 게이트인가 - 쓰지 않는다 */
+export function postObjectGate(bundleId: number, body: { asis_line_ids: readonly number[]; tobe_line_ids: readonly number[] }): Promise<ObjectGates> {
+  return apiFetch<ObjectGates>(`/bundles/${bundleId}/object-gate`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 게이트로 올릴 한 쪽 - 고른 줄 그대로(서버가 다시 판정한다) */
+export interface ObjectSendItem {
+  side: Side;
+  line_ids: readonly number[];
+  name: string;
+}
+
+export interface ObjectSendResult {
+  revision: number;
+  /** 만든(되돌리기면 사라진) 오브젝트 - 화면은 이 쪽들의 문단과 매핑을 다시 읽는다 */
+  objects: { side: Side; document_id: number; paragraph_id: number | null }[];
+}
+
+export function postObjectSend(bundleId: number, body: { revision: number; objects: readonly ObjectSendItem[]; ops: readonly unknown[] }): Promise<ObjectSendResult> {
+  return apiFetch<ObjectSendResult>(`/bundles/${bundleId}/object-sends`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 내 마지막 게이트 보내기를 거꾸로 - 매핑과 오브젝트를 함께. 뒤에 다른 쓰기가 있으면 409 undo_conflict(later_edits) */
+export function undoObjectSend(bundleId: number, revision: number): Promise<ObjectSendResult> {
+  return apiFetch<ObjectSendResult>(`/bundles/${bundleId}/object-sends/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
 export function postParagraphEdit(bundleId: number, body: ParagraphEditInput & { base_revision: number }): Promise<ParagraphEditResult> {

@@ -2,7 +2,7 @@
 // 문단 메뉴 한 벌(여기서 새 문단 · 위 문단에 붙이기 · 다음 문단으로 보내기 · 숨기기/보이기 · 나누기 · 붙이기 · 표 읽기)의 항목과 보낼 조작을 정한다.
 // 조작이 되는지는 서버가 보낸 can_* 값만 읽는다(G15 - 화면은 줄을 세어 판정하지 않는다). 두 쪽이 같은 함수를 쓴다(한 문단 모델 §6).
 
-import type { LineTable, ObjectPreview, Paragraph, ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import type { LineTable, ObjectGate, ObjectGates, ObjectPreview, ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { buildSearchHaystack, normalizeSearchText, type SearchItem } from "./tree-search";
 
 // --- 문단 색인 ---
@@ -131,6 +131,75 @@ export function planObjectDialog(kind: "table" | "figure", mode: ObjectDialogMod
     range: { key: `assign.object.range.${kind}`, n: preview.n_captions },
     uninherited: preview.n_uninherited > 0 ? { label: preview.host_label, n: preview.n_uninherited } : null,
   };
+}
+
+// --- 표 · 그림 게이트 (설계 2026-12-10 table-figure-gate) - 판정은 서버(read_object_pick), 여기는 서버 값을 나눠 그릴 것만 ---
+
+/** 그 id의 줄들(어느 문단이든) - 보낼 때 고른 줄의 서버 표시(object)를 읽으려고. 고른 줄이 없으면 훑지 않는다 */
+export function listLinesById(index: ParagraphIndex, ids: readonly number[]): ParagraphLine[] {
+  if (ids.length === 0) return [];
+  const wanted = new Set(ids);
+  return [...index.values()].flatMap((info) => info.lines.filter((line) => wanted.has(line.id)));
+}
+
+/** 보낼 때 게이트를 서버에 물을까 - 고른 줄 가운데 표 줄(table_index - 표 머리 고르기는 칸 줄만 고른다)이나 서버가 오브젝트 시작 표시(line.object)를
+ * 실은 줄(그림)이 있을 때만. 묻기 거름일 뿐 판정(표 전체인가 · 올릴 수 있나)은 서버 - 표 행 일부면 서버가 게이트 아님으로 답하고 지금처럼 줄로 간다 */
+export function shouldAskObjectGate(lines: readonly Pick<ParagraphLine, "object" | "table_index">[]): boolean {
+  return lines.some((line) => line.object != null || line.table_index != null);
+}
+
+/** 서버 게이트 → 할 일: 한쪽이라도 object면 이름 창(refused 쪽은 줄로 함께 간다), refused만이면 줄로 보내고 알림, 아니면 지금 보내기 */
+export type GatePlan =
+  | { kind: "dialog"; asis: ObjectGate | null; tobe: ObjectGate | null; refusals: string[] }
+  | { kind: "refused"; refusals: string[] }
+  | { kind: "none" };
+
+export function planObjectGate(gates: ObjectGates): GatePlan {
+  const pickObject = (gate: ObjectGate | null) => (gate?.state === "object" ? gate : null);
+  const refusals = [gates.asis, gates.tobe].flatMap((gate) => (gate?.state === "refused" && gate.refusal !== null ? [gate.refusal] : []));
+  const asis = pickObject(gates.asis);
+  const tobe = pickObject(gates.tobe);
+  if (asis !== null || tobe !== null) return { kind: "dialog", asis, tobe, refusals };
+  return refusals.length > 0 ? { kind: "refused", refusals } : { kind: "none" };
+}
+
+/** 게이트 창의 이름 칸 - 두 쪽 다 오브젝트면 "같은 이름"(기본 켬, 칸 하나 - 미리 채움은 To-be 쪽), 끄면 쪽마다 제 미리 채움 */
+export interface GateNames {
+  same: boolean;
+  shared: string;
+  asis: string;
+  tobe: string;
+}
+
+export function startGateNames(asis: ObjectGate | null, tobe: ObjectGate | null): GateNames {
+  return { same: asis !== null && tobe !== null, shared: tobe?.name ?? asis?.name ?? "", asis: asis?.name ?? "", tobe: tobe?.name ?? "" };
+}
+
+/** 그릴 이름 칸 - 같은 이름이면 하나("shared"), 아니면 오브젝트인 쪽마다 */
+export function listGateFields(asis: ObjectGate | null, tobe: ObjectGate | null, names: GateNames): ("shared" | Side)[] {
+  if (names.same && asis !== null && tobe !== null) return ["shared"];
+  return [...(asis !== null ? (["asis"] as const) : []), ...(tobe !== null ? (["tobe"] as const) : [])];
+}
+
+/** 칸 아래 최근 이름 칩 - 서버가 쪽마다 보낸 최근 둘(같은 이름 칸은 두 쪽 것을 To-be부터 겹치지 않게 둘) */
+export function listGateRecent(field: "shared" | Side, asis: ObjectGate | null, tobe: ObjectGate | null): string[] {
+  if (field === "asis") return asis?.recent ?? [];
+  if (field === "tobe") return tobe?.recent ?? [];
+  return [...new Set([...(tobe?.recent ?? []), ...(asis?.recent ?? [])])].slice(0, 2);
+}
+
+/** 보낼 오브젝트 - 오브젝트인 쪽마다 고른 줄 그대로와 이름(앞뒤 빈칸 뗌). 빈 이름이 있으면 null(단추가 꺼진다 - 서버도 거른다) */
+export function buildGateObjects(
+  asis: ObjectGate | null, tobe: ObjectGate | null, names: GateNames, picked: { asis: readonly number[]; tobe: readonly number[] },
+): ObjectSendItem[] | null {
+  const items: ObjectSendItem[] = [];
+  for (const [side, gate] of [["asis", asis], ["tobe", tobe]] as const) {
+    if (gate === null) continue;
+    const name = (names.same && asis !== null && tobe !== null ? names.shared : names[side]).trim();
+    if (name === "") return null;
+    items.push({ side, line_ids: picked[side], name });
+  }
+  return items.length > 0 ? items : null;
 }
 
 /** 펼친 문단에 그릴 줄 - 대표 줄은 문단 행이 보이므로 빼고(원칙 1 "한 번만"), 숨은 줄은 숨은 줄 보기일 때만 */
@@ -561,7 +630,7 @@ export function readHiddenRemoved(input: Pick<ParagraphEditInput, "op" | "confir
 // --- 되돌리기 차례 ---
 
 /** 이 화면에서 받아들여진 쓰기 하나 - 매핑 저장이거나 어느 문서의 문단 조작 */
-export type UndoEntry = { kind: "mapping" } | { kind: "paragraph"; documentId: number; side: Side };
+export type UndoEntry = { kind: "mapping" } | { kind: "paragraph"; documentId: number; side: Side } | { kind: "object_send"; sides: readonly Side[] };
 
 /** 기억해 두는 쓰기 수 - 넘으면 오래된 것부터 잊는다(잊은 뒤의 Ctrl+Z는 매핑 되돌리기로 간다) */
 export const MAX_UNDO_ENTRIES = 200;
