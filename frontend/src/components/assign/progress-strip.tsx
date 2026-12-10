@@ -16,8 +16,8 @@ import { HOLD_PEEK_MS, useFilling, type HiddenView } from "@/lib/use-hidden-view
 
 interface ProgressStripProps {
   progress: MappingProgress;
-  /** 바뀐 매핑 행 수와 그 가운데 사유가 없는 수(서버가 보낸 바뀌지 않음 · no_justification을 센 값) */
-  changes: { changed: number; noJustification: number };
+  /** 바뀐 Excel 행(카드) 수와 그 가운데 Change summary · 사유가 없는 수(서버가 보낸 값을 센 것) */
+  changes: { changed: number; noSummary: number; noJustification: number };
   /** 지금 건 상태 거름과, 거름마다 보일 문단 수(lib/assign-model.ts countStateFilters) */
   filter: StateFilter;
   filterCounts: Record<StateFilter, number>;
@@ -46,6 +46,7 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
   const details: [key: string, label: string, n: number][] = [
     ...COUNTS.map((key): [string, string, number] => [key, t(`assign.progress.${key}`), progress[key]]),
     ["changed", t("assign.progress.changed"), changes.changed],
+    ["noSummary", t("assign.progress.noSummary"), changes.noSummary],
     ["noJustification", t("assign.progress.noJustification"), changes.noJustification],
   ];
   const percent = progress.paragraphs === 0 ? 0 : Math.round((progress.assigned / progress.paragraphs) * 100);

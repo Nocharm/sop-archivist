@@ -1,5 +1,5 @@
 """바뀌지 않음 서비스 — 매핑 행마다 견줄 줄을 모아(`CompareInputs.collect_compare_lines`) 판정하고(`unchanged_rules.judge_unchanged`,
-G15), 비교 보기(두 단 · 줄 맞추기)를 낸다. 읽기만 한다 — 판정은 저장하지 않고 읽을 때 계산한다(G9).
+G15), 카드 하나의 비교 보기(build_compare)를 낸다. 읽기만 한다 — 판정은 저장하지 않고 읽을 때 계산한다(G9).
 
 As-is 쪽은 그 매핑의 As-is 대상(문서 · 문단 · 줄) 아래 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외) 가운데
 물려받기(`mapping_rules.resolve_targets`) 결과에 이 매핑의 대상 문단이 든 줄이다 — 갈라진 문단이면 이 대상으로 간 줄만 든다. To-be 쪽은
@@ -7,6 +7,7 @@ As-is 쪽은 그 매핑의 As-is 대상(문서 · 문단 · 줄) 아래 내용 �
 이름째(없으면 MD5로) 견준다(N6-R8, 견줄 글은 `icon_rules.build_compare_text`). 원문 글은 로그에 남기지 않는다.
 """
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Mapping as MappingOf
 from dataclasses import dataclass
@@ -15,17 +16,19 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.change_summary import build_change_paragraphs, shorten_segments
 from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import DocLine, DocParagraph, Document, Mapping
 from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind
+from app.sop.row_groups import RowCard
+from app.sop.sheet_model import ChangeSegment
 from app.sop.unchanged_rules import (
     CompareLine,
     Judgement,
     TobeIndex,
-    align_with_judgement,
     is_changed_without_justification,
     judge_unchanged,
     make_stored_compare_line,
@@ -60,43 +63,29 @@ class UnchangedState:
         )
 
 
-class CompareAsisOut(BaseModel):
-    line_id: int
-    document_id: int  # 줄의 아이콘 그림을 읽을 문서
-    text: str
-    icon_tokens: list[dict[str, object]]  # {at, md5, name} — 판정이 견준 이름과 같다(N6-R8)
+class CompareLineOut(BaseModel):
+    """비교 판의 한 줄 = 맺은 문단 하나 — segments는 글 전부, short는 바뀐 곳 둘레만 남긴 것(같은 줄은 빈 목록)."""
+
+    kind: str  # same | changed | added | removed
+    segments: list[ChangeSegment]
+    short: list[ChangeSegment]
 
 
-class CompareTobeOut(BaseModel):
-    line_id: int
-    paragraph_id: int
-    paragraph_label: str  # 그 문단의 번호 글(doc_paragraphs.label, 번호 없는 문단은 빈 글)
-    document_id: int
-    text: str
-    icon_tokens: list[dict[str, object]]  # {at, md5, name}
-
-
-class ComparePairOut(BaseModel):
-    """맺은 쌍 하나 — 자리는 asis · tobe 목록의 차례(0부터, 짝 없으면 None). basis: same · contained · order · none."""
-
-    asis_index: int | None
-    tobe_index: int | None
-    asis_line_id: int | None
-    tobe_line_id: int | None
-    basis: str
+class CompareCountsOut(BaseModel):
+    changed: int = 0
+    added: int = 0
+    removed: int = 0
+    same: int = 0
 
 
 class CompareOut(BaseModel):
-    """비교 보기(N10-R5) — 그 묶음의 글이라 싣는다. Deleted 행은 견주지 않아 상태가 null이고 목록이 비어 있다."""
+    """비교 보기(N10-R5, 사용자 결정 2026-12-11로 한 줄씩) — 계산은 change_summary.build_change_paragraphs 하나라 [Enter as Change summary]로
+    넣는 글과 같은 줄이다. 그 묶음의 글이라 싣는다. Deleted는 견주지 않아 상태가 null이고 목록이 비어 있다."""
 
     state: str | None
-    machine_state: str | None  # same | changed | empty
     override: str | None
-    matched: int
-    total: int
-    asis: list[CompareAsisOut]
-    tobe: list[CompareTobeOut]
-    pairs: list[ComparePairOut]
+    counts: CompareCountsOut
+    lines: list[CompareLineOut]
 
 
 @dataclass(frozen=True)
@@ -202,6 +191,16 @@ class CompareInputs:
         asis = [ref.line for ref in refs if paragraph_id in self._read_targets(ref)[0]]
         return asis, self.list_target_lines(paragraph_id)
 
+    def collect_card_lines(self, card: RowCard) -> tuple[list[CompareLine], list[CompareLine]]:
+        """카드(Excel 행)의 (As-is 줄, To-be 줄) — 비교 판 · 넣는 글 · 글 해시 · AI 재료가 함께 쓴다. 대상이 글이 아니면(Deleted) 빈 목록."""
+        if card.target.kind not in JUDGED_KINDS or card.target.paragraph_id is None:
+            return [], []
+        asis = [self._asis_by_line[line_id].line for line_id in card.line_ids if line_id in self._asis_by_line]
+        tobe = self.list_target_lines(card.target.paragraph_id)
+        if card.target.kind == TARGET_LINE:
+            tobe = [line for line in tobe if line.id in card.target.line_ids]
+        return asis, tobe
+
     def judge(self, row: MappingRow) -> Judgement:
         asis, tobe = self.collect_compare_lines(row)
         paragraph_id = self.read_target_paragraph(row)
@@ -213,17 +212,6 @@ class CompareInputs:
             index = self._index_cache[key] = TobeIndex(tobe)
         return judge_unchanged(asis, index)
 
-    def find_asis_document(self, line_id: int) -> int:
-        ref = self._asis_by_line.get(line_id)
-        return ref.document_id if ref is not None else 0
-
-    def find_tobe_document(self, paragraph_id: int) -> int:
-        place = self._places.get(paragraph_id)
-        return place.document_id if place is not None else 0
-
-    def format_label(self, paragraph_id: int) -> str:
-        place = self._places.get(paragraph_id)
-        return place.label if place is not None else ""
 
 
 async def _find_source_documents(session: AsyncSession, keys: Collection[SourceKey]) -> set[int]:
@@ -342,47 +330,18 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
     return states
 
 
-async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], row: Mapping) -> CompareOut:
-    """비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍(align_with_judgement — 판정이 같은 글로 맺은 줄은 그 짝으로, 경계 관대 맞추기로 맺은 줄은
-    contained)."""
-    empty = CompareOut(state=None, machine_state=None, override=row.unchanged_override, matched=0, total=0, asis=[], tobe=[], pairs=[])
-    if row.target_kind not in JUDGED_KINDS:
-        return empty
-    inputs = await load_compare_inputs(session, bundle_id, output_lang, rows, [row])
-    if inputs.read_target_paragraph(row) is None:
-        return empty
-    asis, tobe = inputs.collect_compare_lines(row)
-    judgement = judge_unchanged(asis, tobe)
-    pairs = align_with_judgement(asis, tobe, judgement)
-    shown = sorted({pair.tobe_index for pair in pairs if pair.tobe_index is not None})
-    position = {index: at for at, index in enumerate(shown)}
-    out_pairs = []
-    for pair in pairs:
-        basis = pair.basis
-        tobe_line = tobe[pair.tobe_index] if pair.tobe_index is not None else None
-        out_pairs.append(ComparePairOut(
-            asis_index=pair.asis_index, tobe_index=position[pair.tobe_index] if pair.tobe_index is not None else None,
-            asis_line_id=asis[pair.asis_index].id if pair.asis_index is not None else None,
-            tobe_line_id=tobe_line.id if tobe_line is not None else None, basis=basis,
-        ))
+def build_compare(inputs: CompareInputs, card: RowCard, *, state: str | None, override: str | None, output_lang: str) -> CompareOut:
+    """카드 하나의 비교 보기 — 그 Excel 행이 덮는 줄 전부와 보낸 줄을 견준다."""
+    asis, tobe = inputs.collect_card_lines(card)
+    paragraphs = build_change_paragraphs(asis, tobe, output_lang=output_lang) if card.target.kind in JUDGED_KINDS else []
+    counts = Counter(paragraph.kind for paragraph in paragraphs)
     return CompareOut(
-        state=read_effective_state(row, judgement), machine_state=judgement.state, override=row.unchanged_override,
-        matched=judgement.matched, total=judgement.total,
-        asis=[
-            CompareAsisOut(
-                line_id=line.id or 0, document_id=inputs.find_asis_document(line.id or 0), text=line.text,
-                icon_tokens=[dict(token) for token in line.icon_tokens],
+        state=state, override=override, counts=CompareCountsOut(**counts),
+        lines=[
+            CompareLineOut(
+                kind=paragraph.kind, segments=list(paragraph.segments),
+                short=[] if paragraph.kind == "same" else shorten_segments(paragraph.segments),
             )
-            for line in asis
+            for paragraph in paragraphs
         ],
-        tobe=[
-            CompareTobeOut(
-                line_id=tobe[index].id or 0, paragraph_id=tobe[index].paragraph_id or 0,
-                paragraph_label=inputs.format_label(tobe[index].paragraph_id or 0),
-                document_id=inputs.find_tobe_document(tobe[index].paragraph_id or 0), text=tobe[index].text,
-                icon_tokens=[dict(token) for token in tobe[index].icon_tokens],
-            )
-            for index in shown
-        ],
-        pairs=out_pairs,
     )

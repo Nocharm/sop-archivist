@@ -1,5 +1,5 @@
-"""바뀌지 않음 API — 매핑 읽기의 상태(N10-R4), 비교 보기(N10-R5), 뒤집기, 기계가 계산한 Change summary와 사유 없음(사용자 결정 2026-12-06),
-Excel(R8) — 수용 기준 AC1 · AC2 · AC4 · AC5.
+"""바뀌지 않음 API — 매핑 읽기의 상태(N10-R4), 비교 보기(N10-R5, 한 줄씩), 뒤집기, 사람이 넣은 Change summary와 사유 없음(사용자 결정
+2026-12-11 — 기계가 Excel 칸을 채우지 않는다), Excel(R8) — 수용 기준 AC1 · AC2 · AC4 · AC5.
 
 합성 As-is(S_AC1)의 문단 7.4.1은 줄 둘이고 7.4.1.1은 줄 하나다. To-be WI 둘을 코드로 짓는다 — WI-QA-0201의 단계 1.1(제목 줄 + 첫 줄)과 글자 문단
 A · B · C는 그 줄들을 같은 글로 담고, WI-QA-0202의 A는 낱말 하나가 다르다. 대상 문단은 제 보이는 줄만 견준다(아래 문단은 읽지 않는다).
@@ -108,6 +108,12 @@ class Desk:
         assert response.status_code == 200, response.text
         return response.json()
 
+    def post_ops(self, *ops: dict):  # noqa: ANN201 -- httpx 응답(거절을 보려는 저장)
+        return self.client.post(
+            f"/api/bundles/{self.bundle_id}/mappings/save", headers=OWNER,
+            json={"revision": get_bundle(self.client, self.bundle_id)["revision"], "ops": list(ops)},
+        )
+
     def send(self, source: dict, paragraph_id: int) -> dict:
         out = self.save({"op": "set", "sources": [source], "targets": [{"kind": "paragraph", "id": paragraph_id}]})
         return out["rows_changed"][0]
@@ -174,12 +180,10 @@ def test_ac2_one_changed_word_is_changed_and_compare_pairs_it_in_order(desk: Des
 
     assert row["unchanged"] == {"state": "changed", "matched": 0, "total": 1, "override": None, "no_justification": True}
     compare = desk.compare(row["id"]).json()
-    assert (compare["state"], compare["machine_state"], compare["override"]) == ("changed", "changed", None)
-    assert [line["text"] for line in compare["asis"]] == [SECOND]
-    assert [(compare["asis"][pair["asis_index"]]["text"], compare["tobe"][pair["tobe_index"]]["text"], pair["basis"]) for pair in compare["pairs"]] == [
-        (SECOND, CHANGED_SECOND, "order"),
-    ]
-    assert {line["paragraph_label"] for line in compare["tobe"]} == {"A"}
+    assert (compare["state"], compare["override"], compare["counts"]) == ("changed", None, {"changed": 1, "added": 0, "removed": 0, "same": 0})
+    [only] = compare["lines"]
+    assert only["kind"] == "changed" and "".join(piece["text"] for piece in only["segments"]).count("남긴다") == 1
+    assert {"kind": "del", "text": "적는다"} in only["segments"] and {"kind": "add", "text": "남긴다"} in only["segments"]
 
 
 def test_a_paragraph_target_compares_its_own_visible_lines_with_the_title_line(desk: Desk) -> None:
@@ -188,14 +192,12 @@ def test_a_paragraph_target_compares_its_own_visible_lines_with_the_title_line(d
 
     assert (row["unchanged"]["state"], row["unchanged"]["matched"], row["unchanged"]["total"]) == ("changed", 1, 2)
     compare = desk.compare(row["id"]).json()
-    pairs = [
-        (compare["asis"][pair["asis_index"]]["text"] if pair["asis_index"] is not None else None,
-         compare["tobe"][pair["tobe_index"]]["text"] if pair["tobe_index"] is not None else None, pair["basis"])
-        for pair in compare["pairs"]
+    # 비교 보기는 그 행이 덮는 줄을 한 줄씩 — 첫 줄은 같음, 1.1에 없는 둘째 줄은 빠짐. 맺은 줄 앞의 제목 줄은 더함으로 싣지 않는다(그 행의 글이 아니다)
+    assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [
+        ("same", FIRST), ("removed", SECOND),
     ]
-    assert (f"7.4.1 {FIRST}", FIRST, "same") in pairs
-    assert any(tobe == "1.1. 합성 노즐 점검" and asis is None and basis == "none" for asis, tobe, basis in pairs)  # 제목 줄도 이 문단의 줄이다
-    assert {line["paragraph_label"] for line in compare["tobe"]} == {"1.1"}  # 아래 글자 문단의 줄은 싣지 않는다
+    assert compare["counts"] == {"changed": 0, "added": 0, "removed": 1, "same": 1}
+    assert compare["lines"][0]["short"] == [] and compare["lines"][1]["short"] == [{"kind": "del", "text": SECOND}]  # 같은 줄은 줄인 조각이 없다
 
 
 def test_a_target_paragraph_never_reads_the_paragraphs_below_it(desk: Desk) -> None:
@@ -211,8 +213,9 @@ def test_a_letter_paragraph_target_compares_only_its_own_line(desk: Desk) -> Non
 
     assert row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     compare = desk.compare(row["id"]).json()
-    assert {line["paragraph_label"] for line in compare["tobe"]} == {"A"}
-    assert FIRST not in {line["text"] for line in compare["tobe"]} and EXTRA_LINE not in {line["text"] for line in compare["tobe"]}
+    # 글자 문단 A의 줄만 견준다 — 같은 한 줄, 첫 줄(FIRST) · 덧줄(EXTRA_LINE)은 이 행의 글이 아니다
+    assert compare["counts"] == {"changed": 0, "added": 0, "removed": 0, "same": 1}
+    assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [("same", SECOND)]
 
 
 def test_two_paragraphs_of_one_chapter_are_two_excel_rows(desk: Desk) -> None:
@@ -234,33 +237,49 @@ def test_the_human_flips_the_judgement_and_back(desk: Desk) -> None:
     assert back["unchanged"] == {"state": "changed", "matched": 1, "total": 2, "override": None, "no_justification": True}
 
 
-def test_ac4_an_old_screen_summary_is_ignored_and_a_same_row_stays_blank(desk: Desk) -> None:
-    # 사용자 결정 2026-12-06: Change summary는 기계가 계산한다 — 옛 화면이 보낸 사람 요약은 받아도 쓰지 않는다(422가 아니라 바뀐 것 없음)
+def test_ac4_edit_refuses_a_summary_and_a_same_row_stays_blank(desk: Desk) -> None:
+    # 사용자 결정 2026-12-11: op edit는 Change summary를 받지 않고(422), 글은 edit_row로만 — 같음인 행에는 넣을 수도 없다(422 change_summary_same)
     row = desk.send(desk.line("7.4.1", 0), desk.same_paragraphs["Chapter 1/1.1"])
     assert desk.summary_of("7.4.1") == ""  # 같은 글 행의 Change summary는 빈칸
 
-    out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약을 고쳤다."})
+    refused = desk.post_ops({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약을 고쳤다."})
+    same = desk.post_ops({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "합성 요약을 고쳤다."}})
 
-    assert (out["changed"], out["rows_changed"]) == (False, [])
+    assert refused.status_code == 422
+    assert (same.status_code, same.json()["detail"]["code"]) == (422, "change_summary_same")
     assert "change_summary" not in desk.rows()[row["id"]] and desk.rows()[row["id"]]["unchanged"]["state"] == "same"
     assert desk.summary_of("7.4.1") == ""
 
 
-def test_a_changed_row_shows_the_computed_change_and_asks_for_a_justification(desk: Desk) -> None:
+def test_a_changed_row_leaves_the_summary_blank_until_a_person_enters_it(desk: Desk) -> None:
     row = desk.send(desk.line("7.4.1", 1), desk.changed_paragraphs["Chapter 1/1.1/A"])
     found = desk.first_row("7.4.1")
-    segments = found["segments"]["7"]
-    assert found["cells"][7] == "".join(piece["text"] for piece in segments)  # 칸 글 = 조각 글을 이은 것
-    assert {"kind": "del", "text": "적는다"} in segments and {"kind": "add", "text": "남긴다"} in segments
+    assert found["cells"][7] == "" and "segments" not in found  # 기계가 채우지 않는다 — 바뀐 행이라도 넣기 전에는 빈칸
     assert found["cells"][8] == ""  # 묶음 사유("합성 사유.")는 행에 넣지 않는다 — Info에만
-    item = desk.unresolved()["changedNoJustification"]
+    unresolved = desk.unresolved()
+    item = unresolved["changedNoJustification"]
     assert (item["count"], item["href"]) == (1, f"/bundles/{desk.bundle_id}/assign?paragraph={desk.paragraphs['7.4.1']['id']}")
+    assert unresolved["changedNoSummary"]["count"] == 1  # 넣은 Change summary가 없는 바뀐 행도 남은 일이다
 
     edited = desk.save({"op": "edit", "mapping_id": row["id"], "justification_extra": "합성 표현을 다듬었다."})["rows_changed"][0]
 
     assert (edited["unchanged"]["state"], edited["unchanged"]["no_justification"]) == ("changed", False)
     assert desk.first_row("7.4.1")["cells"][8] == "합성 표현을 다듬었다."
     assert desk.unresolved()["changedNoJustification"]["count"] == 0
+    assert desk.unresolved()["changedNoSummary"]["count"] == 1  # 사유를 적어도 Change summary는 따로다
+
+    desk.save({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "compare"}})  # 비교에서 넣는다 — 서식 조각이 딸린다
+
+    found = desk.first_row("7.4.1")
+    segments = found["segments"]["7"]
+    assert found["cells"][7] == "".join(piece["text"] for piece in segments)  # 칸 글 = 조각 글을 이은 것
+    assert {"kind": "del", "text": "적는다"} in segments and {"kind": "add", "text": "남긴다"} in segments
+    assert desk.unresolved()["changedNoSummary"]["count"] == 0
+
+    desk.save({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "합성 표현만 바꿨다."}})
+
+    found = desk.first_row("7.4.1")
+    assert found["cells"][7] == "합성 표현만 바꿨다." and "segments" not in found  # 직접 쓴 글은 평문
 
 
 def test_ac5_a_split_paragraph_compares_only_the_lines_that_went_there(desk: Desk) -> None:
@@ -274,7 +293,9 @@ def test_ac5_a_split_paragraph_compares_only_the_lines_that_went_there(desk: Des
     assert out["unchanged"][str(row["id"])] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     line_row = out["rows_changed"][0]
     assert line_row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
-    assert [line["line_id"] for line in desk.compare(row["id"]).json()["asis"]] == [desk.asis_lines["7.4.1"][0]["id"]]
+    # 문단 행의 비교 보기는 그 행이 덮는 줄(첫 줄)만 — 둘째 줄은 제 행으로 갔다
+    compare = desk.compare(row["id"]).json()
+    assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [("same", FIRST)]
 
 
 def test_deleted_and_na_rows_are_not_judged(desk: Desk) -> None:
@@ -283,7 +304,7 @@ def test_deleted_and_na_rows_are_not_judged(desk: Desk) -> None:
 
     assert row["unchanged"] is None and out["unchanged"][str(row["id"])] is None
     compare = desk.compare(row["id"]).json()
-    assert (compare["state"], compare["asis"], compare["pairs"]) == (None, [], [])
+    assert (compare["state"], compare["lines"], compare["counts"]) == (None, [], {"changed": 0, "added": 0, "removed": 0, "same": 0})
 
 
 def test_compare_is_for_members_and_known_rows_only(desk: Desk) -> None:
@@ -305,14 +326,26 @@ def test_a_document_row_counts_in_excel_but_the_go_link_skips_it(desk: Desk) -> 
     assert desk.unresolved()["changedNoJustification"]["href"] == f"/bundles/{desk.bundle_id}/assign?paragraph={desk.paragraphs['7.4.1']['id']}"
 
 
-def test_a_summary_with_no_override_no_longer_reads_changed(desk: Desk) -> None:
-    # 사용자 결정 2026-12-06: 사람 요약 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜) — 같은 글 행은 같음, Excel 칸은 빈칸
+def test_an_entered_summary_does_not_change_the_effective_state(desk: Desk) -> None:
+    # 사람이 넣은 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜) — 같은 글 행은 같음, 글을 넣을 수 없고 Excel 칸은 빈칸
     row = desk.send(desk.line("7.4.1", 0), desk.same_paragraphs["Chapter 1/1.1"])
 
-    out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약.", "unchanged_override": None})
+    out = desk.post_ops(
+        {"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "합성 요약."}, "unchanged_override": None},
+    )
 
-    assert out["unchanged"][str(row["id"])]["state"] == "same" and desk.rows()[row["id"]]["unchanged_override"] is None
+    assert (out.status_code, out.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert desk.rows()[row["id"]]["unchanged"]["state"] == "same" and desk.rows()[row["id"]]["unchanged_override"] is None
     assert desk.summary_of("7.4.1") == ""
+
+
+def test_the_compare_view_refuses_a_document_row(desk: Desk) -> None:
+    # 문서째 매핑은 Excel 행 하나로 고칠 카드가 없다 — 비교 보기도 edit_row도 422 row_not_editable
+    row = desk.send({"kind": "document", "id": desk.asis_document}, desk.changed_paragraphs["Chapter 2"])
+
+    response = desk.compare(row["id"])
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "row_not_editable")
 
 
 def test_unchanged_line_target_compares_lines(desk: Desk) -> None:
@@ -325,10 +358,11 @@ def test_unchanged_line_target_compares_lines(desk: Desk) -> None:
     assert same["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     assert (other["unchanged"]["state"], other["unchanged"]["matched"]) == ("changed", 0)
     compare = desk.compare(same["id"]).json()
-    assert [line["text"] for line in compare["tobe"]] == [FIRST]  # 제목 줄 · 아래 글자 문단은 싣지 않는다
-    assert [line["line_id"] for line in compare["tobe"]] == [first_line]
-    # Excel — 두 As-is 줄이 같은 To-be 줄로 갔으니 한 구간 · 한 행이고, 덮는 행 하나가 바뀜이라 행도 바뀜(조각이 나온다). 번호 없는 줄은
+    # 두 As-is 줄이 같은 To-be 줄로 갔으니 한 Excel 행 — 비교는 그 행의 줄 둘을 고른 To-be 줄(FIRST)과 견준다(제목 줄 · 아래 글자 문단은 싣지 않는다)
+    assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]][0] == ("same", FIRST)
+    assert compare["state"] == "changed" and compare["counts"]["same"] == 1 and compare["counts"]["added"] == 0
+    # Excel — 두 As-is 줄이 같은 To-be 줄로 갔으니 한 구간 · 한 행이고, 덮는 행 하나가 바뀜이라 행도 바뀜(넣은 글이 없으니 칸은 빈칸). 번호 없는 줄은
     # 표지가 없어 Step No.는 문단의 것
     rows = desk.restructuring_rows("7.4.1")
     assert [(row["cells"][4], row["cells"][6]) for row in rows] == [("WI-QA-0201", "Chapter 1, 1.1")]
-    assert rows[0]["cells"][7] != ""
+    assert rows[0]["cells"][7] == ""

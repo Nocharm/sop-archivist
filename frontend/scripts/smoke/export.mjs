@@ -68,11 +68,13 @@ export async function run() {
       const id = noJustification.paragraphs[0].paragraph_id;
       check("a No justification group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noJustification"));
     }
-    // 바뀐 행인데 사유가 빈 것은 "사유 없음"(사용자 결정 2026-12-06 - 전 "요약 없음") - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
-    const noJustificationItem = preview.unresolved.find((item) => item.key === "changedNoJustification");
-    const itemLine = noJustificationItem !== undefined && noJustificationItem.count > 0 ? '[data-testid="export-remaining-kind-changedNoJustification"]' : '[data-testid="export-unresolved-done"]';
-    const itemText = noJustificationItem === undefined ? "" : await page.locator(itemLine).innerText();
-    check("the remaining list names changed rows without a justification, not a summary", itemText.includes("Changed rows with no justification") && !/summary/i.test(itemText), itemText);
+    // 바뀐 행인데 빈 글은 칸마다 따로 센다(Change summary · 사유, 사용자 결정 2026-12-11) - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
+    for (const [key, label] of [["changedNoJustification", "Changed rows with no justification"], ["changedNoSummary", "Changed rows with no Change summary"]]) {
+      const item = preview.unresolved.find((entry) => entry.key === key);
+      const line = item !== undefined && item.count > 0 ? `[data-testid="export-remaining-kind-${key}"]` : '[data-testid="export-unresolved-done"]';
+      const text = item === undefined ? "" : await page.locator(line).innerText();
+      check(`the remaining list names: ${label}`, text.includes(label), text);
+    }
     const strip = await page.locator(".exp-sheet-strip").boundingBox();
     const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
     const download = await page.locator('[data-testid="export-download"]').boundingBox();
@@ -84,6 +86,13 @@ export async function run() {
   });
 
   await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {
+    // Excel에는 사람이 넣은 글만 나간다(사용자 결정 2026-12-11) - 바뀐 행 하나에 비교 글을 넣고 본다
+    const mappings = await json(await callApi(page, "GET", `/bundles/${enBundleId}/mappings`));
+    const changed = mappings.paragraphs.flatMap((state) => state.cards).find((card) => card.state === "changed" && card.editable);
+    const entered = await callApi(page, "POST", `/bundles/${enBundleId}/mappings/save`, {
+      data: { revision: mappings.revision, ops: [{ op: "edit_row", mapping_id: changed?.id ?? 0, change_summary: { source: "compare" } }] },
+    });
+    check("a comparison is entered on a changed row", entered.status() === 200, String(entered.status()));
     await openExport(page);
     check("Restructuring is the first tab", (await page.locator('[data-testid="export-tab-restructuring"]').getAttribute("aria-selected")) === "true");
     check("the nine headers of the first sheet", JSON.stringify(await readHeaders(page, "restructuring")) === JSON.stringify(R_HEADERS), JSON.stringify(await readHeaders(page, "restructuring")));

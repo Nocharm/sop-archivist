@@ -61,7 +61,7 @@ export function useRecommendations(
   revision: number,
   { focusParagraphId, isSent }: RecommendOptions,
 ): RecommendationsState {
-  const signature = useAiBundleSignature(bundleId);
+  const signature = useAiBundleSignature(bundleId, "section_rank");
   // 고른 문단을 서버에 이미 알렸나 - 덩이를 물을 때 실은 문단, 따로 물은 문단
   const toldFocus = useRef<number | null>(null);
   const [aiRound, setAiRound] = useState<AiRound>({ signature, round: 0 });

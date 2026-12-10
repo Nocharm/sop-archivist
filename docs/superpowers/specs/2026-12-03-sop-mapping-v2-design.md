@@ -187,6 +187,13 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 - 추천 카드 누름 · 1/2/3은 그 To-be 섹션을 펼쳐 보이고 To-be 포커스를 옮긴다(Batch와 같은 `revealInTobe` 하나).
 - **Batch**(오른쪽 칸 탭): 아직 안 보낸 묶음 중 내용이 To-be 섹션 하나와 글자까지 같은 것(섹션 단위)을 모아 훑고 한 번에 보낸다. 판정은 서버 `exact_match.py` 하나, 보내기는 한 요청 = revision 하나 = Ctrl+Z 한 번. 줄을 누르면 As-is 묶음과 그 To-be 섹션을 함께 펼치고, 지우기는 "Unassign" · Deleted는 "Mark Deleted"로 쓴다.
 
+**두 칸을 사람이 정한 글로(사용자 결정 2026-12-10 ~ 11)** — 설계 [`2026-12-10-ai-two-columns-design.md`](2026-12-10-ai-two-columns-design.md). 아래 2026-12-06 절에서 "Change summary = 기계가 읽을 때 계산"을 대신한다(비교 계산과 줄여 싣기는 Compare와 **Enter as Change summary**로 남는다).
+
+- Change summary · Justification 모두 **Excel 행마다 하나**이고, Excel에는 **사람이 넣은 글만** 나간다. 기계 비교 · AI 글은 사람이 누를 때만 들어가는 제안이다. 빈칸은 남은 일로 세되 받기를 막지 않는다.
+- 넣는 길은 넷: Compare에서 · Pick list에서 · AI 제안에서 · 직접 쓰기. 글은 카드에 보이기만 하고, 고르기 · 비교는 **누른 단추 옆 플라이아웃**, 고치기는 **창**에서 한다. 단추마다 아이콘과 글쇠를 적는다.
+- Pick list는 **관리자가 관리한다**(`reference.manage`). 사람이 쓴 새 글은 후보로 모였다가 관리자가 올려야 모두의 목록에 든다.
+- AI는 사람이 청할 때만 부른다 — 세 스타일(brief · itemized · standard) × en · ko를 한 번에, 원문에 없는 숫자는 짚어 준다. 한꺼번에 만들기와 저절로 채우기는 하지 않는다.
+
 **Justification · Change summary 나누기(사용자 결정 2026-12-06)** — U4 · U7 · D11 · D12의 "결정 바뀜"과 같은 결정의 세부.
 
 - 두 칸의 뜻: Change summary = 기계(읽을 때 계산, 저장하지 않음 — G9). Justification = 사람(저장, 행마다 사유 하나, 묶음 매핑 행에 쓰면 그 묶음의 줄이 물려받고 줄만 따로 보낸 행은 따로 쓴다). 묶음 사유(`bundles.default_justification`)는 묶음 정보 · Info 시트에만 둔다.

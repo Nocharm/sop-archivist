@@ -1,18 +1,20 @@
 """매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 묶음의 Justification 고유값 · 일괄 바꾸기,
-쓴 사유의 목록(고르는 목록 · 관리).
+두 칸의 Pick list(고르는 목록 · 관리).
 
 매핑은 구성원(owner · editor)만 읽고 쓴다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
-사유 목록은 전사 공용이라 로그인한 활성 계정이면 읽고, 고치고 끄는 것은 `reference.manage`다.
+Pick list는 전사 공용이라 로그인한 활성 계정이면 읽고, 고치고 끄는 것은 `reference.manage`다.
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
 from app.auth import get_current_user
 from app.db import get_session
+from app.sop.change_summary_ai import SummaryStateOut, load_summary_state, request_summary
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.exact_match import ExactMatchesOut, ExactSendIn, ExactSendOut, load_exact_matches, send_exact_matches
 from app.sop.mappings import (
@@ -23,27 +25,31 @@ from app.sop.mappings import (
     MappingsOut,
     MappingUndoIn,
     MappingWriteOut,
-    PhraseAdminListOut,
-    PhraseAdminOut,
-    PhraseListOut,
-    PhraseUpdateIn,
-    list_admin_phrases,
     list_justifications,
-    list_phrases,
     load_bundle_mappings,
     load_mapping_compare,
     replace_justification,
     save_mappings,
     undo_mappings,
-    update_phrase,
 )
 from app.sop.membership import BundleContext, ensure_active_account, require_bundle_role
+from app.sop.pick_lists import (
+    PickAdminListOut,
+    PickAdminOut,
+    PickCreateIn,
+    PickListsOut,
+    PickUpdateIn,
+    create_pick,
+    list_admin_picks,
+    load_pick_lists,
+    update_pick,
+)
 
 router = APIRouter(prefix="/api", tags=["mappings"])
 
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 _require_reference_manage = require_permission("reference.manage")
-PhraseIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
+PickIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 MappingIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
@@ -60,8 +66,37 @@ async def get_mapping_compare(
     ctx: BundleContext = Depends(_require_member),
     session: AsyncSession = Depends(get_session),
 ) -> CompareOut:
-    """매핑 행 하나의 비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍, 바뀌지 않음 상태."""
+    """그 매핑 행이 든 Excel 행의 비교 보기(N10-R5) — 맺은 문단마다 한 줄과 갈래별 수."""
     return await load_mapping_compare(session, ctx.bundle, mapping_id)
+
+
+class SummaryRequestIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    force: bool = False  # 다시 만들기 — 같은 글이어도 새로 묻는다
+
+
+@router.get("/bundles/{bundle_id}/mappings/{mapping_id}/change-summary", response_model=SummaryStateOut)
+async def get_change_summary_state(
+    mapping_id: MappingIdPath,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> SummaryStateOut:
+    """그 Excel 행의 AI 제안 상태 — 읽기만 한다(AI를 부르지 않는다)."""
+    return await load_summary_state(session, ctx.bundle, mapping_id)
+
+
+@router.post("/bundles/{bundle_id}/mappings/{mapping_id}/change-summary/suggest", response_model=SummaryStateOut)
+async def post_change_summary_suggest(
+    mapping_id: MappingIdPath,
+    body: SummaryRequestIn,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> SummaryStateOut:
+    """AI 제안을 만들어 달라고 한다 — 작업 행만 쌓는다. revision은 오르지 않는다(묶음 자료가 바뀌지 않는다)."""
+    out = await request_summary(session, ctx.bundle, mapping_id, force=body.force, actor=ctx.login_id)
+    await session.commit()
+    return out
 
 
 @router.post("/bundles/{bundle_id}/mappings/save", response_model=MappingWriteOut)
@@ -126,28 +161,40 @@ async def post_bundle_justifications_replace(
     return out
 
 
-@router.get("/justification-phrases", response_model=PhraseListOut)
-async def get_justification_phrases(
+@router.get("/pick-lists", response_model=PickListsOut)
+async def get_pick_lists(
     login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
-) -> PhraseListOut:
+) -> PickListsOut:
+    """두 칸의 고르는 목록 — 관리자가 넣은 켜진 문구."""
     await ensure_active_account(session, login_id)
-    return await list_phrases(session)
+    return await load_pick_lists(session)
 
 
-@router.get("/admin/justification-phrases", response_model=PhraseAdminListOut)
-async def get_admin_justification_phrases(
+@router.get("/admin/pick-lists", response_model=PickAdminListOut)
+async def get_admin_pick_lists(
     _: str = Depends(_require_reference_manage), session: AsyncSession = Depends(get_session)
-) -> PhraseAdminListOut:
-    return await list_admin_phrases(session)
+) -> PickAdminListOut:
+    return await list_admin_picks(session)
 
 
-@router.patch("/admin/justification-phrases/{phrase_id}", response_model=PhraseAdminOut)
-async def patch_admin_justification_phrase(
-    phrase_id: PhraseIdPath,
-    body: PhraseUpdateIn,
+@router.post("/admin/pick-lists", response_model=PickAdminOut, status_code=201)
+async def post_admin_pick(
+    body: PickCreateIn,
+    login_id: str = Depends(_require_reference_manage),
+    session: AsyncSession = Depends(get_session),
+) -> PickAdminOut:
+    out = await create_pick(session, body, actor=login_id)
+    await session.commit()
+    return out
+
+
+@router.patch("/admin/pick-lists/{pick_id}", response_model=PickAdminOut)
+async def patch_admin_pick(
+    pick_id: PickIdPath,
+    body: PickUpdateIn,
     _: str = Depends(_require_reference_manage),
     session: AsyncSession = Depends(get_session),
-) -> PhraseAdminOut:
-    out = await update_phrase(session, phrase_id, body)
+) -> PickAdminOut:
+    out = await update_pick(session, pick_id, body)
     await session.commit()
     return out

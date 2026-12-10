@@ -28,7 +28,7 @@ from app.routers import me as me_router
 from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
 from app.settings import settings
-from app.sop.ai.runner import is_section_rank_on, requeue_running_jobs, run_ai_worker
+from app.sop.ai.runner import requeue_running_jobs, run_ai_worker
 from app.timing_log import configure_timing_log
 
 logger = logging.getLogger(__name__)
@@ -53,8 +53,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     hr_task: asyncio.Task[None] | None = None
     if settings.hr_enabled and settings.hr_sync_interval_hours > 0:
         hr_task = asyncio.create_task(run_hr_sync_loop())
-    # AI 작업 실행기 — AI와 섹션 순위(AI_SECTION_RANK_ENABLED)가 함께 켜져 있을 때만(N12-R9). 꺼져 있으면 작업도 쌓이지 않는다
-    ai_task = asyncio.create_task(run_ai_worker()) if is_section_rank_on() else None
+    # AI 작업 실행기 — AI가 켜져 있을 때만. 섹션 순위(AI_SECTION_RANK_ENABLED)가 꺼져 있어도 Change summary 요청을 돌린다
+    ai_task = asyncio.create_task(run_ai_worker()) if settings.ai_enabled else None
     yield
     for task in (hr_task, ai_task):
         if task is not None:

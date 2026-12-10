@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -58,6 +58,14 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   // F2 = 고른 문단의 이름 넣기(줄 단위 매핑 설계 L-name) - 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 파일 이름 바꾸기와 같은 글쇠
   { id: "name", key: "f2", shift: false, labelKey: "assign.key.name" },
   { id: "clear", key: "u", shift: false, labelKey: "assign.key.clear" },
+  // 보낸 곳 카드의 글쇠(사용자 결정 2026-12-11) - 마지막으로 만진 카드, 없으면 맨 위 카드. C = Compare, I · Shift+I = Change summary · Justification의 Pick list,
+  // E · Shift+E = 그 칸에서 글 고치기 창, Shift+C = Change summary 목록을 열며 AI에 청하기. 다시 누르면 닫는다
+  { id: "compare", key: "c", shift: false, labelKey: "assign.key.compare" },
+  { id: "ai_summary", key: "c", shift: true, labelKey: "assign.key.aiSummary" },
+  { id: "pick_summary", key: "i", shift: false, labelKey: "assign.key.pickText" },
+  { id: "pick_justification", key: "i", shift: true, labelKey: "assign.key.pickText" },
+  { id: "edit_summary", key: "e", shift: false, labelKey: "assign.key.editText" },
+  { id: "edit_justification", key: "e", shift: true, labelKey: "assign.key.editText" },
   // ? (Shift+/) - 도움말, 찾는 글이 있으면 찾을 곳 돌리기(사용자 요청 2026-12-08)
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
 ];
@@ -72,6 +80,8 @@ export interface HelpOnlyKey {
 export const HELP_ONLY: readonly HelpOnlyKey[] = [
   { id: "range_click", press: "Shift + {click}", labelKey: "assign.key.rangeClick" },
   { id: "add_click", press: "Ctrl + {click}", labelKey: "assign.key.addClick" },
+  // 플라이아웃이 열린 동안만 - 추천 1 · 2 · 3보다 먼저 듣는다(lib/use-flyout.ts)
+  { id: "fly_item", press: "1 – 9", labelKey: "assign.key.flyItem" },
   { id: "row_double", press: "{doubleClick}", labelKey: "assign.key.rowDouble" },
 ];
 
@@ -147,6 +157,11 @@ export function formatKeyPress({ key, shift }: Pick<AssignKey, "key" | "shift">)
 export function formatAssignKey(id: AssignKeyId): string {
   const entry = ASSIGN_KEYS.find((item) => item.id === id);
   return entry === undefined ? "" : formatKeyPress(entry);
+}
+
+/** 카드의 작은 단추에 적는 짧은 꼴 - "Shift+I" 대신 "⇧I"(좁은 카드에서 단추 둘이 한 줄에 든다) */
+export function formatShortKey(id: AssignKeyId): string {
+  return formatAssignKey(id).replace("Shift+", "⇧");
 }
 
 export interface KeyHelpRow {

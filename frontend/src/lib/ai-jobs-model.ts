@@ -1,7 +1,7 @@
 // 상단 바 AI 작업 표시의 규칙 - 묻는 간격 · 요청 상태 · 표시 하나로 접기 · 묶음별 묶기 · 한 묶음의 작업 지문. 화면 없이 시험한다.
 // 옛 v1 ai-jobs-model(git show v1-final:frontend/src/lib/ai-jobs-model.ts)을 v2 응답(번호 묶음 작업)에 맞춰 줄였다.
 
-import type { AiJobCounts, RecentAiJobs, RecentAiRequest } from "./api-ai";
+import type { AiJobCounts, AiJobKind, RecentAiJobs, RecentAiRequest } from "./api-ai";
 
 /** 무엇인가 대기 · 실행 중일 때 다시 묻는 간격(ms) - 짧으면 서버에 자주 묻고, 길면 끝난 작업이 늦게 보인다 */
 export const AI_ACTIVE_POLL_MS = 3000;
@@ -92,14 +92,19 @@ export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): Bun
   return [...groups.values()];
 }
 
-/** 한 묶음의 작업 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다 */
-export function getBundleSignature(data: RecentAiJobs | null, bundleId: number): string {
+/** 한 묶음에서 그 갈래 작업의 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다. Change summary는 줄 선 자리(ahead)도 싣는다 -
+ * 앞사람의 작업이 끝나면 "앞에 n개"가 줄어든다. 마지막에 끝난 때도 싣는다 - 최근 목록은 50개까지라, 다 찬 뒤에는 하나가 쌓이고 끝나도 수가 처음과 같다 */
+export function getBundleSignature(data: RecentAiJobs | null, bundleId: number, kind: AiJobKind): string {
   const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
+  const ahead: number[] = [];
+  let lastFinished = "";
   for (const request of data?.requests ?? []) {
-    if (request.bundle_id !== bundleId) continue;
+    if (request.bundle_id !== bundleId || request.kind !== kind) continue;
+    if (kind === "change_summary" && request.ahead !== null) ahead.push(request.ahead);
+    if (kind === "change_summary" && request.finished_at !== null && request.finished_at > lastFinished) lastFinished = request.finished_at;
     for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
   }
-  return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
+  return [`${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`, ...ahead, ...(lastFinished === "" ? [] : [lastFinished])].join("|");
 }
 
 /** 목록 한 줄이 여는 곳 - 그 묶음의 배정 화면 */

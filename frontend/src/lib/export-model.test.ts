@@ -40,7 +40,7 @@ describe("buildRemainingModel", () => {
 
     expect(rows.map((entry) => entry.paragraph.paragraph_id)).toEqual([1, 2, 3, 4]);
     expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noJustification"], [], ["noJustification"]]);
-    // 사유만 비면 Write justification, 아니면 Assign
+    // 사유만 비면 Write the texts, 아니면 Assign
     expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "justification"]);
     expect(moreKeys).toEqual([]);
   });

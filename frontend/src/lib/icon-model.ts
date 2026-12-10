@@ -38,29 +38,3 @@ export function isMetafile(view: DataView): boolean {
   if (view.byteLength >= 22 && view.getUint32(0, true) === 0x9ac6cdd7) return true;
   return view.byteLength >= 18 && [1, 2].includes(view.getUint16(0, true)) && view.getUint16(2, true) === 9;
 }
-
-export type IconDiffPart = { kind: "text"; text: string; changed: boolean } | { kind: "icon"; token: IconToken };
-
-/** 단어 차이 조각(이어 붙이면 줄 글)에 아이콘 자리를 끼운다 - 비교 보기가 판정이 견준 이름과 같은 칩을 그 자리에 그린다 */
-export function placeIconsInParts(parts: readonly { text: string; changed: boolean }[], tokens: readonly IconToken[]): IconDiffPart[] {
-  const total = parts.reduce((sum, part) => sum + part.text.length, 0);
-  const queue = tokens.map((token, index) => ({ token, index, at: Math.min(Math.max(token.at, 0), total) })).sort((a, b) => a.at - b.at || a.index - b.index);
-  const out: IconDiffPart[] = [];
-  let offset = 0;
-  let next = 0;
-  for (const part of parts) {
-    let from = 0;
-    // 조각 경계의 자리는 뒤 조각의 앞에, 글 끝의 자리는 마지막에 둔다
-    while (next < queue.length && queue[next].at < offset + part.text.length) {
-      const cut = queue[next].at - offset;
-      if (cut > from) out.push({ kind: "text", text: part.text.slice(from, cut), changed: part.changed });
-      out.push({ kind: "icon", token: queue[next].token });
-      from = cut;
-      next += 1;
-    }
-    if (from < part.text.length) out.push({ kind: "text", text: part.text.slice(from), changed: part.changed });
-    offset += part.text.length;
-  }
-  for (; next < queue.length; next += 1) out.push({ kind: "icon", token: queue[next].token });
-  return out;
-}

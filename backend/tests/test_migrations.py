@@ -212,8 +212,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     icons = {"icon_kinds", "bundle_icon_names"}  # 0008
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
     paragraphs = {"doc_lines", "doc_paragraphs", "line_tables", "structure_edits"}  # 0016
+    summaries = {"change_summary_suggestions"}  # 0020
     assert tables == (
-        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs
+        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries
     )
 
 
@@ -345,10 +346,11 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         inspector = inspect(engine)
         assert {ck["name"] for ck in inspector.get_check_constraints("mappings")} == {
             "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_paragraph", "ck_mappings_target_line",
-            "ck_mappings_origin", "ck_mappings_unchanged_override",
+            "ck_mappings_origin", "ck_mappings_unchanged_override", "ck_mappings_change_summary_source",
+            "ck_mappings_change_summary_style", "ck_mappings_change_summary_lang",
         }
         assert {ck["name"] for ck in inspector.get_check_constraints("justification_phrases")} == {
-            "ck_justification_phrases_lang",
+            "ck_justification_phrases_lang", "ck_justification_phrases_field",
         }
     finally:
         engine.dispose()
@@ -979,3 +981,68 @@ def test_migration_0019_adds_line_targets_and_keeps_rows(tmp_path: pathlib.Path)
     finally:
         engine.dispose()
     command.downgrade(config, "0018")
+
+
+_INSERT_PICK = text(
+    "INSERT INTO justification_phrases (field, text, lang, use_count, last_used_at, created_by)"
+    " VALUES (:field, 'Moved to the WI.', 'en', 1, '2026-12-04 09:00:00', 'test')"
+)
+_INSERT_SUMMARY_SUGGESTION = text(
+    "INSERT INTO change_summary_suggestions (bundle_id, input_hash, job_id, texts, kinds, justification_pick, number_flags, examples,"
+    " created_at) VALUES (:bundle, 'h', 1, '{}', '[]', '{}', '{}', '[]', '2026-12-11 10:00:00')"
+)
+
+
+def test_migration_0020_adds_change_summaries_and_keeps_phrases_listed(tmp_path: pathlib.Path) -> None:
+    # 0020은 더하기만(두 칸 설계 §4): 매핑 행의 Change summary 칸은 빈 값, 있던 사유 문구는 Pick list에 그대로 남는다(listed 기본 참), 같은
+    # 글도 칸이 다르면 받는다, ai_jobs.kind CHECK가 change_summary를 받는다. 표를 다시 지어도 부분 유일 색인 · 지운 id가 그대로다
+    db_path = tmp_path / "summaries.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0019")
+    deleted = {**_GOOD_MAPPING, "target_kind": "deleted", "paragraph": None}
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_MAPPING, deleted)
+            conn.execute(_INSERT_MAPPING, {**deleted, "source_id": 9})
+            conn.execute(text("DELETE FROM mappings WHERE source_id = 9"))
+            conn.execute(_INSERT_PHRASE, {"text": "Moved to the WI.", "lang": "en"})
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_AI_JOB, {"kind": "change_summary", "status": "queued"})
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0020")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT change_summary, change_summary_source, change_summary_segments FROM mappings")).all() == [("", "", None)]
+            assert conn.execute(text("SELECT seq FROM sqlite_sequence WHERE name = 'mappings'")).scalar() == 2
+            assert conn.execute(text("SELECT field, listed, active FROM justification_phrases")).all() == [("justification", 1, 1)]
+            conn.execute(_INSERT_PICK, {"field": "change_summary"})
+            conn.execute(_INSERT_AI_JOB, {"kind": "change_summary", "status": "queued"})
+            conn.execute(_INSERT_SUMMARY_SUGGESTION, {"bundle": 1})
+            conn.execute(text("UPDATE mappings SET change_summary = 'x', change_summary_source = 'compare'"))
+        for statement, bad in (
+            (_INSERT_PICK, {"field": "justification"}),  # 같은 칸의 같은 글
+            (_INSERT_PICK, {"field": "note"}),
+            (_INSERT_SUMMARY_SUGGESTION, {"bundle": 1}),  # 같은 물음은 한 행
+            (_INSERT_MAPPING, deleted),  # Deleted는 여전히 대상마다 하나
+            (text("UPDATE mappings SET change_summary_source = 'seed'"), {}),
+            (text("UPDATE mappings SET change_summary_style = 'long'"), {}),
+            (text("UPDATE mappings SET change_summary_lang = 'fr'"), {}),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM ai_jobs"))
+            assert conn.execute(text("SELECT job_id FROM change_summary_suggestions")).all() == [(None,)]  # 작업을 지워도 제안은 남는다
+    finally:
+        engine.dispose()
+
+    with pytest.raises(RuntimeError):  # 넣은 글이 있으면 내리지 않는다(지우지 않는다)
+        command.downgrade(config, "0019")

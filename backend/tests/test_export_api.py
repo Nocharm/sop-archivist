@@ -31,6 +31,7 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 GOLDEN_PATH = pathlib.Path(__file__).parent / "golden" / "SYNTHETIC_v2_restructuring.json"
 REASON = "Synthetic: per-instrument SOPs regrouped."
 EXTRA = "Cleaning moved to Chapter 3."
+SUMMARY = "Logbook step moved as is."
 # 번호 묶음 다섯 — 7.4.1 같음(한 곳, 글도 WI 1.1의 줄과 같다 — N10), 7.4.2 갈라짐(둘째 줄만 다른 곳), 7.5 1:다, 7.6 삭제, 8.1 미배정
 AC1_ASIS = build_docx(
     p("7.4.1 Look at the level indicator of Instrument X.")
@@ -112,6 +113,23 @@ class Ac1Bundle:
             ],
         })
         assert saved.status_code == 200, saved.text
+        # Change summary는 사람이 넣은 글만 Excel에 간다 — 7.4.2 → 1.2는 비교에서(서식 조각), 7.5 → 2.1은 직접 쓴 글. 나머지 바뀐 행은 비워 둔다
+        rows = client.get(f"/api/bundles/{self.bundle_id}/mappings", headers=OWNER).json()["rows"]
+
+        def row_id(label: str, path: str, document: dict) -> int:
+            return next(
+                row["id"] for row in rows
+                if row["source_id"] == self.paragraphs[label]["id"] and row["target_paragraph_id"] == self.tobe[document["id"]][path]
+            )
+
+        entered = client.post(f"/api/bundles/{self.bundle_id}/mappings/save", headers=OWNER, json={
+            "revision": get_bundle(client, self.bundle_id)["revision"],
+            "ops": [
+                {"op": "edit_row", "mapping_id": row_id("7.4.2", "Chapter 1/1.2", self.wi), "change_summary": {"source": "compare"}},
+                {"op": "edit_row", "mapping_id": row_id("7.5", "Chapter 2/2.1", self.wi), "change_summary": {"source": "manual", "text": SUMMARY}},
+            ],
+        })
+        assert entered.status_code == 200, entered.text
 
     def read_side(self, side: str) -> list[dict]:
         response = self.client.get(f"/api/bundles/{self.bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
@@ -143,13 +161,15 @@ def test_five_paragraphs_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert [row[2] for row in cells] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.5", "7.6", "8.1"]
     same, deleted, unassigned = cells[0], cells[5], cells[6]
     assert same[3] == "Look at the level indicator of Instrument X." and same[7] == ""  # 같은 글 행의 Change summary는 빈칸(N10)
-    # 바뀐 행의 Change summary는 기계가 계산한 조각 — 칸 글은 조각 글을 이은 것이고, 빠짐 · 더함이 있다(사용자 결정 2026-12-06)
-    for row in restructuring["rows"][1:5]:
-        segments = row["segments"]["7"]
-        assert row["cells"][7] == "".join(piece["text"] for piece in segments) != ""
-        assert {piece["kind"] for piece in segments} & {"del", "add"}
-    # 조각은 바뀐 행만 — 같음 · Deleted · 미배정 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
-    assert not any("segments" in row for row in [*restructuring["rows"][0:1], *restructuring["rows"][5:], *_sheet(preview, "Info")["rows"]])
+    # Change summary는 사람이 넣은 글만(사용자 결정 2026-12-11) — 비교에서 넣은 행(7.4.2 → 1.2)은 서식 조각이 딸리고 칸 글은 조각 글을 이은 것이다.
+    # 직접 쓴 글(7.5 → 2.1)은 평문, 넣지 않은 바뀐 행(Chapter 3 · 6.1.1)은 기계가 채우지 않고 빈칸
+    compared = restructuring["rows"][1]
+    assert compared["cells"][7] == "".join(piece["text"] for piece in compared["segments"]["7"]) != ""
+    assert {piece["kind"] for piece in compared["segments"]["7"]} & {"del", "add"}
+    assert [row[7] for row in cells[2:5]] == ["", SUMMARY, ""] and "segments" not in restructuring["rows"][3]
+    # 조각은 비교에서 넣은 행만 — 나머지 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
+    assert [index for index, row in enumerate(restructuring["rows"]) if "segments" in row] == [1]
+    assert not any("segments" in row for row in _sheet(preview, "Info")["rows"])
     assert (deleted[4], deleted[6], deleted[7]) == ("Deleted", "Deleted", "")
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
     assert cells[2][8] == EXTRA and cells[1][8] == ""  # 행의 사람 사유만 — 묶음 사유는 Info에만
@@ -185,7 +205,8 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     # 사유 없는 바뀐 행 — 문단 · 줄 자신의 행이 있는 문단이 줄로 실린다(문서째 행은 수에만). 사유를 적은 7.4.2 둘째 줄 행은 빠진다
     no_justification = items["changedNoJustification"]
     assert [item["paragraph_id"] for item in no_justification["paragraphs"]] and len(no_justification["paragraphs"]) <= no_justification["count"]
-    assert "changedNoSummary" not in items
+    # 넣은 Change summary가 없는 바뀐 행 — 넣은 둘(7.4.2 → 1.2 · 7.5 → 2.1)은 빠지고 Chapter 3 · 6.1.1 두 행이 남는다
+    assert items["changedNoSummary"]["count"] == 2 and list(items).index("changedNoSummary") < list(items).index("changedNoJustification")
     info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
     assert info["Unnamed icons"] == "3"
     assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
@@ -227,7 +248,7 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
     sheet = book["Restructuring"]
 
     assert sheet.cell(2, 8).value is None  # 같은 글 행은 빈칸
-    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜)
+    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜 · 비교에서 넣은 글)
     assert isinstance(cell, CellRichText)
     runs = [(run.text, run.font.color.rgb, bool(run.font.strike)) for run in cell if isinstance(run, TextBlock)]
     assert {(rgb, strike) for _, rgb, strike in runs} <= {(DELETED_COLOR, True), (ADDED_COLOR, False)} and runs
@@ -235,6 +256,7 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
     assert [(text, rgb == DELETED_COLOR) for text, rgb, _ in runs] == [
         (piece["text"], piece["kind"] == "del") for piece in preview if piece["kind"] != "same"
     ]  # 파일과 미리보기가 같은 조각
+    assert sheet.cell(4, 8).value is None and sheet.cell(5, 8).value == SUMMARY  # 넣지 않은 바뀐 행은 빈칸, 직접 쓴 글은 평문
     assert sheet.cell(4, 9).value == EXTRA and sheet.cell(3, 9).value is None  # Justification은 행의 사람 사유만
 
 

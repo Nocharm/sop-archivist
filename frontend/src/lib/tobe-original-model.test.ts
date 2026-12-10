@@ -18,7 +18,7 @@ const SOP = makeDocument(51, "tobe", "SOP-QA-0101", [{ id: 9, level: 1, label: "
 const withPaths = (document: typeof WI) => ({ ...document, lines: document.lines.map((line) => ({ ...line, xml_path: line.is_head ? `document/body/p[${line.id}]` : "" })) });
 const index = buildParagraphIndex([withPaths(WI), withPaths(SOP)]);
 const sentTo = (...ids: number[]): ParagraphState => ({
-  id: 7, document_id: 1, state: "assigned", hidden: false, targets: ids.map((paragraphId, i) => ({ kind: "paragraph", paragraph_id: paragraphId, via: "paragraph", mapping_id: i + 1 })), line_targets: null,
+  id: 7, document_id: 1, state: "assigned", hidden: false, targets: ids.map((paragraphId, i) => ({ kind: "paragraph", paragraph_id: paragraphId, via: "paragraph", mapping_id: i + 1 })), line_targets: null, cards: [],
 });
 const pick = (paint: ReturnType<typeof readTobePaint>) => (paint === null ? null : { documentId: paint.documentId, leadId: paint.leadId, strongIds: paint.strongIds, softIds: paint.softIds });
 

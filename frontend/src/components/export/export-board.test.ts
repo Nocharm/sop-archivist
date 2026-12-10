@@ -114,7 +114,7 @@ describe("ExportBoard", () => {
     expect(find("export-remaining-row-9-chip")).toBeNull(); // 미배정은 칩이 없다(D7)
     expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
     expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noJustification");
-    expect(find("export-remaining-go-11")?.textContent).toBe("Write justification →");
+    expect(find("export-remaining-go-11")?.textContent).toBe("Write the texts →");
     expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
     expect(find("export-legend")).not.toBeNull();
   });

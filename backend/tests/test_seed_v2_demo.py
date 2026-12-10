@@ -23,7 +23,7 @@ from scripts.seed_v2_demo import (
     seed_demo_mappings,
 )
 from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
-from tests.access_helpers import run_in_session
+from tests.access_helpers import add_grant, run_in_session
 from tests.sop_helpers import EDITOR, OUTSIDER, OWNER
 
 pytestmark = pytest.mark.usefixtures("clean_bundles", "clean_directory", "demo_access", "enforce")
@@ -150,8 +150,12 @@ def test_seed_maps_a_few_paragraphs_of_the_english_bundle_once(client: TestClien
     assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 4
     unchanged = [row["unchanged"]["state"] for row in mapped["rows"] if row["unchanged"] is not None]
     assert unchanged.count("same") == 1 and unchanged.count("changed") == 4
-    assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
-        "Synthetic: the retention rule moved to the SOP.",
+    # 데모가 쓴 사유는 후보로 모일 뿐 고르는 목록에는 관리자가 올리기 전까지 없다
+    assert client.get("/api/pick-lists", headers=OWNER).json() == {"justification": [], "change_summary": []}
+    add_grant("user", "qa.lead", permission="reference.manage")
+    candidates = client.get("/api/admin/pick-lists", headers=EDITOR).json()["items"]
+    assert [(item["text"], item["field"], item["listed"]) for item in candidates] == [
+        ("Synthetic: the retention rule moved to the SOP.", "justification", False),
     ]
     untouched = client.get(f"/api/bundles/{bundle_ids[0]}/mappings", headers=OWNER).json()
     assert untouched["rows"] == [] and untouched["progress"]["assigned"] == 0

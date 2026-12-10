@@ -217,7 +217,7 @@ const ASIS_INDEX = buildParagraphIndex(DOCS);
 const INFOS = listParagraphInfos(DOCS, ASIS_INDEX);
 const target = (paragraph_id: number | null, via: ResolvedTarget["via"], kind: ResolvedTarget["kind"] = "paragraph", mapping_id = 1): ResolvedTarget => ({ kind, paragraph_id, via, mapping_id });
 const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null): ParagraphState => ({
-  id, document_id: 1, state: name, hidden: false, targets, line_targets,
+  id, document_id: 1, state: name, hidden: false, targets, line_targets, cards: [],
 });
 
 describe("buildMatchRows", () => {

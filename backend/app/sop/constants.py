@@ -72,8 +72,9 @@ ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 ·
 ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)
 # --- AI 보조 순위(N12) ---
 # 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김). 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py) · 화면 이름(i18n ai.kind.<kind>)에 함께 더한다
-AI_JOB_KINDS = ("section_rank",)
-AI_KIND_SECTION_RANK = AI_JOB_KINDS[0]
+# change_summary(한 Excel 행의 Change summary 글 여섯과 사유 제안)
+AI_JOB_KINDS = ("section_rank", "change_summary")
+AI_KIND_SECTION_RANK, AI_KIND_CHANGE_SUMMARY = AI_JOB_KINDS
 # 작업 상태 — queued → running → done | failed | stale(입력이 바뀌어 쓰지 않음) | cancelled(묶음이 지워짐 등)
 AI_JOB_STATUSES = ("queued", "running", "done", "failed", "stale", "cancelled")
 AI_ACTIVE_STATUSES = ("queued", "running")
@@ -83,3 +84,11 @@ AI_PRIORITY_BACKGROUND = 5
 # 예시(mapping_examples)가 어디서 왔는지 — bundle(묶음의 확정 매핑). 정답표 씨앗(seed)은 0016이 뺐다
 EXAMPLE_SOURCES = ("bundle",)
 (EXAMPLE_SOURCE_BUNDLE,) = EXAMPLE_SOURCES
+# --- Change summary · Justification 두 칸(0020) ---
+# 넣은 글이 어디서 왔나 — compare(비교에서) · ai · picklist · edited(넣은 글을 고침) · manual(처음부터 씀). 빈 글이면 빈 값
+SUMMARY_SOURCES = ("compare", "ai", "picklist", "edited", "manual")
+SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_PICKLIST, SUMMARY_EDITED, SUMMARY_MANUAL = SUMMARY_SOURCES
+SUMMARY_STYLES = ("brief", "itemized", "standard")  # AI 글의 세 꼴
+# Pick list가 어느 칸의 것인가
+PICK_FIELDS = ("justification", "change_summary")
+PICK_JUSTIFICATION, PICK_CHANGE_SUMMARY = PICK_FIELDS

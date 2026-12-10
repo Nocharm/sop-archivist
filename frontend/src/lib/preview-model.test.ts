@@ -148,7 +148,7 @@ describe("the To-be pane head", () => {
     makeDocument(50, "tobe", "WI-QA-0201", [{ id: 2, level: 1, label: "2.1", title: "Record" }]),
     { ...makeDocument(51, "tobe", "", [{ id: 4, level: 1, label: "Chapter 3", title: "Cleanup" }]), title: "Cleaning WI" },
   ]);
-  const sent: ParagraphState = { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null };
+  const sent: ParagraphState = { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null, cards: [] };
 
   it("names the To-be paragraph the cursor paragraph was sent to, else the pointed suggestion, from the server's targets", () => {
     expect(readTobePreviewTarget(sent, 4, index)).toEqual({ paragraphId: 2, documentLabel: "WI-QA-0201", paragraphLabel: "2.1", isSent: true });

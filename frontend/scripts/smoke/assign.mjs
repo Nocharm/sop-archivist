@@ -190,12 +190,17 @@ const count = async (page, key) => {
   return Number((await page.locator(ids.map((id) => `[data-testid="${id}"] b`).join(", ")).first().innerText()).trim());
 };
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
-/** 덧붙일 사유 칸을 펼친다 - 이미 펼쳐져 있으면 그대로(한 번 더 누르면 접힌다) */
-async function openExtra(page) {
+/** 다음에 보낼 사유를 적는다 - ▾를 펴고(이미 펼쳐져 있으면 그대로) Edit 창에서 쓴다(사용자 결정 2026-12-11) */
+async function writeNextJustification(page, text) {
   const toggle = page.locator('[data-testid="assign-extra-toggle"]');
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await wait(page, "assign-extra-input");
+  await page.locator('[data-testid="assign-extra-next-edit"]').click();
+  await page.locator('[data-testid="assign-edit-justification"]').fill(text);
+  await page.locator('[data-testid="assign-edit-save"]').click();
+  await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
 }
+/** 묶음에서 그 문단의 카드(Excel 행) - 서버가 정한 것 그대로 */
+const readCards = async (page, bundleId, groupId) => (await readMappings(page, bundleId)).paragraphs.find((state) => state.id === groupId).cards;
 
 async function openAssign(page, bundleId) {
   await page.goto(`${BASE}/bundles/${bundleId}/assign`);
@@ -1365,21 +1370,21 @@ export async function run() {
       check("the chip shortens to the first section and +1", twoText.replace(/\s+/g, "").endsWith("1.1+1"), twoText);
       check("both targets are listed in the panel", (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 2);
 
-      // 덧붙일 사유 - 저장하면 목록에 쌓여 다른 묶음의 칸에서 고를 수 있다(N9-AC6)
+      // 다음에 보낼 사유 - 보낸 카드에 실리고, 다른 카드의 Pick list에서 "이 묶음에서 쓴 글"로 다시 고를 수 있다(N9-AC6)
       const note = `SYNTHETIC smoke note ${Date.now()}`;
       await clickAsis(page, groups["7.2"].id);
-      await openExtra(page);
-      await page.locator('[data-testid="assign-extra-input"]').fill(note);
+      await writeNextJustification(page, note);
       await clickTobe(page, nodes["ch3"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, groups["7.2"].id, "node");
-      await clickAsis(page, groups["7.2.1"].id);
-      await openExtra(page);
-      const firstPhrase = page.locator('[data-testid^="assign-extra-phrase-"]').first();
-      await firstPhrase.waitFor({ timeout: T });
-      check("the new note is first in the list for another group", (await firstPhrase.innerText()).includes(note), await firstPhrase.innerText());
-      await clickAsis(page, groups["7.2"].id);
-      check("the note sits on the saved target", (await page.locator('[data-testid^="assign-target-"][data-testid$="-extra"]').first().inputValue()) === note);
+      check("the note sits on the saved card", (await page.locator('[data-testid^="assign-target-"][data-testid$="-justification-text"]').first().innerText()).trim() === note);
+      await clickAsis(page, groups["7.1"].id);
+      await page.keyboard.press("Shift+I");
+      const reused = page.locator('[data-testid="assign-fly-bundle"]').getByText(note);
+      await reused.waitFor({ timeout: T });
+      check("the note can be picked for another group, under Used in this bundle", (await page.locator('[data-testid="assign-fly-item-1"]').innerText()).includes(note));
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-fly-pick"]').waitFor({ state: "detached", timeout: T });
 
       // 여러 개 고르고 D - 한 번의 저장, 되돌리기도 한 번(N9-AC4)
       const from = order.indexOf(groups["7.3"].id);
@@ -2480,30 +2485,43 @@ export async function run() {
         const rows = (await readMappings(page, bundleId)).rows;
         const same = rows.find((row) => row.source_id === groups["7.1"].id);
         const changed = rows.find((row) => row.source_id === groups["7.2"].id);
-        check("the server judged one row same and one changed", same?.unchanged?.state === "same" && changed?.unchanged?.state === "changed", JSON.stringify([same?.unchanged, changed?.unchanged]));
+        const [sameCard] = await readCards(page, bundleId, groups["7.1"].id);
+        const [changedCard] = await readCards(page, bundleId, groups["7.2"].id);
+        check("the server judged one row same and one changed, 2 of 3 lines", sameCard.state === "same" && changedCard.state === "changed" && changedCard.matched === 2 && changedCard.total === 3, JSON.stringify([sameCard, changedCard]));
         await openAssign(page, bundleId);
-        check("the strip counts one changed row without a justification", (await count(page, "changed")) === 1 && (await count(page, "noJustification")) === 1);
+        check("the strip counts one changed row without a Change summary and a justification", (await count(page, "changed")) === 1 && (await count(page, "noSummary")) === 1 && (await count(page, "noJustification")) === 1);
 
         await clickAsis(page, groups["7.1"].id);
         const sameChip = page.locator(`[data-testid="assign-target-${same.id}-unchanged"]`);
         await sameChip.waitFor({ timeout: T });
         check("the same-text row reads Same text", (await sameChip.getAttribute("data-state")) === "same" && (await sameChip.innerText()).trim() === "Same text", await sameChip.innerText());
-        // 사람이 쓰는 칸은 사유 하나 - 같은 글인 행에도 있고, Change summary 입력은 없다(결과 Excel이 계산한다, 사용자 결정 2026-12-06)
-        check("its card has the Justification field and no Change summary input", (await page.locator(`[data-testid="assign-target-${same.id}-extra"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"], [data-testid="assign-target-${same.id}-summary-toggle"]`).count()) === 0);
+        // 같은 글인 행에는 사유만 쓴다 - Change summary는 바뀐 행의 칸이다(사용자 결정 2026-12-11)
+        check("its card has the Justification field and no Change summary field", (await page.locator(`[data-testid="assign-target-${same.id}-justification"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"]`).count()) === 0);
 
         await clickAsis(page, groups["7.2"].id);
         const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);
         await chip.waitFor({ timeout: T });
-        check("the changed row reads Changed · 2/3 same", (await chip.getAttribute("data-state")) === "changed" && (await chip.innerText()).includes("2/3"), await chip.innerText());
-        await page.locator(`[data-testid="assign-target-${changed.id}-compare"]`).click();
+        check("the changed row reads Changed and has both fields", (await chip.getAttribute("data-state")) === "changed" && (await page.locator(`[data-testid="assign-target-${changed.id}-summary-empty"], [data-testid="assign-target-${changed.id}-justification-empty"]`).count()) === 2, await chip.innerText());
+        const button = page.locator(`[data-testid="assign-target-${changed.id}-compare"]`);
+        await button.click();
         await wait(page, `assign-compare-${changed.id}`);
-        const bases = await page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.basis));
-        check("Compare pairs the same lines and the changed line in order", bases.includes("same") && bases.includes("order"), JSON.stringify(bases));
-        check("the changed words are marked", (await page.locator(`[data-testid="assign-compare-${changed.id}"] .asg-diff`).count()) >= 1);
+        const fly = await getBox(page, "assign-fly-compare");
+        const anchor = await button.boundingBox();
+        // 아래에 자리가 모자라면(이 창은 720px 높이) 단추 바로 위로 뒤집힌다
+        const gap = fly.y >= anchor.y ? fly.y - (anchor.y + anchor.height) : anchor.y - (fly.y + fly.height);
+        check("Compare opens right next to its button, right edges in line", gap >= 0 && gap <= 12 && Math.abs(fly.x + fly.width - (anchor.x + anchor.width)) <= 2, JSON.stringify({ fly, anchor }));
+        const readKinds = () => page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.kind));
+        const short = await readKinds();
+        check("Compare shows only the changed lines first", short.length >= 1 && !short.includes("same"), JSON.stringify(short));
+        check("the removed or added words are marked", (await page.locator(`[data-testid="assign-compare-${changed.id}"] .sv-seg:is([data-kind="del"], [data-kind="add"])`).count()) >= 1);
         await takeShot("assign-compare.png");
+        await page.locator(`[data-testid="assign-compare-${changed.id}-all"]`).click();
+        const all = await readKinds();
+        check("All lines adds the same lines", all.length > short.length && all.includes("same"), JSON.stringify(all));
 
-        await page.locator(`[data-testid="assign-target-${changed.id}-mark-unchanged"]`).click();
+        await page.locator('[data-testid="assign-compare-mark-unchanged"]').click();
         await page.locator(`[data-testid="assign-target-${changed.id}-unchanged"][data-state="same"]`).waitFor({ timeout: T });
+        check("the flyout closes after the flip", (await page.locator('[data-testid="assign-fly-compare"]').count()) === 0);
         check("the flipped chip is marked as set by hand", (await page.locator(`[data-testid="assign-target-${changed.id}-unchanged-human"]`).count()) === 1);
         check("the strip has no changed row left", (await count(page, "changed")) === 0);
         const flipped = (await readMappings(page, bundleId)).rows.find((row) => row.id === changed.id);
@@ -2511,6 +2529,136 @@ export async function run() {
       },
       { asisFiles: RECOMMEND_FILES },
     );
+  });
+
+  // 두 칸(사용자 결정 2026-12-11) - 관리자가 넣은 문구를 글쇠로 고르고, 빈칸 문구는 창에서 채우고, 창의 Save는 한 번에 저장하고, Compare를 글로 넣고, 되돌린다
+  await runStep("assign: the sent card takes a Change summary and a justification", {}, async ({ page, takeShot }) => {
+    const stamp = Date.now();
+    const [plain, blank] = [`SYNTHETIC wording ${stamp}`, `SYNTHETIC '__' is added ${stamp}`];
+    for (const text of [plain, blank]) {
+      const added = await callApi(page, "POST", "/admin/pick-lists", { devUser: "dev.admin", data: { field: "change_summary", text, lang: "en" } });
+      check("an admin adds a text to the Change summary list", added.status() === 201, String(added.status()));
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        check("the group is sent", saved.status() === 200, String(saved.status()));
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        const card = (part) => page.locator(`[data-testid="assign-target-${id}-${part}"]`);
+        const item = (text) => page.locator('[data-testid^="assign-fly-item-"]').filter({ hasText: text }).first();
+        const readSummary = async () => (await readCards(page, bundleId, groups["7.2"].id))[0].change_summary;
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await card("summary-empty").waitFor({ timeout: T });
+        check("the buttons of the card show their keys", (await card("compare").locator("kbd").innerText()) === "C" && (await card("summary-pick").locator("kbd").innerText()) === "I" && (await card("justification-edit").locator("kbd").innerText()) === "⇧E");
+
+        await page.keyboard.press("i");
+        await item(plain).waitFor({ timeout: T });
+        const fly = await getBox(page, "assign-fly-pick");
+        const anchor = await card("summary-pick").boundingBox();
+        check("the Pick list opens next to its button", Math.min(Math.abs(fly.y - (anchor.y + anchor.height)), Math.abs(anchor.y - (fly.y + fly.height))) <= 12, JSON.stringify({ fly, anchor }));
+        await takeShot("assign-pick-list.png");
+        const revision = (await readMappings(page, bundleId)).revision;
+        await page.keyboard.press("Delete");
+        await page.waitForTimeout(300);
+        check("the send keys rest while the Pick list is open", (await readMappings(page, bundleId)).revision === revision);
+        const number = (await item(plain).getAttribute("data-testid")).split("-").pop();
+        if (Number(number) <= 9) await page.keyboard.press(number);
+        else await item(plain).click();
+        await card("summary-text").filter({ hasText: plain }).waitFor({ timeout: T });
+        check("the picked text is entered in one save and the list closes", (await readMappings(page, bundleId)).revision === revision + 1 && (await page.locator('[data-testid="assign-fly-pick"]').count()) === 0 && (await readSummary()).source === "picklist");
+        check("the strip has no changed row without a Change summary", (await count(page, "noSummary")) === 0 && (await count(page, "noJustification")) === 1);
+
+        // 빈칸이 든 문구 - 바로 넣지 않고 창을 연다, 첫 빈칸이 골라져 있어 치면 채워진다
+        await page.keyboard.press("i");
+        await item(`is added ${stamp}`).click(); // 빈칸(__)은 글자가 아니라 밑줄 자리로 그린다
+        await wait(page, "assign-edit-texts");
+        check("a text with a blank is not saved yet", (await readSummary()).text === plain);
+        await page.keyboard.type("Step D");
+        const filled = blank.replace("__", "Step D");
+        check("typing fills the blank", (await page.locator('[data-testid="assign-edit-change_summary"]').inputValue()) === filled, await page.locator('[data-testid="assign-edit-change_summary"]').inputValue());
+        await page.locator('[data-testid="assign-edit-justification"]').fill("SYNTHETIC split by task.\nSecond line.");
+        await takeShot("assign-edit-texts.png");
+        await page.keyboard.press("Control+Enter");
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
+        await card("justification-text").waitFor({ timeout: T });
+        check("Save writes both texts at once", (await readMappings(page, bundleId)).revision === revision + 2 && (await readSummary()).text === filled);
+
+        // Compare를 글로 - 서식이 남고, 되돌리면 앞 글이 온다
+        await page.keyboard.press("c");
+        await page.locator('[data-testid="assign-compare-enter"]').click();
+        await card("summary-text").locator('.sv-seg[data-kind="add"], .sv-seg[data-kind="del"]').first().waitFor({ timeout: T });
+        check("the comparison is entered with its colours", (await readSummary()).source === "compare");
+        await takeShot("assign-card-texts.png");
+        await page.keyboard.press("Control+z");
+        await card("summary-text").filter({ hasText: filled }).waitFor({ timeout: T });
+        check("Ctrl+Z brings the old text back", (await readSummary()).text === filled);
+
+        // 입력 뒤에도 초점이 칸에 갇히지 않는다 - 글쇠 이동이 그대로 듣는다
+        await page.keyboard.press("k");
+        await waitCursor(page, groups["7.1"].id);
+        check("K still moves after the texts are entered", (await cursorId(page)) === groups["7.1"].id);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 카드의 AI 제안 - 가짜 AI가 켜진 개발 스택에서만. 청할 때만 쓰고, 번호로 넣으면 AI 글로 남는다
+  await runStep("assign:ai the card asks the AI for a Change summary", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        if (state.state === "off") {
+          console.log("SKIP assign:ai Change summary - AI is off (AI_ENABLED with the fake AI turns it on)");
+          return;
+        }
+        check("the AI is not asked before a person does", state.state === "none", state.state);
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await wait(page, "assign-fly-ai-waiting");
+        await takeShot("assign-ai-writing.png");
+        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
+        check("the three styles come at once", (await page.locator('[data-testid="assign-fly-ai"] [data-testid^="assign-fly-item-"]:not([data-testid$="-numbers"])').count()) === 3);
+        check("a number the documents do not have is called out", (await getText(page, "assign-fly-item-1-numbers")).includes("777"));
+        await takeShot("assign-ai-texts.png");
+        await page.keyboard.press("3");
+        await wait(page, `assign-target-${id}-summary-ai`);
+        const [card] = await readCards(page, bundleId, groups["7.2"].id);
+        check("the text is saved as AI text in its style", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 관리 > Pick lists(사용자 결정 2026-12-10) - 갈래 둘, 넣기 · 고치기 · 끄기
+  await runStep("assign: an admin manages the Pick lists", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
+    const text = `SYNTHETIC list text ${Date.now()}`;
+    await page.goto(`${BASE}/admin?tab=justifications`);
+    await wait(page, "picklists-panel"); // 옛 주소도 이 화면을 연다
+    await page.locator('[data-testid="picklists-tab-justification"]').click();
+    await page.locator('[data-testid="picklists-add"]').click();
+    await page.locator('[data-testid="picklists-form-text"]').fill(text);
+    await page.locator('[data-testid="picklists-form-save"]').click();
+    const row = page.locator('[data-testid^="picklists-row-"]').filter({ hasText: text }).first();
+    await row.waitFor({ timeout: T });
+    const read = async () => (await json(await callApi(page, "GET", "/pick-lists"))).justification.map((item) => item.text);
+    check("the added text is offered to everyone", (await read()).includes(text));
+    await takeShot("admin-pick-lists.png");
+    await row.locator('[data-testid$="-active"]').click();
+    await row.locator('[data-testid$="-active"]:not(:checked)').waitFor({ timeout: T });
+    check("switched off, it is no longer offered", !(await read()).includes(text));
+    await page.locator('[data-testid="picklists-tab-change_summary"]').click();
+    check("the other field does not list it", (await page.locator('[data-testid^="picklists-row-"]').filter({ hasText: text }).count()) === 0);
   });
 
   // 다른 사람이 먼저 고친 뒤의 저장 하나가 409를 받는다 - 그 요청만 콘솔 오류에서 뺀다
@@ -2873,18 +3021,18 @@ export async function run() {
       await line.click();
       await page.locator(`[data-testid="assign-line-${figure.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
       const note = `SYNTHETIC gate note ${Date.now()}`;
-      await openExtra(page);
-      const extra = page.locator('[data-testid="assign-extra-input"]');
-      await extra.fill(note);
+      await writeNextJustification(page, note);
+      const shown = page.locator('[data-testid="assign-extra-next-text"]');
+      check("the note waits for the next send", (await shown.innerText()).trim() === note);
       await clickTobe(page, target.id);
       const gate = page.locator('[data-testid="assign-gate"]');
       await page.locator('[data-testid="assign-do-assign"]').click();
       await gate.waitFor({ timeout: T });
       check("picking only the figure line opens the gate (the content sources are empty)", (await gate.count()) === 1);
-      check("the note leaves the box while the gate asks", (await extra.inputValue()) === "");
+      check("the note leaves the box while the gate asks", (await shown.count()) === 0);
       await page.locator('[data-testid="assign-gate-cancel"]').click();
       await gate.waitFor({ state: "detached", timeout: T });
-      check("closing the gate gives the note back", (await extra.inputValue()) === note, JSON.stringify(await extra.inputValue()));
+      check("closing the gate gives the note back", (await shown.count()) === 1 && (await shown.innerText()).trim() === note);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await gate.waitFor({ timeout: T });
       const name = page.locator('[data-testid="assign-gate-name-asis"]');

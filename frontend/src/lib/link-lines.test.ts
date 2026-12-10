@@ -67,7 +67,7 @@ const target = (paragraph_id: number | null, kind: ResolvedTarget["kind"] = "par
 const own = (paragraph_id: number): ResolvedTarget => target(paragraph_id, "paragraph", "line");
 const G7 = { kind: "paragraph", id: 7 } as const;
 const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null): ParagraphState => ({
-  id, document_id: 1, state: name, hidden: false, targets, line_targets,
+  id, document_id: 1, state: name, hidden: false, targets, line_targets, cards: [],
 });
 const cands = (...ids: number[]): RecommendCandidate[] => ids.map((paragraph_id) => ({ paragraph_id, basis: ["text"] }));
 const plan = (extra: Partial<Parameters<typeof planTobeLinks>[0]> = {}) =>

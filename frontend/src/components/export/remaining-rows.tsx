@@ -1,4 +1,4 @@
-// Export 남은 일의 묶음 줄 - Assign의 As-is Tree와 같은 줄 부품(ui/tree-row.tsx: 번호 · 글 · 칩 하나 + n)에 오른쪽 "Assign →" / "Write justification →"를 얹는다(D29, 시안 층 5).
+// Export 남은 일의 묶음 줄 - Assign의 As-is Tree와 같은 줄 부품(ui/tree-row.tsx: 번호 · 글 · 칩 하나 + n)에 오른쪽 "Assign →" / "Write the texts →"를 얹는다(D29, 시안 층 5).
 // 줄 · 칩 · 어느 묶음인가는 서버가 계산해 보낸 값(남은 일 항목의 paragraphs)이고 여기서 다시 세지 않는다. 두 칸으로 나누는 기준은 lib/export-model.ts splitInHalf.
 
 import { StatusChips } from "@/components/assign/status-chip";

@@ -1,8 +1,7 @@
-// 배정 화면의 API - 매핑(읽기 · 저장 · 되돌리기 · 비교 보기) · 사유 목록 · 문단 추천 · Batch(docs/architecture/api-contract.md 5 · 7절). 두 쪽 문단 읽기는 lib/api-paragraphs.ts.
+// 배정 화면의 API - 매핑(읽기 · 저장 · 되돌리기 · 비교 보기) · Change summary AI 제안 · Pick list · 문단 추천 · Batch(docs/architecture/api-contract.md 5 · 7절). 두 쪽 문단 읽기는 lib/api-paragraphs.ts.
 // 물려받기와 문단 상태는 서버가 풀어 보낸다(ParagraphState) - 화면은 그 값을 그리고 다시 풀지 않는다.
 
 import { apiFetch } from "./api";
-import type { IconToken } from "./api-icons";
 
 // --- 매핑 (5절) ---
 
@@ -15,6 +14,8 @@ export type ParagraphStateName = (typeof PARAGRAPH_STATES)[number];
 
 /** 입력 상한 - backend app/sop/mappings.py의 MAX_EXTRA_CHARS와 같다 */
 export const JUSTIFICATION_EXTRA_MAX = 1000;
+/** 사람이 쓰는 Change summary의 입력 상한(자) - backend MAX_SUMMARY_CHARS(32,000)는 비교에서 넣은 글까지 담는 값이라 같은 값을 쓴다 */
+export const CHANGE_SUMMARY_MAX = 32_000;
 
 export interface SourceRef {
   kind: SourceKind;
@@ -66,19 +67,65 @@ export interface Unchanged {
   no_justification: boolean;
 }
 
-export type CompareBasis = "same" | "contained" | "order" | "none";
+/** 글 조각 하나 - 같은 글 · 빠진 글 · 더한 글(서버가 계산, Excel 칸과 같은 조각) */
+export interface TextSegment {
+  kind: "same" | "del" | "add";
+  text: string;
+}
 
-/** 비교 보기(N10-R5) - 쌍의 자리는 asis · tobe 목록의 차례(0부터), 짝이 없으면 null */
+/** 비교 보기의 한 줄 = 맺은 문단 하나 - short는 바뀐 곳 둘레만 남긴 조각(같은 줄은 빈 목록) */
+export interface CompareLine {
+  kind: "same" | "changed" | "added" | "removed";
+  segments: TextSegment[];
+  short: TextSegment[];
+}
+
+/** 비교 보기 - 넣는 Change summary와 같은 계산이다. Deleted는 견주지 않아 state가 null이고 줄이 없다 */
 export interface MappingCompare {
   state: "same" | "changed" | null;
-  machine_state: "same" | "changed" | "empty" | null;
   override: UnchangedOverride;
+  counts: { changed: number; added: number; removed: number; same: number };
+  lines: CompareLine[];
+}
+
+export const SUMMARY_STYLES = ["brief", "itemized", "standard"] as const;
+export type SummaryStyle = (typeof SUMMARY_STYLES)[number];
+export type TextLang = "ko" | "en";
+export type SummarySource = "compare" | "ai" | "picklist" | "edited" | "manual";
+
+/** 넣은 Change summary - segments는 비교에서 넣고 고치지 않은 글의 서식(없으면 평문), stale은 넣은 뒤 As-is · To-be 글이 바뀌었다(⚠) */
+export interface CardSummary {
+  text: string;
+  segments: TextSegment[] | null;
+  source: SummarySource;
+  style: SummaryStyle | "";
+  lang: TextLang | "";
+  stale: boolean;
+  by: string;
+  at: string | null;
+}
+
+/** 보낸 곳 카드 = Excel 행 하나 - 어느 줄과 매핑 행이 한 카드인지, 빈 칸 · ⚠ 판정 모두 서버(row_cards.py)가 정한다(G15) */
+export interface RowCard {
+  /** 카드를 부르는 매핑 행(edit_row · compare · AI 요청의 mapping_id) */
+  id: number;
+  mapping_ids: number[];
+  /** 덮는 As-is 내용 줄 - 내용 줄 없는 문단은 빈 목록 */
+  line_ids: number[];
+  target_kind: TargetKind;
+  target_paragraph_id: number | null;
+  target_line_ids: number[];
+  /** 문서째 보낸 카드는 여기서 고치지 못한다(문서 전체가 바뀐다) */
+  editable: boolean;
+  /** 실효 상태 - 판정하지 않는 카드(Deleted)는 null */
+  state: "same" | "changed" | null;
   matched: number;
   total: number;
-  /** icon_tokens는 판정이 견준 이름을 실은 토큰(N6-R8), document_id는 그 그림을 읽을 문서 */
-  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];
-  tobe: { line_id: number; paragraph_id: number; paragraph_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];
-  pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null; basis: CompareBasis }[];
+  override: UnchangedOverride;
+  justification: string;
+  no_justification: boolean;
+  change_summary: CardSummary | null;
+  no_change_summary: boolean;
 }
 
 export interface ParagraphState {
@@ -92,6 +139,8 @@ export interface ParagraphState {
   targets: ResolvedTarget[];
   /** 그 문단 안에 줄 자신의 행이 있을 때만: 보이는 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다 */
   line_targets: Record<string, ResolvedTarget[]> | null;
+  /** 보낸 곳 카드들(Excel 행마다 하나) - 줄 차례 */
+  cards: RowCard[];
   /** 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) - 서버가 계산한 값(mapping_rules.find_target_removal), 없으면 null */
   target_removed?: TargetRemoved | null;
 }
@@ -147,19 +196,83 @@ export type MappingOp =
   | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
-  | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: UnchangedOverride };
+  /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
+  | { op: "remove"; mapping_ids: number[] }
+  | RowEditOp;
 
-export interface Phrase {
+/** 넣을 Change summary - compare는 글을 보내지 않는다(서버가 채운다). 빈 글이면 지운다 */
+export interface SummaryInput {
+  source: "compare" | "ai" | "picklist" | "manual";
+  text?: string;
+  style?: SummaryStyle;
+  lang?: TextLang;
+}
+
+/** 카드(Excel 행) 하나를 고친다 - 보낸 칸만, 덮는 매핑 행 전부에 쓰이고 되돌리기는 한 번 */
+export interface RowEditOp {
+  op: "edit_row";
+  mapping_id: number;
+  justification_extra?: string;
+  /** AI 사유 제안을 그대로 넣었다 - Pick list 후보로 모으지 않는다 */
+  justification_from?: "ai";
+  unchanged_override?: "changed" | "unchanged";
+  change_summary?: SummaryInput;
+  /** ⚠의 Keep as is - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
+  keep_change_summary?: boolean;
+}
+
+// --- Pick list ---
+
+export const PICK_FIELDS = ["change_summary", "justification"] as const;
+export type PickField = (typeof PICK_FIELDS)[number];
+
+export interface PickText {
   id: number;
   text: string;
-  lang: "ko" | "en";
+  lang: TextLang;
   use_count: number;
 }
 
-export interface AdminPhrase extends Phrase {
+export type PickLists = Record<PickField, PickText[]>;
+
+/** 관리 화면의 문구 - listed면 목록에 든 것, 아니면 사람들이 쓴 후보. active가 꺼지면 어디에도 보이지 않는다 */
+export interface AdminPick extends PickText {
+  field: PickField;
   last_used_at: string;
   created_by: string;
   active: boolean;
+  listed: boolean;
+}
+
+// --- Change summary AI 제안 ---
+
+export interface JustificationPick {
+  text: string;
+  /** bundle = 이 묶음의 사유, bundle_other = 다른 언어로 쓴 이 묶음의 사유를 옮긴 것, list = Pick list, written = AI가 쓴 글 */
+  origin: "bundle" | "bundle_other" | "list" | "written";
+  /** 원문에 없는 숫자(쓴 글만) */
+  numbers: string[];
+}
+
+export interface SummarySuggestion {
+  texts: Partial<Record<SummaryStyle, Partial<Record<TextLang, string>>>>;
+  kinds: string[];
+  justification: Partial<Record<TextLang, JustificationPick | null>>;
+  /** 스타일 · 언어마다 As-is · To-be 글에 없는 숫자 */
+  numbers: Partial<Record<SummaryStyle, Partial<Record<TextLang, string[]>>>>;
+  /** 본보기로 보인 이 묶음의 글 */
+  examples: string[];
+  created_at: string;
+}
+
+export interface SummaryState {
+  /** off = AI 꺼짐, same = 바뀌지 않은 행(묻지 않는다), none = 아직 청하지 않음 */
+  state: "off" | "same" | "none" | "queued" | "running" | "done" | "failed";
+  /** 대기 중일 때 앞에서 먼저 나갈 작업 수 */
+  ahead: number | null;
+  error: string;
+  /** 다시 만드는 동안에는 앞 제안 */
+  suggestion: SummarySuggestion | null;
 }
 
 // --- 문단 추천 (7절) ---
@@ -192,7 +305,7 @@ export function getBundleMappings(bundleId: number, signal?: AbortSignal): Promi
   return apiFetch<Mappings>(`/bundles/${bundleId}/mappings`, { signal });
 }
 
-/** 매핑 행 하나의 두 단 비교(바뀌지 않음) - 읽기만 한다 */
+/** 그 매핑 행이 든 카드의 비교 - 읽기만 한다 */
 export function getMappingCompare(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<MappingCompare> {
   return apiFetch<MappingCompare>(`/bundles/${bundleId}/mappings/${mappingId}/compare`, { signal });
 }
@@ -265,14 +378,28 @@ export function replaceJustifications(bundleId: number, body: { revision: number
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/justifications/replace`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function listJustificationPhrases(signal?: AbortSignal): Promise<{ phrases: Phrase[] }> {
-  return apiFetch<{ phrases: Phrase[] }>("/justification-phrases", { signal });
+/** 카드의 AI 제안 상태 - 읽기만 한다 */
+export function getSummaryState(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<SummaryState> {
+  return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
 }
 
-export function listAdminPhrases(signal?: AbortSignal): Promise<{ phrases: AdminPhrase[] }> {
-  return apiFetch<{ phrases: AdminPhrase[] }>("/admin/justification-phrases", { signal });
+/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다 */
+export function requestSummary(bundleId: number, mappingId: number, force: boolean): Promise<SummaryState> {
+  return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, { method: "POST", body: JSON.stringify({ force }) });
 }
 
-export function updateAdminPhrase(phraseId: number, body: { text?: string; active?: boolean }): Promise<AdminPhrase> {
-  return apiFetch<AdminPhrase>(`/admin/justification-phrases/${phraseId}`, { method: "PATCH", body: JSON.stringify(body) });
+export function getPickLists(signal?: AbortSignal): Promise<PickLists> {
+  return apiFetch<PickLists>("/pick-lists", { signal });
+}
+
+export function listAdminPicks(signal?: AbortSignal): Promise<{ items: AdminPick[] }> {
+  return apiFetch<{ items: AdminPick[] }>("/admin/pick-lists", { signal });
+}
+
+export function createAdminPick(body: { field: PickField; text: string; lang: TextLang }): Promise<AdminPick> {
+  return apiFetch<AdminPick>("/admin/pick-lists", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateAdminPick(pickId: number, body: { text?: string; active?: boolean; listed?: boolean }): Promise<AdminPick> {
+  return apiFetch<AdminPick>(`/admin/pick-lists/${pickId}`, { method: "PATCH", body: JSON.stringify(body) });
 }

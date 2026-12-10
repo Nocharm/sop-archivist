@@ -37,7 +37,7 @@ from app.sop.icon_rules import can_host_icon
 from app.sop.ingest import parse_extract_result
 from app.sop.mapping_rules import SourceRef, index_rows, resolve_targets
 from app.sop.mappings import (
-    MAX_IN_PARAMS, is_same_mapping, list_affected_paragraphs, list_source_snapshots, restore_mapping, snapshot_mapping,
+    MAX_IN_PARAMS, copy_written_fields, is_same_mapping, list_affected_paragraphs, list_source_snapshots, restore_mapping, snapshot_mapping,
 )
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
@@ -1231,8 +1231,7 @@ async def _apply_split(state: _State, request: EditRequest) -> None:
             made = Mapping(
                 bundle_id=state.bundle.id, source_kind=SOURCE_LINE, source_id=back.id, target_kind=row.target_kind,
                 target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
-                justification_extra=row.justification_extra, unchanged_override=row.unchanged_override, origin=row.origin,
-                created_by=state.actor, updated_by=state.actor,
+                origin=row.origin, created_by=state.actor, updated_by=state.actor, **copy_written_fields(row),
             )
             state.session.add(made)
             state.mappings_added.append(made)
@@ -1241,8 +1240,8 @@ async def _apply_split(state: _State, request: EditRequest) -> None:
         for back in backs:
             made = Mapping(
                 bundle_id=state.bundle.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
-                target_line_id=back.id, position=row.position, justification_extra=row.justification_extra,
-                unchanged_override=row.unchanged_override, origin=row.origin, created_by=state.actor, updated_by=state.actor,
+                target_line_id=back.id, position=row.position, origin=row.origin, created_by=state.actor, updated_by=state.actor,
+                **copy_written_fields(row),
             )
             state.session.add(made)
             state.mappings_added.append(made)

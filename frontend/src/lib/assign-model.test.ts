@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { MappingCompare, MappingRow, Mappings, ParagraphState, ResolvedTarget, Unchanged } from "./api-assign";
+import type { MappingRow, Mappings, ParagraphState, ResolvedTarget, RowCard, Unchanged } from "./api-assign";
 import type { SideDocument } from "./api-paragraphs";
 import {
   canClearSource,
@@ -11,33 +11,26 @@ import {
   STATE_FILTERS,
   applyMappingWrite,
   armLineParagraph,
-  buildClearCommand,
-  buildCompareRows,
   buildDocumentChip,
   buildExactSendCommand,
   buildJustificationReplaceCommand,
   buildLineChip,
   buildMappingView,
-  buildOverrideCommand,
   buildParagraphChip,
   buildParagraphChips,
-  buildRemoveTargetCommand,
   buildSendCommand,
   clickLine,
   extendLines,
   clickParagraph,
   buildSendTargets,
-  countChangedRows,
+  countChangedCards,
   countDocumentProgress,
   countProgress,
   countSourcesByTarget,
   countStateFilters,
   describeTargets,
-  describeUnchanged,
-  diffWords,
   extendPick,
   formatLineTargetLabel,
-  filterPhrases,
   findAsisMatches,
   findNextUnassigned,
   findParagraphHits,
@@ -70,7 +63,7 @@ import {
   type AssignCommand,
 } from "./assign-model";
 import { buildParagraphIndex, formatParagraphLabel, formatParagraphLabelWithDoc, listParagraphInfos, type ParagraphInfo } from "./paragraph-model";
-import { makeDocument, makeLine, makeParagraph, type ParagraphSpec } from "./paragraph-test-data";
+import { makeCard, makeDocument, makeLine, makeParagraph, type ParagraphSpec } from "./paragraph-test-data";
 import { parseSearchQuery } from "./tree-search";
 
 // 문서를 짓고 줄 글만 합성 글로 바꾼다 - 문단 · 줄 모양은 paragraph-test-data가 채운다
@@ -101,8 +94,8 @@ const SOP = buildDoc(
 const INDEX = buildParagraphIndex([WI, SOP]);
 
 const target = (paragraph_id: number | null, via: ResolvedTarget["via"], kind: ResolvedTarget["kind"] = "paragraph", mapping_id = 1): ResolvedTarget => ({ kind, paragraph_id, via, mapping_id });
-const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null, document_id = 1): ParagraphState => ({
-  id, document_id, state: name, hidden: false, targets, line_targets,
+const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null, document_id = 1, cards: RowCard[] = []): ParagraphState => ({
+  id, document_id, state: name, hidden: false, targets, line_targets, cards,
 });
 const states = (...list: ParagraphState[]) => new Map(list.map((item) => [item.id, item]));
 
@@ -503,22 +496,15 @@ describe("chips", () => {
   });
 
   it("asks for a justification only for the paragraph's own rows the server marked no_justification", () => {
-    const changed: Unchanged = { state: "changed", matched: 1, total: 2, override: null, no_justification: true };
-    // 서버가 보낸 판정(is_changed_without_justification)을 흉내 낸다 - 사유를 쓴 행은 no_justification이 아니다
-    const mapping = (id: number, justification: string, unchanged: Unchanged | null): MappingRow => ({
-      id, source_kind: "paragraph", source_id: 1, target_kind: "paragraph", target_paragraph_id: 2, position: 0, justification_extra: justification,
-      unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: unchanged && { ...unchanged, no_justification: justification === "" },
-    });
-    const rows = new Map([[11, mapping(11, "", changed)], [12, mapping(12, "Moved the note.", changed)], [13, mapping(13, "", null)], [14, mapping(14, "", changed)]]);
     const paragraphs = [
-      state(1, "assigned", [target(2, "paragraph", "paragraph", 11)]),
-      state(2, "assigned", [target(2, "paragraph", "paragraph", 12)]),
-      state(3, "assigned", [target(2, "paragraph", "paragraph", 13)]),
-      // 문서째 보낸 행은 그 문단의 것이 아니다(거름 No justification과 같다)
-      state(4, "assigned", [target(2, "document", "paragraph", 14)]),
+      state(1, "assigned", [target(2, "paragraph")], null, 1, [makeCard(11)]),
+      state(2, "assigned", [target(2, "paragraph")], null, 1, [makeCard(12, { justification: "Moved the note." })]),
+      state(3, "assigned", [target(2, "paragraph")], null, 1, [makeCard(13, { state: "same" })]),
+      // 문서째 보낸 카드는 그 문단의 것이 아니다(거름 No justification과 같다)
+      state(4, "assigned", [target(2, "document")], null, 1, [makeCard(14, { editable: false })]),
     ];
 
-    expect([...listNoJustificationParagraphs(paragraphs, rows)]).toEqual([1]);
+    expect([...listNoJustificationParagraphs(paragraphs)]).toEqual([1]);
   });
 
   it("draws the state the server sent", () => {
@@ -653,16 +639,6 @@ describe("commands", () => {
     expect(command.type === "save" && command.ops[0]).toEqual({ op: "add", sources: sources.slice(0, 1), targets: [{ kind: "paragraph", id: 2 }], origin: "recommended", justification_extra: "Moved to the WI." });
   });
 
-  it("removes one of several targets by setting the rest, and clears when it was the last", () => {
-    const source = { kind: "paragraph" as const, id: 101 };
-    const rows = [row(1, 101, 2, 0), row(2, 101, 12, 1)];
-
-    const removed = buildRemoveTargetCommand(source, rows, 1);
-
-    expect(removed.type === "save" && removed.ops).toEqual([{ op: "set", sources: [source], targets: [{ kind: "paragraph", id: 12 }] }]);
-    expect(buildRemoveTargetCommand(source, [row(3, 101, null)], 3)).toEqual(buildClearCommand([source]));
-  });
-
   it("lists what queued commands picked, the last one winning, and the paragraphs they sent", () => {
     const commands: AssignCommand[] = [
       buildSendCommand({ sources, targets: [{ kind: "paragraph", id: 2 }], mode: "set", justificationExtra: "", origin: "human" }),
@@ -689,17 +665,6 @@ describe("commands", () => {
     expect(pending.get("paragraph:201")).toEqual({ mode: "set", targets: [{ kind: "paragraph", id: 7 }] });
     expect(pending.get("paragraph:202")?.targets).toEqual([{ kind: "paragraph", id: 8 }]);
     expect([...listPendingParagraphIds([command])]).toEqual([201, 202]);
-  });
-});
-
-describe("filterPhrases", () => {
-  const phrases = [{ text: "Moved to the WI." }, { text: "Split by task." }, { text: "Retention rule moved to the SOP." }];
-
-  it("keeps the order received and matches what is typed", () => {
-    expect(filterPhrases(phrases, "")).toEqual(phrases);
-    expect(filterPhrases(phrases, "MOVED").map((phrase) => phrase.text)).toEqual(["Moved to the WI.", "Retention rule moved to the SOP."]);
-    expect(filterPhrases(phrases, "Split by task.")).toEqual([]); // 이미 그 글이면 고를 것이 없다
-    expect(filterPhrases(phrases, "", 2)).toHaveLength(2);
   });
 });
 
@@ -891,49 +856,35 @@ const plainInfos = (ids: number[], extra: (id: number) => Partial<ParagraphSpec[
 };
 
 describe("unchanged chip and counts", () => {
-  it("reads the chip from what the server judged", () => {
-    expect(describeUnchanged(judged(1, { state: "same", matched: 3, total: 3, override: null }))).toEqual({ tone: "same", labelKey: "assign.unchanged.same", params: { matched: 3, total: 3 }, byHuman: false });
-    expect(describeUnchanged(judged(2, { state: "changed", matched: 2, total: 3, override: null }))).toMatchObject({ tone: "changed", labelKey: "assign.unchanged.changedCount", params: { matched: 2, total: 3 }, byHuman: false });
-    // 사람이 바뀜으로 둔 행(요약을 썼다)은 기계 수 없이 Changed와 "사람이 고침"
-    expect(describeUnchanged(judged(3, { state: "changed", matched: 3, total: 3, override: "changed" }))).toMatchObject({ tone: "changed", labelKey: "assign.unchanged.changed", byHuman: true });
-    expect(describeUnchanged(judged(4, { state: "same", matched: 2, total: 3, override: "unchanged" }))).toMatchObject({ tone: "same", byHuman: true });
-    expect(describeUnchanged(judged(5, null))).toBeNull();
-  });
-
-  it("counts the changed rows and those the server marked without a justification", () => {
-    const rows = [
-      judged(1, { state: "same", matched: 1, total: 1, override: null }),
-      judged(2, { state: "changed", matched: 0, total: 1, override: null }),
-      judged(3, { state: "changed", matched: 0, total: 1, override: null }, "Wording."),
-      judged(4, null),
+  it("counts the changed cards once each, and the ones missing a Change summary or a justification", () => {
+    const written = { text: "Wording.", segments: null, source: "manual" as const, style: "" as const, lang: "en" as const, by: "qa.member", at: "2026-12-04T09:00:00+09:00", stale: false };
+    const list = [
+      state(1, "assigned", [], null, 1, [makeCard(1, { state: "same" }), makeCard(2)]),
+      state(2, "split", [], null, 1, [makeCard(3, { justification: "Wording." }), makeCard(4, { change_summary: written }), makeCard(5, { state: null })]),
     ];
 
-    expect(countChangedRows(rows)).toEqual({ changed: 2, noJustification: 1 });
+    expect(countChangedCards(list)).toEqual({ changed: 3, noSummary: 2, noJustification: 2 });
   });
 
-  it("filters the paragraphs whose rows changed, with or without a justification", () => {
-    const rows = new Map([
-      [5, judged(5, { state: "changed", matched: 1, total: 2, override: null })],
-      [6, judged(6, { state: "changed", matched: 1, total: 2, override: null }, "Done.")],
-      [7, judged(7, { state: "same", matched: 2, total: 2, override: null })],
-      [8, judged(8, { state: "changed", matched: 0, total: 2, override: null })],
-    ]);
+  it("filters the paragraphs whose cards changed, and those missing a Change summary or a justification", () => {
+    const summary = { text: "Wording.", segments: null, source: "ai" as const, style: "brief" as const, lang: "en" as const, by: "qa.member", at: "2026-12-04T09:00:00+09:00", stale: false };
     const infos = plainInfos([101, 102, 103, 104, 105]);
     const sent = states(
-      state(101, "assigned", [target(2, "paragraph", "paragraph", 5)]),
-      state(102, "assigned", [target(2, "paragraph", "paragraph", 6)]),
-      state(103, "assigned", [target(2, "paragraph", "paragraph", 7)]),
-      // 줄 하나만 바뀐 행으로 갔다 - 줄마다의 풀이에서도 찾는다
-      state(104, "split", [target(2, "paragraph", "paragraph", 7)], { 1: [target(2, "paragraph", "paragraph", 7)], 2: [target(4, "line", "paragraph", 5)] }),
-      // 문서째 보내 물려받은 바뀐 행 - 이 문단에서는 고칠 수 없어 거름에 걸리지 않는다
-      state(105, "assigned", [target(2, "document", "paragraph", 8)]),
+      state(101, "assigned", [target(2, "paragraph")], null, 1, [makeCard(5)]),
+      state(102, "assigned", [target(2, "paragraph")], null, 1, [makeCard(6, { justification: "Done." })]),
+      state(103, "assigned", [target(2, "paragraph")], null, 1, [makeCard(7, { state: "same" })]),
+      // 줄 하나만 바뀐 카드 - 문단의 카드 가운데 하나라도 걸리면 보인다
+      state(104, "split", [target(2, "paragraph")], null, 1, [makeCard(8, { state: "same" }), makeCard(9, { change_summary: summary })]),
+      // 문서째 보낸 카드 - 이 문단에서는 고칠 수 없어 거름에 걸리지 않는다
+      state(105, "assigned", [target(2, "document")], null, 1, [makeCard(10, { editable: false })]),
     );
-    const ids = (filter: "changed" | "changedNoJustification") => findAsisMatches(infos, sent, filter, null, rows).order;
+    const ids = (filter: "changed" | "changedNoSummary" | "changedNoJustification") => findAsisMatches(infos, sent, filter, null).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
+    expect(ids("changedNoSummary")).toEqual([101, 102]);
     expect(ids("changedNoJustification")).toEqual([101, 104]);
     // 칩 옆의 수는 그 거름이 보이는 문단 수다
-    expect(countStateFilters(infos, sent, rows)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoJustification: 2 });
+    expect(countStateFilters(infos, sent)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoSummary: 2, changedNoJustification: 2 });
   });
 
   it("counts for each filter chip the paragraphs that filter shows, leaving out paragraphs with no content", () => {
@@ -950,7 +901,7 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(infos, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoJustification: 0, breaks: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(infos, mixed, filter, null).order.length);
     }
@@ -984,47 +935,10 @@ describe("unchanged chip and counts", () => {
     expect(next.rows.has(99)).toBe(false);
   });
 
-  it("builds the edit command for a flip and the replace command for a justification", () => {
+  it("builds the replace command for a justification", () => {
     // 같은 글 · 앞뒤 공백은 서버가 본다(normalize_justification · ExtraText가 걷는다) - 친 글 그대로 보낸다
     expect(buildJustificationReplaceCommand("Old reason.", "  New reason. ")).toEqual({ type: "justification_replace", from: "Old reason.", to: "  New reason. " });
     expect(buildJustificationReplaceCommand("Old reason.", "Line one.\nLine two.")).toEqual({ type: "justification_replace", from: "Old reason.", to: "Line one.\nLine two." });
-    expect(buildOverrideCommand(7, "unchanged")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, unchanged_override: "unchanged" }], sources: [], pick: null });
-  });
-});
-
-describe("compare rows", () => {
-  it("marks the changed words of an order pair on both sides", () => {
-    expect(diffWords("Wait until the display is stable.", "Wait until the display is stable for 10 s.")).toEqual({
-      before: [{ text: "Wait until the display is ", changed: false }, { text: "stable.", changed: true }],
-      after: [{ text: "Wait until the display is ", changed: false }, { text: "stable for 10 s.", changed: true }],
-    });
-    expect(diffWords("Same words", "Same  words")).toEqual({ before: [{ text: "Same words", changed: false }], after: [{ text: "Same  words", changed: false }] });
-  });
-
-  it("turns the pairs into rows - anchors plain, order pairs with word differences, unpaired lines alone", () => {
-    const compare: MappingCompare = {
-      state: "changed", machine_state: "changed", override: null, matched: 2, total: 3,
-      asis: [{ line_id: 1, document_id: 1, text: "Zero the balance.", icon_tokens: [] }, { line_id: 2, document_id: 1, text: "Wait until stable.", icon_tokens: [{ at: 0, md5: "a".repeat(32), name: "Caution" }] }],
-      tobe: [
-        { line_id: 11, paragraph_id: 2, paragraph_label: "1.2", document_id: 5, text: "Zero the balance.", icon_tokens: [] },
-        { line_id: 12, paragraph_id: 3, paragraph_label: "A", document_id: 5, text: "Wait until steady.", icon_tokens: [] },
-        { line_id: 13, paragraph_id: 2, paragraph_label: "1.2", document_id: 5, text: "Zero", icon_tokens: [] },
-      ],
-      pairs: [
-        { asis_index: 0, tobe_index: 0, asis_line_id: 1, tobe_line_id: 11, basis: "same" },
-        { asis_index: 1, tobe_index: 1, asis_line_id: 2, tobe_line_id: 12, basis: "order" },
-        { asis_index: null, tobe_index: 2, asis_line_id: null, tobe_line_id: 13, basis: "none" },
-      ],
-    };
-
-    const rows = buildCompareRows(compare);
-
-    expect(rows.map((item) => item.basis)).toEqual(["same", "order", "none"]);
-    expect(rows[0]).toEqual({ basis: "same", asis: [{ text: "Zero the balance.", changed: false }], tobe: [{ text: "Zero the balance.", changed: false }], tobeLabel: "1.2", asisIcons: null, tobeIcons: null });
-    expect(rows[1].tobe).toEqual([{ text: "Wait until ", changed: false }, { text: "steady.", changed: true }]);
-    // 판정이 견준 아이콘(N6-R8) - 그 줄의 문서와 함께 칩 재료로
-    expect([rows[1].asisIcons, rows[1].tobeIcons]).toEqual([{ tokens: [{ at: 0, md5: "a".repeat(32), name: "Caution" }], documentId: 1 }, null]);
-    expect(rows[2]).toMatchObject({ asis: null, tobeLabel: "1.2" });
   });
 });
 
@@ -1054,7 +968,7 @@ describe("readTargetSelection", () => {
 
 describe("canClearSource", () => {
   const target = (via: "document" | "paragraph" | "line"): ResolvedTarget => ({ kind: "paragraph", paragraph_id: 9, via, mapping_id: 1 });
-  const state = (targets: ResolvedTarget[], lineTargets: Record<string, ResolvedTarget[]> | null = null): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets, line_targets: lineTargets });
+  const state = (targets: ResolvedTarget[], lineTargets: Record<string, ResolvedTarget[]> | null = null): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets, line_targets: lineTargets, cards: [] });
 
   it("turns Unassign on only for a source with its own rows or a send on its way", () => {
     expect(canClearSource({ kind: "paragraph", id: 1 }, state([target("paragraph")]), undefined, undefined)).toBe(true);
@@ -1096,15 +1010,6 @@ describe("line targets (줄 단위 매핑 설계 §5.7)", () => {
 
   it("a pending line target finds its paragraph through the index", () => {
     expect(describeTargets([{ kind: "line", id: 113 }], MARKED)).toEqual({ tone: "node", label: `${formatParagraphLabel(11, MARKED)} · Wait stable`, more: 0 });
-  });
-
-  it("removing one target keeps the line targets left as lines", () => {
-    const rows = [
-      { ...row(1, 5, 11), target_kind: "line" as const, target_paragraph_id: null, target_line_id: 111 },
-      row(2, 5, 12),
-    ];
-    const command = buildRemoveTargetCommand({ kind: "paragraph", id: 5 }, rows, 2);
-    expect(command).toMatchObject({ ops: [{ op: "set", targets: [{ kind: "line", id: 111 }] }] });
   });
 
   it("sends picked To-be lines as line targets, else the paragraph", () => {

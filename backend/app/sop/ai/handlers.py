@@ -3,8 +3,11 @@
 
 from typing import Any
 
+from app.sop.ai.change_summary_job import ChangeSummaryHandler
 from app.sop.ai.runner import JobHandler
 from app.sop.ai.section_rank_job import SectionRankHandler
-from app.sop.constants import AI_KIND_SECTION_RANK
+from app.sop.constants import AI_KIND_CHANGE_SUMMARY, AI_KIND_SECTION_RANK
 
-HANDLERS: dict[str, JobHandler[Any]] = {AI_KIND_SECTION_RANK: SectionRankHandler()}
+HANDLERS: dict[str, JobHandler[Any]] = {
+    AI_KIND_SECTION_RANK: SectionRankHandler(), AI_KIND_CHANGE_SUMMARY: ChangeSummaryHandler(),
+}
