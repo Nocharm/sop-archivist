@@ -6,13 +6,10 @@
 
 | # | 어디 | 무엇이 잘못되나 | 고치는 방향 |
 |---|---|---|---|
-| F4 | `frontend/src/lib/use-assign-data.ts:111` | 남의 쓰기가 끼면 `applyWrite`가 전체 다시 읽기를 기다리지 않고 시작 — 그 뒤 저장 응답이 먼저 오면 **늦게 끝난 다시 읽기가 새 저장을 덮어** 화면이 미배정 · revision 뒤로 → 다음 쓰기 409 | 거절 길(:388-390)처럼 기다리거나, 뒤 쓰기가 오면 그 다시 읽기를 버린다(`latest` 올리기) |
 | M1 | `backend/app/sop/mappings.py:1064-1078` `_has_lost_references` | 매핑 되돌리기가 대상이 **지금도 이 묶음의 To-be(ready)인지** 안 본다 — "Is this To-be?"에 Move로 답해 문서가 As-is가 된 뒤(id 그대로) Ctrl+Z면 As-is 문단을 대상으로 되살린다(진행 수 · Excel 빈 칸 · 바뀌지 않음 비교가 As-is 글) | 저장 검사(`_check_target_paragraphs` · `_check_target_lines`)와 같은 조건(side tobe · ready · bundle) |
 
 ## 작은 것
 
-- F6 `use-assign-data.ts:71-84` `reloadSide`: 한 쪽만 다시 읽고 매핑 revision을 그대로 받아, 그 사이 남이 다른 쪽을 고쳤으면 그 쪽 Tree · 메뉴 `can_*`가 낡은 채(409가 안 남).
-- G4 `handleObjectsResult`(:844): 게이트 보내기는 revision이 2 이상 올라 한 쪽 다시 읽기가 늘 전체 읽기 — 맞지만 무겁다.
 - `rule.line_not_editable.kind` 세부 문구 없음(일반 문구로 떨어짐).
 
 ## 깨끗하다고 본 것

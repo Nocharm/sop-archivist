@@ -882,7 +882,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   /** 게이트 보내기 · 그 되돌리기의 응답 - 그 쪽(들)의 문단과 매핑을 다시 읽고, 보냈으면 고름을 새 오브젝트로 옮긴다(줄 고름은 사라진 줄일 수 있어 비운다) */
   async function handleObjectsResult(result: ObjectSendResult, command: ObjectsCommand) {
     const sides = [...new Set(result.objects.map((item) => item.side))];
-    if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision);
+    // 오브젝트마다 만들기(되돌리기) 하나 + 매핑 저장(되돌리기) 하나가 revision을 올린다 - 그만큼은 내 쓰기다(검토 G4 - 늘 셋을 다시 읽던 것)
+    if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision, result.objects.length + 1);
     else await reload();
     movePickToObjects(result, command);
   }
@@ -994,7 +995,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const reveal = command.type === "paragraph_edit" && command.input.op === "hide" && showHidden ? listParagraphsToRevealAfterHide(command.input.line_ids, index) : [];
       const updateLines = command.side === "asis" ? setAsisLines : setTobeLines;
       const reload = async () => {
-        await store.applyParagraphEdit(command.side, result.revision);
+        await store.applyParagraphEdit(command.side, result.revision, command.type === "paragraph_edit" ? Math.max(1, result.edits) : 1);
         if (reveal.length > 0) updateLines((prev) => reveal.reduce(openLinesByPerson, prev));
       };
       // 바뀐 제목은 조작이면 아래에서 올라오고(제목 대체 - 아래 줄이 제목이 됨), 되돌리기면 위에서 내려온다(돌아온 제목이 그 줄을 밀어냄)
