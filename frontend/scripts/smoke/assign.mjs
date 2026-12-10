@@ -627,6 +627,32 @@ export async function run() {
     check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
+  // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 조각을 한 띠에 모으고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
+  await runStep("assign: documents without a match gather in one strip that scrolls away instead of piling up under the head", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const documents = await readSide(page, enBundleId, "asis");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const last = documents.at(-1);
+    const title = last.paragraphs.filter((item) => !item.hidden && item.title.length > 6).map((item) => item.title).find((text) => !documents.slice(0, -1).some((document) => JSON.stringify(document.lines).toLowerCase().includes(text.toLowerCase())));
+    check("the last As-is document has a title no other document has", title !== undefined);
+    await input.fill(title ?? "");
+    const strips = page.locator('[data-testid="assign-asis-empty-docs"]');
+    const read = () => page.evaluate(() => {
+      const list = document.querySelector('[data-testid="assign-asis-list"]');
+      const strip = list?.querySelector('[data-testid="assign-asis-empty-docs"]');
+      return { heads: list?.querySelectorAll(".tree-doc").length ?? 0, named: strip?.childElementCount ?? 0, height: strip?.getBoundingClientRect().height ?? 0, position: strip ? getComputedStyle(strip).position : "" };
+    });
+    const seen = await readUntil(read, (value) => value.heads === 1 && value.named === documents.length - 1);
+    check("every document without a match is a name in the strip, only the matching one keeps its head", seen.heads === 1 && seen.named === documents.length - 1, JSON.stringify(seen));
+    check("the strip is not sticky and takes less than one old name row per document", seen.position === "static" && seen.height < 24 * seen.named, JSON.stringify(seen));
+    await page.locator(`[data-testid="assign-doc-${documents[0].id}"]`).hover();
+    const tip = page.locator('[role="tooltip"]', { hasText: documents[0].title });
+    await tip.waitFor({ timeout: T });
+    check("a name in the strip tells its whole title", (await tip.count()) === 1);
+    await input.press("Escape");
+    check("clearing the find brings every head back", (await readUntil(() => strips.count(), (value) => value === 0)) === 0 && (await read()).heads === documents.length);
+  });
+
   // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
   await runStep("assign: a word only in a content line opens that group's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
@@ -1716,6 +1742,17 @@ export async function run() {
           await waitLine("to");
           const [row, list] = [await nodeRow(step).boundingBox(), await tobeList.boundingBox()];
           check("moving the cursor rolls the To-be Tree to the sent section", row !== null && list !== null && row.y >= list.y && row.y + row.height <= list.y + list.height, JSON.stringify({ row, list }));
+
+          // 안 보낸 묶음으로 옮기면 추천으로 굴리지 않는다(사용자 요청 2026-12-11) - To-be를 골라 둔 채여도, 추천이 온 뒤에도 사람이 둔 자리 그대로
+          await clickTobe(page, step);
+          await scrollTobeToEnd();
+          const kept = await tobeList.evaluate((el) => el.scrollTop);
+          await clickAsis(page, groups["7.2"].id);
+          await page.locator(`[data-testid="assign-para-${groups["7.2"].id}"][data-cursor]`).waitFor({ timeout: T });
+          await page.locator('[data-testid="assign-recommend-1"]').waitFor({ timeout: T });
+          await page.waitForTimeout(500);
+          const after = await tobeList.evaluate((el) => el.scrollTop);
+          check("moving to an unsent group leaves the To-be Tree where it was, suggestions or not", kept > 0 && after === kept, JSON.stringify({ kept, after }));
         } finally {
           await page.setViewportSize(VIEWPORT);
         }

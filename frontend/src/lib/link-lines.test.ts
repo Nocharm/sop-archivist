@@ -24,8 +24,7 @@ import {
   isLinkFlowing,
   planRowScroll,
   planRevealScroll,
-  stepFollow,
-  FOLLOW_START,
+  shouldFollow,
   planTobeLinks,
   type LinkEnd,
   type LinkMeasure,
@@ -226,9 +225,9 @@ describe("planTobeLinks", () => {
     expect(view.ends.map((end) => [end.kind, end.targetId, end.anchor.id])).toEqual([["to", 2, 1], ["next", 10, 10], ["sug", 6, 6]]);
   });
 
-  it("follows the first suggestion when nothing is sent (the Enter target when there is one), and two folded ends share one line", () => {
-    expect(plan({ candidates: cands(6, 2) }).follow).toEqual({ kind: "paragraph", id: 6 });
-    expect(plan({ candidates: cands(6, 2), enterTargetId: 2 }).follow).toEqual({ kind: "paragraph", id: 2 });
+  it("follows only a sent place - never a suggestion or the Enter target, and two folded ends share one line", () => {
+    expect(plan({ candidates: cands(6, 2) }).follow).toBeNull();
+    expect(plan({ candidates: cands(6, 2), enterTargetId: 2 }).follow).toBeNull();
     expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), enterTargetId: 6 }).follow).toEqual({ kind: "paragraph", id: 3 });
     const folded = shownOf({ folded: [1] });
     const view = plan({ state: state(7, "assigned", [target(2), target(3)]), shown: folded });
@@ -415,34 +414,19 @@ describe("buildTobeRowIndex", () => {
   });
 });
 
-describe("stepFollow", () => {
+describe("shouldFollow", () => {
   it("does not roll for the first cursor (the place ?doc= opened stays)", () => {
-    expect(stepFollow(FOLLOW_START, 7, true, false)).toEqual({ next: { cursor: 7, pending: null }, scroll: false });
+    expect(shouldFollow(undefined, 7, true)).toBe(false);
   });
 
-  it("rolls when the cursor moves to a paragraph with somewhere to follow", () => {
-    expect(stepFollow({ cursor: 7, pending: null }, 8, true, false)).toEqual({ next: { cursor: 8, pending: null }, scroll: true });
+  it("rolls only when the cursor moves to a paragraph that was sent somewhere", () => {
+    expect(shouldFollow(7, 8, true)).toBe(true);
+    expect(shouldFollow(7, 8, false)).toBe(false);
+    expect(shouldFollow(7, null, false)).toBe(false);
   });
 
-  it("does not roll again when only the target changes under the same cursor (a late AI rank, an unfolded parent, a search)", () => {
-    expect(stepFollow({ cursor: 8, pending: null }, 8, true, false).scroll).toBe(false);
-  });
-
-  it("waits for a target that was not there when the cursor moved and rolls once when it appears", () => {
-    const moved = stepFollow({ cursor: 7, pending: null }, 8, false, false);
-    expect(moved).toEqual({ next: { cursor: 8, pending: 8 }, scroll: false });
-    const appeared = stepFollow(moved.next, 8, true, false);
-    expect(appeared).toEqual({ next: { cursor: 8, pending: null }, scroll: true });
-    expect(stepFollow(appeared.next, 8, true, false).scroll).toBe(false);
-  });
-
-  it("does not roll when the person scrolled the To-be Tree while waiting", () => {
-    const moved = stepFollow({ cursor: 7, pending: null }, 8, false, false);
-    expect(stepFollow(moved.next, 8, true, true)).toEqual({ next: { cursor: 8, pending: null }, scroll: false });
-  });
-
-  it("forgets the wait when the cursor goes away", () => {
-    expect(stepFollow({ cursor: 8, pending: 8 }, null, false, false)).toEqual({ next: { cursor: null, pending: null }, scroll: false });
+  it("does not roll when only the target changes under the same cursor (just sent, an unfolded parent, a search)", () => {
+    expect(shouldFollow(8, 8, true)).toBe(false);
   });
 });
 

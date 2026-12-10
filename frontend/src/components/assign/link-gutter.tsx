@@ -20,22 +20,20 @@ interface LinkGutterProps {
   readHoverEnds: (paragraphId: number | null) => LinkEnd[];
   /** 0.12초 머문 As-is 문단(호버 연결의 hoverParagraphId) - 그 문단의 회색 점선 */
   hoverParagraphId?: number | null;
-  /** 사람이 가리킨 추천 To-be 문단(D20) - 그 굴림이 따라 굴리기보다 먼저다 */
-  humanPointedId?: number | null;
   /** To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 To-be 문단 - 그 문단으로 가는 선만 긋는다(사용자 요청 2026-12-06, lib/link-lines.ts planLinkPaint). 아니면 null */
   found?: ReadonlySet<number> | null;
   /** 선 띠의 빈 곳(단추 밖)을 눌렀다 - 고름을 푼다(사용자 요청 2026-12-10) */
   onBlankClick?: () => void;
 }
 
-export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, humanPointedId = null, found = null, onBlankClick }: LinkGutterProps) {
+export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, found = null, onBlankClick }: LinkGutterProps) {
   const { t } = useI18n();
   const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const hoverEnds = readHoverEnds(hoverParagraphId);
   const ends = hoverEnds.length === 0 ? view.ends : [...view.ends, ...hoverEnds];
   const badges = useLinkLines(gutter, svgRef, ends, found);
-  useFollowScroll(gutter, view.cursorParagraphId, view.follow, humanPointedId);
+  useFollowScroll(gutter, view.cursorParagraphId, view.follow);
 
   return (
     <div

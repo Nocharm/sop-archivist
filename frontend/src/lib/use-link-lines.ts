@@ -27,9 +27,7 @@ import {
   type TobeAnchor,
   type TobeLinkInput,
   type TobeLinkView,
-  FOLLOW_START,
-  stepFollow,
-  type FollowState,
+  shouldFollow,
 } from "@/lib/link-lines";
 import { TREE_MOTION_EVENT } from "@/lib/use-tree-fold-motion";
 
@@ -242,41 +240,16 @@ export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mod
   if (next !== null) tobe.scrollTop = next;
 }
 
-/** 사람이 To-be Tree를 굴리는 입력 - 휠 · 터치 · 누르기(스크롤 막대 끌기 · 줄 고르기) · 글쇠. 화면이 scrollTop을 쓴 것은 이 이벤트를 내지 않는다 */
-const USER_SCROLL_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
-
 /**
- * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 언제 굴리는지는 lib/link-lines.ts stepFollow -
- * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다).
- * humanPointedId - 사람이 추천을 가리키면(D20) 화면이 그 문단으로 굴리니 사람이 굴린 것으로 친다(기다리던 따라 굴리기가 그 자리를 빼앗지 않게)
+ * 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(이미 보이면 그대로, 보낸 곳이 없으면 가만히 - 추천으로는 굴리지 않는다). 언제 굴리는지는 lib/link-lines.ts shouldFollow
  */
-export function useFollowScroll(gutter: HTMLElement | null, cursorParagraphId: number | null, follow: TobeAnchor | null, humanPointedId: number | null = null): void {
-  const stateRef = useRef<FollowState>(FOLLOW_START);
-  const userScrolledRef = useRef(false);
+export function useFollowScroll(gutter: HTMLElement | null, cursorParagraphId: number | null, follow: TobeAnchor | null): void {
+  const cursorRef = useRef<number | null | undefined>(undefined);
   const followKey = follow === null ? null : getAnchorKey(follow);
 
   useEffect(() => {
-    const { tobe } = findTreeBodies(gutter);
-    if (tobe === null) return;
-    const mark = () => {
-      userScrolledRef.current = true;
-    };
-    for (const name of USER_SCROLL_EVENTS) tobe.addEventListener(name, mark, { passive: true });
-    return () => {
-      for (const name of USER_SCROLL_EVENTS) tobe.removeEventListener(name, mark);
-    };
-  }, [gutter]);
-
-  useEffect(() => {
-    if (humanPointedId !== null) userScrolledRef.current = true;
-  }, [humanPointedId]);
-
-  useEffect(() => {
-    const before = stateRef.current.cursor;
-    const { next, scroll } = stepFollow(stateRef.current, cursorParagraphId, followKey !== null, userScrolledRef.current);
-    stateRef.current = next;
-    // 새 커서부터 다시 센다 - 앞 커서에서 굴린 것은 새 커서의 기다림을 막지 않는다
-    if (next.cursor !== before) userScrolledRef.current = false;
-    if (scroll) scrollTobeTo(gutter, followKey, "follow");
+    const isFollowing = shouldFollow(cursorRef.current, cursorParagraphId, followKey !== null);
+    cursorRef.current = cursorParagraphId;
+    if (isFollowing) scrollTobeTo(gutter, followKey, "follow");
   }, [gutter, cursorParagraphId, followKey]);
 }

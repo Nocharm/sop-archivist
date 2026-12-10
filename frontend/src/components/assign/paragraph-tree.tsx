@@ -22,7 +22,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
-import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeEmptyDocs, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
@@ -35,7 +35,7 @@ import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
-import type { FilterTone, TreePlan } from "@/lib/tree-model";
+import { isEmptyDocumentItem, listEmptyRun, type FilterTone, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -299,15 +299,16 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
         {list.visible.map((item, index) =>
           item.type === "gap" ? (
             <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+          ) : isEmptyDocumentItem(item) ? (
+            <EmptyDocuments key={`e${index}`} side={side} documents={listEmptyRun(list.visible, index)} linkedAnchors={linkedAnchors} t={t} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
               side={side}
               document={item.document}
-              isFirst={index === 0}
+              isFirst={index === 0 || isEmptyDocumentItem(list.visible[index - 1])}
               isFolded={item.isFolded}
               nMatches={item.nMatches}
-              isEmpty={item.isEmpty === true}
               isLinked={linkedAnchors?.has(getAnchorKey({ kind: "document", id: item.document.id })) ?? false}
               asis={props.asis}
               canWrite={canWrite}
@@ -464,8 +465,6 @@ interface DocumentRowProps {
   isFolded: boolean;
   /** 거름 보기일 때 이 문서에서 맞은 문단 수 - 진행 수 대신 보이고, 0이면 머리를 흐린다 */
   nMatches: number | undefined;
-  /** 맞는 것 없는 문서 - 이름 줄만(P7) */
-  isEmpty: boolean;
   isLinked: boolean;
   asis: AsisDecor | undefined;
   canWrite: boolean;
@@ -474,7 +473,25 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function DocumentRow({ side, document, isFirst, isFolded, nMatches, isEmpty, isLinked, asis, canWrite, t, onFold, onMenu }: DocumentRowProps) {
+/** 이어진, 맞는 것 없는 문서들 - 머리 줄 대신 번호 조각을 한 띠에(위에 붙지 않는다, 사용자 요청 2026-12-11). 묶음의 첫 문서가 전부 그린다 */
+function EmptyDocuments({ side, documents, linkedAnchors, t }: { side: Side; documents: readonly SideDocument[]; linkedAnchors: ReadonlySet<string> | undefined; t: TFunc }) {
+  if (documents.length === 0) return null;
+  return (
+    <TreeEmptyDocs
+      testId={`assign-${side}-empty-docs`}
+      docs={documents.map((document) => ({
+        id: document.id,
+        number: document.doc_no,
+        title: document.title,
+        tip: t("tree.doc.noMatch", { name: [document.doc_no, document.title].filter(Boolean).join(" ") }),
+        isLinked: linkedAnchors?.has(getAnchorKey({ kind: "document", id: document.id })) ?? false,
+        testId: `assign-doc-${document.id}`,
+      }))}
+    />
+  );
+}
+
+function DocumentRow({ side, document, isFirst, isFolded, nMatches, isLinked, asis, canWrite, t, onFold, onMenu }: DocumentRowProps) {
   const targets = asis?.documentTargets.get(document.id);
   const pendingPick = asis?.pending.get(`document:${document.id}`);
   const chip = asis === undefined ? null : buildDocumentChip(targets, pendingPick, asis.tobeIndex);
@@ -491,7 +508,6 @@ function DocumentRow({ side, document, isFirst, isFolded, nMatches, isEmpty, isL
         data-side={side}
         data-folded={isFolded ? "" : undefined}
         data-faded={nMatches === 0 ? "" : undefined}
-        data-empty={isEmpty ? "" : undefined}
         data-linked={isLinked ? "" : undefined}
         onContextMenu={(event) => {
           const anchor = canMenu ? readRowAnchor(event) : null;

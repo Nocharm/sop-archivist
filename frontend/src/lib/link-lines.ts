@@ -255,7 +255,7 @@ export interface TobeLinkView {
   bright: ReadonlySet<number> | null;
   /** 커서 문단의 선(보낸 곳 · Enter 선 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
   ends: readonly LinkEnd[];
-  /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳, 없으면 Enter가 갈 곳(처음엔 추천 1), 그것도 없으면 추천 1 */
+  /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳만. 추천 · Enter가 갈 곳으로는 저절로 굴리지 않는다(산만하다 - 사용자 요청 2026-12-11) */
   follow: TobeAnchor | null;
 }
 
@@ -347,7 +347,7 @@ export function planTobeLinks({
     const split = ends.flatMap((end) => (end.kind === "next" && end.targetId === enterTargetId ? enterTobeLines.map((tobeLine) => ({ ...end, tobeLine })) : [end]));
     ends.splice(0, ends.length, ...split);
   }
-  const follow = ends[0]?.anchor ?? null;
+  const follow = ends.find((end) => end.kind === "to")?.anchor ?? null;
   const sentLines = new Set(listSentOrigins(state, false).flatMap((sent) => (sent.targetLine === undefined ? [] : [sent.targetLine])));
   return { cursorParagraphId, cursorKey, sent: new Set(sentIds), sentLines, suggestRank, bright, ends, follow };
 }
@@ -509,28 +509,12 @@ export function buildLinkPath(line: Pick<LinkLine, "y1" | "y2">, width: number):
   return `M0,${y1} C${(width * 0.55).toFixed(1)},${y1} ${(width * 0.45).toFixed(1)},${y2} ${width},${y2}`;
 }
 
-/** 따라 굴리기의 기억 - 마지막으로 본 커서와, 커서를 옮긴 순간 따라갈 곳이 없어 기다리는 커서 */
-export interface FollowState {
-  /** undefined = 아직 첫 그림 전 */
-  cursor: number | null | undefined;
-  pending: number | null;
-}
-
-export const FOLLOW_START: FollowState = { cursor: undefined, pending: null };
-
 /**
- * 커서가 바뀐 때만 To-be Tree를 따라 굴린다(첫 커서는 굴리지 않는다 - `?doc=`로 연 자리를 덮지 않게). 그 순간 따라갈 곳이 없었으면(추천을 받는 중)
- * 처음 나타날 때 한 번만, 그사이 사람이 To-be Tree를 굴렸으면 굴리지 않는다. 같은 커서에서 따라갈 곳만 바뀌면(AI 순위가 늦게 옴 · 윗문단을 펼쳐 끝이 바뀜 ·
- * 찾는 중) 사람이 굴린 자리를 빼앗지 않는다
+ * 커서를 옮긴 순간 To-be Tree를 따라 굴릴까 - 커서가 바뀐 때만, 그때 보낸 곳이 있을 때만. prev의 undefined는 첫 그림 전이다(첫 커서는 굴리지 않는다 -
+ * `?doc=`로 연 자리를 덮지 않게). 같은 커서에서 따라갈 곳만 바뀌면(막 보냄 · 윗문단을 펼쳐 끝이 바뀜 · 찾는 중) 사람이 굴린 자리를 빼앗지 않는다
  */
-export function stepFollow(prev: FollowState, cursor: number | null, hasTarget: boolean, userScrolled: boolean): { next: FollowState; scroll: boolean } {
-  if (prev.cursor === undefined) return { next: { cursor, pending: null }, scroll: false };
-  if (cursor !== prev.cursor) {
-    if (cursor === null) return { next: { cursor, pending: null }, scroll: false };
-    return hasTarget ? { next: { cursor, pending: null }, scroll: true } : { next: { cursor, pending: cursor }, scroll: false };
-  }
-  if (prev.pending !== null && prev.pending === cursor && hasTarget) return { next: { cursor, pending: null }, scroll: !userScrolled };
-  return { next: prev, scroll: false };
+export function shouldFollow(prev: number | null | undefined, cursor: number | null, hasTarget: boolean): boolean {
+  return prev !== undefined && cursor !== null && cursor !== prev && hasTarget;
 }
 
 /**

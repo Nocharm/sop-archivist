@@ -1488,7 +1488,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               namingId={naming?.side === "asis" ? naming.paragraphId : null}
               onNaming={handleNaming}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} onBlankClick={clearPicks} />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} found={search.tobeHitIds} onBlankClick={clearPicks} />
             <ParagraphTree
               side="tobe"
               documents={tobe}

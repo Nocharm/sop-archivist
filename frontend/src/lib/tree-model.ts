@@ -122,6 +122,23 @@ export type TreeItem =
   /** 거름 보기에서 이어서 빠진 문단 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
   | { type: "gap"; document: SideDocument; ids: number[]; depth: number };
 
+/** 맞는 것 없는 문서(이름만)인 줄인가 */
+export function isEmptyDocumentItem(item: TreeItem | undefined): boolean {
+  return item !== undefined && item.type === "document" && item.isEmpty === true;
+}
+
+/** at에서 시작하는, 맞는 것 없는 문서의 이어진 묶음 - 한 띠에 모아 그린다(사용자 요청 2026-12-11). 묶음의 첫 줄이 아니면 빈 목록(앞 띠에 이미 들었다) */
+export function listEmptyRun(items: readonly TreeItem[], at: number): SideDocument[] {
+  if (isEmptyDocumentItem(items[at - 1])) return [];
+  const run: SideDocument[] = [];
+  for (let index = at; index < items.length; index += 1) {
+    const item = items[index];
+    if (item.type !== "document" || !isEmptyDocumentItem(item)) break;
+    run.push(item.document);
+  }
+  return run;
+}
+
 export interface TreeFolds {
   /** 아래 문단을 접은 문단 */
   paragraphs: ReadonlySet<number>;
