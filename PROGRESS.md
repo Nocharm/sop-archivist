@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 열린 작은 단추의 호버(v2.3.72, `fix/mini-button-hover`)
+
+- 보낸 곳 카드의 Pick list · Compare가 열린 채 마우스를 올리면 `.btn:hover`의 밝은 바탕이 이겨 흰 글이 묻혔다 → 열린 때의 호버 칠을 주 버튼과 같은 `--accent-hover`로. 같은 꼴(눌림 · 펼침 칠을 호버가 덮는 것)은 다른 화면에 없었다.
+
 ## 2026-12-11 — 문단 줄 칩 정리(v2.3.71, `fix/row-chips`)
 
 - 사용자 결정(결정 페이지 넷, 모두 추천안): No justification 칩이 거의 모든 줄에 깔려(v2.3.62부터 사유는 나중에 채우는 칸) 보낸 곳을 +1 뒤로 숨겼다 → 할 일은 상태 칩 안 주황 점(`Chip.todos` · `listParagraphTodos`, Change summary도 함께), 차례는 고장 › 상태 › 할 일. 보낸 곳 칩은 테두리 없는 글. To-be 받은 수는 받은 문단에만 흐린 `←n`(0이 소음이었다).
