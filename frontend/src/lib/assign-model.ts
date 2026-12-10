@@ -719,14 +719,27 @@ export type AssignCommand =
   /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
   | { type: "justification_replace"; from: string; to: string }
   /** 표 · 그림 게이트 보내기(POST /object-sends) - 이름 창 뒤 오브젝트 만들기 + save의 매핑을 한 쓰기로. 칩의 낙관 표시는 save 그대로 읽는다. Ctrl+Z 한 번 */
-  | { type: "object_send"; objects: readonly ObjectSendItem[]; save: SaveCommand };
+  | { type: "object_send"; objects: readonly ObjectSendItem[]; save: SaveCommand; picked: GatePicked };
+
+/** 게이트를 물을 때 쪽마다 고른 줄 - 응답 뒤 고름이 그대로일 때만 새 오브젝트로 옮긴다(그새 다른 것을 골랐으면 두기) */
+export interface GatePicked {
+  asis: readonly number[];
+  tobe: readonly number[];
+}
 
 export type SaveCommand = Extract<AssignCommand, { type: "save" }>;
 
+/** 고름이 게이트를 물을 때 그대로인가 - 같은 줄들(차례는 보지 않는다) */
+export function isSamePickedLines(lines: readonly number[], sent: readonly number[]): boolean {
+  if (lines.length !== sent.length) return false;
+  const wanted = new Set(sent);
+  return lines.every((id) => wanted.has(id));
+}
+
 /** 보내기 명령을 게이트 보내기로 - 이름 창에서 Send를 누른 뒤(save는 buildSendCommand가 지은 그대로) */
-export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save: AssignCommand): AssignCommand {
+export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save: AssignCommand, picked: GatePicked): AssignCommand {
   if (save.type !== "save") throw new Error("object_send wraps a save command");
-  return { type: "object_send", objects, save };
+  return { type: "object_send", objects, save, picked };
 }
 
 /** Batch 후보 하나 - As-is 문단 → To-be 문단 */

@@ -62,6 +62,7 @@ import {
   buildRemoveTargetCommand,
   buildSendCommand,
   buildObjectSendCommand,
+  isSamePickedLines,
   buildSendTargets,
   armLineParagraph,
   clickParagraph,
@@ -200,6 +201,8 @@ interface PendingGate {
   refusals: string[];
   picked: { asis: number[]; tobe: number[] };
   save: AssignCommand;
+  /** 이 보내기에 실은 사유 칸 글 - 물을 때 칸을 비웠다, 창을 닫으면(보내지 않음) 칸이 그새 비어 있을 때만 되돌린다 */
+  extra: string;
 }
 
 interface PendingConfirm {
@@ -780,14 +783,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     return ids.map((id) => ({ kind: "paragraph", id }));
   }
 
-  /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
-  function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
-    if (!canWrite) return false;
-    if (to.length === 0) {
-      showToast(t("assign.needSource"), "info");
-      return false;
-    }
-    // 고른 줄에 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다 - 창이 열리면 보내기는 창의 Send를 기다린다(다음 미배정으로 넘어가지 않는다).
+  // 게이트를 서버에 묻는 중(보통 수십 ms) - 그동안의 보내기 · 쓰기는 받지 않는다. 물은 뒤 줄에 서는 보내기가 그 사이 누른 쓰기보다 뒤에 서지 않게(검토 G3)
+  const gateAsking = useRef(false);
+
+  /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로). 게이트를 물으면 false를 돌려주고, 묻고 나서 게이트가 아니라
+   * 줄로 보냈으면 onSent를 부른다(보낸 뒤 할 일 - 넘어가기 · 가리킴 풀기를 지금 보내기와 같게). 이름 창이 열리면 창의 Send를 기다린다(넘어가지 않는다) */
+  function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human", onSent?: () => void): boolean {
+    if (!canWrite || gateAsking.current) return false;
+    // 고른 줄에 표 줄이나 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다. "출발 없음"은 물은 뒤에 본다 - 그림 줄만 고르면 보내는 출발(내용 줄)이 비지만 게이트는 연다(검토 G2).
     // As-is는 고른 줄 그대로 묻는다 - 보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다(표 전체 · 그림 판정은 고른 줄로)
     const fromPick = to.every((source) => source.kind === "line" && pick.lines.includes(source.id));
     const picked = {
@@ -796,7 +799,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     };
     const draft = { targets, mode, justificationExtra: extraDraft, origin };
     if (shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)])) {
-      void openGate(to, draft, picked);
+      // 사유는 이 보내기에 실렸다 - 묻는 동안 칸을 비워 다른 보내기에 같은 사유가 실리지 않게
+      if (extraDraft !== "") setExtraDraft("");
+      void openGate(to, draft, picked, onSent);
       return false;
     }
     if (to.length === 0) {
@@ -810,49 +815,69 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   /** 게이트를 서버에 묻고 - object면 이름 창, 올릴 수 없는 표면 줄로 보내고 알림 한 줄, 아니면 지금 보내기. 묻지 못하면 알리고 보내지 않는다(사람이 다시 누른다).
    * As-is가 오브젝트면 보내는 출발은 고른 줄 전부다 - 서버가 그 줄들을 오브젝트 문단 하나로 바꾼다 */
-  async function openGate(to: readonly SourceRef[], draft: Omit<SendInput, "sources">, picked: { asis: number[]; tobe: number[] }) {
+  async function openGate(to: readonly SourceRef[], draft: Omit<SendInput, "sources">, picked: { asis: number[]; tobe: number[] }, onSent?: () => void) {
     let gates;
+    gateAsking.current = true;
     try {
       gates = await postObjectGate(bundleId, { asis_line_ids: picked.asis, tobe_line_ids: picked.tobe });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
+      restoreExtraDraft(draft.justificationExtra);
       return;
+    } finally {
+      gateAsking.current = false;
     }
     const plan = planObjectGate(gates);
     const sources: readonly SourceRef[] = plan.kind === "dialog" && plan.asis !== null ? picked.asis.map((id) => ({ kind: "line", id })) : to;
     if (sources.length === 0) {
       showToast(t("assign.needSource"), "info");
+      restoreExtraDraft(draft.justificationExtra);
       return;
     }
     const command = buildSendCommand({ sources, ...draft });
     if (plan.kind === "dialog") {
-      setGate({ asis: plan.asis, tobe: plan.tobe, refusals: plan.refusals, picked, save: command });
+      setGate({ asis: plan.asis, tobe: plan.tobe, refusals: plan.refusals, picked, save: command, extra: draft.justificationExtra });
       return;
     }
     queue.enqueue(command);
-    setExtraDraft("");
     if (plan.kind === "refused") showRefusedGate(plan.refusals);
+    onSent?.();
+  }
+
+  /** 보내지 않은 보내기의 사유를 칸에 되돌린다 - 그새 새로 쓴 글이 있으면 그것을 둔다 */
+  function restoreExtraDraft(text: string) {
+    if (text !== "") setExtraDraft((prev) => (prev === "" ? text : prev));
   }
 
   function showRefusedGate(refusals: readonly string[]) {
     if (refusals.length > 0) showToast(t("assign.gate.refused", { reason: t(`rule.object_not_allowed.${refusals[0]}`) }), "info");
   }
 
+  /** 게이트 보내기 · 그 되돌리기의 응답 뒤 고름 옮기기 - 다시 읽은 뒤의 고름을 읽게 지금 그림의 처리기다. 보낸 뒤 그새 다른 줄을 골랐으면 그 쪽 고름은 둔다(검토 G3) */
+  const movePickToObjects = useLatestCallback((result: ObjectSendResult, command: ObjectsCommand) => {
+    const made = (side: Side) => result.objects.find((item) => item.side === side)?.paragraph_id ?? null;
+    const sent = command.type === "object_send" ? command.picked : null;
+    const asisMade = sent !== null ? made("asis") : null;
+    setPick((prev) => {
+      if (sent !== null && !isSamePickedLines(prev.lines, sent.asis)) return prev;
+      return asisMade !== null ? pickParagraph(asisMade) : prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null };
+    });
+    if (sent !== null && !isSamePickedLines(tobeLinePick.lines, sent.tobe)) return;
+    setTobeLinePick(EMPTY_PICK);
+    const tobeMade = sent !== null ? made("tobe") : null;
+    if (tobeMade !== null) setPickedTargetId(tobeMade);
+  });
+
   /** 게이트 보내기 · 그 되돌리기의 응답 - 그 쪽(들)의 문단과 매핑을 다시 읽고, 보냈으면 고름을 새 오브젝트로 옮긴다(줄 고름은 사라진 줄일 수 있어 비운다) */
   async function handleObjectsResult(result: ObjectSendResult, command: ObjectsCommand) {
     const sides = [...new Set(result.objects.map((item) => item.side))];
     if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision);
     else await reload();
-    const made = (side: Side) => result.objects.find((item) => item.side === side)?.paragraph_id ?? null;
-    const asisMade = command.type === "object_send" ? made("asis") : null;
-    const tobeMade = command.type === "object_send" ? made("tobe") : null;
-    setPick((prev) => (asisMade !== null ? pickParagraph(asisMade) : prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
-    setTobeLinePick(EMPTY_PICK);
-    if (tobeMade !== null) setPickedTargetId(tobeMade);
+    movePickToObjects(result, command);
   }
 
   function enqueue(command: AssignCommand) {
-    if (canWrite) queue.enqueue(command);
+    if (canWrite && !gateAsking.current) queue.enqueue(command);
   }
 
   // 두 Tree의 고름을 모두 푼다 - Esc(찾는 글이 없을 때) · Tree 빈 곳 · 두 Tree 사이 선 띠의 빈 곳(사용자 요청 2026-12-10)
@@ -1003,14 +1028,22 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (!suggestLoading && !isAiWaiting) askForTarget();
       return;
     }
-    if (!send(sources, listSendTargets(target.paragraphId), mode, target.origin)) return;
-    // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
-    setPointer(null);
-    // 줄을 보냈으면 그 문단에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
-    const dwellMs = readAdvanceDwell({ advance, nLines: pick.lines.length, isReduced: isReducedMotion() });
-    if (dwellMs === null) return;
-    const paragraphIds = sources.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
-    advanceMotion.start({ pick: rawPick, paragraphIds, targetId: target.paragraphId, from: pick.paragraphs.at(-1) ?? pick.cursor, justSent: sources, dwellMs, revision: view.revision }, dwellMs);
+    // 보낸 뒤 할 일은 누른 때의 값으로 - 게이트를 물은 뒤 줄로 보냈을 때도 같다(그새 고름이 바뀌었으면 isAdvanceLive가 넘어가지 않는다)
+    const sentPick = rawPick;
+    const nLines = pick.lines.length;
+    const from = pick.paragraphs.at(-1) ?? pick.cursor;
+    const revision = view.revision;
+    const sent = sources;
+    const afterSent = () => {
+      // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
+      setPointer(null);
+      // 줄을 보냈으면 그 문단에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
+      const dwellMs = readAdvanceDwell({ advance, nLines, isReduced: isReducedMotion() });
+      if (dwellMs === null) return;
+      const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
+      advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, dwellMs, revision }, dwellMs);
+    };
+    if (send(sources, listSendTargets(target.paragraphId), mode, target.origin, afterSent)) afterSent();
   }
 
   /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 문단을 보이게 한다(revealInTobe - 윗문단 · 접힌 문서 · 줄 · 굴림 · 포커스). 사람이 고른 문단(pickedTargetId)은 건드리지 않는다.
@@ -1666,12 +1699,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           tobe={gate.tobe}
           picked={gate.picked}
           onSubmit={(objects) => {
-            enqueue(buildObjectSendCommand(objects, gate.save));
-            setExtraDraft("");
+            enqueue(buildObjectSendCommand(objects, gate.save, gate.picked));
             showRefusedGate(gate.refusals);
             setGate(null);
           }}
-          onClose={() => setGate(null)}
+          onClose={() => {
+            restoreExtraDraft(gate.extra);
+            setGate(null);
+          }}
         />
       )}
       {objectDialog !== null && (
