@@ -293,6 +293,19 @@ export function formatParagraphLabel(paragraphId: number, index: ParagraphIndex)
   return `${formatParagraphLabel(info.parentId, index)} › ${own}`;
 }
 
+const LINE_OWNERS = new WeakMap<ParagraphIndex, Map<number, { info: ParagraphInfo; line: ParagraphLine }>>();
+
+/** 줄 id → 그 줄과 문단(색인 하나에 한 번 짓는다) - 보낼 줄 대상(TargetInput)처럼 문단 id가 없는 줄을 칩 · 카드가 찾는다 */
+export function findLineOwner(index: ParagraphIndex, lineId: number): { info: ParagraphInfo; line: ParagraphLine } | undefined {
+  let owners = LINE_OWNERS.get(index);
+  if (owners === undefined) {
+    owners = new Map();
+    for (const info of index.values()) for (const line of info.lines) owners.set(line.id, { info, line });
+    LINE_OWNERS.set(index, owners);
+  }
+  return owners.get(lineId);
+}
+
 /** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(Send 탭의 대상 목록) */
 export function formatParagraphLabelWithDoc(paragraphId: number, index: ParagraphIndex): string {
   const info = index.get(paragraphId);

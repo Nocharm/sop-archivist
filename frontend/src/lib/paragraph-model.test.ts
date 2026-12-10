@@ -45,7 +45,7 @@ function line(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {
   const kind = extra.kind ?? "sentence";
   const text = extra.text ?? `Synthetic line ${id}.`;
   return {
-    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"),
+    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"), marker: "",
     id, paragraph_id: paragraphId, order_index: id, part: "body", kind: "sentence", lang: "en", text: `Synthetic line ${id}.`, number: null, number_hidden_len: 0,
     hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, can_split: true, can_join: true, ...extra,
   };

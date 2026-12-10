@@ -8,7 +8,7 @@ import type { IconToken } from "./api-icons";
 
 export const SOURCE_KINDS = ["document", "paragraph", "line"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
-export type TargetKind = "paragraph" | "deleted";
+export type TargetKind = "paragraph" | "line" | "deleted";
 export type MappingOrigin = "human" | "recommended" | "ai";
 export const PARAGRAPH_STATES = ["unassigned", "assigned", "split", "partial", "empty"] as const;
 export type ParagraphStateName = (typeof PARAGRAPH_STATES)[number];
@@ -21,16 +21,18 @@ export interface SourceRef {
   id: number;
 }
 
-/** id는 To-be 문단(어느 level이든) */
-export type TargetInput = { kind: "paragraph"; id: number } | { kind: "deleted" };
+/** paragraph의 id는 To-be 문단(어느 level이든), line의 id는 To-be 줄(보이는 내용 줄 - 줄 단위 매핑 0019) */
+export type TargetInput = { kind: "paragraph"; id: number } | { kind: "line"; id: number } | { kind: "deleted" };
 
 export interface ResolvedTarget {
   kind: TargetKind;
-  /** To-be 문단 - Deleted면 null */
+  /** To-be 문단(line이면 그 줄의 지금 문단 - 서버가 읽을 때 채운다) - Deleted면 null */
   paragraph_id: number | null;
   /** 어느 대상의 행에서 왔나 - 문단 머리에서 document면 물려받은 것 */
   via: SourceKind;
   mapping_id: number;
+  /** line일 때 To-be 줄 */
+  line_id?: number | null;
 }
 
 export interface MappingRow {
@@ -40,6 +42,8 @@ export interface MappingRow {
   target_kind: TargetKind;
   /** paragraph일 때만(To-be 문단) */
   target_paragraph_id: number | null;
+  /** line일 때만(To-be 줄) - 그 줄의 문단은 To-be 색인에서 찾는다 */
+  target_line_id?: number | null;
   position: number;
   justification_extra: string;
   unchanged_override: UnchangedOverride;

@@ -39,6 +39,7 @@ export function makeLine(id: number, paragraphId: number, extra: Partial<Paragra
   return {
     // 서버 is_content_line의 보통 문단 꼴(시험 자료만 - 화면은 서버 값을 읽는다)
     is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"),
+    marker: "",
     id,
     paragraph_id: paragraphId,
     order_index: id,

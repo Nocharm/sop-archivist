@@ -172,7 +172,7 @@ function buildTargetHover(targetIds: readonly number[], pending: PendingPick | u
 }
 
 function listTargetIds(targets: readonly ResolvedTarget[] | undefined): number[] {
-  return (targets ?? []).flatMap((target) => (target.kind === "paragraph" && target.paragraph_id !== null ? [target.paragraph_id] : []));
+  return (targets ?? []).flatMap((target) => (target.kind !== "deleted" && target.paragraph_id !== null ? [target.paragraph_id] : []));
 }
 
 /** 줄의 원본 자리로 가는 요청 - 그림 · 표 줄만(서버가 보낸 xml_path) */
