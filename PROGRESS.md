@@ -9,7 +9,7 @@
 - 검사: `source-rules` "paragraph edit verdicts"(`.can_*`는 `paragraph-model` 밖에서 읽지 않음) · "Assign columns"(`asis-tree` · `tobe-tree` · `*-edit-tools` 파일 금지). Export · 묶음 카드 · 바닥 시트의 API 이름도 backend(스텝 3)에 맞춤(`paragraphs` · `paragraph_id` · `around_paragraph` · `progress.paragraphs`). 시험: vitest 1258 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
 - 스텝 4 계약 대조(리베이스 뒤): 표 읽기는 줄 없이 `table_index`만 보낸다. `GET /paragraphs`에 표 목록(`tables`)이 아직 없어 **Read table as…** 항목은 서버가 실을 때까지 나오지 않는다.
 - 남긴 것(스텝 6): 설명서 Documents 절의 문단 Excel · Re-read 글, `documents.mjs` · `icons.mjs` · `pw-manual-shots.mjs`의 옛 `/asis` 묶음 읽기, feature-map Assign 줄 다시 쓰기.
-- Assign 스모크 27 실패 고침: 스모크 열쇠 맵이 숨은 다른 언어 짝 문단을 잡아 행이 없었다(보이는 문단만, 같은 열쇠는 앞 것). 한 문단 모델에서 WI 글자 행은 제 문단이라 바뀌지 않음 · Batch 단계는 글자 문단을 위 단계에 붙인 뒤 본다. 번호 튐은 새 파서가 messy 문서를 바르게 읽어 ⚠가 없어 새 합성 `SYNTHETIC_asis_order_jumps`(1.4 · 2.5)로. `GET /paragraphs`가 문서마다 `tables`를 싣고(Read table as… · 표 짚기), 표 손잡이는 첫 보이는 줄(표 자리 줄은 숨어 온다). 번호 없는 문단은 아래 번호 문단을 자식으로 받지 않는다(7.2.1 들여쓰기). 빈 오른쪽 판 문구 group → paragraph.
+- 스모크 맞춤: 열쇠 맵은 보이는 문단만(숨은 다른 언어 짝 제외). 모델이 바꾼 뜻만 고쳐 봄 — 글자 문단은 위 단계에 붙인 뒤 같은 글 · Batch, 번호 튐은 새 합성 `asis_order_jumps`(1.4 · 2.5), 찾기는 Chapter 3 제 글, 줄 열기는 자식 없는 Appendix 1, 앞 묶음 가산은 Prev 후보, 선 시작은 한 화면의 Chapter 2, Change summary는 결과 미리보기 칸. 앱: `GET /paragraphs` `tables`, 표 손잡이는 첫 보이는 줄, 번호 없는 문단은 자식을 받지 않음, 빈 판 문구 paragraph.
 
 ## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
 

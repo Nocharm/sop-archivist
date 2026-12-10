@@ -1521,13 +1521,15 @@ export async function run() {
       await clickAsis(page, group.id);
       await page.keyboard.press("/");
       check("the slash key puts the cursor in the find bar", await page.locator('[data-testid="assign-tree-search"]').evaluate((el) => el === document.activeElement));
-      await page.keyboard.type("Cleanup");
+      // 한 문단 모델: 문단 제목은 제 대표 줄 글이다 - Chapter 3의 머리 칸은 "Chapter 3."뿐이라 옛 목차 제목 Cleanup은 그 문단에 없고, 제 글 "Use dry wipes only."로 찾는다
+      await page.keyboard.type("dry wipes");
       await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1"]}"]`).waitFor({ state: "detached", timeout: T });
       check("the search keeps the matching section", (await page.locator(`[data-testid="assign-para-${nodes["ch3"]}"]`).count()) === 1);
       await page.locator('[data-testid="assign-tree-search"]').fill("");
-      await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1"]}-toggle"]`).click();
-      await wait(page, `assign-para-${nodes["ch1/1.1"]}-lines`);
-      check("a section opens to its text", (await getText(page, `assign-para-${nodes["ch1/1.1"]}-lines`)).trim().length > 0);
+      // 펼침 점(줄 열기)은 아래 문단이 없는 문단에만 선다 - 1.1은 글자 문단 A · B를 자식으로 둬 접기 점이라, 자식 없이 글이 있는 Appendix 1로 본다
+      await page.locator(`[data-testid="assign-para-${nodes["Appendix 1"]}-toggle"]`).click();
+      await wait(page, `assign-para-${nodes["Appendix 1"]}-lines`);
+      check("a section opens to its text", (await getText(page, `assign-para-${nodes["Appendix 1"]}-lines`)).trim().length > 0);
 
       // 다시 열어도 그대로다 - 화면은 서버가 푼 값을 그린다
       await page.reload();
@@ -1609,8 +1611,12 @@ export async function run() {
         check("a section picked in the tree is sent as human", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.4"].id && row.origin === "human" && row.target_paragraph_id === nodes["ch2/2.1"]));
         await waitCursor(page, groups["7.5"].id);
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
-        await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
-        check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+        // 한 문단 모델: 글자 문단(A-1 "Tell the supervisor …")이 제 문단이라 글로 1순위가 되고, 앞 묶음이 간 2.1은 가산 · Prev를 받아 후보에 든다
+        // (1순위는 아니다 - backend tests/test_recommend_api.py test_the_previous_paragraph_target_turns_an_unclear_paragraph, 스텝 3)
+        const lifted = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodes["ch2/2.1"]}"]`);
+        await lifted.waitFor({ timeout: T });
+        const liftedRank = (await lifted.getAttribute("data-testid")).replace("assign-recommend-", "");
+        check("the next group's suggestions carry where the group before went, tagged Prev", (await page.locator(`[data-testid="assign-recommend-${liftedRank}-prev"]`).count()) === 1, liftedRank);
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -1740,7 +1746,9 @@ export async function run() {
         const after = await readMappings(page, bundleId);
         const sent = after.rows.filter((row) => row.source_id === groupId);
         check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
-        check("the change summary stays empty for the same text", sent[0]?.change_summary === "", JSON.stringify(sent[0]));
+        // Change summary는 매핑 행에 저장하지 않고 결과 Excel이 읽을 때 셈한다(스텝 3) - 미리보기 첫 시트에서 그 묶음 행의 칸(7)을 본다
+        const summaryRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${groupId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === groupId);
+        check("the change summary stays empty for the same text", summaryRows.length === 1 && summaryRows[0].cells[7] === "" && summaryRows[0].segments?.["7"] === undefined, JSON.stringify(summaryRows));
         check("the result line reads Sent 1 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 1 · skipped 0"), await getText(page, "assign-batch-result"));
         await wait(page, "assign-batch-empty");
         check("the sent group left the list", (await item.count()) === 0);
@@ -1987,7 +1995,7 @@ export async function run() {
     );
   });
 
-  // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 3(B). 내용을 펼친 동안 B로 가는 선은
+  // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 2(B). 한 문단 모델에서 WI 글자 행이 제 행이라 1.2와 Chapter 3은 한 화면에 함께 서지 않아(선 대신 ↓ 수) 바로 아래 Chapter 2로 본다. 내용을 펼친 동안 B로 가는 선은
   // 그 줄에서, A로 가는 선은 묶음 줄에서 나가고(path data-from · data-to, d의 시작 y), 내용을 접으면 B 선도 묶음 줄에서. 줄을 고르면 그 묶음 줄은 조상 톤
   await runStep("assign: a line sent elsewhere starts its link line at that line, the group's target at the group row, and a picked line tones its group down", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
@@ -1995,8 +2003,8 @@ export async function run() {
       const group = groups["7.2.1"];
       // 머리 글 줄(head_line_id)은 묶음 행이 보이고 줄 목록에 없다(1차 T1)
       const lines = contentLinesOf(group);
-      const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch3"]];
-      check("the synthetic group has a content line below its heading and the WI has 1.2 and Chapter 3", lines.length >= 1 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
+      const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch2"]];
+      check("the synthetic group has a content line below its heading and the WI has 1.2 and Chapter 2", lines.length >= 1 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
       const pathTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${nodeId}"]`);
       const groupRow = page.locator(`[data-testid="assign-para-${group.id}"]`);
 
@@ -2023,7 +2031,7 @@ export async function run() {
       const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).boundingBox(), await groupRow.boundingBox()];
       const isInside = (y, box) => gutter !== null && box !== null && Number.isFinite(y) && gutter.y + y >= box.y && gutter.y + y <= box.y + box.height;
       const [yA, yB] = [await startY(nodeA), await startY(nodeB)];
-      check("the line to Chapter 3 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[0].id}`, JSON.stringify({ yB, lineBox, gutter }));
+      check("the line to Chapter 2 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[0].id}`, JSON.stringify({ yB, lineBox, gutter }));
       check("the line to 1.2 starts inside the group row", isInside(yA, groupBox) && (await pathTo(nodeA).getAttribute("data-from")) === `g${group.id}`, JSON.stringify({ yA, groupBox, gutter }));
 
       // 줄 하나를 고르면 묶음 줄은 조상 톤(진한 선택은 그 줄), 묶음을 고르면 다시 커서 톤
@@ -2034,11 +2042,11 @@ export async function run() {
       await clickAsis(page, group.id);
       await page.locator(`[data-testid="assign-para-${group.id}"][data-cursor]:not([data-ancestor-of-selected])`).waitFor({ timeout: T });
 
-      // 내용을 접으면 줄이 없으니 Chapter 3 선도 묶음 줄에서 - 같은 두 끝의 선은 하나
+      // 내용을 접으면 줄이 없으니 Chapter 2 선도 묶음 줄에서 - 같은 두 끝의 선은 하나
       await page.keyboard.press("ArrowLeft");
       await page.locator(`[data-testid="assign-para-${group.id}-lines"]`).waitFor({ state: "detached", timeout: T });
       await page.locator(`[data-testid="assign-links"] path[data-to="n${nodeB}"][data-from="g${group.id}"]`).waitFor({ state: "attached", timeout: T });
-      check("with the lines folded the line to Chapter 3 starts at the group row, once", (await pathTo(nodeB).count()) === 1);
+      check("with the lines folded the line to Chapter 2 starts at the group row, once", (await pathTo(nodeB).count()) === 1);
     });
   });
 
