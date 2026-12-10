@@ -25,14 +25,17 @@ import {
   clickLine,
   extendLines,
   clickParagraph,
+  buildSendTargets,
   countChangedRows,
   countDocumentProgress,
   countProgress,
   countSourcesByTarget,
   countStateFilters,
+  describeTargets,
   describeUnchanged,
   diffWords,
   extendPick,
+  formatLineTargetLabel,
   filterPhrases,
   findAsisMatches,
   findNextUnassigned,
@@ -1059,5 +1062,43 @@ describe("canClearSource", () => {
     expect(canClearSource({ kind: "document", id: 1 }, undefined, [target("document")], undefined)).toBe(true);
     expect(canClearSource({ kind: "paragraph", id: 1 }, undefined, undefined, { mode: "set", targets: [] })).toBe(true);
     expect(canClearSource({ kind: "paragraph", id: 1 }, state([target("paragraph")]), undefined, { mode: "clear", targets: [] })).toBe(false);
+  });
+});
+
+
+describe("line targets (줄 단위 매핑 설계 §5.7)", () => {
+  const MARKED = buildParagraphIndex([{ ...SOP, lines: SOP.lines.map((line) => ({ ...line, marker: line.id === 111 ? "1)" : line.id === 112 ? "2)" : "" })) }]);
+  const lineTarget = (lineId: number, paragraphId = 11, mappingId = 1): ResolvedTarget => ({ kind: "line", paragraph_id: paragraphId, via: "paragraph", mapping_id: mappingId, line_id: lineId });
+
+  it("labels a line by its marker, else by the first 12 characters of its text", () => {
+    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "Check the drain valve." }])).toBe("2.1 · 1)");
+    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "" }, { marker: "2)", text: "" }])).toBe("2.1 · 1), 2)");
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Check the drain valve." }])).toBe("2.1 · Check the dr…");
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Wait stable" }])).toBe("2.1 · Wait stable");
+  });
+
+  it("chips show the lines of one paragraph together and count other targets", () => {
+    const full = formatParagraphLabel(11, MARKED);
+    expect(describeTargets([lineTarget(111)], MARKED)).toEqual({ tone: "node", label: `${full} · 1)`, more: 0 });
+    expect(describeTargets([lineTarget(111), lineTarget(112, 11, 2)], MARKED)).toEqual({ tone: "node", label: `${full} · 1), 2)`, more: 0 });
+    expect(describeTargets([lineTarget(111), { kind: "paragraph", paragraph_id: 12, via: "paragraph" as const, mapping_id: 3 }] as ResolvedTarget[], MARKED)).toEqual({ tone: "node", label: "6.1 · 1)", more: 1 });
+  });
+
+  it("a pending line target finds its paragraph through the index", () => {
+    expect(describeTargets([{ kind: "line", id: 113 }], MARKED)).toEqual({ tone: "node", label: `${formatParagraphLabel(11, MARKED)} · Wait stable`, more: 0 });
+  });
+
+  it("removing one target keeps the line targets left as lines", () => {
+    const rows = [
+      { ...row(1, 5, 11), target_kind: "line" as const, target_paragraph_id: null, target_line_id: 111 },
+      row(2, 5, 12),
+    ];
+    const command = buildRemoveTargetCommand({ kind: "paragraph", id: 5 }, rows, 2);
+    expect(command).toMatchObject({ ops: [{ op: "set", targets: [{ kind: "line", id: 111 }] }] });
+  });
+
+  it("sends picked To-be lines as line targets, else the paragraph", () => {
+    expect(buildSendTargets(11, [111, 112])).toEqual([{ kind: "line", id: 111 }, { kind: "line", id: 112 }]);
+    expect(buildSendTargets(11, [])).toEqual([{ kind: "paragraph", id: 11 }]);
   });
 });

@@ -60,6 +60,8 @@ export interface LinkEnd {
   anchor: TobeAnchor;
   /** 끝 줄의 깊이(readAnchorDepth) */
   depth: LinkDepth;
+  /** 줄 대상이면 그 To-be 줄 - 그 줄이 그려져 있으면 줄에, 아니면 anchor(문단 줄)에 점선으로 닿는다(줄 단위 매핑 설계 §5.7) */
+  tobeLine?: number;
 }
 
 /** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(tree-model planParagraphRows의 items) */
@@ -93,10 +95,19 @@ export function listSentTargetIds(state: ParagraphState | undefined): number[] {
   return ids;
 }
 
-/** 보낸 To-be 문단 하나와 그 선이 나가는 As-is 줄 */
+/** 보낸 To-be 문단 하나와 그 선이 나가는 As-is 줄 - 줄 대상이면 그 To-be 줄(targetLine) */
 export interface SentOrigin {
   targetId: number;
   origin: AsisAnchor;
+  targetLine?: number;
+}
+
+function readTargetLine(target: ParagraphState["targets"][number]): number | undefined {
+  return target.kind === "line" && target.line_id != null ? target.line_id : undefined;
+}
+
+function isSameSent(a: SentOrigin, b: SentOrigin): boolean {
+  return a.targetId === b.targetId && a.targetLine === b.targetLine && a.origin.kind === b.origin.kind && a.origin.id === b.origin.id;
 }
 
 /**
@@ -107,21 +118,21 @@ export interface SentOrigin {
 export function listSentOrigins(state: ParagraphState | undefined, isOpen: boolean): SentOrigin[] {
   if (state === undefined || state.state === "empty") return [];
   const head: AsisAnchor = { kind: "paragraph", id: state.id };
-  const fromHead: number[] = [];
+  const fromHead: SentOrigin[] = [];
   const fromLines: SentOrigin[] = [];
   const entries: [number | null, ParagraphState["targets"]][] = state.line_targets === null ? [[null, state.targets]] : Object.entries(state.line_targets).map(([key, targets]) => [Number(key), targets]);
   for (const [lineId, targets] of entries) {
     const isOwn = lineId !== null && isOpen && hasOwnTargets(targets, "line");
     for (const target of targets) {
       if (target.paragraph_id === null) continue;
-      if (!isOwn) {
-        if (!fromHead.includes(target.paragraph_id)) fromHead.push(target.paragraph_id);
-      } else if (!fromLines.some((sent) => sent.targetId === target.paragraph_id && sent.origin.id === lineId)) {
-        fromLines.push({ targetId: target.paragraph_id, origin: { kind: "line", id: lineId } });
-      }
+      const targetLine = readTargetLine(target);
+      const sent: SentOrigin = { targetId: target.paragraph_id, origin: isOwn && lineId !== null ? { kind: "line", id: lineId } : head, ...(targetLine === undefined ? {} : { targetLine }) };
+      const list = isOwn ? fromLines : fromHead;
+      if (!list.some((item) => isSameSent(item, sent))) list.push(sent);
     }
   }
-  return [...fromHead.map((targetId) => ({ targetId, origin: head })), ...fromLines.filter((sent) => !fromHead.includes(sent.targetId))];
+  // 같은 To-be 끝(문단 · 줄)으로 문단 줄에서 이미 가면 줄에서는 긋지 않는다
+  return [...fromHead, ...fromLines.filter((sent) => !fromHead.some((item) => item.targetId === sent.targetId && item.targetLine === sent.targetLine))];
 }
 
 const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { paragraph: "g", line: "l" };
@@ -141,16 +152,17 @@ export function selectAsisAnchor(anchor: AsisAnchor): string {
  */
 function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, paragraphId: number, origins: readonly SentOrigin[], index: ParagraphIndex, shown: TobeShown) {
   const headKey = getAsisAnchorKey({ kind: "paragraph", id: paragraphId });
-  for (const { targetId, origin } of origins) {
+  for (const { targetId, origin, targetLine } of origins) {
     const anchor = findTobeAnchor(targetId, index, shown);
     if (anchor === null) continue;
-    const key = getAnchorKey(anchor);
+    // 줄 대상은 줄마다 다른 끝 - 접혀 문단 줄로 옮겨 같은 끝이 되면 planLinkPaint가 하나로 긋는다
+    const key = targetLine === undefined ? getAnchorKey(anchor) : getLineAnchorKey(targetLine);
     const from = reached.get(key) ?? new Set<string>();
     const originKey = getAsisAnchorKey(origin);
     if (from.has(headKey) || from.has(originKey)) continue;
     from.add(originKey);
     reached.set(key, from);
-    ends.push({ kind, paragraphId, origin, targetId, anchor, depth: readAnchorDepth(anchor, index) });
+    ends.push({ kind, paragraphId, origin, targetId, anchor, depth: readAnchorDepth(anchor, index), ...(targetLine === undefined ? {} : { tobeLine: targetLine }) });
   }
 }
 
@@ -198,6 +210,16 @@ export function getAnchorKey(anchor: TobeAnchor): string {
   return `${ANCHOR_PREFIX[anchor.kind]}${anchor.id}`;
 }
 
+/** To-be 줄 끝의 열쇠(`t61`) - 줄 대상의 선이 닿는 줄 행. 그려지지 않았으면 문단 줄(anchor)로 옮긴다 */
+export function getLineAnchorKey(lineId: number): string {
+  return `t${lineId}`;
+}
+
+/** To-be 줄 행을 찾는 선택자(두 Tree가 같은 줄 testid) */
+export function selectTobeLine(lineId: number): string {
+  return `[data-testid="assign-line-${lineId}"]`;
+}
+
 /** getAnchorKey의 거꾸로 - 모르는 열쇠면 null(틈 열쇠 g를 문서 머리로 읽지 않게) */
 export function parseAnchorKey(key: string): TobeAnchor | null {
   const kind = ANCHOR_KIND[key.charAt(0)];
@@ -225,6 +247,8 @@ export interface TobeLinkView {
   cursorKey: string;
   /** 커서 문단이 보낸 To-be 문단 */
   sent: ReadonlySet<number>;
+  /** 커서 문단이 줄 대상으로 보낸 To-be 줄 - 그 줄 행 끝의 `← 7.1` */
+  sentLines: ReadonlySet<number>;
   /** 추천 차례(1부터) - 위 셋까지 */
   suggestRank: ReadonlyMap<number, number>;
   /** 밝은 To-be 문단 - null이면 흐리지 않는다(커서가 없거나 찾는 동안) */
@@ -257,12 +281,14 @@ export interface TobeLinkInput {
   isSearching?: boolean;
   /** 내용 줄을 펼친 As-is 문단 - 그 안의 자기 대상을 가진 줄에서 선이 나간다(P8 listSentOrigins) */
   openParagraphs?: ReadonlySet<number>;
+  /** Enter가 보낼 To-be 줄(그 문단에서 고른 To-be 줄 - 줄 대상) - Enter 선이 그 줄들에 닿는다 */
+  enterTobeLines?: readonly number[];
 }
 
 const NO_OPEN_PARAGRAPHS: ReadonlySet<number> = new Set();
 const NO_LINES: readonly number[] = [];
 
-export const NO_LINKS: TobeLinkView = { cursorParagraphId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
+export const NO_LINKS: TobeLinkView = { cursorParagraphId: null, cursorKey: "", sent: new Set(), sentLines: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
 
 /**
  * D11: 밝은 것 = 보낸 곳 · 그 윗문단 · 추천 1~3 · 고른 곳(안 보낸 문단이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
@@ -281,6 +307,7 @@ export function planTobeLinks({
   shown,
   isSearching = false,
   openParagraphs = NO_OPEN_PARAGRAPHS,
+  enterTobeLines = NO_LINES,
 }: TobeLinkInput): TobeLinkView {
   if (cursorParagraphId === null) return NO_LINKS;
   const sentIds = listSentTargetIds(state);
@@ -315,8 +342,14 @@ export function planTobeLinks({
     }
   }
   for (const targetId of suggested) addHeadEnd("sug", targetId);
+  // 고른 To-be 줄로 보낼 Enter 선은 그 줄마다 - 줄이 접혀 있으면 planLinkPaint가 문단 줄로 옮긴다
+  if (enterTobeLines.length > 0) {
+    const split = ends.flatMap((end) => (end.kind === "next" && end.targetId === enterTargetId ? enterTobeLines.map((tobeLine) => ({ ...end, tobeLine })) : [end]));
+    ends.splice(0, ends.length, ...split);
+  }
   const follow = ends[0]?.anchor ?? null;
-  return { cursorParagraphId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
+  const sentLines = new Set(listSentOrigins(state, false).flatMap((sent) => (sent.targetLine === undefined ? [] : [sent.targetLine])));
+  return { cursorParagraphId, cursorKey, sent: new Set(sentIds), sentLines, suggestRank, bright, ends, follow };
 }
 
 /** 마우스를 올린 문단의 선(회색 점선) - 커서 문단이면 이미 그었으니 없다. 시작 줄은 확정 선과 같은 규칙(listSentOrigins) */
@@ -352,6 +385,8 @@ export interface LinkMeasure {
 export interface LinkLine {
   kind: LinkKind;
   depth: LinkDepth;
+  /** 줄 대상인데 그 To-be 줄이 접혀 문단 줄에 닿았다 - 점선(styles/assign.css [data-folded]) */
+  folded?: true;
   /** 실제로 선이 나간 As-is 줄의 열쇠(줄이 그려지지 않아 문단 줄로 옮겼으면 문단의 것) · 닿은 To-be 줄의 열쇠 - SVG data-from · data-to */
   from: string;
   to: string;
@@ -406,13 +441,17 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, fo
       y1 = measure.origins.get(from) ?? null;
     }
     if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
-    const key = getAnchorKey(end.anchor);
+    // 줄 대상은 그 To-be 줄이 그려져 있으면 줄에, 아니면 문단 줄(anchor)에 점선으로
+    const lineKey = end.tobeLine === undefined ? null : getLineAnchorKey(end.tobeLine);
+    const lineY = lineKey === null ? null : (measure.ends.get(lineKey) ?? null);
+    const key = lineKey !== null && lineY !== null ? lineKey : getAnchorKey(end.anchor);
+    const folded = lineKey !== null && lineY === null;
     if (drawn.has(`${end.kind}:${from}>${key}`)) continue;
     drawn.add(`${end.kind}:${from}>${key}`);
-    const y2 = measure.ends.get(key) ?? null;
+    const y2 = lineY ?? measure.ends.get(key) ?? null;
     const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
     if (where === "in" && y2 !== null) {
-      paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2 });
+      paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2, ...(folded ? { folded: true as const } : {}) });
       continue;
     }
     if (end.kind === "hov") continue;

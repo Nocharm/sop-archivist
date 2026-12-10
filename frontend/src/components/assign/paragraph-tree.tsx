@@ -40,6 +40,7 @@ import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const NO_LINES: readonly number[] = [];
+const NO_LINE_SET: ReadonlySet<number> = new Set();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
 const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
@@ -172,7 +173,7 @@ function buildTargetHover(targetIds: readonly number[], pending: PendingPick | u
 }
 
 function listTargetIds(targets: readonly ResolvedTarget[] | undefined): number[] {
-  return (targets ?? []).flatMap((target) => (target.kind === "paragraph" && target.paragraph_id !== null ? [target.paragraph_id] : []));
+  return (targets ?? []).flatMap((target) => (target.kind !== "deleted" && target.paragraph_id !== null ? [target.paragraph_id] : []));
 }
 
 /** 줄의 원본 자리로 가는 요청 - 그림 · 표 줄만(서버가 보낸 xml_path) */
@@ -342,6 +343,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isPointed={props.tobe !== undefined && props.tobe.pointedId === item.info.paragraph.id}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
+              // 커서 문단이 줄로 보낸 To-be 줄 - 그 줄이 든 문단만 그 집합을 받는다(나머지 행은 늘 같은 빈 집합이라 다시 그려지지 않는다)
+              sentLines={props.tobe !== undefined && props.tobe.links.sentLines.size > 0 && item.info.lines.some((line) => props.tobe?.links.sentLines.has(line.id)) ? props.tobe.links.sentLines : NO_LINE_SET}
               suggestRank={props.tobe?.links.suggestRank.get(item.info.paragraph.id) ?? null}
               canWrite={canWrite}
               t={t}
@@ -547,6 +550,8 @@ interface ParagraphRowProps {
   isPointed: boolean;
   isOff: boolean;
   followKey: string | null;
+  /** 커서 문단이 줄 대상으로 보낸 To-be 줄 - 그 줄 행 끝에 `← 7.1`(줄 단위 매핑 설계 §5.7) */
+  sentLines: ReadonlySet<number>;
   suggestRank: number | null;
   canWrite: boolean;
   t: TFunc;
@@ -594,6 +599,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       tobeIndex={tobeIndex}
       isSelected={props.pickedLines.includes(line.id)}
       isArmed={props.armedLineId === line.id}
+      followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
       search={lineSearch}
       menuId={props.menuId}
@@ -867,6 +873,8 @@ interface LineRowProps {
   tobeIndex: ParagraphIndex | undefined;
   isSelected: boolean;
   isArmed: boolean;
+  /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
+  followKey: string | null;
   pickedLines: readonly number[];
   search: LineSearch;
   menuId: string | null;
@@ -881,7 +889,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   const isPickable = !line.hidden && isContent && onLineClick !== undefined;
@@ -943,6 +951,11 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
           </span>
         )}
       </span>
+      {followKey !== null && (
+        <span className="asg-follow" data-tip={t("assign.links.from", { key: followKey })} data-testid={`assign-line-${line.id}-follow`}>
+          ← {followKey}
+        </span>
+      )}
       {chip !== null && tobeIndex !== undefined && (
         <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(readLineTargets(state, line.id)), pending, tobeIndex, t)} isCompact />
       )}

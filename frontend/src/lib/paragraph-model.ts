@@ -293,6 +293,19 @@ export function formatParagraphLabel(paragraphId: number, index: ParagraphIndex)
   return `${formatParagraphLabel(info.parentId, index)} › ${own}`;
 }
 
+const LINE_OWNERS = new WeakMap<ParagraphIndex, Map<number, { info: ParagraphInfo; line: ParagraphLine }>>();
+
+/** 줄 id → 그 줄과 문단(색인 하나에 한 번 짓는다) - 보낼 줄 대상(TargetInput)처럼 문단 id가 없는 줄을 칩 · 카드가 찾는다 */
+export function findLineOwner(index: ParagraphIndex, lineId: number): { info: ParagraphInfo; line: ParagraphLine } | undefined {
+  let owners = LINE_OWNERS.get(index);
+  if (owners === undefined) {
+    owners = new Map();
+    for (const info of index.values()) for (const line of info.lines) owners.set(line.id, { info, line });
+    LINE_OWNERS.set(index, owners);
+  }
+  return owners.get(lineId);
+}
+
 /** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(Send 탭의 대상 목록) */
 export function formatParagraphLabelWithDoc(paragraphId: number, index: ParagraphIndex): string {
   const info = index.get(paragraphId);
@@ -515,6 +528,15 @@ export function listParagraphsToRevealAfterHide(lineIds: readonly number[], inde
 /** 확인할 매핑 수 - 서버가 쓰지 않고(applied: false) 지울 매핑 수를 보냈을 때만, 아니면 null */
 export function readConfirmCount(result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
   return !result.applied && result.mappings_removed > 0 ? result.mappings_removed : null;
+}
+
+/**
+ * 묻지 않고 지운 매핑 수 - 알림("Hidden · n mappings removed" + Undo)에 쓴다. 받아들여진 숨기기(화면이 늘 confirm을 실어 보낸다 - 사용자 결정 2026-12-10),
+ * 또는 확인 창을 거치지 않은 조작이 지웠을 때(제목 대체가 숨긴 제목 줄의 것)만. 확인 창에서 고른 조작 · 지운 것이 없으면 null
+ */
+export function readHiddenRemoved(input: Pick<ParagraphEditInput, "op" | "confirm"> | null, result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
+  if (input === null || !result.applied || result.mappings_removed === 0) return null;
+  return input.op === "hide" || input.confirm !== true ? result.mappings_removed : null;
 }
 
 // --- 되돌리기 차례 ---

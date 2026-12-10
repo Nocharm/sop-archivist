@@ -73,6 +73,8 @@ export interface ParagraphLine {
   cells?: readonly RowCell[] | null;
   /** 내용 줄인가 - 서버 판정(paragraphs.is_content_line - 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도). 고를 수 있는 줄 · 흐리지 않는 줄 */
   is_content: boolean;
+  /** 줄 머리 표지("1)" · "(a)" · "①" · "가.") - 서버 판정(paragraphs.read_line_marker), 없으면 "". 줄 대상 칩 · 받은 표시가 이것만 쓴다 */
+  marker: string;
   /** 이 줄에서 조작이 되는가 - 서버 판정(스텝 4 paragraph_edit). 오지 않으면 꺼짐 */
   can_attach_up?: boolean;
   can_send_down?: boolean;
@@ -166,6 +168,8 @@ export interface ParagraphEditResult {
   mappings_removed: number;
   /** 남긴 기록 수(되돌리기 횟수) - 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, 사용자 결정 2026-12-10) */
   edits: number;
+  /** 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수 - 확인 창 한 줄(줄 단위 매핑 설계 §5.4) */
+  mappings_following?: number;
 }
 
 /** 그 줄에서 오브젝트를 만들면 - 이름 창이 미리 채울 이름과 범위 · 물려받기 줄(서버가 쓰기와 같은 범위 고르기로 센다). 못 만들면 422 object_not_allowed */

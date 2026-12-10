@@ -400,7 +400,7 @@ function MatchTable({ rows, documentLabel, currentParagraphs, linked, t, onMoveT
                   </td>
                 ) : (
                   <td>
-                    <StatusChip chip={chipOf(target.kind === "paragraph" ? "unassigned" : target.kind)} testId={`assign-sheet-match-${row.paragraphId}-${target.kind}`} t={t} />
+                    <StatusChip chip={chipOf(target.kind === "deleted" ? "deleted" : "unassigned")} testId={`assign-sheet-match-${row.paragraphId}-${target.kind}`} t={t} />
                   </td>
                 )}
               </tr>

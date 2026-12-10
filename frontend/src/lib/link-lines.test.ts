@@ -504,3 +504,29 @@ describe("planRevealScroll", () => {
     expect(planRevealScroll({ top: 680, bottom: 708 }, 0, view, 0, MAX)).toBe(580 - 240);
   });
 });
+
+
+describe("To-be line targets (줄 단위 매핑 설계 §5.7)", () => {
+  const lineTarget = (paragraph_id: number, line_id: number): ResolvedTarget => ({ kind: "line", paragraph_id, via: "paragraph", mapping_id: line_id, line_id });
+
+  it("ends a line target at its To-be line, one end per line", () => {
+    expect(listSentOrigins(state(7, "assigned", [lineTarget(6, 61), lineTarget(6, 62)]), true)).toEqual([
+      { targetId: 6, origin: G7, targetLine: 61 },
+      { targetId: 6, origin: G7, targetLine: 62 },
+    ]);
+  });
+
+  it("draws to the To-be line row when it is drawn, else to its paragraph row as a folded (dashed) line", () => {
+    const ends: LinkEnd[] = [{ kind: "to", paragraphId: 7, origin: G7, targetId: 6, anchor: { kind: "paragraph", id: 6 }, depth: "sub", tobeLine: 61 }];
+    const at = (line: number | null): LinkMeasure => ({
+      origins: new Map([["g7", 200]]), ends: new Map([["n6", 240], ["t61", line]]), asis: { top: 30, bottom: 630 }, tobe: { top: 30, bottom: 630 },
+    });
+    expect(planLinkPaint(ends, at(260)).lines).toEqual([{ kind: "to", depth: "sub", from: "g7", to: "t61", y1: 200, y2: 260 }]);
+    expect(planLinkPaint(ends, at(null)).lines).toEqual([{ kind: "to", depth: "sub", from: "g7", to: "n6", y1: 200, y2: 240, folded: true }]);
+  });
+
+  it("marks the sent To-be lines for the line row's ← key", () => {
+    expect([...plan({ state: state(7, "assigned", [lineTarget(6, 61)]) }).sentLines]).toEqual([61]);
+    expect([...plan({ state: state(7, "assigned", [target(3)]) }).sentLines]).toEqual([]);
+  });
+});

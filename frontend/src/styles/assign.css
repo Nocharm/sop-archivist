@@ -93,6 +93,8 @@
   .asg-links path.lnk-sug { stroke: var(--lnk-guide); stroke-width: 2.4; stroke-dasharray: 0.5 8; stroke-linecap: round; }
   /* 호버 선은 같은 회색 계열이라 점이 아닌 짧은 대시로 추천과 갈린다 */
   .asg-links path.lnk-hov { stroke: var(--lnk-hov); stroke-dasharray: 4 5; stroke-linecap: round; }
+  /* 줄 대상인데 그 To-be 줄이 접혀 문단 줄에 닿은 선 - 점선(줄 단위 매핑 설계 §5.7) */
+  .asg-links path[data-folded] { stroke-dasharray: 3 3; }
   .asg-links path.lnk-to[data-depth="sub"] { stroke: var(--lnk-saved-sub); }
   .asg-links path.lnk-sug[data-depth="sub"] { stroke: var(--lnk-sub-guide); }
   .asg-links circle { stroke: none; }

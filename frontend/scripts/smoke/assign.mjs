@@ -2775,8 +2775,11 @@ export async function run() {
       const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
       const picked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
       check("To-be content lines are not dimmed", (await lineOf(body[0]).getAttribute("data-dim")) === null);
+      // 두 번 누르기(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-click) - 첫 누르기는 줄을 겨누기만, 두 번째에 그 줄을 고른다
       await lineOf(body[0]).click();
-      check("one click picks a To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
+      check("the first click on a To-be line only arms it", (await lineOf(body[0]).getAttribute("data-armed")) !== null && (await picked()) === 0);
+      await lineOf(body[0]).click();
+      check("the second click picks the To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
       await page.keyboard.press("Shift+J");
       check("Shift+J grows the To-be line range by one", (await readUntil(picked, (n) => n === 2)) === 2);
       await lineOf(body[2]).click({ modifiers: ["Shift"] });
@@ -2791,6 +2794,60 @@ export async function run() {
       const back = await readUntil(readTobeHidden, (value) => value.every((one) => !one));
       check("Ctrl+Z undoes the To-be edit", back.every((one) => !one), back.join());
       check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    });
+  });
+
+  const back0 = (mapped) => mapped.rows[0].id;
+  // 줄 단위 매핑(설계 docs/superpowers/specs/2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
+  // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)
+  await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, tobe }) => {
+      // 윗 문단이 있는 문단 - 윗 문단과 함께 여럿 고른 채 줄을 고르는 경우까지 본다(검토 지적: 여럿 고름이 칠만 남고 보내기에서 빠지던 것)
+      const withAbove = tobe.flatMap((document) => document.paragraphs.map((item, at) => ({ item, above: document.paragraphs.slice(0, at).reverse().find((one) => one.level < item.level && !one.hidden) })));
+      const candidates = withAbove.filter(({ item, above }) => above !== undefined && !item.hidden && contentLinesOf(item).length >= 2);
+      const found = candidates.find(({ item }) => contentLinesOf(item).slice(0, 2).every((one) => one.table_index === null)) ?? candidates[0];
+      if (found === undefined) throw new Error("the To-be demo has no paragraph with two content lines below its head and a paragraph above it");
+      const { item: paragraph, above } = found;
+      const [line] = contentLinesOf(paragraph);
+      const source = groups["7.2"];
+      const lineOf = page.locator(`[data-testid="assign-line-${line.id}"]`);
+      await openAssign(page, bundleId);
+      await clickAsis(page, source.id);
+      await clickTobe(page, above.id);
+      await page.locator(`[data-testid="assign-para-${paragraph.id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+      const multi = () => page.locator('[data-testid="assign-tobe"] [data-sel-block]').count();
+      check("Ctrl/Cmd+click picks two To-be paragraphs", (await readUntil(multi, (n) => n === 2)) === 2);
+      await page.keyboard.press("ArrowRight"); // 여럿 고름은 줄을 저절로 열지 않는다 - →로 커서 문단의 줄을 연다
+      await lineOf.waitFor({ timeout: T });
+      await lineOf.click();
+      await lineOf.click();
+      await page.locator(`[data-testid="assign-line-${line.id}"][data-selected]`).waitFor({ timeout: T });
+      check("picking a To-be line drops the other picked paragraphs - the line is the only send target", (await readUntil(multi, (n) => n === 0)) === 0);
+      await page.keyboard.press("Enter");
+      const sent = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("Enter sends 7.2 to the picked To-be line", sent.rows.length === 1 && sent.rows[0].target_kind === "line" && sent.rows[0].target_line_id === line.id, JSON.stringify(sent.rows));
+      await waitChip(page, source.id, "node");
+      const chip = await nodeChipText(page, source.id);
+      const mark = line.marker || line.text.slice(0, 12);
+      check("the chip names the line after its paragraph", chip.includes(` · ${mark}`), `${chip} / ${mark}`);
+      await clickAsis(page, source.id);
+      await page.locator(`[data-testid="assign-line-${line.id}-follow"]`).waitFor({ timeout: T });
+      check("the To-be line row says where it came from", (await getText(page, `assign-line-${line.id}-follow`)).includes("7.2"), await getText(page, `assign-line-${line.id}-follow`));
+      const card = await getText(page, `assign-target-${back0(sent)}-label`);
+      check("the SENT TO card names the line", card.includes(` · ${mark}`), card);
+
+      await lineOf.click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
+      const toast = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" });
+      await toast.waitFor({ timeout: T });
+      check("hiding the line asks nothing", (await page.locator('[data-testid="assign-para-confirm"]').count()) === 0);
+      const gone = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
+      check("hiding the line removes its mapping", gone.rows.length === 0, JSON.stringify(gone.rows));
+      await toast.locator(".toast-action").click();
+      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("the toast's Undo brings the mapping back", back.rows.length === 1 && back.rows[0].target_line_id === line.id, JSON.stringify(back.rows));
+      const shown = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
+      check("and the line is shown again", shown !== undefined && !shown.hidden);
     });
   });
 

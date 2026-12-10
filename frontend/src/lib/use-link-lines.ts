@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   buildLinkPath,
   getAnchorKey,
+  getLineAnchorKey,
   getAsisAnchorKey,
   isLinkFlowing,
   selectAsisAnchor,
@@ -18,6 +19,7 @@ import {
   planTobeLinks,
   readLinkTone,
   selectTobeAnchor,
+  selectTobeLine,
   type Band,
   type LinkEnd,
   type LinkPaint,
@@ -56,10 +58,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 문단에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs }),
-    [cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs],
+    () => planTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }),
+    [cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines],
   );
 }
 
@@ -94,6 +96,7 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     path.setAttribute("data-from", line.from);
     path.setAttribute("data-to", line.to);
     if (isLinkFlowing(line.kind)) path.setAttribute("data-flow", "");
+    if (line.folded) path.setAttribute("data-folded", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
     dot.setAttribute("cy", line.y2.toFixed(1));
@@ -145,6 +148,11 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
           }
           const key = getAnchorKey(end.anchor);
           if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
+          // 줄 대상은 그 To-be 줄 행도 - 그려지지 않았으면 planLinkPaint가 문단 줄로 옮긴다
+          if (end.tobeLine !== undefined) {
+            const lineKey = getLineAnchorKey(end.tobeLine);
+            if (!found.ends.has(lineKey)) found.ends.set(lineKey, tobe.querySelector(selectTobeLine(end.tobeLine)));
+          }
         }
         found.stale = false;
       }

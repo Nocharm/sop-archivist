@@ -60,6 +60,7 @@ import {
   buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
+  buildSendTargets,
   armLineParagraph,
   clickParagraph,
   clickLine,
@@ -107,7 +108,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildEditInput, buildKeySubject, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -148,6 +149,7 @@ import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLine
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
+const NO_LINE_IDS: readonly number[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
 const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle"]);
@@ -189,6 +191,8 @@ interface PendingConfirm {
   side: Side;
   input: ParagraphEditInput;
   count: number;
+  /** 줄을 따라 남는 매핑 수(서버 mappings_following) - 0이 아니면 창에 한 줄 */
+  following: number;
 }
 
 /** 이미 있으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
@@ -289,6 +293,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [tobeLineKeysPick, setTobeLineKeysPick] = useState<PickState | null>(null);
   // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 문단을 고른 채 겨눈 문단 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 문단 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
   const [armed, setArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
+  // To-be 겨눈 줄 - As-is와 같은 두 번 누르기(줄 단위 매핑 설계 L-click): 첫 누르기는 그 문단이 보낼 곳, 두 번째에 그 줄이 보낼 곳(줄 대상)
+  const [tobeArmed, setTobeArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
   // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 To-be Tree에서 고른 문단을 푼다(아래 그리는 중 맞추기)
   const [seenSubject, setSeenSubject] = useState<string | null>(null);
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 To-be 문단을 누르면 풀린다
@@ -458,12 +464,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(문단 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
   const subjectKey = readSubjectKey(sources);
   if (armed !== null && (pick.cursor !== armed.paragraphId || pick.paragraphs.length !== 1 || pick.lines.length > 0)) setArmed(null);
+  if (tobeArmed !== null && (rawPickedTargetId !== tobeArmed.paragraphId || tobeLinePick.lines.length > 0)) setTobeArmed(null);
   if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
   // As-is를 다른 문단으로 고르면 나무에서 고른 To-be 문단을 푼다(사용자 요청 2026-12-07). 고른 때의 문단이 고름 안에 남으면(Shift+J로 넓힘 · 그 문단의 줄) 그대로 - Enter가 그 문단으로 보낸다.
   // Preview가 To-be만 보는 중이면 남긴다(To-be 원본을 보며 As-is를 고르는 중이다). 고름이 바뀐 그림에서만 본다 - 보기를 바꾼다고 풀리지 않게
   if (subjectKey !== seenSubject) {
     setSeenSubject(subjectKey);
-    if (rawPickedTargetId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) setPickedTargetId(null);
+    if (rawPickedTargetId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) {
+      setPickedTargetId(null);
+      setTobeLinePick(EMPTY_PICK); // 고른 To-be 줄도 보낼 곳이라 함께 푼다
+    }
   }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
@@ -494,6 +504,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     shown: tobeShown,
     isSearching,
     openParagraphs: openAsis,
+    enterTobeLines: enterTarget !== null && tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
   });
   // 고른 줄이 하위 문단이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 문단(그 안 줄을 골랐으면 커서 문단 자신도 - P8), To-be는 나무에서 고른 문단.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
@@ -683,11 +694,24 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setPick((prev) => armLineParagraph(prev, paragraphId));
     flashArmedLine(paragraphId, lineId);
   });
-  // To-be 문단 안 줄 - 누르기 하나 · Shift 범위 · Ctrl 하나씩(As-is clickLine과 같은 규칙). 문단 메뉴가 고른 줄 전부에 닿는다
-  const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods) => {
+  // To-be 문단 안 줄 - As-is와 같은 두 번 누르기(readLineClick, 줄 단위 매핑 설계 L-click): 첫 누르기는 그 문단을 보낼 곳으로 고르고 줄을 겨누며, 두 번째에 그 줄을 고른다.
+  // 줄을 골라 둔 동안 같은 문단의 다른 줄은 한 번에, Shift · Ctrl · 메뉴 열기는 바로 줄. 고른 줄은 보낼 곳(Enter · Also to…)이자 문단 메뉴의 대상이다
+  const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how?: LineClickHow) => {
     const info = tobeIndex.get(paragraphId);
-    setTobeLinePick((prev) => clickLine(prev, paragraphId, info === undefined ? [] : listPickableLines(info), lineId, mods));
-    setTobeLineKeysPick(rawPick);
+    const isPicked = tobeLinePick.lines.includes(lineId);
+    const inLineMode = tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0;
+    if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
+    if (how?.isDirect === true || readLineClick(tobeArmed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
+      setTobeArmed(null);
+      // 줄을 고르면 보낼 곳은 그 줄들 - 여럿 고른 문단을 남겨 두면 칠은 그대로인데 보내기에서 빠진다(검토 지적)
+      setTobeMulti(EMPTY_PICK);
+      setTobeLinePick((prev) => clickLine(prev, paragraphId, info === undefined ? [] : listPickableLines(info), lineId, mods));
+      setTobeLineKeysPick(rawPick);
+      return;
+    }
+    setTobeArmed({ paragraphId, lineId });
+    setTobeLinePick(EMPTY_PICK);
+    flashArmedLine(paragraphId, lineId);
   });
   const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !openAsis.has(paragraphId)));
   const handleToggleTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, !openTobe.has(paragraphId)));
@@ -699,8 +723,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleFoldAsisDocument = useLatestCallback((documentId: number) => toggleFold("asis", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
   const handleFoldTobeDocument = useLatestCallback((documentId: number) => toggleFold("tobe", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
 
-  /** 보낼 To-be 대상 - 나무에서 여럿 고른 문단(pickedTargetIds)의 커서로 보내면 그 문단 전부, 아니면 그 문단 하나(추천 카드 등) */
+  /** 보낼 To-be 대상 - 그 문단에서 To-be 줄을 골라 두었으면 그 줄들(줄 대상), 나무에서 여럿 고른 문단(pickedTargetIds)의 커서로 보내면 그 문단 전부, 아니면 그 문단 하나(추천 카드 등) */
   function listSendTargets(paragraphId: number): TargetInput[] {
+    if (paragraphId === pickedTargetId && tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0) return buildSendTargets(paragraphId, tobeLinePick.lines);
     const ids = paragraphId === pickedTargetId && pickedTargetIds.length > 1 ? pickedTargetIds : [paragraphId];
     return ids.map((id) => ({ kind: "paragraph", id }));
   }
@@ -730,6 +755,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setPickedTargetId(null);
     setTobeMulti(EMPTY_PICK);
     setTobeLinePick(EMPTY_PICK);
+    setTobeArmed(null);
   });
 
   /** 배정 풀기가 지울 것이 있는가(assign-model canClearSource) - 줄 대상은 커서 문단의 상태를 읽는다 */
@@ -777,8 +803,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     handleEdit(found.side, buildEditInput(op, found.subject));
   }
 
-  // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다)
-  const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input }));
+  // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다).
+  // 숨기기는 묻지 않고 confirm을 실어 보낸다 - 지운 매핑 수는 알림으로(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-hide)
+  const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input: input.op === "hide" ? { ...input, confirm: true } : input }));
 
   /** 오브젝트 이름 창 - 만들기는 서버 미리보기(범위 · 미리 채운 이름 · 물려받기를 잃는 줄)를 받고 연다(못 만들면 서버 사유 알림), 바꾸기는 지금 이름으로 */
   const handleOpenObject = useLatestCallback((side: Side, subject: MenuSubject, mode: "create" | "rename") => {
@@ -819,10 +846,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
       else setTobeLinePick(EMPTY_PICK);
+      const hidden = readHiddenRemoved(command.type === "paragraph_edit" ? command.input : null, result);
+      if (hidden !== null) showToast(t("assign.hide.removed", { n: hidden }), "info", { action: { label: t("assign.hide.undo"), run: () => enqueue({ type: "undo" }) } });
       return;
     }
     const count = readConfirmCount(result);
-    if (command.type === "paragraph_edit" && count !== null) setConfirm({ side: command.side, input: command.input, count });
+    if (command.type === "paragraph_edit" && count !== null) setConfirm({ side: command.side, input: command.input, count, following: result.mappings_following ?? 0 });
   }
 
   /** 다음 미배정 문단으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다. 옮겼으면 새 고름, 없으면 null */
@@ -965,6 +994,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleShowTarget = useLatestCallback((paragraphId: number) => {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
     handlePickTarget(paragraphId);
+    // 다른 곳을 보낼 곳으로 골랐다 - 앞서 고른 To-be 줄이 보낼 곳으로 남지 않게(나무에서 문단을 누를 때와 같다)
+    setTobeLinePick(EMPTY_PICK);
+    setTobeArmed(null);
     setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 
@@ -1356,8 +1388,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               selected={pickedTargets}
               ancestors={tobeAncestors}
               pickedLines={tobeLinePick.lines}
-              linePickParagraphId={tobeLinePick.cursor}
-              armedLineId={null}
+              linePickParagraphId={tobeLinePick.cursor ?? undefined}
+              armedLineId={tobeArmed?.lineId ?? null}
               focusDocumentId={startView.tobeDocumentId}
               focusParagraphId={tobeFocus}
               linkedAnchors={hover.anchors}
@@ -1512,7 +1544,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       {confirm !== null && (
         <ConfirmModal
           title={t("assign.para.confirmTitle")}
-          summary={t("assign.para.confirmBody", { n: confirm.count })}
+          summary={confirm.following > 0 ? `${t("assign.para.confirmBody", { n: confirm.count })} · ${t("assign.para.confirmFollowing", { n: confirm.following })}` : t("assign.para.confirmBody", { n: confirm.count })}
           confirmLabel={t("assign.para.confirmOk")}
           danger
           testId="assign-para-confirm"
