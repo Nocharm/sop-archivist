@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { MappingCompare, MappingRow, Mappings, ParagraphState, ResolvedTarget, Unchanged } from "./api-assign";
 import type { SideDocument } from "./api-paragraphs";
 import {
+  canClearSource,
   EMPTY_PICK,
   HIDDEN_WHEN_EMPTY,
   STATE_FILTERS,
@@ -1041,5 +1042,22 @@ describe("readTargetSelection", () => {
     expect(readTargetSelection(multi, 7, [1, 2, 3, 7])).toEqual([7]);
     expect(readTargetSelection({ ...multi, paragraphs: [3] }, 3, [3])).toEqual([3]);
     expect(readTargetSelection(multi, null, [1, 2, 3])).toEqual([]);
+  });
+});
+
+describe("canClearSource", () => {
+  const target = (via: "document" | "paragraph" | "line"): ResolvedTarget => ({ kind: "paragraph", paragraph_id: 9, via, mapping_id: 1 });
+  const state = (targets: ResolvedTarget[], lineTargets: Record<string, ResolvedTarget[]> | null = null): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets, line_targets: lineTargets });
+
+  it("turns Unassign on only for a source with its own rows or a send on its way", () => {
+    expect(canClearSource({ kind: "paragraph", id: 1 }, state([target("paragraph")]), undefined, undefined)).toBe(true);
+    // 물려받은 대상(문서째 보낸 것)뿐이면 풀 것이 없다
+    expect(canClearSource({ kind: "paragraph", id: 1 }, state([target("document")]), undefined, undefined)).toBe(false);
+    expect(canClearSource({ kind: "paragraph", id: 1 }, undefined, undefined, undefined)).toBe(false);
+    expect(canClearSource({ kind: "line", id: 5 }, state([target("paragraph")], { 5: [target("line")], 6: [target("paragraph")] }), undefined, undefined)).toBe(true);
+    expect(canClearSource({ kind: "line", id: 6 }, state([target("paragraph")], { 5: [target("line")], 6: [target("paragraph")] }), undefined, undefined)).toBe(false);
+    expect(canClearSource({ kind: "document", id: 1 }, undefined, [target("document")], undefined)).toBe(true);
+    expect(canClearSource({ kind: "paragraph", id: 1 }, undefined, undefined, { mode: "set", targets: [] })).toBe(true);
+    expect(canClearSource({ kind: "paragraph", id: 1 }, state([target("paragraph")]), undefined, { mode: "clear", targets: [] })).toBe(false);
   });
 });

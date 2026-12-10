@@ -469,6 +469,17 @@ export interface PendingPick {
   targets: readonly TargetInput[];
 }
 
+/**
+ * 배정 풀기가 지울 것이 있는가 - 그 대상 자신의 행이 있거나 보내는 중이다. 물려받은 대상은 풀 것이 없다(서버 clear는 그 대상의 행만 지운다).
+ * 메뉴 · 판단 단추 · U 글쇠가 같이 읽는다(사용자 요청 2026-12-10 - 효과 없는 항목은 꺼 둔다). via는 서버가 푼 값이다
+ */
+export function canClearSource(source: SourceRef, state: ParagraphState | undefined, documentTargets: readonly ResolvedTarget[] | undefined, pending: PendingPick | undefined): boolean {
+  if (pending !== undefined) return pending.mode !== "clear";
+  if (source.kind === "document") return (documentTargets ?? []).some((target) => target.via === "document");
+  if (source.kind === "paragraph") return state !== undefined && hasOwnTargets(state.targets, "paragraph");
+  return hasOwnTargets(readLineTargets(state, source.id), "line");
+}
+
 /** 그 대상 자신의 행에서 온 대상인가(물려받지 않았다) - 줄 칩의 "from paragraph"(readInherited)과 선의 시작 줄(link-lines.listSentOrigins)이 같은 읽기를 쓴다 */
 export function hasOwnTargets(targets: readonly ResolvedTarget[], own: "paragraph" | "line"): boolean {
   return targets[0]?.via === own;

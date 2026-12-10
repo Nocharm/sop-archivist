@@ -122,7 +122,7 @@ function playLeave(elements: readonly HTMLElement[], motion: Motion): Animation[
 /**
  * 숨기기로 빠질 Tree 자리 - 줄이 모두 든 문단은 문단 줄과 그 글 덩이, 아니면 줄 하나씩. paragraphLines는 그 쪽 문단 id → 줄 id(조작 전 차례)
  */
-export function listHidingElements(root: HTMLElement | null, lineIds: readonly number[], paragraphLines: Iterable<readonly [number, readonly number[]]>): HTMLElement[] {
+export function listHidingElements(root: HTMLElement | null, lineIds: readonly number[], paragraphLines: Iterable<readonly [number, readonly number[]]>, keptId: number | null): HTMLElement[] {
   if (root === null) return [];
   const hiding = new Set(lineIds);
   const covered = new Set<number>();
@@ -130,9 +130,11 @@ export function listHidingElements(root: HTMLElement | null, lineIds: readonly n
   for (const [paragraphId, lines] of paragraphLines) {
     if (lines.length === 0 || !lines.every((id) => hiding.has(id))) continue;
     for (const id of lines) covered.add(id);
+    // 줄 계획이 남기는 문단(keptId - As-is 커서, 찾는 동안의 To-be 고름)은 숨어도 Tree에 흐리게 남는다 - 접었다 다시 나타나지 않게 건너뛴다.
+    // 고른 To-be 문단은 찾지 않을 때 남지 않으니 접힌다(사용자 보고 2026-12-10 - 고른 채 숨기면 움직임 없이 사라졌다)
+    if (paragraphId === keptId) continue;
     const row = root.querySelector<HTMLElement>(`.tree-row[data-para-id="${paragraphId}"]`);
-    // 고른 문단은 숨어도 Tree에 흐리게 남는다 - 접었다 다시 나타나지 않게 건너뛴다
-    if (row === null || row.matches("[data-cursor], [data-picked]")) continue;
+    if (row === null) continue;
     found.push(row);
     const block = row.nextElementSibling;
     if (block instanceof HTMLElement && block.hasAttribute("data-tree-block")) found.push(block);

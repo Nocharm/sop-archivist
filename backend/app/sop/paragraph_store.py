@@ -10,7 +10,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -228,6 +228,7 @@ class LineView:
     col_index: int | None
     icon_tokens: list[dict[str, Any]]
     edited: bool  # 나누거나 붙인 줄
+    noise_kind: str | None = None  # toc | front | history — 줄 손질 판정만 읽는다(응답에 싣지 않는다)
 
 
 @dataclass(frozen=True)
@@ -259,6 +260,7 @@ _VIEW_COLUMNS = (
     DocLine.id, DocLine.document_id, DocLine.paragraph_id, DocLine.order_index, DocLine.part, DocLine.kind, DocLine.lang,
     DocLine.text, DocLine.number, DocLine.number_hidden_len, DocLine.hidden, DocLine.is_ref, DocLine.block_seq,
     DocLine.xml_path, DocLine.table_index, DocLine.row_index, DocLine.col_index, DocLine.icon_tokens, DocLine.edited_from,
+    DocLine.noise_kind,
 )
 
 
@@ -287,7 +289,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             lang=line.lang, text=line.text, number=line.number, number_hidden_len=line.number_hidden_len, hidden=line.hidden,
             is_head=heads.get(line.paragraph_id) == line.id, is_ref=line.is_ref, block_seq=line.block_seq,
             xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
-            icon_tokens=list(line.icon_tokens or ()), edited=bool(line.edited_from),
+            icon_tokens=list(line.icon_tokens or ()), edited=bool(line.edited_from), noise_kind=line.noise_kind,
         )
         for line in line_rows
     ]
@@ -347,6 +349,9 @@ class LineOut(BaseModel):
     can_start: bool = False
     can_attach_up: bool = False
     can_send_down: bool = False
+    can_split: bool = False  # 나누기… — 글 줄이고 목차 · 이력 · 행 줄이 아니다(paragraph_edit.read_line_edit_refusal)
+    can_join: bool = False  # 다음 줄과 붙이기 — 같은 문단 안에 붙일 이웃이 있다(paragraph_edit.read_join_refusal)
+    noise_kind: str | None = Field(default=None, exclude=True)  # 판정 재료 — 응답에는 없다
 
 
 class ParagraphCountsOut(BaseModel):

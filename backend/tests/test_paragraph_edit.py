@@ -363,6 +363,27 @@ def test_split_and_join_refusals(client: TestClient) -> None:
     assert same_cell.status_code == 200, same_cell.text  # 같은 칸 안의 두 문단은 붙는다
 
 
+def test_lines_carry_the_split_and_join_verdicts(client: TestClient) -> None:
+    # 메뉴의 Split here… · Join with next도 서버 판정(can_split · can_join) — 쓰기가 거절할 줄은 메뉴가 꺼져 있다(사용자 요청 2026-12-10)
+    desk = Desk(client, output_lang="ko")
+    desk.upload(CASES["E_SPLIT"]())
+    tables = Desk(client)
+    tables.upload(CASES["E_STEP_TABLE"]())
+    procedure = _procedure(client)
+
+    def flags(owner: Desk, text: str) -> tuple[bool, bool]:
+        line = next(line for line in owner.read()["lines"] if line["text"].startswith(text))
+        return line["can_split"], line["can_join"]
+
+    assert flags(desk, "1.3.2 Replace")[1] is False  # 다음 같은 언어 줄이 없다
+    assert flags(tables, "Item | Value") == (False, False)  # 행 줄은 나누지도 붙이지도 못한다
+    assert flags(tables, "Record the cleaning")[1] is False  # 다음 같은 언어 줄이 다른 칸
+    assert flags(procedure, "Purpose line one.") == (True, False)  # 다음 줄이 다른 문단
+    assert flags(procedure, "Alpha step text.") == (True, True)
+    assert flags(tables, "Clean the synthetic nozzle")[1] is True  # 같은 칸 안
+    assert "noise_kind" not in procedure.read()["lines"][0]
+
+
 def test_join_drops_the_back_line_mapping_only_with_confirm(client: TestClient) -> None:
     desk = _procedure(client)
     alpha, beta = desk.line("Alpha"), desk.line("Beta")

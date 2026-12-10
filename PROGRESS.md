@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 메뉴 꺼짐 · 문단 조작 글쇠(v2.3.40)
+
+- 사용자 요청(12-10): 고른 To-be 문단 숨김에 움직임이 없었다 — `listHidingElements`가 `[data-picked]`를 남는 줄로 보고 건너뛰었는데 To-be 고름은 찾지 않을 때 줄 계획이 남기지 않는다 → 계획의 keep id(As-is 커서 · 찾는 동안의 To-be 고름)만 건너뛴다.
+- 효과 없는 메뉴는 끔: Unassign은 자기 행이 있을 때만(`canClearSource`, via는 서버 값), 나누기 · 붙이기는 서버 `can_split` · `can_join`(`read_join_refusal` — `_apply_join`과 같은 이웃 찾기 `find_join_partner`). 꺼진 항목은 통째로 opacity .45.
+- 글쇠: N 새 문단(N/A가 빠진 자리) · Shift+H 숨기기/보이기 · U 배정 풀기 — 대상은 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(`buildKeySubject`), 켜짐은 메뉴와 같은 `menuItemsFor`(`pickKeyEdit`). 위 · 아래 문단 붙이기는 글쇠 없음(사용자).
+
 ## 2026-12-10 — 제목 줄 숨기면 펼침(v2.3.39)
 
 - 사용자 요청(12-10): 숨은 줄 보기에서 제목 줄을 숨기면 제목이 숨은 영어 짝 줄로 바뀌는데 숨긴 줄이 어디 갔는지 안 보였다 → 숨긴 줄 중 대표 줄(`is_head`, 서버 값)이 있던 문단을 다시 읽은 커밋에서 사람이 연 것으로 편다(`listParagraphsToRevealAfterHide`). 새 대표 줄은 셈하지 않는다(서버 `pick_head_line` 한 곳).

@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.40 — 2026-12-10: Assign: menu items that would do nothing are off and clearly faded (icon and key too) — **Unassign** when the source has no mapping of its own, **Split here…** / **Join with next** when the server would refuse (`/paragraphs` lines carry `can_split` · `can_join`, the same check as the write). Keys: `N` **New paragraph here**, `Shift+H` hide/show, `U` **Unassign**, shown in the menus. Hiding the picked To-be paragraph while an As-is paragraph is picked now folds away like other hides — 효과 없는 메뉴 꺼짐 · 글쇠 N/Shift+H/U · 고른 To-be 숨김 움직임
 - v2.3.39 — 2026-12-10: Assign: with hidden lines showing, hiding a paragraph's title line opens that paragraph — the title switches to the next line (in a bilingual document often the hidden other-language twin) and the hidden line now sits inside it, in both Trees — 숨은 줄 보기에서 제목 줄 숨기면 그 문단 펼침
 - v2.3.38 — 2026-12-10: Assign: a paragraph with lines below shows a chevron like a title; one with nothing to open shows a dot that does not open. A short H press switches hidden lines on and off (holding still peeks). While hidden lines show, the picked paragraph opens if it holds hidden lines; switching them off scrolls the picked rows back into view — 쉐브론/점 구분 · H 짧게 켜고 끄기 · 숨은 줄 자동 펼침 · 끌 때 굴림
 - v2.3.37 — 2026-12-10: Assign: a paragraph title cut off by 2L · 1L shows its whole text in a tooltip on hover or focus, in both Trees — titles that fit show none — 잘린 문단 제목 툴팁

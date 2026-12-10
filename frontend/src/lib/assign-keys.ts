@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "clear" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -51,6 +51,11 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "sheet_paragraphs", key: "a", shift: false, labelKey: "assign.key.sheetParagraphs" },
   // H 누르고 있기 - 숨은 줄 단추가 차오른 뒤(HOLD_PEEK_MS) 떼기 전까지 두 Tree의 숨은 줄이 보인다(사용자 요청 2026-12-08). keyup까지 보는 lib/use-hidden-view.ts가 받는다
   { id: "peek_hidden", key: "h", shift: false, labelKey: "assign.key.peekHidden" },
+  // 문단 조작 글쇠(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄(없으면 고른 문단)에 메뉴와 같은 조작. 위 · 아래 문단 붙이기는 드물어 글쇠가 없다.
+  // N = New paragraph here(N/A가 빠져 빈 글자), Shift+H = 숨기기/보이기(H는 숨은 줄 보기), U = Unassign
+  { id: "new_paragraph", key: "n", shift: false, labelKey: "assign.key.newParagraph" },
+  { id: "hide_toggle", key: "h", shift: true, labelKey: "assign.key.hideToggle" },
+  { id: "clear", key: "u", shift: false, labelKey: "assign.key.clear" },
   // ? (Shift+/) - 도움말, 찾는 글이 있으면 찾을 곳 돌리기(사용자 요청 2026-12-08)
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
 ];
@@ -89,7 +94,7 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_paragraph", "hide_toggle", "clear"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);

@@ -250,8 +250,8 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
   ];
   const single = lines.length === 1 ? first : undefined;
   items.push(
-    { id: "split_line", labelKey: "assign.para.split", enabled: single !== undefined && single.text.trim() !== "", section: "line" },
-    { id: "join_next", labelKey: "assign.para.join", enabled: single !== undefined, section: "line" },
+    { id: "split_line", labelKey: "assign.para.split", enabled: single?.can_split === true && single.text.trim() !== "", section: "line" },
+    { id: "join_next", labelKey: "assign.para.join", enabled: single?.can_join === true, section: "line" },
   );
   if (single !== undefined && readLineTable(subject.info.document, single.id) !== null) items.push({ id: "read_table", labelKey: "assign.para.readTable", enabled: true, section: "line" });
   return items;
@@ -270,6 +270,23 @@ export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payloa
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
   const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
+}
+
+/**
+ * 글쇠로 하는 문단 조작의 대상(사용자 요청 2026-12-10 - N 새 문단 · Shift+H 숨기기/보이기) - 메뉴를 연 것과 같은 꼴: 고른 줄이 있으면 그 줄들(문서 차례),
+ * 없으면 그 문단(고른 문단 여럿이면 그 문단들). 문단을 모르면 null
+ */
+export function buildKeySubject(info: ParagraphInfo | undefined, pickedLineIds: readonly number[], selected: ReadonlySet<number>, infos: readonly ParagraphInfo[]): MenuSubject | null {
+  if (info === undefined) return null;
+  const picked = new Set(pickedLineIds);
+  const lines = info.lines.filter((line) => picked.has(line.id));
+  if (lines.length > 0) return { kind: "line", info, line: lines[0], lines };
+  return { kind: "paragraph", info, selection: readMenuSelection(info, selected, infos) };
+}
+
+/** 글쇠의 조작 - 그 대상의 메뉴에서 켜진 항목만(메뉴와 같은 판정). ops 중 메뉴에 있고 켜진 것, 없으면 null */
+export function pickKeyEdit(subject: MenuSubject, ops: readonly ParagraphEditOp[]): ParagraphEditOp | null {
+  return menuItemsFor(subject).find((item) => ops.includes(item.id) && item.enabled)?.id ?? null;
 }
 
 /** 메뉴를 연 줄의 대상 줄들 - 고른 줄 위에서 열었으면(같은 문단) 고른 줄 전부(문서 차례), 아니면 그 줄 하나 */

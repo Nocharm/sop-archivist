@@ -67,6 +67,9 @@ export interface ParagraphLine {
   can_attach_up?: boolean;
   can_send_down?: boolean;
   can_start?: boolean;
+  /** 나누기… · 다음 줄과 붙이기 - 서버 판정(paragraph_edit.read_line_edit_refusal · read_join_refusal). 오지 않으면 꺼짐 */
+  can_split?: boolean;
+  can_join?: boolean;
 }
 
 /** 표 하나의 읽기(Read table as… - 스텝 4). 오지 않으면 표 읽기 항목이 없다 */

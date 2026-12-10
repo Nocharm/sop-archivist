@@ -18,13 +18,15 @@ interface SourceMenuProps {
   source: SourceRef;
   /** 오른쪽 나무에서 고른 섹션이 있다 - 없으면 보내기 항목은 꺼져 있다 */
   hasNode: boolean;
+  /** 풀 것이 있다(그 대상 자신의 행 - assign-model canClearSource) - 없으면 Unassign이 꺼진다 */
+  canClear: boolean;
   onAction: (source: SourceRef, action: SourceAction) => void;
   onClose: () => void;
   /** 다른 모듈이 더하는 항목(As-is 손질 도구) - `.menu-item` 단추들 */
   extra?: ReactNode;
 }
 
-export function SourceMenu({ anchor, source, hasNode, onAction, onClose, extra }: SourceMenuProps) {
+export function SourceMenu({ anchor, source, hasNode, canClear, onAction, onClose, extra }: SourceMenuProps) {
   const { t } = useI18n();
   // Menu는 ref를 받는다 - 이미 붙어 있는 단추를 한 번 감싼다
   const [anchorRef] = useState(() => ({ current: anchor }));
@@ -54,9 +56,10 @@ export function SourceMenu({ anchor, source, hasNode, onAction, onClose, extra }
         {showKeys && <kbd>{formatAssignKey("deleted")}</kbd>}
       </button>
       <div className="menu-sep" role="separator" />
-      <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-clear`} onClick={() => run("clear")}>
+      <button type="button" role="menuitem" className="menu-item" disabled={!canClear} data-testid={`${testId}-clear`} onClick={() => run("clear")}>
         <Unlink size={14} strokeWidth={1.5} aria-hidden />
         <span className="flex-1">{t("assign.clear")}</span>
+        {showKeys && <kbd>{formatAssignKey("clear")}</kbd>}
       </button>
       {extra}
     </Menu>

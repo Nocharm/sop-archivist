@@ -46,13 +46,14 @@ import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import { listBundleJustifications, listJustificationPhrases, type MappingOrigin, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import type { ParagraphEditInput, ParagraphEditResult, Side } from "@/lib/api-paragraphs";
+import type { ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, Side } from "@/lib/api-paragraphs";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
 import {
   buildClearCommand,
   buildEditExtraCommand,
+  canClearSource,
   buildExactSendCommand,
   buildJustificationReplaceCommand,
   buildOverrideCommand,
@@ -105,7 +106,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildParagraphIndex, hasLinesBelow, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -716,6 +717,49 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeLinePick(EMPTY_PICK);
   });
 
+  /** 배정 풀기가 지울 것이 있는가(assign-model canClearSource) - 줄 대상은 커서 문단의 상태를 읽는다 */
+  function canClearAny(list: readonly SourceRef[]): boolean {
+    return list.some((source) =>
+      canClearSource(source, view.paragraphs.get(source.kind === "line" ? (pick.cursor ?? -1) : source.id), source.kind === "document" ? view.documents.get(source.id) : undefined, pending.get(`${source.kind}:${source.id}`)),
+    );
+  }
+
+  /** Unassign(판단 단추 · U) - 고른 것이 없으면 알리고, 풀 것이 없으면 아무것도 하지 않는다(단추는 꺼져 있다) */
+  function clearSources() {
+    if (sources.length === 0) showToast(t("assign.needSource"), "info");
+    else if (canClearAny(sources)) enqueue(buildClearCommand(sources));
+  }
+
+  /**
+   * 글쇠의 문단 조작 대상 - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
+   */
+  function readKeySubject(): { side: Side; subject: MenuSubject } | null {
+    if (tobeLineKeysPick === rawPick && tobeLinePick.lines.length > 0 && tobeLinePick.cursor !== null) {
+      const subject = buildKeySubject(tobeIndex.get(tobeLinePick.cursor), tobeLinePick.lines, NO_IDS, tobeInfos);
+      return subject === null ? null : { side: "tobe", subject };
+    }
+    if (targetKeysPick === rawPick && pickedTargetId !== null) {
+      const subject = buildKeySubject(tobeIndex.get(pickedTargetId), [], pickedTargets, tobeInfos);
+      return subject === null ? null : { side: "tobe", subject };
+    }
+    if (pick.cursor === null) return null;
+    const lineIds = pick.lines.length > 0 ? pick.lines : armed !== null && armed.paragraphId === pick.cursor ? [armed.lineId] : [];
+    const subject = buildKeySubject(asisIndex.get(pick.cursor), lineIds, selectedAsis, asisInfos);
+    return subject === null ? null : { side: "asis", subject };
+  }
+
+  /** N · Shift+H - 메뉴에서 켜진 조작만(판정은 메뉴와 같은 menuItemsFor), 꺼졌으면 알린다 */
+  function runKeyEdit(ops: readonly ParagraphEditOp[]) {
+    if (!canWrite) return;
+    const found = readKeySubject();
+    const op = found === null ? null : pickKeyEdit(found.subject, ops);
+    if (found === null || op === null) {
+      showToast(t("assign.key.editOff"), "info");
+      return;
+    }
+    handleEdit(found.side, buildEditInput(op, found.subject));
+  }
+
   // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다)
   const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input }));
 
@@ -730,7 +774,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       // 숨기기는 빠질 줄이 접힌 뒤 다시 읽고, 조작이 새로 만든 문단 줄은 열리며 반짝인다(사용자 요청 2026-12-10 - 시선 유도). 숨은 줄 보기면 빠지지 않는다
       const isHiding = command.type === "paragraph_edit" && command.input.op === "hide" && !showHidden;
       const index = command.side === "asis" ? asisIndex : tobeIndex;
-      const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const)) : [];
+      const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const), command.side === "asis" ? rawPick.cursor : tobeKeep) : [];
       // 숨은 줄 보기에서 제목 줄을 숨기면 제목이 바뀌고(숨은 영어 짝 줄 등) 숨긴 줄은 그 문단 안으로 들어간다 - 다시 읽은 커밋에서 그 문단을 펼친다(사용자 요청 2026-12-10)
       const reveal = command.type === "paragraph_edit" && command.input.op === "hide" && showHidden ? listParagraphsToRevealAfterHide(command.input.line_ids, index) : [];
       const updateLines = command.side === "asis" ? setAsisLines : setTobeLines;
@@ -1037,6 +1081,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "undo":
         enqueue({ type: "undo" });
         break;
+      case "new_paragraph":
+        runKeyEdit(["new_paragraph"]);
+        break;
+      case "hide_toggle":
+        runKeyEdit(["hide", "show"]);
+        break;
+      case "clear":
+        clearSources();
+        break;
       case "next_unassigned":
         goNextUnassigned(pick.cursor);
         break;
@@ -1287,10 +1340,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-            onClear={() => {
-              if (sources.length === 0) showToast(t("assign.needSource"), "info");
-              else enqueue(buildClearCommand(sources));
-            }}
+            canClear={canClearAny(sources)}
+            onClear={clearSources}
             help={<AssignHelp />}
             preview={preview.dock === "tab" ? previewBody : null}
             batch={

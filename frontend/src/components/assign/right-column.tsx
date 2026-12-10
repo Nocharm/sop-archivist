@@ -23,13 +23,13 @@ const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: 
   { id: "batch", icon: CopyCheck, labelKey: "assign.tab.batch", keyId: "tab_batch" },
 ];
 
-// 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Unassign에는 글쇠가 없다.
+// 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Unassign은 U(사용자 요청 2026-12-10), 풀 것이 없으면 꺼진다.
 // 미배정으로 되돌리기(Unassign · 링크 끊기)와 To-be에서 없어진 내용으로 저장(Mark Deleted · 휴지통)을 헷갈리지 않게 라벨 · 아이콘을 가르고, 무엇이 저장되는지는 툴팁 한 줄(tipKey - 사용자 요청 2026-12-06)
 const DECISIONS: readonly { id: DecisionId; icon: LucideIcon; labelKey: string; keyId: AssignKeyId | null; tipKey: string | null }[] = [
   { id: "assign", icon: CornerDownLeft, labelKey: "assign.assign", keyId: "assign", tipKey: null },
   { id: "also", icon: Plus, labelKey: "assign.also", keyId: "also", tipKey: null },
   { id: "deleted", icon: Trash2, labelKey: "assign.markDeleted", keyId: "deleted", tipKey: "assign.markDeletedTip" },
-  { id: "clear", icon: Unlink, labelKey: "assign.clear", keyId: null, tipKey: "assign.unassignTip" },
+  { id: "clear", icon: Unlink, labelKey: "assign.clear", keyId: "clear", tipKey: "assign.unassignTip" },
 ];
 
 interface RightColumnProps {
@@ -40,6 +40,8 @@ interface RightColumnProps {
   canAssign: boolean;
   /** Also가 보낼 섹션이 있다(지금 고름에서 고른 것) */
   canAlso: boolean;
+  /** Unassign이 지울 것이 있다(고른 대상 자신의 행 - assign-model canClearSource). 고른 것이 없을 때는 켜 두고 눌렀을 때 알린다 */
+  canClear: boolean;
   onAssign: () => void;
   onAlso: () => void;
   onDeleted: () => void;
@@ -65,7 +67,7 @@ export function RightColumn(props: RightColumnProps) {
   const { tab, canWrite } = props;
   const isFolded = useAssignLayout().rightFolded;
   const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, clear: props.onClear };
-  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, clear: false };
+  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, clear: !props.canClear };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
   const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다

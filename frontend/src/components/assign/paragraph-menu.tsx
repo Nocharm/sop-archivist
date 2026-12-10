@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Modal } from "@/components/modal";
 import type { TFunc } from "@/lib/api-errors";
 import type { LineTable, ParagraphEditInput, ParagraphEditOp, TableReadAs } from "@/lib/api-paragraphs";
+import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { canSplitAt, listReadChoices, listSplitPieces, menuItemsFor, readLineTable, type MenuSubject } from "@/lib/paragraph-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, INPUT_FIELD } from "@/lib/ui-classes";
@@ -24,6 +25,9 @@ const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
   join_next: Merge,
   read_table: Table2,
 };
+
+// 글쇠가 있는 항목(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄 · 문단에 같은 조작
+const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
 
 /** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기는 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
 export type ParagraphMenuPick = { kind: "edit"; op: ParagraphEditOp } | { kind: "split" } | { kind: "read_table"; table: LineTable };
@@ -54,6 +58,7 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
       <button key={item.id} type="button" role="menuitem" className="menu-item" disabled={!item.enabled} data-testid={`${testId}-para-${item.id}`} onClick={() => pick(item.id)}>
         <Icon size={14} strokeWidth={1.5} aria-hidden />
         <span className="flex-1">{t(item.labelKey)}</span>
+        {OP_KEY[item.id] !== undefined && <kbd>{formatAssignKey(OP_KEY[item.id] ?? "new_paragraph")}</kbd>}
       </button>
     );
   };

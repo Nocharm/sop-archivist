@@ -8,7 +8,9 @@ import {
   buildParagraphIndex,
   formatParagraphLabel,
   hasLinesBelow,
+  buildKeySubject,
   listBodyLines,
+  pickKeyEdit,
   listParagraphsToRevealAfterHide,
   listPickableLines,
   menuItemsFor,
@@ -36,7 +38,7 @@ function para(id: number, level: number, label: string, extra: Partial<Paragraph
 function line(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {}): ParagraphLine {
   return {
     id, paragraph_id: paragraphId, order_index: id, part: "body", kind: "sentence", lang: "en", text: `Synthetic line ${id}.`, number: null, number_hidden_len: 0,
-    hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, ...extra,
+    hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, can_split: true, can_join: true, ...extra,
   };
 }
 
@@ -119,6 +121,12 @@ describe("menuItemsFor", () => {
     }
   });
 
+  it("turns Split here… and Join with next off when the server says the line cannot", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(1)!;
+    const target = { ...info.lines[1], can_split: false, can_join: false };
+    expect(ids({ kind: "line", info, line: target, lines: [target] }).slice(4)).toEqual(["split_line:off", "join_next:off"]);
+  });
+
   it("turns an item off when the server flag is false", () => {
     const info = buildParagraphIndex([doc("asis")]).get(4)!;
     const target = info.lines[0];
@@ -179,6 +187,20 @@ describe("buildEditInput", () => {
     const index = buildParagraphIndex([doc("asis")]);
     expect(planCursorAfterEdit(buildEditInput("attach_up", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 1 });
     expect(planCursorAfterEdit(buildEditInput("send_down", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 3 });
+  });
+
+  it("builds the key subject like the menu: picked lines first, else the paragraph and its multi-pick", () => {
+    const index = buildParagraphIndex([doc("asis")]);
+    const infos = [...index.values()];
+    const lineSubject = buildKeySubject(index.get(1), [11], new Set(), infos)!;
+    expect(lineSubject.kind === "line" && lineSubject.lines.map((line) => line.id)).toEqual([11]);
+    expect(pickKeyEdit(lineSubject, ["new_paragraph"])).toBe("new_paragraph");
+    const row = buildKeySubject(index.get(2), [], new Set([2, 4]), infos)!;
+    // 문단 행에서는 새 문단이 꺼져 있다 - 글쇠도 메뉴와 같이 듣지 않는다. 숨기기 · 보이기는 메뉴에 있는 쪽
+    expect(pickKeyEdit(row, ["new_paragraph"])).toBeNull();
+    expect(pickKeyEdit(row, ["hide", "show"])).toBe("hide");
+    expect(buildEditInput("hide", row).line_ids).toEqual([20, 21, 22, 40]);
+    expect(buildKeySubject(undefined, [], new Set(), infos)).toBeNull();
   });
 
   it("reveals after a hide only the paragraphs whose head line went hidden, and only when lines stay below", () => {

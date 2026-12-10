@@ -26,7 +26,7 @@ import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
-import { buildDocumentChip, buildLineChip, buildParagraphChips, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick } from "@/lib/assign-model";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
@@ -361,6 +361,12 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   );
 });
 
+/** 메뉴의 Unassign을 켤지 - 줄 대상은 그 줄이 든 문단의 상태를 읽는다(assign-model canClearSource) */
+function readCanClear(source: SourceRef, subject: MenuSubject | null, asis: AsisDecor): boolean {
+  const paragraphId = source.kind === "line" ? (subject?.info.paragraph.id ?? -1) : source.id;
+  return canClearSource(source, asis.states.get(paragraphId), source.kind === "document" ? asis.documentTargets.get(source.id) : undefined, asis.pending.get(`${source.kind}:${source.id}`));
+}
+
 /** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
 function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
@@ -371,6 +377,7 @@ function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu;
         anchor={menu.anchor}
         source={menu.source}
         hasNode={asis.hasTarget}
+        canClear={readCanClear(menu.source, subject, asis)}
         onAction={asis.onMenuAction}
         onClose={onClose}
         extra={

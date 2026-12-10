@@ -42,7 +42,7 @@ from app.sop.paragraph_store import PARSED_LINE_FIELDS, ParagraphsOut, load_extr
 from app.sop.paragraphs import (
     CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, pick_head_line, read_paragraph_head,
 )
-from app.sop.segment import build_unit_text, detect_language
+from app.sop.segment import build_unit_text, detect_language, has_visible_char
 
 EditOp = Literal["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table"]
 EDIT_OPS: tuple[str, ...] = get_args(EditOp)
@@ -203,14 +203,72 @@ def can_send_down(paragraphs: Sequence[ParagraphRef], lines: Sequence[LineRef], 
     return build_edit_layout(lines, [paragraph.id for paragraph in paragraphs]).read_refusal(OP_SEND, line_ids) is None
 
 
+class JoinLineRef(LineRef, Protocol):
+    """붙이기 · 나누기 판정이 더 읽는 칸 — 저장된 줄 · 읽기 응답의 줄이 함께 맞춘다."""
+
+    lang: str
+    noise_kind: str | None
+    table_index: int | None
+    row_index: int | None
+    col_index: int | None
+
+
+def _is_row_line(line: JoinLineRef) -> bool:
+    return line.kind == "cell" and line.row_index is not None and line.col_index is None
+
+
+def read_line_edit_refusal(line: JoinLineRef) -> str | None:
+    """나누고 붙일 수 있는 줄의 꼴인가 — 글 줄(제목 · 문장 · 칸)이고 목차 · 이력 · 1장 앞 줄이 아니며 행 줄(Rows 표 — 칸 글을 이은 줄)이
+    아니다. 메뉴(can_split · can_join)와 쓰기(_ensure_editable)가 함께 부른다 — 쓰기는 글이 범위 글 그대로인지도 본다."""
+    if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+        return "kind"
+    return "row_line" if _is_row_line(line) else None
+
+
+def find_join_partner(lines: Sequence[JoinLineRef], at: int) -> JoinLineRef | None:
+    """붙일 수 있는 이웃 — 문서 차례로 바로 다음의 같은 언어 글 줄. 사이에는 다른 언어(ko ↔ en)의 글 줄과 표 자리 줄만 올 수 있다
+    (한·영 번갈아 문서의 번역 줄을 건너뛴다). 그림 · 캡션 · 목차 · 이력 줄이나 언어 없는 줄이 끼면 이웃이 아니다."""
+    front = lines[at]
+    for line in lines[at + 1:]:
+        if line.kind == _TABLE_KIND:
+            continue
+        if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+            return None
+        if line.lang == front.lang:
+            return line
+        if "neutral" in (line.lang, front.lang):
+            return None
+    return None
+
+
+def read_join_refusal(lines: Sequence[JoinLineRef], at: int) -> str | None:
+    """다음 줄과 붙이기를 할 수 없는 까닭(거절 코드) — 메뉴 can_join과 쓰기(_apply_join)가 같은 이웃 · 같은 규칙을 본다."""
+    front = lines[at]
+    back = find_join_partner(lines, at)
+    if back is None:
+        return "join_not_adjacent"
+    if read_line_edit_refusal(front) is not None or read_line_edit_refusal(back) is not None:
+        return "line_not_editable"
+    is_cell_pair = "cell" in (front.kind, back.kind)
+    same_cell = (
+        front.kind == back.kind and front.col_index is not None
+        and (front.table_index, front.row_index, front.col_index) == (back.table_index, back.row_index, back.col_index)
+    )
+    if (is_cell_pair and not same_cell) or front.paragraph_id != back.paragraph_id:
+        return "join_not_adjacent"
+    return None
+
+
 def fill_menu_verdicts(out: ParagraphsOut) -> None:
     """읽기 응답(GET /bundles/{id}/paragraphs)에 메뉴 판정을 싣는다 — 줄은 그 줄 하나로, 문단 행은 문단의 줄 전부로(§6.1 — 행 메뉴가
     보내는 범위와 같다: 위에 붙이기는 끝 줄까지 = 문단 통째로 위, 다음으로 보내기는 첫 줄부터 = 문단 통째로 아래). 화면은 셈하지 않는다."""
     for document in out.documents:
         layout = build_edit_layout(document.lines, [paragraph.id for paragraph in document.paragraphs])
         members: dict[int, list[int]] = {}
-        for line in document.lines:
+        for at, line in enumerate(document.lines):
             line.can_start, line.can_attach_up, line.can_send_down = _read_verdicts(layout, [line.id])
+            line.can_split = read_line_edit_refusal(line) is None and has_visible_char(line.text)
+            line.can_join = read_join_refusal(document.lines, at) is None
             members.setdefault(line.paragraph_id, []).append(line.id)
         for paragraph in document.paragraphs:
             if paragraph.id in members:
@@ -543,7 +601,7 @@ def _ensure_editable(state: _State, lines: Sequence[DocLine]) -> None:
     """나누고 붙일 수 있는 줄인가 — 글 줄(제목 · 문장 · 칸)이고 목차 · 이력 · 1장 앞 줄이 아니며, 글이 범위 글 그대로다. 행 줄(Rows 표)은
     칸 글을 " | "로 이은 줄이라 범위로 자를 수 없다 — 표를 Paragraphs로 읽은 뒤에 나눈다. 아니면 422 line_not_editable."""
     for line in lines:
-        if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+        if read_line_edit_refusal(line) == "kind":
             raise_rule(422, "line_not_editable", line_ids=[line.id], reason="kind")
         if build_unit_text(line.spans, state.texts) != line.text:
             raise_rule(422, "line_not_editable", line_ids=[line.id], reason="row_line")
@@ -677,19 +735,9 @@ async def _apply_split(state: _State, request: EditRequest) -> None:
 
 
 def _find_next(state: _State, front: DocLine) -> DocLine | None:
-    """붙일 수 있는 이웃 — 문서 차례로 바로 다음의 같은 언어 글 줄. 사이에는 다른 언어(ko ↔ en)의 글 줄과 표 자리 줄만 올 수 있다
-    (한·영 번갈아 문서의 번역 줄을 건너뛴다). 그림 · 캡션 · 목차 · 이력 줄이나 언어 없는 줄이 끼면 이웃이 아니다."""
-    at = state.lines.index(front)
-    for line in state.lines[at + 1:]:
-        if line.kind == _TABLE_KIND:
-            continue
-        if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
-            return None
-        if line.lang == front.lang:
-            return line
-        if "neutral" in (line.lang, front.lang):
-            return None
-    return None
+    """붙일 수 있는 이웃(find_join_partner) — 메뉴 can_join과 같은 함수."""
+    partner = find_join_partner(state.lines, state.lines.index(front))
+    return partner if isinstance(partner, DocLine) else None
 
 
 def _decide_merged_kind(lines: Sequence[DocLine]) -> str:
@@ -767,10 +815,6 @@ def _merge_by_place(kept: Sequence[DocLine], fresh: Sequence[DocLine]) -> list[D
             at += 1
         merged.append(line)
     return [*merged, *kept[at:]]
-
-
-def _is_row_line(line: DocLine) -> bool:
-    return line.kind == "cell" and line.row_index is not None and line.col_index is None
 
 
 async def parse_with_tables(state: _State, read_as: MappingType[int, str]) -> list[ParsedLine]:

@@ -281,6 +281,8 @@ interface Line {
   can_start: boolean;        // 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 서버 판정 하나(paragraph_edit), 화면은 셈하지 않는다
   can_attach_up: boolean;
   can_send_down: boolean;
+  can_split: boolean;        // Split here… — 글 줄이고 목차 · 이력 · 행 줄이 아니며 보이는 글이 있다(read_line_edit_refusal)
+  can_join: boolean;         // Join with next — 같은 문단 · 같은 칸에 붙일 같은 언어의 다음 줄이 있다(read_join_refusal, 쓰기 거절과 같은 함수)
 }
 ```
 

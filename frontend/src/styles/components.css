@@ -683,7 +683,8 @@
     border-radius: 0 var(--r-1) var(--r-1) 0;
     outline: none;
   }
-  .menu-item:disabled, .menu-item[aria-disabled="true"] { color: var(--ink-4); cursor: not-allowed; }
+  /* 꺼진 항목 - 글색만 흐리면 켜진 항목과 잘 갈리지 않았다(사용자 요청 2026-12-10) - 아이콘 · 글쇠까지 통째로 흐린다 */
+  .menu-item:disabled, .menu-item[aria-disabled="true"] { color: var(--ink-4); opacity: 0.45; cursor: not-allowed; }
   /* 꺼진 항목은 포커스는 받되 호버 행 바탕은 입히지 않는다 */
   .menu-item[aria-disabled="true"]:hover { background: none; box-shadow: none; }
   .menu-item .check { margin-left: auto; color: var(--accent); flex: none; }

@@ -27,7 +27,9 @@ describe("findAssignKey", () => {
     expect(press("Delete", "Delete")).toBe("deleted");
     expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
     expect(press("Escape", "Escape")).toBe("clear_find");
-    expect(press("KeyN", "n")).toBeNull(); // N/A는 없앴다 — 범위 밖은 숨김(사용자 결정 2026-12-10)
+    // N/A는 없앴다(사용자 결정 2026-12-10) — 빈 N은 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
+    expect(press("KeyN", "n")).toBe("new_paragraph");
+    expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
@@ -48,7 +50,7 @@ describe("findAssignKey", () => {
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
     expect(press("KeyH", "h")).toBe("peek_hidden");
     expect(press("KeyH", "ㅗ")).toBe("peek_hidden");
-    expect(press("KeyH", "H", { shiftKey: true })).toBeNull();
+    expect(press("KeyH", "H", { shiftKey: true })).toBe("hide_toggle");
   });
 
   it("reads the slash and the question mark by the character typed, whatever the layout needs to type it", () => {
