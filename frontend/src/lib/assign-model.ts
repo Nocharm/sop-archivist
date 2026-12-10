@@ -23,7 +23,7 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
-import type { Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 import { clipSearchSeed, findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
@@ -717,7 +717,17 @@ export type AssignCommand =
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
   | { type: "exact_send"; items: readonly ExactSendItem[] }
   /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
-  | { type: "justification_replace"; from: string; to: string };
+  | { type: "justification_replace"; from: string; to: string }
+  /** 표 · 그림 게이트 보내기(POST /object-sends) - 이름 창 뒤 오브젝트 만들기 + save의 매핑을 한 쓰기로. 칩의 낙관 표시는 save 그대로 읽는다. Ctrl+Z 한 번 */
+  | { type: "object_send"; objects: readonly ObjectSendItem[]; save: SaveCommand };
+
+export type SaveCommand = Extract<AssignCommand, { type: "save" }>;
+
+/** 보내기 명령을 게이트 보내기로 - 이름 창에서 Send를 누른 뒤(save는 buildSendCommand가 지은 그대로) */
+export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save: AssignCommand): AssignCommand {
+  if (save.type !== "save") throw new Error("object_send wraps a save command");
+  return { type: "object_send", objects, save };
+}
 
 /** Batch 후보 하나 - As-is 문단 → To-be 문단 */
 export interface ExactSendItem {
@@ -788,8 +798,9 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
       for (const item of command.items) pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: [{ kind: "paragraph", id: item.target_paragraph_id }] });
       continue;
     }
-    if (command.type !== "save" || command.pick === null) continue;
-    for (const source of command.sources) pending.set(getSourceKey(source), command.pick);
+    const save = command.type === "object_send" ? command.save : command;
+    if (save.type !== "save" || save.pick === null) continue;
+    for (const source of save.sources) pending.set(getSourceKey(source), save.pick);
   }
   return pending;
 }
@@ -802,8 +813,9 @@ export function listPendingParagraphIds(commands: Iterable<AssignCommand>): Set<
       for (const item of command.items) ids.add(item.paragraph_id);
       continue;
     }
-    if (command.type !== "save") continue;
-    for (const source of command.sources) if (source.kind === "paragraph") ids.add(source.id);
+    const save = command.type === "object_send" ? command.save : command;
+    if (save.type !== "save") continue;
+    for (const source of save.sources) if (source.kind === "paragraph") ids.add(source.id);
   }
   return ids;
 }

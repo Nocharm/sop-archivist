@@ -9,13 +9,14 @@
 // 문단 조작도 같은 줄에 선다 - 조작도 묶음 revision을 올리므로 매핑 저장과 섞여 나가면 서로 어긋난다. 되돌리기(Ctrl+Z)는 이 화면에서 마지막으로
 // 받아들여진 쓰기를 되돌린다: 그것이 문단 조작이면 그 문서의 마지막 조작(POST /paragraph-edits/undo), 아니면 매핑 저장(lib/paragraph-model.ts의 차례 기억).
 // 문단이 지워져 매핑이 지워지는 조작은 서버가 쓰지 않고(applied: false) 지울 수를 보낸다 - 화면이 확인 창을 띄우고, 확인하면 confirm을 실어 다시 줄에 세운다.
+// 표 · 그림 게이트 보내기(object_send)는 오브젝트 만들기 + 매핑 저장이 서버 쓰기 하나라 차례 기억도 한 칸(object_send)이고 Ctrl+Z 한 번이 POST /object-sends/undo다.
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError } from "./api";
 import { replaceJustifications, saveMappings, sendExactMatches, undoMappings, type MappingWrite } from "./api-assign";
-import { postParagraphEdit, undoParagraphEdit, type ParagraphEditResult, type Side } from "./api-paragraphs";
+import { postObjectSend, postParagraphEdit, undoObjectSend, undoParagraphEdit, type ObjectSendResult, type ParagraphEditResult, type Side } from "./api-paragraphs";
 import type { AssignCommand } from "./assign-model";
 import { classifyFailure, createCommandQueue, listUnsettled, shouldHalt, type QueueState, type QueuedCommand } from "./command-queue";
 import { genId } from "./id";
@@ -28,6 +29,8 @@ export interface AssignQueueHandlers {
   onWrite: (write: MappingWrite, command: AssignCommand) => void;
   /** 문단 조작 · 문단 되돌리기의 응답 - applied면 화면이 그 쪽의 문단과 매핑을 다시 읽고, 아니면(확인을 기다린다) 확인 창을 띄운다. 약속을 돌려주면 줄이 기다린다 */
   onParagraph: (result: ParagraphEditResult, command: ParagraphCommand) => void | Promise<void>;
+  /** 게이트 보내기 · 그 되돌리기의 응답 - 화면이 result.objects의 쪽(들) 문단과 매핑을 다시 읽는다. 약속을 돌려주면 줄이 기다린다 */
+  onObjects: (result: ObjectSendResult, command: ObjectsCommand) => void | Promise<void>;
   /** 다른 사람이 먼저 고쳤다 - 다시 읽고(끝날 때까지 기다린다) 알린다 */
   onConflict: () => Promise<void>;
   /** 서버가 거절했다 - 알린다(칩은 명령이 줄에서 빠지며 되돌아간다). 되돌리기 거절처럼 화면이 낡았을 수 있으면 다시 읽고, 그 약속을 돌려주면 줄이 기다린다 */
@@ -36,6 +39,9 @@ export interface AssignQueueHandlers {
 
 /** 응답을 넘길 때의 문단 명령 - Ctrl+Z가 고른 문단 되돌리기도 어느 쪽 · 어느 문서였는지 함께 */
 export type ParagraphCommand = Extract<AssignCommand, { type: "paragraph_edit" }> | { type: "paragraph_undo"; side: Side; documentId: number };
+
+/** 응답을 넘길 때의 게이트 명령 - Ctrl+Z가 고른 게이트 되돌리기도 */
+export type ObjectsCommand = Extract<AssignCommand, { type: "object_send" }> | { type: "object_undo" };
 
 export interface AssignQueue {
   state: QueueState<AssignCommand>;
@@ -69,7 +75,10 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   // 이 화면에서 받아들여진 쓰기의 차례 - Ctrl+Z가 마지막 것을 되돌린다
   const undoStack = useRef<UndoEntry[]>([]);
 
-  type Outcome = { kind: "mapping"; write: MappingWrite } | { kind: "paragraph"; result: ParagraphEditResult; command: ParagraphCommand };
+  type Outcome =
+    | { kind: "mapping"; write: MappingWrite }
+    | { kind: "paragraph"; result: ParagraphEditResult; command: ParagraphCommand }
+    | { kind: "objects"; result: ObjectSendResult; command: ObjectsCommand };
 
   async function send(command: QueuedCommand<AssignCommand>): Promise<Outcome> {
     const revision = latest.current.readRevision();
@@ -81,8 +90,11 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     // 사유 일괄 바꾸기도 매핑 저장 한 번(apply_mapping_ops) - Ctrl+Z 한 번이 모두 되돌린다
     if (payload.type === "justification_replace") return { kind: "mapping", write: await replaceJustifications(bundleId, { revision, from: payload.from, to: payload.to }) };
     if (payload.type === "paragraph_edit") return { kind: "paragraph", result: await postParagraphEdit(bundleId, { ...payload.input, base_revision: revision }), command: payload };
+    // 게이트 보내기 - 오브젝트 만들기 + 매핑 저장이 서버 쓰기 하나라 Ctrl+Z도 한 번(object_send 칸)
+    if (payload.type === "object_send") return { kind: "objects", result: await postObjectSend(bundleId, { revision, objects: payload.objects, ops: payload.save.ops }), command: payload };
     const target = peekUndo(undoStack.current);
     if (target.kind === "mapping") return { kind: "mapping", write: await undoMappings(bundleId, revision) };
+    if (target.kind === "object_send") return { kind: "objects", result: await undoObjectSend(bundleId, revision), command: { type: "object_undo" } };
     const undo: ParagraphCommand = { type: "paragraph_undo", side: target.side, documentId: target.documentId };
     return { kind: "paragraph", result: await undoParagraphEdit(bundleId, { document_id: target.documentId, base_revision: revision }), command: undo };
   }
@@ -90,7 +102,11 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   /** 받아들여진 쓰기를 차례 기억에 적는다 - 바뀐 것이 없는 쓰기 · 확인을 기다리는 조작은 되돌릴 것도 없다 */
   function remember(payload: AssignCommand, outcome: Outcome): void {
     if (payload.type === "undo") {
-      if (outcome.kind === "mapping" || outcome.result.applied) undoStack.current = popUndo(undoStack.current);
+      if (outcome.kind !== "paragraph" || outcome.result.applied) undoStack.current = popUndo(undoStack.current);
+      return;
+    }
+    if (outcome.kind === "objects") {
+      undoStack.current = pushUndo(undoStack.current, { kind: "object_send", sides: outcome.result.objects.map((item) => item.side) });
       return;
     }
     if (outcome.kind === "mapping") {
@@ -105,9 +121,9 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     }
   }
 
-  /** 다시 보내지 않을 어긋남인가 - 문단 조작 · 문단 되돌리기의 409(B3) */
+  /** 다시 보내지 않을 어긋남인가 - 문단 조작 · 게이트 보내기와 그 되돌리기의 409(B3 - 구조가 바뀌는 쓰기는 사람이 보지 못한 남의 조작 위에 앉지 않게) */
   function isParagraphWrite(payload: AssignCommand): boolean {
-    return payload.type === "paragraph_edit" || (payload.type === "undo" && peekUndo(undoStack.current).kind === "paragraph");
+    return payload.type === "paragraph_edit" || payload.type === "object_send" || (payload.type === "undo" && peekUndo(undoStack.current).kind !== "mapping");
   }
 
   async function pump(): Promise<void> {
@@ -118,6 +134,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       remember(command.payload, outcome);
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
       if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload);
+      else if (outcome.kind === "objects") await latest.current.onObjects(outcome.result, outcome.command);
       else await latest.current.onParagraph(outcome.result, outcome.command);
       conflictRuns.current.delete(command.id);
       queue.settle(command.id);

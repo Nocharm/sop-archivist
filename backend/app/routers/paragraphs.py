@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
+from app.sop.object_send import (
+    ObjectGateIn, ObjectGatesOut, ObjectSendIn, ObjectSendOut, ObjectUndoIn, apply_object_send, load_object_gates, undo_object_send,
+)
 from app.sop.paragraph_edit import (
     EditRequest, EditResult, ObjectPreviewOut, UndoRequest, apply_edit, fill_menu_verdicts, load_object_preview, undo_edit,
 )
@@ -65,6 +68,34 @@ async def post_paragraph_undo(
     result = await undo_edit(session, ctx.bundle.id, ctx.login_id, body)
     await session.commit()
     return result
+
+
+@router.post("/{bundle_id}/object-gate", response_model=ObjectGatesOut)
+async def post_object_gate(
+    body: ObjectGateIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ObjectGatesOut:
+    """보낼 때 고른 줄이 표 · 그림 게이트인가(두 쪽) — 쓰지 않는다. 게이트면 이름 창 값, 올릴 수 없는 표면 사유."""
+    return await load_object_gates(session, ctx.bundle, body)
+
+
+@router.post("/{bundle_id}/object-sends", response_model=ObjectSendOut)
+async def post_object_send(
+    body: ObjectSendIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ObjectSendOut:
+    """게이트 보내기 — 오브젝트 만들기(쪽마다) + 매핑 저장을 한 트랜잭션 · 되돌리기 한 번으로."""
+    out = await apply_object_send(session, ctx.bundle, body, actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.post("/{bundle_id}/object-sends/undo", response_model=ObjectSendOut)
+async def post_object_send_undo(
+    body: ObjectUndoIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ObjectSendOut:
+    """부른 사람의 마지막 게이트 보내기를 거꾸로 — 매핑과 오브젝트를 함께."""
+    out = await undo_object_send(session, ctx.bundle, body, actor=ctx.login_id)
+    await session.commit()
+    return out
 
 
 class SentenceCutsOut(BaseModel):

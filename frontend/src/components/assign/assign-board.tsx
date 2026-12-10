@@ -23,6 +23,7 @@ import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
+import { ObjectGateDialog } from "@/components/assign/object-gate-dialog";
 import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ParagraphTree, type AsisDecor, type LineClickHow, type TobeDecor } from "@/components/assign/paragraph-tree";
@@ -47,7 +48,7 @@ import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import { listBundleJustifications, listJustificationPhrases, type MappingOrigin, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import { getObjectPreview, type ObjectPreview, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
+import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
@@ -60,6 +61,7 @@ import {
   buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
+  buildObjectSendCommand,
   buildSendTargets,
   armLineParagraph,
   clickParagraph,
@@ -98,6 +100,7 @@ import {
   readOriginalPick,
   readStartView,
   type AssignCommand,
+  type SendInput,
   type ClickMods,
   type PickState,
   type StateFilter,
@@ -108,7 +111,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -116,7 +119,7 @@ import { getStageHref } from "@/lib/stages";
 import { isReducedMotion, useAdvanceMotion } from "@/lib/use-advance-motion";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
-import { useAssignQueue, type ParagraphCommand } from "@/lib/use-assign-queue";
+import { useAssignQueue, type ObjectsCommand, type ParagraphCommand } from "@/lib/use-assign-queue";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
@@ -188,6 +191,15 @@ interface PendingObject {
   kind: "table" | "figure";
   preview: ObjectPreview | null;
   initialName: string;
+}
+
+/** 열린 표 · 그림 게이트 창 - 서버 게이트(쪽마다), 고른 줄, 창이 Send면 함께 갈 보내기 명령(save), 줄로 갈 쪽의 거절 사유 */
+interface PendingGate {
+  asis: ObjectGate | null;
+  tobe: ObjectGate | null;
+  refusals: string[];
+  picked: { asis: number[]; tobe: number[] };
+  save: AssignCommand;
 }
 
 interface PendingConfirm {
@@ -318,6 +330,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   // 표 · 그림 오브젝트 이름 창(만들기 · 바꾸기) - 두 Tree 메뉴와 Shift+N이 같은 창을 연다
   const [objectDialog, setObjectDialog] = useState<PendingObject | null>(null);
+  // 표 · 그림 게이트 창(설계 2026-12-10 table-figure-gate) - 고른 표 · 그림을 보낼 때 서버 게이트가 object면 연다
+  const [gate, setGate] = useState<PendingGate | null>(null);
   // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
   const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
   const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
@@ -355,6 +369,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const queue = useAssignQueue(bundleId, {
     readRevision,
     onParagraph: (result, command) => handleParagraphResult(result, command),
+    onObjects: (result, command) => handleObjectsResult(result, command),
     onWrite(write, command) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
@@ -772,9 +787,68 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showToast(t("assign.needSource"), "info");
       return false;
     }
-    queue.enqueue(buildSendCommand({ sources: to, targets, mode, justificationExtra: extraDraft, origin }));
+    // 고른 줄에 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다 - 창이 열리면 보내기는 창의 Send를 기다린다(다음 미배정으로 넘어가지 않는다).
+    // As-is는 고른 줄 그대로 묻는다 - 보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다(표 전체 · 그림 판정은 고른 줄로)
+    const fromPick = to.every((source) => source.kind === "line" && pick.lines.includes(source.id));
+    const picked = {
+      asis: fromPick ? [...pick.lines] : to.flatMap((source) => (source.kind === "line" ? [source.id] : [])),
+      tobe: targets.flatMap((target) => (target.kind === "line" && target.id !== undefined ? [target.id] : [])),
+    };
+    const draft = { targets, mode, justificationExtra: extraDraft, origin };
+    if (shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)])) {
+      void openGate(to, draft, picked);
+      return false;
+    }
+    if (to.length === 0) {
+      showToast(t("assign.needSource"), "info");
+      return false;
+    }
+    queue.enqueue(buildSendCommand({ sources: to, ...draft }));
     if (extraDraft !== "") setExtraDraft("");
     return true;
+  }
+
+  /** 게이트를 서버에 묻고 - object면 이름 창, 올릴 수 없는 표면 줄로 보내고 알림 한 줄, 아니면 지금 보내기. 묻지 못하면 알리고 보내지 않는다(사람이 다시 누른다).
+   * As-is가 오브젝트면 보내는 출발은 고른 줄 전부다 - 서버가 그 줄들을 오브젝트 문단 하나로 바꾼다 */
+  async function openGate(to: readonly SourceRef[], draft: Omit<SendInput, "sources">, picked: { asis: number[]; tobe: number[] }) {
+    let gates;
+    try {
+      gates = await postObjectGate(bundleId, { asis_line_ids: picked.asis, tobe_line_ids: picked.tobe });
+    } catch (error) {
+      showToast(humanizeApiError(error, t), "error");
+      return;
+    }
+    const plan = planObjectGate(gates);
+    const sources: readonly SourceRef[] = plan.kind === "dialog" && plan.asis !== null ? picked.asis.map((id) => ({ kind: "line", id })) : to;
+    if (sources.length === 0) {
+      showToast(t("assign.needSource"), "info");
+      return;
+    }
+    const command = buildSendCommand({ sources, ...draft });
+    if (plan.kind === "dialog") {
+      setGate({ asis: plan.asis, tobe: plan.tobe, refusals: plan.refusals, picked, save: command });
+      return;
+    }
+    queue.enqueue(command);
+    setExtraDraft("");
+    if (plan.kind === "refused") showRefusedGate(plan.refusals);
+  }
+
+  function showRefusedGate(refusals: readonly string[]) {
+    if (refusals.length > 0) showToast(t("assign.gate.refused", { reason: t(`rule.object_not_allowed.${refusals[0]}`) }), "info");
+  }
+
+  /** 게이트 보내기 · 그 되돌리기의 응답 - 그 쪽(들)의 문단과 매핑을 다시 읽고, 보냈으면 고름을 새 오브젝트로 옮긴다(줄 고름은 사라진 줄일 수 있어 비운다) */
+  async function handleObjectsResult(result: ObjectSendResult, command: ObjectsCommand) {
+    const sides = [...new Set(result.objects.map((item) => item.side))];
+    if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision);
+    else await reload();
+    const made = (side: Side) => result.objects.find((item) => item.side === side)?.paragraph_id ?? null;
+    const asisMade = command.type === "object_send" ? made("asis") : null;
+    const tobeMade = command.type === "object_send" ? made("tobe") : null;
+    setPick((prev) => (asisMade !== null ? pickParagraph(asisMade) : prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
+    setTobeLinePick(EMPTY_PICK);
+    if (tobeMade !== null) setPickedTargetId(tobeMade);
   }
 
   function enqueue(command: AssignCommand) {
@@ -1583,6 +1657,20 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         onShowTarget={handleShowTarget}
         linked={hover.links.sheet}
       />
+      {gate !== null && (
+        <ObjectGateDialog
+          asis={gate.asis}
+          tobe={gate.tobe}
+          picked={gate.picked}
+          onSubmit={(objects) => {
+            enqueue(buildObjectSendCommand(objects, gate.save));
+            setExtraDraft("");
+            showRefusedGate(gate.refusals);
+            setGate(null);
+          }}
+          onClose={() => setGate(null)}
+        />
+      )}
       {objectDialog !== null && (
         <ObjectNameDialog
           kind={objectDialog.kind}

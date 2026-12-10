@@ -64,6 +64,8 @@ EVENT_EDIT = "paragraph.edit"
 EVENT_UNDO = "paragraph.undo"
 READY_STATUS = "ready"
 MAX_LINES = 20_000  # 한 조작이 받는 줄 id 수 — 최악 문서(7,000줄)의 문단을 통째로 숨길 수 있게
+_RECENT_NAMES = 2  # 이름 창의 최근 이름 칩 수(G-recent)
+_RECENT_SCAN = 40  # 최근 이름을 고를 때 읽는 오브젝트 수 — 같은 이름이 잇달아도 둘을 찾을 만큼
 MAX_CUTS = 1_000  # 나누기 한 번이 받는 자리 수 — 문장마다 나누기가 긴 표 칸 하나를 문장 수만큼 자르는 데 넉넉하다
 _TABLE_KIND = "table"  # 표 자리 줄(글 없음) — 문단을 여는 줄을 찾을 때 건너뛴다
 _NUMBER_KIND = {"cell": "cell_sentence"}  # 번호 열 읽기(numbering.build_number_columns)가 아는 v1 종류 이름
@@ -347,6 +349,9 @@ OBJECT_TABLE, OBJECT_FIGURE = "table", "figure"  # paragraphs.KIND_TABLE · KIND
 # 캡션 머리의 이름 — "Table 1." · "Fig. 3" · "표 2" · "그림 4". 낱말은 캡션의 언어 그대로(Fig. → Figure)
 _OBJECT_NAME_RE = re.compile(r"^\s*(table|figure|fig\.?|표|그림)\s*(\d{1,4})(?!\d)", re.IGNORECASE)
 _OBJECT_NAME_WORDS = {"table": "Table", "figure": "Figure", "fig": "Figure", "fig.": "Figure", "표": "표", "그림": "그림"}
+# 이름 접두어 — (종류, 접두어 언어) → 낱말. 접두어 언어는 read_prefix_lang(그 쪽 문서 언어)
+_OBJECT_PREFIXES = {("table", "en"): "Table", ("figure", "en"): "Figure", ("table", "ko"): "표", ("figure", "ko"): "그림"}
+_LAYOUT_LANGS = {"ko_only": "ko", "en_only": "en"}  # 한 언어 문서의 언어 — 두 언어 배치(ko_en_*)는 묶음 출력 언어를 쓴다
 
 
 class TableRef(Protocol):
@@ -544,14 +549,75 @@ def find_object_range(
     )
 
 
-def suggest_object_name(captions: Sequence[JoinLineRef], output_lang: str) -> str:
-    """이름 미리 채움 — 출력 언어 캡션부터(없으면 다른 언어) 머리의 "Table 1" · "Fig. 3" → "Figure 3" · "표 2". 번호가 없으면 ""."""
-    ordered = sorted(captions, key=lambda line: line.lang != output_lang)
-    for line in ordered:
+@dataclass(frozen=True)
+class ObjectPick:
+    """보낼 때 고른 줄이 표 · 그림 게이트일 때 — 몸의 종류 · 범위 고르기를 시작할 줄 · find_object_range의 답(범위 또는 거절 사유)."""
+
+    kind: str  # OBJECT_TABLE | OBJECT_FIGURE
+    start_line_id: int
+    found: ObjectRange | str
+
+
+PICK_SILENT_REFUSALS = ("not_object_start", "already_object")  # 게이트가 아닌 것으로 본다 — 알림 없이 지금처럼 줄로 보낸다
+
+
+def _is_pickable(context: ObjectContext, line: JoinLineRef) -> bool:
+    """화면이 고를 수 있는 줄(읽기 API의 is_content 또는 object.can_pick)과 같은 판정 — 표 머리 고르기가 품는 줄."""
+    is_content = is_content_line(line, object_paragraph=is_object_kind(context.kinds[line.paragraph_id]))  # type: ignore[arg-type]
+    return can_pick_line(line, is_content=is_content, object_kind=read_line_object_kind(context, line))
+
+
+def read_object_pick(context: ObjectContext, picked_ids: Collection[int]) -> ObjectPick | None:
+    """보낼 때 고른 줄(한 쪽)이 표 · 그림 게이트인가(게이트 설계 §4.1) — 표는 그 문단 안의 그 바깥 표 줄 가운데 고를 수 있는 줄을 모두
+    품을 때(표 머리 고르기 = 표 전체), 그림은 그 그림 줄을 품을 때, 그 밖의 고른 줄은 그 몸에 붙은 캡션뿐일 때만. 게이트면 몸의 시작
+    줄로 find_object_range(메뉴 · 쓰기와 같은 함수)를 불러 범위나 거절 사유를 싣는다. 표 행 일부 · 캡션만 · 이미 오브젝트 안이면 None —
+    지금처럼 줄로 보낸다. 읽기(POST /object-gate)와 쓰기(POST /object-sends)가 이 함수 하나를 부른다."""
+    lines = context.lines
+    wanted = set(picked_ids)
+    at = sorted(context.position[line_id] for line_id in wanted if line_id in context.position)
+    if not at or len(at) != len(wanted) or len({lines[index].paragraph_id for index in at}) != 1:
+        return None
+    host_id = lines[at[0]].paragraph_id
+    roots = {context.roots[lines[index].table_index] for index in at if lines[index].table_index in context.roots}  # type: ignore[index]
+    figures = [index for index in at if _read_object_start(lines[index]) == OBJECT_FIGURE]
+    if roots and not figures and len(roots) == 1:
+        (root,) = roots
+        family = [index for index, line in enumerate(lines) if line.table_index in context.roots and context.roots[line.table_index] == root]
+        required = {lines[index].id for index in family if lines[index].paragraph_id == host_id and _is_pickable(context, lines[index])}
+        body = {lines[index].id for index in family}
+        slots = [lines[index] for index in family if lines[index].kind == _TABLE_KIND]
+        if not slots or not required <= wanted:
+            return None
+        kind, start = OBJECT_TABLE, slots[0].id
+    elif len(figures) == 1 and not roots:
+        kind, start = OBJECT_FIGURE, lines[figures[0]].id
+        body = {start}
+    else:
+        return None
+    if any(not _is_outside_caption(lines[index]) for index in at if lines[index].id not in body):
+        return None
+    found = find_object_range(lines, context.tables, [], start, context)
+    if isinstance(found, str):
+        return None if found in PICK_SILENT_REFUSALS else ObjectPick(kind=kind, start_line_id=start, found=found)
+    if not wanted <= set(found.line_ids):
+        return None  # 범위 밖 캡션(다른 오브젝트의 캡션)을 함께 골랐다
+    return ObjectPick(kind=kind, start_line_id=start, found=found)
+
+
+def read_prefix_lang(lang_layout: str | None, output_lang: str) -> str:
+    """오브젝트 이름 접두어의 언어 — 그 쪽 문서 언어(한 언어 문서), 두 언어 문서 · 모름은 묶음 출력 언어(게이트 설계 G-prefix)."""
+    return _LAYOUT_LANGS.get(lang_layout or "", output_lang)
+
+
+def suggest_object_name(captions: Sequence[JoinLineRef], kind: str, prefix_lang: str) -> str:
+    """이름 미리 채움 — 접두어는 prefix_lang의 낱말(표 · 그림 · Table · Figure), 번호는 캡션 머리 번호("Table 1" · "Fig. 3" · "그림 4" —
+    접두어 언어 캡션부터, 없으면 다른 언어 캡션). 번호가 없으면 접두어만(게이트 설계 G-number). Shift+N 이름 창과 게이트가 이 함수 하나."""
+    prefix = _OBJECT_PREFIXES[(kind, prefix_lang)]
+    for line in sorted(captions, key=lambda line: line.lang != prefix_lang):
         found = _OBJECT_NAME_RE.match(line.text)
         if found is not None:
-            return f"{_OBJECT_NAME_WORDS[found.group(1).lower()]} {int(found.group(2))}"
-    return ""
+            return f"{prefix} {int(found.group(2))}"
+    return prefix
 
 
 # --- 조작 한 번의 상태 ---
@@ -1577,23 +1643,37 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
 
 class ObjectPreviewOut(BaseModel):
     kind: str  # table | figure
-    name: str  # 이름 미리 채움(suggest_object_name) — 캡션에 번호가 없으면 ""
+    name: str  # 이름 미리 채움(suggest_object_name) — 접두어는 그 쪽 문서 언어, 번호는 캡션 번호(없으면 접두어만)
+    recent: list[str] = []  # 이 묶음의 같은 종류 오브젝트 이름 최근 둘(새것부터, 미리 채운 이름 빼고) — 누르면 이름 칸을 채운다
     n_lines: int  # 오브젝트가 될 줄 수(사이 숨은 줄 포함)
     n_captions: int
     host_label: str  # 원래 문단(H)의 label — "6.1.1이 보낸 곳을 더는 물려받지 않습니다"의 번호
     n_uninherited: int  # H의 문단 매핑을 물려받던 범위 안 내용 줄 가운데 오브젝트가 되면 잃는 수(문서째 보낸 곳은 잃지 않는다)
 
 
-async def load_object_preview(session: AsyncSession, bundle: Bundle, line_id: int) -> ObjectPreviewOut:
-    """그 줄에서 오브젝트를 만들면 — 쓰기와 같은 범위 고르기(find_object_range). 못 만들면 422 object_not_allowed(사유)."""
+async def load_edit_line_document(session: AsyncSession, bundle: Bundle, line_id: int, side: str | None = None) -> Document:
+    """그 줄이 든 이 묶음의 읽은 문서(side를 주면 그 쪽만) — 아니면 404 line_not_found."""
     document_id = await session.scalar(select(DocLine.document_id).where(DocLine.id == line_id))
     document = await session.get(Document, document_id) if document_id is not None else None
-    if document is None or document.bundle_id != bundle.id or document.status != READY_STATUS:
+    if document is None or document.bundle_id != bundle.id or document.status != READY_STATUS or side not in (None, document.side):
         raise_rule(404, "line_not_found", line_ids=[line_id])
-    state = await load_state(session, bundle, document, actor="")
-    found = find_object_range(state.lines, state.tables, state.paragraphs, line_id)
-    if isinstance(found, str):
-        raise_rule(422, "object_not_allowed", reason=found, line_ids=[line_id])
+    return document
+
+
+async def list_recent_object_names(session: AsyncSession, bundle_id: int, kind: str, *, skip: str) -> list[str]:
+    """이 묶음(두 쪽)의 같은 종류 오브젝트 이름 최근 둘 — 새것(문단 id 큰 것)부터 겹치지 않게, skip(미리 채운 이름)은 뺀다(G-recent)."""
+    names = await session.scalars(
+        select(DocParagraph.name).join(Document, Document.id == DocParagraph.document_id)
+        .where(Document.bundle_id == bundle_id, DocParagraph.label_kind == kind, DocParagraph.name != "")
+        .order_by(DocParagraph.id.desc()).limit(_RECENT_SCAN)
+    )
+    return [name for name in dict.fromkeys(names) if name != skip][:_RECENT_NAMES]
+
+
+async def build_object_preview(
+    session: AsyncSession, bundle: Bundle, document: Document, state: "_State", found: ObjectRange,
+) -> ObjectPreviewOut:
+    """이름 창의 값 — 이름 미리 채움 · 최근 둘 · 범위 수 · 물려받지 않게 되는 줄 수. Shift+N 미리보기와 게이트(object_send)가 같이 쓴다."""
     by_id = state.by_id
     host = state.find_paragraph(found.host_id)
     lost = 0
@@ -1614,10 +1694,23 @@ async def load_object_preview(session: AsyncSession, bundle: Bundle, line_id: in
             shown = is_content_line(line, object_paragraph=False)
             targets = resolve_targets(SourceRef(line.id, host.id, document.id), by_source) if shown else []
             lost += bool(targets) and targets[0].via == SOURCE_PARAGRAPH
+    name = suggest_object_name(
+        [by_id[item] for item in found.caption_ids], found.kind, read_prefix_lang(document.lang_layout, bundle.output_lang),
+    )
     return ObjectPreviewOut(
-        kind=found.kind, name=suggest_object_name([by_id[item] for item in found.caption_ids], bundle.output_lang),
+        kind=found.kind, name=name, recent=await list_recent_object_names(session, bundle.id, found.kind, skip=name),
         n_lines=len(found.line_ids), n_captions=len(found.caption_ids), host_label=host.label, n_uninherited=lost,
     )
+
+
+async def load_object_preview(session: AsyncSession, bundle: Bundle, line_id: int) -> ObjectPreviewOut:
+    """그 줄에서 오브젝트를 만들면 — 쓰기와 같은 범위 고르기(find_object_range). 못 만들면 422 object_not_allowed(사유)."""
+    document = await load_edit_line_document(session, bundle, line_id)
+    state = await load_state(session, bundle, document, actor="")
+    found = find_object_range(state.lines, state.tables, state.paragraphs, line_id)
+    if isinstance(found, str):
+        raise_rule(422, "object_not_allowed", reason=found, line_ids=[line_id])
+    return await build_object_preview(session, bundle, document, state, found)
 
 
 # --- 되돌리기 (§6.3) ---

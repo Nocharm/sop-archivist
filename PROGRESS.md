@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 표 · 그림 게이트(v2.3.51, `feat/table-figure-gate`)
+
+- 목적: 표 · 그림을 고르고 보내면 이름을 받아 오브젝트로 올리고 바로 매핑(설계 `docs/superpowers/specs/2026-12-10-table-figure-gate-design.md`, 결정 12-10 — 표 안의 표 재귀는 뺌). 판정은 서버 `read_object_pick` 하나(읽기 `object-gate` · 쓰기 `object-sends`가 같이), 만들기 + 매핑 저장은 서버 쓰기 하나라 Ctrl+Z 한 번(`objects.send` 기록, 뒤에 다른 조작 · 저장이 있으면 409 `later_edits`).
+- 주요 결정: 화면의 묻기 거름은 표 줄 · `object` 표시 줄이 있을 때만(판정 사본 아님 — 표 행 일부면 서버가 게이트 아님). As-is 게이트면 보내는 출발은 고른 줄 전부(보내기 출발은 내용 줄만이라 표 자리 줄이 빠지던 것). 이름 접두어는 그 쪽 문서 언어(두 언어 문서는 묶음 출력 언어), 번호 없으면 접두어만 — Shift+N 이름 창도 같이 바뀜. 기존 스모크 "named object rows on both sides"는 origin/dev에서도 실패(창이 닫히자마자 읽는 스모크 + `load_side`의 문단 · 줄 두 번 읽기 경합 → 500 KeyError) — 이 브랜치 밖, 따로 알림.
+
 ## 2026-12-10 — 표 머리 고르기 · 오브젝트 안 머리 빼기(v2.3.50, `feat/table-head-pick`)
 
 - 사용자 요청: 표 상자 머리를 문단 행과 같은 손놀림으로 — 누르기는 그 표의 고를 줄 전부(첫 줄 → Shift 끝 줄과 같은 `clickLine` 두 번, 두 쪽), 두 번은 Preview의 그 표, 접기는 쉐브론만. 오브젝트 안 표는 행 이름과 겹치던 머리를 빼고 칸만(`data-bare`). 표 단위 연결 게이트(표 · 그림을 고르고 보내면 오브젝트로 올리기)는 결정 뒤 다음 세션 — 이번 고르기가 그 입구다.

@@ -331,12 +331,32 @@ interface UndoRequest { document_id: number; base_revision: number }   // 응답
 // GET /paragraphs/object-preview?line_id= — 오브젝트 이름 창을 열 때. 못 만들면 422 object_not_allowed(reason), 남의 줄 404
 interface ObjectPreview {
   kind: "table" | "figure";
-  name: string;              // 캡션 머리에서 미리 채운 이름("Table 1" · "Fig. 3" → "Figure 3" · "표 2"), 없으면 ""
+  name: string;              // 미리 채운 이름 — 접두어는 그 쪽 문서 언어(한 언어 문서, 두 언어 문서는 묶음 출력 언어) 표 · 그림 · Table · Figure, 번호는 캡션 머리 번호, 없으면 접두어만
+  recent: string[];          // 이 묶음(두 쪽)의 같은 종류 오브젝트 이름 최근 둘(새것부터, name과 같은 것 빼고) — 누르면 이름 칸을 채운다
   n_lines: number; n_captions: number;
   host_label: string;        // 원래 문단의 번호
   n_uninherited: number;     // 원래 문단의 매핑을 물려받던 내용 줄 가운데 잃는 수(문서째 매핑은 잃지 않는다) — 0이면 창에 줄 없음
 }
-// 오브젝트 거절: object_not_allowed(reason — 위 사유 + not_object_start · not_object), object_paragraph(오브젝트 안 · 이웃에서 넘기는 문단 조작 · 나누기 · 붙이기)
+// 오브젝트 거절: object_not_allowed(reason — 위 사유 + not_object_start · not_object · not_object_pick), object_paragraph(오브젝트 안 · 이웃에서 넘기는 문단 조작 · 나누기 · 붙이기)
+
+// 표 · 그림 게이트(설계 2026-12-10 table-figure-gate) — 고른 표 전체(표 머리 고르기) · 그림 줄을 보내면 이름을 받아 오브젝트로 올리고 바로 매핑
+// POST /paragraphs/object-gate — 읽기(쓰지 않는다). 쪽마다 고른 줄 그대로(빈 쪽은 null)
+interface ObjectGateRequest { asis_line_ids: number[]; tobe_line_ids: number[] }
+interface ObjectGates { asis: ObjectGate | null; tobe: ObjectGate | null }   // null = 게이트 아님(표 행 일부 · 캡션만 · 이미 오브젝트 안) — 지금처럼 줄로 보낸다
+interface ObjectGate extends ObjectPreview {   // refused면 ObjectPreview 칸은 빈 값
+  state: "object" | "refused";   // refused = 올릴 수 없는 표(includes_opening · frame_table · spans_paragraphs …) — 창 없이 줄로 보내고 알림 한 줄
+  start_line_id: number;         // 범위 고르기를 시작할 줄(표 자리 줄 · 그림 줄)
+  refusal: string | null;        // rule.object_not_allowed.<사유>
+}
+// POST /paragraphs/object-sends — 오브젝트 만들기(쪽마다) + 매핑 저장이 쓰기 하나. 게이트를 다시 판정해 object가 아니면 422 object_not_allowed(reason 또는 not_object_pick)
+interface ObjectSendRequest {
+  revision: number;
+  objects: { side: Side; line_ids: number[]; name: string }[];   // 1~2개, 쪽이 겹치지 않는다, 이름은 앞뒤 빈칸을 떼고 1~80자(빈 이름 422)
+  ops: MappingOp[];   // mappings/save와 같은 꼴 — 오브젝트 범위 안 출발 줄은 오브젝트 문단으로, 줄 대상은 오브젝트 문단 대상으로 바뀐다
+}
+interface ObjectSendResult { revision: number; objects: { side: Side; document_id: number; paragraph_id: number | null }[] }
+// POST /paragraphs/object-sends/undo { revision } — 부른 사람의 마지막 게이트 보내기를 한 번에(매핑 저장 → 오브젝트 만들기 거꾸로). 응답 ObjectSendResult.
+// 되돌릴 것이 없으면 409 nothing_to_undo, 그 뒤에 같은 문서를 고쳤거나 매핑을 저장했으면 409 undo_conflict(reason later_edits — 그것부터 되돌린다)
 ```
 
 - **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨는다. **숨기면 매핑을 두 쪽 다 지운다**: 숨긴 줄의 행(그 줄이 As-is 대상 · 그 줄로 보낸 행)과 보이는 줄이 0이 된 문단의 행, 문서째 행은 그대로 — `confirm` 없이는 다른 조작처럼 `applied: false`, 화면은 확인 창 없이 `confirm: true`로 보내고 "Hidden · n mappings removed · Undo" 토스트를 띄운다. `show`는 되살리지 않는다 — 되돌리기만, 사용자 결정 2026-12-10). **줄 대상**(0019): 줄로 보낸 행은 줄을 따라간다(새 문단 · 붙이기 · 보내기 — 문단이 없어져도, `mappings_following`), `split_line`은 조각마다 베끼고(확인 없음), `join_next` · `read_table`로 사라지는 줄의 행은 지운다(확인 수). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).

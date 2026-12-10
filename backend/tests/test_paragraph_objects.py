@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.paragraph_edit import ObjectRange, find_object_range, suggest_object_name
+from app.sop.paragraph_edit import ObjectRange, find_object_range, read_prefix_lang, suggest_object_name
 from app.sop.paragraphs import pick_row_head_line
 from tests.access_helpers import add_grant
 from tests.docx_factory import build_docx, p
@@ -139,21 +139,29 @@ def test_object_range_refusals() -> None:
 
 
 @pytest.mark.parametrize(
-    ("captions", "output_lang", "expected"),
+    ("captions", "kind", "prefix_lang", "expected"),
     [
-        ([("Table 1. Login fields", "en")], "en", "Table 1"),
-        ([("Fig. 3 Rotor", "en")], "en", "Figure 3"),
-        ([("FIGURE 12: Flow", "en")], "en", "Figure 12"),
-        ([("Table 2. Reagents", "en"), ("표 2 시약", "ko")], "ko", "표 2"),
-        ([("그림 4 구성", "ko")], "ko", "그림 4"),
-        ([("Table 5 Limits", "en")], "ko", "Table 5"),  # 출력 언어 캡션이 없으면 다른 언어 캡션의 규칙
-        ([("Login fields", "en")], "en", ""),  # 번호 없음 — 사람이 적는다
-        ([], "en", ""),
+        ([("Table 1. Login fields", "en")], "table", "en", "Table 1"),
+        ([("Fig. 3 Rotor", "en")], "figure", "en", "Figure 3"),
+        ([("FIGURE 12: Flow", "en")], "figure", "en", "Figure 12"),
+        ([("Table 2. Reagents", "en"), ("표 7 시약", "ko")], "table", "ko", "표 7"),  # 접두어 언어 캡션의 번호부터
+        ([("그림 4 구성", "ko")], "figure", "ko", "그림 4"),
+        ([("Table 5 Limits", "en")], "table", "ko", "표 5"),  # 접두어는 그 쪽 문서 언어, 번호는 다른 언어 캡션에서라도(게이트 G-prefix · G-number)
+        ([("Login fields", "en")], "table", "en", "Table"),  # 번호 없음 — 접두어만
+        ([], "figure", "ko", "그림"),
     ],
 )
-def test_object_name_from_the_caption(captions: list[tuple[str, str]], output_lang: str, expected: str) -> None:
+def test_object_name_from_the_caption(captions: list[tuple[str, str]], kind: str, prefix_lang: str, expected: str) -> None:
     lines = [_Line(index + 1, 1, "caption", text, lang=lang) for index, (text, lang) in enumerate(captions)]
-    assert suggest_object_name(lines, output_lang) == expected
+    assert suggest_object_name(lines, kind, prefix_lang) == expected
+
+
+@pytest.mark.parametrize(
+    ("layout", "output_lang", "expected"),
+    [("ko_only", "en", "ko"), ("en_only", "ko", "en"), ("ko_en_interleaved", "ko", "ko"), ("ko_en_separate", "en", "en"), (None, "ko", "ko")],
+)
+def test_object_name_prefix_follows_the_document_language(layout: str | None, output_lang: str, expected: str) -> None:
+    assert read_prefix_lang(layout, output_lang) == expected
 
 
 # --- 만들기 · 되돌리기 (API, 두 쪽 같은 길) ---
@@ -430,7 +438,7 @@ def test_object_preview(client: TestClient) -> None:
         return client.get(url, params={"line_id": line_id}, headers=OWNER)
 
     assert preview(table_line).json() == {
-        "kind": "table", "name": "Table 1", "n_lines": 6, "n_captions": 1, "host_label": "6.1", "n_uninherited": 0,
+        "kind": "table", "name": "Table 1", "recent": [], "n_lines": 6, "n_captions": 1, "host_label": "6.1", "n_uninherited": 0,
     }
     desk.save_mapping("paragraph", desk.paragraph("6.1")["id"], {"kind": "paragraph", "id": desk.paragraph("6.2", tobe)["id"]})
     assert preview(table_line).json()["n_uninherited"] == 4  # 칸 넷(캡션 · 표 자리 줄은 아직 내용 줄이 아니다 — 스텝 2)

@@ -1048,7 +1048,7 @@ async def replace_justification(
 # --- 쓰기: 되돌리기 ---
 
 
-async def _find_last_save(session: AsyncSession, bundle_id: int, actor: str) -> BundleEvent | None:
+async def find_last_save(session: AsyncSession, bundle_id: int, actor: str) -> BundleEvent | None:
     """부른 사람의 아직 되돌리지 않은 마지막 저장 — JSON 칸을 DB마다 다르게 묻지 않으려 최근 것부터 읽어 고른다. 0016 앞의 저장(schema
     없음 — 묶음 · 마디 id)은 되돌릴 행이 이미 없어 건너뛴다."""
     events = await session.scalars(
@@ -1086,7 +1086,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
     """
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
-    event = await _find_last_save(session, bundle.id, actor)
+    event = await find_last_save(session, bundle.id, actor)
     if event is None:
         raise_rule(422, "nothing_to_undo")
     payload = event.payload
