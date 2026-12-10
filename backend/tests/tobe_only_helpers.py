@@ -53,6 +53,23 @@ class MarkDesk:
             "targets": [{"kind": "paragraph", "id": self.paragraph(target)} for target in targets],
         }, headers=headers)
 
+    def mark(self, mark: str, *labels: str, headers: dict[str, str] = OWNER) -> dict[str, Any]:
+        """To-be 문단들을 Excel에 싣거나(added) 뺀다(no_row)."""
+        return self.save({"op": "mark", "mark": mark, "paragraph_ids": [self.paragraph(label) for label in labels]}, headers=headers)
+
+    def edit_mark(self, mapping_id: int, **fields: Any) -> dict[str, Any]:
+        return self.save({"op": "edit_row", "mapping_id": mapping_id, **fields})
+
+    def send_line(self, source: str, start: str, op: str = "set") -> dict[str, Any]:
+        """As-is 문단을 그 글로 시작하는 To-be 줄로."""
+        return self.save({
+            "op": op, "sources": [{"kind": "paragraph", "id": self.paragraph(source, "asis")}],
+            "targets": [{"kind": "line", "id": self.line(start)}],
+        })
+
+    def clear(self, source: str) -> dict[str, Any]:
+        return self.save({"op": "clear", "sources": [{"kind": "paragraph", "id": self.paragraph(source, "asis")}]})
+
     def undo(self, headers: dict[str, str] = OWNER):  # noqa: ANN201 -- httpx 응답
         return self.client.post(f"/api/bundles/{self.bundle_id}/mappings/undo", json={"revision": self.desk.revision}, headers=headers)
 

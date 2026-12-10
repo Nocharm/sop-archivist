@@ -3,7 +3,7 @@
 
 from app.sop import change_summary
 from app.sop.change_summary import (
-    ELLIPSIS, build_change_paragraphs, build_change_segments, diff_words, dump_segments, join_summaries, read_segments, shorten_segments,
+    ELLIPSIS, build_change_paragraphs, build_change_segments, diff_words, dump_segments, join_summaries, read_segments, shorten_segments, build_added_segments,
 )
 from app.sop.excel_export import CELL_TEXT_LIMIT
 from app.sop.segment import NEUTRAL
@@ -263,3 +263,23 @@ def test_joined_summaries_never_pass_the_excel_cell_limit() -> None:
 
     text, segments = join_summaries([("x" * 20_000, [ChangeSegment(kind="add", text="x" * 20_000)]), *long])
     assert len(text) == CELL_TEXT_LIMIT and text == "".join(piece.text for piece in segments)
+
+
+def test_build_added_segments() -> None:
+    # 실은 To-be 글(새로 더함 설계 §8) — 출력 언어와 neutral 줄만, 모두 더함이고 줄 사이는 줄바꿈
+    lines = [
+        make_compare_line(1, "ko", "1.1. 펌프를 닦는다.", 5), make_compare_line(2, "en", "Clean the pump."), make_compare_line(3, NEUTRAL, "N/A"),
+    ]
+
+    assert _pieces(build_added_segments(lines, output_lang="ko")) == [("add", "펌프를 닦는다."), ("same", "\n"), ("add", "N/A")]
+    # 출력 언어 줄이 하나도 없으면 있는 글을 쓴다
+    assert _pieces(build_added_segments(lines[1:], output_lang="ko")) == [("add", "Clean the pump."), ("same", "\n"), ("add", "N/A")]
+    assert build_added_segments([], output_lang="ko") == []
+
+
+def test_added_segments_stop_at_the_cell_limit(monkeypatch) -> None:  # noqa: ANN001 -- pytest monkeypatch
+    monkeypatch.setattr(change_summary, "MAX_SUMMARY_UNITS", 10)
+
+    segments = build_added_segments([make_compare_line(1, "en", "Clean the pump every week.")], output_lang="en")
+
+    assert _pieces(segments) == [("add", "Clean the "), ("same", "…")]

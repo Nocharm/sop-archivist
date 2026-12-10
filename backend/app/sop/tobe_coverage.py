@@ -82,6 +82,20 @@ class TobeParagraph:
 
 
 @dataclass(frozen=True)
+class ParagraphCoverage:
+    """세는 문단 하나의 지금 — 남은 것 목록과 싣기 · 빼기(mark op)가 같은 값을 본다."""
+
+    paragraph: TobeParagraph
+    is_received: bool
+    new_lines: tuple[int, ...]  # 받은 문단의 새 줄 가운데 표시하지 않은 것(문서 차례)
+    marks: tuple[MappingModel, ...]  # 지금 이 문단에 걸린 표시(문단째 · 줄, id 차례)
+
+    @property
+    def is_marked_whole(self) -> bool:
+        return any(mark.target_paragraph_id is not None for mark in self.marks)
+
+
+@dataclass(frozen=True)
 class RemainingItem:
     """남은 것 하나 — paragraph는 받지 않은 문단(line_ids는 내용 줄 전부), lines는 받은 문단의 표시하지 않은 새 줄."""
 
@@ -196,7 +210,7 @@ def find_new_lines(
     return {paragraph_id: lines for paragraph_id, lines in new_lines.items() if lines}
 
 
-def _find_mark_paragraph(mark: MappingModel, line_paragraph: Mapping[int, int]) -> int | None:
+def find_mark_paragraph(mark: MappingModel, line_paragraph: Mapping[int, int]) -> int | None:
     """표시가 지금 걸린 문단 — 줄 표시는 줄을 따라간다(source_id를 보지 않는다)."""
     if mark.target_line_id is not None:
         return line_paragraph.get(mark.target_line_id)
@@ -221,7 +235,7 @@ async def load_coverage(session: AsyncSession, bundle_id: int, rows: Sequence[Ma
         document.received += paragraph.id in received
     kinds: dict[int, str] = {}
     for mark in marks:
-        paragraph_id = _find_mark_paragraph(mark, line_paragraph)
+        paragraph_id = find_mark_paragraph(mark, line_paragraph)
         if paragraph_id is not None and kinds.get(paragraph_id) != MARK_ADDED:
             kinds[paragraph_id] = mark.source_kind
     return CoverageOut(
@@ -230,8 +244,10 @@ async def load_coverage(session: AsyncSession, bundle_id: int, rows: Sequence[Ma
     )
 
 
-async def list_remaining(session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int] | None = None) -> list[RemainingItem]:
-    """남은 것 전부(To-be 차례) — 훑기 · 싣기 · Export. paragraph_ids를 주면 그 문단만 본다(맺기도 그 문단의 카드만)."""
+async def list_paragraph_coverage(
+    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int] | None = None
+) -> list[ParagraphCoverage]:
+    """세는 문단마다 받음 · 새 줄 · 표시(To-be 차례) — paragraph_ids를 주면 그 문단만 본다(맺기도 그 문단의 카드만)."""
     from app.sop.mappings import load_row_cards  # noqa: PLC0415 -- mappings가 load_coverage를 들여와 위에 두면 고리
 
     counted = [
@@ -249,17 +265,35 @@ async def list_remaining(session: AsyncSession, bundle: Bundle, paragraph_ids: C
         inputs, [card for card in cards if card.target.paragraph_id in wanted],
         head_lines={paragraph.id: paragraph.head.id for paragraph in counted if paragraph.head is not None}, output_lang=bundle.output_lang,
     )
-    marked_paragraphs = {mark.target_paragraph_id for mark in marks if mark.target_paragraph_id is not None}
+    marks_of: dict[int, list[MappingModel]] = {}
+    for mark in marks:
+        paragraph_id = find_mark_paragraph(mark, line_paragraph)
+        if paragraph_id is not None:
+            marks_of.setdefault(paragraph_id, []).append(mark)
     marked_lines = {mark.target_line_id for mark in marks if mark.target_line_id is not None}
+    return [
+        ParagraphCoverage(
+            paragraph=paragraph, is_received=paragraph.id in received, marks=tuple(marks_of.get(paragraph.id, ())),
+            new_lines=tuple(line_id for line_id in new_lines.get(paragraph.id, ()) if line_id not in marked_lines),
+        )
+        for paragraph in counted
+    ]
+
+
+def pick_remaining(found: Iterable[ParagraphCoverage]) -> list[RemainingItem]:
+    """남은 것 — 문단째 표시가 있으면 정한 것이다. 받지 않은 문단에 줄 표시만 있으면 남은 것이다(받았던 As-is를 그 뒤에 뺐다 — 실으면 문단째로
+    바뀐다)."""
     remaining: list[RemainingItem] = []
-    for paragraph in counted:
-        if paragraph.id in marked_paragraphs:
+    for item in found:
+        if item.is_marked_whole:
             continue
-        if paragraph.id not in received:
-            # 줄 표시만 있으면 남은 것이다 — 받았던 As-is를 그 뒤에 뺐다(실으면 문단째로 바뀐다)
-            remaining.append(RemainingItem(paragraph=paragraph, kind="paragraph", line_ids=paragraph.line_ids))
-            continue
-        fresh = tuple(line_id for line_id in new_lines.get(paragraph.id, ()) if line_id not in marked_lines)
-        if fresh:
-            remaining.append(RemainingItem(paragraph=paragraph, kind="lines", line_ids=fresh))
+        if not item.is_received:
+            remaining.append(RemainingItem(paragraph=item.paragraph, kind="paragraph", line_ids=item.paragraph.line_ids))
+        elif item.new_lines:
+            remaining.append(RemainingItem(paragraph=item.paragraph, kind="lines", line_ids=item.new_lines))
     return remaining
+
+
+async def list_remaining(session: AsyncSession, bundle: Bundle) -> list[RemainingItem]:
+    """남은 것 전부(To-be 차례) — 훑기와 Export."""
+    return pick_remaining(await list_paragraph_coverage(session, bundle))

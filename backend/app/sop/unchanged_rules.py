@@ -76,6 +76,8 @@ class CompareLine:
     compare: str | None = None  # 아이콘 토큰이 든 줄의 견줄 글(icon_rules.build_compare_text) — 없으면 text 그대로
     # 이름을 실은 아이콘 토큰 {at, md5, name} — 비교 보기가 견준 글과 같은 칩을 그리게(판정에는 compare만 쓴다)
     icon_tokens: tuple[Mapping[str, object], ...] = field(default=(), compare=False)
+    # 문단의 제목이거나 번호 · 글자 표지뿐인 대표 줄(본문이 아니다) — 판정에는 쓰지 않고, 실은 To-be 글을 지을 때 뺀다(tobe_marks)
+    is_heading: bool = field(default=False, compare=False)
 
     @property
     def compare_text(self) -> str:
@@ -100,16 +102,16 @@ class CompareLine:
 
 def make_compare_line(
     line_id: int | None, lang: str, text: str, number_len: int = 0, *, paragraph_id: int | None = None,
-    icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None,
+    icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None, is_heading: bool = False,
 ) -> CompareLine:
     """줄 하나를 견줄 꼴로 — 아이콘 토큰은 이름째(없으면 MD5로) 글에 끼워 견준다(N6-R8). 번호 범위 앞 토큰은 번호 뒤에 둔다."""
     if not icon_tokens:
-        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id)
+        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id, is_heading=is_heading)
     start = get_content_start(text, number_len)
     compare = build_compare_text(_TokenLine(text, icon_tokens), names or {}, start=start)
     return CompareLine(
         id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id, compare=compare,
-        icon_tokens=tuple(name_tokens(icon_tokens, names or {})),
+        icon_tokens=tuple(name_tokens(icon_tokens, names or {})), is_heading=is_heading,
     )
 
 
@@ -133,10 +135,17 @@ def make_stored_compare_line(
     (build_paragraph_title과 같은 자리, paragraphs.find_title_start)부터 견준다. 문장인 대표 줄은 보통 줄처럼 견준다 — "7.6 시약 준비"와 "Chapter 3. 시약 준비"는 재구성으로 번호만 바뀐 같은 제목이다. 번호뿐인
     줄은 남는 글이 없어 글 전체를 견준다(get_content_start). 원문 글은 그대로 두어 비교 보기 · Change summary가 줄을 그대로 보인다."""
     number_len = line.number_hidden_len
-    if title_of is not None and is_title_head(line, *title_of):
-        number_len = find_title_start(line, title_of[0])
+    is_heading = False
+    if title_of is not None:
+        label = title_of[0]
+        is_heading = is_title_head(line, *title_of)
+        if is_heading:
+            number_len = find_title_start(line, label)
+        else:  # WI 틀의 "A" 칸처럼 표지뿐인 줄 — 글은 다음 줄에 있다
+            is_heading = label != "" and line.text.strip().rstrip(".:") == label
     return make_compare_line(
         line.id, line.lang, line.text, number_len, paragraph_id=paragraph_id, icon_tokens=line.icon_tokens or (), names=names,
+        is_heading=is_heading,
     )
 
 
