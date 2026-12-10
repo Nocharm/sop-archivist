@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.46 — 2026-12-10: Assign: shown hidden lines and paragraphs are faded like a disabled menu item (same grey and transparency) and no longer brighten on hover; the cursor or pick lifts them a little — 숨은 것 = 메뉴 꺼진 항목 흐림
 - v2.3.45 — 2026-12-10: Assign: with **Hidden lines** on, hidden lines and paragraphs are much fainter than assigned or non-content lines (back to near full on hover, focus or pick) so they stand out as hidden — 숨김 보기에서 숨은 것 더 흐리게
 - v2.3.44 — 2026-12-10: Assign: tables in both Trees sit in a thin bordered box with a head `Table · n rows` (click to fold to the head). A table whose cells line up is drawn as a real grid — each cell's lines in their cell, still picked and opened like any line; a **Rows** table draws each row line across the columns. Tables with merged cells or a table inside stay a line list in the box; WI frame tables get no box. `/paragraphs` lines carry `cells` (row lines only) and tables carry `grid` — 표 범위 상자 · 칸 격자
 - v2.3.43 — 2026-12-10: Reading WI: a step row whose first cell starts with an empty Word list paragraph (`2.1. …` under a blank numbered line) now opens its step — before, the blank number was put in front (`1. 2.1. …`), the step opened in one language only, and the letter rows under it (A, B, …) no longer paired with the other language, so an English bundle showed the Korean A, B too. A cell holding only the number keeps it. New uploads and **Re-read** — 빈 자동 번호 문단 뒤 단계 칸도 단계로(한/영 짝 숨김)
