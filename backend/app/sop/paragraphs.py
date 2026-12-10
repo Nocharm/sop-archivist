@@ -463,6 +463,27 @@ def read_line_front_number(text: str, auto_label: str | None = None) -> str | No
     return None
 
 
+# 줄 머리 표지(read_line_marker) — 숫자 · 영문 한 글자 · 가나다 한 글자에 ) 또는 앞뒤 괄호, 끝 점 꼴(뒤가 빈 글자이거나 끝 — "1.1" · "2.5"는
+# 아니다), 동그라미 숫자. 숫자는 세 자리까지(넷부터는 해 · 양)
+_MARK_BODY = r"(?:\d{1,3}|[A-Za-z]|[가나다라마바사아자차카타파하])"
+_LINE_MARKER_RE = re.compile(rf"[①-⑳]|\({_MARK_BODY}\)|{_MARK_BODY}\)|{_MARK_BODY}\.(?=\s|$)")
+
+
+def read_line_marker(text: str, auto_label: str | None = None) -> str:
+    """줄 머리 표지 — Excel 줄 Step No. `1) (Chapter 2, 2.1)`와 화면 칩 `→ 2.1 · 1)`이 이 값 하나를 쓴다(줄 단위 매핑 설계 §5.2, G15).
+
+    받는 꼴: `1)` · `(1)` · `1.` · `a)` · `(a)` · `a.` · `가.` · `가)` · `(가)` · `①`~`⑳`. 없으면 "". 글머리표 · 문단 번호 꼴(`1.1`) ·
+    양(`2.5 mL`) · 해(`2024.01.15`)는 표지가 아니다. 글에 표지가 없을 때만 auto_label(글에 붙지 않은 자동 번호)을 본다 —
+    read_line_front_number와 같은 차례.
+    """
+    for candidate in (text, auto_label):
+        head = _trim(candidate) if candidate else ""
+        found = _LINE_MARKER_RE.match(head) if head else None
+        if found is not None:
+            return found.group()
+    return ""
+
+
 def _read_front_number_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules) -> Head | None:
     """줄 앞 번호(1. · 1.1 · ①) — 섹션 바로 아래 줄은 한 단계 아래 문단을 연다(G3, 받는 꼴은 read_line_front_number 하나).
     표 안은 행의 첫 칸만, 번호 뒤에 글자가 있어야 한다. 그 섹션 · 언어에서 같은 번호가 다시 나오면(다시 매긴 목록) 열지 않는다."""
