@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 문단 줄 아이콘 칩에 이름을 다시 싣기
+
+- 한 문단 모델의 `GET /paragraphs`가 날 토큰만 보내 배정 화면 칩이 이름을 보이지 못했다(옛 `/asis`는 서버가 이름을 실었다, 화면은 `token.name`을 그린다 — 이름표를 붙이는 화면 코드는 없었다). 아이콘 판에서 이름을 붙인 뒤 다시 읽어도 칩이 `?`로 남던 icons 스모크의 실패. 서버가 읽을 때 `load_icon_names` → `name_tokens`로 싣는다(G15 — 이름 고르기는 서버). 시험 `test_icons_api` ac2 · ac3이 응답의 이름을 그대로 본다.
+
 ## 2026-12-10 — 문서 단추 두 쪽 같게 · 남은 옛 말 걷기(v3 스텝 6)
 
 - 한 일: Documents 줄 끝 단추가 두 쪽 같다(`document-model.listRowActions` — Open in Assign · Original · Paragraph Excel · Re-read · Delete, 시험이 두 쪽 목록을 견준다). Re-read는 두 쪽 모두 `ConfirmModal`이 서버 `impact`(지울 매핑 · 문단 조작 수)를 보인 뒤 `POST /documents/{id}/reread` — 옛 To-be 전후 그림 창 · `reread-model`은 지웠다. 바닥 시트 문단 탭은 As-is · To-be 바꾸기로 같은 꼴. 옛 To-be 나무 경고 칩 셋 · 결과 Excel 남은 일 `sectionNumbers`(`check_section_numbers`)와 그 경고 말 · 안 쓰는 i18n 열쇠 · To-be 나무 CSS를 걷었다. 시연 시드의 구조 고침 장면은 문단 조작 다섯(`seed_showcase_edits`)으로.

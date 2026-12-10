@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop.asis_spans import find_sentence_cuts, to_spans
 from app.sop.errors import raise_rule
 from app.sop.extract.types import ExtractedBlock, ExtractedImage, ExtractedTable, ExtractResult
+from app.sop.icon_dictionary import load_icon_names
+from app.sop.icon_rules import name_tokens
 from app.sop.models import (
     Block, Bundle, DocImage, DocLine, DocParagraph, DocTable, Document, Extraction, LineTable, StructureEdit,
 )
@@ -339,7 +341,7 @@ class LineOut(BaseModel):
     table_index: int | None
     row_index: int | None
     col_index: int | None
-    icon_tokens: list[dict[str, Any]]  # 날 토큰 — 아이콘 이름은 화면이 묶음 이름표로 붙인다
+    icon_tokens: list[dict[str, Any]]  # {at, md5, name|null} — 이름은 서버가 고른다(묶음 > 사전, 출력 언어 — icon_dictionary.load_icon_names)
     edited: bool  # 나누거나 붙인 줄
     # 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
     can_start: bool = False
@@ -458,13 +460,16 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
         )
     } if views else {}
     tables_of = await load_side_tables(session, [view.document_id for view in views])
+    # 아이콘 이름은 읽을 때마다 붙인다 — 아이콘 판에서 이름을 바꾸면 다음 읽기가 새 이름을 싣는다(저장된 줄은 날 토큰 그대로)
+    has_tokens = any(line.icon_tokens for view in views for line in view.lines)
+    names = await load_icon_names(session, bundle.id, bundle.output_lang) if has_tokens else {}
     return ParagraphsOut(
         revision=bundle.revision,
         documents=[
             SideDocumentOut(
                 id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
                 title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
-                lines=[LineOut(**asdict(line)) for line in view.lines],
+                lines=[LineOut(**{**asdict(line), "icon_tokens": name_tokens(line.icon_tokens, names)}) for line in view.lines],
                 tables=_attach_table_heads(tables_of.get(view.document_id, []), view.lines),
             )
             for view in views

@@ -48,8 +48,8 @@ export async function run() {
   await runStep("icons: notice, board, name once, line chip", {}, async ({ page, takeShot }) => {
     await withIconBundle(page, async (bundleId) => {
       const board = await json(await callApi(page, "GET", `/bundles/${bundleId}/icons`));
-      const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
-      const group = asis[0].groups.find((item) => item.key === "7.1");
+      const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=asis`))).documents;
+      const group = asis[0].paragraphs.find((item) => item.label === "7.1" && !item.hidden);
       // 자리 글의 문서 칸은 Excel과 같다 - 문서 번호, 없으면 파일 이름에서 확장자를 뗀 것(이 파일 이름에는 번호가 없다)
       const place = `${asis[0].doc_no || ASIS_FILE.replace(/\.docx$/, "")} › 7.1`;
       const kind = board.kinds.find((item) => item.name === null && item.places.includes(place));
@@ -60,8 +60,8 @@ export async function run() {
       await wait(page, "assign-board");
       const notice = page.locator('[data-testid="assign-icons-notice"]');
       check("the notice counts the unnamed kinds", Number(await notice.getAttribute("data-count")) === board.unnamed, await notice.getAttribute("data-count"));
-      await page.locator(`[data-testid="assign-group-${group.id}-toggle"]`).click();
-      const chip = page.locator(`[data-testid="assign-group-${group.id}-lines"] [data-testid="icon-chip-${kind.md5}"]`);
+      await page.locator(`[data-testid="assign-para-${group.id}-toggle"]`).click();
+      const chip = page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="icon-chip-${kind.md5}"]`);
       await chip.waitFor({ timeout: T });
       check("an unnamed chip is dashed with a question mark", (await chip.getAttribute("data-unnamed")) === "" && (await chip.innerText()).trim() === "?");
 
@@ -84,7 +84,7 @@ export async function run() {
         await notice.waitFor({ state: "detached", timeout: T });
       }
       check("the notice count drops after closing the board", true);
-      await page.locator(`[data-testid="assign-group-${group.id}-lines"] [data-testid="icon-chip-${kind.md5}"][data-name="${SMOKE_NAME}"]`).waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="icon-chip-${kind.md5}"][data-name="${SMOKE_NAME}"]`).waitFor({ timeout: T });
       check("the line chip shows the new name", (await chip.innerText()).trim() === SMOKE_NAME, await chip.innerText());
       await takeShot("icons-chip.png");
 

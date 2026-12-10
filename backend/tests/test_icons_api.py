@@ -66,11 +66,10 @@ def _name(client: TestClient, bundle_id: int, md5: str, headers: dict = OWNER, *
 
 
 def _asis_tokens(client: TestClient, bundle_id: int, *, with_hidden: bool = False) -> list[dict]:
-    """As-is 줄의 아이콘 토큰(문서 차례) — 줄 응답은 날 토큰이라 이름은 묶음 아이콘 판의 이름을 md5로 붙인다(화면이 하는 일과 같다)."""
-    names = {kind["md5"]: kind["name"] for kind in _board(client, bundle_id)["kinds"]}
+    """As-is 줄의 아이콘 토큰(문서 차례) — 줄 응답이 이름(묶음 > 사전, 출력 언어)을 실어 보낸다. 화면은 그 이름을 그린다(이름표를 따로 붙이지 않는다)."""
     response = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": "asis"}, headers=OWNER)
     return [
-        {**token, "name": names.get(token["md5"])}
+        token
         for document in response.json()["documents"] for line in document["lines"] if with_hidden or not line["hidden"]
         for token in line["icon_tokens"]
     ]

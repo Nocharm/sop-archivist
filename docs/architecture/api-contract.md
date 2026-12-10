@@ -276,7 +276,7 @@ interface Line {
   table_index: number | null;
   row_index: number | null;
   col_index: number | null;
-  icon_tokens: IconToken[];  // 날 토큰(§3.1) — 이름은 화면이 묶음 이름표로 붙인다
+  icon_tokens: IconToken[];  // 이름을 실은 토큰(§3.1, {at, md5, name|null}) — 이름은 서버가 읽을 때마다 고른다(묶음 > 사전, 출력 언어). 아이콘 판에서 이름을 붙이면 다음 읽기에 실린다
   edited: boolean;           // 나누거나 붙인 줄
   can_start: boolean;        // 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 서버 판정 하나(paragraph_edit), 화면은 셈하지 않는다
   can_attach_up: boolean;
