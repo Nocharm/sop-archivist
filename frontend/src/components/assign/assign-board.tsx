@@ -82,7 +82,6 @@ import {
   getSourceKey,
   keepVisiblePick,
   readTargetSelection,
-  listNoJustificationParagraphs,
   listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
@@ -419,7 +418,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   );
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
-  const noJustificationParagraphs = useMemo(() => listNoJustificationParagraphs(view.paragraphs.values()), [view.paragraphs]);
   const paragraphTodos = useMemo(() => listParagraphTodos(view.paragraphs.values()), [view.paragraphs]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
@@ -1731,7 +1729,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         asisIndex={asisIndex}
         pick={pick}
         states={view.paragraphs}
-        noJustification={noJustificationParagraphs}
         tobeIndex={tobeIndex}
         tobeInfos={tobeInfos}
         pickedTargetId={pickedTargetId}

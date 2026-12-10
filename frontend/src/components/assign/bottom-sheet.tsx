@@ -1,6 +1,6 @@
 // 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · Paragraphs(A, 오른쪽에 그 문서의 문단 Excel 받기 - 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 문단이 든 As-is 문서의 행만 보인다 -
-// 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 푼 대상(ParagraphState)을 문단 차례로 편 표다(lib/bottom-sheet-model.ts).
+// 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 보낸 카드(ParagraphState.cards = Excel 행)를 문단 차례로 편 표다(lib/bottom-sheet-model.ts).
 // Paragraphs는 두 쪽 같은 꼴(한 문단 모델 §7) - As-is | To-be를 고르면 짚은 문단(As-is 커서 · To-be 보낼 곳)이 든 문서의 문단 시트(GET …/paragraph-sheet?side=)를 같은 표로 읽기만 한다.
 // 열어 둔 채 배정 글쇠(Enter · 1/2/3 · J/K)와 줄 누르기가 그대로 듣는다 - 창(aria-modal)이 아니고, 시트는 커서를 따라간다. 글쇠는 lib/use-bottom-sheet.ts.
 // 호버 연결(hv5): 행은 `data-hv`로 짚히고(그 문단의 As-is 줄 · 원본 문단을 칠한다), As-is 줄에 올리면 그 문단의 행이 linked로 칠해진다.
@@ -10,7 +10,7 @@ import { Download, Loader2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
-import { formatChipTip, StatusChip } from "@/components/assign/status-chip";
+import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetPreview } from "@/components/export/sheet-preview";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
@@ -78,8 +78,6 @@ interface BottomSheetProps {
   asisIndex: ParagraphIndex;
   pick: PickState;
   states: ReadonlyMap<number, ParagraphState>;
-  /** No justification 칩을 단 문단(서버 값 - listNoJustificationParagraphs) */
-  noJustification: ReadonlySet<number>;
   tobeIndex: ParagraphIndex;
   /** To-be 문단(문서 · 문단 차례) - Paragraphs 탭의 To-be 쪽 첫 문서 */
   tobeInfos: readonly ParagraphInfo[];
@@ -93,7 +91,7 @@ interface BottomSheetProps {
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, noJustification, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet();
   const [height, setHeight] = useState(readSheetHeight);
@@ -138,8 +136,8 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   const firstSheet = preview.data?.sheets[0];
   const shownSheet = useMemo(() => (firstSheet === undefined ? null : filterSheetToParagraphs(firstSheet, documentParagraphs)), [firstSheet, documentParagraphs]);
   const matchRows = useMemo(
-    () => (isOpen && state.tab === "match" ? buildMatchRows(asisInfos, documentId, states, tobeIndex, noJustification) : []),
-    [isOpen, state.tab, asisInfos, documentId, states, tobeIndex, noJustification],
+    () => (isOpen && state.tab === "match" ? buildMatchRows(asisInfos, documentId, states, tobeIndex) : []),
+    [isOpen, state.tab, asisInfos, documentId, states, tobeIndex],
   );
 
   // 고른 문단의 첫 행이 시트 안에 보이게 - 커서 · 탭 · 받은 행이 바뀔 때 가장 가까운 쪽으로만 굴린다
@@ -321,7 +319,37 @@ interface MatchTableProps {
   onShowTarget: (paragraphId: number) => void;
 }
 
-/** As-is 문단 글 | → | 간 To-be 문단 - 여러 곳으로 간 문단은 오른쪽만 여러 행(왼쪽 칸은 rowSpan) */
+/** 카드의 표지 - 문서째 물려받음 꼬리표, 또는 바뀜 · 같음(Send 탭 카드와 같은 말)과 빈 칸 점(나무 칩 안 점과 같은 값 · 툴팁) */
+function MatchMarks({ row, testId, t }: { row: MatchRow; testId: string; t: TFunc }) {
+  if (row.isInherited) {
+    return (
+      <span className="bsh-mt-marks">
+        <span className="bsh-mt-inh" data-testid={`${testId}-inherited`}>
+          {t("assign.sheet.matchInherited")}
+        </span>
+      </span>
+    );
+  }
+  if (row.state === null && row.todos.length === 0) return null;
+  const todoTip = formatTodoTip(row.todos, t);
+  return (
+    <span className="bsh-mt-marks">
+      {row.state !== null && (
+        <span className="asg-chip pill asg-same" data-state={row.state.tone} data-testid={`${testId}-state`}>
+          <span className="asg-chip-text">{t(row.state.labelKey)}</span>
+          {row.state.byHuman && <span className="asg-chip-from">{t("assign.unchanged.byHuman")}</span>}
+        </span>
+      )}
+      {row.todos.length > 0 && (
+        <Tooltip label={todoTip} align="end">
+          <span className="bsh-mt-todo" role="img" aria-label={todoTip} tabIndex={0} data-todo={row.todos.join(" ")} data-testid={`${testId}-todo`} />
+        </Tooltip>
+      )}
+    </span>
+  );
+}
+
+/** 보낸 곳 카드(= Excel 행) 하나에 한 행 - 그 카드가 덮는 As-is 줄 | → | 간 To-be 문단 · 표지. 문단의 둘째 행부터는 번호 대신 ↳ */
 function MatchTable({ rows, documentLabel, currentParagraphs, linked, t, onMoveTo, onShowTarget }: MatchTableProps) {
   if (rows.length === 0) {
     return (
@@ -345,45 +373,53 @@ function MatchTable({ rows, documentLabel, currentParagraphs, linked, t, onMoveT
         </tr>
       </thead>
       <tbody>
-        {rows.flatMap((row) => {
-          const isCurrent = currentParagraphs.has(row.paragraphId);
-          const span = Math.max(1, row.targets.length);
-          return Array.from({ length: span }, (_, at) => {
-            const target = row.targets[at];
-            return (
-              <tr
-                key={`${row.paragraphId}-${at}`}
-                data-cur={isCurrent ? "" : undefined}
-                data-linked={linked.has(row.paragraphId) ? "" : undefined}
-                data-hv={`g:${row.paragraphId}`}
-                data-testid={at === 0 ? `assign-sheet-match-${row.paragraphId}` : `assign-sheet-match-${row.paragraphId}-${at}`}
-                onClick={() => onMoveTo(row.paragraphId)}
-              >
-                {at === 0 && (
-                  <td rowSpan={span} className="bsh-mt-from">
-                    <span className="bsh-mt-no">{row.label}</span>
-                    {row.text}
-                  </td>
+        {rows.map((row) => {
+          const id = row.paragraphId;
+          const target = row.target;
+          // 카드 id는 문단 안에서만 하나다(문서째 카드는 그 문서의 문단마다 같은 id)
+          const cardTestId = row.cardId === null ? `assign-sheet-match-${id}-${row.at}` : `assign-sheet-match-${id}-card-${row.cardId}`;
+          return (
+            <tr
+              key={`${id}-${row.at}`}
+              data-cur={currentParagraphs.has(id) ? "" : undefined}
+              data-linked={linked.has(id) ? "" : undefined}
+              data-first={row.at === 0 ? "" : undefined}
+              data-end={row.isLast ? "" : undefined}
+              data-inherited={row.isInherited ? "" : undefined}
+              data-hv={`g:${id}`}
+              data-testid={row.at === 0 ? `assign-sheet-match-${id}` : `assign-sheet-match-${id}-${row.at}`}
+              onClick={() => onMoveTo(id)}
+            >
+              <td className="bsh-mt-from">
+                {row.at === 0 ? (
+                  <span className="bsh-mt-no">{row.label}</span>
+                ) : (
+                  <span className="bsh-mt-cont" aria-hidden>
+                    ↳
+                  </span>
                 )}
-                <td className="bsh-mt-arrow" aria-hidden>
-                  →
+                {row.isSameLines ? <span className="bsh-mt-same">{t("assign.sheet.matchSameLines")}</span> : row.text}
+              </td>
+              <td className="bsh-mt-arrow" aria-hidden>
+                →
+              </td>
+              {target === null ? (
+                <td className="bsh-mt-empty">
+                  {row.isEmpty ? (
+                    <StatusChip chip={chipOf("empty")} testId={`assign-sheet-match-${id}-chip`} t={t} />
+                  ) : (
+                    <>
+                      <RemovedChip row={row} t={t} /> {t("assign.sheet.notAssigned")}
+                    </>
+                  )}
                 </td>
-                {target === undefined ? (
-                  <td className="bsh-mt-empty">
-                    {row.isEmpty ? (
-                      <StatusChip chip={chipOf("empty")} testId={`assign-sheet-match-${row.paragraphId}-chip`} t={t} />
-                    ) : (
-                      <>
-                        <RemovedChip row={row} t={t} /> {t("assign.sheet.notAssigned")}
-                      </>
-                    )}
-                  </td>
-                ) : target.kind === "paragraph" && target.targetId !== null ? (
-                  <td>
+              ) : target.kind === "paragraph" && target.targetId !== null ? (
+                <td>
+                  <div className="bsh-mt-cell">
                     <button
                       type="button"
                       className="bsh-mt-to"
-                      data-testid={`assign-sheet-match-${row.paragraphId}-target-${target.targetId}`}
+                      data-testid={`${cardTestId}-target-${target.targetId}`}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (target.targetId !== null) onShowTarget(target.targetId);
@@ -392,20 +428,20 @@ function MatchTable({ rows, documentLabel, currentParagraphs, linked, t, onMoveT
                       <span className="bsh-mt-path">{target.path}</span>
                       <span className="bsh-mt-title">
                         <b>{target.title}</b>
-                        {at === 0 && <RemovedChip row={row} t={t} />}
-                        {row.needsJustification && at === 0 && <StatusChip chip={chipOf("noJustification")} testId={`assign-sheet-match-${row.paragraphId}-nojustification`} t={t} />}
+                        <RemovedChip row={row} t={t} />
                       </span>
                       {target.text !== "" && <span className="bsh-mt-text">{target.text}</span>}
                     </button>
-                  </td>
-                ) : (
-                  <td>
-                    <StatusChip chip={chipOf(target.kind === "deleted" ? "deleted" : "unassigned")} testId={`assign-sheet-match-${row.paragraphId}-${target.kind}`} t={t} />
-                  </td>
-                )}
-              </tr>
-            );
-          });
+                    <MatchMarks row={row} testId={cardTestId} t={t} />
+                  </div>
+                </td>
+              ) : (
+                <td>
+                  <StatusChip chip={chipOf("deleted")} testId={`${cardTestId}-deleted`} t={t} />
+                </td>
+              )}
+            </tr>
+          );
         })}
       </tbody>
     </table>

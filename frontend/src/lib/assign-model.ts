@@ -570,25 +570,26 @@ export function buildParagraphChips(state: ParagraphState | undefined, pending: 
   return sortChips(chips);
 }
 
-/** 문단마다 보낸 행의 빈 칸(점) - 서버가 바뀐 행으로 본 그 문단 자신의 카드(editable)만, Change summary가 먼저. 빈 칸 없는 문단은 넣지 않는다 */
+/** 카드 하나의 빈 칸(점) - 서버가 바뀐 행으로 본 그 문단 자신의 카드(editable)만, Change summary가 먼저. 문서째 물려받은 카드는 여기서 고치지 못해 없음 */
+export function listCardTodos(card: RowCard): TodoTone[] {
+  if (!card.editable) return [];
+  const found: TodoTone[] = [];
+  if (card.no_change_summary) found.push("noSummary");
+  if (card.no_justification) found.push("noJustification");
+  return found;
+}
+
+/** 문단마다 보낸 행의 빈 칸(점) - 그 문단 카드들의 listCardTodos를 합친 것(Change summary가 먼저). 빈 칸 없는 문단은 넣지 않는다 */
 export function listParagraphTodos(paragraphs: Iterable<ParagraphState>): Map<number, readonly TodoTone[]> {
   const todos = new Map<number, readonly TodoTone[]>();
   for (const state of paragraphs) {
-    const own = state.cards.filter((card) => card.editable);
-    const found: TodoTone[] = [];
-    if (own.some((card) => card.no_change_summary)) found.push("noSummary");
-    if (own.some((card) => card.no_justification)) found.push("noJustification");
+    const tones = new Set(state.cards.flatMap(listCardTodos));
+    const found = (["noSummary", "noJustification"] as const).filter((tone) => tones.has(tone));
     if (found.length > 0) todos.set(state.id, found);
   }
   return todos;
 }
 
-/** No justification이 걸린 문단 - 서버가 사유 없음으로 본 카드가 있는 문단(거름 No justification · 바닥 시트 Match와 같은 뜻) */
-export function listNoJustificationParagraphs(paragraphs: Iterable<ParagraphState>): Set<number> {
-  const ids = new Set<number>();
-  for (const state of paragraphs) if (state.cards.some((card) => card.editable && card.no_justification)) ids.add(state.id);
-  return ids;
-}
 
 /** 펼친 문단 안 줄의 칩 - 대상이 없으면 null(칩을 그리지 않는다) */
 export function buildLineChip(state: ParagraphState | undefined, lineId: number, pending: PendingPick | undefined, index: ParagraphIndex): Chip | null {

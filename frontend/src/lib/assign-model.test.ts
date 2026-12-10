@@ -41,7 +41,7 @@ import {
   isPickedForSubject,
   keepShownCandidates,
   keepVisiblePick,
-  listNoJustificationParagraphs,
+  listCardTodos,
   listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
@@ -512,7 +512,7 @@ describe("chips", () => {
       state(4, "assigned", [target(2, "document")], null, 1, [makeCard(14, { editable: false })]),
     ];
 
-    expect([...listNoJustificationParagraphs(paragraphs)]).toEqual([1]);
+    expect(paragraphs.map((item) => listCardTodos(item.cards[0]))).toEqual([["noSummary", "noJustification"], ["noSummary"], [], []]);
     expect([...listParagraphTodos(paragraphs)]).toEqual([
       [1, ["noSummary", "noJustification"]],
       [2, ["noSummary"]],
