@@ -179,8 +179,9 @@ def test_send_down_reheads_next(client: TestClient) -> None:
     assert desk.broken() == []
 
 
-def test_hide_all_lines_hides_paragraph_keeps_mappings(client: TestClient) -> None:
-    # Review Focus 2: 줄이 모두 숨으면 문단이 숨는다 — 매핑과 label은 그대로
+def test_hide_all_lines_hides_paragraph_and_drops_its_mappings(client: TestClient) -> None:
+    # Review Focus 2: 줄이 모두 숨으면 문단이 숨는다 — label은 그대로, 그 문단의 매핑은 지워진다(사용자 결정 2026-12-10, 줄 단위 매핑
+    # 설계 L-hide — 전에는 남겼다). 한 줄만 숨기면 문단 매핑은 그대로다
     desk = _procedure(client)
     procedure = desk.paragraph("2")
     desk.save_mapping("paragraph", procedure["id"], {"kind": "deleted"})
@@ -190,12 +191,15 @@ def test_hide_all_lines_hides_paragraph_keeps_mappings(client: TestClient) -> No
     desk.edit("hide", [lines[0]])  # 대표 줄만 숨기면 보이는 다음 줄이 대표 — 번호는 문단을 연 줄에서 읽은 그대로
     head_hidden = desk.paragraph("2")
     assert (head_hidden["head_line_id"], head_hidden["hidden"]) == (lines[1], False)
+    assert desk.mappings() == mapped
 
-    desk.edit("hide", lines)
+    asked = desk.edit("hide", lines)
+    desk.edit("hide", lines, confirm=True)
 
     hidden = desk.paragraph("2")
+    assert (asked["applied"], asked["mappings_removed"]) == (False, 1)
     assert (hidden["hidden"], hidden["counts"], hidden["head_line_id"]) == (True, {"lines": 0, "hidden_lines": 4}, lines[0])
-    assert desk.mappings() == mapped
+    assert desk.mappings() == []
 
     desk.edit("show", lines)
 

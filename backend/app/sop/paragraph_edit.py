@@ -137,6 +137,7 @@ class EditResult(BaseModel):
     edit_id: int | None  # 쓴 기록의 id — 바뀐 것이 없거나 쓰지 않았으면 null
     mappings_removed: int  # 함께 지워지는(지워진) 매핑 행 수 — 지워지는 문단이 As-is 대상인 행 + To-be 대상인 행 + 사라지는 줄의 행
     edits: int = 1  # 이 요청이 남긴 기록 수(되돌리기 횟수) — 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, _is_below_title)
+    mappings_following: int = 0  # 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수(확인 창 "줄로 간 n개는 따라감", 설계 §5.4)
 
 
 # --- 판정 (메뉴 켜짐과 쓰기 거절이 같은 함수) ---
@@ -687,7 +688,7 @@ def pick_lines(state: _State, line_ids: Sequence[int]) -> list[DocLine]:
 
 
 async def _load_line_rows(state: _State, line_ids: Collection[int]) -> dict[int, list[Mapping]]:
-    """줄 자신의 매핑 행(position 차례)."""
+    """줄 자신의 매핑 행(position 차례) — 그 줄이 As-is 대상인 행."""
     found: dict[int, list[Mapping]] = {line_id: [] for line_id in line_ids}
     if not line_ids:
         return found
@@ -699,6 +700,27 @@ async def _load_line_rows(state: _State, line_ids: Collection[int]) -> dict[int,
     for row in rows:
         found[row.source_id].append(row)
     return found
+
+
+async def _load_line_targets(state: _State, line_ids: Collection[int]) -> dict[int, list[Mapping]]:
+    """그 줄로 보낸 매핑 행(줄 대상, id 차례) — 그 줄이 To-be 대상인 행."""
+    found: dict[int, list[Mapping]] = {line_id: [] for line_id in line_ids}
+    if not line_ids:
+        return found
+    rows = await state.session.scalars(
+        select(Mapping).where(Mapping.bundle_id == state.bundle.id, Mapping.target_line_id.in_(list(line_ids)))
+        .order_by(Mapping.id).execution_options(populate_existing=True)
+    )
+    for row in rows:
+        if row.target_line_id is not None:
+            found[row.target_line_id].append(row)
+    return found
+
+
+async def _remove_line_mappings(state: _State, line_ids: Collection[int]) -> None:
+    """줄이 사라지거나 숨을 때 — 그 줄이 As-is 대상인 행과 그 줄로 보낸 행을 함께 지운다(확인 수에 든다, 줄 단위 매핑 설계 §5.4)."""
+    sources, targets = await _load_line_rows(state, line_ids), await _load_line_targets(state, line_ids)
+    await state.remove_mappings([row for line_id in line_ids for row in (*sources[line_id], *targets[line_id])])
 
 
 async def _shift_tail(state: _State, after: int, delta: int) -> None:
@@ -827,12 +849,33 @@ async def _apply_send_down(state: _State, request: EditRequest) -> None:
 
 
 async def _apply_visibility(state: _State, request: EditRequest) -> None:
-    """고른 줄만 숨기거나 보인다 — 까닭 없음, 마지막 줄 지키기 없음(다 숨으면 문단이 숨는다). label은 그대로다."""
+    """고른 줄만 숨기거나 보인다 — 까닭 없음, 마지막 줄 지키기 없음(다 숨으면 문단이 숨는다). label은 그대로다.
+
+    숨기면 매핑을 두 쪽 다 지운다(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-hide): 숨긴 줄의 행(As-is 대상 · 그 줄로 보낸 행)과,
+    보이는 줄이 0개가 된 문단의 행(As-is 대상 · 그 문단으로 보낸 행). 문서째 보낸 행은 그대로다. 보여도 돌아오지 않는다 — 되돌리기만.
+    """
     hidden = request.op == OP_HIDE
-    for line in pick_lines(state, request.line_ids):
-        if line.hidden != hidden:
-            state.touch_line(line)
-            line.hidden = hidden
+    changed = [line for line in pick_lines(state, request.line_ids) if line.hidden != hidden]
+    for line in changed:
+        state.touch_line(line)
+        line.hidden = hidden
+    if not hidden or not changed:
+        return
+    await _remove_line_mappings(state, [line.id for line in changed])
+    emptied = {
+        line.paragraph_id for line in changed if all(member.hidden for member in state.members(line.paragraph_id))
+    }
+    if emptied:
+        rows = await state.session.scalars(
+            select(Mapping).where(
+                Mapping.bundle_id == state.bundle.id,
+                or_(
+                    and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id.in_(sorted(emptied))),
+                    Mapping.target_paragraph_id.in_(sorted(emptied)),
+                ),
+            ).order_by(Mapping.id).execution_options(populate_existing=True)
+        )
+        await state.remove_mappings(list(rows))
 
 
 
@@ -1065,7 +1108,18 @@ async def _apply_split(state: _State, request: EditRequest) -> None:
         for back in backs:
             made = Mapping(
                 bundle_id=state.bundle.id, source_kind=SOURCE_LINE, source_id=back.id, target_kind=row.target_kind,
-                target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
+                target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
+                justification_extra=row.justification_extra, unchanged_override=row.unchanged_override, origin=row.origin,
+                created_by=state.actor, updated_by=state.actor,
+            )
+            state.session.add(made)
+            state.mappings_added.append(made)
+    # 그 줄로 보낸 행도 조각마다 — 조각 모두 같은 As-is 대상으로 간다(확인 없음, 사용자 결정 2026-12-10). 차례는 원래 행 바로 뒤
+    for row in (await _load_line_targets(state, [line.id]))[line.id]:
+        for back in backs:
+            made = Mapping(
+                bundle_id=state.bundle.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
+                target_line_id=back.id, position=row.position, justification_extra=row.justification_extra,
                 unchanged_override=row.unchanged_override, origin=row.origin, created_by=state.actor, updated_by=state.actor,
             )
             state.session.add(made)
@@ -1107,7 +1161,7 @@ async def _apply_join(state: _State, request: EditRequest) -> None:
         raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id])
     if front.paragraph_id != back.paragraph_id:
         raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id], reason="paragraph")
-    await state.remove_mappings((await _load_line_rows(state, [back.id]))[back.id])
+    await _remove_line_mappings(state, [back.id])
     front_spans, back_spans = to_spans(front.spans), to_spans(back.spans)
     merged = join_close_spans(sorted([*front_spans, *back_spans], key=lambda span: (span[0], span[1])), state.texts)
     tokens = [*place_tokens(front.icon_tokens or (), front_spans, merged), *place_tokens(back.icon_tokens or (), back_spans, merged)]
@@ -1211,8 +1265,7 @@ async def _apply_read_table(state: _State, request: EditRequest) -> None:
         )
         for parsed in fresh
     ]
-    rows = await _load_line_rows(state, [line.id for line in old])
-    await state.remove_mappings([row for line in old for row in rows[line.id]])
+    await _remove_line_mappings(state, [line.id for line in old])
     for line in old:
         await state.remove_line(line, row_line=was_rows and _is_row_line(line))
     ordered = _merge_by_place(kept, made)
@@ -1366,8 +1419,15 @@ async def refresh_edit_examples(state: _State, touched: Collection[int], snapsho
         keys.update(
             (kind, source_id)
             for kind, source_id in await session.execute(
-                select(Mapping.source_kind, Mapping.source_id)
-                .where(Mapping.bundle_id == bundle_id, Mapping.target_paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]))
+                select(Mapping.source_kind, Mapping.source_id).where(
+                    Mapping.bundle_id == bundle_id,
+                    or_(
+                        Mapping.target_paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]),
+                        Mapping.target_line_id.in_(
+                            select(DocLine.id).where(DocLine.paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]))
+                        ),
+                    ),
+                )
             )
         )
     if keys:
@@ -1393,8 +1453,11 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     if payload is None:
         return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=0)
     removed = len(state.mappings_removed)
+    following = await _count_following(state)
     if removed and not confirm:
-        return EditResult(applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed)
+        return EditResult(
+            applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed, mappings_following=following,
+        )
     # 행을 잃은 As-is 대상마다 조작 직후 남은 행 — 되돌리기가 그사이 다시 저장됐는지 견준다(mappings.undo_mappings와 같은 판정)
     payload["mappings"]["sources_after"] = await list_source_snapshots(session, bundle.id, _list_removed_sources(state.mappings_removed))
     edit = StructureEdit(document_id=state.document.id, actor=state.actor, op=op, payload=payload)
@@ -1414,7 +1477,21 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     await refresh_edit_examples(
         state, list_touched_paragraphs(payload, state.lines), [*state.mappings_removed, *payload["mappings"]["added"]],
     )
-    return EditResult(applied=True, revision=bundle.revision, edit_id=edit.id, mappings_removed=removed)
+    return EditResult(
+        applied=True, revision=bundle.revision, edit_id=edit.id, mappings_removed=removed, mappings_following=following,
+    )
+
+
+async def _count_following(state: _State) -> int:
+    """없어진 문단에 있던 줄 가운데 남은 줄로 보낸 행 수 — 그 행은 줄을 따라 옆 문단으로 간다(지워지지 않는다)."""
+    dropped = {paragraph.id for paragraph in state.dropped}
+    if not dropped:
+        return 0
+    alive = {line.id for line in state.lines}
+    moved = [line_id for line_id, before in state.line_before.items() if before.get("paragraph_id") in dropped and line_id in alive]
+    if not moved:
+        return 0
+    return sum(len(rows) for rows in (await _load_line_targets(state, moved)).values())
 
 
 _APPLY = {
@@ -1522,7 +1599,10 @@ async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) ->
         raise_rule(409, "undo_conflict", reason="mappings")
     line_ids, paragraph_ids = list(payload["lines"]["added"]), list(payload["paragraphs"]["added"])
     conditions = [
-        and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS]))
+        or_(
+            and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS])),
+            Mapping.target_line_id.in_(line_ids[start:start + MAX_IN_PARAMS]),
+        )
         for start in range(0, len(line_ids), MAX_IN_PARAMS)
     ]
     if paragraph_ids:
@@ -1669,10 +1749,17 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
         select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(line_ids), Document.side == ASIS_SIDE)
     ))
     alive_documents = set(await session.scalars(select(Document.id).where(Document.id.in_(document_ids), Document.side == ASIS_SIDE)))
+    target_lines = {snapshot["target_line_id"] for snapshot in snapshots if snapshot.get("target_line_id") is not None}
+    alive_target_lines = set(await session.scalars(
+        select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(target_lines), Document.side == TOBE_SIDE)
+    )) if target_lines else set()
     alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines}
     for snapshot in snapshots:
         target = snapshot["target_paragraph_id"]
         if target is not None and target not in alive_targets:
+            continue
+        target_line = snapshot.get("target_line_id")
+        if target_line is not None and target_line not in alive_target_lines:
             continue
         if snapshot["source_id"] not in alive.get(snapshot["source_kind"], alive_documents):
             continue
