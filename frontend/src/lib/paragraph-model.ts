@@ -136,6 +136,106 @@ export function listReadChoices(table: Pick<LineTable, "read_as" | "read_as_auto
   return all.filter((mode) => mode !== table.read_as);
 }
 
+// --- 표 상자(Tree 표 범위 - 설계 2026-12-10 표 · 그림 오브젝트 T-range) ---
+
+/** 격자의 한 행 - 칸 줄 행(열마다 그 칸의 줄 id, 한 칸에 줄 여럿이면 세로로) · 행 줄 하나(Rows로 읽은 표 - 칸 글은 서버 cells) */
+export type TableGridRow = { kind: "cells"; row: number; cells: number[][] } | { kind: "line"; row: number; lineId: number };
+
+/** 문단 안 이어진 표 줄 조각 하나 - 바깥 표 기준. 격자가 아니면 줄 목록으로 그린다 */
+export interface TableBox {
+  /** 바깥 표 순번 */
+  tableIndex: number;
+  lineIds: number[];
+  /** 서버 grid - 칸 격자로 그린다 */
+  grid: boolean;
+  /** 머리 "Table · n rows" - 서버 n_rows */
+  rows: number;
+  cols: number;
+  /** 열 폭 비율(칸 글 길이) - grid-template-columns의 fr */
+  colWeights: number[];
+  /** 격자 자리가 없는 줄(표 자리 줄 등) - 격자 위에 줄로 */
+  loose: number[];
+  gridRows: TableGridRow[];
+}
+
+/** 펼친 줄 차례의 덩이 - 줄 하나이거나 표 상자 하나 */
+export type LineChunk = { type: "line"; line: ParagraphLine } | { type: "box"; box: TableBox; lines: ParagraphLine[] };
+
+const MIN_COL_WEIGHT = 4; // 글자 - 짧은 칸(번호 · 값)도 이만큼은 넓다
+const MAX_COL_WEIGHT = 32; // 글자 - 긴 글 칸이 다른 칸을 밀어내지 않게(넘치면 칸 안에서 줄바꿈)
+
+/** 줄의 바깥 표 - parent_index를 따라 올라간다(서버 tables). 표를 모르면 그 순번 그대로 */
+function findRootTable(tables: ReadonlyMap<number, LineTable>, tableIndex: number): { index: number; table: LineTable | undefined } {
+  let index = tableIndex;
+  let table = tables.get(index);
+  for (let guard = 0; table?.parent_index != null && guard < 16; guard += 1) {
+    index = table.parent_index;
+    table = tables.get(index);
+  }
+  return { index, table };
+}
+
+function buildTableBox(tableIndex: number, table: LineTable | undefined, lines: readonly ParagraphLine[]): TableBox {
+  const grid = table?.grid === true;
+  const cols = table?.n_cols ?? 0;
+  const loose: number[] = [];
+  const gridRows: TableGridRow[] = [];
+  const weights = Array.from({ length: cols }, () => MIN_COL_WEIGHT);
+  const cellRows = new Map<number, Extract<TableGridRow, { kind: "cells" }>>();
+  const weigh = (col: number, text: string) => {
+    if (col >= 0 && col < cols) weights[col] = Math.min(MAX_COL_WEIGHT, Math.max(weights[col], text.trim().length));
+  };
+  for (const line of lines) {
+    if (!grid) continue;
+    if (line.cells != null && line.row_index !== null) {
+      gridRows.push({ kind: "line", row: line.row_index, lineId: line.id });
+      for (const cell of line.cells) weigh(cell.col, cell.text);
+    } else if (line.row_index !== null && line.col_index !== null && line.col_index < cols && line.table_index === tableIndex) {
+      let row = cellRows.get(line.row_index);
+      if (row === undefined) {
+        row = { kind: "cells", row: line.row_index, cells: Array.from({ length: cols }, () => []) };
+        cellRows.set(line.row_index, row);
+        gridRows.push(row);
+      }
+      row.cells[line.col_index].push(line.id);
+      weigh(line.col_index, line.text);
+    } else {
+      loose.push(line.id);
+    }
+  }
+  return { tableIndex, lineIds: lines.map((line) => line.id), grid, rows: table?.n_rows ?? 0, cols, colWeights: weights, loose, gridRows };
+}
+
+/**
+ * 펼친 줄 → 줄 · 표 상자 덩이(문서 차례 그대로). 같은 바깥 표 가족의 이어진 줄이 상자 하나 - 보통 줄이 끼면 조각마다 상자,
+ * 안쪽 표 줄은 바깥 상자에 든다. WI 틀 표는 문서 뼈대라 상자를 두지 않는다. 격자 여부 · 행 수는 서버 값(tables[].grid · n_rows)만 읽는다
+ */
+export function planLineChunks(lines: readonly ParagraphLine[], tables: readonly LineTable[] | undefined): LineChunk[] {
+  const byIndex = new Map((tables ?? []).map((table) => [table.index, table]));
+  const chunks: LineChunk[] = [];
+  for (const line of lines) {
+    const root = line.table_index === null ? null : findRootTable(byIndex, line.table_index);
+    if (root === null || root.table?.is_frame === true) {
+      chunks.push({ type: "line", line });
+      continue;
+    }
+    const last = chunks.at(-1);
+    if (last?.type === "box" && last.box.tableIndex === root.index) last.lines.push(line);
+    else chunks.push({ type: "box", box: buildTableBox(root.index, root.table, []), lines: [line] });
+  }
+  return chunks.map((chunk) => (chunk.type === "box" ? { ...chunk, box: buildTableBox(chunk.box.tableIndex, byIndex.get(chunk.box.tableIndex), chunk.lines) } : chunk));
+}
+
+/** 표 상자 - planLineChunks의 상자만(문서 차례) */
+export function planTableBoxes(lines: readonly ParagraphLine[], tables: readonly LineTable[] | undefined): TableBox[] {
+  return planLineChunks(lines, tables).flatMap((chunk) => (chunk.type === "box" ? [chunk.box] : []));
+}
+
+/** 격자 열 틀(grid-template-columns) - 칸 글 길이 비례, 가로 굴림 없이 Tree 폭 안에서 줄바꿈 */
+export function formatGridColumns(box: Pick<TableBox, "colWeights">): string {
+  return box.colWeights.map((weight) => `minmax(0, ${weight}fr)`).join(" ");
+}
+
 /** 서버가 준 자리들(문장마다 나누기)에서 자른 조각 글 - 미리보기만 한다 */
 export function listSplitPieces(text: string, cuts: readonly number[]): string[] {
   const edges = [0, ...cuts, text.length];

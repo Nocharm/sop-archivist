@@ -291,3 +291,53 @@ describe("hidden paragraphs and order breaks", () => {
     expect(find("assign-para-71-break")).toBeNull();
   });
 });
+
+
+describe("table boxes", () => {
+  // 7.1 = 글 줄 하나 + 2×2 격자 표(칸 줄 넷). 표 머리는 서버 n_rows, 격자 여부는 서버 grid
+  const TABLED: SideDocument = (() => {
+    const doc = makeDocument(10, "asis", "SOP-QA-0101", [{ id: 71, level: 1, label: "7.1", lines: [710, 711, 712, 713, 714, 715] }]);
+    const cells: Record<number, [number, number]> = { 712: [0, 0], 713: [0, 1], 714: [1, 0], 715: [1, 1] };
+    return {
+      ...doc,
+      lines: doc.lines.map((line) => (cells[line.id] === undefined ? line : { ...line, kind: "cell" as const, table_index: 0, row_index: cells[line.id][0], col_index: cells[line.id][1], text: `Cell ${line.id}` })),
+      tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs" as const, read_as_auto: "paragraphs" as const, is_frame: false, head_line_id: 712, grid: true }],
+    };
+  })();
+
+  async function renderTabled(onLineClick = vi.fn()) {
+    const index = buildParagraphIndex([TABLED]);
+    await render("asis", {
+      documents: [TABLED],
+      plan: planParagraphRows([TABLED], index, { folds: NO_FOLDS, keep: null, showHidden: false }),
+      total: index.size,
+      openLines: new Set([71]),
+      onLineClick,
+    });
+    return onLineClick;
+  }
+
+  it("wraps the table lines in a box with the server row count and grid cells", async () => {
+    await renderTabled();
+    const box = find("assign-table-box-71-0");
+    expect(box?.textContent).toContain("Table · 2 rows");
+    const grid = find("assign-table-box-71-0-grid");
+    expect([...(grid?.querySelectorAll(".asg-tcell") ?? [])].map((cell) => cell.textContent)).toEqual(["Cell 712", "Cell 713", "Cell 714", "Cell 715"]);
+    expect(find("assign-line-711")?.closest(".asg-tbox")).toBeNull(); // 표 밖 줄은 상자 밖
+  });
+
+  it("lets a grid cell line be picked like any line", async () => {
+    const onLineClick = await renderTabled();
+    await act(async () => find("assign-line-714")?.click());
+    expect(onLineClick).toHaveBeenCalledWith(71, 714, expect.anything(), { isDirect: false });
+  });
+
+  it("folds the box to its head", async () => {
+    await renderTabled();
+    await act(async () => find("assign-table-box-71-0-toggle")?.click());
+    expect(find("assign-table-box-71-0")?.dataset.folded).toBe("");
+    expect(find("assign-table-box-71-0-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => find("assign-table-box-71-0-toggle")?.click());
+    expect(find("assign-table-box-71-0")?.dataset.folded).toBeUndefined();
+  });
+});

@@ -63,6 +63,8 @@ export interface ParagraphLine {
   icon_tokens: IconToken[];
   /** 나누거나 붙인 줄 */
   edited: boolean;
+  /** 행 줄(Rows로 읽은 표의 한 행)만 칸마다 글(서버가 나눈 것 - 화면은 " | "를 자르지 않는다). 아니면 null · 없음 */
+  cells?: readonly RowCell[] | null;
   /** 이 줄에서 조작이 되는가 - 서버 판정(스텝 4 paragraph_edit). 오지 않으면 꺼짐 */
   can_attach_up?: boolean;
   can_send_down?: boolean;
@@ -70,6 +72,12 @@ export interface ParagraphLine {
   /** 나누기… · 다음 줄과 붙이기 - 서버 판정(paragraph_edit.read_line_edit_refusal · read_join_refusal). 오지 않으면 꺼짐 */
   can_split?: boolean;
   can_join?: boolean;
+}
+
+/** 행 줄의 칸 하나 - col은 격자 열(두 언어 표의 행 줄은 빈 열이 있다) */
+export interface RowCell {
+  col: number;
+  text: string;
 }
 
 /** 표 하나의 읽기(Read table as… - 스텝 4). 오지 않으면 표 읽기 항목이 없다 */
@@ -86,6 +94,8 @@ export interface LineTable {
   xml_path?: string;
   /** 표의 손잡이 줄(서버 - 그 표의 첫 보이는 줄) - Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 null */
   head_line_id: number | null;
+  /** 칸 격자로 그릴 수 있나(서버 is_grid_table) - 아니면 Tree 표 상자 안에 줄 목록 */
+  grid?: boolean;
 }
 
 export interface SideDocument {

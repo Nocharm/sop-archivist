@@ -225,6 +225,24 @@
   /* As-is 손질 - 묶음 머리의 ⚠, 표 머리 줄, 줄 앞의 꼬리표(사람이 정한 묶음 열쇠 · 숨은 줄의 언어) */
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
+  /* 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.
+     격자 표(서버 grid)는 칸마다 가는 테, 열 폭은 --tbl-cols(칸 글 길이 비례 - paragraph-model formatGridColumns), 가로 굴림 없이 칸 안에서 줄바꿈 */
+  .asg-tbox { margin: 2px 0; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); }
+  .asg-tbox-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 6px; font-size: var(--fs-micro); color: var(--ink-3); text-align: left; cursor: pointer; }
+  .asg-tbox-head:hover { background: var(--row-hover); color: var(--ink-2); }
+  .asg-tbox-chev { margin-left: auto; transition: transform var(--dur-base) var(--ease-move); }
+  .asg-tbox[data-folded] .asg-tbox-chev { transform: rotate(-90deg); }
+  .asg-tbox-body { display: grid; gap: 1px; padding: 0 4px 4px; }
+  .asg-tgrid { display: grid; grid-template-columns: var(--tbl-cols); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+  .asg-tcell, .asg-trow { min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .asg-trow { grid-column: 1 / -1; }
+  .asg-tgrid .asg-line { border-radius: 0; }
+  .asg-rowcells { display: grid; grid-template-columns: var(--tbl-cols); }
+  .asg-rowcell { min-width: 0; padding-right: 6px; overflow-wrap: anywhere; }
+  .asg-rowcell + .asg-rowcell { padding-left: 6px; border-left: 1px solid var(--line); }
+  @media (prefers-reduced-motion: reduce) {
+    .asg-tbox-chev { transition: none; }
+  }
   .asg-line:is(:hover, :focus-within) > .asg-more { opacity: 1; }
   /* 그림 · 표 줄(사용자 요청 2026-12-06) - 흐린 줄이어도 누르면 열린 Preview가 그 자리로 간다. 앞 아이콘 단추(.asg-jump)는 Preview를 열고 간다 */
   .asg-line[data-dim][data-jump] { cursor: pointer; }

@@ -7,7 +7,7 @@
 // 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -21,6 +21,7 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
+import { Collapse } from "@/components/ui/motion";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
@@ -32,7 +33,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { buildEditInput, formatGridColumns, hasLinesBelow, isContentLine, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -182,12 +183,24 @@ function readJump(side: Side, info: ParagraphInfo, line: ParagraphLine): JumpReq
   return { side, documentId: info.document.id, path: line.xml_path, nodeId };
 }
 
+/** 행 줄을 칸으로 그릴 표인가 - 서버 grid(격자 상자 안에서만 열 틀이 있다) */
+function readGridTable(info: ParagraphInfo, line: ParagraphLine): boolean {
+  return info.document.tables?.find((table) => table.index === line.table_index)?.grid === true;
+}
+
 export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const { side, plan, canWrite } = props;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // 접은 표 상자(문단 id:바깥 표 순번) - 화면만의 보기 상태(저장하지 않는다). 바꾸는 함수는 setter만 써 행 memo를 깨지 않는다
+  const [foldedBoxes, setFoldedBoxes] = useState<ReadonlySet<string>>(() => new Set());
+  const [toggleBox] = useState(() => (key: string) => setFoldedBoxes((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  }));
   // 받은 문서가 바뀌면(조작 · 다시 읽기 · 남의 고침) 열린 메뉴 · 창은 낡은 can_* · 줄 id를 품는다 - 그리는 중에 닫는다
   const [seenDocuments, setSeenDocuments] = useState(props.documents);
   if (seenDocuments !== props.documents) {
@@ -334,6 +347,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               onToggle={props.onToggleLines}
               onFold={props.onFold}
               onShowAllLines={props.onShowAllLines}
+              foldedBoxes={foldedBoxes}
+              onToggleBox={toggleBox}
               // 상태 setter를 그대로 - 렌더마다 새 함수를 주면 memo 행이 모두 다시 그려진다
               onMenu={setMenu}
               onJump={props.onJump}
@@ -537,6 +552,9 @@ interface ParagraphRowProps {
   onToggle: (paragraphId: number) => void;
   onFold: (paragraphId: number) => void;
   onShowAllLines: (paragraphId: number) => void;
+  /** 접은 표 상자(`문단 id:표 순번`) · 접고 펴기 */
+  foldedBoxes: ReadonlySet<string>;
+  onToggleBox: (key: string) => void;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
 }
@@ -561,6 +579,27 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
+  const renderLine = (line: ParagraphLine) => (
+    <LineRow
+      key={line.id}
+      side={side}
+      info={info}
+      line={line}
+      state={props.asisState}
+      pending={props.linePending.get(`line:${line.id}`)}
+      tobeIndex={tobeIndex}
+      isSelected={props.pickedLines.includes(line.id)}
+      isArmed={props.armedLineId === line.id}
+      pickedLines={props.pickedLines}
+      search={lineSearch}
+      menuId={props.menuId}
+      canWrite={props.canWrite}
+      t={t}
+      onLineClick={props.onLineClick}
+      onMenu={props.onMenu}
+      onJump={props.onJump}
+    />
+  );
   const openRowMenu = (anchor: HTMLElement) => {
     // 고른 것 위에서 열면 고름을 그대로 둔다(As-is) - 보내기가 고른 문단 전부에 닿는다
     if (isAsis && !props.isSelected) props.onParagraphClick(paragraph.id, { shift: false, ctrl: false });
@@ -667,33 +706,98 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       />
       {(isOpen || shown.isHitView) && (
         <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
-          {shown.rows.map((line) => (
-            <LineRow
-              key={line.id}
-              side={side}
-              info={info}
-              line={line}
-              state={props.asisState}
-              pending={props.linePending.get(`line:${line.id}`)}
-              tobeIndex={tobeIndex}
-              isSelected={props.pickedLines.includes(line.id)}
-              isArmed={props.armedLineId === line.id}
-              pickedLines={props.pickedLines}
-              search={lineSearch}
-              menuId={props.menuId}
-              canWrite={props.canWrite}
-              t={t}
-              onLineClick={props.onLineClick}
-              onMenu={props.onMenu}
-              onJump={props.onJump}
-            />
-          ))}
+          {planLineChunks(shown.rows, info.document.tables).map((chunk) => {
+            if (chunk.type === "line") return renderLine(chunk.line);
+            const key = `${paragraph.id}:${chunk.box.tableIndex}`;
+            return (
+              <TableBoxView
+                key={`b${chunk.lines[0].id}`}
+                box={chunk.box}
+                lines={chunk.lines}
+                testId={`assign-table-box-${paragraph.id}-${chunk.box.tableIndex}`}
+                isFolded={props.foldedBoxes.has(key)}
+                t={t}
+                onToggle={() => props.onToggleBox(key)}
+                renderLine={renderLine}
+              />
+            );
+          })}
           {shown.more > 0 && <TreeLinesMore count={shown.more} testId={`assign-para-${paragraph.id}-lines-more`} onOpen={() => props.onShowAllLines(paragraph.id)} />}
         </div>
       )}
     </>
   );
 });
+
+interface TableBoxViewProps {
+  box: TableBox;
+  lines: readonly ParagraphLine[];
+  testId: string;
+  isFolded: boolean;
+  t: TFunc;
+  onToggle: () => void;
+  renderLine: (line: ParagraphLine) => ReactNode;
+}
+
+/**
+ * 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
+ * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
+ */
+function TableBoxView({ box, lines, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const draw = (id: number) => {
+    const line = byId.get(id);
+    return line === undefined ? null : renderLine(line);
+  };
+  return (
+    <div className="asg-tbox" data-testid={testId} data-table-index={box.tableIndex} data-folded={isFolded ? "" : undefined} data-grid={box.grid ? "" : undefined}>
+      <button type="button" className="asg-tbox-head" aria-expanded={!isFolded} data-testid={`${testId}-toggle`} onClick={onToggle} onDoubleClick={(event) => event.stopPropagation()}>
+        <Table2 size={12} strokeWidth={1.5} aria-hidden />
+        <span>{t("assign.table.box", { n: box.rows })}</span>
+        <ChevronDown size={12} strokeWidth={1.5} className="asg-tbox-chev" aria-hidden />
+      </button>
+      <Collapse open={!isFolded}>
+        <div className="asg-tbox-body">
+          {box.grid ? (
+            <>
+              {box.loose.map(draw)}
+              <div className="asg-tgrid" style={{ "--tbl-cols": formatGridColumns(box) } as CSSProperties} data-testid={`${testId}-grid`}>
+                {box.gridRows.map((row) =>
+                  row.kind === "line" ? (
+                    <div key={`l${row.lineId}`} className="asg-trow">
+                      {draw(row.lineId)}
+                    </div>
+                  ) : (
+                    row.cells.map((ids, col) => (
+                      <div key={`c${row.row}-${col}`} className="asg-tcell" data-empty={ids.length === 0 ? "" : undefined}>
+                        {ids.map(draw)}
+                      </div>
+                    ))
+                  ),
+                )}
+              </div>
+            </>
+          ) : (
+            lines.map((line) => renderLine(line))
+          )}
+        </div>
+      </Collapse>
+    </div>
+  );
+}
+
+/** 행 줄의 칸 - 서버가 나눈 칸 글을 상자의 열 틀(--tbl-cols)에 놓는다(화면은 " | "를 자르지 않는다) */
+function RowCells({ line }: { line: ParagraphLine }) {
+  return (
+    <span className="asg-rowcells" data-testid={`assign-line-${line.id}-cells`}>
+      {(line.cells ?? []).map((cell) => (
+        <span key={cell.col} className="asg-rowcell" style={{ gridColumn: cell.col + 1 }}>
+          {cell.text}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /**
  * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 · Similar 더 옅게 - tree-search markSearchFields), Similar면 맨 앞에 ≈ 표지.
@@ -786,7 +890,11 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
         ) : (
           Icon !== null && <Icon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
         )}
-        {renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)}
+        {line.cells != null && line.cells.length > 0 && readGridTable(info, line) ? (
+          <RowCells line={line} />
+        ) : (
+          renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)
+        )}
         {isArmed && (
           <span className="asg-line-armed" data-testid={`assign-line-${line.id}-armed`}>
             {t("assign.line.armed")}

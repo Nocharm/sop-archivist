@@ -1,11 +1,12 @@
 // 문단 나무 모델 - 두 쪽 같은 메뉴(켜짐은 서버 can_* 값만), 깊이(level), 펼칠 줄 · 고를 줄, 라벨, 조작이 닿을 줄, 확인 수, 되돌리기 차례.
 import { describe, expect, it } from "vitest";
 
-import type { Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import type { LineTable, Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import {
   addHiddenLinesOpen,
   buildEditInput,
   buildParagraphIndex,
+  formatGridColumns,
   formatParagraphLabel,
   hasLinesBelow,
   buildKeySubject,
@@ -19,6 +20,8 @@ import {
   pushUndo,
   readConfirmCount,
   planCursorAfterEdit,
+  planLineChunks,
+  planTableBoxes,
   readJumpTable,
   readMenuSelection,
   readLineTable,
@@ -292,5 +295,58 @@ describe("undo stack", () => {
     stack = popUndo(stack);
     expect(peekUndo(stack)).toEqual({ kind: "mapping" });
     expect(peekUndo(popUndo(stack))).toEqual({ kind: "mapping" });
+  });
+});
+
+
+describe("planLineChunks (table boxes)", () => {
+  const tbl = (index: number, extra: Partial<LineTable> = {}): LineTable => ({
+    index, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: null, grid: true, ...extra,
+  });
+  const cellLine = (id: number, table: number, row: number, col: number, text = `Cell ${id}`) => line(id, 1, { kind: "cell", table_index: table, row_index: row, col_index: col, text });
+
+  it("puts one contiguous run of a table into one box with the server row count", () => {
+    const lines = [line(1, 1), cellLine(2, 0, 0, 0), cellLine(3, 0, 0, 1), cellLine(4, 0, 1, 0), line(5, 1)];
+    const chunks = planLineChunks(lines, [tbl(0, { n_rows: 7 })]);
+    expect(chunks.map((chunk) => (chunk.type === "line" ? chunk.line.id : chunk.box.lineIds))).toEqual([1, [2, 3, 4], 5]);
+    const box = planTableBoxes(lines, [tbl(0, { n_rows: 7 })])[0];
+    expect(box.rows).toBe(7);
+    expect(box.gridRows).toEqual([
+      { kind: "cells", row: 0, cells: [[2], [3]] },
+      { kind: "cells", row: 1, cells: [[4], []] },
+    ]);
+  });
+
+  it("keeps inner table lines in the outer box and draws a list there", () => {
+    const lines = [cellLine(2, 0, 0, 0), cellLine(3, 1, 0, 0), cellLine(4, 0, 1, 1)];
+    const boxes = planTableBoxes(lines, [tbl(0, { grid: false }), tbl(1, { parent_index: 0, grid: false })]);
+    expect(boxes.map((box) => [box.tableIndex, box.lineIds, box.grid])).toEqual([[0, [2, 3, 4], false]]);
+    expect(boxes[0].gridRows).toEqual([]);
+  });
+
+  it("makes one box per piece when a plain line splits the table", () => {
+    const lines = [cellLine(2, 0, 0, 0), line(3, 1), cellLine(4, 0, 1, 0)];
+    expect(planTableBoxes(lines, [tbl(0)]).map((box) => box.lineIds)).toEqual([[2], [4]]);
+  });
+
+  it("stacks lines of one cell and puts lines without a place above the grid", () => {
+    const placeholder = line(1, 1, { kind: "table", text: "", table_index: 0, hidden: true });
+    const lines = [placeholder, cellLine(2, 0, 0, 1), cellLine(3, 0, 0, 1)];
+    const box = planTableBoxes(lines, [tbl(0)])[0];
+    expect(box.loose).toEqual([1]);
+    expect(box.gridRows).toEqual([{ kind: "cells", row: 0, cells: [[], [2, 3]] }]);
+  });
+
+  it("draws row lines as whole rows and weighs columns by the server cells", () => {
+    const row = line(2, 1, { kind: "cell", table_index: 0, row_index: 0, col_index: null, text: "Item | A much longer value", cells: [{ col: 0, text: "Item" }, { col: 1, text: "A much longer value" }] });
+    const box = planTableBoxes([row], [tbl(0, { read_as: "rows" })])[0];
+    expect(box.gridRows).toEqual([{ kind: "line", row: 0, lineId: 2 }]);
+    expect(box.colWeights).toEqual([4, 19]);
+    expect(formatGridColumns(box)).toBe("minmax(0, 4fr) minmax(0, 19fr)");
+  });
+
+  it("leaves WI frame tables and lines outside tables as plain lines", () => {
+    const lines = [cellLine(2, 0, 0, 0), line(3, 1)];
+    expect(planLineChunks(lines, [tbl(0, { is_frame: true })]).map((chunk) => chunk.type)).toEqual(["line", "line"]);
   });
 });
