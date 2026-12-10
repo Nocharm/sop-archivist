@@ -5,6 +5,7 @@ import type { MappingCompare, MappingRow, Mappings, ParagraphState, ResolvedTarg
 import type { SideDocument } from "./api-paragraphs";
 import {
   canClearSource,
+  isSamePickedLines,
   EMPTY_PICK,
   HIDDEN_WHEN_EMPTY,
   STATE_FILTERS,
@@ -1109,5 +1110,14 @@ describe("line targets (줄 단위 매핑 설계 §5.7)", () => {
   it("sends picked To-be lines as line targets, else the paragraph", () => {
     expect(buildSendTargets(11, [111, 112])).toEqual([{ kind: "line", id: 111 }, { kind: "line", id: 112 }]);
     expect(buildSendTargets(11, [])).toEqual([{ kind: "paragraph", id: 11 }]);
+  });
+});
+
+describe("isSamePickedLines", () => {
+  it("is the same pick when the same lines are picked in any order", () => {
+    expect(isSamePickedLines([3, 1, 2], [1, 2, 3])).toBe(true);
+    expect(isSamePickedLines([], [])).toBe(true);
+    expect(isSamePickedLines([1, 2], [1, 2, 3])).toBe(false);
+    expect(isSamePickedLines([1, 4], [1, 2])).toBe(false);
   });
 });

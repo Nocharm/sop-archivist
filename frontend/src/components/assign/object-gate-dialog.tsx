@@ -3,7 +3,7 @@
 "use client";
 
 import { Send, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Modal } from "@/components/modal";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,6 +23,7 @@ interface ObjectGateDialogProps {
 
 export function ObjectGateDialog({ asis, tobe, picked, onSubmit, onClose }: ObjectGateDialogProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [names, setNames] = useState<GateNames>(() => startGateNames(asis, tobe));
   const fields = listGateFields(asis, tobe, names);
   const objects = buildGateObjects(asis, tobe, names, picked);
@@ -45,7 +46,8 @@ export function ObjectGateDialog({ asis, tobe, picked, onSubmit, onClose }: Obje
             <X size={16} strokeWidth={1.5} aria-hidden />
             {t("common.cancel")}
           </button>
-          <button type="button" className={BUTTON_PRIMARY} disabled={objects === null} data-testid="assign-gate-send" onClick={submit}>
+          {/* 단추가 창 바닥(form 밖)이라 form으로 잇는다 - 이름 칸이 둘이어도 Enter = Send(칸 하나일 때만 되던 암묵 제출) */}
+          <button type="submit" form={formId} className={BUTTON_PRIMARY} disabled={objects === null} data-testid="assign-gate-send">
             <Send size={16} strokeWidth={1.5} aria-hidden />
             {t("assign.gate.send")}
           </button>
@@ -53,6 +55,7 @@ export function ObjectGateDialog({ asis, tobe, picked, onSubmit, onClose }: Obje
       }
     >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();

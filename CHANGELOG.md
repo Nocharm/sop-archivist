@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.57 — 2026-12-11: Assign table/figure gate fixes: picking only an As-is figure line and sending opens the name box (it said "pick a source first"); `Enter` in either name box sends; the justification note goes with that send at once — closing the box puts it back, and it no longer rides along on the next send or wipes what you typed meanwhile; a send that turns out not to be a gate moves on to the next unassigned paragraph like any send; after **Send**, lines you picked in the meantime stay picked; a send pressed while the gate is being asked waits for the answer instead of jumping ahead — 게이트 보내기 흐름 고침
 - v2.3.56 — 2026-12-11: Assign: sending a whole table or figure with **Assign** (replace) or **Deleted** now also replaces what single lines inside it were sent to before — they no longer stay on the old target (Excel and the Tree showed them split). One `Ctrl+Z` still brings everything back. Undoing a table/figure send after someone else edited that document now says it was someone else — 게이트 보내기가 안 줄의 따로 매핑도 바꿈
 - v2.3.55 — 2026-12-11: Assign: press the **Similar** count in the find bar to choose how close a line must be — **Wide** (35%), **Normal** (60%, as before) or **Narrow** (80%), each with how many it would find. The browser remembers the choice — 찾기 유사도 수준 세 단계
 - v2.3.54 — 2026-12-11: Assign: while finding, documents without a match are name rows again (not the number strip of v2.3.53), overlapped like cards so they take less than half the room with every name readable; they still do not pile up when you scroll — 찾기 중 안 맞는 문서는 이름 줄 그대로, 카드처럼 포갬
@@ -74,40 +75,3 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 - **검증과 한계**: vitest · `npm run build` 경고 0, 브라우저에서 묶음을 고른 채 · 다른 줄을 고른 채 두 경우 모두 반짝임을 색으로 잼.
 
 - v2.2.3 — 2026-12-07: Assign: the group row's flash on a line's first press is strong enough to see on a group already picked — a deeper tint and an accent ring for a moment — 이미 골라진 묶음 줄에서도 보이게 반짝임을 진하게 + 테
-
-## v2.2.2 — 2026-12-07
-
-- **범위**: 묶음 안 줄 첫 누르기가 화면이 멈춘 것처럼 보이던 것(사용자 2026-12-07 — 아래를 눌렀는데 위가 잡혀 클릭 오류로 보임). `main`에서 바로.
-- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0 · v2.2.1을 운영에 올리지 않았으면 이 번호로 바로 올린다.
-- **검증과 한계**: vitest · lint · tsc · `npm run build` 경고 0, assign 스모크(아래 줄).
-
-- v2.2.2 — 2026-12-07: Assign: the first press on a line inside a group now shows itself — the pressed line and the group row above flash once together, and the line keeps a dashed outline with "Click again to pick only this line" until the second press (replaces v2.2.0's chip blink, which showed only for inherited lines) — 줄 첫 누르기에 누른 줄 · 위 묶음 줄 함께 반짝임, 겨눈 줄 점선 테와 "한 번 더 누르면 이 줄만"
-
-## v2.2.1 — 2026-12-07
-
-- **범위**: v2.2.0의 "As-is 문단 미리보기" 고침 — 바닥 시트의 As-is 문단 탭이었다(사용자 답 2026-12-07). `main`에서 바로.
-- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0을 운영에 올리지 않았으면 이 번호로 바로 올린다.
-- **검증과 한계**: vitest · lint · tsc · `npm run build` 경고 0, assign 스모크(아래 줄).
-
-- v2.2.1 — 2026-12-07: Assign: `A` opens the bottom sheet's As-is paragraphs tab (like `M` for Match) and the tab has a Download Excel button for that document's paragraph Excel; the `A` key and the download button added to the right Preview's As-is pane in v2.2.0 are taken back (the request meant the sheet tab) — 바닥 시트 As-is 문단 탭에 A · 문단 Excel 받기, Preview 쪽은 되돌림 (사용자 답 2026-12-07)
-
-## v2.2.0 — 2026-12-07
-
-- **범위**: v2.1.3 뒤 배정 화면 사용성 묶음 하나(사용자 요청 2026-12-07, `main`에서 바로 작업 — 사용자 결정). 화면만 바뀐다.
-- **배포 메모**: Alembic 리비전 · API · env · 의존성 · 베이스 이미지 변경 없음. 글쇠가 바뀐다 — Deleted `D` → `Del`, Preview 보기 `O` → `Shift+O`(`O`는 Preview 탭 ↔ 앞 탭), 새 `Esc`(v2.2.0의 `A` · Preview 받기 단추는 v2.2.1에서 바닥 시트로 옮김).
-- **검증과 한계**: vitest 1256 · lint · tsc · `npm run build` 경고 0, assign 스모크 ALL PASS 404(AI 꺼짐 SKIP 둘). `FULL=1` 전체 스모크 · 감사 넷 · 설명서 그림은 돌리지 않았다(배정 화면만 바뀜).
-
-- v2.2.0 — 2026-12-07: Assign: a line inside a group is picked with a second press (the first keeps the group and blinks its chip when the line follows the group's target), a double-click opens the As-is Preview only on a picked line; pressing the picked group or section again folds its lines; a row with nothing below is not opened but lifts with a shadow; moving to another group lets go of the To-be tree pick unless the Preview shows only the To-be; Deleted is `Del` (was `D`); `O` opens Preview and goes back to the tab before, `Shift+O` changes the view, `A` shows only the As-is; `Esc` clears the find text wherever the focus is; the As-is Preview head has a download button for the original file — 배정 화면 사용성 묶음 (사용자 요청 2026-12-07)
-
-## v2.1.3 — 2026-12-07
-
-- **범위**: v2.0.69 뒤 — 사용자 메뉴 배치 하위 메뉴 되살림(v2.1.0), 제 글 없는 To-be 조항 마디의 Preview 자리(v2.1.1), 시트 미리보기 같은 값 흐리기(v2.1.2), 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열(v2.1.3). 배포 CI의 규모 시험 넷을 직렬 · CI 예산 2배로 돌리게 고침(시험만), 기반 스모크 "부여 없는 직원" 검사 고침(시험만). Change summary AI 제안(넘김 2026-12-07 3번)은 들어 있지 않다 — 설계 전에 멈춤. 줄마다의 기록은 아래 그대로다.
-- **배포 메모**:
-  - 운영이 아직 v1.5.0이면 이 번호로 바로 올린다 — **v2.0.68의 배포 메모(운영 DB 한 번 비우기 · 백업 확인 · `0011`이 `ai_jobs` rank_eval 행 지움 · env · 역할 다시 주기 · 씨앗 다시 넣기)가 그대로 적용된다.**
-  - v2.0.69 뒤 Alembic 리비전 없음(새 리비전 · 기존 행 바꿈 없음). 새 API는 읽기 하나(`GET /bundles/{id}/asis/paragraph-sheet`), 미리보기 행에 `indents`가 더해질 뿐. env · 의존성 · 베이스 이미지 변경 없음. `.gitlab-ci.yml` backend-test가 두 줄로(나머지 병렬 → slow 직렬 `PERF_BUDGET_SCALE=2`).
-- **검증과 한계**(dev `9c24c2dc`): pytest 1994(나머지 1986 병렬 · slow 8 직렬, 로컬 제품 예산) · ruff · vitest 1248 · lint · tsc · `npm run build` 경고 0, `FULL=1` 전체 스모크 ALL PASS 595(AI 꺼짐 SKIP 셋), 기반 스모크 ALL PASS, 배치 146 · 겹침 50 · 대비 ALL PASS. 설명서 그림은 바뀐 장면 둘(`assign-sheet` · `export`)만 다시 뽑음. SOP-00088 실문서의 To-be Preview 자리(6.2 · 6.7.4)는 이 맥에 문서가 없어 합성 시험으로만 — 개발 스택에서 확인 남음. 배포 CI의 slow 직렬 실행은 아직 러너에서 돌려 보지 못했다.
-
-- v2.1.3 — 2026-12-07: Assign: the bottom sheet has an As-is paragraphs tab — the cursor's As-is document line by line as in the paragraph Excel (Group · Section No. · Text · Lang, indented, noise lines left out), the picked group strong; read only, no shortcut. The paragraph Excel now hides Line ID, Number note and Remark (values and the Line ID lock stay, import is unchanged) — 바닥 시트에 As-is 문단 탭 · 문단 Excel의 정보 열 숨김 (사용자 요청 · 결정 2026-12-07)
-- v2.1.2 — 2026-12-07: Export and the Result preview sheet: a cell equal to the one right above (same group) now fades into it — lighter text and an almost hidden top line, so repeated As-is cells read like one merged cell; the file keeps every value — 시트 미리보기에서 윗칸과 같은 값은 병합된 듯 흐리게 (사용자 요청 2026-12-07)
-- v2.1.1 — 2026-12-07: Assign: in a To-be SOP whose clauses are whole sentences used as headings (no text of their own, nor in their parent), pressing such a clause or its parent in the To-be Tree takes the Preview to its own heading instead of the top of the document or a line further down — the heading is looked for between the sections around it — 제 글 없는 조항 마디도 Preview가 그 제목으로 (사용자 결정 2026-12-07)
-- v2.1.0 — 2026-12-07: The Layout submenu of the user menu (rail or bar, light or dark) shows beside the menu again — the menu that holds it no longer scrolls inside itself, which clipped the submenu away — 사용자 메뉴의 배치 하위 메뉴가 다시 보임

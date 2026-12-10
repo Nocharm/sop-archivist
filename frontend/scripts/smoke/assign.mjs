@@ -2850,6 +2850,55 @@ export async function run() {
     });
   });
 
+  // 게이트 고침(검토 G2 · G3 · G6) - As-is 그림 줄만 골라도 게이트가 열리고(보내는 출발인 내용 줄이 비어도), 창을 닫으면 덧붙일 사유가 칸에 돌아오며,
+  // 이름 칸에서 Enter가 Send다. 보낸 매핑에는 그 사유가 실린다
+  await runStep("assign: an As-is figure alone opens the gate, closing it gives the note back, Enter in the name box sends", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const figure = (await readSide(page, bundleId, "asis"))
+        .flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && item.object?.can_make === true) })))
+        .find((item) => item.line !== undefined);
+      check("an As-is figure can become an object", figure !== undefined);
+      const target = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((item) => !item.hidden && item.label !== "" && item.label_kind !== "table");
+      await clickAsis(page, figure.paragraph.id);
+      const line = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      if (!(await line.isVisible())) {
+        await page.locator('[data-testid="assign-asis-list"]').focus();
+        await page.keyboard.press("ArrowRight");
+      }
+      await line.click();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}"][data-armed]`).waitFor({ timeout: T });
+      await line.click();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
+      const note = `SYNTHETIC gate note ${Date.now()}`;
+      await openExtra(page);
+      const extra = page.locator('[data-testid="assign-extra-input"]');
+      await extra.fill(note);
+      await clickTobe(page, target.id);
+      const gate = page.locator('[data-testid="assign-gate"]');
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await gate.waitFor({ timeout: T });
+      check("picking only the figure line opens the gate (the content sources are empty)", (await gate.count()) === 1);
+      check("the note leaves the box while the gate asks", (await extra.inputValue()) === "");
+      await page.locator('[data-testid="assign-gate-cancel"]').click();
+      await gate.waitFor({ state: "detached", timeout: T });
+      check("closing the gate gives the note back", (await extra.inputValue()) === note, JSON.stringify(await extra.inputValue()));
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await gate.waitFor({ timeout: T });
+      const name = page.locator('[data-testid="assign-gate-name-asis"]');
+      await name.press("Enter");
+      await gate.waitFor({ state: "detached", timeout: T });
+      const made = await readUntil(
+        async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.label_kind === "figure"),
+        (item) => item !== undefined,
+      );
+      check("Enter in the name box sends - the figure is an object", made !== undefined);
+      const rows = await readUntil(async () => (await readMappings(page, bundleId)).rows, (list) => list.some((row) => row.source_kind === "paragraph" && row.source_id === made?.id));
+      const sent = rows.filter((row) => row.source_kind === "paragraph" && row.source_id === made.id);
+      check("the figure object is sent with the note", sent.length === 1 && sent[0].target_paragraph_id === target.id && sent[0].justification_extra === note, JSON.stringify(sent));
+    });
+  });
+
   // 위 문단에 붙이기가 문단을 지우면(매핑이 딸려 지워질 때) 먼저 묻는다 - 취소하면 그대로, 확인하면 지워지고 Ctrl+Z가 되살린다
   await runStep("assign: Attach to paragraph above that would delete a paragraph asks first, cancel keeps everything", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
