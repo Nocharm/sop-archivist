@@ -239,6 +239,7 @@ interface Table {
   is_frame: boolean;         // WI 틀 표 — 읽기 항목 · 짚기를 두지 않는다
   xml_path: string;          // 원본 보기의 그 표 자리
   head_line_id: number | null;   // 표의 손잡이 줄 — 문서 차례로 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뜀), 없으면 null. 화면의 Read table as… · 표 짚기가 이 줄에 선다
+  grid: boolean;             // 칸 격자로 그릴 수 있나(paragraph_store.is_grid_table — 바깥 표 · 안쪽 표 없음 · 띠 · 틀 표 아님 · 병합 칸 없음). 아니면 Tree 표 상자 안에 줄 목록
 }
 
 interface Paragraph {
@@ -278,6 +279,7 @@ interface Line {
   col_index: number | null;
   icon_tokens: IconToken[];  // 이름을 실은 토큰(§3.1, {at, md5, name|null}) — 이름은 서버가 읽을 때마다 고른다(묶음 > 사전, 출력 언어). 아이콘 판에서 이름을 붙이면 다음 읽기에 실린다
   edited: boolean;           // 나누거나 붙인 줄
+  cells: { col: number; text: string }[] | null;   // 행 줄(Rows로 읽은 표의 한 행)만 칸마다 글(열 차례, 두 언어 표는 빈 열이 있다) — 화면은 " | "를 자르지 않는다. 아니면 null
   can_start: boolean;        // 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 서버 판정 하나(paragraph_edit), 화면은 셈하지 않는다
   can_attach_up: boolean;
   can_send_down: boolean;

@@ -325,6 +325,11 @@ async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[Do
 # --- 읽기 API (GET /bundles/{id}/paragraphs · 줄의 문장 자리) ---
 
 
+class RowCellOut(BaseModel):
+    col: int  # 격자 열(원문 칸의 col_index) — 두 언어 표의 행 줄은 제 언어 칸과 언어 없는 칸만 품어 열이 빌 수 있다
+    text: str
+
+
 class LineOut(BaseModel):
     id: int
     paragraph_id: int
@@ -345,6 +350,7 @@ class LineOut(BaseModel):
     col_index: int | None
     icon_tokens: list[dict[str, Any]]  # {at, md5, name|null} — 이름은 서버가 고른다(묶음 > 사전, 출력 언어 — icon_dictionary.load_icon_names)
     edited: bool  # 나누거나 붙인 줄
+    cells: list[RowCellOut] | None = None  # 행 줄(Rows로 읽은 표의 한 행)만 — 칸마다 글. 화면은 " | "를 자르지 않고 이 값으로 격자에 그린다
     # 줄 메뉴(그 줄 하나로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
     can_start: bool = False
     can_attach_up: bool = False
@@ -389,6 +395,7 @@ class TableOut(BaseModel):
     is_frame: bool  # WI 틀 표 — 표 읽기 메뉴가 없다
     xml_path: str  # 원본의 그 표 자리(마지막 추출의 doc_tables) — 모르면 ""
     head_line_id: int | None = None  # 표의 손잡이 줄(find_table_head_lines) — Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 None
+    grid: bool = False  # 칸 격자로 그릴 수 있나(is_grid_table) — 아니면 화면은 상자 안에 줄 목록으로 그린다
 
 
 class SideDocumentOut(BaseModel):
@@ -414,14 +421,27 @@ def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
     )
 
 
-async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, list[TableOut]]:
-    """문서마다 표 읽기 값과 원본 자리 — 자리는 문서의 마지막 추출의 doc_tables(같은 table_index)."""
-    if not document_ids:
-        return {}
-    latest = (
+def _select_latest_extractions(document_ids: Sequence[int]) -> Any:  # noqa: ANN401 -- SQLAlchemy subquery
+    return (
         select(Extraction.document_id, func.max(Extraction.id).label("extraction_id"))
         .where(Extraction.document_id.in_(document_ids)).group_by(Extraction.document_id).subquery()
     )
+
+
+async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, list[TableOut]]:
+    """문서마다 표 읽기 값 · 원본 자리 · 격자 판정 — 자리 · 병합 칸은 문서의 마지막 추출의 doc_tables · blocks(같은 table_index)."""
+    if not document_ids:
+        return {}
+    latest = _select_latest_extractions(document_ids)
+    merged: set[tuple[int, int]] = {
+        (row.document_id, row.table_index)
+        for row in await session.execute(
+            select(latest.c.document_id, DocTable.table_index).distinct()
+            .join(latest, DocTable.extraction_id == latest.c.extraction_id)
+            .join(Block, Block.table_id == DocTable.id)
+            .where((Block.grid_span > 1) | (Block.row_span > 1))
+        )
+    }
     paths: dict[tuple[int, int], str] = {
         (row.document_id, row.table_index): row.xml_path
         for row in await session.execute(
@@ -437,7 +457,68 @@ async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -
             index=row.table_index, parent_index=row.parent_index, n_rows=row.n_rows, n_cols=row.n_cols, read_as=row.read_as,
             read_as_auto=row.read_as_auto, is_frame=row.is_frame, xml_path=paths.get((row.document_id, row.table_index), ""),
         ))
+    for document_id, own in tables.items():
+        for at, table in enumerate(own):
+            own[at] = table.model_copy(
+                update={"grid": is_grid_table(table, own, merged=(document_id, table.index) in merged)}
+            )
     return tables
+
+
+def is_grid_table(table: TableOut, tables: Sequence[TableOut], *, merged: bool) -> bool:
+    """표를 칸 격자로 그릴 수 있나 — 바깥 표 · 안쪽 표 없음 · 띠 표(heading 읽기) 아님 · WI 틀 표 아님 · 병합 칸 없음.
+    아니면 화면은 상자 안에 줄 목록으로 그린다(설계 2026-12-10 표 · 그림 오브젝트 T-range). 화면은 이 값만 읽는다(G15)."""
+    return (
+        table.parent_index is None and not table.is_frame and table.read_as != "heading" and not merged
+        and not any(other.parent_index == table.index for other in tables)
+    )
+
+
+def is_row_line(line: LineView) -> bool:
+    """Rows로 읽은 표의 행 줄 — 칸 줄을 한 행으로 이은 줄(asis_lines._join_row: kind cell, 행은 있고 열은 없다)."""
+    return line.kind == "cell" and line.table_index is not None and line.row_index is not None and line.col_index is None
+
+
+def build_row_cells(spans: Sequence[Sequence[int]], blocks: dict[int, tuple[int | None, str]]) -> list[RowCellOut]:
+    """행 줄의 범위 → 칸마다 글. 범위는 칸 차례로 이어져 있어 같은 열의 범위를 띄어쓰기 하나로 잇는다(줄 글 짓기 segment.build_unit_text와
+    같은 이음). 모르는 블록(추출이 바뀐 낡은 범위)은 건너뛴다."""
+    cells: list[RowCellOut] = []
+    for seq, start, end in to_spans(spans):
+        found = blocks.get(seq)
+        if found is None or found[0] is None:
+            continue
+        col, text = found[0], found[1][start:end]
+        if cells and cells[-1].col == col:
+            cells[-1] = RowCellOut(col=col, text=f"{cells[-1].text} {text}")
+        else:
+            cells.append(RowCellOut(col=col, text=text))
+    return cells
+
+
+async def load_row_cells(session: AsyncSession, views: Sequence[DocumentParagraphs]) -> dict[int, list[RowCellOut]]:
+    """행 줄마다 칸 글(줄 id → 칸 목록) — 범위가 가리키는 마지막 추출의 칸 블록 글을 열로 나눈다. 행 줄이 없으면 묻지 않는다."""
+    row_ids = {line.id: view.document_id for view in views for line in view.lines if is_row_line(line)}
+    if not row_ids:
+        return {}
+    spans_of = {
+        row.id: row.spans or [] for row in await session.execute(select(DocLine.id, DocLine.spans).where(DocLine.id.in_(row_ids)))
+    }
+    latest = _select_latest_extractions(sorted(set(row_ids.values())))
+    seqs = {span[0] for spans in spans_of.values() for span in spans}
+    blocks: dict[tuple[int, int], tuple[int | None, str]] = {
+        (row.document_id, row.seq): (row.col_index, row.text)
+        for row in await session.execute(
+            select(latest.c.document_id, Block.seq, Block.col_index, Block.text)
+            .join(latest, Block.extraction_id == latest.c.extraction_id).where(Block.seq.in_(seqs))
+        )
+    }
+    return {
+        line_id: build_row_cells(
+            spans_of.get(line_id, []),
+            {seq: value for (document_id, seq), value in blocks.items() if document_id == row_ids[line_id]},
+        )
+        for line_id in row_ids
+    }
 
 
 def find_table_head_lines(lines: Sequence[LineView]) -> dict[int, int]:
@@ -465,6 +546,7 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
         )
     } if views else {}
     tables_of = await load_side_tables(session, [view.document_id for view in views])
+    cells_of = await load_row_cells(session, views)
     # 아이콘 이름은 읽을 때마다 붙인다 — 아이콘 판에서 이름을 바꾸면 다음 읽기가 새 이름을 싣는다(저장된 줄은 날 토큰 그대로)
     has_tokens = any(line.icon_tokens for view in views for line in view.lines)
     names = await load_icon_names(session, bundle.id, bundle.output_lang) if has_tokens else {}
@@ -474,7 +556,12 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
             SideDocumentOut(
                 id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
                 title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
-                lines=[LineOut(**{**asdict(line), "icon_tokens": name_tokens(line.icon_tokens, names)}) for line in view.lines],
+                lines=[
+                    LineOut(**{
+                        **asdict(line), "icon_tokens": name_tokens(line.icon_tokens, names), "cells": cells_of.get(line.id),
+                    })
+                    for line in view.lines
+                ],
                 tables=_attach_table_heads(tables_of.get(view.document_id, []), view.lines),
             )
             for view in views

@@ -9,6 +9,9 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from tests.access_helpers import add_grant
+from tests.docx_factory import build_docx, make_grid_table, make_row, p
+from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, h
+from tests.paragraph_edit_helpers import Desk
 from tests.paragraph_edit_cases import CASES as EDIT_CASES
 from tests.golden.asis_cases import CASES
 from scripts.synthetic_asis import build_interleaved_sop, build_order_jump_sop
@@ -117,7 +120,7 @@ def test_each_document_carries_its_tables_with_the_read_and_the_original_place(c
     used = {line["table_index"] for line in document["lines"] if line["table_index"] is not None}
     assert used <= {table["index"] for table in tables}
     assert all(table["xml_path"] and table["read_as"] in ("paragraphs", "rows", "heading") for table in tables)
-    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path", "head_line_id"}
+    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path", "head_line_id", "grid"}
     # 손잡이 줄은 서버가 정한다 — 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뛴다)
     for table in tables:
         own = [line for line in document["lines"] if line["table_index"] == table["index"]]
@@ -174,3 +177,47 @@ def test_sentence_cuts_are_the_starts_of_the_second_sentence_on(client: TestClie
     # 다른 묶음의 줄은 없는 줄과 같다 — 있는지 없는지 새지 않게
     assert (other_bundle.status_code, other_bundle.json()["detail"]["code"]) == (404, "line_not_found")
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "line_not_found")
+
+
+# --- 표 칸 격자 재료(표 · 그림 오브젝트 스텝 0) — 화면은 행 줄을 " | "로 자르지 않고 격자를 스스로 판정하지 않는다 ---
+
+
+def _desk_with(client: TestClient, body: str) -> Desk:
+    desk = Desk(client)
+    desk.upload(build_docx(body, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
+    return desk
+
+
+def test_row_line_carries_cells(client: TestClient) -> None:
+    desk = Desk(client)
+    desk.upload(EDIT_CASES["E_SPEC"]())
+    desk.edit("read_table", [], table_index=0, read_as="rows")
+
+    lines = desk.read()["lines"]
+
+    row = next(line for line in lines if line["text"] == "Item | Specification")
+    assert row["cells"] == [{"col": 0, "text": "Item"}, {"col": 1, "text": "Specification"}]
+    assert next(line for line in lines if line["text"].startswith("Weight"))["cells"] == [
+        {"col": 0, "text": "Weight"}, {"col": 1, "text": "7.2 kg"},
+    ]
+    assert all(line["cells"] is None for line in lines if line["table_index"] is None)
+
+    desk.edit("read_table", [], table_index=0, read_as="paragraphs")
+
+    cells = [line for line in desk.read()["lines"] if line["kind"] == "cell"]
+    assert cells and all(line["cells"] is None for line in cells)  # 칸 줄은 제 칸(row_index · col_index)에 선다
+
+
+def test_grid_table_flags(client: TestClient) -> None:
+    simple = Desk(client)
+    simple.upload(EDIT_CASES["E_SPEC"]())
+    nested = Desk(client)
+    nested.upload(EDIT_CASES["E_STEP_TABLE"]())
+    merged = _desk_with(client, h("1. Scope") + p("Synthetic scope.") + make_grid_table(
+        3, make_row(["Wide head", "Side"], spans=[2, 1]) + make_row(["A", "B", "C"]),
+    ))
+
+    assert [table["grid"] for table in simple.read()["tables"]] == [True]
+    # 안쪽 표가 든 바깥 표 · 안쪽 표 모두 줄 목록으로(격자에 안 맞는다)
+    assert [table["grid"] for table in nested.read()["tables"]] == [False, False]
+    assert [table["grid"] for table in merged.read()["tables"]] == [False]  # 병합 칸
