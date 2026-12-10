@@ -1,7 +1,12 @@
 # Progress
 
-프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
+프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+
+## 2026-12-10 — 스텝 6 검토 반영(문서)
+
+- Documents 두 칸 머리의 풀이가 한 말(`documents.side.hint` — 같은 규칙으로 줄 · 문단을 읽는다, 옛 "섹션 나무로 읽는다"는 v3에 없다). 스모크 documents가 To-be 문서마다 보이는 문단 수(시드 값 18 · 17 · 18)와 다시 읽기 확인 창의 수를 글 그대로(앵커 정규식) 본다 — `includes("1")`는 "10"도 통과했다. api-contract · backend.md · frontend.md · `DocumentImpact` 주석의 옛 말(`suspicious_section_number` · Batch 0 · 섹션 나무 · `readTobeOriginalPlaces` · 조작 기록은 다시 읽기만 지움)을 지금 동작으로.
+- PROGRESS가 상한(40,000바이트)에 닿아 12-09 항목(v2.3.6 ~ v2.3.13)을 `docs/history/PROGRESS-archive.md` 맨 위로 옮겼다.
 
 ## 2026-12-10 — 화면 글의 "group"을 문단 말로 · 문서 인덱스
 
@@ -129,48 +134,3 @@
 - 목적: 고친 읽기 규칙(B1 · B2 · T2)을 이미 올린 To-be에 맞춘다 — 원본을 다시 올리지 않고 저장된 추출로 나무를 다시 짓는다. 넘김 MD B §4 그대로(같은 경로 마디 id · 매핑 지킴, 사라지는 마디의 매핑은 첫 줄이 간 섹션으로 · 같은 대상이면 합침 · 옮길 곳 없으면 지움, 구조 고침 지움, 바뀐 것 없으면 쓰지 않음, 창에 전후 그림). 빈 곳은 설계 메모 `docs/superpowers/specs/2026-12-10-tobe-reread-design.md`: 추출기 11 전 추출은 409 `reread_old_extraction`, 옛 줄 ↔ 새 줄은 `(block_seq, lang)` + 그 안 차례, 숨긴 마디도 되살림, B5 칸은 뺌(D2 미룸), 새 줄을 먼저 넣고 옛 줄을 지워 줄 id 최댓값(추천 색인 해시 재료)이 sqlite에서도 커진다.
 - 계획은 순수 `tobe_reread_rules.plan_reread` 하나(미리 보기와 쓰기가 같은 값), Target removed는 기록 `document.tobe_reread`의 `removed_sources`도 읽는다. 부분 제목 비우기를 `tobe_tree.pick_node_title` 하나로 모아 미리 보기 행도 같은 규칙. `unchanged.py`의 줄 마디 제목 건너뛰기를 걷었다(T2 메모) — v2.3.13 전에 올린 WI는 다시 읽어야 판정이 맞는다(CHANGELOG에 굵게). 화면(창 · 모델 · 설명서)은 하위 에이전트(opus). 브랜치 끝 검토(opus)로 고침: 지워지는 합치기 고침이 옮긴 매핑은 되살아나는 섹션으로, 줄 언어가 바뀐 블록 · 제 줄 없는 마디의 옮길 곳 폴백, 기록 nodes_before, 쓰기는 미리 보기의 revision으로(설계 메모 끝 절, 경로만 보는 한계도 거기).
 - 확인: 저장된 추출 = 원본 읽기 나무(합성 SOP · WI · 최악 40문서), 새 시험 14 · pytest 전체 · ruff, vitest · lint · tsc · build 경고 0, Documents 스모크(새 단계 — 막 올린 WI는 바뀐 것 없음 → 제목 고침 하나 뒤 미리 보기 · 쓰기 · 마디 id 그대로) 초록. 실사례 숫자는 못 쟀다 — :4444에서 SOP-00052를 다시 읽어 창이 섹션 84 → 107 · 지워지는 매핑 0인지, WI는 Document Information 줄이 영어로 바뀌는지 사용자가 본다.
-
-## 2026-12-09 — To-be 제목은 한 번만(v2.3.13, 1차 T2)
-
-- 원칙 1. 저장은 그대로 두고 읽을 때 한 곳에서 거른다(되돌릴 수 있고 이미 올린 문서에도 바로 맞는다): 마디 제목을 낸 줄 = 마디의 그 언어 첫 줄이 heading이고 앞 번호 뗀 글이 그 언어 제목과 같은 줄(`tobe_tree.is_title_line` — 새 섹션 시작이 제목을 짓는 `read_line_title`과 같은 함수). `tobe.load_title_line_ids`를 `/lines` · 섹션 행 줄 수와 첫 줄 · 찾기 줄 · 바뀌지 않음 비교가 같이 쓴다.
-- 부분: 라벨과 같은 제목은 `/tobe`가 ""로(화면에 "Document Information Document Information"이던 것 — 브라우저로 확인). WI 줄 마디(A · B): 지금 화면에 행으로 그려지지 않아 보이는 중복은 없었고, 새 업로드부터 행 글을 제목에 넣지 않는다(G1의 묶음 행은 첫 줄 글로 — MD G). `unchanged.py`의 줄 마디 제목 건너뛰기는 옛 업로드 때문에 남겼다(계획은 걷기였으나 걷으면 운영의 옛 문서 판정이 바뀐다 — B4 다시 읽기 뒤 걷는다).
-- 가정: 제목 줄은 `/lines`에서 아예 뺀다(그 줄 ⋯ 메뉴도 없다 — 되돌리기는 문서 머리). IMG_1991 몫(번호 없는 다른 언어 제목)은 문서를 받은 뒤. 확인: pytest 전체 · ruff, 스모크 To-be 6단계(찾기 · Preview To-be · 새 섹션 시작 · 추천 카드 · Batch · 호버 hv2) 초록.
-
-## 2026-12-09 — WI 한 벌짜리 부분의 줄 언어(v2.3.12, 1차 B2)
-
-- 실사례 WI 37개의 문서 정보 19줄이 글은 영어인데 ko였다 — 한글 반쪽이 앞이라 맨 앞 문서 정보가 뒤 Chapter 표(한글)의 범위를 따랐다. 문서 정보 · 관계 문서만 그 부분 줄의 다수결 언어 하나로(`_pick_text_lang`, Q02-4 (a)). 줄마다가 아니다 — 영어 18 + 한국어 1을 줄마다 정하면 한국어 묶음에 한 줄만 남는다. 같거나 글이 없거나 문서에 두 번이면 지금처럼 범위 언어.
-- 새 합성 시험 셋(영어 · 한국어 다수 · 영어 넷 + 한국어 둘), 흐름도 · 부록 시험 그대로, 전체 pytest 초록. 화면 코드 그대로라 스모크 없음. 새로 올린 문서부터. 실사례 WI의 `docinfo={'en': 19}`는 못 쟀다 — 회사 PC나 :4444에서 한국어 묶음에 WI를 올려 숨은 줄 보기에 Document Information이 흐려지지 않는지(영어로 대신 보이는지) 본다.
-
-## 2026-12-09 — SOP 깊은 자동 번호 문단 = 조항(v2.3.11, 1차 B1)
-
-- 원인(MD B §1.3): 깊은 번호 문단의 스타일에 언어 꼬리가 없으면(SOP-00052 `SBL_Text 3`) 제목다움(60자)만 남아 같은 문장이 영어로는 줄 · 한국어로는 섹션이 됐다. `_read_clause_number`가 열린 길을 `styled` · `auto` · `shape`로 돌려주고, Word 자동 번호 두 마디 이상은 제목다움을 보지 않고 조항(①), 세트 언어 표에 본문 문단이 연 조항(`auto` · `shape`)의 제목도 넣는다(②). 경고 `suspicious_section_number`는 `shape`만.
-- 새 합성 시험(꼬리 없는 `SYN_Text 3`, 한글 세트의 줄은 영어 표 칸뿐)이 ①만으로는 `1.1#2`로 실패하고 ①+②에서 통과하는 것을 봤다. 기존 To-be 시험 69개 · 전체 pytest 초록. 화면 코드는 그대로라 스모크는 돌리지 않음.
-- 새로 올린 문서부터 맞는다(기존 행을 고치는 리비전 없음 — 이미 올린 문서는 B4 다시 읽기 뒤). 실사례 숫자(SOP-00052 84 → 107 마디, 한글 제목만 32 → 0)는 맥에 문서가 없어 못 쟀다 — 회사 PC나 :4444에서 SOP-00052를 영어 묶음에 올려 6.1.3.2 · 6.1.2.3.1이 영어 제목인지 본다.
-
-## 2026-12-09 — 머리 글 줄의 표 머리 줄(v2.3.10, T1 회귀)
-
-- T1(v2.3.7)이 머리 글 줄을 펼친 줄에서 뺄 때 그 줄이 연 표 머리 줄까지 빠져, 표 칸 하나뿐인 묶음(시드 3.1)은 펼쳐도 줄이 없고 표 짚기 스모크가 실패했다. `listLineRows` · `hasGroupLinesBelow`가 표 머리 줄은 머리 글 줄을 포함한 보이는 줄로 세게 고침. 확인: vitest · lint · tsc, 스모크 6단계(표 · 그림 짚기, 줄 나누기 · 보내기, 줄 열기 · 찾기) 초록.
-
-## 2026-12-09 — Preview 숨은 줄 번호(v2.3.9, 1차 N1)
-
-- 사진 유추 재현(IMG_1992 · 1993): 영문 문단만 Word 자동 번호(1.1.1.1.)이고 뒤 한글 문단은 번호 없는 번역인 합성 docx. 한글 묶음에서 눈 단추를 끄면 Preview 번호표(`readLineNumbers`)가 받은 줄에만 번호를 걸어 영문 번호 문단 넷이 번호 없이 그려졌다. 서버가 숨은 줄을 싣지 않을 때 문서마다 `hidden_numbers`(번호 있는 숨은 줄의 id · 자리 · 번호, `asis._list_hidden_numbers`)를 얇게 싣고, 화면은 자리 · 번호표 맨 뒤에 더한다(같은 문단을 나눈 보이는 줄이 먼저 잡는다). 줄 만들기 · 골든은 그대로.
-- Tree 쪽 확인: 한글 문단에 번호가 없는 것은 원본 그대로이고 1.1.1.1은 묶음 깊이 3 규칙대로 1.1.1 묶음 안 — 줄 만들기 안의 원인이 아니라 묻지 않음(README §7 N1). 두 묶음 언어 모두 시험(영어 묶음은 `hidden_numbers` 빔).
-- 확인: pytest(asis) · ruff · vitest · lint · tsc, 브라우저로 한글 묶음 1.1.1 Preview(번호 넷 모두 걸림), Preview 스모크(표 · 그림 짚기 단계는 T1 회귀로 실패 — 바로 다음 커밋에서 고침). LG에서 남은 문서 줄(frontend/CLAUDE.md · frontend.md의 EN/KO 꼬리표)도 고침. pytest 전체에서 `test_recommend_scale.py::test_rank_at_the_text_caps`(시간 상한)가 개발 서버를 띄운 채 병렬로 돌 때 한 번 넘쳤고 혼자 돌리면 통과.
-
-## 2026-12-09 — 언어는 숨김/보임만(v2.3.8, 1차 LG)
-
-- 원칙 4: 두 Tree 숨은 줄의 KO/EN/– 꼬리표를 걷고(잡음 꼬리표는 남김), As-is 메뉴 Language → KO/EN/Neutral을 **Hide line** · **Show line**으로 — 속은 그대로 op `lang`(숨기기 = 출력 언어의 반대 언어, 보이기 = 출력 언어, neutral은 보내지 않음). 숨기기는 묶음에 보이는 출력 언어 줄이 남을 때만(`asis-edit-model.canHideLines`) — 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다(계획 §0.1, 묶음째 빼기는 N/A). 대신 보인 줄(출력 언어 줄 없는 묶음)도 숨길 수 없게 둠.
-- 화면이 안 읽던 `lang_fallback`(As-is 줄 · To-be `/lines`)과 시험만 쓰던 `segment.suggest_interleaved_pairs` · `count_pair_directions`(+ `MAX_PAIR_SIDE` · 짝 가드 상수), CSS `.lang-token` · `.strip-lang` · `.shape-langs`를 걷음. 내부 판정(`pick_visible_lines`의 대신 보임)은 그대로 — Excel · 같은 글 · 예시가 쓴다.
-- 스모크 `one Hidden lines button …`의 "To-be 숨은 줄에 EN/KO 꼬리표" 확인을 "두 Tree 숨은 줄에 언어 꼬리표 없음"으로 뒤집음(계획 LG — 사용자 결정 12-09 원칙 4). 확인: pytest 전체 · ruff · vitest 전체 · lint · tsc, As-is 스모크 6단계, 대비 감사 전부 PASS, 브라우저로 7.1 숨은 줄 보기(꼬리표 없음 · Hide line · 숨은 줄 Show line).
-
-## 2026-12-09 — As-is 묶음 제목 줄은 한 번만(v2.3.7, 1차 T1)
-
-- 묶음 행 제목(서버 `build_heading_text`)과 펼친 첫 줄이 같은 글을 두 번 보였다(원칙 1). 서버 `asis.find_heading_line`이 제목과 그 줄 id를 한 번에 내고(`/asis` `heading_line_id`, 제목이 200자에서 잘린 긴 줄은 null — 줄 목록에 남아 다 읽힘), 화면은 `listLineRows` · `hasGroupLinesBelow` · 찾기 펼침 · Match 글이 같은 id를 본다(글 비교 땜질 둘을 걷음 — 번호 붙은 문장 줄은 글 비교로 못 걸렀다). 꼴 가(질문 4): 펼친 동안 묶음 행 제목은 2L/1L로 줄이지 않고, 그 줄의 **Split here…**는 묶음 ⋯로. DB의 `heading_line_id`(첫 줄, 숨은 언어일 수 있음)는 쓰지 않았다.
-- 스모크 두 단계(`a line of its own splits …` · `a line sent elsewhere …`)는 7.2.1의 줄이 하나가 되어, 같은 묶음 안 옮겨 가기 확인만 줄이 둘인 7.1에서 보고 머리 줄 없음 · 묶음 메뉴 Split 확인을 더했다(기대값은 그대로). A1 커밋이 설명서에 굵게 쓴 `+ n more · show all`이 `manual-content.test.ts`를 깨뜨린 것을 코드 꼴로 고침.
-- 확인: pytest(asis · exact_match · export) · ruff · vitest 전체 · lint · tsc, As-is 스모크 10단계, 브라우저로 7.1 펼침(Preparation이 한 번만).
-
-## 2026-12-09 — To-be 줄바꿈 보이기 · 긴 칸 접기(v2.3.6, 1차 A1 · A2 뺌)
-
-- To-be 줄은 칸 글 전체라 칸 안 `\n`이 화면에서 빈칸으로 붙었다(실사례 줄 14%). 화면만 고침(Q01-1): `.asg-tline-text` · Compare 칸 `pre-line`, 조각 아홉 이상은 여섯 + `+ n more`(`lib/tobe-line-fold.ts`, 찾기 걸린 줄은 접지 않음, 표 줄에서 펴기가 Preview를 옮기지 않게 `TreeLinesMore`가 이벤트를 넘김). 서버 `_cut_head`는 첫 조각만(값만 바뀜, API 모양 그대로).
-- 확인: pytest 전체 · vitest · lint · tsc · build, 스모크 72 · 배치 감사 A1~A3 · 겹침 감사(1080 · 1920). 시드에 줄바꿈 칸이 없어 펼친 글 응답을 열 조각 칸으로 바꿔 끼워 브라우저로 봄(꺾임 · 접힘 · 펴짐). 실사례(WI-00454 2.1 · SOP-00052 5)는 맥에서 못 봄 — :4444에서 사용자 확인.
-- A2(두 Tree 경계 끌기)는 사용자 결정(12-09)으로 뺌 — 지금처럼 반반.

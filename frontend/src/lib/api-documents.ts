@@ -116,7 +116,7 @@ export function answerSideQuestion(documentId: number, body: { revision: number;
   return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 다시 읽기 · 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록(다시 읽기만 지운다) */
+/** 다시 읽기 · 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록(셋 모두 지운다) */
 export interface DocumentImpact {
   mappings: number;
   edits: number;

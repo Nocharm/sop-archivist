@@ -235,7 +235,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
             <section key={side} className="doc-col grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
               <header className="flex min-w-0 items-baseline gap-2">
                 <h2 className="text-[15px] font-semibold text-ink">{t(`documents.side.${side}`)}</h2>
-                <span className="min-w-0 truncate text-xs text-ink-3">{t(`documents.side.${side}Hint`)}</span>
+                <span className="min-w-0 truncate text-xs text-ink-3">{t("documents.side.hint")}</span>
                 <span className="flex-1" />
                 <span className="text-xs tabular-nums text-ink-3" data-testid={`documents-count-${side}`}>
                   {t("documents.count", { n: sideDocs.length })}

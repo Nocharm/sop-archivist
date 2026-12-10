@@ -144,10 +144,11 @@ export async function run() {
     // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8), To-be는 템플릿 꼴의 합성 WI와 SOP 둘(scripts/synthetic_tobe.py)
     // 공장 · 기기 값(N07)을 보이는 합성 As-is 하나와 둘째 WI(Plant B)를 시드가 이 묶음에만 더해, 하나씩 늘었다(영어 묶음은 그대로)
     check("six As-is and three To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("6") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("3"));
-    // 옛 To-be 섹션 나무(GET /tobe)는 v3에서 없어졌다 - 두 쪽이 같은 문단 읽기(GET /paragraphs?side=)로 문서마다 문단을 갖는다
+    // 옛 To-be 섹션 나무(GET /tobe)는 v3에서 없어졌다 - 두 쪽이 같은 문단 읽기(GET /paragraphs?side=)로 문서마다 문단을 갖는다.
+    // 보이는 문단 수는 시드(scripts/synthetic_tobe.py)를 파서가 읽은 값 그대로 - 파서 규칙이 바뀌어 수가 달라지면 그 까닭을 보고 고친다
     const tobe = (await (await callApi(page, "GET", `/bundles/${koBundleId}/paragraphs?side=tobe`)).json()).documents;
-    const shape = JSON.stringify(tobe.map((doc) => [doc.doc_no, doc.paragraphs.filter((paragraph) => !paragraph.hidden).length > 0]));
-    check("each To-be document has its paragraphs", shape === JSON.stringify([["WI-QA-0201", true], ["SOP-QA-0101", true], ["WI-QA-0202", true]]), shape);
+    const shape = JSON.stringify(tobe.map((doc) => [doc.doc_no, doc.paragraphs.filter((paragraph) => !paragraph.hidden).length]));
+    check("each To-be document has its seeded number of visible paragraphs", shape === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 17], ["WI-QA-0202", 18]]), shape);
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
     // 행 단추는 두 쪽이 같다(lib/document-model listRowActions) - 읽은 문서 줄마다 Paragraph Excel · Re-read · Original
@@ -392,7 +393,7 @@ export async function run() {
       await page.reload();
       await page.locator(`[data-testid="documents-row-${asisDoc.id}-reread"]`).click();
       await wait(page, "documents-reread-confirm");
-      check("the As-is confirm counts one mapping and no edit", (await getText(page, "documents-reread-mappings")).includes("1") && (await getText(page, "documents-reread-edits")).includes("0"), await getText(page, "documents-reread-confirm"));
+      check("the As-is confirm counts one mapping and no edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 0$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
       await page.locator('[data-testid="documents-reread-confirm-cancel"]').click();
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
       check("Cancel keeps the mapping", (await (await callApi(page, "GET", `/documents/${asisDoc.id}/impact`)).json()).mappings === 1);
@@ -400,7 +401,7 @@ export async function run() {
       // To-be 행: 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
       await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
       await wait(page, "documents-reread-confirm");
-      check("the To-be confirm counts one mapping and one paragraph edit", (await getText(page, "documents-reread-mappings")).includes("1") && (await getText(page, "documents-reread-edits")).includes("1"), await getText(page, "documents-reread-confirm"));
+      check("the To-be confirm counts one mapping and one paragraph edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 1$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
       await takeShot("documents-reread.png");
       const applied = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}/reread`) && response.request().method() === "POST");
       await page.locator('[data-testid="documents-reread-confirm-confirm"]').click();
