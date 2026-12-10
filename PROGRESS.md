@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 줄 단위 매핑 설계 · 계획(문서만, 모음 `feat/line-target`)
+
+- 결정판 `8e318908` · 경우별 시안 `8759fd93`(두 차례)의 사용자 답을 설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md` §3에 옮겼다. 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`(스텝 1 모델 · 2 화면 · 3 Excel · 4 이름 · 5 오브젝트 줄).
+- 고른 길: `mappings.target_line_id`(0019, 더하기만) — 줄의 문단은 읽을 때 찾아 문단 조작 뒤에도 행이 줄을 따라간다. 숨기면 매핑도 지우고(확인 창 없이 알림 + Undo), Step No. 줄 번호는 번호 있는 줄의 표지만.
+
 ## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
 
 - 목적: 표 · 그림(과 붙은 캡션)을 원래 문단 바로 뒤의 따로 선 문단(오브젝트, 이름 `Table 1`)으로 떼어 따로 매핑하고 Excel에 `Table 1 (6.1.1)`로 낸다. 0018(더하기만): `doc_paragraphs.name`, label 꼴 table · figure, 조작 make_object · release_object · rename.
