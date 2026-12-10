@@ -21,7 +21,7 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
-import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
@@ -602,7 +602,12 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
           hasChildren ? (
             tone !== undefined ? null : <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfold" : "assign.para.fold")} testId={`assign-para-${paragraph.id}-fold`} onToggle={() => props.onFold(paragraph.id)} />
           ) : (
-            <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.para.hideLines" : "assign.para.showLines")} testId={`assign-para-${paragraph.id}-toggle`} onToggle={() => props.onToggle(paragraph.id)} />
+            hasLinesBelow(info, showHidden) ? (
+              <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.para.hideLines" : "assign.para.showLines")} testId={`assign-para-${paragraph.id}-toggle`} onToggle={() => props.onToggle(paragraph.id)} />
+            ) : (
+              // 펼칠 줄이 없는 문단 - 점만(단추가 아니다, 눌러도 펼치지 않는다)
+              <TreeDot />
+            )
           )
         }
         number={marks === null ? label : <TreeMarks pieces={marks[0]} />}

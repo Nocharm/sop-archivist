@@ -100,6 +100,14 @@ export function hasLinesBelow(info: Pick<ParagraphInfo, "lines" | "paragraph">, 
   return listBodyLines(info, showHidden).length > 0;
 }
 
+/** 숨은 줄 보기 동안 펼쳐 둘 문단 - 고른 문단(paragraphId)에 숨은 줄이 있으면 열린 문단에 더한다(사용자 요청 2026-12-10). 더할 것이 없으면 받은 집합 그대로 */
+export function addHiddenLinesOpen(open: ReadonlySet<number>, paragraphId: number | null, index: ParagraphIndex): ReadonlySet<number> {
+  if (paragraphId === null || open.has(paragraphId)) return open;
+  const info = index.get(paragraphId);
+  if (info === undefined || !info.lines.some((line) => line.hidden) || !hasLinesBelow(info, true)) return open;
+  return new Set([...open, paragraphId]);
+}
+
 /** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
 export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph">): number[] {
   return listBodyLines(info, false).filter(isContentLine).map((line) => line.id);

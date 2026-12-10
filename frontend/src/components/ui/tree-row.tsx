@@ -51,7 +51,7 @@ function Chevron() {
 }
 
 interface TreeToggleProps {
-  /** fold = 아래 마디 접기(늘 쉐브론), lines = 그 줄의 글 펼치기(닫히면 점, 펼친 동안만 열린 쉐브론) */
+  /** fold = 아래 마디 접기, lines = 그 줄의 글 펼치기 - 둘 다 쉐브론(사용자 요청 2026-12-10: 펼칠 것이 있으면 제목처럼). 펼칠 것이 없는 줄은 TreeDot */
   kind: "fold" | "lines";
   isOpen: boolean;
   label: string;
@@ -77,7 +77,7 @@ export function TreeToggle({ kind, isOpen, label, testId, onToggle }: TreeToggle
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      {kind === "lines" && !isOpen ? <i className="tree-dot" /> : <Chevron />}
+      <Chevron />
     </button>
   );
 }

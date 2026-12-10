@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 펼침 표지 · H 켜고 끄기(v2.3.38)
+
+- 사용자 요청(12-10): 펼칠 줄이 있으면 쉐브론, 없으면 누를 수 없는 점(`TreeDot`). `H` 짧게 = 켜고 끄기(누름 시간 < `HOLD_PEEK_MS`), 길게 = 잠깐 보기 그대로.
+- 숨은 줄 보기 동안 고른 문단 자동 펼침은 상태가 아닌 파생(`addHiddenLinesOpen`) — 끄면 원래대로. 끌 때 줄이 빠진 뒤 `onHidden`으로 고른 줄을 `scrollIntoView`(nearest).
+
 ## 2026-12-10 — 잘린 문단 제목 툴팁(v2.3.37)
 
 - 사용자 요청(12-10): Tree에서 잘린 문단 제목 전체를 보게 — `TreeRow` `fullText` → `.tree-tx[data-tip][data-tip-clip]`, 공용 `useDelegatedTip`이 넘칠 때만 띄운다(줄마다 이펙트 · 재기 없음).

@@ -105,7 +105,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { buildParagraphIndex, hasLinesBelow, listParagraphInfos, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildParagraphIndex, hasLinesBelow, listParagraphInfos, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -312,7 +312,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const help = useHelpPrefs("assign");
   // 숨은 줄 보기 하나(사용자 요청 2026-12-08) - 띠의 눈 단추 · H 누르고 있기가 두 Tree를 함께. 숨은 줄 · 문단은 이미 받아 두었다(서버가 모두 보낸다)
   const [withHidden, setWithHidden] = useState(false);
-  const hiddenView = useHiddenView({ withHidden, setWithHidden });
+  // 숨은 줄 보기를 끄면 줄이 줄어 고른 줄이 화면 밖으로 밀릴 수 있다 - 두 Tree의 고른 줄을 화면 안으로 굴린다(사용자 요청 2026-12-10)
+  const revealPickedRows = useLatestCallback(() => {
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    for (const row of document.querySelectorAll(".asg-board .tree-row:is([data-cursor], [data-picked])")) row.scrollIntoView({ block: "nearest", behavior });
+  });
+  const hiddenView = useHiddenView({ withHidden, setWithHidden, onHidden: revealPickedRows });
   const showHidden = hiddenView.isShown;
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
@@ -481,6 +486,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const asisAncestors = listAsisSelectedAncestors(cursorParagraphId, pick.lines, (id) => asisIndex.get(id)?.parentId);
   const tobeAncestors = listSelectedAncestors(pickedTargetId, (id) => tobeIndex.get(id)?.parentId);
   const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
+  // 숨은 줄 보기 동안 고른 문단에 숨은 줄이 있으면 펼쳐 보인다(사용자 요청 2026-12-10) - 상태가 아니라 보이는 동안만 더한다(끄면 원래대로)
+  const shownOpenAsis = useMemo(() => addHiddenLinesOpen(openAsis, showHidden ? pick.cursor : null, asisIndex), [openAsis, showHidden, pick.cursor, asisIndex]);
+  const shownOpenTobe = useMemo(() => addHiddenLinesOpen(openTobe, showHidden ? pickedTargetId : null, tobeIndex), [openTobe, showHidden, pickedTargetId, tobeIndex]);
   const pickedTargets = useMemo(() => (pickedTargetIds.length === 0 ? NO_IDS : new Set(pickedTargetIds)), [pickedTargetIds]);
   const readHoverEnds = (paragraphId: number | null) => listHoverEnds(paragraphId, links, paragraphId === null ? undefined : view.paragraphs.get(paragraphId), tobeIndex, tobeShown, openAsis);
   const jumpBasis = formatJumpBasis(pick, pickedTargetId, pointedTargetId);
@@ -1201,7 +1209,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onOpenGap={handleOpenAsisGap}
               showHidden={showHidden}
               canWrite={canWrite}
-              openLines={openAsis}
+              openLines={shownOpenAsis}
               fullLines={asisLines.manual}
               onShowAllLines={handleShowAllAsisLines}
               onToggleLines={handleToggleAsisLines}
@@ -1237,7 +1245,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onOpenGap={handleOpenTobeGap}
               showHidden={showHidden}
               canWrite={canWrite}
-              openLines={openTobe}
+              openLines={shownOpenTobe}
               fullLines={tobeLines.manual}
               onShowAllLines={handleShowAllTobeLines}
               onToggleLines={handleToggleTobeLines}

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import {
+  addHiddenLinesOpen,
   buildEditInput,
   buildParagraphIndex,
   formatParagraphLabel,
@@ -86,6 +87,15 @@ describe("lines below the row", () => {
     expect(listPickableLines(info)).toEqual([]);
     expect(hasLinesBelow(info)).toBe(true);
     expect(hasLinesBelow(buildParagraphIndex([doc("asis")]).get(4)!)).toBe(false);
+  });
+
+  it("opens the picked paragraph while hidden lines are shown only when it holds a hidden line", () => {
+    const index = buildParagraphIndex([doc("asis")]);
+    const open = new Set<number>([3]);
+    expect([...addHiddenLinesOpen(open, 2, index)].sort()).toEqual([2, 3]); // 2 holds hidden line 21
+    expect(addHiddenLinesOpen(open, 1, index)).toBe(open); // no hidden line
+    expect(addHiddenLinesOpen(open, null, index)).toBe(open);
+    expect(addHiddenLinesOpen(open, 3, index)).toBe(open); // already open
   });
 });
 
