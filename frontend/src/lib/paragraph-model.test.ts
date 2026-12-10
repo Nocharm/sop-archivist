@@ -17,6 +17,7 @@ import {
   menuItemsFor,
   formatObjectRow,
   canSubmitObjectName,
+  planObjectDialog,
   peekUndo,
   popUndo,
   pushUndo,
@@ -249,6 +250,22 @@ describe("objects (tables and figures)", () => {
     expect(formatObjectRow({ ...index.get(2)!.paragraph, title: "Table 1" })).toBe("Table 1");
     expect(canSubmitObjectName("  ")).toBe(false);
     expect(canSubmitObjectName(" Table 2 ")).toBe(true);
+  });
+});
+
+describe("planObjectDialog", () => {
+  const preview = { kind: "table" as const, name: "Table 1", n_lines: 8, n_captions: 2, host_label: "6.1.1", n_uninherited: 3 };
+
+  it("names the range and the lost inheritance when making an object", () => {
+    expect(planObjectDialog("table", "create", preview)).toEqual({
+      titleKey: "assign.object.title.table", submitKey: "assign.object.create",
+      range: { key: "assign.object.range.table", n: 2 }, uninherited: { label: "6.1.1", n: 3 },
+    });
+    expect(planObjectDialog("figure", "create", { ...preview, kind: "figure", n_uninherited: 0 }).uninherited).toBeNull();
+  });
+
+  it("only asks for the name when renaming", () => {
+    expect(planObjectDialog("figure", "rename", null)).toEqual({ titleKey: "assign.para.rename", submitKey: "assign.object.renameOk", range: null, uninherited: null });
   });
 });
 

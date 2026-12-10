@@ -33,7 +33,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, formatGridColumns, hasLinesBelow, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -135,6 +135,8 @@ export interface ParagraphTreeProps {
   onJump: (request: JumpRequest, reveal: boolean) => void;
   /** 문단 조작 하나 - 확인 · 보내기는 화면이 한다 */
   onEdit: (side: Side, input: ParagraphEditInput) => void;
+  /** 오브젝트 이름 창(만들기 · 바꾸기) - 창 · 미리보기 · 보내기는 화면이 한다(Shift+N도 같은 창) */
+  onOpenObject?: (side: Side, subject: MenuSubject, mode: "create" | "rename") => void;
   bundleId: number;
 }
 
@@ -233,6 +235,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setMenu(null);
     if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, undefined));
     if (pick.kind === "read_table") return setDialog({ kind: "read_table", subject, table: pick.table });
+    if (pick.kind === "object") return props.onOpenObject?.(side, subject, pick.mode);
     const line = subject.kind === "line" ? subject.line : subject.info.head;
     if (line === undefined) return;
     setDialog({ kind: "split", subject, text: line.text, cuts: null });
@@ -571,6 +574,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const source: SourceRef | null = isAsis && !paragraph.hidden ? { kind: "paragraph", id: paragraph.id } : null;
   const menuId = `assign-menu-paragraph-${paragraph.id}`;
   const label = paragraph.label;
+  const isObject = isObjectParagraph(paragraph);
   const marks = search === null || matchKind === null ? null : markSearchFields([label, paragraph.title], search, matchKind);
   // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 lines-open planShownLines
   const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
@@ -656,10 +660,24 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
             )
           )
         }
-        number={marks === null ? label : <TreeMarks pieces={marks[0]} />}
-        fullText={paragraph.title}
+        number={
+          isObject ? (
+            // 오브젝트는 번호 자리에 종류 아이콘과 이름(설계 2026-12-10 §5.4) - 캡션이 제목이면 옆 글로, 없으면(제목이 이름) 이름 한 번
+            <span className="asg-object" data-kind={paragraph.label_kind} data-testid={`assign-para-${paragraph.id}-object`}>
+              {paragraph.label_kind === "table" ? <Table2 size={12} strokeWidth={1.5} aria-hidden /> : <ImageIcon size={12} strokeWidth={1.5} aria-hidden />}
+              {paragraph.name}
+            </span>
+          ) : marks === null ? (
+            label
+          ) : (
+            <TreeMarks pieces={marks[0]} />
+          )
+        }
+        fullText={isObject ? formatObjectRow(paragraph) : paragraph.title}
         text={
-          marks === null ? (
+          isObject && paragraph.title === paragraph.name ? (
+            ""
+          ) : marks === null ? (
             paragraph.title
           ) : (
             <>

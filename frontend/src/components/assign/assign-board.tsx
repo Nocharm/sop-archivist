@@ -23,6 +23,7 @@ import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
+import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ParagraphTree, type AsisDecor, type LineClickHow, type TobeDecor } from "@/components/assign/paragraph-tree";
 import { PreviewFloat } from "@/components/assign/preview-float";
@@ -46,7 +47,7 @@ import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import { listBundleJustifications, listJustificationPhrases, type MappingOrigin, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import type { ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, Side } from "@/lib/api-paragraphs";
+import { getObjectPreview, type ObjectPreview, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
@@ -174,6 +175,16 @@ interface AdvancePlan {
 }
 
 /** 확인을 기다리는 문단 조작 - 서버가 지울 매핑 수를 알렸다 */
+/** 열린 오브젝트 이름 창 - 만들기는 서버 미리보기와 그 이름, 바꾸기는 지금 이름(미리보기 없음) */
+interface PendingObject {
+  side: Side;
+  subject: MenuSubject;
+  mode: "create" | "rename";
+  kind: "table" | "figure";
+  preview: ObjectPreview | null;
+  initialName: string;
+}
+
 interface PendingConfirm {
   side: Side;
   input: ParagraphEditInput;
@@ -296,6 +307,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 매핑을 지울 문단 조작의 확인 창 - 서버가 applied: false와 지울 수를 알렸다
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
+  // 표 · 그림 오브젝트 이름 창(만들기 · 바꾸기) - 두 Tree 메뉴와 Shift+N이 같은 창을 연다
+  const [objectDialog, setObjectDialog] = useState<PendingObject | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
@@ -759,11 +772,28 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showToast(t("assign.key.editOff"), "info");
       return;
     }
+    // 표 자리 줄 · 표 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
+    if (op === "make_object") return handleOpenObject(found.side, found.subject, "create");
     handleEdit(found.side, buildEditInput(op, found.subject));
   }
 
   // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다)
   const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input }));
+
+  /** 오브젝트 이름 창 - 만들기는 서버 미리보기(범위 · 미리 채운 이름 · 물려받기를 잃는 줄)를 받고 연다(못 만들면 서버 사유 알림), 바꾸기는 지금 이름으로 */
+  const handleOpenObject = useLatestCallback((side: Side, subject: MenuSubject, mode: "create" | "rename") => {
+    if (mode === "rename") {
+      const paragraph = subject.info.paragraph;
+      setObjectDialog({ side, subject, mode, kind: paragraph.label_kind === "figure" ? "figure" : "table", preview: null, initialName: paragraph.name ?? "" });
+      return;
+    }
+    if (subject.kind !== "line") return;
+    const line = subject.lines[0] ?? subject.line;
+    void getObjectPreview(bundleId, line.id).then(
+      (preview) => setObjectDialog({ side, subject, mode, kind: preview.kind, preview, initialName: preview.name }),
+      (error: unknown) => showToast(humanizeApiError(error, t), "error"),
+    );
+  });
 
   /** 문단 조작 · 되돌리기의 응답 - 받아들여졌으면 그 쪽의 문단과 매핑을 다시 읽고(줄이 기다린다, 추천은 새 revision으로 다시 묻는다), 지울 매핑이 있어 멈췄으면 확인 창 */
   async function handleParagraphResult(result: ParagraphEditResult, command: ParagraphCommand) {
@@ -1091,7 +1121,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         enqueue({ type: "undo" });
         break;
       case "new_paragraph":
-        runKeyEdit(["new_paragraph"]);
+        runKeyEdit(["new_paragraph", "make_object"]);
         break;
       case "hide_toggle":
         runKeyEdit(["hide", "show"]);
@@ -1298,6 +1328,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onOpenPreview={handleOpenAsisPreview}
               onJump={handleJump}
               onEdit={handleEdit}
+              onOpenObject={handleOpenObject}
             />
             <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} onBlankClick={clearPicks} />
             <ParagraphTree
@@ -1337,6 +1368,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}
               onEdit={handleEdit}
+              onOpenObject={handleOpenObject}
             />
           </div>
         }
@@ -1464,6 +1496,19 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         onShowTarget={handleShowTarget}
         linked={hover.links.sheet}
       />
+      {objectDialog !== null && (
+        <ObjectNameDialog
+          kind={objectDialog.kind}
+          mode={objectDialog.mode}
+          preview={objectDialog.preview}
+          initialName={objectDialog.initialName}
+          onSubmit={(name) => {
+            handleEdit(objectDialog.side, buildEditInput(objectDialog.mode === "create" ? "make_object" : "rename", objectDialog.subject, { name }));
+            setObjectDialog(null);
+          }}
+          onClose={() => setObjectDialog(null)}
+        />
+      )}
       {confirm !== null && (
         <ConfirmModal
           title={t("assign.para.confirmTitle")}

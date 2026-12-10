@@ -32,8 +32,12 @@ const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
 // 글쇠가 있는 항목(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄 · 문단에 같은 조작
 const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", make_object: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
 
-/** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기는 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
-export type ParagraphMenuPick = { kind: "edit"; op: ParagraphEditOp } | { kind: "split" } | { kind: "read_table"; table: LineTable };
+/** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기 · 오브젝트 이름(만들기 · 바꾸기)은 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
+export type ParagraphMenuPick =
+  | { kind: "edit"; op: ParagraphEditOp }
+  | { kind: "split" }
+  | { kind: "read_table"; table: LineTable }
+  | { kind: "object"; mode: "create" | "rename" };
 
 interface ParagraphMenuItemsProps {
   subject: MenuSubject;
@@ -49,6 +53,8 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
   const lineItems = items.filter((item) => item.section === "line");
   const pick = (op: ParagraphEditOp) => {
     if (op === "split_line") return onPick({ kind: "split" });
+    if (op === "make_object") return onPick({ kind: "object", mode: "create" });
+    if (op === "rename") return onPick({ kind: "object", mode: "rename" });
     if (op === "read_table" && subject.kind === "line") {
       const table = readLineTable(subject.info.document, subject.line.id);
       return table === null ? undefined : onPick({ kind: "read_table", table });
@@ -57,8 +63,23 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
   };
   const renderItem = (item: (typeof items)[number]) => {
     const Icon = OP_ICON[item.id];
+    // 꺼진 까닭은 서버가 보낸 사유 하나(오브젝트 만들기) - 호버 툴팁
+    const reason = !item.enabled && item.disabledReasonKey !== undefined ? t(item.disabledReasonKey) : undefined;
     return (
-      <button key={item.id} type="button" role="menuitem" className="menu-item" disabled={!item.enabled} data-testid={`${testId}-para-${item.id}`} onClick={() => pick(item.id)}>
+      // 까닭이 있는 꺼진 항목은 aria-disabled - disabled 단추는 호버를 받지 않아 툴팁이 뜨지 않는다(menu-lang-row와 같은 꼴)
+      <button
+        key={item.id}
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        disabled={!item.enabled && reason === undefined}
+        aria-disabled={!item.enabled ? "true" : undefined}
+        data-tip={reason}
+        data-testid={`${testId}-para-${item.id}`}
+        onClick={() => {
+          if (item.enabled) pick(item.id);
+        }}
+      >
         <Icon size={14} strokeWidth={1.5} aria-hidden />
         <span className="flex-1">{t(item.labelKey)}</span>
         {OP_KEY[item.id] !== undefined && <kbd>{formatAssignKey(OP_KEY[item.id] ?? "new_paragraph")}</kbd>}

@@ -223,6 +223,8 @@
   /* 찾는 동안 펼친 묶음의 걸리지 않은 내용 줄 - 거름 보기 톤(흐리게), 고르거나 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */
   .asg-line[data-search-miss]:not(:hover, :focus-within, [data-selected]) > .asg-line-text { color: var(--ink-3); }
   /* As-is 손질 - 묶음 머리의 ⚠, 표 머리 줄, 줄 앞의 꼬리표(사람이 정한 묶음 열쇠 · 숨은 줄의 언어) */
+  /* 표 · 그림 오브젝트 행의 번호 자리 - 종류 아이콘 + 이름(설계 2026-12-10 §5.4) */
+  .asg-object { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); white-space: nowrap; }
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.

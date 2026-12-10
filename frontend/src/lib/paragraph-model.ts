@@ -2,7 +2,7 @@
 // 문단 메뉴 한 벌(여기서 새 문단 · 위 문단에 붙이기 · 다음 문단으로 보내기 · 숨기기/보이기 · 나누기 · 붙이기 · 표 읽기)의 항목과 보낼 조작을 정한다.
 // 조작이 되는지는 서버가 보낸 can_* 값만 읽는다(G15 - 화면은 줄을 세어 판정하지 않는다). 두 쪽이 같은 함수를 쓴다(한 문단 모델 §6).
 
-import type { LineTable, Paragraph, ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import type { LineTable, ObjectPreview, Paragraph, ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { buildSearchHaystack, normalizeSearchText, type SearchItem } from "./tree-search";
 
 // --- 문단 색인 ---
@@ -100,6 +100,26 @@ export function formatObjectRow(paragraph: Pick<Paragraph, "name" | "title">): s
 /** 이름 창의 만들기 · 바꾸기 단추 - 앞뒤 빈 글자를 뺀 이름이 있을 때(서버도 같은 꼴로 거른다 - 1~80자) */
 export function canSubmitObjectName(name: string): boolean {
   return name.trim() !== "";
+}
+
+export type ObjectDialogMode = "create" | "rename";
+
+/** 이름 창에 그릴 것 - 만들기는 범위 줄(캡션 수)과 물려받기를 잃는 줄(서버 n_uninherited가 있을 때만), 바꾸기는 이름만 */
+export interface ObjectDialogPlan {
+  titleKey: string;
+  submitKey: string;
+  range: { key: string; n: number } | null;
+  uninherited: { label: string; n: number } | null;
+}
+
+export function planObjectDialog(kind: "table" | "figure", mode: ObjectDialogMode, preview: ObjectPreview | null): ObjectDialogPlan {
+  if (mode === "rename" || preview === null) return { titleKey: "assign.para.rename", submitKey: "assign.object.renameOk", range: null, uninherited: null };
+  return {
+    titleKey: `assign.object.title.${kind}`,
+    submitKey: "assign.object.create",
+    range: { key: `assign.object.range.${kind}`, n: preview.n_captions },
+    uninherited: preview.n_uninherited > 0 ? { label: preview.host_label, n: preview.n_uninherited } : null,
+  };
 }
 
 /** 펼친 문단에 그릴 줄 - 대표 줄은 문단 행이 보이므로 빼고(원칙 1 "한 번만"), 숨은 줄은 숨은 줄 보기일 때만 */
@@ -267,7 +287,8 @@ const CHAINED_KINDS: ReadonlySet<string> = new Set(["step", "letter", "front_num
 export function formatParagraphLabel(paragraphId: number, index: ParagraphIndex): string {
   const info = index.get(paragraphId);
   if (info === undefined) return `#${paragraphId}`;
-  const own = info.paragraph.label || info.paragraph.title;
+  // 오브젝트는 이름("Table 1"), 번호 없는 문단은 제목
+  const own = info.paragraph.label || (isObjectParagraph(info.paragraph) ? (info.paragraph.name ?? "") || info.paragraph.title : info.paragraph.title);
   if (!CHAINED_KINDS.has(info.paragraph.label_kind) || info.parentId === null) return own;
   return `${formatParagraphLabel(info.parentId, index)} › ${own}`;
 }

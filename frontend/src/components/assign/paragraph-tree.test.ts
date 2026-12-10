@@ -341,3 +341,25 @@ describe("table boxes", () => {
     expect(find("assign-table-box-71-0")?.dataset.folded).toBeUndefined();
   });
 });
+
+
+describe("object rows (tables and figures)", () => {
+  it("draws an object with its icon and name, the caption beside it, one step under its paragraph on both sides", async () => {
+    for (const side of ["asis", "tobe"] as const) {
+      const doc = makeDocument(10, side, "SOP-QA-0101", [
+        { id: 71, level: 1, label: "7.1", lines: [710, 711] },
+        { id: 75, level: 2, label: "", lines: [750, 751], extra: { label_kind: "table", name: "Table 1", title: "Table 1. Limits" } },
+        { id: 76, level: 2, label: "", lines: [760], extra: { label_kind: "figure", name: "Figure 2", title: "Figure 2" } },
+      ]);
+      const index = buildParagraphIndex([doc]);
+      await render(side, { documents: [doc], total: index.size, plan: planParagraphRows([doc], index, { folds: NO_FOLDS, keep: null, showHidden: false }) });
+      const table = find("assign-para-75");
+      expect(find("assign-para-75-object")?.dataset.kind).toBe("table");
+      expect(find("assign-para-75-object")?.textContent).toBe("Table 1");
+      expect(table?.textContent).toContain("Table 1. Limits");
+      expect(table?.style.getPropertyValue("--d")).toBe(String(Number(find("assign-para-71")?.style.getPropertyValue("--d")) + 1));
+      expect(find("assign-para-76-object")?.dataset.kind).toBe("figure");
+      expect(find("assign-para-76")?.textContent?.match(/Figure 2/g)).toHaveLength(1);  // 캡션이 없으면 이름 한 번
+    }
+  });
+});
