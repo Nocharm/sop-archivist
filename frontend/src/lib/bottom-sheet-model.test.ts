@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { ParagraphState, ResolvedTarget } from "./api-assign";
+import type { ParagraphState, ResolvedTarget, RowCard } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
 import type { ParagraphLine, SideDocument } from "./api-paragraphs";
 import {
@@ -23,7 +23,7 @@ import {
   type SheetState,
 } from "./bottom-sheet-model";
 import { buildParagraphIndex, listParagraphInfos } from "./paragraph-model";
-import { makeDocument } from "./paragraph-test-data";
+import { makeCard, makeDocument } from "./paragraph-test-data";
 
 /** 사건을 차례로 - 마지막 상태 */
 function run(...events: SheetEvent[]): SheetState {
@@ -216,60 +216,86 @@ const DOCS = [
 const ASIS_INDEX = buildParagraphIndex(DOCS);
 const INFOS = listParagraphInfos(DOCS, ASIS_INDEX);
 const target = (paragraph_id: number | null, via: ResolvedTarget["via"], kind: ResolvedTarget["kind"] = "paragraph", mapping_id = 1): ResolvedTarget => ({ kind, paragraph_id, via, mapping_id });
-const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null): ParagraphState => ({
-  id, document_id: 1, state: name, hidden: false, targets, line_targets, cards: [],
+const state = (id: number, name: ParagraphState["state"], cards: RowCard[] = [], line_targets: ParagraphState["line_targets"] = null): ParagraphState => ({
+  id, document_id: 1, state: name, hidden: false, targets: cards.length > 0 ? [target(2, "paragraph")] : [], line_targets, cards,
 });
 
-describe("buildMatchRows", () => {
+describe("buildMatchRows - one row per card the server sent (= Excel row)", () => {
   const states = new Map<number, ParagraphState>([
-    [71, state(71, "assigned", [target(2, "paragraph")])],
-    [73, state(73, "split", [target(2, "paragraph", "paragraph", 5)], { "4": [target(2, "paragraph", "paragraph", 5)], "5": [target(4, "line", "paragraph", 6), target(null, "line", "deleted", 7)] })],
+    [71, state(71, "assigned", [makeCard(11, { line_ids: [1, 2] })])],
+    // 73: 줄 4는 To-be 1.2의 줄 21로, 줄 5는 Deleted - 카드 둘
+    [73, state(73, "split", [makeCard(31, { line_ids: [4], target_kind: "line", target_line_ids: [21] }), makeCard(32, { line_ids: [5], target_kind: "deleted", target_paragraph_id: null, state: null })], { "4": [target(2, "line", "line", 31)], "5": [target(null, "line", "deleted", 32)] })],
   ]);
 
-  it("lists the paragraphs of the cursor document in order, with the title and the content lines below it", () => {
-    const rows = buildMatchRows(INFOS, 1, states, INDEX, new Set());
+  it("lists the paragraphs of the cursor document in order - a card's text is its lines, the head line as the title", () => {
+    const rows = buildMatchRows(INFOS, 1, states, INDEX);
 
-    expect(rows.map((item) => item.label)).toEqual(["7.1", "7.2", ""]);
-    expect(rows[0].text).toBe("Preparation — Switch off the instrument.");
-    expect(rows[1].text).toBe("Disassembly");
-    expect(rows[2].text).toBe("Remove the rotor. — Put it on the stand.");
+    expect(rows.map((item) => [item.paragraphId, item.at, item.label])).toEqual([[71, 0, "7.1"], [72, 0, "7.2"], [73, 0, ""], [73, 1, ""]]);
+    expect(rows.map((item) => item.text)).toEqual(["Preparation — Switch off the instrument.", "Disassembly", "Remove the rotor.", "Put it on the stand."]);
+    expect(rows.map((item) => item.isLast)).toEqual([true, true, false, true]);
+  });
+
+  it("names where each card went, with its state and empty fields from the server", () => {
+    const [first, unsent, line, deleted] = buildMatchRows(INFOS, 1, states, INDEX);
+
+    expect(first.target).toEqual({ kind: "paragraph", targetId: 2, path: "WI-QA-0201 › Chapter 1 › 1.2", title: "Zero the balance", text: "Press the zero key." });
+    expect(first.state).toEqual({ tone: "changed", labelKey: "assign.unchanged.changed", byHuman: false });
+    expect(first.todos).toEqual(["noSummary", "noJustification"]);
+    expect([unsent.target, unsent.cardId, unsent.todos]).toEqual([null, null, []]);
+    expect(line.target).toEqual({ kind: "paragraph", targetId: 2, path: "WI-QA-0201 › Chapter 1 › 1.2 · Press the ze…", title: "Zero the balance", text: "Press the zero key." });
+    expect([deleted.target?.kind, deleted.state, deleted.todos]).toEqual(["deleted", null, []]);
+  });
+
+  it("keeps two line targets in the same To-be paragraph apart", () => {
+    const split = new Map([[71, state(71, "split", [makeCard(11, { line_ids: [1], target_kind: "line", target_line_ids: [20] }), makeCard(12, { line_ids: [2], target_kind: "line", target_line_ids: [21] })])]]);
+
+    const rows = buildMatchRows(INFOS, 1, split, INDEX).filter((item) => item.paragraphId === 71);
+
+    expect(rows.map((item) => [item.cardId, item.target?.targetId, item.text])).toEqual([[11, 2, "Preparation"], [12, 2, "Switch off the instrument."]]);
+    expect(rows[0].target?.path).not.toBe(rows[1].target?.path);
+  });
+
+  it("adds the lines the server left without a target as their own row (Partial)", () => {
+    const partial = new Map([[71, state(71, "partial", [makeCard(11, { line_ids: [1] })], { "1": [target(2, "line", "line", 11)], "2": [] })]]);
+
+    const rows = buildMatchRows(INFOS, 1, partial, INDEX).filter((item) => item.paragraphId === 71);
+
+    expect(rows.map((item) => [item.cardId, item.target === null, item.text])).toEqual([[11, false, "Preparation"], [null, true, "Switch off the instrument."]]);
+  });
+
+  it("says the same lines as above when one set of lines went to two places", () => {
+    const twice = new Map([[71, state(71, "split", [makeCard(11, { line_ids: [1, 2] }), makeCard(12, { line_ids: [1, 2], target_paragraph_id: 4, override: "changed" })])]]);
+
+    const rows = buildMatchRows(INFOS, 1, twice, INDEX).filter((item) => item.paragraphId === 71);
+
+    expect(rows.map((item) => item.isSameLines)).toEqual([false, true]);
+    expect(rows[1].state?.byHuman).toBe(true);
+  });
+
+  it("marks a card the whole document sent as inherited - no state, no dot", () => {
+    const inherited = new Map([[72, state(72, "assigned", [makeCard(90, { line_ids: [3], editable: false })])]]);
+
+    const [row] = buildMatchRows(INFOS, 1, inherited, INDEX).filter((item) => item.paragraphId === 72);
+
+    expect([row.isInherited, row.state, row.todos, row.target?.targetId]).toEqual([true, null, [], 2]);
   });
 
   it("leaves a hidden paragraph out", () => {
     const hidden = [{ ...DOCS[0], paragraphs: DOCS[0].paragraphs.map((paragraph) => (paragraph.id === 72 ? { ...paragraph, hidden: true } : paragraph)) }];
     const infos = listParagraphInfos(hidden, buildParagraphIndex(hidden));
 
-    expect(buildMatchRows(infos, 1, states, INDEX, new Set()).map((item) => item.paragraphId)).toEqual([71, 73]);
+    expect(new Set(buildMatchRows(infos, 1, states, INDEX).map((item) => item.paragraphId))).toEqual(new Set([71, 73]));
   });
 
-  it("names where each paragraph went - path, title and the first content line of the To-be paragraph", () => {
-    const [first] = buildMatchRows(INFOS, 1, states, INDEX, new Set());
-
-    expect(first.targets).toEqual([{ kind: "paragraph", targetId: 2, path: "WI-QA-0201 › Chapter 1 › 1.2", title: "Zero the balance", text: "Press the zero key." }]);
-  });
-
-  it("puts every place a split paragraph went once, and leaves a paragraph not sent without targets", () => {
-    const rows = buildMatchRows(INFOS, 1, states, INDEX, new Set());
-
-    expect(rows[2].targets.map((item) => `${item.kind}:${item.targetId ?? ""}`)).toEqual(["paragraph:2", "paragraph:4", "deleted:"]);
-    expect(rows[1].targets).toEqual([]);
-  });
-
-  it("marks No justification from the server's set", () => {
-    const rows = buildMatchRows(INFOS, 1, states, INDEX, new Set([73]));
-
-    expect(rows.map((item) => item.needsJustification)).toEqual([false, false, true]);
-  });
-
-  it("carries the server's Target removed reason as it is (D25)", () => {
+  it("carries the server's Target removed on the paragraph's first row only", () => {
     const removal = { document_name: "WI-QA-0202", at: "2026-12-04T09:00:00+09:00", actor: "qa.member" };
-    const withRemoved = new Map(states).set(72, { ...state(72, "unassigned"), target_removed: removal });
+    const withRemoved = new Map(states).set(73, { ...(states.get(73) ?? state(73, "split")), target_removed: removal });
 
-    expect(buildMatchRows(INFOS, 1, withRemoved, INDEX, new Set()).map((item) => item.removal)).toEqual([null, removal, null]);
+    expect(buildMatchRows(INFOS, 1, withRemoved, INDEX).map((item) => item.removal)).toEqual([null, null, removal, null]);
   });
 
   it("lists nothing for no document", () => {
-    expect(buildMatchRows(INFOS, null, states, INDEX, new Set())).toEqual([]);
+    expect(buildMatchRows(INFOS, null, states, INDEX)).toEqual([]);
     expect(listDocumentParagraphIds(INFOS, 2)).toEqual(new Set([81]));
   });
 });
