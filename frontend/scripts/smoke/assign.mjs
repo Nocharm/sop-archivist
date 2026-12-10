@@ -1042,7 +1042,9 @@ export async function run() {
       const moved = await float.boundingBox();
       check("dragging the head bar moves the window and the place is remembered", Math.abs(moved.x - (floatBox.x - 100)) <= 2 && Math.abs(moved.y - (floatBox.y + 30)) <= 2 && (await readStored("sopa.assign.previewFloat"))?.startsWith(`${Math.round(moved.x)},`), JSON.stringify(moved));
       await page.keyboard.press("Escape");
-      check("Esc does not close the floating window", await float.isVisible());
+      // 찾는 글이 없는 Esc는 이제 두 Tree의 고름을 푼다(v2.3.31, 사용자 요청 2026-12-10) - 떠 있는 창은 그대로이고, 다시 고르면 같은 그림이 남아 있다
+      check("Esc does not close the floating window and clears the pick", (await float.isVisible()) && (await page.locator('.asg-para[data-side="asis"][data-cursor]').count()) === 0);
+      await page.keyboard.press("j");
 
       await page.locator('[data-testid="assign-preview-float-dock"]').click();
       await float.waitFor({ state: "detached", timeout: T });
