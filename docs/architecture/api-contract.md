@@ -492,13 +492,13 @@ type TargetIn =
 type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 옛 값 "seed"는 0016이 매핑과 함께 비웠다(CHECK에도 없다)
 
 type MappingOp =
-  | { op: "set"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; origin?: Origin }
-  | { op: "add"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; origin?: Origin }
+  | { op: "set"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; justification_base?: string; origin?: Origin }
+  | { op: "add"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; justification_base?: string; origin?: Origin }
   | { op: "clear"; sources: Source[] }
   | { op: "remove"; mapping_ids: number[] }
   | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: "changed" | "unchanged" | null }
-  | { op: "edit_row"; mapping_id: number; justification_extra?: string; justification_from?: "ai"; unchanged_override?: "changed" | "unchanged" | null;
-      change_summary?: { source: "compare" | "ai" | "picklist" | "manual"; text?: string; style?: "brief" | "itemized" | "standard"; lang?: "ko" | "en" };
+  | { op: "edit_row"; mapping_id: number; justification_extra?: string; justification_from?: "ai"; justification_base?: string; unchanged_override?: "changed" | "unchanged" | null;
+      change_summary?: { source: "compare" | "ai" | "picklist" | "edited" | "manual"; text?: string; base?: string; style?: "brief" | "itemized" | "standard"; lang?: "ko" | "en" };
       keep_change_summary?: boolean };
 ```
 
@@ -511,7 +511,7 @@ type MappingOp =
 - op는 차례대로 적용된다 — 한 요청의 여러 op가 같은 As-is 대상을 건드려도 된다(뒤 op가 앞 op의 결과 위에서 돈다).
 - **바뀐 것이 없는 저장**(같은 대상을 또 보냄)은 `revision`을 올리지 않고 기록도 남기지 않는다 — 응답의 `changed`가 `false`이고 `revision`은 그대로다. 빈 저장이 되돌리기 한 번을 먹지 않는다.
 - 한계: `ops` 1~10개, op마다 `sources` 1~2,000개 · `targets` 1~20개, `justification_extra` 0~1,000자, `change_summary.text` 0~2,000자. 모르는 칸은 422.
-- 저장 때 사람이 쓴 사유 · Change summary(`picklist` · `manual`)를 Pick list에 센다 — 빈 글자를 접어 같은 문구면 `use_count`가 늘고, 새 글이면 **후보**(`listed: false`)로만 모인다. 관리자가 올려야 모두의 목록에 나온다. 비교 글 · AI 글과 그것을 고친 글은 모으지 않고(원문이 다른 묶음에 보이지 않게), 이 묶음에 이미 있는 글을 다시 쓰면 있던 문구의 수만 는다.
+- 저장 때 사람이 쓴 사유 · Change summary(`picklist` · `manual`)를 Pick list에 센다 — 빈 글자를 접어 같은 문구면 `use_count`가 늘고, 새 글이면 **후보**(`listed: false`)로만 모인다. 관리자가 올려야 모두의 목록에 나온다. 비교 글 · AI 글과 그것을 고친 글은 모으지 않고(원문이 다른 묶음에 보이지 않게), 출처는 행에 남겨(`change_summary_source` · `justification_derived`) 나중에 고쳐도 서버가 안다. `base`(사유는 `justification_base`)는 이 묶음에서 쓴 글을 골라 고쳤을 때 고르기 전의 글이다 — 그 글이 AI · 비교에서 왔으면 새 글도 그렇게 적는다. 칸을 비우면 출처도 지워진다.
 
 **Justification 고유값 · 일괄 바꾸기**(사용자 결정 2026-12-06 — Batch 탭 "사유" 갈래):
 

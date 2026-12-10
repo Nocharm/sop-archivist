@@ -444,6 +444,8 @@ class Mapping(Base):
     target_line_id: Mapped[int | None] = mapped_column(ForeignKey("doc_lines.id", ondelete="CASCADE"), index=True, default=None)
     position: Mapped[int] = mapped_column(Integer, default=0)  # 한 As-is 대상 안 차례(0부터)
     justification_extra: Mapped[str] = mapped_column(Text, default="")  # 묶음 사유에 덧붙이는 글(0~1,000자)
+    # 그 글이 AI에서 왔다(고친 것까지) — 원문이 남아 있을 수 있어 다른 묶음에도 보이는 Pick list 후보로 모으지 않는다(0021). 비우면 거짓
+    justification_derived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     unchanged_override: Mapped[str | None] = mapped_column(String(10), default=None)  # N10이 쓴다
     # Change summary(0020) — Excel 행마다 하나라 그 행을 덮는 매핑 행 전부에 같은 값을 쓴다(mappings.edit_row). 빈 글이면 아래 칸도 모두 빈 값
     change_summary: Mapped[str] = mapped_column(Text, default="", server_default="")

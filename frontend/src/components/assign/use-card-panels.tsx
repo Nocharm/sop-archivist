@@ -50,7 +50,8 @@ interface CardPanelsInput {
   canWrite: boolean;
   /** 다음에 보낼 것에 실을 사유 */
   nextText: string;
-  onNextText: (text: string) => void;
+  /** base = 그 글이 나온 이 묶음의 글(고르지 않고 썼으면 null) */
+  onNextText: (text: string, base: string | null) => void;
   /** 창 제목 옆 한 줄 - 카드가 어디에서 어디로 갔나 */
   describePath: (card: RowCard | null) => string;
   onCommand: (command: AssignCommand) => void;
@@ -135,7 +136,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
       edit(ref, field, { [field]: { text: item.text, picked: item } });
       return;
     }
-    if (ref === "next") input.onNextText(item.text);
+    if (ref === "next") input.onNextText(item.text, item.section === "bundle" ? item.text : null);
     else if (panelCard !== null) commit(panelCard, buildPickChange(field, item));
   }
 
@@ -237,8 +238,8 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
             }
             setEditing(null);
           }}
-          onSaveNext={(text) => {
-            input.onNextText(text);
+          onSaveNext={(text, base) => {
+            input.onNextText(text, base);
             setEditing(null);
           }}
           onClose={() => setEditing(null)}

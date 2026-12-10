@@ -2,8 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.models import Mapping
 from app.sop.pick_lists import detect_written_lang
+from tests.access_helpers import run_in_session
 from tests.sop_helpers import ADMIN, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
 
@@ -91,6 +95,64 @@ def test_a_text_reused_in_the_bundle_makes_no_new_candidate(desk: Desk, client: 
     desk.save({"op": "edit_row", "mapping_id": other["id"], "justification_extra": "From AI.", "change_summary": {"source": "picklist", "text": "AI text"}})
     assert _admin(client) == []
 
+    _edit(desk, justification_extra="")  # 비우면 AI 글이 아니다 — 새로 쓴 글은 사람의 것
     _edit(desk, justification_extra="By hand.")
+    desk.save({"op": "edit_row", "mapping_id": other["id"], "justification_extra": ""})
     desk.save({"op": "edit_row", "mapping_id": other["id"], "justification_extra": "By hand."})
     assert [(item["text"], item["use_count"]) for item in _admin(client)] == [("By hand.", 2)]
+
+
+def test_an_edited_ai_justification_is_never_gathered(desk: Desk, client: TestClient) -> None:
+    """출처는 행에 남는다 — 카드에서 고치든, 일괄 바꾸기로 고치든, 다른 문단에 고쳐 보내든 AI 글의 원문이 후보로 새지 않는다."""
+    _edit(desk, justification_extra="From AI.", justification_from="ai")
+    _edit(desk, justification_extra="From AI, fixed.")
+    assert _admin(client) == []
+
+    client.post(
+        f"/api/bundles/{desk.bundle_id}/justifications/replace", headers=OWNER,
+        json={"revision": desk.revision, "from": "From AI, fixed.", "to": "From AI, replaced."},
+    ).raise_for_status()
+    assert _admin(client) == []
+
+    desk.read()
+    desk.save({
+        "op": "set", "sources": [desk.source("7.4.2")], "targets": [desk.target("Chapter 1/1.1")], "origin": "human",
+        "justification_extra": "From AI, sent on.", "justification_base": "From AI, replaced.",
+    })
+    assert _admin(client) == []
+
+
+def test_a_text_edited_from_an_ai_or_compare_summary_is_never_gathered(desk: Desk, client: TestClient) -> None:
+    desk.save({"op": "set", "sources": [desk.source("7.4.2")], "targets": [desk.target("Chapter 1/1.1")], "origin": "human"})
+    other = next(item for item in desk.read()["paragraphs"] if item["id"] == desk.paragraphs["7.4.2"])["cards"][0]
+    _edit(desk, change_summary={"source": "edited", "text": "AI text, fixed.", "style": "brief", "lang": "en"})  # 창에서 골라 바로 고침
+
+    desk.save({"op": "edit_row", "mapping_id": other["id"], "change_summary": {"source": "manual", "text": "AI text, again.", "base": "AI text, fixed."}})
+
+    assert _admin(client) == []
+
+
+def test_a_base_written_by_a_person_still_lets_the_new_text_wait(desk: Desk, client: TestClient) -> None:
+    _edit(desk, justification_extra="By hand.")
+    _edit(desk, justification_extra="By hand, fixed.", justification_base="By hand.")
+
+    assert sorted(item["text"] for item in _admin(client)) == ["By hand, fixed.", "By hand."]
+
+
+def test_every_row_under_the_card_is_checked_for_where_the_text_came_from(desk: Desk, client: TestClient) -> None:
+    """따로 보내 글이 다른 두 줄이 한 카드로 묶이면, 첫 행이 사람 글이어도 둘째 행의 비교 글이 남아 있을 수 있다."""
+    first, second = ({"kind": "line", "id": line_id} for line_id in desk.lines["7.4.1"])
+    target = [desk.target("Chapter 1/1.1")]
+    desk.save({"op": "clear", "sources": [desk.source("7.4.1")]})
+    desk.save({"op": "set", "sources": [first, second], "targets": target, "origin": "human"})
+
+    async def write(session: AsyncSession) -> None:
+        rows = list(await session.scalars(select(Mapping).where(Mapping.source_kind == "line").order_by(Mapping.id)))
+        for row, source in zip(rows, ("manual", "compare"), strict=True):
+            row.change_summary, row.change_summary_source = f"{source} text", source
+        await session.commit()
+
+    run_in_session(write)
+    _edit(desk, change_summary={"source": "manual", "text": "Both, fixed."})
+
+    assert _admin(client) == []

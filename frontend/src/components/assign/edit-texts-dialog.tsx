@@ -34,7 +34,7 @@ interface EditTextsDialogProps {
   lang: TextLang;
   onLang: (lang: TextLang) => void;
   onSave: (change: Omit<RowEditOp, "op" | "mapping_id"> | null, drafts: Record<PickField, TextDraft>) => void;
-  onSaveNext: (text: string) => void;
+  onSaveNext: (text: string, base: string | null) => void;
   onClose: () => void;
 }
 
@@ -56,7 +56,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   }
 
   function save() {
-    if (card === null) props.onSaveNext(drafts.justification.text.trim());
+    if (card === null) props.onSaveNext(drafts.justification.text.trim(), drafts.justification.picked?.section === "bundle" ? drafts.justification.picked.text : null);
     else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }), drafts);
   }
 

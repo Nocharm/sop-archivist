@@ -1046,3 +1046,33 @@ def test_migration_0020_adds_change_summaries_and_keeps_phrases_listed(tmp_path:
 
     with pytest.raises(RuntimeError):  # 넣은 글이 있으면 내리지 않는다(지우지 않는다)
         command.downgrade(config, "0019")
+
+
+def test_migration_0021_adds_the_justification_source_without_touching_rows(tmp_path: pathlib.Path) -> None:
+    # 0021은 열 하나 더하기(서버 기본값 거짓) — 있던 행의 사유도, 부분 유일 색인도 그대로다
+    db_path = tmp_path / "derived.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0020")
+    deleted = {**_GOOD_MAPPING, "target_kind": "deleted", "paragraph": None}
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_MAPPING, deleted)
+            conn.execute(text("UPDATE mappings SET justification_extra = 'Kept.'"))
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0021")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT justification_extra, justification_derived FROM mappings")).all() == [("Kept.", 0)]
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_MAPPING, deleted)
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0020")

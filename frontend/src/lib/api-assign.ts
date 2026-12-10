@@ -193,8 +193,8 @@ export interface MappingWrite {
 }
 
 export type MappingOp =
-  | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
-  | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
+  | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
+  | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }
@@ -202,8 +202,10 @@ export type MappingOp =
 
 /** 넣을 Change summary - compare는 글을 보내지 않는다(서버가 채운다). 빈 글이면 지운다 */
 export interface SummaryInput {
-  source: "compare" | "ai" | "picklist" | "manual";
+  source: "compare" | "ai" | "picklist" | "edited" | "manual";
   text?: string;
+  /** 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 - AI · 비교에서 온 글이었는지는 서버가 본다 */
+  base?: string;
   style?: SummaryStyle;
   lang?: TextLang;
 }
@@ -213,8 +215,10 @@ export interface RowEditOp {
   op: "edit_row";
   mapping_id: number;
   justification_extra?: string;
-  /** AI 사유 제안을 그대로 넣었다 - Pick list 후보로 모으지 않는다 */
+  /** AI 사유 제안을 골랐다(고친 것까지) - Pick list 후보로 모으지 않는다 */
   justification_from?: "ai";
+  /** SummaryInput.base와 같다 */
+  justification_base?: string;
   unchanged_override?: "changed" | "unchanged";
   change_summary?: SummaryInput;
   /** ⚠의 Keep as is - 글은 그대로 두고 지금 글을 보고 둔 것으로 */

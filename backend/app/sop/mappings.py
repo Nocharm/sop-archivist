@@ -135,6 +135,7 @@ class SetOp(_StrictModel):
     sources: Sources
     targets: Targets
     justification_extra: ExtraText | None = None
+    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
     origin: Origin = "human"
 
 
@@ -145,6 +146,7 @@ class AddOp(_StrictModel):
     sources: Sources
     targets: Targets
     justification_extra: ExtraText | None = None
+    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
     origin: Origin = "human"
 
 
@@ -175,8 +177,9 @@ class SummaryIn(_StrictModel):
     """넣을 Change summary — compare는 글을 보내지 않는다(서버가 비교 글 · 조각을 채운다). manual이 넣어 둔 글을 고친 것이면 서버가 edited로 적는다.
     빈 글이면 지운다."""
 
-    source: Literal["compare", "ai", "picklist", "manual"]
+    source: Literal["compare", "ai", "picklist", "edited", "manual"]  # edited = AI 요약을 골라 고쳤다
     text: SummaryText = ""
+    base: SummaryText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — 비교 · AI에서 온 글이었는지는 서버가 본다
     style: Literal["brief", "itemized", "standard"] | None = None
     lang: Literal["ko", "en"] | None = None
 
@@ -184,6 +187,8 @@ class SummaryIn(_StrictModel):
     def check_shape(self) -> "SummaryIn":
         if self.source == SUMMARY_AI and (not self.text or self.style is None or self.lang is None):
             raise ValueError("ai change summary needs text, style and lang")
+        if self.source == SUMMARY_EDITED and not self.text:
+            raise ValueError("edited change summary needs text")
         if self.source == SUMMARY_COMPARE and self.text:
             raise ValueError("compare change summary is filled by the server")
         return self
@@ -196,7 +201,8 @@ class EditRowOp(_StrictModel):
     op: Literal["edit_row"]
     mapping_id: MappingId
     justification_extra: ExtraText | None = None
-    justification_from: Literal["ai"] | None = None  # AI 사유 제안을 그대로 넣었다 — Pick list 후보로 모으지 않는다
+    justification_from: Literal["ai"] | None = None  # AI 사유 제안을 골랐다(고친 것까지) — Pick list 후보로 모으지 않는다
+    justification_base: ExtraText | None = None  # SetOp와 같다
     unchanged_override: Literal["changed", "unchanged"] | None = None
     change_summary: SummaryIn | None = None
     keep_change_summary: bool = False
@@ -659,18 +665,22 @@ _SUMMARY_DEFAULTS: dict[str, Any] = {
 }
 
 
+# 사람이 그 행에 쓴 글에 딸린 칸 전부(0021의 사유 출처까지)
+_WRITTEN_DEFAULTS: dict[str, Any] = {**_SUMMARY_DEFAULTS, "justification_derived": False}
+
+
 def copy_written_fields(row: Mapping) -> dict[str, Any]:
     """사람이 그 행에 쓴 것(사유 · Change summary · 뒤집은 값) — 줄을 나눠 새로 생긴 조각의 행이 그대로 물려받는다."""
     return {
         "justification_extra": row.justification_extra, "unchanged_override": row.unchanged_override,
-        **{name: getattr(row, name) for name in _SUMMARY_DEFAULTS},
+        **{name: getattr(row, name) for name in _WRITTEN_DEFAULTS},
     }
 
 
 def _snapshot(row: Mapping) -> dict[str, Any]:
     """기록에 남기는 행의 값 — 되돌리기가 이 값으로 행을 되살린다. 사람이 넣은 글(사유 · Change summary)이 든다."""
     return {
-        **{name: getattr(row, name) for name in _SUMMARY_DEFAULTS},
+        **{name: getattr(row, name) for name in _WRITTEN_DEFAULTS},
         "change_summary_at": row.change_summary_at.isoformat() if row.change_summary_at is not None else None,
         "id": row.id, "source_kind": row.source_kind, "source_id": row.source_id, "target_kind": row.target_kind,
         "target_paragraph_id": row.target_paragraph_id, "target_line_id": row.target_line_id, "position": row.position,
@@ -682,12 +692,12 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "target_line_id", "position", "justification_extra",
     "unchanged_override", "origin", "change_summary", "change_summary_source", "change_summary_style", "change_summary_lang",
-    "change_summary_hash", "change_summary_segments",
+    "change_summary_hash", "change_summary_segments", "justification_derived",
 )
 
 
 def _pick_compared(snapshot: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(snapshot.get(field, _SUMMARY_DEFAULTS.get(field)) for field in _COMPARED)
+    return tuple(snapshot.get(field, _WRITTEN_DEFAULTS.get(field)) for field in _COMPARED)
 
 
 def _list_keys(sources: Iterable[SourceIn]) -> list[SourceKey]:
@@ -800,15 +810,28 @@ def _read_row_target(row: Mapping) -> tuple[str, int | None]:
     return row.target_kind, row.target_line_id if row.target_kind == TARGET_LINE else row.target_paragraph_id
 
 
+def _is_derived_text(op: SetOp | AddOp | EditOp | EditRowOp, derived: Collection[str], *, was_derived: bool = False) -> bool:
+    """쓰는 사유가 AI에서 온 글인가 — AI 제안을 골랐거나, 이 묶음에 AI 사유로 든 글을 다시 골랐거나(고친 것까지), 그런 글이 있던 행을 고쳤다."""
+    if not op.justification_extra:
+        return False
+    return (
+        was_derived or op.justification_extra in derived or getattr(op, "justification_base", None) in derived
+        or getattr(op, "justification_from", None) == "ai"
+    )
+
+
 class _Writer:
     """저장 한 번의 일꾼 — 건드린 As-is 대상의 행을 들고 op를 차례로 적용한다. 지우기는 바로 flush한다(같은 대상을 지우고 다시
     넣을 때 유일 제약에 걸리지 않게). 더한 행도 op마다 flush한다(save_mappings) — 같은 요청의 다음 op가 그 행을 지울 수 있다."""
 
-    def __init__(self, session: AsyncSession, bundle_id: int, actor: str, rows: dict[SourceKey, list[Mapping]]) -> None:
+    def __init__(
+        self, session: AsyncSession, bundle_id: int, actor: str, rows: dict[SourceKey, list[Mapping]], derived: Collection[str]
+    ) -> None:
         self.session = session
         self.bundle_id = bundle_id
         self.actor = actor
         self.rows = rows
+        self.derived = derived  # 이 요청의 글 가운데 이 묶음에 AI 사유로 든 것
 
     async def _drop(self, key: SourceKey, doomed: Sequence[Mapping]) -> None:
         if not doomed:
@@ -818,12 +841,12 @@ class _Writer:
         self.rows[key] = [row for row in self.rows.get(key, []) if row not in doomed]
         await self.session.flush()
 
-    def _add(self, key: SourceKey, target: tuple[str, int | None], position: int, extra: str, origin: str) -> None:
+    def _add(self, key: SourceKey, target: tuple[str, int | None], position: int, extra: str, origin: str, *, is_derived: bool) -> None:
         is_line = target[0] == TARGET_LINE
         row = Mapping(
             bundle_id=self.bundle_id, source_kind=key[0], source_id=key[1], target_kind=target[0],
             target_paragraph_id=None if is_line else target[1], target_line_id=target[1] if is_line else None,
-            position=position, justification_extra=extra,
+            position=position, justification_extra=extra, justification_derived=is_derived,
             unchanged_override=None, origin=origin, created_by=self.actor, updated_by=self.actor,
         )
         self.session.add(row)
@@ -835,6 +858,7 @@ class _Writer:
 
     async def set_targets(self, op: SetOp) -> None:
         wanted = _dedupe_targets(op.targets)
+        is_derived = _is_derived_text(op, self.derived)
         for key in _list_keys(op.sources):
             existing = self.rows.get(key, [])
             await self._drop(key, [row for row in existing if _read_row_target(row) not in wanted])
@@ -842,13 +866,14 @@ class _Writer:
             for position, target in enumerate(wanted):
                 row = kept.get(target)
                 if row is None:
-                    self._add(key, target, position, op.justification_extra or "", op.origin)
+                    self._add(key, target, position, op.justification_extra or "", op.origin, is_derived=is_derived)
                     continue
                 changed = row.position != position or row.origin != op.origin
                 row.position = position
                 # 남는 행도 사람이 이번에 무엇을 눌러 골랐는지를 따른다(추천을 받아들인 수를 origin으로 센다)
                 row.origin = op.origin
                 if op.justification_extra is not None and row.justification_extra != op.justification_extra:
+                    row.justification_derived = _is_derived_text(op, self.derived, was_derived=row.justification_derived)
                     row.justification_extra = op.justification_extra
                     changed = True
                 if changed:
@@ -856,6 +881,7 @@ class _Writer:
 
     def add_targets(self, op: AddOp) -> None:
         wanted = _dedupe_targets(op.targets)
+        is_derived = _is_derived_text(op, self.derived)
         for key in _list_keys(op.sources):
             existing = self.rows.get(key, [])
             has = {_read_row_target(row) for row in existing}
@@ -866,7 +892,7 @@ class _Writer:
                 raise_rule(422, "delete_with_target")
             start = max((row.position for row in existing), default=-1) + 1
             for offset, target in enumerate(fresh):
-                self._add(key, target, start + offset, op.justification_extra or "", op.origin)
+                self._add(key, target, start + offset, op.justification_extra or "", op.origin, is_derived=is_derived)
 
     async def clear(self, op: ClearOp) -> None:
         """그 대상들의 행을 지운다."""
@@ -896,6 +922,8 @@ class _Writer:
         changes = {
             field: value for field, value in changes.items() if value is not None or field == "unchanged_override"
         }
+        if op.justification_extra is not None:
+            changes["justification_derived"] = _is_derived_text(op, self.derived, was_derived=row.justification_derived)
         if any(getattr(row, field) != value for field, value in changes.items()):
             for field, value in changes.items():
                 setattr(row, field, value)
@@ -1029,7 +1057,7 @@ def _list_op_keys(op: SaveOp) -> list[SourceKey]:
     return [] if isinstance(op, RemoveOp | EditOp | EditRowOp) else _list_keys(op.sources)
 
 
-def _build_summary_values(op: EditRowOp, found: FoundCard, *, output_lang: str, actor: str) -> dict[str, Any]:
+def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, output_lang: str, actor: str) -> dict[str, Any]:
     """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 바뀌지 않은 행(과 Deleted)에는 넣지 않는다(422 change_summary_same —
     Excel 칸이 비는 행이다)."""
     card, context = found.card, found.context
@@ -1050,9 +1078,12 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, *, output_lang: str, 
             raise_rule(422, "change_summary_same")
         text, segments = "".join(piece.text for piece in pieces), dump_segments(pieces)
     elif source == SUMMARY_MANUAL:
-        before = next((row for row in context.list_rows(card) if row.change_summary), None)
-        if before is not None and before.change_summary_source != SUMMARY_MANUAL:  # 넣어 둔 글을 고쳤다 — 어디서 온 글인지는 남긴다
+        # 넣어 둔 글을 고쳤다 — 어디서 온 글인지는 남긴다. 함께 묶인 행마다 글이 다를 수 있어 전부 본다
+        before = next((row for row in context.list_rows(card) if row.change_summary and row.change_summary_source != SUMMARY_MANUAL), None)
+        if before is not None:
             source, style, lang = SUMMARY_EDITED, before.change_summary_style, before.change_summary_lang
+    if source in (SUMMARY_MANUAL, SUMMARY_PICKLIST) and (text in derived or entered.base in derived):
+        source = SUMMARY_EDITED  # 이 묶음의 비교 · AI 글을 다시 골랐다(고친 것까지)
     return {
         "change_summary": text, "change_summary_source": source, "change_summary_style": style, "change_summary_lang": lang,
         "change_summary_hash": context.read_hash(card), "change_summary_by": actor, "change_summary_at": now(),
@@ -1060,41 +1091,54 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, *, output_lang: str, 
     }
 
 
-def _build_row_values(op: EditRowOp, found: FoundCard, *, output_lang: str, actor: str) -> dict[str, Any]:
-    values = _build_summary_values(op, found, output_lang=output_lang, actor=actor)
+def _build_row_values(op: EditRowOp, found: FoundCard, derived: dict[str, set[str]], *, output_lang: str, actor: str) -> dict[str, Any]:
+    values = _build_summary_values(op, found, derived[PICK_CHANGE_SUMMARY], output_lang=output_lang, actor=actor)
     if op.justification_extra is not None:
+        was_derived = any(row.justification_derived for row in found.context.list_rows(found.card))
         values["justification_extra"] = op.justification_extra
+        values["justification_derived"] = _is_derived_text(op, derived[PICK_JUSTIFICATION], was_derived=was_derived)
     if "unchanged_override" in op.model_fields_set:
         values["unchanged_override"] = op.unchanged_override
     return values
 
 
-def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, Any]]) -> list[tuple[str, str]]:
-    """Pick list에 적을 (칸, 글) — 사람이 고르거나 쓴 글만. AI 글과 비교 글은 후보로 모으지 않는다 — 그것을 고친 글(edited)도 원문이 남아 있을
-    수 있어 모으지 않는다(후보는 다른 묶음에도 보인다). 출처는 화면이 보낸 것이 아니라 서버가 정한 것(row_values)으로 본다."""
-    texts: dict[tuple[str, str], None] = {}
+async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequence[SaveOp]) -> dict[str, set[str]]:
+    """이 요청의 글(과 고르기 전의 글) 가운데 이 묶음에 AI · 비교에서 온 글로 든 것, 칸마다 — 쓰기 앞의 행으로."""
+    justifications = {
+        text for op in ops if not isinstance(op, RemoveOp | ClearOp)
+        for text in (op.justification_extra, getattr(op, "justification_base", None)) if text
+    }
+    summaries = {
+        text for op in ops if isinstance(op, EditRowOp) and op.change_summary is not None
+        for text in (op.change_summary.text, op.change_summary.base) if text
+    }
+    found: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
+    if justifications:
+        found[PICK_JUSTIFICATION].update(await session.scalars(select(Mapping.justification_extra).where(
+            Mapping.bundle_id == bundle_id, Mapping.justification_derived.is_(True), Mapping.justification_extra.in_(justifications),
+        ).distinct()))
+    if summaries:
+        found[PICK_CHANGE_SUMMARY].update(await session.scalars(select(Mapping.change_summary).where(
+            Mapping.bundle_id == bundle_id, Mapping.change_summary_source.in_((SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_EDITED)),
+            Mapping.change_summary.in_(summaries),
+        ).distinct()))
+    return found
+
+
+def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, Any]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
+    """Pick list에 적을 (칸, 글) → 새 후보로 더해도 되는가. 사람이 쓴 글만 더한다 — AI 글과 비교 글은 고친 것(edited)도 원문이 남아 있을 수 있는데
+    후보는 다른 묶음에도 보인다. 출처는 화면이 보낸 것이 아니라 서버가 정해 행에 적은 것(rows — 쓴 뒤의 행)으로 본다. 나머지는 있던 문구의 수만 는다."""
+    by_hand = {row.justification_extra for row in rows if not row.justification_derived}
+    texts: dict[tuple[str, str], bool] = {}
     for at, op in enumerate(ops):
         if isinstance(op, RemoveOp | ClearOp):
             continue
-        if op.justification_extra and not (isinstance(op, EditRowOp) and op.justification_from == "ai"):
-            texts[(PICK_JUSTIFICATION, op.justification_extra)] = None
+        if op.justification_extra:
+            texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
         values = row_values.get(at, {})
         if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
-            texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = None
-    return list(texts)
-
-
-async def _list_reused_texts(session: AsyncSession, bundle_id: int, written: Collection[tuple[str, str]]) -> set[tuple[str, str]]:
-    """적을 글 가운데 이 묶음의 행에 이미 있는 것 — 다시 쓴 글은 새 후보를 만들지 않는다. 사람이 처음 쓴 글이면 그때 후보가 되었고, 비교 · AI에서
-    온 글이면 "이 묶음에서 쓴 글"로 다시 골라도 다른 묶음에 보이면 안 된다."""
-    columns = {PICK_JUSTIFICATION: Mapping.justification_extra, PICK_CHANGE_SUMMARY: Mapping.change_summary}
-    found: set[tuple[str, str]] = set()
-    for field, column in columns.items():
-        texts = [text for item, text in written if item == field]
-        if texts:
-            rows = await session.scalars(select(column).where(Mapping.bundle_id == bundle_id, column.in_(texts)).distinct())
-            found.update((field, text) for text in rows)
-    return found
+            texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = values["change_summary_source"] == SUMMARY_MANUAL
+    return texts
 
 
 async def apply_mapping_ops(
@@ -1105,12 +1149,11 @@ async def apply_mapping_ops(
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     cards = await load_cards(session, bundle, [op.mapping_id for op in ops if isinstance(op, EditRowOp)])
+    derived = await _find_derived_texts(session, bundle.id, ops)
     row_values = {  # 쓰기 앞의 글로 한 번에 정한다 — 화면은 누른 한 번에 op 하나를 보낸다
-        at: _build_row_values(op, cards[op.mapping_id], output_lang=bundle.output_lang, actor=actor)
+        at: _build_row_values(op, cards[op.mapping_id], derived, output_lang=bundle.output_lang, actor=actor)
         for at, op in enumerate(ops) if isinstance(op, EditRowOp)
     }
-    written = _list_written_texts(ops, row_values)
-    reused = await _list_reused_texts(session, bundle.id, written)  # 쓰기 앞의 행으로
     wanted = {op.mapping_id for op in ops if isinstance(op, EditOp)}
     wanted.update(mapping_id for op in ops if isinstance(op, RemoveOp) for mapping_id in op.mapping_ids)
     wanted.update(mapping_id for found in cards.values() for mapping_id in found.card.writable_ids)
@@ -1130,7 +1173,7 @@ async def apply_mapping_ops(
     all_keys = list(dict.fromkeys([*keys, *((row.source_kind, row.source_id) for row in edited.values())]))
     rows = await _load_source_rows(session, bundle.id, all_keys)
     before = [_snapshot(row) for row in _sort_rows(rows)]
-    writer = _Writer(session, bundle.id, actor, rows)
+    writer = _Writer(session, bundle.id, actor, rows, derived[PICK_JUSTIFICATION])
     for at, op in enumerate(ops):
         if isinstance(op, SetOp):
             await writer.set_targets(op)
@@ -1154,8 +1197,8 @@ async def apply_mapping_ops(
     if [_pick_compared(snapshot) for snapshot in before] == [_pick_compared(snapshot) for snapshot in after]:
         # 바뀐 것이 없다(같은 대상을 또 보냄) — revision도 기록도 그대로 둔다. 빈 저장이 되돌리기 한 번을 먹지 않게
         return await _build_write_out(session, bundle, all_keys, before, after_rows)
-    for field, text in written:
-        await note_pick(session, field, text, output_lang=bundle.output_lang, actor=actor, may_add=(field, text) not in reused)
+    for (field, text), may_add in _list_written_texts(ops, row_values, after_rows).items():
+        await note_pick(session, field, text, output_lang=bundle.output_lang, actor=actor, may_add=may_add)
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_SAVE,
@@ -1421,6 +1464,6 @@ def restore_mapping(bundle_id: int, snapshot: dict[str, Any], *, actor: str, sou
         position=snapshot["position"], justification_extra=snapshot["justification_extra"],
         unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
         created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]), updated_by=actor,
-        **{name: snapshot.get(name, default) for name, default in _SUMMARY_DEFAULTS.items() if name != "change_summary_at"},
+        **{name: snapshot.get(name, default) for name, default in _WRITTEN_DEFAULTS.items() if name != "change_summary_at"},
         change_summary_at=datetime.fromisoformat(at) if (at := snapshot.get("change_summary_at")) else None,
     )

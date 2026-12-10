@@ -93,7 +93,7 @@ source · style · lang에 CHECK. 되돌리기 스냅숏 · 견주기 · 되살�
 - 문서째 매핑이면 422 `row_not_editable`.
 - 한 요청에 두 칸을 함께 보낼 수 있다(창의 Save = 되돌리기 한 번).
 - 옛 op `edit`(행 하나)은 Batch 사유 바꾸기가 안에서 쓴다 — 그대로 둔다.
-- Pick list 사용 수는 사유와 `picklist` · `manual` · `edited` 요약만 센다. AI 글과 비교 글은 후보로 모으지 않는다(`justification_from=ai` 포함). 이 묶음에 이미 있는 글을 다시 쓴 것도 새 후보를 만들지 않는다 — 처음이 AI 글이었을 수 있다.
+- Pick list 사용 수는 사유와 `picklist` · `manual` · `edited` 요약만 센다. AI 글과 비교 글은 후보로 모으지 않는다(`justification_from=ai` 포함). 출처는 행에 남긴다 — 요약은 `change_summary_source`, 사유는 `justification_derived`(0021). AI · 비교 글을 고치거나 이 묶음에서 다시 골라 고친 것(`base`)도 같다. 카드가 덮는 행을 전부 보고, 칸을 비우면 출처도 지워진다.
 
 `×`(보낸 곳 빼기)는 고른 것의 매핑만 지운다: 카드의 행 가운데 고른 줄 · 문단이 대상인 것.
 
