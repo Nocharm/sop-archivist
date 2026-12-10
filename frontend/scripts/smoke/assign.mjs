@@ -2623,7 +2623,7 @@ export async function run() {
   });
 
   // 오브젝트 시작 줄 고르기(줄 단위 매핑 설계 L-objline) - 표 밖 그림 줄은 흐리지 않고 두 번 눌러 고르며, Shift+N이 오브젝트 이름 창을 연다
-  await runStep("assign: an As-is figure line is pickable (not dimmed, no chip) and Shift+N on it opens the object name dialog", {}, async ({ page }) => {
+  await runStep("assign: an As-is figure line is pickable (not dimmed, no chip) and Shift+N on it opens the object name dialog", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId }) => {
       await openAssign(page, bundleId);
       const lines = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && !item.hidden && item.object?.can_pick === true) })));
@@ -2642,6 +2642,12 @@ export async function run() {
       const dialog = page.locator('[data-testid="assign-object-dialog"]');
       await dialog.waitFor({ timeout: T });
       check("Shift+N on the picked figure line opens the object name dialog", await dialog.isVisible());
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+      await takeShot("assign-pick-figure.png");
+      await page.keyboard.press("Shift+N");
+      await dialog.waitFor({ timeout: T });
+      await takeShot("assign-pick-figure-dialog.png");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached", timeout: T });
     });
@@ -2876,7 +2882,7 @@ export async function run() {
   const back0 = (mapped) => mapped.rows[0].id;
   // 줄 단위 매핑(설계 docs/superpowers/specs/2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
   // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)
-  await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page }) => {
+  await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups, tobe }) => {
       // 윗 문단이 있는 문단 - 윗 문단과 함께 여럿 고른 채 줄을 고르는 경우까지 본다(검토 지적: 여럿 고름이 칠만 남고 보내기에서 빠지던 것)
       const withAbove = tobe.flatMap((document) => document.paragraphs.map((item, at) => ({ item, above: document.paragraphs.slice(0, at).reverse().find((one) => one.level < item.level && !one.hidden) })));
@@ -2911,12 +2917,14 @@ export async function run() {
       check("the To-be line row says where it came from", (await getText(page, `assign-line-${line.id}-follow`)).includes("7.2"), await getText(page, `assign-line-${line.id}-follow`));
       const card = await getText(page, `assign-target-${back0(sent)}-label`);
       check("the SENT TO card names the line", card.includes(` · ${mark}`), card);
+      await takeShot("assign-line-target.png");
 
       await lineOf.click({ button: "right" });
       await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
       const toast = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" });
       await toast.waitFor({ timeout: T });
       check("hiding the line asks nothing", (await page.locator('[data-testid="assign-para-confirm"]').count()) === 0);
+      await takeShot("assign-hide-toast.png");
       const gone = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
       check("hiding the line removes its mapping", gone.rows.length === 0, JSON.stringify(gone.rows));
       await toast.locator(".toast-action").click();
