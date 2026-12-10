@@ -643,6 +643,11 @@ def _check_target_shape(targets: Sequence[TargetIn]) -> None:
         raise_rule(422, "delete_with_target")
 
 
+def _is_ready_tobe(bundle_id: int) -> tuple[Any, ...]:
+    """대상이 될 수 있는 문서 — 이 묶음의 읽은 To-be 문서(Document를 join한 질의에 붙인다). 저장 검사 · 되돌리기 검사가 같이 쓴다."""
+    return Document.bundle_id == bundle_id, Document.side == TOBE_SIDE, Document.status == READY_STATUS
+
+
 async def _check_target_paragraphs(session: AsyncSession, bundle_id: int, paragraph_ids: Collection[int]) -> None:
     """대상 문단이 이 묶음의 읽은 To-be 문서 문단인지(422 target_paragraph_not_in_bundle). 어느 level이든, 숨은 문단도 대상이다
     (숨김은 화면 · 추천에서 빼는 것이지 보내기를 막지 않는다)."""
@@ -652,8 +657,7 @@ async def _check_target_paragraphs(session: AsyncSession, bundle_id: int, paragr
         select(DocParagraph.id)
         .join(Document, Document.id == DocParagraph.document_id)
         .where(
-            DocParagraph.id.in_(list(paragraph_ids)), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE,
-            Document.status == READY_STATUS,
+            DocParagraph.id.in_(list(paragraph_ids)), *_is_ready_tobe(bundle_id),
         )
     ))
     missing = sorted(set(paragraph_ids) - found)
@@ -674,8 +678,7 @@ async def _check_target_lines(session: AsyncSession, bundle_id: int, line_ids: C
             .join(Document, Document.id == DocLine.document_id)
             .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
             .where(
-                DocLine.id.in_(list(line_ids)), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE,
-                Document.status == READY_STATUS,
+                DocLine.id.in_(list(line_ids)), *_is_ready_tobe(bundle_id),
             )
         )
     }
@@ -1063,18 +1066,27 @@ async def find_last_save(session: AsyncSession, bundle_id: int, actor: str) -> B
 
 
 async def _has_lost_references(session: AsyncSession, bundle_id: int, snapshots: Sequence[dict[str, Any]]) -> bool:
-    """되살릴 행이 가리키는 As-is 대상이나 To-be 문단이 그 사이 지워졌는가(문서를 지우거나 다시 읽음)."""
+    """되살릴 행이 가리키는 As-is 대상이나 To-be 문단 · 줄이 그 사이 지워졌거나 더는 이 묶음의 읽은 To-be가 아닌가(문서를 지우거나 다시 읽음,
+    "Is this To-be?"에 Move — id는 그대로 As-is가 된다, 검토 M1). 저장 검사(_check_target_paragraphs · _check_target_lines)와 같은 조건이다."""
     keys = {(snapshot["source_kind"], snapshot["source_id"]) for snapshot in snapshots}
     if await _find_missing_sources(session, bundle_id, keys) is not None:
         return True
     paragraph_ids = {snapshot["target_paragraph_id"] for snapshot in snapshots if snapshot["target_paragraph_id"] is not None}
     if paragraph_ids:
-        alive = await session.scalar(select(func.count(DocParagraph.id)).where(DocParagraph.id.in_(paragraph_ids)))
+        alive = await session.scalar(
+            select(func.count(DocParagraph.id))
+            .join(Document, Document.id == DocParagraph.document_id)
+            .where(DocParagraph.id.in_(paragraph_ids), *_is_ready_tobe(bundle_id))
+        )
         if alive != len(paragraph_ids):
             return True
     line_ids = {snapshot["target_line_id"] for snapshot in snapshots if snapshot.get("target_line_id") is not None}
     if line_ids:  # 붙이기 · 표 다시 읽기로 사라졌거나 숨은 줄(숨은 줄에는 매핑이 없어야 한다 — 숨기기가 지운다)
-        alive = await session.scalar(select(func.count(DocLine.id)).where(DocLine.id.in_(line_ids), DocLine.hidden.is_(False)))
+        alive = await session.scalar(
+            select(func.count(DocLine.id))
+            .join(Document, Document.id == DocLine.document_id)
+            .where(DocLine.id.in_(line_ids), DocLine.hidden.is_(False), *_is_ready_tobe(bundle_id))
+        )
         return alive != len(line_ids)
     return False
 
