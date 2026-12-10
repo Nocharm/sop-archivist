@@ -485,3 +485,84 @@ def test_figure_object_without_caption_is_unassigned(client: TestClient) -> None
     assert mappings["progress"]["paragraphs"] == before["paragraphs"] + 1
     lines = {line["kind"]: line["is_content"] for line in desk.read()["lines"] if line["paragraph_id"] == _object(desk)["id"]}
     assert lines == {"figure": True}
+
+
+
+# --- 비교 · 추천 · Batch · 번호 튐(Task 2.3) ---
+
+TOBE_OBJECTS = (
+    h("7. Steps") + h("7.1 Prepare", 2) + p("Prepare the synthetic stand.") + p("Table 1. Login fields", "Caption")
+    + table(["Item", "Value"], ["A", "1"]) + p("Mount the synthetic part.") + figure() + p("Figure 2 Rotor", "Caption")
+    + p("Check the synthetic seal.") + figure() + p("Figure 3 Stator", "Caption") + p("End of the synthetic step.")
+)
+
+
+def _make_objects(desk: Desk, doc: int, names: list[str]) -> list[dict]:
+    """문서의 표 · 그림을 차례로 오브젝트로(이름은 차례대로) — 만든 오브젝트 문단들."""
+    for name in names:
+        kind = "table" if name.startswith("Table") else "figure"
+        line_id = next(
+            line["id"] for line in desk.read(doc)["lines"]
+            if line["kind"] == kind and not any(item["id"] == line["paragraph_id"] and item["name"] for item in desk.read(doc)["paragraphs"])
+        )
+        desk.edit("make_object", [line_id], doc=doc, name=name)
+    return [item for item in desk.read(doc)["paragraphs"] if item["name"]]
+
+
+@pytest.mark.usefixtures("api")
+def test_objects_compare_and_batch_by_caption_and_cells(client: TestClient) -> None:
+    desk = Desk(client)
+    asis = desk.upload(build_docx(OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
+    tobe = desk.upload(build_docx(TOBE_OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA), "tobe", "SYNTHETIC_WI-QA-0201.docx")
+    asis_table, asis_figure = _make_objects(desk, asis, ["Table 1", "Figure 2"])
+    tobe_table, tobe_rotor, tobe_stator = _make_objects(desk, tobe, ["Table 1", "Figure 2", "Figure 3"])
+
+    # Batch — 오브젝트 ↔ 오브젝트 쌍(캡션 · 칸 글이 같다). 다른 캡션 그림(Stator)은 후보가 아니다
+    items = client.get(f"/api/bundles/{desk.bundle_id}/exact-matches", headers=OWNER).json()["items"]
+    pairs = {(item["paragraph_id"], item["target_paragraph_id"]) for item in items}
+    assert {(asis_table["id"], tobe_table["id"]), (asis_figure["id"], tobe_rotor["id"])} <= pairs
+    assert all(target != tobe_stator["id"] for _, target in pairs)
+
+    def save(source: dict, target: dict) -> dict:
+        body = {"revision": desk.revision, "ops": [{
+            "op": "set", "sources": [{"kind": "paragraph", "id": source["id"]}], "targets": [{"kind": "paragraph", "id": target["id"]}],
+        }]}
+        response = client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()["rows_changed"][0]["unchanged"]
+
+    # 바뀌지 않음 — 같은 캡션 그림 · 같은 칸 표는 same, 캡션 한 낱말 다름은 changed
+    assert save(asis_figure, tobe_rotor)["state"] == "same"
+    assert save(asis_table, tobe_table)["state"] == "same"
+    assert save(asis_figure, tobe_stator)["state"] == "changed"
+
+    # Change summary — 바뀐 캡션 낱말만
+    preview = client.get(f"/api/bundles/{desk.bundle_id}/export/preview", headers=OWNER).json()
+    rows = next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"]
+    figure_row = next(row for row in rows if row["cells"][2] == "Figure 2 (6.1)")
+    table_row = next(row for row in rows if row["cells"][2] == "Table 1 (6.1)")
+    assert "Stator" in figure_row["cells"][7] and "Rotor" in figure_row["cells"][7]
+    assert table_row["cells"][7] == ""
+
+
+def test_score_text_of_an_object_reads_its_caption_and_cells() -> None:
+    from app.sop.section_rank import build_paragraph_score_text
+
+    lines = [
+        _Line(1, 1, "caption", "Table 1. Login fields"), _Line(2, 1, "table", table_index=0),
+        _Line(3, 1, "cell", "Item", table_index=0, row_index=0, col_index=0), _Line(4, 1, "cell", "Value", table_index=0, row_index=0, col_index=1),
+    ]
+    text = build_paragraph_score_text(lines, object_paragraph=True)
+    assert text == "table 1. login fields table 1. login fields item value"  # 대표 줄(캡션) 두 번, 그다음 칸 글
+
+
+def test_label_breaks_skip_objects() -> None:
+    from app.sop.paragraphs import find_label_breaks
+
+    @dataclass
+    class _Labeled:
+        label: str
+        label_kind: str
+
+    paragraphs = [_Labeled("6.1.1", "clause"), _Labeled("", "table"), _Labeled("", "figure"), _Labeled("6.1.2", "clause")]
+    assert find_label_breaks(paragraphs) == {}
