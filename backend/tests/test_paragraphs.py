@@ -166,6 +166,17 @@ def test_unnumbered_title_twin_below_hides_the_other_language_opener() -> None:
     assert not _line(doc, "2 Scope").hidden  # 다음 줄이 본문 문장 — 영어 제목이 그대로 제목
 
 
+def test_numbered_sentence_with_translation_below_shows_only_the_translation() -> None:
+    # 하위 문단이 번호 붙은 영어 문장이고 바로 아래 줄이 그 한글 번역(사용자 12-10) — 번역이 문단 제목, 영어 문장은 숨는다
+    doc = _parse_body(
+        h("1 Purpose") + p("목적") + h("1.1 The manager approves the record.", 2) + p("부서장이 기록을 승인한다.")
+        + h("1.2 Scope", 2) + p("범위 안의 장비를 다룬다.") + p("It covers the units in scope.")
+    )
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["1", "1.1", "1.2"]
+    assert _line(doc, "1.1 The manager approves the record.").hidden and not _line(doc, "부서장이 기록을 승인한다.").hidden
+    assert _line(doc, "1.2 Scope").hidden  # 문단에 영어 줄이 더 있다 — 두 언어 문단
+
+
 def test_body_number_is_not_a_twin_heading() -> None:
     # 다시 매긴 줄 앞 목록의 "2."는 제목 "2. Procedure"의 번역이 아니다 — 유일한 제목은 보인다
     doc = _parse_body(h("2. Procedure") + p("1. 화면을 켠다.") + p("2. 화면을 본다.") + p("1. 전원을 끈다.") + p("2. 덮개를 닫는다."))

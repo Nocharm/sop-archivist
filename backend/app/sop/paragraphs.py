@@ -844,16 +844,20 @@ def _mark_language_hidden(
 
 
 def _has_title_twin_below(lines: Sequence[ParsedLine], own: Sequence[ParsedLine], opener: int | None, output_lang: str) -> bool:
-    """다른 언어로 문단을 연 제목 바로 다음 줄이 출력 언어 제목 꼴(문장이 아닌 짧은 글)인가 — 번호 없이 한/영을 번갈아 적은 제목
-    ("1 Purpose" 다음 줄 "목적")이다. 그 줄이 문단 제목이 되고 여는 줄은 숨는다(사용자 요청 2026-12-10: 한국어 묶음에서 제목이 영어로,
-    한글 제목이 아래 줄로 나왔다). 여는 줄이 문장이거나 다음 줄이 문장(본문)이면 아니다."""
-    if opener is None or lines[opener].lang in (output_lang, NEUTRAL) or _is_prose(lines[opener].text):
+    """다른 언어로 문단을 연 줄 바로 다음 줄이 그 번역(번호 없이 한/영을 번갈아 적은 꼴)인가 — 그 줄이 문단 제목이 되고 여는 줄은 숨는다
+    (사용자 요청 2026-12-10: 한국어 묶음에서 "1 Purpose" 아래 "목적", "5.1 <영어 문장>" 아래 한글 번역이 줄로 나왔다). 다음 줄이 출력 언어이고
+    셋 중 하나면 번역으로 본다: 다음 줄이 제목 꼴(문장 아님) · 여는 줄이 문장(번호 붙은 내용 문장 — 제목이 아니다) · 문단 안에 다른 언어 줄이
+    더 있다(문단 전체가 두 언어). 다른 언어 짧은 제목 아래 바로 출력 언어 본문만 오는 문단("2 Scope" + 한글 문장)은 제목이 그대로 보인다."""
+    if opener is None or lines[opener].lang in (output_lang, NEUTRAL):
         return False
     at = next((index for index, line in enumerate(own) if line.order_index == opener), None)
     if at is None or at + 1 >= len(own):
         return False
     below = own[at + 1]
-    return below.lang == output_lang and below.table_index == lines[opener].table_index and not _is_prose(below.text)
+    if below.lang != output_lang or below.table_index != lines[opener].table_index:
+        return False
+    is_bilingual = any(line.lang == lines[opener].lang for line in own[at + 1:])
+    return not _is_prose(below.text) or _is_prose(lines[opener].text) or is_bilingual
 
 
 def _build_paths(paragraphs: Sequence[ParsedParagraph]) -> list[tuple[str, ...]]:
