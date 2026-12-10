@@ -749,6 +749,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-hidden={line.hidden ? "" : undefined}
       data-edited={line.edited ? "" : undefined}
       data-inherited={chip?.inherited ?? undefined}
+      data-struck={chip?.tone === "deleted" ? "" : undefined}
       data-selected={isSelected ? "" : undefined}
       data-armed={isArmed ? "" : undefined}
       data-jump={jump === null ? undefined : ""}

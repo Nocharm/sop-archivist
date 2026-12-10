@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — Deleted 줄 취소선(v2.3.34)
+
+- 사용자 보고(12-10): 문단을 Deleted로 보내면 펼친 줄도 물려받아 Deleted인데 취소선이 문단 줄에만 있었다 → 줄 칩이 Deleted면 `.asg-line[data-struck]`. 규칙(물려받기)은 그대로 — "하위"는 문단 안 줄이고 아래 문단(블록)이 아니다(사용자 확인).
+
 ## 2026-12-10 — 문단 조작 전환 효과(v2.3.33)
 
 - 사용자 요청(12-10): 숨기기 · 새 문단으로 시선 유도. `use-tree-fold-motion` `playEdit` — 응답 뒤 빠질 줄 · 문단(`listHidingElements`, 고른 문단은 흐린 채 남으니 뺀다)을 접고 다시 읽은 뒤, 새로 생긴 Tree 줄은 열며 `data-arrived` 반짝임. 흐려짐은 글 색 전환.
