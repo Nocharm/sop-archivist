@@ -694,3 +694,20 @@ class ChangeSummarySuggestion(Base):
     number_flags: Mapped[dict] = mapped_column(JSON, default=dict)
     examples: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LineVector(Base):
+    """줄 글의 임베딩 벡터(0022) — 뜻으로 찾기(meaning.py)의 색인. 글 자체가 아니라 글의 해시로 찾으니 줄을 나누거나 고치면 새 글만 다시 센다.
+
+    묶음마다 따로 둔다 — 묶음을 지우면 그 글에서 나온 벡터도 함께 지워진다. 언제든 다시 만들 수 있는 값이라 지워도 잃는 것이 없다.
+    """
+
+    __tablename__ = "line_vectors"
+    # 지운 id를 다시 쓰지 않는다(postgres처럼) — 행렬 기억(meaning._load_matrix)이 (행 수, 가장 큰 id)로 바뀐 것을 안다
+    __table_args__ = (UniqueConstraint("bundle_id", "model", "text_hash"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"))
+    model: Mapped[str] = mapped_column(String(200))  # EMBED_MODEL — 모델이 다르면 벡터를 견줄 수 없다
+    text_hash: Mapped[str] = mapped_column(String(64))  # meaning_rules.build_meaning_text의 sha256
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # 길이 1로 고른 float16 — 1,024차원이면 2KB

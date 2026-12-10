@@ -10,10 +10,10 @@ import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PanelTitle } from "@/components/admin/panel-title";
 import { formatCount } from "@/lib/admin-format";
-import { getAiUsage, pingAi, type AiPing, type AiUsageDay } from "@/lib/api";
+import { getAiUsage, pingAi, pingEmbed, type AiPing, type AiUsageDay, type EmbedPing } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
-import { BUTTON_PRIMARY } from "@/lib/ui-classes";
+import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useListView } from "@/lib/use-list-view";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -42,6 +42,42 @@ function PingOutcome({ result }: { result: PingResult }) {
       <p>{t("ai.ping.connected", { model: result.ping.model, ms: result.ping.latency_ms })}</p>
       <p className="text-ink-2">{result.ping.reply_ok ? t("ai.ping.replyOk") : t("ai.ping.replyOff")}</p>
     </InlineNotice>
+  );
+}
+
+type EmbedResult = { kind: "ok"; ping: EmbedPing } | { kind: "error"; error: unknown };
+
+/** 임베딩 서버(뜻으로 찾기) 연결 확인 - 채팅 AI와 다른 서버라 단추도 결과도 따로 */
+function EmbedPingRow() {
+  const { t } = useI18n();
+  const [isPinging, setIsPinging] = useState(false);
+  const [result, setResult] = useState<EmbedResult | null>(null);
+  const handlePing = async () => {
+    setIsPinging(true);
+    setResult(null);
+    try {
+      setResult({ kind: "ok", ping: await pingEmbed() });
+    } catch (err) {
+      setResult({ kind: "error", error: err });
+    } finally {
+      setIsPinging(false);
+    }
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <button type="button" data-testid="embed-ping" className={BUTTON_SECONDARY} disabled={isPinging} onClick={() => void handlePing()}>
+          {isPinging ? <Loader2 size={16} strokeWidth={1.5} className="animate-spin" /> : <Zap size={16} strokeWidth={1.5} />}
+          {isPinging ? t("ai.pinging") : t("ai.embedPingRun")}
+        </button>
+        <p className="text-sm text-ink-3">{t("ai.embedPing.hint")}</p>
+      </div>
+      {result !== null && (
+        <InlineNotice testId="embed-ping-result" tone={result.kind === "ok" ? "info" : "error"}>
+          {result.kind === "ok" ? t("ai.ping.connected", { model: result.ping.model, ms: result.ping.latency_ms }) : humanizeApiError(result.error, t)}
+        </InlineNotice>
+      )}
+    </div>
   );
 }
 
@@ -89,6 +125,7 @@ export function AiPanel() {
         </button>
         {pingResult !== null && <PingOutcome result={pingResult} />}
       </div>
+      <EmbedPingRow />
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-4">

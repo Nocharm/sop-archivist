@@ -27,6 +27,8 @@ export interface ParagraphInfo {
   pieces: readonly string[];
   /** 줄 찾기의 재료 - 보이는 글 줄(대표 줄 포함) */
   searchLines: readonly SearchLineItem[];
+  /** searchLines의 줄 id - 뜻으로 찾기(Meaning)가 본다 */
+  lineIds: readonly number[];
 }
 
 export interface SearchLineItem extends SearchItem {
@@ -58,7 +60,7 @@ export function buildParagraphIndex(documents: readonly SideDocument[]): Map<num
       if (parent !== undefined) parent.hasChildren = true;
       const own = lines.get(paragraph.id) ?? [];
       const shown = own.filter((line) => !line.hidden && line.text !== "");
-      const searchLines = shown.map((line) => ({ id: line.id, haystack: normalizeSearchText(line.text), text: line.text }));
+      const searchLines = shown.map((line) => ({ id: line.id, haystack: normalizeSearchText(line.text), text: line.text, lineIds: [line.id] }));
       const info: ParagraphInfo = {
         paragraph,
         document,
@@ -70,6 +72,7 @@ export function buildParagraphIndex(documents: readonly SideDocument[]): Map<num
         haystack: buildSearchHaystack([paragraph.label, paragraph.title, ...shown.map((line) => line.text)]),
         pieces: [buildSearchHaystack([paragraph.label, paragraph.title]), ...searchLines.map((line) => line.haystack)],
         searchLines,
+        lineIds: searchLines.map((line) => line.id),
       };
       index.set(paragraph.id, info);
       // 번호 없는 문단 · 표 · 그림 오브젝트는 아래 문단의 부모가 되지 않는다(오브젝트는 원래 문단 아래 한 단이고, 그 뒤 문단은 원래 문단의 자식)

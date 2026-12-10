@@ -1,4 +1,4 @@
-// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
+// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · Meaning n(뜻으로 찾기, 되는지 점으로 - 사용자 결정 2026-12-11) · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
 // / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Shift+/ = 찾을 곳 돌리기, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
 // 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
@@ -13,6 +13,7 @@ import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { SEARCH_SCOPES, SIMILAR_LEVELS, stepSearchScope, type SearchCounts, type SearchScope, type SimilarLevel } from "@/lib/tree-search";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
+import type { TreeSearch } from "@/lib/use-tree-search";
 
 const SCOPE_KEY = "Shift+/"; // 찾을 곳을 돌리는 글쇠의 글 - 글쇠 표의 ?(help)와 같은 글쇠, 찾는 동안만 이 일을 한다(assign-board)
 const SHOWN_QUERY_MAX = 40; // 빈 상태 제목에 보일 찾는 글의 최대 글자 수 - 넘으면 말줄임(긴 글이 칸을 여러 줄 덮지 않게)
@@ -28,6 +29,7 @@ interface TreeSearchBarProps {
   onSimilarLevel: (level: SimilarLevel) => void;
   /** 수준마다 걸릴 수 - 메뉴를 열 때 부른다 */
   countSimilarLevels: () => Record<SimilarLevel, number>;
+  meaning: TreeSearch["meaning"];
   /** 띠에서 건 상태 거름의 이름 - 없으면 null */
   filterName: string | null;
   onClearFilter: () => void;
@@ -103,7 +105,7 @@ function SimilarChip({ count, level, onLevel, countLevels }: SimilarChipProps) {
           onClick={() => setLevels(levels === null ? countLevels() : null)}
         >
           {t("assign.search.similar")}
-          {level !== "normal" && ` · ${t(`assign.search.similarLevel.${level}`)}`} <b className="tabular-nums">{count}</b>
+          {level !== "normal" && <span className="asg-similar-level">{` · ${t(`assign.search.similarLevel.${level}`)}`}</span>} <b className="tabular-nums">{count}</b>
           <ChevronDown size={11} strokeWidth={1.5} aria-hidden />
         </button>
       </Tooltip>
@@ -133,9 +135,44 @@ function SimilarChip({ count, level, onLevel, countLevels }: SimilarChipProps) {
   );
 }
 
-export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
+/**
+ * Meaning n - 낱말이 달라도 뜻이 가까운 줄(사내 임베딩 서버). 점이 차 있으면 되는 것이고, 서버가 없거나 답하지 않으면 흐린 칩 · 빈 점에
+ * 까닭이 툴팁으로 선다(누르지 못한다). 되는 동안 누르면 켜고 끈다
+ */
+function MeaningChip({ count, meaning }: { count: number | null; meaning: TreeSearch["meaning"] }) {
   const { t } = useI18n();
-  const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) > 0;
+  const { state, isOn } = meaning;
+  const isReachable = state === "ready" || state === "indexing";
+  const isActive = isReachable && isOn;
+  const tip = isReachable && !isOn ? "userOff" : (state ?? "checking");
+  return (
+    <Tooltip label={t(`assign.search.meaning.${tip}`, { indexed: meaning.indexed, total: meaning.total })}>
+      <button
+        type="button"
+        className="tree-mark asg-meaning"
+        data-kind="meaning"
+        data-testid="assign-search-meaning"
+        data-state={state ?? "checking"}
+        data-active={isActive ? "" : undefined}
+        data-count={count ?? undefined}
+        aria-pressed={isActive}
+        aria-disabled={!isReachable}
+        onClick={() => {
+          if (!isReachable) return;
+          meaning.setOn(!isOn);
+          focusSearch();
+        }}
+      >
+        <i aria-hidden />
+        {t("assign.search.meaning")} {isActive ? <b className="tabular-nums">{count ?? "…"}</b> : <b>{t("assign.search.meaningOff")}</b>}
+      </button>
+    </Tooltip>
+  );
+}
+
+export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, meaning, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
+  const { t } = useI18n();
+  const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) + (counts.meaning ?? 0) > 0;
   return (
     <div className="asg-sbar" role="search">
       <label className="asg-search" data-on={text.trim() !== "" ? "" : undefined}>
@@ -171,6 +208,7 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLev
               {t("assign.search.inOrder")} <b className="tabular-nums">{counts.order}</b>
             </mark>
             {counts.similar !== null && <SimilarChip count={counts.similar} level={similarLevel} onLevel={onSimilarLevel} countLevels={countSimilarLevels} />}
+            {counts.similar !== null && <MeaningChip count={counts.meaning} meaning={meaning} />}
           </span>
         )}
         <kbd>{text === "" ? formatAssignKey("find") : "Esc"}</kbd>

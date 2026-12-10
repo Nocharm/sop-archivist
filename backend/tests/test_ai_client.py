@@ -250,12 +250,13 @@ def test_concurrency_limit(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
     assert asyncio.run(scenario()) == limit
 
 
-def test_embeddings_share_the_concurrency_limit_with_chat(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 채팅 1건 + 임베딩 1건을 동시에 시작해도 상한 1이면 겹치지 않는다 — 같은 세마포어를 쓴다는 증거
+def test_embeddings_do_not_wait_for_chat_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 상한 1에서 채팅이 자리를 쥐고 있어도 임베딩은 나간다 — 서버가 달라 상한을 따로 센다(뜻으로 찾기가 AI 순위를 기다리지 않게)
     enable_ai(monkeypatch)
     enable_embed(monkeypatch)
     monkeypatch.setattr(settings, "ai_max_concurrency", 1)
     monkeypatch.setattr(ai_client, "_semaphores", {})
+    monkeypatch.setattr(ai_client, "_embed_semaphores", {})
 
     async def scenario() -> int:
         active = 0
@@ -275,7 +276,7 @@ def test_embeddings_share_the_concurrency_limit_with_chat(monkeypatch: pytest.Mo
         await asyncio.gather(ai_client.call_ai(MESSAGES), ai_client.call_embeddings(["a"]))
         return peak
 
-    assert asyncio.run(scenario()) == 1
+    assert asyncio.run(scenario()) == 2
 
 
 # ── 모델 목록 ──────────────────────────────────────────────────────────────────

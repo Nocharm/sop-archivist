@@ -805,6 +805,22 @@ interface SummaryState {
 }
 ```
 
+## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
+
+묶음 구성원만(아니면 404). 배정 화면 찾기 줄의 **Meaning**이 쓴다. 사내 임베딩 서버(`EMBED_*`)가 없거나 답하지 않아도 오류가 아니라 200에 `state`로 온다 — 화면은 그 기능만 끈다(G16).
+
+```ts
+type MeaningState = "off"        // 서버 설정 없음
+                  | "down"       // 답하지 않음 — 30초 뒤의 물음이 다시 불러 본다
+                  | "indexing"   // 줄의 벡터를 만드는 중 — 만든 만큼은 찾는다
+                  | "ready";
+GET  meaning         → { state, indexed, total }          // 벡터가 있는 글 수 / 글 수(같은 글은 하나). 물으면 모자란 벡터를 뒤에서 만들기 시작한다
+POST meaning-search  { text }                             // 1~500자 — 원문일 수 있어 주소가 아니라 본문으로
+                     → { state, indexed, total, hits: { line_id, level: "wide" | "normal" | "narrow" }[] }
+```
+
+`hits`는 가까운 글부터, `level`은 걸리는 가장 좁은 수준(넓은 수준은 좁은 수준을 품는다). **점수는 싣지 않는다.** 숨은 줄도 오고 화면이 보이는 줄만 쓴다. `embed-ping`(`ai.admin`)은 `{ model, latency_ms }`, 설정이 없으면 503 · 답하지 않으면 502(주소 없이).
+
 ## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.

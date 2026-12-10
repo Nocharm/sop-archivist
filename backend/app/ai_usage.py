@@ -2,9 +2,10 @@
 
 import logging
 
-from app.ai_client import AiReasoning, AiReply, call_ai
+from app.ai_client import AiReasoning, AiReply, EmbedReply, call_ai, call_embeddings
 from app.db import SessionLocal
 from app.models import AiUsageEvent
+from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,22 @@ async def call_ai_recorded(
         prompt_tokens=reply.prompt_tokens,
         completion_tokens=reply.completion_tokens,
         ok=True,
+    )
+    return reply
+
+
+async def call_embeddings_recorded(
+    *, login_id: str, feature: str, texts: list[str], timeout_seconds: float | None = None
+) -> EmbedReply:
+    """call_embeddings 호출 결과를 사용량 행으로 남긴다 — 채팅의 call_ai_recorded와 같은 약속(세션 없음 · 원문 없음 · 실패도 한 행)."""
+    try:
+        reply = await call_embeddings(texts, timeout_seconds=timeout_seconds)
+    except Exception:
+        await _record_failure(login_id=login_id, feature=feature, model=settings.embed_model)
+        raise
+    await record_ai_usage(
+        login_id=login_id, feature=feature, model=settings.embed_model,
+        prompt_tokens=reply.prompt_tokens, completion_tokens=None, ok=True,
     )
     return reply
 

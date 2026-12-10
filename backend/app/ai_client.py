@@ -22,16 +22,18 @@ AiReasoning = Literal["high", "low"]
 # 전역 동시성 가드 — 루프별 캐시(세마포어는 첫 경합 루프에 바인딩되므로 루프 간 공유 금지).
 # 운영은 uvicorn 단일 루프라 전역 상한과 동치. 닫힌 루프 엔트리는 접근 시 정리.
 _semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+# 임베딩 서버는 채팅과 다른 서버라 상한도 따로 센다 — 같이 세면 AI 순위가 자리를 다 쓰는 동안(호출마다 수십 초) 뜻으로 찾기가 기다린다
+_embed_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
-def _get_semaphore() -> asyncio.Semaphore:
+def _get_semaphore(known: dict[asyncio.AbstractEventLoop, asyncio.Semaphore]) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
-    semaphore = _semaphores.get(loop)
+    semaphore = known.get(loop)
     if semaphore is None:
-        for stale in [known for known in _semaphores if known.is_closed()]:
-            del _semaphores[stale]
+        for stale in [item for item in known if item.is_closed()]:
+            del known[stale]
         semaphore = asyncio.Semaphore(max(1, settings.ai_max_concurrency))
-        _semaphores[loop] = semaphore
+        known[loop] = semaphore
     return semaphore
 
 
@@ -146,7 +148,7 @@ async def call_ai(
         # clear_thinking(생략=false)은 이전 턴의 사고 내용을 프롬프트에서 지운다 — 사내 공지가 채팅 용도에 true 권장.
         # 최대 사고(None)는 종전대로 파라미터를 통째로 생략한다
         payload["chat_template_kwargs"] = {"reasoning_effort": reasoning, "clear_thinking": True}
-    async with _get_semaphore():
+    async with _get_semaphore(_semaphores):
         async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
             response = await client.post(url, json=payload, headers=_headers(endpoint))
             response.raise_for_status()
@@ -161,18 +163,19 @@ async def call_ai(
     )
 
 
-async def call_embeddings(texts: list[str]) -> EmbedReply:
+async def call_embeddings(texts: list[str], *, timeout_seconds: float | None = None) -> EmbedReply:
     """OpenAI 호환 /embeddings 호출 → 입력 순서대로 정렬한 벡터 + usage 반환.
 
-    채팅(AI_*)과 별개인 임베딩 서버(EMBED_*)로 보내고, 동시성 상한은 채팅과 같은 세마포어를 쓴다.
+    채팅(AI_*)과 별개인 임베딩 서버(EMBED_*)로 보내고, 동시 상한(AI_MAX_CONCURRENCY)도 채팅과 따로 센다.
+    timeout_seconds를 안 주면 AI_TIMEOUT_SECONDS — 사람이 기다리는 찾기는 짧게 준다.
     서버가 index를 뒤섞어 줄 수 있어 index로 정렬하며, 개수가 다르면 ValueError — 벡터가 다른 문장에 붙으면 안 된다.
     네트워크/HTTP 오류는 예외로 전파. 토큰·원문은 로그에 남기지 않는다.
     """
     url = f"{settings.embed_base_url.rstrip('/')}/embeddings"
     payload = {"model": settings.embed_model, "input": texts}
     headers = {"Authorization": f"Bearer {settings.embed_api_token}"}
-    async with _get_semaphore():
-        async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+    async with _get_semaphore(_embed_semaphores):
+        async with httpx2.AsyncClient(timeout=timeout_seconds or settings.ai_timeout_seconds) as client:
             response = await client.post(url, json=payload, headers=headers)
             response.raise_for_status()
             data = response.json()

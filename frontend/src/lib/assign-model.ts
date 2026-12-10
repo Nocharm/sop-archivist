@@ -68,9 +68,9 @@ export function matchesParagraphFilter(paragraph: Paragraph, state: ParagraphSta
 
 // --- 찾기 ---
 
-/** 찾는 글이 문단의 라벨 · 제목 · 줄 글에 맞는 종류(Exact · In order · Similar - lib/tree-search.ts). Similar는 머리나 줄 하나가 비슷할 때만 */
-export function findParagraphMatch(info: Pick<ParagraphInfo, "haystack" | "pieces">, query: SearchQuery): MatchKind | null {
-  return matchSearch(info.haystack, query, info.pieces);
+/** 찾는 글이 문단의 라벨 · 제목 · 줄 글에 맞는 종류(Exact · In order · Similar · Meaning - lib/tree-search.ts). Similar · Meaning은 머리나 줄 하나가 그럴 때만 */
+export function findParagraphMatch(info: Pick<ParagraphInfo, "haystack" | "pieces"> & Partial<Pick<ParagraphInfo, "lineIds">>, query: SearchQuery): MatchKind | null {
+  return matchSearch(info.haystack, query, info.pieces, info.lineIds);
 }
 
 /** 문단 안 줄마다의 찾기 판정(사용자 요청 2026-12-06 - 줄 글로 걸린 문단은 왜 걸렸는지 보이게). 두 기둥이 같은 판정을 쓴다 */
@@ -101,7 +101,7 @@ export function findParagraphLineHits(info: ParagraphInfo, query: SearchQuery): 
 
 /** 찾는 글에 맞는 문단과 그 종류(문단 차례) - To-be 찾기 줄의 수 · Enter 차례. 상태 거름이 없는 쪽(To-be)이 쓴다 */
 export function findParagraphHits(infos: readonly ParagraphInfo[], query: SearchQuery): Map<number, MatchKind> {
-  return findSearchHits(infos.map((info): SearchItem => ({ id: info.paragraph.id, haystack: info.haystack, pieces: info.pieces })), query);
+  return findSearchHits(infos.map((info): SearchItem => ({ id: info.paragraph.id, haystack: info.haystack, pieces: info.pieces, lineIds: info.lineIds })), query);
 }
 
 /** 거름 보기의 맞는 문단 - 띠의 상태 거름과 찾기를 함께 지난 것. 거르지 않으면 matches는 null이고 차례는 모두 */

@@ -403,14 +403,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   if (rawPickedTargetId !== null && !tobeIndex.has(rawPickedTargetId)) setPickedTargetId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts). 찾기는 받은 줄 안에서(두 쪽 같다)
-  const search = useTreeSearch({ asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
+  const search = useTreeSearch({ bundleId, asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
   const { asisMatches, asisHits, openedAsisGaps, openedTobeGaps } = search;
   // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
   // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
   const pickedTargetId = readFoundPick(rawPickedTargetId, search.tobeHitIds, pickedView === search.viewKey);
   // 찾기 결과 없음(tree-search.isSearchEmpty) - 그 Tree 칸에 찾는 글과 빈 상태(한쪽만 없으면 그쪽만)
-  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size) ? search.text : null;
-  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches) ? search.text : null;
+  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size, search.meaning.isPending) ? search.text : null;
+  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.meaning.isPending) ? search.text : null;
   // 접힌 곳 안이어도 커서 문단은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 문단은 건너뛴다). 거를 때는 거름 보기의 보이는 문단 차례
   const asisPlan = useMemo(
     () => planParagraphRows(asis, asisIndex, { folds: asisFolds, keep: rawPick.cursor, showHidden, filter: asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits } }),
@@ -1538,6 +1538,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               similarLevel={search.similarLevel}
               onSimilarLevel={search.setSimilarLevel}
               countSimilarLevels={search.countSimilarLevels}
+              meaning={search.meaning}
               filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
               onClearFilter={() => setFilter("all")}
               onStep={stepSearch}

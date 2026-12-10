@@ -8,6 +8,7 @@ import {
   findSearchHits,
   isMarked,
   isSearchEmpty,
+  listMeaningLines,
   markSearchFields,
   matchSearch,
   normalizeSearchText,
@@ -39,7 +40,7 @@ describe("isSearchEmpty", () => {
 
 describe("parseSearchQuery", () => {
   it("ignores case and runs of spaces, and is null for an empty query", () => {
-    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null });
+    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null, meaning: null });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
   });
@@ -140,8 +141,8 @@ describe("hits", () => {
 
   it("counts each kind, and has no Similar count for a find too short for Similar", () => {
     const hits = orderSearchHits(new Map([[1, "order"], [2, "exact"], [3, "similar"]]), new Map([[9, "similar"]]));
-    expect(countSearchHits(hits, q("wipe with ethanol"))).toEqual({ exact: 1, order: 1, similar: 2 });
-    expect(countSearchHits(hits, q("wipe ethanol"))).toEqual({ exact: 1, order: 1, similar: null });
+    expect(countSearchHits(hits, q("wipe with ethanol"))).toEqual({ exact: 1, order: 1, similar: 2, meaning: null });
+    expect(countSearchHits(hits, q("wipe ethanol"))).toEqual({ exact: 1, order: 1, similar: null, meaning: null });
   });
 
   it("steps forward and back around the ends", () => {
@@ -189,6 +190,21 @@ describe("Similar", () => {
     expect(found("점검한 결과를 로그북에 남긴다", "점검 결과를 기록한다")).toEqual(["wide"]); // 38%
     expect(found("에탄올 70%로 문지른다", "에탄올 70%로 닦는다")).toEqual(["wide", "normal"]); // 67%
     expect(found("balance check before each use", "check the balance before use")).toEqual(["wide", "normal", "narrow"]); // 89%
+  });
+
+  it("takes the lines the server found by meaning last, only those it holds, and paints no letters in them", () => {
+    const query = parseSearchQuery("wash the vessel now", "normal", new Set([7])) as SearchQuery;
+    const item = (id: number, text: string) => ({ id, haystack: buildSearchHaystack([text]), lineIds: [id] });
+    const hits = findSearchHits([item(7, "Clean the tank"), item(8, "Clean the tank"), item(9, "Wash the vessel now")], query);
+    expect([...hits]).toEqual([[7, "meaning"], [9, "exact"]]);
+    expect(findSearchHits([item(7, "Wash the vessel now")], query).get(7)).toBe("exact"); // 글자로 걸린 줄은 글자가 먼저
+    expect(countSearchHits(orderSearchHits(hits, new Map()), query).meaning).toBe(1);
+    expect(isMarked(markSearchFields(["Clean the tank"], query, "meaning"))).toBe(false);
+  });
+
+  it("keeps the lines of a narrower level in the wider ones", () => {
+    const found = [{ line_id: 1, level: "narrow" }, { line_id: 2, level: "normal" }, { line_id: 3, level: "wide" }] as const;
+    expect(SIMILAR_LEVELS.map((level) => [...listMeaningLines(found, level)])).toEqual([[1, 2, 3], [1, 2], [1]]);
   });
 
   it("keeps Exact and In order ahead of Similar", () => {

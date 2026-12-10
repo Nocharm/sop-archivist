@@ -435,6 +435,16 @@ export function pingAi(): Promise<AiPing> {
   return apiFetch<AiPing>("/admin/ai/ping", { method: "POST" });
 }
 
+export interface EmbedPing {
+  model: string;
+  latency_ms: number;
+}
+
+/** 임베딩 서버(뜻으로 찾기) 연결 확인 - 답하면 꺼져 있던 뜻으로 찾기가 바로 켜진다 */
+export function pingEmbed(): Promise<EmbedPing> {
+  return apiFetch<EmbedPing>("/admin/ai/embed-ping", { method: "POST" });
+}
+
 /** days를 생략하면 서버 기본(30), 범위는 1~365. */
 export function getAiUsage(days?: number): Promise<AiUsageDay[]> {
   return apiFetch<AiUsageDay[]>(days === undefined ? "/admin/ai/usage" : `/admin/ai/usage?days=${days}`);

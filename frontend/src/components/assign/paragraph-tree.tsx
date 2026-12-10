@@ -22,7 +22,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
-import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
@@ -668,6 +668,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const marks = search === null || matchKind === null ? null : markSearchFields([label, paragraph.title], search, matchKind);
   // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 lines-open planShownLines
   const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
+  // Meaning은 칠할 글자가 없다 - 대표 줄이 걸렸으면 "본문에서"를 달지 않는다
+  const isHeadMeant = matchKind === "meaning" && paragraph.head_line_id !== null && lineHits?.hits.has(paragraph.head_line_id) === true;
   const bodyLines = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listBodyLines(info, showHidden) : [];
   const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
@@ -811,8 +813,9 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
           ) : (
             <>
               {matchKind === "similar" && <TreeSimilar testId={`assign-para-${paragraph.id}-similar`} />}
+              {matchKind === "meaning" && <TreeMeaning testId={`assign-para-${paragraph.id}-meaning`} />}
               <TreeMarks pieces={marks[1]} />
-              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-para-${paragraph.id}-intext`} />}
+              {isMarked(marks) || isHeadMeant ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-para-${paragraph.id}-intext`} />}
             </>
           )
         }
@@ -1020,17 +1023,17 @@ function RowCells({ line, lead }: { line: ParagraphLine; lead?: ReactNode }) {
 }
 
 /**
- * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 · Similar 더 옅게 - tree-search markSearchFields), Similar면 맨 앞에 ≈ 표지.
+ * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 · Similar 더 옅게 - tree-search markSearchFields), Similar면 맨 앞에 ≈, Meaning이면 ✦ 표지.
  * 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit와 ≈는 단다)
  */
 function renderLineText(line: ParagraphLine, search: LineSearch, plain: ReactNode): ReactNode {
   const kind = search?.hits.get(line.id);
   if (search === null || kind === undefined) return plain;
   const body = line.text === "" || line.icon_tokens.length > 0 ? plain : <TreeMarks pieces={markSearchFields([line.text], search.query, kind)[0]} />;
-  if (kind !== "similar") return body;
+  if (kind !== "similar" && kind !== "meaning") return body;
   return (
     <>
-      <TreeSimilar testId={`assign-line-${line.id}-similar`} />
+      {kind === "similar" ? <TreeSimilar testId={`assign-line-${line.id}-similar`} /> : <TreeMeaning testId={`assign-line-${line.id}-meaning`} />}
       {body}
     </>
   );

@@ -121,6 +121,9 @@
   .tree-mark[data-kind="similar"] { background: var(--find-similar); }
   /* Similar로 걸린 줄의 맨 앞 ≈ - 칠이 옅어 놓치기 쉬우니 글 앞에 흐린 표지 하나(툴팁은 data-tip) */
   .tree-similar { display: inline-block; margin-right: 4px; font: 600 11px / 16px var(--font-mono); color: var(--ink-3); cursor: default; }
+  .tree-mark[data-kind="meaning"] { background: transparent; }
+  .tree-mark[data-kind="meaning"][data-active] { background: color-mix(in oklab, var(--st-ai-ink) 10%, var(--surface)); }
+  .tree-similar[data-kind="meaning"] { color: var(--st-ai-ink); }
   /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
   .tree-intext { margin-left: 6px; font: 500 10.5px / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
   /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */

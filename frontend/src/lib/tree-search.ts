@@ -1,9 +1,10 @@
 // 두 Tree(As-is · To-be)가 함께 쓰는 찾기 맞춤 - 한 곳에만 둔다(사본 금지, 제품 명세 G15). 대소문자 · 연속 공백은 무시하고, 붙은 그대로(Exact)가 먼저,
-// 낱말이 그 차례로 나오면(In order, 사이에 다른 말) 다음, 거의 같은 뜻의 줄(Similar - 찾는 글의 조각 대부분이 한 줄에)이 마지막이다. 번호 · 한글도 같은 글로 본다.
+// 낱말이 그 차례로 나오면(In order, 사이에 다른 말) 다음, 거의 같은 글의 줄(Similar - 찾는 글의 조각 대부분이 한 줄에), 낱말이 달라도 뜻이 가까운 줄(Meaning -
+// 서버가 임베딩으로 가른 줄 id, lib/use-meaning-search.ts)이 마지막이다. 번호 · 한글도 같은 글로 본다.
 // 도메인 판정이 아니라 보이기 계산이다(G15 밖). Similar는 사용자 결정 2026-12-06 - "에탄올 70%로 닦는다" ↔ "에탄올 70%로 문지른다".
 // 설계: docs/design/2026-12-05-v2-ui-base.html 3-1, 층 2 "찾기 · 거름"(사용자 결정 2026-12-05 D14).
 
-export type MatchKind = "exact" | "order" | "similar";
+export type MatchKind = "exact" | "order" | "similar" | "meaning";
 
 /** Similar의 글 단위 - 한국어는 글자 2-gram, 영어는 낱말 + 글자 3-gram(표현 단위가 달라 기준을 나눈다 - 사용자 결정 2026-12-06) */
 export type SimilarScript = "ko" | "en";
@@ -38,6 +39,14 @@ export interface SearchQuery {
   words: readonly string[];
   /** Similar 조각 - 영어 낱말 3개 · 한국어 어절 2개 미만이면 null(Exact · In order만) */
   similar: SimilarQuery | null;
+  /** 뜻이 가까운 줄의 id(서버 판정) - 끄거나 아직 받지 못했으면 null */
+  meaning: ReadonlySet<number> | null;
+}
+
+/** 서버가 낸 뜻이 가까운 줄 가운데 고른 수준까지 - 넓은 수준은 좁은 수준의 줄을 품는다 */
+export function listMeaningLines(hits: readonly { line_id: number; level: SimilarLevel }[], level: SimilarLevel): ReadonlySet<number> {
+  const widest = SIMILAR_LEVELS.indexOf(level);
+  return new Set(hits.filter((hit) => SIMILAR_LEVELS.indexOf(hit.level) >= widest).map((hit) => hit.line_id));
 }
 
 /**
@@ -83,11 +92,11 @@ export function clipSearchSeed(text: string, max: number = SEARCH_SEED_MAX): str
   return (space > 0 ? cut.slice(0, space) : cut.slice(0, max)).trim();
 }
 
-export function parseSearchQuery(raw: string, level: SimilarLevel = "normal"): SearchQuery | null {
+export function parseSearchQuery(raw: string, level: SimilarLevel = "normal", meaning: ReadonlySet<number> | null = null): SearchQuery | null {
   const phrase = normalizeSearchText(raw);
   if (phrase === "") return null;
   const words = phrase.split(" ");
-  return { phrase, words, similar: buildSimilarQuery(phrase, words, SIMILAR_LEVEL_SHARE[level]) };
+  return { phrase, words, similar: buildSimilarQuery(phrase, words, SIMILAR_LEVEL_SHARE[level]), meaning };
 }
 
 // 조각을 뜰 토막 - 글자 · 숫자 · 기호 조각(% ‰ ° ℃)은 살리고(70%가 걸리게) 문장 부호 · 괄호는 버린다
@@ -177,14 +186,16 @@ function findInOrder(text: string, words: readonly string[]): [number, number][]
 /**
  * 찾기 글(buildSearchHaystack)이 맞는가 - Exact가 먼저, 낱말이 둘 이상이면 In order, 그다음 Similar(찾는 글이 기준 이상일 때만).
  * Similar는 줄 단위다 - pieces(묶음 · 섹션의 머리와 줄마다의 찾기 글)를 주면 그 가운데 한 줄이 문턱을 넘어야 한다(이은 글로 모아 넘는 것은 아니다).
- * 이은 글은 모든 줄의 조각을 다 가지니 먼저 이은 글로 걸러 수천 묶음에서도 걸릴 만한 묶음만 줄을 본다. pieces가 없으면 haystack이 곧 줄 하나다
+ * 이은 글은 모든 줄의 조각을 다 가지니 먼저 이은 글로 걸러 수천 묶음에서도 걸릴 만한 묶음만 줄을 본다. pieces가 없으면 haystack이 곧 줄 하나다.
+ * 글자로 걸리지 않으면 Meaning - lineIds(그 묶음 · 섹션의 줄) 가운데 하나가 서버가 낸 뜻이 가까운 줄이면 맞는다
  */
-export function matchSearch(haystack: string, query: SearchQuery, pieces?: readonly string[]): MatchKind | null {
+export function matchSearch(haystack: string, query: SearchQuery, pieces?: readonly string[], lineIds?: readonly number[]): MatchKind | null {
   if (haystack.includes(query.phrase)) return "exact";
   if (query.words.length > 1 && findInOrder(haystack, query.words) !== null) return "order";
   const similar = query.similar;
-  if (similar === null || !isSimilarText(haystack, similar)) return null;
-  return pieces === undefined || pieces.some((piece) => isSimilarText(piece, similar)) ? "similar" : null;
+  if (similar !== null && isSimilarText(haystack, similar) && (pieces === undefined || pieces.some((piece) => isSimilarText(piece, similar)))) return "similar";
+  const meaning = query.meaning;
+  return meaning !== null && meaning.size > 0 && lineIds?.some((id) => meaning.has(id)) === true ? "meaning" : null;
 }
 
 export interface SearchItem {
@@ -192,13 +203,15 @@ export interface SearchItem {
   haystack: string;
   /** Similar를 줄 단위로 볼 줄마다의 찾기 글(matchSearch) - 없으면 haystack이 줄 하나다 */
   pieces?: readonly string[];
+  /** 이 글이 품은 줄의 id - Meaning이 본다(없으면 Meaning으로는 걸리지 않는다) */
+  lineIds?: readonly number[];
 }
 
 /** 맞는 것마다 그 종류 - 받은 차례 그대로 */
 export function findSearchHits(items: Iterable<SearchItem>, query: SearchQuery): Map<number, MatchKind> {
   const hits = new Map<number, MatchKind>();
   for (const item of items) {
-    const kind = matchSearch(item.haystack, query, item.pieces);
+    const kind = matchSearch(item.haystack, query, item.pieces, item.lineIds);
     if (kind !== null) hits.set(item.id, kind);
   }
   return hits;
@@ -210,10 +223,10 @@ export interface SearchHit {
   kind: MatchKind;
 }
 
-/** Enter · Shift+Enter가 도는 차례 - Exact 전부(As-is 다음 To-be) 뒤에 In order 전부, 그 뒤에 Similar 전부. 같은 종류 안에서는 Tree 차례 */
+/** Enter · Shift+Enter가 도는 차례 - Exact 전부(As-is 다음 To-be) 뒤에 In order 전부, 그 뒤에 Similar, Meaning 전부. 같은 종류 안에서는 Tree 차례 */
 export function orderSearchHits(asis: ReadonlyMap<number, MatchKind>, tobe: ReadonlyMap<number, MatchKind>): SearchHit[] {
   const hits: SearchHit[] = [];
-  for (const kind of ["exact", "order", "similar"] as const) {
+  for (const kind of ["exact", "order", "similar", "meaning"] as const) {
     for (const [id, found] of asis) if (found === kind) hits.push({ tree: "asis", id, kind });
     for (const [id, found] of tobe) if (found === kind) hits.push({ tree: "tobe", id, kind });
   }
@@ -225,11 +238,13 @@ export interface SearchCounts {
   exact: number;
   order: number;
   similar: number | null;
+  /** 뜻으로 찾지 않았으면(꺼짐 · 기다리는 중) null */
+  meaning: number | null;
 }
 
 export function countSearchHits(hits: readonly SearchHit[], query: SearchQuery): SearchCounts {
   const count = (kind: MatchKind) => hits.filter((hit) => hit.kind === kind).length;
-  return { exact: count("exact"), order: count("order"), similar: query.similar === null ? null : count("similar") };
+  return { exact: count("exact"), order: count("order"), similar: query.similar === null ? null : count("similar"), meaning: query.meaning === null ? null : count("meaning") };
 }
 
 /** 다음 · 앞 결과의 차례 - 끝에서 처음으로 돈다. 아직 간 곳이 없으면(-1) 앞으로는 처음, 뒤로는 끝. 결과가 없으면 -1 */
@@ -246,7 +261,7 @@ export function stepSearchScope(scope: SearchScope): SearchScope {
 
 export interface MarkPiece {
   text: string;
-  /** exact = 진한 형광, order = 옅은 형광, similar = 더 옅은 형광, null = 칠 없음 */
+  /** exact = 진한 형광, order = 옅은 형광, similar = 더 옅은 형광, null = 칠 없음(meaning은 칠할 글자가 없다 - 줄 앞 표지만) */
   mark: MatchKind | null;
 }
 
@@ -318,7 +333,7 @@ export function markSearchFields(fields: readonly string[], query: SearchQuery, 
     }
   } else if (kind === "order") {
     if (query.words.length > 1) for (const [start, end] of findInOrder(folded.text, query.words) ?? []) spreadRange(folded, start, end, "order", ranges);
-  } else if (query.similar !== null) {
+  } else if (kind === "similar" && query.similar !== null) {
     for (const token of folded.text.matchAll(TOKEN)) {
       const grams = new Set<string>();
       addTokenGrams(token[0], query.similar.script, grams);

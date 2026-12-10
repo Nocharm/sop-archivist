@@ -184,9 +184,19 @@ function handleChatCompletions(req, res) {
   });
 }
 
-// 글자 해시로 정한 고정 벡터 — 값이 -0.5~0.5라 영벡터가 나오지 않고, 같은 글은 늘 같은 벡터다
+// 같은 뜻으로 칠 낱말 — 첫 낱말로 모은다. 뜻으로 찾기의 배선만 본다(진짜 모델이 아니다)
+const SAME_MEANING = [["clean", "wash", "wipe"], ["check", "verify", "confirm"], ["record", "write", "log"], ["balance", "scale"]];
+const EMBED_DIM = 256;
+
+// 낱말마다 해시로 정한 방향을 더한 고정 벡터 — 같은 글은 늘 같은 벡터, 같은 뜻 낱말을 나눠 쓰는 글끼리 가깝다
 function buildEmbedding(text) {
-  return [...createHash("sha256").update(text).digest()].map((byte) => byte / 255 - 0.5);
+  const vector = new Array(EMBED_DIM).fill(0.01); // 낱말이 없는 글도 영벡터가 아니게
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const same = SAME_MEANING.find((words) => words.includes(word));
+    const digest = createHash("sha256").update(same ? same[0] : word).digest();
+    for (let at = 0; at < 16; at += 2) vector[digest[at]] += digest[at + 1] < 128 ? -1 : 1;
+  }
+  return vector;
 }
 
 function handleEmbeddings(req, res) {

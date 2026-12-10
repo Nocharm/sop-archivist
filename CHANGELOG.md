@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.65 — 2026-12-11: Assign: the find bar has a fourth kind, **Meaning** — lines that say the same in other words or in the other language, marked ✦. It uses the in-house embedding server: a filled dot means it works (press to turn off), an empty dot and **off** mean the server is not set up or not answering — only this find turns off, and it comes back by itself. How close a line must be follows the Similar level. Admin › AI has **Test embedding server**. In a narrow window the find bar drops zero counts so the text you type stays readable — 뜻으로 찾기
+  - **배포 메모 — 켜려면 서버 `.env`에 `EMBED_ENABLED=true` · `EMBED_BASE_URL` · `EMBED_API_TOKEN` · `EMBED_MODEL`(한국어 · 영어 다국어 모델). 안 넣으면 칩이 off로 보일 뿐 나머지는 그대로다. Alembic `0022`는 새 표 `line_vectors` 하나만 더한다 — 있던 행을 지우거나 바꾸지 않는다(postgres에서는 로컬에서 돌려 보지 못했다 — :4444 첫 배포 로그에서 확인).**
 - v2.3.64 — 2026-12-11: Pick lists: a text picked from "Used in this bundle" is no longer gathered as a candidate when the card it came from was removed or rewritten in the meantime — its origin can no longer be checked, so it counts as AI or Compare text.
 - v2.3.63 — 2026-12-11: Pick lists: a Change summary or Justification that came from the AI or from Compare no longer turns into a candidate on Admin › Pick lists after someone edits it — in the card, in the dialog, with Batch replace or by reusing it on another paragraph (before, only the unedited text was kept out). Clear the field first to write a text of your own that can be gathered.
   - **배포 메모 — Alembic `0021`은 더하기만이다(`mappings.justification_derived`, 기본값 거짓). 있던 행을 지우거나 바꾸지 않는다.**
