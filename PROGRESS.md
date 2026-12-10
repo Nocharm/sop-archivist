@@ -3,16 +3,16 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
-## 2026-12-10 — 표 · 그림 오브젝트 스텝 1 모델(모음 `feat/table-object`, 진행 중)
+## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
 
-- 0018(더하기만): 문단 이름 `doc_paragraphs.name`(오브젝트의 "Table 1", 그 밖 ""), label 꼴 table · figure, 조작 make_object · release_object · rename. sqlite 표 다시 짓기는 FK 없는 이전 연결이라 매핑에 번지지 않고 지운 id를 다시 쓰지 않는다(시험으로 확인). downgrade는 오브젝트를 none으로 · 오브젝트 기록만 지운다.
-- 범위 고르기 `find_object_range`(메뉴 · 미리보기 · 쓰기가 같은 함수) — 계획의 `caption_of`(원문 블록 표시)는 메뉴 판정에 없는 재료라 빼고, 캡션은 이웃 + 캡션 낱말(Table/표 · Figure/Fig./그림)로 몸을 찾는다. `make_object`는 범위 줄의 차례를 H 끝 뒤(이미 있는 오브젝트 사이는 원문 자리 차례)로 옮겨 문단 이어짐을 지키고, `_relabel`은 오브젝트를 다시 읽지 않는다.
-- 풀기 `release_object`(H는 저장하지 않고 원문 자리로 — 그사이 합쳐진 문단이어도) · `rename` · 이웃 거절 `object_paragraph`(안 · H의 보내기 · 뒤 문단의 붙이기 · 오브젝트 안 나누기/붙이기). 메뉴 판정은 줄마다 `object` 하나(kind · can_make · refusal)로 — 칸 셋으로 펼치면 최악 문서 응답이 5MiB 예산(5.27MB)을 넘었다. 미리보기 `GET /paragraphs/object-preview`(이름 · 줄 수 · 잃는 물려받기 수). Review Focus 다섯 모두 시험으로(`test_paragraph_objects.py`).
-- 스텝 2(`-2-rules`): 내용 줄 판정 `is_content_line(line, *, object_paragraph)` — 오브젝트 문단이면 캡션(글 있음) · 그림 · 표 자리 줄(글 없어도)도 내용. 부르는 곳 전부가 그 줄 문단 종류를 넘긴다(줄만 읽던 질의는 `DocParagraph.label_kind`를 함께 읽음, 인자가 빠지면 `test_invariants`가 잡는다). 읽기 응답 줄마다 `is_content`(화면 사본을 걷을 재료).
-  - Excel: 오브젝트 행은 원래 문단 행 바로 뒤, Step No. `Table 1 (6.1.1)`(이름 + 글자 문단처럼 찾은 윗 번호 문단, 두 쪽 같은 `format_step_no`), Simple Description은 캡션(출력 언어 → 다른 언어) 없으면 이름. 번호 없는 문단 · 글자 문단의 윗 문단 찾기는 오브젝트를 건너뜀. Batch · 아이콘 자리 · AI 예시 라벨도 같은 함수에 이름을 넘긴다.
-  - 스텝 1 검토 고침: 0018 전 기록 되돌리기(이름 없음 → 빈 이름), 오브젝트 바로 뒤 문단 다시 읽기(오브젝트 줄을 앞 보통 문단 줄로 쳐서 윗 섹션을 잃지 않게).
-- 스텝 3(`-3-screen`): 화면은 서버 값만 — 내용 줄은 줄마다 `is_content`(화면 `isContentLine` 사본을 걷고 `source-rules` "content line verdict"로 막음), 표 자리 줄 · 표 밖 그림 · 캡션의 New paragraph here는 `line.object`를 읽어 오브젝트 만들기(같은 라벨 · Shift+N, 꺼지면 서버 사유 툴팁), 오브젝트 행 메뉴는 Rename… · Back into the paragraph · 숨기기. 나무는 오브젝트를 부모로 쌓지 않는다. 이름 창(배정 화면 한 곳, `object-preview`로 미리 채운 이름 · 범위 · 물려받기를 잃는 줄 수) · 오브젝트 행(종류 아이콘 + 이름 · 캡션) · 표 상자 머리 ⋯(숨은 표 자리 줄의 메뉴 — 표 오브젝트의 입구). 그림 · 캡션 · 표 자리 줄은 내용 줄이 아니라 고르지 못해 Shift+N은 닿지 않는다 — 메뉴로만(사용자 확인 거리).
-- 사용자 확인 거리(:4444, 실사례): SOP-QC-00176 6.1.1 Figure 1 · Table 1, SOP-QC-00092 7.8 Table 5, SOP-QC-00077 9.1.2 Figure 3 — 만들기(이름 미리 채움 · 범위) · 행 · Excel `Table 1 (6.1.1)` · Ctrl+Z.
+- 목적: 표 · 그림(과 붙은 캡션)을 원래 문단 바로 뒤의 따로 선 문단(오브젝트, 이름 `Table 1`)으로 떼어 따로 매핑하고 Excel에 `Table 1 (6.1.1)`로 낸다. 0018(더하기만): `doc_paragraphs.name`, label 꼴 table · figure, 조작 make_object · release_object · rename.
+- 결정: 범위는 `find_object_range` 하나(메뉴 `line.object` · 미리보기 · 쓰기 — 캡션은 이웃 + 낱말로 몸을 찾고, 계획의 `caption_of`는 뺐다). 원래 문단은 저장하지 않고 원문 자리로 찾는다(그사이 합쳐져도 풀린다). 메뉴 판정은 줄마다 `object` 한 칸(평평한 셋은 최악 응답 5MiB 예산 초과). 내용 줄 판정 `is_content_line(line, *, object_paragraph)` — 오브젝트면 캡션 · 그림 · 표 자리 줄도 내용, 화면은 줄의 `is_content`만(사본 `isContentLine` 걷음, `source-rules`로 막음). Excel 괄호 번호는 level이 아니라 바로 앞 번호 문단(원래 문단이 합쳐지면 level이 낡는다).
+- 화면: 그림 · 캡션 줄 ⋯, 표는 표 상자 머리 ⋯의 New paragraph here → 이름 창(미리 채운 이름 · 범위 · 물려받기를 잃는 줄 수) → 오브젝트 행(종류 아이콘 + 이름 · 캡션), 메뉴 Rename… · Back into the paragraph · 숨기기. 그림 · 캡션 · 표 자리 줄은 고를 수 없어 Shift+N은 닿지 않는다(메뉴로만 — 사용자 확인 거리). Review Focus 다섯은 `test_paragraph_objects.py`, 화면은 스모크 `assign: a figure (line menu) and a table (box head menu) …`.
+- 사용자 확인 거리(:4444, 실사례): SOP-QC-00176 6.1.1 Figure 1 · Table 1, SOP-QC-00092 7.8 Table 5, SOP-QC-00077 9.1.2 Figure 3 — 만들기(이름 미리 채움 · 범위) · 행 · Excel `Table 1 (6.1.1)` · Ctrl+Z. 합성 두 언어 섞인 문서에서는 한글 캡션 뒤 영어 캡션을 파서가 문장으로 읽어 이름이 `그림 1`로 채워졌다 — 실사례에서도 그러면 따로 고친다.
+
+## 2026-12-10 — 숨은 것 더 흐리게(v2.3.45~46)
+
+- 사용자 요청: 숨김 보기에서 숨은 줄 · 문단이 배정됨 · 내용 아닌 줄과 같은 `data-dim` 글색이라 구분이 안 됐다 → `[data-hidden]`을 메뉴 꺼진 항목과 같은 흐림(ink-4 + 투명도 0.45, v2.3.46에서 맞춤 — 사용자 "우측 메뉴 비활성화 정도로"), 호버로 진해지지 않고 커서 · 고름만 0.7.
 
 ## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
 
