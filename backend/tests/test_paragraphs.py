@@ -155,6 +155,17 @@ def test_twin_heading_without_number_hides_other_language() -> None:
     assert not _line(doc, "1 목적").hidden
 
 
+def test_unnumbered_title_twin_below_hides_the_other_language_opener() -> None:
+    # 번호 없이 한/영을 번갈아 적은 제목(사용자 12-10) — "1 Purpose" 바로 아래 "목적"이 제목이 되고 영어 여는 줄은 숨는다. 본문 문장은 제목 짝이 아니다
+    doc = _parse_body(
+        h("1 Purpose") + p("목적") + p("This SOP defines the synthetic flow.") + p("이 SOP는 합성 흐름을 정한다.")
+        + h("2 Scope") + p("이 절차는 장비 A에 적용한다.")
+    )
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["1", "2"]
+    assert _line(doc, "1 Purpose").hidden and not _line(doc, "목적").hidden
+    assert not _line(doc, "2 Scope").hidden  # 다음 줄이 본문 문장 — 영어 제목이 그대로 제목
+
+
 def test_body_number_is_not_a_twin_heading() -> None:
     # 다시 매긴 줄 앞 목록의 "2."는 제목 "2. Procedure"의 번역이 아니다 — 유일한 제목은 보인다
     doc = _parse_body(h("2. Procedure") + p("1. 화면을 켠다.") + p("2. 화면을 본다.") + p("1. 전원을 끈다.") + p("2. 덮개를 닫는다."))

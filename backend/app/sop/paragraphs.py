@@ -806,7 +806,7 @@ def _mark_language_hidden(
     """출력 언어가 아닌 줄은 숨김으로 시작한다(neutral은 보임, 구조로 숨긴 줄은 세지 않는다). 문단마다:
 
     - 출력 언어 줄이 있으면 다른 언어 줄만 숨긴다 — 단 문단을 연 줄은 보인다(그 문단의 제목). 여는 줄의 번역 짝(같은 label을 다른
-      언어로 다시 적어 열지 못한 줄, twins)이 출력 언어로 문단에 있으면 여는 줄도 숨는다.
+      언어로 다시 적어 열지 못한 줄, twins)이나 번호 없이 바로 아래 적은 출력 언어 제목(_has_title_twin_below)이 있으면 여는 줄도 숨는다.
       WI 앞쪽 부분(label_kind title)은 다른 언어 줄이 더 많으면 모두 보인다(1차 B2 — 영어 18줄 + 한국어 1줄인 문서 정보).
     - 출력 언어 줄이 없으면: 아래 문단에 출력 언어 줄이 있으면 여는 줄만 보이고(제목만 다른 언어인 섹션), 같은 경로의 다른 문단(번역 짝)이
       출력 언어를 품거나 앞서 대신 보였으면 문단이 통째로 숨고(한/영 반쪽의 둘째 반쪽), 아니면 다른 언어 줄이 보인다(대신 보이기 — 1차 D6).
@@ -828,7 +828,9 @@ def _mark_language_hidden(
         if n_output:
             if paragraph.label_kind == KIND_TITLE and len(others) > n_output:
                 continue
-            has_twin_heading = any(line.order_index in twins and line.lang == output_lang for line in own)
+            has_twin_heading = any(line.order_index in twins and line.lang == output_lang for line in own) or _has_title_twin_below(
+                lines, own, opener, output_lang
+            )
             for line in others:
                 line.hidden = line.order_index != opener or has_twin_heading
         elif with_output[index]:
@@ -839,6 +841,19 @@ def _mark_language_hidden(
                 line.hidden = True
         elif paragraph.label:
             shown_paths.add(paths[index])
+
+
+def _has_title_twin_below(lines: Sequence[ParsedLine], own: Sequence[ParsedLine], opener: int | None, output_lang: str) -> bool:
+    """다른 언어로 문단을 연 제목 바로 다음 줄이 출력 언어 제목 꼴(문장이 아닌 짧은 글)인가 — 번호 없이 한/영을 번갈아 적은 제목
+    ("1 Purpose" 다음 줄 "목적")이다. 그 줄이 문단 제목이 되고 여는 줄은 숨는다(사용자 요청 2026-12-10: 한국어 묶음에서 제목이 영어로,
+    한글 제목이 아래 줄로 나왔다). 여는 줄이 문장이거나 다음 줄이 문장(본문)이면 아니다."""
+    if opener is None or lines[opener].lang in (output_lang, NEUTRAL) or _is_prose(lines[opener].text):
+        return False
+    at = next((index for index, line in enumerate(own) if line.order_index == opener), None)
+    if at is None or at + 1 >= len(own):
+        return False
+    below = own[at + 1]
+    return below.lang == output_lang and below.table_index == lines[opener].table_index and not _is_prose(below.text)
 
 
 def _build_paths(paragraphs: Sequence[ParsedParagraph]) -> list[tuple[str, ...]]:
