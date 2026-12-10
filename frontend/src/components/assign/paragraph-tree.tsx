@@ -27,7 +27,7 @@ import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
-import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick } from "@/lib/assign-model";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
@@ -38,6 +38,9 @@ import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreeItem, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
+
+/** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
+const NO_TODOS: readonly TodoTone[] = [];
 
 const NO_LINES: readonly number[] = [];
 const NO_LINE_SET: ReadonlySet<number> = new Set();
@@ -51,8 +54,8 @@ export interface AsisDecor {
   states: ReadonlyMap<number, ParagraphState>;
   /** 응답 전 보낸 것(낙관 칩) - `paragraph:12` · `line:3` · `document:1` */
   pending: ReadonlyMap<string, PendingPick>;
-  /** No justification 칩을 달 문단(listNoJustificationParagraphs) */
-  noJustification: ReadonlySet<number>;
+  /** 문단마다 보낸 행의 빈 칸 - 상태 칩 안 주황 점(listParagraphTodos) */
+  todos: ReadonlyMap<number, readonly TodoTone[]>;
   documentTargets: ReadonlyMap<number, readonly ResolvedTarget[]>;
   documentProgress: ReadonlyMap<number, { assigned: number; paragraphs: number }>;
   /** 칩 글과 경로를 읽을 To-be 문단 색인 */
@@ -341,7 +344,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               asisPending={props.asis?.pending.get(`paragraph:${item.info.paragraph.id}`)}
               // 줄의 낙관 칩은 펼친 문단만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
               linePending={props.asis !== undefined && props.openLines.has(item.info.paragraph.id) ? props.asis.pending : NO_PENDING}
-              needsJustification={props.asis?.noJustification.has(item.info.paragraph.id) ?? false}
+              todos={props.asis?.todos.get(item.info.paragraph.id) ?? NO_TODOS}
               isConfirmed={props.asis?.confirmed.has(item.info.paragraph.id) ?? false}
               tobeIndex={props.asis?.tobeIndex}
               count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
@@ -558,7 +561,8 @@ interface ParagraphRowProps {
   asisState: ParagraphState | undefined;
   asisPending: PendingPick | undefined;
   linePending: ReadonlyMap<string, PendingPick>;
-  needsJustification: boolean;
+  /** 보낸 행의 빈 칸(Change summary · Justification) - 상태 칩 안 점 */
+  todos: readonly TodoTone[];
   isConfirmed: boolean;
   tobeIndex: ParagraphIndex | undefined;
   count: number;
@@ -659,7 +663,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const { paragraph } = info;
   const isAsis = side === "asis";
   const tobeIndex = props.tobeIndex;
-  const chips = isAsis && tobeIndex !== undefined ? buildParagraphChips(props.asisState, props.asisPending, tobeIndex, props.needsJustification) : [];
+  const chips = isAsis && tobeIndex !== undefined ? buildParagraphChips(props.asisState, props.asisPending, tobeIndex, props.todos) : [];
   const decided = chips.find((chip) => chip.tone === "deleted")?.tone;
   const source: SourceRef | null = isAsis && !paragraph.hidden ? { kind: "paragraph", id: paragraph.id } : null;
   const menuId = `assign-menu-paragraph-${paragraph.id}`;
@@ -845,9 +849,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 {props.suggestRank}
               </span>
             )}
-            {!isAsis && (
-              <span className="asg-count" data-zero={props.count === 0 ? "" : undefined} data-tip={props.from === "" ? t("assign.tobe.count", { n: props.count }) : t("assign.tobe.countFrom", { n: props.count, keys: props.from })} data-testid={`assign-para-${paragraph.id}-count`} tabIndex={-1}>
-                {props.count}
+            {!isAsis && props.count > 0 && (
+              // 받은 문단에만 흐린 ←n, 어느 As-is에서 왔는지는 툴팁 - 0은 그리지 않는다(사용자 결정 2026-12-11 - 줄마다 0이 소음이었다)
+              <span className="asg-got" data-tip={props.from === "" ? t("assign.tobe.count", { n: props.count }) : t("assign.tobe.countFrom", { n: props.count, keys: props.from })} data-testid={`assign-para-${paragraph.id}-count`} tabIndex={-1}>
+                ←{props.count}
               </span>
             )}
           </>

@@ -42,6 +42,7 @@ import {
   keepShownCandidates,
   keepVisiblePick,
   listNoJustificationParagraphs,
+  listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
   listPickSources,
@@ -61,6 +62,7 @@ import {
   readTargetSelection,
   sortChips,
   type AssignCommand,
+  type TodoTone,
 } from "./assign-model";
 import { buildParagraphIndex, formatParagraphLabel, formatParagraphLabelWithDoc, listParagraphInfos, type ParagraphInfo } from "./paragraph-model";
 import { makeCard, makeDocument, makeLine, makeParagraph, type ParagraphSpec } from "./paragraph-test-data";
@@ -463,16 +465,22 @@ describe("readFindRowSeed", () => {
 });
 
 describe("chips", () => {
-  it("draws no chip for an unassigned paragraph and puts the to-do first (D7 · D8)", () => {
+  it("draws no chip for an unassigned paragraph, and an empty Justification or Change summary is a dot in the state chip (D7 · D8, 2026-12-11)", () => {
     const tones = (...args: Parameters<typeof buildParagraphChips>) => buildParagraphChips(...args).map((chip) => chip.tone);
+    const NONE: readonly TodoTone[] = [];
 
-    expect(tones(state(1, "unassigned"), undefined, INDEX, false)).toEqual([]);
-    expect(tones(undefined, undefined, INDEX, false)).toEqual([]);
-    expect(tones(state(1, "assigned", [target(2, "paragraph")]), undefined, INDEX, true)).toEqual(["noJustification", "node"]);
-    expect(tones(state(1, "split", [target(2, "paragraph")]), undefined, INDEX, true)).toEqual(["noJustification", "split"]);
-    expect(tones(state(1, "assigned", [target(null, "paragraph", "deleted")]), undefined, INDEX, false)).toEqual(["deleted"]);
+    expect(tones(state(1, "unassigned"), undefined, INDEX, NONE)).toEqual([]);
+    expect(tones(undefined, undefined, INDEX, NONE)).toEqual([]);
+    // 할 일은 칩 따로가 아니라 상태 칩 안의 점 - 보낸 곳이 늘 보인다
+    const sent = buildParagraphChips(state(1, "assigned", [target(2, "paragraph")]), undefined, INDEX, ["noSummary", "noJustification"]);
+    expect(sent.map((chip) => [chip.tone, chip.todos])).toEqual([["node", ["noSummary", "noJustification"]]]);
+    expect(buildParagraphChips(state(1, "split", [target(2, "paragraph")]), undefined, INDEX, ["noJustification"]).map((chip) => [chip.tone, chip.todos])).toEqual([["split", ["noJustification"]]]);
+    expect(buildParagraphChips(state(1, "assigned", [target(2, "paragraph")]), undefined, INDEX, NONE)[0].todos).toBeUndefined();
+    expect(tones(state(1, "assigned", [target(null, "paragraph", "deleted")]), undefined, INDEX, NONE)).toEqual(["deleted"]);
+    // 상태 칩이 없으면(그럴 일은 드물다) 할 일을 칩으로 남긴다 - 알림을 잃지 않게
+    expect(tones(state(1, "unassigned"), undefined, INDEX, ["noJustification"])).toEqual(["noJustification"]);
     // 보낸 것은 응답 전에도 먼저 보인다 - 미배정 문단에 보낸 칩
-    expect(tones(state(1, "unassigned"), { mode: "set", targets: [{ kind: "paragraph", id: 2 }] }, INDEX, false)).toEqual(["node"]);
+    expect(tones(state(1, "unassigned"), { mode: "set", targets: [{ kind: "paragraph", id: 2 }] }, INDEX, NONE)).toEqual(["node"]);
   });
 
   it("puts Target removed first with who removed which document, and drops it once the person sends again (D25)", () => {
@@ -480,22 +488,22 @@ describe("chips", () => {
     const removed: ParagraphState = { ...state(1, "unassigned"), target_removed: removal };
     const partial: ParagraphState = { ...state(1, "partial"), target_removed: removal };
 
-    expect(buildParagraphChips(removed, undefined, INDEX, false)).toEqual([{ tone: "targetRemoved", label: "", more: 0, inherited: null, isPending: false, removal }]);
-    expect(buildParagraphChips(partial, undefined, INDEX, true).map((chip) => chip.tone)).toEqual(["targetRemoved", "noJustification", "partial"]);
+    expect(buildParagraphChips(removed, undefined, INDEX, [])).toEqual([{ tone: "targetRemoved", label: "", more: 0, inherited: null, isPending: false, removal }]);
+    expect(buildParagraphChips(partial, undefined, INDEX, ["noJustification"]).map((chip) => chip.tone)).toEqual(["targetRemoved", "partial"]);
     // 서버가 까닭을 보내지 않으면 칩도 없다 - 화면이 셈하지 않는다
-    expect(buildParagraphChips({ ...state(1, "unassigned"), target_removed: null }, undefined, INDEX, false)).toEqual([]);
+    expect(buildParagraphChips({ ...state(1, "unassigned"), target_removed: null }, undefined, INDEX, [])).toEqual([]);
     // 새로 보낸 것은 응답 전에도 먼저 보이고 까닭은 내린다 - 지우기(clear)는 서버 답을 기다린다
-    expect(buildParagraphChips(removed, { mode: "set", targets: [{ kind: "paragraph", id: 2 }] }, INDEX, false).map((chip) => chip.tone)).toEqual(["node"]);
-    expect(buildParagraphChips(removed, { mode: "clear", targets: [] }, INDEX, false).map((chip) => chip.tone)).toEqual(["targetRemoved"]);
+    expect(buildParagraphChips(removed, { mode: "set", targets: [{ kind: "paragraph", id: 2 }] }, INDEX, []).map((chip) => chip.tone)).toEqual(["node"]);
+    expect(buildParagraphChips(removed, { mode: "clear", targets: [] }, INDEX, []).map((chip) => chip.tone)).toEqual(["targetRemoved"]);
   });
 
-  it("orders every mark the D8 way, Target removed first", () => {
+  it("orders every mark broken › state › to-do (user decision 2026-12-11)", () => {
     const chip = (tone: Parameters<typeof sortChips>[0][number]["tone"]) => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
-    expect(sortChips(["node", "split", "targetRemoved", "noJustification", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noJustification", "split", "node", "deleted"]);
+    expect(sortChips(["noJustification", "node", "split", "targetRemoved", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "node", "split", "deleted", "noJustification"]);
   });
 
-  it("asks for a justification only for the paragraph's own rows the server marked no_justification", () => {
+  it("asks for a justification only for the paragraph's own rows the server marked no_justification, and lists each paragraph's empty fields", () => {
     const paragraphs = [
       state(1, "assigned", [target(2, "paragraph")], null, 1, [makeCard(11)]),
       state(2, "assigned", [target(2, "paragraph")], null, 1, [makeCard(12, { justification: "Moved the note." })]),
@@ -505,6 +513,10 @@ describe("chips", () => {
     ];
 
     expect([...listNoJustificationParagraphs(paragraphs)]).toEqual([1]);
+    expect([...listParagraphTodos(paragraphs)]).toEqual([
+      [1, ["noSummary", "noJustification"]],
+      [2, ["noSummary"]],
+    ]);
   });
 
   it("draws the state the server sent", () => {

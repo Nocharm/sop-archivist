@@ -296,8 +296,8 @@
   .asg-jump { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px; border-radius: var(--r-1); color: var(--ink-3); vertical-align: -4px; cursor: pointer; }
   .asg-jump:hover { background: var(--menu-hover); color: var(--accent); }
 
-  .asg-count { min-width: 20px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 9px; font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--ink-2); text-align: center; font-variant-numeric: tabular-nums; }
-  .asg-count[data-zero] { border-color: var(--line); color: var(--ink-4); }
+  /* To-be 받은 문단의 ←n - 테두리 없는 흐린 글(사용자 결정 2026-12-11), 받지 않은 문단은 없다. 커서와 이어진 ← 7.2(.asg-follow)보다 흐리게 */
+  .asg-got { font: 500 10.5px / 16px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
   /* 펼친 묶음의 머리 글은 2L/1L로 줄이지 않는다 - 머리 글 줄이 줄 목록에서 빠져 이 행이 그 글을 다 보인다(1차 T1) */
   .asg-para[data-head-whole] .tree-tx { -webkit-line-clamp: none; }
   /* 숨은 줄이 나타나고 사라질 때(사용자 요청 2026-12-08) - 나타날 때는 옅게 들어오고, 끌 때는 판의 data-hidden-leaving 동안 흐려진 뒤 빠진다(HIDDEN_FADE_MS와 같은 160ms) */
@@ -323,6 +323,12 @@
   .asg-chip { display: inline-flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; max-width: 22ch; height: 20px; padding: 0 5px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); font: 500 var(--fs-micro) / 18px var(--font-mono); color: var(--ink-2); white-space: nowrap; }
   .asg-chip:not([data-tone="node"]) { font-family: var(--font-ui); }
   .asg-chip-arrow { flex: none; color: var(--ink-4); }
+  /* 보낸 곳은 테두리 없는 글 '→ 7.2'(사용자 결정 2026-12-11) - 테두리 칩은 눈여겨볼 상태(Split · Deleted · Target removed …)만. 올리면 옅은 바탕(호버 연결로 그 문단을 짚는다) */
+  .asg-chip[data-tone="node"] { border-color: transparent; background: none; padding: 0 3px; }
+  .asg-chip[data-tone="node"]:hover { background: var(--hover); }
+  .asg-chip[data-tone="node"]:is([data-inherited], [data-pending]) { border-style: solid; border-color: transparent; }
+  /* 칩 안 할 일 점 - 바뀐 행의 빈 칸(Change summary · Justification). 점은 6px, 툴팁을 띄울 손 자리는 12px */
+  .asg-chip-todo { flex: none; width: 12px; height: 16px; margin-right: -3px; background: radial-gradient(circle, var(--warn-ink) 3px, transparent 3.5px); cursor: default; }
   .asg-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .asg-chip[data-tone="targetRemoved"] { border-color: var(--warn-ink); background: var(--warn-tint); color: var(--warn-ink); }
   .asg-chip:is([data-tone="noSummary"], [data-tone="noJustification"], [data-tone="partial"]) { border-color: var(--warn-ink); color: var(--warn-ink); }
