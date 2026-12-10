@@ -697,6 +697,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (canWrite) queue.enqueue(command);
   }
 
+  // 두 Tree의 고름을 모두 푼다 - Esc(찾는 글이 없을 때) · Tree 빈 곳 · 두 Tree 사이 선 띠의 빈 곳(사용자 요청 2026-12-10)
+  const clearPicks = useLatestCallback(() => {
+    advanceMotion.cancel();
+    setArmed(null);
+    setPointer(null);
+    setPick(EMPTY_PICK);
+    setPickedTargetId(null);
+    setTobeMulti(EMPTY_PICK);
+    setTobeLinePick(EMPTY_PICK);
+  });
+
   // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다)
   const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input }));
 
@@ -916,7 +927,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
-    if (hit.id === "clear_find" && search.text === "") return;
+    // Esc - 찾는 글이 없으면 두 Tree의 고름을 푼다(사용자 요청 2026-12-10 - 고름이 남으면 To-be가 흐린 채라 숨김과 헷갈렸다)
+    if (hit.id === "clear_find" && search.text === "") {
+      if (pick.cursor === null && rawPickedTargetId === null) return;
+      event.preventDefault();
+      clearPicks();
+      return;
+    }
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // 그 단추가 다시 눌리지 않게 포커스를 뗀다
@@ -1193,12 +1210,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               linkedIds={hover.links.asis}
               asis={asisDecor}
               onParagraphClick={handleParagraphClick}
+              onBlankClick={clearPicks}
               onLineClick={handleLineClick}
               onOpenPreview={handleOpenAsisPreview}
               onJump={handleJump}
               onEdit={handleEdit}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} onBlankClick={clearPicks} />
             <ParagraphTree
               side="tobe"
               documents={tobe}
@@ -1231,6 +1249,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               linkedAnchors={hover.anchors}
               tobe={tobeDecor}
               onParagraphClick={handleTargetClick}
+              onBlankClick={clearPicks}
               onLineClick={handleTobeLineClick}
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}

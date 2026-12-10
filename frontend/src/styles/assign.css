@@ -164,7 +164,7 @@
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* Tree rows are position: relative and paint over the list's inset outline, so only fragments showed in gaps and document seams — while the list holds a cursor or picked row, ring that row instead. */
   .asg-col-body:focus-visible:has(.tree-row:is([data-cursor], [data-picked])) { outline: none; }
-  .asg-col-body:focus-visible .tree-row:is([data-cursor], [data-picked]):not([data-ancestor-of-selected]) { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
+  .asg-col-body:focus-visible .tree-row:is([data-cursor], [data-picked]):not([data-ancestor-of-selected], [data-sel-block]) { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
   /* 줄을 골랐으면 키보드 테두리도 고른 줄에(P8 - 묶음 줄은 조상 톤) */
   .asg-col-body:focus-visible .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
 

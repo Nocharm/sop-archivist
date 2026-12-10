@@ -124,6 +124,8 @@ export interface ParagraphTreeProps {
   asis?: AsisDecor;
   tobe?: TobeDecor;
   onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
+  /** 줄이 없는 빈 곳을 눌렀다 - 고름을 푼다(사용자 요청 2026-12-10) */
+  onBlankClick?: () => void;
   /** 줄 고르기(두 쪽 - 누르기 · Shift 범위 · Ctrl 하나씩). 없으면 줄은 읽기만 한다 */
   onLineClick?: LineClickHandler;
   /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
@@ -133,6 +135,23 @@ export interface ParagraphTreeProps {
   /** 문단 조작 하나 - 확인 · 보내기는 화면이 한다 */
   onEdit: (side: Side, input: ParagraphEditInput) => void;
   bundleId: number;
+}
+
+/** 여럿 고름 묶음의 위 · 아래 끝(두 Tree 같게, 사용자 요청 2026-12-10) - 바로 앞 · 뒤에 그려진 줄이 고른 문단이 아니면 끝이다 */
+interface SelEdge {
+  isFirst: boolean;
+  isLast: boolean;
+}
+
+type DrawnItem = { type: string; info?: { paragraph: { id: number } } };
+
+function isPickedItem(item: DrawnItem | undefined, selected: ReadonlySet<number>): boolean {
+  return item !== undefined && item.type === "paragraph" && item.info !== undefined && selected.has(item.info.paragraph.id);
+}
+
+function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>): SelEdge | null {
+  if (selected.size < 2 || !isPickedItem(items[index], selected)) return null;
+  return { isFirst: !isPickedItem(items[index - 1], selected), isLast: !isPickedItem(items[index + 1], selected) };
 }
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
@@ -230,6 +249,9 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
         className="asg-col-body"
         role="listbox"
         aria-multiselectable="true"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) props.onBlankClick?.();
+        }}
         aria-label={t(`assign.${side}.title`)}
         tabIndex={0}
         data-testid={`${testIdBase}-list`}
@@ -284,6 +306,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               showHidden={props.showHidden}
               isCursor={props.cursorId === item.info.paragraph.id}
               isSelected={props.selected.has(item.info.paragraph.id)}
+              selEdge={readSelEdge(list.visible, index, props.selected)}
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
@@ -478,6 +501,8 @@ interface ParagraphRowProps {
   showHidden: boolean;
   isCursor: boolean;
   isSelected: boolean;
+  /** 여럿 고름(둘 이상)의 이어진 묶음에서 이 줄의 자리 - 바깥 테두리를 위 · 아래 끝에만 긋는다. 여럿 고름이 아니면 null */
+  selEdge: SelEdge | null;
   isAncestor: boolean;
   isLinked: boolean;
   isOpen: boolean;
@@ -544,7 +569,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-testid={`assign-para-${paragraph.id}`}
         data-side={side}
         data-cursor={isAsis && props.isCursor ? "" : undefined}
-        data-picked={!isAsis && props.isSelected ? "" : undefined}
+        data-picked={!isAsis && props.isCursor ? "" : undefined}
         data-pointed={props.isPointed ? "" : undefined}
         data-off={props.isOff ? "" : undefined}
         data-follow={props.followKey === null ? undefined : ""}
@@ -552,6 +577,9 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-ancestor-of-selected={props.isAncestor ? "" : undefined}
         data-confirmed={props.isConfirmed ? "" : undefined}
         data-selected={isAsis && props.isSelected ? "" : undefined}
+        data-sel-block={props.selEdge === null ? undefined : ""}
+        data-sel-first={props.selEdge?.isFirst ? "" : undefined}
+        data-sel-last={props.selEdge?.isLast ? "" : undefined}
         data-linked={props.isLinked ? "" : undefined}
         data-hidden={paragraph.hidden ? "" : undefined}
         data-dim={paragraph.hidden || decided !== undefined ? "" : undefined}

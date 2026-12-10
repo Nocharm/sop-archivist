@@ -24,9 +24,11 @@ interface LinkGutterProps {
   humanPointedId?: number | null;
   /** To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 To-be 문단 - 그 문단으로 가는 선만 긋는다(사용자 요청 2026-12-06, lib/link-lines.ts planLinkPaint). 아니면 null */
   found?: ReadonlySet<number> | null;
+  /** 선 띠의 빈 곳(단추 밖)을 눌렀다 - 고름을 푼다(사용자 요청 2026-12-10) */
+  onBlankClick?: () => void;
 }
 
-export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, humanPointedId = null, found = null }: LinkGutterProps) {
+export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, humanPointedId = null, found = null, onBlankClick }: LinkGutterProps) {
   const { t } = useI18n();
   const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -36,7 +38,14 @@ export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, human
   useFollowScroll(gutter, view.cursorParagraphId, view.follow, humanPointedId);
 
   return (
-    <div ref={setGutter} className="asg-gut" data-testid="assign-links">
+    <div
+      ref={setGutter}
+      className="asg-gut"
+      data-testid="assign-links"
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest("button") === null) onBlankClick?.();
+      }}
+    >
       <svg ref={svgRef} className="asg-links" aria-hidden />
       {badges.up > 0 && (
         <span className="asg-gmore" style={{ top: badges.upY }} data-tone={badges.upTone ?? undefined}>
