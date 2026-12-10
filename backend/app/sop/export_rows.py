@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import PurePath
 
 from app.sop.change_summary import cap_cell_text, join_summaries
-from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_LINE, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.mapping_rules import (
@@ -60,6 +60,7 @@ from app.sop.unchanged_rules import (
     is_changed_without_summary,
 )
 
+NO_ASIS_TEXT = "-"  # To-be에만 있는 행의 As-is 네 칸(사용자 결정 2026-12-11)
 DELETED_TEXT = "Deleted"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
 MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
 ELLIPSIS = "…"
@@ -260,6 +261,25 @@ class SnapTargetLine:
 
 
 @dataclass(frozen=True)
+class SnapMark:
+    """Excel에 실은 To-be 문단(새로 더함) 하나 = 행 하나 — 문단째든 새 줄이든 자리는 그 문단이다. 글은 사람이 남긴 것(tobe_marks 카드)."""
+
+    mapping_id: int
+    paragraph_id: int
+    justification: str = ""
+    change_summary: str = ""
+    change_summary_segments: tuple[ChangeSegment, ...] = ()
+
+    @property
+    def lacks_justification(self) -> bool:
+        return is_changed_without_justification(STATE_CHANGED, self.justification)
+
+    @property
+    def lacks_change_summary(self) -> bool:
+        return is_changed_without_summary(STATE_CHANGED, self.change_summary)
+
+
+@dataclass(frozen=True)
 class BundleSnapshot:
     bundle_id: int
     code: str
@@ -272,6 +292,8 @@ class BundleSnapshot:
     unnamed_icons: int = 0  # 묶음에 나온 아이콘 종류 가운데 이름 없는 수(N06) — Info 시트 · 남은 일
     # 줄 대상의 To-be 줄마다 자리(줄 단위 매핑 설계 §5.6) — 행 묶음 · Step No. 표지 · 문단 채우기. 없는 줄(지워진 줄)은 빠진다
     tobe_line_places: Mapping[int, SnapTargetLine] = field(default_factory=dict)
+    marks: tuple[SnapMark, ...] = ()  # Excel에 실은 To-be 문단(새로 더함)
+    remaining_tobe: int = 0  # 싣지도 빼지도 않은 To-be 문단 수(tobe_coverage.list_remaining) — 남은 일
 
 
 def get_doc_label(document: SnapDocument) -> str:
@@ -470,9 +492,55 @@ def count_changed_rows(sources: Iterable[RowSource]) -> tuple[int, int]:
     return sum(1 for item in found if item.state == STATE_CHANGED), sum(1 for item in found if item.lacks_justification)
 
 
+def insert_added_rows(rows: Sequence[SheetRow], snapshot: BundleSnapshot) -> list[SheetRow]:
+    """As-is 행 사이에 To-be에만 있는 행을 끼운다(새로 더함 설계 §9) — 닻은 같은 To-be 문서에서 그 문단이나 그 앞을 받은 행 가운데 To-be 차례가
+    가장 뒤인 것(같으면 시트의 마지막 행)이고, 그 행의 As-is 문단 묶음이 끝난 뒤에 넣는다. 같은 닻이면 To-be 차례, 닻이 없으면 시트 끝."""
+    order = {
+        paragraph.id: (doc_at, at)
+        for doc_at, document in enumerate(list_ready(snapshot, TOBE_SIDE)) for at, paragraph in enumerate(document.paragraphs)
+    }
+    marks = sorted((mark for mark in snapshot.marks if mark.paragraph_id in order), key=lambda mark: order[mark.paragraph_id])
+    if not marks:
+        return list(rows)
+    targets = {
+        mapping.id: mapping.target_paragraph_id if mapping.target_line_id is None
+        else place.paragraph_id if (place := snapshot.tobe_line_places.get(mapping.target_line_id)) is not None else None
+        for mapping in snapshot.mappings
+    }
+    group_end: list[int] = [0] * len(rows)  # 행마다 그 As-is 문단 묶음의 마지막 행
+    received: dict[int, list[tuple[int, int]]] = {}  # To-be 문서 차례 → (받은 문단 차례, 행) — 행 차례로 쌓인다
+    for at in range(len(rows) - 1, -1, -1):
+        meta, below = rows[at].meta, rows[at + 1].meta if at + 1 < len(rows) else None
+        is_last = below is None or meta is None or below.paragraph_id != meta.paragraph_id
+        group_end[at] = at if is_last else group_end[at + 1]
+        target = targets.get(meta.mapping_id) if meta is not None and meta.mapping_id is not None else None
+        if target in order:
+            doc_at, paragraph_at = order[target]
+            received.setdefault(doc_at, []).append((paragraph_at, at))
+    places = StepPlaces(snapshot)
+    after: dict[int, list[SheetRow]] = {}
+    for mark in marks:
+        doc_at, paragraph_at = order[mark.paragraph_id]
+        anchor = max((found for found in received.get(doc_at, ()) if found[0] <= paragraph_at), default=None)
+        after.setdefault(group_end[anchor[1]] if anchor is not None else len(rows) - 1, []).append(_build_added_row(mark, places))
+    merged = [*after.pop(-1, [])]  # As-is 행이 하나도 없는 시트
+    for at, row in enumerate(rows):
+        merged.append(row)
+        merged.extend(after.get(at, ()))
+    return merged
+
+
+def _build_added_row(mark: SnapMark, places: StepPlaces) -> SheetRow:
+    """To-be에만 있는 행 — As-is 네 칸은 "-", 새 줄의 행도 Step No.는 그 문단의 것이다."""
+    target = RowTarget(kind=TARGET_PARAGRAPH, paragraph_id=mark.paragraph_id, line_ids=(), mapping_id=mark.mapping_id)
+    texts = [*[NO_ASIS_TEXT] * 4, *_build_target_cells(target, places, {}), mark.change_summary, mark.justification]
+    row = make_row("group_start", texts, segments={R_COLUMN_KEYS.index("change") + 1: list(mark.change_summary_segments)})
+    return row.model_copy(update={"meta": RowMeta(paragraph_id=None, mapping_id=mark.mapping_id, tobe_paragraph_id=mark.paragraph_id)})
+
+
 def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph] | None = None) -> list[SheetRow]:
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 문단 하나의 구간 하나 × 대상 문단 하나(D1 · N11-R1 — 한 구간이 문단 둘로 가면
-    행도 둘, 같은 문단의 문단들을 한 행에 잇지 않는다).
+    행도 둘, 같은 문단의 문단들을 한 행에 잇지 않는다). To-be에만 있는 행은 다 지은 뒤 끼운다(insert_added_rows).
 
     Change summary는 사람이 넣은 글만(RowSource.change_summary — 넣은 것이 없으면 빈칸). Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
     (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_paragraphs(없으면 여기서 푼다). meta는 화면만 읽는다: paragraph_id · mapping_id(첫 줄의
@@ -516,7 +584,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
             paragraph_id=paragraph_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
         )}))
         previous = shown
-    return rows
+    return insert_added_rows(rows, snapshot)
 
 
 def build_restructuring_sheet(rows: Sequence[SheetRow]) -> Sheet:
@@ -592,6 +660,9 @@ class ExportStamp:
 def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: ExportStamp) -> Sheet:
     """Info — 두 열(항목 · 값). 끝 줄은 이름 없는 아이콘 종류 수(N06)."""
     changed_rows, changed_without_justification = count_changed_rows(list_row_sources(snapshot, resolve_paragraphs(snapshot)))
+    # 실은 To-be 행도 바뀐 행이다 — 남은 일(changedNoJustification)과 같은 수를 적는다
+    changed_rows += len(snapshot.marks)
+    changed_without_justification += sum(1 for mark in snapshot.marks if mark.lacks_justification)
     items: list[tuple[str, str]] = [
         ("Bundle", snapshot.code),
         ("Title", snapshot.title),
@@ -606,6 +677,7 @@ def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: Expo
         ("Partially assigned", str(counts.partial)),
         ("Unassigned", str(counts.unassigned)),
         ("Deleted rows", str(counts.deleted_rows)),
+        ("To-be only rows", str(len(snapshot.marks))),
         ("Changed rows", str(changed_rows)),
         ("Changed rows without justification", str(changed_without_justification)),
         ("Unnamed icons", str(snapshot.unnamed_icons)),

@@ -79,8 +79,16 @@ from app.sop.row_cards import CardContext, RowCardOut, make_card_context
 from app.sop.row_groups import RowCard, build_row_cards
 from app.sop.schemas import NO_NUL
 from app.sop.sheet_model import ChangeSegment
-from app.sop.tobe_coverage import CoverageOut, ParagraphCoverage, find_mark_paragraph, list_paragraph_coverage, load_coverage
-from app.sop.tobe_marks import build_mark_segments, has_written_summary, is_asis_row, load_mark_cards, load_marks
+from app.sop.tobe_coverage import CoverageOut, ParagraphCoverage, list_paragraph_coverage, load_coverage
+from app.sop.tobe_marks import (
+    build_mark_segments,
+    find_mark_paragraph,
+    has_written_summary,
+    is_asis_row,
+    load_live_marks,
+    load_mark_cards,
+    load_marks,
+)
 from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
 from app.sop.unchanged_rules import STATE_CHANGED
 
@@ -242,6 +250,13 @@ MappingOp = Annotated[SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | 
 class MappingSaveIn(_StrictModel):
     revision: Revision
     ops: Annotated[list[MappingOp], Field(min_length=1, max_length=MAX_OPS)]
+
+    @model_validator(mode="after")
+    def check_mark_alone(self) -> "MappingSaveIn":
+        # 무엇을 표시할지(문단째 · 새 줄)는 저장 앞의 상태로 정한다 — 같은 저장의 다른 op가 그 상태를 바꾸면 어긋난 표시가 선다
+        if len(self.ops) > 1 and any(isinstance(op, MarkOp) for op in self.ops):
+            raise ValueError("a mark op comes alone")
+        return self
 
 
 class MappingUndoIn(_StrictModel):
@@ -723,6 +738,17 @@ def copy_written_fields(row: Mapping) -> dict[str, Any]:
     }
 
 
+def _merge_written_fields(rows: Sequence[Mapping]) -> dict[str, Any]:
+    """한 문단의 표시 여럿에서 물려받을 글 — 사람이 손댄 Change summary와 사유를 먼저 고른다(저절로 넣은 글에 사람의 글이 밀리지 않게)."""
+    if not rows:
+        return {}
+    fields = copy_written_fields(next((row for row in rows if has_written_summary([row])), rows[0]))
+    reason = next((row for row in rows if row.justification_extra), None)
+    if reason is not None:
+        fields.update(justification_extra=reason.justification_extra, justification_derived=reason.justification_derived)
+    return fields
+
+
 def _snapshot(row: Mapping) -> dict[str, Any]:
     """기록에 남기는 행의 값 — 되돌리기가 이 값으로 행을 되살린다. 사람이 넣은 글(사유 · Change summary)이 든다."""
     return {
@@ -878,6 +904,7 @@ class _Writer:
         self.actor = actor
         self.rows = rows
         self.derived = derived  # 이 요청의 글 가운데 이 묶음에 AI 사유로 든 것
+        self.added: list[Mapping] = []  # 이 저장이 더한 행 — 새로 온 As-is를 이것으로 안다(apply_mapping_ops)
 
     async def _drop(self, key: SourceKey, doomed: Sequence[Mapping]) -> None:
         if not doomed:
@@ -897,10 +924,8 @@ class _Writer:
         )
         self.session.add(row)
         self.rows.setdefault(key, []).append(row)
+        self.added.append(row)
         return row
-
-    def list_rows(self) -> list[Mapping]:
-        return [row for rows in self.rows.values() for row in rows]
 
     async def mark(self, op: MarkOp, plan: MappingOf[int, ParagraphCoverage]) -> set[int]:
         """To-be 문단마다 표시를 건다 — 받지 않은 문단은 문단째 한 행(있던 표시를 바꾼다), 받은 문단은 아직 표시하지 않은 새 줄마다 한 행. 사람이 쓴
@@ -910,22 +935,23 @@ class _Writer:
             item = plan[paragraph_id]
             key = (op.mark, paragraph_id)
             same = [row for row in item.marks if row.source_kind == op.mark]
+            await self.remove(item.dead_marks)
             if item.is_received:
-                written = same[0] if same else None
+                written = same
                 targets = [(TARGET_LINE, line_id) for line_id in item.new_lines]
             else:
                 if len(item.marks) == 1 and same and same[0].target_paragraph_id is not None:
                     continue  # 이미 그렇게 표시했다
                 # 줄 표시의 열쇠(source_id)는 줄이 옮겨 오기 전의 문단일 수 있다 — 있던 행의 열쇠로 지운다
-                written = next((row for row in item.marks if row.justification_extra or row.change_summary), None)
+                written = item.marks
                 await self.remove(item.marks)
                 targets = [(TARGET_PARAGRAPH, paragraph_id)]
-            fields = copy_written_fields(written) if written is not None else None
-            is_written = fields is not None and has_written_summary([written])
+            fields = _merge_written_fields(written)
+            is_written = has_written_summary(written)
             start = max((row.position for row in self.rows.get(key, [])), default=-1) + 1
             for offset, target in enumerate(targets):
                 row = self._add(key, target, start + offset, "", "human", is_derived=False)
-                for name, value in (fields or {}).items():
+                for name, value in fields.items():
                     setattr(row, name, value)
             if op.mark == MARK_ADDED and not is_written:
                 to_fill.add(paragraph_id)
@@ -1331,7 +1357,7 @@ async def apply_mapping_ops(
     all_keys = list(dict.fromkeys([
         *keys, *((row.source_kind, row.source_id) for row in edited.values()),
         *((op.mark, paragraph_id) for op in ops if isinstance(op, MarkOp) for paragraph_id in op.paragraph_ids),
-        *((row.source_kind, row.source_id) for item in plan.values() for row in item.marks),
+        *((row.source_kind, row.source_id) for item in plan.values() for row in (*item.marks, *item.dead_marks)),
         *((row.source_kind, row.source_id) for found in marks_at.values() for row in found),
     ]))
     rows = await _load_source_rows(session, bundle.id, all_keys)
@@ -1339,7 +1365,7 @@ async def apply_mapping_ops(
     writer = _Writer(session, bundle.id, actor, rows, derived[PICK_JUSTIFICATION])
     marks_removed = 0
     for at, op in enumerate(ops):
-        known = {id(row) for row in writer.list_rows()} if marks_at else set()
+        writer.added.clear()
         if isinstance(op, SetOp):
             await writer.set_targets(op)
         elif isinstance(op, AddOp):
@@ -1365,7 +1391,7 @@ async def apply_mapping_ops(
             # As-is가 새로 온 문단은 이제 To-be에만 있는 것이 아니다 — 표시와 거기 쓴 글을 같은 저장에서 지운다(되돌리기 한 번에 함께 돌아온다)
             arrived = {
                 row.target_paragraph_id if row.target_kind == TARGET_PARAGRAPH else line_paragraph.get(row.target_line_id or 0)
-                for row in writer.list_rows() if id(row) not in known
+                for row in writer.added
             }
             for paragraph_id in [paragraph_id for paragraph_id in marks_at if paragraph_id in arrived]:
                 doomed = marks_at.pop(paragraph_id)
@@ -1419,7 +1445,7 @@ async def _map_line_paragraphs(session: AsyncSession, line_ids: Sequence[int]) -
 
 async def _load_written_rows(session: AsyncSession, bundle_id: int) -> list[Mapping]:
     """사람이 사유를 쓰는 행 전부 — As-is 매핑과 To-be 표시(Excel의 "-" 행에도 사유 칸이 있다)."""
-    return [*await _load_rows(session, [bundle_id]), *await load_marks(session, bundle_id)]
+    return [*await _load_rows(session, [bundle_id]), *await load_live_marks(session, bundle_id)]
 
 
 async def list_justifications(session: AsyncSession, bundle: Bundle) -> JustificationListOut:

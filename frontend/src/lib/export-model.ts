@@ -84,10 +84,10 @@ export function readCellSegments(row: PreviewRow, column: number): readonly Chan
   return segments === undefined || segments.length === 0 ? null : segments;
 }
 
-/** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행은 늘 따로 선 행이다 */
+/** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행과 To-be에만 있는 행은 늘 따로 선 행이다 */
 export function isGroupStart(rows: readonly PreviewRow[], index: number): boolean {
   const paragraphId = rows[index]?.meta?.paragraph_id;
-  return paragraphId === undefined || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
+  return paragraphId == null || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
 }
 
 /** 열 비율을 표 폭의 %로 - 합은 100 */

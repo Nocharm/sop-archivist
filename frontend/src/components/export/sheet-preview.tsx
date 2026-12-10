@@ -60,13 +60,15 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                 </td>
               </tr>
             ) : (
-              sheet.rows.map((row, index) => (
+              sheet.rows.map((row, index) => {
+                const paragraphId = row.meta?.paragraph_id ?? null; // To-be에만 있는 행은 As-is 묶음이 없다
+                return (
                 <tr
                   key={index}
                   data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
-                  data-cur={row.meta !== null && currentGroups?.has(row.meta.paragraph_id) ? "" : undefined}
-                  data-linked={row.meta !== null && linkedGroups?.has(row.meta.paragraph_id) ? "" : undefined}
-                  data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.paragraph_id}` : undefined}
+                  data-cur={paragraphId !== null && currentGroups?.has(paragraphId) ? "" : undefined}
+                  data-linked={paragraphId !== null && linkedGroups?.has(paragraphId) ? "" : undefined}
+                  data-hv={paragraphId !== null && linkedGroups !== undefined ? `g:${paragraphId}` : undefined}
                   data-testid={`${testId}-row-${index}`}
                 >
                   {row.cells.map((text, column) => {
@@ -91,7 +93,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                     );
                   })}
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

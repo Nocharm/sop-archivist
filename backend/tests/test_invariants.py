@@ -162,7 +162,7 @@ def test_no_side_specific_structure_modules() -> None:
     kept = {
         "asis_lines.py", "asis_spans.py",
         # mapping direction, not structure — To-be paragraphs no As-is came to (spec 2026-12-11 tobe-only rows); they read paragraph_store's views
-        "tobe_marks.py", "tobe_coverage.py",
+        "tobe_marks.py", "tobe_coverage.py", "tobe_only.py",
     }
     found = sorted(
         path.name for pattern in ("asis_*.py", "tobe_*.py") for path in (APP / "sop").glob(pattern) if path.name not in kept
@@ -352,6 +352,7 @@ MAPPING_READERS = {
     ("app/sop/paragraph_edit.py", "_load_line_rows"),
     # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
     ("app/sop/tobe_marks.py", "load_marks"),
+    ("app/sop/tobe_marks.py", "load_live_marks"),
     ("app/sop/mappings.py", "_load_source_rows"),
     ("app/sop/mappings.py", "_load_rows_by_id"),
     ("app/sop/mappings.py", "count_document_mappings"),

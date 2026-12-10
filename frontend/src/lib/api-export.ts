@@ -31,9 +31,11 @@ export interface UnresolvedItem {
 }
 
 export interface PreviewRowMeta {
-  /** As-is 문단 */
-  paragraph_id: number;
+  /** As-is 문단 - To-be에만 있는 행(새로 더함)은 null */
+  paragraph_id: number | null;
   mapping_id: number | null;
+  /** To-be에만 있는 행의 To-be 문단 - As-is가 있는 행은 null */
+  tobe_paragraph_id?: number | null;
   /** 같은 묶음의 윗행과 같은 칸(cells 자리 0부터) - 흐리게 그린다 */
   shared_cols: number[];
 }
