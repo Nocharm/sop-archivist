@@ -57,6 +57,7 @@ class WiStep:
     note_ko: str
     note_en: str
     lines: tuple[WiLine, ...] = ()
+    blank_number_ko: bool = False  # 국문 단계 칸 첫머리에 글 없는 자동 번호 문단(실제 WI 꼴 - 그 칸의 단계가 한쪽에서만 안 열리던 사례)
 
 
 @dataclass(frozen=True)
@@ -283,7 +284,10 @@ def _add_chapter_table(
         step_list = synthetic_docx.add_number_list(document, [f"{chapter.number}.%1."])
         for step in chapter.steps:
             name = step.name_ko if is_ko else step.name_en
-            rows.append(_tr(_tc(_p(name, style_id=styles[STEP_STYLE[step_style_lang]], num=(step_list, 0)), span=2)))
+            cell = _p(name, style_id=styles[STEP_STYLE[step_style_lang]], num=(step_list, 0))
+            if is_ko and step.blank_number_ko:
+                cell = _p("", style_id=contents, num=(synthetic_docx.add_number_list(document, ["%1."]), 0)) + cell
+            rows.append(_tr(_tc(cell, span=2)))
             rows.append(_tr(_tc(_p(step.note_ko if is_ko else step.note_en, style_id=contents), span=2)))
             rows.extend(_build_line_row(line, is_ko, contents) for line in step.lines)
     rows.extend(_build_line_row(line, is_ko, contents) for line in chapter.lines)

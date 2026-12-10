@@ -335,10 +335,16 @@ def _read_step_number(line: ParsedLine, first: str) -> tuple[str, str] | None:
     number = (line.number or "").strip()
     if _STEP_RE.fullmatch(number) is not None and first.startswith(number.rstrip(".")):
         return number, line.number_source or "typed"
+    typed = _match_typed_step(first)
+    return None if typed is None else (typed, "typed")
+
+
+def _match_typed_step(first: str) -> str | None:
+    """첫 칸 글 앞머리의 타자 n.m(뒤에 빈 글자나 끝) — 없으면 None."""
     found = _STEP_RE.match(first)
     if found is None or (found.end() < len(first) and not is_blank_char(first[found.end()])):
         return None
-    return found.group(0), "typed"
+    return found.group(0)
 
 
 def _read_appendix_head(line: ParsedLine, rules: ParagraphRules) -> Head | None:
@@ -573,9 +579,19 @@ def _read_empty_labels(blocks: Sequence[SourceBlock]) -> tuple[dict[int, str], d
 
 
 def _restore_label(block: SourceBlock, first_labels: Mapping[int, str]) -> str:
-    """칸 글 앞에 글 없는 자동 번호를 되살린 글 — 표 구실 · 틀 표 행 첫 칸 판정만 읽는다."""
+    """칸 글 앞에 글 없는 자동 번호를 되살린 글 — 표 구실 · 틀 표 행 첫 칸 판정만 읽는다. 칸 글이 이미 머리 꼴(Chapter n · n.m · 글자)이면
+    되살리지 않는다 — 단계 칸 첫머리의 빈 목록 문단이 "1. 2.1. …"로 앞에 붙어 그 쪽 언어에서만 단계가 열리지 않았다(실제 WI, 2026-12-10).
+    번호만 든 칸 · 번호는 빈 문단에, 글은 다음 문단에 있는 칸은 그대로 되살린다."""
     label = first_labels.get(block.seq)
-    return f"{label} {block.text}" if label and block.kind == "table_cell" else block.text
+    if not label or block.kind != "table_cell" or _is_frame_head_text(block.text):
+        return block.text
+    return f"{label} {block.text}"
+
+
+def _is_frame_head_text(text: str) -> bool:
+    """칸 글만으로 틀 표 행 머리 꼴인가 — _read_frame_head가 보는 세 꼴(Chapter n · 타자 n.m · 글자)과 같은 정규식."""
+    flat = _flatten(text)
+    return _CHAPTER_RE.match(flat) is not None or _match_typed_step(flat) is not None or _LETTER_RE.fullmatch(flat) is not None
 
 
 def _classify_wi_table(cells: Sequence[SourceBlock], head: str) -> str:

@@ -76,7 +76,7 @@ def test_fake_front_number_does_not_open() -> None:
     assert all(line.hidden for line in doc.lines if line.paragraph_index == 0)
 
 
-def _build_wi_one_chapter() -> bytes:
+def _build_wi_one_chapter(*, blank_number_ko: bool = False) -> bytes:
     return build_wi(WiSpec(
         doc_no="WI-QA-0901", version="1.0", title_ko="합성 점검", title_en="Synthetic check", governing_sop="SOP-QA-0901",
         building="Plant A", has_icons=False,
@@ -85,6 +85,7 @@ def _build_wi_one_chapter() -> bytes:
             steps=(WiStep(
                 "수평 확인", "Check the level", "수평계를 본다.", "Look at the level.",
                 (WiLine("A", "기포를 맞춘다.", "Center the bubble."), WiLine("B", "문을 닫는다.", "Close the door.")),
+                blank_number_ko=blank_number_ko,
             ),),
         ),),
     ))
@@ -96,6 +97,17 @@ def test_wi_frame_rows_open_letters() -> None:
     assert [paragraph.label for paragraph in frame] == ["Chapter 1", "1.1", "A", "B"]
     assert [paragraph.label_kind for paragraph in frame] == ["chapter", "step", "letter", "letter"]
     assert [paragraph.level for paragraph in frame] == [1, 2, 3, 3]
+
+
+def test_blank_list_number_before_a_step_cell_keeps_the_step_and_its_letters_paired() -> None:
+    # 실제 WI(2026-12-10): 국문 단계 칸 첫머리의 글 없는 자동 번호 문단이 행 첫 칸을 "1. 1.1. …"로 만들어 국문 1.1이 열리지 않았고,
+    # 그 아래 A · B의 경로가 영문과 달라 영어 묶음에서 국문 글자 줄이 숨지 않았다
+    doc = parse_bytes(_build_wi_one_chapter(blank_number_ko=True), "en")
+    steps = [paragraph for paragraph in doc.paragraphs if paragraph.label_kind == "step"]
+    assert [paragraph.label for paragraph in steps] == ["1.1", "1.1"]
+    for text in ("기포를 맞춘다.", "문을 닫는다."):
+        assert _line(doc, text).hidden, text
+    assert not _line(doc, "Center the bubble.").hidden
 
 
 def test_wi_front_tables_are_visible_paragraphs() -> None:
