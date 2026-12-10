@@ -3,9 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
-## 2026-12-11 — 3차 새로 더함 설계(`feat/tobe-only`, 구현 전)
+## 2026-12-11 — 3차 새로 더함 설계 · 계획(`feat/tobe-only`, 구현 전)
 
-- 설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`. 사용자 결정: New 탭 · 문단마다 따로 셈 · 받은 문단 안의 새 줄은 접은 목록 · As-is를 보내면 표시를 지움 · 맞는 As-is까지 한 번에(임베딩) · **As-is를 다 정한 뒤 탭에 들어올 때 훑고 애니메이션으로 보임**.
+- 설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`, 계획 `docs/superpowers/plans/2026-12-11-tobe-only-rows.md`. 결정판 네 번째에서 사용자가 "더 심플하게"를 골라 **목록 한 칸 = To-be 문단 하나 = Excel 한 행**으로 줄였다: 갈래 둘(남은 것 · 정한 것), 새 줄도 같은 목록에서 세고, 실을 때 To-be 글이 저절로 들어간다. 맞는 As-is의 AI 순서는 이번에 뺐다.
+- 여러 As-is가 한 To-be로 오면 합쳐서 견준다 — 시연 묶음에서 재니 둘이 나눠 덮은 문단은 새 줄이 0, 하나만 보내면 셋이었다. 그래서 As-is를 다 정한 뒤에 훑는다.
 - 표시는 새 표가 아니라 `mappings`의 As-is 종류 둘로 둔다 — 되돌리기 · 두 칸 · AI 요약 · 문단 붙이기를 다시 만들지 않으려고. 대신 매핑을 읽는 곳이 표시를 As-is로 세지 않는지 시험으로 막는다.
 
 ## 2026-12-11 — 문단 줄 칩 정리(v2.3.71, `fix/row-chips`)
