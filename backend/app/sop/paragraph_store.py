@@ -246,6 +246,7 @@ class ParagraphView:
     n_lines: int  # 보이는 줄 수(대표 줄 포함)
     n_hidden: int  # 숨은 줄 수
     order_break_from: str = ""  # 번호 튐이면 바로 앞에 나온 번호(⚠ 툴팁 "2.2 → 1.4"), 아니면 ""
+    name: str = ""  # 오브젝트(표 · 그림)의 이름 "Table 1" — 그 밖의 문단은 ""
 
 
 @dataclass(frozen=True)
@@ -281,7 +282,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             label_kind=row.label_kind, title=build_paragraph_title(head, row.label) if head is not None else "",
             head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
             n_lines=sum(1 for line in lines if not line.hidden), n_hidden=sum(1 for line in lines if line.hidden),
-            order_break_from=breaks.get(index, ""),
+            order_break_from=breaks.get(index, ""), name=row.name,
         ))
     views = [
         LineView(
@@ -309,7 +310,7 @@ async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[Do
     paragraphs: dict[int, list[Any]] = {document_id: [] for document_id in document_ids}
     for row in await session.execute(
         select(DocParagraph.id, DocParagraph.document_id, DocParagraph.order_index, DocParagraph.level, DocParagraph.label,
-               DocParagraph.label_kind)
+               DocParagraph.label_kind, DocParagraph.name)
         .where(DocParagraph.document_id.in_(document_ids)).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
     ):
         paragraphs[row.document_id].append(row)
@@ -370,7 +371,8 @@ class ParagraphOut(BaseModel):
     order_index: int
     level: int
     label: str
-    label_kind: str  # clause | chapter | step | letter | front_number | appendix | title | none
+    label_kind: str  # clause | chapter | step | letter | front_number | appendix | title | none | table | figure(오브젝트)
+    name: str = ""  # 오브젝트의 이름("Table 1") — 그 밖의 문단은 ""
     title: str  # 대표 줄 글에서 번호를 뺀 것
     head_line_id: int | None
     hidden: bool  # 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
@@ -415,7 +417,7 @@ class ParagraphsOut(BaseModel):
 
 def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
     return ParagraphOut(
-        id=view.id, order_index=view.order_index, level=view.level, label=view.label, label_kind=view.label_kind,
+        id=view.id, order_index=view.order_index, level=view.level, label=view.label, label_kind=view.label_kind, name=view.name,
         title=view.title, head_line_id=view.head_line_id, hidden=view.hidden, order_break=view.order_break,
         order_break_from=view.order_break_from, counts=ParagraphCountsOut(lines=view.n_lines, hidden_lines=view.n_hidden),
     )

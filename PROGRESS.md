@@ -6,6 +6,7 @@
 ## 2026-12-10 — 표 · 그림 오브젝트 스텝 1 모델(모음 `feat/table-object`, 진행 중)
 
 - 0018(더하기만): 문단 이름 `doc_paragraphs.name`(오브젝트의 "Table 1", 그 밖 ""), label 꼴 table · figure, 조작 make_object · release_object · rename. sqlite 표 다시 짓기는 FK 없는 이전 연결이라 매핑에 번지지 않고 지운 id를 다시 쓰지 않는다(시험으로 확인). downgrade는 오브젝트를 none으로 · 오브젝트 기록만 지운다.
+- 범위 고르기 `find_object_range`(메뉴 · 미리보기 · 쓰기가 같은 함수) — 계획의 `caption_of`(원문 블록 표시)는 메뉴 판정에 없는 재료라 빼고, 캡션은 이웃 + 캡션 낱말(Table/표 · Figure/Fig./그림)로 몸을 찾는다. `make_object`는 범위 줄의 차례를 H 끝 뒤(이미 있는 오브젝트 사이는 원문 자리 차례)로 옮겨 문단 이어짐을 지키고, `_relabel`은 오브젝트를 다시 읽지 않는다.
 
 ## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
 

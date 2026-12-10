@@ -20,14 +20,14 @@ from collections.abc import Collection, Iterable, Mapping as MappingType, Sequen
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, find_opener
 from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
-from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, OBJECT_NAME_MAX, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS, TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.examples import refresh_document_examples, refresh_examples
@@ -43,6 +43,7 @@ from app.sop.paragraph_store import PARSED_LINE_FIELDS, ParagraphsOut, load_extr
 from app.sop.paragraphs import (
     CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_object_kind, pick_head_line, read_paragraph_head,
 )
+from app.sop.schemas import NO_NUL
 from app.sop.segment import build_unit_text, detect_language, has_visible_char
 
 EditOp = Literal[
@@ -68,6 +69,8 @@ _JSON_FIELDS = ("icon_tokens", "spans", "edited_from")
 DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
 TextOffset = Annotated[int, Field(ge=1, le=10_000_000)]
+ObjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OBJECT_NAME_MAX), NO_NUL]
+NAMED_OPS = ("make_object", "rename")  # payload.name을 받는 조작
 
 
 # --- 요청 · 응답 ---
@@ -84,6 +87,7 @@ class EditPayload(_StrictModel):
     cuts: Annotated[list[TextOffset], Field(min_length=1, max_length=MAX_CUTS)] | None = None
     table_index: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
     read_as: Literal["paragraphs", "rows", "heading"] | None = None
+    name: ObjectName | None = None  # make_object · rename — 오브젝트 이름("Table 1"), 앞뒤 빈칸은 떼고 1~80자
 
 
 class EditRequest(_StrictModel):
@@ -114,6 +118,10 @@ class EditRequest(_StrictModel):
                 raise ValueError("cuts must be ascending without repeats")
         elif payload.at is not None or payload.cuts is not None:
             raise ValueError("at and cuts are only for split_line")
+        if (self.op in NAMED_OPS) != (payload.name is not None):
+            raise ValueError("make_object and rename take payload.name; other ops do not")
+        if self.op == OP_MAKE_OBJECT and len(self.line_ids) != 1:
+            raise ValueError("make_object takes one line id (the table, figure or caption line)")
         if self.op == OP_JOIN and len(self.line_ids) not in (1, 2):
             raise ValueError("join_next takes the front line id (and optionally the next line id)")
         return self
@@ -339,26 +347,45 @@ def _is_outside_caption(line: JoinLineRef) -> bool:
     return line.kind == _CAPTION_KIND and line.table_index is None  # 칸 안 캡션은 표의 몸이다
 
 
+def _read_caption_word(line: JoinLineRef) -> str | None:
+    """캡션 머리 낱말이 가리키는 오브젝트 종류 — "Table 1" · "표 1"은 표, "Figure 2" · "Fig. 2" · "그림 2"는 그림, 없으면 None."""
+    found = _OBJECT_NAME_RE.match(line.text)
+    if found is None:
+        return None
+    return OBJECT_TABLE if _OBJECT_NAME_WORDS[found.group(1).lower()] in ("Table", "표") else OBJECT_FIGURE
+
+
 def _guess_caption_target(lines: Sequence[JoinLineRef], at: int) -> int | None:
-    """캡션 표시가 없을 때 — 바로 앞(그다음 뒤)의 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 표 줄이나 표 밖 그림이면 그 줄의 자리."""
+    """캡션이 가리키는 몸 — 앞 · 뒤로 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 표 줄이나 표 밖 그림이면 그 자리. 캡션 낱말("Table" ·
+    "Figure")과 종류가 맞는 쪽을 먼저, 낱말이 없으면 앞쪽을 먼저 본다(그림 캡션은 뒤에, 표 캡션은 앞에 오는 일이 많아 낱말이 가른다).
+    원문 블록의 caption_of 표시는 읽지 않는다 — 메뉴 판정(읽기 응답)과 쓰기가 같은 재료로 같은 답을 내게."""
+    word = _read_caption_word(lines[at])
+    found: list[tuple[int, str]] = []
     for step in (-1, 1):
         index = at + step
         while 0 <= index < len(lines) and (_is_outside_caption(lines[index]) or lines[index].hidden):
             index += step
-        if 0 <= index < len(lines) and (lines[index].table_index is not None or _read_object_start(lines[index]) == OBJECT_FIGURE):
-            return index
-    return None
+        if 0 <= index < len(lines):
+            kind = OBJECT_TABLE if lines[index].table_index is not None else _read_object_start(lines[index])
+            if kind is not None:
+                found.append((index, kind))
+    matching = [index for index, kind in found if kind == word]
+    if matching:
+        return matching[0]
+    return found[0][0] if found and word is None else None
 
 
-def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, host_id: int) -> tuple[int, int]:
-    """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 건너뛰되 캡션에 닿을 때만 범위에 든다. 문단 경계 · 보이는 다른 줄에서 멈춘다."""
+def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, host_id: int, kind: str) -> tuple[int, int]:
+    """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 건너뛰되 캡션에 닿을 때만 범위에 든다. 문단 경계 · 보이는 다른 줄 ·
+    다른 종류를 이름하는 캡션(표 옆의 "Figure 1")에서 멈춘다."""
     bounds = [first, last]
     for side, step in ((0, -1), (1, 1)):
         index = bounds[side] + step
         while 0 <= index < len(lines) and lines[index].paragraph_id == host_id:
-            if _is_outside_caption(lines[index]):
+            line = lines[index]
+            if _is_outside_caption(line) and _read_caption_word(line) in (None, kind):
                 bounds[side] = index
-            elif not lines[index].hidden:
+            elif _is_outside_caption(line) or not line.hidden:
                 break
             index += step
     return bounds[0], bounds[1]
@@ -366,23 +393,19 @@ def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, host_
 
 def find_object_range(
     lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef], line_id: int,
-    caption_of: MappingType[int, int],
 ) -> ObjectRange | str:
     """그 줄에서 New paragraph here를 누르면 오브젝트가 될 범위, 아니면 거절 사유 — not_object_start(표 칸 · 행 · 표 안 그림 · 글 줄 —
-    그 줄은 보통 나누기) · frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. caption_of는 캡션 줄 id →
-    그 캡션이 가리키는 그림 · 표 줄 id(원문 블록 표시, 없으면 앞 · 뒤로 짐작)."""
-    position = {line.id: index for index, line in enumerate(lines)}
-    at = position[line_id]
+    그 줄은 보통 나누기) · frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. 캡션 줄은 그 캡션의 몸
+    (_guess_caption_target)에서 시작한다. 메뉴(fill_menu_verdicts) · 미리보기 · 쓰기가 이 함수 하나를 부른다."""
+    at = next(index for index, line in enumerate(lines) if line.id == line_id)
     if _is_outside_caption(lines[at]):
-        target = caption_of.get(line_id)
-        guessed = position.get(target) if target is not None else _guess_caption_target(lines, at)
+        guessed = _guess_caption_target(lines, at)
         if guessed is None:
             return "not_object_start"
         at = guessed
-        if lines[at].table_index is not None and lines[at].kind != _TABLE_KIND:  # 표 칸 · 행 줄을 가리키면 그 표
-            at = next(index for index, line in enumerate(lines) if line.table_index == lines[at].table_index)
-            if lines[at].kind != _TABLE_KIND:
-                return "not_object_start"
+        if lines[at].kind != _TABLE_KIND and lines[at].table_index is not None:  # 표의 끝 칸 · 행 줄 — 그 표의 바깥 자리 줄로
+            root = _find_root_table(tables, int(lines[at].table_index))  # type: ignore[arg-type] -- 위에서 None이 아님을 봤다
+            at = next((index for index, line in enumerate(lines) if line.kind == _TABLE_KIND and line.table_index == root), at)
     kind = _read_object_start(lines[at])
     if kind is None:
         return "not_object_start"
@@ -401,7 +424,7 @@ def find_object_range(
     (host_id,) = hosts
     if is_object_kind(next(paragraph.label_kind for paragraph in paragraphs if paragraph.id == host_id)):
         return "already_object"
-    first, last = _collect_captions(lines, first, last, host_id)
+    first, last = _collect_captions(lines, first, last, host_id, kind)
     members = [index for index, line in enumerate(lines) if line.paragraph_id == host_id]
     if first == members[0] and last == members[-1]:
         return "whole_paragraph"
@@ -734,6 +757,58 @@ async def _apply_visibility(state: _State, request: EditRequest) -> None:
         if line.hidden != hidden:
             state.touch_line(line)
             line.hidden = hidden
+
+
+
+# --- 표 · 그림 오브젝트 (설계 2026-12-10 §5.3 · §5.4) ---
+
+
+def _apply_line_order(state: _State, ordered: Sequence[DocLine]) -> None:
+    """줄을 새 차례로 — 줄 수는 그대로라 지금 차례 값들을 새 차례에 다시 나눠 준다(바뀐 줄만 기록, 문서 밖 줄은 그대로)."""
+    values = sorted(line.order_index for line in state.lines)
+    for line, value in zip(ordered, values, strict=True):
+        if line.order_index != value:
+            state.touch_line(line)
+            line.order_index = value
+    state.lines = list(ordered)
+
+
+def _check_object_range(state: _State, line: DocLine) -> ObjectRange:
+    found = find_object_range(state.lines, state.tables, state.paragraphs, line.id)
+    if isinstance(found, str):
+        raise_rule(422, "object_not_allowed", reason=found, line_ids=[line.id])
+    return found
+
+
+async def _apply_make_object(state: _State, request: EditRequest) -> None:
+    """표 · 그림과 붙은 캡션을 원래 문단(H) 바로 뒤의 따로 선 문단(오브젝트)으로 — 줄 차례를 옮겨 문단 이어짐을 지킨다. H 뒤에 이미
+    H의 오브젝트가 이어 있으면 그것들 사이에서 원문 자리 차례. 매핑은 지우지 않는다(줄 매핑은 줄을 따라가고 H의 매핑은 그대로)."""
+    found = _check_object_range(state, pick_lines(state, request.line_ids)[0])
+    host = state.find_paragraph(found.host_id)
+    wanted = set(found.line_ids)
+    moving = [line for line in state.lines if line.id in wanted]
+    start = _read_sort_key(moving[0])
+    at = state.paragraphs.index(host) + 1
+    while (
+        at < len(state.paragraphs) and is_object_kind(state.paragraphs[at].label_kind)
+        and _read_sort_key(state.members(state.paragraphs[at].id)[0]) < start
+    ):
+        at += 1
+    anchor = [line for line in state.members(state.paragraphs[at - 1].id) if line.id not in wanted][-1]
+    ordered = [line for line in state.lines if line.id not in wanted]
+    place = ordered.index(anchor) + 1
+    ordered[place:place] = moving
+    _apply_line_order(state, ordered)
+    made = DocParagraph(
+        document_id=state.document.id, order_index=host.order_index + 1, level=host.level + 1, label="", label_kind=found.kind,
+        name=str(request.payload.name),
+    )
+    state.session.add(made)
+    await state.session.flush()
+    state.paragraph_added.append(made)
+    state.paragraphs.insert(at, made)
+    for line in moving:
+        state.move_line(line, made.id)
 
 
 # --- 줄 손질: 나누기 · 붙이기 (옛 asis_edit · v1 editing의 규칙) ---
@@ -1081,6 +1156,8 @@ def _relabel(state: _State) -> None:
         members.setdefault(line.paragraph_id, []).append(at)
     stale = []
     for index, paragraph in enumerate(state.paragraphs):
+        if is_object_kind(paragraph.label_kind):
+            continue  # 오브젝트는 label이 없고 종류 · 이름을 사람이 정했다 — 여는 줄(캡션 · 표 첫 칸)에서 다시 읽지 않는다
         at = next((at for at in members[paragraph.id] if state.lines[at].kind != _TABLE_KIND), members[paragraph.id][0])
         if paragraph.id in state.reread or state.openings.get(paragraph.id) != _read_opening_key(state.lines[at]):
             stale.append((index, at))
@@ -1214,6 +1291,7 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
 _APPLY = {
     OP_NEW: _apply_new_paragraph, OP_ATTACH: _apply_attach_up, OP_SEND: _apply_send_down, OP_HIDE: _apply_visibility,
     OP_SHOW: _apply_visibility, OP_SPLIT: _apply_split, OP_JOIN: _apply_join, OP_READ_TABLE: _apply_read_table,
+    OP_MAKE_OBJECT: _apply_make_object,
 }
 
 
