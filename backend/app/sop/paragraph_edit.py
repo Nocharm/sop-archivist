@@ -15,6 +15,7 @@
 
 import asyncio
 import copy
+import re
 from collections.abc import Collection, Iterable, Mapping as MappingType, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, Self, get_args
@@ -40,7 +41,7 @@ from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extra
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.paragraph_store import PARSED_LINE_FIELDS, ParagraphsOut, load_extract_result, to_parsed_line
 from app.sop.paragraphs import (
-    CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, pick_head_line, read_paragraph_head,
+    CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_object_kind, pick_head_line, read_paragraph_head,
 )
 from app.sop.segment import build_unit_text, detect_language, has_visible_char
 
@@ -283,6 +284,145 @@ def _read_verdicts(layout: EditLayout, line_ids: Sequence[int]) -> tuple[bool, b
         layout.read_refusal(OP_NEW, line_ids) is None, layout.read_refusal(OP_ATTACH, line_ids) is None,
         layout.read_refusal(OP_SEND, line_ids) is None,
     )
+
+
+
+# --- 표 · 그림 오브젝트 범위 (설계 2026-12-10 §5.2 — 메뉴 · 미리보기 · 쓰기가 같은 함수) ---
+
+_CAPTION_KIND = "caption"
+_FIGURE_KIND = "figure"
+OBJECT_TABLE, OBJECT_FIGURE = "table", "figure"  # paragraphs.KIND_TABLE · KIND_FIGURE와 같은 값(오브젝트 문단의 label_kind)
+# 캡션 머리의 이름 — "Table 1." · "Fig. 3" · "표 2" · "그림 4". 낱말은 캡션의 언어 그대로(Fig. → Figure)
+_OBJECT_NAME_RE = re.compile(r"^\s*(table|figure|fig\.?|표|그림)\s*(\d{1,4})(?!\d)", re.IGNORECASE)
+_OBJECT_NAME_WORDS = {"table": "Table", "figure": "Figure", "fig": "Figure", "fig.": "Figure", "표": "표", "그림": "그림"}
+
+
+class TableRef(Protocol):
+    table_index: int
+    parent_index: int | None
+    is_frame: bool
+
+
+class ObjectParagraphRef(Protocol):
+    id: int
+    label_kind: str
+
+
+@dataclass(frozen=True)
+class ObjectRange:
+    """오브젝트가 될 줄 — 문서 차례의 줄 id(표 가족 · 그림 줄 + 붙은 캡션, 사이 숨은 줄 포함), 지금 든 문단(H), 그 가운데 캡션 줄."""
+
+    kind: str  # OBJECT_TABLE | OBJECT_FIGURE
+    line_ids: tuple[int, ...]
+    host_id: int
+    caption_ids: tuple[int, ...]
+
+
+def _find_root_table(tables: MappingType[int, TableRef], table_index: int) -> int:
+    seen = {table_index}
+    while (parent := tables[table_index].parent_index) is not None and parent in tables and parent not in seen:
+        table_index = parent
+        seen.add(parent)
+    return table_index
+
+
+def _read_object_start(line: JoinLineRef) -> str | None:
+    """이 줄이 그 자체로 오브젝트의 몸인가(표 자리 줄 · 표 밖 그림 줄)."""
+    if line.kind == _TABLE_KIND and line.table_index is not None:
+        return OBJECT_TABLE
+    if line.kind == _FIGURE_KIND and line.table_index is None:
+        return OBJECT_FIGURE
+    return None
+
+
+def _is_outside_caption(line: JoinLineRef) -> bool:
+    return line.kind == _CAPTION_KIND and line.table_index is None  # 칸 안 캡션은 표의 몸이다
+
+
+def _guess_caption_target(lines: Sequence[JoinLineRef], at: int) -> int | None:
+    """캡션 표시가 없을 때 — 바로 앞(그다음 뒤)의 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 표 줄이나 표 밖 그림이면 그 줄의 자리."""
+    for step in (-1, 1):
+        index = at + step
+        while 0 <= index < len(lines) and (_is_outside_caption(lines[index]) or lines[index].hidden):
+            index += step
+        if 0 <= index < len(lines) and (lines[index].table_index is not None or _read_object_start(lines[index]) == OBJECT_FIGURE):
+            return index
+    return None
+
+
+def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, host_id: int) -> tuple[int, int]:
+    """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 건너뛰되 캡션에 닿을 때만 범위에 든다. 문단 경계 · 보이는 다른 줄에서 멈춘다."""
+    bounds = [first, last]
+    for side, step in ((0, -1), (1, 1)):
+        index = bounds[side] + step
+        while 0 <= index < len(lines) and lines[index].paragraph_id == host_id:
+            if _is_outside_caption(lines[index]):
+                bounds[side] = index
+            elif not lines[index].hidden:
+                break
+            index += step
+    return bounds[0], bounds[1]
+
+
+def find_object_range(
+    lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef], line_id: int,
+    caption_of: MappingType[int, int],
+) -> ObjectRange | str:
+    """그 줄에서 New paragraph here를 누르면 오브젝트가 될 범위, 아니면 거절 사유 — not_object_start(표 칸 · 행 · 표 안 그림 · 글 줄 —
+    그 줄은 보통 나누기) · frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. caption_of는 캡션 줄 id →
+    그 캡션이 가리키는 그림 · 표 줄 id(원문 블록 표시, 없으면 앞 · 뒤로 짐작)."""
+    position = {line.id: index for index, line in enumerate(lines)}
+    at = position[line_id]
+    if _is_outside_caption(lines[at]):
+        target = caption_of.get(line_id)
+        guessed = position.get(target) if target is not None else _guess_caption_target(lines, at)
+        if guessed is None:
+            return "not_object_start"
+        at = guessed
+        if lines[at].table_index is not None and lines[at].kind != _TABLE_KIND:  # 표 칸 · 행 줄을 가리키면 그 표
+            at = next(index for index, line in enumerate(lines) if line.table_index == lines[at].table_index)
+            if lines[at].kind != _TABLE_KIND:
+                return "not_object_start"
+    kind = _read_object_start(lines[at])
+    if kind is None:
+        return "not_object_start"
+    if kind == OBJECT_TABLE:
+        root = _find_root_table(tables, int(lines[at].table_index))  # type: ignore[arg-type] -- 표 자리 줄은 표 번호가 있다
+        if tables[root].is_frame:
+            return "frame_table"
+        family = _list_table_family(tables, root)
+        body = [index for index, line in enumerate(lines) if line.table_index in family]
+        first, last = body[0], body[-1]
+    else:
+        first = last = at
+    hosts = {line.paragraph_id for line in lines[first:last + 1]}
+    if len(hosts) != 1:
+        return "spans_paragraphs"
+    (host_id,) = hosts
+    if is_object_kind(next(paragraph.label_kind for paragraph in paragraphs if paragraph.id == host_id)):
+        return "already_object"
+    first, last = _collect_captions(lines, first, last, host_id)
+    members = [index for index, line in enumerate(lines) if line.paragraph_id == host_id]
+    if first == members[0] and last == members[-1]:
+        return "whole_paragraph"
+    opening = next((index for index in members if lines[index].kind != _TABLE_KIND), members[0])
+    if first <= opening <= last:
+        return "includes_opening"
+    picked = lines[first:last + 1]
+    return ObjectRange(
+        kind=kind, line_ids=tuple(line.id for line in picked), host_id=host_id,
+        caption_ids=tuple(line.id for line in picked if _is_outside_caption(line)),
+    )
+
+
+def suggest_object_name(captions: Sequence[JoinLineRef], output_lang: str) -> str:
+    """이름 미리 채움 — 출력 언어 캡션부터(없으면 다른 언어) 머리의 "Table 1" · "Fig. 3" → "Figure 3" · "표 2". 번호가 없으면 ""."""
+    ordered = sorted(captions, key=lambda line: line.lang != output_lang)
+    for line in ordered:
+        found = _OBJECT_NAME_RE.match(line.text)
+        if found is not None:
+            return f"{_OBJECT_NAME_WORDS[found.group(1).lower()]} {int(found.group(2))}"
+    return ""
 
 
 # --- 조작 한 번의 상태 ---
@@ -789,7 +929,7 @@ async def _apply_join(state: _State, request: EditRequest) -> None:
 # --- 줄 손질: 표 읽기 (N16-R8) ---
 
 
-def _list_table_family(tables: MappingType[int, LineTable], table_index: int) -> set[int]:
+def _list_table_family(tables: MappingType[int, TableRef], table_index: int) -> set[int]:
     """그 표와 그 안의 표들(깊이 끝까지)."""
     family = {table_index}
     grew = True
