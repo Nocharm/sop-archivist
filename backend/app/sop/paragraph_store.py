@@ -431,6 +431,7 @@ class ParagraphOut(BaseModel):
     can_start: bool = False
     can_release: bool = False  # Back into the paragraph — 오브젝트 문단만
     can_rename: bool = False  # Rename… — 오브젝트 문단만
+    can_name: bool = False  # 번호 자리에서 이름 넣기(L-name) — 오브젝트 · 번호 없는 문단(paragraph_edit.can_name_paragraph)
 
 
 class TableOut(BaseModel):

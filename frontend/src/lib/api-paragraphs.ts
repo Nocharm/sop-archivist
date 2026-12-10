@@ -36,11 +36,13 @@ export interface Paragraph {
   can_attach_up: boolean;
   can_send_down: boolean;
   can_start: boolean;
-  /** 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" - 그 밖의 문단은 "" · 없음 */
+  /** 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1", 번호 없는 문단에 사람이 넣은 이름 "Sample prep"(줄 단위 매핑 설계 L-name) - 그 밖은 "" · 없음 */
   name?: string;
   /** Back into the paragraph · Rename… - 오브젝트 문단만(서버 판정). 오지 않으면 꺼짐 */
   can_release?: boolean;
   can_rename?: boolean;
+  /** 이름을 넣을 수 있다 - 오브젝트 · 번호 없는 문단(서버 판정 paragraph_edit.can_name_paragraph). 오지 않으면 꺼짐 */
+  can_name?: boolean;
 }
 
 /** 줄 하나 - paragraph_id로 문단에 든다 */

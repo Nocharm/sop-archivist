@@ -260,6 +260,7 @@ interface Paragraph {
   name: string;              // 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" — 그 밖의 문단은 ""
   can_release: boolean;      // Back into the paragraph — 오브젝트 문단만
   can_rename: boolean;       // Rename… — 오브젝트 문단만
+  can_name: boolean;         // 번호 자리에서 이름 넣기(줄 단위 매핑 설계 L-name) — 오브젝트 · 번호 없는 문단(label_kind none)
 }
 
 interface Line {
@@ -304,7 +305,7 @@ interface Line {
 // POST /paragraph-edits
 interface EditRequest {
   op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table"
-    | "make_object" | "release_object" | "rename";   // 오브젝트: make_object는 시작 줄 하나 + name, release_object · rename은 오브젝트의 줄
+    | "make_object" | "release_object" | "rename";   // 오브젝트: make_object는 시작 줄 하나 + name, release_object는 오브젝트의 줄. rename은 이름 있는 문단(can_name)의 줄 — 오브젝트 · 번호 없는 문단
   document_id: number;
   line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(= 문단 통째로), 행의 줄 손질은 대표 줄 하나. read_table은 비워 둔다
   base_revision: number;
@@ -314,7 +315,7 @@ interface EditRequest {
     cuts?: number[];         // split_line — 여러 자리(오름차순, 겹침 없음, 최대 1,000). at과 cuts 중 하나만
     table_index?: number;    // read_table
     read_as?: "paragraphs" | "rows" | "heading";   // read_table
-    name?: string;           // make_object · rename만(그 둘엔 필수) — 앞뒤 빈칸을 떼고 1~80자
+    name?: string;           // make_object · rename만(그 둘엔 필수) — 앞뒤 빈칸을 떼고 80자까지. make_object · 오브젝트 rename은 1자 이상, 번호 없는 문단의 ""는 이름 지우기. 거절 422 paragraph_name_refused(numbered · object_empty · several_paragraphs)
   };
 }
 interface EditResult {

@@ -7,7 +7,7 @@
 // 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -33,7 +33,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -138,6 +138,10 @@ export interface ParagraphTreeProps {
   onEdit: (side: Side, input: ParagraphEditInput) => void;
   /** 오브젝트 이름 창(만들기 · 바꾸기) - 창 · 미리보기 · 보내기는 화면이 한다(Shift+N도 같은 창) */
   onOpenObject?: (side: Side, subject: MenuSubject, mode: "create" | "rename") => void;
+  /** 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name - 번호 자리 누르기 · F2). 화면이 들고 있어 F2도 연다 */
+  namingId?: number | null;
+  /** 이름 넣기를 열고(문단 id) 닫는다(null) - 없으면 번호 자리는 이름을 보이기만 한다 */
+  onNaming?: (side: Side, paragraphId: number | null) => void;
   bundleId: number;
 }
 
@@ -358,6 +362,9 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               // 상태 setter를 그대로 - 렌더마다 새 함수를 주면 memo 행이 모두 다시 그려진다
               onMenu={setMenu}
               onJump={props.onJump}
+              isNaming={props.namingId === item.info.paragraph.id}
+              onNaming={props.onNaming}
+              onEdit={props.onEdit}
             />
           ),
         )}
@@ -565,6 +572,74 @@ interface ParagraphRowProps {
   onToggleBox: (key: string) => void;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
+  isNaming: boolean;
+  onNaming: ((side: Side, paragraphId: number | null) => void) | undefined;
+  onEdit: (side: Side, input: ParagraphEditInput) => void;
+}
+
+const stopRowEvent = (event: MouseEvent) => event.stopPropagation(); // 번호 자리 단추 · 입력의 누르기는 행 고르기 · 두 번 누르기(Preview)로 가지 않는다
+
+/**
+ * 번호 없는 문단의 번호 자리(줄 단위 매핑 설계 L-name) - 이름이 없으면 `·`, 있으면 ✎ + 이름. 누르면 그 자리에서 입력(Enter 저장 · Esc 취소 ·
+ * 바깥 누르기 취소, 비우면 이름 지움). 쓸 수 없으면 이름만 보인다. 이름이 맞는지는 서버가 본다(rename - 80자까지)
+ */
+function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean; canWrite: boolean; t: TFunc; onStart: () => void; onEnd: (name: string | null) => void }) {
+  const { paragraphId, name, t } = props;
+  const testId = `assign-para-${paragraphId}-name`;
+  if (props.isNaming && props.canWrite) {
+    return (
+      <input
+        className="asg-name-input"
+        aria-label={t("assign.name.input")}
+        data-testid={`${testId}-input`}
+        defaultValue={name}
+        maxLength={80}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        onMouseDown={stopRowEvent}
+        onClick={stopRowEvent}
+        onDoubleClick={stopRowEvent}
+        onKeyDown={(event) => {
+          event.stopPropagation(); // 배정 글쇠(J · K · Enter …)로 가지 않는다
+          if (event.nativeEvent.isComposing) return; // 한글 조합을 끝내는 Enter - 여기서 저장하면 입력이 닫혀 다음 Enter가 Assign으로 간다
+          if (event.key === "Enter") {
+            event.preventDefault();
+            props.onEnd(event.currentTarget.value);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            props.onEnd(null);
+          }
+        }}
+        onBlur={() => props.onEnd(null)}
+      />
+    );
+  }
+  const shown = name === "" ? "·" : (
+    <>
+      <PencilLine size={11} strokeWidth={1.5} aria-hidden />
+      <span className="asg-name-tx">{name}</span>
+    </>
+  );
+  if (!props.canWrite) return name === "" ? null : <span className="asg-name" data-testid={testId}>{shown}</span>;
+  const tip = t(name === "" ? "assign.name.add" : "assign.name.edit");
+  return (
+    <button
+      type="button"
+      className="asg-name"
+      data-empty={name === "" ? "" : undefined}
+      aria-label={tip}
+      data-tip={tip}
+      data-testid={testId}
+      onMouseDown={stopRowEvent}
+      onDoubleClick={stopRowEvent}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onStart();
+      }}
+    >
+      {shown}
+    </button>
+  );
 }
 
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
@@ -688,6 +763,19 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
               {paragraph.label_kind === "table" ? <Table2 size={12} strokeWidth={1.5} aria-hidden /> : <ImageIcon size={12} strokeWidth={1.5} aria-hidden />}
               {paragraph.name}
             </span>
+          ) : canNameInPlace(paragraph) ? (
+            <NameSpot
+              paragraphId={paragraph.id}
+              name={paragraph.name ?? ""}
+              isNaming={props.isNaming}
+              canWrite={props.canWrite && props.onNaming !== undefined}
+              t={t}
+              onStart={() => props.onNaming?.(side, paragraph.id)}
+              onEnd={(name) => {
+                props.onNaming?.(side, null);
+                if (name !== null && name.trim() !== (paragraph.name ?? "")) props.onEdit(side, buildNameInput(info, name));
+              }}
+            />
           ) : marks === null ? (
             label
           ) : (

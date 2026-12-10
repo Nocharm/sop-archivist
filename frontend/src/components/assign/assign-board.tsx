@@ -108,7 +108,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildEditInput, buildKeySubject, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, pickKeyEdit, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -315,6 +315,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   // 표 · 그림 오브젝트 이름 창(만들기 · 바꾸기) - 두 Tree 메뉴와 Shift+N이 같은 창을 연다
   const [objectDialog, setObjectDialog] = useState<PendingObject | null>(null);
+  // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
+  const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
+  const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
@@ -789,6 +792,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     return subject === null ? null : { side: "asis", subject };
   }
 
+  /** F2 - 고른 문단의 이름(줄 단위 매핑 설계 L-name): 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 이름을 못 넣는 문단이면 알린다 */
+  function runKeyName() {
+    if (!canWrite) return;
+    const found = readKeySubject();
+    const paragraph = found?.subject.info.paragraph;
+    if (found == null || paragraph === undefined) return showToast(t("assign.key.nameOff"), "info");
+    if (isObjectParagraph(paragraph) && paragraph.can_rename === true) return handleOpenObject(found.side, { kind: "paragraph", info: found.subject.info }, "rename");
+    if (!canNameInPlace(paragraph)) return showToast(t("assign.key.nameOff"), "info");
+    setNaming({ side: found.side, paragraphId: paragraph.id });
+  }
+
   /** N · Shift+H - 메뉴에서 켜진 조작만(판정은 메뉴와 같은 menuItemsFor), 꺼졌으면 알린다 */
   function runKeyEdit(ops: readonly ParagraphEditOp[]) {
     if (!canWrite) return;
@@ -1158,6 +1172,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "hide_toggle":
         runKeyEdit(["hide", "show"]);
         break;
+      case "name":
+        runKeyName();
+        break;
       case "clear":
         clearSources();
         break;
@@ -1361,6 +1378,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onJump={handleJump}
               onEdit={handleEdit}
               onOpenObject={handleOpenObject}
+              namingId={naming?.side === "asis" ? naming.paragraphId : null}
+              onNaming={handleNaming}
             />
             <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} onBlankClick={clearPicks} />
             <ParagraphTree
@@ -1401,6 +1420,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onJump={handleJump}
               onEdit={handleEdit}
               onOpenObject={handleOpenObject}
+              namingId={naming?.side === "tobe" ? naming.paragraphId : null}
+              onNaming={handleNaming}
             />
           </div>
         }

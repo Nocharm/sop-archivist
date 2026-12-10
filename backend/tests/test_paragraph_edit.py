@@ -54,6 +54,29 @@ def _code(response: Any) -> tuple[int, str]:  # noqa: ANN401 -- httpx 응답
     return response.status_code, response.json()["detail"]["code"]
 
 
+# --- 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) ---
+
+
+def test_name_numberless_paragraph(client: TestClient) -> None:
+    # New paragraph here로 연 번호 없는 문단에 이름 — 저장 · Ctrl+Z · 빈 이름은 지우기, 번호 문단은 422. 판정 can_name은 읽기 API에
+    desk = _procedure(client)
+    desk.edit("new_paragraph", [desk.line("Beta")])
+    beta = desk.line("Beta")
+    numberless = desk.paragraph("")
+    assert (numberless["can_name"], numberless["name"], desk.paragraph("2")["can_name"]) == (True, "", False)
+
+    desk.edit("rename", [beta], name=" Sample prep ")
+    assert desk.paragraph("")["name"] == "Sample prep"
+    desk.edit("rename", [beta], name="")
+    assert desk.paragraph("")["name"] == ""
+    assert desk.undo().status_code == 200
+    assert desk.paragraph("")["name"] == "Sample prep"
+
+    refused = desk.post("rename", [desk.line("Alpha")], name="X")
+    assert (refused.status_code, refused.json()["detail"]["code"], refused.json()["detail"].get("reason")) == (422, "paragraph_name_refused", "numbered")
+    assert desk.post("make_object", [beta], name="").status_code == 422  # 오브젝트 만들기는 이름이 있어야 한다
+
+
 # --- 문단 조작 넷 (§6.1) ---
 
 
