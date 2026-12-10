@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — Assign 찾기 · 추천 다듬기(v2.3.53, `fix/find-tidy`)
+
+- 사용자 요청 셋. 안 맞는 문서 머리가 투명한 채 모두 `sticky`라 같은 자리에 쌓였다 → 머리를 그리지 않고 이어진 문서끼리 이름 조각 띠 하나(붙지 않음). 줄 계획(`planParagraphRows`)은 그대로고 그릴 때만 모은다.
+- To-be 따라 굴리기는 보낸 곳만. "To-be를 골랐을 때만 안 굴리기"는 As-is를 바꾸면 To-be 고름이 풀려 다음 이동에서 다시 튀므로 추천으로는 아예 굴리지 않는다(가정 — 추천 카드 · 1/2/3 · ↑↓ 수로 간다). Preview 종이가 첫 추천을 여는 것은 그대로. Similar 수준 고르기 · 임베딩은 의견 먼저, 답 뒤에.
+
 ## 2026-12-11 — 문단 · 줄 읽기 경합 500(v2.3.52, `fix/paragraphs-read-race`)
 
 - `load_side`(GET /paragraphs · Export · 문단 Excel)와 `load_state`(object-preview · object-gate)가 문단 · 줄을 SELECT 두 번으로 읽어, 그 사이 남의 문단 조작이 커밋되면 줄이 모르는 문단을 가리켜 500 KeyError(sqlite · postgres READ COMMITTED 모두). 스냅숏 격리 대신 `has_line_parents`로 어긋남을 보고 다시 읽기(최대 3번) — DB마다 다른 격리 설정 없이 같은 코드. v2.3.50부터 실패하던 스모크 "named object rows on both sides"가 이것이었다.

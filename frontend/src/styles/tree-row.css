@@ -50,7 +50,7 @@
   .tree-row[data-sel-block][data-sel-last] { --sel-b: 2px; }
   .tree-row[data-sel-block]:is([data-cursor], [data-picked]) { --sel-l: 4px; }
   /* 호버 연결(D24, 시안 3-8 .lk) - 다른 판에서 짚은 곳과 이어진 줄: 커서와 다른 점선 테 + 아주 옅은 칠(바탕 · 커서 칠 위에 얹는다) */
-  :is(.tree-row, .tree-doc, .tree-skip)[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
+  :is(.tree-row, .tree-doc, .tree-skip, .tree-empty)[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
   /* Deleted - 글을 흐리게, Deleted는 취소선까지(D7) */
   .tree-row[data-dim] :is(.tree-no, .tree-tx) { color: var(--ink-4); }
   /* 숨기기 · 보내기로 흐려지는 것도 바로 바뀌지 않고 옅어진다(사용자 요청 2026-12-10 - 시선 유도) */
@@ -100,11 +100,16 @@
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tree-typ { padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-2); }
-  .tree-doc[data-faded] { opacity: 0.55; }
-  /* 맞는 것이 없는 문서(P7) - 이름 줄만: 한 단계 더 낮은 톤, 점선 테두리 알약 느낌(칠 · 수 · 칩 · 메뉴 없음) */
-  .tree-doc[data-empty] { height: 26px; margin: 3px 6px; width: auto; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: transparent; box-shadow: none; opacity: 0.8; }
-  .tree-doc[data-empty] :is(.tree-no, .tree-doc-title) { font-weight: 500; color: var(--doc-empty-ink); }
-  .tree-doc[data-empty] :is(.tree-doc-right, .asg-more, .tree-typ) { display: none; }
+  /* 글만 흐린다 - 머리째 흐리면 위에 붙은 동안 지나가는 줄이 비친다 */
+  .tree-doc[data-faded] > * { opacity: 0.55; }
+  /* 맞는 것이 없는 문서들(사용자 요청 2026-12-11) - 번호 조각을 한 띠에 모은다. 위에 붙지 않는다: 문서마다 붙으면 굴릴수록 같은 자리에 쌓인다 */
+  .tree-empties { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  .tree-empty { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 18px; padding: 0 5px; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); color: var(--doc-empty-ink); cursor: default; }
+  .tree-empty-no { flex: none; font: 500 10.5px / 16px var(--font-mono); white-space: nowrap; }
+  .tree-empty-title { min-width: 0; overflow: hidden; font-size: 11px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  /* 문서가 셋부터는 번호만 - 번호 없는 문서는 제목이 이름이니 줄여서 남긴다 */
+  .tree-empties:has(> :nth-child(3)) .tree-empty-title:not([data-name]) { display: none; }
+  .tree-empties:has(> :nth-child(3)) .tree-empty-title[data-name] { max-width: 14em; }
   .tree-doc .asg-more { opacity: 0.35; }
   .tree-doc:is(:hover, :focus-within) .asg-more, .tree-doc .asg-more[aria-expanded="true"] { opacity: 1; }
 
