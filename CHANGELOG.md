@@ -4,7 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
-- v2.3.68 — 2026-12-11: Assign: the row's ⋯ shows just left of the chips, never on top of them (v2.3.66 hid a **+ n** chip) — ⋯는 칩 바로 왼쪽에
+- v2.3.69 — 2026-12-11: Assign: when the row's ⋯ shows, the chips slide aside (slow–fast–slow) and the ⋯ eases into their place — 칩이 부드럽게 비키며 ⋯가 들어옴
 - v2.3.67 — 2026-12-11: Assign: the find bar has a fourth kind, **Meaning** — lines that say the same in other words or in the other language, marked ✦. It uses the in-house embedding server: a filled dot means it works (press to turn off), an empty dot and **off** mean the server is not set up or not answering — only this find turns off, and it comes back by itself. How close a line must be follows the Similar level. Admin › AI has **Test embedding server**. In a narrow window the find bar drops zero counts so the text you type stays readable — 뜻으로 찾기
   - **배포 메모 — 켜려면 서버 `.env`에 `EMBED_ENABLED=true` · `EMBED_BASE_URL` · `EMBED_API_TOKEN` · `EMBED_MODEL`(한국어 · 영어 다국어 모델). 안 넣으면 칩이 off로 보일 뿐 나머지는 그대로다. Alembic `0022`는 새 표 `line_vectors` 하나만 더한다 — 있던 행을 지우거나 바꾸지 않는다(postgres에서는 로컬에서 돌려 보지 못했다 — :4444 첫 배포 로그에서 확인).**
 - v2.3.66 — 2026-12-11: Assign: paragraph-row chips sit at the right edge — the ⋯ keeps no empty slot. It shows after the pointer rests on the row a moment (not when passing over, and cannot be clicked before) or on focus, no longer always on the cursor row — 칩을 줄 끝에, ⋯는 머물거나 포커스일 때만
