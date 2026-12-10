@@ -1445,6 +1445,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               scope={search.scope}
               onScope={search.setScope}
               counts={search.counts}
+              similarLevel={search.similarLevel}
+              onSimilarLevel={search.setSimilarLevel}
+              countSimilarLevels={search.countSimilarLevels}
               filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
               onClearFilter={() => setFilter("all")}
               onStep={stepSearch}

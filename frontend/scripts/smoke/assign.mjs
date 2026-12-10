@@ -740,6 +740,25 @@ export async function run() {
       JSON.stringify({ ...picked, hit: await hitLine.getAttribute("data-search-hit") }),
     );
 
+    // 수준 고르기(사용자 결정 2026-12-11) - 칩을 누르면 수준마다 걸릴 수, 고르면 그 수가 칩에 서고 다시 열어도 그 수준이다
+    const chip = page.locator('[data-testid="assign-search-similar"]');
+    const pickLevel = async (level) => {
+      await chip.click();
+      const told = Number(await page.locator(`[data-testid="assign-similar-${level}-count"]`).textContent());
+      await page.locator(`[data-testid="assign-similar-${level}"]`).click();
+      return { told, shown: await readUntil(async () => ({ level: await chip.getAttribute("data-level"), count: Number(await chip.getAttribute("data-count")) }), (value) => value.level === level && value.count === told) };
+    };
+    const narrow = await pickLevel("narrow");
+    const wide = await pickLevel("wide");
+    check("each Similar level finds as many as its menu said, and wide finds at least as many as narrow", [narrow, wide].every((item) => item.shown.count === item.told) && wide.told >= narrow.told, JSON.stringify({ narrow, wide }));
+    check("after picking a level the cursor is back in the find bar", await input.evaluate((el) => el === document.activeElement));
+    await page.reload();
+    await input.waitFor({ timeout: T });
+    await input.fill(picked.query);
+    await chip.waitFor({ timeout: T });
+    check("the level is remembered after a reload", (await chip.getAttribute("data-level")) === "wide");
+    await pickLevel("normal");
+
     // 두 낱말만 남기면 Similar 기준(영어 낱말 3개) 미만 - 칩이 없다
     await input.fill(picked.query.split(" ").slice(0, 2).join(" "));
     await page.locator('[data-testid="assign-search-similar"]').waitFor({ state: "detached", timeout: T });
