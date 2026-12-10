@@ -141,6 +141,12 @@ describe("buildEditInput", () => {
     expect(buildEditInput("hide", { kind: "line", info, line: info.lines[2], lines }).line_ids).toEqual([31, 32]);
     expect(readMenuLines(info, info.lines[0], [32])).toEqual([info.lines[0]]);
   });
+
+  it("sends no lines for Read table as - the table index names the table (api-contract 2.3)", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(3)!;
+    const payload = { table_index: 0, read_as: "rows" as const };
+    expect(buildEditInput("read_table", { kind: "line", info, line: info.lines[0], lines: [] }, payload)).toEqual({ op: "read_table", document_id: 1, line_ids: [], payload });
+  });
 });
 
 describe("readConfirmCount", () => {

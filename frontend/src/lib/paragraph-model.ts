@@ -222,7 +222,8 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
 /** 조작이 닿을 줄 - 문단 행의 숨기기 · 보이기는 문단의 줄 전부, 그 밖의 문단 행 조작은 대표 줄, 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부) */
 export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payload?: ParagraphEditInput["payload"]): ParagraphEditInput {
   const isWhole = subject.kind === "paragraph" && (op === "hide" || op === "show");
-  const lines = isWhole ? subject.info.lines : readSubjectLines(subject);
+  // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
+  const lines = op === "read_table" ? [] : isWhole ? subject.info.lines : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
 }
 

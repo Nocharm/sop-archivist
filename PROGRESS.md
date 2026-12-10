@@ -7,6 +7,7 @@
 
 - 한 일: As-is · To-be 기둥이 같은 부품 `paragraph-tree.tsx`(장식만 `AsisDecor` · `TobeDecor`)와 같은 메뉴 항목 `paragraph-menu.tsx`를 쓴다 — 자료는 `GET /paragraphs?side=`, 조작은 쓰기 줄의 `paragraph_edit`(`applied: false`면 "n mappings will be removed" 확인 창 하나 뒤 `confirm: true`), Ctrl+Z는 마지막 쓰기가 조작이면 `/paragraph-edits/undo`, ⚠ 번호 튐은 툴팁 표지만, 숨은 줄 보기는 화면 안에서만. 옛 나무 · 손질 도구 · 창 · `asis-notice`(띠의 번호 튐 알림 포함) · `api-asis-edit` · `api-tobe-edit` · 손질 모델 · `use-tobe-places`와 그 시험, 죽은 `rule.*` · i18n 열쇠를 걷었다.
 - 검사: `source-rules` "paragraph edit verdicts"(`.can_*`는 `paragraph-model` 밖에서 읽지 않음) · "Assign columns"(`asis-tree` · `tobe-tree` · `*-edit-tools` 파일 금지). Export · 묶음 카드 · 바닥 시트의 API 이름도 backend(스텝 3)에 맞춤(`paragraphs` · `paragraph_id` · `around_paragraph` · `progress.paragraphs`). 시험: vitest 1258 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
+- 스텝 4 계약 대조(리베이스 뒤): 표 읽기는 줄 없이 `table_index`만 보낸다. `GET /paragraphs`에 표 목록(`tables`)이 아직 없어 **Read table as…** 항목은 서버가 실을 때까지 나오지 않는다.
 - 남긴 것(스텝 6): 설명서 Documents 절의 문단 Excel · Re-read 글, `documents.mjs` · `icons.mjs` · `pw-manual-shots.mjs`의 옛 `/asis` 묶음 읽기, feature-map Assign 줄 다시 쓰기.
 
 ## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
