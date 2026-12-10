@@ -159,7 +159,11 @@ def test_no_side_specific_structure_modules() -> None:
     How to fix: put the logic in a side-neutral module (paragraphs.py · paragraph_store.py · paragraph_edit.py) and branch on documents.side only
     where the two sides really differ (the mapping direction, not the structure).
     """
-    kept = {"asis_lines.py", "asis_spans.py"}
+    kept = {
+        "asis_lines.py", "asis_spans.py",
+        # mapping direction, not structure — To-be paragraphs no As-is came to (spec 2026-12-11 tobe-only rows); they read paragraph_store's views
+        "tobe_marks.py",
+    }
     found = sorted(
         path.name for pattern in ("asis_*.py", "tobe_*.py") for path in (APP / "sop").glob(pattern) if path.name not in kept
     )
@@ -322,4 +326,58 @@ def test_content_line_calls_pass_the_paragraph_kind() -> None:
         f"is_content_line called without object_paragraph= at {found}. How to fix: pass "
         "object_paragraph=is_object_kind(<that line's paragraph label_kind>) — join DocParagraph.label_kind into the line query "
         "if the rows only carry lines."
+    )
+
+
+def _reads_mappings(node: ast.AST) -> bool:
+    """select(Mapping …) · select(Mapping.x, …) · select(…).select_from(Mapping)."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    if name not in {"select", "select_from"}:
+        return False
+    return any(isinstance(found, ast.Name) and found.id == "Mapping" for arg in node.args for found in ast.walk(arg))
+
+
+# mappings 표를 읽는 곳 — As-is 행만 보는 곳은 tobe_marks.is_asis_row()(또는 source_kind 조건)로 거르고, 표시("added" · "no_row")까지 보는
+# 곳은 그래야 하는 까닭이 있다(지우기 · 되살리기 · 사람이 쓴 글 모으기)
+MAPPING_READERS = {
+    # As-is 행만
+    ("app/sop/mappings.py", "_load_rows"),
+    ("app/sop/recommend.py", "_load_mapping_rows"),
+    ("app/sop/examples.py", "_plan_rows"),
+    ("app/sop/exact_match.py", "find_bundle_exact_matches"),
+    ("app/sop/object_send.py", "_list_line_rows_to_clear"),
+    ("app/sop/export.py", "load_snapshot"),
+    ("app/sop/paragraph_edit.py", "_load_line_rows"),
+    # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
+    ("app/sop/tobe_marks.py", "load_marks"),
+    ("app/sop/mappings.py", "_load_source_rows"),
+    ("app/sop/mappings.py", "_load_rows_by_id"),
+    ("app/sop/mappings.py", "count_document_mappings"),
+    ("app/sop/mappings.py", "delete_document_mappings"),
+    ("app/sop/bundles.py", "build_bundle_out"),
+    ("app/sop/change_summary_ai.py", "_load_bundle_texts"),
+    # 표시까지 — 문단 조작은 사라지는 문단 · 줄의 표시도 지우고 되살린다
+    ("app/sop/paragraph_edit.py", "_load_line_targets"),
+    ("app/sop/paragraph_edit.py", "_drop_paragraph"),
+    ("app/sop/paragraph_edit.py", "_apply_visibility"),
+    ("app/sop/paragraph_edit.py", "refresh_edit_examples"),
+    ("app/sop/paragraph_edit.py", "build_object_preview"),
+    ("app/sop/paragraph_edit.py", "_check_undo_mappings"),
+    ("app/sop/paragraph_edit.py", "_check_rehidden_mappings"),
+    ("app/sop/paragraph_edit.py", "_reverse_edit"),
+}
+
+
+def test_mapping_readers_know_marks() -> None:
+    found: set[tuple[str, str]] = set()
+    for path in APP.rglob("*.py"):
+        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(_reads_mappings(node) for node in ast.walk(function)):
+                found.add((_rel(path), function.name))
+    assert found == MAPPING_READERS, (
+        f"functions reading the mappings table changed: new {sorted(found - MAPPING_READERS)}, gone {sorted(MAPPING_READERS - found)}. "
+        "The table also holds marks on To-be paragraphs (source_kind 'added' / 'no_row'). How to fix: if the new read wants As-is rows "
+        "only, add tobe_marks.is_asis_row() to its WHERE, then list it in MAPPING_READERS."
     )

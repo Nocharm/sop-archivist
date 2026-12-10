@@ -1077,3 +1077,70 @@ def test_migration_0021_adds_the_justification_source_without_touching_rows(tmp_
     finally:
         engine.dispose()
     command.downgrade(config, "0020")
+
+
+def test_0023_keeps_rows_and_allows_marks(tmp_path: pathlib.Path) -> None:
+    # 0023은 CHECK만 넓힌다(새로 더함 설계 §4) — 문단 · 줄 · Deleted 행이 그대로이고, 표시 행이 있으면 내리지 않는다(지우지 않는다)
+    db_path = tmp_path / "marks.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0022")
+    line = {"source_kind": "paragraph", "source_id": 1, "target_kind": "line", "paragraph": None, "line": 1}
+    deleted = {**_GOOD_MAPPING, "source_id": 2, "target_kind": "deleted", "paragraph": None}
+    read_rows = text("SELECT * FROM mappings ORDER BY id")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "1.1", "kind": "step"})
+            conn.execute(_INSERT_DOC_LINE, _GOOD_DOC_LINE)
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_LINE_MAPPING, line)
+            conn.execute(_INSERT_MAPPING, deleted)
+            conn.execute(_INSERT_MAPPING, {**deleted, "source_id": 9})
+            conn.execute(text("DELETE FROM mappings WHERE source_id = 9"))
+            conn.execute(text("UPDATE mappings SET justification_extra = 'Kept.', change_summary = 'x', change_summary_source = 'compare'"))
+            before = [tuple(row) for row in conn.execute(read_rows)]
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0023")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert len(before) == 3
+            assert [tuple(row) for row in conn.execute(read_rows)] == before
+            assert conn.execute(text("SELECT seq FROM sqlite_sequence WHERE name = 'mappings'")).scalar() == 4
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "added"})
+            conn.execute(_INSERT_LINE_MAPPING, {**line, "source_kind": "no_row"})
+        for statement, bad in (
+            (_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "x"}),
+            (_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "added"}),  # 같은 문단의 같은 표시 두 번
+            (_INSERT_LINE_MAPPING, {**line, "source_kind": "no_row"}),
+            (_INSERT_MAPPING, deleted),  # Deleted는 여전히 대상마다 하나
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+    finally:
+        engine.dispose()
+
+    with pytest.raises(RuntimeError):
+        command.downgrade(config, "0022")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM mappings WHERE source_kind IN ('added', 'no_row')"))
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0022")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [tuple(row) for row in conn.execute(read_rows)] == before
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "added"})
+    finally:
+        engine.dispose()

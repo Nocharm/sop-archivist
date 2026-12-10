@@ -73,6 +73,7 @@ from app.sop.pick_lists import note_pick
 from app.sop.row_cards import CardContext, RowCardOut, make_card_context
 from app.sop.row_groups import RowCard
 from app.sop.schemas import NO_NUL
+from app.sop.tobe_marks import is_asis_row
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
 from app.sop.unchanged_rules import STATE_CHANGED
 
@@ -360,8 +361,10 @@ def _build_targets_out(targets: Iterable[Target]) -> list[TargetOut]:
 
 
 async def _load_rows(session: AsyncSession, bundle_ids: Collection[int]) -> list[Mapping]:
+    """묶음들의 As-is 매핑 행 — To-be 문단에 건 표시(added · no_row)는 tobe_marks.load_marks로만 읽는다."""
     return list(await session.scalars(
-        select(Mapping).where(Mapping.bundle_id.in_(bundle_ids)).order_by(Mapping.id).execution_options(populate_existing=True)
+        select(Mapping).where(Mapping.bundle_id.in_(bundle_ids), is_asis_row()).order_by(Mapping.id)
+        .execution_options(populate_existing=True)
     ))
 
 

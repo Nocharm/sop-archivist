@@ -47,6 +47,7 @@ from app.sop.section_rank import (
     find_prev_target,
     rank_sections,
 )
+from app.sop.tobe_marks import is_asis_row
 
 READY_STATUS = "ready"
 MAX_PARAGRAPHS = 100  # 한 요청의 As-is 문단 수 — 화면은 보이는 문단만 이만큼씩 묻는다(N8-R6)
@@ -285,7 +286,7 @@ async def _load_mapping_rows(session: AsyncSession, bundle_id: int) -> tuple[dic
         select(
             Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id,
             Mapping.target_line_id, Mapping.position,
-        ).where(Mapping.bundle_id == bundle_id)
+        ).where(Mapping.bundle_id == bundle_id, is_asis_row())
     )]
     line_paragraph = await load_line_paragraphs(session, [row.target_line_id for row in rows if row.target_line_id is not None])
     return index_rows(rows), line_paragraph

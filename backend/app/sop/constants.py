@@ -37,8 +37,13 @@ STRUCTURE_EDIT_OPS = (
 OBJECT_NAME_MAX = 80  # doc_paragraphs.name 글자 수 — "Table 12 (Reagent list)"처럼 번호 뒤 짧은 설명까지
 # --- 매핑(N09) ---
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 문단 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터. 값을 바꾸면 CHECK 리비전도
-MAPPING_SOURCE_KINDS = ("document", "paragraph", "line")
-SOURCE_DOCUMENT, SOURCE_PARAGRAPH, SOURCE_LINE = MAPPING_SOURCE_KINDS
+# 뒤의 둘은 As-is가 아니라 To-be 문단에 건 표시다(0023, 새로 더함 설계 §4) — added는 Excel에 실은 것, no_row는 뺀 것. 매핑을 읽는 곳은
+# tobe_marks.is_asis_row()로 거른다
+MAPPING_SOURCE_KINDS = ("document", "paragraph", "line", "added", "no_row")
+ASIS_SOURCE_KINDS = MAPPING_SOURCE_KINDS[:3]
+SOURCE_DOCUMENT, SOURCE_PARAGRAPH, SOURCE_LINE = ASIS_SOURCE_KINDS
+MARK_KINDS = MAPPING_SOURCE_KINDS[3:]
+MARK_ADDED, MARK_NO_ROW = MARK_KINDS
 # To-be 쪽 대상 — 문단(어느 level이든) · Deleted(삭제) · 줄(0019, 줄 단위 매핑 설계 §5.1 — 줄의 문단은 읽을 때 찾는다). deleted는 그
 # 대상의 하나뿐인 행이다. 범위 밖은 매핑이 아니라 숨김이다(N/A 대상은 0017이 없앰, 사용자 결정 2026-12-10). 값을 바꾸면 CHECK 리비전도
 MAPPING_TARGET_KINDS = ("paragraph", "deleted", "line")
