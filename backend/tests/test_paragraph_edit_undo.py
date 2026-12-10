@@ -322,6 +322,27 @@ def test_moving_a_document_to_as_is_clears_its_edits(client: TestClient) -> None
     assert desk.mappings() == []
 
 
+def test_mapping_undo_refuses_a_target_that_is_no_longer_to_be(client: TestClient) -> None:
+    # 검토 M1 — "Is this To-be?"에 Move로 답해 To-be 문서가 As-is가 되면(id 그대로) 그 문단을 대상으로 되살리지 않는다(저장 검사와 같은 조건)
+    desk = _procedure(client, "tobe")
+    other = desk.upload(GOLDEN["S_STEP_TABLE"](), "tobe", "SYNTHETIC_SOP-QA-0103 Other.docx")
+    source = desk.upload(CASES["E_SENTENCES"](), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
+    head = desk.read(source)["paragraphs"][0]["id"]
+    desk.save_mapping("paragraph", head, {"kind": "paragraph", "id": desk.paragraph("3")["id"]})
+    kept = desk.read(other)["paragraphs"][0]["id"]
+    desk.save_mapping("paragraph", head, {"kind": "paragraph", "id": kept})
+    moved = client.post(
+        f"/api/documents/{desk.docs[0]}/side-answer", json={"revision": desk.revision, "answer": "move"},
+        headers={"X-Dev-User": "qa.member"},
+    )
+    assert moved.status_code == 200, moved.text
+
+    undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers={"X-Dev-User": "qa.member"})
+
+    assert _code(undone)[:2] == (409, "undo_conflict")
+    assert [(kind, target) for _, source_kind, source_id, kind, target in desk.mappings() if source_id == head] == [("paragraph", kept)]
+
+
 def test_a_new_paragraph_right_under_the_title_takes_the_title_and_undoes_in_two_steps(client: TestClient) -> None:
     # 사용자 결정 2026-12-10 — 제목 바로 아래 줄로 새 문단을 열면 그 줄이 제목을 대체하고(같은 문단 · 같은 label, 제목 줄은 숨음),
     # Ctrl+Z 한 번은 나누기만 남기고, 한 번 더면 처음으로
