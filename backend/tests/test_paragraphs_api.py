@@ -221,3 +221,13 @@ def test_grid_table_flags(client: TestClient) -> None:
     # 안쪽 표가 든 바깥 표 · 안쪽 표 모두 줄 목록으로(격자에 안 맞는다)
     assert [table["grid"] for table in nested.read()["tables"]] == [False, False]
     assert [table["grid"] for table in merged.read()["tables"]] == [False]  # 병합 칸
+
+
+def test_lines_carry_their_marker(client: TestClient) -> None:
+    # 줄 머리 표지는 서버 한 곳(read_line_marker) — 화면 칩 · 받은 표시가 이 값만 쓴다(줄 단위 매핑 설계 §5.2)
+    desk = _desk_with(client, h("1. Scope") + p("Synthetic scope.") + p("1) Place the synthetic container.") + p("Check the synthetic drain."))
+
+    lines = {line["text"]: line for line in desk.read()["lines"]}
+
+    assert lines["1) Place the synthetic container."]["marker"] == "1)"
+    assert lines["Check the synthetic drain."]["marker"] == ""

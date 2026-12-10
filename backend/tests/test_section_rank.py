@@ -181,6 +181,7 @@ class Row:
     target_kind: str
     target_paragraph_id: int | None = None
     position: int = 0
+    target_line_id: int | None = None
 
 
 DOC = 1
@@ -204,6 +205,14 @@ PARAGRAPHS = [PrevParagraph(10, DOC, 2), PrevParagraph(11, DOC, 0), PrevParagrap
 )
 def test_find_prev_target(rows: list[Row], paragraph_id: int, expected: int | None) -> None:
     assert find_prev_target(paragraph_id, PARAGRAPHS, index_rows(rows)) == expected
+
+
+def test_find_prev_target_reads_a_line_target_as_its_paragraph() -> None:
+    # 줄 단위 매핑(설계 §5.6) — 앞 문단이 To-be 줄로 갔으면 그 줄의 지금 문단이 앞 대상이다
+    rows = [Row(1, "paragraph", 12, "line", target_line_id=8001)]
+
+    assert find_prev_target(13, PARAGRAPHS, index_rows(rows), {8001: 502}) == 502
+    assert find_prev_target(13, PARAGRAPHS, index_rows(rows), {}) is None  # 줄이 없으면(지워짐) 앞 대상도 없다
 
 
 def test_find_prev_target_of_an_unknown_paragraph() -> None:

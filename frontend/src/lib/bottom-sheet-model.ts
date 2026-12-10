@@ -4,6 +4,7 @@
 import type { ParagraphState, ResolvedTarget, TargetRemoved } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
 import { findAssignKey } from "./assign-keys";
+import { formatLineTargetLabel } from "./assign-model";
 import { listBodyLines, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 
 export const TAP_MS = 250; // ms - 이보다 짧게 눌렀다 떼면 "탁"(열어 두기 · 닫기), 길면 "누르고 있기"(뗄 때 닫힘). 늘리면 잠깐 보려던 누름이 열어 두기가 된다
@@ -214,8 +215,13 @@ function listBodyTexts(info: ParagraphInfo): string[] {
 
 function describeTarget(target: ResolvedTarget, index: ParagraphIndex): MatchTarget {
   const info = target.paragraph_id === null ? undefined : index.get(target.paragraph_id);
-  if (target.kind !== "paragraph" || info === undefined) return { kind: target.kind, targetId: target.paragraph_id, path: "", title: "", text: "" };
+  if (target.kind === "deleted") return { kind: "deleted", targetId: target.paragraph_id, path: "", title: "", text: "" };
+  // 문단 표를 다시 읽는 사이 아직 없는 대상 - 빈 경로(Deleted로 읽히지 않게)
+  if (info === undefined) return { kind: "paragraph", targetId: target.paragraph_id, path: "", title: "", text: "" };
   const id = info.paragraph.id;
+  const line = target.kind === "line" && target.line_id != null ? info.lines.find((item) => item.id === target.line_id) : undefined;
+  // 줄 대상 - 경로 끝에 그 줄 표지(`… › 2.1 · 1)`), 글은 그 줄(줄 단위 매핑 설계 §5.7)
+  if (line !== undefined) return { kind: "paragraph", targetId: id, path: formatLineTargetLabel(formatTargetPath(id, index), [line]), title: info.paragraph.title, text: line.text.trim() };
   return { kind: "paragraph", targetId: id, path: formatTargetPath(id, index), title: info.paragraph.title, text: listBodyTexts(info)[0] ?? "" };
 }
 

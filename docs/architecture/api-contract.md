@@ -260,6 +260,7 @@ interface Paragraph {
   name: string;              // 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" — 그 밖의 문단은 ""
   can_release: boolean;      // Back into the paragraph — 오브젝트 문단만
   can_rename: boolean;       // Rename… — 오브젝트 문단만
+  can_name: boolean;         // 번호 자리에서 이름 넣기(줄 단위 매핑 설계 L-name) — 오브젝트 · 번호 없는 문단(label_kind none)
 }
 
 interface Line {
@@ -290,8 +291,9 @@ interface Line {
   can_join: boolean;         // Join with next — 같은 문단 · 같은 칸에 붙일 같은 언어의 다음 줄이 있다(read_join_refusal, 쓰기 거절과 같은 함수)
   // 이 줄의 New paragraph here가 오브젝트 만들기가 되나(표 자리 줄 · 표 밖 그림 · 그 캡션) — null이면 can_start를 읽는다.
   // 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수). 칸 셋을 줄마다 펼치지 않는다(최악 문서 응답 5MiB 예산)
-  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening
+  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null; can_pick: boolean } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. can_pick: 내용 줄이 아니어도 고를 수 있다(숨지 않은 오브젝트 시작 줄, 줄 단위 매핑 설계 L-objline) — 고를 수 있는 줄 = is_content 또는 object.can_pick(줄마다 칸을 두면 최악 응답이 5MiB 예산을 넘는다)
   is_content: boolean;       // 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트면 캡션 · 그림 · 표 자리 줄도). 화면의 고를 수 있는 줄 · 흐림은 이 값만
+  marker: string;            // 줄 머리 표지("1)" · "(a)" · "①" · "가." — paragraphs.read_line_marker, 글 먼저 · 없으면 자동 번호). 없으면 "". 줄 대상의 Step No. 재료(줄 단위 매핑 설계 §5.6)
 }
 ```
 
@@ -303,7 +305,7 @@ interface Line {
 // POST /paragraph-edits
 interface EditRequest {
   op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table"
-    | "make_object" | "release_object" | "rename";   // 오브젝트: make_object는 시작 줄 하나 + name, release_object · rename은 오브젝트의 줄
+    | "make_object" | "release_object" | "rename";   // 오브젝트: make_object는 시작 줄 하나 + name, release_object는 오브젝트의 줄. rename은 이름 있는 문단(can_name)의 줄 — 오브젝트 · 번호 없는 문단
   document_id: number;
   line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(= 문단 통째로), 행의 줄 손질은 대표 줄 하나. read_table은 비워 둔다
   base_revision: number;
@@ -313,15 +315,16 @@ interface EditRequest {
     cuts?: number[];         // split_line — 여러 자리(오름차순, 겹침 없음, 최대 1,000). at과 cuts 중 하나만
     table_index?: number;    // read_table
     read_as?: "paragraphs" | "rows" | "heading";   // read_table
-    name?: string;           // make_object · rename만(그 둘엔 필수) — 앞뒤 빈칸을 떼고 1~80자
+    name?: string;           // make_object · rename만(그 둘엔 필수) — 앞뒤 빈칸을 떼고 80자까지. make_object · 오브젝트 rename은 1자 이상, 번호 없는 문단의 ""는 이름 지우기. 거절 422 paragraph_name_refused(numbered · object_empty · several_paragraphs)
   };
 }
 interface EditResult {
   applied: boolean;          // false = 매핑이 지워지는 조작이라 쓰지 않았다 → 확인 창에 mappings_removed, confirm: true로 다시
   revision: number;
   edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
-  mappings_removed: number;
+  mappings_removed: number;  // 지워지는(지운) 행 — 사라지는 · 숨긴 줄의 두 쪽 행, 사라지는 · 보이는 줄이 0이 된 문단의 두 쪽 행
   edits: number;             // 남긴 기록 수(되돌리기 횟수) — 제목 대체는 2, 그 밖은 1
+  mappings_following: number; // 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수 — 확인 창 "{n} mappings to its lines follow them"
 }
 // POST /paragraph-edits/undo
 interface UndoRequest { document_id: number; base_revision: number }   // 응답 EditResult(applied true)
@@ -336,7 +339,7 @@ interface ObjectPreview {
 // 오브젝트 거절: object_not_allowed(reason — 위 사유 + not_object_start · not_object), object_paragraph(오브젝트 안 · 이웃에서 넘기는 문단 조작 · 나누기 · 붙이기)
 ```
 
-- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).
+- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨는다. **숨기면 매핑을 두 쪽 다 지운다**: 숨긴 줄의 행(그 줄이 As-is 대상 · 그 줄로 보낸 행)과 보이는 줄이 0이 된 문단의 행, 문서째 행은 그대로 — `confirm` 없이는 다른 조작처럼 `applied: false`, 화면은 확인 창 없이 `confirm: true`로 보내고 "Hidden · n mappings removed · Undo" 토스트를 띄운다. `show`는 되살리지 않는다 — 되돌리기만, 사용자 결정 2026-12-10). **줄 대상**(0019): 줄로 보낸 행은 줄을 따라간다(새 문단 · 붙이기 · 보내기 — 문단이 없어져도, `mappings_following`), `split_line`은 조각마다 베끼고(확인 없음), `join_next` · `read_table`로 사라지는 줄의 행은 지운다(확인 수). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).
 - **label**: 문단을 여는 줄(첫 줄, 표 자리 줄은 건너뜀)이 바뀐 문단만 파싱과 같은 판정으로 `label` · `label_kind` · `level`을 다시 읽는다(번호가 없으면 `""` · `none`). 숨기기 · 보이기는 label을 바꾸지 않는다.
 - **줄 손질**: `split_line`(한 줄 · 조각은 같은 문단, 번호는 첫 조각, 뒤 조각은 원래 줄의 줄 매핑을 물려받는다 — 글 끝 · 빈 조각 자리는 422 `split_at_edge`) · `join_next`(다음 같은 언어 글 줄과, 같은 문단 안에서만 — 422 `join_not_adjacent`(reason `paragraph`) · `join_language_differs`, 뒤 줄의 줄 매핑은 지워진다) · `read_table`(표 하나의 읽는 방식 — 띠 표는 heading ↔ paragraphs, 그 밖은 paragraphs ↔ rows, WI 틀 표는 없다: 422 `table_read_not_allowed`(reason `frame`), 없는 표 404 `line_not_found`). 행 줄 · 목차 · 그림 줄은 나누거나 붙일 수 없다(422 `line_not_editable`).
 - **매핑**: 사라지는 문단이 As-is 대상인 행과 To-be 대상인 행, 사라지는 줄의 줄 매핑이 지워진다. 그런 조작은 `confirm: true` 없이는 쓰지 않는다(`applied: false`, 수만). 매핑을 다른 문단으로 옮겨 주지 않는다.
@@ -458,7 +461,10 @@ interface IconDismissed {
 
 ```ts
 type Source = { kind: "document" | "paragraph" | "line"; id: number };   // paragraph · line은 As-is 문단 · 줄(GET /paragraphs?side=asis의 id)
-type TargetIn = { kind: "paragraph"; id: number } | { kind: "deleted" };   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
+type TargetIn =
+  | { kind: "paragraph"; id: number }   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
+  | { kind: "line"; id: number }        // id는 To-be 줄 — 보이는 내용 줄(is_content)만(0019, 줄 단위 매핑 설계 §5.3)
+  | { kind: "deleted" };
 type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 옛 값 "seed"는 0016이 매핑과 함께 비웠다(CHECK에도 없다)
 
 type MappingOp =
@@ -499,8 +505,9 @@ interface MappingRow {
   id: number;
   source_kind: "document" | "paragraph" | "line";
   source_id: number;
-  target_kind: "paragraph" | "deleted";
+  target_kind: "paragraph" | "line" | "deleted";
   target_paragraph_id: number | null;  // paragraph일 때만(To-be 문단)
+  target_line_id: number | null;       // line일 때만(To-be 줄) — 줄의 문단은 행에 없고 Target.paragraph_id가 읽을 때 채운다
   position: number;                    // 한 As-is 대상 안 차례(0부터)
   justification_extra: string;         // 사람 Justification 전체(묶음 사유는 Excel Info에만 — 2026-12-06)
   unchanged_override: "changed" | "unchanged" | null;
@@ -519,10 +526,11 @@ interface Unchanged {
 }
 
 interface Target {
-  kind: "paragraph" | "deleted";
-  paragraph_id: number | null;         // To-be 문단 — Deleted면 null
+  kind: "paragraph" | "line" | "deleted";
+  paragraph_id: number | null;         // To-be 문단(line이면 그 줄의 지금 문단 — 조작으로 줄이 옮겨 가면 따라간다) — Deleted면 null
   via: "line" | "paragraph" | "document";  // 어느 대상의 행에서 왔나 — 문단 머리에서 via가 document면 물려받은 것
   mapping_id: number;
+  line_id: number | null;              // line일 때 To-be 줄. 같은 문단이라도 문단째와 줄, 다른 줄은 다른 대상(상태 split 판정도)
 }
 
 interface ParagraphState {
@@ -582,7 +590,7 @@ interface Phrase { id: number; text: string; lang: "ko" | "en"; use_count: numbe
 interface AdminPhrase extends Phrase { last_used_at: string; created_by: string; active: boolean }
 ```
 
-- **바뀌지 않음**(N10, `unchanged_rules.judge_unchanged` 하나): 그 행의 As-is 대상 아래 내용 줄 가운데 물려받기 결과에 그 행의 대상 문단이 든 줄(갈라진 문단이면 그리로 간 줄만, 출력 언어로 보이는 줄)을, 대상 문단의 보이는 내용 줄과 견준다(아래 문단은 읽지 않는다 — 한 문단 모델 §7). 두 쪽 모두 제목인 대표 줄(`paragraphs.is_title_head` — 제목 문단이고 제목 꼴, 번호 문장은 보통 줄)은 번호를 뗀 제목(`build_paragraph_title`과 같은 자리)으로 견준다 — Batch · Change summary와 같은 함수(`unchanged_rules.make_stored_compare_line`)라 `7.6 시약 준비`와 `Chapter 3. 시약 준비`는 같은 줄이다. 같은 언어끼리, 같은 글(`normalize_identity` — 번호 · 글머리 · 공백 · 따옴표 · 끝 마침표만 다르면 같음)을 차례로 한 번씩 맺고, 못 맺은 15자 이상 줄은 To-be 줄을 이은 글 안에 낱말 경계로 통째로 있으면 맺은 것으로 센다(문단 경계만 다름, "log"는 "logbook" 안에서 맺히지 않는다). 약한 글(5자 미만 · 글자 없음)은 세지 않는다. `matched == total`이면 같음, `total == 0`이면 기계 판정 `empty`. 실효 상태는 사람이 뒤집은 값(`unchanged_override`) > 기계 판정(`empty`는 same) — Change summary는 사람이 적지 않고 결과 Excel이 기계로 계산한다(아래 Restructuring 칸). To-be에 더 있는 줄은 따지지 않는다. 비교 보기의 쌍은 `align_lines`(같은 글의 가장 긴 차례 줄을 닻, 닻 사이는 차례로)에서 판정이 같은 글로 맺은 짝으로 고친 것이고(차례만 바뀐 같은 글도 `same`), 경계 관대 맞추기로 맺은 As-is 줄의 쌍은 `contained`다.
+- **바뀌지 않음**(N10, `unchanged_rules.judge_unchanged` 하나): 그 행의 As-is 대상 아래 내용 줄 가운데 물려받기 결과에 그 행의 대상 문단이 든 줄(갈라진 문단이면 그리로 간 줄만, 출력 언어로 보이는 줄)을, 대상 문단의 보이는 내용 줄과 견준다(아래 문단은 읽지 않는다 — 한 문단 모델 §7). 두 쪽 모두 제목인 대표 줄(`paragraphs.is_title_head` — 제목 문단이고 제목 꼴, 번호 문장은 보통 줄)은 번호를 뗀 제목(`build_paragraph_title`과 같은 자리)으로 견준다 — Batch · Change summary와 같은 함수(`unchanged_rules.make_stored_compare_line`)라 `7.6 시약 준비`와 `Chapter 3. 시약 준비`는 같은 줄이다. 같은 언어끼리, 같은 글(`normalize_identity` — 번호 · 글머리 · 공백 · 따옴표 · 끝 마침표만 다르면 같음)을 차례로 한 번씩 맺고, 못 맺은 15자 이상 줄은 To-be 줄을 이은 글 안에 낱말 경계로 통째로 있으면 맺은 것으로 센다(문단 경계만 다름, "log"는 "logbook" 안에서 맺히지 않는다). 약한 글(5자 미만 · 글자 없음)은 세지 않는다. `matched == total`이면 같음, `total == 0`이면 기계 판정 `empty`. 실효 상태는 사람이 뒤집은 값(`unchanged_override`) > 기계 판정(`empty`는 same) — Change summary는 사람이 적지 않고 결과 Excel이 기계로 계산한다(아래 Restructuring 칸). To-be에 더 있는 줄은 따지지 않는다. **줄 대상 행**(줄 단위 매핑 설계 §5.6)은 그 줄의 지금 문단에서, 같은 As-is 대상이 그 문단으로 보낸 줄 묶음의 보이는 내용 줄만 견주고(As-is 쪽은 그 묶음으로 간 줄), 비교 보기도 그 줄만 싣는다. 비교 보기의 쌍은 `align_lines`(같은 글의 가장 긴 차례 줄을 닻, 닻 사이는 차례로)에서 판정이 같은 글로 맺은 짝으로 고친 것이고(차례만 바뀐 같은 글도 `same`), 경계 관대 맞추기로 맺은 As-is 줄의 쌍은 `contained`다.
 - **Batch**(사용자 결정 2026-12-06, 단위는 문단 — 한 문단 모델 §7, backend `exact_match.match_exact_paragraphs` 하나): 후보는 자기 행도 물려받은 행도 없는 As-is 문단(문서째 보낸 문단 · 줄 하나라도 보낸 문단은 빠진다) 가운데 견줄 글이 To-be 문단 **하나**의 견줄 글과 같은 것이다(줄이 모두 숨은 To-be 문단은 후보가 아니다). 견줄 글 = 줄마다 `normalize_identity`(번호 · 글머리 · 공백 · 따옴표 · 줄 끝 마침표만 다르면 같음, 아이콘은 이름째 — 바뀌지 않음과 같은 줄 글)를 차례대로 빈칸 하나로 이은 것, 같은 언어끼리(`paragraphs.read_shown_lang`). 두 쪽이 같은 읽기를 쓴다: 문단의 보이는 내용 줄에서, 제목 문단(조항 · Chapter · 단계 · 부록 · 앞쪽 부분 — `paragraphs.HEAD_TITLE_KINDS`)의 대표 줄(보이는 첫 줄)이 제목 꼴이면(`paragraphs.is_title_head` — 번호 뒤 글이 `segment.is_title_shaped`) 그 줄 하나를 뺀 것이다 — 줄 종류(heading · 칸)로 가르지 않는다. 번호 문장("7.4.1 합성 노즐을 점검한다.")과 글자 · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용이라 그대로 둔다. 대표 줄을 빼면 줄이 없는 문단(제목뿐)은 제목(번호를 뗀 대표 줄 글)으로 견준다(1차 I). 줄의 견줄 꼴은 바뀌지 않음과 같은 함수(`unchanged_rules.make_stored_compare_line`)다. 한 글자 · 줄 차례가 달라도 다르다. 약한 글(5자 미만 · 글자 없음)의 문단은 빼고, 같은 글의 To-be 문단이 묶음의 To-be 문서 전체에서 둘 이상이면 `ambiguous`로 수만 센다. 보내기는 묶음을 잠그고 다시 판정해 **지금도 그 To-be 문단의 후보인 것만** 매핑 저장 길(`apply_mapping_ops`, `set` · 원천 `paragraph` · origin `human`)로 한 번에 쓴다 — revision + 1, `mappings.save` 한 줄이라 `POST /mappings/undo` 한 번이 모두 되돌린다. 보낼 것이 없으면 바뀐 것 없는 저장(`changed: false`, revision 그대로)이고 모두 `skipped`다. 같은 글이라 바뀌지 않음은 `same`이고 Change summary는 빈다. 한계: `items` 1~2,000개. 거절은 저장과 같다(`revision_conflict` 등).
 - **문단 상태**는 그 As-is 문단의 내용 줄(숨지 않은 글 있는 제목 · 문장 · 칸 줄, 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도 — `paragraphs.is_content_line`, 다른 언어 · 잡음은 줄 숨김 하나로 이미 걸렀다)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 보이는 내용 줄이 없음(그림만 · 모두 숨음 — 진행 수와 Excel에서 빠진다). 줄이 모두 숨은 문단(`hidden`)은 상태와 상관없이 진행 수에서 빠진다(묶음 목록 · 개요의 `progress: {paragraphs, assigned}`도 같다).
 - **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 To-be 문단 · As-is 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다.
@@ -596,7 +604,10 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
 | 409 | `revision_conflict` | 요청의 `revision`이 지금과 다름 — 화면은 다시 읽고 이어 보낸다 | `conflicts[…]` |
 | 422 | `target_paragraph_not_in_bundle` | 대상 문단이 이 묶음의 읽은 To-be 문서 문단이 아님(As-is 문단 포함) — 화면은 문단을 다시 읽는다 | `paragraph_ids` |
-| 422 | `target_paragraph_required` | `paragraph`인데 `id`가 없거나 `deleted` · `na`인데 있음 | `kind` |
+| 422 | `target_paragraph_required` | `paragraph` · `line`인데 `id`가 없거나 `deleted`인데 있음 | `kind` |
+| 422 | `target_line_not_in_bundle` | 대상 줄이 이 묶음의 읽은 To-be 문서 줄이 아님(As-is 줄 포함) — 화면은 문단을 다시 읽는다 | `line_ids` |
+| 422 | `target_line_hidden` | 대상 줄이 숨은 줄(숨기면 매핑을 지우므로 숨은 줄로는 보내지 않는다) | `line_ids` |
+| 422 | `target_line_not_pickable` | 대상 줄을 고를 수 없음 — 내용 줄도(`is_content`) 오브젝트 시작 줄도(`object.can_pick`) 아님(빈 줄 · 목차 등) | `line_ids` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |
 | 422 | `delete_with_target` | `deleted` · `na`가 다른 대상과 함께 있음(`set`의 목록, `add`로 섞임) | — |
 | 404 | `mapping_not_found` | `edit`의 행이 이 묶음에 없음 | `mapping_ids` |
@@ -627,7 +638,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
 - **한 행 = As-is 문단 하나의 구간 하나 × 대상 문단 하나**: 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 제외, 그림 · 캡션 · 표 자리 줄은 오브젝트 문단에서만 내용)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
-- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10) · `Deleted` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(문서 · 문단 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 문단의 보이는 줄(아래 문단은 읽지 않는다 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(대상 문단의 다른 줄 · 제목 줄)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
+- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10). **줄 대상**은 같은 To-be 문단의 줄끼리 한 행(첫 등장 차례, 줄은 문서 차례 — 다른 문단의 줄 · 문단 대상은 따로 행)이고 `export_rows.format_line_step_no`로 번호 있는 줄의 표지를 쉼표로 이은 뒤 문단의 자리를 쉼표 꼴로 괄호에(`1), 2) (B, Chapter 2, 2.1)`, 표지가 없으면 문단의 Step No. — 사용자 결정 2026-12-10). 다른 To-be 줄로 간 As-is 줄은 다른 구간이다 · `Deleted` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(문서 · 문단 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 문단의 보이는 줄(줄 묶음이면 그 줄만, 아래 문단은 읽지 않는다 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(대상 문단의 다른 줄 · 제목 줄)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
 
 `GET /api/bundles/{id}/export/preview?app_version=&around_paragraph=` → 200
 

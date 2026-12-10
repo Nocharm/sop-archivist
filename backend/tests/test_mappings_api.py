@@ -192,7 +192,8 @@ def test_set_replaces_the_targets_of_a_paragraph_and_bumps_the_revision(desk: De
     assert out["rows_deleted"] == [] and out["documents"] == []
     assert [(paragraph["id"], paragraph["state"]) for paragraph in out["paragraphs"]] == [(desk.paragraphs["7.4.1"], "assigned")]
     assert out["paragraphs"][0]["targets"] == [
-        {"kind": "paragraph", "paragraph_id": desk.tobe["Chapter 2/2.1"], "via": "paragraph", "mapping_id": out["rows_changed"][0]["id"]},
+        {"kind": "paragraph", "paragraph_id": desk.tobe["Chapter 2/2.1"], "via": "paragraph", "mapping_id": out["rows_changed"][0]["id"],
+         "line_id": None},
     ]
 
     again = desk.save(_set([desk.source("7.4.1")], [desk.target("Chapter 3")], origin="recommended"))
@@ -233,7 +234,8 @@ def test_clear_removes_own_rows_so_the_paragraph_inherits_again(desk: Desk) -> N
 
     assert whole["documents"] == [
         {"id": desk.asis_doc, "targets": [
-            {"kind": "paragraph", "paragraph_id": desk.tobe["Chapter 1"], "via": "document", "mapping_id": whole["rows_changed"][0]["id"]},
+            {"kind": "paragraph", "paragraph_id": desk.tobe["Chapter 1"], "via": "document", "mapping_id": whole["rows_changed"][0]["id"],
+             "line_id": None},
         ]},
     ]
     assert {paragraph["state"] for paragraph in whole["paragraphs"]} == {"assigned"} and len(whole["paragraphs"]) == 6
@@ -935,3 +937,135 @@ def test_replace_rejects_an_unknown_text_a_stale_list_and_outsiders(desk: Desk) 
     assert _replace_justification(desk, "Moved.", "x", headers=OUTSIDER).status_code == 404
     assert _replace_justification(desk, "   ", "x").status_code == 422  # 바꿀 글은 비울 수 없다
     assert _replace_justification(desk, "Moved.", "x" * 1001).status_code == 422  # 사유 상한 1,000자
+
+
+# --- 줄 대상(줄 단위 매핑 설계 §5.3, 0019) ---
+
+
+def _tobe_lines(desk: Desk) -> tuple[dict, list[dict]]:
+    """To-be 문서와, 보이는 내용 줄이 둘 이상인 첫 문단의 그 줄들(대표 줄 빼고, 문서 차례)."""
+    document = _read_side(desk.client, desk.bundle_id, "tobe")[0]
+    for paragraph in document["paragraphs"]:
+        lines = [
+            line for line in document["lines"]
+            if line["paragraph_id"] == paragraph["id"] and line["is_content"] and not line["hidden"] and not line["is_head"]
+        ]
+        if len(lines) >= 2:
+            return paragraph, lines
+    raise AssertionError("no To-be paragraph with two content lines")
+
+
+def _line(line_id: int) -> dict:
+    return {"kind": "line", "id": line_id}
+
+
+def _edit_tobe(desk: Desk, op: str, line_ids: list[int], *, confirm: bool = False):  # noqa: ANN202 -- httpx 응답
+    body = {
+        "op": op, "document_id": desk.tobe_doc, "line_ids": line_ids, "base_revision": desk.revision, "confirm": confirm,
+        "payload": {},
+    }
+    return desk.client.post(f"/api/bundles/{desk.bundle_id}/paragraph-edits", json=body, headers=OWNER)
+
+
+def _paragraph_targets(desk: Desk, key: str) -> list[dict]:
+    paragraph = next(item for item in desk.read()["paragraphs"] if item["id"] == desk.paragraphs[key])
+    return [{field: target[field] for field in ("kind", "paragraph_id", "line_id")} for target in paragraph["targets"]]
+
+
+def test_save_line_targets_four_combos(desk: Desk) -> None:
+    # As-is 문단|줄 → To-be 문단|줄 네 조합과 떨어진 줄 여럿 — 문단과 그 안 줄을 함께 받아도 유일 제약에 걸리지 않는다(Review Focus 1)
+    paragraph, (first, second, *_) = _tobe_lines(desk)
+    asis_line = desk.lines["7.4.1"][0]
+
+    desk.save(
+        _set([desk.source("7.4")], [_line(first["id"])]),
+        _set([{"kind": "line", "id": asis_line}], [_line(second["id"])]),
+        _set([desk.source("7.5")], [{"kind": "paragraph", "id": paragraph["id"]}, _line(first["id"])]),
+        _set([desk.source("7.4.2")], [_line(first["id"]), _line(second["id"])]),
+    )
+
+    line_target = {"kind": "line", "paragraph_id": paragraph["id"]}
+    assert _paragraph_targets(desk, "7.4") == [{**line_target, "line_id": first["id"]}]
+    assert _paragraph_targets(desk, "7.5") == [
+        {"kind": "paragraph", "paragraph_id": paragraph["id"], "line_id": None}, {**line_target, "line_id": first["id"]},
+    ]
+    assert _paragraph_targets(desk, "7.4.2") == [{**line_target, "line_id": first["id"]}, {**line_target, "line_id": second["id"]}]
+    assert desk.states()["7.5"] == "assigned"
+    rows = {(row["source_kind"], row["source_id"], row["target_kind"], row["target_line_id"]) for row in desk.read()["rows"]}
+    assert ("line", asis_line, "line", second["id"]) in rows
+    assert ("paragraph", desk.paragraphs["7.5"], "paragraph", None) in rows
+
+
+def test_save_line_target_refusals(desk: Desk) -> None:
+    paragraph, (first, second, *_) = _tobe_lines(desk)
+    document = _read_side(desk.client, desk.bundle_id, "tobe")[0]
+    not_pickable = next(line for line in document["lines"] if not line["is_content"] and not line["hidden"])
+    hidden = _edit_tobe(desk, "hide", [second["id"]])
+    assert hidden.status_code == 200, hidden.text
+    before = desk.revision
+
+    for targets, code in (
+        ([_line(999_999)], "target_line_not_in_bundle"),
+        ([_line(desk.lines["7.4"][0])], "target_line_not_in_bundle"),  # As-is 줄은 To-be 대상이 아니다
+        ([_line(second["id"])], "target_line_hidden"),
+        ([_line(not_pickable["id"])], "target_line_not_pickable"),
+        ([{"kind": "deleted"}, _line(first["id"])], "delete_with_target"),
+        ([{"kind": "line"}], "target_paragraph_required"),
+    ):
+        response = desk.post([_set([desk.source("7.4")], targets)])
+        assert (response.status_code, response.json()["detail"]["code"]) == (422, code), (targets, response.text)
+    assert desk.revision == before and desk.read()["rows"] == []
+    assert paragraph["id"]  # 쓰지 않은 값 경고 막기
+
+
+def test_rereading_or_deleting_the_tobe_document_removes_line_targets_with_a_mark(client: TestClient, desk: Desk) -> None:
+    # 줄로 보낸 To-be 문서를 지우면 줄 대상 행도 함께 지워지고 As-is에 Target removed가 남는다(Review Focus 2)
+    _, (first, *_) = _tobe_lines(desk)
+    desk.save(_set([desk.source("7.4")], [_line(first["id"])]))
+
+    _delete_document(client, desk, desk.tobe_doc)
+
+    assert desk.read()["rows"] == []
+    assert desk.states()["7.4"] == "unassigned" and _removed(desk)["7.4"] is not None
+
+
+def test_undo_of_a_save_whose_target_line_was_joined_away_is_a_conflict(desk: Desk) -> None:
+    # 줄 대상을 지운 저장을 되돌리려는데 그 줄이 붙이기로 사라졌다 — 500이 아니라 409(Review Focus 3)
+    document = _read_side(desk.client, desk.bundle_id, "tobe")[0]
+    shown = [line for line in document["lines"] if not line["hidden"]]
+    front, back = next(
+        (a, b) for a, b in zip(shown, shown[1:], strict=False)
+        if a["can_join"] and b["is_content"] and not b["is_head"] and a["paragraph_id"] == b["paragraph_id"]
+    )
+    desk.save(_set([desk.source("7.4")], [_line(back["id"])]))
+    desk.save({"op": "clear", "sources": [desk.source("7.4")]})
+    joined = _edit_tobe(desk, "join_next", [front["id"]])
+    assert joined.status_code == 200 and joined.json()["applied"], joined.text
+
+    response = desk.undo()
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "undo_conflict")
+
+
+def test_undo_back_to_a_hidden_target_line_is_a_conflict(desk: Desk) -> None:
+    # 검토 지적: 되살릴 줄 대상이 그 사이 숨었으면 잃은 것으로 본다(숨은 줄에는 매핑이 없어야 한다)
+    _, lines = _tobe_lines(desk)
+    target = lines[0]["id"]
+    desk.save(_set([desk.source("7.4.1")], [_line(target)]))
+    desk.save(_set([desk.source("7.4.1")], [desk.target("Chapter 3")]))
+    assert _edit_tobe(desk, "hide", [target], confirm=True).status_code == 200
+
+    response = desk.undo()
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "undo_conflict")
+
+
+def test_undo_restores_line_targets(desk: Desk) -> None:
+    _, (first, second, *_) = _tobe_lines(desk)
+    desk.save(_set([desk.source("7.4")], [_line(first["id"]), _line(second["id"])]))
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+
+    response = desk.undo()
+
+    assert response.status_code == 200, response.text
+    assert [target["line_id"] for target in _paragraph_targets(desk, "7.4")] == [first["id"], second["id"]]

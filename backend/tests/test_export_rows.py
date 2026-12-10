@@ -13,6 +13,7 @@ from app.sop.export_rows import (
     SnapLine,
     SnapMapping,
     SnapParagraph,
+    SnapTargetLine,
     build_documents_sheet,
     build_info_sheet,
     build_natural_key,
@@ -90,11 +91,14 @@ TOBE_LINES = {
 }
 
 
-def snapshot(*documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en", target_lines: dict | None = None) -> BundleSnapshot:
+def snapshot(
+    *documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en", target_lines: dict | None = None,
+    tobe_line_places: dict | None = None,
+) -> BundleSnapshot:
     return BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC bundle", output_lang=lang,
         default_justification="Synthetic: per-instrument SOPs regrouped.", documents=documents, mappings=mappings,
-        target_lines=TOBE_LINES if target_lines is None else target_lines,
+        target_lines=TOBE_LINES if target_lines is None else target_lines, tobe_line_places=tobe_line_places or {},
     )
 
 
@@ -417,6 +421,91 @@ def test_the_change_summary_reads_only_the_target_paragraph_lines() -> None:
     assert any(kind == "add" and text.strip() == "clean" for kind, text in _segments(rows[1]))
     assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (2, 2)
 
+
+
+def test_asis_step_no_named() -> None:
+    # As-is 번호 없는 문단에 이름이 있으면 As-is Step No.도 이름 꼴 — 이름 없는 번호 없는 문단은 빈칸 그대로
+    rinse = para("", line("Rinse the rotor with water."), kind="none", level=3, name="Rinse")
+    plain = para("", line("Dry the rotor."), kind="none", level=3)
+    asis = replace(ASIS, paragraphs=(para("7.2", line("7.2 Disassembly", hidden_len=3), kind="clause", level=2), rinse, plain))
+
+    rows = build_restructuring_rows(snapshot(asis, WI, SOP, mappings=()))
+
+    assert [row[2] for row in texts(rows)] == ["7.2", "Rinse (7.2)", ""]
+
+
+# --- 줄 대상(줄 단위 매핑 설계 §5.6) — 같은 To-be 문단의 줄은 한 행, Step No.는 줄 표지, Change summary는 고른 줄만 ---
+
+# To-be 2.1(106)의 줄 셋(1) · 2) · 번호 없음)과 6.1.2(107)의 줄 하나 — 문서 차례(order)대로
+STEP1, STEP2, NOTE, CLAUSE_LINE = 9101, 9102, 9103, 9201
+LINE_PLACES = {
+    STEP1: SnapTargetLine(paragraph_id=106, marker="1)", order=1),
+    STEP2: SnapTargetLine(paragraph_id=106, marker="2)", order=2),
+    NOTE: SnapTargetLine(paragraph_id=106, marker="", order=3),
+    CLAUSE_LINE: SnapTargetLine(paragraph_id=107, marker="", order=1),
+}
+LINE_TEXTS = {
+    106: (
+        make_compare_line(9100, "en", "2.1 Weighing", paragraph_id=106),
+        make_compare_line(STEP1, "en", "1) Record the result in the logbook.", paragraph_id=106),
+        make_compare_line(STEP2, "en", "2) Sign the logbook.", paragraph_id=106),
+        make_compare_line(NOTE, "en", "Keep the logbook for 5 years.", paragraph_id=106),
+    ),
+    107: (make_compare_line(CLAUSE_LINE, "en", "Record the result in the logbook.", paragraph_id=107),),
+}
+
+
+def _to_lines(*targets: tuple[str, int], state: str | None = None) -> tuple[SnapMapping, ...]:
+    """MANY(7.5) 문단 → 대상들 — ("line", 줄 id) · ("paragraph", 문단 id)."""
+    return tuple(
+        SnapMapping(
+            at + 1, "paragraph", MANY.id, kind, target if kind == "paragraph" else None, at,
+            target_line_id=target if kind == "line" else None, unchanged_state=state,
+        )
+        for at, (kind, target) in enumerate(targets)
+    )
+
+
+def _line_rows(*targets: tuple[str, int], state: str | None = None) -> list:  # noqa: ANN401 -- SheetRow 목록
+    asis = replace(ASIS, paragraphs=(MANY,))
+    return build_restructuring_rows(snapshot(asis, WI, SOP, mappings=_to_lines(*targets, state=state), target_lines=LINE_TEXTS, tobe_line_places=LINE_PLACES))
+
+
+def test_rows_group_line_targets_by_tobe_paragraph() -> None:
+    # 2.1의 줄 둘(문서 차례와 거꾸로 보냈다)은 한 행 · 6.1.2의 줄은 따로 — 번호 없는 줄은 표지를 내지 않는다
+    rows = _line_rows(("line", STEP2), ("line", CLAUSE_LINE), ("line", STEP1))
+
+    assert [row[4:7] for row in texts(rows)] == [
+        ["WI-QA-0201", "Balance Operation", "1), 2) (Chapter 2, 2.1)"],
+        ["SOP-QA-0301", "Weighing", "6.1.2"],
+    ]
+    assert [row.meta.mapping_id for row in rows] == [1, 2]  # 행의 첫 매핑 — 그 묶음에서 처음 본 행
+    assert [row[6] for row in texts(_line_rows(("line", NOTE)))] == ["Chapter 2, 2.1"]
+
+
+def test_paragraph_and_line_target_rows() -> None:
+    # 검토 초점 1 — 같은 As-is 문단이 2.1과 2.1 안의 줄을 함께 받으면 두 행
+    rows = _line_rows(("paragraph", 106), ("line", STEP1))
+
+    assert [row[6] for row in texts(rows)] == ["Chapter 2, 2.1", "1) (Chapter 2, 2.1)"]
+
+
+def test_change_summary_compares_picked_lines_only() -> None:
+    # 줄 2)만 받았다 — As-is 글과 같은 줄 1)은 견주지 않으니 2)와의 차이가 나온다. 문단 대상은 문단 전부라 같은 줄 1)과 맺어 "Revised"
+    picked = _line_rows(("line", STEP2), state="changed")
+    whole = _line_rows(("paragraph", 106), state="changed")
+
+    assert _segments(picked[0]) == [("del", "Record the result in "), ("add", "2) Sign "), ("same", "the logbook.")]
+    assert whole[0].cells[7].text == "Revised" and whole[0].cells[7].segments is None
+
+
+def test_a_line_row_covers_every_mapping_of_its_lines() -> None:
+    # 줄 묶음 행의 Justification은 그 줄들을 준 행 전부의 사람 글
+    mappings = tuple(replace(item, justification_extra=text) for item, text in zip(_to_lines(("line", STEP1), ("line", STEP2)), ("First.", "Second."), strict=True))
+    asis = replace(ASIS, paragraphs=(MANY,))
+    shot = snapshot(asis, WI, mappings=mappings, target_lines=LINE_TEXTS, tobe_line_places=LINE_PLACES)
+
+    assert [row[8] for row in texts(build_restructuring_rows(shot))] == ["First.\nSecond."]
 
 
 # --- 표 · 그림 오브젝트 행(설계 2026-12-10 §5.6) ---

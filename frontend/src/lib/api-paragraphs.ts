@@ -36,11 +36,13 @@ export interface Paragraph {
   can_attach_up: boolean;
   can_send_down: boolean;
   can_start: boolean;
-  /** 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1" - 그 밖의 문단은 "" · 없음 */
+  /** 표 · 그림 오브젝트(label_kind table · figure)의 이름 "Table 1", 번호 없는 문단에 사람이 넣은 이름 "Sample prep"(줄 단위 매핑 설계 L-name) - 그 밖은 "" · 없음 */
   name?: string;
   /** Back into the paragraph · Rename… - 오브젝트 문단만(서버 판정). 오지 않으면 꺼짐 */
   can_release?: boolean;
   can_rename?: boolean;
+  /** 이름을 넣을 수 있다 - 오브젝트 · 번호 없는 문단(서버 판정 paragraph_edit.can_name_paragraph). 오지 않으면 꺼짐 */
+  can_name?: boolean;
 }
 
 /** 줄 하나 - paragraph_id로 문단에 든다 */
@@ -73,6 +75,8 @@ export interface ParagraphLine {
   cells?: readonly RowCell[] | null;
   /** 내용 줄인가 - 서버 판정(paragraphs.is_content_line - 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도). 고를 수 있는 줄 · 흐리지 않는 줄 */
   is_content: boolean;
+  /** 줄 머리 표지("1)" · "(a)" · "①" · "가.") - 서버 판정(paragraphs.read_line_marker), 없으면 "". 줄 대상 칩 · 받은 표시가 이것만 쓴다 */
+  marker: string;
   /** 이 줄에서 조작이 되는가 - 서버 판정(스텝 4 paragraph_edit). 오지 않으면 꺼짐 */
   can_attach_up?: boolean;
   can_send_down?: boolean;
@@ -89,6 +93,8 @@ export interface LineObject {
   can_make: boolean;
   /** 못 만드는 사유 - rule.object_not_allowed.<사유> */
   refusal: string | null;
+  /** 내용 줄이 아니어도 고를 수 있다(숨지 않은 시작 줄 - 서버 can_pick_line, 줄 단위 매핑 설계 L-objline). 오지 않으면 꺼짐 */
+  can_pick?: boolean;
 }
 
 /** 행 줄의 칸 하나 - col은 격자 열(두 언어 표의 행 줄은 빈 열이 있다) */
@@ -166,6 +172,8 @@ export interface ParagraphEditResult {
   mappings_removed: number;
   /** 남긴 기록 수(되돌리기 횟수) - 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, 사용자 결정 2026-12-10) */
   edits: number;
+  /** 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수 - 확인 창 한 줄(줄 단위 매핑 설계 §5.4) */
+  mappings_following?: number;
 }
 
 /** 그 줄에서 오브젝트를 만들면 - 이름 창이 미리 채울 이름과 범위 · 물려받기 줄(서버가 쓰기와 같은 범위 고르기로 센다). 못 만들면 422 object_not_allowed */

@@ -25,6 +25,7 @@ class Row:
     target_kind: str
     target_paragraph_id: int | None = None
     position: int = 0
+    target_line_id: int | None = None
 
 
 DOC, PARAGRAPH, LINE = 1, 10, 100
@@ -133,3 +134,20 @@ def test_target_removal_marks_a_paragraph_still_to_do(
     state: str, rows: list[Row], removals: list[TargetRemoval], touched: dict, expected: TargetRemoval | None
 ) -> None:
     assert find_target_removal(KEYS, state, removals, touched, index_rows(rows)) == expected
+
+
+def test_resolve_line_target_carries_the_line_and_its_paragraph() -> None:
+    # 줄 대상 행은 문단 id가 비어 있다 — 줄의 지금 문단은 읽는 쪽이 준다(줄 단위 매핑 설계 §5.2)
+    rows = [Row(10, "paragraph", PARAGRAPH, "line", None, target_line_id=900)]
+
+    resolved = resolve_targets(LINE_REF, index_rows(rows), line_paragraph={900: 777})
+
+    assert resolved == [Target("line", 777, "paragraph", 10, line_id=900)]
+
+
+def test_paragraph_state_splits_on_different_line_targets() -> None:
+    first = [Target("line", 777, "line", 1, line_id=900)]
+    second = [Target("line", 777, "line", 2, line_id=901)]
+
+    assert read_paragraph_state([first, second]) == "split"
+    assert read_paragraph_state([first, [Target("line", 777, "paragraph", 3, line_id=900)]]) == "assigned"

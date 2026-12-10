@@ -23,8 +23,8 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
-import type { Paragraph, ParagraphEditInput, Side, SideDocument } from "./api-paragraphs";
-import { formatParagraphLabel, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
+import type { Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 import { clipSearchSeed, findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
@@ -337,8 +337,9 @@ export function extendLines(pick: PickState, lineOrder: readonly number[], delta
 }
 
 /** 지금 고름이 보내는 As-is 대상 - 줄을 골랐으면 그 줄들, 아니면 고른 문단들 */
-export function listPickSources(pick: PickState): SourceRef[] {
-  if (pick.lines.length > 0) return pick.lines.map((id) => ({ kind: "line", id }));
+export function listPickSources(pick: PickState, canSendLine: (lineId: number) => boolean = () => true): SourceRef[] {
+  // 고른 줄 가운데 내용 줄만 보낸다 - 그림 · 캡션 줄은 고를 수 있어도(Shift+N 오브젝트 만들기) 진행 수 · 상태 · Excel이 세지 않는 줄이다(L-objline)
+  if (pick.lines.length > 0) return pick.lines.filter(canSendLine).map((id) => ({ kind: "line", id }));
   return pick.paragraphs.map((id) => ({ kind: "paragraph", id }));
 }
 
@@ -432,23 +433,71 @@ interface TargetLike {
   kind: TargetKind;
   paragraph_id?: number | null;
   id?: number;
+  line_id?: number | null;
 }
 
-/** 대상의 To-be 문단 - 서버 풀이(paragraph_id)와 보낸 대상(TargetInput id)이 다른 칸 이름을 쓴다 */
-function readTargetParagraph(target: TargetLike): number | null {
-  if (target.kind !== "paragraph") return null;
-  return target.paragraph_id ?? target.id ?? null;
+/** 줄 대상 칩에서 표지 없는 줄의 글 길이(자) - 늘리면 칩이 넓어진다 */
+const LINE_TEXT_MAX = 12;
+
+/** 대상의 To-be 줄 - 서버 풀이(line_id)와 보낸 대상(TargetInput id)이 다른 칸 이름을 쓴다 */
+function readTargetLine(target: TargetLike): number | null {
+  if (target.kind !== "line") return null;
+  return target.line_id ?? target.id ?? null;
 }
 
-/** 대상 목록 → 칩의 색과 글 - 하나면 긴 라벨(`Chapter 2 › 2.1`), 여럿이면 첫 대상의 짧은 라벨과 나머지 수(`2.1 +1`) */
+/** 대상의 To-be 문단 - 줄 대상은 서버가 채운 그 줄의 문단, 보낸 대상(TargetInput)이면 색인에서 그 줄의 문단 */
+export function readTargetParagraph(target: TargetLike, index: ParagraphIndex): number | null {
+  if (target.kind === "paragraph") return target.paragraph_id ?? target.id ?? null;
+  if (target.kind !== "line") return null;
+  if (target.paragraph_id != null) return target.paragraph_id;
+  const lineId = readTargetLine(target);
+  return lineId === null ? null : (findLineOwner(index, lineId)?.info.paragraph.id ?? null);
+}
+
+/** 글 없는 줄(그림 · 표 자리 - 고를 수 있는 오브젝트 시작 줄)의 대상 글. 캡션 · 오브젝트 이름과 같은 영어 낱말(Excel Step No.의 `Table 1`) */
+const LINE_KIND_WORDS: Partial<Record<ParagraphLine["kind"], string>> = { figure: "Figure", table: "Table" };
+
+/** 줄 대상의 글(`2.1 · 1)` · `2.1 · 1), 2)`) - 줄마다 서버 표지(marker), 없으면 줄 글 앞 12자 + …, 글도 없으면 줄 종류(`2.1 · Figure`, 줄 단위 매핑 설계 §5.7) */
+export function formatLineTargetLabel(paragraphLabel: string, lines: readonly Pick<ParagraphLine, "marker" | "text" | "kind">[]): string {
+  const marks = lines.map((line) => line.marker || (line.text.length > LINE_TEXT_MAX ? `${line.text.slice(0, LINE_TEXT_MAX)}…` : line.text) || (LINE_KIND_WORDS[line.kind] ?? "…"));
+  return `${paragraphLabel} · ${marks.join(", ")}`;
+}
+
+/**
+ * 대상 목록 → 칩의 색과 글 - 하나면 긴 라벨(`Chapter 2 › 2.1`), 여럿이면 첫 대상의 짧은 라벨과 나머지 수(`2.1 +1`).
+ * 같은 문단의 줄 대상들은 한 덩어리(`2.1 · 1), 2)`), 다른 문단 · 문단째 대상은 나머지 수에 든다
+ */
 export function describeTargets(targets: readonly TargetLike[], index: ParagraphIndex): TargetText {
   const first = targets[0];
   if (first === undefined) return { tone: "unassigned", label: "", more: 0 };
-  const paragraphId = readTargetParagraph(first);
-  if (paragraphId === null) return { tone: "deleted", label: "", more: 0 };
-  const more = targets.length - 1;
-  const short = index.get(paragraphId)?.paragraph;
-  return { tone: "node", label: more > 0 ? (short === undefined ? `#${paragraphId}` : short.label || short.title) : formatParagraphLabel(paragraphId, index), more };
+  const groups: { paragraphId: number; lines: number[] }[] = [];
+  const byKey = new Map<string, { paragraphId: number; lines: number[] }>();
+  for (const target of targets) {
+    const paragraphId = readTargetParagraph(target, index);
+    if (paragraphId === null) continue;
+    const lineId = readTargetLine(target);
+    const key = `${lineId === null ? "p" : "l"}${paragraphId}`;
+    let group = byKey.get(key);
+    if (group === undefined) {
+      group = { paragraphId, lines: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    if (lineId !== null) group.lines.push(lineId);
+  }
+  const head = groups[0];
+  if (head === undefined) return { tone: "deleted", label: "", more: 0 };
+  const more = groups.length - 1;
+  const short = index.get(head.paragraphId)?.paragraph;
+  const base = more > 0 ? (short === undefined ? `#${head.paragraphId}` : short.label || short.title) : formatParagraphLabel(head.paragraphId, index);
+  if (head.lines.length === 0) return { tone: "node", label: base, more };
+  const lines = head.lines.map((lineId) => findLineOwner(index, lineId)?.line ?? { marker: "", text: `#${lineId}`, kind: "sentence" as const });
+  return { tone: "node", label: formatLineTargetLabel(base, lines), more };
+}
+
+/** 보낼 To-be 대상 - To-be 줄을 골라 두었으면 그 줄들(줄 대상), 아니면 문단 하나(줄 단위 매핑 설계 L-click) */
+export function buildSendTargets(paragraphId: number, lineIds: readonly number[]): TargetInput[] {
+  return lineIds.length > 0 ? lineIds.map((id) => ({ kind: "line", id })) : [{ kind: "paragraph", id: paragraphId }];
 }
 
 /** 줄 칩의 짧은 글 - 전체 경로(`Chapter 5 › 5.1`)의 마지막 마디만(`5.1`). 전체 경로는 툴팁이 맡는다 */
@@ -696,11 +745,18 @@ export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand 
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
 
+/** 행의 대상을 보낼 꼴로 - 문단 · 줄 · Deleted(줄 대상은 줄 id, 0019) */
+export function readRowTarget(row: Pick<MappingRow, "target_kind" | "target_paragraph_id" | "target_line_id">): TargetInput {
+  if (row.target_kind === "paragraph" && row.target_paragraph_id !== null) return { kind: "paragraph", id: row.target_paragraph_id };
+  if (row.target_kind === "line" && row.target_line_id != null) return { kind: "line", id: row.target_line_id };
+  return { kind: "deleted" };
+}
+
 /** 대상 하나를 뺀다(1:다의 목록에서) - 남는 대상으로 다시 정한다(서버가 남는 행의 사유 · 요약을 지킨다). 마지막 하나면 지우기 */
 export function buildRemoveTargetCommand(source: SourceRef, rows: readonly MappingRow[], mappingId: number): AssignCommand {
   const left = rows.filter((row) => row.id !== mappingId);
   if (left.length === 0) return buildClearCommand([source]);
-  const targets: TargetInput[] = left.map((row) => (row.target_kind === "paragraph" && row.target_paragraph_id !== null ? { kind: "paragraph", id: row.target_paragraph_id } : { kind: "deleted" }));
+  const targets: TargetInput[] = left.map(readRowTarget);
   return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
 }
 

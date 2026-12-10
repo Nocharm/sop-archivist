@@ -42,7 +42,9 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
-from app.sop.paragraph_store import PARSED_LINE_FIELDS, LineObjectOut, ParagraphsOut, load_extract_result, to_parsed_line
+from app.sop.paragraph_store import (
+    PARSED_LINE_FIELDS, LineObjectOut, ParagraphsOut, load_extract_result, load_side, load_side_tables, to_parsed_line,
+)
 from app.sop.paragraphs import (
     CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_content_line, is_object_kind, pick_head_line,
     read_paragraph_head,
@@ -73,7 +75,9 @@ _JSON_FIELDS = ("icon_tokens", "spans", "edited_from")
 DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
 TextOffset = Annotated[int, Field(ge=1, le=10_000_000)]
-ObjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OBJECT_NAME_MAX), NO_NUL]
+# 문단 이름 — 오브젝트 이름("Table 1")과 번호 없는 문단 이름("Sample prep", L-name). 앞뒤 빈칸은 떼고 80자까지, 빈 이름은 번호 없는
+# 문단의 이름 지우기(오브젝트 만들기 · 오브젝트 이름은 비울 수 없다 — 검사는 check_shape · _apply_rename)
+ParagraphName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=OBJECT_NAME_MAX), NO_NUL]
 NAMED_OPS = ("make_object", "rename")  # payload.name을 받는 조작
 
 
@@ -91,7 +95,7 @@ class EditPayload(_StrictModel):
     cuts: Annotated[list[TextOffset], Field(min_length=1, max_length=MAX_CUTS)] | None = None
     table_index: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
     read_as: Literal["paragraphs", "rows", "heading"] | None = None
-    name: ObjectName | None = None  # make_object · rename — 오브젝트 이름("Table 1"), 앞뒤 빈칸은 떼고 1~80자
+    name: ParagraphName | None = None  # make_object · rename — 오브젝트 · 번호 없는 문단 이름, 앞뒤 빈칸은 떼고 80자까지
 
 
 class EditRequest(_StrictModel):
@@ -124,6 +128,8 @@ class EditRequest(_StrictModel):
             raise ValueError("at and cuts are only for split_line")
         if (self.op in NAMED_OPS) != (payload.name is not None):
             raise ValueError("make_object and rename take payload.name; other ops do not")
+        if self.op == OP_MAKE_OBJECT and not payload.name:
+            raise ValueError("make_object takes a non-empty payload.name")
         if self.op == OP_MAKE_OBJECT and len(self.line_ids) != 1:
             raise ValueError("make_object takes one line id (the table, figure or caption line)")
         if self.op == OP_JOIN and len(self.line_ids) not in (1, 2):
@@ -137,6 +143,7 @@ class EditResult(BaseModel):
     edit_id: int | None  # 쓴 기록의 id — 바뀐 것이 없거나 쓰지 않았으면 null
     mappings_removed: int  # 함께 지워지는(지워진) 매핑 행 수 — 지워지는 문단이 As-is 대상인 행 + To-be 대상인 행 + 사라지는 줄의 행
     edits: int = 1  # 이 요청이 남긴 기록 수(되돌리기 횟수) — 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, _is_below_title)
+    mappings_following: int = 0  # 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수(확인 창 "줄로 간 n개는 따라감", 설계 §5.4)
 
 
 # --- 판정 (메뉴 켜짐과 쓰기 거절이 같은 함수) ---
@@ -299,16 +306,18 @@ def fill_menu_verdicts(out: ParagraphsOut) -> None:
             inside = line.paragraph_id in objects  # 오브젝트 안 줄은 나누고 붙이지 않는다(_ensure_editable과 같은 거절)
             line.can_split = not inside and read_line_edit_refusal(line) is None and has_visible_char(line.text)
             line.can_join = not inside and read_join_refusal(document.lines, at) is None
-            if line.kind in _OBJECT_START_KINDS and (kind := read_object_kind(context, line.id)) is not None:
+            if (kind := read_line_object_kind(context, line)) is not None:
                 found = find_object_range(document.lines, tables, document.paragraphs, line.id, context)
                 line.object = LineObjectOut(
                     kind=kind, can_make=isinstance(found, ObjectRange), refusal=found if isinstance(found, str) else None,
+                    can_pick=can_pick_line(line, is_content=line.is_content, object_kind=kind),
                 )
             members.setdefault(line.paragraph_id, []).append(line.id)
         for paragraph in document.paragraphs:
             if paragraph.id in members:
                 paragraph.can_start, paragraph.can_attach_up, paragraph.can_send_down = _read_verdicts(layout, members[paragraph.id])
             paragraph.can_release = paragraph.can_rename = paragraph.id in objects
+            paragraph.can_name = can_name_paragraph(paragraph.label_kind)
 
 
 @dataclass(frozen=True)
@@ -455,6 +464,31 @@ def build_object_context(
         lines=lines, tables=tables, position={line.id: index for index, line in enumerate(lines)}, roots=roots, root_span=root_span,
         paragraph_span=paragraph_span, kinds={paragraph.id: paragraph.label_kind for paragraph in paragraphs},
     )
+
+
+def read_line_object_kind(context: ObjectContext, line: JoinLineRef) -> str | None:
+    """오브젝트 시작 줄(표 자리 줄 · 표 밖 그림 · 그 캡션)이면 그 종류 — 읽기 API의 줄 object와 고를 수 있는 줄(can_pick)이 같은 판정이다."""
+    return read_object_kind(context, line.id) if line.kind in _OBJECT_START_KINDS else None
+
+
+def can_pick_line(line: JoinLineRef, *, is_content: bool, object_kind: str | None) -> bool:
+    """고를 수 있는 줄인가(줄 단위 매핑 설계 L-objline) — 숨지 않은 내용 줄이거나 오브젝트 시작 줄. 읽기 API의 can_pick과 쓰기 때의 줄 대상
+    검사(mappings._check_target_lines)가 이 함수를 쓴다. 진행 수 · 상태는 여전히 내용 줄만 센다(is_content_line)."""
+    return not line.hidden and (is_content or object_kind is not None)
+
+
+async def find_object_start_lines(session: AsyncSession, bundle_id: int, side: str, line_ids: Collection[int]) -> set[int]:
+    """그 줄들 가운데 오브젝트 시작 줄 — 내용 줄이 아닌 줄을 대상으로 보낼 때만 부른다(그 줄이 든 문서만 읽는다)."""
+    wanted = set(line_ids)
+    document_ids = set(await session.scalars(select(DocLine.document_id).where(DocLine.id.in_(list(wanted))).distinct()))
+    views = await load_side(session, bundle_id, side, document_ids) if document_ids else []
+    tables_of = await load_side_tables(session, [view.document_id for view in views])
+    found: set[int] = set()
+    for view in views:
+        tables = {table.index: _TableKey(table.index, table.parent_index, table.is_frame) for table in tables_of.get(view.document_id, [])}
+        context = build_object_context(view.lines, tables, view.paragraphs)
+        found.update(line.id for line in view.lines if line.id in wanted and read_line_object_kind(context, line) is not None)
+    return found
 
 
 def read_object_kind(context: ObjectContext, line_id: int) -> str | None:
@@ -687,7 +721,7 @@ def pick_lines(state: _State, line_ids: Sequence[int]) -> list[DocLine]:
 
 
 async def _load_line_rows(state: _State, line_ids: Collection[int]) -> dict[int, list[Mapping]]:
-    """줄 자신의 매핑 행(position 차례)."""
+    """줄 자신의 매핑 행(position 차례) — 그 줄이 As-is 대상인 행."""
     found: dict[int, list[Mapping]] = {line_id: [] for line_id in line_ids}
     if not line_ids:
         return found
@@ -699,6 +733,28 @@ async def _load_line_rows(state: _State, line_ids: Collection[int]) -> dict[int,
     for row in rows:
         found[row.source_id].append(row)
     return found
+
+
+async def _load_line_targets(state: _State, line_ids: Collection[int]) -> dict[int, list[Mapping]]:
+    """그 줄로 보낸 매핑 행(줄 대상, id 차례) — 그 줄이 To-be 대상인 행."""
+    found: dict[int, list[Mapping]] = {line_id: [] for line_id in line_ids}
+    if not line_ids:
+        return found
+    rows = await state.session.scalars(
+        select(Mapping).where(Mapping.bundle_id == state.bundle.id, Mapping.target_line_id.in_(list(line_ids)))
+        .order_by(Mapping.id).execution_options(populate_existing=True)
+    )
+    for row in rows:
+        if row.target_line_id is not None:
+            found[row.target_line_id].append(row)
+    return found
+
+
+async def _remove_line_mappings(state: _State, line_ids: Collection[int]) -> None:
+    """줄이 사라지거나 숨을 때 — 그 줄이 As-is 대상인 행과 그 줄로 보낸 행을 함께 지운다(확인 수에 든다, 줄 단위 매핑 설계 §5.4)."""
+    sources, targets = await _load_line_rows(state, line_ids), await _load_line_targets(state, line_ids)
+    await state.remove_mappings([row for line_id in line_ids for row in (*sources[line_id], *targets[line_id])])
+    await state.session.flush()  # 줄을 지우기 전에 — 줄의 FK CASCADE가 먼저 지우면 ORM의 행 DELETE가 빈손이 되어 경고를 남긴다
 
 
 async def _shift_tail(state: _State, after: int, delta: int) -> None:
@@ -789,10 +845,11 @@ async def _apply_take_title(state: _State, request: EditRequest) -> None:
     first = pick_lines(state, request.line_ids)[0]
     made = state.find_paragraph(first.paragraph_id)
     above = state.paragraphs[state.paragraphs.index(made) - 1]
-    for line in state.members(above.id):
-        if not line.hidden:
-            state.touch_line(line)
-            line.hidden = True
+    titles = [line for line in state.members(above.id) if not line.hidden]
+    for line in titles:
+        state.touch_line(line)
+        line.hidden = True
+    await _remove_line_mappings(state, [line.id for line in titles])  # 숨긴 제목 줄의 행 — 숨기기와 같다(문단은 고른 줄이 남아 보인다)
     for line in state.members(made.id):
         state.move_line(line, above.id)
     await _drop_paragraph(state, made)
@@ -827,12 +884,33 @@ async def _apply_send_down(state: _State, request: EditRequest) -> None:
 
 
 async def _apply_visibility(state: _State, request: EditRequest) -> None:
-    """고른 줄만 숨기거나 보인다 — 까닭 없음, 마지막 줄 지키기 없음(다 숨으면 문단이 숨는다). label은 그대로다."""
+    """고른 줄만 숨기거나 보인다 — 까닭 없음, 마지막 줄 지키기 없음(다 숨으면 문단이 숨는다). label은 그대로다.
+
+    숨기면 매핑을 두 쪽 다 지운다(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-hide): 숨긴 줄의 행(As-is 대상 · 그 줄로 보낸 행)과,
+    보이는 줄이 0개가 된 문단의 행(As-is 대상 · 그 문단으로 보낸 행). 문서째 보낸 행은 그대로다. 보여도 돌아오지 않는다 — 되돌리기만.
+    """
     hidden = request.op == OP_HIDE
-    for line in pick_lines(state, request.line_ids):
-        if line.hidden != hidden:
-            state.touch_line(line)
-            line.hidden = hidden
+    changed = [line for line in pick_lines(state, request.line_ids) if line.hidden != hidden]
+    for line in changed:
+        state.touch_line(line)
+        line.hidden = hidden
+    if not hidden or not changed:
+        return
+    await _remove_line_mappings(state, [line.id for line in changed])
+    emptied = {
+        line.paragraph_id for line in changed if all(member.hidden for member in state.members(line.paragraph_id))
+    }
+    if emptied:
+        rows = await state.session.scalars(
+            select(Mapping).where(
+                Mapping.bundle_id == state.bundle.id,
+                or_(
+                    and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id.in_(sorted(emptied))),
+                    Mapping.target_paragraph_id.in_(sorted(emptied)),
+                ),
+            ).order_by(Mapping.id).execution_options(populate_existing=True)
+        )
+        await state.remove_mappings(list(rows))
 
 
 
@@ -919,12 +997,26 @@ async def _apply_release_object(state: _State, request: EditRequest) -> None:
 
 
 async def _apply_rename(state: _State, request: EditRequest) -> None:
-    """Rename… — 오브젝트 이름만. 같은 이름이면 바뀐 것이 없다(기록 없음)."""
-    made = _pick_object(state, request.line_ids)
+    """이름 — 오브젝트(Rename…)와 번호 없는 문단(번호 자리 · F2, L-name). 판정은 can_name_paragraph(읽기 API의 can_name과 같다).
+    번호 없는 문단의 빈 이름은 지우기, 오브젝트는 비울 수 없다. 같은 이름이면 바뀐 것이 없다(기록 없음). 거절은 422 paragraph_name_refused
+    (numbered · object_empty · several_paragraphs)."""
+    picked = pick_lines(state, request.line_ids)
+    paragraph = state.find_paragraph(picked[0].paragraph_id)
+    if any(line.paragraph_id != paragraph.id for line in picked):
+        raise_rule(422, "paragraph_name_refused", reason="several_paragraphs", line_ids=[line.id for line in picked][:10])
+    if not can_name_paragraph(paragraph.label_kind):
+        raise_rule(422, "paragraph_name_refused", reason="numbered", line_ids=[picked[0].id])
     name = str(request.payload.name)
-    if made.name != name:
-        state.touch_paragraph(made)
-        made.name = name
+    if not name and is_object_kind(paragraph.label_kind):
+        raise_rule(422, "paragraph_name_refused", reason="object_empty", line_ids=[picked[0].id])
+    if paragraph.name != name:
+        state.touch_paragraph(paragraph)
+        paragraph.name = name
+
+
+def can_name_paragraph(label_kind: str) -> bool:
+    """이름을 넣을 수 있는 문단인가 — 오브젝트와 번호 없는 문단(L-name). 번호 문단의 자리는 문서의 번호다."""
+    return is_object_kind(label_kind) or label_kind == KIND_NONE
 
 
 # --- 줄 손질: 나누기 · 붙이기 (옛 asis_edit · v1 editing의 규칙) ---
@@ -1065,7 +1157,18 @@ async def _apply_split(state: _State, request: EditRequest) -> None:
         for back in backs:
             made = Mapping(
                 bundle_id=state.bundle.id, source_kind=SOURCE_LINE, source_id=back.id, target_kind=row.target_kind,
-                target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
+                target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
+                justification_extra=row.justification_extra, unchanged_override=row.unchanged_override, origin=row.origin,
+                created_by=state.actor, updated_by=state.actor,
+            )
+            state.session.add(made)
+            state.mappings_added.append(made)
+    # 그 줄로 보낸 행도 조각마다 — 조각 모두 같은 As-is 대상으로 간다(확인 없음, 사용자 결정 2026-12-10). 차례는 원래 행 바로 뒤
+    for row in (await _load_line_targets(state, [line.id]))[line.id]:
+        for back in backs:
+            made = Mapping(
+                bundle_id=state.bundle.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
+                target_line_id=back.id, position=row.position, justification_extra=row.justification_extra,
                 unchanged_override=row.unchanged_override, origin=row.origin, created_by=state.actor, updated_by=state.actor,
             )
             state.session.add(made)
@@ -1107,7 +1210,7 @@ async def _apply_join(state: _State, request: EditRequest) -> None:
         raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id])
     if front.paragraph_id != back.paragraph_id:
         raise_rule(422, "join_not_adjacent", line_ids=[front.id, back.id], reason="paragraph")
-    await state.remove_mappings((await _load_line_rows(state, [back.id]))[back.id])
+    await _remove_line_mappings(state, [back.id])
     front_spans, back_spans = to_spans(front.spans), to_spans(back.spans)
     merged = join_close_spans(sorted([*front_spans, *back_spans], key=lambda span: (span[0], span[1])), state.texts)
     tokens = [*place_tokens(front.icon_tokens or (), front_spans, merged), *place_tokens(back.icon_tokens or (), back_spans, merged)]
@@ -1211,8 +1314,7 @@ async def _apply_read_table(state: _State, request: EditRequest) -> None:
         )
         for parsed in fresh
     ]
-    rows = await _load_line_rows(state, [line.id for line in old])
-    await state.remove_mappings([row for line in old for row in rows[line.id]])
+    await _remove_line_mappings(state, [line.id for line in old])
     for line in old:
         await state.remove_line(line, row_line=was_rows and _is_row_line(line))
     ordered = _merge_by_place(kept, made)
@@ -1366,8 +1468,15 @@ async def refresh_edit_examples(state: _State, touched: Collection[int], snapsho
         keys.update(
             (kind, source_id)
             for kind, source_id in await session.execute(
-                select(Mapping.source_kind, Mapping.source_id)
-                .where(Mapping.bundle_id == bundle_id, Mapping.target_paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]))
+                select(Mapping.source_kind, Mapping.source_id).where(
+                    Mapping.bundle_id == bundle_id,
+                    or_(
+                        Mapping.target_paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]),
+                        Mapping.target_line_id.in_(
+                            select(DocLine.id).where(DocLine.paragraph_id.in_(targets[start:start + MAX_IN_PARAMS]))
+                        ),
+                    ),
+                )
             )
         )
     if keys:
@@ -1393,8 +1502,11 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     if payload is None:
         return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=0)
     removed = len(state.mappings_removed)
+    following = await _count_following(state)
     if removed and not confirm:
-        return EditResult(applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed)
+        return EditResult(
+            applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed, mappings_following=following,
+        )
     # 행을 잃은 As-is 대상마다 조작 직후 남은 행 — 되돌리기가 그사이 다시 저장됐는지 견준다(mappings.undo_mappings와 같은 판정)
     payload["mappings"]["sources_after"] = await list_source_snapshots(session, bundle.id, _list_removed_sources(state.mappings_removed))
     edit = StructureEdit(document_id=state.document.id, actor=state.actor, op=op, payload=payload)
@@ -1414,7 +1526,21 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     await refresh_edit_examples(
         state, list_touched_paragraphs(payload, state.lines), [*state.mappings_removed, *payload["mappings"]["added"]],
     )
-    return EditResult(applied=True, revision=bundle.revision, edit_id=edit.id, mappings_removed=removed)
+    return EditResult(
+        applied=True, revision=bundle.revision, edit_id=edit.id, mappings_removed=removed, mappings_following=following,
+    )
+
+
+async def _count_following(state: _State) -> int:
+    """없어진 문단에 있던 줄 가운데 남은 줄로 보낸 행 수 — 그 행은 줄을 따라 옆 문단으로 간다(지워지지 않는다)."""
+    dropped = {paragraph.id for paragraph in state.dropped}
+    if not dropped:
+        return 0
+    alive = {line.id for line in state.lines}
+    moved = [line_id for line_id, before in state.line_before.items() if before.get("paragraph_id") in dropped and line_id in alive]
+    if not moved:
+        return 0
+    return sum(len(rows) for rows in (await _load_line_targets(state, moved)).values())
 
 
 _APPLY = {
@@ -1438,7 +1564,7 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     result = await _finish(state, request.op, confirm=request.confirm)
     if not takes_title or result.edit_id is None:
         return result
-    # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 지울 매핑은 방금 만든 빈 새 문단뿐이라 없다
+    # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 숨긴 제목 줄의 매핑은 지운다(숨기기와 같다 — 응답 mappings_removed)
     state = await load_state(session, bundle, document, actor)
     await _apply_take_title(state, request)
     second = await _finish(state, OP_HIDE, confirm=True)
@@ -1502,6 +1628,37 @@ class UndoRequest(_StrictModel):
     base_revision: Revision
 
 
+async def _check_rehidden_mappings(state: _State, payload: MappingType[str, Any]) -> None:
+    """되돌리기가 다시 숨길 줄(보이기를 되돌림)에 그 뒤 매핑이 생겼으면 409 — 숨은 줄 · 숨은 문단에는 매핑이 없어야 한다(숨기기가 지운다).
+    다시 숨는 줄의 두 쪽 행과, 그 줄들로 보이는 줄이 0이 될 문단의 두 쪽 행을 본다."""
+    by_id = state.by_id
+    rehidden = {
+        record["id"] for record in payload["lines"]["before"]
+        if record.get("hidden") and (line := by_id.get(record["id"])) is not None and not line.hidden
+    }
+    if not rehidden:
+        return
+    emptied = sorted({
+        by_id[line_id].paragraph_id for line_id in rehidden
+        if all(member.hidden or member.id in rehidden for member in state.members(by_id[line_id].paragraph_id))
+    })
+    ids = sorted(rehidden)
+    conditions = [
+        or_(
+            and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(ids[start:start + MAX_IN_PARAMS])),
+            Mapping.target_line_id.in_(ids[start:start + MAX_IN_PARAMS]),
+        )
+        for start in range(0, len(ids), MAX_IN_PARAMS)
+    ]
+    if emptied:
+        conditions.append(or_(
+            and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id.in_(emptied)), Mapping.target_paragraph_id.in_(emptied),
+        ))
+    for condition in conditions:
+        if await state.session.scalar(select(Mapping.id).where(Mapping.bundle_id == state.bundle.id, condition).limit(1)) is not None:
+            raise_rule(409, "undo_conflict", reason="mappings")
+
+
 async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) -> None:
     """조작 뒤에 그 조작이 만든 것에 매핑이 생겼거나 물려준 매핑이 바뀌었으면 되돌리지 않는다(409 undo_conflict, reason mappings) —
     되돌리면 사람이 저장한 행이 말없이 사라진다. 다시 보내도 같으므로 화면은 알리기만 한다."""
@@ -1520,9 +1677,13 @@ async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) ->
     sources = _list_removed_sources(payload["mappings"]["removed"])
     if sources and not _is_same_rows(await list_source_snapshots(session, bundle_id, sources), payload["mappings"]["sources_after"]):
         raise_rule(409, "undo_conflict", reason="mappings")
+    await _check_rehidden_mappings(state, payload)
     line_ids, paragraph_ids = list(payload["lines"]["added"]), list(payload["paragraphs"]["added"])
     conditions = [
-        and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS]))
+        or_(
+            and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS])),
+            Mapping.target_line_id.in_(line_ids[start:start + MAX_IN_PARAMS]),
+        )
         for start in range(0, len(line_ids), MAX_IN_PARAMS)
     ]
     if paragraph_ids:
@@ -1589,6 +1750,7 @@ async def _reverse_edit(state: _State, payload: MappingType[str, Any]) -> int:
     for start in range(0, len(added_mappings), MAX_IN_PARAMS):
         for row in await session.scalars(select(Mapping).where(Mapping.id.in_(added_mappings[start:start + MAX_IN_PARAMS]))):
             await session.delete(row)
+    await session.flush()  # 더한 줄을 지우기 전에 — 줄 대상 행은 줄의 FK CASCADE와 겹친다(_remove_line_mappings와 같은 까닭)
     added_lines = set(lines_record["added"])
     for line in [line for line in state.lines if line.id in added_lines]:
         await session.delete(line)
@@ -1669,10 +1831,17 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
         select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(line_ids), Document.side == ASIS_SIDE)
     ))
     alive_documents = set(await session.scalars(select(Document.id).where(Document.id.in_(document_ids), Document.side == ASIS_SIDE)))
+    target_lines = {snapshot["target_line_id"] for snapshot in snapshots if snapshot.get("target_line_id") is not None}
+    alive_target_lines = set(await session.scalars(
+        select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(target_lines), Document.side == TOBE_SIDE)
+    )) if target_lines else set()
     alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines}
     for snapshot in snapshots:
         target = snapshot["target_paragraph_id"]
         if target is not None and target not in alive_targets:
+            continue
+        target_line = snapshot.get("target_line_id")
+        if target_line is not None and target_line not in alive_target_lines:
             continue
         if snapshot["source_id"] not in alive.get(snapshot["source_kind"], alive_documents):
             continue

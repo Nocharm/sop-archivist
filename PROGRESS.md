@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 줄 단위 매핑 · 새 문단 이름 · 그림 줄 고르기(v2.3.48, 모음 `feat/line-target`)
+
+- 목적: To-be 문단 안의 `1)` 단계 하나만 받는 경우까지 매핑이 Excel에 그대로 나가게(설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md`, 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`, 스텝 다섯을 차례로 검토 뒤 합침).
+- 결과: Alembic `0019`(더하기만) `mappings.target_line_id` — To-be 줄로 보내기(두 번 누르기, 칩 `2.1 · 1)`, 줄 끝 `← 7.2`, 선은 그 줄까지). Excel To-be Step No. `1), 2) (Chapter 2, 2.1)`(To-be 문단마다 한 행), 바뀌지 않음 · Change summary는 그 줄 묶음만. 숨기기는 묻지 않고 두 쪽 매핑을 지운 뒤 알림 + Undo. 번호 없는 문단은 번호 자리 `·` · F2로 이름(`rename`을 넓힘, Excel `Sample prep (…)`). 그림 · 캡션 · 표 자리 줄도 고른다(Shift+N 오브젝트, To-be는 줄로 보내기).
+- 주요 결정: 줄의 문단은 읽을 때 찾는다(문단 조작 뒤에도 행이 줄을 따라감, 나누기는 조각마다 베낌). 줄 표지는 서버 `read_line_marker` 하나를 칩 · Excel이 함께. 판정은 서버에만 — `can_name`, `can_pick_line`(응답 5MiB 예산 때문에 줄 `object.can_pick`에만 싣고 화면은 `is_content || object.can_pick`). As-is는 고른 그림 줄을 보내지 않는다(진행 수 · Excel이 내용 줄만 센다). 사용자 결정에 맞춰 바꾼 옛 시험: 숨기기가 매핑을 지움, To-be 줄은 두 번 누르기, 그림 줄이 늘 흐림 → 시작 줄은 고름.
+
 ## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
 
 - 목적: 표 · 그림(과 붙은 캡션)을 원래 문단 바로 뒤의 따로 선 문단(오브젝트, 이름 `Table 1`)으로 떼어 따로 매핑하고 Excel에 `Table 1 (6.1.1)`로 낸다. 0018(더하기만): `doc_paragraphs.name`, label 꼴 table · figure, 조작 make_object · release_object · rename.

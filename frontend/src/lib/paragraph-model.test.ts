@@ -22,6 +22,7 @@ import {
   popUndo,
   pushUndo,
   readConfirmCount,
+  readHiddenRemoved,
   planCursorAfterEdit,
   planLineChunks,
   planTableBoxes,
@@ -30,6 +31,9 @@ import {
   readLineTable,
   readMenuLines,
   type MenuSubject,
+  buildNameInput,
+  isPickableLine,
+  canNameInPlace,
 } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
 
@@ -45,7 +49,7 @@ function line(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {
   const kind = extra.kind ?? "sentence";
   const text = extra.text ?? `Synthetic line ${id}.`;
   return {
-    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"),
+    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"), marker: "",
     id, paragraph_id: paragraphId, order_index: id, part: "body", kind: "sentence", lang: "en", text: `Synthetic line ${id}.`, number: null, number_hidden_len: 0,
     hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, can_split: true, can_join: true, ...extra,
   };
@@ -382,6 +386,16 @@ describe("planCursorAfterEdit", () => {
   });
 });
 
+describe("readHiddenRemoved", () => {
+  it("toasts mappings a hide removed, and silent removals of unconfirmed edits", () => {
+    expect(readHiddenRemoved({ op: "hide", confirm: true }, { applied: true, mappings_removed: 2 })).toBe(2);
+    expect(readHiddenRemoved({ op: "new_paragraph" }, { applied: true, mappings_removed: 1 })).toBe(1);
+    expect(readHiddenRemoved({ op: "join_next", confirm: true }, { applied: true, mappings_removed: 1 })).toBeNull();
+    expect(readHiddenRemoved({ op: "hide", confirm: true }, { applied: true, mappings_removed: 0 })).toBeNull();
+    expect(readHiddenRemoved(null, { applied: true, mappings_removed: 3 })).toBeNull();
+  });
+});
+
 describe("readConfirmCount", () => {
   it("asks only when the server held the edit back for removed mappings", () => {
     expect(readConfirmCount({ applied: false, mappings_removed: 3 })).toBe(3);
@@ -451,5 +465,40 @@ describe("planLineChunks (table boxes)", () => {
   it("leaves WI frame tables and lines outside tables as plain lines", () => {
     const lines = [cellLine(2, 0, 0, 0), line(3, 1)];
     expect(planLineChunks(lines, [tbl(0, { is_frame: true })]).map((chunk) => chunk.type)).toEqual(["line", "line"]);
+  });
+});
+
+describe("naming a paragraph (line-target design L-name)", () => {
+  it("names only what the server allows, objects go to the Rename dialog", () => {
+    expect(canNameInPlace({ label_kind: "none", can_name: true })).toBe(true);
+    expect(canNameInPlace({ label_kind: "none" })).toBe(false);
+    expect(canNameInPlace({ label_kind: "table", can_name: true })).toBe(false);
+  });
+
+  it("sends rename on the head line with the trimmed name, empty clears", () => {
+    const doc = makeDocument(10, "tobe", "WI-QA-0201", [{ id: 3, level: 2, label: "", lines: [30, 31] }]);
+    const info = buildParagraphIndex([doc]).get(3);
+    if (info === undefined) throw new Error("no paragraph 3");
+
+    expect(buildNameInput(info, "  Sample prep ")).toEqual({ op: "rename", document_id: 10, line_ids: [30], payload: { name: "Sample prep" } });
+    expect(buildNameInput(info, " ").payload).toEqual({ name: "" });
+  });
+});
+
+describe("pickable lines (line-target design L-objline)", () => {
+  it("picks content lines and object start lines the server allows, not hidden or other lines", () => {
+    const doc = makeDocument(10, "tobe", "WI-QA-0201", [{ id: 3, level: 2, label: "3", lines: [30, 31, 32, 33, 34] }]);
+    const lines = doc.lines.map((line) => {
+      if (line.id === 31) return { ...line, kind: "figure" as const, text: "", is_content: false, object: { kind: "figure" as const, can_make: true, refusal: null, can_pick: true } };
+      if (line.id === 32) return { ...line, kind: "caption" as const, is_content: false, object: { kind: "figure" as const, can_make: false, refusal: "already_object", can_pick: true } };
+      if (line.id === 33) return { ...line, kind: "caption" as const, is_content: false, object: null };
+      if (line.id === 34) return { ...line, kind: "table" as const, text: "", is_content: false, hidden: true, object: { kind: "table" as const, can_make: true, refusal: null, can_pick: false } };
+      return line;
+    });
+    const info = buildParagraphIndex([{ ...doc, lines }]).get(3);
+    if (info === undefined) throw new Error("no paragraph 3");
+
+    expect(lines.map(isPickableLine)).toEqual([true, true, true, false, false]);
+    expect(listPickableLines(info)).toEqual([31, 32]);
   });
 });

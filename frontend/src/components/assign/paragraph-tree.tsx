@@ -7,7 +7,7 @@
 // 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -33,13 +33,14 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const NO_LINES: readonly number[] = [];
+const NO_LINE_SET: ReadonlySet<number> = new Set();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
 const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
@@ -137,6 +138,10 @@ export interface ParagraphTreeProps {
   onEdit: (side: Side, input: ParagraphEditInput) => void;
   /** 오브젝트 이름 창(만들기 · 바꾸기) - 창 · 미리보기 · 보내기는 화면이 한다(Shift+N도 같은 창) */
   onOpenObject?: (side: Side, subject: MenuSubject, mode: "create" | "rename") => void;
+  /** 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name - 번호 자리 누르기 · F2). 화면이 들고 있어 F2도 연다 */
+  namingId?: number | null;
+  /** 이름 넣기를 열고(문단 id) 닫는다(null) - 없으면 번호 자리는 이름을 보이기만 한다 */
+  onNaming?: (side: Side, paragraphId: number | null) => void;
   bundleId: number;
 }
 
@@ -172,7 +177,7 @@ function buildTargetHover(targetIds: readonly number[], pending: PendingPick | u
 }
 
 function listTargetIds(targets: readonly ResolvedTarget[] | undefined): number[] {
-  return (targets ?? []).flatMap((target) => (target.kind === "paragraph" && target.paragraph_id !== null ? [target.paragraph_id] : []));
+  return (targets ?? []).flatMap((target) => (target.kind !== "deleted" && target.paragraph_id !== null ? [target.paragraph_id] : []));
 }
 
 /** 줄의 원본 자리로 가는 요청 - 그림 · 표 줄만(서버가 보낸 xml_path) */
@@ -342,6 +347,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isPointed={props.tobe !== undefined && props.tobe.pointedId === item.info.paragraph.id}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
+              // 커서 문단이 줄로 보낸 To-be 줄 - 그 줄이 든 문단만 그 집합을 받는다(나머지 행은 늘 같은 빈 집합이라 다시 그려지지 않는다)
+              sentLines={props.tobe !== undefined && props.tobe.links.sentLines.size > 0 && item.info.lines.some((line) => props.tobe?.links.sentLines.has(line.id)) ? props.tobe.links.sentLines : NO_LINE_SET}
               suggestRank={props.tobe?.links.suggestRank.get(item.info.paragraph.id) ?? null}
               canWrite={canWrite}
               t={t}
@@ -355,6 +362,9 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               // 상태 setter를 그대로 - 렌더마다 새 함수를 주면 memo 행이 모두 다시 그려진다
               onMenu={setMenu}
               onJump={props.onJump}
+              isNaming={props.namingId === item.info.paragraph.id}
+              onNaming={props.onNaming}
+              onEdit={props.onEdit}
             />
           ),
         )}
@@ -547,6 +557,8 @@ interface ParagraphRowProps {
   isPointed: boolean;
   isOff: boolean;
   followKey: string | null;
+  /** 커서 문단이 줄 대상으로 보낸 To-be 줄 - 그 줄 행 끝에 `← 7.1`(줄 단위 매핑 설계 §5.7) */
+  sentLines: ReadonlySet<number>;
   suggestRank: number | null;
   canWrite: boolean;
   t: TFunc;
@@ -560,6 +572,74 @@ interface ParagraphRowProps {
   onToggleBox: (key: string) => void;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
+  isNaming: boolean;
+  onNaming: ((side: Side, paragraphId: number | null) => void) | undefined;
+  onEdit: (side: Side, input: ParagraphEditInput) => void;
+}
+
+const stopRowEvent = (event: MouseEvent) => event.stopPropagation(); // 번호 자리 단추 · 입력의 누르기는 행 고르기 · 두 번 누르기(Preview)로 가지 않는다
+
+/**
+ * 번호 없는 문단의 번호 자리(줄 단위 매핑 설계 L-name) - 이름이 없으면 `·`, 있으면 ✎ + 이름. 누르면 그 자리에서 입력(Enter 저장 · Esc 취소 ·
+ * 바깥 누르기 취소, 비우면 이름 지움). 쓸 수 없으면 이름만 보인다. 이름이 맞는지는 서버가 본다(rename - 80자까지)
+ */
+function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean; canWrite: boolean; t: TFunc; onStart: () => void; onEnd: (name: string | null) => void }) {
+  const { paragraphId, name, t } = props;
+  const testId = `assign-para-${paragraphId}-name`;
+  if (props.isNaming && props.canWrite) {
+    return (
+      <input
+        className="asg-name-input"
+        aria-label={t("assign.name.input")}
+        data-testid={`${testId}-input`}
+        defaultValue={name}
+        maxLength={80}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        onMouseDown={stopRowEvent}
+        onClick={stopRowEvent}
+        onDoubleClick={stopRowEvent}
+        onKeyDown={(event) => {
+          event.stopPropagation(); // 배정 글쇠(J · K · Enter …)로 가지 않는다
+          if (event.nativeEvent.isComposing) return; // 한글 조합을 끝내는 Enter - 여기서 저장하면 입력이 닫혀 다음 Enter가 Assign으로 간다
+          if (event.key === "Enter") {
+            event.preventDefault();
+            props.onEnd(event.currentTarget.value);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            props.onEnd(null);
+          }
+        }}
+        onBlur={() => props.onEnd(null)}
+      />
+    );
+  }
+  const shown = name === "" ? "·" : (
+    <>
+      <PencilLine size={11} strokeWidth={1.5} aria-hidden />
+      <span className="asg-name-tx">{name}</span>
+    </>
+  );
+  if (!props.canWrite) return name === "" ? null : <span className="asg-name" data-testid={testId}>{shown}</span>;
+  const tip = t(name === "" ? "assign.name.add" : "assign.name.edit");
+  return (
+    <button
+      type="button"
+      className="asg-name"
+      data-empty={name === "" ? "" : undefined}
+      aria-label={tip}
+      data-tip={tip}
+      data-testid={testId}
+      onMouseDown={stopRowEvent}
+      onDoubleClick={stopRowEvent}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onStart();
+      }}
+    >
+      {shown}
+    </button>
+  );
 }
 
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
@@ -594,6 +674,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       tobeIndex={tobeIndex}
       isSelected={props.pickedLines.includes(line.id)}
       isArmed={props.armedLineId === line.id}
+      followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
       search={lineSearch}
       menuId={props.menuId}
@@ -682,6 +763,19 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
               {paragraph.label_kind === "table" ? <Table2 size={12} strokeWidth={1.5} aria-hidden /> : <ImageIcon size={12} strokeWidth={1.5} aria-hidden />}
               {paragraph.name}
             </span>
+          ) : canNameInPlace(paragraph) ? (
+            <NameSpot
+              paragraphId={paragraph.id}
+              name={paragraph.name ?? ""}
+              isNaming={props.isNaming}
+              canWrite={props.canWrite && props.onNaming !== undefined}
+              t={t}
+              onStart={() => props.onNaming?.(side, paragraph.id)}
+              onEnd={(name) => {
+                props.onNaming?.(side, null);
+                if (name !== null && name.trim() !== (paragraph.name ?? "")) props.onEdit(side, buildNameInput(info, name));
+              }}
+            />
           ) : marks === null ? (
             label
           ) : (
@@ -867,6 +961,8 @@ interface LineRowProps {
   tobeIndex: ParagraphIndex | undefined;
   isSelected: boolean;
   isArmed: boolean;
+  /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
+  followKey: string | null;
   pickedLines: readonly number[];
   search: LineSearch;
   menuId: string | null;
@@ -881,18 +977,19 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
-  const isPickable = !line.hidden && isContent && onLineClick !== undefined;
+  // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
+  const isPickable = !line.hidden && isPickableLine(line) && onLineClick !== undefined;
   const jump = readJump(side, info, line);
   const id = `assign-menu-line-${line.id}`;
-  const chip = isPickable && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
+  const chip = isPickable && isContent && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
   const open = (anchor: HTMLElement) => {
     // 고른 줄 위에서 열면 고름을 그대로 둔다 - 조작이 고른 줄 전부에 닿는다
     if (isPickable && !isSelected) onLineClick?.(info.paragraph.id, line.id, { shift: false, ctrl: false }, { isDirect: true });
     const lines = isPickable ? readMenuLines(info, line, isSelected ? pickedLines : [line.id]) : [line];
-    onMenu({ anchor, source: isPickable && side === "asis" ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
+    onMenu({ anchor, source: isPickable && isContent && side === "asis" ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
   };
   const isTableJump = jump !== null && line.kind !== "figure";
   const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
@@ -904,7 +1001,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-testid={`assign-line-${line.id}`}
       data-line-id={line.id}
       data-kind={line.kind}
-      data-dim={line.hidden || !isContent ? "" : undefined}
+      data-dim={line.hidden || !isPickableLine(line) ? "" : undefined}
       data-hidden={line.hidden ? "" : undefined}
       data-edited={line.edited ? "" : undefined}
       data-inherited={chip?.inherited ?? undefined}
@@ -943,6 +1040,11 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
           </span>
         )}
       </span>
+      {followKey !== null && (
+        <span className="asg-follow" data-tip={t("assign.links.from", { key: followKey })} data-testid={`assign-line-${line.id}-follow`}>
+          ← {followKey}
+        </span>
+      )}
       {chip !== null && tobeIndex !== undefined && (
         <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(readLineTargets(state, line.id)), pending, tobeIndex, t)} isCompact />
       )}

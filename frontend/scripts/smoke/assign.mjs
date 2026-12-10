@@ -1493,11 +1493,19 @@ export async function run() {
       );
       await page.locator('[data-testid="assign-filter-all"]').click();
 
-      // 그림 줄은 흐리게 보이기만 한다
+      // 그림 줄 - 오브젝트 시작 줄(표 밖 그림)이면 고를 수 있어 흐리지 않고, 아니면 흐리게 보이기만 한다(사용자 결정 2026-12-10 줄 단위 매핑 설계
+      // L-objline - 전에는 그림 줄을 늘 흐리게 봤다). 판정은 서버 object.can_pick
       const withFigure = groups["7.3"];
       const figure = bodyLinesOf(withFigure).find((line) => line.kind === "figure");
       await page.locator(`[data-testid="assign-para-${withFigure.id}-toggle"]`).click();
-      check("a figure line is shown dimmed and cannot be picked", figure !== undefined && (await page.locator(`[data-testid="assign-line-${figure.id}"][data-dim]`).count()) === 1);
+      const figureRow = page.locator(`[data-testid="assign-line-${figure?.id}"]`);
+      await figureRow.waitFor({ timeout: T });
+      const isPickable = figure?.object?.can_pick === true;
+      check(
+        "a figure line is dimmed only when the server does not let it be picked",
+        figure !== undefined && ((await figureRow.getAttribute("data-dim")) === null) === isPickable && ((await figureRow.getAttribute("role")) === "option") === isPickable,
+        JSON.stringify(figure?.object),
+      );
 
       // 문서째 보내기 - 모든 묶음이 흐린 물려받은 칩, 그 가운데 하나만 따로 보내면 그 묶음만 진한 칩(N9-AC2)
       const second = asis[1];
@@ -2571,6 +2579,80 @@ export async function run() {
     });
   });
 
+  // 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) - 새로 연 문단의 번호 자리 · 를 눌러 이름 → ✎ 이름, Export As-is Step No. "Sample prep (7.1)", F2는 같은 입력을 연다
+  await runStep("assign: a numberless paragraph takes a name at its number spot (· then ✎), Export reads it, F2 opens the same input", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.1"];
+      const body = bodyLinesOf(group);
+      await clickAsis(page, group.id);
+      const line = page.locator(`[data-testid="assign-line-${body[1].id}"]`);
+      await line.waitFor({ timeout: T });
+      await line.hover();
+      await page.locator(`[data-testid="assign-line-${body[1].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-new_paragraph"]`).click();
+      const findMade = async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.head_line_id === body[1].id && paragraph.id !== group.id);
+      const made = await readUntil(findMade, (value) => value !== undefined);
+      check("the new paragraph has no number and can take a name", made?.label === "" && made?.can_name === true, JSON.stringify(made));
+      const spot = page.locator(`[data-testid="assign-para-${made.id}-name"]`);
+      await spot.waitFor({ timeout: T });
+      check("its number spot shows ·", (await spot.innerText()).trim() === "·");
+
+      await spot.click();
+      const input = page.locator(`[data-testid="assign-para-${made.id}-name-input"]`);
+      await input.waitFor({ timeout: T });
+      await input.fill("Sample prep");
+      await input.press("Enter");
+      const named = await readUntil(findMade, (value) => value?.name === "Sample prep");
+      check("Enter saves the name", named?.name === "Sample prep", JSON.stringify(named?.name));
+      await readUntil(async () => (await spot.innerText()).trim(), (text) => text === "Sample prep");
+      check("the number spot shows ✎ and the name", (await spot.innerText()).trim() === "Sample prep" && (await spot.locator("svg").count()) === 1);
+      const preview = await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`));
+      const cells = preview.sheets.find((sheet) => sheet.name === "Restructuring").rows.map((row) => row.cells[2]);
+      check("Export As-is Step No. reads Name (number above)", cells.includes("Sample prep (7.1)"), JSON.stringify(cells));
+      await takeShot("assign-name-numberless.png");
+
+      await clickAsis(page, made.id);
+      await page.keyboard.press("F2");
+      await input.waitFor({ timeout: T });
+      check("F2 opens the name input with the name in it", (await input.inputValue()) === "Sample prep");
+      await input.press("Escape");
+      await input.waitFor({ state: "detached", timeout: T });
+      check("Esc closes it and keeps the name", (await findMade())?.name === "Sample prep");
+    });
+  });
+
+  // 오브젝트 시작 줄 고르기(줄 단위 매핑 설계 L-objline) - 표 밖 그림 줄은 흐리지 않고 두 번 눌러 고르며, Shift+N이 오브젝트 이름 창을 연다
+  await runStep("assign: an As-is figure line is pickable (not dimmed, no chip) and Shift+N on it opens the object name dialog", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const lines = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && !item.hidden && item.object?.can_pick === true) })));
+      const figure = lines.find((item) => item.line !== undefined);
+      check("the server marks an As-is figure line pickable", figure !== undefined);
+      await clickAsis(page, figure.paragraph.id);
+      const row = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      await row.waitFor({ timeout: T });
+      check("the figure line is not dimmed", (await row.getAttribute("data-dim")) === null);
+      await row.click();
+      await row.click();
+      await readUntil(() => row.getAttribute("aria-selected"), (value) => value === "true");
+      check("two clicks pick the figure line", (await row.getAttribute("aria-selected")) === "true");
+      check("a picked figure line shows no send chip", (await row.locator('[data-testid^="assign-line-"][data-testid$="-chip"]').count()) === 0);
+      await page.keyboard.press("Shift+N");
+      const dialog = page.locator('[data-testid="assign-object-dialog"]');
+      await dialog.waitFor({ timeout: T });
+      check("Shift+N on the picked figure line opens the object name dialog", await dialog.isVisible());
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+      await takeShot("assign-pick-figure.png");
+      await page.keyboard.press("Shift+N");
+      await dialog.waitFor({ timeout: T });
+      await takeShot("assign-pick-figure-dialog.png");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+    });
+  });
+
   // 표 · 그림 오브젝트(설계 2026-12-10) - As-is 그림 줄 ⋯, To-be 표 상자 머리 ⋯에서 New paragraph here → 이름 창(미리 채운 이름) → Create →
   // 원래 문단 아래 오브젝트 행, Export 미리보기에 "Figure 1 (7.3)" 행, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: a figure (line menu) and a table (box head menu) become named object rows on both sides, Export reads them, Ctrl+Z undoes", {}, async ({ page, takeShot }) => {
@@ -2598,7 +2680,7 @@ export async function run() {
         return typed.trim();
       };
 
-      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(그림 줄은 내용 줄이 아니라 고르지 못한다 - 메뉴로)
+      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(고른 뒤 Shift+N도 같은 창 - 위 단계)
       const figure = await findStart("asis", "figure");
       check("an As-is figure outside tables can become an object", figure !== null);
       const asisBefore = await countSide("asis");
@@ -2775,8 +2857,11 @@ export async function run() {
       const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
       const picked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
       check("To-be content lines are not dimmed", (await lineOf(body[0]).getAttribute("data-dim")) === null);
+      // 두 번 누르기(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-click) - 첫 누르기는 줄을 겨누기만, 두 번째에 그 줄을 고른다
       await lineOf(body[0]).click();
-      check("one click picks a To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
+      check("the first click on a To-be line only arms it", (await lineOf(body[0]).getAttribute("data-armed")) !== null && (await picked()) === 0);
+      await lineOf(body[0]).click();
+      check("the second click picks the To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
       await page.keyboard.press("Shift+J");
       check("Shift+J grows the To-be line range by one", (await readUntil(picked, (n) => n === 2)) === 2);
       await lineOf(body[2]).click({ modifiers: ["Shift"] });
@@ -2791,6 +2876,62 @@ export async function run() {
       const back = await readUntil(readTobeHidden, (value) => value.every((one) => !one));
       check("Ctrl+Z undoes the To-be edit", back.every((one) => !one), back.join());
       check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    });
+  });
+
+  const back0 = (mapped) => mapped.rows[0].id;
+  // 줄 단위 매핑(설계 docs/superpowers/specs/2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
+  // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)
+  await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, tobe }) => {
+      // 윗 문단이 있는 문단 - 윗 문단과 함께 여럿 고른 채 줄을 고르는 경우까지 본다(검토 지적: 여럿 고름이 칠만 남고 보내기에서 빠지던 것)
+      const withAbove = tobe.flatMap((document) => document.paragraphs.map((item, at) => ({ item, above: document.paragraphs.slice(0, at).reverse().find((one) => one.level < item.level && !one.hidden) })));
+      const candidates = withAbove.filter(({ item, above }) => above !== undefined && !item.hidden && contentLinesOf(item).length >= 2);
+      const found = candidates.find(({ item }) => contentLinesOf(item).slice(0, 2).every((one) => one.table_index === null)) ?? candidates[0];
+      if (found === undefined) throw new Error("the To-be demo has no paragraph with two content lines below its head and a paragraph above it");
+      const { item: paragraph, above } = found;
+      const [line] = contentLinesOf(paragraph);
+      const source = groups["7.2"];
+      const lineOf = page.locator(`[data-testid="assign-line-${line.id}"]`);
+      await openAssign(page, bundleId);
+      await clickAsis(page, source.id);
+      await clickTobe(page, above.id);
+      await page.locator(`[data-testid="assign-para-${paragraph.id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+      const multi = () => page.locator('[data-testid="assign-tobe"] [data-sel-block]').count();
+      check("Ctrl/Cmd+click picks two To-be paragraphs", (await readUntil(multi, (n) => n === 2)) === 2);
+      await page.keyboard.press("ArrowRight"); // 여럿 고름은 줄을 저절로 열지 않는다 - →로 커서 문단의 줄을 연다
+      await lineOf.waitFor({ timeout: T });
+      await lineOf.click();
+      await lineOf.click();
+      await page.locator(`[data-testid="assign-line-${line.id}"][data-selected]`).waitFor({ timeout: T });
+      check("picking a To-be line drops the other picked paragraphs - the line is the only send target", (await readUntil(multi, (n) => n === 0)) === 0);
+      await page.keyboard.press("Enter");
+      const sent = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("Enter sends 7.2 to the picked To-be line", sent.rows.length === 1 && sent.rows[0].target_kind === "line" && sent.rows[0].target_line_id === line.id, JSON.stringify(sent.rows));
+      await waitChip(page, source.id, "node");
+      const chip = await nodeChipText(page, source.id);
+      const mark = line.marker || line.text.slice(0, 12);
+      check("the chip names the line after its paragraph", chip.includes(` · ${mark}`), `${chip} / ${mark}`);
+      await clickAsis(page, source.id);
+      await page.locator(`[data-testid="assign-line-${line.id}-follow"]`).waitFor({ timeout: T });
+      check("the To-be line row says where it came from", (await getText(page, `assign-line-${line.id}-follow`)).includes("7.2"), await getText(page, `assign-line-${line.id}-follow`));
+      const card = await getText(page, `assign-target-${back0(sent)}-label`);
+      check("the SENT TO card names the line", card.includes(` · ${mark}`), card);
+      await takeShot("assign-line-target.png");
+
+      await lineOf.click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
+      const toast = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" });
+      await toast.waitFor({ timeout: T });
+      check("hiding the line asks nothing", (await page.locator('[data-testid="assign-para-confirm"]').count()) === 0);
+      await takeShot("assign-hide-toast.png");
+      const gone = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
+      check("hiding the line removes its mapping", gone.rows.length === 0, JSON.stringify(gone.rows));
+      await toast.locator(".toast-action").click();
+      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("the toast's Undo brings the mapping back", back.rows.length === 1 && back.rows[0].target_line_id === line.id, JSON.stringify(back.rows));
+      const shown = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
+      check("and the line is shown again", shown !== undefined && !shown.hidden);
     });
   });
 

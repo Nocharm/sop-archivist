@@ -116,6 +116,18 @@ class Desk:
 
         return run_in_session(_load)
 
+    def targets(self) -> list[tuple[str, int, str, int | None, int | None]]:
+        """(출처 종류, 출처 id, 대상 종류, To-be 문단, To-be 줄) — DB 그대로, id 차례."""
+
+        async def _load(session: AsyncSession) -> list[tuple[str, int, str, int | None, int | None]]:
+            rows = await session.execute(
+                select(Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.target_line_id)
+                .where(Mapping.bundle_id == self.bundle_id).order_by(Mapping.id)
+            )
+            return [tuple(row) for row in rows]
+
+        return run_in_session(_load)
+
     def stored_lines(self, doc: int | None = None) -> list[tuple[Any, ...]]:
         """(id, 글, 범위, 번호, 문단, 숨김, 차례) — 되돌린 뒤 처음과 같은지 견주는 꼴."""
         document_id = doc or self.docs[0]

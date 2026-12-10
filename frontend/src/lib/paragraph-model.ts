@@ -87,6 +87,17 @@ export function listParagraphInfos(documents: readonly SideDocument[], index: Pa
 // --- 줄 ---
 
 /** 표 · 그림 오브젝트 문단인가 - 문단 종류(서버가 정한 label_kind)를 읽기만 한다 */
+/** 번호 자리에서 이름을 넣는 문단인가(줄 단위 매핑 설계 L-name) - 서버 can_name, 오브젝트는 이름 창(Rename…)이라 뺀다 */
+export function canNameInPlace(paragraph: Pick<Paragraph, "label_kind" | "can_name">): boolean {
+  return paragraph.can_name === true && !isObjectParagraph(paragraph);
+}
+
+/** 이름 넣기 요청 - 그 문단의 대표 줄 하나(서버는 한 문단의 줄이면 받는다). 앞뒤 빈칸은 떼고, 빈 이름은 이름 지우기 */
+export function buildNameInput(info: ParagraphInfo, name: string): ParagraphEditInput {
+  const lineId = info.paragraph.head_line_id ?? info.lines[0]?.id;
+  return { op: "rename", document_id: info.document.id, line_ids: lineId === undefined ? [] : [lineId], payload: { name: name.trim() } };
+}
+
 export function isObjectParagraph(paragraph: Pick<Paragraph, "label_kind">): boolean {
   return paragraph.label_kind === "table" || paragraph.label_kind === "figure";
 }
@@ -141,8 +152,16 @@ export function addHiddenLinesOpen(open: ReadonlySet<number>, paragraphId: numbe
 }
 
 /** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
+/**
+ * 고를 수 있는 줄인가 - 내용 줄 또는 서버가 고를 수 있다고 한 오브젝트 시작 줄(캡션 · 표 밖 그림 · 표 자리, 줄 단위 매핑 설계 L-objline).
+ * 두 값 모두 서버 판정이다(can_pick은 응답 예산 때문에 시작 줄의 object에만 싣는다 - paragraph_store.LineObjectOut)
+ */
+export function isPickableLine(line: Pick<ParagraphLine, "is_content" | "object">): boolean {
+  return line.is_content || line.object?.can_pick === true;
+}
+
 export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph">): number[] {
-  return listBodyLines(info, false).filter((line) => line.is_content).map((line) => line.id);
+  return listBodyLines(info, false).filter(isPickableLine).map((line) => line.id);
 }
 
 /** 그 줄이 손잡이인 표 - 손잡이 줄은 서버가 정해 보낸다(tables[].head_line_id - 표의 첫 보이는 줄, G15). WI 틀 표는 문서 뼈대라 없다 */
@@ -291,6 +310,19 @@ export function formatParagraphLabel(paragraphId: number, index: ParagraphIndex)
   const own = info.paragraph.label || (isObjectParagraph(info.paragraph) ? (info.paragraph.name ?? "") || info.paragraph.title : info.paragraph.title);
   if (!CHAINED_KINDS.has(info.paragraph.label_kind) || info.parentId === null) return own;
   return `${formatParagraphLabel(info.parentId, index)} › ${own}`;
+}
+
+const LINE_OWNERS = new WeakMap<ParagraphIndex, Map<number, { info: ParagraphInfo; line: ParagraphLine }>>();
+
+/** 줄 id → 그 줄과 문단(색인 하나에 한 번 짓는다) - 보낼 줄 대상(TargetInput)처럼 문단 id가 없는 줄을 칩 · 카드가 찾는다 */
+export function findLineOwner(index: ParagraphIndex, lineId: number): { info: ParagraphInfo; line: ParagraphLine } | undefined {
+  let owners = LINE_OWNERS.get(index);
+  if (owners === undefined) {
+    owners = new Map();
+    for (const info of index.values()) for (const line of info.lines) owners.set(line.id, { info, line });
+    LINE_OWNERS.set(index, owners);
+  }
+  return owners.get(lineId);
 }
 
 /** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(Send 탭의 대상 목록) */
@@ -515,6 +547,15 @@ export function listParagraphsToRevealAfterHide(lineIds: readonly number[], inde
 /** 확인할 매핑 수 - 서버가 쓰지 않고(applied: false) 지울 매핑 수를 보냈을 때만, 아니면 null */
 export function readConfirmCount(result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
   return !result.applied && result.mappings_removed > 0 ? result.mappings_removed : null;
+}
+
+/**
+ * 묻지 않고 지운 매핑 수 - 알림("Hidden · n mappings removed" + Undo)에 쓴다. 받아들여진 숨기기(화면이 늘 confirm을 실어 보낸다 - 사용자 결정 2026-12-10),
+ * 또는 확인 창을 거치지 않은 조작이 지웠을 때(제목 대체가 숨긴 제목 줄의 것)만. 확인 창에서 고른 조작 · 지운 것이 없으면 null
+ */
+export function readHiddenRemoved(input: Pick<ParagraphEditInput, "op" | "confirm"> | null, result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
+  if (input === null || !result.applied || result.mappings_removed === 0) return null;
+  return input.op === "hide" || input.confirm !== true ? result.mappings_removed : null;
 }
 
 // --- 되돌리기 차례 ---

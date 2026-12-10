@@ -54,6 +54,29 @@ def _code(response: Any) -> tuple[int, str]:  # noqa: ANN401 -- httpx 응답
     return response.status_code, response.json()["detail"]["code"]
 
 
+# --- 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) ---
+
+
+def test_name_numberless_paragraph(client: TestClient) -> None:
+    # New paragraph here로 연 번호 없는 문단에 이름 — 저장 · Ctrl+Z · 빈 이름은 지우기, 번호 문단은 422. 판정 can_name은 읽기 API에
+    desk = _procedure(client)
+    desk.edit("new_paragraph", [desk.line("Beta")])
+    beta = desk.line("Beta")
+    numberless = desk.paragraph("")
+    assert (numberless["can_name"], numberless["name"], desk.paragraph("2")["can_name"]) == (True, "", False)
+
+    desk.edit("rename", [beta], name=" Sample prep ")
+    assert desk.paragraph("")["name"] == "Sample prep"
+    desk.edit("rename", [beta], name="")
+    assert desk.paragraph("")["name"] == ""
+    assert desk.undo().status_code == 200
+    assert desk.paragraph("")["name"] == "Sample prep"
+
+    refused = desk.post("rename", [desk.line("Alpha")], name="X")
+    assert (refused.status_code, refused.json()["detail"]["code"], refused.json()["detail"].get("reason")) == (422, "paragraph_name_refused", "numbered")
+    assert desk.post("make_object", [beta], name="").status_code == 422  # 오브젝트 만들기는 이름이 있어야 한다
+
+
 # --- 문단 조작 넷 (§6.1) ---
 
 
@@ -179,8 +202,9 @@ def test_send_down_reheads_next(client: TestClient) -> None:
     assert desk.broken() == []
 
 
-def test_hide_all_lines_hides_paragraph_keeps_mappings(client: TestClient) -> None:
-    # Review Focus 2: 줄이 모두 숨으면 문단이 숨는다 — 매핑과 label은 그대로
+def test_hide_all_lines_hides_paragraph_and_drops_its_mappings(client: TestClient) -> None:
+    # Review Focus 2: 줄이 모두 숨으면 문단이 숨는다 — label은 그대로, 그 문단의 매핑은 지워진다(사용자 결정 2026-12-10, 줄 단위 매핑
+    # 설계 L-hide — 전에는 남겼다). 한 줄만 숨기면 문단 매핑은 그대로다
     desk = _procedure(client)
     procedure = desk.paragraph("2")
     desk.save_mapping("paragraph", procedure["id"], {"kind": "deleted"})
@@ -190,12 +214,15 @@ def test_hide_all_lines_hides_paragraph_keeps_mappings(client: TestClient) -> No
     desk.edit("hide", [lines[0]])  # 대표 줄만 숨기면 보이는 다음 줄이 대표 — 번호는 문단을 연 줄에서 읽은 그대로
     head_hidden = desk.paragraph("2")
     assert (head_hidden["head_line_id"], head_hidden["hidden"]) == (lines[1], False)
+    assert desk.mappings() == mapped
 
-    desk.edit("hide", lines)
+    asked = desk.edit("hide", lines)
+    desk.edit("hide", lines, confirm=True)
 
     hidden = desk.paragraph("2")
+    assert (asked["applied"], asked["mappings_removed"]) == (False, 1)
     assert (hidden["hidden"], hidden["counts"], hidden["head_line_id"]) == (True, {"lines": 0, "hidden_lines": 4}, lines[0])
-    assert desk.mappings() == mapped
+    assert desk.mappings() == []
 
     desk.edit("show", lines)
 

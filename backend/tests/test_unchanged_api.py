@@ -112,6 +112,11 @@ class Desk:
         out = self.save({"op": "set", "sources": [source], "targets": [{"kind": "paragraph", "id": paragraph_id}]})
         return out["rows_changed"][0]
 
+    def tobe_line(self, paragraph_id: int, text: str) -> int:
+        """To-be 문단 안에서 그 글의 줄 id."""
+        lines = [line for document in self.read_side("tobe") for line in document["lines"]]
+        return next(line["id"] for line in lines if line["paragraph_id"] == paragraph_id and line["text"] == text)
+
     def paragraph(self, label: str) -> dict:
         return {"kind": "paragraph", "id": self.paragraphs[label]["id"]}
 
@@ -308,3 +313,22 @@ def test_a_summary_with_no_override_no_longer_reads_changed(desk: Desk) -> None:
 
     assert out["unchanged"][str(row["id"])]["state"] == "same" and desk.rows()[row["id"]]["unchanged_override"] is None
     assert desk.summary_of("7.4.1") == ""
+
+
+def test_unchanged_line_target_compares_lines(desk: Desk) -> None:
+    # 줄 단위 매핑(설계 §5.6) — 줄 대상은 고른 To-be 줄만 견준다: 단계 1.1의 첫 줄(FIRST)만 받으면 제목 줄은 견주지 않는다
+    step = desk.same_paragraphs["Chapter 1/1.1"]
+    first_line = desk.tobe_line(step, FIRST)
+    same = desk.save({"op": "set", "sources": [desk.line("7.4.1", 0)], "targets": [{"kind": "line", "id": first_line}]})["rows_changed"][0]
+    other = desk.save({"op": "set", "sources": [desk.line("7.4.1", 1)], "targets": [{"kind": "line", "id": first_line}]})["rows_changed"][0]
+
+    assert same["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
+    assert (other["unchanged"]["state"], other["unchanged"]["matched"]) == ("changed", 0)
+    compare = desk.compare(same["id"]).json()
+    assert [line["text"] for line in compare["tobe"]] == [FIRST]  # 제목 줄 · 아래 글자 문단은 싣지 않는다
+    assert [line["line_id"] for line in compare["tobe"]] == [first_line]
+    # Excel — 두 As-is 줄이 같은 To-be 줄로 갔으니 한 구간 · 한 행이고, 덮는 행 하나가 바뀜이라 행도 바뀜(조각이 나온다). 번호 없는 줄은
+    # 표지가 없어 Step No.는 문단의 것
+    rows = desk.restructuring_rows("7.4.1")
+    assert [(row["cells"][4], row["cells"][6]) for row in rows] == [("WI-QA-0201", "Chapter 1, 1.1")]
+    assert rows[0]["cells"][7] != ""

@@ -6,7 +6,7 @@ find_label_breaks 하나씩이다(G15). 문단 판정의 곁 칸까지 줄에 �
 paragraphs.build_head_context · read_paragraph_head를 그대로 부른다.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
@@ -24,8 +24,9 @@ from app.sop.models import (
 )
 from app.sop.paragraphs import (
     CONTENT_KINDS, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
-    is_content_line, is_object_kind, pick_head_line,
+    is_content_line, is_object_kind, pick_head_line, read_line_marker,
 )
+from app.sop.numbering import NUMBER_AUTO
 from app.sop.segment import build_unit_text
 
 READY_STATUS = "ready"
@@ -230,6 +231,7 @@ class LineView:
     edited: bool  # 나누거나 붙인 줄
     noise_kind: str | None = None  # toc | front | history — 줄 손질 판정만 읽는다(응답에 싣지 않는다)
     is_content: bool = False  # 배정 대상 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트인지까지 본 값)
+    marker: str = ""  # 줄 머리 표지 "1)"(paragraphs.read_line_marker) — 칩 · Excel 줄 Step No.가 같은 값을 쓴다
 
 
 @dataclass(frozen=True)
@@ -262,7 +264,7 @@ _VIEW_COLUMNS = (
     DocLine.id, DocLine.document_id, DocLine.paragraph_id, DocLine.order_index, DocLine.part, DocLine.kind, DocLine.lang,
     DocLine.text, DocLine.number, DocLine.number_hidden_len, DocLine.hidden, DocLine.is_ref, DocLine.block_seq,
     DocLine.xml_path, DocLine.table_index, DocLine.row_index, DocLine.col_index, DocLine.icon_tokens, DocLine.edited_from,
-    DocLine.noise_kind,
+    DocLine.noise_kind, DocLine.number_source,
 )
 
 
@@ -303,19 +305,42 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
             icon_tokens=list(line.icon_tokens or ()), edited=bool(line.edited_from), noise_kind=line.noise_kind,
             is_content=is_content_line(line, object_paragraph=is_object_kind(kind_of[line.paragraph_id])),
+            marker=read_line_marker(line.text, line.number if line.number_source == NUMBER_AUTO else None),
         )
         for line in line_rows
     ]
     return DocumentParagraphs(document_id=document_id, side=side, paragraphs=paragraphs, lines=views)
 
 
-async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[DocumentParagraphs]:
-    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다."""
-    documents = list(await session.execute(
+LINE_PARAGRAPH_CHUNK = 1000  # 한 IN 질의에 늘어놓는 줄 id 수 — 질의 매개변수 상한(sqlite · postgres) 아래로 나눠 묻는다
+
+
+async def load_line_paragraphs(session: AsyncSession, line_ids: Iterable[int]) -> dict[int, int]:
+    """To-be 줄 → 그 줄의 지금 문단 — 줄 대상 매핑 행에는 문단이 없어(줄 단위 매핑 설계 §5.2) 읽는 쪽이 이것으로 채운다. 없는 줄은 빠진다."""
+    wanted = sorted(set(line_ids))
+    found: dict[int, int] = {}
+    for start in range(0, len(wanted), LINE_PARAGRAPH_CHUNK):
+        found.update(
+            (row.id, row.paragraph_id)
+            for row in await session.execute(
+                select(DocLine.id, DocLine.paragraph_id).where(DocLine.id.in_(wanted[start:start + LINE_PARAGRAPH_CHUNK]))
+            )
+        )
+    return found
+
+
+async def load_side(
+    session: AsyncSession, bundle_id: int, side: str, document_ids: Collection[int] | None = None,
+) -> list[DocumentParagraphs]:
+    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다. document_ids를 주면 그 문서들만."""
+    query = (
         select(Document.id, Document.side)
         .where(Document.bundle_id == bundle_id, Document.side == side, Document.status == READY_STATUS)
         .order_by(Document.id)
-    ))
+    )
+    if document_ids is not None:
+        query = query.where(Document.id.in_(list(document_ids)))
+    documents = list(await session.execute(query))
     document_ids = [row.id for row in documents]
     if not document_ids:
         return []
@@ -349,6 +374,9 @@ class LineObjectOut(BaseModel):
     kind: str  # table | figure
     can_make: bool
     refusal: str | None = None  # 못 만드는 사유(rule.object_not_allowed.<사유>)
+    # 내용 줄이 아니어도 고를 수 있다(줄 단위 매핑 설계 L-objline, paragraph_edit.can_pick_line — 숨은 줄은 아니다). 줄마다 칸을 따로 두지 않는
+    # 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale). 화면의 고를 수 있는 줄 = is_content 또는 이 값
+    can_pick: bool = False
 
 
 class LineOut(BaseModel):
@@ -380,6 +408,7 @@ class LineOut(BaseModel):
     can_join: bool = False  # 다음 줄과 붙이기 — 같은 문단 안에 붙일 이웃이 있다(paragraph_edit.read_join_refusal)
     # 배정 대상 내용 줄인가 — 서버 판정 하나(paragraphs.is_content_line, 오브젝트 문단이면 캡션 · 자리 줄도). 화면은 사본을 두지 않는다(G15)
     is_content: bool = False
+    marker: str = ""  # 줄 머리 표지 "1)" · "(a)" · "①"(paragraphs.read_line_marker), 없으면 "" — 화면 칩 · 받은 표시가 이것만 쓴다(G15)
     # 표 · 그림 오브젝트 시작점(표 자리 줄 · 표 밖 그림 · 그 캡션)만 — 아니면 null(그때 New paragraph here는 can_start). 칸 셋을 줄마다
     # 펼쳐 싣지 않는 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale)
     object: LineObjectOut | None = None
@@ -410,6 +439,7 @@ class ParagraphOut(BaseModel):
     can_start: bool = False
     can_release: bool = False  # Back into the paragraph — 오브젝트 문단만
     can_rename: bool = False  # Rename… — 오브젝트 문단만
+    can_name: bool = False  # 번호 자리에서 이름 넣기(L-name) — 오브젝트 · 번호 없는 문단(paragraph_edit.can_name_paragraph)
 
 
 class TableOut(BaseModel):
