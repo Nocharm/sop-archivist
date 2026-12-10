@@ -188,6 +188,13 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - `icons.py`: 묶음 판 `load_bundle_icons`(흐름 안 줄 — 묶음에 드는 As-is 줄 · To-be 글 줄 — 의 토큰을 문서 차례로 세어 종류마다 수 · 처음 나온 자리 둘 · 그림을 읽을 문서, 수와 자리는 출력 언어 줄에서 세고 다른 언어 줄에만 나오는 종류는 그 줄로. 자리의 문서 칸은 Excel처럼 번호, 없으면 파일 이름 stem), 이름 쓰기 `put_bundle_icon_name`(묶음 쓰기 — lock · revision · `icons.name` 기록, 둘 다 비면 묶음 이름을 지운다, 묶음에 없는 MD5는 404 `icon_not_found`), 관리 `load_icon_admin`(사전 · 후보 — 템플릿 Seed과 사전에 없는 묶음 이름, 이름 갈래와 묶음 수 · 뺀 것 — 뺀 사람 · 때는 Dismiss가 행을 만든 묶음 후보만) · `add_dictionary_icon`(409 `icon_exists`, 422 `icon_name_required`, 묶음 이름만 있던 종류는 그 묶음 문서에서 그림을 담는다) · `update_dictionary_icon` · `delete_dictionary_icon` · `dismiss_icon_candidate` · `restore_icon_candidate`(Restore — `restore_icon_kind`, 뺀 것이 아니면 404) · `load_admin_icon_image`(사전 행의 그림, 없으면 그 이름을 붙인 묶음 문서의 그림 — 사전 · 묶음 이름 어디에도 없는 MD5는 404).
 - `routers/icons.py`: `GET` · `PUT /api/bundles/{id}/icons[/{md5}]`(구성원만, `bundle.admin`도 아니면 404) · `/api/admin/icons`(`reference.manage`, 엔드포인트마다).
 
+### 5.14 뜻으로 찾기 — `meaning_rules.py`(순수) · `meaning.py` · `routers/meaning.py`(2026-12-11)
+
+- **색인은 글의 해시로**: 표 `line_vectors`(0022, 묶음 · 모델 · 글 해시마다 float16 벡터, 묶음과 함께 지워짐). 상태를 물을 때 벡터가 없는 글만 뒤 작업(`_run_index`, 64개씩)이 채우고 묶음에 없는 글 · 다른 모델의 벡터를 지운다 — 문단 조작 · 업로드 길에는 아무것도 걸지 않는다. 임베딩할 글은 `build_meaning_text`(`normalize_identity` + `is_identity_too_weak`).
+- **기준은 코사인 값이 아니라 튀는 정도**: 찾는 글과 모든 줄의 코사인에서 가운데 값보다 중앙값 절대편차의 몇 배 떨어졌나(`LEVEL_SPREADS` 좁게 4.5 · 보통 3.5 · 넓게 3.0). 모델마다 값이 몰리는 자리가 달라(무관한 글끼리 e5 0.8 · bge-m3 0.4) 고정 값은 모델을 바꾸면 깨진다. 라벨 붙인 합성 · 실사례 줄 250개로 쟀다.
+- **서버 상태** `EmbedHealth`(프로세스 메모리): 한 번 실패하면 down, 30초 뒤의 물음이 다시 부른다. 찾기 · 확인은 8초에서 끊는다. 같은 이름으로 모델이 바뀌어 길이가 다르면 벡터를 지우고 다시 만든다.
+- 행렬은 묶음 넷까지 기억한다(열쇠는 행 수 + 가장 큰 id — 그래서 `sqlite_autoincrement`). 매핑 · 추천 · Excel은 이 값을 쓰지 않는다.
+
 ## 6. AI 층 — `app/sop/ai/`
 
 - `llm.py`: 원문을 구분 줄(`<<<DATA nonce>>>`)로 감싼 사용자 메시지(`wrap_data` · `build_messages(prompts, payload)`), 호출 재시도와 실패 코드(`call_llm` → `AiCallFailed(code)`), 응답을 정해진 JSON 필드로만 읽기(`parse_reply`), 저장할 수 있게 다듬는 글 칸 `AiStr`. 로그에는 기능 이름·시도 번호·실패 코드·예외 클래스 이름만.
@@ -209,7 +216,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ## 7. 사내 AI 호출·사용량 — `app/ai_client.py`·`app/ai_usage.py`
 
-- OpenAI 호환 사내 GLM 호출(`call_ai`)과 임베딩 호출(`call_embeddings`, `EMBED_*`, 같은 동시성 세마포어) + 호출 1건당 `ai_usage_events` 한 행(원문 없음).
+- OpenAI 호환 사내 GLM 호출(`call_ai`)과 임베딩 호출(`call_embeddings`, `EMBED_*`, 동시 상한은 채팅과 따로 센다 — `call_embeddings_recorded`로 부른다) + 호출 1건당 `ai_usage_events` 한 행(원문 없음).
 - 사용량은 `record_ai_usage`가 자기 짧은 세션으로 남긴다.
 
 ## 8. 체크리스트 상세

@@ -69,7 +69,7 @@ AI는 사내 채팅 모델(`AI_*`)과 별개의 사내 임베딩 모델(`EMBED_*
 | 키 | 뜻 |
 |---|---|
 | `AI_ENABLED` / `AI_BASE_URL` / `AI_API_TOKEN` / `AI_MODEL` | 채팅 모델. 지금은 관리 화면의 연결 점검과 사내 AI로 부여 읽기가 쓴다(섹션 추천의 AI 보조 순위는 뒤에 들어온다) |
-| `EMBED_ENABLED` / `EMBED_BASE_URL` / `EMBED_API_TOKEN` / `EMBED_MODEL` | 임베딩 모델. 지금 쓰는 기능은 없다 |
+| `EMBED_ENABLED` / `EMBED_BASE_URL` / `EMBED_API_TOKEN` / `EMBED_MODEL` | 임베딩 모델(한국어 · 영어 다국어). 배정 화면의 뜻으로 찾기(Meaning)가 쓴다 — 답하지 않으면 그 기능만 꺼진다 |
 
 로컬에서 배선만 확인할 때는 가짜 AI 서버(`frontend/scripts/fake-ai-server.mjs`)를 쓴다. 명령은 [`docs/qa/verification-commands.md`](docs/qa/verification-commands.md)에 있고, 응답이 고정이라 정확도의 근거가 아니다. 답의 질까지 보려면 로컬 Claude 중계(`backend/scripts/claude_ai_proxy.py`, 합성 자료 전용 — 요청이 Anthropic API로 나간다)를 같은 문서대로 띄운다.
 

@@ -190,6 +190,16 @@ export function TreeSimilar({ testId }: { testId: string }) {
   );
 }
 
+/** Meaning으로 걸린 줄의 맨 앞 표지 ✦(2026-12-11) - 낱말은 달라도 뜻이 가깝다. 칠할 글자가 없어 이 표지가 왜 남았는지를 알린다 */
+export function TreeMeaning({ testId }: { testId: string }) {
+  const { t } = useI18n();
+  return (
+    <span className="tree-similar" data-kind="meaning" role="img" aria-label={t("tree.meaning")} data-tip={t("tree.meaning.tip")} data-testid={testId}>
+      ✦
+    </span>
+  );
+}
+
 /** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, Similar는 더 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
 export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
   return pieces.map((piece, at) =>

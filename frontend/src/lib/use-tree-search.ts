@@ -11,12 +11,25 @@ import type { ParagraphState } from "./api-assign";
 import { findAsisMatches, findParagraphHits, type StateFilter } from "./assign-model";
 import type { ParagraphInfo } from "./paragraph-model";
 import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
+import { useMeaningSearch, type MeaningFind } from "./use-meaning-search";
 import { setUiPref, useUiPref } from "./use-ui-pref";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
 const NO_GAPS: ReadonlySet<number> = new Set();
 
+/** 받은 줄의 지문 - 줄을 나누거나 붙이거나 문서를 다시 읽으면 바뀐다(서버는 지운 줄 id를 다시 쓰지 않는다) */
+function readLinesKey(infos: readonly ParagraphInfo[]): string {
+  let count = 0;
+  let last = 0;
+  for (const info of infos) {
+    count += info.lines.length;
+    for (const line of info.lines) last = Math.max(last, line.id);
+  }
+  return `${count}:${last}`;
+}
+
 export interface TreeSearchInput {
+  bundleId: number;
   /** As-is 문단(문서 · 문단 차례) */
   asis: readonly ParagraphInfo[];
   states: ReadonlyMap<number, ParagraphState>;
@@ -53,11 +66,13 @@ export interface TreeSearch {
   asisMatchOrder: readonly number[];
   /** To-be 거름 보기에서 맞은 문단 수와 보낼 수 있는 문단 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
   tobeCount: { matches: number; total: number } | null;
-  /** 찾기 줄의 Exact · In order · Similar 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
+  /** 찾기 줄의 Exact · In order · Similar · Meaning 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
   counts: SearchCounts | null;
   /** Similar 수준 - 이 브라우저가 기억한다 */
   similarLevel: SimilarLevel;
   setSimilarLevel: (level: SimilarLevel) => void;
+  /** 뜻으로 찾기 - 서버 상태와, 사람이 켜 두었나(이 브라우저가 기억한다) */
+  meaning: MeaningFind & { isOn: boolean; setOn: (isOn: boolean) => void };
   /** 지금 찾는 글이 수준마다 Similar로 걸릴 수 - 수준 메뉴를 열 때만 센다(세 번 찾는 셈) */
   countSimilarLevels: () => Record<SimilarLevel, number>;
   openedAsisGaps: ReadonlySet<number>;
@@ -70,7 +85,7 @@ export interface TreeSearch {
   viewKey: string;
 }
 
-export function useTreeSearch({ asis, states, filter, tobe, tobeDocumentIds, showHidden }: TreeSearchInput): TreeSearch {
+export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocumentIds, showHidden }: TreeSearchInput): TreeSearch {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
   const [opened, setOpened] = useState<{ key: string; asis: ReadonlySet<number>; tobe: ReadonlySet<number> }>({ key: "", asis: NO_GAPS, tobe: NO_GAPS });
@@ -78,7 +93,12 @@ export function useTreeSearch({ asis, states, filter, tobe, tobeDocumentIds, sho
   // 글자를 칠 때 입력은 바로, 수천 줄의 거름 · 칠은 그 뒤에 - 긴 문서에서 입력이 밀리지 않는다
   const deferred = useDeferredValue(text);
   const similarLevel = useUiPref("similarLevel");
-  const query = useMemo(() => parseSearchQuery(deferred, similarLevel), [deferred, similarLevel]);
+  const isMeaningOn = useUiPref("meaningFind") === "on";
+  // Similar와 같은 길이 기준 - 한두 낱말은 뜻이 넓어 엉뚱한 줄이 걸린다
+  const isLongEnough = useMemo(() => (parseSearchQuery(deferred)?.similar ?? null) !== null, [deferred]);
+  const linesKey = useMemo(() => `${readLinesKey(asis)}|${readLinesKey(tobe)}`, [asis, tobe]);
+  const meaning = useMeaningSearch(bundleId, isMeaningOn && isLongEnough ? deferred : null, similarLevel, linesKey);
+  const query = useMemo(() => parseSearchQuery(deferred, similarLevel, meaning.lineIds), [deferred, similarLevel, meaning.lineIds]);
   const asisQuery = scope === "tobe" ? null : query;
   const tobeQuery = scope === "asis" ? null : query;
 
@@ -116,6 +136,7 @@ export function useTreeSearch({ asis, states, filter, tobe, tobeDocumentIds, sho
     counts,
     similarLevel,
     setSimilarLevel: (level) => setUiPref("similarLevel", level),
+    meaning: { ...meaning, isOn: isMeaningOn, setOn: (isOn) => setUiPref("meaningFind", isOn ? "on" : "off") },
     countSimilarLevels() {
       const count = (level: SimilarLevel) => {
         const asked = parseSearchQuery(deferred, level);

@@ -772,6 +772,47 @@ export async function run() {
     await block.waitFor({ state: "detached", timeout: T });
   });
 
+  // 뜻으로 찾기(사용자 결정 2026-12-11) - 개발 스택에는 임베딩 서버가 없다. 먼저 있는 그대로(꺼짐)를 보고, 그다음 두 응답을 흉내 내 켜짐 · 끔 · 멈춤을 본다
+  await runStep("assign: find by meaning shows whether the embedding server works, marks its lines, and turns off without touching the other finds", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const groups = (await readSide(page, enBundleId, "asis")).flatMap((document) => document.paragraphs).filter((group) => !group.hidden);
+    const query = "quokka umbrella lantern"; // 어느 줄과도 글자가 겹치지 않는 글 - 걸리는 것은 뜻(흉내 낸 응답)뿐이다
+    const target = groups.flatMap((group) => bodyLinesOf(group).map((line) => ({ groupId: group.id, line }))).find((item) => item.line.text.trim() !== "" && !item.line.hidden);
+    check("the seed has a content line", target !== undefined);
+    if (target === undefined) return;
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const chip = page.locator('[data-testid="assign-search-meaning"]');
+    const row = page.locator(`[data-testid="assign-para-${target.groupId}"]`);
+    const readState = (state) => readUntil(() => chip.getAttribute("data-state"), (value) => value === state);
+
+    const real = await page.evaluate(async (id) => (await fetch(`/api/bundles/${id}/meaning`, { headers: { "X-Dev-User": localStorage.getItem("sopa.devUser") } })).json(), enBundleId);
+    await input.fill(query);
+    if (real.state === "off") {
+      check("without an embedding server the chip says off and cannot be pressed", (await readState("off")) === "off" && (await chip.getAttribute("aria-disabled")) === "true" && (await chip.getAttribute("data-active")) === null);
+    }
+
+    let state = "ready";
+    await page.route(`**/api/bundles/${enBundleId}/meaning`, (route) => route.fulfill({ json: { state, indexed: 9, total: 9 } }));
+    await page.route(`**/api/bundles/${enBundleId}/meaning-search`, (route) => route.fulfill({ json: { state, indexed: 9, total: 9, hits: state === "ready" ? [{ line_id: target.line.id, level: "normal" }] : [] } }));
+    await page.reload();
+    await input.waitFor({ timeout: T });
+    await input.fill(query);
+    await page.locator(`[data-testid="assign-line-${target.line.id}-meaning"]`).waitFor({ timeout: T });
+    check("a line close in meaning stays with its ✦ mark and the chip counts it", (await readState("ready")) === "ready" && (await chip.getAttribute("data-active")) === "" && (await chip.getAttribute("data-count")) === "1" && (await row.getAttribute("data-search-hit")) === "meaning");
+
+    await chip.click();
+    await row.waitFor({ state: "detached", timeout: T });
+    check("pressing the chip turns it off, its lines go, and the cursor is back in the find bar", (await chip.getAttribute("aria-pressed")) === "false" && (await input.evaluate((el) => el === document.activeElement)));
+    await chip.click();
+    await row.waitFor({ timeout: T });
+
+    state = "down";
+    await input.fill(`${query} again`);
+    check("when the server stops answering the chip turns off by itself", (await readState("down")) === "down" && (await chip.getAttribute("aria-disabled")) === "true");
+    await input.fill(target.line.text);
+    check("the other finds still work while it is off", Number(await readUntil(() => page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count"), (value) => Number(value) >= 1)) >= 1);
+  });
+
   // To-be 섹션 줄 글로 걸린 섹션(사용자 요청 2026-12-06) - 찾는 동안 그 섹션의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
   await runStep("assign: a word only in a To-be section's lines opens that section's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
     await openAssign(page, enBundleId);

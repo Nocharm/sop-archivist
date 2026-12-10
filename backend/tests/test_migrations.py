@@ -213,8 +213,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
     paragraphs = {"doc_lines", "doc_paragraphs", "line_tables", "structure_edits"}  # 0016
     summaries = {"change_summary_suggestions"}  # 0020
+    vectors = {"line_vectors"}  # 0022
     assert tables == (
-        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries
+        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors
     )
 
 

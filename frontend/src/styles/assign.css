@@ -65,13 +65,25 @@
   .asg-trees { display: grid; grid-template-columns: minmax(0, 1fr) var(--asg-gut) minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-width: 0; min-height: 0; }
   /* 찾기 줄 하나(D14, 시안 3-1 .sbar) - 입력(남은 폭) · 거름 알약 · 범위 Both | As-is | To-be · ↑↓, 두 Tree에 걸쳐 한 줄 */
   .asg-sbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
-  .asg-sbar > .asg-search { flex: 1; min-width: 80px; height: 30px; overflow: hidden; }
+  .asg-sbar > .asg-search { flex: 1; min-width: 80px; height: 30px; overflow: hidden; container-type: inline-size; }
+  /* 좁은 찾기 칸(1080 폭) - 칩 넷이 입력을 밀어내지 않게 0인 Exact · In order, 수준 이름, Esc 표시를 접는다(수준은 칩 메뉴에, 값은 data-*에 그대로) */
+  @container (max-width: 520px) {
+    .asg-search-res .tree-mark:is([data-kind="exact"], [data-kind="order"])[data-count="0"], .asg-similar-level, .asg-search-res + kbd { display: none; }
+  }
   .asg-search[data-on] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
   .asg-search-res { display: flex; flex: none; gap: 6px; font: 500 11px / 16px var(--font-mono); white-space: nowrap; }
   .asg-search-res .tree-mark { padding: 0 4px; border-radius: 3px; }
   .asg-search-res b { font-weight: 600; }
   .asg-similar { display: inline-flex; align-items: center; gap: 4px; font: inherit; cursor: pointer; }
   .asg-similar:is(:hover, [aria-expanded="true"]) { box-shadow: 0 0 0 1px var(--line-2); }
+  /* Meaning 칩 - 점이 차 있으면 되는 것, 비어 있고 흐리면 꺼진 것(서버가 없음 · 답하지 않음 · 사람이 끔) */
+  .asg-meaning { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: var(--ink-3); cursor: pointer; }
+  .asg-meaning i { width: 6px; height: 6px; border: 1px solid var(--ink-4); border-radius: 50%; }
+  .asg-meaning[data-active] { color: inherit; }
+  .asg-meaning[data-active] i { border-color: var(--st-ok-fill); background: var(--st-ok-fill); }
+  .asg-meaning[data-state="indexing"][data-active] i { background: transparent; }
+  .asg-meaning[aria-disabled="true"] { cursor: default; }
+  .asg-meaning:not([aria-disabled="true"]):hover { box-shadow: 0 0 0 1px var(--line-2); }
   .asg-similar-item { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) 2.5em; align-items: baseline; gap: 8px; width: 100%; text-align: left; }
   .asg-similar-item small { color: var(--ink-3); font-size: 11px; }
   .asg-similar-item b { text-align: right; font-weight: 600; }
