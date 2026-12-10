@@ -429,7 +429,7 @@ function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu;
   );
 }
 
-/** 줄 끝 ⋯ - 문단 줄은 칩 위에 떠 올려 잠깐 머물거나 포커스일 때만(.tree-menu), 펼친 줄 · 머리는 제자리에 흐리게(.asg-more). 연 동안은 aria-expanded로 늘 */
+/** 줄 끝 ⋯ - 문단 줄은 올려 잠깐 머물거나 포커스일 때만 끝에 뜨고 칩이 비킨다(.tree-menu), 펼친 줄 · 머리는 제자리에 흐리게(.asg-more). 연 동안은 aria-expanded로 늘 */
 function MoreButton({ className, label, testId, isExpanded, onOpen }: { className: string; label: string; testId: string; isExpanded: boolean; onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
   return (
     <button

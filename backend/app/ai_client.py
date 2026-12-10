@@ -119,8 +119,9 @@ def resolve_endpoint(model: str | None) -> tuple[AiEndpoint, str]:
     return first, (model or first.model)
 
 
-def _headers(endpoint: AiEndpoint) -> dict:
-    return {"Authorization": f"Bearer {endpoint.token}"}
+def _build_auth_headers(token: str) -> dict[str, str]:
+    """토큰이 비면 헤더를 아예 싣지 않는다 — 토큰을 요구하지 않는 사내 서버가 있고, 빈 "Bearer "는 httpx가 보내기 전에 거절한다."""
+    return {"Authorization": f"Bearer {token}"} if token.strip() else {}
 
 
 async def call_ai(
@@ -152,7 +153,7 @@ async def call_ai(
         payload["chat_template_kwargs"] = {"reasoning_effort": reasoning, "clear_thinking": True}
     async with _get_semaphore(_semaphores):
         async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await client.post(url, json=payload, headers=_headers(endpoint))
+            response = await client.post(url, json=payload, headers=_build_auth_headers(endpoint.token))
             response.raise_for_status()
             data = response.json()
     usage = data.get("usage") or {}
@@ -176,7 +177,7 @@ async def call_embeddings(texts: list[str], *, timeout_seconds: float | None = N
     """
     url = f"{settings.embed_base_url.rstrip('/')}/embeddings"
     payload = {"model": settings.embed_model, "input": texts}
-    headers = {"Authorization": f"Bearer {settings.embed_api_token}"}
+    headers = _build_auth_headers(settings.embed_api_token)
     slot = _get_semaphore(_embed_background_semaphores, 1) if is_background else _get_semaphore(_embed_semaphores)
     async with asyncio.timeout(timeout_seconds), slot:
         async with httpx2.AsyncClient(timeout=timeout_seconds or settings.ai_timeout_seconds) as client:
@@ -195,7 +196,7 @@ async def _discover_models(endpoint: AiEndpoint) -> list[str]:
     try:
         url = f"{endpoint.base_url.rstrip('/')}/models"
         async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-            response = await client.get(url, headers=_headers(endpoint))
+            response = await client.get(url, headers=_build_auth_headers(endpoint.token))
             response.raise_for_status()
             data = response.json()
         return [model["id"] for model in data.get("data", [])]
