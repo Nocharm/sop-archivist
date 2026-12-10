@@ -238,6 +238,7 @@
   /* 빈 번호 자리 · 는 행에 올리거나 포커스 · 고름일 때만 - 늘 보이면 나무 점(•) 옆에 점이 하나 더 찍힌 것처럼 읽힌다 */
   .asg-para:not(:hover, :focus-within, [aria-selected="true"], [data-picked]) .asg-name[data-empty] { opacity: 0; }
   .asg-name svg { flex: none; color: var(--ink-3); }
+  .asg-name-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 80자 이름도 16em에서 … (flex 안 글 노드는 말줄임이 안 걸린다) */
   .asg-name-input { width: 12em; height: 22px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--accent); border-radius: 3px; }
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }

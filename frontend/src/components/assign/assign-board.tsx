@@ -797,9 +797,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (!canWrite) return;
     const found = readKeySubject();
     const paragraph = found?.subject.info.paragraph;
-    if (found == null || paragraph === undefined) return showToast(t("assign.key.editOff"), "info");
+    if (found == null || paragraph === undefined) return showToast(t("assign.key.nameOff"), "info");
     if (isObjectParagraph(paragraph) && paragraph.can_rename === true) return handleOpenObject(found.side, { kind: "paragraph", info: found.subject.info }, "rename");
-    if (!canNameInPlace(paragraph)) return showToast(t("assign.key.editOff"), "info");
+    if (!canNameInPlace(paragraph)) return showToast(t("assign.key.nameOff"), "info");
     setNaming({ side: found.side, paragraphId: paragraph.id });
   }
 

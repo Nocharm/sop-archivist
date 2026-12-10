@@ -390,6 +390,19 @@ describe("naming a numberless paragraph at its number spot (line-target design L
     expect(ends.filter((id) => id === null).length).toBeGreaterThanOrEqual(3);
   });
 
+  it("does not save on an Enter that ends Korean composition (IME)", async () => {
+    const edits: unknown[] = [];
+    await render("tobe", { ...base, namingId: 72, onEdit: (side, input) => edits.push([side, input]), onNaming: noop });
+    const input = find("assign-para-72-name-input") as HTMLInputElement;
+    await act(async () => {
+      input.value = "시료 준비";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    });
+
+    expect(edits).toEqual([]);
+    expect(find("assign-para-72-name-input")).not.toBeNull();
+  });
+
   it("only shows the name when the user cannot write", async () => {
     await render("tobe", { ...base, canWrite: false, onNaming: noop });
 

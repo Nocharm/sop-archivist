@@ -601,6 +601,7 @@ function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean;
         onDoubleClick={stopRowEvent}
         onKeyDown={(event) => {
           event.stopPropagation(); // 배정 글쇠(J · K · Enter …)로 가지 않는다
+          if (event.nativeEvent.isComposing) return; // 한글 조합을 끝내는 Enter - 여기서 저장하면 입력이 닫혀 다음 Enter가 Assign으로 간다
           if (event.key === "Enter") {
             event.preventDefault();
             props.onEnd(event.currentTarget.value);
@@ -616,7 +617,7 @@ function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean;
   const shown = name === "" ? "·" : (
     <>
       <PencilLine size={11} strokeWidth={1.5} aria-hidden />
-      {name}
+      <span className="asg-name-tx">{name}</span>
     </>
   );
   if (!props.canWrite) return name === "" ? null : <span className="asg-name" data-testid={testId}>{shown}</span>;
