@@ -684,14 +684,20 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }
   }
 
+  // As-is를 눌렀다 - 글쇠(→ · ← · Shift+J/K · N · Shift+H · F2)의 대상은 마지막으로 누른 Tree다. As-is 고름이 그대로여도(같은 문단 다시 누르기 · 그 문단 줄의
+  // 첫 누르기) To-be 쪽 글쇠 표시를 푼다 - 남기면 글쇠가 전에 고른 To-be 줄에 썼다(검토 F3). 보낼 곳(To-be 줄 고름)은 그대로 둔다
+  function takeKeysToAsis() {
+    setTargetKeysPick(null);
+    setTobeLineKeysPick(null);
+  }
+
   const handleParagraphClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     advanceMotion.cancel();
     setRepeating(false);
     setArmed(null);
+    takeKeysToAsis();
     // 고른 문단 하나를 그냥 다시 누르면 줄 펼침을 여닫는다(사용자 요청 2026-12-07)
     if (isParagraphReclick(pick, paragraphId, mods)) {
-      // → · ←도 다시 이 문단의 것 - 마지막으로 누른 Tree가 As-is다
-      setTargetKeysPick(null);
       toggleOnReclick("asis", paragraphId, mods.count);
       return;
     }
@@ -711,6 +717,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     advanceMotion.cancel();
     setRepeating(false);
     reclickFold.current = null;
+    takeKeysToAsis();
     const isPicked = pick.lines.includes(lineId);
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
     // 하위 문단 모드 - 이 문단에서 줄을 골라 둔 동안은 같은 문단의 다른 줄로 한 번에 옮긴다(사용자 요청 2026-12-08, 다른 문단의 줄은 두 번)
@@ -756,6 +763,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setRepeating(false);
     reclickFold.current = null;
     setArmed(null);
+    takeKeysToAsis();
     setPick((prev) => clickLine(clickLine(prev, paragraphId, order, lineIds[0], PLAIN_CLICK), paragraphId, order, lineIds[lineIds.length - 1], SHIFT_CLICK));
   });
   const handlePickTobeLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {

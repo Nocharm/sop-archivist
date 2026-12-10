@@ -6,7 +6,6 @@
 
 | # | 어디 | 무엇이 잘못되나 | 고치는 방향 |
 |---|---|---|---|
-| F3 | `assign-board.tsx:887` `readKeySubject` · `:686-690` · `:722` | To-be 줄을 고른 뒤 As-is로 돌아가 같은 문단을 누르거나 그 문단 줄을 한 번 눌러도 To-be 줄 고름이 남아, **N · Shift+H · F2가 To-be 줄에 쓴다** — Shift+H는 묻지 않고 숨기고 그 줄로 보낸 매핑을 지운다 | As-is를 누르면 To-be 줄 고름도 비우기 · 글쇠 대상은 마지막으로 누른 Tree |
 | F4 | `frontend/src/lib/use-assign-data.ts:111` | 남의 쓰기가 끼면 `applyWrite`가 전체 다시 읽기를 기다리지 않고 시작 — 그 뒤 저장 응답이 먼저 오면 **늦게 끝난 다시 읽기가 새 저장을 덮어** 화면이 미배정 · revision 뒤로 → 다음 쓰기 409 | 거절 길(:388-390)처럼 기다리거나, 뒤 쓰기가 오면 그 다시 읽기를 버린다(`latest` 올리기) |
 | M1 | `backend/app/sop/mappings.py:1064-1078` `_has_lost_references` | 매핑 되돌리기가 대상이 **지금도 이 묶음의 To-be(ready)인지** 안 본다 — "Is this To-be?"에 Move로 답해 문서가 As-is가 된 뒤(id 그대로) Ctrl+Z면 As-is 문단을 대상으로 되살린다(진행 수 · Excel 빈 칸 · 바뀌지 않음 비교가 As-is 글) | 저장 검사(`_check_target_paragraphs` · `_check_target_lines`)와 같은 조건(side tobe · ready · bundle) |
 
