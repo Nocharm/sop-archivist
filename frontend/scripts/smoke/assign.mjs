@@ -627,8 +627,8 @@ export async function run() {
     check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
-  // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 조각을 한 띠에 모으고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
-  await runStep("assign: documents without a match gather in one strip that scrolls away instead of piling up under the head", {}, async ({ page }) => {
+  // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
+  await runStep("assign: documents without a match overlap like cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const documents = await readSide(page, enBundleId, "asis");
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -636,21 +636,17 @@ export async function run() {
     const title = last.paragraphs.filter((item) => !item.hidden && item.title.length > 6).map((item) => item.title).find((text) => !documents.slice(0, -1).some((document) => JSON.stringify(document.lines).toLowerCase().includes(text.toLowerCase())));
     check("the last As-is document has a title no other document has", title !== undefined);
     await input.fill(title ?? "");
-    const strips = page.locator('[data-testid="assign-asis-empty-docs"]');
-    const read = () => page.evaluate(() => {
-      const list = document.querySelector('[data-testid="assign-asis-list"]');
-      const strip = list?.querySelector('[data-testid="assign-asis-empty-docs"]');
-      return { heads: list?.querySelectorAll(".tree-doc").length ?? 0, named: strip?.childElementCount ?? 0, height: strip?.getBoundingClientRect().height ?? 0, position: strip ? getComputedStyle(strip).position : "" };
-    });
-    const seen = await readUntil(read, (value) => value.heads === 1 && value.named === documents.length - 1);
-    check("every document without a match is a name in the strip, only the matching one keeps its head", seen.heads === 1 && seen.named === documents.length - 1, JSON.stringify(seen));
-    check("the strip is not sticky and takes less than one old name row per document", seen.position === "static" && seen.height < 24 * seen.named, JSON.stringify(seen));
-    await page.locator(`[data-testid="assign-doc-${documents[0].id}"]`).hover();
-    const tip = page.locator('[role="tooltip"]', { hasText: documents[0].title });
-    await tip.waitFor({ timeout: T });
-    check("a name in the strip tells its whole title", (await tip.count()) === 1);
+    const read = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="assign-asis-list"] .tree-doc')].map((el) => {
+      const name = el.querySelector(".tree-doc-title").getBoundingClientRect();
+      return { isEmpty: el.hasAttribute("data-empty"), position: getComputedStyle(el).position, background: getComputedStyle(el).backgroundColor, top: el.getBoundingClientRect().top, nameBottom: name.bottom };
+    }));
+    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === documents.length - 1);
+    const empty = heads.filter((head) => head.isEmpty);
+    check("every document without a match keeps its name row", empty.length === documents.length - 1 && heads.length === documents.length, JSON.stringify(heads));
+    check("those rows do not stick and are not see-through", empty.every((head) => head.position !== "sticky" && !/^(transparent|rgba\(.*, 0\))$/.test(head.background)), JSON.stringify(empty));
+    check("neighbours overlap, but never over a name", empty.slice(1).every((head, at) => head.top - empty[at].top <= 20 && head.top >= empty[at].nameBottom - 1), JSON.stringify(empty));
     await input.press("Escape");
-    check("clearing the find brings every head back", (await readUntil(() => strips.count(), (value) => value === 0)) === 0 && (await read()).heads === documents.length);
+    check("clearing the find brings every head back", (await readUntil(read, (value) => value.every((head) => !head.isEmpty))).length === documents.length);
   });
 
   // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다

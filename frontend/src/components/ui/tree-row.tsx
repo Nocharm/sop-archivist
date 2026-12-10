@@ -136,32 +136,6 @@ export function TreeDocHead({ button, toggle, number, title, right, more, classN
   );
 }
 
-interface TreeEmptyDoc {
-  id: number;
-  /** 없으면 빈 글 - 제목이 이름이 된다 */
-  number: string;
-  title: string;
-  tip: string;
-  isLinked: boolean;
-  testId: string;
-}
-
-/** 찾기 · 거름에 맞는 것이 없는 문서들의 띠 - 번호(없으면 제목) 조각을 줄 바꿔 늘어놓는다. 둘까지는 제목도 함께(styles/tree-row.css), 전체는 툴팁(감싼 Tree의 useDelegatedTip) */
-export function TreeEmptyDocs({ docs, testId }: { docs: readonly TreeEmptyDoc[]; testId: string }) {
-  return (
-    <div className="tree-empties" data-testid={testId} data-count={docs.length}>
-      {docs.map((doc) => (
-        <span key={doc.id} className="tree-empty" data-tip={doc.tip} data-linked={doc.isLinked ? "" : undefined} data-testid={doc.testId} data-empty="">
-          {doc.number !== "" && <span className="tree-empty-no">{doc.number}</span>}
-          <span className="tree-empty-title" data-name={doc.number === "" ? "" : undefined}>
-            {doc.title}
-          </span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구. shortMeta가 있으면 좁은 창(1280 아래, lib/width-stage.ts)에서 그 짧은 꼴을 보인다(CSS @media) */
 export function TreePanelHead({ title, meta, shortMeta, tools }: { title: string; meta: string; shortMeta?: string; tools?: ReactNode }) {
   return (
