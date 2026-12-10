@@ -27,8 +27,9 @@ describe("findAssignKey", () => {
     expect(press("Delete", "Delete")).toBe("deleted");
     expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
     expect(press("Escape", "Escape")).toBe("clear_find");
-    // N/A는 없앴다(사용자 결정 2026-12-10) — 빈 N은 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
-    expect(press("KeyN", "n")).toBe("new_paragraph");
+    // N/A는 없앴다(사용자 결정 2026-12-10) — 맨 N은 아무것도 아니고 Shift+N이 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
+    expect(press("KeyN", "n")).toBeNull();
+    expect(press("KeyN", "N", { shiftKey: true })).toBe("new_paragraph");
     expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
@@ -70,7 +71,7 @@ describe("findAssignKey", () => {
   it("leaves other combinations to the browser", () => {
     expect(press("KeyJ", "j", { altKey: true })).toBeNull();
     expect(press("KeyJ", "j", { ctrlKey: true })).toBeNull();
-    expect(press("KeyN", "N", { shiftKey: true })).toBeNull();
+    expect(press("KeyN", "N", { ctrlKey: true, shiftKey: true })).toBeNull();
     expect(press("KeyZ", "z")).toBeNull();
     expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBeNull(); // 다시 하기는 없다
     expect(press("Digit4", "4")).toBeNull();

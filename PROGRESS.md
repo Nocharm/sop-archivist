@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 새 문단 글쇠 Shift+N(v2.3.41)
+
+- 사용자 교정(12-10): 새 문단은 맨 N이 아니라 Shift+N — 표 한 줄 · 시험 · 설명서만.
+
 ## 2026-12-10 — 메뉴 꺼짐 · 문단 조작 글쇠(v2.3.40)
 
 - 사용자 요청(12-10): 고른 To-be 문단 숨김에 움직임이 없었다 — `listHidingElements`가 `[data-picked]`를 남는 줄로 보고 건너뛰었는데 To-be 고름은 찾지 않을 때 줄 계획이 남기지 않는다 → 계획의 keep id(As-is 커서 · 찾는 동안의 To-be 고름)만 건너뛴다.

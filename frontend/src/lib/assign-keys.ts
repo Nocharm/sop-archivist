@@ -52,8 +52,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   // H 누르고 있기 - 숨은 줄 단추가 차오른 뒤(HOLD_PEEK_MS) 떼기 전까지 두 Tree의 숨은 줄이 보인다(사용자 요청 2026-12-08). keyup까지 보는 lib/use-hidden-view.ts가 받는다
   { id: "peek_hidden", key: "h", shift: false, labelKey: "assign.key.peekHidden" },
   // 문단 조작 글쇠(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄(없으면 고른 문단)에 메뉴와 같은 조작. 위 · 아래 문단 붙이기는 드물어 글쇠가 없다.
-  // N = New paragraph here(N/A가 빠져 빈 글자), Shift+H = 숨기기/보이기(H는 숨은 줄 보기), U = Unassign
-  { id: "new_paragraph", key: "n", shift: false, labelKey: "assign.key.newParagraph" },
+  // Shift+N = New paragraph here(사용자 요청 2026-12-10 - 맨 N이 아니라 Shift와 함께), Shift+H = 숨기기/보이기(H는 숨은 줄 보기), U = Unassign
+  { id: "new_paragraph", key: "n", shift: true, labelKey: "assign.key.newParagraph" },
   { id: "hide_toggle", key: "h", shift: true, labelKey: "assign.key.hideToggle" },
   { id: "clear", key: "u", shift: false, labelKey: "assign.key.clear" },
   // ? (Shift+/) - 도움말, 찾는 글이 있으면 찾을 곳 돌리기(사용자 요청 2026-12-08)
