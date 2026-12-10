@@ -340,6 +340,27 @@ def test_rename(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("api")
+def test_caption_figure_table_lines_pickable(client: TestClient) -> None:
+    # 줄 단위 매핑 설계 L-objline — 캡션 · 표 밖 그림 · 보이는 표 자리 줄도 고를 수 있다(can_pick), 숨은 줄은 아니다. 그림 줄로 보내기가 된다
+    desk = _objects(client, "tobe")
+    tobe = desk.docs[0]
+    by_kind = {line["kind"]: line for line in reversed(desk.read()["lines"])}  # 종류마다 첫 줄
+    # 고를 수 있는 줄 = 내용 줄 또는 줄 object의 can_pick(응답 예산 때문에 오브젝트 시작 줄에만 싣는다)
+    pick = {line["text"] or line["kind"]: line["is_content"] or (line["object"] or {}).get("can_pick", False) for line in desk.read()["lines"]}
+    assert (pick["Table 1. Login fields"], pick["figure"], pick["Item"], pick["Intro line."]) == (True, True, True, True)
+    assert by_kind["caption"]["is_content"] is False  # 고를 수 있어도 내용 줄(진행 수 · 상태)은 아니다
+    assert pick["table"] == (not by_kind["table"]["hidden"])
+    desk.edit("hide", [desk.line("Tail line.")])
+    assert next(line["is_content"] for line in desk.read()["lines"] if line["text"] == "Tail line.") is False
+
+    desk.upload(build_docx(OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA), "asis")
+    asis = next(doc for doc in desk.docs if doc != tobe)
+    source = next(item for item in desk.read(asis)["paragraphs"] if item["label"] == "6.2")["id"]
+    desk.save_mapping("paragraph", source, {"kind": "line", "id": by_kind["figure"]["id"]})
+    assert [(row[1], row[2], row[3]) for row in desk.mappings()] == [("paragraph", source, "line")]  # 그림 줄로 저장됐다(저장이 200이면 대상 검사를 지났다)
+
+
+@pytest.mark.usefixtures("api")
 def test_object_refuses_inside_and_neighbour_ops(client: TestClient) -> None:
     desk = _objects(client)
     desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
@@ -377,7 +398,9 @@ def test_menu_verdicts_match_refusals(client: TestClient) -> None:
         refusal = None if response.status_code == 200 else response.json()["detail"].get("reason")
         if response.status_code == 200:
             assert desk.undo().status_code == 200
-        expected = None if refusal == "not_object_start" else {"kind": line["object"]["kind"], "can_make": refusal is None, "refusal": refusal}
+        expected = None if refusal == "not_object_start" else {
+            "kind": line["object"]["kind"], "can_make": refusal is None, "refusal": refusal, "can_pick": not line["hidden"],  # 시작 줄은 숨지 않았으면 고른다(L-objline)
+        }
         assert line["object"] == expected, line
     kinds = {line["text"] or line["kind"]: (line["object"] or {}).get("kind") for line in lines.values()}
     assert (kinds["table"], kinds["figure"], kinds["Table 1. Login fields"], kinds["Figure 2 Rotor"], kinds["Item"]) == (

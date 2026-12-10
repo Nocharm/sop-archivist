@@ -42,7 +42,9 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
-from app.sop.paragraph_store import PARSED_LINE_FIELDS, LineObjectOut, ParagraphsOut, load_extract_result, to_parsed_line
+from app.sop.paragraph_store import (
+    PARSED_LINE_FIELDS, LineObjectOut, ParagraphsOut, load_extract_result, load_side, load_side_tables, to_parsed_line,
+)
 from app.sop.paragraphs import (
     CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_content_line, is_object_kind, pick_head_line,
     read_paragraph_head,
@@ -304,10 +306,11 @@ def fill_menu_verdicts(out: ParagraphsOut) -> None:
             inside = line.paragraph_id in objects  # 오브젝트 안 줄은 나누고 붙이지 않는다(_ensure_editable과 같은 거절)
             line.can_split = not inside and read_line_edit_refusal(line) is None and has_visible_char(line.text)
             line.can_join = not inside and read_join_refusal(document.lines, at) is None
-            if line.kind in _OBJECT_START_KINDS and (kind := read_object_kind(context, line.id)) is not None:
+            if (kind := read_line_object_kind(context, line)) is not None:
                 found = find_object_range(document.lines, tables, document.paragraphs, line.id, context)
                 line.object = LineObjectOut(
                     kind=kind, can_make=isinstance(found, ObjectRange), refusal=found if isinstance(found, str) else None,
+                    can_pick=can_pick_line(line, is_content=line.is_content, object_kind=kind),
                 )
             members.setdefault(line.paragraph_id, []).append(line.id)
         for paragraph in document.paragraphs:
@@ -461,6 +464,30 @@ def build_object_context(
         lines=lines, tables=tables, position={line.id: index for index, line in enumerate(lines)}, roots=roots, root_span=root_span,
         paragraph_span=paragraph_span, kinds={paragraph.id: paragraph.label_kind for paragraph in paragraphs},
     )
+
+
+def read_line_object_kind(context: ObjectContext, line: JoinLineRef) -> str | None:
+    """오브젝트 시작 줄(표 자리 줄 · 표 밖 그림 · 그 캡션)이면 그 종류 — 읽기 API의 줄 object와 고를 수 있는 줄(can_pick)이 같은 판정이다."""
+    return read_object_kind(context, line.id) if line.kind in _OBJECT_START_KINDS else None
+
+
+def can_pick_line(line: JoinLineRef, *, is_content: bool, object_kind: str | None) -> bool:
+    """고를 수 있는 줄인가(줄 단위 매핑 설계 L-objline) — 숨지 않은 내용 줄이거나 오브젝트 시작 줄. 읽기 API의 can_pick과 쓰기 때의 줄 대상
+    검사(mappings._check_target_lines)가 이 함수를 쓴다. 진행 수 · 상태는 여전히 내용 줄만 센다(is_content_line)."""
+    return not line.hidden and (is_content or object_kind is not None)
+
+
+async def find_object_start_lines(session: AsyncSession, bundle_id: int, side: str, line_ids: Collection[int]) -> set[int]:
+    """그 줄들 가운데 오브젝트 시작 줄 — 내용 줄이 아닌 줄을 대상으로 보낼 때만 부른다(그 줄이 든 문서만 읽는다)."""
+    wanted = set(line_ids)
+    views = [view for view in await load_side(session, bundle_id, side) if any(line.id in wanted for line in view.lines)]
+    tables_of = await load_side_tables(session, [view.document_id for view in views])
+    found: set[int] = set()
+    for view in views:
+        tables = {table.index: _TableKey(table.index, table.parent_index, table.is_frame) for table in tables_of.get(view.document_id, [])}
+        context = build_object_context(view.lines, tables, view.paragraphs)
+        found.update(line.id for line in view.lines if line.id in wanted and read_line_object_kind(context, line) is not None)
+    return found
 
 
 def read_object_kind(context: ObjectContext, line_id: int) -> str | None:

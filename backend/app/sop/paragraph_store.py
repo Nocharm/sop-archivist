@@ -369,6 +369,9 @@ class LineObjectOut(BaseModel):
     kind: str  # table | figure
     can_make: bool
     refusal: str | None = None  # 못 만드는 사유(rule.object_not_allowed.<사유>)
+    # 내용 줄이 아니어도 고를 수 있다(줄 단위 매핑 설계 L-objline, paragraph_edit.can_pick_line — 숨은 줄은 아니다). 줄마다 칸을 따로 두지 않는
+    # 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale). 화면의 고를 수 있는 줄 = is_content 또는 이 값
+    can_pick: bool = False
 
 
 class LineOut(BaseModel):
