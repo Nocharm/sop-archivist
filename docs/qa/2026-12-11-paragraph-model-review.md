@@ -6,17 +6,13 @@
 
 | # | 어디 | 무엇이 잘못되나 | 고치는 방향 |
 |---|---|---|---|
-| F1 | `frontend/src/lib/use-assign-queue.ts:116-121` | 아무것도 안 바뀐 문단 조작(`applied: true, edit_id: null` — 예: Shift+H 빠르게 두 번)도 되돌리기 차례에 쌓여, 다음 Ctrl+Z가 **그 문서의 앞선 진짜 조작을 되돌린다**(그 사이 매핑 저장 대신). 제목 대체 `edits: 2`가 둘째를 안 썼을 때 · 같은 이름 rename도 같은 꼴일 수 있음(미확인) | `edit_id == null`이면 쌓지 않기, 서버 `edits`를 실제 쓴 기록 수로 |
-| F2 | `assign-board.tsx:970` | 숨기기 알림의 **Undo가 숨기기가 아니라 마지막 쓰기를 되돌린다** — 숨긴 뒤 10초 안에 Enter로 보내고 Undo를 누르면 새 매핑이 지워지고 숨김 · 지운 매핑은 그대로 | Undo를 그 숨기기가 아직 차례 맨 위일 때만 켜거나, 아니면 알림을 닫기 |
 | F3 | `assign-board.tsx:887` `readKeySubject` · `:686-690` · `:722` | To-be 줄을 고른 뒤 As-is로 돌아가 같은 문단을 누르거나 그 문단 줄을 한 번 눌러도 To-be 줄 고름이 남아, **N · Shift+H · F2가 To-be 줄에 쓴다** — Shift+H는 묻지 않고 숨기고 그 줄로 보낸 매핑을 지운다 | As-is를 누르면 To-be 줄 고름도 비우기 · 글쇠 대상은 마지막으로 누른 Tree |
 | F4 | `frontend/src/lib/use-assign-data.ts:111` | 남의 쓰기가 끼면 `applyWrite`가 전체 다시 읽기를 기다리지 않고 시작 — 그 뒤 저장 응답이 먼저 오면 **늦게 끝난 다시 읽기가 새 저장을 덮어** 화면이 미배정 · revision 뒤로 → 다음 쓰기 409 | 거절 길(:388-390)처럼 기다리거나, 뒤 쓰기가 오면 그 다시 읽기를 버린다(`latest` 올리기) |
-| F5 | `paragraph-model.ts:643` · `use-assign-queue.ts:96` | 다시 들어온 뒤(차례 기억 비어 있음) Ctrl+Z는 매핑 되돌리기 — 게이트 보내기 안의 저장만 되돌려 **오브젝트만 남고**, 그 게이트 되돌리기는 늘 `later_edits` | 서버 `undo_mappings`가 `objects.send` 안 저장이면 거절하거나 게이트 되돌리기로 넘기기 |
 | M1 | `backend/app/sop/mappings.py:1064-1078` `_has_lost_references` | 매핑 되돌리기가 대상이 **지금도 이 묶음의 To-be(ready)인지** 안 본다 — "Is this To-be?"에 Move로 답해 문서가 As-is가 된 뒤(id 그대로) Ctrl+Z면 As-is 문단을 대상으로 되살린다(진행 수 · Excel 빈 칸 · 바뀌지 않음 비교가 As-is 글) | 저장 검사(`_check_target_paragraphs` · `_check_target_lines`)와 같은 조건(side tobe · ready · bundle) |
 
 ## 작은 것
 
 - F6 `use-assign-data.ts:71-84` `reloadSide`: 한 쪽만 다시 읽고 매핑 revision을 그대로 받아, 그 사이 남이 다른 쪽을 고쳤으면 그 쪽 Tree · 메뉴 `can_*`가 낡은 채(409가 안 남).
-- F7 `use-assign-queue.ts:144-154`: 매핑 되돌리기가 커밋됐는데 응답이 실패(5xx · 시간 초과)하면 Retry → 409 → 다시 읽기 → 되돌리기 다시 보냄 = 두 번 되돌림.
 - G4 `handleObjectsResult`(:844): 게이트 보내기는 revision이 2 이상 올라 한 쪽 다시 읽기가 늘 전체 읽기 — 맞지만 무겁다.
 - `rule.line_not_editable.kind` 세부 문구 없음(일반 문구로 떨어짐).
 

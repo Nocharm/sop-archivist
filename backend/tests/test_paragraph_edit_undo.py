@@ -352,6 +352,17 @@ def test_the_title_take_over_skips_a_hidden_twin_title_above(client: TestClient)
     assert desk.outline()[1][0] == "2" and lines["Alpha step text."]["hidden"] and not lines["Beta step text."]["hidden"]
 
 
+def test_an_edit_that_changes_nothing_writes_no_record(client: TestClient) -> None:
+    # 검토 F1 — 바뀐 것이 없는 조작(같은 줄을 빠르게 두 번 숨김)은 기록이 없다고 알린다: 화면 되돌리기 차례가 그 칸을 쌓지 않는다
+    desk = _procedure(client)
+    alpha = desk.line("Alpha")
+    desk.edit("hide", [alpha])
+
+    again = desk.edit("hide", [alpha])
+
+    assert (again["edit_id"], again["edits"]) == (None, 0) and _count_edits(desk.docs[0]) == 1
+
+
 def test_a_new_paragraph_further_down_only_splits(client: TestClient) -> None:
     desk = _procedure(client)
 

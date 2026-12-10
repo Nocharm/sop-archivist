@@ -70,6 +70,7 @@ from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_co
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
 EVENT_UNDO = "mappings.undo"
+EVENT_OBJECT_SEND = "objects.send"  # 표 · 그림 게이트 보내기(object_send.py) — 그 안의 저장은 게이트 되돌리기로만 되돌린다
 # 문서 지우기 기록(documents.delete_document가 남긴다) — To-be 문서면 함께 지운 매핑의 As-is 대상을 `removed_sources`에 싣는다(D25)
 EVENT_DOCUMENT_DELETE = "document.delete"
 # 다시 읽기 기록(documents.reread_document) — To-be 문서면 지운 매핑의 As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 싣는다
@@ -1078,10 +1079,23 @@ async def _has_lost_references(session: AsyncSession, bundle_id: int, snapshots:
     return False
 
 
-async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int, actor: str) -> MappingWriteOut:
+async def _is_object_send_save(session: AsyncSession, bundle_id: int, actor: str, save_event_id: int) -> bool:
+    """그 저장이 아직 되돌리지 않은 게이트 보내기 안의 것인가 — 매핑만 되돌리면 오브젝트만 남고 그 게이트는 다시 되돌리지 못한다(검토 F5)."""
+    events = await session.scalars(
+        select(BundleEvent)
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.actor == actor, BundleEvent.kind == EVENT_OBJECT_SEND)
+        .order_by(BundleEvent.id.desc()).limit(MAX_UNDO_SCAN)
+    )
+    return any(event.payload.get("save_event_id") == save_event_id and not event.payload.get("undone") for event in events)
+
+
+async def undo_mappings(
+    session: AsyncSession, bundle: Bundle, *, revision: int, actor: str, inside_object_send: bool = False
+) -> MappingWriteOut:
     """부른 사람의 마지막 저장을 되돌린다(N9-R5) — 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다.
 
-    그 대상의 지금 행이 그 저장이 남긴 값과 다르면(다른 사람이 그 뒤에 고쳤다) 409 undo_conflict. 되돌린 저장에는 표시를 남겨
+    그 대상의 지금 행이 그 저장이 남긴 값과 다르면(다른 사람이 그 뒤에 고쳤다) 409 undo_conflict. 그 저장이 게이트 보내기 안의 것이면
+    409 undo_conflict(object_send) — 게이트 되돌리기(undo_object_send, inside_object_send=True)가 오브젝트와 함께 되돌린다. 되돌린 저장에는 표시를 남겨
     두 번 되돌리지 않는다 — 다음 되돌리기는 그 앞의 저장으로 간다. 다시 하기는 없다.
     """
     await lock_bundle(session, bundle)
@@ -1089,6 +1103,8 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
     event = await find_last_save(session, bundle.id, actor)
     if event is None:
         raise_rule(422, "nothing_to_undo")
+    if not inside_object_send and await _is_object_send_save(session, bundle.id, actor, event.id):
+        raise_rule(409, "undo_conflict", reason="object_send", event_id=event.id)  # 화면은 게이트 되돌리기(POST /object-sends/undo)로 넘긴다
     payload = event.payload
     keys: list[SourceKey] = [(kind, source_id) for kind, source_id in payload["sources"]]
     rows = await _load_source_rows(session, bundle.id, keys)

@@ -145,7 +145,7 @@ class EditResult(BaseModel):
     revision: int
     edit_id: int | None  # 쓴 기록의 id — 바뀐 것이 없거나 쓰지 않았으면 null
     mappings_removed: int  # 함께 지워지는(지워진) 매핑 행 수 — 지워지는 문단이 As-is 대상인 행 + To-be 대상인 행 + 사라지는 줄의 행
-    edits: int = 1  # 이 요청이 남긴 기록 수(되돌리기 횟수) — 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, _is_below_title)
+    edits: int = 1  # 이 요청이 남긴 기록 수(되돌리기 횟수) — 쓰지 않았으면 0, 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, _is_below_title)
     mappings_following: int = 0  # 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수(확인 창 "줄로 간 n개는 따라감", 설계 §5.4)
 
 
@@ -1573,12 +1573,12 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     await session.flush()
     payload = _build_payload(state)
     if payload is None:
-        return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=0)
+        return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=0, edits=0)  # 바뀐 것 없음 — 되돌릴 기록도 없다
     removed = len(state.mappings_removed)
     following = await _count_following(state)
     if removed and not confirm:
         return EditResult(
-            applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed, mappings_following=following,
+            applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed, mappings_following=following, edits=0,
         )
     # 행을 잃은 As-is 대상마다 조작 직후 남은 행 — 되돌리기가 그사이 다시 저장됐는지 견준다(mappings.undo_mappings와 같은 판정)
     payload["mappings"]["sources_after"] = await list_source_snapshots(session, bundle.id, _list_removed_sources(state.mappings_removed))
@@ -1641,6 +1641,8 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     state = await load_state(session, bundle, document, actor)
     await _apply_take_title(state, request)
     second = await _finish(state, OP_HIDE, confirm=True)
+    if second.edit_id is None:
+        return result  # 제목 대체가 바꾼 것이 없다 — 기록은 나누기 하나(되돌리기 차례가 쓰지 않은 칸을 세지 않게)
     return second.model_copy(update={"edits": 2})
 
 
