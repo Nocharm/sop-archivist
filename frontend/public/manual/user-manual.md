@@ -391,6 +391,8 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ### 문단 고치기 {#paragraph-fix}
 
+![To-be Tree에서 문단 줄의 ⋯ 메뉴를 연 모습 — Paragraph 묶음의 New paragraph here · Attach to paragraph above · Send to next paragraph · Hide paragraph와 Split here… · Join with next](img/assign-paragraph-fix.png)
+
 문서가 흐트러져 문단이 잘못 끊겼으면 원본을 고쳐 다시 올리지 않고 Tree에서 바로잡습니다. 두 Tree의 메뉴는 같습니다 — 줄이나 문단 줄 끝의 ⋯(올리거나 포커스가 가면 보입니다) 또는 오른쪽 클릭으로 엽니다. As-is에서는 보내기 항목 아래에, To-be에서는 메뉴에 **Paragraph** 묶음이 있습니다. 흐린 항목은 지금 할 수 없는 것입니다 — 무엇이 되는지는 서버가 정해 보냅니다.
 
 - **New paragraph here** — 그 줄부터 새 문단을 엽니다. 그 줄이 새 문단의 대표 줄이 됩니다. 문단 줄의 메뉴에서는 흐립니다(이미 문단의 첫 줄입니다).

@@ -3,69 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
-## 2026-12-10 — 한 문단 모델 결정 · 0016 배포 안내(v3 스텝 7 문서)
+## 2026-12-10 — 한 문단 모델(v3.0.0, feat/v3 스텝 1–7)
 
-- 제품 명세 §2.3에 "한 문단 모델" 절(파서 하나 · 저장된 문단 · 조작 넷 + 숨김 · Seed 들어냄 · 매핑은 문단 id · Step No.(번호 없는 To-be 문단은 가장 가까운 윗 번호 문단, 없으면 제목) · 대표 줄 견주기 · 0016 비우기 · v3와 한 번에 운영)을 옮기고, 같은 명세의 As-is 묶음 · To-be 나무 · 구조 바로잡기 · Seed · 추천 점검 자리(U1 · U15 · U18 · U19 · D4 · D9 · D13 · D15 · D16 · U-b · §4 · §5 용어 · 표 · 화면 지도 · §6 · G15 · §7)에 "v3가 대신함" 한 줄씩. 루트 CLAUDE.md 상태 줄 · 프로젝트 한 줄 · G15 말을 v3로.
-- `docs/deploy/v3-0016.md`(0016이 지우는 것 · 남기는 것, 기동 때 자동이라 운영 배포 전 수 확인 · 사용자 확인 · `pre-v3-0016` 덤프, 배포 뒤 확인 · 되돌리기)와 `docs/qa/2026-12-10-structure-edits-count.sql`(문서 · op별 `structure_edits` 수 — 설계 §5.3)을 더하고 인덱스에. backend.md · frontend.md에 남은 옛 이름(묶음 상태 · To-be 나무 줄 · `/tobe/lines` 찾기 · `count_asis` · `enqueue_group_jobs` · G15 목록 등)을 지금 코드 이름으로, feature-map 아이콘 줄 한 말.
-
-## 2026-12-10 — 스텝 6 검토 반영(문서)
-
-- Documents 두 칸 머리의 풀이가 한 말(`documents.side.hint` — 같은 규칙으로 줄 · 문단을 읽는다, 옛 "섹션 나무로 읽는다"는 v3에 없다). 스모크 documents가 To-be 문서마다 보이는 문단 수(시드 값 18 · 17 · 18)와 다시 읽기 확인 창의 수를 글 그대로(앵커 정규식) 본다 — `includes("1")`는 "10"도 통과했다. api-contract · backend.md · frontend.md · `DocumentImpact` 주석의 옛 말(`suspicious_section_number` · Batch 0 · 섹션 나무 · `readTobeOriginalPlaces` · 조작 기록은 다시 읽기만 지움)을 지금 동작으로.
-- PROGRESS가 상한(40,000바이트)에 닿아 12-09 항목(v2.3.6 ~ v2.3.13)을 `docs/history/PROGRESS-archive.md` 맨 위로 옮겼다.
-
-## 2026-12-10 — 화면 글의 "group"을 문단 말로 · 문서 인덱스
-
-- Assign · Export · Bundles · Documents 글(en · ko) 37개가 한 문단 모델 뒤에도 As-is 문단을 "group"/"묶음"으로 불렀다 → "paragraph"/"문단". 쓰지 않게 된 키 다섯(`assign.chip.from.group` · `follows.group` · `menu.group` · `edit.startGroup` · `edit.notStart`)은 지움. 스모크의 툴팁 글 대조 둘(documents · assign)도 같은 말로. Bundle 뜻의 "묶음"은 그대로.
-- `docs/README.md`: v3 설계 · 계획을 인덱스에 올리고, v3가 대신한 1차 B4 · C4 설계 메모는 "지난 설계"로 표시(지우는 것은 정책대로 main 머지 때).
-
-## 2026-12-10 — 감사 · 설명서 그림 스크립트를 문단 id로
-
-- `pw-layout-audit` · `pw-overlap-audit`은 `assign-para-`를 기다리고, `pw-manual-shots`는 시연 묶음을 `GET /paragraphs?side=`에서 번호(label)로 찾아 `?paragraph=` · `assign-para-`로 연다. 옛 To-be 구조 바로잡기 장면은 문단 메뉴 장면(`assign-paragraph-fix`, SOP-QA-2001 6.1.2)으로 — 설명서에 그림 줄이 없던 장면이라 그림은 정식 업데이트 때. 시연 시드를 임시 DB에 지어 장면이 찾는 문단 여섯이 있는지 봤다(장면 실행은 하지 않음).
-
-## 2026-12-10 — 문단 줄 아이콘 칩에 이름을 다시 싣기
-
-- 한 문단 모델의 `GET /paragraphs`가 날 토큰만 보내 배정 화면 칩이 이름을 보이지 못했다(옛 `/asis`는 서버가 이름을 실었다, 화면은 `token.name`을 그린다 — 이름표를 붙이는 화면 코드는 없었다). 아이콘 판에서 이름을 붙인 뒤 다시 읽어도 칩이 `?`로 남던 icons 스모크의 실패. 서버가 읽을 때 `load_icon_names` → `name_tokens`로 싣는다(G15 — 이름 고르기는 서버). 시험 `test_icons_api` ac2 · ac3이 응답의 이름을 그대로 본다.
-
-## 2026-12-10 — 문서 단추 두 쪽 같게 · 남은 옛 말 걷기(v3 스텝 6)
-
-- 한 일: Documents 줄 끝 단추가 두 쪽 같다(`document-model.listRowActions` — Open in Assign · Original · Paragraph Excel · Re-read · Delete, 시험이 두 쪽 목록을 견준다). Re-read는 두 쪽 모두 `ConfirmModal`이 서버 `impact`(지울 매핑 · 문단 조작 수)를 보인 뒤 `POST /documents/{id}/reread` — 옛 To-be 전후 그림 창 · `reread-model`은 지웠다. 바닥 시트 문단 탭은 As-is · To-be 바꾸기로 같은 꼴. 옛 To-be 나무 경고 칩 셋 · 결과 Excel 남은 일 `sectionNumbers`(`check_section_numbers`)와 그 경고 말 · 안 쓰는 i18n 열쇠 · To-be 나무 CSS를 걷었다. 시연 시드의 구조 고침 장면은 문단 조작 다섯(`seed_showcase_edits`)으로.
-- 문서: 설명서 Documents(두 쪽 단추 · 문단 Excel 다섯 열 · 되받기 없음 · 다시 읽기 확인) · 바닥 시트 · Ctrl+Z · Export(문단 행 · Step No. 꼴), feature-map Documents · Assign 줄 다시 씀, api-contract · backend.md · frontend.md의 옛 말.
-- 스모크: `documents.mjs`의 옛 `/asis` · `/tobe` · `tobe-reread` 단계를 문단 API로 다시 씀 — "막 올린 문서는 바뀐 것 없음"과 전후 그림 확인은 기능이 없어져 뺐고, 두 쪽 확인 창의 수 · 닫으면 그대로 · 숨긴 줄 돌아옴 · Target removed를 더 본다. 바닥 시트 단계에 To-be 쪽을 더했다. 시험: pytest 1824 · ruff · vitest 1266 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
-
-## 2026-12-10 — Assign 두 기둥 한 문단 나무 · 한 메뉴(v3 스텝 5)
-
-- 한 일: As-is · To-be 기둥이 같은 부품 `paragraph-tree.tsx`(장식만 `AsisDecor` · `TobeDecor`)와 같은 메뉴 항목 `paragraph-menu.tsx`를 쓴다 — 자료는 `GET /paragraphs?side=`, 조작은 쓰기 줄의 `paragraph_edit`(`applied: false`면 "n mappings will be removed" 확인 창 하나 뒤 `confirm: true`), Ctrl+Z는 마지막 쓰기가 조작이면 `/paragraph-edits/undo`, ⚠ 번호 튐은 툴팁 표지만, 숨은 줄 보기는 화면 안에서만. 옛 나무 · 손질 도구 · 창 · `asis-notice`(띠의 번호 튐 알림 포함) · `api-asis-edit` · `api-tobe-edit` · 손질 모델 · `use-tobe-places`와 그 시험, 죽은 `rule.*` · i18n 열쇠를 걷었다.
-- 검사: `source-rules` "paragraph edit verdicts"(`.can_*`는 `paragraph-model` 밖에서 읽지 않음) · "Assign columns"(`asis-tree` · `tobe-tree` · `*-edit-tools` 파일 금지). Export · 묶음 카드 · 바닥 시트의 API 이름도 backend(스텝 3)에 맞춤(`paragraphs` · `paragraph_id` · `around_paragraph` · `progress.paragraphs`). 시험: vitest 1258 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
-- 검토 반영: 행 memo(안정 `onMenu` · 장식 `useMemo`, 그리기 수 시험), To-be 글 줄은 흐리지 않음, To-be 줄도 누르기 · Shift로 골라 메뉴 대상(보낼 곳 그대로), 여럿 고른 문단 메뉴는 숨기기 · 보이기만, 문단 행의 붙이기 · 보내기는 문단 통째로(줄 전부를 보내고 행 can_*도 그 범위로), 조작으로 지운 문단의 커서는 받은 문단으로, 자료가 바뀌면 메뉴 · 창 닫음, 표 손잡이 · ⚠ 앞 번호는 서버(`head_line_id` · `order_break_from`). 스모크: Shift 범위 · 두 번 되돌리기 · 메뉴 화면 안 · To-be 조작 · 검토 초점 3 되살림.
-- 남긴 것(스텝 6): 설명서 Documents 절의 문단 Excel · Re-read 글, `documents.mjs` · `icons.mjs` · `pw-manual-shots.mjs`의 옛 `/asis` 묶음 읽기, feature-map Assign 줄 다시 쓰기.
-- 스모크 맞춤: 열쇠 맵은 보이는 문단만(숨은 다른 언어 짝 제외). 모델이 바꾼 뜻만 고쳐 봄 — 글자 문단은 위 단계에 붙인 뒤 같은 글 · Batch, 번호 튐은 새 합성 `asis_order_jumps`(1.4 · 2.5), 찾기는 Chapter 3 제 글, 줄 열기는 자식 없는 Appendix 1, 앞 묶음 가산은 Prev 후보, 선 시작은 한 화면의 Chapter 2, Change summary는 결과 미리보기 칸. 앱: `GET /paragraphs` `tables`, 표 손잡이는 서버 값, 번호 없는 문단은 자식을 받지 않음, 빈 판 문구 paragraph.
-
-## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
-
-- `paragraph_edit.py` + `POST …/paragraph-edits`(· `/undo`): 두 쪽 같은 문단 조작 넷과 줄 손질(나누기 · 붙이기 · 표 읽기 — 옛 `asis_edit` 범위 규칙). 메뉴 `can_*`와 쓰기 거절이 같은 `EditLayout.read_refusal`. K1 쓰기, 기록에 원문 글 없음. 되돌리기는 문서마다 내 마지막 조작 하나를 제 id로(글은 블록 범위 · 다시 파싱에서).
-- 정한 것: label은 대표 줄이 아니라 여는 줄(첫 줄, 표 자리 줄 건너뜀)이 바뀐 문단만 `read_paragraph_head`로 다시 읽는다(숨은 번호 칸 · WI 글자 칸이 label을 줘서). 매핑이 지워지는 조작은 `confirm` 필수, 붙이기는 같은 문단 안만, 나눈 조각은 줄 매핑을 물려받는다. 안 쓰이던 `delete_source_mappings` 지움.
-- 시험: 조작 11가지 × 두 쪽을 되돌려 DB 행이 그대로인지 견준다.
-- 검토 반영: 새 문단은 대표 줄과 그 앞 거절, 다시 저장된 대상은 되돌리기 거절, Move는 기록 지움.
-
-## 2026-12-10 — 새 표 · 업로드 · 매핑을 문단으로(v3 스텝 3)
-
-- 한 일: 0016이 `doc_lines`(줄 + 문단 판정 곁 칸 — `paragraph_store.load_parsed_document`가 `ParsedLine`을 되살려 스텝 4가 `build_head_context`를 다시 부른다) · `doc_paragraphs` · `line_tables` · `structure_edits`를 만들고, 업로드 · 쪽 바꾸기 · `POST /documents/{id}/reread`가 두 쪽 같은 `parse_document` → `write_parsed` 길을 탄다. 매핑 대상이 문단이 됐다(As-is `document` · `paragraph` · `line`, To-be `paragraph` · `deleted` · `na`, `target_paragraph_id` FK CASCADE, 물려받기 줄 > 문단 > 문서). Excel 행은 구간 × 대상 문단(Step No. = `format_step_no`, 번호 없는 문단은 윗 번호 문단, 바뀌지 않음은 대상 문단의 보이는 줄 전부), 추천 · AI 순위 · Batch · 예시 · 아이콘 자리가 문단 단위(`ai_suggestions.paragraph_id` · `ai_jobs.paragraph_ids` · `mapping_examples.paragraph_id`, AI 프롬프트 열쇠 `paragraphs` · `paragraph_id`)가 됐다.
-- 3.5(옛것 걷기): 0016이 옛 표 열(`asis_lines` · `asis_groups` · `asis_tables` · `asis_edits` · `tobe_nodes` · `tobe_lines` · `tobe_edits` · `seed_imports` · `seed_clears` · `eval_runs`)과 `bundles.is_seed` · `mappings.seed_line_label` · `mappings.change_summary`, CHECK 값 origin `seed` · 예시 출처 `seed` · 작업 `rank_eval`을 버린다(downgrade는 옛 표를 0015 모델에서 뽑은 DDL로 비어 있게 되살려 base ↔ head가 돈다 — 지운 행은 못 되살린다). `asis.py` · `asis_groups.py` · `asis_edit.py` · `tobe*.py`(나무 · 구조 고침 · 다시 읽기 · 자리 · 합친 제목) · `line_hide.py` · `routers/asis.py` · `routers/tobe.py`와 그 시험을 지웠고, 문단 파서가 기대던 도우미는 `paragraphs.read_line_front_number` · `asis_lines.find_opener`로 옮겼다(`app/sop`에 `asis_lines.py` · `asis_spans.py` 말고 쪽 이름 모듈 없음 — `test_no_side_specific_structure_modules`). 시드 둘은 업로드 길로만 짓고 매핑은 문단 id로 쓴다(`seed_v2_showcase`의 구조 고침 장면은 지움 — 스텝 6). **스텝 4는 줄 나누기 · 붙이기 · 표 읽기를 git 이력의 옛 `asis_edit.py`(`git show 6bb706b4:backend/app/sop/asis_edit.py`)에서 `paragraph_edit.py`로 옮긴다.**
-- 정한 것 · 남긴 것: downgrade는 `NotImplementedError`가 아니라 스키마만 되살림. 매핑 이벤트에 `schema: 3`을 실어 0016 앞 기록은 되돌리기 · Target removed가 읽지 않는다. 시험: backend 1745 passed(스텝 1 뒤 2038에서 옛 시험을 걷고 `test_paragraphs_scale` · opener · front_number · 불변식을 더함), frontend vitest 1317 · lint · tsc · ruff 깨끗.
-- 검토 반영(대표 줄을 두 쪽 같게): 제목 문단(조항 · Chapter · 단계 · 부록 · 앞쪽 부분)의 대표 줄은 Batch가 줄 종류 대신 `pick_head_line` 하나로 빼고(제목뿐이면 제목으로 견줌), 바뀌지 않음 · Change summary · Batch가 같은 `make_stored_compare_line`으로 번호를 뗀 제목을 견준다 — 시연 Batch 5(1003 → 2001)·같음 2, 데모 영문 같음 1 · 바뀜 4. `doc_paragraphs` · `doc_lines`는 sqlite_autoincrement(다시 읽기 뒤 옛 id 재사용 막음), 쪽 바꾸기(Move)도 `removed_sources` · `document_name` · `schema`를 실어 Target removed가 보인다.
-- 문장인 대표 줄은 내용(조정자 결정 12-10): 제목 문단이어도 번호 뒤 글이 제목 꼴(`segment.is_title_shaped` = `is_heading_like` + 문장 끝 글자 없음, 부록 제목 판정과 같은 함수)일 때만 `paragraphs.is_title_head`가 참 — Batch 대표 줄 빼기와 번호 뗀 제목 견주기가 이 하나를 쓰고, "7.4.1 합성 노즐을 점검한다."는 남겨 보통 줄로 견준다(시연 · 데모 숫자 그대로).
-
-## 2026-12-10 — 두 쪽 같은 파서와 규칙 채점 틀(v3 스텝 2)
-
-- `app/sop/paragraphs.py` `parse_document` — 쪽 인자 없이 줄(`build_asis_lines` 그대로) · 이어진 문단 · 숨김 처음 값을 낸다. 문단 시작 판정은 `read_paragraph_head` 하나(조항 번호 · WI 틀 표 행 · 부록 제목 · 줄 앞 번호 · WI 앞쪽 표), 규칙 스위치는 `ParagraphRules`. 채점 `scripts/score_paragraphs.py` + 정답 19건(`tests/paragraph_answers/`, 생성기 문서 10 · 사례집 꼴 합성 9).
-- 격자(스위치 하나씩 뒤집기 × max_depth 3/4/5 × auto_number_min_parts 1/2, 나아지지 않을 때까지 되풀이)가 고른 기본값은 `max_depth=5`만 바뀜 — 조작 합계 11 → 7. 남은 7: As-is 장비(깊이 3 정답과 To-be 5단 정답이 한 규칙으로 안 맞음) 2 · To-be 장비 SOP 번호 빠진 "폐기 기록" 2 · 한영 번갈이 표의 "10 min" · "5 min" 칸 2 · WI 영어 출력의 한영 섞인 칸 1.
-- 정답은 파서 결과를 줄마다 보고 사람이 다르게 할 곳만 고쳐 만들었다(파서도 같은 문서로 다듬어 기본값 점수는 낙관적). 실사례는 못 쟀다(맥에 문서 없음).
-- 검토 반영: 번역 짝 숨김을 줄 번호 대신 파싱이 막은 짝 줄로(번호 없는 "1 Purpose" · 다시 매긴 목록의 "2." 오판), 채점 열쇠를 "앞글#n"(문서에서 몇 번째 같은 글)으로 해 자리 바뀐 같은 글 "A"도 셈, 공개 `build_head_context`(파싱 · 조작이 같은 사정 계산)와 목차 · 이력 · 머리말 줄 열지 않음을 `read_paragraph_head` 안으로 — 기본값 · 합계(11 → 7)는 그대로.
-
-## 2026-12-10 — Seed · 추천 점검 들어냄(v3 스텝 1)
-
-- 사용자 결정(12-10): "거의 안 쓰고 정답도 아니고 몸집만 키웠다" — 참고 매핑표 Seed(가져오기 · 지움 표시 · 줄 글자 · 합성 정답표)와 추천 점검(eval_runs · rank_eval 작업 · 관리 탭 둘)을 backend · 프런트 · 스모크 · 설명서 · 문서에서 들어냄. 표 · 모델 클래스 · `is_seed` · `seed_line_label` · `ORIGIN_SEED` · `rank_eval` CHECK 값은 마이그레이션 0016(스텝 3)이 버릴 때까지 남기고, 시험 `test_no_seed_routes`가 `/seeds` · `/eval` 경로의 부활을 막는다.
-- 시험: backend 2038 passed, frontend vitest 1317 passed(lint · tsc · ruff 깨끗). 점검 스크립트 `check_group_keys`는 정답표에만 기대 함께 지움.
+- 목적: As-is · To-be가 다른 구조(묶음 · 섹션 나무)와 다른 손질 도구를 가져 같은 문서가 쪽마다 다르게 읽히고 고침도 따로였다(사용자 12-10 "파싱은 복잡해도 표로 오는 결과는 깔끔해야", "조작은 하나로"). 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`, 계획 `…/plans/2026-12-10-unified-paragraph-model.md`.
+- 결과: 파서 하나 `paragraphs.parse_document`(문단 시작 판정 `read_paragraph_head` 하나, 규칙 채점 틀 + 정답 19건) → 저장된 문단(0016: `doc_lines` · `doc_paragraphs` · `line_tables` · `structure_edits`, 옛 표 열 · Seed · 추천 점검 들어냄, **기존 문서 · 매핑을 지움**). 매핑은 문단 id(As-is 문서 · 문단 · 줄 → To-be 문단 · Deleted · N/A), Excel은 대상 문단마다 한 행(Step No. `format_step_no`, 번호 없는 문단은 윗 번호 문단, 없으면 제목). 추천 · AI 순위 · Batch · 바뀌지 않음 · Change summary가 문단 단위이고 대표 줄 견주기는 두 쪽 같은 `make_stored_compare_line`(문장인 대표 줄은 내용). 조작 `paragraph_edit.py`(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기/보이기 + 나누기 · 잇기 · 표 읽기, K1 쓰기, 매핑이 지워지면 확인, 내 마지막 조작 되돌리기 — 다른 사람의 뒤 저장과 부딪히면 409). Assign 두 기둥은 같은 `paragraph-tree` · `paragraph-menu`(판정은 서버 `can_*` · `head_line_id` · `order_break_from`), Documents는 두 쪽 같은 단추(Re-read · Paragraph Excel), 아이콘 이름은 `/paragraphs`가 싣는다.
+- 주요 결정: 사용자 — 기존 자료 무시 · DB 비우기 가능, Seed 들어냄, 숨김과 Deleted만 남김, 번호 없는 To-be 문단 Step No.는 "위", 운영은 v3와 0016을 한 번에(v2.3.x 따로 올리지 않음). 조정자 — 문단 행 메뉴의 붙이기 · 보내기는 문단 통째로, To-be 줄도 메뉴 대상으로 고름(보낼 곳 그대로), 여럿 고른 문단은 숨기기 · 보이기만.
+- 검증: pytest 1824(`test_paragraphs_scale`는 병렬 부하에서 시간 상한을 넘어 한 번 실패, 홀로 통과 — `test_recommend_scale`과 같은 꼴) · ruff · vitest 1266 · lint · tsc · build 경고 0, `FULL=1` 스모크 648 통과(AI 두 단계는 AI 꺼짐으로 건너뜀), 감사 layout 146 · overlap 50 · contrast 전부 통과, 설명서 그림 15장면 다시 뽑음(새 장면 `assign-paragraph-fix`). 실사례 문서로는 재지 못했다(맥에 없음) — :4444에서 사용자가 본다. 운영 배포 전 `docs/deploy/v3-0016.md`대로 확인 · 백업.
 
 ## 2026-12-10 — 한 문단 모델 설계(문서만)
 
