@@ -130,6 +130,21 @@ describe("planHoverLinks", () => {
     expect(planHoverLinks({ pane: "paper", kind: "l", ids: [999] }, HOVER)).toBe(NO_HOVER_LINKS);
   });
 
+  it("a paragraph on the To-be paper points at its To-be paragraph in the Tree and the As-is paragraphs sent there, not at its own paper", () => {
+    const index = buildHoverIndex(STATES, INFOS, INDEX);
+    // 1.1(2)의 줄 20 - 7.1(10) · 7.2(11)가 1.1로 갔다
+    const links = planHoverLinks({ pane: "tobepaper", kind: "l", ids: [20] }, index);
+    expect([...links.targets]).toEqual([2]);
+    expect([...links.asis]).toEqual([10, 11]);
+    expect([...links.paper]).toEqual([10, 11]);
+    expect(links.tobePaper.size).toBe(0);
+    // As-is 줄 id는 To-be 종이의 줄이 아니다
+    expect(planHoverLinks({ pane: "tobepaper", kind: "l", ids: [100] }, index)).toBe(NO_HOVER_LINKS);
+    // 다른 판에서 짚은 To-be 문단은 To-be 종이에도 칠한다(As-is 줄 → 간 곳, To-be Tree의 문단 → 그 문단)
+    expect([...planHoverLinks({ pane: "asis", kind: "g", ids: [10] }, index).tobePaper]).toEqual([2, 6]);
+    expect([...planHoverLinks({ pane: "tobe", kind: "n", ids: [3] }, index).tobePaper]).toEqual([3]);
+  });
+
   it("an As-is paragraph sent nowhere (Deleted) still points at its own rows elsewhere but at no To-be paragraph", () => {
     const links = planHoverLinks({ pane: "asis", kind: "g", ids: [12] }, HOVER);
     expect(links.targets.size).toBe(0);

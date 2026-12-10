@@ -2,6 +2,7 @@
 // 커서 문단이 보낸 To-be 문단은 진하게 · 가리킨 추천과 나무에서 고른 문단은 옅게 칠해 짚은 문단으로 간다(lib/tobe-original-model.ts). 짚을 문단은 서버가 푼 값에서 고른다(lib/preview-model.ts readTobePreviewTarget).
 // 자리 · 자동 번호는 이미 받은 To-be 줄의 값(xml_path · number)이다 - As-is 판과 같이 따로 묻지 않는다(original-place-model readSidePaper).
 // 원본에서 그 문단을 못 찾으면 문서 맨 위로 가고 판 머리에 흐리게 알린다. 그림 · 표 줄을 눌러 짚었으면(paint.jump, 사용자 요청 2026-12-06) 칠은 그대로 두고 그 자리로 간다.
+// 호버 연결: 종이 문단에 올리면 그 To-be 문단을 짚고(누르면 To-be Tree가 그 문단을 고른다 - As-is 판과 같은 길, lib/use-hover-links.ts), 다른 판에서 짚은 To-be 문단의 원본 문단은 점선 테.
 "use client";
 
 import { FileText } from "lucide-react";
@@ -25,9 +26,13 @@ interface TobePreviewPaneProps {
   repeating: boolean;
   isSingle: boolean;
   onToggle: () => void;
+  /** 다른 판에서 짚은 To-be 문단(호버 연결) - 이 문서의 그 문단 줄들을 칠한다 */
+  linked?: ReadonlySet<number>;
 }
 
-export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, onToggle }: TobePreviewPaneProps) {
+const NO_IDS: ReadonlySet<number> = new Set();
+
+export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, onToggle, linked = NO_IDS }: TobePreviewPaneProps) {
   const { t } = useI18n();
   const document = paint?.document ?? null;
   // 문서 객체가 같으면 같은 자리 배열이다 - 고름을 옮길 때마다 자리 서명을 다시 짓지 않는다
@@ -35,6 +40,7 @@ export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, o
   const point = target === null ? null : fromKey === "" ? target.paragraphLabel : `${target.paragraphLabel} ← ${fromKey}`;
   // 짚은 그림 · 표 줄의 자리 - 그 경로 하나만 가진 자리가 있을 때만, 없으면 문단으로
   const jumpId = paint?.jump === undefined || paper === null ? undefined : findPlaceId(paper.places, paint.jump.path);
+  const linkedLines = useMemo(() => (document === null || linked.size === 0 ? [] : document.lines.filter((line) => linked.has(line.paragraph_id)).map((line) => line.id)), [document, linked]);
   const renderHead = (isMissed: boolean) => (
     <PreviewPaneHead
       label={t("assign.preview.tobe")}
@@ -50,7 +56,7 @@ export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, o
   );
 
   return (
-    <section className="asg-pvpane" data-side="tobe" data-testid="assign-preview-tobe" data-node={target?.paragraphId} aria-label={t("assign.preview.tobePane")}>
+    <section className="asg-pvpane" data-side="tobe" data-testid="assign-preview-tobe" data-node={target?.paragraphId} aria-label={t("assign.preview.tobePane")} data-hv-pane="tobepaper">
       {paint === null || paper === null ? (
         <>
           {renderHead(false)}
@@ -62,6 +68,7 @@ export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, o
         <OriginalView
           docId={paint.documentId}
           follow={{ places: paper.places, numbers: paper.numbers, pickedIds: paint.strongIds, softIds: paint.softIds, leadId: jumpId ?? paint.leadId, nonce: jumpId === undefined ? undefined : paint.jump?.seq, repeating }}
+          linked={linkedLines}
           renderHead={({ isMissed }) => renderHead(isMissed)}
           shelf="tobe"
           testId="assign-preview-tobe-original"

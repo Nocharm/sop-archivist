@@ -8,8 +8,8 @@ import { findTobeAnchor, getAnchorKey, listSentTargetIds, type Band, type TobeSh
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 
 /** 짚는 것이 있는 판 - DOM에서는 그 판의 data-hv-pane */
-export type HoverPane = "asis" | "tobe" | "sheet" | "paper" | "send";
-/** g = As-is 문단, n = To-be 문단, l = As-is 줄(원본 종이의 문단) - 글자는 안쪽 열쇠라 그대로 둔다 */
+export type HoverPane = "asis" | "tobe" | "sheet" | "paper" | "tobepaper" | "send";
+/** g = As-is 문단, n = To-be 문단, l = 원본 종이의 문단(그 판 쪽 줄 - paper는 As-is, tobepaper는 To-be) - 글자는 안쪽 열쇠라 그대로 둔다 */
 export type HoverKind = "g" | "n" | "l";
 
 /** 짚은 것 - DOM에서는 `data-hv="g:12"` · `data-hv="n:3,4"`(칩이 여러 곳을 가리키면 쉼표) */
@@ -21,7 +21,7 @@ export interface HoverSource {
   paragraph?: number;
 }
 
-const PANES: ReadonlySet<string> = new Set<HoverPane>(["asis", "tobe", "sheet", "paper", "send"]);
+const PANES: ReadonlySet<string> = new Set<HoverPane>(["asis", "tobe", "sheet", "paper", "tobepaper", "send"]);
 const SOURCE_RE = /^([gnl]):(\d+(?:,\d+)*)$/;
 
 /** data-hv-pane · data-hv 두 값을 읽는다 - 모르는 판 · 꼴이면 null(짚지 않는다) */
@@ -38,18 +38,21 @@ export function isSameHoverSource(a: HoverSource | null, b: HoverSource | null):
   return a.pane === b.pane && a.kind === b.kind && a.paragraph === b.paragraph && a.ids.length === b.ids.length && a.ids.every((id, at) => id === b.ids[at]);
 }
 
-/** 서버 풀이를 양쪽으로 편 것 - As-is 문단 → 간 To-be 문단, To-be 문단 → 거기로 간 As-is 문단(As-is 차례), 줄 → 그 As-is 문단 */
+/** 서버 풀이를 양쪽으로 편 것 - As-is 문단 → 간 To-be 문단, To-be 문단 → 거기로 간 As-is 문단(As-is 차례), 줄 → 그 As-is 문단 · To-be 줄 → 그 To-be 문단 */
 export interface HoverIndex {
   targetsBySource: ReadonlyMap<number, readonly number[]>;
   sourcesByTarget: ReadonlyMap<number, readonly number[]>;
   paragraphByLine: ReadonlyMap<number, number>;
+  tobeParagraphByLine: ReadonlyMap<number, number>;
 }
 
-/** 받은 수 배지(countSourcesByTarget)와 같은 읽기 - As-is 문단 하나는 To-be 문단마다 한 번. infos는 As-is 문단(문서 · 문단 차례) */
-export function buildHoverIndex(states: ReadonlyMap<number, ParagraphState>, infos: readonly ParagraphInfo[]): HoverIndex {
+/** 받은 수 배지(countSourcesByTarget)와 같은 읽기 - As-is 문단 하나는 To-be 문단마다 한 번. infos는 As-is 문단(문서 · 문단 차례), tobeIndex는 To-be 종이의 줄을 읽는다 */
+export function buildHoverIndex(states: ReadonlyMap<number, ParagraphState>, infos: readonly ParagraphInfo[], tobeIndex?: ParagraphIndex): HoverIndex {
   const targetsBySource = new Map<number, number[]>();
   const sourcesByTarget = new Map<number, number[]>();
   const paragraphByLine = new Map<number, number>();
+  const tobeParagraphByLine = new Map<number, number>();
+  for (const { paragraph, lines } of tobeIndex?.values() ?? []) for (const line of lines) tobeParagraphByLine.set(line.id, paragraph.id);
   for (const { paragraph, lines } of infos) {
     for (const line of lines) paragraphByLine.set(line.id, paragraph.id);
     const targetIds = listSentTargetIds(states.get(paragraph.id));
@@ -61,21 +64,22 @@ export function buildHoverIndex(states: ReadonlyMap<number, ParagraphState>, inf
       else list.push(paragraph.id);
     }
   }
-  return { targetsBySource, sourcesByTarget, paragraphByLine };
+  return { targetsBySource, sourcesByTarget, paragraphByLine, tobeParagraphByLine };
 }
 
-/** 판마다 칠할 것 - asis · sheet · paper는 As-is 문단 id, targets는 To-be 문단 id(그릴 줄은 resolveLinkedAnchors) */
+/** 판마다 칠할 것 - asis · sheet · paper는 As-is 문단 id, targets(To-be Tree) · tobePaper(To-be 원본 종이)는 To-be 문단 id(그릴 줄은 resolveLinkedAnchors) */
 export interface HoverLinks {
   asis: ReadonlySet<number>;
   sheet: ReadonlySet<number>;
   paper: ReadonlySet<number>;
   targets: ReadonlySet<number>;
+  tobePaper: ReadonlySet<number>;
   /** 선 띠의 회색 점선을 그을 As-is 문단 - As-is 줄(그 줄의 칩 포함)에 올렸을 때만(시안 drawLinks) */
   hoverParagraphId: number | null;
 }
 
 const NO_IDS: ReadonlySet<number> = new Set();
-export const NO_HOVER_LINKS: HoverLinks = { asis: NO_IDS, sheet: NO_IDS, paper: NO_IDS, targets: NO_IDS, hoverParagraphId: null };
+export const NO_HOVER_LINKS: HoverLinks = { asis: NO_IDS, sheet: NO_IDS, paper: NO_IDS, targets: NO_IDS, tobePaper: NO_IDS, hoverParagraphId: null };
 
 function collect(ids: readonly number[], map: ReadonlyMap<number, readonly number[]>): Set<number> {
   const out = new Set<number>();
@@ -86,23 +90,32 @@ function collect(ids: readonly number[], map: ReadonlyMap<number, readonly numbe
 /**
  * 짚은 것 → 이어진 곳(3-8). 짚은 판 자신은 칠하지 않는다(짚은 줄은 호버 바탕이 이미 있다).
  * hv1 As-is 줄 → 간 To-be 문단 · 원본 문단 · 시트 행 / hv2 To-be 문단 → 거기로 간 As-is 문단(줄 · 행 · 문단) / hv3 · hv4 보낸 곳 칩 · 추천 카드 → Tree의 그 To-be 문단만 /
- * hv5 시트 행 → As-is 줄 · 원본 문단(· 간 To-be 문단) / hv6 원본 문단 → 그 줄의 As-is 문단
+ * hv5 시트 행 → As-is 줄 · 원본 문단(· 간 To-be 문단) / hv6 원본 문단 → 그 줄의 As-is 문단 / To-be 원본 문단 → 그 줄의 To-be 문단(· 거기로 간 As-is 문단, hv2와 같다)
  */
 export function planHoverLinks(source: HoverSource | null, index: HoverIndex): HoverLinks {
   if (source === null) return NO_HOVER_LINKS;
+  if (source.pane === "tobepaper") {
+    const targetIds = source.kind === "l" ? source.ids.flatMap((lineId) => index.tobeParagraphByLine.get(lineId) ?? []) : [];
+    if (targetIds.length === 0) return NO_HOVER_LINKS;
+    const sources = collect(targetIds, index.sourcesByTarget);
+    return { asis: sources, sheet: sources, paper: sources, targets: new Set(targetIds), tobePaper: NO_IDS, hoverParagraphId: null };
+  }
   if (source.kind === "n") {
-    if (source.pane !== "tobe") return { ...NO_HOVER_LINKS, targets: new Set(source.ids), hoverParagraphId: source.pane === "asis" ? (source.paragraph ?? null) : null };
+    const targets = new Set(source.ids);
+    if (source.pane !== "tobe") return { ...NO_HOVER_LINKS, targets, tobePaper: targets, hoverParagraphId: source.pane === "asis" ? (source.paragraph ?? null) : null };
     const sources = collect(source.ids, index.sourcesByTarget);
-    return { asis: sources, sheet: sources, paper: sources, targets: NO_IDS, hoverParagraphId: null };
+    return { asis: sources, sheet: sources, paper: sources, targets: NO_IDS, tobePaper: targets, hoverParagraphId: null };
   }
   const paragraphIds = source.kind === "g" ? source.ids : source.ids.flatMap((lineId) => index.paragraphByLine.get(lineId) ?? []);
   if (paragraphIds.length === 0) return NO_HOVER_LINKS;
   const sources = new Set(paragraphIds);
+  const targets = collect(paragraphIds, index.targetsBySource);
   return {
     asis: source.pane === "asis" ? NO_IDS : sources,
     sheet: source.pane === "sheet" ? NO_IDS : sources,
     paper: source.pane === "paper" ? NO_IDS : sources,
-    targets: collect(paragraphIds, index.targetsBySource),
+    targets,
+    tobePaper: targets,
     hoverParagraphId: source.pane === "asis" && paragraphIds.length === 1 ? paragraphIds[0] : null,
   };
 }

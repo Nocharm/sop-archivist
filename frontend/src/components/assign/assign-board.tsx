@@ -587,7 +587,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 문단으로(hv6)
-  const hover = useHoverLinks({ root: board, states: view.paragraphs, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick: moveTo });
+  // To-be 원본 종이의 문단을 누르면 To-be Tree가 그 문단을 골라 보이게 한다(As-is 종이와 같은 길) - 선언 차례가 뒤인 처리기는 부를 때 읽는다
+  const handleTobePaperPick = useLatestCallback((paragraphId: number) => showTobeParagraph(paragraphId));
+  const hover = useHoverLinks({ root: board, states: view.paragraphs, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick: moveTo, onTobePaperPick: handleTobePaperPick });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
@@ -922,6 +924,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     autoOpenLines("tobe", paragraphId, true);
   });
 
+  /** To-be 문단을 고르고 Tree에서 보이게 한다 - To-be 원본 종이의 문단 누르기(As-is 종이의 moveTo와 짝). 고른 To-be 줄은 푼다(나무에서 문단을 누를 때와 같다) */
+  function showTobeParagraph(paragraphId: number) {
+    setTobeLinePick(EMPTY_PICK);
+    handlePickTarget(paragraphId);
+    revealInTobe(paragraphId);
+  }
+
   // 바닥 시트 Match의 To-be 문단을 눌렀다 - To-be Tree에서 그 문단이 보이게 펼치고 골라 그리로 굴린다
   const handleShowTarget = useLatestCallback((paragraphId: number) => {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
@@ -1191,6 +1200,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           repeating={repeating}
           isSingle={preview.mode === "tobe"}
           onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
+          linked={hover.links.tobePaper}
         />
       }
     />

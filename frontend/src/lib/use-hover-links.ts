@@ -16,6 +16,7 @@ import {
   planHoverLinks,
   resolveLinkedAnchors,
   type HoverLinks,
+  type HoverPane,
   type HoverSource,
 } from "@/lib/hover-links";
 import type { Band, TobeShown } from "@/lib/link-lines";
@@ -44,6 +45,13 @@ function readHoverTarget(path: readonly EventTarget[]): HoverSource | null {
   return null;
 }
 
+/** 원본 종이 판 - As-is(paper) · To-be(tobepaper). 두 판의 누르기가 같은 길을 탄다 */
+export type PaperPane = "paper" | "tobepaper";
+
+function isPaperPane(pane: HoverPane): pane is PaperPane {
+  return pane === "paper" || pane === "tobepaper";
+}
+
 /** 글자를 끌어 고른 뒤의 누르기인가 - 그때는 커서를 옮기지 않는다(원본 종이는 그림자 뿌리 안이라 그 뿌리의 고름도 본다) */
 function hasTextSelection(path: readonly EventTarget[]): boolean {
   const first = path[0];
@@ -54,11 +62,11 @@ function hasTextSelection(path: readonly EventTarget[]): boolean {
 
 /**
  * 짚은 것 - 마우스가 data-hv 요소에 HOVER_DWELL_MS 머물거나 키보드 초점이 가면(마우스가 먼저), 떠나면 같은 시간 뒤에 null.
- * 원본 종이의 문단(`l:`)을 누르면 onPaperPick(그 줄 id) - 커서가 그 As-is 문단으로(hv6)
+ * 원본 종이의 문단(`l:`)을 누르면 onPaperPick(판, 그 줄 id) - As-is 종이면 커서가 그 As-is 문단으로(hv6), To-be 종이면 To-be Tree의 그 문단으로
  */
-export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: number) => void): HoverSource | null {
+export function useHoverSource(root: HTMLElement | null, onPaperPick?: (pane: PaperPane, lineId: number) => void): HoverSource | null {
   const [source, setSource] = useState<HoverSource | null>(null);
-  const pickPaper = useLatestCallback((lineId: number) => onPaperPick?.(lineId));
+  const pickPaper = useLatestCallback((pane: PaperPane, lineId: number) => onPaperPick?.(pane, lineId));
   useEffect(() => {
     if (root === null) return;
     let timer: number | null = null;
@@ -117,7 +125,7 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
       const found = readHoverTarget(path);
       // 종이 안 단추(도형 그림 실패 상자의 원본 받기)는 문단 고르기가 아니다
       const isButton = path.some((node) => node instanceof Element && node.localName === "button");
-      if (found !== null && found.pane === "paper" && found.kind === "l" && !isButton && !hasTextSelection(path)) pickPaper(found.ids[0]);
+      if (found !== null && isPaperPane(found.pane) && found.kind === "l" && !isButton && !hasTextSelection(path)) pickPaper(found.pane, found.ids[0]);
     };
     root.addEventListener("mouseover", over);
     root.addEventListener("mouseleave", leave);
@@ -150,6 +158,8 @@ export interface HoverLinksInput {
   tobeShown: TobeShown;
   /** 원본 종이의 문단을 눌렀다 - 그 As-is 문단 */
   onPaperPick?: (paragraphId: number) => void;
+  /** To-be 원본 종이의 문단을 눌렀다 - 그 To-be 문단 */
+  onTobePaperPick?: (paragraphId: number) => void;
 }
 
 export interface HoverLinksView {
@@ -163,11 +173,13 @@ export interface HoverLinksView {
 const NO_ANCHORS: ReadonlySet<string> = new Set();
 
 /** 배정 화면의 호버 연결 - 짚은 것과 판마다 칠할 것. 값이 그대로면 같은 객체(짚힌 판만 다시 그린다) */
-export function useHoverLinks({ root, states, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick }: HoverLinksInput): HoverLinksView {
-  const index = useMemo(() => buildHoverIndex(states, asisInfos), [states, asisInfos]);
-  const source = useHoverSource(root, (lineId) => {
-    const paragraphId = index.paragraphByLine.get(lineId);
-    if (paragraphId !== undefined) onPaperPick?.(paragraphId);
+export function useHoverLinks({ root, states, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick, onTobePaperPick }: HoverLinksInput): HoverLinksView {
+  const index = useMemo(() => buildHoverIndex(states, asisInfos, tobeIndex), [states, asisInfos, tobeIndex]);
+  const source = useHoverSource(root, (pane, lineId) => {
+    const paragraphId = (pane === "paper" ? index.paragraphByLine : index.tobeParagraphByLine).get(lineId);
+    if (paragraphId === undefined) return;
+    if (pane === "paper") onPaperPick?.(paragraphId);
+    else onTobePaperPick?.(paragraphId);
   });
   const links = useMemo(() => planHoverLinks(source, index), [source, index]);
   const anchors = useMemo(() => (links.targets.size === 0 ? NO_ANCHORS : resolveLinkedAnchors(links.targets, tobeIndex, tobeShown)), [links.targets, tobeIndex, tobeShown]);

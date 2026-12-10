@@ -2220,6 +2220,29 @@ export async function run() {
     check("a click on the paragraph moves the cursor to its group", (await cursorId(page)) === groupId);
   });
 
+  // To-be 종이도 As-is 종이와 같다(사용자 요청 2026-12-10) - 종이 문단에 올리면 Tree의 그 To-be 문단을 짚고, 누르면 그 문단을 고른다
+  await runStep("assign: hover links - a paragraph on the To-be paper points at its To-be paragraph and a click picks it", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId } = await pickSentGroup(page);
+    await page.goto(`${BASE}/bundles/${enBundleId}/assign?paragraph=${groupId}`);
+    await page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator('[data-testid="assign-tab-preview"]').click();
+    await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    const shown = String(await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node"));
+    // 맨 끝 줄 - 짚힌 문단(보낸 곳)과 다른 문단이기 쉽다
+    const stamps = await page.locator('[data-testid="assign-preview-tobe-original"] [data-hv^="l:"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-hv").slice(2)));
+    check("the To-be paper marks its paragraphs with their lines", stamps.length >= 2, String(stamps.length));
+    const lineId = stamps.at(-1);
+    const paragraph = page.locator(`[data-testid="assign-preview-tobe-original"] [data-hv="l:${lineId}"]`);
+    await paragraph.scrollIntoViewIfNeeded();
+    await paragraph.click();
+    const picked = page.locator('[data-hv-pane="tobe"] [data-picked]');
+    await picked.first().waitFor({ timeout: T });
+    const pickedId = (await picked.first().getAttribute("data-hv"))?.slice(2);
+    const lines = await page.evaluate((id) => [...document.querySelectorAll(`[data-testid="assign-para-${id}-lines"] [data-line-id]`)].map((el) => el.getAttribute("data-line-id")), pickedId);
+    check("a click on the To-be paper picks the To-be paragraph of that line", pickedId !== shown && lines.includes(lineId), JSON.stringify({ shown, lineId, pickedId, lines }));
+  });
+
   await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };

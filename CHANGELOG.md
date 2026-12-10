@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.42 — 2026-12-10: Assign Preview: the To-be original works like the As-is one — a click on a paragraph picks that To-be paragraph in the Tree and scrolls there, hovering it points at the Tree paragraph and the As-is paragraphs sent there, and a To-be paragraph pointed at elsewhere gets the dashed outline on the To-be original — To-be 원본 문단 누르면 그 문단으로
 - v2.3.41 — 2026-12-10: Assign: **New paragraph here** is `Shift+N` (was `N`) — 새 문단 글쇠 Shift+N
 - v2.3.40 — 2026-12-10: Assign: menu items that would do nothing are off and clearly faded (icon and key too) — **Unassign** when the source has no mapping of its own, **Split here…** / **Join with next** when the server would refuse (`/paragraphs` lines carry `can_split` · `can_join`, the same check as the write). Keys: `N` **New paragraph here**, `Shift+H` hide/show, `U` **Unassign**, shown in the menus. Hiding the picked To-be paragraph while an As-is paragraph is picked now folds away like other hides — 효과 없는 메뉴 꺼짐 · 글쇠 N/Shift+H/U · 고른 To-be 숨김 움직임
 - v2.3.39 — 2026-12-10: Assign: with hidden lines showing, hiding a paragraph's title line opens that paragraph — the title switches to the next line (in a bilingual document often the hidden other-language twin) and the hidden line now sits inside it, in both Trees — 숨은 줄 보기에서 제목 줄 숨기면 그 문단 펼침
