@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 문단 · 줄 읽기 경합 500(v2.3.52, `fix/paragraphs-read-race`)
+
+- `load_side`(GET /paragraphs · Export · 문단 Excel)와 `load_state`(object-preview · object-gate)가 문단 · 줄을 SELECT 두 번으로 읽어, 그 사이 남의 문단 조작이 커밋되면 줄이 모르는 문단을 가리켜 500 KeyError(sqlite · postgres READ COMMITTED 모두). 스냅숏 격리 대신 `has_line_parents`로 어긋남을 보고 다시 읽기(최대 3번) — DB마다 다른 격리 설정 없이 같은 코드. v2.3.50부터 실패하던 스모크 "named object rows on both sides"가 이것이었다.
+
 ## 2026-12-10 — 표 · 그림 게이트(v2.3.51, `feat/table-figure-gate`)
 
 - 목적: 표 · 그림을 고르고 보내면 이름을 받아 오브젝트로 올리고 바로 매핑(설계 `docs/superpowers/specs/2026-12-10-table-figure-gate-design.md`, 결정 12-10 — 표 안의 표 재귀는 뺌). 판정은 서버 `read_object_pick` 하나(읽기 `object-gate` · 쓰기 `object-sends`가 같이), 만들기 + 매핑 저장은 서버 쓰기 하나라 Ctrl+Z 한 번(`objects.send` 기록, 뒤에 다른 조작 · 저장이 있으면 409 `later_edits`).

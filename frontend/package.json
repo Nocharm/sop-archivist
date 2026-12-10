@@ -1,6 +1,6 @@
 {
   "name": "sop-archivist-frontend",
-  "version": "2.3.51",
+  "version": "2.3.52",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3777",

@@ -43,7 +43,8 @@ from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.paragraph_store import (
-    PARSED_LINE_FIELDS, LineObjectOut, ParagraphsOut, load_extract_result, load_side, load_side_tables, to_parsed_line,
+    PARSED_LINE_FIELDS, READ_TRIES, LineObjectOut, ParagraphsOut, has_line_parents, load_extract_result, load_side, load_side_tables,
+    to_parsed_line,
 )
 from app.sop.paragraphs import (
     CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_content_line, is_object_kind, pick_head_line,
@@ -753,14 +754,20 @@ async def load_edit_document(session: AsyncSession, bundle: Bundle, document_id:
 
 
 async def load_state(session: AsyncSession, bundle: Bundle, document: Document, actor: str) -> _State:
-    lines = list(await session.scalars(
-        select(DocLine).where(DocLine.document_id == document.id).order_by(DocLine.order_index, DocLine.id)
-        .execution_options(populate_existing=True)
-    ))
-    paragraphs = list(await session.scalars(
-        select(DocParagraph).where(DocParagraph.document_id == document.id).order_by(DocParagraph.order_index, DocParagraph.id)
-        .execution_options(populate_existing=True)
-    ))
+    # 잠금 없는 읽기(object-preview · object-gate)는 줄 · 문단 두 읽기 사이에 남의 조작이 커밋될 수 있다 — 어긋나면 다시 읽는다(load_side와 같은 판정)
+    for _ in range(READ_TRIES):
+        lines = list(await session.scalars(
+            select(DocLine).where(DocLine.document_id == document.id).order_by(DocLine.order_index, DocLine.id)
+            .execution_options(populate_existing=True)
+        ))
+        paragraphs = list(await session.scalars(
+            select(DocParagraph).where(DocParagraph.document_id == document.id).order_by(DocParagraph.order_index, DocParagraph.id)
+            .execution_options(populate_existing=True)
+        ))
+        if has_line_parents(paragraphs, lines):
+            break
+    else:
+        raise RuntimeError(f"paragraph rows kept changing while reading document {document.id}")
     tables = {
         table.table_index: table
         for table in await session.scalars(
