@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.4.0 — 2026-12-12: Admin **Usage** (`system.view`): who used which feature — six counts, daily and per-feature charts, people and bundles, and two log tabs (**Errors and slow requests** with a copyable request ID, **Write log**; permission changes moved here from Access > Log). **Recording settings** switch groups or features off (`permission.manage`). A server error shows **Server error · ref …**; with `FEEDBACK_URL` it copies the ref and opens the feedback page, and the user menu has **Send feedback**. 배포 메모: 리비전 `0025`(표 셋 더하기만), 새 env `ACTIVITY_SLOW_MS` · `ACTIVITY_KEEP_DAYS` · `FEEDBACK_URL`(서버 `.env`에 허브 주소) — 사용 현황 · 오류 번호 · 피드백 링크
+
 ## v2.3.98 — 2026-12-11
 
 - **범위**: 운영 v2.1.3 뒤의 v2.2.0 ~ v2.3.98 전부 — 한 문단 모델(As-is · To-be 같은 파서 · 같은 문단 · 같은 조작, Seed 걷어 냄), 표 · 그림 오브젝트와 게이트, 줄 단위 매핑, Change summary · Justification 두 칸(Compare · Pick list · AI), 뜻으로 찾기(임베딩), New 탭(To-be에만 있는 내용), 아이콘 이름 한 칸, Assign 연습(장면 열둘), 보이는 표 상자 = 빠지는 단위(v2.3.93). v2.2.x(배정 사용성)는 운영에 따로 올리지 않아 여기 함께 간다.
