@@ -9,7 +9,7 @@ import { HelpPanel } from "@/components/ui/help-panel";
 import { HELP_ONLY, listKeyHelpRows } from "@/lib/assign-keys";
 import type { Chip } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { getPracticeHref } from "@/lib/practice-prefs";
+import { getPracticeHref, PRACTICE_BUNDLE_ID } from "@/lib/practice-prefs";
 
 const BASE: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
 const MARKS: readonly { chip: Chip; textKey: string }[] = [
@@ -33,12 +33,12 @@ export function AssignHelp({ bundleId }: { bundleId: number }) {
     <HelpPanel
       screen="assign"
       keys={keys}
-      headerTool={
+      headerTool={bundleId !== PRACTICE_BUNDLE_ID && (
         <Link href={getPracticeHref(bundleId)} className="btn ghost asg-mini flex-none" data-testid="assign-help-practice">
           <Play size={13} strokeWidth={1.5} aria-hidden />
           {t("practice.title")}
         </Link>
-      }
+      )}
       marks={
         <>
           {MARKS.map((mark, index) => (

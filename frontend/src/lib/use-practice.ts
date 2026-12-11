@@ -8,11 +8,12 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefO
 
 import { setApiStandIn } from "./api";
 import { findAssignKey } from "./assign-keys";
-import { readAssignLayout, setRightFolded } from "./assign-layout";
+import { overrideRightFolded } from "./assign-layout";
 import { placeCoach, type Box } from "./practice/place-coach";
 import { createPlayer, type Recording } from "./practice/player";
 import { fillTargets, SCENES, type PracticeScene, type PracticeStep } from "./practice/scenes";
-import { readPreviewLayout, setPreviewDock } from "./preview-layout";
+import { markPracticeSeen } from "./practice-prefs";
+import { overridePreviewDock } from "./preview-layout";
 
 export interface PracticePlace {
   scene: number;
@@ -174,11 +175,10 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
 
   useLayoutEffect(() => {
     setApiStandIn(player.answer);
-    // 안내는 오른쪽 칸과 한 화면의 Preview를 전제한다 - 사람이 정해 둔 배치는 끝나면 돌려준다
-    const wasFolded = readAssignLayout().rightFolded;
-    const { dock } = readPreviewLayout();
-    if (wasFolded) setRightFolded(false);
-    if (dock !== "tab") setPreviewDock("tab");
+    markPracticeSeen(); // 주소로 바로 들어와도 Assign이 다시 권하지 않게
+    // 안내는 오른쪽 칸과 한 화면의 Preview를 전제한다 - 사람이 정해 둔 배치는 저장한 채 덮기만 한다
+    overrideRightFolded(false);
+    overridePreviewDock("tab");
     const stopWrites = player.onWrite(() => handleWrite());
     const onMouse = (event: MouseEvent) => handleMouse(event);
     const onKey = (event: KeyboardEvent) => handleKey(event);
@@ -186,8 +186,8 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     window.addEventListener("keydown", onKey, true);
     return () => {
       setApiStandIn(null);
-      if (wasFolded) setRightFolded(true);
-      if (dock !== "tab") setPreviewDock(dock);
+      overrideRightFolded(null);
+      overridePreviewDock(null);
       stopWrites();
       for (const name of MOUSE_EVENTS) window.removeEventListener(name, onMouse, true);
       window.removeEventListener("keydown", onKey, true);

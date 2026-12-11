@@ -13,7 +13,7 @@ export function PracticeInvite({ bundleId }: { bundleId: number }) {
   if (usePracticeSeen()) return null;
   const start = () => {
     markPracticeSeen();
-    navigate(getPracticeHref(bundleId));
+    navigate(getPracticeHref(bundleId), { immediate: true }); // 창에서 이미 골랐다
   };
   return (
     <Modal

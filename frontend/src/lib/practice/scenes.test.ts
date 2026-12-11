@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "../i18n-messages";
+import { PRACTICE_BUNDLE_ID } from "../practice-prefs";
 import type { Recording } from "./player";
 import recorded from "./recording.json";
 import { fillTargets, SCENES } from "./scenes";
@@ -36,6 +37,17 @@ describe("practice scenes", () => {
     for (const step of SCENES.flatMap((scene) => scene.steps)) {
       if (step.until !== "next") expect(step.focus.length + step.keys.length, step.textKey).toBeGreaterThan(0);
     }
+  });
+
+  it("starts every scene that sends by choosing the As-is paragraph, so that sending with the button is no dead end", () => {
+    // 단추로 보내면 커서가 넘어가지 않는다(글쇠는 넘어간다) - 앞 장면이 남긴 커서에 기대면 다음 쓰기가 거절된다
+    for (const scene of SCENES.filter(({ id }) => !["tour", "suggestion", "added", "result"].includes(id))) {
+      expect(scene.steps[0].focus[0], scene.id).toMatch(/assign-para-\{asis_/);
+    }
+  });
+
+  it("knows the sample bundle by its recorded id", () => {
+    expect(recording.bundleId).toBe(PRACTICE_BUNDLE_ID);
   });
 
   it("refuses a name the recording does not have", () => {

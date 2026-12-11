@@ -59,8 +59,10 @@ export const SCENES: readonly PracticeScene[] = [
     titleKey: "practice.own.title",
     start: 1,
     end: 2,
-    cursor: "asis_5_2",
+    cursor: "asis_5_1",
     steps: [
+      // Enter로 보내면 커서가 5.2로 넘어와 있지만 단추로 보내면 5.1에 남는다 - 어느 쪽으로 와도 5.2에서 시작하게
+      { textKey: "practice.own.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
       { textKey: "practice.own.pick", focus: [para("wi_2_2")], keys: [], until: "act" },
       { textKey: "practice.own.send", focus: [testId("assign-do-assign")], show: [para("wi_2_2")], keys: ["assign"], until: "write" },
     ],

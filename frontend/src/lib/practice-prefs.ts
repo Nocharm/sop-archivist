@@ -3,6 +3,8 @@
 
 import { useSyncExternalStore } from "react";
 
+/** 연습 Bundle의 id - 실제 묶음과 겹치지 않게 녹화(backend/scripts/dump_practice.py BUNDLE_ID)가 정한 값. 같은지는 practice/scenes.test.ts가 본다 */
+export const PRACTICE_BUNDLE_ID = 999_999_999;
 const SEEN_KEY = "sopa.practice.seen";
 const CHANGE_EVENT = "sopa:practice";
 let seenHere = false;

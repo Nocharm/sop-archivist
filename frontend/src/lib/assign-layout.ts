@@ -13,6 +13,7 @@ const FOLDED_KEY = "sopa.assign.rightFolded";
 const CHANGE_EVENT = "sopa:assign-layout";
 const SERVER_SNAPSHOT = ":0";
 const memory = new Map<string, string | null>();
+let foldedOverride: boolean | null = null;
 
 export interface AssignLayout {
   /** 사람이 정한 오른쪽 칸 폭(px) - 정한 적이 없으면 null(기본 비율) */
@@ -63,7 +64,8 @@ function writeValue(key: string, value: string | null): void {
 }
 
 export function readAssignLayout(): AssignLayout {
-  return parseAssignLayout(readValue(WIDTH_KEY), readValue(FOLDED_KEY));
+  const layout = parseAssignLayout(readValue(WIDTH_KEY), readValue(FOLDED_KEY));
+  return foldedOverride === null ? layout : { ...layout, rightFolded: foldedOverride };
 }
 
 /** 오른쪽 칸 폭을 남긴다 - null이면 기본 비율로 돌아간다(경계를 두 번 눌렀다) */
@@ -73,6 +75,12 @@ export function setRightWidth(px: number | null): void {
 
 export function setRightFolded(isFolded: boolean): void {
   writeValue(FOLDED_KEY, isFolded ? "1" : "0");
+}
+
+/** 저장하지 않고 잠시 덮는다(Assign 연습) - 도중에 새로 고쳐도 사람이 정한 값이 남는다. null이면 거둔다 */
+export function overrideRightFolded(isFolded: boolean | null): void {
+  foldedOverride = isFolded;
+  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 // useSyncExternalStore는 같은 값이면 같은 참조를 바란다 - 글자 한 줄로 읽고 화면에서 푼다

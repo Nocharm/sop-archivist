@@ -39,7 +39,8 @@ export function PracticeDesk({ from }: { from: string | null }) {
 function PracticeRun({ recording, exitHref }: { recording: Recording; exitHref: string }) {
   const { t } = useI18n();
   const [isAsking, setAsking] = useState(false);
-  const leave = () => navigate(exitHref);
+  // 기다림 없이 - 마침 · 그만두기를 두 번 눌러도 이동이 취소되지 않게(nav-buffer: 같은 곳을 다시 고르면 취소)
+  const leave = () => navigate(exitHref, { immediate: true });
   const { deskRef, coachRef, ...guide } = usePractice(recording, leave, () => setAsking(true));
   const { run, scene } = guide.place;
   // 다시 붙인 때의 장면만 시작 자리를 정한다 - 이어서 온 장면은 커서가 이미 거기 있다
@@ -47,7 +48,8 @@ function PracticeRun({ recording, exitHref }: { recording: Recording; exitHref: 
   if (seat.run !== run) setSeat({ run, cursor: guide.scene.cursor });
   return (
     <>
-      <div ref={deskRef} className="h-full" data-testid="practice-desk" data-scene={scene}>
+      {/* data-nav - 안쪽 링크를 NavHost가 먼저 이동으로 바꾸지 않게(창 capture에 먼저 걸려 있다). 막는 것은 usePractice다 */}
+      <div ref={deskRef} data-nav="native" className="h-full" data-testid="practice-desk" data-scene={scene}>
         <BundleIdContext.Provider value={recording.bundleId}>
           <BundleStage testId="practice" fill>
             <AssignBoard key={run} bundleId={recording.bundleId} start={{ paragraph: String(recording.targets[seat.cursor]), doc: null, tobe: null, tab: null }} />

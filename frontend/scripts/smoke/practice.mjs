@@ -18,7 +18,7 @@ const clickNext = (page) => at(page, "practice-next").click();
 const WALK = {
   tour: [clickNext, clickNext, clickNext],
   suggestion: [press("Enter")],
-  own: [clickPara("wi_2_2"), press("Enter")],
+  own: [clickPara("asis_5_2"), clickPara("wi_2_2"), press("Enter")],
   two: [clickPara("asis_5_3"), clickPara("sop_4_2"), press("Control+Enter")],
   table: [
     clickPara("asis_5_4"),
@@ -33,6 +33,27 @@ const WALK = {
   texts: [clickPara("asis_5_2"), press("i"), press("1"), press("Shift+I"), press("1")],
   added: [press("n"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), press("Enter")],
   result: [press("Space"), clickNext],
+};
+
+const clickOn = (testId) => (page) => at(page, testId).click();
+const clickPickList = (field) => (page) => page.locator(`[data-fly="${targets.card_5_2}:${field}"]`).first().click();
+
+// 같은 길을 단추로만 - 단추로 보내면 커서가 다음 줄로 넘어가지 않는다
+const CLICK_WALK = {
+  ...WALK,
+  suggestion: [clickOn("assign-do-assign")],
+  own: [clickPara("asis_5_2"), clickPara("wi_2_2"), clickOn("assign-do-assign")],
+  two: [clickPara("asis_5_3"), clickPara("sop_4_2"), clickOn("assign-do-also")],
+  table: [
+    ...WALK.table.slice(0, 3),
+    async (page) => {
+      await at(page, "assign-do-assign").click();
+      await at(page, "assign-gate-send").click({ timeout: T });
+    },
+  ],
+  deleted: [clickPara("asis_5_5"), clickOn("assign-do-deleted"), clickOn("assign-undo"), clickOn("assign-do-deleted")],
+  texts: [clickPara("asis_5_2"), clickPickList("change_summary"), clickOn("assign-fly-item-1"), clickPickList("justification"), clickOn("assign-fly-item-1")],
+  added: [clickOn("assign-tab-new"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), clickOn("assign-new-put")],
 };
 
 const waitStep = (page, scene, step) => page.locator(`[data-testid="practice-coach"][data-scene="${scene}"][data-step="${step}"]`).waitFor({ timeout: T });
@@ -74,6 +95,27 @@ await runStep("practice: invite and all nine scenes", { showPracticeInvite: true
   await at(page, "assign-help-practice").click();
   await wait(page, "practice-coach");
   check("practice: Help starts it again", (await getText(page, "practice-count")).startsWith("1 /"));
+});
+
+await runStep("practice: all nine scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
+  // 접어 둔 오른쪽 칸은 연습 동안만 펴진다 - 저장한 값은 그대로다
+  await page.addInitScript(() => localStorage.setItem("sopa.assign.rightFolded", "1"));
+  await page.goto(`${BASE}/practice?from=${koBundleId}`);
+  await wait(page, "practice-coach");
+  await wait(page, "assign-help");
+  check("practice: no Practice button inside the practice", (await page.locator('[data-testid="assign-help-practice"]').count()) === 0);
+  for (const [scene, steps] of Object.entries(CLICK_WALK)) {
+    for (const [step, act] of steps.entries()) {
+      await waitStep(page, scene, step);
+      await waitSpot(page);
+      if (scene !== "result" || step === 0) await act(page);
+      else await at(page, "practice-next").dblclick();
+    }
+  }
+  await page.waitForURL(`**/bundles/${koBundleId}/assign`, { timeout: T });
+  await wait(page, "assign-board");
+  check("practice: the folded column is kept", (await page.evaluate(() => localStorage.getItem("sopa.assign.rightFolded"))) === "1");
+  check("practice: starting it from its address counts as seen", (await page.locator('[data-testid="practice-invite"]').count()) === 0);
 });
 
 await runStep("practice: skip every scene", {}, async ({ page }) => {
