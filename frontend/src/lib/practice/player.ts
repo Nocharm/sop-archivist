@@ -33,8 +33,8 @@ export interface Player {
 
 /** 연습 중에도 서버가 답하는 읽기 - 누구인지와 상단 막대의 AI 작업 목록. 묶음 자료는 하나도 없다 */
 const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/ai/jobs/recent"]);
-/** 사람이 달리 정해도 되는 칸 - revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
-const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "origin", "name"]);
+/** 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
+const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

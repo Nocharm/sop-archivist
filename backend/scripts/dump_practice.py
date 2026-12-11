@@ -1,6 +1,6 @@
 """Write frontend/src/lib/practice/recording.json — the answers the Assign practice (`/practice`) replays instead of the server.
 
-Seeds the sample documents (scripts/practice_docs.py) into a throwaway sqlite file, makes the writes of the nine scenes one by one
+Seeds the sample documents (scripts/practice_docs.py) into a throwaway sqlite file, makes the writes of the scenes one by one
 and keeps every read the Assign screen makes after each write. Nothing on the practice screen is computed in the browser: it shows
 these recorded backend answers. `tests/test_practice_recording.py` fails when the file is stale — regenerate it, then walk through
 `/practice` (or run the `practice:` smoke) to see that the scenes still make sense.
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.practice_docs import PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO
+from scripts.practice_docs import BURIED_TITLE, MISCUT_LINE, PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "practice" / "recording.json"
 # Far above any real bundle id — the screen caches bundles by id, so the sample must never share one with a real bundle
@@ -37,13 +37,14 @@ FIXED_MINUTE = "2026-01-01 09:00"
 _FILE_STAMP_RE = re.compile(r"_\d{8}-\d{4}\.xlsx$")  # the Excel file name carries the minute it was asked for
 FIXED_FILE_STAMP = "_20260101-0900.xlsx"
 
-# As-is paragraphs already sent before the practice starts — the New tab (scene 8) opens only when every As-is paragraph is decided
+# As-is paragraphs already sent before the practice starts — the New tab (scene 11) opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
     ("1", TOBE_SOP_DOC_NO, "1"), ("2", TOBE_SOP_DOC_NO, "2"), ("3", TOBE_SOP_DOC_NO, "3"),
     ("4", TOBE_WI_DOC_NO, "Chapter 1"), ("5", TOBE_WI_DOC_NO, "Chapter 2"),
     ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"),
+    ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
 )
-# To-be paragraphs that only point to the other document — left out beforehand, so that scene 8 starts with a short list
+# To-be paragraphs that only point to the other document — left out beforehand, so that scene 11 starts with a short list
 LEFT_OUT: tuple[tuple[str, str], ...] = ((TOBE_SOP_DOC_NO, "4"),)
 # To-be paragraphs with a clause or chapter label stay; the cover, flow chart, appendix and relationship tables are hidden beforehand
 KEPT_LABEL_RE = re.compile(r"^(Chapter \d+|\d+(\.\d+)*)$")
@@ -132,16 +133,21 @@ class Recorder:
         self.reads[-1][f"POST {full}"] = self.seat(answer)
         return answer
 
-    def write(self, path: str, body: dict[str, Any]) -> Any:
+    def write(self, path: str, body: dict[str, Any], *, revision_key: str = "revision") -> Any:
         """One write of the practice: the next state. `body` (without the revision) is what the screen must send to move on."""
         full = f"/bundles/{self.bundle_id}{path}"
-        answer = self.call("POST", full, {**body, "revision": self.get("/mappings")["revision"]})
+        answer = self.call("POST", full, {**body, revision_key: self.get("/mappings")["revision"]})
         self.writes.append({"path": full, "body": body, "response": self.seat(answer)})
         self.read_state()
         return answer
 
     def save(self, *ops: dict[str, Any]) -> Any:
         return self.write("/mappings/save", {"ops": list(ops)})
+
+    def edit(self, op: str, line: dict[str, Any]) -> Any:
+        """One paragraph edit that starts at this As-is line (the ⋯ menu of the line or of the paragraph it opens)."""
+        (document,) = self.get("/paragraphs?side=asis")["documents"]
+        return self.write("/paragraph-edits", {"op": op, "document_id": document["id"], "line_ids": [line["id"]]}, revision_key="base_revision")
 
 
 def _paragraph(paragraph_id: int) -> dict[str, Any]:
@@ -204,16 +210,18 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5")} | {
+    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5", "6.1", "6.2", "6.3")} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
+        "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")],
     }
     ops = [
         {"op": "set", "sources": [_paragraph(asis[label])], "targets": [_paragraph(tobe[(doc_no, target)])]}
         for label, doc_no, target in PRE_SENT
     ]
     save = f"/bundles/{rec.bundle_id}/mappings/save"
-    rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": ops})
+    for op in ops:  # one save each: a save takes at most ten ops
+        rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [op]})
     marks = {"op": "mark", "mark": "no_row", "paragraph_ids": [tobe[key] for key in LEFT_OUT]}
     rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [marks]})
 
@@ -251,6 +259,51 @@ def _record_table(rec: Recorder) -> None:
     rec.targets["asis_table"] = sent["objects"][0]["paragraph_id"]
 
 
+def _find_asis_line(rec: Recorder, text: str) -> dict[str, Any]:
+    """The one visible As-is line with this text, anywhere in the document."""
+    (line,) = [
+        line for document in rec.get("/paragraphs?side=asis")["documents"] for line in document["lines"]
+        if not line["hidden"] and line["text"] == text
+    ]
+    return line
+
+
+def _record_figure(rec: Recorder) -> None:
+    """The figure in a cell of the step table leaves with the caption of its cell and goes to SOP 4.3."""
+    (figure,) = [
+        line for document in rec.get("/paragraphs?side=asis")["documents"] for line in document["lines"]
+        if line["paragraph_id"] == rec.targets["asis_6_1"] and line["kind"] == "figure"
+    ]
+    rec.targets["figure_line"] = figure["id"]
+    gate = rec.ask("/object-gate", {"asis_line_ids": [figure["id"]], "tobe_line_ids": []})["asis"]
+    if gate is None or gate["state"] != "object" or gate["n_captions"] != 1:
+        raise RuntimeError(f"the practice figure is not an object with its caption: {gate}")
+    rec.write("/object-sends", {
+        "objects": [{"side": "asis", "line_ids": [figure["id"]], "name": gate["name"]}],
+        "ops": [{"op": "set", "sources": [{"kind": "line", "id": figure["id"]}], "targets": [_paragraph(rec.targets["sop_4_3"])]}],
+    })
+
+
+def _record_attach(rec: Recorder) -> None:
+    """A sentence broken over two lines: its second half starts with a number and was read as a paragraph of its own."""
+    line = _find_asis_line(rec, MISCUT_LINE)
+    if line["paragraph_id"] == rec.targets["asis_6_2"]:
+        raise RuntimeError(f"{MISCUT_LINE!r} no longer opens a paragraph — scene 8 needs a line that is cut wrongly")
+    rec.targets["asis_miscut"] = line["paragraph_id"]
+    rec.edit("attach_up", line)
+
+
+def _record_new_paragraph(rec: Recorder) -> None:
+    """A title without a number sits inside the paragraph before it: start a new paragraph there, then send it."""
+    line = _find_asis_line(rec, BURIED_TITLE)
+    if line["paragraph_id"] != rec.targets["asis_6_3"]:
+        raise RuntimeError(f"{BURIED_TITLE!r} is not inside 6.3 — scene 9 needs a title that was swallowed")
+    rec.targets["buried_line"] = line["id"]
+    rec.edit("new_paragraph", line)
+    rec.targets["asis_buried"] = _find_asis_line(rec, BURIED_TITLE)["paragraph_id"]
+    rec.save({"op": "set", "sources": [_paragraph(rec.targets["asis_buried"])], "targets": [_paragraph(rec.targets["wi_3_3"])]})
+
+
 def _record_deleted_and_undo(rec: Recorder) -> None:
     deleted = {"op": "set", "sources": [_paragraph(rec.targets["asis_5_5"])], "targets": [{"kind": "deleted"}]}
     rec.save(deleted)
@@ -271,7 +324,8 @@ def _record_new_content(rec: Recorder) -> None:
 
 
 SCENES = (
-    _record_suggestion, _record_own_choice, _record_two_places, _record_table, _record_deleted_and_undo, _record_two_texts, _record_new_content,
+    _record_suggestion, _record_own_choice, _record_two_places, _record_table, _record_figure, _record_deleted_and_undo, _record_attach,
+    _record_new_paragraph, _record_two_texts, _record_new_content,
 )
 
 

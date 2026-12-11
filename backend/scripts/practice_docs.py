@@ -4,12 +4,19 @@
 녹화하고 장면이 아직 맞는지 본다(3번 장면의 고를 문단은 1번 추천이 아니어야 한다 — 시험이 본다).
 
 - 5.1 → WI 1.1: 글이 거의 같아 1번 추천이 맞다(장면 2)
-- 5.2 → WI 2.2: 종이 기록이 시스템 입력으로 바뀌어 추천의 첫째가 아니다(장면 3 · 7)
+- 5.2 → WI 2.2: 종이 기록이 시스템 입력으로 바뀌어 추천의 첫째가 아니다(장면 3 · 10)
 - 5.3 → WI 2.3 + SOP 4.2: 할 일과 보고가 두 문서로 갈라졌다(장면 4)
 - 5.4의 표 → WI 2.1: 표 하나만 따로 보낸다(장면 5)
-- 5.5: 새 문서에 없다(장면 6)
-- WI 2.4: 옛 문서에 없던 내용(장면 8)
+- 6.1의 그림 → SOP 4.3: 단계를 행으로 쓴 표의 칸 안에 있는 그림만 따로 보낸다(장면 6)
+- 5.5: 새 문서에 없다(장면 7)
+- 6.2 · "2.5 mL …": 줄이 바뀐 문장의 뒷부분이 숫자로 시작해 문단으로 잘못 열렸다 — 위 문단에 붙인다(장면 8)
+- 6.3 · "시료 버리기": 번호 없는 제목이라 앞 문단에 묻혔다 — 새 문단으로 나눠 WI 3.3에 보낸다(장면 9, 나눈 문단의 1번 추천이 WI 3.3이어야 한다)
+- WI 2.4: 옛 문서에 없던 내용(장면 11)
 """
+
+from io import BytesIO
+
+from docx.shared import Cm
 
 from scripts import synthetic_docx
 from scripts.demo_docs import DemoDocument
@@ -19,6 +26,8 @@ ASIS_FILE = "SYNTHETIC_SOP-QC-1001 시료 보관 v3.0.docx"
 TOBE_WI_DOC_NO = "WI-QC-2001"
 TOBE_SOP_DOC_NO = "SOP-QC-2001"
 TABLE_CAPTION = "표 1. 냉장고별 온도 기준"
+MISCUT_LINE = "2.5 mL 보다 적게 남은 시료를 고른다."
+BURIED_TITLE = "시료 버리기"
 
 
 def build_practice_asis() -> bytes:
@@ -49,6 +58,24 @@ def build_practice_asis() -> bytes:
     synthetic_docx.add_table(document, [["시료", "온도"], ["냉장 시료", "영상 2 ~ 8 °C"], ["냉동 시료", "영하 20 °C 이하"]])
     synthetic_docx.add_paragraphs(
         document, "5.5 종이 기록지 보관", "다 쓴 종이 기록지는 철해서 문서함에 3년 동안 둔다.",
+        "6. 라벨과 폐기",
+        "라벨을 붙이고, 다 쓴 시료를 버린다.",
+    )
+    steps = document.add_table(rows=2, cols=2)
+    steps.cell(0, 0).text, steps.cell(0, 1).text = "할 일", "방법"
+    steps.cell(1, 0).text = "6.1 라벨 붙이기"
+    steps.cell(1, 1).text = "라벨은 용기 옆면에 붙인다."
+    steps.cell(1, 1).add_paragraph("그림. 라벨을 붙이는 자리")
+    steps.cell(1, 1).add_paragraph().add_run().add_picture(BytesIO(synthetic_docx.draw_figure()), width=Cm(5), height=Cm(3))
+    synthetic_docx.add_paragraphs(
+        document,
+        "6.2 버릴 시료 고르기",
+        "보관 기간이 지났거나",
+        MISCUT_LINE,
+        "6.3 실험대 닦기",
+        "실험대를 소독제로 닦는다.",
+        BURIED_TITLE,
+        "고른 시료는 폐액 용기에 버린다.",
     )
     return synthetic_docx.save_docx(document)
 
@@ -65,6 +92,7 @@ PRACTICE_WI = WiSpec(
                     "시료 접수", "Receive",
                     "시료를 받으면 라벨의 시료 번호를 확인한다.", "Check the sample number on the label.",
                 ),
+                WiStep("라벨 붙이기", "Label the container", "라벨은 용기 옆면에 붙인다.", "Put the label on the side of the container."),
             ),
         ),
         WiChapter(
@@ -89,6 +117,15 @@ PRACTICE_WI = WiSpec(
                 ),
             ),
         ),
+        WiChapter(
+            number=3, title_ko="폐기하기", title_en="Discard the sample",
+            key_point_ko="다 쓴 시료를 버린다.", key_point_en="Discard used samples.",
+            steps=(
+                WiStep("버릴 시료 고르기", "Choose", "보관 기간이 지났거나 남은 양이 적은 시료를 고른다.", "Choose expired or nearly empty samples."),
+                WiStep("실험대 닦기", "Clean the bench", "실험대를 소독제로 닦는다.", "Wipe the bench with disinfectant."),
+                WiStep("시료 버리기", "Discard", "고른 시료는 폐액 용기에 버리고 시스템에 기록한다.", "Discard the samples in the waste container and record it."),
+            ),
+        ),
     ),
 )
 
@@ -101,6 +138,7 @@ PRACTICE_SOP = SopSpec(
         SopSection(1, "Procedures", "절차", ("The detailed steps are in the work instruction.",), ("자세한 단계는 작업 지침서를 따른다.",)),
         SopSection(2, "Storage criteria", "보관 기준", ("Store each sample at the temperature for its type.",), ("시료는 종류에 맞는 온도에서 보관한다.",)),
         SopSection(2, "Deviation report", "이상 보고", ("Report to the supervisor and open a deviation.",), ("온도가 벗어나면 관리자에게 알리고 일탈을 등록한다.",)),
+        SopSection(2, "Label criteria", "라벨 기준", ("The label must be readable from the front.",), ("라벨은 앞에서 글자가 보여야 한다.",)),
     ),
 )
 

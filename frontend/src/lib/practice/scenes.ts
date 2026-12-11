@@ -1,7 +1,9 @@
-// 연습의 장면 아홉 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 연습의 장면 열둘 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
 // 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
-// 표 · 그림 처리가 바뀌면 "table" 장면과 scripts/dump_practice.py의 _record_table, practice.table.* 문구 셋만 고친다(설계 2026-12-11 P-table).
+// 표 · 그림 처리가 바뀌면 "table" · "figure" 장면과 scripts/dump_practice.py의 _record_table · _record_figure, practice.table.* · figure.* 문구만 고친다(설계 2026-12-11 P-table).
+// 문단 손질("cut" · "merged")은 줄 · 문단 끝의 ⋯ 메뉴로 한다 - 나머지 경우의 표는 설명서 {#misread}에 있고 "merged"의 끝 스텝이 그리로 잇는다.
 import type { AssignKeyId } from "../assign-keys";
+import { MANUAL_PATH } from "../manual";
 
 /** 넘어가는 때 - next: 안내의 다음 단추, act: 밝힌 자리를 누르거나 들을 글쇠를 눌렀다, write: 그 쓰기가 저장됐다 */
 export type PracticeUntil = "next" | "act" | "write";
@@ -15,6 +17,8 @@ export interface PracticeStep {
   /** 화면으로 보낼 글쇠 - 나머지 배정 글쇠는 막는다 */
   keys: readonly AssignKeyId[];
   until: PracticeUntil;
+  /** 새 탭으로 여는 설명서 자리 - 연습에 다 담지 못한 경우 */
+  link?: { href: string; textKey: string };
 }
 
 export interface PracticeScene {
@@ -31,6 +35,8 @@ export interface PracticeScene {
 }
 
 const para = (name: string) => `[data-testid="assign-para-{${name}}"]`;
+const ASIS_LINE_MENU = "assign-menu-line-{buried_line}";
+const ASIS_PARAGRAPH_MENU = "assign-menu-paragraph-{asis_miscut}";
 const testId = (id: string) => `[data-testid="${id}"]`;
 
 export const SCENES: readonly PracticeScene[] = [
@@ -93,10 +99,25 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
+    id: "figure",
+    titleKey: "practice.figure.title",
+    start: 4,
+    end: 5,
+    cursor: "asis_6_1",
+    steps: [
+      { textKey: "practice.figure.asis", focus: [para("asis_6_1")], keys: [], until: "act" },
+      // 줄은 두 번 눌러 고른다 - 첫 누르기는 겨누기만 한다
+      { textKey: "practice.figure.aim", focus: [testId("assign-line-{figure_line}")], keys: [], until: "act" },
+      { textKey: "practice.figure.pick", focus: [testId("assign-line-{figure_line}")], keys: [], until: "act" },
+      { textKey: "practice.figure.tobe", focus: [para("sop_4_3")], keys: [], until: "act" },
+      { textKey: "practice.figure.send", focus: [testId("assign-do-assign")], show: [testId("assign-gate")], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
     id: "deleted",
     titleKey: "practice.deleted.title",
-    start: 4,
-    end: 7,
+    start: 5,
+    end: 8,
     cursor: "asis_5_5",
     steps: [
       { textKey: "practice.deleted.asis", focus: [para("asis_5_5")], keys: [], until: "act" },
@@ -106,10 +127,37 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
+    id: "cut",
+    titleKey: "practice.cut.title",
+    start: 8,
+    end: 9,
+    cursor: "asis_6_2",
+    steps: [
+      { textKey: "practice.cut.asis", focus: [para("asis_miscut")], show: [para("asis_6_2")], keys: [], until: "act" },
+      { textKey: "practice.cut.menu", focus: [testId("assign-para-{asis_miscut}-menu")], show: [para("asis_miscut")], keys: [], until: "act" },
+      { textKey: "practice.cut.attach", focus: [testId(`${ASIS_PARAGRAPH_MENU}-para-attach_up`)], keys: [], until: "write" },
+    ],
+  },
+  {
+    id: "merged",
+    titleKey: "practice.merged.title",
+    start: 9,
+    end: 11,
+    cursor: "asis_6_3",
+    steps: [
+      { textKey: "practice.merged.asis", focus: [para("asis_6_3")], keys: [], until: "act" },
+      { textKey: "practice.merged.menu", focus: [testId("assign-line-{buried_line}-menu")], show: [testId("assign-line-{buried_line}")], keys: [], until: "act" },
+      { textKey: "practice.merged.split", focus: [testId(`${ASIS_LINE_MENU}-para-new_paragraph`)], keys: [], until: "write" },
+      { textKey: "practice.merged.pick", focus: [para("asis_buried")], keys: [], until: "act" },
+      { textKey: "practice.merged.send", focus: [testId("assign-do-assign")], show: [testId("assign-recommend-1")], keys: ["assign"], until: "write" },
+      { textKey: "practice.merged.more", focus: [], show: [para("asis_buried")], keys: [], until: "next", link: { href: `${MANUAL_PATH}#misread`, textKey: "practice.merged.manual" } },
+    ],
+  },
+  {
     id: "texts",
     titleKey: "practice.texts.title",
-    start: 7,
-    end: 9,
+    start: 11,
+    end: 13,
     cursor: "asis_5_1",
     steps: [
       { textKey: "practice.texts.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
@@ -122,8 +170,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "added",
     titleKey: "practice.added.title",
-    start: 9,
-    end: 10,
+    start: 13,
+    end: 14,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
@@ -134,8 +182,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "result",
     titleKey: "practice.result.title",
-    start: 10,
-    end: 10,
+    start: 14,
+    end: 14,
     cursor: "asis_5_2",
     isFresh: true,
     steps: [

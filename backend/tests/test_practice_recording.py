@@ -17,8 +17,8 @@ def _read(recording: dict[str, Any], state: int, key: str) -> Any:
     return recording["bodies"][recording["reads"][state][key.replace("{b}", f"/bundles/{recording['bundleId']}")]]
 
 
-def _suggestions(recording: dict[str, Any], paragraph: str) -> list[int]:
-    items = _read(recording, 0, "POST {b}/recommendations")["items"]
+def _suggestions(recording: dict[str, Any], paragraph: str, state: int = 0) -> list[int]:
+    items = _read(recording, state, "POST {b}/recommendations")["items"]
     item = next(item for item in items if item["paragraph_id"] == recording["targets"][paragraph])
     return [candidate["paragraph_id"] for candidate in item["candidates"]]
 
@@ -48,7 +48,14 @@ def test_scene_three_target_is_not_suggested() -> None:
     )
 
 
-def test_new_tab_opens_before_scene_eight() -> None:
+def test_split_paragraph_gets_its_place_as_the_first_suggestion() -> None:
+    # Scene 9 sends the paragraph it has just made with Enter — the first suggestion must be WI 3.3
+    recording = _load()
+    made = next(at for at, write in enumerate(recording["writes"]) if write["body"].get("op") == "new_paragraph") + 1
+    assert _suggestions(recording, "asis_buried", made)[0] == recording["targets"]["wi_3_3"]
+
+
+def test_new_tab_opens_before_scene_eleven() -> None:
     recording = _load()
     to_be_only = _read(recording, len(recording["reads"]) - 2, "GET {b}/to-be-only")
     assert to_be_only["undecided_asis"] == 0

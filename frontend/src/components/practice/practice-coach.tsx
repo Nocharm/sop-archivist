@@ -2,7 +2,7 @@
 // 상자에 aria-modal을 달지 않는다 - 배정 화면의 글쇠는 창이 떠 있으면 쉰다.
 "use client";
 
-import { ArrowRight, Check, LogOut, SkipForward } from "lucide-react";
+import { ArrowRight, BookOpen, Check, LogOut, SkipForward } from "lucide-react";
 import type { RefObject } from "react";
 
 import { formatAssignKey } from "@/lib/assign-keys";
@@ -30,7 +30,7 @@ export function PracticeCoach({ guide, coachRef, onQuit }: PracticeCoachProps) {
   const isLast = place.scene === SCENES.length - 1 && place.step === scene.steps.length - 1;
   return (
     <>
-      <svg className="prac-veil" aria-hidden>
+      <svg className="prac-veil" data-over-menu={spots?.isOverMenu ? "" : undefined} aria-hidden>
         <defs>
           <mask id="prac-holes">
             <rect width="100%" height="100%" fill="white" />
@@ -70,6 +70,12 @@ export function PracticeCoach({ guide, coachRef, onQuit }: PracticeCoachProps) {
             <BoldText text={t(step.textKey)} />
           </p>
         </div>
+        {step.link !== undefined && (
+          <a className="prac-link" href={step.link.href} target="_blank" rel="noreferrer" data-testid="practice-manual">
+            <BookOpen size={14} strokeWidth={1.5} aria-hidden />
+            {t(step.link.textKey)}
+          </a>
+        )}
         {step.keys.length > 0 && step.until !== "next" && (
           <p className="prac-keys">
             {step.keys.map((id) => (

@@ -1,4 +1,4 @@
-/** The nine scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
+/** The twelve scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
 
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ const recording: Recording = recorded;
 
 describe("practice scenes", () => {
   it("run from the first recorded state to the last without a gap", () => {
-    expect(SCENES).toHaveLength(9);
+    expect(SCENES).toHaveLength(12);
     expect(SCENES[0].start).toBe(0);
     for (const [at, scene] of SCENES.entries()) expect(scene.start).toBe(at === 0 ? 0 : SCENES[at - 1].end);
     expect(SCENES[SCENES.length - 1].end).toBe(recording.reads.length - 1);
