@@ -71,10 +71,9 @@ export async function run() {
       // Export 남은 일의 Unnamed icons → Go → 아이콘 판
       await page.locator('[data-testid="stage-nav-export"]').click();
       await wait(page, "export-board");
-      await page.locator('[data-testid="export-remaining-toggle"]').click(); // 남은 일 목록은 접혀 있다(Q7)
-      const item = page.locator('[data-testid="export-unresolved-unnamedIcons"]');
+      const item = page.locator('[data-testid="export-remaining-kind-unnamedIcons"]'); // 종류마다 카드 - 카드가 가는 곳(사용자 요청 2026-12-11)
       check("Export lists the unnamed icons with the same count", Number(await item.getAttribute("data-count")) === board.unnamed, await item.getAttribute("data-count"));
-      await page.locator('[data-testid="export-unresolved-unnamedIcons-go"]').click();
+      await item.click();
       await page.waitForURL((url) => url.pathname === `/bundles/${bundleId}/icons`, { timeout: T });
       await wait(page, `icons-kind-${kind.md5}`);
       check("the board shows where the kind first appears", (await page.locator(`[data-testid="icons-kind-${kind.md5}-places"]`).innerText()).includes(place));

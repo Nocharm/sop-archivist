@@ -325,7 +325,7 @@ As-is Tree 머리에는 진행 수(배정한 문단 / 문단, 예 `4 / 23`, 앞�
 1cm보다 작은 그림(두 변 모두)은 아이콘입니다. 아이콘은 줄이 아니라 그 줄 글 속 자리에 작은 칩으로 보입니다 — 그림과 이름, 이름이 없으면 점선 테두리와 `?`. 그림만 든 문단의 아이콘은 뒤 글 줄 앞에(뒤에 글 줄이 없으면 앞 글 줄 끝에) 붙습니다. 제목 줄 · 번호를 여는 줄에는 붙지 않습니다(To-be에서는 그 줄이 문단 제목이라 — 두 쪽의 자리가 같아야 같은 글로 봅니다).
 
 - 이름은 Bundle 출력 언어입니다. 아이콘 사전에 있는 종류는 저절로 이름이 붙습니다.
-- 처음 보는 종류가 있으면 단계 띠 **Export** 옆 배지의 수에 듭니다(Plant 없는 As-is 문서 수와 함께) — 올리면 "n unnamed icons"가 뜹니다. Export 남은 일의 **Unnamed icons** **Go** 가 아이콘 판(`/bundles/<번호>/icons`)을 엽니다.
+- 처음 보는 종류가 있으면 단계 띠 **Export** 옆 배지의 수에 듭니다(Plant 없는 As-is 문서 수와 함께) — 올리면 "n unnamed icons"가 뜹니다. Export 남은 일의 **Unnamed icons** 카드(**Name icons →**)가 아이콘 판(`/bundles/<번호>/icons`)을 엽니다.
 - 판에는 이름 없는 종류가 나온 수가 많은 차례로, 그림 · 나온 수 · 처음 나온 자리 둘과 함께 보입니다. 이름 칸은 평소 글만 보이고(빈 칸은 흐린 **Name this icon**), 마우스를 올리면 테두리와 연필 · 글자 커서가 나타납니다. 누르거나 Tab으로 들어가 이름을 적고 Enter(또는 칸을 떠나기)를 누르면 **그 Bundle의 같은 그림이 모두 그 이름이 됩니다** — 종류마다 한 번이면 됩니다. Enter는 저장하고 다음 이름 칸으로 가고, Esc는 고친 글을 되돌립니다. 다른 언어 이름은 접힌 칸에 적을 수 있습니다.
 - 다른 Bundle에서 붙인 이름이 있으면 "다른 묶음에서 '…'(으)로 불렀습니다"와 **Use** 가 보입니다. 제안일 뿐이라 누르기 전에는 칩이 `?`이고 Excel에도 나가지 않습니다.
 - 이름 있는 종류는 아래 접힌 목록에서 고칩니다. 사전 이름을 고치면 이 Bundle의 이름이 되고(사전보다 먼저), 이름 칸을 비우고 Enter를 누르면 이 Bundle의 이름을 지워 사전 이름으로 돌아갑니다.
@@ -467,15 +467,15 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ## 3단계 Export {#export}
 
-남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 맨 위 한 줄에 남은 수("n left before the file is complete"), 종류별 수 칩(**Unassigned** · **No plant** · **No change summary** … — 올리면 긴 이름), **Show the list** 와 **Download Excel** 이 있습니다. 남은 일 목록은 접혀 있어 **Show the list** 로 펴고 **Hide the list** 로 접습니다. 그 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 범례(흐린 칸 = 윗행과 같은 값), 미리보기가 있습니다.
+남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 맨 위 한 줄에 남은 수("n left before the file is complete"), **Show the list** 와 **Download Excel** 이 있고, 그 아래에 남은 일이 종류마다 카드 하나로 가로로 놓입니다 — 카드는 큰 수, 짧은 이름(**Unassigned** · **No plant** · **No change summary** … — 올리면 긴 이름), 가는 곳(**Assign →** · **Write the texts →** · **Choose plants →** · **Name icons →** · **Open Documents →** · **Open New →**)이고, 카드를 누르면 그 자리로 갑니다. 문단마다의 목록은 접혀 있어 **Show the list** 로 펴고 **Hide the list** 로 접습니다. 그 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 범례(흐린 칸 = 윗행과 같은 값), 미리보기가 있습니다.
 
 ![Export 화면 — 남은 일 카드와 Restructuring 시트 미리보기](img/export.png)
 
 ### 남은 일 {#export-remaining}
 
 - 문단에 걸린 일(미배정 · 일부만 배정 · 번호 튐 · Change summary 없음 · 사유 없음)은 Assign의 As-is Tree와 같은 줄로 **문단마다 한 줄**입니다 — 왼쪽에 번호와 첫 줄 글, 오른쪽에 칩(**Partial** · **No change summary** · **No justification**, 미배정은 칩이 없습니다)과 **Assign →**(그 문단을 고른 채 Assign 열기). 글(`Change summary` · 사유)만 비었으면 **Write the texts →** 입니다. 줄은 Excel 차례로 두 칸에 나뉘어 앞 칸부터 읽습니다. 한 항목에 문단이 200개를 넘으면 앞 200개만 보이고 나머지는 Assign에서 봅니다. 목록 아래의 **Go to Assign →** 는 첫 줄의 문단으로 갑니다.
-- 문서 · 아이콘 같은 나머지 항목은 수와 **Go** 한 줄입니다. **Go** 는 그 자리로 갑니다 — 문서 항목은 Documents를 엽니다. 다 본 뒤 단계 띠의 **Export** 로 돌아옵니다.
-- 지금 항목: 미배정 문단, 일부만 배정한 문단, 아직 정하지 않은 To-be에만 있는 내용(**Go** 는 Assign의 **New** 탭), As-is 문단의 번호 튐(⚠), 거절되거나 실패한 문서, Plant를 정하지 않은 As-is 문서, 바뀐 행인데 `Change summary`가 없는 행, 바뀐 행인데 사유가 없는 행(**Go** 는 문단이나 줄에 보낸 첫 그런 행의 문단 — 문서째 보낸 행은 수에만 듭니다. To-be에만 있어 실은 행도 함께 세고, 그런 행만 남으면 **Go** 는 **New** 탭), 옛 꼴인데 To-be로 둔 문서(Template 점수 50 미만), 이름 없는 아이콘 종류(**Go** 는 아이콘 판). 0인 항목은 한 줄에 ✓로 접히고, 변경 추적을 수락한 문서는 ⓘ 알림으로만 보입니다.
+- 문서 · 아이콘 같은 나머지 항목은 카드만 있습니다. 카드는 그 자리로 갑니다 — 문서 항목은 Documents를 엽니다. 다 본 뒤 단계 띠의 **Export** 로 돌아옵니다.
+- 지금 항목: 미배정 문단, 일부만 배정한 문단, 아직 정하지 않은 To-be에만 있는 내용(카드는 Assign의 **New** 탭), As-is 문단의 번호 튐(⚠), 거절되거나 실패한 문서, Plant를 정하지 않은 As-is 문서, 바뀐 행인데 `Change summary`가 없는 행, 바뀐 행인데 사유가 없는 행(카드는 문단이나 줄에 보낸 첫 그런 행의 문단 — 문서째 보낸 행은 수에만 듭니다. To-be에만 있어 실은 행도 함께 세고, 그런 행만 남으면 카드는 **New** 탭), 옛 꼴인데 To-be로 둔 문서(Template 점수 50 미만), 이름 없는 아이콘 종류(카드는 아이콘 판). 0인 항목은 한 줄에 ✓로 접히고, 변경 추적을 수락한 문서는 ⓘ 알림으로만 보입니다.
 - **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 맨 위 줄에 그 수가 보일 뿐 **Download Excel** 은 언제든 받을 수 있습니다. 남은 일이 없으면 맨 위 줄은 "Nothing left to check."입니다.
 
 ### 결과 Excel {#export-sheets}
