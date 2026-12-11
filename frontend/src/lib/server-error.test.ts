@@ -12,6 +12,8 @@ describe("shouldReportServerError", () => {
     expect(shouldReportServerError(500, "/ai/jobs/recent")).toBe(false);
     expect(shouldReportServerError(500, "/ai/jobs/recent?limit=5")).toBe(false);
     expect(shouldReportServerError(409, "/bundles/1/mappings/save")).toBe(false);
+    // 503은 서버가 "꺼져 있음 · 설정 안 됨"을 알리는 답(AI · HR · 임베딩) - 화면이 이미 설명한다
+    expect(shouldReportServerError(503, "/admin/ai/ping")).toBe(false);
   });
 });
 

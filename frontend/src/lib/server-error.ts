@@ -14,8 +14,11 @@ export function setFeedbackUrl(url: string): void {
   feedbackUrl = url;
 }
 
+// 서버가 기능이 꺼졌거나 설정되지 않았음을 알리는 답(backend의 503은 모두 이 뜻 - AI · HR 동기화 · 임베딩) - 오류가 아니다
+const OFF_STATUS = 503;
+
 export function shouldReportServerError(status: number, path: string): boolean {
-  if (status < 500) return false;
+  if (status < 500 || status === OFF_STATUS) return false;
   const bare = path.split("?")[0];
   return !QUIET_ERROR_PATHS.includes(bare);
 }
