@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BundleLoadError } from "@/components/bundle-load-error";
+import { IconNamesHost } from "@/components/icons/icon-names-modal";
 import { useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { useRouteBundleId } from "@/lib/use-route-bundle-id";
@@ -37,6 +38,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
     <div className={`dense bg-surface ${fill ? "stage-fill" : "min-h-full"}`} data-testid={testId}>
       <h1 className="sr-only">{bundle.title}</h1>
       {children}
+      <IconNamesHost bundleId={bundleId} canWrite={bundle.my_role != null} />
     </div>
   );
 }

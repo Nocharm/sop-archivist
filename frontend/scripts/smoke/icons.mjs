@@ -1,5 +1,5 @@
-// Smoke steps for icons (N06): the unnamed-icons notice on Assign opens the icon board, naming a kind once names every same picture
-// (the notice count drops and the line chip shows the name), the /bundles/[id]/icons page, and the admin Icons tab with the template seeds.
+// Smoke steps for icons (N06): the Export step's badge menu opens the icon name window, Save names a kind once for every same picture
+// (the badge count drops and the line chip shows the name in place), the Export Icon names button, and the admin Icons tab with the template seeds.
 // Run through ../pw-smoke-sop.mjs (ONLY="icons:"). Naming bumps the bundle revision, so the naming step makes its own Korean bundle from the
 // seed's synthetic As-is (backend scripts/synthetic_asis.py - two Safety icons, one in the Korean line) and deletes it. The first admin step only
 // reads; the restore step dismisses one template seed and restores it (and restores it through the API in any case, so the seed stays as it was).
@@ -45,7 +45,7 @@ async function withIconBundle(page, run) {
 }
 
 export async function run() {
-  await runStep("icons: Export badge, Export Go to the board, name once, line chip", {}, async ({ page, takeShot }) => {
+  await runStep("icons: Export badge, the step menu opens the name window, Save once, line chip", {}, async ({ page, takeShot }) => {
     await withIconBundle(page, async (bundleId) => {
       const board = await json(await callApi(page, "GET", `/bundles/${bundleId}/icons`));
       const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=asis`))).documents;
@@ -68,34 +68,47 @@ export async function run() {
       await chip.waitFor({ timeout: T });
       check("an unnamed chip is dashed with a question mark", (await chip.getAttribute("data-unnamed")) === "" && (await chip.innerText()).trim() === "?");
 
-      // Export 남은 일의 Unnamed icons → Go → 아이콘 판
+      // 단계 띠 Export를 누르면 메뉴(사용자 요청 2026-12-11) - 아이콘 이름 창은 페이지가 아니라 창이고 Save가 저장하고 닫는다
       await page.locator('[data-testid="stage-nav-export"]').click();
-      await wait(page, "export-board");
-      const item = page.locator('[data-testid="export-remaining-kind-unnamedIcons"]'); // 종류마다 카드 - 카드가 가는 곳(사용자 요청 2026-12-11)
-      check("Export lists the unnamed icons with the same count", Number(await item.getAttribute("data-count")) === board.unnamed, await item.getAttribute("data-count"));
-      await item.click();
-      await page.waitForURL((url) => url.pathname === `/bundles/${bundleId}/icons`, { timeout: T });
+      const menuIcons = page.locator('[data-testid="stage-nav-export-menu-icons"]');
+      await menuIcons.waitFor({ timeout: T });
+      check("the Export step's menu offers Name icons with the unnamed count", Number(await menuIcons.getAttribute("data-count")) === board.unnamed, await menuIcons.getAttribute("data-count"));
+      check("the menu offers Choose plants only when plants are undecided", (await page.locator('[data-testid="stage-nav-export-menu-plants"]').count()) === (axisUndecided > 0 ? 1 : 0));
+      await menuIcons.click();
       await wait(page, `icons-kind-${kind.md5}`);
       check("the board shows where the kind first appears", (await page.locator(`[data-testid="icons-kind-${kind.md5}-places"]`).innerText()).includes(place));
       await takeShot("icons-board.png");
-      // 이름 칸은 편집 칸(D26) - 적고 Enter가 저장(전에는 Save 단추)
       await page.locator(`[data-testid="icons-kind-${kind.md5}-name"]`).fill(SMOKE_NAME);
-      await page.locator(`[data-testid="icons-kind-${kind.md5}-name"]`).press("Enter");
-      await page.locator(`[data-testid="icons-board"][data-unnamed="${board.unnamed - 1}"]`).waitFor({ timeout: T });
-      check("saving the name drops the unnamed count on the board", true);
-      await page.locator('[data-testid="icons-named-toggle"]').click();
-      check("the icons page lists the named kind under the folded list", (await page.locator(`[data-testid="icons-named"] [data-testid="icons-kind-${kind.md5}-name"]`).inputValue()) === SMOKE_NAME);
+      await page.locator(`[data-testid="icons-kind-${kind.md5}-name"]`).press("Enter"); // Enter는 다음 칸으로 - 저장하지 않는다
+      check("typing a name does not save until Save", (await json(await callApi(page, "GET", `/bundles/${bundleId}/icons`))).unnamed === board.unnamed);
+      await page.locator('[data-testid="icons-save"]').click();
+      await page.locator('[data-testid="icons-modal"]').waitFor({ state: "detached", timeout: T });
+      check("Save closes the window", true);
+      check("saving the name drops the unnamed count", (await json(await callApi(page, "GET", `/bundles/${bundleId}/icons`))).unnamed === board.unnamed - 1);
 
-      // Assign으로 돌아오면 배지 수가 하나 줄고(0이면 없고) 줄의 칩이 새 이름이다
-      await page.goto(`${BASE}/bundles/${bundleId}/assign`);
-      await wait(page, "assign-board");
+      // 배정 화면은 그 자리에서 다시 읽는다 - 배지 수가 하나 줄고(0이면 없고) 줄의 칩이 새 이름이다
       const left = board.unnamed - 1 + axisUndecided;
       if (left > 0) await page.locator(`[data-testid="stage-nav-export-badge"][data-count="${left}"]`).waitFor({ timeout: T });
-      else check("no badge once nothing is left", (await badge.count()) === 0);
+      else await badge.waitFor({ state: "detached", timeout: T });
       check("the badge count drops after naming", true);
-      await page.locator(`[data-testid="assign-para-${group.id}-toggle"]`).click();
       await page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="icon-chip-${kind.md5}"][data-name="${SMOKE_NAME}"]`).waitFor({ timeout: T });
       check("the line chip shows the new name", (await chip.innerText()).trim() === SMOKE_NAME, await chip.innerText());
+
+      // Export: 카드 수가 같고(남았으면), 이름 붙인 종류는 맨 위 줄 Icon names 창의 접힌 목록에서 고친다
+      await page.goto(`${BASE}/bundles/${bundleId}/export`);
+      await wait(page, "export-board");
+      const card = page.locator('[data-testid="export-remaining-kind-unnamedIcons"]');
+      if (board.unnamed - 1 > 0) check("Export's Unnamed icons card has the new count", Number(await card.getAttribute("data-count")) === board.unnamed - 1);
+      else check("no Unnamed icons card once every kind is named", (await card.count()) === 0);
+      await page.locator('[data-testid="export-icon-names"]').click();
+      await wait(page, "icons-board");
+      await page.locator('[data-testid="icons-named-toggle"]').click();
+      check("the window lists the named kind under the folded list", (await page.locator(`[data-testid="icons-named"] [data-testid="icons-kind-${kind.md5}-name"]`).inputValue()) === SMOKE_NAME);
+      await page.locator('[data-testid="icons-save"]').click(); // 고친 것이 없으면 Save는 닫기만
+      await page.locator('[data-testid="icons-modal"]').waitFor({ state: "detached", timeout: T });
+      await page.goto(`${BASE}/bundles/${bundleId}/assign`);
+      await wait(page, "assign-board");
+      await page.locator(`[data-testid="assign-para-${group.id}-toggle"]`).click();
       await takeShot("icons-chip.png");
     });
   });

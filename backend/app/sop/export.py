@@ -306,7 +306,7 @@ def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
 
 def check_unnamed_icons(ctx: UnresolvedContext) -> UnresolvedItem:
     """이름 없는 아이콘 종류(N06) — 막지 않는다. Go는 묶음 아이콘 판."""
-    return UnresolvedItem(key="unnamedIcons", count=ctx.snapshot.unnamed_icons, href=f"/bundles/{ctx.bundle_id}/icons")
+    return UnresolvedItem(key="unnamedIcons", count=ctx.snapshot.unnamed_icons, href=None)  # 화면이 아이콘 이름 창을 연다(페이지 없음)
 
 
 def check_tracked_changes(ctx: UnresolvedContext) -> UnresolvedItem:
