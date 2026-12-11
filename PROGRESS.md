@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-12 — 사용 현황 스텝 2: Usage 탭(`feat/usage-log-2-dashboard`)
+
+- `GET /api/admin/usage/summary?days=7|30|90`: KPI 여섯(앞 기간과 견줌) · 날마다 활동 사용자(빈 날 0) · 기능별(꺼진 기능은 0이어도 "꺼짐") · 사람(14칸) · 묶음(지운 묶음은 "지움"), 모두 SQL GROUP BY. `days`는 질의 문자열이 `Literal[int]`로 바뀌지 않아 검사기로.
+
 ## 2026-12-12 — 사용 현황 스텝 1: 요청 기록(`feat/usage-log-1-record`)
 
 - 항목별 기록 켜고 끄기: `app_settings` `activity.recording` 한 값(꺼진 갈래 · 기능 + 이력 200줄), 저장 뒤 프로세스 캐시 교체로 다음 요청부터 바로. `GET/PUT /api/admin/usage/recording`(바꾸기는 `permission.manage`도 — 보기만 하는 사람이 추적을 끄지 못하게), "꺼진 기간"은 이력에서 계산.

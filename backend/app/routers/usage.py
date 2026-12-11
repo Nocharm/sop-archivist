@@ -1,15 +1,17 @@
-"""Usage admin API — recording switches now; the summary and log lists join in later steps (system.view)."""
+"""Usage admin API — recording switches and the summary; the log lists join in a later step (system.view)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
 from app.activity.recording import RecordingState, load_recording, read_off_since, save_recording
 from app.activity.rules import FEATURES, RecordingSetting
+from app.activity.summary import UsageSummaryOut, build_summary
+from app.clock import now
 from app.db import get_session
 from app.models import Employee
 from app.routers.admin import KstDatetime
@@ -19,6 +21,14 @@ _require_system_view = require_permission("system.view")
 _require_permission_manage = require_permission("permission.manage")
 
 router = APIRouter(prefix="/api/admin/usage", tags=["usage"])
+
+SUMMARY_DAYS = (7, 30, 90)  # 화면의 기간 단추 — 그 밖은 422(질의 문자열은 Literal[int]로 바뀌지 않아 검사기로)
+
+
+def _check_days(value: int) -> int:
+    if value not in SUMMARY_DAYS:
+        raise ValueError(f"days must be one of {SUMMARY_DAYS}")
+    return value
 
 
 class FeatureOut(BaseModel):
@@ -94,3 +104,13 @@ async def put_recording(
     )
     state = await save_recording(session, setting, login_id)
     return await _build_recording_out(session, state)
+
+
+@router.get("/summary", response_model=UsageSummaryOut, dependencies=[Depends(_require_system_view)])
+async def get_summary(
+    days: Annotated[int, Query(), AfterValidator(_check_days)] = 7,
+    bundle_id: int | None = Query(None),
+    login_id: str | None = Query(None, max_length=100),
+    session: AsyncSession = Depends(get_session),
+) -> UsageSummaryOut:
+    return await build_summary(session, days=days, bundle_id=bundle_id, login_id=login_id, today=now().date())
