@@ -890,4 +890,4 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록 목록 `GET /api/access/audit`는 Usage 쓰기 기록(7.3절)으로 옮겨 지웠다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록을 보는 화면은 Usage 쓰기 기록(7.3절)으로 옮겼다 — `GET /api/access/audit`는 부여 상세의 "최근 변경"을 위해 남는다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.

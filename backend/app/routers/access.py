@@ -1,4 +1,4 @@
-"""권한 표 관리 API — 역할·부여 CRUD, 유효 권한 조회. 전부 permission.manage가 필요하다(변경 기록 목록은 Usage 쓰기 기록 /api/admin/usage/writes).
+"""권한 표 관리 API — 역할·부여 CRUD, 변경 기록, 유효 권한 조회. 전부 permission.manage가 필요하다.
 
 변경 API는 변경과 기록(add_audit_event)을 한 트랜잭션으로 커밋한다. permission.manage 보유자는
 permission.manage 자체도 줄 수 있고(sysadmin 없이 관리 부서를 넓히기 위해) 그것도 기록에 남는다.
@@ -7,9 +7,9 @@ permission.manage 자체도 줄 수 있고(sysadmin 없이 관리 부서를 넓�
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +27,7 @@ from app.access.resolve import get_effective_access
 from app.access.sources import SourceOut, build_source_map, load_subject_names
 from app.clock import KST, now
 from app.db import get_session
-from app.models import AccessGrant, Role, RolePermission
+from app.models import AccessAuditEvent, AccessGrant, Role, RolePermission
 from app.settings import settings
 from app.sop.ai.runner import AiCallFailed
 
@@ -36,6 +36,9 @@ from app.sop.ai.runner import AiCallFailed
 _require_manage = require_permission("permission.manage")
 
 router = APIRouter(prefix="/api/access", tags=["access"], dependencies=[Depends(_require_manage)])
+
+# 변경 기록 한 번에 돌려주는 최대 건수 — 큰 limit은 거부하지 않고 이 값으로 자른다
+MAX_AUDIT_LIMIT = 500
 
 # 한 번에 다루는 추가·회수 상한 — 한 트랜잭션이 너무 커지지 않게
 MAX_BATCH_GRANTS = 200
@@ -98,6 +101,13 @@ class GrantBatchOut(BaseModel):
     # 이미 없는 부여라 할 일이 없던 회수 id
     missing: list[int]
 
+
+class AuditOut(BaseModel):
+    id: int
+    occurred_at: datetime
+    actor: str
+    action: str
+    detail: dict[str, Any]
 
 
 class EffectiveOut(BaseModel):
@@ -462,6 +472,39 @@ async def remove_grant(
     add_audit_event(session, actor, "grant.remove", _build_grant_detail(grant, role_name))
     await session.delete(grant)
     await session.commit()
+
+
+@router.get("/audit", response_model=list[AuditOut])
+async def list_audit(
+    limit: int = Query(100, ge=1),
+    before: int | None = Query(None, ge=1),
+    session: AsyncSession = Depends(get_session),
+) -> list[AuditOut]:
+    """최신순. before(기록 id)를 주면 그 기록보다 먼저 남은 것만 — 이어 불러오기."""
+    stmt = select(AccessAuditEvent)
+    if before is not None:
+        # 시각이 같은 기록도 건너뛰지 않게 정렬과 같은 (시각, id)로 끊는다
+        anchor = await session.get(AccessAuditEvent, before)
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="audit event not found")
+        stmt = stmt.where(
+            or_(
+                AccessAuditEvent.occurred_at < anchor.occurred_at,
+                and_(AccessAuditEvent.occurred_at == anchor.occurred_at, AccessAuditEvent.id < anchor.id),
+            )
+        )
+    events = (await session.scalars(
+        stmt
+        .order_by(AccessAuditEvent.occurred_at.desc(), AccessAuditEvent.id.desc())
+        .limit(min(limit, MAX_AUDIT_LIMIT))
+    )).all()
+    return [
+        AuditOut(
+            id=event.id, occurred_at=_normalize_to_kst(event.occurred_at),
+            actor=event.actor, action=event.action, detail=event.detail,
+        )
+        for event in events
+    ]
 
 
 @router.get("/effective/{login_id}", response_model=EffectiveOut)

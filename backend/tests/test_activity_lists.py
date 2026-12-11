@@ -121,6 +121,3 @@ def test_writes_cursor_does_not_skip_rows_with_the_same_time(client: TestClient)
 
     assert len(set(seen)) == 4 and writes(client, ADMIN, limit=1, before=before) == []
 
-
-def test_old_audit_route_is_gone(client: TestClient) -> None:
-    assert client.get("/api/access/audit", headers=ADMIN).status_code in (404, 405)
