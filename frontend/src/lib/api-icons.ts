@@ -1,4 +1,4 @@
-// 아이콘 API(N06) - 묶음 아이콘 판(구성원) · 사전 관리(`reference.manage`) · 그림 주소(docs/architecture/api-contract.md 3.1절).
+// 아이콘 API(N06) - 묶음 아이콘 이름 창(구성원) · 사전 관리(`reference.manage`) · 그림 주소(docs/architecture/api-contract.md 3.1절).
 // 이름 고르기(묶음 > 사전 > 다른 묶음 제안)는 서버가 한다 - 화면은 받은 name · source · suggestion을 그린다.
 
 import { apiFetch } from "./api";

@@ -27,6 +27,25 @@ export function buildIconNameInput(name: string): IconNameInput {
   return { name: name.trim() };
 }
 
+/** 창에서 처음 보이는 이름 - 묶음 · 사전 이름(없으면 빈 칸) */
+export function readShownIconName(kind: BundleIcon): string {
+  return kind.name ?? "";
+}
+
+/** Save가 보낼 것 - 처음 값과 다른 칸만. 비운 칸은 묶음 이름이 있을 때만 지우기(사전 이름만 있으면 지울 것이 없다) */
+export function listIconNameChanges(kinds: readonly BundleIcon[], drafts: Readonly<Record<string, string>>): { md5: string; name: string }[] {
+  const changes: { md5: string; name: string }[] = [];
+  for (const kind of kinds) {
+    const draft = drafts[kind.md5];
+    if (draft === undefined) continue;
+    const name = draft.trim();
+    if (name === readShownIconName(kind)) continue;
+    if (name === "" && kind.source !== "bundle") continue;
+    changes.push({ md5: kind.md5, name });
+  }
+  return changes;
+}
+
 /** 판의 두 목록 - 이름 없는 종류(위)와 이름 있는 종류(접어 둔 아래). 서버가 정한 차례를 그대로 둔다 */
 export function splitBundleIcons(kinds: readonly BundleIcon[]): { unnamed: BundleIcon[]; named: BundleIcon[] } {
   return { unnamed: kinds.filter((kind) => kind.name === null), named: kinds.filter((kind) => kind.name !== null) };

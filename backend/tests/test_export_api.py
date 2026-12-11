@@ -199,7 +199,7 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
     # 이름 없는 아이콘 종류(N06) — 합성 WI Key Symbol 셋, Go는 묶음 아이콘 판
     assert items["unnamedIcons"] == {
-        "key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False, "paragraphs": [],
+        "key": "unnamedIcons", "count": 3, "href": None, "notice": False, "paragraphs": [],
         "paragraphs_truncated": False,
     }
     # 사유 없는 바뀐 행 — 문단 · 줄 자신의 행이 있는 문단이 줄로 실린다(문서째 행은 수에만). 사유를 적은 7.4.2 둘째 줄 행은 빠진다

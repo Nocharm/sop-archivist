@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 아이콘 이름 창 · Export 단계 메뉴(v2.3.85, `feat/icon-modal`)
+
+- 사용자 요청: 아이콘 입력은 페이지가 아닌 창, 저장 단추로 닫기 · Export를 누르면 드롭다운으로 바로. 결정(사용자 답): Save 한 번에 바뀐 것만 · 메뉴는 Open Export · Name icons · Choose plants, 배지가 없으면 메뉴 없이 링크.
+- 창은 `BundleStage`가 하나만 그리고 어디서든 `openIconNames`로 연다 — 저장 알림(`useOnIconNamesSaved`)으로 보던 Assign · Export가 그 자리에서 다시 읽는다. 배지는 Assign · Export가 같은 `buildExportNoticeBadge`로 놓아 Export 화면에서도 메뉴가 선다. 이름 있는 종류를 고칠 길로 Export 맨 위 줄에 **Name icons** 를 두었다(가정).
+- 스모크: 배지가 있는 동안 단계 띠 Export는 메뉴라 assign · export 단계도 `-menu-open`으로 간다. 아이콘 단계는 메뉴 → 창 → 적기(Enter는 저장 안 함 확인 더함) → Save → 닫힘 · 수 줄어듦 · 칩 이름, 뺀 확인 없음.
+
 ## 2026-12-11 — 아이콘 이름 한 칸(v2.3.84, `feat/icon-single-name`)
 
 - 사용자 결정: 한/영 이름을 따로 받지 않고 하나만(어지럽다) — DB까지 한 칸(`0024`, 묶음 이름은 출력 언어 쪽 우선 · 사전은 영어 우선으로 합침). 이름 고르기(묶음 > 사전 > 제안)는 언어 인자를 잃어 견줄 글 · Excel · 문단 읽기의 호출도 함께 줄었다.

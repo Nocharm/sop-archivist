@@ -10,6 +10,7 @@ import { translateOrRaw } from "@/lib/admin-format";
 import type { UnresolvedItem } from "@/lib/api-export";
 import { groupUnresolved } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
+import { openIconNames } from "@/lib/use-icon-names";
 import { navigate } from "@/lib/nav-buffer";
 
 /** 접은 목록에 펼칠 것이 있는가 - 문단 줄 · ✓ 줄 · 알림 중 하나라도(문단이 없는 항목은 카드가 맡는다) */
@@ -31,20 +32,28 @@ export function RemainingHeadline({ remaining }: { remaining: number }) {
   );
 }
 
-/** 수가 있는 종류마다 카드 - 큰 수 · 짧은 이름(긴 이름은 툴팁) · 가는 곳. 주소(href)는 서버 값이고, 없으면 누를 수 없는 카드 */
-export function RemainingCards({ items }: { items: readonly UnresolvedItem[] }) {
+/** 카드를 누르면 할 일 - 이름 없는 아이콘은 이름 창(페이지가 아니라 창, 사용자 요청 2026-12-11), 나머지는 서버 주소(href). 할 일이 없으면 null */
+function readCardAction(bundleId: number, item: UnresolvedItem): (() => void) | null {
+  if (item.key === "unnamedIcons") return () => openIconNames(bundleId);
+  const { href } = item;
+  return href === null ? null : () => navigate(href);
+}
+
+/** 수가 있는 종류마다 카드 - 큰 수 · 짧은 이름(긴 이름은 툴팁) · 가는 곳. 할 일이 없으면 누를 수 없는 카드 */
+export function RemainingCards({ bundleId, items }: { bundleId: number; items: readonly UnresolvedItem[] }) {
   const { t } = useI18n();
   const counted = items.filter((item) => !item.notice && item.count > 0);
   if (counted.length === 0) return null;
   return (
     <ul className="exp-cards" data-testid="export-cards">
       {counted.map((item) => {
+        const action = readCardAction(bundleId, item);
         const body = (
           <>
             <b className="exp-card-n">{item.count}</b>
             <span className="exp-card-text">
               <span className="exp-card-name">{translateOrRaw(t, `export.kind.${item.key}`, t(`export.unresolved.${item.key}`))}</span>
-              {item.href !== null && <span className="exp-card-go">{translateOrRaw(t, `export.card.${item.key}`, t("export.card.go"))}</span>}
+              {action !== null && <span className="exp-card-go">{translateOrRaw(t, `export.card.${item.key}`, t("export.card.go"))}</span>}
             </span>
           </>
         );
@@ -52,12 +61,12 @@ export function RemainingCards({ items }: { items: readonly UnresolvedItem[] }) 
         return (
           <li key={item.key}>
             <Tooltip label={t(`export.unresolved.${item.key}`)}>
-              {item.href === null ? (
+              {action === null ? (
                 <span {...common} tabIndex={0}>
                   {body}
                 </span>
               ) : (
-                <button type="button" {...common} onClick={() => navigate(item.href ?? "")}>
+                <button type="button" {...common} onClick={action}>
                   {body}
                 </button>
               )}

@@ -105,7 +105,8 @@ import {
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useHiddenView } from "@/lib/use-hidden-view";
-import { usePutStageBadge } from "@/lib/use-stage-badge";
+import { useOnIconNamesSaved } from "@/lib/use-icon-names";
+import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
@@ -348,7 +349,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
   const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
   const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
-  // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
   const preview = useAssignPreview(start.tab === "new" || start.tab === "decided" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
@@ -376,11 +376,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   });
   const hiddenView = useHiddenView({ withHidden, setWithHidden, onHidden: revealPickedRows });
   // 알림(공장 미지정 · 이름 없는 아이콘)은 단계 띠 Export의 배지 - Export 남은 일에 같은 항목이 Go와 함께 선다(사용자 결정 2026-12-11 Q1, 수는 서버 값)
-  const noticeCount = data.axisUndecidedAsis + data.unnamedIcons;
-  const noticeLabel = [data.axisUndecidedAsis > 0 ? t("assign.axisUndecided", { n: data.axisUndecidedAsis }) : null, data.unnamedIcons > 0 ? t("assign.iconsUnnamed", { n: data.unnamedIcons }) : null]
-    .filter((text) => text !== null)
-    .join(" · ");
-  usePutStageBadge(noticeCount > 0 ? { bundleId, stage: "export", count: noticeCount, label: noticeLabel } : null);
+  usePutStageBadge(buildExportNoticeBadge(bundleId, data.axisUndecidedAsis, data.unnamedIcons, t));
+  // 아이콘 이름 창(단계 띠 Export 메뉴)에서 이름을 저장하면 줄 칩 이름이 바뀌니 다시 읽는다
+  useOnIconNamesSaved(bundleId, () => void reload());
   const showHidden = hiddenView.isShown;
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);

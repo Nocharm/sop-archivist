@@ -3,7 +3,7 @@
 // 미리보기와 남은 일은 한 응답(GET …/export/preview)이고, 받기는 서버가 지은 파일을 그대로 저장한다.
 "use client";
 
-import { ChevronDown, Download, FileSpreadsheet, Loader2 } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes } from "lucide-react";
 import { useState } from "react";
 
 import { SheetPreview } from "@/components/export/sheet-preview";
@@ -16,13 +16,19 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
+import { openIconNames, useOnIconNamesSaved } from "@/lib/use-icon-names";
 import { useLoaded } from "@/lib/use-loaded";
+import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
 
 const PREVIEW_LIMIT = 500; // 서버의 MAX_PREVIEW_ROWS와 같다 - 탭 옆 안내 글
 
 export function ExportBoard({ bundleId }: { bundleId: number }) {
   const { t } = useI18n();
   const preview = useLoaded((signal) => getExportPreview(bundleId, signal), String(bundleId));
+  // 단계 띠 Export의 배지 · 메뉴(이름 없는 아이콘 · 공장 미지정)는 여기서도 놓는다 - Export를 보면서도 메뉴로 아이콘 이름 창을 연다
+  const countOf = (key: string) => preview.data?.unresolved.find((item) => item.key === key)?.count ?? 0;
+  usePutStageBadge(buildExportNoticeBadge(bundleId, countOf("undecidedPlants"), countOf("unnamedIcons"), t));
+  useOnIconNamesSaved(bundleId, preview.reload);
   if (preview.data === null) {
     if (preview.error !== null) return <LoadError error={preview.error} onRetry={preview.reload} testId="export-load" />;
     return (
@@ -63,6 +69,10 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
         <div className="exp-top-line">
         <RemainingHeadline remaining={preview.remaining} />
         <span className="flex-1" />
+        <button type="button" className="btn ghost" data-testid="export-icon-names" onClick={() => openIconNames(bundleId)}>
+          <Shapes size={14} strokeWidth={1.75} aria-hidden />
+          {t("icons.modalTitle")}
+        </button>
         {hasList && (
           <button
             type="button"
@@ -81,7 +91,7 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
           {t("export.download")}
         </button>
         </div>
-        <RemainingCards items={preview.unresolved} />
+        <RemainingCards bundleId={bundleId} items={preview.unresolved} />
       </section>
       {hasList && isListOpen && (
         <section id="export-remaining-list" className="grid gap-2">

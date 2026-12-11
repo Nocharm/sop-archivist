@@ -10,14 +10,30 @@ export interface StageBadge {
   count: number;
   /** 툴팁에 실을 풀이 - 단계 이름 뒤에 붙는다 */
   label: string;
+  /** 배지가 센 항목 - 단계를 누르면 뜨는 메뉴가 바로 가는 곳(이름 없는 아이콘 → 이름 창, 공장 미지정 → Documents) */
+  items: readonly StageBadgeItem[];
 }
+
+export interface StageBadgeItem {
+  key: "icons" | "plants";
+  count: number;
+}
+
+const readItemsKey = (items: readonly StageBadgeItem[]) => items.map((item) => `${item.key}:${item.count}`).join(",");
 
 let current: StageBadge | null = null;
 const listeners = new Set<() => void>();
 
+/** Export 단계의 알림 배지 - 공장 미지정 As-is 수와 이름 없는 아이콘 종류 수(서버 값). Assign과 Export가 같은 것을 놓는다. 둘 다 0이면 null */
+export function buildExportNoticeBadge(bundleId: number, plants: number, icons: number, t: (key: string, vars?: Record<string, string | number>) => string): StageBadge | null {
+  if (plants + icons <= 0) return null;
+  const label = [plants > 0 ? t("assign.axisUndecided", { n: plants }) : null, icons > 0 ? t("assign.iconsUnnamed", { n: icons }) : null].filter((text) => text !== null).join(" · ");
+  return { bundleId, stage: "export", count: plants + icons, label, items: [{ key: "icons", count: icons }, { key: "plants", count: plants }] };
+}
+
 /** 배지를 놓거나(null이면) 지운다 - 같은 값이면 알리지 않는다 */
 export function setStageBadge(badge: StageBadge | null) {
-  const isSame = badge === null ? current === null : current !== null && badge.bundleId === current.bundleId && badge.stage === current.stage && badge.count === current.count && badge.label === current.label;
+  const isSame = badge === null ? current === null : current !== null && badge.bundleId === current.bundleId && badge.stage === current.stage && badge.count === current.count && badge.label === current.label && readItemsKey(badge.items) === readItemsKey(current.items);
   if (isSame) return;
   current = badge;
   for (const listener of listeners) listener();
@@ -41,8 +57,13 @@ export function usePutStageBadge(badge: StageBadge | null) {
   const stage = badge?.stage ?? null;
   const count = badge?.count ?? 0;
   const label = badge?.label ?? "";
+  const itemsKey = readItemsKey(badge?.items ?? []);
   useEffect(() => {
-    setStageBadge(bundleId === null || stage === null ? null : { bundleId, stage, count, label });
-  }, [bundleId, stage, count, label]);
+    const items = itemsKey === "" ? [] : itemsKey.split(",").map((part) => {
+      const [key, n] = part.split(":");
+      return { key: key === "plants" ? "plants" : "icons", count: Number(n) } satisfies StageBadgeItem;
+    });
+    setStageBadge(bundleId === null || stage === null ? null : { bundleId, stage, count, label, items });
+  }, [bundleId, stage, count, label, itemsKey]);
   useEffect(() => () => setStageBadge(null), []);
 }

@@ -275,7 +275,9 @@ export async function run() {
     await page.keyboard.press("?");
     await takeShot("assign-seeded.png");
     // 띠의 Export 단추는 없다 - 단계 띠의 Export로 간다(사용자 결정 2026-12-11 Q1)
+    // 배지가 있으면 메뉴가 열린다 - Open Export(사용자 요청 2026-12-11)
     await page.locator('[data-testid="stage-nav-export"]').click();
+    if ((await page.locator('[data-testid="stage-nav-export-badge"]').count()) > 0) await page.locator('[data-testid="stage-nav-export-menu-open"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
     check("the stage strip's Export goes to the Export step", true);
   });

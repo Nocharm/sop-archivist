@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BundleIcon } from "./api-icons";
-import { buildIconNameInput, isMetafile, splitBundleIcons, splitIconText } from "./icon-model";
+import { buildIconNameInput, isMetafile, listIconNameChanges, splitBundleIcons, splitIconText } from "./icon-model";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -59,5 +59,16 @@ describe("isMetafile", () => {
     const png = new DataView(new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new Array(40).fill(0)]).buffer);
 
     expect([isMetafile(emf), isMetafile(wmf), isMetafile(png)]).toEqual([true, true, false]);
+  });
+});
+
+describe("listIconNameChanges", () => {
+  it("keeps only typed names that differ, and clears a bundle name but not a dictionary one", () => {
+    const kinds = [kind(A, null), { ...kind(B, "Caution"), source: "dictionary" as const }, kind("c".repeat(32), "Hot")];
+    expect(listIconNameChanges(kinds, { [A]: "  Safety ", [B]: "", ["c".repeat(32)]: "" })).toEqual([
+      { md5: A, name: "Safety" },
+      { md5: "c".repeat(32), name: "" },
+    ]);
+    expect(listIconNameChanges(kinds, { [A]: "", [B]: "Caution" })).toEqual([]);
   });
 });
