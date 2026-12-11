@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app.activity.middleware import ActivityMiddleware
 from app.activity.recording import warm_recording_cache
+from app.activity.rollup import run_activity_rollup_loop
 from app.db import OldSchemaError, SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.hr.scheduler import run_hr_sync_loop
@@ -62,9 +63,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         hr_task = asyncio.create_task(run_hr_sync_loop())
     # AI 작업 실행기 — AI가 켜져 있을 때만. 섹션 순위(AI_SECTION_RANK_ENABLED)가 꺼져 있어도 Change summary 요청을 돌린다
     ai_task = asyncio.create_task(run_ai_worker()) if settings.ai_enabled else None
+    # 오래된 활동 기록 접기 — 매일 03:30 KST(ACTIVITY_KEEP_DAYS보다 앞의 날)
+    rollup_task = asyncio.create_task(run_activity_rollup_loop())
     yield
     await stop_indexing()
-    for task in (hr_task, ai_task):
+    for task in (hr_task, ai_task, rollup_task):
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):

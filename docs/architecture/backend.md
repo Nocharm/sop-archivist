@@ -302,6 +302,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **`store.py`**: `write_activity`는 자기 짧은 세션 — 실패(DB 잠김 등)는 `activity record failed: <예외 클래스>` 경고 한 줄이고 응답 · 요청에 닿지 않는다.
 - **`recording.py`** = 기록 켜고 끄기: `app_settings`의 `activity.recording` 한 값(꺼진 갈래 · 기능 + 바뀐 이력 최대 200줄). `save_recording`이 모르는 키를 422로 거절하고 커밋 뒤 프로세스 캐시를 바꾼다 — 미들웨어는 `get_cached_recording`만 읽는다(요청마다 DB를 읽지 않는다, 단일 워커). 기동 때 `warm_recording_cache`. "꺼진 기간"은 `read_off_since`가 이력에서 계산한다. API는 `routers/usage.py`(`/api/admin/usage/recording`, 바꾸기는 `permission.manage`도).
 - **`summary.py`** = Usage 탭 집계(`build_summary`, SQL GROUP BY — 날 묶음은 sqlite `date(at)` · postgres `date(timezone('Asia/Seoul', at))`). 묶음 줄은 보는 사람이 열 수 있을 때만 제목 · 진행을 싣는다(`list_openable_bundles` — 묶음 목록과 같은 규칙).
+- **`rollup.py`** = 매일 03:30 KST(DB 백업 04:00 앞)에 `ACTIVITY_KEEP_DAYS`보다 앞의 날을 오래된 날부터 하루씩 한 트랜잭션으로 `activity_daily`(날 · 사람 · 기능, 사람 없음은 `""` · 기능 없음은 `"other"`)에 더하고 원본을 지운다. 결과는 배치 작업 탭(`batch_job_runs`의 `activity_rollup`). lifespan이 HR 루프와 같은 꼴로 띄우고 종료 때 취소한다.
 - **`lists.py`** = 오류 · 느린 요청 목록(`list_requests`, 커서는 줄 id — (시각, id)로 끊는다)과 쓰기 기록(`list_writes`): 쓰기 기능 · 400 미만 활동 줄(`access.*`는 빼고 — 같은 일이 권한 기록 줄로 더 자세히 있다)과 `access_audit_events`(보는 사람이 `permission.manage`일 때만, 묶음 거름이 없을 때만)를 (시각, 종류, id) 내림차순으로 합친다. 커서는 `"<시각 ISO>~<activity|access>~<id>"`.
 - 표: `activity_events`(묶음 · 사람 FK 없음 — 묶음을 지워도 남는다, `test_bundle_delete`의 `KEPT_AFTER_DELETE`) · `activity_daily`(오래된 날을 날 · 사람 · 기능으로 접은 합계, 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 0025.
 - env: `ACTIVITY_SLOW_MS`(5000) · `ACTIVITY_KEEP_DAYS`(180).

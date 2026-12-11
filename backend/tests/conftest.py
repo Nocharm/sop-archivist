@@ -34,6 +34,7 @@ from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
     AccessAuditEvent,
     AccessGrant,
+    ActivityDaily,
     ActivityEvent,
     AiUsageEvent,
     BatchJobRun,
@@ -128,6 +129,7 @@ def _reset_activity() -> None:
     async def _run() -> None:
         async with SessionLocal() as session:
             await session.execute(delete(ActivityEvent))
+            await session.execute(delete(ActivityDaily))
             await session.commit()
 
     asyncio.run(_run())
