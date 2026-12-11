@@ -118,13 +118,17 @@ const AUDIT_ENTRIES = [
     note: "both Trees and the right column stand side by side, each at least its minimum width, with the decision buttons inside the viewport",
   },
   {
-    // A2: 진행 띠는 한 줄(40px)이다 - 좁은 창에서는 단추가 아이콘 + 숫자로 줄어 줄이 넘어가지 않는다
+    // A2: 진행 띠를 걷고(사용자 결정 2026-12-11 Q1) 진행 막대 · 거름은 As-is Tree 머리, 숨은 줄 · 되돌리기는 찾기 줄 끝 - 두 줄 모두 한 줄을 지킨다(좁은 창에서는 막대를 접는다)
     id: "A2", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}/assign`),
     open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
-    measure: (page) => page.locator(".asg-strip").first().evaluate((strip) => Math.round(strip.getBoundingClientRect().height)),
-    expect: (value) => value <= 48,
-    note: "the Assign strip stays on one row",
+    measure: (page) =>
+      page.evaluate(() => ({
+        head: Math.round(document.querySelector('[data-testid="assign-asis"] .asg-col-head')?.getBoundingClientRect().height ?? 0),
+        sbar: Math.round(document.querySelector(".asg-sbar")?.getBoundingClientRect().height ?? 0),
+      })),
+    expect: (value) => value.head > 0 && value.head <= 48 && value.sbar > 0 && value.sbar <= 44,
+    note: "the As-is Tree head (progress · filters) and the find bar (hidden lines · undo) each stay on one row",
   },
   {
     // A3: 본문은 2560px에서 멈추고 그보다 넓은 자리에서는 가운데에 선다(D1) - 그 아래에서는 옆 여백 없이 자리를 채운다.

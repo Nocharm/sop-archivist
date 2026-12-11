@@ -97,6 +97,8 @@ export interface ParagraphTreeProps {
   total: number;
   /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
+  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름 - components/assign/assign-top-tools.tsx). 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
+  headExtra?: ReactNode;
   /** New 탭이 훑는 중 - 밝은 띠가 목록과 함께 위에서 아래로 지나간다 */
   isScanning?: boolean;
   /** 찾기 · 거름 보기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 */
@@ -272,9 +274,10 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
       <header className="asg-col-head">
         <TreePanelHead
           title={t(`tree.${side}.title`)}
-          meta={props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
+          meta={props.headExtra !== undefined ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
           shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
           tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
+          extra={props.headExtra}
         />
       </header>
       <div

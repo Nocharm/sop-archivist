@@ -1,4 +1,4 @@
-// Assign 단계의 본문 - 진행 띠 아래 배치 B(사용자 결정 2026-12-05 D12): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
+// Assign 단계의 본문 - 배치 B(사용자 결정 2026-12-05 D12, 진행 띠는 2026-12-11 Q1에 걷어 진행 · 거름은 As-is Tree 머리, 숨은 줄 · 되돌리기는 찾기 줄 끝 - components/assign/assign-top-tools.tsx): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
 // 두 Tree는 같은 문단 나무 하나(components/assign/paragraph-tree.tsx)와 같은 문단 메뉴(paragraph-menu.tsx)다(한 문단 모델 §6, 사용자 결정 2026-12-10) - 쪽마다 다른 것은
 // 고름의 뜻(As-is 커서 · 범위 / To-be 보낼 곳)과 As-is의 보내기 메뉴 칸뿐이다. 첫 그림은 세 읽기(/paragraphs?side=asis · tobe · /mappings)를 나란히 받고, 추천은 고른
 // 문단이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른 것만 응답 전에 먼저 보인다: 보낸 대상의
@@ -16,12 +16,10 @@ import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
-import { AxisNotice } from "@/components/assign/axis-notice";
 import { BatchJustificationPanel } from "@/components/assign/batch-justification-panel";
 import { BatchPanel } from "@/components/assign/batch-panel";
 import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
-import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
 import { NewFind } from "@/components/assign/new-find";
 import { NewTab } from "@/components/assign/new-tab";
@@ -34,14 +32,12 @@ import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
 import { PreviewSide } from "@/components/assign/preview-side";
 import { PreviewSplit } from "@/components/assign/preview-split";
 import { PreviewTools } from "@/components/assign/preview-tools";
-import { ProgressStrip } from "@/components/assign/progress-strip";
+import { ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/assign/assign-top-tools";
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
-import { IconBoard } from "@/components/icons/icon-board";
-import { Modal } from "@/components/modal";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -109,6 +105,7 @@ import {
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useHiddenView } from "@/lib/use-hidden-view";
+import { usePutStageBadge } from "@/lib/use-stage-badge";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
@@ -116,7 +113,6 @@ import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, fo
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
-import { getStageHref } from "@/lib/stages";
 import { isReducedMotion, useAdvanceMotion } from "@/lib/use-advance-motion";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
@@ -353,7 +349,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
   const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
-  const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
   const preview = useAssignPreview(start.tab === "new" || start.tab === "decided" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
@@ -380,6 +375,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     for (const row of document.querySelectorAll(".asg-board .tree-row:is([data-cursor], [data-picked])")) row.scrollIntoView({ block: "nearest", behavior });
   });
   const hiddenView = useHiddenView({ withHidden, setWithHidden, onHidden: revealPickedRows });
+  // 알림(공장 미지정 · 이름 없는 아이콘)은 단계 띠 Export의 배지 - Export 남은 일에 같은 항목이 Go와 함께 선다(사용자 결정 2026-12-11 Q1, 수는 서버 값)
+  const noticeCount = data.axisUndecidedAsis + data.unnamedIcons;
+  const noticeLabel = [data.axisUndecidedAsis > 0 ? t("assign.axisUndecided", { n: data.axisUndecidedAsis }) : null, data.unnamedIcons > 0 ? t("assign.iconsUnnamed", { n: data.unnamedIcons }) : null]
+    .filter((text) => text !== null)
+    .join(" · ");
+  usePutStageBadge(noticeCount > 0 ? { bundleId, stage: "export", count: noticeCount, label: noticeLabel } : null);
   const showHidden = hiddenView.isShown;
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
@@ -1630,28 +1631,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
       }}
     >
-      <ProgressStrip
-        progress={progress}
-        changes={changes}
-        filter={filter}
-        filterCounts={filterCounts}
-        onFilter={setFilter}
-        canWrite={canWrite}
-        nSending={unsettled.length}
-        isHalted={queueState.halted !== null}
-        onNextUnassigned={() => goNextUnassigned(pick.cursor)}
-        onUndo={() => enqueue({ type: "undo" })}
-        hidden={hiddenView}
-        onExport={() => navigate(getStageHref(bundleId, "export"))}
-        onRetry={queue.retry}
-        onDrop={queue.drop}
-        notices={
-          <>
-            <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
-            <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
-          </>
-        }
-      />
       <AssignColumns
         side={
           preview.dock === "side" && previewBody !== null ? (
@@ -1675,6 +1654,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
               onClearFilter={() => setFilter("all")}
               onStep={stepSearch}
+              tools={
+                <SearchRowTools
+                  canWrite={canWrite}
+                  nSending={unsettled.length}
+                  isHalted={queueState.halted !== null}
+                  onUndo={() => enqueue({ type: "undo" })}
+                  hidden={hiddenView}
+                  onRetry={queue.retry}
+                  onDrop={queue.drop}
+                />
+              }
             />
             <ParagraphTree
               side="asis"
@@ -1684,6 +1674,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               nDocuments={asis.length}
               total={asisTotal}
               nMatches={asisMatches === null ? null : asisMatches.size}
+              headExtra={
+                <>
+                  <ProgressMeter progress={progress} changes={changes} />
+                  <StateFilterPicker filter={filter} counts={filterCounts} onFilter={setFilter} />
+                </>
+              }
               resetKey={`${filter}|${search.viewKey}`}
               search={search.asisQuery}
               noResultText={asisNoResult}
@@ -1944,19 +1940,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           }}
           onClose={() => setConfirm(null)}
         />
-      )}
-      {iconsChanged !== null && bundle && (
-        <Modal
-          title={t("icons.title")}
-          size="xl"
-          testId="assign-icons-modal"
-          onClose={() => {
-            if (iconsChanged) void reload();
-            setIconsChanged(null);
-          }}
-        >
-          <IconBoard bundleId={bundleId} lang={bundle.output_lang} canWrite={canWrite} onChanged={() => setIconsChanged(true)} />
-        </Modal>
       )}
       {leaveHref !== null && (
         <ConfirmModal

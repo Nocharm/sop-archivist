@@ -1,4 +1,4 @@
-/* 배정 화면(Assign) - 진행 띠 아래 두 Tree와 오른쪽 칸(배치 B). 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
+/* 배정 화면(Assign) - 두 Tree와 오른쪽 칸(배치 B). 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
    클래스는 asg- 접두다(components.css에 남은 옛 assign-* 규칙과 섞이지 않게). */
 
 @layer components {
@@ -8,36 +8,30 @@
   .stage-fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .stage-fill > .asg-board { flex: 1 1 auto; }
 
-  .asg-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
-  /* 띠(components/assign/progress-strip.tsx, D15): 진행 수 · 거름 칩 · 다음 미배정 … 알림 · 되돌리기 · Export. 어느 폭에서도 한 줄(40px)이다 -
-     알림은 늘 짧은 글이고(풀이는 툴팁), 좁으면 아래 두 단계로 더 줄인다. 줄바꿈은 멈춘 쓰기 알림처럼 드문 것이 겹칠 때의 마지막 대비다(자르지 않는다) */
-  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); }
-  .asg-prog { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: nowrap; }
+  .asg-board { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
+  /* 진행 막대 · 거름(As-is Tree 머리) · 찾기 줄 끝 도구(components/assign/assign-top-tools.tsx) - 옛 진행 띠(40px)를 걷고 쓰는 자리로 흩었다(사용자 결정 2026-12-11 Q1 안 C · Q3) */
+  .asg-prog { display: inline-flex; flex: none; align-items: center; gap: 6px; border-radius: var(--r-1); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: nowrap; }
   .asg-prog b { font-weight: 600; color: var(--ink); }
-  .asg-prog-track { width: 90px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
+  .asg-prog-track { width: 64px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
   .asg-prog-track i { display: block; height: 100%; background: var(--accent); }
-  .asg-fchips { display: flex; flex: none; gap: 4px; }
+  .asg-fpick { display: flex; flex: none; gap: 4px; }
   .asg-fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; white-space: nowrap; }
   .asg-fchip b { font: 500 var(--fs-micro) / 18px var(--font-mono); }
-  /* 좁을 때만 보이는 수(이름이 숨은 알림) */
-  .asg-strip-count { display: none; }
-  /* 알림(공장 미지정 · 이름 없는 아이콘 · 번호 튐) - 짧은 글만 보이고 알림 전체가 누를 자리다: 안의 단추가 알림을 덮고 이름은 화면 낭독기에만 읽힌다 */
-  .asg-notice { position: relative; flex: none; white-space: nowrap; cursor: pointer; }
-  .asg-notice:hover { color: var(--ink); }
-  .asg-notice > button { position: absolute; inset: 0; margin: 0; overflow: hidden; opacity: 0; cursor: pointer; }
-  .asg-notice:has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* 좁은 띠 - 단추는 아이콘 + 글쇠, 알림은 아이콘 + 수만, 진행 수는 이름 없이. 문턱은 본문 폭 1560px(레일 72px인 창 1632px):
-     넓은 꼴의 띠는 세 자리 수 · 번호 튐 알림까지 있으면 약 1470px이라(어림값, 잰 값 아님) 시안의 창 1500px보다 늦게 편다 - 16인치(1536)는 좁은 꼴, 1728부터 넓은 꼴 */
-  @container (width < 1560px) {
-    .asg-strip .asg-strip-label { display: none; }
-    .asg-strip .asg-strip-count { display: inline; }
-    .asg-prog-track { width: 64px; }
-  }
-  /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩과, 띠 알림(⚠ 수)이 같은 일을 하는 번호 튐 칩을 뺀다(걸려 있는 동안에는 둔다) */
+  .asg-fmore { padding: 0 6px; }
+  .asg-fmore-warn { color: var(--warn-ink); }
+  /* ▾ 목록 - 항목마다 툴팁이 감싼 span(inline-flex 유틸리티라 components 층 규칙으로는 못 바꾼다)을 grid 항목으로 세워 줄 폭을 다 쓰게 */
+  .asg-fmenu { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 220px; }
+  .asg-fmenu .menu-item { width: 100%; }
+  .asg-fitem { display: grid; grid-template-columns: 12px minmax(0, 1fr) 2.5em; align-items: center; gap: 8px; width: 100%; text-align: left; }
+  .asg-fitem b { font: 500 var(--fs-micro) / 18px var(--font-mono); text-align: right; }
+  /* 본문 폭 1152px 아래(창 약 1200 아래 - 1080 노트북) - As-is 칸이 330px 남짓이라 막대를 접고 수만 남긴다(값은 툴팁 · 낭독기에 그대로) */
   @container (width < 1152px) {
-    .asg-fchip:is([data-filter="deleted"], [data-filter="breaks"]):not([aria-pressed="true"]) { display: none; }
+    .asg-prog-track { display: none; }
   }
-  .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
+  /* 찾기 줄 끝 - 보내는 중 · 숨은 줄 · 되돌리기(아이콘, 이름은 툴팁) */
+  .asg-stools { display: flex; flex: none; align-items: center; gap: 2px; padding-left: 6px; border-left: 1px solid var(--line); }
+  .asg-sending { display: inline-grid; place-items: center; width: 28px; height: 24px; color: var(--ink-3); }
+  .asg-halted { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-cap); color: var(--danger-ink); white-space: nowrap; }
 
   /* ---- 배치 B(사용자 결정 2026-12-05 D12): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
      오른쪽 칸의 폭은 기본이 비율이고, 경계를 끌어 정했으면(data-sized, --asg-right-w - lib/assign-layout.ts 360~720px) 그 값이되 Trees의 최소 폭을 넘지 못한다 */
@@ -66,8 +60,9 @@
   /* 찾기 줄 하나(D14, 시안 3-1 .sbar) - 입력(남은 폭) · 거름 알약 · 범위 Both | As-is | To-be · ↑↓, 두 Tree에 걸쳐 한 줄 */
   .asg-sbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .asg-sbar > .asg-search { flex: 1; min-width: 80px; height: 30px; overflow: hidden; container-type: inline-size; }
-  /* 좁은 찾기 칸(1080 폭) - 칩 넷이 입력을 밀어내지 않게 0인 Exact · In order, 수준 이름, Esc 표시를 접는다(수준은 칩 메뉴에, 값은 data-*에 그대로) */
-  @container (max-width: 520px) {
+  /* 좁은 찾기 칸(1080 폭 약 400px) - 칩 넷이 입력을 밀어내지 않게 0인 Exact · In order, 수준 이름, Esc 표시를 접는다(수준은 칩 메뉴에, 값은 data-*에 그대로).
+     문턱 480px(칸 안쪽 폭 - 테두리 · 여백 18px를 뺀 값): 찾기 줄 끝에 숨은 줄 · Undo가 붙은 뒤(2026-12-11 Q1) 1248 창의 칸 안쪽이 491px - 그 폭은 칩을 다 펴도 입력이 약 120px 남는다 */
+  @container (max-width: 480px) {
     .asg-search-res .tree-mark:is([data-kind="exact"], [data-kind="order"])[data-count="0"], .asg-similar-level, .asg-search-res + kbd { display: none; }
   }
   .asg-search[data-on] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }

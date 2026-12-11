@@ -119,6 +119,14 @@
     border: 1px solid var(--line);
     flex: none;
   }
+  /* 화면이 놓은 알림 수(lib/use-stage-badge.ts) - 번호 칸 오른쪽 위에 걸친 작은 수. 바탕은 경고 잉크(파스텔 채움이 아니라 수 하나만 짙게) */
+  .stg-badge { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--warn-ink); color: var(--surface); font: 600 10px / 16px var(--font-mono); text-align: center; pointer-events: none; }
+  /* 상단 2단에서는 이름 뒤에 나란히 - 위에 걸치면 이름 끝 글자를 덮는다 */
+  :root:not([data-shell="rail"]) .stg-badge { position: static; }
+  /* 좁은 레일(40px 칸, 1280 아래)은 번호 칸과 겹치지 않게 수 없는 점 - 수와 풀이는 툴팁 · 낭독기 글에 */
+  @media (width < 1280px) {
+    :root[data-shell="rail"] .stg-badge { top: 3px; right: 3px; width: 8px; min-width: 8px; height: 8px; padding: 0; font-size: 0; }
+  }
   .stg[aria-current="page"] .stg-n {
     background: var(--hl);
     border-color: color-mix(in oklab, var(--on-hl) 30%, var(--hl));
