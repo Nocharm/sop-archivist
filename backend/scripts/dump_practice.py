@@ -16,8 +16,10 @@ Run from backend/ (local only, needs the dev dependency python-docx):
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,8 @@ from typing import Any
 from scripts.practice_docs import PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "practice" / "recording.json"
+# Far above any real bundle id — the screen caches bundles by id, so the sample must never share one with a real bundle
+BUNDLE_ID = 999_999_999
 BUNDLE_TITLE = "연습 — 시료 보관 SOP"
 FIXED_TIME = "2026-01-01T09:00:00+09:00"  # every timestamp in the answers, so that two runs give the same bytes
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
@@ -164,9 +168,20 @@ def _hide_frame_paragraphs(rec: Recorder) -> None:
             })
 
 
+def _reserve_bundle_id(database: Path) -> None:
+    """Make the next bundle get BUNDLE_ID (sqlite gives the largest id plus one)."""
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "INSERT INTO bundles (id, code, title, output_lang, default_justification, revision, created_by, created_at, updated_at) "
+            "VALUES (?, 'RESERVED', 'RESERVED', 'ko', '', 1, 'dev.admin', '2026-01-01', '2026-01-01')", (BUNDLE_ID - 1,),
+        )
+
+
 def _seed(rec: Recorder) -> None:
     bundle = rec.call("POST", "/bundles", {"title": BUNDLE_TITLE, "output_lang": "ko", "default_justification": ""})
     rec.bundle_id = bundle["id"]
+    if rec.bundle_id != BUNDLE_ID:
+        raise RuntimeError(f"the sample bundle got id {rec.bundle_id}")
     for document in PRACTICE_DOCUMENTS:
         revision = rec.get("")["revision"]
         sent = rec.call(
@@ -239,7 +254,7 @@ def _record_two_texts(rec: Recorder) -> None:
     state = next(item for item in rec.get("/mappings")["paragraphs"] if item["id"] == rec.targets["asis_5_2"])
     card_id = state["cards"][0]["id"]
     rec.targets["card_5_2"] = card_id
-    rec.save({"op": "edit_row", "mapping_id": card_id, "change_summary": {"source": "picklist", "text": SUMMARY_PICK}})
+    rec.save({"op": "edit_row", "mapping_id": card_id, "change_summary": {"source": "picklist", "text": SUMMARY_PICK, "lang": "ko"}})
     rec.save({"op": "edit_row", "mapping_id": card_id, "justification_extra": JUSTIFICATION_PICK})
 
 
@@ -261,6 +276,7 @@ def build_recording() -> dict[str, Any]:
         from app.main import app
 
         with TestClient(app) as client:
+            _reserve_bundle_id(Path(directory) / "practice.db")
             rec = Recorder(client)
             _seed(rec)
             rec.read_state()

@@ -10,6 +10,18 @@ export function setAuthToken(token: string | null): void {
   authToken = token;
 }
 
+/**
+ * 서버 대신 답하는 것(Assign 연습, lib/practice/player.ts) - 요청마다 먼저 묻고, null이면 그 요청은 서버로 간다.
+ * 모든 요청이 sendToServer 한 곳을 지나므로 끼운 동안에는 답하는 쪽이 놓아 준 것만 서버에 닿는다.
+ */
+export type ApiStandIn = (path: string, method: string, body: unknown) => Promise<Response> | null;
+
+let apiStandIn: ApiStandIn | null = null;
+
+export function setApiStandIn(standIn: ApiStandIn | null): void {
+  apiStandIn = standIn;
+}
+
 /** HTTP 오류 응답. status 0은 서버에 닿지 못한 네트워크 오류, detail은 사람이 읽을 수 있게 정리한 서버 사유. */
 export class ApiError extends Error {
   /** SOP API의 업무 규칙 거절 - detail이 {code, ...문맥} 모양일 때만 있다(backend app/sop/errors.raise_rule) */
@@ -107,6 +119,8 @@ export async function apiFetchBlobWithName(path: string): Promise<{ blob: Blob; 
 }
 
 async function sendToServer(path: string, method: string, init?: RequestInit): Promise<Response> {
+  const answer = apiStandIn?.(path, method, typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : (init?.body ?? null)) ?? null;
+  if (answer !== null) return answer;
   const headers: Record<string, string> = {};
   // multipart 같은 비문자열 body에는 브라우저가 Content-Type을 직접 정해야 하므로 문자열 body에만 JSON을 선언한다.
   if (typeof init?.body === "string") {

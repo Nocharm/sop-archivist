@@ -7,6 +7,7 @@ const WIDE_STAGES: ReadonlySet<StageKey> = new Set(["documents", "export"]);
 
 export function getPageWidth(pathname: string): PageWidth {
   if (pathname === "/" || pathname === "/admin" || pathname.startsWith("/admin/")) return "wide";
+  if (pathname === "/practice") return "desk";
   const inBundle = parseBundlePath(pathname);
   if (inBundle?.stage === "assign") return "desk";
   if (inBundle?.stage && WIDE_STAGES.has(inBundle.stage)) return "wide";
