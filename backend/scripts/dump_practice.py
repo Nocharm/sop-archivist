@@ -32,6 +32,10 @@ BUNDLE_ID = 999_999_999
 BUNDLE_TITLE = "연습 — 시료 보관 SOP"
 FIXED_TIME = "2026-01-01T09:00:00+09:00"  # every timestamp in the answers, so that two runs give the same bytes
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+_MINUTE_RE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d$")  # "Exported at" on the information sheet
+FIXED_MINUTE = "2026-01-01 09:00"
+_FILE_STAMP_RE = re.compile(r"_\d{8}-\d{4}\.xlsx$")  # the Excel file name carries the minute it was asked for
+FIXED_FILE_STAMP = "_20260101-0900.xlsx"
 
 # As-is paragraphs already sent before the practice starts — the New tab (scene 8) opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
@@ -60,7 +64,11 @@ def _freeze(value: Any) -> Any:
         return {key: _freeze(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_freeze(item) for item in value]
-    return FIXED_TIME if isinstance(value, str) and _TIME_RE.match(value) else value
+    if not isinstance(value, str):
+        return value
+    if _TIME_RE.match(value):
+        return FIXED_TIME
+    return FIXED_MINUTE if _MINUTE_RE.match(value) else _FILE_STAMP_RE.sub(FIXED_FILE_STAMP, value)
 
 
 def _drop_revision(body: Any) -> Any:
@@ -288,9 +296,16 @@ def build_recording() -> dict[str, Any]:
 def render_recording() -> str:
     """One answer per line, so that a changed answer shows as a changed line."""
     recording = build_recording()
+    from app.clock import now
+
     bodies = ",\n".join(json.dumps(body, ensure_ascii=False, separators=(",", ":")) for body in recording.pop("bodies"))
     rest = json.dumps(recording, ensure_ascii=False, indent=1)
-    return f'{rest[:-2]},\n "bodies": [\n{bodies}\n ]\n}}\n'
+    text = f'{rest[:-2]},\n "bodies": [\n{bodies}\n ]\n}}\n'
+    # A date of today in the answers would pass the check now and fail it tomorrow
+    left = [stamp for stamp in (now().strftime("%Y-%m-%d"), now().strftime("%Y%m%d")) if stamp in text]
+    if left:
+        raise RuntimeError(f"the recording still holds today's date {left} — freeze that value in `_freeze`")
+    return text
 
 
 def main(argv: list[str]) -> int:
