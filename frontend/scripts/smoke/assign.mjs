@@ -305,7 +305,10 @@ export async function run() {
     check("J still moves the cursor with the sheet open and the strong rows follow", second !== first && (await strongRows()) === expectRows(second).strong && (await sheet.count()) === 1, `${first} → ${second}`);
     // 시트가 Trees 아래를 덮는다 - 몇 번 더 내려가도 커서 줄은 시트 위(보이는 자리)에 있다(두 Tree 본문의 아래 여백 · scroll-padding = 시트 높이)
     for (let step = 0; step < 8; step += 1) await page.keyboard.press("j");
-    const rowBox = await page.locator(`[data-testid="assign-para-${await cursorId(page)}"]`).boundingBox();
+    const cursorRow = page.locator(`[data-testid="assign-para-${await cursorId(page)}"]`);
+    // 앞 문단의 줄이 닫히는 움직임(약 160ms)이 끝난 자리를 본다 - 움직임이 남은 동안의 자리는 실행마다 다르다
+    await page.waitForFunction(() => document.querySelector('[data-testid="assign-asis-list"]').getAnimations({ subtree: true }).every((animation) => animation.playState !== "running"), null, { timeout: T });
+    const rowBox = await cursorRow.boundingBox();
     const sheetTop = (await sheet.boundingBox()).y;
     check("the cursor row stays above the open sheet", rowBox !== null && rowBox.y + rowBox.height <= sheetTop + 1, JSON.stringify({ rowBottom: rowBox && rowBox.y + rowBox.height, sheetTop }));
 
