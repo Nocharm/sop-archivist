@@ -58,6 +58,7 @@ def test_texts_that_differ_only_in_shape_normalize_the_same(left: str, right: st
         ("pH-7 buffer", "buffer"),  # lower-case heads are words, not labels
         ("TK-101 탱크의 밸브를 연다", "TK-102 탱크의 밸브를 연다"),  # an equipment number names another tank, not another step
         ("V-730 밸브를 연다", "V-731 밸브를 연다"),
+        ("0.1 N 염산을 가한다", "0.5 N 염산을 가한다"),  # a decimal below one is an amount, not a clause number
         ("- TK\N{NON-BREAKING HYPHEN}101 Open the valve", "TK-102 Open the valve"),
     ],
 )
@@ -135,7 +136,7 @@ def test_wording_ignores_bullets_blanks_shapes_and_the_closing_period(left: str,
     [
         ("C-1 합성 탱크의 밸브를 연다.", "D-2 합성 탱크의 밸브를 연다."),
         ("6.1.3 합성 기록서에 기록한다.", "6.2.3 합성 기록서에 기록한다."),
-        ("0.1 N 합성 염산을 가한다.", "0.5 N 합성 염산을 가한다."),
+        ("2.1 N 합성 염산을 가한다.", "2.5 N 합성 염산을 가한다."),
         ("a) Check", "b) Check"),
         ("\u2460 Check", "Check"),
     ],

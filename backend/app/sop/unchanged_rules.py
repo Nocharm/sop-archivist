@@ -17,7 +17,13 @@ from functools import cached_property
 from typing import Protocol
 
 from app.sop.icon_rules import build_compare_text, name_tokens
-from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
+from app.sop.identity_text import (
+    fold_blanks,
+    get_compare_number_len,
+    is_identity_too_weak,
+    normalize_identity,
+    normalize_stop_phrase,
+)
 from app.sop.numbering import get_content_start
 from app.sop.paragraphs import find_title_start, is_title_head
 from app.sop.segment import NEUTRAL
@@ -134,7 +140,7 @@ def make_stored_compare_line(
     title_of=(문단 label, label_kind)를 넘긴다: 제목인 대표 줄(paragraphs.is_title_head — 제목 문단이고 제목 꼴)은 번호를 뗀 제목
     (build_paragraph_title과 같은 자리, paragraphs.find_title_start)부터 견준다. 문장인 대표 줄은 보통 줄처럼 견준다 — "7.6 시약 준비"와 "Chapter 3. 시약 준비"는 재구성으로 번호만 바뀐 같은 제목이다. 번호뿐인
     줄은 남는 글이 없어 글 전체를 견준다(get_content_start). 원문 글은 그대로 두어 비교 보기 · Change summary가 줄을 그대로 보인다."""
-    number_len = line.number_hidden_len
+    number_len = get_compare_number_len(line.text, line.number_hidden_len)
     is_heading = False
     if title_of is not None:
         label = title_of[0]
