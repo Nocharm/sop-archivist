@@ -1,7 +1,7 @@
 // 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여·기록·조회를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
-import { Activity, Bot, Factory, FileStack, ListChecks, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Activity, Bot, ChartColumn, Factory, FileStack, ListChecks, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -15,11 +15,12 @@ import { HrSyncPanel } from "@/components/admin/hr-sync-panel";
 import { IconsPanel } from "@/components/admin/icons-panel";
 import { PickListsPanel } from "@/components/admin/pick-lists-panel";
 import { TemplatesPanel } from "@/components/admin/templates-panel";
+import { UsagePanel } from "@/components/admin/usage-panel";
 import { hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
-type AdminTabKey = "access" | "directory" | "batch" | "ai" | "picklists" | "axis" | "templates" | "icons";
+type AdminTabKey = "access" | "directory" | "batch" | "usage" | "ai" | "picklists" | "axis" | "templates" | "icons";
 type AccessSubKey = "roles" | "grants" | "audit";
 
 interface AdminTab {
@@ -33,6 +34,7 @@ const ADMIN_TABS: AdminTab[] = [
   { key: "access", permission: "permission.manage", Icon: ShieldCheck },
   { key: "directory", permission: "directory.sync", Icon: RefreshCw },
   { key: "batch", permission: "system.view", Icon: Activity },
+  { key: "usage", permission: "system.view", Icon: ChartColumn },
   { key: "ai", permission: "ai.admin", Icon: Bot },
   { key: "picklists", permission: "reference.manage", Icon: ListChecks },
   { key: "axis", permission: "reference.manage", Icon: Factory },
@@ -44,7 +46,7 @@ const ADMIN_TABS: AdminTab[] = [
 type NavGroup = "people" | "ops" | "reference";
 const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] = [
   { group: "people", tabs: ["access"] },
-  { group: "ops", tabs: ["directory", "batch", "ai"] },
+  { group: "ops", tabs: ["directory", "batch", "usage", "ai"] },
   { group: "reference", tabs: ["picklists", "axis", "templates", "icons"] },
 ];
 
@@ -169,6 +171,7 @@ function AdminContent() {
           {activeTab.key === "access" && <AccessPanel sub={sub} grantsRole={grantsRole} onOpenGrants={openGrantsOfRole} />}
           {activeTab.key === "directory" && <HrSyncPanel />}
           {activeTab.key === "batch" && <BatchRunsPanel />}
+          {activeTab.key === "usage" && <UsagePanel />}
           {activeTab.key === "ai" && <AiPanel />}
           {activeTab.key === "picklists" && <PickListsPanel />}
           {activeTab.key === "axis" && <AxisPanel />}

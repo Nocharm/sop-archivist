@@ -213,4 +213,58 @@
   .adm-picktabs [role="tab"]:hover { color: var(--ink); }
   .adm-picktabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); font-weight: 600; color: var(--ink); }
   .adm-picktabs > .btn { margin-bottom: 8px; }
+  /* Usage(usage-panel.tsx) - 중립 타일 + 토큰 색 막대. 막대는 모서리를 둥글리지 않는다(바닥 쪽이 둥글면 손톱 같다) */
+  .adm-usage-band { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--st-hold-fill); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--sunken); font-size: var(--fs-ui); color: var(--ink-2); }
+  .adm-usage-band-icon { flex: none; margin-top: 2px; color: var(--st-hold-ink); }
+  .adm-usage-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .adm-usage-body { display: grid; gap: 16px; min-width: 0; transition: opacity var(--dur-fast); }
+  .adm-usage-body[data-stale] { opacity: .55; }
+  /* 여섯 칸은 한 줄 아니면 3 + 3 - auto-fit은 1080에서 5 + 1로 한 칸이 외톨이가 된다 */
+  .adm-usage-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 1279px) { .adm-usage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .adm-usage-kpi { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+  .adm-usage-kpi-label { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .adm-usage-kpi-value { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .adm-usage-kpi-delta { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .adm-usage-kpi-delta[data-bad] { color: var(--danger-ink); }
+  .adm-usage-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
+  .adm-usage-card { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+  .adm-usage-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .adm-usage-card-title { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .adm-usage-daily { display: block; overflow: visible; }
+  .adm-usage-hit { fill: transparent; }
+  .adm-usage-bar { fill: var(--accent); }
+  .adm-usage-bar[data-weekend] { fill: var(--accent-line); }
+  .adm-usage-bar[data-ai] { fill: var(--st-ai-fill); }
+  .adm-usage-bar[data-zero] { fill: var(--line-2); }
+  g:hover > .adm-usage-bar:not([data-zero]) { fill: var(--accent-hover); }
+  .adm-usage-base { stroke: var(--line-2); stroke-width: 1; }
+  .adm-usage-axis { display: flex; justify-content: space-between; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .adm-usage-defs { position: absolute; }
+  .adm-usage-hbars { display: grid; gap: 4px; }
+  .adm-usage-hrow { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) minmax(64px, auto); align-items: center; gap: 10px; min-height: 22px; border-radius: var(--r-1); }
+  .adm-usage-hrow:hover { background: var(--hover); }
+  .adm-usage-hlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-2); }
+  .adm-usage-htrack { display: block; }
+  .adm-usage-track { fill: var(--sunken); }
+  .adm-usage-hatch-bg { fill: var(--sunken); }
+  .adm-usage-hatch-line { stroke: var(--ink-4); stroke-width: 2; }
+  .adm-usage-hvalue { font-size: var(--fs-cap); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .adm-usage-off { color: var(--ink-3); }
+  .adm-usage-more { justify-self: start; padding-top: 4px; }
+  .adm-usage-sect { display: grid; gap: 8px; min-width: 0; }
+  .adm-usage-sect-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .adm-usage-spark { display: block; }
+  .adm-usage-muted { font-weight: 400; color: var(--ink-3); }
+  /* 기록 설정 창 */
+  .adm-usage-groups { display: grid; border: 1px solid var(--line); border-radius: var(--r-3); }
+  .adm-usage-group { display: grid; gap: 4px; padding: 8px 12px 8px 6px; border-top: 1px solid var(--line); }
+  .adm-usage-group:first-child { border-top: 0; }
+  .adm-usage-group-head { display: flex; align-items: center; gap: 6px; }
+  .adm-usage-group-gap { flex: none; width: var(--ctl); }
+  .adm-usage-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 4px 0 4px calc(var(--ctl) + 6px); font-size: var(--fs-ui); }
+  .adm-usage-history { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; }
+  .adm-usage-history li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-left: 10px; border-left: 2px solid var(--line-2); font-size: var(--fs-ui); color: var(--ink); }
+  .adm-usage-history-who { font-weight: 600; }
+  .adm-usage-history-what { min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 }
