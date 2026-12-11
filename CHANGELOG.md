@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.97 — 2026-12-11: A figure or table object no longer takes hidden text with it — looking for its caption now passes a hidden line only when that line is a caption or has no text — 그림 · 표 오브젝트가 숨은 글 줄을 끌고 가지 않음
 - v2.3.96 — 2026-12-11: **F** puts the whole text of the picked line in the find bar; it used to stop at 80 characters — F가 긴 줄의 글을 80자에서 자르지 않음
 - v2.3.95 — 2026-12-11: Assign **Practice**: **Skip** is a small underlined text without an icon, so it is no longer mistaken for **Next** — 건너뛰기는 작은 밑줄 글자로
 - v2.3.94 — 2026-12-11: The Assign **Practice** has three more scenes (twelve in all, about 6 minutes): send only the figure out of a step table, put back a paragraph that was cut in two (**Attach to paragraph above**), and take apart two paragraphs read as one (**New paragraph here**). Its last one links to a new manual section, "잘못 읽혔을 때" — a list of what you see and what to do for fourteen kinds of misreading. In the practice, the menu item to press is now lit and the others are dimmed — 연습에 그림 장면과 잘못 읽힌 곳 고치기, 설명서 증상표

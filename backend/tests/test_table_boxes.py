@@ -79,6 +79,26 @@ def test_figure_in_a_step_table_takes_its_cell_caption() -> None:
     assert pick is not None and pick.found == expected
 
 
+def test_hidden_step_text_between_a_caption_and_its_figure_stays_out() -> None:
+    # 칸 안 그림은 칸 끝에 선다 — 숨은 캡션과 그림 사이의 숨은 단계 글이 그림에 딸려 나가면 안 된다(사용자 보고 2026-12-11)
+    args = _steps(
+        _cell(4, 2, "Remove the spool.", (0, 1, 1)), _cell(5, 2, "그림. 스풀", (0, 1, 1), hidden=True, lang="ko"),
+        _cell(6, 2, "스풀을 뺀다.", (0, 1, 1), hidden=True, lang="ko"), _cell(7, 2, "밸브를 닫는다.", (0, 1, 1), hidden=True, lang="ko"),
+        _cell(8, 2, "", (0, 1, 1), "figure"),
+    )
+    assert find_object_range(*args, 8) == ObjectRange(kind="figure", line_ids=(8,), host_id=2, caption_ids=())
+    assert find_object_range(*args, 5) == "not_object_start"  # 캡션 쪽에서 찾아도 같은 답
+
+
+def test_a_hidden_blank_line_is_still_passed_on_the_way_to_a_caption() -> None:
+    args = _steps(
+        _cell(4, 2, "Remove the spool.", (0, 1, 1)), _cell(5, 2, "Figure. Spool", (0, 1, 1)),
+        _cell(6, 2, " \u200b", (0, 1, 1), hidden=True), _cell(7, 2, "", (0, 1, 1), "figure"),
+    )
+    expected = ObjectRange(kind="figure", line_ids=(5, 6, 7), host_id=2, caption_ids=(5,))
+    assert [find_object_range(*args, line_id) for line_id in (7, 5)] == [expected, expected]
+
+
 @pytest.mark.parametrize(
     "lines",
     [

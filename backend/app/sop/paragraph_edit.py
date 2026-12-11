@@ -455,6 +455,12 @@ def _is_caption_line(context: ObjectContext, line: JoinLineRef) -> bool:
     return context.find_box(line) is None and is_object_caption(OBJECT_FIGURE, line)
 
 
+def _can_pass_hidden_line(context: ObjectContext, line: JoinLineRef) -> bool:
+    """캡션과 몸 사이에서 건너뛰어도 되는 숨은 줄인가 — 캡션이거나 글이 없을 때만. 숨은 본문(다른 언어의 단계 글)을 지나면 그 줄까지
+    오브젝트에 딸려 나간다. 캡션 → 몸(_guess_caption_target)과 몸 → 캡션(_collect_captions)이 이 함수 하나를 쓴다."""
+    return line.hidden and (_is_caption_line(context, line) or not has_visible_char(line.text))
+
+
 def _is_caption_of(line: JoinLineRef, body: JoinLineRef, kind: str) -> bool:
     """이 줄이 그 몸의 캡션인가(자리는 부르는 쪽이 본다) — 표 밖 캡션은 다른 종류를 이름하지 않을 때, 칸 안 캡션은 같은 칸 그림의 것만."""
     if not is_object_caption(kind, line) or _read_caption_word(line) not in (None, kind):
@@ -471,7 +477,7 @@ def _read_caption_word(line: JoinLineRef) -> str | None:
 
 
 def _guess_caption_target(context: ObjectContext, at: int) -> tuple[int, str] | None:
-    """캡션이 가리키는 몸 (자리, 종류) — 앞 · 뒤로 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 상자 표의 줄이나 상자 밖 그림이면 그것. 칸 안
+    """캡션이 가리키는 몸 (자리, 종류) — 앞 · 뒤로 캡션 · 건너뛸 수 있는 숨은 줄(_can_pass_hidden_line)을 지난 첫 줄이 상자 표의 줄이나 상자 밖 그림이면 그것. 칸 안
     캡션은 같은 칸의 그림만. 캡션 낱말("Table" · "Figure")과 종류가 맞는 쪽을 먼저, 낱말이 없으면 앞쪽을 먼저 본다(그림 캡션은 뒤에, 표
     캡션은 앞에 오는 일이 많아 낱말이 가른다). 원문 블록의 caption_of 표시는 읽지 않는다 — 메뉴 판정(읽기 응답)과 쓰기가 같은 재료로
     같은 답을 내게."""
@@ -480,7 +486,9 @@ def _guess_caption_target(context: ObjectContext, at: int) -> tuple[int, str] | 
     found: list[tuple[int, str]] = []
     for step in (-1, 1):
         index = at + step
-        while 0 <= index < len(lines) and (_is_caption_line(context, lines[index]) or lines[index].hidden):
+        while 0 <= index < len(lines) and (
+            _is_caption_line(context, lines[index]) or _can_pass_hidden_line(context, lines[index])
+        ):
             index += step
         if not 0 <= index < len(lines):
             continue
@@ -493,9 +501,10 @@ def _guess_caption_target(context: ObjectContext, at: int) -> tuple[int, str] | 
     return found[0] if found and word is None else None
 
 
-def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, kind: str) -> tuple[int, int]:
-    """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 건너뛰되 캡션에 닿을 때만 범위에 든다. 문단 경계 · 보이는 다른 줄 ·
-    다른 종류를 이름하는 캡션(표 옆의 "Figure 1")에서 멈춘다."""
+def _collect_captions(context: ObjectContext, first: int, last: int, kind: str) -> tuple[int, int]:
+    """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 캡션이거나 글이 없을 때만 건너뛰고(_can_pass_hidden_line) 캡션에 닿을
+    때만 범위에 든다. 문단 경계 · 글 있는 다른 줄(숨었어도) · 다른 종류를 이름하는 캡션(표 옆의 "Figure 1")에서 멈춘다."""
+    lines = context.lines
     body = lines[first]
     bounds = [first, last]
     for side, step in ((0, -1), (1, 1)):
@@ -504,7 +513,7 @@ def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, kind:
             line = lines[index]
             if _is_caption_of(line, body, kind):
                 bounds[side] = index
-            elif not line.hidden or (line.table_index is None and is_object_caption(kind, line)):
+            elif not _can_pass_hidden_line(context, line) or (line.table_index is None and is_object_caption(kind, line)):
                 break
             index += step
     return bounds[0], bounds[1]
@@ -564,7 +573,7 @@ def find_object_range(
     host_id = lines[at].paragraph_id
     if is_object_kind(context.kinds[host_id]):
         return "already_object"
-    first, last = _collect_captions(lines, first, last, kind)
+    first, last = _collect_captions(context, first, last, kind)
     span_first, span_last = context.paragraph_span[host_id]
     if first == span_first and last == span_last:
         return "whole_paragraph"
