@@ -6,6 +6,7 @@
 
 ## 2026-12-12 — 사용 현황 스텝 1: 요청 기록(`feat/usage-log-1-record`)
 
+- 기록 판정 한 곳 `app/activity/rules.py`: 기능 표(묻기만 하는 POST — 추천 · object-gate · 뜻 찾기 — 는 읽기), 빼는 라우트 넷(health · ai/jobs/recent · me · auth/mode), 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남김. 불변식이 쓰기 라우트마다 기능이 있는지 · 표의 낡은 키를 본다.
 - 0025: `activity_events`(요청마다 한 줄, 묶음 · 사람 FK 없음 — 지워도 기록은 남게) · `activity_daily`(접은 합계, PK에 null을 못 둬 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 표 더하기만이라 승인 불필요.
 
 ## 2026-12-11 — 사용 현황 · 활동 기록 설계(문서만)

@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     # (인계 01-evidence §1). 바꾸면 모든 묶음 열쇠가 바뀐다 — 비즈니스 상수, env 미노출 (rules/backend/config.md).
     sop_group_depth: int = 3
 
+    # 활동 기록(app/activity) — 느린 요청 기준(ms, 이상이면 느림)과 원본 보관 날 수(지나면 activity_daily로 접는다)
+    activity_slow_ms: int = 5000
+    activity_keep_days: int = 180
+
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""
         raw = self.auth_mode.strip().lower()
