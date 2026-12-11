@@ -11,7 +11,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from scripts.synthetic_worst import build_worst_documents
 from tests.sop_helpers import OWNER, create_bundle
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
@@ -42,7 +42,7 @@ def test_exact_matches_on_the_worst_bundle(client: TestClient) -> None:
     url = f"/api/bundles/{bundle_id}/exact-matches"
     client.get(url, headers=OWNER)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
 
-    started = time.perf_counter()
+    started = start_clock()
     response = client.get(url, headers=OWNER)
     seconds = time.perf_counter() - started
 

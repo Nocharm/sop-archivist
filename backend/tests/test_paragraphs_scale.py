@@ -11,7 +11,7 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from scripts.synthetic_worst import build_worst_asis_documents
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 from tests.sop_helpers import OWNER, create_bundle
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
@@ -49,7 +49,7 @@ def test_paragraphs_of_the_worst_bundle_are_fast_and_small(client: TestClient) -
     url = f"/api/bundles/{bundle['id']}/paragraphs?side=asis"
     client.get(url, headers=OWNER)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
 
-    started = time.perf_counter()
+    started = start_clock()
     response = client.get(url, headers=OWNER)
     seconds, size = time.perf_counter() - started, len(response.content)
     assert response.status_code == 200
@@ -71,7 +71,7 @@ def test_paragraphs_of_the_worst_bundle_are_fast_and_small(client: TestClient) -
     tobe = client.get(f"/api/bundles/{bundle['id']}/paragraphs?side=tobe", headers=OWNER).json()["documents"]
     target = next(paragraph["id"] for paragraph in tobe[0]["paragraphs"] if not paragraph["hidden"])
     revision = client.get(f"/api/bundles/{bundle['id']}", headers=OWNER).json()["revision"]
-    started = time.perf_counter()
+    started = start_clock()
     saved = client.post(
         f"/api/bundles/{bundle['id']}/mappings/save", headers=OWNER,
         json={"revision": revision, "ops": [
@@ -81,7 +81,7 @@ def test_paragraphs_of_the_worst_bundle_are_fast_and_small(client: TestClient) -
     )
     save_seconds = time.perf_counter() - started
     assert saved.status_code == 200, saved.text
-    started = time.perf_counter()
+    started = start_clock()
     mapped = client.get(f"/api/bundles/{bundle['id']}/mappings", headers=OWNER)
     read_seconds = time.perf_counter() - started
     progress = mapped.json()["progress"]

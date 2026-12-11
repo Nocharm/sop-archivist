@@ -14,7 +14,7 @@ from app.sop.section_rank import ASIS_TEXT_MAX_CHARS, TOBE_TEXT_MAX_CHARS, Secti
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import OWNER, create_bundle
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
@@ -48,14 +48,14 @@ def test_recommend_on_the_worst_bundle(client: TestClient) -> None:
     assert len(paragraphs) >= MIN_PARAGRAPHS
     recommend.clear_index_cache()
 
-    started = time.perf_counter()
+    started = start_clock()
     index = run_in_session(lambda session: recommend.load_section_index(session, bundle_id))
     index_seconds = time.perf_counter() - started
     url = f"/api/bundles/{bundle_id}/recommendations"
     client.post(url, json={"paragraph_ids": paragraphs[:PAGE]}, headers=OWNER)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
     timings = []
     for start in range(0, len(paragraphs), PAGE):
-        started = time.perf_counter()
+        started = start_clock()
         response = client.post(url, json={"paragraph_ids": paragraphs[start:start + PAGE]}, headers=OWNER)
         timings.append(time.perf_counter() - started)
         assert response.status_code == 200
@@ -87,14 +87,14 @@ def test_rank_at_the_text_caps() -> None:
     raw = [_build_long_text(rng, words, TOBE_TEXT_MAX_CHARS) for _ in range(MIN_CANDIDATES)]
     queries = [_build_long_text(rng, words, ASIS_TEXT_MAX_CHARS) for _ in range(PAGE)]
 
-    started = time.perf_counter()  # 점수 글 정규화(normalize_score_text)부터 잰다 — 색인 짓기에서 가장 무거운 파이썬 고리다
+    started = start_clock()  # 점수 글 정규화(normalize_score_text)부터 잰다 — 색인 짓기에서 가장 무거운 파이썬 고리다
     entries = [
         SectionEntry(id=position + 1, document_id=position // 40 + 1, text=normalize_score_text(text))
         for position, text in enumerate(raw)
     ]
     index = build_section_index(entries)
     index_seconds = time.perf_counter() - started
-    started = time.perf_counter()
+    started = start_clock()
     ranked = [rank_sections(normalize_score_text(query), index, None, 7) for query in queries]
     rank_seconds = time.perf_counter() - started
     print(  # noqa: T201 — 보고에 적을 숫자

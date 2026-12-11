@@ -18,7 +18,7 @@ from tests.access_helpers import run_in_session
 from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import STYLES
 from tests.sop_helpers import OWNER, create_bundle
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
@@ -94,7 +94,7 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
         bundle = await session.get(Bundle, bundle_id)
         assert bundle is not None
         rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id)))
-        started = time.perf_counter()
+        started = start_clock()
         states = await judge_rows(session, bundle_id, rows, rows)
         seconds = time.perf_counter() - started
         found = [state for state in states.values() if state is not None]
@@ -103,14 +103,14 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
     async def judge_documents(session: AsyncSession) -> tuple[float, int]:
         """문단 행이 없을 때 — 문서째 To-be 문단으로 보낸 행이 문서의 줄 전부를 견준다(가장 긴 한 행)."""
         rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id, Mapping.source_kind != "paragraph")))
-        started = time.perf_counter()
+        started = start_clock()
         states = await judge_rows(session, bundle_id, rows, rows)
         return time.perf_counter() - started, sum(state.judgement.total for state in states.values() if state is not None)
 
     run_in_session(judge)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
     judge_seconds, n_same, n_lines = run_in_session(judge)
     documents_seconds, document_lines = run_in_session(judge_documents)
-    started = time.perf_counter()
+    started = start_clock()
     response = client.get(f"/api/bundles/{bundle_id}/mappings", headers=OWNER)
     read_seconds = time.perf_counter() - started
     assert response.status_code == 200
@@ -139,7 +139,7 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
 
     run_in_session(send_all_to_big)
     big_seconds, big_same, big_lines = run_in_session(judge)
-    started = time.perf_counter()
+    started = start_clock()
     big_read = client.get(f"/api/bundles/{bundle_id}/mappings", headers=OWNER)
     big_read_seconds = time.perf_counter() - started
     assert big_read.status_code == 200
