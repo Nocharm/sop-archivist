@@ -1,4 +1,4 @@
-// 관리 > Usage API - 한 번에 그릴 집계(GET /admin/usage/summary)와 기록 켜고 끄기(GET · PUT /admin/usage/recording). 꼴은 api-contract.md 7.3절.
+// 관리 > Usage API - 집계(GET /admin/usage/summary) · 기록 켜고 끄기(GET · PUT /admin/usage/recording) · 오류 · 느린 요청과 쓰기 기록 목록(커서). 꼴은 api-contract.md 7.3절.
 import { apiFetch } from "@/lib/api";
 
 /** 기간 단추 - 서버도 이 셋만 받는다(그 밖은 422) */
@@ -115,4 +115,59 @@ export function getRecording(signal?: AbortSignal): Promise<Recording> {
 /** 바꾸기는 permission.manage도 있어야 한다(없으면 403) */
 export function putRecording(input: RecordingInput): Promise<Recording> {
   return apiFetch<Recording>("/admin/usage/recording", { method: "PUT", body: JSON.stringify(input) });
+}
+
+/** 오류 · 느린 요청 목록 한 줄 - request_id로 서버 로그를 찾는다 */
+export interface RequestRow {
+  id: number;
+  at: string;
+  method: string;
+  /** 라우트 틀(/api/bundles/{bundle_id}/…) - 실제 값은 싣지 않는다 */
+  route: string;
+  feature: string | null;
+  status: number;
+  duration_ms: number;
+  login_id: string | null;
+  name: string;
+  request_id: string;
+}
+
+export type RequestKind = "error" | "slow";
+
+/** 쓰기 기록 한 줄 - activity(요청 기록) 또는 access(권한 변경 기록, permission.manage에게만) */
+export interface WriteRow {
+  /** 이어 받기 커서 */
+  key: string;
+  at: string;
+  kind: "activity" | "access";
+  login_id: string;
+  name: string;
+  feature: string | null;
+  route: string | null;
+  bundle_id: number | null;
+  /** 지운 묶음 · 보는 사람이 못 여는 묶음은 null */
+  bundle_title: string | null;
+  status: number | null;
+  action: string | null;
+  detail: Record<string, unknown> | null;
+}
+
+export interface WriteFilter extends UsageFilter {
+  /** 쓰기 기능 키 하나, 또는 "access"(권한 변경만) */
+  feature?: string;
+}
+
+export function listRequests(kind: RequestKind, before: number | null, limit: number): Promise<RequestRow[]> {
+  const query = new URLSearchParams({ kind, limit: String(limit) });
+  if (before !== null) query.set("before", String(before));
+  return apiFetch<RequestRow[]>(`/admin/usage/requests?${query.toString()}`);
+}
+
+export function listWrites(filter: WriteFilter, before: string | null, limit: number): Promise<WriteRow[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (filter.loginId !== undefined) query.set("login_id", filter.loginId);
+  if (filter.bundleId !== undefined) query.set("bundle_id", String(filter.bundleId));
+  if (filter.feature !== undefined) query.set("feature", filter.feature);
+  if (before !== null) query.set("before", before);
+  return apiFetch<WriteRow[]>(`/admin/usage/writes?${query.toString()}`);
 }

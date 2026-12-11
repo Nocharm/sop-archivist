@@ -550,7 +550,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ![Admin › Access › Roles — 역할마다 권한을 켜고 끄는 표](img/admin-roles.png)
 
-**Access** 아래에 **Roles**(역할과 그 권한) · **Grants**(누구에게 무엇을 주었는지) · **Audit log**(바꾼 기록)가 있습니다. **Directory sync** · **Batch jobs** · **Usage** · **AI** 는 운영 담당이 봅니다. **Pick lists** 는 Assign의 `Change summary`와 `Justification`에서 고르는 문구입니다 — 위 탭으로 갈래를 바꾸고, **Add text** 로 넣고, **Edit** 로 고치고, **In the list** 를 꺼서 뺍니다(이미 저장된 행의 글은 바뀌지 않습니다). 사람이 채울 자리는 `__`로 적습니다. 아래 **Written by people, not in the list yet** 에는 사람들이 직접 쓴 글이 모입니다 — **Add to list** 를 눌러야 모두의 목록에 듭니다.
+**Access** 아래에 **Roles**(역할과 그 권한) · **Grants**(누구에게 무엇을 주었는지)가 있습니다. 권한을 바꾼 기록은 **Usage** 의 **Write log** 에서 봅니다(아래 사용 현황 — `system.view` 와 `permission.manage` 가 둘 다 있어야 보입니다). **Directory sync** · **Batch jobs** · **Usage** · **AI** 는 운영 담당이 봅니다. **Pick lists** 는 Assign의 `Change summary`와 `Justification`에서 고르는 문구입니다 — 위 탭으로 갈래를 바꾸고, **Add text** 로 넣고, **Edit** 로 고치고, **In the list** 를 꺼서 뺍니다(이미 저장된 행의 글은 바뀌지 않습니다). 사람이 채울 자리는 `__`로 적습니다. 아래 **Written by people, not in the list yet** 에는 사람들이 직접 쓴 글이 모입니다 — **Add to list** 를 눌러야 모두의 목록에 듭니다.
 
 좁은 창에서 **Roles** 표는 이름 열이 왼쪽에 붙은 채 나머지 열이 옆으로 밀리고, 오른쪽에 열이 더 있으면 표 끝에 그림자가 보입니다. **Grants** 에서 사람을 고르면 가진 권한은 출처와 함께 카드로, 없는 권한은 그 아래 한 줄(**Not held**: …)로 보입니다. **AI** 의 **Test connection** 옆에는 이 모델을 쓰는 기능이 적혀 있습니다. 목록이 비어 있으면 표 · 카드 보기 바꾸기 단추는 보이지 않습니다.
 
@@ -562,6 +562,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 - **Active people per day** 는 날마다 활동한 사람 수이고 주말 막대는 옅습니다. **Requests by feature** 는 기능마다 요청 수입니다 — AI를 부르는 기능은 보라색, 기록이 꺼진 기능은 빗금과 **Off** 로 보입니다(0이어도 "안 씀"이 아닙니다). 막대에 마우스를 올리면 날짜 · 수가 뜹니다.
 - **People** 표는 사람마다 활동한 날 · 매핑 저장 · 최근 14일 막대 · 마지막 활동, **Bundles** 표는 Bundle마다 사람 · 쓰기 · 배정 진행입니다. 지운 Bundle은 **Deleted**, 구성원이 아닌 Bundle은 **No access** 로 제목과 진행 없이 수만 보입니다.
 - 오른쪽 위 **Recording settings** 에서 무엇을 기록할지 고릅니다. 갈래 셋(**Errors & slow** · **Writes** · **Reads**)을 끄면 그 안이 모두 멈추고, 펼쳐서 기능 하나씩도 끕니다. **Errors & slow** 가 켜져 있으면 다른 항목을 꺼도 오류 · 느린 요청은 남습니다. 바꾸면 다음 요청부터 바로 적용되고 창 맨 아래 바뀐 기록에 남습니다. 바꾸기는 `permission.manage` 가 있어야 하고, 없으면 보기만 합니다. 꺼진 항목이 있으면 화면 위 띠에 언제부터 꺼졌는지 보입니다 — 그 기간의 숫자는 비어 있습니다.
+- 맨 아래 탭 둘은 기록을 한 줄씩 봅니다. **Errors and slow requests** 는 서버 오류(**Server errors**)와 오래 걸린 요청(**Slow requests**)을 최신순으로 보이고, 줄 끝 요청 번호를 복사해 운영 담당에게 넘기면 서버 로그에서 같은 요청을 찾습니다 — 사용자가 받은 오류 알림의 번호와 같습니다. **Write log** 는 누가 무엇을 바꿨는지(매핑 저장 · 문서 올림 등) 날짜별로 묶어 보이고, 위의 Bundle · 사람 거름이 그대로 걸립니다. 쓰기 종류로 좁히거나 불러온 줄에서 찾을 수 있습니다. `permission.manage` 가 있으면 권한 변경(역할 만들기 · 고치기, 부여 · 회수)도 섞여 보이고, **Permission changes** 로 그것만 봅니다. 끝까지 내리면 더 오래된 줄을 이어 받습니다.
 
 ### Plant · Instrument 목록과 별칭 {#admin-axis}
 

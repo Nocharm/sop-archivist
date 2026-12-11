@@ -1,11 +1,10 @@
-// 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여·기록·조회를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
+// 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
 import { Activity, Bot, ChartColumn, Factory, FileStack, ListChecks, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
-import { AccessAudit } from "@/components/admin/access-audit";
 import { AccessGrants } from "@/components/admin/access-grants";
 import { AccessRoles } from "@/components/admin/access-roles";
 import { AiPanel } from "@/components/admin/ai-panel";
@@ -21,7 +20,7 @@ import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
 type AdminTabKey = "access" | "directory" | "batch" | "usage" | "ai" | "picklists" | "axis" | "templates" | "icons";
-type AccessSubKey = "roles" | "grants" | "audit";
+type AccessSubKey = "roles" | "grants";
 
 interface AdminTab {
   key: AdminTabKey;
@@ -50,7 +49,7 @@ const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] =
   { group: "reference", tabs: ["picklists", "axis", "templates", "icons"] },
 ];
 
-const ACCESS_SUBS: AccessSubKey[] = ["roles", "grants", "audit"];
+const ACCESS_SUBS: AccessSubKey[] = ["roles", "grants"];
 
 // 주소의 하위 항목 - 모르는 값이면 null(기본 항목으로 떨어진다). 유효 권한 조회(lookup)는 부여 화면에 들어가 옛 주소를 부여로 연다
 function readSub(value: string | null): AccessSubKey | null {
@@ -63,7 +62,6 @@ function AccessPanel({ sub, grantsRole, onOpenGrants }: { sub: AccessSubKey; gra
     <>
       {sub === "roles" && <AccessRoles onOpenGrants={onOpenGrants} />}
       {sub === "grants" && <AccessGrants initialRole={grantsRole} />}
-      {sub === "audit" && <AccessAudit />}
     </>
   );
 }
@@ -81,13 +79,17 @@ function AdminContent() {
 
   const allowedTabs = ADMIN_TABS.filter((tab) => hasPermission(me, tab.permission));
   // 숨겨진 탭을 가리키는 딥링크(?tab=)는 허용된 첫 탭으로 떨어진다
-  // 옛 주소(?tab=justifications)는 이름이 바뀐 Pick lists로
-  const tabParam = searchParams.get("tab") === "justifications" ? "picklists" : searchParams.get("tab");
+  // 옛 주소(?tab=justifications)는 이름이 바뀐 Pick lists로, 권한 > 기록(?sub=audit)은 그 줄을 옮겨 받은 Usage 쓰기 기록으로
+  const isOldAudit = searchParams.get("tab") === "access" && searchParams.get("sub") === "audit";
+  const tabParam = isOldAudit ? "usage" : searchParams.get("tab") === "justifications" ? "picklists" : searchParams.get("tab");
   const activeTab = allowedTabs.find((tab) => tab.key === tabParam) ?? allowedTabs[0];
 
+  const isUsageOpen = activeTab?.key === "usage";
   useEffect(() => {
     if (allowedTabs.length === 0) router.replace("/");
-  }, [allowedTabs.length, router]);
+    // 옛 기록 주소로 들어와 Usage가 열렸으면 주소도 Usage로 - 새로고침 · 공유가 같은 탭을 연다
+    else if (isOldAudit && isUsageOpen) window.history.replaceState(null, "", "/admin?tab=usage");
+  }, [allowedTabs.length, router, isOldAudit, isUsageOpen]);
 
   if (!activeTab) return null;
 

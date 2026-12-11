@@ -1,4 +1,4 @@
-// 관리 > Usage - 누가 · 어느 기능을 얼마나 썼는지(요청 기록 집계). 거름(기간 · 묶음 · 사람) → 숫자 여섯 → 일별 · 기능별 그림 → 사람 · 묶음 표. 수 · 꺼짐은 서버 값을 그린다.
+// 관리 > Usage - 누가 · 어느 기능을 얼마나 썼는지(요청 기록 집계). 거름(기간 · 묶음 · 사람) → 숫자 여섯 → 일별 · 기능별 그림 → 사람 · 묶음 표 → 기록 탭 둘(오류 · 느림, 쓰기). 수 · 꺼짐은 서버 값을 그린다.
 "use client";
 
 import { CirclePause, Settings2 } from "lucide-react";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { InlineNotice } from "@/components/inline-notice";
 import { PanelTitle } from "@/components/admin/panel-title";
 import { DailyChart, FeatureChart } from "@/components/admin/usage-charts";
+import { UsageLogs } from "@/components/admin/usage-logs";
 import { UsageRecordingModal } from "@/components/admin/usage-recording-modal";
 import { BundlesTable, PeopleTable } from "@/components/admin/usage-tables";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
@@ -115,6 +116,11 @@ export function UsagePanel() {
         </InlineNotice>
       )}
       {data !== null && <UsageBody data={data} days={days} isStale={summary.isLoading} />}
+      <UsageLogs
+        filter={{ bundleId: bundleId === "" ? undefined : Number(bundleId), loginId: loginId === "" ? undefined : loginId }}
+        writeFeatures={(recording.data?.features ?? []).filter((feature) => feature.group === "write").map((feature) => feature.key)}
+        canSeeAccess={canEdit}
+      />
 
       {isRecordingOpen && recording.data !== null && (
         <UsageRecordingModal

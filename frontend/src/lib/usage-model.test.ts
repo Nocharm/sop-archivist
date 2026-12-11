@@ -1,7 +1,9 @@
 // Usage 탭 순수 규칙 - 지난 기간 대비 · 주말 · 막대 높이 · 꺼진 항목 띠 · 기록 창 갈래와 고치기.
 import { describe, expect, it } from "vitest";
 
-import type { Recording } from "./api-usage";
+import type { Recording, WriteRow } from "./api-usage";
+import { interpolateMessage } from "./i18n";
+import { MESSAGES } from "./i18n-messages";
 import {
   buildRecordingInput,
   countOffItems,
@@ -13,6 +15,7 @@ import {
   isWeekend,
   listLastDays,
   listOffItems,
+  readWriteLabel,
   readRecordingDraft,
   scaleBars,
   setFeatureOn,
@@ -136,5 +139,30 @@ describe("recording draft", () => {
 
   it("counts every switched-off item", () => {
     expect(countOffItems(makeRecording({ disabled_groups: ["read"], disabled_features: ["mapping.save"] }))).toBe(2);
+  });
+});
+
+describe("readWriteLabel", () => {
+  const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
+  const base: WriteRow = {
+    key: "2026-12-11T10:00:00+09:00~activity~1", at: "2026-12-11T10:00:00+09:00", kind: "activity", login_id: "qa.member", name: "QA Member",
+    feature: "mapping.save", route: "/api/bundles/{bundle_id}/mappings/save", bundle_id: 1, bundle_title: "B", status: 200, action: null, detail: null,
+  };
+
+  it("names an activity row by its feature", () => {
+    expect(readWriteLabel(base, t)).toBe("Mapping save");
+    expect(readWriteLabel({ ...base, feature: "no.such" }, t)).toBe("no.such");
+  });
+
+  it("reads a permission row like the old change log", () => {
+    const row: WriteRow = {
+      ...base, kind: "access", feature: "access", route: null, bundle_id: null, bundle_title: null, status: null,
+      action: "grant.add", detail: { subject_type: "user", subject_id: "prod.member", role_name: "Smoke Role" },
+    };
+    const label = readWriteLabel(row, t);
+
+    expect(label.startsWith("Grant added · ")).toBe(true);
+    expect(label).toContain("Smoke Role");
+    expect(label).toContain("prod.member");
   });
 });

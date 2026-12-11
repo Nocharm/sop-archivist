@@ -1,6 +1,7 @@
 // Usage 탭 순수 규칙 - 지난 기간 대비 글 · 주말 · 막대 높이 · 꺼진 항목 띠 · 기록 창의 갈래와 고치기. 수 · 꺼짐 판정은 서버 값을 그대로 읽는다.
-import { formatCount } from "@/lib/admin-format";
-import type { Recording, RecordingFeature, RecordingGroup, RecordingInput } from "@/lib/api-usage";
+import { buildAuditSummary, formatCount, translateOrRaw } from "@/lib/admin-format";
+import type { TFunc } from "@/lib/api-errors";
+import type { Recording, RecordingFeature, RecordingGroup, RecordingInput, WriteRow } from "@/lib/api-usage";
 
 export type Trend = "up" | "down" | "flat";
 
@@ -104,4 +105,20 @@ export function isSameRecording(draft: RecordingDraft, recording: Pick<Recording
   const input = buildRecordingInput(draft);
   const saved = buildRecordingInput(readRecordingDraft(recording));
   return input.disabled_groups.join("|") === saved.disabled_groups.join("|") && input.disabled_features.join("|") === saved.disabled_features.join("|");
+}
+
+/** 쓰기 기록 한 줄의 "무엇" - 활동 줄은 기능 이름, 권한 줄은 옛 변경 기록과 같은 글(작업 · 역할이나 권한 · 대상) */
+export function readWriteLabel(row: WriteRow, t: TFunc): string {
+  if (row.kind === "access") {
+    const action = row.action ?? "";
+    const event = { id: 0, occurred_at: row.at, actor: row.login_id, action, detail: row.detail ?? {} };
+    return `${translateOrRaw(t, `audit.action.${action}`, action)} · ${buildAuditSummary(event, t)}`;
+  }
+  const feature = row.feature ?? "other";
+  return translateOrRaw(t, `usage.feature.${feature}`, feature);
+}
+
+/** 걸린 시간 - 1초 아래는 ms, 그 위는 소수 한 자리 초 */
+export function formatDuration(ms: number): string {
+  return ms < 1000 ? `${formatCount(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
