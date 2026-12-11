@@ -46,7 +46,7 @@ class _Paragraph:
     label_kind: str
 
 
-# 문단 1(6.1.1): 제목 · 글 · 캡션 en · 숨은 캡션 ko · 표 0(안쪽 표 1) · 표 뒤 글 · 그림 · 숨은 글 · 캡션 · 끝 글. 문단 2: 행 줄 하나뿐인 표 2
+# 문단 1(6.1.1): 제목 · 글 · 캡션 en · 숨은 캡션 ko · 표 0(안쪽 표 1) · 표 뒤 글 · 그림 · 글 없는 숨은 줄 · 캡션 · 끝 글. 문단 2: 행 줄 하나뿐인 표 2
 LINES = [
     _Line(1, 1, "heading", "6.1.1 Setup"),
     _Line(2, 1, "sentence", "Intro."),
@@ -60,7 +60,7 @@ LINES = [
     _Line(10, 1, "figure", table_index=0, row_index=1, col_index=0),
     _Line(11, 1, "sentence", "After table."),
     _Line(12, 1, "figure"),
-    _Line(13, 1, "sentence", "Hidden note.", hidden=True),
+    _Line(13, 1, "sentence", hidden=True),
     _Line(14, 1, "caption", "Figure 2 Rotor"),
     _Line(15, 1, "sentence", "Tail."),
     _Line(16, 2, "heading", "6.1.2 Next"),
@@ -83,7 +83,7 @@ FIGURE_RANGE = ObjectRange(kind="figure", line_ids=(12, 13, 14), host_id=1, capt
         (18, "not_object_start"),  # 행 줄
         (10, "not_object_start"),  # 상자 안 그림 — 빼려면 상자째
         (2, "not_object_start"),  # 글 줄
-        (12, FIGURE_RANGE),  # 표 밖 그림 — 뒤 캡션, 사이 숨은 줄은 범위에, 캡션 아닌 보이는 줄에서 멈춤
+        (12, FIGURE_RANGE),  # 표 밖 그림 — 뒤 캡션, 사이 글 없는 숨은 줄은 범위에, 캡션 아닌 보이는 줄에서 멈춤
         (14, FIGURE_RANGE),  # 캡션 줄 — 가리키는 그림에서
         (14, FIGURE_RANGE),  # 캡션 줄, 표시 없음 — 바로 앞 그림으로 짐작
         (3, TABLE_RANGE),  # 캡션 줄, 표시 없음 — 앞은 글이라 바로 뒤 표로
