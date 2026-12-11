@@ -4,11 +4,14 @@
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 
 import type { PreviewSheet } from "@/lib/api-export";
-import { isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments, toColumnPercents } from "@/lib/export-model";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
+import { buildColumnWidths, ID_COLUMN_KEYS, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
 const CELL_PAD_PX = 5; // 칸 왼쪽 여백 - styles/sheet.css의 .sv-t td padding과 같은 값
+// 열 열쇠마다 최소 폭(px) - 문서 번호 칸은 11px 글꼴로 16자 + 좌우 여백 10px(Q8), Ver.는 머리 글 "Ver."가 한 줄에 들 만큼. 늘리면 Simple Description 칸이 그만큼 준다
+const COLUMN_MIN_PX: Readonly<Record<string, number>> = { sop_no: 115, doc_no: 115, version: 34 };
 const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸) - 파일의 맞춤 indent와 같은 단계 수
 
 interface SheetPreviewProps {
@@ -25,15 +28,18 @@ interface SheetPreviewProps {
 export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
-  const percents = toColumnPercents(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1));
+  const widths = buildColumnWidths(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1), sheet.column_keys, COLUMN_MIN_PX);
+  const idColumns = sheet.column_keys?.map((key) => ID_COLUMN_KEYS.has(key)) ?? [];
   const bandTones = listBandTones(sheet.bands, columnCount);
+  const tip = useDelegatedTip(); // 말줄임된 문서 번호 · To-be 열기 단추의 설명
   return (
-    <div className="sv">
+    <div className="sv" {...tip.handlers}>
+      {tip.node}
       <div className="sv-frame" role="region" aria-label={sheet.name} tabIndex={0} data-testid={`${testId}-sheet`}>
         <table className="sv-t" data-wide={columnCount > WIDE_COLUMNS ? "" : undefined}>
           <colgroup>
-            {percents.map((percent, index) => (
-              <col key={index} style={{ width: `${percent}%` }} />
+            {widths.map((width, index) => (
+              <col key={index} style={{ width }} />
             ))}
           </colgroup>
           <thead>
@@ -84,6 +90,9 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         data-band={bandTones[column] ?? undefined}
                         data-shared={isSharedCell(row, column) ? "" : undefined}
                         data-rich={segments === null ? undefined : ""}
+                        data-id={idColumns[column] === true ? "" : undefined}
+                        data-tip={idColumns[column] === true && text !== "" ? text : undefined}
+                        data-tip-clip={idColumns[column] === true ? "" : undefined}
                         style={indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : undefined}
                       >
                         {tobeId !== null && column === openColumn ? (

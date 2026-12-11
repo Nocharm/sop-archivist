@@ -28,6 +28,12 @@ async function openExport(page) {
   await wait(page, "export-board");
 }
 
+/** 남은 일 목록은 접혀 있다(가독성 검토 Q7) - 맨 위 줄의 "Show the list"로 편다 */
+async function openRemainingList(page) {
+  await page.locator('[data-testid="export-remaining-toggle"]').click();
+  await page.locator('[data-testid="export-remaining-toggle"][aria-expanded="true"]').waitFor({ timeout: T });
+}
+
 export async function run() {
   await runStep("export: remaining items and Go to the group", {}, async ({ page, takeShot }) => {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
@@ -37,6 +43,11 @@ export async function run() {
     check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
     check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
     check("the remaining count is in the card headline", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
+    check("the remaining list starts folded", (await page.locator('[data-testid="export-remaining"]').count()) === 0);
+    const top = await page.locator('[data-testid="export-top"]').boundingBox();
+    const sheetBox = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
+    check("Download sits on the top line, above the sheet and inside the first screen", top !== null && sheetBox !== null && (await page.locator('[data-testid="export-top"] [data-testid="export-download"]').count()) === 1 && top.y + top.height <= sheetBox.y + 1 && top.y + top.height <= 300, JSON.stringify(top));
+    await openRemainingList(page);
     check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
     await takeShot("export-remaining.png");
 
@@ -61,6 +72,7 @@ export async function run() {
     const withGroups = preview.unresolved.filter((item) => !item.notice && item.paragraphs.length > 0);
     const wanted = new Set(withGroups.flatMap((item) => item.paragraphs.map((paragraph) => paragraph.paragraph_id)));
     await openExport(page);
+    await openRemainingList(page);
     check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
     check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
     const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.paragraphs.length > 0);
@@ -71,15 +83,18 @@ export async function run() {
     // 바뀐 행인데 빈 글은 칸마다 따로 센다(Change summary · 사유, 사용자 결정 2026-12-11) - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
     for (const [key, label] of [["changedNoJustification", "Changed rows with no justification"], ["changedNoSummary", "Changed rows with no Change summary"]]) {
       const item = preview.unresolved.find((entry) => entry.key === key);
+      // 맨 위 칩은 짧은 이름이고 긴 이름은 툴팁 - 수가 있으면 칩의 툴팁(aria), 0이면 ✓ 줄에서 본다
       const line = item !== undefined && item.count > 0 ? `[data-testid="export-remaining-kind-${key}"]` : '[data-testid="export-unresolved-done"]';
-      const text = item === undefined ? "" : await page.locator(line).innerText();
+      if (item !== undefined && item.count > 0) await page.locator(line).hover();
+      const text = item === undefined ? "" : item.count > 0 ? await page.locator(".tip").last().innerText({ timeout: T }) : await page.locator(line).innerText();
       check(`the remaining list names: ${label}`, text.includes(label), text);
     }
+    // Download는 맨 위 줄로 갔다(Q7) - 띠에는 탭 · 범례 · 안내
     const strip = await page.locator(".exp-sheet-strip").boundingBox();
     const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
-    const download = await page.locator('[data-testid="export-download"]').boundingBox();
+    const legend = await page.locator('[data-testid="export-legend"]').boundingBox();
     const table = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
-    check("tabs · legend · Download sit in one strip above the table", strip !== null && tab !== null && download !== null && table !== null && tab.y >= strip.y - 1 && download.y + download.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
+    check("tabs · legend sit in one strip above the table", strip !== null && tab !== null && legend !== null && table !== null && tab.y >= strip.y - 1 && legend.y + legend.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
     check("the legend explains the faint cells", (await getText(page, "export-legend")).length > 0);
     check("the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
     await takeShot("export-remaining-rows.png");

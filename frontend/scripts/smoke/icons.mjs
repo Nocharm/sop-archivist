@@ -71,6 +71,7 @@ export async function run() {
       // Export 남은 일의 Unnamed icons → Go → 아이콘 판
       await page.locator('[data-testid="stage-nav-export"]').click();
       await wait(page, "export-board");
+      await page.locator('[data-testid="export-remaining-toggle"]').click(); // 남은 일 목록은 접혀 있다(Q7)
       const item = page.locator('[data-testid="export-unresolved-unnamedIcons"]');
       check("Export lists the unnamed icons with the same count", Number(await item.getAttribute("data-count")) === board.unnamed, await item.getAttribute("data-count"));
       await page.locator('[data-testid="export-unresolved-unnamedIcons-go"]').click();

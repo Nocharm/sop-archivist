@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
 import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
-  readCellSegments, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
+  readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths } from "./export-model";
 
 const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?paragraph=${count}`, notice: false, paragraphs: [], paragraphs_truncated: false, ...extra });
 const grp = (id: number, position: number): UnresolvedParagraph => ({ paragraph_id: id, position, label: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
@@ -107,6 +107,15 @@ describe("column layout", () => {
     expect(toColumnPercents([0, 0])).toEqual([50, 50]);
   });
 
+
+  it("keeps a minimum width for the document number columns and lets the others share the rest (Q8)", () => {
+    expect(buildColumnWidths([1, 1], ["change", "title"], { sop_no: 115 })).toEqual(["50%", "50%"]);
+    expect(buildColumnWidths([1, 1], null, { sop_no: 115 })).toEqual(["50%", "50%"]);
+    expect(buildColumnWidths([1, 3], ["sop_no", "description"], { sop_no: 115 })).toEqual([
+      "max(115px, var(--sv-w) * 0.25)",
+      "calc((var(--sv-w) - max(115px, var(--sv-w) * 0.25)) * 1)",
+    ]);
+  });
   it("spreads band tones over their columns", () => {
     expect(listBandTones([{ label: "As-is", span: 2, tone: "asis" }, { label: "To-be", span: 1, tone: "tobe" }], 4)).toEqual(["asis", "asis", "tobe", null]);
   });

@@ -97,6 +97,23 @@ export function toColumnPercents(ratios: readonly number[]): number[] {
   return ratios.map((ratio) => Math.round((ratio / total) * 100_000) / 1000);
 }
 
+/** 문서 번호 칸(SOP No. · Doc No.)의 열 열쇠 - 이 칸은 줄을 바꾸지 않고 말줄임 + 툴팁(가독성 검토 Q8, 사용자 결정 2026-12-11) */
+export const ID_COLUMN_KEYS: ReadonlySet<string> = new Set(["sop_no", "doc_no"]);
+
+/** 열마다 col 폭 - 최소 폭(minPx, 열 열쇠마다)을 받은 칸이 없으면 비율 그대로 %, 있으면 그 칸은 max(최소 px, 제 몫)이고 나머지 칸이 남은 폭을 비율대로 나눈다.
+ * 폭의 바탕은 CSS 변수 --sv-w(styles/sheet.css: 틀 폭 100cqw, 넓은 시트는 1000px 이상) - 합이 늘 --sv-w라 표가 넘치지 않는다 */
+export function buildColumnWidths(ratios: readonly number[], keys: readonly string[] | null, minPx: Readonly<Record<string, number>>): string[] {
+  const percents = toColumnPercents(ratios);
+  const mins = percents.map((_, index) => (keys === null ? undefined : minPx[keys[index] ?? ""]));
+  if (mins.every((min) => min === undefined)) return percents.map((percent) => `${percent}%`);
+  const share = (index: number) => `max(${mins[index]}px, var(--sv-w) * ${percents[index] / 100})`;
+  const fixed = percents.flatMap((_, index) => (mins[index] === undefined ? [] : [share(index)]));
+  const restPercent = percents.reduce((sum, percent, index) => (mins[index] === undefined ? sum + percent : sum), 0);
+  return percents.map((percent, index) =>
+    mins[index] !== undefined ? share(index) : `calc((var(--sv-w) - ${fixed.join(" - ")}) * ${restPercent > 0 ? percent / restPercent : 0})`,
+  );
+}
+
 /** 열마다 그 열을 덮는 띠의 색 갈래 - 띠가 없는 열은 null */
 export function listBandTones(bands: readonly PreviewBand[], columnCount: number): (PreviewBand["tone"] | null)[] {
   const tones: (PreviewBand["tone"] | null)[] = [];

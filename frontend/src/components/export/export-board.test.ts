@@ -126,6 +126,7 @@ describe("ExportBoard", () => {
     await mount();
 
     expect(find("export-remaining-hint")?.textContent).toContain("3");
+    await act(async () => find("export-remaining-toggle")?.click());
     expect(find("export-remaining-row-9")?.classList.contains("tree-row")).toBe(true);
     expect(find("export-remaining-row-9-chip")).toBeNull(); // 미배정은 칩이 없다(D7)
     expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
@@ -133,5 +134,23 @@ describe("ExportBoard", () => {
     expect(find("export-remaining-go-11")?.textContent).toBe("Write the texts →");
     expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
     expect(find("export-legend")).not.toBeNull();
+  });
+
+  it("puts the count, the kind chips and Download on the top line and folds the list until asked (Q7)", async () => {
+    api.getExportPreview.mockResolvedValue(PREVIEW);
+
+    await mount();
+
+    const top = find("export-top");
+    expect(top?.contains(find("export-download"))).toBe(true);
+    expect(top?.contains(find("export-remaining-kind-changedNoJustification"))).toBe(true);
+    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("No justification 1");
+    expect(find("export-remaining")).toBeNull();
+    expect(find("export-remaining-toggle")?.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => find("export-remaining-toggle")?.click());
+
+    expect(find("export-remaining")).not.toBeNull();
+    expect(find("export-remaining-toggle")?.getAttribute("aria-expanded")).toBe("true");
   });
 });

@@ -2,11 +2,16 @@
 
 @layer components {
   .sv { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .sv-frame { overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
+  /* container-type: 열 폭 식(lib/export-model.ts buildColumnWidths)이 틀의 폭(cqw)으로 SOP No. · Doc No. 칸의 최소 폭을 뺀 나머지를 나눈다 - col의 %는 calc 안에서 먹지 않는다 */
+  .sv-frame { container-type: inline-size; overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
 
   /* 표 - 열 폭은 비율(%). 9열 시트(data-wide)는 보이는 폭이 1,000px보다 좁으면 가로로 굴려 본다 */
   .sv-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; }
   .sv-t[data-wide] { min-width: 1000px; }
+  .sv-t { --sv-w: 100cqw; }
+  .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
+  /* 문서 번호 칸(Q8) - 한 줄, 넘치면 말줄임(긴 파일 이름). 전체는 툴팁(data-tip-clip) */
+  .sv-t td[data-id] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sv-t thead { position: sticky; top: 0; z-index: 1; }
   .sv-t td, .sv-t th { padding: 3px 5px; font-size: 11px; line-height: 15px; vertical-align: top; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; word-break: keep-all; }
   /* 머리 칸 - 파일과 같은 어두운 바탕 · 흰 굵은 글자 · 아래 굵은 선. 머리 글은 띄어쓰기에서만 감는다 */
@@ -31,10 +36,15 @@
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
-  /* 남은 일(Export 위 카드, components/export/remaining-rows.tsx) - 머리 줄 + 두 칸 Tree 줄. 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */
+  /* Export 맨 위 한 줄(components/export/export-board.tsx, 가독성 검토 Q7): 남은 수 · 종류별 수 칩 · 목록 펼치기 · Download. 칩은 Assign의 손볼 칩과 같은 주황 테(채움 없음) */
+  .exp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 50px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
+  .exp-top-head { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .exp-kinds { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .exp-kind { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 1px solid var(--warn-ink); border-radius: var(--r-1); font-size: var(--fs-cap); color: var(--warn-ink); white-space: nowrap; }
+  .exp-kind > b { font-family: var(--font-mono); font-weight: 600; }
+
+  /* 남은 일(접어 둔 목록, components/export/remaining-rows.tsx) - 두 칸 Tree 줄 + 아래 줄(앞 N개 안내 · Go to Assign). 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */
   .exp-remain { border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
-  .exp-remain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 34px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); }
-  .exp-remain-kinds { min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-remain-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .exp-remain-col { min-width: 0; }
   .exp-remain-col + .exp-remain-col { border-left: 1px solid var(--line); }
@@ -42,7 +52,8 @@
   .exp-remain-doc { margin-left: 4px; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
   .exp-remain-go { flex: none; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
   .exp-remain-go:hover { text-decoration: underline; }
-  .exp-remain-more { padding: 6px 10px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--ink-3); }
+  .exp-remain-foot { display: flex; align-items: center; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--line); }
+  .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }

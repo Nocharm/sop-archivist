@@ -467,16 +467,16 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ## 3단계 Export {#export}
 
-남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 위에 남은 일 카드(머리 글 "n left before the file is complete"), 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 미리보기가 있고, 탭 · 범례(흐린 칸 = 윗행과 같은 값) · **Download Excel** 은 미리보기 표 위 한 줄에 붙어 있습니다.
+남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 맨 위 한 줄에 남은 수("n left before the file is complete"), 종류별 수 칩(**Unassigned** · **No plant** · **No change summary** … — 올리면 긴 이름), **Show the list** 와 **Download Excel** 이 있습니다. 남은 일 목록은 접혀 있어 **Show the list** 로 펴고 **Hide the list** 로 접습니다. 그 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 범례(흐린 칸 = 윗행과 같은 값), 미리보기가 있습니다.
 
 ![Export 화면 — 남은 일 카드와 Restructuring 시트 미리보기](img/export.png)
 
 ### 남은 일 {#export-remaining}
 
-- 문단에 걸린 일(미배정 · 일부만 배정 · 번호 튐 · Change summary 없음 · 사유 없음)은 Assign의 As-is Tree와 같은 줄로 **문단마다 한 줄**입니다 — 왼쪽에 번호와 첫 줄 글, 오른쪽에 칩(**Partial** · **No change summary** · **No justification**, 미배정은 칩이 없습니다)과 **Assign →**(그 문단을 고른 채 Assign 열기). 글(`Change summary` · 사유)만 비었으면 **Write the texts →** 입니다. 줄은 Excel 차례로 두 칸에 나뉘어 앞 칸부터 읽습니다. 한 항목에 문단이 200개를 넘으면 앞 200개만 보이고 나머지는 Assign에서 봅니다. 머리 줄의 **Go to Assign →** 는 첫 줄의 문단으로 갑니다.
+- 문단에 걸린 일(미배정 · 일부만 배정 · 번호 튐 · Change summary 없음 · 사유 없음)은 Assign의 As-is Tree와 같은 줄로 **문단마다 한 줄**입니다 — 왼쪽에 번호와 첫 줄 글, 오른쪽에 칩(**Partial** · **No change summary** · **No justification**, 미배정은 칩이 없습니다)과 **Assign →**(그 문단을 고른 채 Assign 열기). 글(`Change summary` · 사유)만 비었으면 **Write the texts →** 입니다. 줄은 Excel 차례로 두 칸에 나뉘어 앞 칸부터 읽습니다. 한 항목에 문단이 200개를 넘으면 앞 200개만 보이고 나머지는 Assign에서 봅니다. 목록 아래의 **Go to Assign →** 는 첫 줄의 문단으로 갑니다.
 - 문서 · 아이콘 같은 나머지 항목은 수와 **Go** 한 줄입니다. **Go** 는 그 자리로 갑니다 — 문서 항목은 Documents를 엽니다. 다 본 뒤 단계 띠의 **Export** 로 돌아옵니다.
 - 지금 항목: 미배정 문단, 일부만 배정한 문단, 아직 정하지 않은 To-be에만 있는 내용(**Go** 는 Assign의 **New** 탭), As-is 문단의 번호 튐(⚠), 거절되거나 실패한 문서, Plant를 정하지 않은 As-is 문서, 바뀐 행인데 `Change summary`가 없는 행, 바뀐 행인데 사유가 없는 행(**Go** 는 문단이나 줄에 보낸 첫 그런 행의 문단 — 문서째 보낸 행은 수에만 듭니다. To-be에만 있어 실은 행도 함께 세고, 그런 행만 남으면 **Go** 는 **New** 탭), 옛 꼴인데 To-be로 둔 문서(Template 점수 50 미만), 이름 없는 아이콘 종류(**Go** 는 아이콘 판). 0인 항목은 한 줄에 ✓로 접히고, 변경 추적을 수락한 문서는 ⓘ 알림으로만 보입니다.
-- **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 카드 머리에 그 수가 보일 뿐 **Download Excel** 은 언제든 받을 수 있습니다.
+- **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 맨 위 줄에 그 수가 보일 뿐 **Download Excel** 은 언제든 받을 수 있습니다. 남은 일이 없으면 맨 위 줄은 "Nothing left to check."입니다.
 
 ### 결과 Excel {#export-sheets}
 
@@ -490,6 +490,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 - `Change summary`는 Assign에서 사람이 넣은 글입니다. 같은 글인 행 · **Deleted** · 미배정 행은 빈칸이고, 바뀐 행이어도 넣지 않았으면 빈칸입니다(남은 일의 "Changed rows with no Change summary"에 셉니다). **Compare** 에서 넣은 글은 빠진 글이 빨강 취소선, 더한 글이 초록이고 바뀐 곳 앞뒤 두 낱말만 남습니다. 손으로 고치면 색이 없는 글이 됩니다. 한 행에 여러 매핑이 걸치면 같은 글은 한 번만 줄을 바꿔 적습니다. 미리보기도 같은 색으로 보입니다.
 - `Justification`은 그 행의 사유입니다 — 문단에 쓴 사유는 그 줄들이 물려받고, 한 행에 여러 매핑이 걸치면(문단째 보낸 것과 줄 하나를 같은 곳으로 따로 보낸 것) 그 사유들을 같은 글은 한 번만 줄을 바꿔 적습니다. Bundle 사유는 넣지 않습니다(`Info` 시트에만). 사유를 쓰지 않은 행은 빈칸입니다.
 - 그림 · 캡션 줄은 Excel에 없습니다. 그림과 캡션만 든 문단은 행이 없습니다.
+- 미리보기의 `SOP No.` · `Doc No.` 칸은 좁은 창에서도 16자 폭을 지키고 한 줄로 둡니다 — 번호 대신 들어간 긴 파일 이름은 `…`로 끝나고 올리면 전체가 뜹니다. 받은 Excel은 칸 폭 · 줄바꿈이 그대로입니다.
 - 머리 · `Deleted` · 경고 말은 영어 한 벌이고, 내용 글만 출력 언어입니다. `=` 로 시작하는 글도 수식이 되지 않고 글로 남습니다.
 
 `Documents` 시트는 올린 문서(As-is 다음 To-be)의 번호 · 판 · 제목 · 종류 · Template 점수(To-be만) · 경고 · Plant · Instrument이고, `Info` 시트는 Bundle 코드 · 제목 · 출력 언어 · 사유, 내보낸 시각 · 사람 · 앱 버전, 문단 수, To-be에만 있는 행 수, 바뀐 행 수와 그 가운데 사유가 없는 수, 이름 없는 아이콘 종류 수를 적습니다.
