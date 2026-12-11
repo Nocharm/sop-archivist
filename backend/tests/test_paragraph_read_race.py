@@ -1,5 +1,6 @@
 """문단 · 줄 읽기 경합 — 두 SELECT 사이에 남의 문단 조작이 커밋되면 줄이 모르는 문단을 가리킨다(500 KeyError였다). 어긋나면 다시 읽는다."""
 
+import logging
 from typing import Any
 
 import pytest
@@ -45,13 +46,20 @@ def test_reading_a_side_rereads_when_a_paragraph_edit_lands_between_the_two_read
 
 
 @pytest.mark.usefixtures("api")
-def test_a_side_that_never_settles_fails_loudly(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_side_that_never_settles_fails_loudly(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     desk = Desk(client)
     desk.upload(build_docx(OBJECTS, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
     monkeypatch.setattr(paragraph_store, "has_line_parents", lambda paragraphs, lines: False)
 
-    with pytest.raises(RuntimeError, match="kept changing"):
-        desk.client.get(f"/api/bundles/{desk.bundle_id}/paragraphs", params={"side": "asis"}, headers=OWNER)
+    with caplog.at_level(logging.ERROR, logger="app.activity.middleware"):
+        response = desk.client.get(f"/api/bundles/{desk.bundle_id}/paragraphs", params={"side": "asis"}, headers=OWNER)
+
+    # 활동 기록 미들웨어가 500으로 답하고 트레이스백은 서버 로그에만 남긴다
+    assert response.status_code == 500
+    errors = [record.exc_info[1] for record in caplog.records if record.exc_info]
+    assert any(isinstance(exc, RuntimeError) and "kept changing" in str(exc) for exc in errors)
 
 
 @pytest.mark.usefixtures("api")

@@ -13,6 +13,7 @@
 - 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · 찾기용 묶음 줄 `/api/bundles/{id}/tobe/lines` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 섹션 추천 `recommend`(`/api/bundles/{id}/recommendations` — AI 보조 순위가 켜져 있으면 작업 행을 쌓아 커밋한다) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`) · 공장 · 기기 `axis`(`/api/axis-values` · `/api/admin/axis-values`) · 공식 템플릿 `templates`(`/api/admin/templates`) · AI 작업 목록 `ai_jobs`(`/api/ai/jobs/recent`). `GET /api/health`.
 - AI 작업 실행기는 단일 워커 전제다(Dockerfile에 `--workers` 금지) — 꺼낼 때 겨루지 않는다(6절). 추천 작업 쌓기의 묶음 잠금(`recommend._get_schedule_lock`)도 프로세스 안이다.
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
+- 미들웨어는 `ActivityMiddleware` 하나(11절) — 모든 `/api/*` 응답에 `X-Request-Id`.
 
 ## 2. 인증 — `app/auth.py`
 
@@ -292,3 +293,12 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - 규모 시험은 `@pytest.mark.slow`(conftest가 표시를 등록한다) — 평소 실행에도 돌고, 빼려면 `-m "not slow"`. 숫자는 `-s`로 본다. 재기는 `tests/perf_budget.start_clock`으로 시작하고(앞 시험이 남긴 객체의 쓰레기 수집이 끼지 않게 — `test_perf_budget.py`가 본다), 벽시계 예산은 `tests/perf_budget.scale_budget`으로 감싼다 — 로컬은 제품 예산 그대로, 배포 CI(`.gitlab-ci.yml`)는 나머지를 병렬로 돈 뒤 slow만 직렬(`-p no:xdist`)로 `PERF_BUDGET_SCALE=2`를 주어 돈다(공유 러너에서 넷이 예산을 넘음, 2026-12-07). `-n auto` 부하에서는 로컬도 예산을 넘을 수 있다 — 숫자를 볼 때는 직렬로.
 - 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).
 - 로깅: `configure_timing_log`(`app/timing_log.py`, lifespan)가 `app` 로거에 INFO와 한 줄 핸들러(시각 · 수준 · 이름 · 메시지)를 한 번만 달아 `app.*`의 `logger.info`가 찍힌다(루트는 WARNING). `app.timing`은 JSON 핸들러만 쓰고 `propagate=False`. INFO에도 원문 · 프롬프트 · 점수 없이 id · 건수 · 상태 코드만(G10).
+
+## 11. 요청 기록 — `app/activity/`(사용 현황 설계 2026-12-11)
+
+- **`middleware.py` `ActivityMiddleware`**: 순수 ASGI(`BaseHTTPMiddleware`는 스트리밍 · 파일 응답의 몸통을 감싸 막아 쓰지 않는다). `/api/`로 시작하는 http 요청만 — 요청 id(`new_request_id`, `secrets.token_hex(4)` 8자)를 `X-Request-Id` 응답 머리에 붙이고, 안쪽 앱이 끝난 뒤(응답은 이미 나갔다) `should_record`가 참이면 `store.write_activity`로 한 줄을 쓴다. 칸: 라우트 꼴(`scope["route"].path`, 없으면 `<unmatched>`) · 메서드 · 상태 · 걸린 ms · `path_params["bundle_id"]` · `request.state.login_id`(`auth.get_current_user`가 적는다 — 인증 전에 끝난 요청은 없음) · 기능.
+  - 처리되지 않은 예외: 응답이 시작되기 전이면 `{"detail": "internal error"}` 500을 직접 보내고 `logger.error("unhandled error request_id=… route=…", exc_info=True)` — 다시 던지지 않는다(그래야 500에도 오류 번호가 붙는다). 시험의 TestClient도 예외 대신 500 응답을 받는다. 응답이 시작된 뒤면 기록하고 다시 던진다. 예외 없는 5xx도 `server error request_id=…` 경고 한 줄.
+- **`rules.py`** = 무엇을 남길지 한 곳: `FEATURES`(메서드 · 라우트 꼴 → 기능 키 · 쓰기 여부 — 묻기만 하는 POST인 추천 · object-gate · 뜻으로 찾기는 읽기), `EXCLUDED_ROUTES`(health · `ai/jobs/recent` · `me` · `auth/mode` — 화면을 열 때마다 · 몇 초마다 불린다), 갈래 `GROUPS` = 오류 · 느림(`problems`, 5xx 또는 `ACTIVITY_SLOW_MS` 이상 — 켜져 있으면 다른 스위치가 꺼져도 남는다) · 쓰기 · 읽기. GET이 아닌 라우트는 모두 `FEATURES`나 `EXCLUDED_ROUTES`에 있어야 하고 표의 낡은 키도 실패한다(`test_every_write_route_has_a_feature`).
+- **`store.py`**: `write_activity`는 자기 짧은 세션 — 실패(DB 잠김 등)는 `activity record failed: <예외 클래스>` 경고 한 줄이고 응답 · 요청에 닿지 않는다. 기록 설정 캐시는 `get_cached_recording`(요청마다 DB를 읽지 않는다, 단일 워커).
+- 표: `activity_events`(묶음 · 사람 FK 없음 — 묶음을 지워도 남는다, `test_bundle_delete`의 `KEPT_AFTER_DELETE`) · `activity_daily`(오래된 날을 날 · 사람 · 기능으로 접은 합계, 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 0025.
+- env: `ACTIVITY_SLOW_MS`(5000) · `ACTIVITY_KEEP_DAYS`(180).

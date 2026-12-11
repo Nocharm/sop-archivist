@@ -65,13 +65,17 @@ def _delete(desk: Desk, headers: dict[str, str] = OWNER):  # noqa: ANN201 — ht
     return desk.client.delete(f"/api/bundles/{desk.bundle_id}", params={"revision": revision}, headers=headers)
 
 
-def _count_rows(bundle_id: int) -> dict[str, int]:
+# 묶음을 지워도 남기는 표 — 요청 기록은 묶음에 FK가 없고 Usage 집계에 "지움"으로 남는다(사용 현황 설계 §5.1)
+KEPT_AFTER_DELETE = frozenset({"activity_events"})
+
+
+def _count_rows(bundle_id: int, *, kept: bool = False) -> dict[str, int]:
     """묶음 id 칸(bundle_id)이 있는 모든 표에서 그 묶음의 행 수 — 표를 더하면 이 시험이 저절로 따라온다."""
 
     async def count(session: AsyncSession) -> dict[str, int]:
         found: dict[str, int] = {}
         for table in Base.metadata.sorted_tables:
-            if "bundle_id" in table.c:
+            if "bundle_id" in table.c and (table.name in KEPT_AFTER_DELETE) == kept:
                 found[table.name] = await session.scalar(select(func.count()).select_from(table).where(table.c.bundle_id == bundle_id)) or 0
         return found
 
@@ -102,6 +106,7 @@ def test_every_table_that_points_at_a_bundle_goes_with_it(desk: Desk) -> None:
     assert _delete(desk).status_code == 204
 
     assert {name: n for name, n in _count_rows(desk.bundle_id).items() if n} == {}
+    assert _count_rows(desk.bundle_id, kept=True)["activity_events"] > 0
     assert desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).status_code == 404
 
 

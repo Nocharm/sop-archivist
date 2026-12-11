@@ -6,6 +6,7 @@
 
 ## 2026-12-12 — 사용 현황 스텝 1: 요청 기록(`feat/usage-log-1-record`)
 
+- 요청마다 한 줄: 순수 ASGI `ActivityMiddleware`가 `/api/*`에 `X-Request-Id`를 붙이고 응답 뒤에 기록(자기 세션, 실패는 경고 한 줄). 처리되지 않은 예외는 미들웨어가 500 JSON으로 답해 다시 던지지 않는다 — 그래야 500에도 오류 번호가 붙고, 예외를 기대하던 시험 둘은 500 응답 · 로그를 보게 고쳤다. 사용자는 `get_current_user`가 `request.state.login_id`에 적는다. env `ACTIVITY_SLOW_MS` · `ACTIVITY_KEEP_DAYS`.
 - 기록 판정 한 곳 `app/activity/rules.py`: 기능 표(묻기만 하는 POST — 추천 · object-gate · 뜻 찾기 — 는 읽기), 빼는 라우트 넷(health · ai/jobs/recent · me · auth/mode), 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남김. 불변식이 쓰기 라우트마다 기능이 있는지 · 표의 낡은 키를 본다.
 - 0025: `activity_events`(요청마다 한 줄, 묶음 · 사람 FK 없음 — 지워도 기록은 남게) · `activity_daily`(접은 합계, PK에 null을 못 둬 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 표 더하기만이라 승인 불필요.
 

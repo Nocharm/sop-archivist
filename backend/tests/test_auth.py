@@ -7,7 +7,7 @@ from typing import Any
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from app import auth
 from app.auth import get_current_user
@@ -67,19 +67,31 @@ def keycloak(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth, "_jwk_client", lambda: _StubJwkClient())
 
 
+def _call_user(authorization: str | None, x_dev_user: str | None) -> str:
+    return get_current_user(Request({"type": "http", "headers": []}), authorization, x_dev_user)
+
+
+def test_user_is_left_on_request_state_for_the_activity_log() -> None:
+    request = Request({"type": "http", "headers": []})
+
+    login_id = get_current_user(request, None, "qa.lead")
+
+    assert request.state.login_id == login_id == "qa.lead"
+
+
 def _reject(authorization: str | None, x_dev_user: str | None = None) -> HTTPException:
     with pytest.raises(HTTPException) as exc_info:
-        get_current_user(authorization, x_dev_user)
+        _call_user(authorization, x_dev_user)
     assert exc_info.value.status_code == 401
     return exc_info.value
 
 
 def test_dev_uses_header() -> None:
-    assert get_current_user(None, "qa.lead") == "qa.lead"
+    assert _call_user(None, "qa.lead") == "qa.lead"
 
 
 def test_dev_falls_back_to_dev_user() -> None:
-    assert get_current_user(None, None) == "dev.admin"
+    assert _call_user(None, None) == "dev.admin"
 
 
 @pytest.mark.usefixtures("keycloak")
@@ -99,18 +111,18 @@ def test_keycloak_ignores_dev_header() -> None:
 
 @pytest.mark.usefixtures("keycloak")
 def test_keycloak_valid_token() -> None:
-    assert get_current_user(_bearer(_make_token()), None) == "qa.lead"
+    assert _call_user(_bearer(_make_token()), None) == "qa.lead"
 
 
 @pytest.mark.usefixtures("keycloak")
 def test_keycloak_valid_token_ignores_dev_header() -> None:
-    assert get_current_user(_bearer(_make_token()), "dev.admin") == "qa.lead"
+    assert _call_user(_bearer(_make_token()), "dev.admin") == "qa.lead"
 
 
 @pytest.mark.usefixtures("keycloak")
 def test_keycloak_falls_back_to_sub() -> None:
     token = _make_token(preferred_username=None)
-    assert get_current_user(_bearer(token), None) == "f3b0c6a2-sub"
+    assert _call_user(_bearer(token), None) == "f3b0c6a2-sub"
 
 
 @pytest.mark.usefixtures("keycloak")
@@ -166,7 +178,7 @@ def test_keycloak_rejects_malformed_token() -> None:
 @pytest.mark.usefixtures("keycloak")
 def test_keycloak_audience_checked_only_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
     token = _make_token(aud="x")
-    assert get_current_user(_bearer(token), None) == "qa.lead"
+    assert _call_user(_bearer(token), None) == "qa.lead"
 
     monkeypatch.setattr(settings, "keycloak_audience", "api")
     assert _reject(_bearer(token)).detail == "invalid token"

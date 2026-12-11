@@ -34,6 +34,7 @@ from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
     AccessAuditEvent,
     AccessGrant,
+    ActivityEvent,
     AiUsageEvent,
     BatchJobRun,
     Department,
@@ -121,6 +122,23 @@ def clean_ai_usage(client: TestClient) -> Iterator[None]:
     _reset_ai_usage()
     yield
     _reset_ai_usage()
+
+
+def _reset_activity() -> None:
+    async def _run() -> None:
+        async with SessionLocal() as session:
+            await session.execute(delete(ActivityEvent))
+            await session.commit()
+
+    asyncio.run(_run())
+
+
+@pytest.fixture
+def clean_activity(client: TestClient) -> Iterator[None]:
+    """요청 기록을 비운 채로 시작하고 끝낸다 — 모든 요청이 한 줄을 남기므로 다른 시험의 줄이 새지 않게."""
+    _reset_activity()
+    yield
+    _reset_activity()
 
 
 def _reset_bundles() -> None:

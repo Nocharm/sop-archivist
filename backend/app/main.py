@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.activity.middleware import ActivityMiddleware
 from app.db import OldSchemaError, SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.hr.scheduler import run_hr_sync_loop
@@ -68,6 +69,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="SOP Archivist", lifespan=lifespan)
+# 요청마다 X-Request-Id와 기록 한 줄 — Starlette이 ServerErrorMiddleware 안쪽에 둬 처리되지 않은 예외도 여기서 500으로 답한다
+app.add_middleware(ActivityMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
