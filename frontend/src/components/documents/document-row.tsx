@@ -1,6 +1,6 @@
 // 문서 줄 하나(사용자 결정 2026-12-11 Q4 · Q5) - 첫 줄은 번호 · 제목(넘치면 말줄임, 올리면 온 제목) · 줄 끝 단추, 둘째 줄은 파일 이름 · 경고 칩 · 템플릿 점수(N05, To-be만),
-// 맨 아랫줄은 종류(To-be만) · 판 · 공장/기기 칸(N07) - 쉬는 줄에서도 마지막 줄이 비지 않게. 넓은 칸에서는 공장 · 기기가 오른쪽 열이고 종류 · 판은 파일 이름 줄 앞에 선다(components.css).
-// 부수 자료(Ready 칩 · 파일 이름 · 정상 템플릿 점수 · 빈 + Plant/+ Instrument · 출처 아이콘 · 빈 칸 자리표시)는 줄에 올리거나 초점이 있을 때만(.doc-quiet) - 자리는 지켜 줄 높이가 그대로다.
+// 맨 아랫줄은 종류(To-be만) · 판 · 공장/기기 칸(N07) - 쉬는 줄에서도 마지막 줄이 비지 않게. 칸 폭과 상관없이 세 줄이다(components.css).
+// 파일 이름은 늘 보인다(사용자 교정 2026-12-11). 부수 자료(Ready 칩 · 정상 템플릿 점수 · 빈 + Plant/+ Instrument · 출처 아이콘 · 빈 칸 자리표시)는 줄에 올리거나 초점이 있을 때만(.doc-quiet) - 자리는 지켜 줄 높이가 그대로다.
 // 줄 끝 단추(두 쪽 같다 - lib/document-model.listRowActions)는 자리(.doc-act)를 지키고, 올린 단추만 떠서 왼쪽으로 펼쳐진다 - 옆 단추가 밀리지 않는다.
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
@@ -106,7 +106,7 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
         )}
       </div>
       <div className="doc-file">
-        {/* 경고 · 옛 꼴 점수(늘 보임)가 앞, 올릴 때만 보이는 파일 이름이 뒤 - 쉬는 줄에서 경고가 줄 첫머리에 선다 */}
+        {/* 경고 · 파일 이름 · 템플릿 점수 - 호버 때만 보이는 정상 점수를 끝에 두어 쉬는 줄에 빈 자리가 앞에 생기지 않게 */}
         {chips.map((chip) => (
           <Tooltip key={chip.key} label={chip.tip}>
             <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
@@ -116,14 +116,14 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
             </span>
           </Tooltip>
         ))}
-        {isReady && document.side === "tobe" && <TemplateCell document={document} />}
         {isReady ? (
-          <Link href={assignHref} className="doc-file-link doc-quiet min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
+          <Link href={assignHref} className="doc-file-link min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
             <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
           </Link>
         ) : (
           <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
         )}
+        {isReady && document.side === "tobe" && <TemplateCell document={document} />}
       </div>
       {isReady && (
         <div className="doc-meta">

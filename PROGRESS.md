@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.27(2026-12-10)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 문서 줄 파일 이름 늘 보임(v2.3.88, `fix/documents-file-name`)
+
+- 사용자 교정: 세 줄 배치에서 파일 이름까지 호버 때만 보이니 가운데 줄이 비어 보였다 — 파일 이름은 늘 보이게(`.doc-quiet` 뺌). 정상 점수 · 빈 + Plant 등은 그대로 호버 때만.
+
 ## 2026-12-11 — 넓은 칸에서도 문서 줄 세 줄(v2.3.87, `fix/documents-rows-wide`)
 
 - 사용자 교정: v2.3.80의 세 줄(번호 · 제목 / 파일 / 종류 · 판 · 공장 · 기기)이 좁은 칸에만 걸리고, 720px 넘는 칸은 옛 네 열(문서 | Plant | Instrument | 단추 444px)이라 제목이 칸 폭의 반도 못 썼다. 넓은 칸 규칙과 머리 줄(`documents-head-<side>`)을 걷어 어느 폭에서도 세 줄 — 단추는 좁은 칸처럼 첫 줄 위에 뜬다.
