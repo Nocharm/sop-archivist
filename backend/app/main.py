@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.activity.middleware import ActivityMiddleware
+from app.activity.recording import warm_recording_cache
 from app.db import OldSchemaError, SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.hr.scheduler import run_hr_sync_loop
@@ -29,6 +30,7 @@ from app.routers import paragraphs as paragraphs_router
 from app.routers import me as me_router
 from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
+from app.routers import usage as usage_router
 from app.settings import settings
 from app.sop.ai.runner import requeue_running_jobs, run_ai_worker
 from app.sop.meaning import stop_indexing
@@ -47,6 +49,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # 옛 v1 DB에는 손대지 않고 멈춘다 — 사람이 비운 뒤에 다시 올린다
         logger.error("%s", exc)
         raise
+    # 기록 켜고 끄기 설정을 메모리로 — 미들웨어가 요청마다 DB를 읽지 않는다
+    await warm_recording_cache()
     # dev 모드만 가짜 부서·사용자를 시드한다 — 실 인증(keycloak)은 HR 동기화로 채운 실제 디렉터리를 쓴다.
     if settings.resolved_auth_mode() == "dev":
         async with SessionLocal() as session:
@@ -96,6 +100,7 @@ app.include_router(axis_router.router)
 app.include_router(templates_router.router)
 app.include_router(icons_router.router)
 app.include_router(ai_jobs_router.router)
+app.include_router(usage_router.router)
 
 
 @app.get("/api/health")

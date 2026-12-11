@@ -59,6 +59,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
         ("POST", "/api/admin/icons/{md5}/dismiss"),
         ("POST", "/api/admin/icons/{md5}/restore"),
     ),
+    **_write("admin.usage_recording", ("PUT", "/api/admin/usage/recording")),
     **_write("bundle.create", ("POST", "/api/bundles")),
     **_write("bundle.edit", ("PATCH", _B)),
     **_write("bundle.delete", ("DELETE", _B)),

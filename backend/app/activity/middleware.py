@@ -8,8 +8,9 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.activity.recording import get_cached_recording
 from app.activity.rules import find_feature, should_record
-from app.activity.store import ActivityRow, get_cached_recording, write_activity
+from app.activity.store import ActivityRow, write_activity
 
 logger = logging.getLogger(__name__)
 

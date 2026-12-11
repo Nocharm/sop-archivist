@@ -6,6 +6,7 @@
 
 - 경로 앞은 모두 `/api`다(nginx와 Next rewrites가 backend로 넘긴다). 본문은 JSON, 시각은 KST(`+09:00`) ISO 문자열.
 - 인증: Keycloak Bearer 토큰, 로컬 dev 모드는 `X-Dev-User: <login_id>` 헤더.
+- 모든 `/api/*` 응답에 `X-Request-Id`(8자 hex) 머리가 붙는다 — 서버 로그 · 요청 기록과 같은 값이라 오류를 알릴 때 이 번호로 찾는다. 처리되지 않은 서버 오류는 `500 {"detail": "internal error"}`이다.
 - 업무 규칙 거절은 `detail = {"code": "<code>", ...문맥}` 한 가지 모양이다(backend `app/sop/errors.raise_rule`). 화면은 `rule.<code>` 문구(en · ko)로 보인다. 입력 형식 오류는 FastAPI 기본 422(`detail = [{type, loc, msg}]`)다.
 - **쓰기는 읽은 `revision`을 싣는다.** 묶음 아래의 쓰기는 모두 `bundles.revision`을 하나 올리고, 요청이 든 값이 지금과 다르면 409 `revision_conflict`다 — 화면은 묶음을 다시 읽고 알린다. 겹치는 대상만 가리는 더 정교한 장치는 두지 않는다(착수 결정 K1).
 
@@ -849,6 +850,22 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 ```
 
 `hits`는 가까운 글부터, `level`은 걸리는 가장 좁은 수준(넓은 수준은 좁은 수준을 품는다). **점수는 싣지 않는다.** 숨은 줄도 오고 화면이 보이는 줄만 쓴다. `embed-ping`(`ai.admin`)은 `{ model, latency_ms }`, 설정이 없으면 503 · 답하지 않으면 502(주소 없이).
+
+## 7.3 사용 현황 — `/api/admin/usage/*`(`system.view`)
+
+`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다.
+
+```json
+// PUT 본문
+{"disabled_groups": ["read"], "disabled_features": ["original.view"]}
+// 응답(GET도 같다)
+{"features": [{"key": "mapping.save", "group": "write"}, {"key": "suggest", "group": "read"}],
+ "disabled_groups": ["read"], "disabled_features": ["original.view"],
+ "off_since": {"group:read": "2026-12-12T10:00:00+09:00", "feature:original.view": "2026-12-12T10:05:00+09:00"},
+ "history": [{"at": "2026-12-12T10:05:00+09:00", "by": "dev.admin", "name": "…", "disabled_groups": ["read"], "disabled_features": ["original.view"]}]}
+```
+
+갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
 ## 8. 그대로인 API
 
