@@ -205,8 +205,8 @@ def test_seed_uploads_the_synthetic_templates_once_and_scores_the_demo_tobe(clie
     scored = [row["template"] for row in listed if row["side"] == "tobe"]
     assert [item["score"] for item in scored] == [100, 100]
     assert all(item["style_share"] is not None and item["odd_icons"] == 0 for item in scored)
-    # 템플릿을 올리면 작은 그림이 아이콘 사전 후보가 된다(N6-R2) — WI Key Symbol 셋은 영어 이름이 찬 채
+    # 템플릿을 올리면 작은 그림이 아이콘 사전 후보가 된다(N6-R2) — WI Key Symbol 셋은 이름이 찬 채
     from app.sop.icons import load_icon_admin
 
     candidates = run_in_session(load_icon_admin).candidates
-    assert [item.name_en for item in candidates if item.name_en] == ["Quality/Process Precautions", "Safety", "Why"]
+    assert [item.name for item in candidates if item.name] == ["Quality/Process Precautions", "Safety", "Why"]

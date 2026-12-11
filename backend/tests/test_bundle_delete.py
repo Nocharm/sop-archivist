@@ -86,7 +86,7 @@ def _fill_every_table(desk: Desk) -> None:
         session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="queued", paragraph_ids=[desk.paragraphs["7.2"]], requested_by="qa.member"))
         session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="running", paragraph_ids=[], requested_by="qa.member"))
         session.add(AiSuggestion(bundle_id=desk.bundle_id, paragraph_id=desk.paragraphs["7.3"], ranking=[], input_hash="x" * 64))
-        session.add(BundleIconName(bundle_id=desk.bundle_id, md5="a" * 32, name_en="Key", named_by="qa.member"))
+        session.add(BundleIconName(bundle_id=desk.bundle_id, md5="a" * 32, name="Key", named_by="qa.member"))
         await session.commit()
 
     run_in_session(add)

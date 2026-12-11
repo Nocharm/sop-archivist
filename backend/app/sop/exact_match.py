@@ -239,7 +239,7 @@ async def find_bundle_exact_matches(
     session: AsyncSession, bundle: Bundle
 ) -> tuple[ExactMatches, dict[int, _Paragraph], _Side]:
     """묶음의 Batch 후보 — 판정은 match_exact_paragraphs 하나. 읽기와 보내기(다시 판정)가 이 길을 함께 쓴다. (판정, As-is 문단 정보, To-be 쪽)."""
-    names = await load_icon_names(session, bundle.id, bundle.output_lang)  # 견줄 글의 아이콘 이름(N6-R8) — N10과 같다
+    names = await load_icon_names(session, bundle.id)  # 견줄 글의 아이콘 이름(N6-R8) — N10과 같다
     by_source = index_rows(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id, is_asis_row())))
 
     def is_open(paragraph_id: int, document_id: int, lines: Sequence[Any]) -> bool:

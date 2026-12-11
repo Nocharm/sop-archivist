@@ -530,12 +530,12 @@ def test_template_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
 
 
 _INSERT_ICON_KIND = text(
-    "INSERT INTO icon_kinds (md5, name_ko, name_en, origin, status, content_type, created_by, created_at)"
-    " VALUES (:md5, '', 'Safety', :origin, :status, 'image/png', 'test', '2026-12-04 09:00:00')"
+    "INSERT INTO icon_kinds (md5, name, origin, status, content_type, created_by, created_at)"
+    " VALUES (:md5, 'Safety', :origin, :status, 'image/png', 'test', '2026-12-04 09:00:00')"
 )
 _INSERT_BUNDLE_ICON_NAME = text(
-    "INSERT INTO bundle_icon_names (bundle_id, md5, name_ko, name_en, named_by, named_at)"
-    " VALUES (:bundle_id, :md5, '안전', '', 'test', '2026-12-04 09:00:00')"
+    "INSERT INTO bundle_icon_names (bundle_id, md5, name, named_by, named_at)"
+    " VALUES (:bundle_id, :md5, '안전', 'test', '2026-12-04 09:00:00')"
 )
 
 
@@ -1142,5 +1142,79 @@ def test_0023_keeps_rows_and_allows_marks(tmp_path: pathlib.Path) -> None:
             assert [tuple(row) for row in conn.execute(read_rows)] == before
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "added"})
+    finally:
+        engine.dispose()
+
+
+def test_0024_merges_icon_names_into_one(tmp_path: pathlib.Path) -> None:
+    # 0024는 기존 행을 바꾼다(아이콘 이름 하나, 사용자 결정 2026-12-11): 묶음 이름은 출력 언어 이름, 비면 다른 언어 이름 · 사전은 영어 이름,
+    # 비면 한글 이름 — 앞뒤 빈칸을 떼고, 둘 다 비면 빈 이름. 내리면 두 언어 칸에 같은 이름이 들어간다
+    db_path = tmp_path / "icon_names.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0023")
+    insert_bundle_name = text(
+        "INSERT INTO bundle_icon_names (bundle_id, md5, name_ko, name_en, named_by, named_at)"
+        " VALUES (:bundle_id, :md5, :ko, :en, 'test', '2026-12-04 09:00:00')"
+    )
+    insert_kind = text(
+        "INSERT INTO icon_kinds (md5, name_ko, name_en, origin, status, content_type, created_by, created_at)"
+        " VALUES (:md5, :ko, :en, 'admin', 'active', 'image/png', 'test', '2026-12-04 09:00:00')"
+    )
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0002", "lang": "en"})
+            for bundle_id, md5, ko, en in (
+                (1, "a" * 32, " 안전 ", "Safety"),  # ko 묶음 — 한글 이름
+                (1, "b" * 32, "", " Caution "),  # ko 묶음, 한글 이름이 비면 영어 이름
+                (1, "c" * 32, "", ""),  # 둘 다 비면 빈 이름
+                (2, "a" * 32, "안전", " Safety "),  # en 묶음 — 영어 이름
+                (2, "b" * 32, "주의", "  "),  # en 묶음, 영어 이름이 빈칸뿐이면 한글 이름
+            ):
+                conn.execute(insert_bundle_name, {"bundle_id": bundle_id, "md5": md5, "ko": ko, "en": en})
+            for md5, ko, en in (("a" * 32, "안전", " Safety "), ("b" * 32, " 주의 ", ""), ("c" * 32, "", "")):
+                conn.execute(insert_kind, {"md5": md5, "ko": ko, "en": en})
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0024")
+
+    read_bundle_names = text("SELECT bundle_id, md5, name FROM bundle_icon_names ORDER BY bundle_id, md5")
+    read_kinds = text("SELECT md5, name, origin, status FROM icon_kinds ORDER BY md5")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [tuple(row) for row in conn.execute(read_bundle_names)] == [
+                (1, "a" * 32, "안전"), (1, "b" * 32, "Caution"), (1, "c" * 32, ""), (2, "a" * 32, "Safety"), (2, "b" * 32, "주의"),
+            ]
+            assert [tuple(row) for row in conn.execute(read_kinds)] == [
+                ("a" * 32, "Safety", "admin", "active"), ("b" * 32, "주의", "admin", "active"), ("c" * 32, "", "admin", "active"),
+            ]
+        columns = {table: {column["name"] for column in inspect(engine).get_columns(table)} for table in ("bundle_icon_names", "icon_kinds")}
+        assert all({"name_ko", "name_en"}.isdisjoint(names) and "name" in names for names in columns.values())
+        # 다시 지은 표도 CHECK · 묶음 삭제의 CASCADE를 그대로 지킨다
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("icon_kinds")} == {"ck_icon_kinds_origin", "ck_icon_kinds_status"}
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_ICON_KIND, {"md5": "d" * 32, "origin": "robot", "status": "active"})
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM bundles WHERE id = 2"))
+            assert conn.execute(text("SELECT count(*) FROM bundle_icon_names")).scalar() == 3
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0023")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert [tuple(row) for row in conn.execute(text("SELECT md5, name_ko, name_en FROM bundle_icon_names ORDER BY md5"))] == [
+                ("a" * 32, "안전", "안전"), ("b" * 32, "Caution", "Caution"), ("c" * 32, "", ""),
+            ]
+            assert [tuple(row) for row in conn.execute(text("SELECT md5, name_ko, name_en FROM icon_kinds ORDER BY md5"))] == [
+                ("a" * 32, "Safety", "Safety"), ("b" * 32, "주의", "주의"), ("c" * 32, "", ""),
+            ]
     finally:
         engine.dispose()

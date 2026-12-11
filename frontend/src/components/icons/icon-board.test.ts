@@ -18,7 +18,7 @@ const A = "a".repeat(32);
 const B = "b".repeat(32);
 
 function kind(md5: string, name: string | null, extra: Partial<BundleIcon> = {}): BundleIcon {
-  return { md5, count: 2, document_id: 3, places: ["SOP-QA-0111 › 7.1"], name, source: name === null ? null : "bundle", name_ko: name ?? "", name_en: "", suggestion: null, ...extra };
+  return { md5, count: 2, document_id: 3, places: ["SOP-QA-0111 › 7.1"], name, source: name === null ? null : "bundle", suggestion: null, ...extra };
 }
 
 function board(kinds: BundleIcon[], revision: number): BundleIcons {
@@ -41,14 +41,15 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 describe("IconBoard", () => {
   it("saves a name with the board's revision and the unnamed count drops", async () => {
-    const suggestion = { name: "주의", name_ko: "주의", name_en: "Caution" };
+    const suggestion = { name: "주의" };
     api.getBundleIcons.mockResolvedValue(board([kind(A, null), kind(B, null, { suggestion })], 5));
     api.putBundleIconName.mockResolvedValueOnce(board([kind(B, null, { suggestion }), kind(A, "안전")], 6));
     const host = document.body.appendChild(document.createElement("div")); // 문서에 붙은 폼만 단추 누름으로 제출된다
     const root = createRoot(host);
-    act(() => root.render(createElement(LangProvider, null, createElement(IconBoard, { bundleId: 7, lang: "ko", canWrite: true }))));
+    act(() => root.render(createElement(LangProvider, null, createElement(IconBoard, { bundleId: 7, canWrite: true }))));
     await flush();
     expect(host.querySelector('[data-testid="icons-board"]')?.getAttribute("data-unnamed")).toBe("2");
+    expect(host.querySelectorAll(`[data-testid="icons-kind-${A}"] input`)).toHaveLength(1); // 이름 칸 하나 - 다른 언어 칸은 없다
 
     const nameInput = host.querySelector<HTMLInputElement>(`[data-testid="icons-kind-${A}-name"]`)!;
     act(() => nameInput.focus()); // 떠나는(blur) 저장은 포커스가 있어야 불린다
@@ -56,14 +57,14 @@ describe("IconBoard", () => {
     act(() => nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     await flush();
 
-    expect(api.putBundleIconName).toHaveBeenCalledWith(7, A, 5, { name_ko: "안전", name_en: "" });
+    expect(api.putBundleIconName).toHaveBeenCalledWith(7, A, 5, { name: "안전" });
     expect(host.querySelector('[data-testid="icons-board"]')?.getAttribute("data-unnamed")).toBe("1");
     expect(host.querySelector(`[data-testid="icons-kind-${B}-suggestion"]`)?.textContent).toContain("주의");
 
     api.putBundleIconName.mockResolvedValueOnce(board([kind(B, "주의"), kind(A, "안전")], 7));
     await act(async () => host.querySelector<HTMLButtonElement>(`[data-testid="icons-kind-${B}-suggestion"]`)!.click());
     await flush();
-    expect(api.putBundleIconName).toHaveBeenLastCalledWith(7, B, 6, { name_ko: "주의", name_en: "Caution" });
+    expect(api.putBundleIconName).toHaveBeenLastCalledWith(7, B, 6, { name: "주의" });
     expect(host.querySelector('[data-testid="icons-all-named"]')).not.toBeNull();
     act(() => root.unmount());
     host.remove();
@@ -71,10 +72,10 @@ describe("IconBoard", () => {
 
   it("emptying a dictionary-only name neither calls the API nor toasts, and the cell goes back to the dictionary name", async () => {
     api.putBundleIconName.mockClear();
-    api.getBundleIcons.mockResolvedValue(board([kind(A, "Caution", { source: "dictionary", name_ko: "", name_en: "" })], 5));
+    api.getBundleIcons.mockResolvedValue(board([kind(A, "Caution", { source: "dictionary" })], 5));
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
-    act(() => root.render(createElement(LangProvider, null, createElement(IconBoard, { bundleId: 7, lang: "en", canWrite: true }))));
+    act(() => root.render(createElement(LangProvider, null, createElement(IconBoard, { bundleId: 7, canWrite: true }))));
     await flush();
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="icons-named-toggle"]')!.click());
     const nameInput = host.querySelector<HTMLInputElement>(`[data-testid="icons-kind-${A}-name"]`)!;

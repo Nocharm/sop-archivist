@@ -560,8 +560,7 @@ class IconKind(Base):
     )
 
     md5: Mapped[str] = mapped_column(String(32), primary_key=True)
-    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
-    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")  # 이름 하나 — 언어마다 따로 두지 않는다(0024)
     origin: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(10), index=True)
     # 그림 바이트(ICON_SAMPLE_MAX_BYTES 이하일 때만) — 관리 화면이 묶음 문서 없이 그림을 보인다
@@ -572,15 +571,14 @@ class IconKind(Base):
 
 
 class BundleIconName(Base):
-    """묶음에서 아이콘 종류에 붙인 이름 — 사전 이름보다 먼저다(N6-R4). 출력 언어 하나만 적어도 된다."""
+    """묶음에서 아이콘 종류에 붙인 이름 — 사전 이름보다 먼저다(N6-R4). 이름은 하나(출력 언어와 상관없이, 0024)."""
 
     __tablename__ = "bundle_icon_names"
 
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), primary_key=True)
     # 다른 묶음의 이름 제안(N6-R4 ③)과 관리 후보가 MD5로 찾는다
     md5: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
-    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
-    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
     named_by: Mapped[str] = mapped_column(String(100))
     named_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

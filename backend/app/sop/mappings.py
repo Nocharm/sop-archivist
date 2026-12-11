@@ -511,7 +511,7 @@ def _build_paragraph_out(view: _ParagraphView, cards: CardContext, removal: Targ
 
 async def load_card_context(session: AsyncSession, bundle: Bundle, rows: Sequence[Mapping], judged: Sequence[Mapping]) -> CardContext:
     """카드를 지을 재료 — rows는 묶음의 매핑 행 전부, judged는 지을 카드가 덮는 행."""
-    inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, rows, judged)
+    inputs = await load_compare_inputs(session, bundle.id, rows, judged)
     return make_card_context(rows, await load_target_line_places(session, rows), inputs, judged)
 
 
@@ -519,7 +519,7 @@ async def load_row_cards(session: AsyncSession, bundle: Bundle) -> tuple[list[Ma
     """묶음의 (As-is 매핑 행, 카드 전부, 견줄 재료) — 바뀌지 않음은 판정하지 않는다(tobe_coverage.list_remaining이 카드마다 맺어 새 줄을 찾는다)."""
     rows = await _load_rows(session, [bundle.id])
     views = await _load_paragraph_views(session, [bundle.id], rows)
-    inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, rows, rows)
+    inputs = await load_compare_inputs(session, bundle.id, rows, rows)
     places = await load_target_line_places(session, rows)
     source_kinds = {row.id: row.source_kind for row in rows}
     cards = [card for view in views for card in build_row_cards(view.list_resolved(), places, source_kinds, head=view.targets)]

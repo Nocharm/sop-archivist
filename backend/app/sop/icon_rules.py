@@ -4,7 +4,7 @@
 - 이름 고르기: `resolve_icon_name` — 묶음 이름 > 사전 이름 > 다른 묶음에서 붙인 이름(제안만) > 없음(N6-R4)
 - 견줄 글: `build_compare_text` — 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#md5 앞 8자]`)을 끼운다(N6-R8)
 - Excel에 보이는 글: `insert_icon_marks` — 아이콘 자리마다 `[이름]`(없으면 `[icon]`), Simple Description과 Change summary가 함께 쓴다
-- 템플릿 씨앗: `find_template_icon_seeds` — 템플릿의 작은 그림과 Key Symbol 칸의 영어 이름(N6-R2)
+- 템플릿 씨앗: `find_template_icon_seeds` — 템플릿의 작은 그림과 Key Symbol 칸 글의 이름(N6-R2)
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -25,10 +25,9 @@ KEY_SYMBOL_LABEL = "key symbol"  # WI 템플릿 문서 정보 표의 행 머리(
 
 
 class IconNames(Protocol):
-    """두 언어 이름을 가진 행(묶음 이름 · 사전 이름)."""
+    """이름 하나를 가진 행(묶음 이름 · 사전 이름) — 언어마다 따로 두지 않는다(사용자 결정 2026-12-11)."""
 
-    name_ko: str
-    name_en: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -37,15 +36,8 @@ class ResolvedName:
     source: str  # bundle | dictionary | suggestion
 
 
-def pick_lang_name(names: IconNames, lang: str) -> str | None:
-    """그 언어 이름, 비었으면 다른 언어 이름 — 묶음에서는 출력 언어 하나만 적어도 된다(그 이름이 다른 언어 묶음의 제안이 될 수 있다)."""
-    own = names.name_ko if lang == "ko" else names.name_en
-    other = names.name_en if lang == "ko" else names.name_ko
-    return (own or "").strip() or (other or "").strip() or None
-
-
 def resolve_icon_name(
-    md5: str, lang: str, *, bundle_names: Mapping[str, IconNames], dictionary: Mapping[str, IconNames],
+    md5: str, *, bundle_names: Mapping[str, IconNames], dictionary: Mapping[str, IconNames],
     other_bundles: Mapping[str, IconNames] | None = None,
 ) -> ResolvedName | None:
     """이름 고르기(N6-R4) — ① 그 묶음의 이름 ② 사전 이름 ③ 다른 묶음에서 붙인 이름(가장 최근 것 — 부르는 쪽이 고른다, 제안만) ④ 없음.
@@ -54,18 +46,18 @@ def resolve_icon_name(
     """
     for source, table in ((NAME_BUNDLE, bundle_names), (NAME_DICTIONARY, dictionary), (NAME_SUGGESTION, other_bundles or {})):
         row = table.get(md5)
-        if row is not None and (name := pick_lang_name(row, lang)) is not None:
+        if row is not None and (name := (row.name or "").strip()):
             return ResolvedName(name=name, source=source)
     return None
 
 
 def build_name_table(
-    md5s: Iterable[str], lang: str, *, bundle_names: Mapping[str, IconNames], dictionary: Mapping[str, IconNames]
+    md5s: Iterable[str], *, bundle_names: Mapping[str, IconNames], dictionary: Mapping[str, IconNames]
 ) -> dict[str, str]:
     """MD5 → 토큰 이름(①②만) — 이름이 없는 MD5는 싣지 않는다."""
     table: dict[str, str] = {}
     for md5 in md5s:
-        resolved = resolve_icon_name(md5, lang, bundle_names=bundle_names, dictionary=dictionary)
+        resolved = resolve_icon_name(md5, bundle_names=bundle_names, dictionary=dictionary)
         if resolved is not None:
             table[md5] = resolved.name
     return table
@@ -145,7 +137,7 @@ class TemplateIconSeed:
     md5: str
     part: str
     content_type: str
-    name_en: str | None  # Key Symbol 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것 — 그 밖의 작은 그림은 None
+    name: str | None  # Key Symbol 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것 — 그 밖의 작은 그림은 None
 
 
 def _clean_symbol_name(text: str) -> str | None:
@@ -154,7 +146,7 @@ def _clean_symbol_name(text: str) -> str | None:
 
 
 def find_template_icon_seeds(result: ExtractResult) -> list[TemplateIconSeed]:
-    """템플릿의 작은 그림(처음 나온 차례, 종류마다 한 번) — Key Symbol 행(첫 칸 글이 Key Symbol) 칸의 그림은 같은 칸 글을 영어 이름으로.
+    """템플릿의 작은 그림(처음 나온 차례, 종류마다 한 번) — Key Symbol 행(첫 칸 글이 Key Symbol) 칸의 그림은 같은 칸 글을 이름으로.
 
     도형 그림 · 파일 안에 없는 그림은 뺀다(N2-R5와 같은 그림 행 기준). 한 종류가 여러 번 나오면 이름이 있는 쪽이 이긴다.
     """
@@ -177,6 +169,6 @@ def find_template_icon_seeds(result: ExtractResult) -> list[TemplateIconSeed]:
             if " ".join(head.split()).casefold() == KEY_SYMBOL_LABEL:
                 name = _clean_symbol_name(cells.get((block.table_index, block.row_index, block.col_index), ""))
         seen = found.get(image.md5)
-        if seen is None or (seen.name_en is None and name is not None):
-            found[image.md5] = TemplateIconSeed(md5=image.md5, part=image.part, content_type=image.content_type, name_en=name)
+        if seen is None or (seen.name is None and name is not None):
+            found[image.md5] = TemplateIconSeed(md5=image.md5, part=image.part, content_type=image.content_type, name=name)
     return list(found.values())

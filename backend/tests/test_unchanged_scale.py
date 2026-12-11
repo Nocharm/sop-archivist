@@ -95,7 +95,7 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
         assert bundle is not None
         rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id)))
         started = time.perf_counter()
-        states = await judge_rows(session, bundle_id, bundle.output_lang, rows, rows)
+        states = await judge_rows(session, bundle_id, rows, rows)
         seconds = time.perf_counter() - started
         found = [state for state in states.values() if state is not None]
         return seconds, sum(1 for state in found if state.effective == "same"), sum(state.judgement.total for state in found)
@@ -104,7 +104,7 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
         """문단 행이 없을 때 — 문서째 To-be 문단으로 보낸 행이 문서의 줄 전부를 견준다(가장 긴 한 행)."""
         rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id, Mapping.source_kind != "paragraph")))
         started = time.perf_counter()
-        states = await judge_rows(session, bundle_id, "ko", rows, rows)
+        states = await judge_rows(session, bundle_id, rows, rows)
         return time.perf_counter() - started, sum(state.judgement.total for state in states.values() if state is not None)
 
     run_in_session(judge)  # 첫 질의의 준비(문장 캐시)를 재지 않는다

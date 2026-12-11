@@ -73,7 +73,7 @@ ICON_ORIGIN_TEMPLATE, ICON_ORIGIN_ADMIN = ICON_ORIGINS
 # 사전 행의 상태 — candidate(템플릿 씨앗, 관리자가 아직 올리지 않음) · active(사전 — 이름이 자동으로 붙는다) · dismissed(후보에서 뺌)
 ICON_STATUSES = ("candidate", "active", "dismissed")
 ICON_CANDIDATE, ICON_ACTIVE, ICON_DISMISSED = ICON_STATUSES
-ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
+ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한 — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
 ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)
 # --- AI 보조 순위(N12) ---
 # 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김). 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py) · 화면 이름(i18n ai.kind.<kind>)에 함께 더한다

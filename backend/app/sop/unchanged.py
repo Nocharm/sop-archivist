@@ -291,7 +291,7 @@ async def _load_tobe(
 
 
 async def load_compare_inputs(
-    session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Iterable[MappingRow]
+    session: AsyncSession, bundle_id: int, rows: Sequence[MappingRow], judged: Iterable[MappingRow]
 ) -> CompareInputs:
     """judged 행들을 견줄 재료 — rows는 묶음의 매핑 행 전부(물려받기를 풀려면 모두 있어야 한다)."""
     judged = [
@@ -299,7 +299,7 @@ async def load_compare_inputs(
         if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None or row.target_kind == TARGET_LINE and row.target_line_id is not None
     ]
     keys = {(row.source_kind, row.source_id) for row in judged}
-    names = await load_icon_names(session, bundle_id, output_lang) if judged else {}  # 견줄 글의 아이콘 이름(N6-R8)
+    names = await load_icon_names(session, bundle_id) if judged else {}  # 견줄 글의 아이콘 이름(N6-R8)
     asis = await _load_asis(session, bundle_id, await _find_source_documents(session, keys), names) if keys else {}
     # 줄 대상의 지금 문단 — 묶음(같은 As-is 대상의 같은 문단 줄)을 맞추려 판정하지 않는 행의 줄까지
     line_paragraph = await load_line_paragraphs(
@@ -312,10 +312,10 @@ async def load_compare_inputs(
 
 
 async def judge_rows(
-    session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Sequence[Mapping]
+    session: AsyncSession, bundle_id: int, rows: Sequence[MappingRow], judged: Sequence[Mapping]
 ) -> dict[int, UnchangedState | None]:
     """매핑 행마다 바뀌지 않음 상태 — 대상이 마디가 아닌 행(Deleted)은 None(판정하지 않는다)."""
-    return judge_with_inputs(await load_compare_inputs(session, bundle_id, output_lang, rows, judged), judged)
+    return judge_with_inputs(await load_compare_inputs(session, bundle_id, rows, judged), judged)
 
 
 def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[int, UnchangedState | None]:

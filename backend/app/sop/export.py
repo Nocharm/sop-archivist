@@ -116,8 +116,8 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             )
             for item in view.paragraphs
         )
-    states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)  # 바뀌지 않음(N10-R8)
-    icon_names = await load_icon_names(session, bundle.id, bundle.output_lang)  # Simple Description의 `[이름]`(N06)
+    states = await judge_rows(session, bundle.id, rows, rows)  # 바뀌지 않음(N10-R8)
+    icon_names = await load_icon_names(session, bundle.id)  # Simple Description의 `[이름]`(N06)
     mappings = tuple(
         SnapMapping(
             id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
