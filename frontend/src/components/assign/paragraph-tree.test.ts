@@ -10,6 +10,7 @@ import type { ParagraphState } from "@/lib/api-assign";
 import type { Side, SideDocument } from "@/lib/api-paragraphs";
 import { LangProvider } from "@/lib/i18n";
 import { NO_LINKS, buildTobeShown, planTobeLinks, type TobeLinkView } from "@/lib/link-lines";
+import type { CoverageView } from "@/lib/assign-model";
 import { buildParagraphIndex } from "@/lib/paragraph-model";
 import { makeDocument } from "@/lib/paragraph-test-data";
 import { planParagraphRows, type TreeFilterView } from "@/lib/tree-model";
@@ -98,6 +99,8 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
   };
 }
 
+const NO_COVERAGE: CoverageView = { documents: new Map(), marks: new Map() };
+
 async function render(side: Side, extra: Partial<ParagraphTreeProps> = {}) {
   await act(async () => {
     root.render(createElement(LangProvider, null, createElement(ParagraphTree, buildProps(side, extra))));
@@ -105,7 +108,7 @@ async function render(side: Side, extra: Partial<ParagraphTreeProps> = {}) {
 }
 
 async function renderTobe(links: TobeLinkView, extra: Partial<ParagraphTreeProps> = {}) {
-  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null }, ...extra });
+  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null, coverage: NO_COVERAGE }, ...extra });
 }
 
 /** 줄의 ⋯을 눌러 연 메뉴의 문단 항목 - [op, 켜짐] */
@@ -184,7 +187,7 @@ describe("find by paragraph lines (사용자 요청 2026-12-06)", () => {
 
 describe("one paragraph menu for both columns", () => {
   it("gives an As-is line and a To-be line the same paragraph items, turned on only by the server's can_*", async () => {
-    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null } });
+    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE } });
     const tobeItems = await readLineMenu(201);
     // 다른 기둥은 새 뿌리에 - 앞 메뉴 상태가 이어지지 않게
     await act(async () => root.unmount());
@@ -200,7 +203,7 @@ describe("one paragraph menu for both columns", () => {
   });
 
   it("disables New paragraph here on a paragraph row and reads Attach up from the paragraph's can_attach_up", async () => {
-    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null } });
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE } });
     await act(async () => find("assign-para-2-menu")?.click());
 
     expect(find("assign-menu-paragraph-2-para-new_paragraph")?.hasAttribute("disabled")).toBe(true);
@@ -219,9 +222,19 @@ describe("one paragraph menu for both columns", () => {
   });
 });
 
+describe("To-be-only marks", () => {
+  it("tags a paragraph put in Excel or left out, and counts the received paragraphs on the document row", async () => {
+    const coverage: CoverageView = { documents: new Map([[50, { received: 1, total: 3 }]]), marks: new Map([[2, "added" as const]]) };
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage } });
+
+    expect(find("assign-para-2-mark")?.dataset.mark).toBe("added");
+    expect(find("assign-doc-50-received")?.textContent).toBe("1 / 3 received");
+  });
+});
+
 describe("render cost and stale menus (step-5 review)", () => {
   it("does not draw a row again when the cursor moves between two other rows", async () => {
-    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null };
+    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE };
     // 언어 제공자는 화면처럼 한 번만 그린다(다시 그리면 t가 새 함수라 모든 행이 바뀐 것으로 보인다) - 나무만 새 props로
     let setTreeProps: (props: ParagraphTreeProps) => void = noop;
     const first = buildProps("tobe", { tobe: decor, cursorId: 2, selected: new Set([2]) });

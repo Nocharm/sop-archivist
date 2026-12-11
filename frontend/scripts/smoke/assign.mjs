@@ -2,7 +2,7 @@
 // Covered: the seeded bundle's demo mappings and the bottom sheet (Space tap / hold, M → Match, A → As-is paragraphs tab, Esc), tree rows (indent, fold, 2L / 1L, a pick opens its lines, → keeps them),
 // the original view (Preview paints the picked paragraph, 1100px, split / float / side column, figure and table jumps, To-be pane), the one find bar (filter, gap rows, hit lines, Similar, empty state, F),
 // the Hidden lines button and a held H, sending (Enter, undo, 1:n, a note, D, a line of its own, a whole document inherited, filters), section suggestions (1 sends, Prev after the paragraph before),
-// link lines and the Enter line, Batch (exact text and the justification view), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
+// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
 // the hover links hv1~hv8, the Number jumps chip (a ⚠ is a tooltip only), and the shared paragraph tools:
 // both columns' line menus carry the same paragraph items, New paragraph here, Attach to paragraph above asking before it deletes a paragraph (cancel keeps everything, Ctrl+Z brings it back), Hide line and a held H.
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
@@ -66,7 +66,7 @@ const contentLinesOf = (paragraph) => bodyLinesOf(paragraph).filter((line) => li
 const parentOf = (document, paragraph) => document.paragraphs.slice(0, document.paragraphs.indexOf(paragraph)).findLast((other) => other.level < paragraph.level);
 /** 매핑 읽기의 문단 상태 · 결과 미리보기 행이 가리키는 As-is 문단 id */
 const stateId = (state) => state.paragraph_id ?? state.id;
-const rowParagraphId = (row) => row.meta.paragraph_id ?? rowParagraphId(row);
+const rowParagraphId = (row) => row.meta.paragraph_id; // To-be에만 있는 "-" 행은 null
 /** 옛 경로 열쇠("ch1/1.1/A")로 To-be 문단 id를 찾아 쓴다 - Chapter n은 chn, 아래 문단은 그 라벨, 들여쓰기(level)로 경로를 짓는다 */
 function buildNodeIds(document) {
   const ids = {};
@@ -305,7 +305,10 @@ export async function run() {
     check("J still moves the cursor with the sheet open and the strong rows follow", second !== first && (await strongRows()) === expectRows(second).strong && (await sheet.count()) === 1, `${first} → ${second}`);
     // 시트가 Trees 아래를 덮는다 - 몇 번 더 내려가도 커서 줄은 시트 위(보이는 자리)에 있다(두 Tree 본문의 아래 여백 · scroll-padding = 시트 높이)
     for (let step = 0; step < 8; step += 1) await page.keyboard.press("j");
-    const rowBox = await page.locator(`[data-testid="assign-para-${await cursorId(page)}"]`).boundingBox();
+    const cursorRow = page.locator(`[data-testid="assign-para-${await cursorId(page)}"]`);
+    // 앞 문단의 줄이 닫히는 움직임(약 160ms)이 끝난 자리를 본다 - 움직임이 남은 동안의 자리는 실행마다 다르다
+    await page.waitForFunction(() => document.querySelector('[data-testid="assign-asis-list"]').getAnimations({ subtree: true }).every((animation) => animation.playState !== "running"), null, { timeout: T });
+    const rowBox = await cursorRow.boundingBox();
     const sheetTop = (await sheet.boundingBox()).y;
     check("the cursor row stays above the open sheet", rowBox !== null && rowBox.y + rowBox.height <= sheetTop + 1, JSON.stringify({ rowBottom: rowBox && rowBox.y + rowBox.height, sheetTop }));
 
@@ -1355,9 +1358,10 @@ export async function run() {
 
       await page.keyboard.press("]");
       await wait(page, "assign-rail");
+      // 탭 넷(New — 2026-12-11) · 펼치기 · 판단 셋(Assign · Also · Deleted)
       check(
         "] folds the right column to a 44px rail with the tab and decision icons",
-        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 7 && // 탭 셋 · 펼치기 · 판단 셋(Assign · Also · Deleted) — N/A는 없앴다(사용자 결정 2026-12-10) !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
+        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 8 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
         String(await panelWidth()),
       );
       // Deleted는 늘 켜져 있다(Assign · Also는 보낼 곳이 있을 때만 켜진다)
@@ -1908,6 +1912,97 @@ export async function run() {
     );
   });
 
+  // New 탭(새로 더함, 사용자 결정 2026-12-11) - As-is를 다 정한 뒤 To-be에만 있는 내용을 훑어 싣고 빼고, Export에 "-" 행으로 선다. 움직임 줄이기에서는 띠 없이 같은 목록
+  await runStep('assign: the New tab scans once every As-is is decided, adds and drops rows, and Export shows them with "-"', {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, order, nodes }) => {
+        const save = async (ops) => {
+          const { revision } = await readMappings(page, bundleId);
+          const response = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision, ops } });
+          check("the As-is paragraphs are decided", response.status() === 200, String(response.status()));
+        };
+        const scans = [];
+        page.on("response", (response) => { if (response.url().endsWith("/to-be-only")) scans.push(response.status()); });
+        const items = page.locator('[data-testid^="assign-new-item-"]');
+        const readCount = async (view) => Number((await page.locator(`[data-testid="assign-new-view-${view}"] b`).getAttribute("data-count")) ?? Number.NaN);
+        const waitCount = (view, n) => page.locator(`[data-testid="assign-new-view-${view}"] b[data-count="${n}"]`).waitFor({ timeout: T });
+
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-blocked");
+        check("with As-is left the tab asks for them first and scans nothing", scans.length === 0 && (await getText(page, "assign-new-blocked")).includes(String(order.length)), await getText(page, "assign-new-blocked"));
+
+        // 7.3은 WI 2.1로, 나머지는 Deleted로
+        const rest = order.filter((id) => id !== groups["7.3"].id);
+        await save([{ op: "set", sources: [{ kind: "paragraph", id: groups["7.3"].id }], targets: [{ kind: "paragraph", id: nodes["ch2/2.1"] }] }, { op: "set", sources: rest.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }]);
+        await page.reload();
+        await wait(page, "assign-scan-next-go");
+        await page.locator('[data-testid="assign-scan-next-go"]').click();
+        await wait(page, "assign-new-scanning");
+        check("the To-be Tree is scanned together with the list", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 1);
+        await wait(page, "assign-new-list");
+        const server = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const nAll = server.remaining.length;
+        check("the list shows what the server found", nAll > 3 && (await readCount("remaining")) === nAll && scans.length === 1, `${nAll} · ${await readCount("remaining")} · ${scans.length}`);
+
+        // Space = 체크(바닥 시트는 열리지 않는다), 둘을 싣고 다음 하나를 뺀다
+        const [first, second, third] = server.remaining.map((item) => item.paragraph_id);
+        await page.keyboard.press("Space");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Space");
+        check("Space checks rows and leaves the bottom sheet shut", (await page.locator('[data-testid^="assign-new-check-"][aria-checked="true"]').count()) === 2 && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
+        await takeShot("assign-new.png");
+        await page.keyboard.press("Enter");
+        await waitCount("remaining", nAll - 2);
+        await page.locator(`[data-testid="assign-para-${first}-mark"][data-mark="added"]`).waitFor({ timeout: T });
+        check("the cursor stands on the next row", (await page.locator(`[data-testid="assign-new-item-${third}"][data-cursor]`).count()) === 1);
+        await page.keyboard.press("x");
+        await waitCount("remaining", nAll - 3);
+        await waitCount("decided", 3);
+        check("the rows left the list", (await page.locator(`[data-testid="assign-new-item-${first}"], [data-testid="assign-new-item-${second}"], [data-testid="assign-new-item-${third}"]`).count()) === 0 && (await items.count()) > 0);
+
+        // 정한 것 - To-be 글이 저절로 들어가 있고, 고른 카드 둘이 사유 하나를 함께 받는다
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-dropped-${third}"]`).waitFor({ timeout: T });
+        const decided = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const cards = decided.added.map((item) => item.card);
+        check("each added row starts with the To-be text as its Change summary", cards.length === 2 && cards.every((card) => card.change_summary.text.trim() !== ""), JSON.stringify(cards.map((card) => card.change_summary.text)));
+        for (const card of cards) await page.locator(`[data-testid="assign-target-${card.id}-pick"]`).click();
+        await page.keyboard.press("Shift+E");
+        await page.locator('[data-testid="assign-edit-justification"]').fill("SYNTHETIC: new requirement.");
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
+        await page.waitForFunction((n) => [...document.querySelectorAll('[data-testid="assign-new-decided"] .asg-tcard')].filter((card) => card.textContent.includes("SYNTHETIC: new requirement.")).length === n, 2, { timeout: T });
+        await takeShot("assign-new-decided.png");
+
+        // Export - As-is 네 칸이 "-"이고, 번호를 누르면 그 To-be 문단으로 간다
+        const sheet = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`))).sheets[0];
+        const at = sheet.rows.findIndex((row) => row.meta?.tobe_paragraph_id === first);
+        const added = sheet.rows.filter((row) => row.meta !== null && rowParagraphId(row) === null);
+        check('Export carries the two added rows with "-" in the As-is cells', added.length === 2 && added.every((row) => row.cells.slice(0, 4).every((cell) => cell === "-") && row.cells[7] !== "" && row.cells[8].includes("SYNTHETIC: new requirement.")), JSON.stringify(added.map((row) => row.cells)));
+        await page.goto(`${BASE}/bundles/${bundleId}/export`);
+        await page.locator(`[data-testid="export-restructuring-row-${at}-open"]`).click();
+        await wait(page, "assign-board");
+        await page.locator(`[data-testid="assign-para-${first}"][data-picked]`).waitFor({ timeout: T });
+        check("the row opens its To-be paragraph in Assign", new URL(page.url()).searchParams.get("tobe") === String(first), page.url());
+
+        // 빼기 되돌리기 · Ctrl+Z - 새로 연 화면의 되돌리기는 그 화면이 저장한 것부터다
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        check("with reduced motion the list stands without a band", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 0 && (await readCount("remaining")) === nAll - 3);
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-restore-${third}"]`).click();
+        await waitCount("remaining", nAll - 2);
+        await page.keyboard.press("Control+z");
+        await waitCount("remaining", nAll - 3);
+        check("Ctrl+Z leaves the row out again", (await page.locator(`[data-testid="assign-new-dropped-${third}"]`).count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // Batch 탭 사유 갈래(사용자 결정 2026-12-06) - 같은 사유를 가진 묶음 둘과 다른 사유 하나를 저장해 두고, 갈래를 바꿔 고유값(행 수 · 묶음 수)과 정렬 · 거름을 본 뒤
   // 한 값을 고치면 확인 한 줄(Rows to change: 2)과 함께 같은 글의 행 둘이 한 저장(revision +1)으로 바뀌고, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: the Batch justification view replaces every row with the same text, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
@@ -1982,13 +2077,17 @@ export async function run() {
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
         // 색을 RGB로 - 캔버스 한 점에 칠해 읽는다(oklch · color-mix 계산값을 한 꼴로). spread = 가장 큰 채널 - 가장 작은 채널(회색이면 작다)
-        const readColor = (locator, prop) => locator.evaluate((el, name) => {
+        // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path의 값들을 한 틱 안에서 함께 읽는다
+        const readLine = (kind) => page.waitForFunction((name) => {
+          const path = document.querySelector(`[data-testid="assign-links"] path[data-kind="${name}"]`);
+          const style = path === null ? null : getComputedStyle(path);
+          if (style === null || style.stroke === "") return null;
           const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          ctx.fillStyle = getComputedStyle(el)[name];
+          ctx.fillStyle = style.stroke;
           ctx.fillRect(0, 0, 1, 1);
           const rgb = [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb) };
-        }, prop);
+          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb), cap: style.strokeLinecap, dash: style.strokeDasharray };
+        }, kind, { timeout: T }).then((handle) => handle.jsonValue());
         const accent = await page.locator('[data-testid="assign-links"]').evaluate((gutter) => {
           const probe = document.createElement("span");
           probe.style.color = "var(--accent)";
@@ -2012,10 +2111,10 @@ export async function run() {
           sugTones.length + nextCount >= 1 && nextCount === 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]:not([data-kind="next"])').count()) === 0,
           `${sugTones.join()} next=${nextCount}`,
         );
-        const nextColor = await readColor(lines("next").first(), "stroke");
+        const nextColor = await readLine("next");
         check("the Enter line is drawn in the theme colour", nextColor.rgb.every((value, at) => Math.abs(value - accent[at]) <= 3), JSON.stringify({ nextColor, accent }));
         // 추천이 하나뿐이면 추천 선이 없다(그 자리는 Enter 선) - 있으면 회색 · 둥근 끝 · 점 사이 6px 이상
-        const sugLook = (await lines("sug").count()) === 0 ? null : { ...(await readColor(lines("sug").first(), "stroke")), cap: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeLinecap), dash: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeDasharray) };
+        const sugLook = (await lines("sug").count()) === 0 ? null : await readLine("sug");
         const sugGap = sugLook === null ? 0 : Number.parseFloat(sugLook.dash.split(/[ ,]+/)[1] ?? "0");
         check("suggestion lines are grey round dots, spaced apart", sugLook === null || (sugLook.spread <= 40 && sugLook.cap === "round" && sugGap >= 6), JSON.stringify(sugLook));
 
@@ -2034,7 +2133,7 @@ export async function run() {
         }, null, { timeout: T }).then((handle) => handle.jsonValue());
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
-        const subColor = await readColor(lines("to").first(), "stroke");
+        const subColor = await readLine("to");
         check("the saved line to a sub-section is a low-saturation grey, not the theme colour", subColor.spread <= 40 && subColor.spread * 2 < Math.max(...accent) - Math.min(...accent), JSON.stringify({ subColor, accent }));
 
         // Chapter로 보낸 묶음 - 맨 위 마디라 top
@@ -2045,7 +2144,7 @@ export async function run() {
         await clickAsis(page, groups["7.2"].id);
         await waitLine("to");
         check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
-        const topColor = await readColor(lines("to").first(), "stroke");
+        const topColor = await readLine("to");
         check("the saved line to a Chapter is a neutral grey", topColor.spread <= 12, JSON.stringify(topColor));
       },
       { asisFiles: RECOMMEND_FILES },

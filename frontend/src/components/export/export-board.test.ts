@@ -11,6 +11,9 @@ import { LangProvider } from "@/lib/i18n";
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
 
+const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/nav-buffer")>()), ...nav }));
+
 const PREVIEW: ExportPreview = {
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
@@ -86,6 +89,19 @@ describe("ExportBoard", () => {
     expect(find("export-remaining-kind-unassignedGroups")?.dataset.count).toBe("1");
     expect(find("export-download")).not.toBeNull();
     expect(find("export-restructuring-row-0")?.textContent).toContain("SOP-QA-0101");
+  });
+
+  it("opens the To-be paragraph of a row without As-is from its document number, and no other row", async () => {
+    const added = { cells: ["-", "WI-QA-0201"], meta: { paragraph_id: null, mapping_id: 5, tobe_paragraph_id: 77, shared_cols: [] } };
+    const [first, ...rest] = PREVIEW.sheets;
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [{ ...first, rows: [...first.rows, added], total: 2 }, ...rest] });
+
+    await mount();
+
+    expect(find("export-restructuring-row-0")?.querySelector("button")).toBeNull();
+    await act(async () => find("export-restructuring-row-1-open")?.click());
+    expect(find("export-restructuring-row-1-open")?.textContent).toBe("WI-QA-0201");
+    expect(nav.navigate.mock.calls).toEqual([["/bundles/4/assign?tobe=77"]]);
   });
 
   it("draws the Change summary pieces the server sent in their colours, without computing anything", async () => {

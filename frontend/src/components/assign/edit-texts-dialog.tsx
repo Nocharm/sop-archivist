@@ -12,7 +12,7 @@ import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import { Modal } from "@/components/modal";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import { buildDialogChange, findBlank, getFlyAnchor, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
+import { buildDialogChange, findBlank, getFlyAnchor, hasAsisLines, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 거절된 저장의 글이면 그 칸에 미리 넣는다 */
 export interface EditStart {
@@ -24,6 +24,8 @@ interface EditTextsDialogProps {
   bundleId: number;
   revision: number;
   card: RowCard | null;
+  /** 사유가 함께 들어갈 고른 카드(card도 든다) - New 탭의 정한 것, 없으면 빈 목록 */
+  together: readonly RowCard[];
   /** 제목 아래 한 줄 - 어디에서 어디로 */
   path: string;
   /** card가 null일 때 적어 둔 사유 */
@@ -49,7 +51,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const areas = useRef<Partial<Record<PickField, HTMLTextAreaElement | null>>>({});
   const hasSummary = card !== null && card.state === "changed";
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
-  const hasCompare = card !== null && card.state !== null;
+  const hasCompare = card !== null && card.state !== null && hasAsisLines(card);
 
   function setDraft(field: PickField, draft: TextDraft) {
     setDrafts((prev) => ({ ...prev, [field]: draft }));
@@ -57,7 +59,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
 
   function save() {
     if (card === null) props.onSaveNext(drafts.justification.text.trim(), readPickedBase(drafts.justification.picked));
-    else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }), drafts);
+    else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }, props.together), drafts);
   }
 
   /** 첫 빈칸을 고른 채로 - 바로 치면 채워진다 */
@@ -74,6 +76,11 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
       <div key={field} className="edt-field">
         <div className="edt-h">
           <label htmlFor={`assign-edit-${field}`}>{label}</label>
+          {field === "justification" && props.together.length > 1 && (
+            <span className="mr-auto text-xs font-normal text-ink-3" data-testid="assign-edit-justification-rows">
+              {t("assign.edit.forSelected", { n: props.together.length })}
+            </span>
+          )}
           <button
             type="button"
             className="btn asg-mini"

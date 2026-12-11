@@ -74,7 +74,7 @@ export function makeDocument(id: number, side: Side, docNo: string, specs: reado
 /** 보낸 곳 카드(Excel 행 하나) - 기본은 줄 둘이 2로 간 바뀐 행, 두 칸은 비었다. 빈 칸 판정은 서버의 것을 흉내 낸다(바뀐 행에만) */
 export function makeCard(id: number, over: Partial<RowCard> = {}): RowCard {
   const card: RowCard = {
-    id, mapping_ids: [id], line_ids: [], target_kind: "paragraph", target_paragraph_id: 2, target_line_ids: [], editable: true, state: "changed", matched: 1, total: 2,
+    id, mapping_ids: [id], line_ids: [id * 10], target_kind: "paragraph", target_paragraph_id: 2, target_line_ids: [], editable: true, state: "changed", matched: 1, total: 2,
     override: null, justification: "", no_justification: false, change_summary: null, no_change_summary: false, ...over,
   };
   return { ...card, no_justification: card.state === "changed" && card.justification === "", no_change_summary: card.state === "changed" && card.change_summary === null };

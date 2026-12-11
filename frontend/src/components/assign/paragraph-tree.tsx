@@ -13,6 +13,7 @@ import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } f
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
 import { JumpMark } from "@/components/assign/jump-mark";
+import { NewMark } from "@/components/assign/new-mark";
 import { ParagraphMenuItems, ReadTableDialog, SplitLineDialog, type ParagraphMenuPick } from "@/components/assign/paragraph-menu";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
@@ -23,11 +24,11 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
-import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
+import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
-import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick, type TodoTone } from "@/lib/assign-model";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
@@ -75,6 +76,8 @@ export interface TobeDecor {
   links: TobeLinkView;
   /** 가리킨 추천(D20) - 고른 문단과 다른 칠 */
   pointedId: number | null;
+  /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
+  coverage: CoverageView;
 }
 
 /** 줄 누르기의 덧붙인 사정 - 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴는 겨누지 않고 바로 고른다) */
@@ -94,6 +97,8 @@ export interface ParagraphTreeProps {
   total: number;
   /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
+  /** New 탭이 훑는 중 - 밝은 띠가 목록과 함께 위에서 아래로 지나간다 */
+  isScanning?: boolean;
   /** 찾기 · 거름 보기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 */
   resetKey: string;
   /** 이 쪽에 걸린 찾기 - 맞는 문단의 라벨 · 제목을 칠한다 */
@@ -262,7 +267,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   };
 
   return (
-    <section className="asg-col" data-testid={testIdBase} aria-label={t(`assign.${side}.title`)}>
+    <section className="asg-col" data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
+      {props.isScanning && <i className="asg-scan-band" aria-hidden />}
       <header className="asg-col-head">
         <TreePanelHead
           title={t(`tree.${side}.title`)}
@@ -313,6 +319,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isEmpty={isEmptyDocument(item)}
               isLinked={linkedAnchors?.has(getAnchorKey({ kind: "document", id: item.document.id })) ?? false}
               asis={props.asis}
+              received={props.tobe?.coverage.documents.get(item.document.id)}
               canWrite={canWrite}
               t={t}
               onFold={props.onFoldDocument}
@@ -349,6 +356,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               tobeIndex={props.asis?.tobeIndex}
               count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
               from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
+              mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
               isPointed={props.tobe !== undefined && props.tobe.pointedId === item.info.paragraph.id}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
@@ -477,13 +485,15 @@ interface DocumentRowProps {
   isEmpty: boolean;
   isLinked: boolean;
   asis: AsisDecor | undefined;
+  /** To-be 문서의 받은 문단 / 셀 문단 */
+  received: { received: number; total: number } | undefined;
   canWrite: boolean;
   t: TFunc;
   onFold: (documentId: number) => void;
   onMenu: (menu: OpenMenu) => void;
 }
 
-function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, asis, canWrite, t, onFold, onMenu }: DocumentRowProps) {
+function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, asis, received, canWrite, t, onFold, onMenu }: DocumentRowProps) {
   const targets = asis?.documentTargets.get(document.id);
   const pendingPick = asis?.pending.get(`document:${document.id}`);
   const chip = asis === undefined ? null : buildDocumentChip(targets, pendingPick, asis.tobeIndex);
@@ -517,6 +527,10 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
             {nMatches !== undefined ? (
               <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-matches`}>
                 {t("tree.doc.matches", { n: nMatches })}
+              </span>
+            ) : received !== undefined ? (
+              <span className="tree-doc-count" data-tip={t("assign.new.receivedTip", { n: received.received, m: received.total })} data-testid={`assign-doc-${document.id}-received`}>
+                {t("assign.new.received", { n: received.received, m: received.total })}
               </span>
             ) : (
               // 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7)
@@ -567,6 +581,8 @@ interface ParagraphRowProps {
   tobeIndex: ParagraphIndex | undefined;
   count: number;
   from: string;
+  /** To-be에만 있는 문단을 어떻게 정했나 - 꼬리표 "새로 더함" · "뺌" */
+  mark: ToBeOnlyMark | null;
   isPointed: boolean;
   isOff: boolean;
   followKey: string | null;
@@ -849,6 +865,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 {props.suggestRank}
               </span>
             )}
+            {props.mark !== null && <NewMark mark={props.mark} testId={`assign-para-${paragraph.id}-mark`} />}
             {!isAsis && props.count > 0 && (
               // 받은 문단에만 흐린 ←n, 어느 As-is에서 왔는지는 툴팁 - 0은 그리지 않는다(사용자 결정 2026-12-11 - 줄마다 0이 소음이었다)
               <span className="asg-got" data-tip={props.from === "" ? t("assign.tobe.count", { n: props.count }) : t("assign.tobe.countFrom", { n: props.count, keys: props.from })} data-testid={`assign-para-${paragraph.id}-count`} tabIndex={-1}>

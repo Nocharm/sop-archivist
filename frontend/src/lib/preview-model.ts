@@ -9,7 +9,7 @@ export type PreviewMode = "split" | "asis" | "tobe";
 /** 사람이 고른 자리 - side는 창이 2240px 아래면 저절로 탭으로 선다(readShownDock) */
 export type PreviewDock = "tab" | "float" | "side";
 /** 오른쪽 칸의 탭 - Batch(사용자 결정 2026-12-06)는 글자까지 같은 문단을 한꺼번에 보내는 판이다(components/assign/batch-panel.tsx) */
-export type RightTab = "send" | "preview" | "batch";
+export type RightTab = "send" | "preview" | "batch" | "new";
 
 export const PREVIEW_MODES: readonly PreviewMode[] = ["split", "asis", "tobe"];
 

@@ -44,6 +44,7 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
 from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, is_title_head, pick_head_line, read_shown_lang
+from app.sop.tobe_marks import is_asis_row
 from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_stored_compare_line
 
 READY_STATUS = "ready"
@@ -239,7 +240,7 @@ async def find_bundle_exact_matches(
 ) -> tuple[ExactMatches, dict[int, _Paragraph], _Side]:
     """묶음의 Batch 후보 — 판정은 match_exact_paragraphs 하나. 읽기와 보내기(다시 판정)가 이 길을 함께 쓴다. (판정, As-is 문단 정보, To-be 쪽)."""
     names = await load_icon_names(session, bundle.id, bundle.output_lang)  # 견줄 글의 아이콘 이름(N6-R8) — N10과 같다
-    by_source = index_rows(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id)))
+    by_source = index_rows(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id, is_asis_row())))
 
     def is_open(paragraph_id: int, document_id: int, lines: Sequence[Any]) -> bool:
         """자기 행도 물려받은 행도 없고(문단 머리 · 문서), 줄 자신의 행도 없다 — 줄 자신의 행이 있으면 보낸 문단이다(Split · Partial)."""

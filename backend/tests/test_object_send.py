@@ -152,6 +152,26 @@ def test_send_makes_the_object_and_maps_it_in_one_undo(client: TestClient) -> No
 
 
 @pytest.mark.usefixtures("api")
+def test_send_tells_how_many_added_rows_it_removed(client: TestClient) -> None:
+    desk, asis, tobe = _two_sides(client)
+    picked, target = _table_pick(desk, asis), desk.paragraph("6.2", tobe)["id"]
+    marked = desk.client.post(
+        f"/api/bundles/{desk.bundle_id}/mappings/save", headers=OWNER,
+        json={"revision": desk.revision, "ops": [{"op": "mark", "mark": "added", "paragraph_ids": [target]}]},
+    )
+    assert marked.status_code == 200, marked.text
+
+    sent = _send(
+        desk, [{"side": "asis", "line_ids": picked, "name": "Table 1"}],
+        [{"op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in picked], "targets": [{"kind": "paragraph", "id": target}]}],
+    )
+
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["marks_removed"] == 1
+    assert _undo(desk).json()["marks_removed"] == 0
+
+
+@pytest.mark.usefixtures("api")
 def test_send_both_sides_and_targets_become_the_object(client: TestClient) -> None:
     desk, asis, tobe = _two_sides(client)
     picked = _table_pick(desk, asis)

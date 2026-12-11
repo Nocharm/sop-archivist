@@ -134,6 +134,7 @@ class ObjectSendOut(BaseModel):
 
     revision: int
     objects: list[MadeObjectOut]
+    marks_removed: int = 0  # 이 보내기가 푼 "새로 더함" 행 — 화면이 알린다(MappingWriteOut과 같은 뜻)
 
 
 def _swap_sources(sources: Sequence[SourceIn], lines: dict[int, int]) -> list[SourceIn]:
@@ -210,7 +211,7 @@ async def apply_object_send(session: AsyncSession, bundle: Bundle, body: ObjectS
         *clears,  # 같은 저장 — 되돌리기 한 번이 줄 행까지 되살린다
     ]
     last_event = await session.scalar(select(BundleEvent.id).where(BundleEvent.bundle_id == bundle.id).order_by(BundleEvent.id.desc()).limit(1))
-    await apply_mapping_ops(session, bundle, bundle.revision, ops, actor=actor)
+    saved = await apply_mapping_ops(session, bundle, bundle.revision, ops, actor=actor)
     save_event_id = await session.scalar(
         select(BundleEvent.id)
         .where(BundleEvent.bundle_id == bundle.id, BundleEvent.kind == EVENT_SAVE, BundleEvent.id > (last_event or 0))
@@ -221,7 +222,7 @@ async def apply_object_send(session: AsyncSession, bundle: Bundle, body: ObjectS
         payload={"edits": edits, "save_event_id": save_event_id, "undone": False, "schema": OBJECT_SEND_SCHEMA},
     )
     await session.flush()
-    return ObjectSendOut(revision=bundle.revision, objects=made)
+    return ObjectSendOut(revision=bundle.revision, objects=made, marks_removed=saved.marks_removed)
 
 
 # --- 되돌리기 (POST /bundles/{id}/object-sends/undo) ---

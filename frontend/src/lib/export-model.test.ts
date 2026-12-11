@@ -78,6 +78,13 @@ describe("shared cells", () => {
 
     expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, false, true, true, true]);
   });
+
+  it("treats every To-be only row as its own group", () => {
+    const added = (tobe: number): PreviewRow => ({ cells: ["-"], meta: { paragraph_id: null, mapping_id: 90, tobe_paragraph_id: tobe, shared_cols: [] } });
+    const rows = [row(7), added(201), added(202), row(8)];
+
+    expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, true, true, true]);
+  });
 });
 
 describe("Change summary pieces", () => {

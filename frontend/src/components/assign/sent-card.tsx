@@ -5,6 +5,7 @@
 "use client";
 
 import { Check, Columns2, Sparkles, TriangleAlert, X } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
@@ -108,6 +109,12 @@ function describeCardLines(card: RowCard, source: ParagraphInfo): { text: string
 }
 
 interface SentCardProps {
+  /** New 탭의 카드(new-decided.tsx) - ✓ 자리가 여럿 고르기 단추가 된다 */
+  pick?: { isOn: boolean; label: string; onToggle: () => void };
+  /** 칩 줄 맨 앞의 꼬리표 - 바뀜 칩이 없는 카드(새로 더함)의 자리 */
+  tag?: ReactNode;
+  /** 카드를 눌렀다(누를 때마다), 또는 글쇠로 다른 카드에서 왔다 - 글쇠가 이 카드로 오는 것과 별개로 할 일 */
+  onTouch?: () => void;
   card: RowCard;
   target: CardTarget;
   from: { text: string; more: number } | null;
@@ -117,7 +124,7 @@ interface SentCardProps {
   actions: CardActions;
 }
 
-function SentCard({ card, target, from, removable, isConfirmed, canWrite, actions }: SentCardProps) {
+export function SentCard({ card, target, from, removable, isConfirmed, canWrite, actions, pick, tag, onTouch }: SentCardProps) {
   const { t } = useI18n();
   const testId = `assign-target-${card.id}`;
   const chip = describeCardState(card);
@@ -129,16 +136,29 @@ function SentCard({ card, target, from, removable, isConfirmed, canWrite, action
       className="asg-tcard hover-row"
       data-kind="sent"
       data-tone={card.target_kind}
+      data-picked={pick === undefined ? undefined : String(pick.isOn)}
       data-confirmed={isConfirmed ? "" : undefined}
       data-testid={testId}
       // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 To-be 문단을 짚는다
       data-hv={target.paragraphId === null ? undefined : `n:${target.paragraphId}`}
-      onPointerDown={() => actions.onTouch(card.id)}
-      onFocus={() => actions.onTouch(card.id)}
+      onPointerDown={() => {
+        onTouch?.();
+        actions.onTouch(card.id);
+      }}
+      onFocus={() => {
+        if (!hasKeys) onTouch?.();
+        actions.onTouch(card.id);
+      }}
     >
-      <span className="asg-tcard-n" aria-hidden>
-        <Check size={11} strokeWidth={3} />
-      </span>
+      {pick === undefined ? (
+        <span className="asg-tcard-n" aria-hidden>
+          <Check size={11} strokeWidth={3} />
+        </span>
+      ) : (
+        <button type="button" role="checkbox" className="asg-tcard-n" aria-checked={pick.isOn} aria-label={pick.label} disabled={!canWrite} data-testid={`${testId}-pick`} onClick={pick.onToggle}>
+          <Check size={11} strokeWidth={3} aria-hidden />
+        </button>
+      )}
       <span className="asg-tcard-p" data-testid={`${testId}-label`}>
         {target.label}
       </span>
@@ -155,8 +175,9 @@ function SentCard({ card, target, from, removable, isConfirmed, canWrite, action
             {from.more > 0 && <span className="flex-none">+{from.more}</span>}
           </p>
         )}
-        {(chip !== null || card.line_ids.length > 1) && (
+        {(chip !== null || tag !== undefined || card.line_ids.length > 1) && (
           <div className="asg-tcard-st">
+            {tag}
             {chip !== null && (
               <span className="asg-chip pill asg-same" data-state={chip.tone} data-testid={`${testId}-unchanged`}>
                 <span className="asg-chip-text">{t(chip.labelKey)}</span>

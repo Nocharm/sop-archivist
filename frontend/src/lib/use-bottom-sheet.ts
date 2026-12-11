@@ -50,7 +50,8 @@ export interface BottomSheetControl {
   dispatch: (event: SheetEvent) => void;
 }
 
-export function useBottomSheet(): BottomSheetControl {
+/** isSpaceTaken - Space가 다른 판의 것인가(New 탭의 남은 것에서는 체크다). 누른 때에 읽는다 */
+export function useBottomSheet(isSpaceTaken = false): BottomSheetControl {
   const [sheet, setSheet] = useState<SheetState>(SHEET_CLOSED);
   const dispatch = (event: SheetEvent) => setSheet((previous) => stepSheet(previous, event));
 
@@ -71,6 +72,7 @@ export function useBottomSheet(): BottomSheetControl {
       event.preventDefault();
       return;
     }
+    if (key === "space" && isSpaceTaken) return;
     if (!acceptSheetKey(event, key === "space")) return;
     event.preventDefault();
     if (event.repeat) return;

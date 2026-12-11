@@ -3,6 +3,18 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 3차 새로 더함: New 탭(v2.3.74, `feat/tobe-only` 스텝 1~3)
+
+설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`, 계획 `docs/superpowers/plans/2026-12-11-tobe-only-rows.md`. 남은 스텝은 맞는 As-is(4) · AI 요약(5).
+
+- 목록 한 칸 = To-be 문단 하나 = Excel 한 행(사용자 "더 심플하게"). 갈래는 남은 것 · 정한 것 둘. 여러 As-is가 한 To-be로 오면 합쳐서 견주므로 As-is를 다 정한 뒤에 훑는다.
+- 표시는 새 표가 아니라 `mappings`의 As-is 종류 둘(`added` · `no_row`, 리비전 0023은 CHECK만 넓힘) — 되돌리기 · 두 칸 · AI 요약 · 문단 붙이기를 그대로 쓰려고. 매핑을 읽는 함수의 목록을 시험이 고정해(`test_mapping_readers_know_marks`) 새 읽기는 표시를 볼지 거를지 적어야 한다.
+- 남은 것 판정은 `tobe_coverage.py` 한 곳. "제목만 있는 문단"은 대표 줄이 정말 제목 꼴일 때만이다(번호 문장은 제 내용). 저장마다 싣는 coverage는 판정에 드는 칸만 읽는다(최악 묶음 0.56초 → 0.04초, 훑기는 0.32초).
+- As-is가 새로 온 문단의 표시는 같은 저장에서 지우고 Ctrl+Z 한 번에 글까지 돌아온다. 되돌리기 뒤 겹친 표시는 쓰는 길마다 막지 않고 읽을 때 가른다(`pick_live_marks`). `source_id`는 열쇠일 뿐이라 줄이 새 문단으로 옮겨 가면 표시도 따라간다.
+- Excel에서는 As-is 네 칸이 `-`인 행 — To-be 차례로 바로 앞을 받은 As-is 묶음 다음. To-be 번호를 누르면 `?tobe=`로 그 문단을 연다.
+- 탭이 보이는 동안 Enter는 싣기, Space는 체크라 As-is를 보내는 글쇠는 듣지 않는다(보이지 않는 것이 저장되지 않게). 싣거나 지운 칸은 응답 전에 내리고 거절되면 돌려준다. 커서 칸이 사라지면 맨 앞이 아니라 가까운 칸으로 — 다음 Enter가 보이지 않는 칸에 가지 않게.
+- 스모크 둘(선 톤 · 바닥 시트)의 흔들림은 전부터 있던 것 — 다시 그려 떨어진 선, 움직임이 남은 줄을 쟀다. 기대값은 그대로 두고 재는 때를 고쳤다.
+
 ## 2026-12-11 — Match를 카드(= Excel 행) 한 행씩(v2.3.73, `feat/match-cards`)
 
 - 사용자 결정(결정 페이지 다섯, 모두 추천안 + 점에 툴팁): Match가 v2.3.62 카드 이전 꼴이라 같은 To-be 문단의 줄 대상이 하나로 접히고(`kind:paragraph_id` 열쇠), 어느 As-is 줄이 어디로 · 바뀜/같음 · Change summary 빈 칸 · 문서째 물려받음이 안 보였다 → 서버 `ParagraphState.cards`를 한 행씩 편다(판정 사본 없음). 빈 칸 점은 나무 칩과 같은 `listCardTodos`(`listParagraphTodos`가 그것을 합친다), 대상 없는 줄 덩어리는 서버 `line_targets`의 빈 목록에서. To-be 기준 보기는 두지 않는다 — 3차 New 탭이 맡는다.

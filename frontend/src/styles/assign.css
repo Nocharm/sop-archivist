@@ -581,6 +581,64 @@
   .edt-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
   .edt-area { width: 100%; height: auto; min-height: 92px; max-height: 40vh; padding: 7px 9px; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; resize: vertical; }
 
+  /* ---- New 탭(새로 더함 설계 2026-12-11, 시안 .dev/mock-n4) - Batch와 같은 머리 · 옅은 몸. 칸 하나가 Excel 한 행이 된다 ---- */
+  .asg-new { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-new .asg-pvseg b { margin-left: 5px; font-weight: 500; }
+  .asg-new > .empty-state { background: var(--sunken); }
+  .asg-new-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 10px 16px; overflow-y: auto; scrollbar-gutter: stable; background: var(--sunken); }
+  .asg-new-list > * { flex: none; min-width: 0; }
+  .asg-new-doc { display: grid; gap: 6px; min-width: 0; }
+  .asg-new-dh { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 4px; font: 600 12px / 18px var(--font-mono); color: var(--ink-2); }
+  .asg-new-dn { flex: none; margin-left: auto; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .asg-new-rows { display: grid; gap: 4px; min-width: 0; }
+  .asg-new-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: start; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); font-size: 13px; line-height: 19px; cursor: pointer; }
+  .asg-new-row:hover { border-color: var(--line-2); }
+  .asg-new-row[data-cursor] { border-color: var(--accent-line); border-radius: 0 var(--r-2) var(--r-2) 0; box-shadow: inset 3px 0 0 var(--accent); }
+  .asg-new-ck { display: grid; place-items: center; height: 19px; border-radius: var(--r-1); cursor: pointer; }
+  .asg-new-ck:disabled { cursor: not-allowed; opacity: 0.55; }
+  .asg-new-ck:hover:not(:disabled) .cbx-box:not(.is-on) { border-color: var(--ink-4); }
+  .asg-new-body { min-width: 0; }
+  .asg-new-t { overflow-wrap: anywhere; color: var(--ink); }
+  .asg-new-t > b, .asg-new-go > b { margin-right: 8px; font: 600 12px / 19px var(--font-mono); color: var(--accent); }
+  .asg-new-body > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--ink-3); }
+  .asg-new-body > p[data-new] { margin-top: 2px; line-height: 18px; color: var(--lang-en-ink); }
+  .asg-new-n { flex: none; font-size: var(--fs-micro); line-height: 19px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* 꼬리표 새로 더함 · 뺌 - 칠하지 않고 테두리와 글자색만(나무 줄 · 카드) */
+  .asg-new-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); font: 600 11px / 16px var(--font-ui); color: var(--ink-3); white-space: nowrap; }
+  .asg-new-tag[data-mark="added"] { border-color: color-mix(in oklab, var(--lang-en-ink) 45%, var(--surface)); color: var(--lang-en-ink); }
+  /* 정한 것 - 카드의 동그라미가 여럿 고르기다. 고르지 않은 카드는 흰 바탕 */
+  .asg-tcard[data-picked] .asg-tcard-n { cursor: pointer; }
+  .asg-tcard[data-kind="sent"][data-picked="false"] { border-color: var(--line); border-radius: var(--r-2); background: var(--surface); box-shadow: none; }
+  .asg-tcard[data-kind="sent"][data-picked="false"] .asg-tcard-n { border-color: var(--line-2); background: var(--surface); color: transparent; }
+  .asg-tcard[data-kind="sent"][data-picked="false"] .asg-tcard-n:is(:hover, :focus-visible):not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .asg-new-out { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px dashed var(--line-2); border-radius: var(--r-2); font-size: 13px; color: var(--ink-3); }
+  .asg-new-go { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; color: inherit; text-align: left; cursor: pointer; }
+  .asg-new-go:hover { color: var(--ink); }
+  .asg-new-go > b { flex: none; margin-right: 4px; color: inherit; }
+  /* 막힘 · 실패 - 할 일 하나와 작은 길 하나 */
+  .asg-new-gate { display: grid; align-content: start; justify-items: start; gap: 12px; padding: 20px 16px; background: var(--sunken); }
+  .asg-new-gate h4 { font-size: 16px; font-weight: 600; line-height: 22px; color: var(--ink); }
+  .asg-new-gate p { font-size: var(--fs-ui); line-height: 20px; color: var(--ink-2); }
+  .asg-new-link { font-size: 12px; line-height: 18px; text-decoration: underline; text-underline-offset: 3px; color: var(--ink-3); cursor: pointer; }
+  .asg-new-link:hover { color: var(--ink); }
+  /* Send 탭의 다음 할 일(As-is를 다 정했다) */
+  .asg-new-next { display: grid; justify-items: start; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--accent-line); border-left: 3px solid var(--accent); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--surface); font-size: var(--fs-ui); color: var(--ink-2); }
+  .asg-new-next > .btn { max-width: 100%; }
+  /* 훑기 - 밝은 띠가 To-be Tree와 New 목록을 위에서 아래로 함께 지나간다(한 바퀴 700ms, 끝날 때 응답이 와 있으면 lib/use-tobe-only.ts가 멈춘다) */
+  .asg-new-scan { position: relative; display: grid; align-content: start; gap: 4px; padding: 10px 16px; overflow: hidden; background: var(--sunken); }
+  .asg-new-sk { display: grid; align-content: center; gap: 8px; height: 56px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
+  .asg-new-sk > i { display: block; width: 72%; height: 8px; border-radius: 4px; background: var(--line); }
+  .asg-new-sk > i:first-child { width: 38%; }
+  .asg-scan-band { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; animation: asg-scan 700ms linear infinite; background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--accent) 16%, transparent) 70%, color-mix(in oklab, var(--accent) 55%, transparent) 98%, transparent) no-repeat 0 -30% / 100% 30%; }
+  .asg-new-count::after { counter-reset: asg-new var(--asg-new-n); content: counter(asg-new); }
+  .asg-new-count { animation: asg-new-count 450ms var(--ease-enter) both; }
+  .asg-new-row[data-reveal] { animation: asg-in 220ms var(--ease-enter) calc(var(--at) * 35ms) both; }
+  @media (prefers-reduced-motion: reduce) {
+    .asg-scan-band { display: none; }
+    .asg-new-count { animation: none; --asg-new-n: var(--asg-new-to); }
+    .asg-new-row[data-reveal] { animation: none; }
+  }
+
   /* 호버 연결(D24) - 짚은 곳이 판 밖이면 가장자리에 수만(시안 3-8 "↓ 2 more below"). 굴리지 않으니 누를 것이 아니다 - 포인터를 받지 않는다 */
   .hv-edge { display: contents; }
   .hv-more { position: absolute; left: 50%; z-index: 6; transform: translateX(-50%); padding: 0 8px; border: 1px dashed var(--accent-line); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-1); font: 500 var(--fs-micro) / 18px var(--font-ui); color: var(--accent); white-space: nowrap; pointer-events: none; }
@@ -629,3 +687,14 @@
 @keyframes asg-hold-fill { to { background-size: 100% 100%; } }
 @keyframes asg-hidden-in { from { opacity: 0; transform: translateY(-2px); } }
 @keyframes asg-hidden-out { to { opacity: 0; transform: translateY(-2px); } }
+
+/* New 탭 훑기 - 띠는 위에서 아래로, 수는 0부터(@property는 층 안에 둘 수 없다) */
+@property --asg-new-n { syntax: "<integer>"; inherits: true; initial-value: 0; }
+@keyframes asg-scan {
+  from { background-position: 0 -43%; }
+  to { background-position: 0 143%; }
+}
+@keyframes asg-new-count {
+  from { --asg-new-n: 0; }
+  to { --asg-new-n: var(--asg-new-to); }
+}
