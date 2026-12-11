@@ -119,6 +119,7 @@ import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-
 import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue, type ObjectsCommand, type ParagraphCommand } from "@/lib/use-assign-queue";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { flashSeam } from "@/lib/seam-flash";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useNewTab } from "@/lib/use-new-tab";
@@ -148,7 +149,7 @@ import {
   stepSuggestion,
   type SuggestPointer,
 } from "@/lib/suggest-model";
-import { listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
+import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
@@ -339,6 +340,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // Batch 탭 줄을 누른 후보의 To-be 문단(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
   const [tobeFocus, setTobeFocus] = useState<number | null>(startView.tobeParagraphId);
   const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(() => (startView.tobeParagraphId === null ? null : revealParagraph(startView.tobeParagraphId)));
+  // 원본 종이에서 누른 숨은 줄(사용자 요청 2026-12-11) - 누른 때의 고름에 매인다: 고름이 바뀌거나 숨은 줄 보기를 켜면 상자가 걷힌다(shownSpot)
+  const [hiddenSpot, setHiddenSpot] = useState<{ side: Side; paragraphId: number; lineId: number; pick: PickState; targetId: number | null } | null>(null);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 매핑을 지울 문단 조작의 확인 창 - 서버가 applied: false와 지울 수를 알렸다
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
@@ -573,6 +576,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const pickedTargets = useMemo(() => (pickedTargetIds.length === 0 ? NO_IDS : new Set(pickedTargetIds)), [pickedTargetIds]);
   const readHoverEnds = (paragraphId: number | null) => listHoverEnds(paragraphId, links, paragraphId === null ? undefined : view.paragraphs.get(paragraphId), tobeIndex, tobeShown, openAsis);
   const jumpBasis = formatJumpBasis(pick, pickedTargetId, pointedTargetId);
+  // As-is 쪽 상자는 As-is 고름에, To-be 쪽은 보낼 곳까지 매인다(As-is를 옮기면 보낼 곳은 어차피 풀린다)
+  const shownSpot = hiddenSpot !== null && !showHidden && hiddenSpot.pick === rawPick && (hiddenSpot.side === "asis" || hiddenSpot.targetId === rawPickedTargetId) ? hiddenSpot : null;
+  const paperSpot = (side: Side) => (shownSpot?.side === side ? { lineId: shownSpot.lineId, onShow: handleShowHiddenSpot } : null);
   const originalSubject = preview.isMounted ? applyAsisJump(readOriginalPick(pick, asisIndex), pickActiveJump(jump, "asis", jumpBasis), asis) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
@@ -669,8 +675,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 문단으로(hv6)
   // To-be 원본 종이의 문단을 누르면 To-be Tree가 그 문단을 골라 보이게 한다(As-is 종이와 같은 길) - 선언 차례가 뒤인 처리기는 부를 때 읽는다
-  const handleTobePaperPick = useLatestCallback((paragraphId: number) => showTobeParagraph(paragraphId));
-  const hover = useHoverLinks({ root: board, states: view.paragraphs, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick: moveTo, onTobePaperPick: handleTobePaperPick });
+  const handleAsisPaperPick = useLatestCallback((paragraphId: number, lineId: number) => pickOnPaper("asis", paragraphId, lineId));
+  const handleTobePaperPick = useLatestCallback((paragraphId: number, lineId: number) => pickOnPaper("tobe", paragraphId, lineId));
+  const hover = useHoverLinks({ root: board, states: view.paragraphs, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick: handleAsisPaperPick, onTobePaperPick: handleTobePaperPick });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
@@ -699,7 +706,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       element.setAttribute("data-flash", "");
       // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
       const handleEnd = (event: AnimationEvent) => {
-        if (event.target !== element) return;
+        // 숨은 줄은 나타나는 움직임(asg-hidden-in)이 먼저 끝난다 - 반짝임의 끝만
+        if (event.target !== element || !event.animationName.startsWith("asg-flash")) return;
         element.removeAttribute("data-flash");
         element.removeEventListener("animationend", handleEnd);
       };
@@ -1257,6 +1265,42 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     revealInTobe(paragraphId);
   }
 
+  /**
+   * 원본 종이의 문단을 눌렀다 - 그 문단으로 간다. 누른 줄이 숨은 줄이면 종이의 그 자리에 "Hidden · Show"를 세우고, 문단째 숨어 Tree에 없으면
+   * 커서 · 보낼 곳으로 잡지 않는다(보이지 않는 문단으로 Enter가 보내지 않게) - 대신 Tree에서 그 문단이 있었을 틈을 빛낸다
+   */
+  function pickOnPaper(side: Side, paragraphId: number, lineId: number) {
+    const info = (side === "asis" ? asisIndex : tobeIndex).get(paragraphId);
+    if (info === undefined) return;
+    const plan = side === "asis" ? asisPlan : tobePlan;
+    const isLineHidden = !showHidden && info.lines.some((line) => line.id === lineId && line.hidden);
+    if (!showHidden && info.paragraph.hidden && !plan.order.includes(paragraphId)) {
+      const seam = findHiddenSeam(plan, info.document, paragraphId);
+      if (seam !== null) flashSeam(seam);
+      setHiddenSpot({ side, paragraphId, lineId, pick: rawPick, targetId: rawPickedTargetId });
+      return;
+    }
+    let next = rawPick;
+    if (side === "asis") next = moveTo(paragraphId);
+    else showTobeParagraph(paragraphId);
+    setHiddenSpot(isLineHidden ? { side, paragraphId, lineId, pick: next, targetId: paragraphId } : null);
+  }
+
+  /** 종이 꼬리표의 Show - 숨은 줄 보기를 켜고 그 줄로 가 반짝인다 */
+  const handleShowHiddenSpot = useLatestCallback(() => {
+    if (shownSpot === null) return;
+    const { side, paragraphId, lineId } = shownSpot;
+    hiddenView.show(() => flashArmedLine(paragraphId, lineId));
+    if (side === "asis") moveTo(paragraphId);
+    else showTobeParagraph(paragraphId);
+    if (isClosedByPerson(side === "asis" ? asisLines : tobeLines, paragraphId)) setLinesOpen(side, paragraphId, true);
+    // 대표 줄은 줄 목록에 없다 - 문단 행이 그 글이다
+    const isHead = (side === "asis" ? asisIndex : tobeIndex).get(paragraphId)?.paragraph.head_line_id === lineId;
+    const target: ScrollTarget = { selector: `[data-testid="assign-${isHead ? `para-${paragraphId}` : `line-${lineId}`}"]`, block: "reveal" };
+    if (side === "asis") setScrollTo(target);
+    else setTobeScrollTo(target);
+  });
+
   // 바닥 시트 Match의 To-be 문단을 눌렀다 - To-be Tree에서 그 문단이 보이게 펼치고 골라 그리로 굴린다
   const handleShowTarget = useLatestCallback((paragraphId: number) => {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
@@ -1598,7 +1642,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     <PreviewSplit
       mode={preview.mode}
       split={preview.split}
-      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} />}
+      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} hiddenSpot={paperSpot("asis")} />}
       tobe={
         <TobePreviewPane
           target={tobePreview.target}
@@ -1608,6 +1652,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           isSingle={preview.mode === "tobe"}
           onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
           linked={hover.links.tobePaper}
+          hiddenSpot={paperSpot("tobe")}
         />
       }
     />

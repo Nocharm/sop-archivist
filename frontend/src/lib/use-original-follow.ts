@@ -33,6 +33,8 @@ function setFade(el: HTMLElement, phase: "out" | "in" | null): void {
 
 function setZoom(el: HTMLElement, zoom: number): void {
   el.style.zoom = String(zoom);
+  // 숨은 자리 꼬리표(use-original-links)가 종이와 함께 작아지지 않게 되돌리는 값
+  el.style.setProperty("--ov-zoom", String(zoom));
 }
 
 /** 그린 원본의 뿌리 - 그리개는 host의 그림자 뿌리 안에 그린다 */

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
-import { listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
+import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
 // 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
 const DOCS = [
@@ -179,5 +179,29 @@ describe("unfoldSubtree", () => {
     const folded = new Set([6]);
 
     expect(unfoldSubtree(folded, 1, readParent)).toBe(folded);
+  });
+});
+
+describe("findHiddenSeam", () => {
+  const hide = (ids: number[]) => DOCS.map((document) => ({ ...document, paragraphs: document.paragraphs.map((paragraph) => (ids.includes(paragraph.id) ? { ...paragraph, hidden: true } : paragraph)) }));
+  const seam = (hidden: number[], id: number, extra: Partial<TreeView> = {}) => {
+    const docs = hide(hidden);
+    const plan = planParagraphRows(docs, buildParagraphIndex(docs), view(extra));
+    const document = docs.find((one) => one.paragraphs.some((paragraph) => paragraph.id === id))!;
+    return findHiddenSeam(plan, document, id);
+  };
+
+  it("is above the next shown paragraph, past hidden and folded ones", () => {
+    expect(seam([2], 2)).toEqual({ type: "paragraph", id: 3, edge: "before" });
+    expect(seam([3, 4], 3, { folds: folds([3]) })).toEqual({ type: "paragraph", id: 5, edge: "before" });
+  });
+
+  it("stays in its document - below the last shown paragraph, or below the head when none is shown", () => {
+    expect(seam([7], 7)).toEqual({ type: "paragraph", id: 6, edge: "after" });
+    expect(seam([8, 9], 9)).toEqual({ type: "document", id: 2, edge: "after" });
+  });
+
+  it("is nowhere when the Tree does not show the document", () => {
+    expect(seam([8], 8, { documentIds: new Set([1]) })).toBeNull();
   });
 });

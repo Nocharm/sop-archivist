@@ -156,10 +156,10 @@ export interface HoverLinksInput {
   tobeIndex: ParagraphIndex;
   /** 지금 그린 To-be 줄 - 짚을 To-be 문단이 그려진 줄로 옮긴다(선 끝과 같은 규칙) */
   tobeShown: TobeShown;
-  /** 원본 종이의 문단을 눌렀다 - 그 As-is 문단 */
-  onPaperPick?: (paragraphId: number) => void;
-  /** To-be 원본 종이의 문단을 눌렀다 - 그 To-be 문단 */
-  onTobePaperPick?: (paragraphId: number) => void;
+  /** 원본 종이의 문단을 눌렀다 - 그 As-is 문단과 누른 줄(숨은 줄인지는 화면이 서버 값으로 본다) */
+  onPaperPick?: (paragraphId: number, lineId: number) => void;
+  /** To-be 원본 종이의 문단을 눌렀다 - 그 To-be 문단과 누른 줄 */
+  onTobePaperPick?: (paragraphId: number, lineId: number) => void;
 }
 
 export interface HoverLinksView {
@@ -178,8 +178,8 @@ export function useHoverLinks({ root, states, asisInfos, asisIndex, tobeIndex, t
   const source = useHoverSource(root, (pane, lineId) => {
     const paragraphId = (pane === "paper" ? index.paragraphByLine : index.tobeParagraphByLine).get(lineId);
     if (paragraphId === undefined) return;
-    if (pane === "paper") onPaperPick?.(paragraphId);
-    else onTobePaperPick?.(paragraphId);
+    if (pane === "paper") onPaperPick?.(paragraphId, lineId);
+    else onTobePaperPick?.(paragraphId, lineId);
   });
   const links = useMemo(() => planHoverLinks(source, index), [source, index]);
   const anchors = useMemo(() => (links.targets.size === 0 ? NO_ANCHORS : resolveLinkedAnchors(links.targets, tobeIndex, tobeShown)), [links.targets, tobeIndex, tobeShown]);

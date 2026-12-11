@@ -348,6 +348,12 @@ p.${AUTONUM_CLASS}[data-ov-num]::before { content: attr(data-ov-num) !important;
 /* 호버 연결(D24) - 다른 판에서 짚은 묶음의 문단은 점선 테 + 아주 옅은 칠(고른 칠과 다른 모양). 짚기 자리 문단은 누르면 커서가 그 묶음으로 */
 .is-ov-linked { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; background-image: linear-gradient(var(--ov-link), var(--ov-link)); }
 [data-hv] { cursor: pointer; }
+/* 종이에서 누른 숨은 줄 - 점선 상자 + 빗금과 "Hidden · Show" 꼬리표. 꼬리표는 제 글 끝을 덮고(표 칸은 좁아 아래에 건다), 종이 배율과 상관없이 제 크기 */
+.is-ov-hidden { position: relative; outline: 1.5px dashed var(--sheet-line-medium); outline-offset: 3px; background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in oklab, var(--sheet-ink) 9%, transparent) 5px 6px); }
+.sopa-ov-hidden-tag { position: absolute; right: 0; top: 50%; z-index: 3; display: inline-flex; align-items: center; gap: 6px; padding: 2px 3px 2px 8px; border-radius: 4px; background: var(--sheet-head-bg); color: var(--sheet-head-ink); font: 500 11px / 18px var(--font-ui); letter-spacing: 0; text-indent: 0; white-space: nowrap; zoom: calc(1 / var(--ov-zoom, 1)); transform: translateY(-50%); }
+td.is-ov-hidden > .sopa-ov-hidden-tag { top: 100%; right: auto; left: 0; transform: none; }
+.sopa-ov-hidden-tag > button { padding: 0 7px; border: 0; border-radius: 3px; background: var(--sheet-head-ink); color: var(--sheet-head-bg); font: 600 11px / 18px var(--font-ui); cursor: pointer; }
+.sopa-ov-hidden-tag > button:hover { background: var(--sheet-band-tobe); }
 @keyframes ov-flash { 0%, 30% { outline: 3px solid var(--sheet-accent); outline-offset: 9px; } 100% { outline: 3px solid transparent; outline-offset: 9px; } }
 .${UNRENDERABLE_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; vertical-align: middle; padding: 2px; border: 1px solid var(--sheet-line-thin); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--sheet-rail) 6px 8px); color: var(--sheet-ink); font: 600 10px / 1.2 var(--font-ui); text-align: center; white-space: normal; }
 /* 도형 흐름도(간이 그림) - 크기는 쪽 나누기 전에 박은 그림 크기, 칸이 좁으면 비율대로 줄어든다. 꼬리표는 오른쪽 위에 흐리게(올리면 설명) */

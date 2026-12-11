@@ -2807,16 +2807,23 @@
   .ov-host[data-ov-fade="in"] { animation: ov-undim 140ms var(--ease-enter); }
   @keyframes ov-dim { to { opacity: .15; } }
   @keyframes ov-undim { from { opacity: .15; } }
-  /* 처음 그리는 동안 종이 모양 쉬머 */
-  .ov-shimmer { position: absolute; inset: 0; display: flex; justify-content: center; padding: 16px; pointer-events: none; }
-  .ov-shimmer > .sk { width: min(100%, 560px); aspect-ratio: 1 / 1.414; background: var(--ov-paper); box-shadow: var(--shadow-1); }
+  /* 처음 그리는 동안 - 같은 자리 · 같은 폭(A4 794px까지)의 종이에 글줄 막대. 종이는 다크에서도 흰색이라 막대 · 빛도 종이 색에서 짓는다(흰 종이에 --surface 빛은 보이지 않았다).
+     길이는 종이 폭의 비율(cqi) - 좁은 판에서는 원본처럼 함께 작아진다 */
+  .ov-shimmer { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; overflow: hidden; padding: 16px; pointer-events: none; animation: ov-appear 150ms var(--ease-enter); }
+  .ov-sk { flex: none; container-type: inline-size; width: min(100%, 794px); aspect-ratio: 1 / 1.414; overflow: hidden; background: var(--ov-paper); box-shadow: var(--shadow-1); }
+  .ov-sk > * { margin-inline: 11cqi; }
+  .ov-sk > i { display: block; height: 2.6cqi; }
+  .ov-sk > .sk { max-width: 78cqi; height: 1.7cqi; margin-bottom: 1.5cqi; background: color-mix(in oklab, var(--sheet-ink) 11%, var(--ov-paper)); }
+  .ov-sk > .sk::after { background: linear-gradient(90deg, transparent 20%, color-mix(in oklab, var(--ov-paper) 70%, transparent) 50%, transparent 80%); }
+  .ov-sk > .ov-sk-title { width: 46cqi; height: 3cqi; margin-top: 11cqi; }
+  .ov-sk > .ov-sk-table { height: 17cqi; }
   /* 쪽 칩 - 오른쪽 아래, 쪽이 바뀌면 key로 다시 붙어 살짝 커진다 */
   .ov-chip { position: absolute; right: 14px; bottom: 10px; z-index: 2; padding: 1px 8px; border-radius: var(--r-1); background: color-mix(in oklab, var(--ink) 74%, transparent); color: var(--surface); font: 600 11px / 18px var(--font-mono); pointer-events: none; animation: ov-chip-pop 200ms var(--ease-enter); }
   @keyframes ov-chip-pop { from { transform: scale(1.15); } }
   .ov-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: auto; padding: 24px; text-align: center; font-size: 13px; color: var(--ink-2); }
   .ov-empty-actions { display: flex; gap: 8px; }
   @media (prefers-reduced-motion: reduce) {
-    .ov-host[data-ready], .ov-chip { animation: none; }
+    .ov-host[data-ready], .ov-chip, .ov-shimmer, .ov-sk > .sk::after { animation: none; }
   }
 
   /* ---- Documents 단계: 두 칸 · 끌어 놓기 상자 · 문서 줄 ---- */

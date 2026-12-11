@@ -9,7 +9,7 @@ import { FileText } from "lucide-react";
 import { useMemo } from "react";
 
 import { PreviewPaneHead } from "@/components/assign/preview-pane-head";
-import { OriginalView } from "@/components/original/original-view";
+import { OriginalView, type HiddenSpot } from "@/components/original/original-view";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useI18n } from "@/lib/i18n";
 import { findPlaceId, readSidePaper } from "@/lib/original-place-model";
@@ -28,11 +28,13 @@ interface TobePreviewPaneProps {
   onToggle: () => void;
   /** 다른 판에서 짚은 To-be 문단(호버 연결) - 이 문서의 그 문단 줄들을 칠한다 */
   linked?: ReadonlySet<number>;
+  /** 이 판의 종이에서 누른 숨은 줄 - 점선 상자와 "Hidden · Show" */
+  hiddenSpot?: HiddenSpot | null;
 }
 
 const NO_IDS: ReadonlySet<number> = new Set();
 
-export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, onToggle, linked = NO_IDS }: TobePreviewPaneProps) {
+export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, onToggle, linked = NO_IDS, hiddenSpot = null }: TobePreviewPaneProps) {
   const { t } = useI18n();
   const document = paint?.document ?? null;
   // 문서 객체가 같으면 같은 자리 배열이다 - 고름을 옮길 때마다 자리 서명을 다시 짓지 않는다
@@ -69,6 +71,7 @@ export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, o
           docId={paint.documentId}
           follow={{ places: paper.places, numbers: paper.numbers, pickedIds: paint.strongIds, softIds: paint.softIds, leadId: jumpId ?? paint.leadId, nonce: jumpId === undefined ? undefined : paint.jump?.seq, repeating }}
           linked={linkedLines}
+          hiddenSpot={hiddenSpot}
           renderHead={({ isMissed }) => renderHead(isMissed)}
           shelf="tobe"
           testId="assign-preview-tobe-original"
