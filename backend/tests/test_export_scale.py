@@ -28,7 +28,7 @@ from app.sop.extract.types import ExtractLimits
 from app.sop.sheet_model import MAX_PREVIEW_ROWS
 from scripts.synthetic_worst import build_worst_documents
 from tests.sop_helpers import OWNER, create_bundle, get_bundle
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
@@ -90,10 +90,10 @@ def test_export_of_the_worst_bundle(client: TestClient) -> None:
     assert saved.status_code == 200, saved.text
     client.get(f"/api/bundles/{bundle_id}/export/preview", headers=OWNER)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
 
-    started = time.perf_counter()
+    started = start_clock()
     preview = client.get(f"/api/bundles/{bundle_id}/export/preview", headers=OWNER)
     preview_seconds = time.perf_counter() - started
-    started = time.perf_counter()
+    started = start_clock()
     download = client.get(f"/api/bundles/{bundle_id}/export.xlsx", headers=OWNER)
     file_seconds = time.perf_counter() - started
 
@@ -143,7 +143,7 @@ def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
         ),
     )
 
-    started = time.perf_counter()
+    started = start_clock()
     rows = build_restructuring_rows(shot)
     seconds = time.perf_counter() - started
     sizes = [len(row.cells[7].text) for row in rows]
@@ -189,7 +189,7 @@ def test_many_line_targets_into_one_large_paragraph_stay_fast() -> None:
         mappings=tuple(mappings), tobe_line_places=places,
     )
 
-    started = time.perf_counter()
+    started = start_clock()
     rows = build_restructuring_rows(shot)
     seconds = time.perf_counter() - started
     sizes = [len(row.cells[7].text) for row in rows]

@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.27(2026-12-10)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 규모 시험의 재기(시험만, `fix/scale-test-gc`)
+
+- 배포 CI에서 `test_coverage_and_scan_on_the_worst_bundle`이 예산을 넘어 막혔다(사용자 보고). slow를 한 프로세스에서 이어 돌리면 앞 시험이 남긴 객체를 훑는 쓰레기 수집이 재는 도중에 끼어 0.039초 → 0.111초(수집 0.072초) — 제품 코드는 그대로다. 예산을 넓히지 않고 재기 시작을 `perf_budget.start_clock` 하나로(남은 객체를 빼고 잰다), 규모 시험 전부가 쓰게 시험으로 막았다. 12-07에 이어 두 번째라 예산 배수가 아니라 재는 법을 고쳤다.
+
 ## 2026-12-11 — 종이의 숨은 곳 누르기 · 원본 스켈레톤(v2.3.86, `fix/preview-skeleton`)
 
 - 사용자 요청: 원본 종이에서 숨은 곳을 누르면 갈 곳이 없었다. 결정 — 누른 자리에 점선 상자 + "Hidden · Show"(까닭은 시선이 있는 곳에), Tree는 그 문단이 있었을 틈으로 굴러 이웃 줄 가장자리를 한 번 빛낸다(`tree-model.findHiddenSeam` · `lib/seam-flash.ts`). 늘 표시하지 않고 누를 때만 — 데모 To-be는 157곳 중 111곳이 숨은 줄이라 종이가 상자로 덮인다.

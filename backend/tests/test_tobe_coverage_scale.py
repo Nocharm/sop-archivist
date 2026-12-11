@@ -19,7 +19,7 @@ from app.sop.models import Bundle, LineVector, Mapping
 from app.sop.tobe_coverage import list_remaining, load_coverage
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
-from tests.perf_budget import scale_budget
+from tests.perf_budget import scale_budget, start_clock
 from tests.sop_helpers import OWNER, create_bundle
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
@@ -65,10 +65,10 @@ def test_coverage_and_scan_on_the_worst_bundle(client: TestClient, monkeypatch: 
         await session.commit()
         bundle = await session.get_one(Bundle, bundle_id)
         (first, *_, last) = await list_remaining(session, bundle)
-        started = time.perf_counter()
+        started = start_clock()
         await load_asis_candidates(session, bundle, first.paragraph.id)
         first_seconds = time.perf_counter() - started
-        started = time.perf_counter()
+        started = start_clock()
         found = await load_asis_candidates(session, bundle, last.paragraph.id)
         return first_seconds, time.perf_counter() - started, found.used_meaning
 
@@ -84,10 +84,10 @@ def test_coverage_and_scan_on_the_worst_bundle(client: TestClient, monkeypatch: 
         bundle = await session.get_one(Bundle, bundle_id)
         rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id)))
         await load_coverage(session, bundle_id, rows)  # 첫 질의의 준비(문장 캐시)를 재지 않는다
-        started = time.perf_counter()
+        started = start_clock()
         coverage = await load_coverage(session, bundle_id, rows)
         coverage_seconds = time.perf_counter() - started
-        started = time.perf_counter()
+        started = start_clock()
         remaining = await list_remaining(session, bundle)
         return coverage_seconds, time.perf_counter() - started, sum(item.total for item in coverage.documents), len(remaining)
 
