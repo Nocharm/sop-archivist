@@ -106,11 +106,14 @@ async def put_recording(
     return await _build_recording_out(session, state)
 
 
-@router.get("/summary", response_model=UsageSummaryOut, dependencies=[Depends(_require_system_view)])
+@router.get("/summary", response_model=UsageSummaryOut)
 async def get_summary(
     days: Annotated[int, Query(), AfterValidator(_check_days)] = 7,
     bundle_id: int | None = Query(None),
     login_id: str | None = Query(None, max_length=100),
+    viewer: str = Depends(_require_system_view),
     session: AsyncSession = Depends(get_session),
 ) -> UsageSummaryOut:
-    return await build_summary(session, days=days, bundle_id=bundle_id, login_id=login_id, today=now().date())
+    return await build_summary(
+        session, days=days, bundle_id=bundle_id, login_id=login_id, today=now().date(), viewer=viewer
+    )

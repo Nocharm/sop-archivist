@@ -873,10 +873,10 @@ POST meaning-search  { text }                             // 1~500자 — 원문
  "daily": [{"day": "2026-12-06", "active_users": 0}, …],
  "features": [{"key": "mapping.save", "count": 340, "is_off": false}, {"key": "other", "count": 50, "is_off": false}],
  "people": [{"login_id": "…", "name": "…", "department": "…", "active_days": 5, "saves": 120, "last_14": [0, 3, …], "last_at": "…+09:00"}],
- "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
+ "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "is_hidden": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
 ```
 
-KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남는다.
+KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
 
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 

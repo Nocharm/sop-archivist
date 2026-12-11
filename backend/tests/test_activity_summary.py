@@ -11,6 +11,7 @@ from app.activity.rules import RecordingSetting
 from app.clock import KST, now
 from app.db import SessionLocal
 from app.models import ActivityEvent
+from app.settings import settings
 from tests.sop_helpers import create_bundle
 
 URL = "/api/admin/usage/summary"
@@ -77,9 +78,23 @@ def test_summary_keeps_deleted_bundle_rows(client: TestClient) -> None:
     bundles = {row["bundle_id"]: row for row in client.get(URL, params={"days": 7}, headers=ADMIN).json()["bundles"]}
 
     assert bundles[999_999] == {
-        "bundle_id": 999_999, "title": None, "is_deleted": True, "people": 1, "writes": 1, "progress": None,
+        "bundle_id": 999_999, "title": None, "is_deleted": True, "is_hidden": False, "people": 1, "writes": 1, "progress": None,
     }
     assert bundles[live]["is_deleted"] is False and bundles[live]["progress"] is not None
+
+
+@pytest.mark.usefixtures("enforce", "demo_access")
+def test_summary_hides_bundles_the_viewer_cannot_open(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "app_sysadmins", "dev.admin")
+    bundle_id = create_bundle(client, headers=ADMIN)["id"]
+    add_activity(now().date(), "a.user", SAVE, bundle_id=bundle_id)
+
+    # ops.member: system.view만 — 구성원도 bundle.admin도 아니다. 수는 보이고 제목 · 진행은 보이지 않는다
+    rows = client.get(URL, params={"days": 7}, headers={"X-Dev-User": "ops.member"}).json()["bundles"]
+
+    assert rows == [
+        {"bundle_id": bundle_id, "title": None, "is_deleted": False, "is_hidden": True, "people": 1, "writes": 1, "progress": None}
+    ]
 
 
 def test_summary_filters_by_person(client: TestClient) -> None:

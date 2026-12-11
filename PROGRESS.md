@@ -6,6 +6,7 @@
 
 ## 2026-12-12 — 사용 현황 스텝 2: Usage 탭(`feat/usage-log-2-dashboard`)
 
+- 묶음 표: 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 보이고 제목 · 진행은 싣지 않는다(`is_hidden`) — `system.view`만으로 남의 묶음 이름이 보이지 않게(보안 검토 지적, 묶음 목록과 같은 규칙).
 - `GET /api/admin/usage/summary?days=7|30|90`: KPI 여섯(앞 기간과 견줌) · 날마다 활동 사용자(빈 날 0) · 기능별(꺼진 기능은 0이어도 "꺼짐") · 사람(14칸) · 묶음(지운 묶음은 "지움"), 모두 SQL GROUP BY. `days`는 질의 문자열이 `Literal[int]`로 바뀌지 않아 검사기로.
 
 ## 2026-12-12 — 사용 현황 스텝 1: 요청 기록(`feat/usage-log-1-record`)

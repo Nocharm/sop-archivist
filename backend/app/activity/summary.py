@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, and_, case, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access.resolve import get_effective_access
 from app.activity.recording import get_cached_recording
 from app.activity.rules import FEATURES, list_write_feature_keys, read_group
 from app.clock import KST
@@ -15,7 +16,8 @@ from app.models import ActivityEvent, Employee
 from app.routers.admin import KstDatetime
 from app.settings import settings
 from app.sop.mappings import ProgressOut, count_progress
-from app.sop.models import Bundle
+from app.sop.membership import BUNDLE_ADMIN
+from app.sop.models import Bundle, BundleMember
 
 KpiKey = Literal["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"]
 LAST_DAYS = 14  # 사람 표의 작은 막대 칸 수(오늘까지)
@@ -51,8 +53,10 @@ class UsagePersonOut(BaseModel):
 
 class UsageBundleOut(BaseModel):
     bundle_id: int
-    title: str | None  # 지운 묶음은 None
+    title: str | None  # 지운 묶음 · 보는 사람이 못 여는 묶음은 None
     is_deleted: bool
+    # 보는 사람이 구성원도 bundle.admin도 아닌 묶음 — 수만 보이고 제목 · 진행은 싣지 않는다(묶음은 구성원에게만 열린다)
+    is_hidden: bool
     people: int
     writes: int
     progress: ProgressOut | None
@@ -164,7 +168,19 @@ async def _list_people(
     return sorted(people, key=lambda person: (-person.active_days, -person.saves, person.login_id))
 
 
-async def _list_bundles(session: AsyncSession, scope: ColumnElement, lo: datetime, hi: datetime) -> list[UsageBundleOut]:
+async def _list_openable(session: AsyncSession, viewer: str, bundle_ids: list[int]) -> set[int]:
+    """보는 사람이 열 수 있는 묶음 — 묶음 목록과 같은 규칙(구성원, bundle.admin이면 전부)."""
+    if BUNDLE_ADMIN in (await get_effective_access(session, viewer)).permissions:
+        return set(bundle_ids)
+    rows = await session.scalars(
+        select(BundleMember.bundle_id).where(BundleMember.login_id == viewer, BundleMember.bundle_id.in_(bundle_ids))
+    )
+    return set(rows.all())
+
+
+async def _list_bundles(
+    session: AsyncSession, scope: ColumnElement, lo: datetime, hi: datetime, viewer: str
+) -> list[UsageBundleOut]:
     write_features = list_write_feature_keys()
     rows = await session.execute(
         select(_A.bundle_id, func.count(distinct(_A.login_id)), _count_when(and_(_A.feature.in_(write_features), _OK)))
@@ -176,12 +192,14 @@ async def _list_bundles(session: AsyncSession, scope: ColumnElement, lo: datetim
     titles: dict[int, str] = {}
     if bundle_ids:
         titles = dict((await session.execute(select(Bundle.id, Bundle.title).where(Bundle.id.in_(bundle_ids)))).all())
-    progress = await count_progress(session, list(titles))
+    openable = await _list_openable(session, viewer, list(titles))
+    progress = await count_progress(session, sorted(openable))
     out = [
         UsageBundleOut(
             bundle_id=bundle_id,
-            title=titles.get(bundle_id),
+            title=titles.get(bundle_id) if bundle_id in openable else None,
             is_deleted=bundle_id not in titles,
+            is_hidden=bundle_id in titles and bundle_id not in openable,
             people=int(people),
             writes=int(writes or 0),
             progress=progress.get(bundle_id),
@@ -192,7 +210,7 @@ async def _list_bundles(session: AsyncSession, scope: ColumnElement, lo: datetim
 
 
 async def build_summary(
-    session: AsyncSession, *, days: int, bundle_id: int | None, login_id: str | None, today: date
+    session: AsyncSession, *, days: int, bundle_id: int | None, login_id: str | None, today: date, viewer: str
 ) -> UsageSummaryOut:
     start = today - timedelta(days=days - 1)
     lo, hi = _start_of(start), _start_of(today + timedelta(days=1))
@@ -234,5 +252,5 @@ async def build_summary(
         daily=daily,
         features=await _list_features(session, scope, lo, hi),
         people=await _list_people(session, scope, lo, hi, days_by_person, start, today),
-        bundles=await _list_bundles(session, scope, lo, hi),
+        bundles=await _list_bundles(session, scope, lo, hi, viewer),
     )
