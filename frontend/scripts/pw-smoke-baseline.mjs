@@ -315,10 +315,10 @@ await runStep("admin access as qa.lead", { devUser: "qa.lead" }, async ({ page, 
   check("new grant row names the person and the role", detailText.includes("Production Member") && detailText.includes("prod.member") && (await smokeGrant.innerText()).includes("Smoke Role"), detailText.replace(/\s+/g, " ").slice(0, 160));
   await takeShot("baseline-admin-grants.png");
 
-  // 변경 기록은 Usage 쓰기 기록으로 옮겼다 - 옛 주소는 Usage로 열리고, 확인은 system.view도 있는 dev.admin이 아래 단계에서 한다
+  // 변경 기록은 Usage 쓰기 기록으로 옮겼다 - qa.lead는 Usage(system.view)가 없어 옛 주소가 권한 탭으로 떨어진다. 기록 확인은 아래 dev.admin 단계
   await page.goto(`${BASE}/admin?tab=access&sub=audit`);
-  await wait(page, "usage-panel");
-  check("the old audit address opens Usage", (await isSelected(page, "admin-tab-usage")) && (await countById(page, "access-sub-audit")) === 0 && page.url().endsWith("/admin?tab=usage"), page.url());
+  await wait(page, "access-sub-roles");
+  check("the old audit address falls back to Access without a log tab", (await isSelected(page, "admin-tab-access")) && (await countById(page, "access-sub-audit")) === 0);
   await page.goto(`${BASE}/admin?tab=access&sub=grants`);
   await wait(page, "grants-table");
   await takeShot("baseline-admin-access.png");
@@ -461,16 +461,20 @@ await runStep("admin access as qa.lead", { devUser: "qa.lead" }, async ({ page, 
 // 8) 업무 오류는 사람 말로 - 같은 이름 역할(409)·부여가 남은 역할 삭제(409). 일부러 4xx를 일으키므로 콘솔 오류 검사는 건너뛴다.
 // 쓰기 기록 - 권한 변경 줄은 system.view와 permission.manage가 둘 다 있는 사람에게 섞인다. 바로 앞 단계가 남긴 역할 생성 · 부여 추가가 최신순으로 위에
 await runStep("usage write log shows permission changes as dev.admin", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
-  await page.goto(`${BASE}/admin?tab=usage`);
+  // 옛 권한 > 기록 주소는 Usage로 열리고 주소도 Usage로 바뀐다
+  await page.goto(`${BASE}/admin?tab=access&sub=audit`);
   await wait(page, "usage-logs");
+  check("the old audit address opens Usage", (await isSelected(page, "admin-tab-usage")) && page.url().endsWith("/admin?tab=usage"), page.url());
   await findById(page, "usage-logs-tab-writes").click();
   await pickOptionByLabel(page, "usage-writes-feature", "Permission changes");
   await wait(page, "usage-writes-table");
   const rowsOf = () => findByPrefix(page, "usage-writes-row-").evaluateAll((els) => els.map((el) => [el.getAttribute("data-kind"), el.getAttribute("data-action")]));
   const rows = await rowsOf();
   check("only permission rows remain", rows.length > 0 && rows.every(([kind]) => kind === "access"), JSON.stringify(rows.slice(0, 3)));
-  check("newest changes are grant.add then role.create", rows[0]?.[1] === "grant.add" && rows[1]?.[1] === "role.create", rows.slice(0, 3).map(([, action]) => action).join(","));
-  const topRow = await findByPrefix(page, "usage-writes-row-").first().innerText();
+  // 앞 단계는 끝에 Smoke Role을 지워 그 정리 줄(role.delete · grant.remove)이 맨 위다 - 그 아래에서 부여 추가가 역할 생성보다 앞선다
+  const actions = rows.map(([, action]) => action);
+  check("the grant came after the role was made", actions.includes("grant.add") && actions.indexOf("grant.add") < actions.indexOf("role.create"), actions.slice(0, 5).join(","));
+  const topRow = await page.locator('[data-testid^="usage-writes-row-"][data-action="grant.add"]').first().innerText();
   check("permission row reads in plain language", topRow.includes("qa.lead") && topRow.includes("Grant added") && topRow.includes("Granted role") && topRow.includes("Smoke Role") && topRow.includes("prod.member"), topRow.replace(/\s+/g, " "));
   check("records are grouped by day", (await findByPrefix(page, "usage-writes-table-group-").count()) >= 1);
   await findById(page, "usage-writes-search").fill("no such record");
