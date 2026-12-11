@@ -17,12 +17,15 @@ const TYPED_NUMBER = /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+\.)(?= |$)/u;
 // 단계 라벨은 글자 하나 + 두 자리까지 - "TK-101" · "V-730"은 설비 번호라 글의 일부다
 const LEAD_LABEL = /^(?:[A-Z]-[0-9]{1,2}(?:[.\-][0-9]{1,2})*\.?(?= |$)|\(?(?:[0-9]{1,3}|[A-Za-z]|[가나다라마바사아자차카타파하])\)|[①-⑳])/;
 
+// 0으로 시작하는 소수("0.1 N 염산")는 값이라 떼지 않는다
+const ZERO_DECIMAL = /^0\.[0-9]+$/;
+
 /** 글 앞의 글머리 기호나 번호 하나를 뗀 나머지 - 없으면 null */
 function dropLead(text: string): string | null {
   const head = text.slice(0, 1);
   if ((head !== "" && BULLETS.includes(head)) || (head === "-" && (text.length === 1 || text[1] === " "))) return text.slice(1).replace(/^ +/, "");
   const label = TYPED_NUMBER.exec(text) ?? LEAD_LABEL.exec(text);
-  return label === null ? null : text.slice(label[0].length).replace(/^ +/, "");
+  return label === null || ZERO_DECIMAL.test(label[0]) ? null : text.slice(label[0].length).replace(/^ +/, "");
 }
 
 /**

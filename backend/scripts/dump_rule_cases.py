@@ -18,7 +18,7 @@ OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "rule-c
 
 # Same-text normalization (identity_text.normalize_identity): numbers, bullets, blanks, quote and dash shapes, one closing period.
 IDENTITY_SAMPLES = [
-    "1.1 Record the log.", "7.1.3 Record the log.", "Record the log", "Record the log..", "record the log", "1. Record", "12.5 %",
+    "1.1 Record the log.", "7.1.3 Record the log.", "Record the log", "Record the log..", "record the log", "1. Record", "12.5 %", "0.1 N acid", "0.1. Record", "0. Record",
     "\u2022 기록한다.", "- 기록한다", "\u00b7 기록한다", "\u25a0 기록한다", "*주의", "-5 \u00b0C or lower", "- ", "-",
     "C-1 Check", "C-1. Check", "C-1-2 Check", "QA-12-3 Check", "TK-101 Check", "V-730 Check", "pH-7 buffer", "a) Check", "(1) Check", "(a)Check", "가) 점검한다", "a. Check",
     "\u2460 Check", "\u2460Check", "\u2460", "1.2", "6.1.", "3 times a day", "\uff11.\uff11 전각 번호",

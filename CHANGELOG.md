@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.90 — 2026-12-11: Lines that start with a different amount below one (**0.1 N** … / **0.5 N** …) no longer count as the same text — Batch does not list them, the row shows as changed, and Compare shows the amount. Paragraphs and their numbers stay as they were read — 줄 맨 앞 소수가 다르면 다른 글
 - v2.3.89 — 2026-12-11: Lines that start with a different equipment number (**TK-101** … / **TK-102** …) no longer count as the same text — Batch does not list them and the row shows as changed. Step labels such as `C-1` are still ignored. Verdicts are worked out on reading, so existing rows may turn from unchanged to changed — 설비 번호가 다르면 다른 글
 - v2.3.88 — 2026-12-11: Documents rows show the file name at rest, not only while the row is hovered — 문서 줄 파일 이름은 늘 보임
 - v2.3.87 — 2026-12-11: Documents rows keep their three lines at every width — on a wide column the title now runs the whole row instead of stopping at about half, because **Plant** · **Instrument** stay on the bottom line beside kind and version (the separate Plant | Instrument | buttons columns and their head row are gone) — 넓은 칸에서도 문서 줄 세 줄, 제목이 줄 폭 전부

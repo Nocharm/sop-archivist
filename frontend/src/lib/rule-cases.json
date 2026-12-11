@@ -29,6 +29,18 @@
       "normalized": "%"
     },
     {
+      "text": "0.1 N acid",
+      "normalized": "0.1 N acid"
+    },
+    {
+      "text": "0.1. Record",
+      "normalized": "Record"
+    },
+    {
+      "text": "0. Record",
+      "normalized": "Record"
+    },
+    {
       "text": "• 기록한다.",
       "normalized": "기록한다"
     },

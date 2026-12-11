@@ -28,6 +28,9 @@ _LEAD_LABEL_RE = re.compile(
     r"|\(?(?:[0-9]{1,3}|[A-Za-z]|[가나다라마바사아자차카타파하])\)"
     r"|[①-⑳]"
 )
+# 0으로 시작하는 소수("0.1 N 염산")는 값이다 — 조항 번호와 꼴이 같아 번호 칸도 번호로 읽지만, 견줄 때만 글로 둔다(문단 나누기 · 조작은
+# 읽은 번호 그대로). "2.5 mL"는 조항 "2.5"와 꼴로 가를 수 없어 번호로 본다
+_ZERO_DECIMAL_RE = re.compile(r"0\.[0-9]+")
 
 
 def fold_blanks(text: str) -> str:
@@ -53,7 +56,14 @@ def _drop_lead(text: str) -> str | None:
     if (head and head in _BULLETS) or (head == "-" and text[1:2] in ("", " ")):
         return text[1:].lstrip(" ")
     label = TYPED_NUMBER_RE.match(text) or _LEAD_LABEL_RE.match(text)
-    return None if label is None else text[label.end():].lstrip(" ")
+    if label is None or _ZERO_DECIMAL_RE.fullmatch(label.group()):
+        return None
+    return text[label.end():].lstrip(" ")
+
+
+def get_compare_number_len(text: str, number_len: int) -> int:
+    """보통 줄을 견줄 때 뗄 번호 범위 — 번호 칸에 든 것이 0으로 시작하는 소수면 0(글의 일부), 아니면 number_len 그대로."""
+    return 0 if _ZERO_DECIMAL_RE.fullmatch(text[:number_len].strip()) else number_len
 
 
 def _drop_closing_period(text: str) -> str:

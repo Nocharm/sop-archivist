@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from app.sop.change_summary import get_display_text
 from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_NONE,
@@ -287,6 +288,19 @@ def test_a_head_line_compares_by_its_title_on_both_sides() -> None:
     assert not_head.key != chapter.key  # 대표 줄이 아니면 번호째 견준다
     assert content_head.key == "시약 준비"  # 내용 문단(글자 · 줄 앞 번호 · 번호 없음)의 대표 줄은 보통 줄처럼
     assert chapter.text == "Chapter 3. 시약 준비"  # 비교 보기 · Change summary는 원문 줄을 그대로 받는다
+
+
+def test_a_leading_amount_read_as_a_number_is_compared_and_shown() -> None:
+    # 번호 칸은 "0.1"을 조항 번호로 읽는다 — 저장된 번호는 그대로 두고 견줄 글 · 비교 보기에서만 값으로 남긴다
+    old = make_stored_compare_line(_Stored(1, "ko", "0.1 N 합성 염산을 가한다.", number_hidden_len=3))
+    same = make_stored_compare_line(_Stored(2, "ko", "0.1 N 합성 염산을 가한다.", number_hidden_len=3))
+    other = make_stored_compare_line(_Stored(3, "ko", "0.5 N 합성 염산을 가한다.", number_hidden_len=3))
+
+    assert judge_unchanged([old], [same]).state == "same"
+    assert judge_unchanged([old], [other]).state == "changed"
+    assert get_display_text(old) == "0.1 N 합성 염산을 가한다."
+    # 제목의 번호는 재구성으로 바뀐다 — 0으로 시작해도 뗀다
+    assert make_stored_compare_line(_Stored(4, "ko", "0.1 시약 준비", number_hidden_len=3), title_of=("0.1", "clause")).key == "시약 준비"
 
 
 def test_a_sentence_head_line_compares_as_an_ordinary_line() -> None:
