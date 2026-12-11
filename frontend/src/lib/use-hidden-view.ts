@@ -58,6 +58,8 @@ export interface HiddenView {
   isLeaving: boolean;
   /** 눈 단추 */
   toggle: () => void;
+  /** 보기를 켜고, 숨은 줄이 그려진 다음 프레임에 onShown(그 줄을 반짝이기) - 원본 종이의 "Hidden · Show" */
+  show: (onShown: () => void) => void;
 }
 
 function prefersReducedMotion(): boolean {
@@ -186,5 +188,9 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
     fill,
     isLeaving,
     toggle: toggleView,
+    show: (onShown) => {
+      if (!source.withHidden) toggleView();
+      requestAnimationFrame(() => onShown());
+    },
   };
 }

@@ -2536,6 +2536,31 @@ export async function run() {
     check("a click on the To-be paper picks the To-be paragraph of that line", pickedId !== shown && lines.includes(lineId), JSON.stringify({ shown, lineId, pickedId, lines }));
   });
 
+  // 숨은 곳 누르기(사용자 요청 2026-12-11) - 문단째 숨은 곳은 보낼 곳으로 잡지 않고 틈만 빛내며, 종이의 "Hidden · Show"가 숨은 줄 보기를 켜고 그리로 간다
+  await runStep("assign: hidden spot on the To-be paper - a click says Hidden, does not pick it, and Show goes there", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/paragraphs?side=tobe`))).documents;
+    await page.locator('.asg-para[data-side="asis"]').nth(1).click();
+    await page.locator('[data-testid="assign-tab-preview"]').click();
+    const paper = page.locator('[data-testid="assign-preview-tobe-original"]');
+    await paper.and(page.locator('[data-state="ready"]')).waitFor({ timeout: ORIGINAL_T });
+    const hidden = new Set(documents.flatMap((one) => one.paragraphs.filter((paragraph) => paragraph.hidden).map((paragraph) => paragraph.id)));
+    const paragraphOf = new Map(documents.flatMap((one) => one.lines.map((line) => [String(line.id), line.paragraph_id])));
+    const stamps = await paper.locator('[data-hv^="l:"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-hv").slice(2)));
+    const lineId = stamps.find((id) => hidden.has(paragraphOf.get(id)));
+    check("the paper has a paragraph the Tree hides", lineId !== undefined);
+    const paragraphId = paragraphOf.get(lineId);
+    const pickedBefore = await page.locator('[data-hv-pane="tobe"] [data-picked]').count();
+    await paper.locator(`[data-hv="l:${lineId}"]`).click();
+    await paper.locator(".is-ov-hidden").waitFor({ timeout: T });
+    check("the clicked place says Hidden", (await paper.locator(".sopa-ov-hidden-tag").innerText()).includes("Hidden"));
+    check("the Tree lights the gap it belongs to", (await page.locator('[data-hv-pane="tobe"] [data-seam]').count()) === 1);
+    check("a hidden paragraph is not picked", (await page.locator(`[data-testid="assign-para-${paragraphId}"]`).count()) === 0 && (await page.locator('[data-hv-pane="tobe"] [data-picked]').count()) === pickedBefore);
+    await paper.locator("[data-ov-show-hidden]").click();
+    await page.locator(`[data-testid="assign-para-${paragraphId}"][data-picked]`).waitFor({ timeout: T });
+    check("Show turns hidden lines on and picks the paragraph", (await paper.locator(".is-ov-hidden").count()) === 0);
+  });
+
   await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };

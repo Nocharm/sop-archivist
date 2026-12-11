@@ -180,6 +180,24 @@ export function planParagraphRows(documents: readonly SideDocument[], index: Par
   return { items, order };
 }
 
+/** 숨은 문단이 빠진 틈 - 이 줄의 위(before) 또는 아래(after) 가장자리 */
+export type HiddenSeam = { type: "paragraph"; id: number; edge: "before" | "after" } | { type: "document"; id: number; edge: "after" };
+
+/**
+ * Tree에 없는 숨은 문단이 있었을 자리(원본 종이에서 숨은 곳을 눌렀을 때) - 같은 문서의 바로 뒤 보이는 문단 위, 뒤에 없으면 앞 문단 아래, 문단이 하나도 안 보이면 문서 머리 아래.
+ * 그 문서가 Tree에 없으면(문서 거름) null
+ */
+export function findHiddenSeam(plan: TreePlan, document: SideDocument, paragraphId: number): HiddenSeam | null {
+  const shown = new Set(plan.order);
+  const at = document.paragraphs.findIndex((paragraph) => paragraph.id === paragraphId);
+  if (at === -1) return null;
+  const after = document.paragraphs.slice(at + 1).find((paragraph) => shown.has(paragraph.id));
+  if (after !== undefined) return { type: "paragraph", id: after.id, edge: "before" };
+  const before = document.paragraphs.slice(0, at).findLast((paragraph) => shown.has(paragraph.id));
+  if (before !== undefined) return { type: "paragraph", id: before.id, edge: "after" };
+  return plan.items.some((item) => item.type === "document" && item.document.id === document.id) ? { type: "document", id: document.id, edge: "after" } : null;
+}
+
 function planDocument(document: SideDocument, infos: readonly ParagraphInfo[], view: TreeView, items: TreeItem[], order: number[]): void {
   const isDocumentFolded = view.folds.documents.has(document.id);
   items.push({ type: "document", document, isFolded: isDocumentFolded });

@@ -19,7 +19,7 @@ import { isFollowMissed, pickFollowTarget } from "@/lib/original-page-model";
 import type { OriginalPlace } from "@/lib/original-place-model";
 import { saveBlob } from "@/lib/save-file";
 import { useOriginalFollow } from "@/lib/use-original-follow";
-import { useOriginalLinks } from "@/lib/use-original-links";
+import { isShowHiddenClick, useOriginalLinks } from "@/lib/use-original-links";
 import { useOriginalRender, type RenderShelf } from "@/lib/use-original-render";
 
 /** 따라가기 - 원본에서 찾을 줄들과 그 번호, 고른 줄들. 값은 모두 서버가 줄마다 보낸 것(/asis)이다 */
@@ -40,12 +40,19 @@ export interface OriginalFollow {
   repeating: boolean;
 }
 
+export interface HiddenSpot {
+  lineId: number;
+  onShow: () => void;
+}
+
 export interface OriginalViewProps {
   docId: number;
   /** 없으면 원본만 보인다(칠 · 따라가기 · 번호 없음 - Documents의 창) */
   follow?: OriginalFollow;
   /** 호버로 짚힌 줄들(배정 화면) - 주면 문단이 짚기 자리가 되고 그 줄들의 문단을 점선 테로 칠한다 */
   linked?: readonly number[];
+  /** 종이에서 누른 숨은 줄(배정 화면) - 그 문단에 점선 상자와 "Hidden · Show"를 세운다. Show를 누르면 onShow */
+  hiddenSpot?: HiddenSpot | null;
   /** 판 머리(Preview의 30px 머리) - 원본에서 자리를 못 찾았는지를 받아 그 자리에 흐린 표시를 한다. 주면 칸 위 알림 줄은 없다 */
   renderHead?: (state: { isMissed: boolean }) => ReactNode;
   /** 그려 둔 원본을 둘 선반(lib/use-original-render RenderShelf) - Preview의 To-be 판만 "tobe" */
@@ -57,14 +64,26 @@ const NO_PLACES: readonly OriginalPlace[] = [];
 const NO_NUMBERS: ReadonlyMap<number, string | null> = new Map();
 const NO_IDS: readonly number[] = [];
 
-export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis", testId }: OriginalViewProps) {
+/** 그리는 동안의 종이 한 장 - 제목 막대 · 글줄 폭(%), 0은 문단 사이 빈 줄, "table"은 표 자리. 종이 폭에 맞춰 줄도 함께 커진다(styles .ov-sk) */
+const SKELETON_ROWS: readonly (number | "table")[] = [0, 92, 97, 64, 0, 95, 88, 96, 41, 0, "table", 0, 90, 97, 72];
+
+function PaperSkeleton() {
+  return (
+    <div className="ov-sk" aria-hidden>
+      <span className="sk ov-sk-title" />
+      {SKELETON_ROWS.map((row, at) => (row === 0 ? <i key={at} /> : row === "table" ? <span key={at} className="sk ov-sk-table" /> : <span key={at} className="sk" style={{ width: `${row * 0.78}cqi` }} />))}
+    </div>
+  );
+}
+
+export function OriginalView({ docId, follow, linked, hiddenSpot = null, renderHead, shelf = "asis", testId }: OriginalViewProps) {
   const { t } = useI18n();
   const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS, shelf);
   const scroller = useRef<HTMLDivElement | null>(null);
   const tip = useDelegatedTip();
   const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks, softIds: follow?.softIds, leadId: follow?.leadId, nonce: follow?.nonce });
   const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
-  useOriginalLinks({ host, marks, renderedDocId, drawn, linkedIds: linked });
+  useOriginalLinks({ host, marks, renderedDocId, drawn, linkedIds: linked, hidden: hiddenSpot === null ? null : { lineId: hiddenSpot.lineId, label: t("original.hidden"), showLabel: t("original.hidden.show") } });
   const isBusy = state === "loading";
   const isReady = state === "ready";
   const isMissed = isReady && isFollowMissed(target);
@@ -93,6 +112,7 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
         {...tip.handlers}
         onClick={(event) => {
           if (isDrawingDownloadClick(event.nativeEvent)) void handleDownload();
+          else if (isShowHiddenClick(event.nativeEvent)) hiddenSpot?.onShow();
         }}
       >
         {isMissed && renderHead === undefined && (
@@ -111,7 +131,8 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
         </div>
         {isBusy && (
           <div className="ov-shimmer" role="status" aria-label={t("original.loading")} data-testid={`${testId}-loading`}>
-            <span className="sk" />
+            <PaperSkeleton />
+            <PaperSkeleton />
           </div>
         )}
         {isReady && pageCount > 0 && (

@@ -10,7 +10,7 @@ import { useMemo } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { PreviewPaneHead } from "@/components/assign/preview-pane-head";
-import { OriginalView } from "@/components/original/original-view";
+import { OriginalView, type HiddenSpot } from "@/components/original/original-view";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useI18n } from "@/lib/i18n";
 import { findPlaceId, readSidePaper } from "@/lib/original-place-model";
@@ -28,11 +28,13 @@ interface OriginalPaneProps {
   onToggle: () => void;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 이 문서의 그 문단 줄들을 칠한다 */
   linked?: ReadonlySet<number>;
+  /** 이 판의 종이에서 누른 숨은 줄 - 점선 상자와 "Hidden · Show" */
+  hiddenSpot?: HiddenSpot | null;
 }
 
 const NO_IDS: ReadonlySet<number> = new Set();
 
-export function OriginalPane({ subject, point, repeating, isSingle, onToggle, linked = NO_IDS }: OriginalPaneProps) {
+export function OriginalPane({ subject, point, repeating, isSingle, onToggle, linked = NO_IDS, hiddenSpot = null }: OriginalPaneProps) {
   const { t } = useI18n();
   const document = subject?.document ?? null;
   // 문서 객체가 같으면 같은 배열 · 표다 - 커서를 옮길 때마다 자리 서명을 다시 짓지 않는다(손질로 문서가 갈리면 새로 짓는다)
@@ -56,7 +58,7 @@ export function OriginalPane({ subject, point, repeating, isSingle, onToggle, li
           <EmptyState icon={FileText} compact testId="assign-original-empty" title={t("original.pickFirst")} />
         </div>
       ) : (
-        <OriginalView docId={document.id} follow={{ places, numbers, pickedIds: subject.lineIds, leadId, nonce: leadId === undefined ? undefined : subject.jump?.seq, repeating }} linked={linkedLines} testId="assign-original" />
+        <OriginalView docId={document.id} follow={{ places, numbers, pickedIds: subject.lineIds, leadId, nonce: leadId === undefined ? undefined : subject.jump?.seq, repeating }} linked={linkedLines} hiddenSpot={hiddenSpot} testId="assign-original" />
       )}
       <HoverEdge scroller=".ov-scroll" links={linked} testId="assign-original-hover" />
     </section>
