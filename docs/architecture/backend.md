@@ -27,7 +27,7 @@
 - `deps.py` `require_permission("<key>")`(라우터 의존성, 모르는 키는 import 때 `ValueError`).
 - `sources.py`(권한 출처 응답 `SourceOut`·대상 이름 조회 — `/api/me`의 `sources`와 유효 권한 조회가 공유).
 - `POST /api/access/grants/batch`(`{add, remove}` 각 200건까지, 회수 먼저·추가 나중을 한 트랜잭션으로, 항목마다 변경 기록) — 이미 있거나 없는 항목은 거절하지 않고 `skipped`·`unknown`·`missing`으로 돌려준다.
-- `GET /api/access/audit?before=<기록 id>`는 그 기록보다 먼저 남은 것만 준다 — 시각이 같은 기록이 빠지지 않게 (시각, id)로 끊고, 기준 기록이 없으면 404.
+- 권한 변경 기록(`access_audit_events`)의 목록은 Usage 쓰기 기록 `GET /api/admin/usage/writes`가 활동 줄과 섞어 보인다(`permission.manage`가 있을 때만, 11절). 옛 `GET /api/access/audit`는 지웠다.
 - `require_permission`·`/api/me`·관리 화면의 유효 권한 조회·묶음의 `bundle.admin` 판정(`sop/membership.py`)과 목록 거름(`sop/bundles.py`)이 모두 `get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다.
 - 부여는 더하기만 있고 부서 부여는 하위 부서까지 내려간다. 대상은 FK 없이 두어 개편으로 사라진 부서·사람의 부여도 지우지 않고 `subject_missing`으로 보인다.
 - 사내 AI로 부여 읽기 `grant_ai.py`(`POST /api/access/grants/ai-read`): 프롬프트는 `access/prompt.grant.md` 파일 하나(버전 표 없음), LLM 경계는 `sop/ai/llm.py`. 요청 안의 동기 호출이고 아무것도 쓰지 않는다 — 반영은 화면이 `/grants/batch`로 한다.
@@ -301,5 +301,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **`rules.py`** = 무엇을 남길지 한 곳: `FEATURES`(메서드 · 라우트 꼴 → 기능 키 · 쓰기 여부 — 묻기만 하는 POST인 추천 · object-gate · 뜻으로 찾기는 읽기), `EXCLUDED_ROUTES`(health · `ai/jobs/recent` · `me` · `auth/mode` — 화면을 열 때마다 · 몇 초마다 불린다), 갈래 `GROUPS` = 오류 · 느림(`problems`, 5xx 또는 `ACTIVITY_SLOW_MS` 이상 — 켜져 있으면 다른 스위치가 꺼져도 남는다) · 쓰기 · 읽기. GET이 아닌 라우트는 모두 `FEATURES`나 `EXCLUDED_ROUTES`에 있어야 하고 표의 낡은 키도 실패한다(`test_every_write_route_has_a_feature`).
 - **`store.py`**: `write_activity`는 자기 짧은 세션 — 실패(DB 잠김 등)는 `activity record failed: <예외 클래스>` 경고 한 줄이고 응답 · 요청에 닿지 않는다.
 - **`recording.py`** = 기록 켜고 끄기: `app_settings`의 `activity.recording` 한 값(꺼진 갈래 · 기능 + 바뀐 이력 최대 200줄). `save_recording`이 모르는 키를 422로 거절하고 커밋 뒤 프로세스 캐시를 바꾼다 — 미들웨어는 `get_cached_recording`만 읽는다(요청마다 DB를 읽지 않는다, 단일 워커). 기동 때 `warm_recording_cache`. "꺼진 기간"은 `read_off_since`가 이력에서 계산한다. API는 `routers/usage.py`(`/api/admin/usage/recording`, 바꾸기는 `permission.manage`도).
+- **`summary.py`** = Usage 탭 집계(`build_summary`, SQL GROUP BY — 날 묶음은 sqlite `date(at)` · postgres `date(timezone('Asia/Seoul', at))`). 묶음 줄은 보는 사람이 열 수 있을 때만 제목 · 진행을 싣는다(`list_openable_bundles` — 묶음 목록과 같은 규칙).
+- **`lists.py`** = 오류 · 느린 요청 목록(`list_requests`, 커서는 줄 id — (시각, id)로 끊는다)과 쓰기 기록(`list_writes`): 쓰기 기능 · 400 미만 활동 줄(`access.*`는 빼고 — 같은 일이 권한 기록 줄로 더 자세히 있다)과 `access_audit_events`(보는 사람이 `permission.manage`일 때만, 묶음 거름이 없을 때만)를 (시각, 종류, id) 내림차순으로 합친다. 커서는 `"<시각 ISO>~<activity|access>~<id>"`.
 - 표: `activity_events`(묶음 · 사람 FK 없음 — 묶음을 지워도 남는다, `test_bundle_delete`의 `KEPT_AFTER_DELETE`) · `activity_daily`(오래된 날을 날 · 사람 · 기능으로 접은 합계, 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 0025.
 - env: `ACTIVITY_SLOW_MS`(5000) · `ACTIVITY_KEEP_DAYS`(180).

@@ -172,7 +172,7 @@ async def _list_people(
     return sorted(people, key=lambda person: (-person.active_days, -person.saves, person.login_id))
 
 
-async def _list_openable(session: AsyncSession, viewer: str, bundle_ids: list[int]) -> set[int]:
+async def list_openable_bundles(session: AsyncSession, viewer: str, bundle_ids: list[int]) -> set[int]:
     """보는 사람이 열 수 있는 묶음 — 묶음 목록과 같은 규칙(구성원, bundle.admin이면 전부)."""
     if BUNDLE_ADMIN in (await get_effective_access(session, viewer)).permissions:
         return set(bundle_ids)
@@ -196,7 +196,7 @@ async def _list_bundles(
     titles: dict[int, str] = {}
     if bundle_ids:
         titles = dict((await session.execute(select(Bundle.id, Bundle.title).where(Bundle.id.in_(bundle_ids)))).all())
-    openable = await _list_openable(session, viewer, list(titles))
+    openable = await list_openable_bundles(session, viewer, list(titles))
     progress = await count_progress(session, sorted(openable))
     out = [
         UsageBundleOut(

@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-12 — 사용 현황 스텝 3: 기록 목록 · 접기 · 오류 번호(`feat/usage-log-3-lists`)
+
+- `GET /api/admin/usage/requests`(오류 · 느림) · `/writes`(쓰기 활동 줄 + 권한 변경 줄 — 권한 줄은 `permission.manage`에게만, `access.*` 활동 줄은 빼 한 번만). 옛 `GET /api/access/audit`는 지웠다(시험은 표를 직접 읽게). 커서 열쇠는 계획의 `kind[0]`이 둘 다 `a`라 종류 이름 전체로.
+
 ## 2026-12-12 — 사용 현황 스텝 2: Usage 탭(`feat/usage-log-2-dashboard`)
 
 - 검토 고침: 갈래를 통째로 끄면 그 기간에 안 쓴 기능도 기능 그림에 "꺼짐" 0으로 싣는다(빠지면 "안 씀"으로 읽힌다).

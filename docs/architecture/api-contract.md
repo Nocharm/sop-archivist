@@ -878,6 +878,10 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 
 KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
 
+`GET /api/admin/usage/requests?kind=error|slow&before=<id>&limit=50`(최대 200, 그 밖 422) — 오류(5xx) · 느린(`ACTIVITY_SLOW_MS` 이상) 요청, 최신순. `[{id, at, method, route, feature, status, duration_ms, login_id, name, request_id}]`. `before`는 앞 쪽 마지막 줄의 `id`(없는 id는 404). `request_id`로 서버 로그(`request_id=…`)를 찾는다.
+
+`GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
+
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
 ## 8. 그대로인 API
@@ -886,4 +890,4 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록 목록 `GET /api/access/audit`는 Usage 쓰기 기록(7.3절)으로 옮겨 지웠다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.

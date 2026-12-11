@@ -1,4 +1,4 @@
-"""Usage admin API — recording switches and the summary; the log lists join in a later step (system.view)."""
+"""Usage admin API — recording switches, the summary and the error/slow and write lists (system.view)."""
 
 from typing import Annotated, Literal
 
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.activity.recording import RecordingState, load_recording, read_off_since, save_recording
 from app.activity.rules import FEATURES, RecordingSetting
+from app.activity.lists import RequestRowOut, WriteRowOut, list_requests, list_writes
 from app.activity.summary import UsageSummaryOut, build_summary
 from app.clock import now
 from app.db import get_session
@@ -22,6 +23,8 @@ _require_permission_manage = require_permission("permission.manage")
 
 router = APIRouter(prefix="/api/admin/usage", tags=["usage"])
 
+LIST_LIMIT_DEFAULT = 50
+LIST_LIMIT_MAX = 200  # 한 번에 받는 목록 줄 상한 — 넘으면 422
 SUMMARY_DAYS = (7, 30, 90)  # 화면의 기간 단추 — 그 밖은 422(질의 문자열은 Literal[int]로 바뀌지 않아 검사기로)
 
 
@@ -116,4 +119,30 @@ async def get_summary(
 ) -> UsageSummaryOut:
     return await build_summary(
         session, days=days, bundle_id=bundle_id, login_id=login_id, today=now().date(), viewer=viewer
+    )
+
+
+@router.get("/requests", response_model=list[RequestRowOut], dependencies=[Depends(_require_system_view)])
+async def get_requests(
+    kind: Literal["error", "slow"],
+    before: int | None = Query(None, ge=1),
+    limit: int = Query(LIST_LIMIT_DEFAULT, ge=1, le=LIST_LIMIT_MAX),
+    session: AsyncSession = Depends(get_session),
+) -> list[RequestRowOut]:
+    return await list_requests(session, kind=kind, before=before, limit=limit)
+
+
+@router.get("/writes", response_model=list[WriteRowOut])
+async def get_writes(
+    login_id: str | None = Query(None, max_length=100),
+    bundle_id: int | None = Query(None),
+    feature: str | None = Query(None, max_length=50),
+    before: str | None = Query(None, max_length=80),
+    limit: int = Query(LIST_LIMIT_DEFAULT, ge=1, le=LIST_LIMIT_MAX),
+    viewer: str = Depends(_require_system_view),
+    session: AsyncSession = Depends(get_session),
+) -> list[WriteRowOut]:
+    # 권한 변경 줄은 permission.manage가 있을 때만 섞는다 — system.view만으로 권한 기록이 새로 보이지 않게(설계 장면 7)
+    return await list_writes(
+        session, viewer=viewer, login_id=login_id, bundle_id=bundle_id, feature=feature, before=before, limit=limit
     )

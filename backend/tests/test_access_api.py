@@ -1,15 +1,19 @@
 """/api/access/* — permission.manage 게이트, 역할·부여 CRUD 오류 계약, 변경 기록, 사라진 대상 표시, 유효 권한 조회."""
 
+from datetime import datetime
 from typing import Any
 
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.catalog import PERMISSIONS
+from app.clock import KST
 from app.main import app
-from app.models import Department, Employee
-from tests.access_helpers import add_grant, delete_row
+from app.models import AccessAuditEvent, Department, Employee
+from tests.access_helpers import add_grant, delete_row, run_in_session
 
 pytestmark = pytest.mark.usefixtures("enforce", "clean_directory", "demo_access")
 
@@ -36,8 +40,24 @@ def _find_grant(client: TestClient, subject_type: str, subject_id: str) -> dict[
     return matches[0]
 
 
-def _list_audit(client: TestClient, limit: int = 100) -> list[dict[str, Any]]:
-    return _get(client, f"/api/access/audit?limit={limit}")
+def _list_audit(_client: TestClient, limit: int = 100) -> list[dict[str, Any]]:
+    """권한 변경 기록 최신순 — 목록 API는 Usage 쓰기 기록(/api/admin/usage/writes, test_activity_lists)으로 옮겨 표를 직접 읽는다."""
+
+    async def _read(session: AsyncSession) -> list[dict[str, Any]]:
+        events = (await session.scalars(
+            select(AccessAuditEvent).order_by(AccessAuditEvent.occurred_at.desc(), AccessAuditEvent.id.desc()).limit(limit)
+        )).all()
+        return [
+            {"id": event.id, "occurred_at": _to_kst(event.occurred_at).isoformat(), "actor": event.actor,
+             "action": event.action, "detail": event.detail}
+            for event in events
+        ]
+
+    return run_in_session(_read)
+
+
+def _to_kst(value: datetime) -> datetime:
+    return value.replace(tzinfo=KST) if value.tzinfo is None else value.astimezone(KST)
 
 
 def _post_role(client: TestClient, name: str, permissions: list[str], description: str = "") -> Any:
@@ -58,7 +78,6 @@ GUARDED_ROUTES = [
     ("DELETE", "/api/access/grants/{grant_id}", None),
     ("POST", "/api/access/grants/batch", {"add": [{"subject_type": "user", "subject_id": "prod.member", "permission": "permission.manage"}]}),
     ("POST", "/api/access/grants/ai-read", {"text": "prod.member permission.manage"}),
-    ("GET", "/api/access/audit", None),
     ("GET", "/api/access/effective/qa.lead", None),
 ]
 
@@ -265,7 +284,7 @@ def test_delete_role_still_granted(client: TestClient) -> None:
     assert client.delete(f"/api/access/grants/{grant_id}", headers=admin).status_code == 204
     assert client.delete(f"/api/access/roles/{role_id}", headers=admin).status_code == 204
 
-    events = _get(client, "/api/access/audit", headers=admin)
+    events = _list_audit(client)
     assert [event["action"] for event in events[:2]] == ["role.delete", "grant.remove"]
     assert events[0]["detail"] == {"role_id": role_id, "name": "Permission Admin", "permissions": ["permission.manage"]}
     assert events[1]["detail"]["subject_id"] == "DIV-QA" and events[1]["actor"] == "dev.admin"
@@ -317,30 +336,6 @@ def test_effective_endpoint_sources(client: TestClient) -> None:
     }
     ghost = _get(client, "/api/access/effective/ghost")
     assert (ghost["known"], ghost["active"], ghost["permissions"]) == (False, False, [])
-
-
-def test_audit_is_newest_first_and_limited(client: TestClient) -> None:
-    for name in ("Audit A", "Audit B", "Audit C"):
-        assert _post_role(client, name, []).status_code == 201
-
-    latest_two = _list_audit(client, limit=2)
-    oversized = client.get("/api/access/audit?limit=100000", headers=LEAD)
-
-    assert [event["detail"]["name"] for event in latest_two] == ["Audit C", "Audit B"]
-    assert oversized.status_code == 200 and len(oversized.json()) == 3  # 상한을 넘는 limit은 잘라서 받는다
-    assert client.get("/api/access/audit?limit=0", headers=LEAD).status_code == 422
-
-
-def test_audit_continues_before_a_given_event(client: TestClient) -> None:
-    for name in ("Page A", "Page B", "Page C"):
-        assert _post_role(client, name, []).status_code == 201
-    first_page = _list_audit(client, limit=2)
-
-    second_page = _get(client, f"/api/access/audit?limit=2&before={first_page[-1]['id']}")
-
-    assert [event["detail"]["name"] for event in first_page] == ["Page C", "Page B"]
-    assert [event["detail"]["name"] for event in second_page] == ["Page A"]
-    assert client.get("/api/access/audit?before=999999", headers=LEAD).status_code == 404
 
 
 def test_batch_adds_and_removes_in_one_call(client: TestClient) -> None:
