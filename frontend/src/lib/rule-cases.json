@@ -69,8 +69,20 @@
       "normalized": "Check"
     },
     {
-      "text": "QA-12-3 Check",
+      "text": "C-1-2 Check",
       "normalized": "Check"
+    },
+    {
+      "text": "QA-12-3 Check",
+      "normalized": "QA-12-3 Check"
+    },
+    {
+      "text": "TK-101 Check",
+      "normalized": "TK-101 Check"
+    },
+    {
+      "text": "V-730 Check",
+      "normalized": "V-730 Check"
     },
     {
       "text": "pH-7 buffer",

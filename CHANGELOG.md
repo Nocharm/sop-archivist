@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.89 — 2026-12-11: Lines that start with a different equipment number (**TK-101** … / **TK-102** …) no longer count as the same text — Batch does not list them and the row shows as changed. Step labels such as `C-1` are still ignored. Verdicts are worked out on reading, so existing rows may turn from unchanged to changed — 설비 번호가 다르면 다른 글
 - v2.3.88 — 2026-12-11: Documents rows show the file name at rest, not only while the row is hovered — 문서 줄 파일 이름은 늘 보임
 - v2.3.87 — 2026-12-11: Documents rows keep their three lines at every width — on a wide column the title now runs the whole row instead of stopping at about half, because **Plant** · **Instrument** stay on the bottom line beside kind and version (the separate Plant | Instrument | buttons columns and their head row are gone) — 넓은 칸에서도 문서 줄 세 줄, 제목이 줄 폭 전부
 - v2.3.86 — 2026-12-11: Assign **Preview**: pressing a hidden part of the paper now says so — a dashed box with **Hidden · Show** on that spot, while the Tree scrolls to the gap where the paragraph would be and lights its edge once. A paragraph that is hidden as a whole is no longer picked (before, a hidden To-be paragraph silently became the place `Enter` sends to). **Show** turns hidden lines on and goes to the line. While an original is being drawn, the Preview and the **Original** window show a page of grey title, text and table bars (the old shimmer was white on white) — 종이에서 숨은 곳을 누르면 숨김 상자 · Tree의 틈 빛내기, 원본 그리는 동안 스켈레톤
