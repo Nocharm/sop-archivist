@@ -126,18 +126,19 @@ const mbtnScenes = [
   },
 }));
 
-// 묶음 머리 줄(코드 · 제목 · 출력 언어 · 역할 · Members · Edit bundle) - 긴 제목에서도 글자가 잘리거나 화면 밖으로 나가지 않고, 단추가 제목을 덮지 않는다
+// 상단 막대의 묶음 자리(제목 단추 · 출력 언어 · Members · Edit bundle, 사용자 결정 2026-12-11 Q2) - 긴 제목에서도 언어 · 단추가 잘리거나 화면 밖으로 나가지 않고 서로 덮지 않는다.
+// 제목 단추는 일부러 말줄임이라 잘림으로 세지 않는다(그 안의 글만 넘친다)
 const bundleHeadScene = {
   name: "bundle-head",
   user: "qa.member",
   run: async (page, report) => {
     await page.goto(`${BASE}/bundles/${BUNDLE}`);
-    await page.locator('[data-testid="bundle-title"]').waitFor({ timeout: T });
-    if (LONG) await page.locator('[data-testid="bundle-title"] *').last().evaluate((el) => { el.textContent = "SYNTHETIC extremely long bundle title that goes on and on to see how the head row of a bundle behaves when it runs out of room"; });
+    await page.locator('[data-testid="top-bar-bundle-title"]').waitFor({ timeout: T });
+    if (LONG) await page.locator('[data-testid="top-bar-bundle-title"] .truncate').evaluate((el) => { el.textContent = "SYNTHETIC extremely long bundle title that goes on and on to see how the top bar behaves when it runs out of room"; });
     await page.waitForTimeout(300);
-    for (const testId of ["bundle-members", "bundle-edit", "bundle-output-lang", "bundle-my-role"]) {
+    for (const testId of ["bundle-members", "bundle-edit", "top-bar-output-lang", "top-bar-user"]) {
       const target = page.locator(`[data-testid="${testId}"]`);
-      const spill = await findSpill(target);
+      const spill = await findSpill(target, ".tb-members-label");
       if (spill.length > 0) report(testId, spill.join(", "));
       const { hits } = await findCovered(target);
       if (hits.length > 0) report(testId, hits.join(", "));

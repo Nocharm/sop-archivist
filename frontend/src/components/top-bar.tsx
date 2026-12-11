@@ -1,4 +1,4 @@
-// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 제목과 출력 언어, 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·설명서 단추·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
+// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·설명서 단추·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
 "use client";
 
 import { BookOpen, LogOut } from "lucide-react";
@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { AiJobsIndicator } from "@/components/ai-jobs-indicator";
+import { BundleBar } from "@/components/bundles/bundle-bar";
 import { BrandMark } from "@/components/brand-mark";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { LangToggle } from "@/components/lang-toggle";
@@ -15,7 +16,6 @@ import { UserMenu } from "@/components/user-menu";
 import { isBundleUnavailable } from "@/lib/api-errors";
 import { useBundle } from "@/lib/bundle-store";
 import { parseBundlePath } from "@/lib/stages";
-import { getBundleLabel } from "@/lib/bundle-label";
 import { useI18n } from "@/lib/i18n";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
 import { useSession } from "@/lib/session";
@@ -46,14 +46,7 @@ export function TopBar() {
       {isBundleOpen && (
         <>
           <span className="tb-sep" aria-hidden />
-          <span data-testid="top-bar-bundle-title" className="min-w-0 truncate">
-            {bundle ? getBundleLabel(bundle) : ""}
-          </span>
-          {bundle && (
-            <span data-testid="top-bar-output-lang" className="tag shrink-0 whitespace-nowrap">
-              {t(`bundles.lang.${bundle.output_lang}`)}
-            </span>
-          )}
+          {bundle && <BundleBar bundle={bundle} />}
         </>
       )}
       <span className="flex-1" />

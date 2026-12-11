@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 묶음 머리 줄을 상단 막대로(v2.3.75, `feat/bundle-head-topbar`)
+
+- 가독성 검토 결정 Q2(세 단계 모두): 머리 줄이 상단 막대의 제목 · 언어를 한 번 더 그리며 48px를 썼다 → 상단 막대 `BundleBar`에 제목 단추(판에 코드 · 역할 · 사유) · Members · 연필. Assign 첫 문단 줄 255 → 205px(1440). 스모크 · 감사의 확인은 판을 열어 같은 testid를 읽는다(빼지 않음).
+- 창 둘을 막대 안에 그리면 `.tb`의 글 색을 물려받아 라이트에서 흰 글(대비 감사가 잡음) → body로 portal.
+
 ## 2026-12-11 — 3차 새로 더함: New 탭(v2.3.74, `feat/tobe-only` 스텝 1~3)
 
 설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`, 계획 `docs/superpowers/plans/2026-12-11-tobe-only-rows.md`. 남은 스텝은 맞는 As-is(4) · AI 요약(5).
