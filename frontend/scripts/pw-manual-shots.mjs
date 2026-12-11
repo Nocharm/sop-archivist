@@ -308,6 +308,7 @@ for (const scene of SCENES) {
     if (location.protocol === "about:") return;
     localStorage.setItem("sopa.devUser", user);
     localStorage.setItem("sopa.theme", "light");
+    localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
   }, { user: scene.user });
   if (scene.sampleBatch) await context.route("**/api/admin/batch-runs", (route) => route.fulfill({ json: SAMPLE_BATCH_RUNS }));
   const page = await context.newPage();

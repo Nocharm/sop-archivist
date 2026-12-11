@@ -52,6 +52,10 @@ export function PracticeCoach({ guide, coachRef, onQuit }: PracticeCoachProps) {
         data-testid="practice-coach"
         data-scene={scene.id}
         data-step={place.step}
+        // 누른 단추에 초점을 남기지 않는다 - 다음 스텝의 Enter · Space가 배정 화면 대신 그 단추를 또 누른다
+        onClick={() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        }}
         style={spots === null ? { visibility: "hidden" } : { left: spots.coach.left, top: spots.coach.top }}
       >
         <div className="prac-head">

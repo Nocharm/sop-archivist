@@ -106,7 +106,7 @@ export const browser = await chromium.launch({ executablePath: CHROME, headless:
 /** devUser - 이 단계가 로그인한 dev 사용자(시드의 owner가 기본). allowConsoleErrors - 일부러 거절(403 · 404)을 보는 단계는 콘솔 오류를 세지 않는다.
  *  expectedFailedRequests - 단계가 일부러 부르는 거절 요청만 콘솔 오류에서 뺀다(나머지 오류는 그대로 센다): [{ method, path: RegExp, status, count }].
  *  그 요청이 정확히 count번 거절됐는지도 확인한다 - 거절이 사라지거나 늘면 실패다 */
-export async function runStep(name, { devUser = "qa.member", storage = {}, allowConsoleErrors = false, expectedFailedRequests = [] } = {}, run) {
+export async function runStep(name, { devUser = "qa.member", storage = {}, showPracticeInvite = false, allowConsoleErrors = false, expectedFailedRequests = [] } = {}, run) {
   // ONLY_FAILED는 적어 둔 이름 그대로만 - 조각 맞추기면 이름이 겹치는 다른 단계까지 돈다
   const picked = ONLY_FAILED ? ONLY.includes(name) : ONLY.some((part) => name.includes(part));
   if (ONLY.length > 0 && name !== SETUP_STEP && !picked) return;
@@ -120,7 +120,8 @@ export async function runStep(name, { devUser = "qa.member", storage = {}, allow
         if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);
       }
     },
-    { loginId: devUser, extra: storage },
+    // Assign 첫 진입의 연습 권하기 창은 본 것으로 - 그 창을 보는 단계(smoke/practice.mjs)만 showPracticeInvite로 푼다
+    { loginId: devUser, extra: { ...(showPracticeInvite ? {} : { "sopa.practice.seen": "1" }), ...storage } },
   );
   const page = await ctx.newPage();
   const consoleErrors = [];

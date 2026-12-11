@@ -92,6 +92,7 @@ for (const theme of ["light", "dark"]) {
     if (location.protocol === "about:") return;
     window.localStorage.setItem("sopa.devUser", "qa.member");
     window.localStorage.setItem("sopa.theme", value);
+    window.localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
   }, theme);
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`);

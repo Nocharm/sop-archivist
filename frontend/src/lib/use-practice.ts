@@ -7,7 +7,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { setApiStandIn } from "./api";
-import { findAssignKey, hasKeyboardFocus } from "./assign-keys";
+import { findAssignKey } from "./assign-keys";
 import { readAssignLayout, setRightFolded } from "./assign-layout";
 import { placeCoach, type Box } from "./practice/place-coach";
 import { createPlayer, type Recording } from "./practice/player";
@@ -22,6 +22,8 @@ export interface PracticePlace {
 }
 
 export interface PracticeSpots {
+  /** 어느 스텝을 잰 것인가 - 스텝이 막 바뀐 프레임에 앞 스텝의 자리를 밝히지 않게 */
+  stepKey: string;
   /** 밝힐 자리(화면 좌표) */
   holes: readonly Box[];
   coach: { left: number; top: number };
@@ -68,7 +70,7 @@ function readAfterWrite(place: PracticePlace): PracticePlace | null {
 }
 
 function isSameSpots(a: PracticeSpots | null, b: PracticeSpots): boolean {
-  if (a === null || a.holes.length !== b.holes.length) return false;
+  if (a === null || a.stepKey !== b.stepKey || a.holes.length !== b.holes.length) return false;
   const near = (one: number, other: number) => Math.abs(one - other) < 0.5;
   return (
     near(a.coach.left, b.coach.left) && near(a.coach.top, b.coach.top) &&
@@ -107,6 +109,9 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     move(readNext({ ...place, step: scene.steps.length - 1, run: place.run + (SCENES[place.scene + 1]?.isFresh ? 0 : 1) }));
   };
 
+  const readFocus = useEffectEvent(() => step.focus.map((selector) => fillTargets(selector, recording.targets)));
+  const readSelectors = useEffectEvent(() => [...step.focus, ...(step.show ?? [])].map((selector) => fillTargets(selector, recording.targets)));
+
   const handleWrite = useEffectEvent(() => move(readAfterWrite(place)));
 
   /** 누를 수 있는 자리인가 - 줄 안의 다른 단추(⋯ · 접기 · 체크)는 아니다 */
@@ -144,12 +149,11 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     };
     const { target } = event;
     if (target instanceof HTMLElement && coachRef.current?.contains(target)) {
-      if (hasKeyboardFocus(target) && event.key !== "Escape") {
-        // 키보드로 간 안내 단추 - 그 단추만 듣고 배정 화면에는 넘기지 않는다
+      // Tab으로 간 안내 단추 - 그 단추만 듣고 배정 화면에는 넘기지 않는다(누르면 초점을 놓는다 - practice-coach.tsx)
+      if (event.key !== "Escape") {
         event.stopImmediatePropagation();
         return;
       }
-      target.blur(); // 마우스로 누른 뒤 남은 포커스 - Enter가 그 단추를 또 누르지 않게
     } else if (!isBoardTarget(target)) return;
     if (event.key === "Escape") {
       block();
@@ -158,7 +162,9 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     }
     const hit = findAssignKey(event);
     if (hit === null) return; // 브라우저 글쇠(새로 고침 · Tab 등)
-    if (step.keys.includes(hit.id)) {
+    // 화면을 다시 붙이는 동안에는 글쇠를 받을 배정 화면이 아직 없다 - 할 자리가 보일 때부터 듣는다
+    const isReady = readSelectors().some((selector) => document.querySelector(selector) !== null);
+    if (isReady && step.keys.includes(hit.id)) {
       if (step.until === "act" && !event.repeat) goNext();
       return;
     }
@@ -194,8 +200,6 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     // 플라이아웃이나 바닥 시트가 고르기 전에 닫혔다(Space를 떼거나 상단 막대를 눌러) - 그것을 연 스텝부터 다시
     if (place.step > 0 && scene.steps[place.step - 1].until === "act") setPlace({ ...place, step: place.step - 1 });
   });
-  const readFocus = useEffectEvent(() => step.focus.map((selector) => fillTargets(selector, recording.targets)));
-  const readSelectors = useEffectEvent(() => [...step.focus, ...(step.show ?? [])].map((selector) => fillTargets(selector, recording.targets)));
   useEffect(() => {
     let frame = 0;
     let gone = 0;
@@ -220,12 +224,13 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
         const box = clipBox(element.getBoundingClientRect(), view);
         return box === null ? [] : [box];
       });
-      const next = { holes, coach: placeCoach(holes, { width: coach.offsetWidth, height: coach.offsetHeight }, view) };
+      const next = { stepKey, holes, coach: placeCoach(holes, { width: coach.offsetWidth, height: coach.offsetHeight }, view) };
       setSpots((previous) => (isSameSpots(previous, next) ? previous : next));
     };
     frame = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(frame);
   }, [stepKey]);
 
-  return { scene, step, place, spots, deskRef, coachRef, goNext, skipScene };
+  const shownSpots = spots === null || spots.stepKey === stepKey ? spots : { ...spots, holes: [] };
+  return { scene, step, place, spots: shownSpots, deskRef, coachRef, goNext, skipScene };
 }
