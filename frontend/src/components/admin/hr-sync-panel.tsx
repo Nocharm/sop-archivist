@@ -214,7 +214,7 @@ export function HrSyncPanel() {
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-ink">{t("hr.runs.title")}</h3>
-          <ListViewToggle listKey={LIST_KEY} view={view} testId="hr-sync-runs-view" />
+          <ListViewToggle listKey={LIST_KEY} view={view} testId="hr-sync-runs-view" isEmpty={runs.data?.length === 0} />
         </div>
         {lastRun && (
           <p className="adm-note" data-testid="hr-sync-last">

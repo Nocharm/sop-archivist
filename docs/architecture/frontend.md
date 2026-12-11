@@ -124,19 +124,19 @@
 ## 8. 관리 화면·Markdown 보기
 
 - 관리 화면 `app/admin/page.tsx` + `components/admin/`: 탭·하위 탭은 주소(`?tab=&sub=`)에 둔다. 탭은 `access`(역할 · 부여 · 기록) · `directory` · `batch` · `ai` 넷과 참조 자료 `picklists`(`pick-lists-panel.tsx` — 갈래 둘 · 넣기 · 끄기 · 사람이 쓴 후보 올리기, 옛 주소 `justifications`도 연다) · `axis`(공장 · 기기) · `templates`(공식 템플릿) · `icons`(아이콘 사전)이고 권한 없는 탭은 그리지 않는다. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · Pick lists)의 탭은 그 모듈이 묶음 `NAV_GROUPS`와 `access.ts` `ADMIN_TAB_PERMISSIONS`에 더한다.
-- 부여는 `access-grants.tsx`(목록) + `grant-detail.tsx`(상세, 유효 권한 `effective-permissions.tsx`), 역할 여러 개 더하기는 `add-roles-popover.tsx`. 사내 AI로 등록은 `grant-ai-modal.tsx` — 읽기는 `readGrantsWithAi`(아무것도 쓰지 않음), 미리보기·동명이인 고르기·일괄 본문은 순수 모델 `lib/grant-ai-model.ts`, 반영은 `batchGrants`.
+- 부여는 `access-grants.tsx`(목록) + `grant-detail.tsx`(상세, 유효 권한 `effective-permissions.tsx` — 가진 권한은 카드, 없는 권한은 한 줄 `effective-not-held`), 역할 여러 개 더하기는 `add-roles-popover.tsx`. 사내 AI로 등록은 `grant-ai-modal.tsx` — 읽기는 `readGrantsWithAi`(아무것도 쓰지 않음), 미리보기·동명이인 고르기·일괄 본문은 순수 모델 `lib/grant-ai-model.ts`, 반영은 `batchGrants`.
 - 규칙은 순수 모델 — `lib/grants-model.ts`(왼쪽 목록), `lib/audit-model.ts`(거르기·날짜 묶음), `lib/batch-jobs.ts`(작업마다 한 줄), `lib/subject-label.ts` + `lib/use-subject-names.ts`(대상 이름을 화면 언어로).
 - 관리 화면만의 CSS는 `styles/admin.css`(`.adm-*`, 표 모양은 관리 본문 `.adm-scope` 안에서만) — 공용 `DataList`·`components.css`를 고치지 않는다.
 - Markdown 글의 읽기 보기는 `components/ui/markdown-view.tsx` 하나를 쓴다(escape 뒤 서식만 태그로 — 원문 HTML을 그대로 넣는 길을 새로 만들지 않는다).
 
-- 공장 · 기기(N07): 문서 줄의 칸 `components/documents/axis-cell.tsx`(두 `MultiSelect` + 출처 아이콘 + 확인 표시 + 목록에 없음 안내)와 순수 모델 `lib/axis-model.ts`(고르는 목록 거름 · 트리거 글 · 출처 아이콘), API `lib/api-axis.ts`. 값은 서버가 보낸 `document.axis`를 그대로 그린다 — 화면은 거르기 · 추천 판정을 하지 않는다(그 판정은 backend `axis.py`). 관리 탭 `axis`(`components/admin/axis-panel.tsx` · 별칭 글 `lib/axis-admin-model.ts`)는 `?tab=axis&add=<날값>`으로 이름 칸을 미리 채운다. 배정 화면 위쪽 알림은 `components/assign/axis-notice.tsx`(수는 `axis_undecided_asis`).
+- 공장 · 기기(N07): 문서 줄의 칸 `components/documents/axis-cell.tsx`(두 `MultiSelect` + 출처 아이콘 + 확인 표시 + 목록에 없음 안내)와 순수 모델 `lib/axis-model.ts`(고르는 목록 거름 · 트리거 글 · 출처 아이콘), API `lib/api-axis.ts`. 값은 서버가 보낸 `document.axis`를 그대로 그린다 — 화면은 거르기 · 추천 판정을 하지 않는다(그 판정은 backend `axis.py`). 관리 탭 `axis`(`components/admin/axis-panel.tsx` · 별칭 글 `lib/axis-admin-model.ts`)는 `?tab=axis&add=<날값>`으로 이름 칸을 미리 채운다. 배정 화면 위쪽 알림은 `components/assign/axis-notice.tsx`(수는 `axis_undecided_asis`). 관리 탭 `axis-panel.tsx`의 이름 · 별칭은 공용 편집 칸 `EditText`(D26).
 - 다시 읽기(두 쪽, v3 스텝 6): 문서 줄의 **Re-read**(읽은 문서 · 구성원, Paragraph Excel과 지우기 사이) → `documents-board`가 `getDocumentImpact`로 서버 수 `{mappings, edits}`를 받아 `ConfirmModal`(`documents-reread-confirm` — 본문 · 지워지는 매핑 · 지워지는 문단 조작, 하나라도 있으면 위험 색, 0이어도 연다)로 묻고, 확인하면 `rereadDocument`(`revision` 실음) → 응답의 문서 줄 · `bundle_revision`을 넣는다. 409면 묶음과 목록을 다시 읽는다. 옛 전후 그림 창(`reread-modal.tsx` · `reread-model.ts`)은 지웠다 — 다시 읽기는 옛 id를 지키지 않고 새로 짓는다(backend `documents.reread_document`).
 - 템플릿 점수 · 옛 꼴 물음(N05): 문서 줄의 칩 `components/documents/template-cell.tsx`(`Template 83` + 툴팁의 항목 ✓ · ✗와 참고 값, 옛 꼴이면 경고색 + **Old format?**)와 글자 모델 `lib/template-model.ts`, 창 `components/documents/side-question-modal.tsx`(`Modal size="sm"`, 닫아도 keep)와 차례 모델 `lib/side-question-model.ts`(서버의 `ask_side`인 문서를 그 세션에서 올렸을 때 한 번씩, 처리 중 줄이 다 빈 뒤에 연다 — 답은 409면 다시 읽고 한 번 더 보낸다 `sendWithConflictRetry`). 점수 · 항목 · 옛 꼴 판정(`template.old_format`)은 서버 값 — 화면은 다시 판정하지 않는다(backend `template_rules.py`). 관리 탭 `templates`(`components/admin/templates-panel.tsx` · 자기 점검 글자 `lib/templates-admin-model.ts` · API `lib/api-templates.ts`)는 파일을 고른 자리에서 읽어 보낸다(K3).
 - 아이콘 사전(N06): 관리 탭 `icons`(`components/admin/icons-panel.tsx` · API `lib/api-icons.ts`) — 후보(템플릿 씨앗 · 묶음 이름, 두 언어 칸 + **Add to dictionary** · **Dismiss**)와 사전 표(이름은 `CommitInput`, **Delete**), 뺀 것(**Restore** — `POST /admin/icons/{md5}/restore`, 뺀 사람 · 때는 서버가 보낸 값이 있을 때만). 그림은 `GET /admin/icons/{md5}/image`(구성원이 아니어도 그림만). 쓰기는 여러 목록을 함께 바꾸므로 다시 읽는다.
 
 ## 9. 목록·값 고르기 공통 부품
 
-- 읽기 위주 목록은 `components/ui/data-list.tsx` `DataList`(열 정의 하나로 표·밀도 높은 카드, 보기는 `ListViewToggle`·`lib/use-list-view.ts`가 목록마다 `sopa.listView.<key>`에 기억, 남은 폭을 채우는 열은 `grow`)를 쓴다.
+- 읽기 위주 목록은 `components/ui/data-list.tsx` `DataList`(열 정의 하나로 표·밀도 높은 카드, 보기는 `ListViewToggle`·`lib/use-list-view.ts`가 목록마다 `sopa.listView.<key>`에 기억 — 목록이 비면 `isEmpty`로 단추를 그리지 않는다, 남은 폭을 채우는 열은 `grow`)를 쓴다.
 - 값 하나 고르기는 `components/ui/select.tsx` `Select`(떠 있는 목록은 `Menu` listbox, 항목 testid `<testId>-option-<value>`, 스모크는 트리거→항목 클릭)를 쓴다 — 기본 `<select>`를 새로 쓰지 않는다.
 
 ## 10. 본문 폭

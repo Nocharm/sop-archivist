@@ -129,20 +129,28 @@
 
   .adm-perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
   .adm-perm { display: grid; align-content: start; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-2); }
-  .adm-perm.off { background: var(--sunken); border-color: transparent; }
-  .adm-perm.off .adm-t1 { color: var(--ink-3); font-weight: 400; }
   .adm-recent { display: grid; gap: 8px; }
   .adm-recent li { display: grid; gap: 1px; padding-left: 10px; border-left: 2px solid var(--line-2); font-size: var(--fs-ui); color: var(--ink); }
 
   /* 역할 × 권한 표 */
   /* relative: 칸 안 sr-only(absolute)가 이 상자를 기준으로 잘리게 - 없으면 스크롤 밖으로 새어 문서 전체에 가로 스크롤이 생긴다(1120 감사 X0) */
-  .adm-matrix-wrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-3); }
+  /* 좁은 창(1080)에서는 표가 틀보다 넓다(사용자 결정 2026-12-11 Q6) - 이름 열은 왼쪽에 붙어 있고, 오른쪽에 열이 더 있으면 끝에 그림자.
+     그림자 · 이름 열 경계는 틀의 가로 굴림 타임라인이 그린다 - 굴릴 것이 없으면 타임라인이 비활성이라 둘 다 없다(scroll-timeline이 없는 브라우저도 없음) */
+  .adm-matrix-frame { position: relative; timeline-scope: --adm-matrix-x; }
+  .adm-matrix-wrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-3); scroll-timeline: --adm-matrix-x x; }
+  .adm-matrix-edge { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 20px; border-radius: 0 var(--r-3) var(--r-3) 0; background: linear-gradient(to left, color-mix(in oklab, var(--ink) 14%, transparent), transparent); opacity: 0; pointer-events: none; }
+  @supports (animation-timeline: scroll()) {
+    .adm-matrix-edge { animation: adm-matrix-edge linear both; animation-timeline: --adm-matrix-x; }
+    .adm-matrix :is(th.name, td.name) { animation: adm-matrix-name linear both; animation-timeline: --adm-matrix-x; }
+  }
+  @keyframes adm-matrix-edge { 0%, 96% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes adm-matrix-name { 0% { box-shadow: none; } 2%, 100% { box-shadow: 6px 0 6px -6px color-mix(in oklab, var(--ink) 30%, transparent); } }
   .adm-matrix { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .adm-matrix th { padding: 8px 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); font-weight: 500; color: var(--ink-3); text-align: left; vertical-align: bottom; border-bottom: 1px solid var(--line); }
   .adm-matrix th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--ink-2); font-weight: 600; }
   .adm-matrix th.perm { min-width: 74px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
   .adm-matrix td { height: 52px; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .adm-matrix th.name, .adm-matrix td.name { min-width: 200px; max-width: 320px; padding-left: 16px; }
+  .adm-matrix th.name, .adm-matrix td.name { position: sticky; left: 0; z-index: 2; min-width: 200px; max-width: 320px; padding-left: 16px; background: var(--surface); }
   /* 이름 칸: 이름 · 설명, 좁은 모드에서는 그 오른쪽에 Edit · Delete(components/admin/access-roles.tsx hasActsInName) - 단추 자리(108px)만큼 이름 칸을 넓힌다 */
   .adm-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .adm-name-row > .adm-two { flex: 1 1 auto; }
