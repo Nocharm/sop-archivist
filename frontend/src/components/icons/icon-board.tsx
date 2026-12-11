@@ -1,4 +1,4 @@
-// 묶음 아이콘 판(N6-R5) - 이름 없는 아이콘 종류를 나온 수가 많은 차례로 보이고 묶음 출력 언어로 이름을 붙인다(이름 칸은 공용 편집 칸 - D26: Enter = 저장하고 다음 이름으로, 비우면 지움). 이름을 저장하면 그 묶음의
+// 묶음 아이콘 판(N6-R5) - 이름 없는 아이콘 종류를 나온 수가 많은 차례로 보이고 이름 하나를 붙인다(언어마다 따로 두지 않는다, 이름 칸은 공용 편집 칸 - D26: Enter = 저장하고 다음 이름으로, 비우면 지움). 이름을 저장하면 그 묶음의
 // 같은 그림이 모두 따라간다(서버가 읽을 때 이름을 싣는다). 이름 있는 종류는 아래에 접어 두고 거기서도 고친다(사전 이름은 묶음 이름으로 덮는다).
 // 다른 묶음에서 붙인 이름은 제안으로만 보이고 누르면 이 묶음의 이름으로 저장한다. 판은 /bundles/[id]/icons와 배정 화면의 창이 함께 쓴다.
 "use client";
@@ -23,13 +23,12 @@ const NAME_MAX = 100; // backend ICON_NAME_MAX
 
 interface IconBoardProps {
   bundleId: number;
-  lang: "ko" | "en";
   canWrite: boolean;
   /** 이름을 저장했다 - 배정 화면이 줄 칩을 다시 읽는다 */
   onChanged?: () => void;
 }
 
-export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProps) {
+export function IconBoard({ bundleId, canWrite, onChanged }: IconBoardProps) {
   const { t } = useI18n();
   const loaded = useLoaded((signal) => getBundleIcons(bundleId, signal), String(bundleId));
   // 저장 응답(판 전체)을 다시 읽지 않고 그대로 보인다 - 이 판의 쓰기는 여기서만 난다
@@ -43,7 +42,7 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
       const out = await putBundleIconName(bundleId, kind.md5, board.bundle_revision, input);
       setSaved(out);
       setBundleRevision(bundleId, out.bundle_revision);
-      showToast(t(input.name_ko === "" && input.name_en === "" ? "icons.cleared" : "icons.saved"));
+      showToast(t(input.name === "" ? "icons.cleared" : "icons.saved"));
       onChanged?.();
       return true;
     } catch (error) {
@@ -78,7 +77,7 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
       ) : (
         <ul className="grid gap-2" data-edit-scope="" data-testid="icons-unnamed">
           {unnamed.map((kind) => (
-            <IconKindRow key={kind.md5} kind={kind} lang={lang} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
+            <IconKindRow key={kind.md5} kind={kind} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
           ))}
         </ul>
       )}
@@ -91,7 +90,7 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
           {isNamedOpen && (
             <ul className="grid gap-2" data-edit-scope="" data-testid="icons-named">
               {named.map((kind) => (
-                <IconKindRow key={kind.md5} kind={kind} lang={lang} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
+                <IconKindRow key={kind.md5} kind={kind} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
               ))}
             </ul>
           )}
@@ -103,20 +102,14 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
 
 interface IconKindRowProps {
   kind: BundleIcon;
-  lang: "ko" | "en";
   canWrite: boolean;
   t: TFunc;
   onSave: (input: IconNameInput) => Promise<boolean>;
 }
 
-function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
-  const other = lang === "ko" ? "en" : "ko";
-  const ownName = lang === "ko" ? kind.name_ko : kind.name_en;
-  const otherName = lang === "ko" ? kind.name_en : kind.name_ko;
+function IconKindRow({ kind, canWrite, t, onSave }: IconKindRowProps) {
   // 이름 있는 종류는 지금 이름(사전 이름이면 그것)이 처음 값 - 고치면 묶음 이름이 된다. 비우면 묶음 이름을 지운다
-  const shownName = ownName || kind.name || "";
-  const ownValue = ownName || (kind.source === "dictionary" ? (kind.name ?? "") : "");
-  const [isOtherOpen, setIsOtherOpen] = useState(otherName !== "");
+  const shownName = kind.name ?? "";
   const testBase = `icons-kind-${kind.md5}`;
 
   return (
@@ -128,11 +121,11 @@ function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
             value={shownName}
             testId={`${testBase}-name`}
             placeholder={t("icons.nameThis")}
-            ariaLabel={t(`bundles.lang.${lang}`)}
+            ariaLabel={t("icons.nameThis")}
             maxLength={NAME_MAX}
             disabled={!canWrite}
             // 묶음 이름이 없는(사전 이름만 있는) 종류는 비워도 지울 것이 없다 - API도 토스트도 없이 칸만 사전 이름으로 돌린다(false)
-            onCommit={(next) => (next === "" && kind.source !== "bundle" ? Promise.resolve(false) : onSave(buildIconNameInput(lang, next, otherName)))}
+            onCommit={(next) => (next === "" && kind.source !== "bundle" ? Promise.resolve(false) : onSave(buildIconNameInput(next)))}
           />
           <span className="truncate text-xs text-ink-3" data-testid={`${testBase}-places`}>
             {kind.places.join(" · ")}
@@ -148,29 +141,10 @@ function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
           type="button"
           className="w-fit text-left text-xs text-accent underline"
           data-testid={`${testBase}-suggestion`}
-          onClick={() => void onSave({ name_ko: kind.suggestion?.name_ko ?? "", name_en: kind.suggestion?.name_en ?? "" })}
+          onClick={() => void onSave(buildIconNameInput(kind.suggestion?.name ?? ""))}
         >
           {t("icons.suggestion", { name: kind.suggestion.name })} — {t("icons.useSuggestion")}
         </button>
-      )}
-      {canWrite && (
-        <div className="grid gap-1">
-          <button type="button" className="w-fit text-xs text-ink-3 underline" aria-expanded={isOtherOpen} data-testid={`${testBase}-other-toggle`} onClick={() => setIsOtherOpen((open) => !open)}>
-            {t("icons.otherLang", { lang: t(`bundles.lang.${other}`) })}
-          </button>
-          {isOtherOpen && (
-            <div className="w-44">
-              <EditText
-                value={otherName}
-                testId={`${testBase}-other-input`}
-                placeholder={t("icons.namePlaceholder")}
-                ariaLabel={t(`bundles.lang.${other}`)}
-                maxLength={NAME_MAX}
-                onCommit={(next) => onSave(buildIconNameInput(lang, ownValue, next))}
-              />
-            </div>
-          )}
-        </div>
       )}
     </li>
   );

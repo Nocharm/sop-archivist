@@ -3,7 +3,7 @@
 
 import { apiFetch } from "./api";
 
-/** 줄 글 속 아이콘 자리 - name은 묶음 · 사전 이름(출력 언어), 없으면 null */
+/** 줄 글 속 아이콘 자리 - name은 묶음 · 사전 이름(이름은 하나 - 언어마다 따로 두지 않는다), 없으면 null */
 export interface IconToken {
   at: number;
   md5: string;
@@ -12,8 +12,6 @@ export interface IconToken {
 
 export interface IconSuggestion {
   name: string;
-  name_ko: string;
-  name_en: string;
 }
 
 export interface BundleIcon {
@@ -23,11 +21,9 @@ export interface BundleIcon {
   document_id: number;
   /** 처음 나온 자리 둘("WI-QA-0201 › Chapter 1 › 1.1") */
   places: string[];
+  /** 토큰 이름(묶음 > 사전) - source가 bundle이면 이 묶음에서 붙인 이름 */
   name: string | null;
   source: "bundle" | "dictionary" | null;
-  /** 이 묶음에서 붙인 이름 - 고치기 칸의 처음 값 */
-  name_ko: string;
-  name_en: string;
   suggestion: IconSuggestion | null;
 }
 
@@ -38,15 +34,14 @@ export interface BundleIcons {
 }
 
 export interface IconNameInput {
-  name_ko: string;
-  name_en: string;
+  name: string;
 }
 
 export function getBundleIcons(bundleId: number, signal?: AbortSignal): Promise<BundleIcons> {
   return apiFetch<BundleIcons>(`/bundles/${bundleId}/icons`, { signal });
 }
 
-/** 그 묶음에서 이 종류의 이름을 쓴다 - 둘 다 비우면 묶음 이름을 지운다(사전 이름이 다시 보인다). 응답은 판 전체 */
+/** 그 묶음에서 이 종류의 이름을 쓴다 - 비우면 묶음 이름을 지운다(사전 이름이 다시 보인다). 응답은 판 전체 */
 export function putBundleIconName(bundleId: number, md5: string, revision: number, input: IconNameInput): Promise<BundleIcons> {
   return apiFetch<BundleIcons>(`/bundles/${bundleId}/icons/${md5}`, {
     method: "PUT",
@@ -62,16 +57,14 @@ export function getDocumentImagePath(documentId: number, md5: string): string {
 
 export interface IconDictionaryEntry {
   md5: string;
-  name_ko: string;
-  name_en: string;
+  name: string;
   origin: "template" | "admin";
   created_by: string;
   created_at: string;
 }
 
 export interface IconVariant {
-  name_ko: string;
-  name_en: string;
+  name: string;
   bundles: number;
 }
 
@@ -79,8 +72,7 @@ export interface IconCandidate {
   md5: string;
   /** template = 공식 템플릿의 작은 그림 씨앗, bundle = 묶음에서 붙인 이름 */
   origin: "template" | "bundle";
-  name_ko: string;
-  name_en: string;
+  name: string;
   bundles: number;
   variants: IconVariant[];
 }
@@ -89,8 +81,7 @@ export interface IconCandidate {
 export interface IconDismissed {
   md5: string;
   origin: "template" | "bundle";
-  name_ko: string;
-  name_en: string;
+  name: string;
   bundles: number;
   /** 뺀 사람 · 때 - 서버가 아는 것(묶음 후보)만, 템플릿 씨앗은 null */
   dismissed_by: string | null;

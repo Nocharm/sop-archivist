@@ -7,7 +7,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
@@ -41,34 +41,25 @@ _IMAGE_HEADERS = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Opt
 
 
 class BundleIconNameIn(BaseModel):
-    """그 묶음에서 붙인 이름 — 출력 언어 하나만 적어도 된다. 둘 다 비면 묶음 이름을 지운다(사전 이름이 다시 보인다)."""
+    """그 묶음에서 붙인 이름 하나 — 비면 묶음 이름을 지운다(사전 이름이 다시 보인다)."""
 
     model_config = ConfigDict(extra="forbid")
 
     revision: Revision
-    name_ko: IconName = ""
-    name_en: IconName = ""
+    name: IconName = ""
 
 
 class IconDictionaryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     md5: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
-    name_ko: IconName = ""
-    name_en: IconName = ""
+    name: IconName = ""  # 비면 422 icon_name_required
 
 
 class IconDictionaryUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name_ko: IconName | None = None
-    name_en: IconName | None = None
-
-    @model_validator(mode="after")
-    def check_something_to_change(self) -> "IconDictionaryUpdateIn":
-        if self.name_ko is None and self.name_en is None:
-            raise ValueError("name_ko or name_en is required")
-        return self
+    name: IconName  # 비면 422 icon_name_required
 
 
 # --- 묶음 아이콘 판 ---
@@ -89,7 +80,7 @@ async def put_bundle_icon(
     session: AsyncSession = Depends(get_session),
 ) -> BundleIconsOut:
     await put_bundle_icon_name(
-        session, ctx.bundle, md5, revision=body.revision, name_ko=body.name_ko, name_en=body.name_en, actor=ctx.login_id,
+        session, ctx.bundle, md5, revision=body.revision, name=body.name, actor=ctx.login_id,
     )
     await session.commit()
     return await load_bundle_icons(session, ctx.bundle)
@@ -111,7 +102,7 @@ async def post_admin_icon(
     login_id: str = Depends(_require_reference_manage),
     session: AsyncSession = Depends(get_session),
 ) -> IconDictionaryOut:
-    out = await add_dictionary_icon(session, body.md5, name_ko=body.name_ko, name_en=body.name_en, actor=login_id)
+    out = await add_dictionary_icon(session, body.md5, name=body.name, actor=login_id)
     await session.commit()
     return out
 
@@ -123,7 +114,7 @@ async def patch_admin_icon(
     _: str = Depends(_require_reference_manage),
     session: AsyncSession = Depends(get_session),
 ) -> IconDictionaryOut:
-    out = await update_dictionary_icon(session, md5, name_ko=body.name_ko, name_en=body.name_en)
+    out = await update_dictionary_icon(session, md5, name=body.name)
     await session.commit()
     return out
 

@@ -111,7 +111,7 @@ async def load_mark_cards(session: AsyncSession, bundle: Bundle) -> tuple[list[R
     """묶음의 실은 카드와 그 재료 — 견줄 As-is가 없어 늘 바뀐 것으로 본다(사유 · Change summary를 쓸 수 있고, 비면 빈 칸으로 센다)."""
     marks = await load_live_marks(session, bundle.id)
     places = await load_line_places(session, (mark.target_line_id for mark in marks if mark.target_line_id is not None))
-    inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, marks, marks)
+    inputs = await load_compare_inputs(session, bundle.id, marks, marks)
     state = UnchangedState(judgement=judge_unchanged([], []), effective=STATE_CHANGED)
     context = CardContext(
         rows_by_id={mark.id: mark for mark in marks}, places=places, inputs=inputs, states={mark.id: state for mark in marks},

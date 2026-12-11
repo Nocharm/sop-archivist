@@ -1,4 +1,4 @@
-// 아이콘 화면의 순수 규칙(N06) - 줄 글을 글 조각 · 아이콘 칩으로 나누기, 출력 언어 이름 칸의 입력, 메타파일(EMF · WMF) 알아보기.
+// 아이콘 화면의 순수 규칙(N06) - 줄 글을 글 조각 · 아이콘 칩으로 나누기, 이름 칸의 입력, 메타파일(EMF · WMF) 알아보기.
 // 이름 고르기는 서버가 한다(icon_rules.resolve_icon_name) - 여기는 받은 토큰의 name을 그대로 쓴다.
 
 import type { BundleIcon, IconNameInput, IconToken } from "./api-icons";
@@ -22,9 +22,9 @@ export function splitIconText(text: string, tokens: readonly IconToken[]): IconT
   return parts;
 }
 
-/** 묶음 이름 저장 입력 - 출력 언어 칸은 적은 글, 다른 언어 칸은 지금 묶음 이름 그대로(접어 둔 칸을 고쳤으면 그 값) */
-export function buildIconNameInput(lang: "ko" | "en", own: string, other: string): IconNameInput {
-  return lang === "ko" ? { name_ko: own.trim(), name_en: other.trim() } : { name_ko: other.trim(), name_en: own.trim() };
+/** 묶음 이름 저장 입력 - 이름은 하나(출력 언어와 상관없이), 앞뒤 빈칸만 뗀다. 빈 이름은 묶음 이름을 지운다 */
+export function buildIconNameInput(name: string): IconNameInput {
+  return { name: name.trim() };
 }
 
 /** 판의 두 목록 - 이름 없는 종류(위)와 이름 있는 종류(접어 둔 아래). 서버가 정한 차례를 그대로 둔다 */

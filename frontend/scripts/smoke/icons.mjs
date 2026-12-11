@@ -103,14 +103,14 @@ export async function run() {
   await runStep("icons: admin dictionary tab shows the template seeds", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
     const admin = await json(await callApi(page, "GET", "/admin/icons", { devUser: "dev.admin" }));
     const seeds = admin.candidates.filter((item) => item.origin === "template");
-    check("the seeded WI template gives three Key Symbol candidates", seeds.filter((item) => item.name_en !== "").length >= 3, JSON.stringify(seeds.map((item) => item.name_en)));
+    check("the seeded WI template gives three Key Symbol candidates", seeds.filter((item) => item.name !== "").length >= 3, JSON.stringify(seeds.map((item) => item.name)));
     await page.goto(`${BASE}/admin?tab=icons`);
     await wait(page, "icons-panel");
-    const safety = seeds.find((item) => item.name_en === "Safety");
+    const safety = seeds.find((item) => item.name === "Safety");
     if (safety === undefined) return;
     const row = page.locator(`[data-testid="icons-candidate-${safety.md5}"]`);
     await row.waitFor({ timeout: T });
-    check("the candidate's English name is filled in", (await page.locator(`[data-testid="icons-candidate-${safety.md5}-en"]`).inputValue()) === "Safety");
+    check("the candidate's Key Symbol name is filled in", (await page.locator(`[data-testid="icons-candidate-${safety.md5}-name"]`).inputValue()) === "Safety");
     await row.locator("img").waitFor({ timeout: T });
     check("the candidate picture loads", true);
     check("Add to dictionary is ready with a name", await page.locator(`[data-testid="icons-candidate-${safety.md5}-add"]`).isEnabled());
@@ -119,8 +119,8 @@ export async function run() {
 
   await runStep("icons: admin restores a dismissed candidate", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
     const admin = await json(await callApi(page, "GET", "/admin/icons", { devUser: "dev.admin" }));
-    const seed = admin.candidates.find((item) => item.origin === "template" && item.name_en === "Why");
-    check("the seeded WI template has the Why candidate", seed !== undefined, JSON.stringify(admin.candidates.map((item) => item.name_en)));
+    const seed = admin.candidates.find((item) => item.origin === "template" && item.name === "Why");
+    check("the seeded WI template has the Why candidate", seed !== undefined, JSON.stringify(admin.candidates.map((item) => item.name)));
     if (seed === undefined) return;
     const candidate = page.locator(`[data-testid="icons-candidate-${seed.md5}"]`);
     const dismissed = page.locator(`[data-testid="icons-dismissed-${seed.md5}"]`);
@@ -140,7 +140,7 @@ export async function run() {
       await page.locator(`[data-testid="icons-dismissed-${seed.md5}-restore"]`).click();
       await candidate.waitFor({ timeout: T });
       await dismissed.waitFor({ state: "detached", timeout: T });
-      check("Restore brings it back to the candidates", (await page.locator(`[data-testid="icons-candidate-${seed.md5}-en"]`).inputValue()) === "Why");
+      check("Restore brings it back to the candidates", (await page.locator(`[data-testid="icons-candidate-${seed.md5}-name"]`).inputValue()) === "Why");
     } finally {
       // 화면에서 되돌리지 못했어도 시드 상태로(뺀 것이 아니면 404 - 이미 되돌린 것)
       const after = await json(await callApi(page, "GET", "/admin/icons", { devUser: "dev.admin" }));
