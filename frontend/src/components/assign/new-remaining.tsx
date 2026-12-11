@@ -10,7 +10,7 @@ import type { RemainingItem } from "@/lib/api-tobe-only";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import type { CoverageView } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { useProgressiveList } from "@/lib/use-progressive-list";
+import { PROGRESSIVE_PAGE, useProgressiveList } from "@/lib/use-progressive-list";
 import type { NewTab } from "@/lib/use-new-tab";
 import { useScrollIntoView } from "@/lib/use-scroll-into-view";
 
@@ -113,7 +113,8 @@ export function NewRemaining({ state, coverage, tobe, canWrite, onReveal }: NewR
                   item={item}
                   isCursor={item.paragraph_id === cursor}
                   isChecked={checked.has(item.paragraph_id)}
-                  revealAt={scan.isRevealing ? Math.min(start + index, REVEAL_ROWS) : null}
+                  // 굴려 뒤에 붙은 칸은 바로 - 늦게 나타나면 빈 줄로 보인다
+                  revealAt={scan.isRevealing && start + index < PROGRESSIVE_PAGE ? Math.min(start + index, REVEAL_ROWS) : null}
                   canWrite={canWrite}
                   onPick={(range) => {
                     state.pick(item.paragraph_id, range && canWrite);

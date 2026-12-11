@@ -47,6 +47,8 @@ const paraApi = vi.hoisted(() => ({
   getSideParagraphs: vi.fn(),
   postParagraphEdit: vi.fn(),
   undoParagraphEdit: vi.fn(),
+  postObjectGate: vi.fn(),
+  postObjectSend: vi.fn(),
 }));
 vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-paragraphs")>()), ...paraApi }));
 // New 탭의 훑기(GET /to-be-only)
@@ -2322,6 +2324,105 @@ describe("the New tab (content only in the To-be)", () => {
     expect(saveCalls().slice(1).map((call) => call.ops)).toEqual([[{ op: "remove", mapping_ids: [77] }]]);
   });
 
+  it("does not fade the To-be Tree for the As-is cursor while the tab is open", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => sentTo(id, { kind: "paragraph", paragraph_id: 4 }))));
+    await mount("101");
+    expect(find("assign-para-1")?.dataset.off).toBe("");
+
+    await press("KeyN", "n");
+    await endRound();
+
+    expect(host.querySelectorAll("[data-off]").length).toBe(0);
+  });
+
+  it("unfolds the right column when the address asks for the tab", async () => {
+    setRightFolded(true);
+    await openList();
+
+    expect(rows()).toEqual([1, 2, 4]);
+  });
+
+  it("moves to the next row that is left when someone else took the cursor row", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [item(1), item(2), item(4), item(5)] }));
+    await openList();
+    await press("ArrowDown", "ArrowDown");
+    const conflict = new ApiError(409, "revision_conflict");
+    conflict.rule = { code: "revision_conflict" };
+    api.saveMappings.mockRejectedValueOnce(conflict);
+    api.getBundleMappings.mockResolvedValue(decided(9));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(9, { remaining: [item(1), item(5)] }));
+    await press("Enter", "Enter"); // 2를 보내고 4로 - 4는 동료가 이미 정했다
+    await flush();
+    await flush();
+
+    expect([rows(), at()]).toEqual([[1, 5], "assign-new-item-5"]);
+  });
+
+  it("forgets the check of a row that left the list", async () => {
+    await openList();
+    await click("assign-new-check-4");
+    api.undoMappings.mockImplementation(async (_bundleId: number, revision: number) => marked(revision));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(1), item(2)] }));
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(rows()).toEqual([1, 2]);
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(7));
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    expect(rows()).toEqual([1, 2, 4]);
+    expect(find("assign-new-check-4")?.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("follows every press on a decided card, the first one too", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(4, 91)] }));
+    await openList();
+    await click("assign-new-view-decided");
+    const pressCard = () => act(async () => { find("assign-target-91")?.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(find("assign-para-4-lines")).toBeNull();
+    await pressCard();
+
+    expect(find("assign-para-4-lines")).not.toBeNull();
+  });
+
+  it("takes a decided row away at once, so a second press sends nothing", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)], dropped: [{ paragraph_id: 4, document_id: 50, label: "4", title: "Title 4", n_lines: 0, mapping_ids: [77] }] }));
+    await openList();
+    await click("assign-new-view-decided");
+    const answer = defer<MappingWrite>();
+    const reread = defer<ToBeOnly>();
+    api.saveMappings.mockReturnValueOnce(answer.promise);
+    tobeOnlyApi.getToBeOnly.mockReturnValueOnce(reread.promise);
+
+    await click("assign-new-restore-4");
+    expect(find("assign-new-dropped-4")).toBeNull();
+    expect(find("assign-new-view-decided")?.textContent).toContain("1");
+    await act(async () => answer.resolve(marked(5)));
+    await flush();
+    expect(find("assign-new-dropped-4")).toBeNull();
+  });
+
+  it("puts the text already on one selected card into the others from the dialog", async () => {
+    const first = addedItem(1, 91);
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [{ ...first, card: { ...first.card, justification: "Why." } }, addedItem(2, 92)] }));
+    await openList();
+    await click("assign-new-view-decided");
+    await click("assign-target-91-pick");
+    await click("assign-target-92-pick");
+    await press("KeyE", "E", { shiftKey: true });
+    expect(find("assign-edit-justification-rows")?.textContent).toContain("2");
+    await act(async () => find("assign-edit-save")?.click());
+
+    expect(saveCalls()[0].ops).toEqual([91, 92].map((mapping_id) => ({ op: "edit_row", mapping_id, justification_extra: "Why." })));
+  });
+
+  it("opens the decided rows when the address asks for them", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
+    await mount(null, null, { tab: "decided" });
+
+    expect(find("assign-target-91")).not.toBeNull();
+  });
+
   it("tells how many added rows a send removed", async () => {
     api.saveMappings.mockResolvedValue({ ...marked(5), marks_removed: 2 });
     await mount("101");
@@ -2329,6 +2430,24 @@ describe("the New tab (content only in the To-be)", () => {
     await flush();
 
     expect(listToasts()[0]?.text).toBe("Removed 2 added rows · Ctrl+Z");
+  });
+
+  it("tells it for a table sent through the object dialog too", async () => {
+    serveSides([makeDocument(7, "asis", "QA-1", [{ id: 101, label: "1", level: 1, lines: [1010, 1011] }])].map((document) => ({ ...document, lines: document.lines.map((line) => (line.id === 1011 ? { ...line, kind: "cell" as const, table_index: 0 } : line)) })));
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "deleted", paragraph_id: null })]));
+    paraApi.postObjectGate.mockResolvedValue({ asis: { state: "object", start_line_id: 1011, refusal: null, kind: "table", name: "Table 1", recent: [], n_lines: 1, n_captions: 0, host_label: "1" }, tobe: null });
+    paraApi.postObjectSend.mockResolvedValue({ revision: 7, marks_removed: 1, objects: [{ side: "asis", document_id: 7, paragraph_id: 102 }] });
+    await mount("101");
+    await press("ArrowRight", "ArrowRight");
+    await click("assign-line-1011");
+    await click("assign-line-1011"); // 첫 누르기는 반짝이고 두 번째가 고른다
+    await press("Delete", "Delete");
+    await flush();
+    await click("assign-gate-send");
+    await flush();
+
+    expect(paraApi.postObjectSend).toHaveBeenCalledTimes(1);
+    expect(listToasts().some((toast) => toast.text === "Removed 1 added rows · Ctrl+Z")).toBe(true);
   });
 
   it("opens the To-be paragraph of a row without As-is from the address", async () => {

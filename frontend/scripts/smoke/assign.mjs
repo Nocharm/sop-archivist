@@ -1355,9 +1355,10 @@ export async function run() {
 
       await page.keyboard.press("]");
       await wait(page, "assign-rail");
+      // 탭 넷(New — 2026-12-11) · 펼치기 · 판단 셋(Assign · Also · Deleted)
       check(
         "] folds the right column to a 44px rail with the tab and decision icons",
-        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 7 && // 탭 셋 · 펼치기 · 판단 셋(Assign · Also · Deleted) — N/A는 없앴다(사용자 결정 2026-12-10) !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
+        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 8 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
         String(await panelWidth()),
       );
       // Deleted는 늘 켜져 있다(Assign · Also는 보낼 곳이 있을 때만 켜진다)
@@ -2073,13 +2074,17 @@ export async function run() {
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
         // 색을 RGB로 - 캔버스 한 점에 칠해 읽는다(oklch · color-mix 계산값을 한 꼴로). spread = 가장 큰 채널 - 가장 작은 채널(회색이면 작다)
-        const readColor = (locator, prop) => locator.evaluate((el, name) => {
+        // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path의 값들을 한 틱 안에서 함께 읽는다
+        const readLine = (kind) => page.waitForFunction((name) => {
+          const path = document.querySelector(`[data-testid="assign-links"] path[data-kind="${name}"]`);
+          const style = path === null ? null : getComputedStyle(path);
+          if (style === null || style.stroke === "") return null;
           const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          ctx.fillStyle = getComputedStyle(el)[name];
+          ctx.fillStyle = style.stroke;
           ctx.fillRect(0, 0, 1, 1);
           const rgb = [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb) };
-        }, prop);
+          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb), cap: style.strokeLinecap, dash: style.strokeDasharray };
+        }, kind, { timeout: T }).then((handle) => handle.jsonValue());
         const accent = await page.locator('[data-testid="assign-links"]').evaluate((gutter) => {
           const probe = document.createElement("span");
           probe.style.color = "var(--accent)";
@@ -2103,10 +2108,10 @@ export async function run() {
           sugTones.length + nextCount >= 1 && nextCount === 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]:not([data-kind="next"])').count()) === 0,
           `${sugTones.join()} next=${nextCount}`,
         );
-        const nextColor = await readColor(lines("next").first(), "stroke");
+        const nextColor = await readLine("next");
         check("the Enter line is drawn in the theme colour", nextColor.rgb.every((value, at) => Math.abs(value - accent[at]) <= 3), JSON.stringify({ nextColor, accent }));
         // 추천이 하나뿐이면 추천 선이 없다(그 자리는 Enter 선) - 있으면 회색 · 둥근 끝 · 점 사이 6px 이상
-        const sugLook = (await lines("sug").count()) === 0 ? null : { ...(await readColor(lines("sug").first(), "stroke")), cap: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeLinecap), dash: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeDasharray) };
+        const sugLook = (await lines("sug").count()) === 0 ? null : await readLine("sug");
         const sugGap = sugLook === null ? 0 : Number.parseFloat(sugLook.dash.split(/[ ,]+/)[1] ?? "0");
         check("suggestion lines are grey round dots, spaced apart", sugLook === null || (sugLook.spread <= 40 && sugLook.cap === "round" && sugGap >= 6), JSON.stringify(sugLook));
 
@@ -2125,7 +2130,7 @@ export async function run() {
         }, null, { timeout: T }).then((handle) => handle.jsonValue());
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
-        const subColor = await readColor(lines("to").first(), "stroke");
+        const subColor = await readLine("to");
         check("the saved line to a sub-section is a low-saturation grey, not the theme colour", subColor.spread <= 40 && subColor.spread * 2 < Math.max(...accent) - Math.min(...accent), JSON.stringify({ subColor, accent }));
 
         // Chapter로 보낸 묶음 - 맨 위 마디라 top
@@ -2136,7 +2141,7 @@ export async function run() {
         await clickAsis(page, groups["7.2"].id);
         await waitLine("to");
         check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
-        const topColor = await readColor(lines("to").first(), "stroke");
+        const topColor = await readLine("to");
         check("the saved line to a Chapter is a neutral grey", topColor.spread <= 12, JSON.stringify(topColor));
       },
       { asisFiles: RECOMMEND_FILES },

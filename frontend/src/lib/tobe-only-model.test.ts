@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildMarkCommands, checkRange, listMarkTargets, listMarkedIds, pickCursorAfter, readListCursor, readScanPhase, stepListCursor } from "./tobe-only-model";
+import { buildMarkCommands, checkRange, keepListCursor, listMarkTargets, listMarkedIds, listRemovedRows, pickCursorAfter, readListCursor, readScanPhase, stepListCursor } from "./tobe-only-model";
 
 const READY = { undecided: 0, isForced: false, hasData: true, isLoading: false, hasError: false, isSweeping: false };
 
@@ -57,6 +57,13 @@ describe("picking", () => {
     expect(stepListCursor([], null, 1)).toBeNull();
   });
 
+  it("keeps a lost cursor beside its old place", () => {
+    expect(keepListCursor(ORDER, [11, 14], 12)).toBe(14);
+    expect(keepListCursor(ORDER, [11, 12], 14)).toBe(12);
+    expect(keepListCursor(ORDER, [11, 14], 14)).toBe(14);
+    expect(keepListCursor(ORDER, [], 12)).toBeNull();
+  });
+
   it("moves the cursor to the next row that stays after a write", () => {
     expect(pickCursorAfter(ORDER, new Set([12, 13]), 12)).toBe(14);
     expect(pickCursorAfter(ORDER, new Set([13, 14]), 14)).toBe(12);
@@ -80,4 +87,9 @@ describe("mark commands", () => {
     expect(listMarkedIds({ type: "undo" })).toEqual([]);
     expect(listMarkedIds({ type: "save", ops: [{ op: "remove", mapping_ids: [1] }], sources: [], pick: null })).toEqual([]);
   });
+});
+
+it("knows the rows a remove takes away", () => {
+  expect(listRemovedRows({ type: "save", ops: [{ op: "remove", mapping_ids: [7, 8] }], sources: [], pick: null })).toEqual([7, 8]);
+  expect(listRemovedRows({ type: "undo" })).toEqual([]);
 });

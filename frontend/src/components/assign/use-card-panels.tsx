@@ -240,6 +240,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
           bundleId={bundleId}
           revision={revision}
           card={editing.card}
+          together={editing.card !== null && (input.together ?? []).includes(editing.card.id) ? cards.filter((card) => input.together?.includes(card.id)) : []}
           path={editing.path}
           nextText={input.nextText}
           start={editing.start}

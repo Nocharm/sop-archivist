@@ -50,6 +50,13 @@ export function readListCursor(order: readonly number[], cursor: number | null):
   return cursor !== null && order.includes(cursor) ? cursor : (order[0] ?? null);
 }
 
+/** 목록이 바뀌었다 - 사라진 커서는 그 자리 다음에 남은 칸으로(맨 앞으로 튀면 다음 Enter가 보이지 않는 칸에 간다) */
+export function keepListCursor(before: readonly number[], order: readonly number[], cursor: number | null): number | null {
+  if (cursor === null || order.includes(cursor)) return cursor;
+  const left = new Set(order);
+  return pickCursorAfter(before, new Set(before.filter((id) => !left.has(id))), cursor);
+}
+
 export function stepListCursor(order: readonly number[], cursor: number | null, delta: number): number | null {
   const at = readListCursor(order, cursor);
   if (at === null) return null;
@@ -73,6 +80,11 @@ export function buildMarkCommands(mark: ToBeOnlyMark, paragraphIds: readonly num
     commands.push({ type: "save", ops: [{ op: "mark", mark, paragraph_ids: paragraphIds.slice(at, at + MARK_MAX) }], sources: [], pick: null });
   }
   return commands;
+}
+
+/** 그 명령이 지우는 매핑 행 - 정한 것의 × · 되돌리기 */
+export function listRemovedRows(command: AssignCommand): number[] {
+  return command.type === "save" ? command.ops.flatMap((op) => (op.op === "remove" ? op.mapping_ids : [])) : [];
 }
 
 /** 그 명령이 싣거나 빼는 문단 */

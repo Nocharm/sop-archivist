@@ -1,6 +1,6 @@
 // Assign 단계 - As-is 번호 묶음마다(문서째 · 줄 하나씩도) To-be 섹션을 고르는 자리. 본문은 components/assign/assign-board.tsx.
 // 주소의 `?paragraph=<id>`(내보내기 화면 남은 일의 Go)는 그 As-is 문단을 고른 채, `?doc=<id>`(Documents 행)는 그 문서를 연 채,
-// `?tobe=<id>`(As-is가 "-"인 Excel 행)는 그 To-be 문단을 보인 채 연다. `?tab=new`는 New 탭으로(lib/assign-model.ts `readStartView`).
+// `?tobe=<id>`(As-is가 "-"인 Excel 행)는 그 To-be 문단을 보인 채 연다. `?tab=new` · `?tab=decided`는 New 탭의 남은 것 · 정한 것으로(lib/assign-model.ts `readStartView`).
 "use client";
 
 import { useSearchParams } from "next/navigation";

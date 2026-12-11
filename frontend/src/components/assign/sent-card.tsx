@@ -113,7 +113,7 @@ interface SentCardProps {
   pick?: { isOn: boolean; label: string; onToggle: () => void };
   /** 칩 줄 맨 앞의 꼬리표 - 바뀜 칩이 없는 카드(새로 더함)의 자리 */
   tag?: ReactNode;
-  /** 카드를 만졌다 - 글쇠가 이 카드로 오는 것과 별개로 할 일 */
+  /** 카드를 눌렀다(누를 때마다), 또는 글쇠로 다른 카드에서 왔다 - 글쇠가 이 카드로 오는 것과 별개로 할 일 */
   onTouch?: () => void;
   card: RowCard;
   target: CardTarget;
@@ -131,10 +131,6 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
   const hasKeys = actions.activeCardId === card.id;
   const isCompareOpen = actions.panel?.card === card.id && actions.panel.kind === "compare";
   const summary = card.change_summary;
-  const touch = () => {
-    onTouch?.();
-    actions.onTouch(card.id);
-  };
   return (
     <li
       className="asg-tcard hover-row"
@@ -145,8 +141,14 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
       data-testid={testId}
       // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 To-be 문단을 짚는다
       data-hv={target.paragraphId === null ? undefined : `n:${target.paragraphId}`}
-      onPointerDown={touch}
-      onFocus={touch}
+      onPointerDown={() => {
+        onTouch?.();
+        actions.onTouch(card.id);
+      }}
+      onFocus={() => {
+        if (!hasKeys) onTouch?.();
+        actions.onTouch(card.id);
+      }}
     >
       {pick === undefined ? (
         <span className="asg-tcard-n" aria-hidden>

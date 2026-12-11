@@ -270,15 +270,15 @@ function buildTypedSummary(draft: TextDraft): SummaryInput {
   return { source: "manual", text, ...(text === "" || base === null ? {} : { base }) };
 }
 
-/** 창의 Save - 바뀐 칸만 싣는다. 둘 다 그대로면 null */
-export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | null; justification: TextDraft }): Omit<RowEditOp, "op" | "mapping_id"> | null {
+/** 창의 Save - 바뀐 칸만 싣는다. 둘 다 그대로면 null. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
+export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | null; justification: TextDraft }, together: readonly RowCard[] = []): Omit<RowEditOp, "op" | "mapping_id"> | null {
   const change: Omit<RowEditOp, "op" | "mapping_id"> = {};
   if (drafts.summary !== null) {
     const { text, picked } = drafts.summary;
     if (text.trim() !== (card.change_summary?.text ?? "")) change.change_summary = picked !== null && picked.text === text ? buildSummaryInput(picked) : buildTypedSummary(drafts.summary);
   }
   const { text, picked } = drafts.justification;
-  if (text.trim() !== card.justification) {
+  if ([card, ...together].some((item) => text.trim() !== item.justification)) {
     change.justification_extra = text.trim();
     if (picked !== null && picked.section === "ai") change.justification_from = "ai"; // 고쳤어도 - 원문이 남아 있을 수 있어 Pick list 후보로 모으지 않는다
     const base = readPickedBase(picked);

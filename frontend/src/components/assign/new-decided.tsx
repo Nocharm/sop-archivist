@@ -27,8 +27,7 @@ interface NewDecidedProps {
 
 export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: NewDecidedProps) {
   const { t } = useI18n();
-  const { scan, added } = state;
-  const dropped = scan.data?.dropped ?? [];
+  const { scan, added, dropped } = state;
   const activeAt = added.findIndex((item) => item.card.id === actions.activeCardId);
   const list = useProgressiveList(added, "", { pageSize: PAGE_SIZE, minVisible: activeAt + 1 });
 
@@ -66,9 +65,7 @@ export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: Ne
               actions={actions}
               pick={{ isOn: picked.has(item.card.id), label: t("assign.new.pickCard", { key: `${item.label} ${item.title}`.trim() }), onToggle: () => state.toggleCard(item.card.id) }}
               tag={<NewMark mark="added" />}
-              onTouch={() => {
-                if (actions.activeCardId !== item.card.id) onReveal(item.paragraph_id);
-              }}
+              onTouch={() => onReveal(item.paragraph_id)}
             />
           ))}
         </ul>

@@ -244,7 +244,7 @@ export interface AssignStart {
   doc: string | null;
   /** `?tobe=<id>` - As-is가 "-"인 Excel 행(Export 미리보기)의 To-be 문단 */
   tobe: string | null;
-  /** `?tab=new` - 내보내기 화면 남은 일의 Go("To-be에만 있는 내용") */
+  /** `?tab=new` - 내보내기 화면 남은 일의 Go("To-be에만 있는 내용"), `?tab=decided` - 그 정한 것(실은 행의 빈 글) */
   tab: string | null;
 }
 
@@ -353,7 +353,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
-  const preview = useAssignPreview(start.tab === "new" ? "new" : "send");
+  const preview = useAssignPreview(start.tab === "new" || start.tab === "decided" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
   const [jump, setJump] = useState<PreviewJump | null>(null);
   // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
@@ -394,7 +394,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
       noteMarkWritten(command);
-      if (write.marks_removed > 0) showToast(t("assign.new.marksRemoved", { n: write.marks_removed, key: formatAssignKey("undo") }), "info");
+      tellMarksRemoved(write.marks_removed);
     },
     async onConflict() {
       await reload();
@@ -445,7 +445,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
   // 정하지 않은 As-is - 0이면 To-be에만 있는 내용을 훑을 차례다
   const nUndecided = progress.unassigned + progress.partial;
-  const newTab = useNewTab({ bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
+  const newTab = useNewTab({ startView: start.tab === "decided" ? "decided" : "remaining", bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
   const isNewDecided = isNewShown && newTab.view === "decided";
   const changes = useMemo(() => countChangedCards(view.paragraphs.values()), [view.paragraphs]);
   const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs), [asisInfos, view.paragraphs]);
@@ -918,6 +918,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision, result.objects.length + 1);
     else await reload();
     movePickToObjects(result, command);
+    tellMarksRemoved(result.marks_removed);
+  }
+
+  /** 보내기가 "새로 더함" 행을 풀었다 - 그 행에 쓴 글도 함께 사라지니 되돌릴 길을 알린다 */
+  function tellMarksRemoved(n: number) {
+    if (n > 0) showToast(t("assign.new.marksRemoved", { n, key: formatAssignKey("undo") }), "info");
   }
 
   function enqueue(command: AssignCommand) {
@@ -1102,17 +1108,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   /** To-be Tree에서 그 문단이 보이게 - 접힌 문서 · 윗문단 펼침, 줄 펼침, 굴림, To-be 포커스를 그 문단으로(Batch 줄 · 추천 카드가 같이 쓴다).
    * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
-  function revealInTobe(paragraphId: number) {
+  function revealInTobe(paragraphId: number, animate = true) {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
-    autoOpenLines("tobe", paragraphId, true);
+    autoOpenLines("tobe", paragraphId, animate);
     setTobeFocus(paragraphId);
     setTobeScrollTo(revealParagraph(paragraphId));
   }
 
   /** New 탭에서 간 문단 - 추천 가리키기와 같이 찾기로 걸러진 Tree는 건드리지 않는다 */
-  function revealFromNew(paragraphId: number) {
+  function revealFromNew(paragraphId: number, animate = true) {
     if (search.tobeHitIds !== null && !search.tobeHitIds.has(paragraphId)) return;
-    revealInTobe(paragraphId);
+    revealInTobe(paragraphId, animate);
   }
 
   /** 싣기 · 빼기 - 체크한 것(없으면 커서 칸). 저장 하나가 되돌리기 한 번이다 */
@@ -1174,7 +1180,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   );
   // New 탭의 남은 것을 보는 동안은 그 커서를 짚는다(가리킨 추천과 같은 칠 - 고른 문단과 다르다)
   const treePointedId = newTab.isListShown ? newTab.cursor : pointedTargetId;
-  const tobeDecor = useMemo<TobeDecor>(() => ({ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: treePointedId, coverage: view.coverage }), [targetCounts, hover.fromKeys, links, treePointedId, view.coverage]);
+  // New 탭에서는 As-is 커서가 보낸 곳만 남기고 흐리지 않는다 - 지금 살피는 것은 보내지 않은 문단이다
+  const tobeDecor = useMemo<TobeDecor>(
+    () => ({ counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId, coverage: view.coverage }),
+    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, view.coverage],
+  );
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     // 문단을 누르면 그 전에 고른 To-be 줄은 푼다(As-is도 문단을 누르면 줄 고름이 빈다)
@@ -1352,7 +1362,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (!newTab.isListShown) return;
       event.preventDefault();
       const next = newTab.step(hit.id === "point_next" ? 1 : -1);
-      if (next !== null) revealFromNew(next);
+      if (next !== null) revealFromNew(next, !event.repeat); // 꾹 누르면 줄이 여닫히는 움직임 없이
       return;
     }
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다

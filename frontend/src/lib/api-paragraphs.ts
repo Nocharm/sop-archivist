@@ -226,6 +226,8 @@ export interface ObjectSendResult {
   revision: number;
   /** 만든(되돌리기면 사라진) 오브젝트 - 화면은 이 쪽들의 문단과 매핑을 다시 읽는다 */
   objects: { side: Side; document_id: number; paragraph_id: number | null }[];
+  /** 이 보내기가 푼 "새로 더함" 행 수(되돌리기는 0) */
+  marks_removed: number;
 }
 
 export function postObjectSend(bundleId: number, body: { revision: number; objects: readonly ObjectSendItem[]; ops: readonly unknown[] }): Promise<ObjectSendResult> {
