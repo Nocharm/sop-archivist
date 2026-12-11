@@ -13,6 +13,7 @@ import hashlib
 import logging
 import time
 from collections import OrderedDict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Annotated, Literal
@@ -328,6 +329,40 @@ async def _load_matrix(session: AsyncSession, bundle_id: int) -> _Matrix | None:
     while len(_memory.matrices) > MATRIX_CACHE_MAX:
         _memory.matrices.popitem(last=False)
     return known
+
+
+def _rank_paragraphs(matrix: _Matrix, queries: Sequence[str], targets: Iterable[tuple[int, str]]) -> list[int] | None:
+    """묻는 글마다 문단의 가장 가까운 줄을 찾아 평균낸 차례 — queries · targets는 글 해시. 어느 쪽이든 벡터가 하나도 없으면 None."""
+    row_of = {key: at for at, key in enumerate(matrix.hashes)}
+    asked = [row_of[key] for key in queries if key in row_of]
+    pairs = sorted((paragraph_id, row_of[key]) for paragraph_id, key in targets if key in row_of)
+    if not asked or not pairs:
+        return None
+    ids, starts = np.unique(np.asarray([paragraph_id for paragraph_id, _ in pairs]), return_index=True)
+    closeness = matrix.rows[asked] @ matrix.rows[[at for _, at in pairs]].T
+    scores = np.maximum.reduceat(closeness, starts, axis=1).mean(axis=0)
+    return [int(ids[at]) for at in np.argsort(-scores, kind="stable")]
+
+
+async def rank_by_stored_vectors(
+    session: AsyncSession, bundle_id: int, queries: Sequence[tuple[str, int]], targets: Sequence[tuple[int, str, int]],
+) -> list[int] | None:
+    """묻는 줄들(글, 번호 길이)과 뜻이 가까운 문단 id(targets — 문단 id, 글, 번호 길이) — 벡터가 있는 문단 전부를 가까운 차례로. 저장된
+    벡터만 쓰고 서버를 부르지 않는다. 설정이 없거나 벡터가 모자라면 None이다(부르는 쪽은 글자만 쓴다)."""
+    if not is_meaning_on():
+        return None
+    try:
+        matrix = await _load_matrix(session, bundle_id)
+    except ValueError:  # 모델이 바뀌어 길이가 섞였다 — 지우고 다시 만드는 것은 뜻으로 찾기가 한다
+        return None
+    if matrix is None:
+        return None
+
+    def rank() -> list[int] | None:
+        asked = [_read_text(text, number_len)[0] for text, number_len in queries]
+        return _rank_paragraphs(matrix, asked, ((paragraph_id, _read_text(text, number_len)[0]) for paragraph_id, text, number_len in targets))
+
+    return await asyncio.to_thread(rank)
 
 
 async def _clear_vectors(bundle_id: int) -> None:

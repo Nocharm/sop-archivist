@@ -52,7 +52,7 @@ const paraApi = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-paragraphs")>()), ...paraApi }));
 // New 탭의 훑기(GET /to-be-only)
-const tobeOnlyApi = vi.hoisted(() => ({ getToBeOnly: vi.fn() }));
+const tobeOnlyApi = vi.hoisted(() => ({ getToBeOnly: vi.fn(), getAsisCandidates: vi.fn() }));
 vi.mock("@/lib/api-tobe-only", () => tobeOnlyApi);
 // 상단 바 AI 작업 목록 - AI 순위 도착은 이 목록의 묶음 지문이 바뀌어 추천을 다시 묻는 것으로 온다(폴러를 켠 시험에서만 불린다)
 const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn() }));
@@ -2421,6 +2421,87 @@ describe("the New tab (content only in the To-be)", () => {
     await mount(null, null, { tab: "decided" });
 
     expect(find("assign-target-91")).not.toBeNull();
+  });
+
+  describe("the matching As-is of a row", () => {
+    const answer = { items: [{ paragraph_id: 102, basis: "text" }, { paragraph_id: 101, basis: "meaning" }], used_meaning: true };
+
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+
+    async function openFind() {
+      tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
+      await openList();
+      await press("ArrowDown", "ArrowDown");
+      await press("KeyR", "r");
+      await flush();
+    }
+
+    it("lists where each one went and how it was found", async () => {
+      await openFind();
+
+      expect(tobeOnlyApi.getAsisCandidates.mock.calls[0].slice(0, 2)).toEqual([BUNDLE_ID, 2]);
+      const items = [...document.querySelectorAll<HTMLElement>('[data-testid^="assign-new-find-item-"]')].filter((el) => el.tagName === "BUTTON");
+      expect(items.map((el) => el.dataset.paragraph)).toEqual(["102", "101"]);
+      expect(items[0].textContent).toContain("Deleted");
+      expect(items.map((el) => el.querySelector('[data-kind="meaning"]') !== null)).toEqual([false, true]);
+      expect(find("assign-new-find")?.textContent).toContain("Found by text and meaning");
+    });
+
+    it("picks both sides on Send with a number, and sends nothing by itself", async () => {
+      await openFind();
+      await press("Digit1", "1");
+
+      expect(find("assign-new-find")).toBeNull();
+      expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+      expect(cursor()).toBe(102);
+      expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
+      expect(saveCalls()).toEqual([]);
+
+      await press("Enter", "Enter");
+      expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }] });
+    });
+
+    it("clears the find and the filter that would hide the pick, so Enter still goes to that row", async () => {
+      api.getBundleMappings.mockResolvedValue(mappings(5)); // 아무것도 정하지 않았다 - 미배정 거름을 켠 채 훑는다
+      tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
+      await mount();
+      await click("assign-filter-deleted");
+      await typeSearch("7.1");
+      await press("KeyN", "n");
+      await click("assign-new-scan-now");
+      await flush();
+      await endRound();
+      await press("ArrowDown", "ArrowDown");
+      await press("KeyR", "r");
+      await flush();
+      await press("Digit1", "1");
+      await flush();
+
+      expect((find("assign-tree-search") as HTMLInputElement).value).toBe("");
+      expect(find("assign-filter-all")?.getAttribute("aria-pressed")).toBe("true");
+      expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
+      await press("Enter", "Enter");
+      expect(saveCalls()[0].ops[0]).toMatchObject({ sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" });
+    });
+
+    it("holds the list keys while it is open and closes when its row leaves", async () => {
+      await openFind();
+      await press("KeyX", "x");
+      expect(saveCalls()).toEqual([]);
+
+      api.undoMappings.mockImplementation(async (_bundleId: number, revision: number) => marked(revision));
+      tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(1), item(4)] }));
+      await press("KeyZ", "z", { ctrlKey: true });
+      await flush();
+      expect(find("assign-new-find")).toBeNull();
+    });
   });
 
   it("tells how many added rows a send removed", async () => {

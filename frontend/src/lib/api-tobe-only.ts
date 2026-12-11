@@ -49,6 +49,18 @@ export interface ToBeOnly {
   dropped: DroppedItem[];
 }
 
+/** 남은 것 하나에 맞는 As-is - 차례가 순위, basis는 글자와 저장된 벡터의 뜻 가운데 더 앞선 쪽 */
+export interface AsisCandidates {
+  items: { paragraph_id: number; basis: "text" | "meaning" }[];
+  /** 거짓이면 글자로만 찾았다(임베딩이 꺼졌거나 벡터가 아직 없다) */
+  used_meaning: boolean;
+}
+
+/** owner · editor만. 그새 남은 것이 아니게 됐으면 422 mark_nothing */
+export function getAsisCandidates(bundleId: number, paragraphId: number, signal?: AbortSignal): Promise<AsisCandidates> {
+  return apiFetch<AsisCandidates>(`/bundles/${bundleId}/to-be-only/${paragraphId}/asis`, { signal });
+}
+
 export function getToBeOnly(bundleId: number, signal?: AbortSignal): Promise<ToBeOnly> {
   return apiFetch<ToBeOnly>(`/bundles/${bundleId}/to-be-only`, { signal });
 }

@@ -51,6 +51,9 @@ export interface NewTab {
   isListShown: boolean;
   cursor: number | null;
   checked: ReadonlySet<number>;
+  /** "맞는 As-is"를 연 칸 - 그 칸이 목록에서 사라지면 닫힌다 */
+  findFor: number | null;
+  setFindFor: (paragraphId: number | null) => void;
   /** 지금 싣거나 뺄 문단 */
   targets: readonly number[];
   scrollTo: ScrollTarget | null;
@@ -81,6 +84,7 @@ export function useNewTab({ startView, bundleId, revision, isShown, undecided, u
   const [anchor, setAnchor] = useState<number | null>(null);
   const [rawChecked, setChecked] = useState<ReadonlySet<number>>(NO_IDS);
   const [rawCards, setCards] = useState<ReadonlySet<number>>(NO_IDS);
+  const [rawFindFor, setFindFor] = useState<number | null>(null);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(null);
   // 받아들여졌지만 목록에 아직 남은 것 - base가 지금 목록일 때만 쓴다(새 목록이 오면 저절로 버려진다)
   const [rawWritten, setWritten] = useState<Written>(NOTHING_WRITTEN);
@@ -106,6 +110,9 @@ export function useNewTab({ startView, bundleId, revision, isShown, undecided, u
       if ([...rawChecked].some((id) => !left.has(id))) setChecked(new Set([...rawChecked].filter((id) => left.has(id))));
     }
   }
+  // 탭을 떠나거나 칸이 사라지면 닫는다 - 돌아와도 저절로 열리지 않게
+  const findFor = rawFindFor !== null && isListShown && order.includes(rawFindFor) ? rawFindFor : null;
+  if (findFor !== rawFindFor) setFindFor(findFor);
   const cursor = readListCursor(order, rawCursor);
   const targets = listMarkTargets(order, rawChecked, cursor);
 
@@ -136,6 +143,8 @@ export function useNewTab({ startView, bundleId, revision, isShown, undecided, u
     isListShown,
     cursor,
     checked: rawChecked,
+    findFor,
+    setFindFor,
     targets,
     scrollTo,
     pick(paragraphId, range) {

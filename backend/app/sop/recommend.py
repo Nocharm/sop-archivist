@@ -37,6 +37,7 @@ from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
+    ASIS_TEXT_MAX_CHARS,
     RECOMMEND_LIMIT,
     TOBE_TEXT_MAX_CHARS,
     PrevParagraph,
@@ -52,9 +53,10 @@ from app.sop.tobe_marks import is_asis_row
 READY_STATUS = "ready"
 MAX_PARAGRAPHS = 100  # 한 요청의 As-is 문단 수 — 화면은 보이는 문단만 이만큼씩 묻는다(N8-R6)
 MAX_TOBE_FILTER = 200  # 사람이 고른 To-be 문서 수의 상한(최악 묶음은 40)
-# 색인을 남기는 묶음 수 — 가장 오래 쓰지 않은 것부터 버린다. 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
+# 색인을 남기는 수(묶음 · 쪽마다 하나) — 가장 오래 쓰지 않은 것부터 버린다. As-is 쪽은 New 탭의 맞는 As-is가 써서, 두 쪽을 다 쓰는 묶음이
+# 둘이면 서로 밀어내고 그때마다 다시 짓는다(최악 약 0.4초). 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
 # 셋이면 약 250MB다 — backend 한도 2G 안에서 파싱 자식(최악 약 660MiB) 둘 곁에 남는 몫. 늘리면 메모리 한도를 먼저 본다
-INDEX_CACHE_BUNDLES = 3
+INDEX_CACHE_SIZE = 3
 
 Id = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Basis = Literal["text", "prev", "ai"]
@@ -157,13 +159,13 @@ async def _load_axis_docs(session: AsyncSession, bundle_id: int) -> tuple[dict[i
 
 @dataclass(frozen=True)
 class _CachedIndex:
-    tobe_hash: str
+    side_hash: str
     index: SectionIndex
-    text_hashes: dict[int, str]  # To-be 문단 id → 점수 글의 해시(AI 입력 해시, N12-R3)
+    text_hashes: dict[int, str]  # 문단 id → 점수 글의 해시(AI 입력 해시, N12-R3)
 
 
-_INDEX_CACHE: OrderedDict[int, _CachedIndex] = OrderedDict()
-_BUILD_LOCKS: dict[int, asyncio.Lock] = {}
+_INDEX_CACHE: OrderedDict[tuple[int, str], _CachedIndex] = OrderedDict()
+_BUILD_LOCKS: dict[tuple[int, str], asyncio.Lock] = {}
 
 
 def clear_index_cache() -> None:
@@ -171,23 +173,23 @@ def clear_index_cache() -> None:
     _INDEX_CACHE.clear()
 
 
-async def _read_tobe_hash(session: AsyncSession, bundle_id: int) -> tuple[str, list[int]]:
-    """묶음의 읽은 To-be 문서 id(올린 차례)와 그 문서들 · 추출 id 목록, 그 문서들의 구조 조작(structure_edits) id 목록 전부, 줄 id 최댓값의
+async def _read_side_hash(session: AsyncSession, bundle_id: int, side: str) -> tuple[str, list[int]]:
+    """묶음 한 쪽의 읽은 문서 id(올린 차례)와 그 문서들 · 추출 id 목록, 그 문서들의 구조 조작(structure_edits) id 목록 전부, 줄 id 최댓값의
     해시 — 문서가 더해지거나 지워지거나, 문단을 조작하거나 되돌리거나, 다시 읽으면 바뀐다. 조작은 마지막 id가 아니라 목록 전부를 본다 — 되돌리기는
     문서마다라 묶음의 마지막이 아닌 조작(다른 문서의 조작이 뒤에 있다)도 지워지고, 그때 마지막 id는 그대로다(조작 id는 다시 쓰지 않는다 —
     sqlite_autoincrement). 줄 id 최댓값은 줄을 넣는 쓰기(업로드 · 다시 읽기 — 조작이 지우는 기록과 함께)가 해시를 바꾸게 한다."""
-    is_bundle_tobe = (Document.bundle_id == bundle_id) & (Document.side == TOBE_SIDE) & (Document.status == READY_STATUS)
+    is_bundle_side = (Document.bundle_id == bundle_id) & (Document.side == side) & (Document.status == READY_STATUS)
     pairs = (await session.execute(
         select(Document.id, Extraction.id)
         .join(Extraction, Extraction.document_id == Document.id, isouter=True)
-        .where(is_bundle_tobe)
+        .where(is_bundle_side)
         .order_by(Document.id, Extraction.id)
     )).all()
     edit_ids = list(await session.scalars(
-        select(StructureEdit.id).join(Document, Document.id == StructureEdit.document_id).where(is_bundle_tobe).order_by(StructureEdit.id)
+        select(StructureEdit.id).join(Document, Document.id == StructureEdit.document_id).where(is_bundle_side).order_by(StructureEdit.id)
     ))
     max_line_id = await session.scalar(
-        select(func.max(DocLine.id)).join(Document, Document.id == DocLine.document_id).where(is_bundle_tobe)
+        select(func.max(DocLine.id)).join(Document, Document.id == DocLine.document_id).where(is_bundle_side)
     )
     digest = hashlib.sha256(
         repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids), ("lines", max_line_id)]).encode()
@@ -211,7 +213,7 @@ class _LineRow:
 
 
 def _build_index(
-    paragraphs: Sequence[_ParagraphRow], lines_of: dict[int, list[_LineRow]]
+    paragraphs: Sequence[_ParagraphRow], lines_of: dict[int, list[_LineRow]], max_chars: int
 ) -> tuple[SectionIndex, dict[int, str]]:
     """후보 문단 글 → 색인과 글 해시(스레드에서). 후보는 보이는 줄이 있는 문단(lines_of에는 보이는 줄만 든다), 넣는 차례는 문서 차례(올린
     차례) → 문단 차례다."""
@@ -219,7 +221,7 @@ def _build_index(
         SectionEntry(
             id=paragraph.id, document_id=paragraph.document_id,
             text=build_paragraph_score_text(
-                lines_of[paragraph.id], object_paragraph=is_object_kind(paragraph.label_kind), max_chars=TOBE_TEXT_MAX_CHARS,
+                lines_of[paragraph.id], object_paragraph=is_object_kind(paragraph.label_kind), max_chars=max_chars,
             ),
         )
         for paragraph in paragraphs
@@ -230,16 +232,22 @@ def _build_index(
 
 async def load_section_index(session: AsyncSession, bundle_id: int) -> SectionIndex:
     """묶음의 후보 색인 — 열쇠 (묶음, To-be 해시)로 캐시한다. To-be 문서가 더해지거나 지워지거나 문단이 바뀌면 다음 요청이 다시 짓는다."""
-    return (await _load_cached_index(session, bundle_id)).index
+    return await load_side_index(session, bundle_id, TOBE_SIDE)
 
 
-async def _load_cached_index(session: AsyncSession, bundle_id: int) -> _CachedIndex:
-    lock = _BUILD_LOCKS.setdefault(bundle_id, asyncio.Lock())
+async def load_side_index(session: AsyncSession, bundle_id: int, side: str) -> SectionIndex:
+    """한 쪽 문단의 색인 — As-is 쪽은 남은 To-be에 맞는 As-is를 찾을 때(asis_rank) 쓴다."""
+    return (await _load_cached_index(session, bundle_id, side)).index
+
+
+async def _load_cached_index(session: AsyncSession, bundle_id: int, side: str) -> _CachedIndex:
+    key = (bundle_id, side)
+    lock = _BUILD_LOCKS.setdefault(key, asyncio.Lock())
     async with lock:  # 화면이 요청 둘을 잇달아 보내도 첫 짓기를 두 번 하지 않는다
-        tobe_hash, document_ids = await _read_tobe_hash(session, bundle_id)
-        cached = _INDEX_CACHE.get(bundle_id)
-        if cached is not None and cached.tobe_hash == tobe_hash:
-            _INDEX_CACHE.move_to_end(bundle_id)
+        side_hash, document_ids = await _read_side_hash(session, bundle_id, side)
+        cached = _INDEX_CACHE.get(key)
+        if cached is not None and cached.side_hash == side_hash:
+            _INDEX_CACHE.move_to_end(key)
             return cached
         paragraphs: list[_ParagraphRow] = []
         lines_of: dict[int, list[_LineRow]] = {}
@@ -258,10 +266,12 @@ async def _load_cached_index(session: AsyncSession, bundle_id: int) -> _CachedIn
                 .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
             ):
                 lines_of.setdefault(row.paragraph_id, []).append(_LineRow(row.kind, row.text, row.hidden, row.number_hidden_len))
-        index, text_hashes = await asyncio.to_thread(_build_index, paragraphs, lines_of)
-        built = _INDEX_CACHE[bundle_id] = _CachedIndex(tobe_hash, index, text_hashes)
-        _INDEX_CACHE.move_to_end(bundle_id)
-        while len(_INDEX_CACHE) > INDEX_CACHE_BUNDLES:
+        index, text_hashes = await asyncio.to_thread(
+            _build_index, paragraphs, lines_of, ASIS_TEXT_MAX_CHARS if side == ASIS_SIDE else TOBE_TEXT_MAX_CHARS,
+        )
+        built = _INDEX_CACHE[key] = _CachedIndex(side_hash, index, text_hashes)
+        _INDEX_CACHE.move_to_end(key)
+        while len(_INDEX_CACHE) > INDEX_CACHE_SIZE:
             _INDEX_CACHE.popitem(last=False)
         return built
 
@@ -368,7 +378,7 @@ class _Ranked:
 async def _rank_paragraphs(
     session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int], tobe_doc_ids: Collection[int], limit: int
 ) -> _Ranked:
-    cached = await _load_cached_index(session, bundle.id)
+    cached = await _load_cached_index(session, bundle.id, TOBE_SIDE)
     picked, by_document = await _load_paragraphs(session, bundle.id, set(paragraph_ids))
     lines_of = await _load_paragraph_lines(session, [paragraph.id for paragraph in picked])
     rows_by_source, line_paragraph = await _load_mapping_rows(session, bundle.id)

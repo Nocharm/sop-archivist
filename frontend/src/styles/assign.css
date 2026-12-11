@@ -582,7 +582,7 @@
   .edt-area { width: 100%; height: auto; min-height: 92px; max-height: 40vh; padding: 7px 9px; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; resize: vertical; }
 
   /* ---- New 탭(새로 더함 설계 2026-12-11, 시안 .dev/mock-n4) - Batch와 같은 머리 · 옅은 몸. 칸 하나가 Excel 한 행이 된다 ---- */
-  .asg-new { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-new { container: asg-new / inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
   .asg-new .asg-pvseg b { margin-left: 5px; font-weight: 500; }
   .asg-new > .empty-state { background: var(--sunken); }
   .asg-new-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 10px 16px; overflow-y: auto; scrollbar-gutter: stable; background: var(--sunken); }
@@ -602,6 +602,15 @@
   .asg-new-t > b, .asg-new-go > b { margin-right: 8px; font: 600 12px / 19px var(--font-mono); color: var(--accent); }
   .asg-new-body > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--ink-3); }
   .asg-new-body > p[data-new] { margin-top: 2px; line-height: 18px; color: var(--lang-en-ink); }
+  .btn.asg-new-find { margin-block: -2px -3px; } /* 글 한 줄 칸의 높이를 넘지 않게 - 커서를 옮겨도 칸이 자라지 않는다 */
+  @container asg-new (width < 350px) { .asg-new-find [data-clip] { display: none; } } /* 좁은 칸에서 제목이 단추에 밀려 두 줄이 되지 않게 - 이름은 툴팁으로 */
+  .fly-item.asg-nf { padding-block: 8px; border-bottom: 1px solid var(--line); }
+  .fly-item.asg-nf:last-child { border-bottom: 0; }
+  .asg-nf-b { display: grid; gap: 2px; min-width: 0; }
+  .asg-nf-t { overflow-wrap: anywhere; color: var(--ink); }
+  .asg-nf-t > b { margin-right: 6px; font: 600 12px / 18px var(--font-mono); color: var(--accent); }
+  .asg-nf-m { margin-left: 6px; font-size: var(--fs-cap); color: var(--st-ai-ink); }
+  .asg-nf-x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-3); }
   .asg-new-n { flex: none; font-size: var(--fs-micro); line-height: 19px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* 꼬리표 새로 더함 · 뺌 - 칠하지 않고 테두리와 글자색만(나무 줄 · 카드) */
   .asg-new-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); font: 600 11px / 16px var(--font-ui); color: var(--ink-3); white-space: nowrap; }
