@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -46,6 +46,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   // N - New 탭(To-be에만 있는 내용, 2026-12-11), Shift+N은 그대로 새 문단. X - 그 탭의 빼기(다른 탭에서는 아무 일도 하지 않는다)
   { id: "tab_new", key: "n", shift: false, labelKey: "assign.key.tabNew" },
   { id: "new_drop", key: "x", shift: false, labelKey: "assign.key.newDrop" },
+  // R - 그 탭의 커서 칸에 맞는 As-is를 거꾸로(reverse) 찾는다
+  { id: "new_find", key: "r", shift: false, labelKey: "assign.key.newFind" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
   // 바닥 시트(D23) - 누르고 있기 · 탁 · 탭 바꾸기는 시트의 훅(lib/use-bottom-sheet.ts)이 keyup까지 받아 정한다. 줄 펼치기였던 Space는 → · ←가 맡는다
   { id: "sheet_result", key: " ", shift: false, labelKey: "assign.key.sheetResult" },

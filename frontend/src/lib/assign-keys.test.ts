@@ -31,6 +31,7 @@ describe("findAssignKey", () => {
     expect(press("KeyN", "n")).toBe("tab_new");
     expect(press("KeyN", "ㅜ")).toBe("tab_new");
     expect(press("KeyX", "x")).toBe("new_drop");
+    expect(press("KeyR", "r")).toBe("new_find");
     expect(press("KeyN", "N", { shiftKey: true })).toBe("new_paragraph");
     expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");

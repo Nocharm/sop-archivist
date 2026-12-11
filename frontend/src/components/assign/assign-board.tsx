@@ -23,6 +23,7 @@ import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
+import { NewFind } from "@/components/assign/new-find";
 import { NewTab } from "@/components/assign/new-tab";
 import { ObjectGateDialog } from "@/components/assign/object-gate-dialog";
 import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
@@ -1148,6 +1149,21 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     goNextUnassigned(pick.cursor);
   }
 
+  /** 맞는 As-is를 골랐다 - Send 탭에서 두 쪽을 고른 채로 둔다. 보내는 것은 사람이다(이미 보낸 As-is면 Enter는 바꾸기, Ctrl+Enter는 또 보내기) */
+  function pickMatchingAsis(asisId: number, tobeId: number) {
+    newTab.setFindFor(null);
+    preview.openTab("send");
+    if (!filteredOrder.includes(asisId)) setFilter("all"); // 거름에 걸러진 문단이면 고른 줄이 보이지 않는다
+    moveTo(asisId);
+    setPointer(null);
+    setTobeLinePick(EMPTY_PICK);
+    setTobeMulti(EMPTY_PICK);
+    setPickedTargetId(tobeId);
+    setPickedView(search.viewKey);
+    setPickedFor(asisId);
+    revealInTobe(tobeId);
+  }
+
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
   function pressCandidate(index: number) {
     const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading);
@@ -1356,7 +1372,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // H는 keyup까지 보는 lib/use-hidden-view.ts의 것이다
     if (hit.id === "peek_hidden") return;
     // New 탭이 보이는 동안 - ↑ · ↓는 남은 것의 커서, As-is를 보내는 글쇠는 듣지 않는다. X는 그 목록에서만
-    if (hit.id === "new_drop" && !newTab.isListShown) return;
+    if ((hit.id === "new_drop" || hit.id === "new_find") && !newTab.isListShown) return;
+    // "맞는 As-is"가 열린 동안 - 싣기 · 빼기는 쉰다(고르다 다른 일이 되지 않게)
+    if (newTab.findFor !== null && isWriteKey(hit.id) && hit.id !== "undo") return;
     if (isNewShown && isSendKeyOnNewTab(hit.id)) return;
     if (isNewShown && (hit.id === "point_next" || hit.id === "point_prev")) {
       if (!newTab.isListShown) return;
@@ -1457,6 +1475,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         break;
       case "new_drop":
         markNew("no_row");
+        break;
+      case "new_find":
+        if (!event.repeat && canWrite) newTab.setFindFor(newTab.findFor === null ? newTab.cursor : null);
         break;
       case "pick_1":
       case "pick_2":
@@ -1860,6 +1881,19 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         linked={hover.links.sheet}
       />
       {cardPanels.nodes}
+      {newTab.findFor !== null && (
+        <NewFind
+          key={newTab.findFor}
+          bundleId={bundleId}
+          revision={view.revision}
+          paragraphId={newTab.findFor}
+          asisIndex={asisIndex}
+          tobeIndex={tobeIndex}
+          states={view.paragraphs}
+          onPick={(asisId) => pickMatchingAsis(asisId, newTab.findFor as number)}
+          onClose={() => newTab.setFindFor(null)}
+        />
+      )}
       {gate !== null && (
         <ObjectGateDialog
           asis={gate.asis}

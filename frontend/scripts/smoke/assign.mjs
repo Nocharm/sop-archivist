@@ -2003,6 +2003,57 @@ export async function run() {
     );
   });
 
+  // 맞는 As-is(설계 2026-12-11 §10) - 남은 것 하나에서 거꾸로 찾고, 고르면 Send에서 두 쪽이 골라질 뿐 저장은 Enter를 눌러야 된다
+  await runStep("assign: Matching As-is on the New tab picks both sides on Send, and only Enter saves", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, order }) => {
+        const { revision } = await readMappings(page, bundleId);
+        const decided = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision, ops: [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }] } });
+        check("the As-is paragraphs are decided", decided.status() === 200, String(decided.status()));
+        // 글자가 겹치는 As-is가 있는 칸을 서버에 물어 고른다
+        const { remaining } = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        let found = null;
+        for (const { paragraph_id: tobeId } of remaining) {
+          const { items } = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only/${tobeId}/asis`));
+          if (items.length > 0) {
+            found = { tobeId, items };
+            break;
+          }
+        }
+        if (found === null) throw new Error("no remaining row has a matching As-is paragraph");
+        const { tobeId, items } = found;
+        const asisId = items[0].paragraph_id;
+
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        await page.locator(`[data-testid="assign-new-item-${tobeId}"]`).click();
+        const height = async () => (await page.locator(`[data-testid="assign-new-item-${tobeId}"]`).boundingBox()).height;
+        await page.locator(`[data-testid="assign-new-find-${tobeId}"]`).waitFor({ timeout: T });
+        const closed = await height();
+        await page.keyboard.press("r");
+        await wait(page, "assign-new-find-item-1");
+        const shown = await page.locator("[data-paragraph][data-fly-item]").evaluateAll((nodes) => nodes.map((node) => Number(node.dataset.paragraph)));
+        check("the list keeps the server's order", JSON.stringify(shown) === JSON.stringify(items.map((item) => item.paragraph_id)), JSON.stringify(shown));
+        check("opening it leaves the row as tall as it was", Math.abs((await height()) - closed) < 1);
+        await takeShot("assign-new-find.png");
+        await page.keyboard.press("x");
+        check("X leaves nothing out while it is open", (await page.locator('[data-testid="assign-new-find"]').count()) === 1 && (await readMappings(page, bundleId)).revision === revision + 1);
+        await page.keyboard.press("1");
+        await wait(page, "assign-send");
+        await page.locator(`[data-testid="assign-para-${asisId}"][data-cursor]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${tobeId}"][data-picked]`).waitFor({ timeout: T });
+        check("picking one saves nothing", (await readMappings(page, bundleId)).revision === revision + 1);
+        await page.keyboard.press("Enter");
+        await page.locator(`[data-testid="assign-para-${asisId}-chip"]:not([data-pending])[data-tone="node"]`).waitFor({ timeout: T });
+        const after = (await readMappings(page, bundleId)).paragraphs.find((item) => item.id === asisId);
+        check("Enter sends that As-is to the row's To-be paragraph", after.targets.length === 1 && after.targets[0].paragraph_id === tobeId, JSON.stringify(after.targets));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // Batch 탭 사유 갈래(사용자 결정 2026-12-06) - 같은 사유를 가진 묶음 둘과 다른 사유 하나를 저장해 두고, 갈래를 바꿔 고유값(행 수 · 묶음 수)과 정렬 · 거름을 본 뒤
   // 한 값을 고치면 확인 한 줄(Rows to change: 2)과 함께 같은 글의 행 둘이 한 저장(revision +1)으로 바뀌고, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: the Batch justification view replaces every row with the same text, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {

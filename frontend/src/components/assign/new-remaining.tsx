@@ -2,12 +2,15 @@
 // 누르면 커서가 가고 To-be Tree가 그 문단으로 간다, Shift+누르기는 닻부터 체크. 글쇠(↑ · ↓ · Space · Enter · X)는 배정 판이 받는다(assign-board.tsx).
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, Undo2 } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { getFindAnchor } from "@/components/assign/new-find";
 import { LoadMoreBlock } from "@/components/ui/load-more";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { RemainingItem } from "@/lib/api-tobe-only";
 import type { SideDocument } from "@/lib/api-paragraphs";
+import { formatAssignKey } from "@/lib/assign-keys";
 import type { CoverageView } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { PROGRESSIVE_PAGE, useProgressiveList } from "@/lib/use-progressive-list";
@@ -32,11 +35,13 @@ interface ItemRowProps {
   /** 띠가 막 끝났을 때의 차례 - 움직임이 없으면 null */
   revealAt: number | null;
   canWrite: boolean;
+  isFindOpen: boolean;
+  onFind: () => void;
   onPick: (range: boolean) => void;
   onToggle: (range: boolean) => void;
 }
 
-function ItemRow({ item, isCursor, isChecked, revealAt, canWrite, onPick, onToggle }: ItemRowProps) {
+function ItemRow({ item, isCursor, isChecked, revealAt, canWrite, isFindOpen, onFind, onPick, onToggle }: ItemRowProps) {
   const { t } = useI18n();
   const isLines = item.kind === "lines";
   const side = isLines ? t("assign.new.partly", { n: item.n_new }) : item.n_more > 0 ? t("assign.new.moreLines", { n: item.n_more }) : "";
@@ -83,7 +88,30 @@ function ItemRow({ item, isCursor, isChecked, revealAt, canWrite, onPick, onTogg
         ))}
         {isLines && item.n_more > 0 && <span className="asg-new-n">{t("assign.new.moreNew", { n: item.n_more })}</span>}
       </div>
-      {side !== "" && <span className="asg-new-n">{side}</span>}
+      {isCursor && canWrite ? (
+        // 커서 칸에서는 옆 글 자리에 단추가 선다(시안 list.png) - 칸 높이는 그대로다
+        <Tooltip label={t("assign.new.find")} align="end" whenClipped suppressed={isFindOpen}>
+          <button
+            type="button"
+            className="btn asg-mini asg-new-find"
+            aria-label={t("assign.new.find")}
+            aria-haspopup="dialog"
+            aria-expanded={isFindOpen}
+            data-fly={getFindAnchor(item.paragraph_id)}
+            data-testid={`assign-new-find-${item.paragraph_id}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onFind();
+            }}
+          >
+            <Undo2 size={13} strokeWidth={1.75} aria-hidden />
+            <span data-clip>{t("assign.new.find")}</span>
+            <kbd aria-hidden>{formatAssignKey("new_find")}</kbd>
+          </button>
+        </Tooltip>
+      ) : (
+        side !== "" && <span className="asg-new-n">{side}</span>
+      )}
     </li>
   );
 }
@@ -116,6 +144,8 @@ export function NewRemaining({ state, coverage, tobe, canWrite, onReveal }: NewR
                   // 굴려 뒤에 붙은 칸은 바로 - 늦게 나타나면 빈 줄로 보인다
                   revealAt={scan.isRevealing && start + index < PROGRESSIVE_PAGE ? Math.min(start + index, REVEAL_ROWS) : null}
                   canWrite={canWrite}
+                  isFindOpen={state.findFor === item.paragraph_id}
+                  onFind={() => state.setFindFor(state.findFor === item.paragraph_id ? null : item.paragraph_id)}
                   onPick={(range) => {
                     state.pick(item.paragraph_id, range && canWrite);
                     onReveal(item.paragraph_id);
