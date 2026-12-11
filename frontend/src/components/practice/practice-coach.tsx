@@ -5,6 +5,7 @@
 import { ArrowRight, BookOpen, Check, LogOut } from "lucide-react";
 import type { RefObject } from "react";
 
+import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { SCENES } from "@/lib/practice/scenes";
@@ -84,10 +85,11 @@ export function PracticeCoach({ guide, coachRef, onQuit }: PracticeCoachProps) {
           </p>
         )}
         <div className="prac-acts">
-          <button type="button" className="btn ghost" data-testid="practice-quit" onClick={onQuit}>
-            <LogOut size={14} strokeWidth={1.5} aria-hidden />
-            {t("practice.quit")}
-          </button>
+          <Tooltip label={t("practice.quit")}>
+            <button type="button" className="btn ghost icon prac-quit" aria-label={t("practice.quit")} data-testid="practice-quit" onClick={onQuit}>
+              <LogOut size={14} strokeWidth={1.5} aria-hidden />
+            </button>
+          </Tooltip>
           <span className="flex-1" />
           {!isLast && (
             <button type="button" className="prac-skip" data-testid="practice-skip" onClick={guide.skipScene}>
