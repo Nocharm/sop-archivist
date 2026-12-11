@@ -104,9 +104,8 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   const lang = langChoice ?? readTextLang(bundleId, input.outputLang);
   const sources = { lists: lists.data, justifications: input.justifications, summaries };
 
-  // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다 - As-is가 없는 카드(새로 더함)는 견줄 글이 없어 읽지 않는다
-  const openCard = editing !== null ? editing.card : panel !== null && panel.kind !== "compare" ? panelCard : null;
-  const aiCard = openCard !== null && hasAsisLines(openCard) ? openCard : null;
+  // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다 - 새로 더한 카드는 늘 바뀐 카드라 같은 길이다(서버가 새 글로 묻는다)
+  const aiCard = editing !== null ? editing.card : panel !== null && panel.kind !== "compare" ? panelCard : null;
   const summaryAi = useSummaryAi(bundleId, aiCard?.state === "changed" ? aiCard.id : null, revision);
 
   function startAi(cardId: number, force: boolean) {
@@ -170,10 +169,6 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     const isSummary = id === "ai_summary" || id === "pick_summary" || id === "edit_summary";
     if (isSummary && activeCard.state !== "changed") {
       showToast(t("assign.card.sameNoSummary"), "info");
-      return;
-    }
-    if (id === "ai_summary" && !hasAsisLines(activeCard)) {
-      showToast(t("assign.card.noAsis"), "info");
       return;
     }
     const field: PickField = isSummary ? "change_summary" : "justification";

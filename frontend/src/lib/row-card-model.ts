@@ -66,7 +66,7 @@ export interface CardStateChip {
   byHuman: boolean;
 }
 
-/** 견줄 As-is가 있는 카드인가 - New 탭에서 실은 카드(새로 더함)는 As-is 줄이 없다. Compare · 바뀜 칩 · AI 제안이 이것을 본다 */
+/** 견줄 As-is가 있는 카드인가 - New 탭에서 실은 카드(새로 더함)는 As-is 줄이 없다. Compare와 바뀜 칩이 이것을 본다 */
 export function hasAsisLines(card: RowCard): boolean {
   return card.line_ids.length > 0;
 }
@@ -91,9 +91,14 @@ const EDIT_OPS_MAX = 10; // 저장 하나의 op 상한(서버 MappingSaveIn) - �
  * 카드마다 edit_row 하나라 많으면 저장을 나눈다(되돌리기도 그만큼)
  */
 export function buildCardEditCommands(cardId: number, together: readonly number[], change: Omit<RowEditOp, "op" | "mapping_id">): AssignCommand[] {
-  const { justification_extra, justification_base } = change;
+  const { justification_extra, justification_base, justification_from } = change;
   if (justification_extra === undefined || !together.includes(cardId)) return [buildRowEditCommand(cardId, change)];
-  const shared = { justification_extra, ...(justification_base === undefined ? {} : { justification_base }) };
+  // AI가 쓴 사유라는 표도 함께 간다 - 빠지면 다른 카드에는 사람의 글로 남아 Pick list 후보에 오른다
+  const shared = {
+    justification_extra,
+    ...(justification_base === undefined ? {} : { justification_base }),
+    ...(justification_from === undefined ? {} : { justification_from }),
+  };
   const ops: RowEditOp[] = together.map((id) => ({ op: "edit_row", mapping_id: id, ...(id === cardId ? change : shared) }));
   const commands: AssignCommand[] = [];
   for (let at = 0; at < ops.length; at += EDIT_OPS_MAX) commands.push({ type: "save", ops: ops.slice(at, at + EDIT_OPS_MAX), sources: [], pick: null });

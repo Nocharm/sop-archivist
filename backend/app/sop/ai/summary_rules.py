@@ -18,7 +18,7 @@ from app.sop.constants import OUTPUT_LANGS, SUMMARY_STYLES
 from app.sop.pick_lists import detect_written_lang
 from app.sop.segment import replace_unstorable_chars
 
-PROMPT_VERSION = 1  # 프롬프트 · 응답 꼴을 바꾸면 올린다 — 물음 해시에 들어 옛 제안을 다시 쓰지 않는다
+PROMPT_VERSION = 2  # 프롬프트 · 응답 꼴을 바꾸면 올린다 — 물음 해시에 들어 옛 제안을 다시 쓰지 않는다
 TASK_CHANGE_SUMMARY = "change_summary"  # 데이터 구간의 task — 가짜 AI(frontend/scripts/fake-ai-server.mjs)가 이 값으로 답을 고른다
 MAX_SIDE_CHARS = 12_000  # 한쪽 글을 프롬프트에 싣는 길이(자) — 넘는 뒤쪽은 자른다
 MAX_CANDIDATES = 12  # 언어마다 보이는 사유 후보 수
@@ -63,7 +63,20 @@ ANSWER_FORMAT = (
     '"brief": {"en": "...", "ko": "..."}, "itemized": {"en": "...", "ko": "..."}, "standard": {"en": "...", "ko": "..."}, '
     '"justification": {"en": {"pick": <number>} or {"write": "..."} or null, "ko": the same}}'
 )
+# 실은 행(새로 더함 설계 §11)에만 붙는다 — STYLE_RULES는 옮긴 글만 말하게 해, 그대로 두면 새 글을 말하지 못한다
+ADDED_RULES = (
+    "This row has no As-is passage: `asis` is empty, and `tobe` is content that exists only in the To-be section - a new section, or new lines in a "
+    "section. For this row the limit to 'THIS passage' does not apply. Say what the new content asks for or defines: name the action, the item, the "
+    "value or the document, so a reader knows what is new without opening the document. Never say it was moved, reworded, changed, removed, "
+    "summarized, split or merged. `kinds` is [\"added\"].\n"
+    "- brief: like 'A weekly filter check is added.' / '주 1회 필터 점검을 더함.'\n"
+    "- itemized: one item for each new requirement or definition; still at most 4 items, so group related ones.\n"
+    "- standard: only ''X' is added.' / ''X'가 더해짐.', where X is a short name of the new content, not the whole sentence.\n"
+    "- justification: pick a listed one only if it fits content that is newly added (not one about typos, wording or moved text); otherwise write only "
+    "what is newly required or defined."
+)
 PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
+ADDED_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, ADDED_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
 
 
 def compute_question_hash(text_hash: str, section: str) -> str:

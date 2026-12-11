@@ -14,6 +14,8 @@ from app.settings import settings
 from app.sop.ai.jobs import QueuedJob, count_ahead
 from app.sop.ai.runner import claim_next_job, run_jobs_until_idle
 from app.sop.ai.summary_rules import (
+    ADDED_RULES,
+    PROMPTS,
     LangCandidates,
     break_items,
     build_candidates,
@@ -21,11 +23,12 @@ from app.sop.ai.summary_rules import (
     find_unknown_numbers,
     parse_summary_reply,
 )
-from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, Mapping
+from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, DocParagraph, Mapping
 from tests.access_helpers import run_in_session
 from tests.fake_ai import FakeAi, install_fake_ai
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
+from tests.tobe_only_helpers import MarkDesk
 
 REPLY = {
     "kinds": ["reworded", "bogus"],
@@ -153,6 +156,91 @@ def test_the_prompt_carries_the_bundles_own_texts(desk: Desk, ai: FakeAi) -> Non
     assert data["examples"] == ["Nozzle check is moved."]
     assert data["justifications"]["en"] == [{"number": 1, "text": "Moved to the WI."}]
     assert "1.1" in data["tobe_section"] and "노즐" in data["asis"]
+
+
+def _mark_card(desk: MarkDesk, label: str) -> dict:
+    added = desk.get("/to-be-only")["added"]
+    return next(item["card"] for item in added if item["paragraph_id"] == desk.paragraph(label))
+
+
+def _ask_mark(desk: MarkDesk, label: str) -> str:
+    """실은 행의 AI 요약을 청하고 끝까지 돌린다 — 상태를 읽을 주소를 돌려준다."""
+    url = f"/mappings/{_mark_card(desk, label)['id']}/change-summary"
+    asked = desk.client.post(f"/api/bundles/{desk.bundle_id}{url}/suggest", json={"force": False}, headers=OWNER)
+    assert asked.status_code == 200 and asked.json()["state"] == "queued", asked.text
+    asyncio.run(run_jobs_until_idle())
+    return url
+
+
+def test_an_added_row_asks_with_no_asis_and_says_the_text_is_only_in_the_tobe(client: TestClient, ai: FakeAi) -> None:
+    """새로 더함 설계 §11 — 견줄 As-is가 없으니 옮긴 글이 아니라 새 글로 묻는다. 숫자는 To-be 글과만 견준다."""
+    desk = MarkDesk(client)
+    desk.mark("added", "2")
+
+    url = _ask_mark(desk, "2")
+
+    (data,), (messages,) = ai.requests, ai.messages
+    assert data["asis"] == "" and "Alpha" in data["tobe"]
+    assert ADDED_RULES in messages[0]["content"]
+    done = desk.get(url)
+    assert done["state"] == "done" and done["suggestion"]["numbers"]["itemized"]["en"] == ["9"]
+
+
+def test_an_ordinary_row_is_asked_as_before(desk: Desk, ai: FakeAi) -> None:
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    (messages,) = ai.messages
+    assert messages[0]["content"] == "\n\n".join(PROMPTS)
+    assert ADDED_RULES not in messages[0]["content"]
+
+
+def test_examples_come_from_rows_of_the_same_kind(client: TestClient, ai: FakeAi) -> None:
+    """옮긴 글을 적은 말과 새 글을 적은 말은 서로 본보기가 되지 않는다 — 사유 후보는 함께 쓴다."""
+    desk = MarkDesk(client)
+    desk.send("1", "3")
+    moved = next(item for item in desk.get("/mappings")["paragraphs"] if item["id"] == desk.paragraph("1", "asis"))["cards"][0]
+    desk.mark("added", "1", "2")
+    desk.edit_mark(moved["id"], change_summary={"source": "manual", "text": "The scope is moved."}, justification_extra="New template.")
+    desk.edit_mark(_mark_card(desk, "1")["id"], change_summary={"source": "manual", "text": "A purpose section is added."})
+
+    _ask_mark(desk, "2")
+
+    (data,) = ai.requests
+    assert data["examples"] == ["A purpose section is added."]
+    assert [item["text"] for item in data["justifications"]["en"]] == ["New template."]
+
+
+def test_a_left_out_row_gives_no_example(client: TestClient, ai: FakeAi) -> None:
+    """뺀 행의 글은 사람이 싣지 않기로 한 것이다."""
+    desk = MarkDesk(client)
+    desk.mark("added", "1", "2")
+    desk.edit_mark(_mark_card(desk, "1")["id"], change_summary={"source": "manual", "text": "A purpose section is added."})
+    desk.mark("no_row", "1")
+
+    _ask_mark(desk, "2")
+
+    assert ai.requests[0]["examples"] == []
+
+
+def test_an_added_row_without_text_is_not_asked(client: TestClient, ai: FakeAi) -> None:
+    """글 없는 그림 문단 — 물으면 모델이 없는 내용을 지어낸다."""
+    desk = MarkDesk(client)
+    desk.mark("added", "2")
+    card, paragraph_id = _mark_card(desk, "2"), desk.paragraph("2")
+
+    async def make_figure(session: AsyncSession) -> None:
+        await session.execute(update(DocParagraph).where(DocParagraph.id == paragraph_id).values(label_kind="figure"))
+        await session.execute(update(DocLine).where(DocLine.paragraph_id == paragraph_id).values(kind="figure", text="", number_hidden_len=0))
+        await session.commit()
+
+    run_in_session(make_figure)
+    url = f"/mappings/{card['id']}/change-summary"
+
+    asked = client.post(f"/api/bundles/{desk.bundle_id}{url}/suggest", json={"force": False}, headers=OWNER)
+
+    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert desk.get(url)["state"] == "same" and ai.requests == []
 
 
 def test_jobs_take_turns_between_people(desk: Desk) -> None:

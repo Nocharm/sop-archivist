@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled
 from app.sop.ai.runner import AiCallFailed
-from app.sop.ai.summary_rules import PROMPTS, SummaryResult, build_summary_payload, parse_summary_reply
+from app.sop.ai.summary_rules import ADDED_PROMPTS, PROMPTS, SummaryResult, build_summary_payload, parse_summary_reply
 from app.sop.change_summary_ai import SummaryQuestion, find_question
 from app.sop.models import AiJob, Bundle, ChangeSummarySuggestion
 
@@ -44,7 +44,8 @@ class ChangeSummaryHandler:
             asis=question.asis, section=question.section, tobe=question.tobe, candidates=question.candidates, examples=question.examples,
         )
         reply = await call_llm(
-            login_id=loaded.login_id, feature=CHANGE_SUMMARY_FEATURE, messages=build_messages(PROMPTS, payload), reasoning="low",
+            login_id=loaded.login_id, feature=CHANGE_SUMMARY_FEATURE, messages=build_messages(ADDED_PROMPTS if question.is_added else PROMPTS, payload),
+            reasoning="low",
         )
         result = parse_summary_reply(reply.content, question.candidates, [question.asis, question.tobe, question.section])
         if result is None:
