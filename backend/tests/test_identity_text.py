@@ -24,6 +24,8 @@ STOP_PHRASES = frozenset({"n/a", "해당 없음", "not applicable", "없음"})
         ("· 기록한다", "기록한다"),
         ("■ 기록한다", "기록한다"),
         ("C-1 Check", "Check"),
+        ("C-12 Check", "D-3 Check"),
+        ("C-1-2 Check", "Check"),
         ("a) Check", "Check"),
         ("① Check", "Check"),
         ("①Check", "Check"),
@@ -54,6 +56,9 @@ def test_texts_that_differ_only_in_shape_normalize_the_same(left: str, right: st
         ("3 times a day", "times a day"),  # a number without a dot is not a clause number
         ("a. Check", "Check"),  # "A. Smith" style initials stay
         ("pH-7 buffer", "buffer"),  # lower-case heads are words, not labels
+        ("TK-101 탱크의 밸브를 연다", "TK-102 탱크의 밸브를 연다"),  # an equipment number names another tank, not another step
+        ("V-730 밸브를 연다", "V-731 밸브를 연다"),
+        ("- TK\N{NON-BREAKING HYPHEN}101 Open the valve", "TK-102 Open the valve"),
     ],
 )
 def test_real_differences_survive_normalization(left: str, right: str) -> None:
@@ -128,7 +133,7 @@ def test_wording_ignores_bullets_blanks_shapes_and_the_closing_period(left: str,
 @pytest.mark.parametrize(
     ("left", "right"),
     [
-        ("T-101 합성 탱크의 밸브를 연다.", "T-102 합성 탱크의 밸브를 연다."),
+        ("C-1 합성 탱크의 밸브를 연다.", "D-2 합성 탱크의 밸브를 연다."),
         ("6.1.3 합성 기록서에 기록한다.", "6.2.3 합성 기록서에 기록한다."),
         ("0.1 N 합성 염산을 가한다.", "0.5 N 합성 염산을 가한다."),
         ("a) Check", "b) Check"),

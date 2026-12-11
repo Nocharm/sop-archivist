@@ -118,6 +118,14 @@ def test_a_neutral_line_follows_the_language_before_it() -> None:
     assert _judge(asis, [*_lines(ZERO, lang="en", start=100), *_lines("0.0000 g ± 0.0001 g reading", lang="ko", start=200)])[0] == "changed"
 
 
+def test_a_line_about_another_tank_is_changed() -> None:
+    # 줄 머리의 설비 번호는 단계 라벨이 아니다 — 탱크가 바뀐 줄이 "바뀌지 않음"이 되면 안 된다
+    asis = _lines("TK-101 Open the synthetic drain valve.")
+
+    assert _judge(asis, _lines("TK-102 Open the synthetic drain valve.", start=100)) == ("changed", 0, 1)
+    assert _judge(asis, _lines("TK-101 Open the synthetic drain valve.", start=100)) == ("same", 1, 1)
+
+
 def test_the_number_of_the_line_is_cut_before_comparing() -> None:
     asis = [make_compare_line(1, "en", "7.4.1Zero the balance after warm-up.", number_len=5)]
 
