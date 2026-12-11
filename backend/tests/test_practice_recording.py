@@ -1,0 +1,55 @@
+"""frontend/src/lib/practice/recording.json must match what the backend answers today, and the sample documents must still carry the scenes."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from scripts.dump_practice import OUT
+
+
+def _load() -> dict[str, Any]:
+    return json.loads(OUT.read_text(encoding="utf-8"))
+
+
+def _read(recording: dict[str, Any], state: int, key: str) -> Any:
+    return recording["bodies"][recording["reads"][state][key.replace("{b}", f"/bundles/{recording['bundleId']}")]]
+
+
+def _suggestions(recording: dict[str, Any], paragraph: str) -> list[int]:
+    items = _read(recording, 0, "POST {b}/recommendations")["items"]
+    item = next(item for item in items if item["paragraph_id"] == recording["targets"][paragraph])
+    return [candidate["paragraph_id"] for candidate in item["candidates"]]
+
+
+def test_practice_recording_is_current() -> None:
+    # A process of its own: the script seeds its own database, and the app reads the database address when it is imported
+    check = subprocess.run(
+        [sys.executable, "-m", "scripts.dump_practice", "--check"], cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert check.returncode == 0, (
+        "The Assign practice replays recorded answers, and the backend now answers differently. Regenerate with "
+        "`.venv/bin/python -m scripts.dump_practice`, then walk through /practice (smoke `ONLY=\"practice:\"`) to see that the scenes "
+        f"still make sense.\n{check.stderr[-2000:]}"
+    )
+
+
+def test_scene_two_sends_to_the_first_suggestion() -> None:
+    recording = _load()
+    assert _suggestions(recording, "asis_5_1")[0] == recording["targets"]["wi_1_1"]
+
+
+def test_scene_three_target_is_not_suggested() -> None:
+    recording = _load()
+    assert recording["targets"]["wi_2_2"] not in _suggestions(recording, "asis_5_2"), (
+        "Scene 3 teaches picking a To-be paragraph the suggestions miss. Reword 5.2 or WI 2.2 in scripts/practice_docs.py."
+    )
+
+
+def test_new_tab_opens_before_scene_eight() -> None:
+    recording = _load()
+    to_be_only = _read(recording, len(recording["reads"]) - 2, "GET {b}/to-be-only")
+    assert to_be_only["undecided_asis"] == 0
+    assert recording["targets"]["wi_2_4"] in [item["paragraph_id"] for item in to_be_only["remaining"]]

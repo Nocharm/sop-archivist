@@ -1,7 +1,15 @@
 # Progress
 
-프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.27(2026-12-10)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
+프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.51(2026-12-10)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+
+## 2026-12-11 — Assign 연습해 보기(v2.3.91, `feat/assign-practice`)
+
+- 사용자 요청: Assign에 들어온 사람이 예시 자료로 간단한 흐름을 해 보게 — 첫 진입 때 뜨고 다시 볼 수 있게, 올린 문서가 아닌 미리 만든 시나리오로. 결정: 실제 화면에 **녹화한 backend 응답**을 넣고 안내를 얹는다(서버에 연습 묶음을 만들면 운영 DB와 Pick list 후보가 섞인다). 예시 문서는 국문 한 벌, 안내 글만 en · ko.
+- 장면 아홉 · 쓰기 열. 쓰기가 실제 자료에 닿는 길은 없다 — 요청이 나가는 한 곳(`api.ts`)에서 모두 답하고 `/me` · AI 작업 목록만 놓아 준다. 연습 묶음 id는 999999999로 실제 묶음과 겹치지 않는다.
+- 낡음은 시험이 잡는다(`test_practice_recording.py`가 다시 녹화해 견줌). 스모크가 잡은 것: 건너뛰기를 누른 뒤의 Space가 그 단추를 또 눌렀다 → 안내 단추는 초점을 남기지 않는다. 브랜치 검토가 잡은 것: **Assign** 단추로 보내면(글쇠와 달리) 커서가 넘어가지 않아 다음 장면이 막혔다 → 보내는 장면은 As-is 누르기로 시작, 단추만으로 걷는 스모크 추가.
+- 스모크 `bundles: v1 addresses are gone`의 `/practice`는 이제 있는 화면이라 다른 옛 주소(`/history`)로 바꿨다(확인 수는 그대로).
+- **남은 것: 표 · 그림 처리가 바뀌면 `table` 장면(`_record_table` · `scenes.ts` · `practice.table.*`)을 보완(사용자가 예고).** 설명서 그림은 정식 업데이트 때.
 
 ## 2026-12-11 — 설비 번호가 다르면 다른 글(v2.3.89, `fix/equipment-lead-label`)
 
@@ -171,56 +179,3 @@
 ## 2026-12-11 — 문단 · 줄 읽기 경합 500(v2.3.52, `fix/paragraphs-read-race`)
 
 - `load_side`(GET /paragraphs · Export · 문단 Excel)와 `load_state`(object-preview · object-gate)가 문단 · 줄을 SELECT 두 번으로 읽어, 그 사이 남의 문단 조작이 커밋되면 줄이 모르는 문단을 가리켜 500 KeyError(sqlite · postgres READ COMMITTED 모두). 스냅숏 격리 대신 `has_line_parents`로 어긋남을 보고 다시 읽기(최대 3번) — DB마다 다른 격리 설정 없이 같은 코드. v2.3.50부터 실패하던 스모크 "named object rows on both sides"가 이것이었다.
-
-## 2026-12-10 — 표 · 그림 게이트(v2.3.51, `feat/table-figure-gate`)
-
-- 목적: 표 · 그림을 고르고 보내면 이름을 받아 오브젝트로 올리고 바로 매핑(설계 `docs/superpowers/specs/2026-12-10-table-figure-gate-design.md`, 결정 12-10 — 표 안의 표 재귀는 뺌). 판정은 서버 `read_object_pick` 하나(읽기 `object-gate` · 쓰기 `object-sends`가 같이), 만들기 + 매핑 저장은 서버 쓰기 하나라 Ctrl+Z 한 번(`objects.send` 기록, 뒤에 다른 조작 · 저장이 있으면 409 `later_edits`).
-- 주요 결정: 화면의 묻기 거름은 표 줄 · `object` 표시 줄이 있을 때만(판정 사본 아님 — 표 행 일부면 서버가 게이트 아님). As-is 게이트면 보내는 출발은 고른 줄 전부(보내기 출발은 내용 줄만이라 표 자리 줄이 빠지던 것). 이름 접두어는 그 쪽 문서 언어(두 언어 문서는 묶음 출력 언어), 번호 없으면 접두어만 — Shift+N 이름 창도 같이 바뀜. 기존 스모크 "named object rows on both sides"는 origin/dev에서도 실패(창이 닫히자마자 읽는 스모크 + `load_side`의 문단 · 줄 두 번 읽기 경합 → 500 KeyError) — 이 브랜치 밖, 따로 알림.
-
-## 2026-12-10 — 표 머리 고르기 · 오브젝트 안 머리 빼기(v2.3.50, `feat/table-head-pick`)
-
-- 사용자 요청: 표 상자 머리를 문단 행과 같은 손놀림으로 — 누르기는 그 표의 고를 줄 전부(첫 줄 → Shift 끝 줄과 같은 `clickLine` 두 번, 두 쪽), 두 번은 Preview의 그 표, 접기는 쉐브론만. 오브젝트 안 표는 행 이름과 겹치던 머리를 빼고 칸만(`data-bare`). 표 단위 연결 게이트(표 · 그림을 고르고 보내면 오브젝트로 올리기)는 결정 뒤 다음 세션 — 이번 고르기가 그 입구다.
-
-## 2026-12-10 — 로컬 시험 보고 고침(v2.3.49, `fix/object-rows-hidden-fold-box-menu`)
-
-- 사용자 로컬 시험(BND-0001) 보고 셋. 표 오브젝트의 첫 행이 사라짐: 행에 그리는 대표 줄을 판정 하나(`paragraphs.pick_row_head_line`)로 — 오브젝트는 캡션(없으면 없음), 보통 문단은 글 없는 그림 · 표 자리 줄이면 없음(Process Flow 그림이 보이지 않던 것도). 문단 조작의 대표 줄(`pick_head_line`)은 그대로라, 그 뜻으로 `head_line_id`를 읽던 시험 도우미는 보이는 첫 줄을 직접 읽게 고쳤다.
-- 숨은 줄 보기에서 고른 문단을 다시 누르면 접혔다 바로 펴짐: 보기가 고른 문단을 펴 더하는 것이 사람이 닫은 것을 덮었다 — `LinesOpen.closed`(`isClosedByPerson`)로 사람이 닫은 문단은 더하지 않고, 다시 누르기 · 화살표는 보이는 펼침을 뒤집는다. 표 상자 머리 · 테두리 오른쪽 클릭이 ⋯과 같은 표 메뉴(상자 안 줄은 그 줄 메뉴). 드러난 김에 격자 표 첫 행의 짚기 표지를 첫 칸 안으로(칸이 한 줄 밀리던 것).
-
-## 2026-12-10 — 줄 단위 매핑 · 새 문단 이름 · 그림 줄 고르기(v2.3.48, 모음 `feat/line-target`)
-
-- 목적: To-be 문단 안의 `1)` 단계 하나만 받는 경우까지 매핑이 Excel에 그대로 나가게(설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md`, 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`, 스텝 다섯을 차례로 검토 뒤 합침).
-- 결과: Alembic `0019`(더하기만) `mappings.target_line_id` — To-be 줄로 보내기(두 번 누르기, 칩 `2.1 · 1)`, 줄 끝 `← 7.2`, 선은 그 줄까지). Excel To-be Step No. `1), 2) (Chapter 2, 2.1)`(To-be 문단마다 한 행), 바뀌지 않음 · Change summary는 그 줄 묶음만. 숨기기는 묻지 않고 두 쪽 매핑을 지운 뒤 알림 + Undo. 번호 없는 문단은 번호 자리 `·` · F2로 이름(`rename`을 넓힘, Excel `Sample prep (…)`). 그림 · 캡션 · 표 자리 줄도 고른다(Shift+N 오브젝트, To-be는 줄로 보내기).
-- 주요 결정: 줄의 문단은 읽을 때 찾는다(문단 조작 뒤에도 행이 줄을 따라감, 나누기는 조각마다 베낌). 줄 표지는 서버 `read_line_marker` 하나를 칩 · Excel이 함께. 판정은 서버에만 — `can_name`, `can_pick_line`(응답 5MiB 예산 때문에 줄 `object.can_pick`에만 싣고 화면은 `is_content || object.can_pick`). As-is는 고른 그림 줄을 보내지 않는다(진행 수 · Excel이 내용 줄만 센다). 사용자 결정에 맞춰 바꾼 옛 시험: 숨기기가 매핑을 지움, To-be 줄은 두 번 누르기, 그림 줄이 늘 흐림 → 시작 줄은 고름.
-
-## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
-
-- 목적: 표 · 그림(과 붙은 캡션)을 원래 문단 바로 뒤의 따로 선 문단(오브젝트, 이름 `Table 1`)으로 떼어 따로 매핑하고 Excel에 `Table 1 (6.1.1)`로 낸다. 0018(더하기만): `doc_paragraphs.name`, label 꼴 table · figure, 조작 make_object · release_object · rename.
-- 결정: 범위는 `find_object_range` 하나(메뉴 `line.object` · 미리보기 · 쓰기 — 캡션은 이웃 + 낱말로 몸을 찾고, 계획의 `caption_of`는 뺐다). 원래 문단은 저장하지 않고 원문 자리로 찾는다(그사이 합쳐져도 풀린다). 메뉴 판정은 줄마다 `object` 한 칸(평평한 셋은 최악 응답 5MiB 예산 초과). 내용 줄 판정 `is_content_line(line, *, object_paragraph)` — 오브젝트면 캡션 · 그림 · 표 자리 줄도 내용, 화면은 줄의 `is_content`만(사본 `isContentLine` 걷음, `source-rules`로 막음). Excel 괄호 번호는 level이 아니라 바로 앞 번호 문단(원래 문단이 합쳐지면 level이 낡는다).
-- 화면: 그림 · 캡션 줄 ⋯, 표는 표 상자 머리 ⋯의 New paragraph here → 이름 창(미리 채운 이름 · 범위 · 물려받기를 잃는 줄 수) → 오브젝트 행(종류 아이콘 + 이름 · 캡션), 메뉴 Rename… · Back into the paragraph · 숨기기. 그림 · 캡션 · 표 자리 줄은 고를 수 없어 Shift+N은 닿지 않는다(메뉴로만 — 사용자 확인 거리). Review Focus 다섯은 `test_paragraph_objects.py`, 화면은 스모크 `assign: a figure (line menu) and a table (box head menu) …`.
-- 사용자 확인 거리(:4444, 실사례): SOP-QC-00176 6.1.1 Figure 1 · Table 1, SOP-QC-00092 7.8 Table 5, SOP-QC-00077 9.1.2 Figure 3 — 만들기(이름 미리 채움 · 범위) · 행 · Excel `Table 1 (6.1.1)` · Ctrl+Z. 합성 두 언어 섞인 문서에서는 한글 캡션 뒤 영어 캡션을 파서가 문장으로 읽어 이름이 `그림 1`로 채워졌다 — 실사례에서도 그러면 따로 고친다.
-
-## 2026-12-10 — 숨은 것 더 흐리게(v2.3.45~46)
-
-- 사용자 요청: 숨김 보기에서 숨은 줄 · 문단이 배정됨 · 내용 아닌 줄과 같은 `data-dim` 글색이라 구분이 안 됐다 → `[data-hidden]`을 메뉴 꺼진 항목과 같은 흐림(ink-4 + 투명도 0.45, v2.3.46에서 맞춤 — 사용자 "우측 메뉴 비활성화 정도로"), 호버로 진해지지 않고 커서 · 고름만 0.7.
-
-## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
-
-- 표를 Tree에서 상자로(설계 T-range): 서버가 격자 재료를 보낸다 — 행 줄의 칸 글 `cells`(범위가 가리키는 칸 블록의 열로 나눔, `{col, text}` — 두 언어 표의 행 줄은 제 언어 칸만 품어 열이 비므로 계획의 `list[str]` 대신 열을 실음), 표의 `grid`(`is_grid_table` — 바깥 표 · 안쪽 표 없음 · 띠 · 틀 표 아님 · 병합 칸 없음). 화면은 `planLineChunks`가 같은 바깥 표의 이어진 줄을 상자로 묶고 서버 값만 읽는다.
-- 틀 표(WI 뼈대)는 상자 없음(문서 전체가 상자가 된다), 접기는 공용 `Collapse`(Tree 아코디언 훅은 맨 위 줄만 다룬다). 표 자리 줄(빈 글 표 아이콘)은 상자 안 격자 위에 그대로 — 오브젝트 스텝 3에서 상자 머리로 다시 본다.
-
-## 2026-12-10 — To-be 원본 누르기 · 빈 자동 번호 뒤 단계 칸(v2.3.42~43)
-
-- 목적(사용자 보고 12-10): To-be 원본은 문단을 눌러도 가지 않았고, 실제 WI 영어 묶음에서 A · B · C에 한글이 같이 보였다.
-- To-be 판에 `data-hv-pane`도 `linked`도 없어 종이 문단에 `data-hv`가 붙지 않았다 → 판 `tobepaper`로 As-is 종이와 같은 길(누르면 `showTobeParagraph` — 고름 + `revealInTobe`), 칠은 짚은 판 자신을 빼려고 `HoverLinks.tobePaper`를 따로 둔다.
-- 단계 행 첫 칸 앞의 글 없는 자동 번호를 `_restore_label`이 "1. 2.1. …"로 붙여 한쪽 언어의 단계가 안 열리고 그 아래 글자 문단의 경로가 한/영 달라 `_mark_language_hidden`이 짝을 못 찾았다(원인 분석은 사내 세션). 빈 칸용 되살리기는 남기고, 칸 글이 이미 머리 꼴이면 붙이지 않는다(`_is_frame_head_text`, 단계 꼴 `_match_typed_step` 하나).
-- `b716ccdf`는 rebase 충돌 중 커밋돼 v2.3.42 코드와 충돌 표시가 함께 올라갔다 — 다음 커밋이 표시를 걷었다.
-
-## 2026-12-10 — 표 · 그림 오브젝트 설계 · 계획(문서만)
-
-- 사용자 결정(12-10): 다음 큰 가지(줄 단위 매핑 · 두 칸 AI · 새로 더함)보다 표 · 그림 오브젝트를 먼저 — 표 · 그림 줄의 New paragraph here가 이름(`Table 1`)을 받아 표 · 그림 + 캡션을 원래 문단 바로 뒤 따로 선 문단으로 빼고 Excel `Table 1 (6.1.1)`로. "문단 안 오브젝트"(새 층) 대신 줄 차례를 옮겨 문단 이어짐 불변식을 지키는 쪽(사용자 제안).
-- 설계 `docs/superpowers/specs/2026-12-10-table-figure-object-design.md`(빌더 확인 반영), 계획 `docs/superpowers/plans/2026-12-10-table-figure-object.md`(스텝 0 표 상자 · 칸 격자 → 모음 `feat/table-object` 스텝 1~3).
-
-## 2026-12-10 — 한 문단 모델 뒤 다듬기(v2.3.28 ~ v2.3.41, 요약)
-
-- N/A 대상을 없애고 범위 밖은 숨김으로(v2.3.28), To-be도 여럿 고르기(v2.3.29), 고름 모양을 두 Tree에서 같게(v2.3.31). 번호 없는 · 번호 붙은 한/영 제목과 문장의 번역 짝을 파서가 잇는다(v2.3.30 · v2.3.32).
-- 문단 조작에 전환 효과(v2.3.33), Deleted 줄 취소선(v2.3.34), 번호 아래 첫 줄의 제목 대체와 그 전환(v2.3.35 · v2.3.36), 잘린 제목 툴팁(v2.3.37), 펼침 표지 · H 켜고 끄기(v2.3.38), 제목 줄을 숨기면 펼침(v2.3.39), 할 일 없는 메뉴 항목 꺼짐 · 문단 조작 글쇠(v2.3.40), 새 문단 글쇠 Shift+N(v2.3.41). 결정 · 까닭은 각 커밋 메시지와 CHANGELOG에.

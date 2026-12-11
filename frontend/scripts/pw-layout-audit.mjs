@@ -193,6 +193,7 @@ async function main() {
         localStorage.setItem("sopa.devUser", init.user);
         localStorage.setItem("sopa.lang", init.lang);
         localStorage.setItem("sopa.theme", init.theme);
+        localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
       }, { user, lang, theme });
       contexts.set(key, ctx);
     }

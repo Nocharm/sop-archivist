@@ -1,0 +1,155 @@
+// 연습의 장면 아홉 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
+// 표 · 그림 처리가 바뀌면 "table" 장면과 scripts/dump_practice.py의 _record_table, practice.table.* 문구 셋만 고친다(설계 2026-12-11 P-table).
+import type { AssignKeyId } from "../assign-keys";
+
+/** 넘어가는 때 - next: 안내의 다음 단추, act: 밝힌 자리를 누르거나 들을 글쇠를 눌렀다, write: 그 쓰기가 저장됐다 */
+export type PracticeUntil = "next" | "act" | "write";
+
+export interface PracticeStep {
+  textKey: string;
+  /** 밝히고 누를 수 있게 둘 자리들(CSS 선택자, {이름}은 recording.targets) */
+  focus: readonly string[];
+  /** 밝히기만 하는 자리들 - 무엇이 어디로 가는지 함께 보인다. 안내 상자는 focus와 show를 모두 비켜 선다 */
+  show?: readonly string[];
+  /** 화면으로 보낼 글쇠 - 나머지 배정 글쇠는 막는다 */
+  keys: readonly AssignKeyId[];
+  until: PracticeUntil;
+}
+
+export interface PracticeScene {
+  id: string;
+  titleKey: string;
+  /** 녹화의 상태 번호 - end는 다음 장면의 start */
+  start: number;
+  end: number;
+  /** 이 장면에서 화면을 다시 붙일 때의 As-is 문단(recording.targets의 이름) */
+  cursor: string;
+  /** 앞 장면을 끝내고 와도 화면을 다시 붙인다 - 앞 장면이 남긴 탭이 이 장면의 글쇠를 먹을 때 */
+  isFresh?: boolean;
+  steps: readonly PracticeStep[];
+}
+
+const para = (name: string) => `[data-testid="assign-para-{${name}}"]`;
+const testId = (id: string) => `[data-testid="${id}"]`;
+
+export const SCENES: readonly PracticeScene[] = [
+  {
+    id: "tour",
+    titleKey: "practice.tour.title",
+    start: 0,
+    end: 0,
+    cursor: "asis_5_1",
+    steps: [
+      { textKey: "practice.tour.asis", focus: [], show: [testId("assign-asis")], keys: [], until: "next" },
+      { textKey: "practice.tour.tobe", focus: [], show: [testId("assign-tobe")], keys: [], until: "next" },
+      { textKey: "practice.tour.send", focus: [], show: [testId("assign-panel")], keys: [], until: "next" },
+    ],
+  },
+  {
+    id: "suggestion",
+    titleKey: "practice.suggestion.title",
+    start: 0,
+    end: 1,
+    cursor: "asis_5_1",
+    steps: [{ textKey: "practice.suggestion.send", focus: [testId("assign-do-assign")], show: [testId("assign-recommend-1"), para("asis_5_1")], keys: ["assign"], until: "write" }],
+  },
+  {
+    id: "own",
+    titleKey: "practice.own.title",
+    start: 1,
+    end: 2,
+    cursor: "asis_5_1",
+    steps: [
+      // Enter로 보내면 커서가 5.2로 넘어와 있지만 단추로 보내면 5.1에 남는다 - 어느 쪽으로 와도 5.2에서 시작하게
+      { textKey: "practice.own.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
+      { textKey: "practice.own.pick", focus: [para("wi_2_2")], keys: [], until: "act" },
+      { textKey: "practice.own.send", focus: [testId("assign-do-assign")], show: [para("wi_2_2")], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
+    id: "two",
+    titleKey: "practice.two.title",
+    start: 2,
+    end: 3,
+    cursor: "asis_5_4",
+    steps: [
+      { textKey: "practice.two.asis", focus: [para("asis_5_3")], keys: [], until: "act" },
+      { textKey: "practice.two.tobe", focus: [para("sop_4_2")], keys: [], until: "act" },
+      { textKey: "practice.two.send", focus: [testId("assign-do-also")], show: [para("sop_4_2")], keys: ["also"], until: "write" },
+    ],
+  },
+  {
+    id: "table",
+    titleKey: "practice.table.title",
+    start: 3,
+    end: 4,
+    cursor: "asis_5_4",
+    steps: [
+      { textKey: "practice.table.asis", focus: [para("asis_5_4")], keys: [], until: "act" },
+      { textKey: "practice.table.head", focus: [`[data-testid^="assign-table-box-{asis_5_4}-"][data-testid$="-head"]`], keys: [], until: "act" },
+      { textKey: "practice.table.tobe", focus: [para("wi_2_1")], keys: [], until: "act" },
+      { textKey: "practice.table.send", focus: [testId("assign-do-assign")], show: [testId("assign-gate")], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
+    id: "deleted",
+    titleKey: "practice.deleted.title",
+    start: 4,
+    end: 7,
+    cursor: "asis_5_5",
+    steps: [
+      { textKey: "practice.deleted.asis", focus: [para("asis_5_5")], keys: [], until: "act" },
+      { textKey: "practice.deleted.send", focus: [testId("assign-do-deleted")], show: [para("asis_5_5")], keys: ["deleted"], until: "write" },
+      { textKey: "practice.deleted.undo", focus: [testId("assign-undo")], keys: ["undo"], until: "write" },
+      { textKey: "practice.deleted.again", focus: [testId("assign-do-deleted")], show: [para("asis_5_5")], keys: ["deleted"], until: "write" },
+    ],
+  },
+  {
+    id: "texts",
+    titleKey: "practice.texts.title",
+    start: 7,
+    end: 9,
+    cursor: "asis_5_1",
+    steps: [
+      { textKey: "practice.texts.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
+      { textKey: "practice.texts.summary", focus: [`[data-fly="{card_5_2}:change_summary"]`], keys: ["pick_summary"], until: "act" },
+      { textKey: "practice.texts.summaryPick", focus: [testId("assign-fly-item-1")], keys: ["pick_1"], until: "write" },
+      { textKey: "practice.texts.reason", focus: [`[data-fly="{card_5_2}:justification"]`], keys: ["pick_justification"], until: "act" },
+      { textKey: "practice.texts.reasonPick", focus: [testId("assign-fly-item-1")], keys: ["pick_1"], until: "write" },
+    ],
+  },
+  {
+    id: "added",
+    titleKey: "practice.added.title",
+    start: 9,
+    end: 10,
+    cursor: "asis_5_2",
+    steps: [
+      { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
+      { textKey: "practice.added.pick", focus: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: [], until: "act" },
+      { textKey: "practice.added.send", focus: [testId("assign-new-put")], show: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
+    id: "result",
+    titleKey: "practice.result.title",
+    start: 10,
+    end: 10,
+    cursor: "asis_5_2",
+    isFresh: true,
+    steps: [
+      { textKey: "practice.result.open", focus: [], show: [para("asis_5_2")], keys: ["sheet_result"], until: "act" },
+      { textKey: "practice.result.read", focus: [testId("assign-sheet")], keys: ["sheet_result"], until: "next" },
+    ],
+  },
+];
+
+/** 선택자의 {이름}을 녹화의 id로 - 모르는 이름이면 던진다(장면과 녹화가 어긋났다) */
+export function fillTargets(selector: string, targets: Readonly<Record<string, number>>): string {
+  return selector.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const id = targets[name];
+    if (id === undefined) throw new Error(`practice: no recorded target "${name}" (backend/scripts/dump_practice.py)`);
+    return String(id);
+  });
+}

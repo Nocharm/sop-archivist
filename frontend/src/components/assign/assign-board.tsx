@@ -1812,7 +1812,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
             canClear={canClearAny(sources)}
             onClear={clearSources}
-            help={<AssignHelp />}
+            help={<AssignHelp bundleId={bundleId} />}
             preview={preview.dock === "tab" ? previewBody : null}
             batch={
               isBatchMounted ? (

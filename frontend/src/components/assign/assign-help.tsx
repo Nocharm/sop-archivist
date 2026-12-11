@@ -1,13 +1,15 @@
-// 배정 화면의 도움말 판 - 글쇠 탭은 글쇠 표(lib/assign-keys.ts)를 그대로 그리고, 표시 탭은 상태 칩의 뜻을 보인다. 접힘과 탭은 이 브라우저에 남는다(? 글쇠로 여닫는다).
+// 배정 화면의 도움말 판 - 글쇠 탭은 글쇠 표(lib/assign-keys.ts)를 그대로 그리고, 표시 탭은 상태 칩의 뜻을 보인다. 접힘과 탭은 이 브라우저에 남는다(? 글쇠로 여닫는다). 머리 줄의 연습 단추는 접혀 있어도 보인다.
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { Play, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 
 import { StatusChip } from "@/components/assign/status-chip";
 import { HelpPanel } from "@/components/ui/help-panel";
 import { HELP_ONLY, listKeyHelpRows } from "@/lib/assign-keys";
 import type { Chip } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { getPracticeHref, PRACTICE_BUNDLE_ID } from "@/lib/practice-prefs";
 
 const BASE: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
 const MARKS: readonly { chip: Chip; textKey: string }[] = [
@@ -20,7 +22,7 @@ const MARKS: readonly { chip: Chip; textKey: string }[] = [
   { chip: { ...BASE, tone: "deleted" }, textKey: "assign.mark.deleted" },
 ];
 
-export function AssignHelp() {
+export function AssignHelp({ bundleId }: { bundleId: number }) {
   const { t } = useI18n();
   const gestures = { click: t("assign.key.click"), doubleClick: t("assign.key.doubleClick") };
   const keys: [string, React.ReactNode][] = [
@@ -31,6 +33,12 @@ export function AssignHelp() {
     <HelpPanel
       screen="assign"
       keys={keys}
+      headerTool={bundleId !== PRACTICE_BUNDLE_ID && (
+        <Link href={getPracticeHref(bundleId)} className="btn ghost asg-mini flex-none" data-testid="assign-help-practice">
+          <Play size={13} strokeWidth={1.5} aria-hidden />
+          {t("practice.title")}
+        </Link>
+      )}
       marks={
         <>
           {MARKS.map((mark, index) => (

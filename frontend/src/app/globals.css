@@ -11,6 +11,7 @@
 @import "../styles/tree-row.css";
 @import "../styles/bottom-sheet.css";
 @import "../styles/preview.css";
+@import "../styles/practice.css";
 
 /*
   Tailwind 이름을 디자인 토큰에 잇는다. raw 값은 tokens.css에만 둔다.

@@ -208,6 +208,7 @@ for (const scene of scenes) {
           localStorage.setItem("sopa.devUser", user);
           localStorage.setItem("sopa.lang", lang);
           localStorage.setItem("sopa.theme", theme);
+          localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
         }, { user: scene.user, lang, theme });
         const page = await ctx.newPage();
         const tag = `${scene.name} ${width} ${lang} ${theme}${LONG ? " long" : ""}`;

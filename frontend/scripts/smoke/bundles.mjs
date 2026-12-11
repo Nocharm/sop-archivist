@@ -169,7 +169,7 @@ export async function run() {
   });
 
   await runStep("bundles: v1 addresses are gone", { allowConsoleErrors: true }, async ({ page }) => {
-    for (const path of [`/bundles/${koBundleId}/classify`, `/bundles/${koBundleId}/outputs`, "/practice"]) {
+    for (const path of [`/bundles/${koBundleId}/classify`, `/bundles/${koBundleId}/outputs`, `/bundles/${koBundleId}/history`]) {
       await page.goto(`${BASE}${path}`);
       await wait(page, "not-found");
       check(`${path} is the not-found page`, (await page.locator('[data-testid="not-found-back"]').count()) === 1);

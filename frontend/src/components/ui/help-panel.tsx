@@ -18,9 +18,11 @@ export interface HelpPanelProps {
   marks: ReactNode;
   /** 글쇠 탭 맨 아래 단추 줄(목록 밖) - 없으면 그리지 않는다 */
   keysFooter?: ReactNode;
+  /** 접은 머리 줄에도 늘 보이는 단추 - 여닫기 단추 앞 */
+  headerTool?: ReactNode;
 }
 
-export function HelpPanel({ screen, keys, marks, keysFooter }: HelpPanelProps) {
+export function HelpPanel({ screen, keys, marks, keysFooter, headerTool }: HelpPanelProps) {
   const { t } = useI18n();
   const { isOpen, tab } = useHelpPrefs(screen);
   const testId = `${screen}-help`;
@@ -46,6 +48,7 @@ export function HelpPanel({ screen, keys, marks, keysFooter }: HelpPanelProps) {
         ) : (
           <span className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-ink-3">{t("split.help")}</span>
         )}
+        {headerTool}
         <button
           type="button"
           className="btn ghost icon h-7 w-7 flex-none"

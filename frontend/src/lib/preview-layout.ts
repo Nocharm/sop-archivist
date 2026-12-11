@@ -13,6 +13,7 @@ const CHANGE_EVENT = "sopa:preview-layout";
 const SEP = "|";
 const SERVER_SNAPSHOT = `tab${SEP}${SEP}`;
 const memory = new Map<string, string | null>();
+let dockOverride: PreviewDock | null = null;
 
 export interface PreviewLayout {
   dock: PreviewDock;
@@ -57,11 +58,17 @@ function parseLayout(dock: string | null, split: string | null, float: string | 
 }
 
 export function readPreviewLayout(): PreviewLayout {
-  return parseLayout(readValue(DOCK_KEY), readValue(SPLIT_KEY), readValue(FLOAT_KEY));
+  return parseLayout(dockOverride ?? readValue(DOCK_KEY), readValue(SPLIT_KEY), readValue(FLOAT_KEY));
 }
 
 export function setPreviewDock(dock: PreviewDock): void {
   writeValue(DOCK_KEY, dock);
+}
+
+/** 저장하지 않고 잠시 덮는다(Assign 연습, assign-layout.overrideRightFolded와 같은 까닭). null이면 거둔다 */
+export function overridePreviewDock(dock: PreviewDock | null): void {
+  dockOverride = dock;
+  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 /** 위아래 몫을 남긴다 - null이면 기본(손잡이를 두 번 눌렀다) */
@@ -75,7 +82,7 @@ export function setPreviewFloat(rect: FloatRect): void {
 
 // useSyncExternalStore는 같은 값이면 같은 참조를 바란다 - 글 한 줄로 읽고 화면에서 푼다
 function readSnapshot(): string {
-  return [readValue(DOCK_KEY) ?? "", readValue(SPLIT_KEY) ?? "", readValue(FLOAT_KEY) ?? ""].join(SEP);
+  return [dockOverride ?? readValue(DOCK_KEY) ?? "", readValue(SPLIT_KEY) ?? "", readValue(FLOAT_KEY) ?? ""].join(SEP);
 }
 
 /** 서버 그림과 첫 그림은 기본 배치(탭 · 반반 · 창 자리 없음) */

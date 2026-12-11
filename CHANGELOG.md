@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.91 — 2026-12-11: Assign has a **Practice**: nine short scenes on sample documents, on the real Assign screen — send to a suggestion, pick the place yourself, send to two places, send a table, **Deleted** and undo, fill in the two texts, put new content in, look at the result. Only the lit spot and the shown key work; nothing is saved. It is offered once on the first visit to Assign and starts again from the Help row or the manual — Assign 연습해 보기(온보딩 가이드)
 - v2.3.90 — 2026-12-11: Lines that start with a different amount below one (**0.1 N** … / **0.5 N** …) no longer count as the same text — Batch does not list them, the row shows as changed, and Compare shows the amount. Paragraphs and their numbers stay as they were read — 줄 맨 앞 소수가 다르면 다른 글
 - v2.3.89 — 2026-12-11: Lines that start with a different equipment number (**TK-101** … / **TK-102** …) no longer count as the same text — Batch does not list them and the row shows as changed. Step labels such as `C-1` are still ignored. Verdicts are worked out on reading, so existing rows may turn from unchanged to changed — 설비 번호가 다르면 다른 글
 - v2.3.88 — 2026-12-11: Documents rows show the file name at rest, not only while the row is hovered — 문서 줄 파일 이름은 늘 보임
