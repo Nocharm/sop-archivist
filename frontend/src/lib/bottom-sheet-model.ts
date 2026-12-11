@@ -144,12 +144,15 @@ export function readRowParagraphId(row: PreviewRow): number | null {
 
 /**
  * 결과 시트를 그 문단들의 행만으로 - 서버가 지은 행(readRowParagraphId)을 보이기만 거른다. total도 거른 수로 맞춰 미리보기의 잘림 안내가 서지 않게 하고,
+ * As-is가 없는 행("-", To-be에만 있는 내용)은 서버가 놓은 자리의 앞 문서 것이다 - 그 문서의 행 다음에 이어진 것을 함께 보인다.
  * 서버가 앞 500행만 실었는지(잘림)는 원래 시트로 따로 본다(isSheetCut)
  */
 export function filterSheetToParagraphs(sheet: PreviewSheet, paragraphIds: ReadonlySet<number>): PreviewSheet {
+  let isShown = false;
   const rows = sheet.rows.filter((row) => {
     const id = readRowParagraphId(row);
-    return id !== null && paragraphIds.has(id);
+    if (id !== null) isShown = paragraphIds.has(id);
+    return isShown;
   });
   return { ...sheet, rows, total: rows.length };
 }

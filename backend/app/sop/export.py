@@ -258,8 +258,9 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
 
 
-def _new_tab_href(ctx: UnresolvedContext) -> str:
-    return f"/bundles/{ctx.bundle_id}/assign?tab=new"
+def _new_tab_href(ctx: UnresolvedContext, *, decided: bool = False) -> str:
+    """배정 화면 New 탭의 남은 것 — decided면 정한 것(실은 행의 글을 고치는 자리)."""
+    return f"/bundles/{ctx.bundle_id}/assign?tab={'decided' if decided else 'new'}"
 
 
 def check_tobe_only(ctx: UnresolvedContext) -> UnresolvedItem:
@@ -270,7 +271,7 @@ def check_tobe_only(ctx: UnresolvedContext) -> UnresolvedItem:
 def _build_changed_row_item(ctx: UnresolvedContext, key: str, is_missing: Callable[[RowSource | SnapMark], bool]) -> UnresolvedItem:
     """바뀐 행의 빈 칸 하나 — 칸과 같은 기준(RowSource)으로 센다. 막지 않는다. 수는 Excel 행 전부(문서째 행만 덮는 행도 나간다), 문단 줄 · Go는
     배정 화면에서 쓸 수 있는 행 — 문단 · 줄 자신의 매핑 행이 덮는 행 — 의 문단이다(문서째 행만 덮으면 문단을 골라도 물려받은 칩만 보여 고칠 칸이
-    없다). 실은 To-be 행은 수에 들고 As-is 문단 줄은 없다 — 그런 행만 남았으면 Go가 New 탭이다. 갈 행이 없으면 Go가 없다."""
+    없다). 실은 To-be 행은 수에 들고 As-is 문단 줄은 없다 — 그런 행만 남았으면 Go가 New 탭의 정한 것이다. 갈 행이 없으면 Go가 없다."""
     missing = [source for source in list_row_sources(ctx.snapshot, ctx.resolved) if is_missing(source)]
     editable = [
         source.resolved.paragraph.id
@@ -279,7 +280,7 @@ def _build_changed_row_item(ctx: UnresolvedContext, key: str, is_missing: Callab
     ]
     paragraph_ids = list(dict.fromkeys(editable))
     n_marks = sum(1 for mark in ctx.snapshot.marks if is_missing(mark))
-    href = f"/bundles/{ctx.bundle_id}/assign?paragraph={paragraph_ids[0]}" if paragraph_ids else _new_tab_href(ctx) if n_marks else None
+    href = f"/bundles/{ctx.bundle_id}/assign?paragraph={paragraph_ids[0]}" if paragraph_ids else _new_tab_href(ctx, decided=True) if n_marks else None
     paragraphs, is_truncated = _describe_paragraphs(ctx, paragraph_ids)
     return UnresolvedItem(key=key, count=len(missing) + n_marks, href=href, paragraphs=paragraphs, paragraphs_truncated=is_truncated)
 

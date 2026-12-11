@@ -18,9 +18,11 @@ interface SheetPreviewProps {
   currentGroups?: ReadonlySet<number>;
   /** 호버로 짚힌 묶음(배정 화면) - 주면 행이 짚기 자리(data-hv)가 되고, 든 묶음의 행을 칠한다 */
   linkedGroups?: ReadonlySet<number>;
+  /** As-is가 없는 행("-")의 To-be 문단 열기 - 주면 그 행의 첫 글 칸이 단추가 된다 */
+  onOpenTobe?: (paragraphId: number) => void;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const percents = toColumnPercents(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1));
@@ -62,6 +64,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
             ) : (
               sheet.rows.map((row, index) => {
                 const paragraphId = row.meta?.paragraph_id ?? null; // To-be에만 있는 행은 As-is 묶음이 없다
+                const tobeId = onOpenTobe === undefined ? null : (row.meta?.tobe_paragraph_id ?? null);
+                const openColumn = tobeId === null ? -1 : row.cells.findIndex((text) => text !== "" && text !== "-");
                 return (
                 <tr
                   key={index}
@@ -82,7 +86,11 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                         data-rich={segments === null ? undefined : ""}
                         style={indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : undefined}
                       >
-                        {segments === null
+                        {tobeId !== null && column === openColumn ? (
+                          <button type="button" className="sv-open" data-tip={t("export.preview.openTobe")} data-testid={`${testId}-row-${index}-open`} onClick={() => onOpenTobe?.(tobeId)}>
+                            {text}
+                          </button>
+                        ) : segments === null
                           ? text
                           : segments.map((segment, at) => (
                               <span key={at} className="sv-seg" data-kind={segment.kind}>

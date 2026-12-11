@@ -36,7 +36,7 @@ describe("the justification view of the Batch tab", () => {
   });
 
   it("reads the changed row count from the replace answer", () => {
-    const write = (changed: boolean, n: number): MappingWrite => ({ revision: 6, changed, rows_changed: Array.from({ length: n }, () => ({}) as never), rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
+    const write = (changed: boolean, n: number): MappingWrite => ({ revision: 6, changed, rows_changed: Array.from({ length: n }, () => ({}) as never), rows_deleted: [], documents: [], paragraphs: [], unchanged: {}, coverage: { documents: [], marks: [] }, marks_removed: 0 });
 
     expect(countReplacedRows(write(true, 3))).toBe(3);
     expect(countReplacedRows(write(false, 0))).toBe(0);

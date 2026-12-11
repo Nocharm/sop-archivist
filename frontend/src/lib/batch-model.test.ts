@@ -12,7 +12,7 @@ function match(paragraphId: number, documentId: number): ExactMatch {
 }
 
 const ITEMS = [match(1, 10), match(2, 10), match(3, 20)];
-const WRITE: MappingWrite = { revision: 2, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} };
+const WRITE: MappingWrite = { revision: 2, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {}, coverage: { documents: [], marks: [] }, marks_removed: 0 };
 
 describe("the Batch summary", () => {
   it("counts candidates per As-is document in the order received", () => {

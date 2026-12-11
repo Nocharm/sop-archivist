@@ -4,6 +4,7 @@
 
 import type { TFunc } from "./api-errors";
 import type {
+  Coverage,
   DocumentTargets,
   MappingOp,
   MappingOrigin,
@@ -16,6 +17,7 @@ import type {
   ResolvedTarget,
   RowCard,
   SourceRef,
+  ToBeOnlyMark,
   TargetInput,
   TargetKind,
   TargetRemoved,
@@ -203,9 +205,11 @@ export interface StartView {
   scrollTo: ScrollTarget | null;
   /** 오른쪽 나무가 처음부터 그 머리까지 그려 둘 To-be 문서(`?doc=`이 To-be 문서일 때) */
   tobeDocumentId: number | null;
+  /** To-be Tree에서 고른 채 펼쳐 보일 문단(As-is가 없는 Excel 행에서 온 것) */
+  tobeParagraphId: number | null;
 }
 
-const NO_START: StartView = { pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null };
+const NO_START: StartView = { pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null, tobeParagraphId: null };
 
 function readIdParam(param: string | null): number | null {
   return param !== null && /^\d+$/.test(param) ? Number(param) : null;
@@ -213,22 +217,24 @@ function readIdParam(param: string | null): number | null {
 
 /**
  * 주소로 여는 자리 - `?paragraph=<id>`(내보내기 화면 남은 일의 Go)는 그 As-is 문단을 고르고, `?doc=<id>`(Documents 행)는 As-is 문서면 그 첫 문단을 고르고
- * 문서 머리를 왼쪽 칸 위로, To-be 문서면 고름은 비운 채 오른쪽 나무의 그 문서 머리를 칸 위로 굴린다. 둘 다 오면 `?paragraph=`이 먼저다.
+ * 문서 머리를 왼쪽 칸 위로, To-be 문서면 고름은 비운 채 오른쪽 나무의 그 문서 머리를 칸 위로 굴린다. `?tobe=<id>`(As-is가 "-"인 Excel 행)는 그 To-be 문단이다.
+ * 여럿이 오면 `?paragraph=`, `?doc=`, `?tobe=` 차례다.
  * 이 화면에 없는 문단 · 문서이거나 꼴이 틀리면 그 값은 없는 것으로 본다
  */
-export function readStartView(params: { paragraph: string | null; doc: string | null }, asis: readonly SideDocument[], tobe: readonly SideDocument[]): StartView {
+export function readStartView(params: { paragraph: string | null; doc: string | null; tobe: string | null }, asis: readonly SideDocument[], tobe: readonly SideDocument[]): StartView {
   const paragraphId = readIdParam(params.paragraph);
   if (paragraphId !== null && asis.some((document) => document.paragraphs.some((paragraph) => paragraph.id === paragraphId))) {
-    return { pick: pickParagraph(paragraphId), scrollTo: { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest" }, tobeDocumentId: null };
+    return { pick: pickParagraph(paragraphId), scrollTo: { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest" }, tobeDocumentId: null, tobeParagraphId: null };
   }
   const documentId = readIdParam(params.doc);
-  if (documentId === null) return NO_START;
   const first = asis.find((document) => document.id === documentId)?.paragraphs.find((paragraph) => !paragraph.hidden);
-  if (first !== undefined) return { pick: pickParagraph(first.id), scrollTo: { selector: `[data-testid="assign-doc-${documentId}"]`, block: "start" }, tobeDocumentId: null };
+  if (first !== undefined) return { pick: pickParagraph(first.id), scrollTo: { selector: `[data-testid="assign-doc-${documentId}"]`, block: "start" }, tobeDocumentId: null, tobeParagraphId: null };
   if (tobe.some((document) => document.id === documentId)) {
-    return { pick: EMPTY_PICK, scrollTo: { selector: `[data-testid="assign-doc-${documentId}"]`, block: "start" }, tobeDocumentId: documentId };
+    return { pick: EMPTY_PICK, scrollTo: { selector: `[data-testid="assign-doc-${documentId}"]`, block: "start" }, tobeDocumentId: documentId, tobeParagraphId: null };
   }
-  return NO_START;
+  const tobeParagraphId = readIdParam(params.tobe);
+  if (tobeParagraphId === null || !tobe.some((document) => document.paragraphs.some((paragraph) => paragraph.id === tobeParagraphId))) return NO_START;
+  return { ...NO_START, tobeParagraphId };
 }
 
 /** 커서를 delta만큼 옮긴다(J/K) - 목록 끝에서는 멈춘다. 커서가 없으면 첫 문단 */
@@ -617,6 +623,22 @@ export interface MappingView {
   paragraphs: ReadonlyMap<number, ParagraphState>;
   /** As-is 문서 → 문서째 보낸 대상 */
   documents: ReadonlyMap<number, readonly ResolvedTarget[]>;
+  coverage: CoverageView;
+}
+
+/** To-be 쪽의 채움(서버 coverage를 찾기 쉽게) */
+export interface CoverageView {
+  /** To-be 문서 → 받은 문단 / 셀 문단 */
+  documents: ReadonlyMap<number, { received: number; total: number }>;
+  /** To-be 문단 → 꼬리표 */
+  marks: ReadonlyMap<number, ToBeOnlyMark>;
+}
+
+function indexCoverage(coverage: Coverage): CoverageView {
+  return {
+    documents: new Map(coverage.documents.map((document) => [document.document_id, { received: document.received, total: document.total }])),
+    marks: new Map(coverage.marks.map((item) => [item.paragraph_id, item.mark])),
+  };
 }
 
 export function getSourceKey(source: SourceRef): string {
@@ -643,7 +665,7 @@ function indexDocuments(documents: readonly DocumentTargets[], base?: ReadonlyMa
 
 export function buildMappingView(mappings: Mappings): MappingView {
   const rows = new Map(mappings.rows.map((row) => [row.id, row]));
-  return { revision: mappings.revision, rows, rowsBySource: indexRows(rows), paragraphs: new Map(mappings.paragraphs.map((paragraph) => [paragraph.id, paragraph])), documents: indexDocuments(mappings.documents) };
+  return { revision: mappings.revision, rows, rowsBySource: indexRows(rows), paragraphs: new Map(mappings.paragraphs.map((paragraph) => [paragraph.id, paragraph])), documents: indexDocuments(mappings.documents), coverage: indexCoverage(mappings.coverage) };
 }
 
 /** 쓰기 응답의 revision이 내가 아는 것보다 2 이상 앞서는가 - 내 쓰기는 한 번에 1만 올리므로, 그 사이에 남의 쓰기가 끼었다(화면이 모르는 변경이 있다) */
@@ -663,7 +685,7 @@ export function applyMappingWrite(view: MappingView, write: MappingWrite): Mappi
   }
   const paragraphs = new Map(view.paragraphs);
   for (const paragraph of write.paragraphs) paragraphs.set(paragraph.id, paragraph);
-  return { revision: write.revision, rows, rowsBySource: indexRows(rows), paragraphs, documents: indexDocuments(write.documents, view.documents) };
+  return { revision: write.revision, rows, rowsBySource: indexRows(rows), paragraphs, documents: indexDocuments(write.documents, view.documents), coverage: indexCoverage(write.coverage) };
 }
 
 /** 진행 수 - 서버가 보낸 상태를 센다(내용 줄이 없는 문단 · 숨은 문단은 빼고 - 서버 progress와 같은 셈) */

@@ -4,7 +4,7 @@
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
-import { Check, MousePointerClick } from "lucide-react";
+import { Check, MousePointerClick, SquarePlus } from "lucide-react";
 import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -85,6 +85,22 @@ interface PickPanelProps {
   onSendCandidate: (candidate: RecommendCandidate) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
   onDeletedHint: () => void;
+  /** 정하지 않은 As-is가 없다 - 다음 할 일로 New 탭을 권한다. 남았거나 쓸 수 없으면 null */
+  onScanNext: (() => void) | null;
+}
+
+/** 다음 할 일 - As-is를 다 정한 뒤 To-be에만 있는 내용을 훑기(저절로 탭을 바꾸지 않는다) */
+function ScanNext({ onScan, t }: { onScan: () => void; t: TFunc }) {
+  return (
+    <div className="asg-new-next" data-testid="assign-scan-next">
+      <span>{t("assign.new.scanNextBody")}</span>
+      <button type="button" className="btn pri" data-testid="assign-scan-next-go" onClick={onScan}>
+        <SquarePlus size={15} strokeWidth={1.5} aria-hidden />
+        {t("assign.new.scanNext")}
+        <kbd>{formatAssignKey("tab_new")}</kbd>
+      </button>
+    </div>
+  );
 }
 
 /** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다 */
@@ -112,6 +128,7 @@ export function PickPanel(props: PickPanelProps) {
     return (
       <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
         <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })} />
+        {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
       </div>
     );
   }
@@ -144,6 +161,7 @@ export function PickPanel(props: PickPanelProps) {
       </header>
 
       <div className="asg-ibd">
+        {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
             {textLines.slice(0, QUOTE_LINES).map((line) => (

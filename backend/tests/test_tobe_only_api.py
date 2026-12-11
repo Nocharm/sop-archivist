@@ -158,6 +158,6 @@ def test_only_added_rows_miss_a_reason_goes_to_the_new_tab(client: TestClient) -
 
     assert [row["meta"]["tobe_paragraph_id"] for row in rows[-3:]] == [desk.paragraph(label) for label in ("1", "2", "3")]
     assert items["changedNoJustification"]["count"] == 3
-    assert items["changedNoJustification"]["href"] == f"/bundles/{desk.bundle_id}/assign?tab=new"
+    assert items["changedNoJustification"]["href"] == f"/bundles/{desk.bundle_id}/assign?tab=decided"  # 고칠 행은 정한 것에 있다
     assert items["changedNoJustification"]["paragraphs"] == [] and items["changedNoSummary"]["count"] == 0
     assert desk.client.get(f"/api/bundles/{desk.bundle_id}/export.xlsx", headers=OWNER).status_code == 200

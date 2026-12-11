@@ -235,6 +235,11 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
   - 화면이 셈하던 것을 서버가 보낸다: 표 손잡이 줄 `tables[].head_line_id`, ⚠ 앞 번호 `order_break_from`, 줄 아이콘 이름.
   - Documents 두 칸은 같은 단추 다섯(Open in Assign · Original · Paragraph Excel · Re-read · Delete), Re-read 확인 창은 수가 0이어도 연다. 바닥 시트 문단 탭은 As-is / To-be 바꾸기. 옛 To-be 나무 경고 칩 셋과 Excel 남은 일 "section numbers"는 지웠다.
   - 사용자 확인 대기: 자식 문단이 있는 문단(예 1.1)은 줄 여는 점 대신 접기 화살표만 있다(제 줄은 고르거나 줄 보기 스위치로). 실사례 정확도는 못 쟀다 — :4444에서 사용자가 써 보며 사용성을 다듬는다.
+- **3차 새로 더함**(사용자 결정 2026-12-11 "이대로 만들기", 설계 [`2026-12-11-tobe-only-rows-design.md`](2026-12-11-tobe-only-rows-design.md), Alembic `0023`은 CHECK만 넓힌다): As-is에서 온 것이 없는 To-be 내용을 오른쪽 칸의 **New** 탭에서 훑어 Excel에 싣거나 뺀다.
+  - 칸 하나가 To-be 문단 하나이고 Excel 한 행이다 — 받은 문단의 새 줄도 같은 목록에서 한 칸. 갈래는 남은 것 · 정한 것 둘뿐이다.
+  - As-is를 다 정한 뒤에 훑는다. 한 To-be로 온 As-is는 합쳐서 견주고, 무엇이 새것인지는 저장하지 않고 읽을 때 계산한다(`tobe_coverage.py`).
+  - 저장하는 것은 사람이 정한 표시뿐이다(`mappings.source_kind` `added` · `no_row`). 실으면 To-be 글이 `Change summary`로 들어가고, As-is가 그 문단으로 오면 같은 저장에서 표시가 지워지며 되돌리기 한 번에 함께 돌아온다.
+  - Excel에서는 As-is 네 칸이 `-`인 행으로, To-be 차례로 바로 앞 문단을 받은 As-is 묶음 다음에 선다.
 
 ## 3. 전역 제약 (모든 브랜치에 적용)
 

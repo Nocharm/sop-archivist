@@ -13,6 +13,7 @@ import { showToast } from "@/components/ui/toast";
 import { downloadExport, getExportPreview, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
+import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -88,7 +89,7 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
         </div>
         {sheet !== undefined && (
           <div role="tabpanel" data-testid={`export-panel-${sheet.name.toLowerCase()}`}>
-            <SheetPreview key={sheet.name} sheet={sheet} testId={`export-${sheet.name.toLowerCase()}`} />
+            <SheetPreview key={sheet.name} sheet={sheet} testId={`export-${sheet.name.toLowerCase()}`} onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)} />
           </div>
         )}
       </section>
