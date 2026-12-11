@@ -67,6 +67,11 @@ def test_without_meaning_the_text_order_stays_and_five_at_most() -> None:
     assert mix_ranks([9, 8, 7, 6, 5, 4], []) == [(9, "text"), (8, "text"), (7, "text"), (6, "text"), (5, "text")]
 
 
+def test_a_paragraph_without_a_vector_keeps_its_text_place() -> None:
+    """벡터가 아직 없는 것은 뜻이 먼 것이 아니다 — 색인 중이거나 벡터를 만들지 못한 줄뿐인 문단이 밀려나지 않는다."""
+    assert mix_ranks([99, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5])[0] == (99, "text")
+
+
 def test_ties_put_text_first() -> None:
     assert mix_ranks([1], [2]) == [(1, "text"), (2, "meaning")]
 
@@ -102,8 +107,8 @@ def find(desk: MarkDesk, label: str) -> tuple[list[tuple[str, str]], bool]:
     return [(labels[item["paragraph_id"]], item["basis"]) for item in found["items"]], found["used_meaning"]
 
 
-def store_vectors(desk: MarkDesk, vectors: dict[str, list[float]]) -> None:
-    """그 글로 시작하는 줄의 벡터를 심는다 — 나머지 줄은 모두 같은 먼 방향."""
+def store_vectors(desk: MarkDesk, vectors: dict[str, list[float]], *, skip: tuple[str, ...] = ()) -> None:
+    """그 글로 시작하는 줄의 벡터를 심는다 — 나머지 줄은 모두 같은 먼 방향. skip이 든 줄은 벡터가 아직 없다."""
 
     async def _store(session: AsyncSession) -> None:
         rows = (await session.execute(
@@ -113,7 +118,7 @@ def store_vectors(desk: MarkDesk, vectors: dict[str, list[float]]) -> None:
         seen: set[str] = set()
         for text, number_len in rows:
             key, body = meaning._read_text(text, number_len)
-            if not key or key in seen:
+            if not key or key in seen or any(part in text for part in skip):
                 continue
             seen.add(key)
             vector = next((value for start, value in vectors.items() if text.startswith(start)), [0.0, 0.0, 1.0])
@@ -140,6 +145,32 @@ def test_stored_vectors_find_what_shares_no_words(client: TestClient, no_embeddi
 
     assert ("3", "meaning") in items[:2]
     assert (used_meaning, no_embedding) == (True, [])
+
+
+def test_the_best_text_match_stays_while_its_vectors_are_missing(client: TestClient, no_embedding: list[int]) -> None:
+    sections = [(f"{at}. Part {at}", [f"Rinse item number {at} of the purified set."]) for at in range(1, 8)]
+    desk = MarkDesk(client, asis=build([*sections, ("8. Washing", ["Rinse the buffer tank twice using purified water."])]), tobe=build(TOBE))
+    store_vectors(desk, {"Rinse": [1.0, 0.0, 0.0]}, skip=("Washing", "twice using"))
+
+    items, used_meaning = find(desk, "2")
+
+    assert used_meaning and items[0] == ("8", "text")
+
+
+def test_captions_do_not_raise_a_paragraph_by_meaning(client: TestClient, no_embedding: list[int]) -> None:
+    """추천 점수 글과 같은 줄만 견준다(is_content_line) — 보통 문단의 캡션은 내용이 아니다."""
+    desk = make_desk(client)
+    store_vectors(desk, {"Put shattered": [1.0, 0.0, 0.0], "Broken items": [1.0, 0.0, 0.0]})
+    line_id = desk.line("Broken items", "asis")
+
+    async def make_caption(session: AsyncSession) -> None:
+        (await session.get_one(DocLine, line_id)).kind = "caption"
+        await session.commit()
+
+    assert ("3", "meaning") in find(desk, "3")[0][:2]
+    run_in_session(make_caption)
+
+    assert find(desk, "3")[0][0] != ("3", "meaning")
 
 
 def test_vectors_are_not_read_when_the_feature_is_off(client: TestClient, no_embedding: list[int], monkeypatch: pytest.MonkeyPatch) -> None:

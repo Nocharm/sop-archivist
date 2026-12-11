@@ -53,7 +53,8 @@ from app.sop.tobe_marks import is_asis_row
 READY_STATUS = "ready"
 MAX_PARAGRAPHS = 100  # 한 요청의 As-is 문단 수 — 화면은 보이는 문단만 이만큼씩 묻는다(N8-R6)
 MAX_TOBE_FILTER = 200  # 사람이 고른 To-be 문서 수의 상한(최악 묶음은 40)
-# 색인을 남기는 수(묶음 · 쪽마다 하나 — As-is 쪽은 New 탭의 맞는 As-is가 쓴다) — 가장 오래 쓰지 않은 것부터 버린다. 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
+# 색인을 남기는 수(묶음 · 쪽마다 하나) — 가장 오래 쓰지 않은 것부터 버린다. As-is 쪽은 New 탭의 맞는 As-is가 써서, 두 쪽을 다 쓰는 묶음이
+# 둘이면 서로 밀어내고 그때마다 다시 짓는다(최악 약 0.4초). 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
 # 셋이면 약 250MB다 — backend 한도 2G 안에서 파싱 자식(최악 약 660MiB) 둘 곁에 남는 몫. 늘리면 메모리 한도를 먼저 본다
 INDEX_CACHE_SIZE = 3
 

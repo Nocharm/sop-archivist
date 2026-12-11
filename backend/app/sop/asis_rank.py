@@ -15,15 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.constants import ASIS_SIDE
 from app.sop.meaning import rank_by_stored_vectors
-from app.sop.models import Bundle, DocLine
-from app.sop.paragraphs import is_object_kind
+from app.sop.models import Bundle, DocLine, DocParagraph
+from app.sop.paragraphs import is_content_line, is_object_kind
 from app.sop.recommend import load_side_index
 from app.sop.errors import raise_rule
 from app.sop.section_rank import TOBE_TEXT_MAX_CHARS, SectionIndex, build_paragraph_score_text, score_sections
 from app.sop.tobe_coverage import list_paragraph_coverage, pick_remaining
 
 ASIS_LIMIT = 5  # 보일 후보 수 — 글쇠 1~5와 같다
-RANK_POOL = 20  # 섞기 전에 순위마다 보는 자리 수 — 이보다 뒤는 더해도 다섯 안에 들지 않는다
 RANK_OFFSET = 60  # 1 / (60 + 자리)를 더한다 — 크면 두 순위에 다 든 것이, 작으면 한쪽의 첫째가 앞선다
 
 AsisBasis = Literal["text", "meaning"]
@@ -42,12 +41,17 @@ class AsisCandidatesOut(BaseModel):
 
 
 def mix_ranks(text: Sequence[int], meaning: Sequence[int], *, limit: int = ASIS_LIMIT) -> list[tuple[int, AsisBasis]]:
-    """두 순위를 자리로 섞은 앞의 limit개와 근거(더 앞선 쪽, 같으면 text). 같은 값이면 text가 앞선 것부터."""
+    """두 순위를 자리로 섞은 앞의 limit개와 근거(더 앞선 쪽, 같으면 text). 같은 값이면 text가 앞선 것부터.
+
+    뜻 순위는 벡터가 있는 문단 전부다(앞에서 자르지 않는다) — 거기 없으면 뜻이 먼 것이 아니라 벡터가 아직 없는 것이라(색인 중 · 너무 긴 줄)
+    글자 자리를 그대로 쓴다. 그러지 않으면 글자의 첫째가 다섯 밖으로 밀린다."""
     places: dict[int, dict[AsisBasis, int]] = {}
     sides: tuple[tuple[AsisBasis, Sequence[int]], ...] = (("text", text), ("meaning", meaning))
     for basis, ranked in sides:
         for at, paragraph_id in enumerate(ranked):
             places.setdefault(paragraph_id, {})[basis] = at
+    for found in places.values():
+        found.setdefault("meaning", found.get("text", 0))
     mixed = [
         (-sum(1 / (RANK_OFFSET + at) for at in found.values()), min(found, key=lambda basis: (found[basis], basis != "text")), paragraph_id)
         for paragraph_id, found in places.items()
@@ -58,7 +62,7 @@ def mix_ranks(text: Sequence[int], meaning: Sequence[int], *, limit: int = ASIS_
 
 def _rank_by_text(query: str, index: SectionIndex) -> list[int]:
     scores = score_sections(query, index)
-    order = np.argsort(-scores, kind="stable")[:RANK_POOL]
+    order = np.argsort(-scores, kind="stable")
     return [index.ids[at] for at in order if scores[at] > 0]
 
 
@@ -76,12 +80,16 @@ async def load_asis_candidates(session: AsyncSession, bundle: Bundle, paragraph_
     index = await load_side_index(session, bundle.id, ASIS_SIDE)
     text_rank = await asyncio.to_thread(_rank_by_text, query, index)
     asis_lines = (await session.execute(
-        select(DocLine.paragraph_id, DocLine.text, DocLine.number_hidden_len)
+        select(DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden, DocLine.number_hidden_len, DocParagraph.label_kind)
+        .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
         .where(DocLine.document_id.in_(sorted(set(index.document_ids.tolist()))), DocLine.hidden.is_(False))
-    )).tuples().all()
-    meaning_rank = await rank_by_stored_vectors(
-        session, bundle.id, [(line.text, line.number_hidden_len) for line in lines], asis_lines, limit=RANK_POOL,
-    )
+    )).all()
+    # 글자 순위와 같은 줄만 — 보통 문단의 캡션은 내용이 아니다
+    targets = [
+        (line.paragraph_id, line.text, line.number_hidden_len) for line in asis_lines
+        if is_content_line(line, object_paragraph=is_object_kind(line.label_kind))
+    ]
+    meaning_rank = await rank_by_stored_vectors(session, bundle.id, [(line.text, line.number_hidden_len) for line in lines], targets)
     return AsisCandidatesOut(
         items=[AsisCandidateOut(paragraph_id=found, basis=basis) for found, basis in mix_ranks(text_rank, meaning_rank or [])],
         used_meaning=meaning_rank is not None,

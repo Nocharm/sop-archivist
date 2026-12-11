@@ -67,6 +67,7 @@ import {
   clickParagraph,
   clickLine,
   isParagraphReclick,
+  matchesParagraphFilter,
   readLineClick,
   countChangedCards,
   countDocumentProgress,
@@ -1153,9 +1154,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   function pickMatchingAsis(asisId: number, tobeId: number) {
     newTab.setFindFor(null);
     preview.openTab("send");
-    if (!filteredOrder.includes(asisId)) setFilter("all"); // 거름에 걸러진 문단이면 고른 줄이 보이지 않는다
+    // 거름이나 찾기가 감춘 문단이면 그것만 푼다 - 감춘 To-be 고름은 없는 것으로 읽혀(readFoundPick) Enter가 첫 추천으로 간다
+    const asisInfo = asisIndex.get(asisId);
+    const tobeInfo = tobeIndex.get(tobeId);
+    if (asisInfo !== undefined && !matchesParagraphFilter(asisInfo.paragraph, view.paragraphs.get(asisId), filter)) setFilter("all");
+    if ((search.asisQuery !== null && !asisHits.has(asisId)) || (search.tobeHitIds !== null && !search.tobeHitIds.has(tobeId))) search.setText("");
+    if (tobeInfo !== undefined && tobeDocumentIds !== null && !tobeDocumentIds.has(tobeInfo.document.id)) setTobeFilter([]);
     moveTo(asisId);
     setPointer(null);
+    setArmed(null);
+    setTobeArmed(null);
     setTobeLinePick(EMPTY_PICK);
     setTobeMulti(EMPTY_PICK);
     setPickedTargetId(tobeId);

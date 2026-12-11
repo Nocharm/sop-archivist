@@ -2426,6 +2426,15 @@ describe("the New tab (content only in the To-be)", () => {
   describe("the matching As-is of a row", () => {
     const answer = { items: [{ paragraph_id: 102, basis: "text" }, { paragraph_id: 101, basis: "meaning" }], used_meaning: true };
 
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+
     async function openFind() {
       tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
       await openList();
@@ -2457,6 +2466,29 @@ describe("the New tab (content only in the To-be)", () => {
 
       await press("Enter", "Enter");
       expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }] });
+    });
+
+    it("clears the find and the filter that would hide the pick, so Enter still goes to that row", async () => {
+      api.getBundleMappings.mockResolvedValue(mappings(5)); // 아무것도 정하지 않았다 - 미배정 거름을 켠 채 훑는다
+      tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
+      await mount();
+      await click("assign-filter-deleted");
+      await typeSearch("7.1");
+      await press("KeyN", "n");
+      await click("assign-new-scan-now");
+      await flush();
+      await endRound();
+      await press("ArrowDown", "ArrowDown");
+      await press("KeyR", "r");
+      await flush();
+      await press("Digit1", "1");
+      await flush();
+
+      expect((find("assign-tree-search") as HTMLInputElement).value).toBe("");
+      expect(find("assign-filter-all")?.getAttribute("aria-pressed")).toBe("true");
+      expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
+      await press("Enter", "Enter");
+      expect(saveCalls()[0].ops[0]).toMatchObject({ sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" });
     });
 
     it("holds the list keys while it is open and closes when its row leaves", async () => {
