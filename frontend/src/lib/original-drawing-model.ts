@@ -2,7 +2,7 @@
 // 대신 그리는 VML 사본은 대개 빈 틀이다. 표지 자리에는 그린 뒤 서버가 다시 그린 PNG(간이 그림)를 넣는다(components/original/original-render.ts placeDrawingBoxes · fillDrawingImages).
 // 자리는 서버 목록(GET /documents/{id}/drawings - 문단 xml_path · 문단 안 index)이고 경로는 original-place-model PartWalker로 따라간다.
 // 문단 안 도형 그림을 세는 차례는 추출기 backend/app/sop/extract/docx_reader.py `_walk_inline`의 사본이다(바꾸면 함께).
-// 설계 docs/superpowers/specs/2026-12-10-preview-drawing-png-design.md
+// 설계 2026-12-10-preview-drawing-png-design.md
 
 import type { DrawingPlace } from "@/lib/api-documents";
 import { PartWalker } from "@/lib/original-place-model";

@@ -4,6 +4,16 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.3.98 — 2026-12-11
+
+- **범위**: 운영 v2.1.3 뒤의 v2.2.0 ~ v2.3.98 전부 — 한 문단 모델(As-is · To-be 같은 파서 · 같은 문단 · 같은 조작, Seed 걷어 냄), 표 · 그림 오브젝트와 게이트, 줄 단위 매핑, Change summary · Justification 두 칸(Compare · Pick list · AI), 뜻으로 찾기(임베딩), New 탭(To-be에만 있는 내용), 아이콘 이름 한 칸, Assign 연습(장면 열둘), 보이는 표 상자 = 빠지는 단위(v2.3.93). v2.2.x(배정 사용성)는 운영에 따로 올리지 않아 여기 함께 간다.
+- **배포 메모 — 운영 DB 리비전 0012 → 0024. 기존 행을 지우거나 바꾸는 것이 셋이다 — 배포 ▶ 전에 사용자 확인과 백업 덤프(`docs/deploy/backup.md` · `docs/deploy/v3-0016.md`)**:
+  - **`0016`이 모든 문서 · 매핑 · 손질 기록 · AI 제안 · 예시와 Seed 묶음을 지운다(옮기지 않음 — 보통 묶음 · 구성원 · 직원 · 권한 · 사전 · 사유 문구는 남는다). backend가 기동 때 자동으로 돌리므로 이미지가 뜨는 순간 지워진다. 배포 뒤 문서는 다시 올린다.**
+  - **`0017`이 N/A 매핑과 그 AI 예시를 지운다 — 운영은 0016 바로 뒤라 지울 행이 없다.**
+  - **`0024`가 아이콘 이름 행을 바꾼다 — 묶음 이름은 출력 언어 쪽(비면 다른 쪽), 사전 이름은 영어(비면 한글)만 남기고 두 언어 칸을 지운다.**
+  - 0013 ~ 0015 · 0018 ~ 0023은 더하기 · CHECK 넓히기만. 뜻으로 찾기를 켜려면 서버 `.env`에 `EMBED_ENABLED=true` · `EMBED_BASE_URL` · `EMBED_API_TOKEN` · `EMBED_MODEL`(안 넣으면 그 칩만 off). Excel의 Change summary 칸은 이제 사람이 넣은 글만 나간다.
+- **검증과 한계**(2026-12-11, dev `f1645065` = v2.3.91에서 전부, v2.3.92 ~ 98은 바뀐 것만 — 아래 끝): backend pytest 2176 · ruff, frontend lint · tsc · vitest 1439 · `npm run build` 경고 0. 스모크 FULL 831 · `assign:ai` 33(가짜 AI) · 기반, 감사 넷(대비 · 배치 146 · 겹침 50) 모두 통과. **postgres 16(로컬 docker)**: 0015 → 0024 올리기 통과, 0024는 행을 넣고 올려 합치기를 확인, head에서 시드 둘, backend를 postgres에 붙인 FULL 스모크 830/831 — 하나는 next dev 프록시의 ECONNRESET(backend에 500 기록 없음, 그 단계만 세 번 다시 돌려 통과). 설명서 그림 14장을 다시 뽑았다. 한계: `0016` downgrade가 postgres에서 실패한다(boolean 열 기본값) — 되돌리기는 백업 복원으로. AI 글 품질 · 사내 임베딩 정확도는 :4444에서 사내 모델로 본다. **v2.3.92 ~ 98(`5c10102c`)**: 리비전 · 의존성 · env 변경 없음. backend pytest 2205(scale 시험 하나는 병렬 부하에서 실패해 혼자 돌려 통과) · vitest 1445 · lint · tsc · build 경고 0 · FULL 스모크 846(문단 응답 꼴 `tables[].box_index`가 바뀌어 다시) · 배치 · 겹침 감사 · 설명서 그림 14장(v2.3.98 화면으로). 사용자가 :4444에서 볼 것: v2.3.93 실사례(SOP-MFE-00288 7.1 · 7.2 큰 단계 표에 상자 없음 · 7.2.1 그림이 그림째 빠짐), v2.3.94 연습 한 바퀴.
+
 - v2.3.98 — 2026-12-11: Assign **Practice**: **Leave** is an icon only (its name shows on hover) and **Skip** is smaller and lighter, so **Next** is the one button that stands out — 그만두기는 아이콘만, 건너뛰기는 더 작고 옅게
 - v2.3.97 — 2026-12-11: A figure or table object no longer takes hidden text with it — looking for its caption now passes a hidden line only when that line is a caption or has no text — 그림 · 표 오브젝트가 숨은 글 줄을 끌고 가지 않음
 - v2.3.96 — 2026-12-11: **F** puts the whole text of the picked line in the find bar; it used to stop at 80 characters — F가 긴 줄의 글을 80자에서 자르지 않음

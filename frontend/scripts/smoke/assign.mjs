@@ -3605,7 +3605,7 @@ export async function run() {
   });
 
   const back0 = (mapped) => mapped.rows[0].id;
-  // 줄 단위 매핑(설계 docs/superpowers/specs/2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
+  // 줄 단위 매핑(설계 2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
   // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)
   await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups, tobe }) => {

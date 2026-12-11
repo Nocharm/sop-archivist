@@ -1,4 +1,4 @@
-"""표 · 그림 게이트(설계 docs/superpowers/specs/2026-12-10-table-figure-gate-design.md) — 보낼 때 고른 표 · 그림을 오브젝트로 올려 바로
+"""표 · 그림 게이트(설계 2026-12-10-table-figure-gate-design.md) — 보낼 때 고른 표 · 그림을 오브젝트로 올려 바로
 매핑한다. 게이트 판정은 paragraph_edit.read_object_pick 하나(읽기 · 쓰기가 같이 부른다), 오브젝트 만들기는 문단 조작 길(apply_edit —
 structure_edits 한 줄씩), 매핑은 저장 길(apply_mapping_ops — mappings.save 한 줄) 그대로다. 이 모듈은 둘을 한 트랜잭션에 엮고
 bundle_events objects.send 한 줄로 묶어 되돌리기 한 번(undo_object_send)이 모두 거꾸로 하게 한다. 커밋 · 롤백은 라우터가 한다."""
