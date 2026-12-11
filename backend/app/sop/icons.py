@@ -1,7 +1,7 @@
 """아이콘 사전 서비스(N06) — 묶음의 아이콘 이름 읽기(응답 토큰 · 견줄 글 · Excel이 쓴다), 묶음 아이콘 판(이름 붙이기), 사전 관리
 (`reference.manage`), 템플릿 씨앗. 판정 · 이름 고르기는 `icon_rules`에 있고 여기는 읽고 쓰기만 한다. 커밋은 라우터가 한다.
 
-이름은 묶음 출력 언어로 고른다(icon_rules.resolve_icon_name — 묶음 > 사전 > 다른 묶음 제안). 토큰 글에는 묶음 · 사전 이름만 쓴다.
+이름은 하나다(언어마다 따로 두지 않는다 — icon_rules.resolve_icon_name: 묶음 > 사전 > 다른 묶음 제안). 토큰 글에는 묶음 · 사전 이름만 쓴다.
 묶음 이름을 쓰는 것은 묶음 쓰기다(lock → revision 검사 → +1 → `icons.name` 기록 한 줄). 사전 쓰기는 묶음을 바꾸지 않는다.
 원문 글은 로그에 남기지 않는다(이름 · 줄 글도 싣지 않는다 — MD5 · 수만).
 """
@@ -19,18 +19,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.constants import (
-    ICON_ORIGIN_ADMIN,
-    ICON_ORIGIN_TEMPLATE,
-    ASIS_SIDE,
     ICON_ACTIVE,
     ICON_CANDIDATE,
     ICON_DISMISSED,
+    ICON_ORIGIN_ADMIN,
+    ICON_ORIGIN_TEMPLATE,
     ICON_SAMPLE_MAX_BYTES,
+    OUTSIDE_FLOW_PARTS,
     TOBE_SIDE,
 )
 from app.sop.documents import IMAGE_FALLBACK_TYPE, SAFE_IMAGE_TYPES, load_image_file
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.icon_dictionary import (
     FIGURE_KIND,
     IconNameRow,
@@ -42,19 +43,16 @@ from app.sop.icon_dictionary import (
 from app.sop.icon_rules import NAME_SUGGESTION, resolve_icon_name
 from app.sop.membership import lock_bundle
 from app.sop.models import (
-    AsisGroup,
-    AsisLine,
     Bundle,
     BundleIconName,
     DocImage,
+    DocLine,
+    DocParagraph,
     Document,
     IconKind,
-    TobeLine,
-    TobeNode,
 )
+from app.sop.paragraphs import is_object_kind
 from app.sop.segment import NEUTRAL
-from app.sop.tobe_live import select_live_nodes
-from app.sop.tobe_tree import format_node_label
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +87,8 @@ class _Kind:
 async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lang: str) -> dict[str, _Kind]:
     """묶음의 읽은 As-is · To-be 문서 줄 토큰을 문서 차례(As-is 먼저)로 센다 — 종류마다 나온 수 · 처음 나온 자리 둘 · 그림을 읽을 문서.
 
-    흐름 안의 줄만 센다 — 묶음에 드는 As-is 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주는 묶음 밖이라 빠진다)과 To-be 글 줄(그림 줄의
-    토큰은 큰 그림 자리라 뺀다). 수와 자리는 출력 언어 줄에서 세고, 다른 언어 줄에만 나오는 종류는 그 언어 줄로 센다(두 언어가 짝인
+    흐름 안의 줄만 센다 — 잡음(목차 · 앞 · 이력) · 머리말 · 꼬리말 · 각주 · 미주 줄과 그림 줄(토큰은 큰 그림 자리라 뺀다)은 빠진다. 숨은 줄은
+    센다(숨김은 언어 · 사람의 거름이라 그림은 그대로 나온다). 수와 자리는 출력 언어 줄에서 세고, 다른 언어 줄에만 나오는 종류는 그 언어 줄로 센다(두 언어가 짝인
     문서가 두 번 세지 않게)."""
     documents = list(await session.execute(
         select(Document.id, Document.side, Document.doc_no, Document.file_name)
@@ -98,8 +96,6 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
         .order_by(Document.id)
     ))
     names = {row.id: row.doc_no or PurePath(row.file_name).stem for row in documents}  # Excel 문서 칸과 같은 꼴(export_rows.get_doc_label)
-    asis_ids = [row.id for row in documents if row.side == ASIS_SIDE]
-    tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE]
     kinds: dict[str, _Kind] = {}
 
     def count(tokens: Iterable[Mapping[str, Any]], document_id: int, lang: str, place: Any) -> None:
@@ -113,47 +109,42 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
                 if label not in tally.places:
                     tally.places.append(label)
 
-    if asis_ids:
-        keys = dict((await session.execute(
-            select(AsisGroup.id, AsisGroup.key).where(AsisGroup.document_id.in_(asis_ids))
-        )).tuples().all())
-        for line in await session.execute(
-            select(AsisLine.document_id, AsisLine.group_id, AsisLine.lang, AsisLine.icon_tokens)
-            .where(AsisLine.document_id.in_(asis_ids), AsisLine.group_id.is_not(None), AsisLine.is_noise.is_(False))
-            .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
-        ):
-            if line.icon_tokens:
-                label = PLACE_JOINER.join((names[line.document_id], keys[line.group_id]))
-                count(line.icon_tokens, line.document_id, line.lang, label)
-    if tobe_ids:
-        nodes = {
-            row.id: row
-            for row in await session.execute(
-                select_live_nodes(
-                    TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.path, TobeNode.level, TobeNode.label,
-                    TobeNode.number_parts,
-                ).where(TobeNode.document_id.in_(tobe_ids))
+    document_ids = [row.id for row in documents]
+    if document_ids:
+        steps: dict[int, list[StepParagraph]] = {}
+        places: dict[int, int] = {}
+        for row in await session.execute(
+            select(
+                DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level,
+                DocParagraph.name,
             )
-        }
+            .where(DocParagraph.document_id.in_(document_ids))
+            .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
+        ):
+            document_steps = steps.setdefault(row.document_id, [])
+            places[row.id] = len(document_steps)
+            document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level, name=row.name))
+        sides = {row.id: row.side for row in documents}
 
-        def place_of(node_id: int) -> str:
-            chain: list[str] = []
-            current = nodes.get(node_id)
-            while current is not None and len(chain) <= len(nodes):
-                chain.append(format_node_label(current))
-                current = nodes.get(current.parent_id) if current.parent_id is not None else None
-            node = nodes[node_id]
-            return PLACE_JOINER.join([names[node.document_id], *reversed(chain)])
+        def place_of(document_id: int, paragraph_id: int) -> str:
+            """문서 이름 › 문단 번호 — To-be는 Excel Step No.(format_step_no), As-is는 문단 번호 글(오브젝트는 Excel처럼 "Table 1 (6.1.1)").
+            번호 없는 문단은 문서 이름만."""
+            document_steps, at = steps[document_id], places[paragraph_id]
+            here = document_steps[at]
+            named = sides[document_id] == TOBE_SIDE or is_object_kind(here.label_kind)
+            step_no = format_step_no(here, document_steps[:at]) if named else here.label
+            return PLACE_JOINER.join(part for part in (names[document_id], step_no) if part)
 
         for line in await session.execute(
-            select(TobeLine.node_id, TobeLine.lang, TobeLine.icon_tokens, TobeNode.document_id)
-            .join(TobeNode, TobeNode.id == TobeLine.node_id)
-            .where(TobeNode.document_id.in_(tobe_ids), TobeLine.kind != FIGURE_KIND)
-            .order_by(TobeNode.document_id, TobeLine.order_index, TobeLine.id)
+            select(DocLine.document_id, DocLine.paragraph_id, DocLine.lang, DocLine.icon_tokens)
+            .where(
+                DocLine.document_id.in_(document_ids), DocLine.noise_kind.is_(None), DocLine.kind != FIGURE_KIND,
+                DocLine.part.not_in(OUTSIDE_FLOW_PARTS),
+            )
+            .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
         ):
             if line.icon_tokens:
-                node_id = line.node_id
-                count(line.icon_tokens, line.document_id, line.lang, lambda node_id=node_id: place_of(node_id))
+                count(line.icon_tokens, line.document_id, line.lang, lambda line=line: place_of(line.document_id, line.paragraph_id))
     return kinds
 
 
@@ -164,8 +155,6 @@ class IconSuggestionOut(BaseModel):
     """다른 묶음에서 붙인 이름(가장 최근 것) — 사람이 누르면 이 묶음의 이름으로 저장한다(N6-R4 ③)."""
 
     name: str
-    name_ko: str
-    name_en: str
 
 
 class BundleIconOut(BaseModel):
@@ -173,10 +162,8 @@ class BundleIconOut(BaseModel):
     count: int  # 그 묶음 줄에 나온 수
     document_id: int  # 그림을 읽을 문서 — GET /api/documents/{id}/images/{md5}
     places: list[str]  # 처음 나온 자리 둘("WI-QA-0201 › Chapter 1 › 1.1")
-    name: str | None  # 토큰 이름(묶음 > 사전, 출력 언어) — 없으면 null
+    name: str | None  # 토큰 이름(묶음 > 사전) — 없으면 null. source가 bundle이면 이 묶음에서 붙인 이름이다
     source: str | None  # bundle | dictionary | null
-    name_ko: str  # 이 묶음에서 붙인 이름(고치기 칸) — 없으면 빈 글
-    name_en: str
     suggestion: IconSuggestionOut | None  # 이름이 없을 때만
 
 
@@ -186,22 +173,22 @@ class BundleIconsOut(BaseModel):
     bundle_revision: int
 
 
-async def _find_suggestions(session: AsyncSession, bundle_id: int, md5s: Collection[str], lang: str) -> dict[str, IconSuggestionOut]:
+async def _find_suggestions(session: AsyncSession, bundle_id: int, md5s: Collection[str]) -> dict[str, IconSuggestionOut]:
     """이름이 없는 종류마다 다른 묶음에서 가장 최근에 붙인 이름."""
     if not md5s:
         return {}
     found: dict[str, IconSuggestionOut] = {}
     rows = await session.execute(
-        select(BundleIconName.md5, BundleIconName.name_ko, BundleIconName.name_en)
+        select(BundleIconName.md5, BundleIconName.name)
         .where(BundleIconName.md5.in_(list(md5s)), BundleIconName.bundle_id != bundle_id)
         .order_by(BundleIconName.named_at.desc(), BundleIconName.bundle_id.desc())
     )
     for row in rows:
         if row.md5 in found:
             continue
-        resolved = resolve_icon_name(row.md5, lang, bundle_names={}, dictionary={}, other_bundles={row.md5: IconNameRow(row.name_ko, row.name_en)})
+        resolved = resolve_icon_name(row.md5, bundle_names={}, dictionary={}, other_bundles={row.md5: IconNameRow(row.name)})
         if resolved is not None and resolved.source == NAME_SUGGESTION:
-            found[row.md5] = IconSuggestionOut(name=resolved.name, name_ko=row.name_ko, name_en=row.name_en)
+            found[row.md5] = IconSuggestionOut(name=resolved.name)
     return found
 
 
@@ -211,18 +198,16 @@ async def load_bundle_icons(session: AsyncSession, bundle: Bundle) -> BundleIcon
     bundle_names = await load_bundle_names(session, bundle.id)
     dictionary = await load_dictionary(session)
     resolved = {
-        md5: resolve_icon_name(md5, bundle.output_lang, bundle_names=bundle_names, dictionary=dictionary) for md5 in kinds
+        md5: resolve_icon_name(md5, bundle_names=bundle_names, dictionary=dictionary) for md5 in kinds
     }
     unnamed = [md5 for md5, name in resolved.items() if name is None]
-    suggestions = await _find_suggestions(session, bundle.id, unnamed, bundle.output_lang)
+    suggestions = await _find_suggestions(session, bundle.id, unnamed)
     out = []
     for kind in kinds.values():
         name = resolved[kind.md5]
-        own = bundle_names.get(kind.md5)
         out.append(BundleIconOut(
             md5=kind.md5, count=kind.tally.count, document_id=kind.document_id, places=list(kind.tally.places),
             name=name.name if name is not None else None, source=name.source if name is not None else None,
-            name_ko=own.name_ko if own is not None else "", name_en=own.name_en if own is not None else "",
             suggestion=suggestions.get(kind.md5) if name is None else None,
         ))
     out.sort(key=lambda item: (item.name is not None, -item.count, item.md5))
@@ -230,9 +215,9 @@ async def load_bundle_icons(session: AsyncSession, bundle: Bundle) -> BundleIcon
 
 
 async def put_bundle_icon_name(
-    session: AsyncSession, bundle: Bundle, md5: str, *, revision: int, name_ko: str, name_en: str, actor: str
+    session: AsyncSession, bundle: Bundle, md5: str, *, revision: int, name: str, actor: str
 ) -> None:
-    """그 묶음에서 아이콘 종류의 이름을 쓴다 — 두 언어가 모두 비면 묶음 이름을 지운다(사전 이름이 다시 보인다).
+    """그 묶음에서 아이콘 종류의 이름을 쓴다 — 이름이 비면 묶음 이름을 지운다(사전 이름이 다시 보인다).
 
     묶음에 나오지 않는 MD5는 404 icon_not_found. 같은 그림은 모두 이 한 행을 따라가므로 줄을 고치지 않는다(읽을 때 이름을 싣는다).
     """
@@ -241,14 +226,14 @@ async def put_bundle_icon_name(
     if md5 not in await load_bundle_icon_md5s(session, bundle.id):
         raise_rule(404, "icon_not_found")
     row = await session.get(BundleIconName, (bundle.id, md5))
-    cleared = not name_ko and not name_en
+    cleared = not name
     if cleared:
         if row is not None:
             await session.delete(row)
     elif row is None:
-        session.add(BundleIconName(bundle_id=bundle.id, md5=md5, name_ko=name_ko, name_en=name_en, named_by=actor))
+        session.add(BundleIconName(bundle_id=bundle.id, md5=md5, name=name, named_by=actor))
     else:
-        row.name_ko, row.name_en, row.named_by, row.named_at = name_ko, name_en, actor, now()
+        row.name, row.named_by, row.named_at = name, actor, now()
     bundle.revision += 1
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_NAME, payload={"md5": md5, "cleared": cleared})
 
@@ -258,8 +243,7 @@ async def put_bundle_icon_name(
 
 class IconDictionaryOut(BaseModel):
     md5: str
-    name_ko: str
-    name_en: str
+    name: str
     origin: str  # template | admin
     created_by: str
     created_at: KstDatetime
@@ -268,16 +252,14 @@ class IconDictionaryOut(BaseModel):
 class IconVariantOut(BaseModel):
     """묶음에서 붙인 이름 한 갈래 — 같은 이름을 쓴 묶음 수."""
 
-    name_ko: str
-    name_en: str
+    name: str
     bundles: int
 
 
 class IconCandidateOut(BaseModel):
     md5: str
     origin: str  # template(템플릿 씨앗) | bundle(묶음에서 붙인 이름)
-    name_ko: str  # 미리 채운 이름 — 템플릿 씨앗은 Key Symbol 칸 글(영어), 묶음 후보는 가장 많이 쓴 갈래
-    name_en: str
+    name: str  # 미리 채운 이름 — 템플릿 씨앗은 Key Symbol 칸 글, 묶음 후보는 가장 많이 쓴 갈래
     bundles: int  # 이 종류에 이름을 붙인 묶음 수
     variants: list[IconVariantOut]  # 이름 갈래(쓴 묶음 수가 많은 차례)
 
@@ -287,8 +269,7 @@ class IconDismissedOut(BaseModel):
 
     md5: str
     origin: str  # template(템플릿 씨앗) | bundle(묶음에서 붙인 이름)
-    name_ko: str  # 템플릿 씨앗은 Key Symbol 칸 글, 묶음 후보는 가장 많이 쓴 갈래
-    name_en: str
+    name: str  # 템플릿 씨앗은 Key Symbol 칸 글, 묶음 후보는 가장 많이 쓴 갈래
     bundles: int
     # 뺀 사람 · 때 — Dismiss가 행을 새로 만든 묶음 후보만 안다. 템플릿 씨앗 행은 올린 사람 · 때만 있어 null
     dismissed_by: str | None
@@ -302,15 +283,15 @@ class IconAdminOut(BaseModel):
 
 
 async def _load_variants(session: AsyncSession) -> dict[str, list[IconVariantOut]]:
-    counts: dict[str, dict[tuple[str, str], int]] = {}
-    for row in await session.execute(select(BundleIconName.md5, BundleIconName.name_ko, BundleIconName.name_en)):
-        variant = (row.name_ko.strip(), row.name_en.strip())
+    counts: dict[str, dict[str, int]] = {}
+    for row in await session.execute(select(BundleIconName.md5, BundleIconName.name)):
+        variant = row.name.strip()
         by_name = counts.setdefault(row.md5, {})
         by_name[variant] = by_name.get(variant, 0) + 1
     return {
         md5: [
-            IconVariantOut(name_ko=ko, name_en=en, bundles=n)
-            for (ko, en), n in sorted(by_name.items(), key=lambda item: (-item[1], item[0]))
+            IconVariantOut(name=name, bundles=n)
+            for name, n in sorted(by_name.items(), key=lambda item: (-item[1], item[0]))
         ]
         for md5, by_name in counts.items()
     }
@@ -320,17 +301,13 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
     """사전 목록과 후보, 뺀 것 — 후보는 템플릿 씨앗(아직 올리지 않음)과 사전에 없는 묶음 이름(뺀 것은 빼고)."""
     rows = list(await session.execute(
         select(
-            IconKind.md5, IconKind.name_ko, IconKind.name_en, IconKind.origin, IconKind.status, IconKind.created_by,
-            IconKind.created_at,
+            IconKind.md5, IconKind.name, IconKind.origin, IconKind.status, IconKind.created_by, IconKind.created_at,
         ).order_by(IconKind.created_at, IconKind.md5)
     ))
     variants = await _load_variants(session)
     status = {row.md5: row.status for row in rows}
     dictionary = [
-        IconDictionaryOut(
-            md5=row.md5, name_ko=row.name_ko, name_en=row.name_en, origin=row.origin, created_by=row.created_by,
-            created_at=row.created_at,
-        )
+        IconDictionaryOut(md5=row.md5, name=row.name, origin=row.origin, created_by=row.created_by, created_at=row.created_at)
         for row in rows if row.status == ICON_ACTIVE
     ]
     candidates: list[IconCandidateOut] = []
@@ -338,7 +315,7 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
         if row.status == ICON_CANDIDATE:
             found = variants.get(row.md5, [])
             candidates.append(IconCandidateOut(
-                md5=row.md5, origin=ICON_ORIGIN_TEMPLATE, name_ko=row.name_ko, name_en=row.name_en,
+                md5=row.md5, origin=ICON_ORIGIN_TEMPLATE, name=row.name,
                 bundles=sum(item.bundles for item in found), variants=found,
             ))
     dismissed = [_build_dismissed(row, variants.get(row.md5, [])) for row in rows if row.status == ICON_DISMISSED]
@@ -346,7 +323,7 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
         if md5 in status:
             continue
         candidates.append(IconCandidateOut(
-            md5=md5, origin=CANDIDATE_BUNDLE, name_ko=found[0].name_ko, name_en=found[0].name_en,
+            md5=md5, origin=CANDIDATE_BUNDLE, name=found[0].name,
             bundles=sum(item.bundles for item in found), variants=found,
         ))
     return IconAdminOut(dictionary=dictionary, candidates=candidates, dismissed=dismissed)
@@ -355,17 +332,17 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
 def _build_dismissed(row: Any, found: list[IconVariantOut]) -> IconDismissedOut:
     # origin admin인 뺀 행은 Dismiss가 묶음 이름 후보에 남긴 표지라 created_by · created_at이 곧 뺀 사람 · 때다
     from_bundle = row.origin == ICON_ORIGIN_ADMIN
-    named = found[0] if from_bundle and found and not (row.name_ko or row.name_en) else None
+    named = found[0] if from_bundle and found and not row.name else None
     return IconDismissedOut(
         md5=row.md5, origin=CANDIDATE_BUNDLE if from_bundle else ICON_ORIGIN_TEMPLATE,
-        name_ko=named.name_ko if named is not None else row.name_ko, name_en=named.name_en if named is not None else row.name_en,
+        name=named.name if named is not None else row.name,
         bundles=sum(item.bundles for item in found),
         dismissed_by=row.created_by if from_bundle else None, dismissed_at=row.created_at if from_bundle else None,
     )
 
 
-def _ensure_some_name(name_ko: str, name_en: str) -> None:
-    if not name_ko and not name_en:
+def _ensure_name(name: str) -> None:
+    if not name:
         raise_rule(422, "icon_name_required")
 
 
@@ -395,12 +372,16 @@ async def _read_sample(session: AsyncSession, md5: str) -> tuple[bytes | None, s
     return (loaded.content if len(loaded.content) <= ICON_SAMPLE_MAX_BYTES else None), found[1].content_type
 
 
-async def add_dictionary_icon(session: AsyncSession, md5: str, *, name_ko: str, name_en: str, actor: str) -> IconDictionaryOut:
+def _build_dictionary_out(row: IconKind) -> IconDictionaryOut:
+    return IconDictionaryOut(md5=row.md5, name=row.name, origin=row.origin, created_by=row.created_by, created_at=row.created_at)
+
+
+async def add_dictionary_icon(session: AsyncSession, md5: str, *, name: str, actor: str) -> IconDictionaryOut:
     """후보를 사전에 올린다(Add to dictionary) — 템플릿 씨앗 · 뺀 후보 행은 active로, 묶음 이름만 있던 종류는 새 행(origin admin)으로.
 
     묶음 이름은 그대로 둔다(묶음 이름이 이긴다, N6-R4). 이미 사전에 있으면 409 icon_exists, 후보가 아니면 404 icon_not_found.
     """
-    _ensure_some_name(name_ko, name_en)
+    _ensure_name(name)
     row = await session.get(IconKind, md5)
     if row is not None and row.status == ICON_ACTIVE:
         raise_rule(409, "icon_exists")
@@ -411,28 +392,20 @@ async def add_dictionary_icon(session: AsyncSession, md5: str, *, name_ko: str, 
         sample, content_type = await _read_sample(session, md5)
         row = IconKind(md5=md5, origin=ICON_ORIGIN_ADMIN, sample=sample, content_type=content_type, created_by=actor)
         session.add(row)
-    row.name_ko, row.name_en, row.status = name_ko, name_en, ICON_ACTIVE
+    row.name, row.status = name, ICON_ACTIVE
     await session.flush()
     logger.info("icon dictionary add: md5=%s origin=%s", md5, row.origin)
-    return IconDictionaryOut(
-        md5=row.md5, name_ko=row.name_ko, name_en=row.name_en, origin=row.origin, created_by=row.created_by,
-        created_at=row.created_at,
-    )
+    return _build_dictionary_out(row)
 
 
-async def update_dictionary_icon(session: AsyncSession, md5: str, *, name_ko: str | None, name_en: str | None) -> IconDictionaryOut:
+async def update_dictionary_icon(session: AsyncSession, md5: str, *, name: str) -> IconDictionaryOut:
     row = await session.get(IconKind, md5)
     if row is None or row.status != ICON_ACTIVE:
         raise_rule(404, "icon_not_found")
-    next_ko = row.name_ko if name_ko is None else name_ko
-    next_en = row.name_en if name_en is None else name_en
-    _ensure_some_name(next_ko, next_en)
-    row.name_ko, row.name_en = next_ko, next_en
+    _ensure_name(name)
+    row.name = name
     await session.flush()
-    return IconDictionaryOut(
-        md5=row.md5, name_ko=row.name_ko, name_en=row.name_en, origin=row.origin, created_by=row.created_by,
-        created_at=row.created_at,
-    )
+    return _build_dictionary_out(row)
 
 
 async def delete_dictionary_icon(session: AsyncSession, md5: str) -> None:

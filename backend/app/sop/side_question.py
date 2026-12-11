@@ -1,32 +1,30 @@
 """옛 꼴 물음의 답(N5-R6) — "To-be가 맞나요?"에 Keep(그대로, 다시 묻지 않음) 또는 Move(As-is로 옮김).
 
-옮기기는 묶음 쓰기의 꼴을 따른다(K1): 묶음 잠금 → revision 대조 → 그 문서를 가리키는 매핑 · To-be 마디를 지우고 → 저장해 둔 추출(블록 ·
-표 · 그림 행)에서 As-is 줄 · 번호 묶음을 업로드와 같은 함수(`asis_lines.build_asis_lines` · `asis.write_asis_build`)로 만든다 →
-revision + 1 → `bundle_events` 한 줄. 원본을 다시 읽지 않는다. 커밋은 라우터가 한다.
+옮기기는 묶음 쓰기의 꼴을 따른다(K1): 묶음 잠금 → revision 대조 → 그 문서를 가리키는 매핑을 지우고 → 쪽(side)만 바꾼다 → revision + 1 →
+`bundle_events` 한 줄. 두 쪽이 같은 파서 · 같은 표를 쓰므로 다시 파싱하지 않는다 — 줄 · 문단은 그대로이고 조작 기록은 지운다(설계 2026-12-10
+한 문단 모델 §7). To-be 때의 조작을 As-is에서 되돌리면 그 기록의 매핑(To-be 대상)이 As-is 문단을 가리키게 되살아나서다. 화면은 지울
+매핑 · 기록 수를 impact로 먼저 묻는다. 커밋은 라우터가 한다.
 """
 
-import asyncio
-
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis import load_asis_sources, write_asis_build
-from app.sop.asis_lines import build_asis_lines
 from app.sop.axis import apply_auto_axis
 from app.sop.constants import ASIS_SIDE, TOBE_SIDE
 from app.sop.documents import DocumentContext
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
-from app.sop.ingest import find_output_language_warning, read_kind_from_file_name
-from app.sop.mappings import count_document_mappings, delete_document_mappings
+from app.sop.ingest import read_kind_from_file_name
+from app.sop.mappings import EVENT_DOCUMENT_SIDE_ANSWER, MAPPING_EVENT_SCHEMA, count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
-from app.sop.models import Document, TobeEdit, TobeNode
+from app.sop.models import Document
+from app.sop.paragraph_store import clear_structure_edits
 from app.sop.templates import rescore_document
 
 
-async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
-    """To-be 문서를 As-is로 — 매핑 · 마디를 지우고 As-is 줄 · 묶음을 만든다. 지운 매핑 수를 돌려준다."""
+async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str, object]:
+    """To-be 문서를 As-is로 — 그 문서를 가리키는 매핑을 지우고 쪽만 바꾼다. 기록에 더할 칸을 돌려준다: 지운 매핑 수와, 지운 매핑의 As-is
+    대상 · 문서 이름(문서 지우기와 같은 꼴 — 보낸 곳이 사라진 묶음에 Target removed가 보인다, D25)."""
     bundle, document = ctx.bundle, ctx.document
     taken = await session.scalar(
         select(Document.id).where(
@@ -35,24 +33,20 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     )
     if taken is not None:  # 같은 파일이 이미 As-is에 있다 — 같은 쪽에 같은 파일은 한 번만
         raise_rule(409, "duplicate_document", document_id=taken)
-    mappings = await count_document_mappings(session, document)
-    await delete_document_mappings(session, document)
-    await session.execute(delete(TobeNode).where(TobeNode.document_id == document.id))  # 줄은 마디를 따라 지워진다
-    # 구조 고침 기록은 지운 마디를 가리킨다 — 남기면 문서의 마지막 고침 id · 되돌리기가 없는 마디를 찾는다
-    await session.execute(delete(TobeEdit).where(TobeEdit.document_id == document.id))
-    blocks, tables, md5s = await load_asis_sources(session, document.id)
-    build = await asyncio.to_thread(build_asis_lines, blocks, tables, document.lang_layout or "", md5s)
-    await write_asis_build(session, document.id, build, bundle.output_lang)
+    payload: dict[str, object] = {
+        "mappings": await count_document_mappings(session, document), "edits": await clear_structure_edits(session, document.id),
+        "schema": MAPPING_EVENT_SCHEMA,
+    }
+    removed = await delete_document_mappings(session, document)
+    if removed:
+        payload["removed_sources"] = [list(key) for key in sorted(removed)]
+        payload["document_name"] = document.doc_no or document.title or document.file_name
     document.side = ASIS_SIDE
-    # To-be 나무 경고는 떼고, 출력 언어 경고는 As-is 줄로 다시 본다(업로드와 같은 판정)
-    warnings = [item for item in document.warnings if item.get("kind") == WARNING_TRACKED_CHANGES_ACCEPTED]
-    language = find_output_language_warning(document.lang_layout, bundle.output_lang, build)
-    document.warnings = [*warnings, *([language] if language is not None else [])]
     await apply_auto_axis(session, document)  # As-is는 제목에서 짐작한다(사람이 고른 값은 덮지 않는다)
     if document.kind_source == "guess":  # 짐작한 종류는 As-is 업로드처럼 파일 이름에서 다시 읽고, 점수도 그 종류로 매겨 둔다
         document.kind = read_kind_from_file_name(document.file_name)
         await rescore_document(session, document)
-    return mappings
+    return payload
 
 
 async def answer_side_question(
@@ -71,7 +65,7 @@ async def answer_side_question(
         return
     payload: dict[str, object] = {"document_id": document.id, "answer": answer}
     if answer == "move":
-        payload["mappings"] = await _move_to_asis(session, ctx)
+        payload.update(await _move_to_asis(session, ctx))
     document.side_asked = True
     bundle.revision += 1
-    record_event(session, bundle_id=bundle.id, actor=actor, kind="document.side_answer", payload=payload)
+    record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_SIDE_ANSWER, payload=payload)

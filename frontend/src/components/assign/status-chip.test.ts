@@ -38,15 +38,15 @@ describe("compact line chip", () => {
     const t = (key: string, params?: Record<string, string | number>) => (params?.path ? `${key}:${params.path}` : key);
     expect(shortenChipLabel("Chapter 5 › 5.1")).toBe("5.1");
     expect(shortenChipLabel("Chapter 2")).toBe("Chapter 2");
-    expect(formatFollowTip({ ...base, inherited: "group" }, t)).toBe("assign.chip.follows.group:Chapter 2 › 2.1");
+    expect(formatFollowTip({ ...base, inherited: "paragraph" }, t)).toBe("assign.chip.follows.paragraph:Chapter 2 › 2.1");
     expect(formatFollowTip({ ...base, tone: "deleted", label: "", inherited: "document" }, t)).toBe("assign.chip.follows.document:assign.chip.deleted");
   });
 
   it("draws only an icon for an inherited chip, with the path as the tooltip", async () => {
     const t = (key: string, params?: Record<string, string | number>) => (params?.path ? `${key}:${params.path}` : key);
-    await act(async () => root.render(createElement(StatusChip, { chip: { ...base, inherited: "group" }, testId: "c", t, isCompact: true })));
+    await act(async () => root.render(createElement(StatusChip, { chip: { ...base, inherited: "paragraph" }, testId: "c", t, isCompact: true })));
     expect(find("c")?.textContent).toBe("2.1");
-    expect(find("c")?.dataset.tip).toBe("assign.chip.follows.group:Chapter 2 › 2.1");
+    expect(find("c")?.dataset.tip).toBe("assign.chip.follows.paragraph:Chapter 2 › 2.1");
     expect(find("c-follow")).not.toBeNull();
   });
 });

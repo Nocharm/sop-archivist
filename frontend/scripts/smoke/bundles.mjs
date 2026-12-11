@@ -1,4 +1,4 @@
-// Smoke steps for the bundle list, the New bundle window and the frame every bundle screen shares (head row, three-step strip).
+// Smoke steps for the bundle list, the New bundle window and the frame every bundle screen shares (the top bar's bundle place, three-step strip).
 // Run through ../pw-smoke-sop.mjs (ONLY="bundles:"). The seeded bundles are read only; what a step creates it deletes again.
 
 import { BASE, SEED_KO_TITLE, T, callApi, check, getText, koBundleId, runStep, wait } from "./common.mjs";
@@ -38,9 +38,14 @@ export async function run() {
       await wait(page, "documents-empty");
       check("the top bar shows the bundle title", (await getText(page, "top-bar-bundle-title")).includes(SMOKE_TITLE), await getText(page, "top-bar-bundle-title"));
       check("the top bar shows the output language", (await getText(page, "top-bar-output-lang")).trim() === "English", await getText(page, "top-bar-output-lang"));
-      check("the head row shows code, title and language", /^BND-\d{4}$/.test((await getText(page, "bundle-code")).trim()) && (await getText(page, "bundle-title")).includes(SMOKE_TITLE) && (await getText(page, "bundle-output-lang")).trim() === "English");
+      // 코드 · 역할 · 사유는 제목을 누르면 뜨는 판에 있다(사용자 결정 2026-12-11 Q2 - 옛 머리 줄을 상단 막대로)
+      await page.locator('[data-testid="top-bar-bundle-title"]').click();
+      await wait(page, "bundle-info");
+      check("the bundle details show code, title and language", /^BND-\d{4}$/.test((await getText(page, "bundle-code")).trim()) && (await getText(page, "bundle-title")).includes(SMOKE_TITLE) && (await getText(page, "bundle-output-lang")).trim() === "English");
       check("the creator is the owner", (await getText(page, "bundle-my-role")).trim() === "Owner", await getText(page, "bundle-my-role"));
       check("the bundle justification is shown", (await getText(page, "bundle-justification")).includes(SMOKE_JUSTIFICATION), await getText(page, "bundle-justification"));
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="bundle-info"]').waitFor({ state: "detached", timeout: T });
       const stages = await readStages(page);
       check(
         "the strip is Documents, Assign, Export with Documents current",
@@ -137,7 +142,10 @@ export async function run() {
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "bundle-members");
+    await page.locator('[data-testid="top-bar-bundle-title"]').click();
+    await wait(page, "bundle-info");
     check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
+    await page.keyboard.press("Escape");
     check("no Edit bundle for an editor", (await page.locator('[data-testid="bundle-edit"]').count()) === 0);
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");
@@ -161,7 +169,7 @@ export async function run() {
   });
 
   await runStep("bundles: v1 addresses are gone", { allowConsoleErrors: true }, async ({ page }) => {
-    for (const path of [`/bundles/${koBundleId}/classify`, `/bundles/${koBundleId}/outputs`, "/practice"]) {
+    for (const path of [`/bundles/${koBundleId}/classify`, `/bundles/${koBundleId}/outputs`, `/bundles/${koBundleId}/history`]) {
       await page.goto(`${BASE}${path}`);
       await wait(page, "not-found");
       check(`${path} is the not-found page`, (await page.locator('[data-testid="not-found-back"]').count()) === 1);

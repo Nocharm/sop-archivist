@@ -1,5 +1,5 @@
-"""작업 종류 section_rank(N12-R3) — 번호 묶음 10개까지의 N08 후보 위 8을, 비슷한 확정 매핑(예시)을 본보기로 사내 모델이 다시
-매긴다. load(세션) → compute(세션 없음, AI 호출) → apply(묶음 잠금, 제안 행만 쓴다).
+"""작업 종류 section_rank(N12-R3) — As-is 문단 10개까지의 N08 후보 위 8을, 비슷한 확정 매핑(예시)을 본보기로 사내 모델이 다시
+매긴다. load(세션) → compute(세션 없음, AI 호출) → apply(제안 행만 쓴다).
 
 매핑(mappings)에는 쓰지 않는다 — 제안은 ai_suggestions에만 남고 사람이 눌러야 저장된다(G9, 검사 test_invariants). 프롬프트 ·
 응답 원문은 로그에 남기지 않는다(G10). 입력은 추천 요청과 같은 함수(recommend.load_rank_inputs)로 읽어 해시가 맞는다.
@@ -18,13 +18,13 @@ from app.sop.ai.rank_rules import (
     SYSTEM_PROMPT,
     PromptCandidate,
     PromptExample,
-    PromptGroup,
+    PromptParagraph,
     RankResult,
     build_rank_payload,
     parse_rank_reply,
 )
 from app.sop.ai.runner import AiCallFailed
-from app.sop.examples import load_node_briefs
+from app.sop.examples import load_paragraph_briefs
 from app.sop.models import AiJob, AiSuggestion, Bundle, Document
 from app.sop.recommend import RankInput, load_rank_inputs
 
@@ -34,7 +34,7 @@ NO_SUGGESTION = RankResult(ranking=(), deleted_likely=False)
 
 @dataclass(frozen=True)
 class RankLoaded:
-    """load가 읽은 것 — compute는 이것만 본다(세션 없음). request는 묶음 → 후보 마디 id(응답 읽기의 기준)."""
+    """load가 읽은 것 — compute는 이것만 본다(세션 없음). request는 As-is 문단 → 후보 To-be 문단 id(응답 읽기의 기준)."""
 
     login_id: str
     tobe_doc_ids: tuple[int, ...]
@@ -44,7 +44,7 @@ class RankLoaded:
 
 
 def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
-    """묶음마다 붙은 예시를 한 목록으로 — 같은 예시는 한 번, 처음 나온 차례."""
+    """문단마다 붙은 예시를 한 목록으로 — 같은 예시는 한 번, 처음 나온 차례."""
     seen: set[int] = set()
     examples = []
     for item in inputs:
@@ -59,28 +59,28 @@ def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
     return examples
 
 
-async def _load_suggestion_hashes(session: AsyncSession, group_ids: Sequence[int]) -> dict[int, str]:
-    if not group_ids:
+async def _load_suggestion_hashes(session: AsyncSession, paragraph_ids: Sequence[int]) -> dict[int, str]:
+    if not paragraph_ids:
         return {}
-    rows = await session.execute(select(AiSuggestion.group_id, AiSuggestion.input_hash).where(AiSuggestion.group_id.in_(group_ids)))
-    return {row.group_id: row.input_hash for row in rows}
+    rows = await session.execute(select(AiSuggestion.paragraph_id, AiSuggestion.input_hash).where(AiSuggestion.paragraph_id.in_(paragraph_ids)))
+    return {row.paragraph_id: row.input_hash for row in rows}
 
 
-async def load_prompt_groups(session: AsyncSession, bundle: Bundle, items: Sequence[RankInput]) -> list[PromptGroup]:
-    """묶음마다 프롬프트 재료 — 후보 마디의 요약(load_node_briefs)과 As-is 문서 종류. 순위 작업과 점검 작업(rank_eval)이 함께 쓴다."""
-    briefs = await load_node_briefs(
-        session, {node_id for item in items for node_id, _ in item.text_found}, bundle.output_lang, PROMPT_HEAD_TEXT
+async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInput]) -> list[PromptParagraph]:
+    """As-is 문단마다 프롬프트 재료 — 후보 To-be 문단의 요약(load_paragraph_briefs)과 As-is 문서 종류. 순위 작업이 쓴다."""
+    briefs = await load_paragraph_briefs(
+        session, {paragraph_id for item in items for paragraph_id, _ in item.text_found}, PROMPT_HEAD_TEXT
     )
     kinds = dict((await session.execute(
         select(Document.id, Document.kind).where(Document.id.in_({item.document_id for item in items}))
     )).all()) if items else {}
     return [
-        PromptGroup(
-            id=item.group_id, doc_kind=kinds.get(item.document_id, "other"), text=item.prompt_text,
+        PromptParagraph(
+            id=item.paragraph_id, doc_kind=kinds.get(item.document_id, "other"), text=item.prompt_text,
             candidates=tuple(
-                PromptCandidate(id=brief.node_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head)
-                for node_id, _ in item.text_found
-                if (brief := briefs.get(node_id)) is not None
+                PromptCandidate(id=brief.paragraph_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head)
+                for paragraph_id, _ in item.text_found
+                if (brief := briefs.get(paragraph_id)) is not None
             ),
         )
         for item in items
@@ -107,21 +107,21 @@ class SectionRankHandler:
     """N12-R3의 세 단계."""
 
     async def load(self, session: AsyncSession, job: AiJob) -> RankLoaded | None:
-        """묶음 · 대상 묶음 · 후보 위 8 · 예시를 읽는다. 이미 같은 해시의 제안이 있는 묶음과 그사이 사람이 보낸 묶음은 뺀다.
+        """묶음 · 대상 문단 · 후보 위 8 · 예시를 읽는다. 이미 같은 해시의 제안이 있는 문단과 그사이 사람이 보낸 문단은 뺀다.
         묶음이 지워졌으면 None(stale)."""
         bundle = await session.get(Bundle, job.bundle_id)
         if bundle is None:
             return None
         tobe_doc_ids = tuple(int(doc_id) for doc_id in (job.payload or {}).get("tobe_doc_ids", ()))
-        inputs = await load_rank_inputs(session, bundle, list(job.group_ids), tobe_doc_ids)
-        done = await _load_suggestion_hashes(session, [item.group_id for item in inputs])
-        todo = [item for item in inputs if item.should_ask and done.get(item.group_id) != item.input_hash]
-        groups = await load_prompt_groups(session, bundle, todo)
+        inputs = await load_rank_inputs(session, bundle, list(job.paragraph_ids), tobe_doc_ids)
+        done = await _load_suggestion_hashes(session, [item.paragraph_id for item in inputs])
+        todo = [item for item in inputs if item.should_ask and done.get(item.paragraph_id) != item.input_hash]
+        paragraphs = await load_prompt_paragraphs(session, todo)
         return RankLoaded(
             login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids,
-            hashes={item.group_id: item.input_hash for item in todo},
-            request={group.id: tuple(candidate.id for candidate in group.candidates) for group in groups},
-            payload=build_rank_payload(collect_examples(todo), groups),
+            hashes={item.paragraph_id: item.input_hash for item in todo},
+            request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
+            payload=build_rank_payload(collect_examples(todo), paragraphs),
         )
 
     async def compute(self, job: AiJob, loaded: object) -> dict[int, RankResult]:
@@ -131,8 +131,8 @@ class SectionRankHandler:
         return await ask_section_rank(loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request)
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
-        """묶음마다 제안 한 행(앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 묶음은 쓰지 않는다 — 하나도 못 쓰면 stale.
-        답이 없거나 비어 있는 묶음도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
+        """문단마다 제안 한 행(앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
+        답이 없거나 비어 있는 문단도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
         if not isinstance(loaded, RankLoaded) or not isinstance(computed, dict):
             raise TypeError("section_rank apply expects RankLoaded and a result dict")
         if not loaded.request:
@@ -141,20 +141,20 @@ class SectionRankHandler:
         if bundle is None:
             return "stale"
         current = {
-            item.group_id: item.input_hash
+            item.paragraph_id: item.input_hash
             for item in await load_rank_inputs(session, bundle, list(loaded.hashes), loaded.tobe_doc_ids)
         }
-        fresh = [group_id for group_id, expected in loaded.hashes.items() if current.get(group_id) == expected]
+        fresh = [paragraph_id for paragraph_id, expected in loaded.hashes.items() if current.get(paragraph_id) == expected]
         if not fresh:
             return "stale"
-        await session.execute(delete(AiSuggestion).where(AiSuggestion.group_id.in_(fresh)))
+        await session.execute(delete(AiSuggestion).where(AiSuggestion.paragraph_id.in_(fresh)))
         session.add_all(
             AiSuggestion(
-                bundle_id=job.bundle_id, group_id=group_id, job_id=job.id,
-                ranking=list(computed.get(group_id, NO_SUGGESTION).ranking),
-                deleted_likely=computed.get(group_id, NO_SUGGESTION).deleted_likely,
-                input_hash=loaded.hashes[group_id],
+                bundle_id=job.bundle_id, paragraph_id=paragraph_id, job_id=job.id,
+                ranking=list(computed.get(paragraph_id, NO_SUGGESTION).ranking),
+                deleted_likely=computed.get(paragraph_id, NO_SUGGESTION).deleted_likely,
+                input_hash=loaded.hashes[paragraph_id],
             )
-            for group_id in fresh
+            for paragraph_id in fresh
         )
         return "done"

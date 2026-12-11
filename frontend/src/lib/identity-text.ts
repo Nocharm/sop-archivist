@@ -13,15 +13,19 @@ const DASHES = /[\u2010-\u2015\u2212]/g;
 const BULLETS = "•·■▪◦●○□◆※*";
 // segment.TYPED_NUMBER_RE("1.1" · "1.") - Python \d는 모든 십진 숫자라 \p{Nd}
 const TYPED_NUMBER = /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+\.)(?= |$)/u;
-// 견줄 때만 떼는 앞머리 - "C-1" · "a)" · "(1)" · "가)" · "①". 대문자 머리만("pH-7"의 pH는 낱말), 글자 + 점("A. Smith")은 받지 않는다
-const LEAD_LABEL = /^(?:[A-Z]{1,3}-[0-9]{1,3}(?:[.\-][0-9]{1,3})*\.?(?= |$)|\(?(?:[0-9]{1,3}|[A-Za-z]|[가나다라마바사아자차카타파하])\)|[①-⑳])/;
+// 견줄 때만 떼는 앞머리 - "C-1" · "a)" · "(1)" · "가)" · "①". 대문자 머리만("pH-7"의 pH는 낱말), 글자 + 점("A. Smith")은 받지 않는다.
+// 단계 라벨은 글자 하나 + 두 자리까지 - "TK-101" · "V-730"은 설비 번호라 글의 일부다
+const LEAD_LABEL = /^(?:[A-Z]-[0-9]{1,2}(?:[.\-][0-9]{1,2})*\.?(?= |$)|\(?(?:[0-9]{1,3}|[A-Za-z]|[가나다라마바사아자차카타파하])\)|[①-⑳])/;
+
+// 0으로 시작하는 소수("0.1 N 염산")는 값이라 떼지 않는다
+const ZERO_DECIMAL = /^0\.[0-9]+$/;
 
 /** 글 앞의 글머리 기호나 번호 하나를 뗀 나머지 - 없으면 null */
 function dropLead(text: string): string | null {
   const head = text.slice(0, 1);
   if ((head !== "" && BULLETS.includes(head)) || (head === "-" && (text.length === 1 || text[1] === " "))) return text.slice(1).replace(/^ +/, "");
   const label = TYPED_NUMBER.exec(text) ?? LEAD_LABEL.exec(text);
-  return label === null ? null : text.slice(label[0].length).replace(/^ +/, "");
+  return label === null || ZERO_DECIMAL.test(label[0]) ? null : text.slice(label[0].length).replace(/^ +/, "");
 }
 
 /**

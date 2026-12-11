@@ -37,8 +37,8 @@ function CardSentinel({ sentinelRef, testId }: { sentinelRef: (node: Element | n
 
 function BundleCard({ bundle, onOpen }: { bundle: BundleListItem; onOpen: (bundle: BundleListItem) => void }) {
   const { t, lang } = useI18n();
-  const { groups, assigned } = bundle.progress;
-  const percent = groups === 0 ? 0 : Math.round((assigned / groups) * 100);
+  const { paragraphs, assigned } = bundle.progress;
+  const percent = paragraphs === 0 ? 0 : Math.round((assigned / paragraphs) * 100);
   const names = bundle.member_names.map((member) => getDisplayName(member, lang));
   const shown = names.slice(0, NAMES_SHOWN).join(", ");
   const rest = names.length - NAMES_SHOWN;
@@ -68,12 +68,12 @@ function BundleCard({ bundle, onOpen }: { bundle: BundleListItem; onOpen: (bundl
       </div>
       <div className="bcard-meta">
         <span data-testid={`bundles-assigned-${bundle.id}`}>
-          {groups === 0 ? (
+          {paragraphs === 0 ? (
             <span className="text-ink-4">{t("bundles.cardNoGroups")}</span>
           ) : (
             <>
-              <b>{`${assigned} / ${groups}`}</b> {t("bundles.cardAssigned")}
-              {assigned === groups && ` · ${t("bundles.cardReady")}`}
+              <b>{`${assigned} / ${paragraphs}`}</b> {t("bundles.cardAssigned")}
+              {assigned === paragraphs && ` · ${t("bundles.cardReady")}`}
             </>
           )}
         </span>

@@ -6,14 +6,15 @@
 블록 id 자리에는 블록 seq를, 표 id 자리에는 표 순번(table_index)을 쓴다 — 추출 안에서 하나뿐인 값이라 DB id 없이 셈할 수 있다.
 
 그 뒤 `build_asis_lines`가 새 표(asis_lines)의 행 꼴로 바꾼다: 종류 이름(cell_sentence → cell), 참조 줄 표시, 첫 블록 자리, 글 속
-그림 토큰, 짧은 값 표의 행 줄(N3-R9), 여는 번호(asis_groups.find_opener).
+그림 토큰, 짧은 값 표의 행 줄(N3-R9), 여는 번호(find_opener).
 """
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from app.sop.asis_groups import find_opener
+from app.settings import settings
 from app.sop.constants import LINE_LANGS
 from app.sop.icon_rules import can_host_icon, is_icon_block
 from app.sop.noise import NoiseLine, find_noise_lines
@@ -61,6 +62,42 @@ SHORT_CELL_MEAN_CHARS = 25  # 칸 글 평균 글자 수가 이 미만
 LONG_CELL_CHARS = 60  # 이 글자 수를 넘는 칸이
 LONG_CELL_MAX_RATIO = 0.05  # 이 비율 미만
 READ_PARAGRAPHS, READ_ROWS, READ_HEADING = "paragraphs", "rows", "heading"
+HEADING_KIND, CELL_KIND = "heading", "cell"
+# 마디 둘 이상인 숫자 번호("7.4" · "7.4.1." · "7.4.1.2") — 글머리표(•) · 지역 목록 번호(1) a. 가. (1) ①) · 칸 라벨(A-1)은 아니다
+_MULTI_PART_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?")
+# 제목 줄의 한 마디 숫자 번호("7" · "7.") — "1)"처럼 괄호가 붙은 것은 목록 번호라 열지 않는다
+_ONE_PART_NUMBER = re.compile(r"\d+\.?")
+
+
+class OpenerLine(Protocol):
+    kind: str
+    text: str
+    number: str | None
+
+
+def build_opener_key(number: str) -> str | None:
+    """번호 → 여는 열쇠: 앞 SOP_GROUP_DEPTH 마디, 끝 점은 뗀다("7.4.1.2" → "7.4.1", "7." → "7"). 숫자 번호가 아니면 None."""
+    stripped = number.strip()
+    if not (_MULTI_PART_NUMBER.fullmatch(stripped) or _ONE_PART_NUMBER.fullmatch(stripped)):
+        return None
+    return ".".join(stripped.rstrip(".").split(".")[: settings.sop_group_depth])
+
+
+def find_opener(line: OpenerLine) -> str | None:
+    """줄이 여는 번호 열쇠 — 없으면 None. 아이콘을 품는 줄 판정(can_host_icon)만 읽는다(문단 머리는 paragraphs.read_paragraph_head 하나가 정한다).
+
+    - 번호 칸 값이 마디 둘 이상인 숫자 번호면 연다(출처 auto · typed · cell · pair를 가리지 않는다).
+    - 제목 줄(띠 표 제목 포함)은 한 마디 숫자 번호("7" · "7.")도 연다.
+    - 표 칸 글 전체가 마디 둘 이상인 숫자인 줄("7.2.1"만 든 칸)은 번호 칸이 비어도 연다 — v1은 "번호뿐인 단위는 글"로 두어
+      이런 칸에 번호가 없다(인계 01-evidence §11.2, 규칙 F).
+    - 글머리표 · 지역 목록 번호 · 짧은 칸 라벨("A-1")은 숫자 번호 꼴이 아니라 열지 않는다.
+    """
+    number = (line.number or "").strip()
+    if _MULTI_PART_NUMBER.fullmatch(number) or (line.kind == HEADING_KIND and _ONE_PART_NUMBER.fullmatch(number)):
+        return build_opener_key(number)
+    if not number and line.kind == CELL_KIND and _MULTI_PART_NUMBER.fullmatch(line.text.strip()):
+        return build_opener_key(line.text)
+    return None
 
 
 # --- v1 units._build_unit_rows 옮김 (N3-R1) ---
@@ -311,11 +348,10 @@ class AsisBuild:
 
 def build_asis_lines(
     blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str],
-    *, read_rows: bool = True, read_as: Mapping[int, str] | None = None,
+    *, read_as: Mapping[int, str] | None = None,
 ) -> AsisBuild:
     """추출 결과 → As-is 줄과 표 읽기 처음 값. image_md5s는 그림 블록 seq → 그림 MD5(doc_images가 있는 그림만).
 
-    read_rows가 거짓이면 rows 표도 칸 줄 그대로 둔다 — v1 줄로 잰 숫자(01-evidence §11)와 견주는 점검 도구(check_group_keys)가 쓴다.
     read_as(표 순번 → 읽는 방식)는 사람이 고른 값이다(N16-R8) — 그 표는 자동 값 대신 그 방식으로 줄을 세우고, 돌려주는 표 초안의
     read_as도 그 값이다. 줄 세우기 규칙은 업로드와 같다(띠 표는 제목 줄, rows 표는 언어마다 행 줄, 나머지는 칸 안 문단마다).
     """
@@ -335,8 +371,7 @@ def build_asis_lines(
             )
             for table in table_drafts
         ]
-    if read_rows:
-        lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
+    lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     return AsisBuild(lines=lines, tables=table_drafts)
 
 

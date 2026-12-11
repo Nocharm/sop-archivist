@@ -244,12 +244,22 @@ const PATH_RULES: PathRule[] = [
     fix: "call apiFetch (src/lib/api.ts) - a raw fetch skips the identity header and the ApiError shape",
   },
   {
-    name: "To-be structure verdicts",
-    // 경계(edge) · 합칠 앞 섹션(can_demote) · 새 섹션 시작(can_promote)은 서버 tobe_structure가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
-    pattern: /\.(?:edge|can_demote|can_promote|promote_reason)\b/,
+    name: "paragraph edit verdicts",
+    // 문단 조작(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)을 켤지는 서버가 줄 · 문단마다 보낸 can_*이다(G15, 한 문단 모델 §5) - 화면은 메뉴 모델 한 곳에서만 읽고,
+    // 문단의 줄을 세거나 앞뒤 문단을 보아 켜짐을 정하는 함수(옛 canHideLines · 옛 To-be edge · demote_into)를 다시 두지 않는다
+    pattern: /\.(?:can_attach_up|can_send_down|can_start|can_hide|demote_into|can_promote)\b|\bcan(?:Hide|Attach|Send|Promote)\w*\s*\(|\bcanStart(?:Paragraph|Here)?\s*\(/,
     files: /\.tsx?$/,
-    allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · can_demote · can_promote into menu states" },
-    fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges, merges or new sections on the screen",
+    allowed: { "src/lib/paragraph-model.ts": "menuItemsFor - turns the server's can_attach_up · can_send_down · can_start into the menu states for both columns" },
+    fix: "read the menu state from lib/paragraph-model.ts menuItemsFor - the server decides can_attach_up · can_send_down · can_start, do not count lines or look at neighbours on the screen",
+  },
+  {
+    name: "content line verdict",
+    // 내용 줄(고를 수 있는 줄 · 흐리지 않은 줄)은 서버가 줄마다 보낸 is_content다 - 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도 내용이라(설계 2026-12-10 §5.6)
+    // 줄 종류와 글로 다시 셈하는 화면 사본(옛 isContentLine)을 두지 않는다
+    pattern: /\bisContentLine\b|kind\s*===\s*"heading"\s*\|\|[^\n]*kind\s*===\s*"sentence"/,
+    files: /\.tsx?$/,
+    allowed: { "src/lib/paragraph-test-data.ts": "test fixtures - fills is_content the way the server does for a normal paragraph" },
+    fix: "read line.is_content - the server decides content lines with the paragraph kind (backend paragraphs.is_content_line), do not re-derive it from kind and text",
   },
 ];
 
@@ -277,13 +287,29 @@ describe("one path per concern", () => {
       dangerouslySetInnerHTML: "<div dangerouslySetInnerHTML={{ __html: x }} />",
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
-      "To-be structure verdicts": 'const canMerge = node.can_demote && line.edge === "first";',
+      "paragraph edit verdicts": "const off = !canAttachUp(paragraph, lines) || !line.can_send_down;",
+      "content line verdict": "const lines = body.filter(isContentLine);",
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);
     const rawFetch = PATH_RULES[7].pattern;
     expect(rawFetch.test("window.fetch(url)")).toBe(true);
     expect(rawFetch.test("await docViews.fetch({ docs: [docId] })")).toBe(false);
+  });
+});
+
+// One paragraph tree and one menu for both Assign columns (v3 step 5, user decision 2026-12-10 "the two edit tools must be the same").
+// A per-side tree or edit-tools file is how the two columns drifted apart before - it must not come back.
+const PER_SIDE_ASSIGN_FILE = /^(?:asis-tree|tobe-tree|[\w-]+-edit-tools)\.tsx?$/;
+
+describe("Assign columns", () => {
+  it("share one paragraph tree and one menu", () => {
+    const names = readdirSync(join(SRC, "components", "assign")).filter((name) => PER_SIDE_ASSIGN_FILE.test(name));
+    expect(names, "Fix: draw both columns with components/assign/paragraph-tree.tsx and put line · paragraph items in paragraph-menu.tsx").toEqual([]);
+  });
+
+  it("catches the old file names", () => {
+    expect(["asis-tree.tsx", "tobe-tree.tsx", "asis-edit-tools.tsx", "paragraph-tree.tsx"].map((name) => PER_SIDE_ASSIGN_FILE.test(name))).toEqual([true, true, true, false]);
   });
 });
 

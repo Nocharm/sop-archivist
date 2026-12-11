@@ -64,7 +64,7 @@ export async function isInViewport(page, selector) {
 // ---------- 항목 ----------
 
 const MEMBER = "qa.member";
-const ADMIN_TABS = ["access", "directory", "batch", "ai", "justifications"];
+const ADMIN_TABS = ["access", "directory", "batch", "ai", "picklists"];
 const BUNDLE_TAILS = ["", "/assign", "/export"];
 const PLAIN_SCENES = ["/", "/manual", "/account"];
 
@@ -102,7 +102,7 @@ const AUDIT_ENTRIES = [
     // A1: Assign 배치 B - As-is · To-be Tree와 오른쪽 칸이 겹치지 않고 나란하며 오른쪽 칸(판단 단추까지)이 창 안에 있다
     id: "A1", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
     measure: (page) =>
       page.evaluate(() => {
         const box = (testId) => document.querySelector(`[data-testid="${testId}"]`)?.getBoundingClientRect();
@@ -118,20 +118,24 @@ const AUDIT_ENTRIES = [
     note: "both Trees and the right column stand side by side, each at least its minimum width, with the decision buttons inside the viewport",
   },
   {
-    // A2: 진행 띠는 한 줄(40px)이다 - 좁은 창에서는 단추가 아이콘 + 숫자로 줄어 줄이 넘어가지 않는다
+    // A2: 진행 띠를 걷고(사용자 결정 2026-12-11 Q1) 진행 막대 · 거름은 As-is Tree 머리, 숨은 줄 · 되돌리기는 찾기 줄 끝 - 두 줄 모두 한 줄을 지킨다(좁은 창에서는 막대를 접는다)
     id: "A2", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
-    measure: (page) => page.locator(".asg-strip").first().evaluate((strip) => Math.round(strip.getBoundingClientRect().height)),
-    expect: (value) => value <= 48,
-    note: "the Assign strip stays on one row",
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
+    measure: (page) =>
+      page.evaluate(() => ({
+        head: Math.round(document.querySelector('[data-testid="assign-asis"] .asg-col-head')?.getBoundingClientRect().height ?? 0),
+        sbar: Math.round(document.querySelector(".asg-sbar")?.getBoundingClientRect().height ?? 0),
+      })),
+    expect: (value) => value.head > 0 && value.head <= 48 && value.sbar > 0 && value.sbar <= 44,
+    note: "the As-is Tree head (progress · filters) and the find bar (hidden lines · undo) each stay on one row",
   },
   {
     // A3: 본문은 2560px에서 멈추고 그보다 넓은 자리에서는 가운데에 선다(D1) - 그 아래에서는 옆 여백 없이 자리를 채운다.
     // 다섯 폭에서는 본문 자리(창 - 레일)가 2560px을 넘지 않아 "멈춘다"를 볼 수 없다 - 2880 창을 하나 더해 실제로 멈추고 양옆 여백이 같은지 본다
     id: "A3", ds: "demo", user: MEMBER, views: [...VIEWS, 2880],
     path: (ids) => ids.bundles.slice(0, 1).map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
     measure: (page) =>
       page.evaluate(() => {
         const wrap = document.querySelector('.page-wrap[data-width="desk"]');
@@ -189,6 +193,7 @@ async function main() {
         localStorage.setItem("sopa.devUser", init.user);
         localStorage.setItem("sopa.lang", init.lang);
         localStorage.setItem("sopa.theme", init.theme);
+        localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
       }, { user, lang, theme });
       contexts.set(key, ctx);
     }

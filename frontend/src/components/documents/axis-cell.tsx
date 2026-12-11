@@ -82,7 +82,7 @@ export function AxisCell({ document, values, canWrite, canManage, onSave }: Axis
       <div className="doc-axis-notes">
         {SourceIcon !== null && (
           <Tooltip label={t(`documents.axis.source.${sourceKey}`)}>
-            <span className="inline-flex text-ink-3" tabIndex={0} data-testid={`documents-row-${id}-axis-source`} data-source={sourceKey}>
+            <span className="doc-quiet inline-flex text-ink-3" tabIndex={0} data-testid={`documents-row-${id}-axis-source`} data-source={sourceKey}>
               <SourceIcon size={14} strokeWidth={1.5} aria-hidden />
               <span className="sr-only">{t(`documents.axis.source.${sourceKey}`)}</span>
             </span>

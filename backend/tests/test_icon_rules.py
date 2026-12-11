@@ -24,8 +24,7 @@ MD5_A, MD5_B = "9f2c41d0" + "a" * 24, "1c2668ee" + "b" * 24
 
 @dataclass(frozen=True)
 class Names:
-    name_ko: str = ""
-    name_en: str = ""
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,18 +62,18 @@ def test_icon_boundary_is_one_centimetre() -> None:
 
 
 def test_t2_resolve_order_is_bundle_then_dictionary_then_suggestion() -> None:
-    bundle = {MD5_A: Names(name_ko="묶음")}
-    dictionary = {MD5_A: Names(name_ko="사전"), MD5_B: Names(name_ko="안전", name_en="Safety")}
-    others = {MD5_A: Names(name_ko="남"), MD5_B: Names(name_ko="남"), "c" * 32: Names(name_en="Gloves")}
+    bundle = {MD5_A: Names(name="묶음"), "e" * 32: Names(name="  ")}
+    dictionary = {MD5_A: Names(name="사전"), MD5_B: Names(name=" Safety "), "e" * 32: Names(name="Caution")}
+    others = {MD5_A: Names(name="남"), MD5_B: Names(name="남"), "c" * 32: Names(name="Gloves")}
 
-    def resolve(md5: str, lang: str = "ko") -> tuple[str, str] | None:
-        found = resolve_icon_name(md5, lang, bundle_names=bundle, dictionary=dictionary, other_bundles=others)
+    def resolve(md5: str) -> tuple[str, str] | None:
+        found = resolve_icon_name(md5, bundle_names=bundle, dictionary=dictionary, other_bundles=others)
         return (found.name, found.source) if found is not None else None
 
     assert resolve(MD5_A) == ("묶음", NAME_BUNDLE)
-    assert resolve(MD5_B) == ("안전", NAME_DICTIONARY)
-    assert resolve(MD5_B, "en") == ("Safety", NAME_DICTIONARY)
-    assert resolve("c" * 32) == ("Gloves", NAME_SUGGESTION)  # 그 언어 이름이 없으면 다른 언어 이름
+    assert resolve(MD5_B) == ("Safety", NAME_DICTIONARY)  # 이름은 하나 — 앞뒤 빈칸만 뗀다
+    assert resolve("e" * 32) == ("Caution", NAME_DICTIONARY)  # 빈칸뿐인 묶음 이름은 이름이 아니다
+    assert resolve("c" * 32) == ("Gloves", NAME_SUGGESTION)
     assert resolve("d" * 32) is None
 
 
@@ -122,5 +121,5 @@ def test_t4_template_seeds_are_the_small_pictures_with_key_symbol_names() -> Non
 
     seeds = find_template_icon_seeds(result)
 
-    assert [seed.name_en for seed in seeds] == ["Quality/Process Precautions", "Safety", "Why"]
+    assert [seed.name for seed in seeds] == ["Quality/Process Precautions", "Safety", "Why"]
     assert len({seed.md5 for seed in seeds}) == 3 and all(seed.content_type == "image/png" for seed in seeds)

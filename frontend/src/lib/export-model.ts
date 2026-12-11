@@ -2,23 +2,23 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
+import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
-const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoJustification: "noJustification" };
+const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialParagraphs: "partial", changedNoSummary: "noSummary", changedNoJustification: "noJustification" };
 
 export interface RemainingRow {
-  group: UnresolvedGroup;
+  paragraph: UnresolvedParagraph;
   /** 칩 - Tree 줄과 같은 차례(D8) */
   tones: ChipTone[];
-  /** 사유만 비었으면 "Write justification →", 아니면 "Assign →" */
+  /** 글(Change summary · 사유)만 비었으면 "Write the texts →", 아니면 "Assign →" */
   action: "assign" | "justification";
 }
 
 export interface RemainingModel {
   rows: RemainingRow[];
-  /** 서버가 묶음을 잘랐다고 알린 항목(groups_truncated) - 줄 끝에 알린다 */
+  /** 서버가 문단을 잘랐다고 알린 항목(paragraphs_truncated) - 줄 끝에 알린다 */
   moreKeys: string[];
   /** 한 항목이 실은 묶음 수 가운데 가장 많은 것 - 안내 글의 "앞 n개" */
   shown: number;
@@ -30,18 +30,18 @@ export function buildRemainingModel(items: readonly UnresolvedItem[]): Remaining
   const moreKeys: string[] = [];
   let shown = 0;
   for (const item of items) {
-    if (item.notice || item.groups.length === 0) continue;
-    if (item.groups_truncated) moreKeys.push(item.key);
-    shown = Math.max(shown, item.groups.length);
+    if (item.notice || item.paragraphs.length === 0) continue;
+    if (item.paragraphs_truncated) moreKeys.push(item.key);
+    shown = Math.max(shown, item.paragraphs.length);
     const tone = ITEM_TONE[item.key];
-    for (const group of item.groups) {
-      const row = byGroup.get(group.group_id) ?? { group, tones: [], action: "assign" as const };
+    for (const paragraph of item.paragraphs) {
+      const row = byGroup.get(paragraph.paragraph_id) ?? { paragraph, tones: [], action: "assign" as const };
       if (tone !== undefined && !row.tones.includes(tone)) row.tones.push(tone);
-      byGroup.set(group.group_id, row);
+      byGroup.set(paragraph.paragraph_id, row);
     }
   }
-  const rows = [...byGroup.values()].sort((a, b) => a.group.position - b.group.position);
-  for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noJustification" ? "justification" : "assign";
+  const rows = [...byGroup.values()].sort((a, b) => a.paragraph.position - b.paragraph.position);
+  for (const row of rows) row.action = row.tones.length > 0 && row.tones.every((tone) => tone === "noSummary" || tone === "noJustification") ? "justification" : "assign";
   return { rows, moreKeys, shown };
 }
 
@@ -62,7 +62,7 @@ export interface UnresolvedGroups {
 
 export function groupUnresolved(items: readonly UnresolvedItem[]): UnresolvedGroups {
   return {
-    open: items.filter((item) => !item.notice && item.count > 0 && item.groups.length === 0),
+    open: items.filter((item) => !item.notice && item.count > 0 && item.paragraphs.length === 0),
     done: items.filter((item) => !item.notice && item.count === 0),
     notices: items.filter((item) => item.notice && item.count > 0),
   };
@@ -84,10 +84,10 @@ export function readCellSegments(row: PreviewRow, column: number): readonly Chan
   return segments === undefined || segments.length === 0 ? null : segments;
 }
 
-/** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행은 늘 따로 선 행이다 */
+/** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행과 To-be에만 있는 행은 늘 따로 선 행이다 */
 export function isGroupStart(rows: readonly PreviewRow[], index: number): boolean {
-  const groupId = rows[index]?.meta?.group_id;
-  return groupId === undefined || index === 0 || rows[index - 1]?.meta?.group_id !== groupId;
+  const paragraphId = rows[index]?.meta?.paragraph_id;
+  return paragraphId == null || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
 }
 
 /** 열 비율을 표 폭의 %로 - 합은 100 */
@@ -95,6 +95,23 @@ export function toColumnPercents(ratios: readonly number[]): number[] {
   const total = ratios.reduce((sum, ratio) => sum + ratio, 0);
   if (total <= 0) return ratios.map(() => 100 / ratios.length);
   return ratios.map((ratio) => Math.round((ratio / total) * 100_000) / 1000);
+}
+
+/** 문서 번호 칸(SOP No. · Doc No.)의 열 열쇠 - 이 칸은 줄을 바꾸지 않고 말줄임 + 툴팁(가독성 검토 Q8, 사용자 결정 2026-12-11) */
+export const ID_COLUMN_KEYS: ReadonlySet<string> = new Set(["sop_no", "doc_no"]);
+
+/** 열마다 col 폭 - 최소 폭(minPx, 열 열쇠마다)을 받은 칸이 없으면 비율 그대로 %, 있으면 그 칸은 max(최소 px, 제 몫)이고 나머지 칸이 남은 폭을 비율대로 나눈다.
+ * 폭의 바탕은 CSS 변수 --sv-w(styles/sheet.css: 틀 폭 100cqw, 넓은 시트는 1000px 이상) - 합이 늘 --sv-w라 표가 넘치지 않는다 */
+export function buildColumnWidths(ratios: readonly number[], keys: readonly string[] | null, minPx: Readonly<Record<string, number>>): string[] {
+  const percents = toColumnPercents(ratios);
+  const mins = percents.map((_, index) => (keys === null ? undefined : minPx[keys[index] ?? ""]));
+  if (mins.every((min) => min === undefined)) return percents.map((percent) => `${percent}%`);
+  const share = (index: number) => `max(${mins[index]}px, var(--sv-w) * ${percents[index] / 100})`;
+  const fixed = percents.flatMap((_, index) => (mins[index] === undefined ? [] : [share(index)]));
+  const restPercent = percents.reduce((sum, percent, index) => (mins[index] === undefined ? sum + percent : sum), 0);
+  return percents.map((percent, index) =>
+    mins[index] !== undefined ? share(index) : `calc((var(--sv-w) - ${fixed.join(" - ")}) * ${restPercent > 0 ? percent / restPercent : 0})`,
+  );
 }
 
 /** 열마다 그 열을 덮는 띠의 색 갈래 - 띠가 없는 열은 null */

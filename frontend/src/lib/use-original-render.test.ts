@@ -14,6 +14,9 @@ const fake = vi.hoisted(() => ({
   renders: 0,
   applied: [] as Array<{ numbers: Array<[number, string | null]>; lines: number[] }>,
   file: null as Promise<unknown> | null,
+  drawings: null as Promise<unknown> | null,
+  filled: [] as number[][],
+  released: 0,
 }));
 vi.mock("@/components/original/original-render", () => ({
   openOriginalRoot: (_host: HTMLElement, kept?: { styles: HTMLElement; body: HTMLElement }) =>
@@ -26,6 +29,14 @@ vi.mock("@/components/original/original-render", () => ({
   renderMetafiles: async () => ({ drawn: 0, failed: 0 }),
   replaceUnrenderable: () => 0,
   paginateRendered: () => 1,
+  placeDrawingBoxes: (_body: HTMLElement, drawings: Array<{ key: number }>) => drawings.map((drawing) => drawing.key),
+  createDrawingFill: () => ({ urls: [], controller: new AbortController() }),
+  releaseDrawingFill: () => {
+    fake.released += 1;
+  },
+  fillDrawingImages: async (_body: HTMLElement, _load: unknown, _fill: unknown, labels: { tag: string }) => {
+    fake.filled.push([labels.tag === "original.drawing.tag" ? 1 : 0]);
+  },
   countUnnumbered: () => 2,
   applyServerNumbers: (_body: HTMLElement, marks: ReadonlyMap<number, unknown>, numbers: ReadonlyMap<number, string | null>) => {
     fake.applied.push({ numbers: [...numbers], lines: [...marks.keys()] });
@@ -34,6 +45,8 @@ vi.mock("@/components/original/original-render", () => ({
 }));
 vi.mock("@/lib/api-documents", () => ({
   fetchDocumentFile: () => fake.file ?? Promise.resolve({ blob: new Blob([]), fileName: "SYNTHETIC.docx" }),
+  listDrawings: () => fake.drawings ?? Promise.resolve([]),
+  fetchDrawingPng: async () => new Blob([]),
 }));
 vi.mock("@/lib/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
@@ -103,6 +116,9 @@ describe("original render lines", () => {
     fake.renders = 0;
     fake.applied = [];
     fake.file = null;
+    fake.drawings = null;
+    fake.filled = [];
+    fake.released = 0;
   });
 
   const NO_PLACES: readonly OriginalPlace[] = [];
@@ -228,10 +244,12 @@ describe("original render lines", () => {
       await settle();
     }
     close();
+    const releasedBefore = fake.released;
     for (const docId of [301, 302, 303, 304, 305]) {
       await show(docId, new Map(), NO_PLACES, "tobe");
       await settle();
     }
+    expect(fake.released - releasedBefore).toBe(1); // 밀려난 301의 도형 그림 받기 · 주소를 거뒀다
     close();
     expect(fake.renders).toBe(7);
 
@@ -245,6 +263,23 @@ describe("original render lines", () => {
     await show(301, new Map(), NO_PLACES, "tobe"); // To-be 선반도 넷까지 - 맨 처음 것은 밀려났다
     await settle();
     expect(fake.renders).toBe(8);
+  });
+
+  it("fills the shape drawings after drawing, and draws the original without them when their list fails", async () => {
+    fake.drawings = Promise.resolve([{ key: 4, xml_path: "document/body/p[1]", index: 0, w: 9525, h: 9525 }]);
+    await show(501, new Map());
+    await settle();
+    expect(seen.state).toBe("ready");
+    expect(fake.filled).toEqual([[1]]);
+
+    close();
+    fake.drawings = Promise.reject(new ApiError(500, "boom"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await show(502, new Map());
+    await settle();
+    expect(seen.state).toBe("ready");
+    expect(fake.filled).toEqual([[1]]);
+    warn.mockRestore();
   });
 
   it("keeps the document shown longest when it was used again while visible", async () => {

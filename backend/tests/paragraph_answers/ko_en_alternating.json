@@ -1,0 +1,22 @@
+{
+  "case": "ko_en_alternating",
+  "output_lang": "ko",
+  "source": "synthetic: casebook pattern — ko/en alternating lines",
+  "starts": [
+    "1. 목적",
+    "2. 절차",
+    "2.1 준비",
+    "2.1.1 전원을 켠다.",
+    "2.2 기록"
+  ],
+  "hidden": [
+    "1. Purpose",
+    "This procedure defines the use",
+    "2. Procedure",
+    "2.1 Preparation",
+    "2.1.1 Switch on the unit.",
+    "Wait until the unit warms up.",
+    "2.2 Records",
+    "Write the result on the record"
+  ]
+}

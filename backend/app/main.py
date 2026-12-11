@@ -15,7 +15,6 @@ from app.hr.scheduler import run_hr_sync_loop
 from app.routers import access as access_router
 from app.routers import ai_jobs as ai_jobs_router
 from app.routers import admin as admin_router
-from app.routers import asis as asis_router
 from app.routers import auth as auth_router
 from app.routers import axis as axis_router
 from app.routers import bundles as bundles_router
@@ -24,13 +23,14 @@ from app.routers import documents as documents_router
 from app.routers import export as export_router
 from app.routers import icons as icons_router
 from app.routers import mappings as mappings_router
+from app.routers import meaning as meaning_router
+from app.routers import paragraphs as paragraphs_router
 from app.routers import me as me_router
 from app.routers import recommend as recommend_router
-from app.routers import seeds as seeds_router
 from app.routers import templates as templates_router
-from app.routers import tobe as tobe_router
 from app.settings import settings
-from app.sop.ai.runner import is_section_rank_on, requeue_running_jobs, run_ai_worker
+from app.sop.ai.runner import requeue_running_jobs, run_ai_worker
+from app.sop.meaning import stop_indexing
 from app.timing_log import configure_timing_log
 
 logger = logging.getLogger(__name__)
@@ -55,9 +55,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     hr_task: asyncio.Task[None] | None = None
     if settings.hr_enabled and settings.hr_sync_interval_hours > 0:
         hr_task = asyncio.create_task(run_hr_sync_loop())
-    # AI 작업 실행기 — AI와 섹션 순위(AI_SECTION_RANK_ENABLED)가 함께 켜져 있을 때만(N12-R9). 꺼져 있으면 작업도 쌓이지 않는다
-    ai_task = asyncio.create_task(run_ai_worker()) if is_section_rank_on() else None
+    # AI 작업 실행기 — AI가 켜져 있을 때만. 섹션 순위(AI_SECTION_RANK_ENABLED)가 꺼져 있어도 Change summary 요청을 돌린다
+    ai_task = asyncio.create_task(run_ai_worker()) if settings.ai_enabled else None
     yield
+    await stop_indexing()
     for task in (hr_task, ai_task):
         if task is not None:
             task.cancel()
@@ -83,16 +84,15 @@ app.include_router(access_router.router)
 app.include_router(admin_router.router)
 app.include_router(bundles_router.router)
 app.include_router(documents_router.router)
-app.include_router(asis_router.router)
-app.include_router(tobe_router.router)
+app.include_router(paragraphs_router.router)
 app.include_router(mappings_router.router)
 app.include_router(recommend_router.router)
+app.include_router(meaning_router.router)
 app.include_router(export_router.router)
 app.include_router(axis_router.router)
 app.include_router(templates_router.router)
 app.include_router(icons_router.router)
 app.include_router(ai_jobs_router.router)
-app.include_router(seeds_router.router)
 
 
 @app.get("/api/health")

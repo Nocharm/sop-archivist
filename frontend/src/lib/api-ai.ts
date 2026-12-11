@@ -2,7 +2,7 @@
 
 import { apiFetch } from "./api";
 
-export const AI_JOB_KINDS = ["section_rank", "rank_eval"] as const; // backend constants.AI_JOB_KINDS - 화면 이름은 i18n ai.kind.<kind>
+export const AI_JOB_KINDS = ["section_rank", "change_summary"] as const; // backend constants.AI_JOB_KINDS(DB CHECK에는 쓰지 않는 rank_eval이 마이그레이션 0016까지 남는다) - 화면 이름은 i18n ai.kind.<kind>
 export type AiJobKind = (typeof AI_JOB_KINDS)[number];
 
 export interface AiJobCounts {
@@ -25,13 +25,15 @@ export interface RecentAiRequest {
   bundles: number;
   /** 작업 수 */
   total: number;
-  /** 대상 번호 묶음 수 */
-  groups: number;
+  /** 대상 As-is 문단 수 */
+  paragraphs: number;
   jobs: AiJobCounts;
   error_counts: Record<string, number>;
   /** 모두 미리 돌리기(사람이 고른 묶음이 들지 않음) */
   background: boolean;
   requested_by_me: boolean;
+  /** 대기 중일 때 앞에서 먼저 나갈 작업 수(다른 사람의 것까지) - 대기가 아니면 null */
+  ahead: number | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

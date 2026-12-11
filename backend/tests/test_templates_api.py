@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import BundleEvent, Mapping, TobeNode
+from app.sop.models import BundleEvent, DocLine, Mapping
 from scripts import synthetic_tobe
 from tests.access_helpers import add_grant, run_in_session
 from tests.sop_helpers import EDITOR, OWNER, create_bundle, get_bundle
@@ -200,38 +200,42 @@ def _count_rows(model: type, *where: object) -> int:
     return run_in_session(_run)
 
 
-def test_move_to_asis_drops_the_tree_and_mappings_and_builds_asis_groups(client: TestClient) -> None:
+def test_move_to_asis_keeps_the_lines_and_drops_the_mappings(client: TestClient) -> None:
     bundle = create_bundle(client)
     source = _upload(client, bundle["id"], synthetic_tobe.build_old_format("SOP-QA-0105"), "SYNTHETIC_SOP-QA-0105 v1.docx", "asis")
     old = _upload(client, bundle["id"], synthetic_tobe.build_old_format(), OLD_NAME)
-    node_id = client.get(f"/api/bundles/{bundle['id']}/tobe", headers=OWNER).json()["documents"][0]["nodes"][0]["id"]
+    target = next(item for item in _read_side(client, bundle["id"], "tobe")[0]["paragraphs"] if not item["hidden"])
     saved = client.post(
         f"/api/bundles/{bundle['id']}/mappings/save",
         json={"revision": get_bundle(client, bundle["id"])["revision"], "ops": [
-            {"op": "set", "sources": [{"kind": "document", "id": source["id"]}], "targets": [{"kind": "node", "node_id": node_id}]},
+            {"op": "set", "sources": [{"kind": "document", "id": source["id"]}], "targets": [{"kind": "paragraph", "id": target["id"]}]},
         ]},
         headers=OWNER,
     )
     assert saved.status_code == 200, saved.text
+    lines_before = _count_rows(DocLine, DocLine.document_id == old["id"])
 
     moved = _answer(client, bundle["id"], old["id"], "move")
 
     assert moved.status_code == 200, moved.text
     document = moved.json()["document"]
     assert (document["side"], document["ask_side"], document["template"]) == ("asis", False, None)
-    assert document["counts"]["lines"] > 0 and document["counts"]["groups"] > 0
-    assert _count_rows(TobeNode, TobeNode.document_id == old["id"]) == 0
-    assert _count_rows(Mapping, Mapping.bundle_id == bundle["id"]) == 0  # 그 문서의 마디로 간 매핑은 함께 지운다
-    asis = client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()
-    assert old["id"] in {item["id"] for item in asis["documents"]}
+    assert document["counts"]["lines"] > 0 and document["counts"]["paragraphs"] > 0
+    assert _count_rows(DocLine, DocLine.document_id == old["id"]) == lines_before  # 두 쪽 같은 표라 줄 · 문단은 다시 짓지 않고 그대로다
+    assert _count_rows(Mapping, Mapping.bundle_id == bundle["id"]) == 0  # 그 문서의 문단으로 간 매핑은 함께 지운다
+    assert old["id"] in {item["id"] for item in _read_side(client, bundle["id"], "asis")}
     events = run_in_session(lambda session: _last_event(session, bundle["id"]))
-    assert events == ("document.side_answer", {"document_id": old["id"], "answer": "move", "mappings": 1})
+    # 보낸 곳이 사라진 As-is 대상은 문서 지우기와 같은 꼴로 싣는다(Target removed, D25)
+    assert events == ("document.side_answer", {
+        "document_id": old["id"], "answer": "move", "mappings": 1, "edits": 0, "schema": 3, "removed_sources": [["document", source["id"]]],
+        "document_name": old["doc_no"] or old["title"] or OLD_NAME,
+    })
 
-    # 업로드 때 As-is로 올린 같은 파일과 같은 줄 · 묶음이다(같은 함수)
+    # 업로드 때 As-is로 올린 같은 파일과 같은 줄 · 문단이다(같은 함수)
     other = create_bundle(client, "SYNTHETIC other")
     direct = _upload(client, other["id"], synthetic_tobe.build_old_format(), OLD_NAME, "asis")
     assert direct["counts"] == document["counts"]
-    assert _group_keys(client, other["id"]) == _group_keys(client, bundle["id"], old["id"])
+    assert _paragraph_labels(client, other["id"]) == _paragraph_labels(client, bundle["id"], old["id"])
 
 
 async def _last_event(session: AsyncSession, bundle_id: int) -> tuple[str, dict]:
@@ -242,10 +246,16 @@ async def _last_event(session: AsyncSession, bundle_id: int) -> tuple[str, dict]
     return event.kind, event.payload
 
 
-def _group_keys(client: TestClient, bundle_id: int, document_id: int | None = None) -> list[str]:
-    documents = client.get(f"/api/bundles/{bundle_id}/asis", headers=OWNER).json()["documents"]
+def _read_side(client: TestClient, bundle_id: int, side: str) -> list[dict]:
+    response = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()["documents"]
+
+
+def _paragraph_labels(client: TestClient, bundle_id: int, document_id: int | None = None) -> list[str]:
+    documents = _read_side(client, bundle_id, "asis")
     document = next(item for item in documents if document_id is None or item["id"] == document_id)
-    return [group["key"] for group in document["groups"]]
+    return [paragraph["label"] for paragraph in document["paragraphs"]]
 
 
 def test_moving_is_refused_for_asis_and_for_a_file_already_on_the_asis_side(client: TestClient) -> None:

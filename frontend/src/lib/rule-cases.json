@@ -29,6 +29,18 @@
       "normalized": "%"
     },
     {
+      "text": "0.1 N acid",
+      "normalized": "0.1 N acid"
+    },
+    {
+      "text": "0.1. Record",
+      "normalized": "Record"
+    },
+    {
+      "text": "0. Record",
+      "normalized": "Record"
+    },
+    {
       "text": "• 기록한다.",
       "normalized": "기록한다"
     },
@@ -69,8 +81,20 @@
       "normalized": "Check"
     },
     {
-      "text": "QA-12-3 Check",
+      "text": "C-1-2 Check",
       "normalized": "Check"
+    },
+    {
+      "text": "QA-12-3 Check",
+      "normalized": "QA-12-3 Check"
+    },
+    {
+      "text": "TK-101 Check",
+      "normalized": "TK-101 Check"
+    },
+    {
+      "text": "V-730 Check",
+      "normalized": "V-730 Check"
     },
     {
       "text": "pH-7 buffer",

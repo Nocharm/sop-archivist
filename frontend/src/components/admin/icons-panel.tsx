@@ -1,4 +1,4 @@
-// 관리 > 아이콘 사전(N6-R6, `reference.manage`) - 사전 목록(그림 · 두 언어 이름 · 출처, 이름 고치기 · 지우기)과 후보(템플릿의 작은 그림 ·
+// 관리 > 아이콘 사전(N6-R6, `reference.manage`) - 사전 목록(그림 · 이름 하나 · 출처, 이름 고치기 · 지우기)과 후보(템플릿의 작은 그림 ·
 // 묶음에서 붙인 이름) · 뺀 것. 후보는 이름을 골라 **Add to dictionary**로 올리거나 **Dismiss**로 빼고, 뺀 것은 **Restore**로 후보로
 // 되돌린다(U-e — 뺀 사람 · 때는 서버가 아는 것만). 사전에 올려도 묶음 이름은 그대로 이긴다.
 // 후보 그림은 그 묶음 문서에서 읽는다 - 구성원이 아니어도 그림만 보이고 문서 글은 없다.
@@ -29,6 +29,7 @@ import {
   type IconDismissed,
   type IconNameInput,
 } from "@/lib/api-icons";
+import { buildIconNameInput } from "@/lib/icon-model";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { useLoaded } from "@/lib/use-loaded";
@@ -55,26 +56,19 @@ export function IconsPanel() {
     }
   }
 
-  async function rename(entry: IconDictionaryEntry, change: Partial<IconNameInput>): Promise<boolean> {
-    return run(() => updateDictionaryIcon(entry.md5, { name_ko: change.name_ko ?? entry.name_ko, name_en: change.name_en ?? entry.name_en }), "admin.icons.saved");
+  async function rename(entry: IconDictionaryEntry, name: string): Promise<boolean> {
+    return run(() => updateDictionaryIcon(entry.md5, buildIconNameInput(name)), "admin.icons.saved");
   }
 
   const columns: DataColumn<IconDictionaryEntry>[] = [
-    { key: "picture", header: t("admin.icons.colPicture"), nowrap: true, cell: (entry) => <AdminIcon md5={entry.md5} name={entry.name_en || entry.name_ko} /> },
+    { key: "picture", header: t("admin.icons.colPicture"), nowrap: true, cell: (entry) => <AdminIcon md5={entry.md5} name={entry.name} /> },
     {
-      key: "ko",
-      header: t("admin.icons.colKo"),
+      key: "name",
+      header: t("admin.icons.colName"),
       grow: true,
-      minWidth: 160,
+      minWidth: 200,
       card: "title",
-      cell: (entry) => <CommitInput value={entry.name_ko} testId={`icons-dict-${entry.md5}-ko`} className="asg-field w-full" ariaLabel={t("admin.icons.colKo")} maxLength={NAME_MAX} onCommit={(next) => rename(entry, { name_ko: next })} />,
-    },
-    {
-      key: "en",
-      header: t("admin.icons.colEn"),
-      grow: true,
-      minWidth: 160,
-      cell: (entry) => <CommitInput value={entry.name_en} testId={`icons-dict-${entry.md5}-en`} className="asg-field w-full" ariaLabel={t("admin.icons.colEn")} maxLength={NAME_MAX} onCommit={(next) => rename(entry, { name_en: next })} />,
+      cell: (entry) => <CommitInput value={entry.name} testId={`icons-dict-${entry.md5}-name`} className="asg-field w-full" ariaLabel={t("admin.icons.colName")} maxLength={NAME_MAX} onCommit={(next) => rename(entry, next)} />,
     },
     { key: "origin", header: t("admin.icons.colOrigin"), nowrap: true, cell: (entry) => t(`admin.icons.origin.${entry.origin}`) },
     {
@@ -145,12 +139,11 @@ export function IconsPanel() {
 }
 
 function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandidate; t: TFunc; onAdd: (input: IconNameInput) => Promise<boolean>; onDismiss: () => void }) {
-  const [nameKo, setNameKo] = useState(candidate.name_ko);
-  const [nameEn, setNameEn] = useState(candidate.name_en);
+  const [name, setName] = useState(candidate.name);
   const [isSaving, setIsSaving] = useState(false);
-  const input = { name_ko: nameKo.trim(), name_en: nameEn.trim() };
+  const input = buildIconNameInput(name);
   const testBase = `icons-candidate-${candidate.md5}`;
-  const variants = candidate.variants.map((variant) => `${[variant.name_ko, variant.name_en].filter(Boolean).join(" / ")} (${variant.bundles})`);
+  const variants = candidate.variants.filter((variant) => variant.name !== "").map((variant) => `${variant.name} (${variant.bundles})`);
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-[var(--r-2)] border border-line p-3" data-testid={testBase}>
       <AdminIcon md5={candidate.md5} name={null} />
@@ -169,14 +162,13 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (isSaving || (input.name_ko === "" && input.name_en === "")) return;
+          if (isSaving || input.name === "") return;
           setIsSaving(true);
           void onAdd(input).finally(() => setIsSaving(false));
         }}
       >
-        <input className="asg-field w-36" data-testid={`${testBase}-ko`} aria-label={t("admin.icons.colKo")} placeholder={t("admin.icons.colKo")} maxLength={NAME_MAX} value={nameKo} onChange={(event) => setNameKo(event.target.value)} />
-        <input className="asg-field w-36" data-testid={`${testBase}-en`} aria-label={t("admin.icons.colEn")} placeholder={t("admin.icons.colEn")} maxLength={NAME_MAX} value={nameEn} onChange={(event) => setNameEn(event.target.value)} />
-        <button type="submit" className="btn" data-testid={`${testBase}-add`} disabled={isSaving || (input.name_ko === "" && input.name_en === "")}>
+        <input className="asg-field w-48" data-testid={`${testBase}-name`} aria-label={t("admin.icons.colName")} placeholder={t("admin.icons.colName")} maxLength={NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} />
+        <button type="submit" className="btn" data-testid={`${testBase}-add`} disabled={isSaving || input.name === ""}>
           <Plus size={14} strokeWidth={1.5} aria-hidden />
           {t("admin.icons.add")}
         </button>
@@ -192,7 +184,7 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
 function DismissedRow({ item, t, onRestore }: { item: IconDismissed; t: TFunc; onRestore: () => Promise<boolean> }) {
   const [isSaving, setIsSaving] = useState(false);
   const testBase = `icons-dismissed-${item.md5}`;
-  const name = [item.name_ko, item.name_en].filter(Boolean).join(" / ");
+  const name = item.name;
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-[var(--r-2)] border border-line p-3" data-testid={testBase}>
       <AdminIcon md5={item.md5} name={null} />

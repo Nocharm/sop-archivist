@@ -30,7 +30,7 @@
    "WI-QA-0201",
    "SYNTHETIC tobe",
    "Chapter 3",
-   "Clean the pan with a soft brush.",
+   "",
    "Cleaning moved to Chapter 3."
   ],
   [
@@ -41,7 +41,7 @@
    "WI-QA-0201",
    "SYNTHETIC tobe",
    "Chapter 2, 2.1",
-   "Record the result in the logbook.",
+   "Logbook step moved as is.",
    ""
   ],
   [
@@ -52,7 +52,7 @@
    "SOP-QA-0101",
    "SYNTHETIC tobe",
    "6.1.1",
-   "Record the result in the logbook.",
+   "",
    ""
   ],
   [

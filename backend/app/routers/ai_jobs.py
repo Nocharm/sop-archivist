@@ -38,7 +38,7 @@ class RecentAiRequestOut(BaseModel):
     kind: str
     bundles: int  # 든 묶음 수 — 추천 점검 한 번은 여러 묶음이 한 요청이다(bundle_*는 처음 쌓은 묶음)
     total: int  # 작업 수
-    groups: int  # 대상 번호 묶음 수
+    paragraphs: int  # 대상 As-is 문단 수
     jobs: AiJobCountsOut
     error_counts: dict[str, int]
     background: bool  # 모든 작업이 미리 돌리기(사람이 고른 묶음이 들지 않음)
@@ -46,6 +46,7 @@ class RecentAiRequestOut(BaseModel):
     created_at: KstDatetime
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
+    ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
 
 
 class RecentAiJobsOut(BaseModel):
@@ -57,10 +58,11 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
     created: datetime = request.created_at or now()
     return RecentAiRequestOut(
         request_id=request.request_id, bundle_id=request.bundle_id, bundle_code=request.bundle_code,
-        bundle_title=request.bundle_title, kind=request.kind, bundles=len(request.bundle_ids), total=sum(request.counts.values()), groups=request.groups,
+        bundle_title=request.bundle_title, kind=request.kind, bundles=len(request.bundle_ids), total=sum(request.counts.values()), paragraphs=request.paragraphs,
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
+        ahead=request.ahead,
     )
 
 

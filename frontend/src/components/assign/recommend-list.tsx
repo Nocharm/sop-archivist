@@ -1,11 +1,11 @@
-// Send 탭 인스펙터의 SUGGESTED 칸(사용자 결정 2026-12-05 D18 · D19 · D20) - 고른 묶음의 섹션 후보 셋을 흰 카드 + 점선 테로(아직 저장 안 됨) 보인다:
+// Send 탭 인스펙터의 SUGGESTED 칸(사용자 결정 2026-12-05 D18 · D19 · D20) - 고른 As-is 문단의 To-be 문단 후보 셋을 흰 카드 + 점선 테로(아직 저장 안 됨) 보인다:
 // 번호 · 경로 · 제목 · 첫 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다.
 // 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
-// 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 묶음마다 다시 - 부르는 쪽이 묶음 id를 key로 준다).
-// AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 묶음에는 Deleted? 칩이 선다
-// (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 묶음의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
-// (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 덩이의 다른 묶음만 기다리면 칸 머리에 작은 표시만 둔다.
-// 저장된 대상이 있는 묶음은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
+// 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 문단마다 다시 - 부르는 쪽이 문단 id를 key로 준다).
+// AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
+// (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 문단의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
+// (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 덩이의 다른 문단만 기다리면 칸 머리에 작은 표시만 둔다.
+// 저장된 대상이 있는 문단은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
 "use client";
 
 import { Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
@@ -13,59 +13,49 @@ import type { CSSProperties } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
+import { WaitingDots } from "@/components/ui/waiting-dots";
 import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
-import { formatNodeLabelWithDoc, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 import { SUGGEST_LIMIT } from "@/lib/suggest-model";
 
 interface RecommendListProps {
-  /** 고른 묶음의 후보(셋까지) - 추천이 없으면 빈 목록 */
+  /** 고른 문단의 후보(셋까지) - 추천이 없으면 빈 목록 */
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 */
   failed: boolean;
   /** 다시 받는 중 - 보이는 후보는 앞 답의 것이라 흐리게 두고 누를 수 없게 한다(글쇠도 듣지 않는다 - 판이 막는다). 후보가 아직 없으면 점 넷만 */
   loading: boolean;
-  /** 저장된 대상이 있는 묶음이라 아직 받지 않았다 - 목록 대신 Get suggestions 단추 */
+  /** 저장된 대상이 있는 문단이라 아직 받지 않았다 - 목록 대신 Get suggestions 단추 */
   askNeeded: boolean;
   /** Get suggestions를 눌렀다 */
   onAsk: () => void;
-  /** 보이는 가리킴(실선 테 · Enter가 갈 카드) - 없으면 null(나무에서 고른 섹션이 Enter를 받는다) */
+  /** 보이는 가리킴(실선 테 · Enter가 갈 카드) - 없으면 null(나무에서 고른 To-be 문단이 Enter를 받는다) */
   pointed: number | null;
   /** 사람이 가리킨 카드 - 이 카드를 한 번 더 누르면 보낸다 */
   armed: number | null;
   /** 목록이 나타나기까지(ms, D19) */
   revealMs: number;
-  nodeIndex: NodeIndex;
+  /** To-be 문단 색인 */
+  tobeIndex: ParagraphIndex;
   disabled: boolean;
-  /** AI가 이 묶음은 삭제될 듯하다고 했다 - Deleted? 칩 */
+  /** AI가 이 문단은 삭제될 듯하다고 했다 - Deleted? 칩 */
   deletedHint: boolean;
   /** 덩이의 AI 순위를 기다리는 중(작업이 대기 · 실행 중) - 칸 머리의 작은 표시 */
   aiPending: boolean;
-  /** 이 묶음의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
+  /** 이 문단의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
   aiWaiting: boolean;
   /** 그 카드를 가리킨다 */
   onPoint: (index: number) => void;
   /** 가리킨 카드를 한 번 더 눌렀다 - 그 후보로 보낸다 */
   onSend: (candidate: RecommendCandidate) => void;
-  /** Deleted? 칩 - 이 묶음을 Deleted로 보낸다 */
+  /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
   onDeletedHint: () => void;
 }
 
-/** 점 넷 - 추천을 찾는 동안(waiting) 움직이고, 목록이 오면 늦춤 뒤 사라진다. 움직임 줄이기에서는 그리지 않는다(styles/assign.css) */
-function Orbs({ waiting, label }: { waiting: boolean; label: string }) {
-  return (
-    <span className="asg-orbs" role="img" aria-label={label} data-waiting={waiting ? "" : undefined} data-testid={waiting ? "assign-recommend-waiting" : undefined}>
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, nodeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
   const { t } = useI18n();
   const cards = candidates.slice(0, SUGGEST_LIMIT);
   const isWaiting = loading && cards.length === 0;
@@ -93,11 +83,11 @@ export function RecommendList(props: RecommendListProps) {
   else if (aiWaiting)
     body = (
       <div className="asg-await" data-testid="assign-recommend-ai-wait">
-        <Orbs waiting label={t("assign.recommend.aiRanking")} />
+        <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.aiRanking")} />
         <span aria-hidden>{t("assign.recommend.aiRanking")}</span>
       </div>
     );
-  else if (isWaiting) body = <Orbs waiting label={t("assign.recommend.finding")} />;
+  else if (isWaiting) body = <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.finding")} />;
   else if (cards.length === 0)
     body = deletedChip || (
       <EmptyState
@@ -111,14 +101,16 @@ export function RecommendList(props: RecommendListProps) {
   else
     body = (
       <>
-        <Orbs waiting={false} label={t("assign.recommend.finding")} />
+        <WaitingDots waiting={false} label={t("assign.recommend.finding")} />
         <div className="asg-sreveal">
           <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined} data-hv-pane="send">
             {cards.map((candidate, index) => {
-              const info = nodeIndex.get(candidate.node_id);
+              const info = tobeIndex.get(candidate.paragraph_id);
+              // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
+              const firstText = info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
               const isPointed = index === pointed;
               return (
-                <li key={candidate.node_id}>
+                <li key={candidate.paragraph_id}>
                   <button
                     type="button"
                     className="asg-tcard"
@@ -127,13 +119,13 @@ export function RecommendList(props: RecommendListProps) {
                     data-armed={index === armed ? "" : undefined}
                     disabled={disabled || loading}
                     data-testid={`assign-recommend-${index + 1}`}
-                    data-node={candidate.node_id}
-                    // 호버 연결(hv4) - 올리거나 키보드로 가면 Tree의 그 섹션을 짚는다
-                    data-hv={`n:${candidate.node_id}`}
+                    data-node={candidate.paragraph_id}
+                    // 호버 연결(hv4) - 올리거나 키보드로 가면 Tree의 그 To-be 문단을 짚는다
+                    data-hv={`n:${candidate.paragraph_id}`}
                     onClick={() => (index === armed ? onSend(candidate) : onPoint(index))}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
-                    <span className="asg-tcard-p">{formatNodeLabelWithDoc(candidate.node_id, nodeIndex)}</span>
+                    <span className="asg-tcard-p">{formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)}</span>
                     <span className="asg-tcard-k">
                       {candidate.basis.map((basis) => (
                         <span key={basis} className="tag" data-testid={`assign-recommend-${index + 1}-${basis}`}>
@@ -142,8 +134,8 @@ export function RecommendList(props: RecommendListProps) {
                       ))}
                       {isPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
-                    {info && info.node.title !== "" && <span className="asg-tcard-t">{info.node.title}</span>}
-                    {info && info.node.head_text !== "" && <span className="asg-tcard-s">{info.node.head_text}</span>}
+                    {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
+                    {firstText !== "" && <span className="asg-tcard-s">{firstText}</span>}
                   </button>
                 </li>
               );

@@ -1,125 +1,141 @@
-// 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 묶음 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
-// 묶음 글(흰 상자 + 왼쪽 막대, 숨은 언어 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - target-list.tsx, 안 보낸 묶음이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
-// → 나무에서 고른 섹션 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
+// 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 문단 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
+// 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - sent-card.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
+// → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
-import { Check, MousePointerClick } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check, MousePointerClick, SquarePlus } from "lucide-react";
+import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
 import { RecommendList } from "@/components/assign/recommend-list";
-import { TargetList } from "@/components/assign/target-list";
+import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import type { TFunc } from "@/lib/api-errors";
-import type { BundleJustification, GroupState, MappingRow, Phrase, RecommendCandidate, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
+import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
+import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
-import { formatNodeLabelWithDoc, type GroupEntry, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 
-const QUOTE_LINES = 20; // 묶음 글 상자에 그리는 줄 수 - 긴 표 묶음에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
+const QUOTE_LINES = 20; // 문단 글 상자에 그리는 줄 수 - 긴 표 문단에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
 
 export interface PanelSubject {
-  /** 고른 것 가운데 첫 묶음 */
-  entry: GroupEntry;
-  /** 그 묶음의 서버 상태(G15 - 알약은 이 값을 그린다) */
-  state: GroupState | undefined;
-  /** 고른 묶음 수 */
-  nGroups: number;
-  /** 고른 줄 수 - 0이면 묶음이 대상이다 */
+  /** 고른 것 가운데 첫 As-is 문단 */
+  info: ParagraphInfo;
+  /** 그 문단의 서버 상태(G15 - 알약은 이 값을 그린다) */
+  state: ParagraphState | undefined;
+  /** 고른 문단 수 */
+  nParagraphs: number;
+  /** 고른 줄 수 - 0이면 문단이 대상이다 */
   nLines: number;
-  /** 대상이 하나일 때 그 대상 자신의 행 */
-  rows: readonly MappingRow[];
-  /** 자기 행이 없을 때 물려받은 대상 */
+  /** 고른 줄(문단을 골랐으면 빈 목록) */
+  lineIds: readonly number[];
+  /** 고른 줄이 든 보낸 곳 카드(Excel 행마다 하나) - 여러 문단을 골랐으면 비었다 */
+  cards: readonly RowCard[];
+  /** 카드가 없을 때 물려받은 대상 */
   inherited: readonly ResolvedTarget[];
-  /** 줄 하나를 골랐을 때 서버가 그 줄에 푼 대상(GroupState.line_targets) - 알약이 묶음 상태 대신 그린다. 줄이 아니면 null */
+  /** 줄 하나를 골랐을 때 서버가 그 줄에 푼 대상(ParagraphState.line_targets) - 알약이 문단 상태 대신 그린다. 줄이 아니면 null */
   lineTargets: readonly ResolvedTarget[] | null;
 }
 
 interface PickPanelProps {
   subject: PanelSubject | null;
-  nodeIndex: NodeIndex;
-  /** 방금 글쇠로 보낸 섹션(넘어가기를 기다리는 동안) - 그 보낸 곳 카드에 확정 표시 */
-  confirmedNodeId?: number | null;
+  tobeIndex: ParagraphIndex;
+  /** 방금 글쇠로 보낸 To-be 문단(넘어가기를 기다리는 동안) - 그 보낸 곳 카드에 확정 표시 */
+  confirmedTargetId?: number | null;
   /** 보낸 뒤 막 넘어온 동안 a · b(lib/use-advance-motion.ts) - 내용이 살짝 위로 밀리며 나타난다 */
   arrive?: "a" | "b" | null;
-  tobeDocuments: readonly TobeDocument[];
+  tobeDocuments: readonly SideDocument[];
   /** 고른 To-be 문서(비어 있으면 전부) */
   tobeFilter: readonly string[];
-  pickedNodeId: number | null;
+  pickedTargetId: number | null;
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
   /** 추천을 다시 받는 중 - 보이는 후보는 흐리게, 누를 수 없다 */
   recommendLoading: boolean;
-  /** 저장된 대상이 있는 묶음이라 추천을 저절로 받지 않았다 - 추천 자리에 Get suggestions 단추(suggest-model.isSuggestAuto) */
+  /** 저장된 대상이 있는 문단이라 추천을 저절로 받지 않았다 - 추천 자리에 Get suggestions 단추(suggest-model.isSuggestAuto) */
   askNeeded: boolean;
-  /** Get suggestions - 이 묶음의 추천을 받는다 */
+  /** Get suggestions - 이 문단의 추천을 받는다 */
   onAsk: () => void;
   /** 보이는 가리킴 · 사람이 가리킨 카드(lib/suggest-model.ts) */
   pointed: number | null;
   armed: number | null;
   /** 추천 목록이 나타나기까지(ms, D19) */
   revealMs: number;
-  /** AI가 고른 묶음을 삭제될 듯하다고 했다 - Deleted? 칩(N12-R7) */
+  /** AI가 고른 문단을 삭제될 듯하다고 했다 - Deleted? 칩(N12-R7) */
   deletedHint: boolean;
   /** AI 순위를 기다리는 중 */
   aiPending: boolean;
-  /** 고른 묶음의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
+  /** 고른 문단의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
-  /** 이 묶음에서 쓴 사유(GET /justifications) - 다시 쓰기 제안 */
-  ownJustifications: readonly BundleJustification[];
+  /** 다음에 보낼 것에 실을 사유 */
   extraDraft: string;
-  phrases: readonly Phrase[];
+  rows: ReadonlyMap<number, MappingRow>;
+  /** 카드의 단추 · 글쇠가 하는 일 */
+  cardActions: CardActions;
   canWrite: boolean;
   onTobeFilter: (documentIds: string[]) => void;
-  onExtraDraft: (text: string) => void;
   /** 카드를 가리킨다(첫 누르기) */
   onPointCandidate: (index: number) => void;
   /** 가리킨 카드를 한 번 더 - 그 후보로 보낸다 */
   onSendCandidate: (candidate: RecommendCandidate) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
   onDeletedHint: () => void;
-  onRemoveTarget: (mappingId: number) => void;
-  onEditExtra: (mappingId: number, text: string) => void;
-  /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · 판정 뒤집기) */
-  renderTargetExtra?: (row: MappingRow) => ReactNode;
+  /** 정하지 않은 As-is가 없다 - 다음 할 일로 New 탭을 권한다. 남았거나 쓸 수 없으면 null */
+  onScanNext: (() => void) | null;
 }
 
-/** 머리의 상태 알약 - 서버가 푼 묶음 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 묶음의 Split 같은 상태는 그 줄의 것이 아니다 */
-function StatePill({ state, lineTargets, t }: { state: GroupState | undefined; lineTargets: readonly ResolvedTarget[] | null; t: TFunc }) {
+/** 다음 할 일 - As-is를 다 정한 뒤 To-be에만 있는 내용을 훑기(저절로 탭을 바꾸지 않는다) */
+function ScanNext({ onScan, t }: { onScan: () => void; t: TFunc }) {
+  return (
+    <div className="asg-new-next" data-testid="assign-scan-next">
+      <span>{t("assign.new.scanNextBody")}</span>
+      <button type="button" className="btn pri" data-testid="assign-scan-next-go" onClick={onScan}>
+        <SquarePlus size={15} strokeWidth={1.5} aria-hidden />
+        {t("assign.new.scanNext")}
+        <kbd>{formatAssignKey("tab_new")}</kbd>
+      </button>
+    </div>
+  );
+}
+
+/** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다 */
+function StatePill({ state, lineTargets, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; t: TFunc }) {
   const name = lineTargets !== null ? (lineTargets.length === 0 ? "unassigned" : "assigned") : (state?.state ?? "unassigned");
   if (name === "unassigned") return <span className="asg-pill" data-testid="assign-panel-state" data-state={name}>{t("assign.inspector.notSent")}</span>;
   if (name !== "assigned") return <span className="asg-pill" data-tone={name === "empty" ? undefined : "acc"} data-testid="assign-panel-state" data-state={name}>{t(`assign.chip.${name}`)}</span>;
   const targets = lineTargets ?? state?.targets ?? [];
   const first = targets[0];
-  if (first !== undefined && first.kind !== "node") {
-    return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t(first.kind === "na" ? "assign.chip.na" : "assign.chip.deleted")}</span>;
+  if (first !== undefined && first.kind === "deleted") {
+    return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t("assign.chip.deleted")}</span>;
   }
   return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{targets.length === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n: targets.length })}</span>;
 }
 
 export function PickPanel(props: PickPanelProps) {
   const { t } = useI18n();
-  const { subject, nodeIndex, pickedNodeId, canWrite } = props;
+  const { subject, tobeIndex, pickedTargetId, canWrite, cardActions } = props;
   const [isNoteOpen, setIsNoteOpen] = useState(false);
   const isNoteShown = isNoteOpen || props.extraDraft !== "";
-  const isSingle = subject !== null && subject.nGroups === 1 && subject.nLines <= 1;
-  const hasSent = isSingle && (subject.rows.length > 0 || subject.inherited.length > 0);
+  const isSingle = subject !== null && subject.nParagraphs === 1 && subject.nLines <= 1;
+  const hasSent = subject !== null && subject.nParagraphs === 1 && (subject.cards.length > 0 || subject.inherited.length > 0);
 
   if (subject === null) {
     return (
       <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
         <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })} />
+        {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
       </div>
     );
   }
-  const { document, group } = subject.entry;
-  const nHidden = group.lines.filter((line) => line.hidden === true).length;
-  // 글 없는 줄(그림 · 빈 줄)은 묶음 글 상자에 넣지 않는다 - Tree에서 본다
-  const textLines = group.lines.filter((line) => line.text !== "" || line.icon_tokens.length > 0);
+  const { document, paragraph, lines } = subject.info;
+  const nHidden = paragraph.counts.hidden_lines;
+  // 글 없는 줄(그림 · 빈 줄)은 문단 글 상자에 넣지 않는다 - Tree에서 본다
+  const textLines = lines.filter((line) => line.text !== "" || line.icon_tokens.length > 0);
   const nMoreLines = textLines.length - QUOTE_LINES;
   return (
     <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
@@ -131,24 +147,25 @@ export function PickPanel(props: PickPanelProps) {
           <JustificationToggle shown={isNoteShown} onToggle={() => setIsNoteOpen(!isNoteShown)} />
         </div>
         <div className="asg-ittl">
-          <span className="asg-ino">{group.key}</span>
-          <span className="asg-clamp">{group.heading_text}</span>
+          <span className="asg-ino">{paragraph.label}</span>
+          <span className="asg-clamp">{paragraph.title}</span>
         </div>
         <div className="asg-imeta">
           {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} t={t} />}
           <span className="asg-pill" data-testid="assign-panel-count">
-            {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nGroups > 1 ? t("assign.panel.groups", { n: subject.nGroups }) : t("assign.panel.lineCount", { n: group.n_content_lines })}
+            {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nParagraphs > 1 ? t("assign.panel.paragraphs", { n: subject.nParagraphs }) : t("assign.panel.lineCount", { n: paragraph.counts.lines })}
           </span>
           {nHidden > 0 && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
-        <JustificationBox shown={isNoteShown} draft={props.extraDraft} onDraft={props.onExtraDraft} own={props.ownJustifications} phrases={props.phrases} disabled={!canWrite} />
+        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
       </header>
 
       <div className="asg-ibd">
+        {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
             {textLines.slice(0, QUOTE_LINES).map((line) => (
-              <p key={line.id} data-dim={line.hidden === true || line.is_content === false ? "" : undefined}>
+              <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
                 <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
               </p>
             ))}
@@ -165,21 +182,21 @@ export function PickPanel(props: PickPanelProps) {
             <h3 className="asg-ish" data-tone="sent">
               <Check size={13} strokeWidth={2} aria-hidden />
               {t("assign.targets.title")}
-              {subject.rows.length > 0 && <b>{subject.rows.length}</b>}
-              {subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
+              {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
+              {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
             </h3>
-            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} confirmedNodeId={props.confirmedNodeId ?? null} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} own={props.ownJustifications} phrases={props.phrases} renderExtra={props.renderTargetExtra} />
+            <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
           </section>
         )}
-        {/* 여럿을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
-        {!isSingle && (
+        {/* 여러 문단을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
+        {subject.nParagraphs > 1 && (
           <p className="text-xs text-ink-3" data-testid="assign-targets-many">
             {t("assign.targets.many")}
           </p>
         )}
 
         <RecommendList
-          key={group.id}
+          key={paragraph.id}
           candidates={props.candidates}
           failed={props.recommendFailed}
           loading={props.recommendLoading}
@@ -188,7 +205,7 @@ export function PickPanel(props: PickPanelProps) {
           pointed={props.pointed}
           armed={props.armed}
           revealMs={props.revealMs}
-          nodeIndex={nodeIndex}
+          tobeIndex={tobeIndex}
           disabled={!canWrite}
           deletedHint={props.deletedHint}
           aiPending={props.aiPending}
@@ -199,9 +216,9 @@ export function PickPanel(props: PickPanelProps) {
         />
 
         <div className="asg-ifoot">
-          <p className="asg-picked" data-testid="assign-picked-node" data-empty={pickedNodeId === null ? "" : undefined}>
+          <p className="asg-picked" data-testid="assign-picked-node" data-empty={pickedTargetId === null ? "" : undefined}>
             <span className="flex-none text-ink-3">{t("assign.panel.picked")}</span>
-            <span className="asg-ellipsis">{pickedNodeId === null ? t("assign.panel.pickedNone") : `${formatNodeLabelWithDoc(pickedNodeId, nodeIndex)} ${nodeIndex.get(pickedNodeId)?.node.title ?? ""}`}</span>
+            <span className="asg-ellipsis">{pickedTargetId === null ? t("assign.panel.pickedNone") : `${formatParagraphLabelWithDoc(pickedTargetId, tobeIndex)} ${tobeIndex.get(pickedTargetId)?.paragraph.title ?? ""}`}</span>
           </p>
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex-none">{t("assign.tobe.filter")}</span>

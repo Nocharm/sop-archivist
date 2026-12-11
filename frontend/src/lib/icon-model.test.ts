@@ -1,14 +1,14 @@
-// 아이콘 화면 규칙(N06) - 칩 자리 나누기(이름 · "?"), 출력 언어 이름 입력, 판의 두 목록(저장 뒤 이름 없는 수가 준다), 메타파일 알아보기.
+// 아이콘 화면 규칙(N06) - 칩 자리 나누기(이름 · "?"), 이름 입력(하나), 판의 두 목록(저장 뒤 이름 없는 수가 준다), 메타파일 알아보기.
 import { describe, expect, it } from "vitest";
 
 import type { BundleIcon } from "./api-icons";
-import { buildIconNameInput, isMetafile, placeIconsInParts, splitBundleIcons, splitIconText } from "./icon-model";
+import { buildIconNameInput, isMetafile, listIconNameChanges, splitBundleIcons, splitIconText } from "./icon-model";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
 
 function kind(md5: string, name: string | null, count = 1): BundleIcon {
-  return { md5, count, document_id: 1, places: [], name, source: name === null ? null : "bundle", name_ko: name ?? "", name_en: "", suggestion: null };
+  return { md5, count, document_id: 1, places: [], name, source: name === null ? null : "bundle", suggestion: null };
 }
 
 describe("splitIconText", () => {
@@ -33,9 +33,9 @@ describe("splitIconText", () => {
 });
 
 describe("buildIconNameInput", () => {
-  it("writes the bundle language name and keeps the other language", () => {
-    expect(buildIconNameInput("ko", " 안전 ", "Safety")).toEqual({ name_ko: "안전", name_en: "Safety" });
-    expect(buildIconNameInput("en", "Safety", "")).toEqual({ name_ko: "", name_en: "Safety" });
+  it("sends one trimmed name whatever the bundle language - an empty name clears the bundle name", () => {
+    expect(buildIconNameInput(" 안전 ")).toEqual({ name: "안전" });
+    expect(buildIconNameInput("   ")).toEqual({ name: "" });
   });
 });
 
@@ -62,24 +62,13 @@ describe("isMetafile", () => {
   });
 });
 
-describe("placeIconsInParts", () => {
-  it("puts chips at their places across word-difference parts, at a part's start and at the end", () => {
-    const parts = [
-      { text: "Wear ", changed: false },
-      { text: "gloves.", changed: true },
-    ];
-    const placed = placeIconsInParts(parts, [
-      { at: 12, md5: B, name: null },
-      { at: 0, md5: A, name: "Caution" },
-      { at: 5, md5: B, name: null },
+describe("listIconNameChanges", () => {
+  it("keeps only typed names that differ, and clears a bundle name but not a dictionary one", () => {
+    const kinds = [kind(A, null), { ...kind(B, "Caution"), source: "dictionary" as const }, kind("c".repeat(32), "Hot")];
+    expect(listIconNameChanges(kinds, { [A]: "  Safety ", [B]: "", ["c".repeat(32)]: "" })).toEqual([
+      { md5: A, name: "Safety" },
+      { md5: "c".repeat(32), name: "" },
     ]);
-
-    expect(placed.map((part) => (part.kind === "icon" ? `[${part.token.name ?? "?"}]` : `${part.text}${part.changed ? "*" : ""}`))).toEqual([
-      "[Caution]",
-      "Wear ",
-      "[?]",
-      "gloves.*",
-      "[?]",
-    ]);
+    expect(listIconNameChanges(kinds, { [A]: "", [B]: "Caution" })).toEqual([]);
   });
 });

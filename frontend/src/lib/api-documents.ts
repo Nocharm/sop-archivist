@@ -1,7 +1,7 @@
-// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 지우기 영향 · 지우기 · 원본 파일(docs/architecture/api-contract.md "문서").
+// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 다시 읽기(두 쪽) · 지우기 영향 · 지우기 · 원본 파일 · 도형 흐름도 그림(docs/architecture/api-contract.md "문서").
 // 쓰기 응답은 묶음의 새 revision을 싣는다 - 화면은 bundle-store에 넣고 다음 쓰기에 싣는다. 업로드만 revision을 보내지 않는다.
 
-import { apiFetch, apiFetchBlobWithName } from "./api";
+import { apiFetch, apiFetchBlob, apiFetchBlobWithName } from "./api";
 
 export const DOC_SIDES = ["asis", "tobe"] as const;
 export type DocSide = (typeof DOC_SIDES)[number];
@@ -16,13 +16,7 @@ export const DOC_TITLE_MAX = 500;
 
 export type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
-  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
-  /** To-be 섹션 나무 - 같은 언어에 같은 경로가 또 나와 `#2`를 붙인 마디 수와 그 경로(다섯까지) */
-  | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }
-  /** To-be 섹션 나무 - 조항 · Chapter 표가 없어 문서 전체가 마디 하나 */
-  | { kind: "no_sections"; detail: Record<string, never> }
-  /** To-be 섹션 나무 - 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지). 마디는 그대로다 */
-  | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
 
 /** 문서에 고른 공장 · 기기 - 서버가 이름까지 싣는다(N07). source: template(표) · title(제목) · both · human(사람이 저장), 못 읽었으면 null */
 export interface DocumentAxis {
@@ -115,16 +109,35 @@ export function updateDocument(documentId: number, body: DocumentUpdateInput): P
   return apiFetch<DocumentWrite>(`/documents/${documentId}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
-/** 옛 꼴 물음의 답 - keep은 To-be로 두고(창을 닫아도 keep), move는 As-is로 옮긴다(To-be 마디 · 매핑을 지우고 As-is 줄 · 묶음을 만든다) */
+/** 옛 꼴 물음의 답 - keep은 To-be로 두고(창을 닫아도 keep), move는 As-is로 옮긴다(그 문서를 가리키는 매핑 · 조작 기록을 지우고 쪽만 바꾼다 - 줄 · 문단은 두 쪽 같은 꼴이라 그대로) */
 export type SideAnswer = "keep" | "move";
 
 export function answerSideQuestion(documentId: number, body: { revision: number; answer: SideAnswer }): Promise<DocumentWrite> {
   return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 지우면 함께 지워지는 매핑 수 - 0이 아니면 화면이 먼저 묻는다 */
-export function getDocumentImpact(documentId: number): Promise<{ mappings: number }> {
-  return apiFetch<{ mappings: number }>(`/documents/${documentId}/impact`);
+/** 다시 읽기 · 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록(셋 모두 지운다) */
+export interface DocumentImpact {
+  mappings: number;
+  edits: number;
+}
+
+/** 다시 읽기를 썼다 - 지운 수 · 새 revision · 다시 읽은 문서 줄 */
+export interface RereadResult {
+  mappings_removed: number;
+  edits_removed: number;
+  bundle_revision: number;
+  document: SopDocument;
+}
+
+/** 다시 읽기(두 쪽 같다, 한 문단 모델 §7) - 저장된 추출로 업로드와 같은 파서를 다시 돌려 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 getDocumentImpact가 먼저 낸다 */
+export function rereadDocument(documentId: number, body: { revision: number }): Promise<RereadResult> {
+  return apiFetch<RereadResult>(`/documents/${documentId}/reread`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 지우거나 다시 읽으면 함께 지워지는 수 - 화면이 먼저 묻는다 */
+export function getDocumentImpact(documentId: number): Promise<DocumentImpact> {
+  return apiFetch<DocumentImpact>(`/documents/${documentId}/impact`);
 }
 
 export function deleteDocument(documentId: number, revision: number): Promise<{ bundle_revision: number }> {
@@ -134,4 +147,26 @@ export function deleteDocument(documentId: number, revision: number): Promise<{ 
 /** 올린 원본 파일 그대로와 올린 이름 - 원본 보기가 화면에서 그린다(구성원만, 서버는 캐시에 남기지 않는다). 바이트가 없는 문서는 404 */
 export function fetchDocumentFile(documentId: number): Promise<{ blob: Blob; fileName: string | null }> {
   return apiFetchBlobWithName(`/documents/${documentId}/file`);
+}
+
+/** 원본의 도형 흐름도 하나(Word 도형 캔버스 · 묶음) - 서버가 마지막 추출에서 읽은 자리. key는 그 추출의 블록 seq(문서 안에서 하나) */
+export interface DrawingPlace {
+  key: number;
+  /** 그 그림이 난 문단 자리(As-is 줄 xml_path와 같은 꼴) */
+  xml_path: string;
+  /** 같은 문단 안에서 몇 번째 도형 그림인지(0부터) */
+  index: number;
+  /** 그림 크기(EMU, 1px = 9525) */
+  w: number;
+  h: number;
+}
+
+/** 원본의 도형 흐름도 목록(구성원만) - 없으면 빈 목록 */
+export function listDrawings(documentId: number, signal?: AbortSignal): Promise<DrawingPlace[]> {
+  return apiFetch<DrawingPlace[]>(`/documents/${documentId}/drawings`, { signal });
+}
+
+/** 도형 흐름도 하나를 서버가 다시 그린 PNG(간이 그림) - 못 그리면 404 drawing_not_found */
+export function fetchDrawingPng(documentId: number, key: number, signal?: AbortSignal): Promise<Blob> {
+  return apiFetchBlob(`/documents/${documentId}/drawings/${key}.png`, { signal });
 }

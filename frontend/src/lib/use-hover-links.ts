@@ -5,9 +5,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { GroupState } from "@/lib/api-assign";
+import type { ParagraphState } from "@/lib/api-assign";
 import { hasKeyboardFocus } from "@/lib/assign-keys";
-import type { GroupEntry, NodeIndex } from "@/lib/assign-model";
 import {
   buildFromKeys,
   buildHoverIndex,
@@ -17,14 +16,16 @@ import {
   planHoverLinks,
   resolveLinkedAnchors,
   type HoverLinks,
+  type HoverPane,
   type HoverSource,
 } from "@/lib/hover-links";
 import type { Band, TobeShown } from "@/lib/link-lines";
+import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { HOVER_DWELL_MS } from "@/lib/use-link-lines";
 
 /** 이벤트 길(그림자 뿌리 안까지)에서 가장 안쪽의 data-hv와 그것을 품은 판(data-hv-pane) - 판 밖이거나 짚을 것이 없으면 null.
- * 가장 안쪽이 섹션(`n:` - 보낸 곳 칩)이면 그것을 품은 묶음 줄(`g:`)도 함께 읽는다 - 칩 위에서도 선 띠의 회색 점선은 그 묶음 것이다(U3 그대로) */
+ * 가장 안쪽이 To-be 문단(`n:` - 보낸 곳 칩)이면 그것을 품은 As-is 문단 줄(`g:`)도 함께 읽는다 - 칩 위에서도 선 띠의 회색 점선은 그 문단 것이다(U3 그대로) */
 function readHoverTarget(path: readonly EventTarget[]): HoverSource | null {
   let raw: string | undefined;
   let around: string | undefined;
@@ -38,10 +39,17 @@ function readHoverTarget(path: readonly EventTarget[]): HoverSource | null {
     if (item.dataset.hvPane === undefined) continue;
     const source = parseHoverSource(item.dataset.hvPane, raw);
     if (source === null || source.kind !== "n" || around === undefined) return source;
-    const group = Number(around.slice(2));
-    return Number.isInteger(group) ? { ...source, group } : source;
+    const paragraph = Number(around.slice(2));
+    return Number.isInteger(paragraph) ? { ...source, paragraph } : source;
   }
   return null;
+}
+
+/** 원본 종이 판 - As-is(paper) · To-be(tobepaper). 두 판의 누르기가 같은 길을 탄다 */
+export type PaperPane = "paper" | "tobepaper";
+
+function isPaperPane(pane: HoverPane): pane is PaperPane {
+  return pane === "paper" || pane === "tobepaper";
 }
 
 /** 글자를 끌어 고른 뒤의 누르기인가 - 그때는 커서를 옮기지 않는다(원본 종이는 그림자 뿌리 안이라 그 뿌리의 고름도 본다) */
@@ -54,11 +62,11 @@ function hasTextSelection(path: readonly EventTarget[]): boolean {
 
 /**
  * 짚은 것 - 마우스가 data-hv 요소에 HOVER_DWELL_MS 머물거나 키보드 초점이 가면(마우스가 먼저), 떠나면 같은 시간 뒤에 null.
- * 원본 종이의 문단(`l:`)을 누르면 onPaperPick(그 줄 id) - 커서가 그 묶음으로(hv6)
+ * 원본 종이의 문단(`l:`)을 누르면 onPaperPick(판, 그 줄 id) - As-is 종이면 커서가 그 As-is 문단으로(hv6), To-be 종이면 To-be Tree의 그 문단으로
  */
-export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: number) => void): HoverSource | null {
+export function useHoverSource(root: HTMLElement | null, onPaperPick?: (pane: PaperPane, lineId: number) => void): HoverSource | null {
   const [source, setSource] = useState<HoverSource | null>(null);
-  const pickPaper = useLatestCallback((lineId: number) => onPaperPick?.(lineId));
+  const pickPaper = useLatestCallback((pane: PaperPane, lineId: number) => onPaperPick?.(pane, lineId));
   useEffect(() => {
     if (root === null) return;
     let timer: number | null = null;
@@ -115,7 +123,9 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
     const click = (event: MouseEvent) => {
       const path = event.composedPath();
       const found = readHoverTarget(path);
-      if (found !== null && found.pane === "paper" && found.kind === "l" && !hasTextSelection(path)) pickPaper(found.ids[0]);
+      // 종이 안 단추(도형 그림 실패 상자의 원본 받기)는 문단 고르기가 아니다
+      const isButton = path.some((node) => node instanceof Element && node.localName === "button");
+      if (found !== null && isPaperPane(found.pane) && found.kind === "l" && !isButton && !hasTextSelection(path)) pickPaper(found.pane, found.ids[0]);
     };
     root.addEventListener("mouseover", over);
     root.addEventListener("mouseleave", leave);
@@ -138,36 +148,42 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
 export interface HoverLinksInput {
   /** 듣는 곳 - 배정 화면 판 전체(.asg-board) */
   root: HTMLElement | null;
-  /** 서버가 푼 묶음 상태(/mappings · 저장 응답) */
-  groups: ReadonlyMap<number, GroupState>;
-  entries: readonly GroupEntry[];
-  nodeIndex: NodeIndex;
-  /** 지금 그린 To-be 줄 - 짚을 섹션이 그려진 줄로 옮긴다(선 끝과 같은 규칙) */
+  /** 서버가 푼 As-is 문단 상태(/mappings · 저장 응답) */
+  states: ReadonlyMap<number, ParagraphState>;
+  /** As-is 문단(문서 · 문단 차례 - listParagraphInfos) */
+  asisInfos: readonly ParagraphInfo[];
+  asisIndex: ParagraphIndex;
+  tobeIndex: ParagraphIndex;
+  /** 지금 그린 To-be 줄 - 짚을 To-be 문단이 그려진 줄로 옮긴다(선 끝과 같은 규칙) */
   tobeShown: TobeShown;
-  /** 원본 종이의 문단을 눌렀다 - 그 묶음 */
-  onPaperPick?: (groupId: number) => void;
+  /** 원본 종이의 문단을 눌렀다 - 그 As-is 문단과 누른 줄(숨은 줄인지는 화면이 서버 값으로 본다) */
+  onPaperPick?: (paragraphId: number, lineId: number) => void;
+  /** To-be 원본 종이의 문단을 눌렀다 - 그 To-be 문단과 누른 줄 */
+  onTobePaperPick?: (paragraphId: number, lineId: number) => void;
 }
 
 export interface HoverLinksView {
   links: HoverLinks;
   /** To-be Tree에서 칠할 줄의 열쇠(n · g · d) */
   anchors: ReadonlySet<string>;
-  /** 섹션 → 거기로 간 As-is 번호(받은 수 배지 툴팁, hv2) */
+  /** To-be 문단 → 거기로 간 As-is 번호(받은 수 배지 툴팁, hv2) */
   fromKeys: ReadonlyMap<number, string>;
 }
 
 const NO_ANCHORS: ReadonlySet<string> = new Set();
 
 /** 배정 화면의 호버 연결 - 짚은 것과 판마다 칠할 것. 값이 그대로면 같은 객체(짚힌 판만 다시 그린다) */
-export function useHoverLinks({ root, groups, entries, nodeIndex, tobeShown, onPaperPick }: HoverLinksInput): HoverLinksView {
-  const index = useMemo(() => buildHoverIndex(groups, entries), [groups, entries]);
-  const source = useHoverSource(root, (lineId) => {
-    const groupId = index.groupByLine.get(lineId);
-    if (groupId !== undefined) onPaperPick?.(groupId);
+export function useHoverLinks({ root, states, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick, onTobePaperPick }: HoverLinksInput): HoverLinksView {
+  const index = useMemo(() => buildHoverIndex(states, asisInfos, tobeIndex), [states, asisInfos, tobeIndex]);
+  const source = useHoverSource(root, (pane, lineId) => {
+    const paragraphId = (pane === "paper" ? index.paragraphByLine : index.tobeParagraphByLine).get(lineId);
+    if (paragraphId === undefined) return;
+    if (pane === "paper") onPaperPick?.(paragraphId, lineId);
+    else onTobePaperPick?.(paragraphId, lineId);
   });
   const links = useMemo(() => planHoverLinks(source, index), [source, index]);
-  const anchors = useMemo(() => (links.nodes.size === 0 ? NO_ANCHORS : resolveLinkedAnchors(links.nodes, nodeIndex, tobeShown)), [links.nodes, nodeIndex, tobeShown]);
-  const fromKeys = useMemo(() => buildFromKeys(index, entries), [index, entries]);
+  const anchors = useMemo(() => (links.targets.size === 0 ? NO_ANCHORS : resolveLinkedAnchors(links.targets, tobeIndex, tobeShown)), [links.targets, tobeIndex, tobeShown]);
+  const fromKeys = useMemo(() => buildFromKeys(index, asisIndex), [index, asisIndex]);
   return { links, anchors, fromKeys };
 }
 

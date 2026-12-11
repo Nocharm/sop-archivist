@@ -1,6 +1,7 @@
 """AI 보조 순위의 흐름(N12) — 추천 요청이 작업을 쌓고(한 request_id · 사람이 고른 덩이가 앞 순위), 가짜 AI로 load → compute →
 apply를 돌린 뒤 AI 꼬리표 후보로 바뀐다(N12-AC1 · T4). 입력이 바뀌면 stale(T4), 모르는 id는 버려 글자 겹침 그대로(AC2),
-다른 묶음의 확정이 예시로 프롬프트에 든다(AC3), 꺼져 있으면 작업이 없고 off(AC4), 응답 · 로그에 예시 글 · 묶음 글 · 점수가 없다(AC5).
+다른 묶음의 확정이 예시로 프롬프트에 든다(AC3), 꺼져 있으면 작업이 없고 off(AC4), 응답 · 로그에 예시 글 · 문단 글 · 점수가 없다(AC5).
+대상은 As-is 문단이고 후보는 보이는 To-be 문단이다(한 문단 모델 §7).
 """
 
 import asyncio
@@ -56,10 +57,10 @@ def fresh_caches() -> Iterator[None]:
 
 
 def _reverse(data: dict) -> str:
-    """가짜 AI — 묶음마다 받은 후보 차례를 거꾸로(셋까지)."""
+    """가짜 AI — As-is 문단마다 받은 후보 차례를 거꾸로(셋까지)."""
     items = [
-        {"group_id": group["id"], "ranking": [candidate["id"] for candidate in group["candidates"]][::-1][:3], "deleted_likely": False}
-        for group in data["groups"]
+        {"paragraph_id": paragraph["id"], "ranking": [candidate["id"] for candidate in paragraph["candidates"]][::-1][:3], "deleted_likely": False}
+        for paragraph in data["paragraphs"]
     ]
     return json.dumps({"items": items})
 
@@ -77,16 +78,16 @@ def desk(client: TestClient) -> Desk:
 
 
 def _ask(desk: Desk, *keys: str, focus: str | None = None, headers: dict[str, str] = OWNER) -> dict:
-    body: dict = {"group_ids": [desk.groups[key] for key in keys]}
+    body: dict = {"paragraph_ids": [desk.paragraphs[key] for key in keys]}
     if focus is not None:
-        body["focus_group_id"] = desk.groups[focus]
+        body["focus_paragraph_id"] = desk.paragraphs[focus]
     response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
 
 
 def _candidates(body: dict, desk: Desk, key: str) -> list[dict]:
-    return next(item for item in body["items"] if item["group_id"] == desk.groups[key])["candidates"]
+    return next(item for item in body["items"] if item["paragraph_id"] == desk.paragraphs[key])["candidates"]
 
 
 def _jobs() -> list[AiJob]:
@@ -108,32 +109,32 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     before = _ask(desk, "(front)", *KEYS, focus="7.1")
 
     assert before["ai"] == {"state": "pending"}
-    assert _candidates(before, desk, "7.1")[0] == {"node_id": desk.node("ch1/1.1"), "basis": ["text"]}
-    # 작업을 기다리는 묶음마다 ai_pending — 화면은 그 묶음에서 글 추천 대신 기다림을 보인다(P4)
-    assert {item["group_id"] for item in before["items"] if item["ai_pending"]} == {desk.groups[key] for key in ("(front)", *KEYS)}
+    assert _candidates(before, desk, "7.1")[0] == {"paragraph_id": desk.tobe("Chapter 1/1.1"), "basis": ["text"]}
+    # 작업을 기다리는 문단마다 ai_pending — 화면은 그 문단에서 글 추천 대신 기다림을 보인다(P4)
+    assert {item["paragraph_id"] for item in before["items"] if item["ai_pending"]} == {desk.paragraphs[key] for key in ("(front)", *KEYS)}
     jobs = _jobs()
     assert len({job.request_id for job in jobs}) == 1  # 한 요청은 한 request_id
-    assert [(job.priority, len(job.group_ids)) for job in jobs] == [(AI_PRIORITY_USER, 5), (AI_PRIORITY_BACKGROUND, 1)]
-    assert jobs[0].group_ids[0] == desk.groups["7.1"] and jobs[1].group_ids == [desk.groups["(front)"]]
-    assert _ask(desk, "(front)", *KEYS, focus="7.1")["ai"] == {"state": "pending"} and len(_jobs()) == 2  # 줄 선 묶음은 다시 쌓지 않는다
+    assert [(job.priority, len(job.paragraph_ids)) for job in jobs] == [(AI_PRIORITY_USER, 5), (AI_PRIORITY_BACKGROUND, 1)]
+    assert jobs[0].paragraph_ids[0] == desk.paragraphs["7.1"] and jobs[1].paragraph_ids == [desk.paragraphs["(front)"]]
+    assert _ask(desk, "(front)", *KEYS, focus="7.1")["ai"] == {"state": "pending"} and len(_jobs()) == 2  # 줄 선 문단은 다시 쌓지 않는다
 
     _run_jobs()
 
     assert [job.status for job in _jobs()] == ["done", "done"]
-    assert [sorted(group["id"] for group in request["groups"]) for request in ai_on.requests][0] == sorted(desk.groups[key] for key in KEYS)
+    assert [sorted(paragraph["id"] for paragraph in request["paragraphs"]) for request in ai_on.requests][0] == sorted(desk.paragraphs[key] for key in KEYS)
     after = _ask(desk, "(front)", *KEYS, focus="7.1")
     assert after["ai"] == {"state": "ready"} and len(_jobs()) == 2
     assert not any(item["ai_pending"] for item in after["items"])
     first = _candidates(after, desk, "7.1")
-    text_only = [candidate["node_id"] for candidate in _candidates(before, desk, "7.1")]
-    assert first[0]["basis"][0] == "ai" and first[0]["node_id"] != text_only[0]
-    assert len(first) == 3 and len({candidate["node_id"] for candidate in first}) == 3
+    text_only = [candidate["paragraph_id"] for candidate in _candidates(before, desk, "7.1")]
+    assert first[0]["basis"][0] == "ai" and first[0]["paragraph_id"] != text_only[0]
+    assert len(first) == 3 and len({candidate["paragraph_id"] for candidate in first}) == 3
     usage = run_in_session(lambda session: _scalars(session, select(AiUsageEvent.feature)))
     assert usage == ["section_rank", "section_rank"]  # call_ai_recorded를 거쳤다
 
 
-def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -> None:
-    # 요청 둘이 같은 시각에 "대기 중인 작업 없음"을 읽고 같은 묶음을 둘 다 쌓으면 AI를 두 번 부른다
+def test_two_requests_at_once_queue_each_paragraph_once(desk: Desk, ai_on: FakeAi) -> None:
+    # 요청 둘이 같은 시각에 "대기 중인 작업 없음"을 읽고 같은 문단을 둘 다 쌓으면 AI를 두 번 부른다
     from app.db import SessionLocal
     from app.sop.models import Bundle
     from app.sop.recommend import RecommendIn, recommend_sections
@@ -144,7 +145,7 @@ def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -
         async with SessionLocal() as session:
             bundle = await session.get(Bundle, desk.bundle_id)
             assert bundle is not None
-            await recommend_sections(session, bundle, RecommendIn(group_ids=[desk.groups[key] for key in KEYS]), login_id="qa.member")
+            await recommend_sections(session, bundle, RecommendIn(paragraph_ids=[desk.paragraphs[key] for key in KEYS]), login_id="qa.member")
             await session.commit()  # 라우터와 같다
 
     async def both() -> None:
@@ -152,7 +153,7 @@ def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -
 
     asyncio.run(both())
 
-    queued = [group_id for job in _jobs() for group_id in job.group_ids]
+    queued = [paragraph_id for job in _jobs() for paragraph_id in job.paragraph_ids]
     assert sorted(queued) == sorted(set(queued))  # 같은 묶음이 두 작업에 들지 않는다
 
 
@@ -162,7 +163,7 @@ def test_the_first_request_after_an_example_changes_queues_with_the_new_hash(des
 
     async def add_example(session: AsyncSession) -> None:
         session.add(MappingExample(
-            source="bundle", bundle_id=desk.bundle_id, group_id=desk.groups["7.5"], lang="en", asis_text="zero the balance",
+            source="bundle", bundle_id=desk.bundle_id, paragraph_id=desk.paragraphs["7.5"], lang="en", asis_text="zero the balance",
             target_kind="deleted",
         ))
         await session.commit()
@@ -181,22 +182,22 @@ def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
     (job,) = _jobs()
     handler = SectionRankHandler()
     loaded = run_in_session(lambda session: handler.load(session, job))
-    assert loaded is not None and list(loaded.request) == [desk.groups["7.2"]]
+    assert loaded is not None and list(loaded.request) == [desk.paragraphs["7.2"]]
 
-    desk.save("7.1", "ch1/1.1")  # 7.1의 확정이 7.2의 예시가 된다 — 입력 해시가 바뀐다
+    desk.save("7.1", "Chapter 1/1.1")  # 7.1의 확정이 7.2의 예시가 된다 — 입력 해시가 바뀐다
     computed = asyncio.run(handler.compute(job, loaded))
 
     async def apply(session: AsyncSession) -> str:
         return await handler.apply(session, job, loaded, computed)
 
-    assert computed[desk.groups["7.2"]].ranking
+    assert computed[desk.paragraphs["7.2"]].ranking
     assert run_in_session(apply) == "stale"
     assert run_in_session(lambda session: _scalars(session, select(AiSuggestion))) == []
 
 
-def test_a_focus_group_waiting_in_the_background_is_promoted(desk: Desk, ai_on: FakeAi) -> None:
+def test_a_focus_paragraph_waiting_in_the_background_is_promoted(desk: Desk, ai_on: FakeAi) -> None:
     _ask(desk, *KEYS, focus="7.1")  # 7.1부터 — 앞이 없으니 모두 사람 순위의 한 작업
-    _ask(desk, "(front)")  # 고른 묶음 없이 — 미리 돌리기
+    _ask(desk, "(front)")  # 고른 문단 없이 — 미리 돌리기
     assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_BACKGROUND]
 
     _ask(desk, "(front)", focus="(front)")
@@ -208,7 +209,7 @@ def test_a_focus_group_waiting_in_the_background_is_promoted(desk: Desk, ai_on: 
 
 
 def test_unknown_ids_are_dropped_and_the_text_candidates_stay(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
-    ai_on.chat = lambda data: json.dumps({"items": [{"group_id": group["id"], "ranking": [987654, 123456]} for group in data["groups"]]})
+    ai_on.chat = lambda data: json.dumps({"items": [{"paragraph_id": item["id"], "ranking": [987654, 123456]} for item in data["paragraphs"]]})
     text_only = _ask(desk, *KEYS, focus="7.1")["items"]
 
     _run_jobs()
@@ -223,7 +224,7 @@ def test_unknown_ids_are_dropped_and_the_text_candidates_stay(desk: Desk, ai_on:
 
 
 def test_deleted_likely_shows_as_a_hint_only(desk: Desk, ai_on: FakeAi) -> None:
-    ai_on.chat = lambda data: json.dumps({"items": [{"group_id": group["id"], "ranking": [], "deleted_likely": True} for group in data["groups"]]})
+    ai_on.chat = lambda data: json.dumps({"items": [{"paragraph_id": item["id"], "ranking": [], "deleted_likely": True} for item in data["paragraphs"]]})
     _ask(desk, "7.5", focus="7.5")
 
     _run_jobs()
@@ -238,17 +239,17 @@ def test_deleted_likely_shows_as_a_hint_only(desk: Desk, ai_on: FakeAi) -> None:
 
 def test_a_confirmed_mapping_of_another_bundle_is_an_example_in_the_prompt(client: TestClient, ai_on: FakeAi) -> None:
     first = Desk(client)
-    first.save("7.3", "ch2/2.1")
+    first.save("7.3", "Chapter 2/2.1")
     second = Desk(client)
 
     _ask(second, "7.3", focus="7.3")
     _run_jobs()
 
     (request,) = ai_on.requests
-    assert [group["id"] for group in request["groups"]] == [second.groups["7.3"]]
+    assert [paragraph["id"] for paragraph in request["paragraphs"]] == [second.paragraphs["7.3"]]
     assert any(line.startswith("OLD: weigh the sample") and line.endswith('→ NEW: WI Chapter 2, 2.1 "Weigh the sample"') for line in request["examples"]), request["examples"]
-    ids = {candidate["id"] for candidate in request["groups"][0]["candidates"]}
-    assert second.node("ch2/2.1") in ids and first.node("ch2/2.1") not in ids  # 후보는 이 묶음의 섹션뿐
+    ids = {candidate["id"] for candidate in request["paragraphs"][0]["candidates"]}
+    assert second.tobe("Chapter 2/2.1") in ids and first.tobe("Chapter 2/2.1") not in ids  # 후보는 이 묶음의 문단뿐
 
 
 # --- N12-AC4 ---
@@ -265,9 +266,9 @@ def test_no_jobs_when_the_rank_is_off(desk: Desk, fake_ai: FakeAi, monkeypatch: 
     assert all(item["deleted_hint"] is False and item["ai_pending"] is False for item in body["items"])
 
 
-def test_assigned_groups_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
+def test_assigned_paragraphs_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
     for key in KEYS:
-        desk.save(key, "ch3")
+        desk.save(key, "Chapter 3")
 
     assert _ask(desk, *KEYS, focus="7.1")["ai"] == {"state": "ready"}
     assert _jobs() == []
@@ -280,7 +281,7 @@ def test_replies_and_logs_carry_no_text_or_score(client: TestClient, ai_on: Fake
     caplog.set_level(logging.INFO)
     caplog.set_level(logging.DEBUG, logger="app")  # 앱 로그 — DB 드라이버의 DEBUG(매개변수 그대로)는 운영 로그 수준 밖이다
     first = Desk(client)
-    first.save("7.3", "ch2/2.1")
+    first.save("7.3", "Chapter 2/2.1")
     second = Desk(client)
 
     asked = _ask(second, *KEYS, focus="7.1")
@@ -298,7 +299,7 @@ def test_replies_and_logs_carry_no_text_or_score(client: TestClient, ai_on: Fake
     failed = _ask(second, *KEYS, focus="7.2")
 
     assert failed_ask["ai"] == {"state": "pending"} and failed["ai"] == {"state": "failed"}
-    assert any(item["ai_pending"] for item in failed_ask["items"]) and not any(item["ai_pending"] for item in failed["items"])  # 실패한 묶음은 기다리지 않는다
+    assert any(item["ai_pending"] for item in failed_ask["items"]) and not any(item["ai_pending"] for item in failed["items"])  # 실패한 문단은 기다리지 않는다
     assert _jobs()[-1].status == "failed" and _jobs()[-1].error == "invalid_reply"
     for body in (asked, answered, failed):
         text = json.dumps(body).lower()
@@ -319,16 +320,16 @@ def test_recent_requests_show_the_section_rank_to_members_only(desk: Desk, ai_on
     other = desk.client.get("/api/ai/jobs/recent", headers=OUTSIDER).json()
 
     (request,) = mine["requests"]
-    assert request["kind"] == "section_rank" and request["total"] == 2 and request["groups"] == 6
+    assert request["kind"] == "section_rank" and request["total"] == 2 and request["paragraphs"] == 6
     assert request["jobs"]["done"] == 2 and request["finished_at"] is not None and request["requested_by_me"] is True
     assert request["bundle_id"] == desk.bundle_id and request["background"] is False
     assert other["requests"] == []
 
 
-def test_saving_the_group_before_keeps_the_next_groups_ready_suggestion(desk: Desk, ai_on: FakeAi) -> None:
+def test_saving_the_paragraph_before_keeps_the_next_paragraphs_ready_suggestion(desk: Desk, ai_on: FakeAi) -> None:
     # 미리 받아 둔 AI 순위는 사람이 그 묶음에 닿을 때 버려지지 않는다 — 앞 묶음을 다시 저장해도(같은 대상, 사유만 고침) 예시 내용 ·
     # 후보 집합이 그대로면 해시가 같다(예시 행 · id도 그대로, 후보 차례는 해시에 없다)
-    desk.save("7.1", "ch1/1.1")
+    desk.save("7.1", "Chapter 1/1.1")
     _ask(desk, *KEYS, focus="7.2")
     _run_jobs()
     assert _ask(desk, *KEYS, focus="7.2")["ai"] == {"state": "ready"}
@@ -337,8 +338,8 @@ def test_saving_the_group_before_keeps_the_next_groups_ready_suggestion(desk: De
 
     revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
     body = {"revision": revision, "ops": [{
-        "op": "set", "sources": [{"kind": "group", "id": desk.groups["7.1"]}],
-        "targets": [{"kind": "node", "node_id": desk.node("ch1/1.1")}], "justification_extra": "SYNTHETIC note",
+        "op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.1"]}],
+        "targets": [{"kind": "paragraph", "id": desk.tobe("Chapter 1/1.1")}], "justification_extra": "SYNTHETIC note",
     }]}
     saved = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER)
     assert saved.status_code == 200 and saved.json()["changed"] is True
@@ -350,20 +351,21 @@ def test_saving_the_group_before_keeps_the_next_groups_ready_suggestion(desk: De
     assert _candidates(after, desk, "7.2")[0]["basis"][0] == "ai"
 
 
-def test_partial_groups_and_groups_without_candidates_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
-    asis = desk.client.get(f"/api/bundles/{desk.bundle_id}/asis", headers=OWNER).json()["documents"][0]
-    group = next(item for item in asis["groups"] if item["key"] == "7.2")
-    line = next(item["id"] for item in group["lines"] if item["lang"] == "en" and item["kind"] != "heading")
+def test_partial_paragraphs_and_paragraphs_without_candidates_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
+    line = next(
+        item["id"] for item in desk.asis_lines
+        if item["paragraph_id"] == desk.paragraphs["7.2"] and item["lang"] == "en" and item["kind"] != "heading" and not item["hidden"]
+    )
     revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
-    body = {"revision": revision, "ops": [{"op": "set", "sources": [{"kind": "line", "id": line}], "targets": [{"kind": "node", "node_id": desk.node("ch1/1.2")}]}]}
+    body = {"revision": revision, "ops": [{"op": "set", "sources": [{"kind": "line", "id": line}], "targets": [{"kind": "paragraph", "id": desk.tobe("Chapter 1/1.2")}]}]}
     assert desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER).status_code == 200
 
     _ask(desk, "7.2", "7.3", focus="7.2")
 
-    asked = {group_id for job in _jobs() for group_id in job.group_ids}
-    assert desk.groups["7.2"] not in asked and desk.groups["7.3"] in asked  # 화면이 보낸 것으로 치는 Partial은 묻지 않는다
+    asked = {paragraph_id for job in _jobs() for paragraph_id in job.paragraph_ids}
+    assert desk.paragraphs["7.2"] not in asked and desk.paragraphs["7.3"] in asked  # 화면이 보낸 것으로 치는 Partial은 묻지 않는다
     empty = RankInput(
-        group_id=1, document_id=1, lang="en", score_text="x", prompt_text="x", text_found=[], examples=[], input_hash="h",
+        paragraph_id=1, document_id=1, lang="en", score_text="x", prompt_text="x", text_found=[], examples=[], input_hash="h",
         is_unassigned=True,
     )
     assert not empty.should_ask  # 글자 겹침 후보가 없으면 고를 것이 없다

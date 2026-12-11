@@ -1,7 +1,23 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, hasGroupLinesBelow, hasNodeLinesBelow, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
+import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
+
+describe("isClosedByPerson", () => {
+  // 숨은 줄 보기는 고른 문단을 보이는 동안 펼친다(addHiddenLinesOpen) - 사람이 닫은 문단은 다시 펴지 않는다(사용자 보고 2026-12-10: 다시 누르면 접혔다 바로 펴져 튄다)
+  it("remembers a row the person closed, even one that was open only while hidden lines show", () => {
+    expect(isClosedByPerson(closeLinesByPerson(NO_LINES_OPEN, 3), 3)).toBe(true);
+    expect(isClosedByPerson(closeLinesByPerson(pickAutoOpen(NO_LINES_OPEN, 3), 3), 3)).toBe(true);
+  });
+
+  it("forgets it when the person opens that row again or picks another row", () => {
+    const closed = closeLinesByPerson(NO_LINES_OPEN, 3);
+
+    expect(isClosedByPerson(openLinesByPerson(closed, 3), 3)).toBe(false);
+    expect(isClosedByPerson(pickAutoOpen(closed, 5), 3)).toBe(false);
+    expect(isClosedByPerson(pickAutoOpen(closed, 3, false), 3)).toBe(true);
+  });
+});
 
 describe("pickAutoOpen", () => {
   it("opens the picked row's content by itself", () => {
@@ -41,21 +57,6 @@ describe("pickAutoOpen", () => {
     expect(next.auto).toBe(null);
     expect(next.closing).toBe(3);
     expect(isLinesOpen(settleClosing(next, 3), 5)).toBe(false);
-  });
-
-  it("knows when a row has nothing to open - a group of its heading line alone, a section without text", () => {
-    const line = (id: number, hidden?: true) => ({ id, kind: "sentence" as const, lang: "en" as const, text: "x", number: null, icon_tokens: [], block_seq: id, xml_path: "", hidden });
-
-    expect(hasGroupLinesBelow({ lines: [line(1)] }, [])).toBe(false);
-    expect(hasGroupLinesBelow({ lines: [line(1), line(2, true)] }, [])).toBe(false);
-    expect(hasGroupLinesBelow({ lines: [line(1), line(2)] }, [])).toBe(true);
-    expect(hasGroupLinesBelow({ lines: [line(1), { ...line(2), kind: "figure", text: "" }] }, [])).toBe(true); // 그림 줄은 제목이 아니다
-    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "figure", text: "" }] }, [])).toBe(true);
-    // 표 칸 줄 하나뿐이어도 펼치면 표 머리 줄이 선다 - 제목 줄로 읽는 표는 아니다
-    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "paragraphs" }])).toBe(true);
-    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "heading" }])).toBe(false);
-    expect(hasNodeLinesBelow({ n_lines: 0 })).toBe(false);
-    expect(hasNodeLinesBelow({ n_lines: 2 })).toBe(true);
   });
 
   it("closes the auto row when the person's row is picked", () => {

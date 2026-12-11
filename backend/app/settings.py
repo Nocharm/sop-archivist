@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # 다중 엔드포인트+모델 — JSON 배열 [{"name","base_url","token","model","models"}]. .env에서 추가/삭제.
     # 비우면 위 단일 설정(AI_BASE_URL 등) 사용. 토큰은 시크릿이라 .env 전용.
     ai_endpoints: str = ""
-    # AI 부하 가드 — 백엔드 전체 동시 AI 호출 상한(채팅·임베딩이 함께 센다)
+    # AI 부하 가드 — 백엔드 전체 동시 AI 호출 상한(채팅 · 임베딩이 서버가 달라 저마다 이만큼)
     ai_max_concurrency: int = 4
     # AI 보조 순위(N12) — 섹션 추천 후보의 순위를 사내 모델이 다시 매긴다. AI_ENABLED와 함께 참일 때만 작업을 쌓고 실행기를 띄운다.
     # 첫 운영 배포는 끈 채로 올리고 추천 점검 숫자를 본 뒤 켠다(D13)

@@ -23,14 +23,13 @@ from app.sop.mappings import count_progress
 from app.sop.membership import BUNDLE_ADMIN, has_bundle_admin, lock_bundle
 from app.sop.models import Bundle, BundleMember, Document, Mapping
 
-REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
 
 
 class ProgressOut(BaseModel):
-    """배정 진행 — As-is 번호 묶음 수와 그 가운데 To-be가 정해진 수."""
+    """배정 진행 — 진행 수에 드는 As-is 문단 수(보이는 내용 줄이 있는 문단)와 그 가운데 To-be가 정해진 수."""
 
-    groups: int
+    paragraphs: int
     assigned: int
 
 
@@ -79,7 +78,7 @@ class BundleOut(BundleListItem):
 class BundleCounts:
     n_asis_docs: int = 0
     n_tobe_docs: int = 0
-    groups: int = 0
+    paragraphs: int = 0
     assigned: int = 0
 
 
@@ -87,7 +86,7 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
     """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다. 묶음 여럿을 질의 하나씩으로 센다.
 
     문서 수는 읽힌(ready) 문서만 — 받지 않았거나 추출에 실패한 행은 까닭을 보이려고 남긴 것이라 세지 않는다.
-    진행은 내용 줄이 있는 번호 묶음 수와 그 가운데 배정이 끝난(상태 assigned) 수 — 판정은 mappings.count_progress가 한다.
+    진행은 보이는 내용 줄이 있는 As-is 문단 수와 그 가운데 배정이 끝난(상태 assigned) 수 — 판정은 mappings.count_progress가 한다.
     """
     counts = {bundle_id: BundleCounts() for bundle_id in bundle_ids}
     if not counts:
@@ -101,7 +100,7 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
         current = counts[bundle_id]
         counts[bundle_id] = replace(current, **{"n_asis_docs" if side == ASIS_SIDE else "n_tobe_docs": n})
     for bundle_id, progress in (await count_progress(session, list(counts))).items():
-        counts[bundle_id] = replace(counts[bundle_id], groups=progress.groups, assigned=progress.assigned)
+        counts[bundle_id] = replace(counts[bundle_id], paragraphs=progress.paragraphs, assigned=progress.assigned)
     return counts
 
 
@@ -127,13 +126,13 @@ def _build_list_item(
     return BundleListItem(
         id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang, my_role=my_role,
         n_asis_docs=counts.n_asis_docs, n_tobe_docs=counts.n_tobe_docs,
-        progress=ProgressOut(groups=counts.groups, assigned=counts.assigned), updated_at=bundle.updated_at,
+        progress=ProgressOut(paragraphs=counts.paragraphs, assigned=counts.assigned), updated_at=bundle.updated_at,
         member_names=member_names,
     )
 
 
 def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[tuple[Bundle, str | None]]:
-    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부), 씨앗 묶음은 `reference.manage`에게만. 최근에 고친 것부터."""
+    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부). 최근에 고친 것부터."""
     query = (
         select(Bundle, BundleMember.role)
         .outerjoin(BundleMember, and_(BundleMember.bundle_id == Bundle.id, BundleMember.login_id == login_id))
@@ -141,24 +140,16 @@ def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[
     )
     if BUNDLE_ADMIN not in permissions:
         query = query.where(BundleMember.login_id.is_not(None))
-    if REFERENCE_MANAGE not in permissions:
-        query = query.where(Bundle.is_seed.is_(False))
     return query
 
 
 async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
-    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터. 씨앗 묶음은 `reference.manage`에게만 싣는다."""
+    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터."""
     permissions = (await get_effective_access(session, login_id)).permissions
     rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
     member_names = await load_member_names(session, [bundle.id for bundle, _ in rows])
     return [_build_list_item(bundle, my_role, counts[bundle.id], member_names[bundle.id]) for bundle, my_role in rows]
-
-
-async def list_visible_bundle_ids(session: AsyncSession, login_id: str) -> set[int]:
-    """묶음 목록과 같은 규칙의 묶음 id — 묶음 목록 밖에서 "이 사람이 여는 묶음"을 거를 때(N13 추천 점검)."""
-    permissions = (await get_effective_access(session, login_id)).permissions
-    return {bundle.id for bundle, _ in (await session.execute(_build_visible_query(login_id, permissions))).all()}
 
 
 async def load_members(session: AsyncSession, bundle_id: int) -> list[MemberOut]:
@@ -199,13 +190,13 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
 
 
 async def create_bundle(
-    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str, is_seed: bool = False
+    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str
 ) -> Bundle:
-    """묶음을 만들고 만든 사람을 owner로 넣는다. 정답표 씨앗 묶음(N13)도 이 길로 만든다(is_seed — 목록에서 `reference.manage`에게만 보인다)."""
+    """묶음을 만들고 만든 사람을 owner로 넣는다."""
     # 코드는 id에서 만든다 — id가 정해질 때까지 유일 제약에 걸리지 않는 임시 값을 둔다
     bundle = Bundle(
         code=f"~{uuid4().hex[:19]}", title=title, output_lang=output_lang, default_justification=default_justification,
-        is_seed=is_seed, created_by=actor,
+        created_by=actor,
     )
     session.add(bundle)
     await session.flush()
@@ -213,8 +204,7 @@ async def create_bundle(
     # 코드를 바로 DB에 쓴다 — 쓰지 않은 채 같은 세션이 묶음을 다시 읽으면(lock_bundle의 refresh) 임시 값으로 되돌아간다
     await session.flush()
     session.add(BundleMember(bundle_id=bundle.id, login_id=actor, role=OWNER_ROLE, added_by=actor))
-    payload: dict[str, object] = {"output_lang": output_lang} | ({"is_seed": True} if is_seed else {})
-    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload=payload)
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload={"output_lang": output_lang})
     return bundle
 
 

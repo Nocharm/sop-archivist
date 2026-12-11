@@ -14,7 +14,7 @@ export function readAdvanceDwell({ advance, nLines, isReduced }: { advance: bool
 }
 
 // 머무는 동안 넘어가기를 바로 끝내고 버리는 글쇠 - 보내는 글쇠다. 끝내지 않으면 방금 보낸 묶음에 또 보내고, 새 묶음에서 처리하면 사람이 보지도 않은 묶음에 보낸다(두 번 보내기 방지)
-const FINISH_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "also", "pick_1", "pick_2", "pick_3", "deleted", "na"]);
+const FINISH_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "also", "pick_1", "pick_2", "pick_3", "deleted"]);
 // 머무는 동안 넘어가기를 버리고 그대로 듣는 글쇠 - 커서를 옮기는 글쇠와 되돌리기(되돌린 묶음에 머문다)
 const CANCEL_KEYS: ReadonlySet<AssignKeyId> = new Set(["move_next", "move_prev", "extend_next", "extend_prev", "next_unassigned", "undo"]);
 

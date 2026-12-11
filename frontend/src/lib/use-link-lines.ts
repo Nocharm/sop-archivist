@@ -1,6 +1,6 @@
 // 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기). 펼치기 · 접기가 움직이는 동안은 프레임마다.
-// 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄(자기 대상을 가진 내용 줄 포함 - P8)과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
-// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 Enter가 갈 곳 · 추천 1)으로 굴린다.
+// 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 문단의 줄(자기 대상을 가진 내용 줄 포함 - P8)과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
+// 마우스를 올린 문단은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 Enter가 갈 곳 · 추천 1)으로 굴린다.
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   buildLinkPath,
   getAnchorKey,
+  getLineAnchorKey,
   getAsisAnchorKey,
   isLinkFlowing,
   selectAsisAnchor,
@@ -18,6 +19,7 @@ import {
   planTobeLinks,
   readLinkTone,
   selectTobeAnchor,
+  selectTobeLine,
   type Band,
   type LinkEnd,
   type LinkPaint,
@@ -25,9 +27,7 @@ import {
   type TobeAnchor,
   type TobeLinkInput,
   type TobeLinkView,
-  FOLLOW_START,
-  stepFollow,
-  type FollowState,
+  shouldFollow,
 } from "@/lib/link-lines";
 import { TREE_MOTION_EVENT } from "@/lib/use-tree-fold-motion";
 
@@ -55,11 +55,11 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
   return a.up === b.up && a.down === b.down && a.upY === b.upY && a.downY === b.downY && a.upKey === b.upKey && a.downKey === b.downKey && a.upTone === b.upTone && a.downTone === b.downTone;
 }
 
-/** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
+/** 커서 문단에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
+export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }),
-    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups],
+    () => planTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }),
+    [cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines],
   );
 }
 
@@ -90,10 +90,11 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     path.setAttribute("data-kind", line.kind);
     path.setAttribute("data-tone", tone);
     path.setAttribute("data-depth", line.depth);
-    // 선이 실제로 나간 As-is 줄 · 닿은 To-be 줄(P8 - 묶음 줄 g · 자기 대상을 가진 내용 줄 l)
+    // 선이 실제로 나간 As-is 줄 · 닿은 To-be 줄(P8 - 문단 줄 g · 자기 대상을 가진 내용 줄 l)
     path.setAttribute("data-from", line.from);
     path.setAttribute("data-to", line.to);
     if (isLinkFlowing(line.kind)) path.setAttribute("data-flow", "");
+    if (line.folded) path.setAttribute("data-folded", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
     dot.setAttribute("cy", line.y2.toFixed(1));
@@ -107,7 +108,7 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
 }
 
 /**
- * ends를 그린다(found - 찾는 동안 To-be에서 걸린 섹션, 그 마디로 가는 선만 - planLinkPaint) - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 섹션 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
+ * ends를 그린다(found - 찾는 동안 To-be에서 걸린 문단, 그 문단으로 가는 선만 - planLinkPaint) - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 문단 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
  * 화면 밖 끝의 수는 상태로 돌려준다(바뀔 때만 다시 그린다)
  */
 export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[], found: ReadonlySet<number> | null = null): LinkBadges {
@@ -138,13 +139,18 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
         found.origins = new Map();
         found.ends = new Map();
         for (const end of list) {
-          // 줄에서 나가는 끝은 그 묶음 줄도 - 줄이 그려지지 않았으면 묶음 줄에서 나간다(planLinkPaint)
-          for (const origin of end.origin.kind === "line" ? [end.origin, { kind: "group" as const, id: end.groupId }] : [end.origin]) {
+          // 줄에서 나가는 끝은 그 문단 줄도 - 줄이 그려지지 않았으면 문단 줄에서 나간다(planLinkPaint)
+          for (const origin of end.origin.kind === "line" ? [end.origin, { kind: "paragraph" as const, id: end.paragraphId }] : [end.origin]) {
             const originKey = getAsisAnchorKey(origin);
             if (!found.origins.has(originKey)) found.origins.set(originKey, asis.querySelector(selectAsisAnchor(origin)));
           }
           const key = getAnchorKey(end.anchor);
           if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
+          // 줄 대상은 그 To-be 줄 행도 - 그려지지 않았으면 planLinkPaint가 문단 줄로 옮긴다
+          if (end.tobeLine !== undefined) {
+            const lineKey = getLineAnchorKey(end.tobeLine);
+            if (!found.ends.has(lineKey)) found.ends.set(lineKey, tobe.querySelector(selectTobeLine(end.tobeLine)));
+          }
         }
         found.stale = false;
       }
@@ -185,7 +191,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     resize?.observe(gutter);
     for (const el of scrollers) resize?.observe(el);
-    // 줄이 붙고 빠지면(펼침 · 접힘 · 붙여 그리기 · 섹션 글 받음) 끝이 움직인다 - 속성(커서 표시)은 보지 않는다
+    // 줄이 붙고 빠지면(펼침 · 접힘 · 붙여 그리기 · 문단 글 받음) 끝이 움직인다 - 속성(커서 표시)은 보지 않는다
     const rows = new MutationObserver(refind);
     for (const el of scrollers) rows.observe(el, { childList: true, subtree: true });
     // 2L / 1L은 <html data-tree-lines>로 줄 높이를 바꾼다
@@ -204,7 +210,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     };
   }, [gutter, svgRef]);
 
-  // 그릴 끝이 바뀌었다(커서 · 보낸 곳 · 추천 · 호버 · 찾기에 걸린 섹션) - 다음 프레임에 한 번
+  // 그릴 끝이 바뀌었다(커서 · 보낸 곳 · 추천 · 호버 · 찾기에 걸린 문단) - 다음 프레임에 한 번
   useEffect(() => {
     endsRef.current = ends;
     foundRef.current = found;
@@ -216,7 +222,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
 
 /**
  * To-be Tree에서 그 줄을 판 가운데로. follow(커서를 옮김)는 이미 보이면 그대로, jump(↑ · ↓)는 늘 가운데로 -
- * jump에서 줄이 아직 붙지 않은 구간이면 끝까지 굴려 다음 묶음을 붙이게 한다
+ * jump에서 줄이 아직 붙지 않은 구간이면 끝까지 굴려 다음 문단을 붙이게 한다
  */
 export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mode: "follow" | "jump"): void {
   const { tobe } = findTreeBodies(gutter);
@@ -234,41 +240,16 @@ export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mod
   if (next !== null) tobe.scrollTop = next;
 }
 
-/** 사람이 To-be Tree를 굴리는 입력 - 휠 · 터치 · 누르기(스크롤 막대 끌기 · 줄 고르기) · 글쇠. 화면이 scrollTop을 쓴 것은 이 이벤트를 내지 않는다 */
-const USER_SCROLL_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
-
 /**
- * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 언제 굴리는지는 lib/link-lines.ts stepFollow -
- * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다).
- * humanPointedId - 사람이 추천을 가리키면(D20) 화면이 그 마디로 굴리니 사람이 굴린 것으로 친다(기다리던 따라 굴리기가 그 자리를 빼앗지 않게)
+ * 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(이미 보이면 그대로, 보낸 곳이 없으면 가만히 - 추천으로는 굴리지 않는다). 언제 굴리는지는 lib/link-lines.ts shouldFollow
  */
-export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: number | null, follow: TobeAnchor | null, humanPointedId: number | null = null): void {
-  const stateRef = useRef<FollowState>(FOLLOW_START);
-  const userScrolledRef = useRef(false);
+export function useFollowScroll(gutter: HTMLElement | null, cursorParagraphId: number | null, follow: TobeAnchor | null): void {
+  const cursorRef = useRef<number | null | undefined>(undefined);
   const followKey = follow === null ? null : getAnchorKey(follow);
 
   useEffect(() => {
-    const { tobe } = findTreeBodies(gutter);
-    if (tobe === null) return;
-    const mark = () => {
-      userScrolledRef.current = true;
-    };
-    for (const name of USER_SCROLL_EVENTS) tobe.addEventListener(name, mark, { passive: true });
-    return () => {
-      for (const name of USER_SCROLL_EVENTS) tobe.removeEventListener(name, mark);
-    };
-  }, [gutter]);
-
-  useEffect(() => {
-    if (humanPointedId !== null) userScrolledRef.current = true;
-  }, [humanPointedId]);
-
-  useEffect(() => {
-    const before = stateRef.current.cursor;
-    const { next, scroll } = stepFollow(stateRef.current, cursorGroupId, followKey !== null, userScrolledRef.current);
-    stateRef.current = next;
-    // 새 커서부터 다시 센다 - 앞 커서에서 굴린 것은 새 커서의 기다림을 막지 않는다
-    if (next.cursor !== before) userScrolledRef.current = false;
-    if (scroll) scrollTobeTo(gutter, followKey, "follow");
-  }, [gutter, cursorGroupId, followKey]);
+    const isFollowing = shouldFollow(cursorRef.current, cursorParagraphId, followKey !== null);
+    cursorRef.current = cursorParagraphId;
+    if (isFollowing) scrollTobeTo(gutter, followKey, "follow");
+  }, [gutter, cursorParagraphId, followKey]);
 }

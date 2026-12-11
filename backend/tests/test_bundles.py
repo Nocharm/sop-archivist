@@ -64,7 +64,7 @@ def test_creator_becomes_the_owner_and_sees_the_bundle_at_once(client: TestClien
     assert [(member["login_id"], member["role"], member["active"]) for member in bundle["members"]] == [
         ("qa.member", "owner", True)
     ]
-    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"], bundle["progress"]) == (0, 0, {"groups": 0, "assigned": 0})
+    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"], bundle["progress"]) == (0, 0, {"paragraphs": 0, "assigned": 0})
     listed = client.get("/api/bundles", headers=OWNER).json()
     assert [(row["id"], row["code"], row["output_lang"], row["my_role"]) for row in listed] == [
         (bundle["id"], bundle["code"], "en", "owner")
@@ -188,15 +188,6 @@ def test_editor_reads_but_only_the_owner_writes(client: TestClient) -> None:
     assert (read.status_code, read.json()["my_role"]) == (200, "editor")
     for response in (patched, added, deleted):
         assert (response.status_code, response.json()["detail"]) == (403, {"code": "role_required", "roles": ["owner"]})
-
-
-def test_seed_bundles_are_listed_only_for_reference_managers(client: TestClient) -> None:
-    bundle = create_bundle(client)
-    update_row(Bundle, bundle["id"], is_seed=True)
-
-    assert _list_ids(client, OWNER) == []
-    add_grant("user", "qa.member", permission="reference.manage")
-    assert _list_ids(client, OWNER) == [bundle["id"]]
 
 
 def test_no_stored_bundle_keeps_the_temporary_code(client: TestClient) -> None:

@@ -11,7 +11,14 @@
 
 As-is 손질(N16)을 보이는 다섯째 문서 `EDIT_DEMO_DOCUMENT`는 자동 묶기가 틀리는 꼴 셋을 한 문서에 담았다(영어만): 표지 표의 버전 칸
 `15.0`(뒤의 `1`이 ⚠), 사양표의 값 칸 `7.2 kg`(뒤의 `6.2`가 ⚠), 글머리표 줄 다섯(묶음 `4` 하나). 이것도 시드는 올리지 않고 손질 시험과
-배정 화면 스모크가 제 묶음에 올린다.
+배정 화면 스모크가 제 묶음에 올린다. 문단 파서(v3)는 15.0 · 7.2 kg을 번호로 읽지 않아 이 문서에는 ⚠가 없다.
+
+번호 튐 ⚠를 보이는 여섯째 문서 `JUMP_DEMO_DOCUMENT`(영어만)는 번호 차례가 정말로 튄다 — 2.2 다음 1.4, 3 다음 2.5가 ⚠다. 배정 화면
+스모크(Number jumps)가 제 묶음에 올린다.
+
+표형 옛 SOP를 보이는 일곱째 문서 `STEP_TABLE_DEMO_DOCUMENT`(영어만)는 단계(7.2.1 · 7.2.2)를 큰 표의 행으로 쓴다 — 문단을 넘는 뼈대 표라
+상자가 없고, 그 안의 제목 카드 · 값 표와 앞의 Process | Flow 표만 상자다. 7.2.1 · 7.2.2의 그림은 칸 안 캡션 "Figure. …"를 가진다(설계
+2026-12-11 table-skeleton-boxes). 상자 시험과 배정 화면 스모크가 제 묶음에 올린다.
 
 파일로 쓰기(배정 화면 스모크가 자기 묶음에 올린다): `python -m scripts.synthetic_asis <폴더>`.
 """
@@ -22,6 +29,7 @@ from pathlib import Path
 
 from docx.document import Document as DocxDocument
 from docx.shared import Cm
+from docx.table import _Cell
 
 from scripts import synthetic_docx
 from scripts.demo_docs import DemoDocument, write_demo_documents
@@ -34,6 +42,11 @@ def _add_icon_paragraph(document: DocxDocument, before: str, after: str, icon: b
     paragraph = document.add_paragraph(before)
     paragraph.add_run().add_picture(BytesIO(icon), width=Cm(ICON_CM), height=Cm(ICON_CM))
     paragraph.add_run(after)
+
+
+def _add_cell_picture(cell: _Cell, image: bytes) -> None:
+    """칸 끝에 그림만 든 문단 하나(아이콘이 아닌 크기)."""
+    cell.add_paragraph().add_run().add_picture(BytesIO(image), width=Cm(5), height=Cm(3))
 
 
 def build_interleaved_sop() -> bytes:
@@ -140,8 +153,66 @@ def build_messy_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_order_jump_sop() -> bytes:
+    """번호 차례가 정말로 튀는 꼴 — 1 · 2 · 2.1 · 2.2 다음에 1.4(2.2보다 작다), 3 다음에 2.5(3보다 작다). 문단 파서는 이 둘을 제목으로 읽고
+    번호 튐 ⚠(paragraphs.find_label_breaks)를 단다 — 배정 화면의 Number jumps 칩 · J 걷기 · ⚠ 툴팁 스모크가 쓴다."""
+    document = synthetic_docx.new_docx("SOP-QA-0116", "Order check")
+    add = synthetic_docx.add_paragraphs
+    add(document, "1. Purpose", style="Heading 1")
+    add(document, "This procedure defines the synthetic order check.")
+    add(document, "2. Procedure", style="Heading 1")
+    add(document, "2.1 Preparation", style="Heading 2")
+    add(document, "Prepare Instrument X.")
+    add(document, "2.2 Measurement", style="Heading 2")
+    add(document, "Measure the synthetic sample.")
+    add(document, "1.4 Cleaning", style="Heading 2")
+    add(document, "Clean Instrument X.")
+    add(document, "3. Records", style="Heading 1")
+    add(document, "Record the result.")
+    add(document, "2.5 Disposal", style="Heading 2")
+    add(document, "Discard the used sample.")
+    return synthetic_docx.save_docx(document)
+
+
+def build_step_table_sop() -> bytes:
+    """표형 옛 SOP의 꼴 — 절 제목은 띠 표(번호 | 빈 칸 | 제목), 단계는 큰 표의 행. 단계 칸 안에 글머리 글 · 캡션 · 그림, 7.2.2에는 값 표도."""
+    document = synthetic_docx.new_docx("SOP-QA-0117", "Filter installation")
+    figure = synthetic_docx.draw_figure()
+    synthetic_docx.add_paragraphs(document, "7. Procedure", style="Heading 1")
+    synthetic_docx.add_paragraphs(document, "7.1 Preparation", style="Heading 2")
+    synthetic_docx.add_paragraphs(document, "Prepare the synthetic filter.")
+    synthetic_docx.add_table(document, [["7.2", "", "Filter installation"]])
+    document.add_paragraph()
+    flow = document.add_table(rows=1, cols=2)
+    flow.cell(0, 0).text = "Process"
+    flow.cell(0, 1).text = "Flow"
+    _add_cell_picture(flow.cell(0, 1), figure)
+    document.add_paragraph()
+    steps = document.add_table(rows=4, cols=2)
+    card = steps.cell(0, 0).add_table(rows=1, cols=2)
+    card.cell(0, 0).text, card.cell(0, 1).text = "Title", "Filter installation card"
+    steps.cell(1, 0).text, steps.cell(1, 1).text = "Activity", "Description"
+    steps.cell(2, 0).text = "7.2.1 Remove the synthetic spool"
+    steps.cell(2, 1).text = "Loosen the clamp and remove the spool."
+    steps.cell(2, 1).add_paragraph("Figure. Synthetic spool")
+    _add_cell_picture(steps.cell(2, 1), figure)
+    steps.cell(3, 0).text = "7.2.2 Fit the synthetic filter"
+    steps.cell(3, 1).text = "Fit the filter to the nozzle below."
+    values = steps.cell(3, 1).add_table(rows=2, cols=2)
+    for row, (tank, volume) in enumerate((("Tank A", "300 L"), ("Tank B", "1500 L"))):
+        values.cell(row, 0).text, values.cell(row, 1).text = tank, volume
+    steps.cell(3, 1).add_paragraph("Figure. Location of the nozzle")
+    _add_cell_picture(steps.cell(3, 1), figure)
+    document.add_paragraph()
+    synthetic_docx.add_paragraphs(document, "7.3 Records", style="Heading 2")
+    synthetic_docx.add_paragraphs(document, "Record the synthetic lot.")
+    return synthetic_docx.save_docx(document)
+
+
 RECOMMEND_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_balance_check.docx", "asis", build_balance_check_sop)
 EDIT_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_messy_groups.docx", "asis", build_messy_sop)
+JUMP_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_order_jumps.docx", "asis", build_order_jump_sop)
+STEP_TABLE_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_step_table.docx", "asis", build_step_table_sop)
 
 # 시드가 묶음마다 이 차례로 올린다(scripts.seed_v2_demo.seed_asis_documents)
 ASIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
@@ -155,5 +226,6 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.synthetic_asis <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT, EDIT_DEMO_DOCUMENT)):
+    own = (RECOMMEND_DEMO_DOCUMENT, EDIT_DEMO_DOCUMENT, JUMP_DEMO_DOCUMENT, STEP_TABLE_DEMO_DOCUMENT)  # 시드가 올리지 않는 것
+    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, *own)):
         print(written)

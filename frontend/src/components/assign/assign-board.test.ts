@@ -1,5 +1,6 @@
-// 배정 화면을 jsdom에 그려 가짜 API로 흐름을 본다 - 보낸 것만 화면이 먼저(K2), 거절은 그 칩만 되돌리고 뒤의 명령은 이어 간다,
-// revision 어긋남은 세 읽기를 다시 하고 이어 보낸다(K1 · N9-R12), 여러 개 D는 요청 하나, 입력 칸에서는 글쇠가 듣지 않는다.
+// 배정 화면을 jsdom에 그려 가짜 API로 흐름을 본다 - 두 Tree가 같은 문단 나무 하나(As-is 문단 · To-be 문단, 한 문단 모델)다.
+// 보낸 것만 화면이 먼저(K2), 거절은 그 칩만 되돌리고 뒤의 명령은 이어 간다, revision 어긋남은 세 읽기를 다시 하고 이어 보낸다(K1 · N9-R12),
+// 여러 개 D는 요청 하나, 입력 칸에서는 글쇠가 듣지 않는다, 문단 조작(메뉴)은 같은 쓰기 줄에 서고 지울 매핑이 있으면 확인 창을 거친다.
 import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,12 +10,14 @@ import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { setRightFolded } from "@/lib/assign-layout";
 import { setPreviewDock, setPreviewSplit } from "@/lib/preview-layout";
-import { clearTobePlaces } from "@/lib/use-tobe-places";
-import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, Recommendations, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
+import type { Coverage, MappingOp, MappingRow, Mappings, MappingWrite, ParagraphState, Recommendations, ResolvedTarget, RowCard } from "@/lib/api-assign";
+import type { AddedItem, RemainingItem, ToBeOnly } from "@/lib/api-tobe-only";
 import type { Bundle } from "@/lib/api-bundles";
+import type { ParagraphEditInput, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "@/lib/api-paragraphs";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
 import { LangProvider } from "@/lib/i18n";
 import type { RecentAiJobs } from "@/lib/api-ai";
+import { makeCard, makeDocument, makeLine, type ParagraphSpec } from "@/lib/paragraph-test-data";
 import { AI_RANK_WAIT_MS } from "@/lib/suggest-model";
 import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
 
@@ -27,20 +30,30 @@ vi.mock("@/lib/advance-motion", async (importOriginal) => {
 });
 
 const api = vi.hoisted(() => ({
-  getBundleAsis: vi.fn(),
-  getBundleTobe: vi.fn(),
   getBundleMappings: vi.fn(),
-  getTobeNodeLines: vi.fn(),
   saveMappings: vi.fn(),
   undoMappings: vi.fn(),
-  listJustificationPhrases: vi.fn(),
+  getPickLists: vi.fn(),
+  getSummaryState: vi.fn(),
+  requestSummary: vi.fn(),
   listBundleJustifications: vi.fn(),
   replaceJustifications: vi.fn(),
   getRecommendations: vi.fn(),
   getMappingCompare: vi.fn(),
-  getTobePlaces: vi.fn(),
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
+// 두 쪽 문단 읽기(?side=asis · tobe)와 문단 조작 · 되돌리기 - 줄은 문단 응답에 모두 실려 온다(따로 받는 To-be 줄 · 자리 읽기는 없다)
+const paraApi = vi.hoisted(() => ({
+  getSideParagraphs: vi.fn(),
+  postParagraphEdit: vi.fn(),
+  undoParagraphEdit: vi.fn(),
+  postObjectGate: vi.fn(),
+  postObjectSend: vi.fn(),
+}));
+vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-paragraphs")>()), ...paraApi }));
+// New 탭의 훑기(GET /to-be-only)
+const tobeOnlyApi = vi.hoisted(() => ({ getToBeOnly: vi.fn(), getAsisCandidates: vi.fn() }));
+vi.mock("@/lib/api-tobe-only", () => tobeOnlyApi);
 // 상단 바 AI 작업 목록 - AI 순위 도착은 이 목록의 묶음 지문이 바뀌어 추천을 다시 묻는 것으로 온다(폴러를 켠 시험에서만 불린다)
 const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn() }));
 vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-ai")>()), ...aiApi }));
@@ -69,48 +82,70 @@ vi.mock("@/components/original/original-view", () => ({
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {
   id: BUNDLE_ID, code: "BND-0007", title: "SYNTHETIC", output_lang: "en", my_role: "owner", n_asis_docs: 1, n_tobe_docs: 1, member_names: [],
-  progress: { groups: 3, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "Restructured into WI by task.", members: [], revision: 5, can_manage_members: true, can_delete: true, n_documents: 0, n_mappings: 0,
+  progress: { paragraphs: 6, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "Restructured into WI by task.", members: [], revision: 5, can_manage_members: true, can_delete: true, n_documents: 0, n_mappings: 0,
 };
-const line = (id: number, text: string) => ({ id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "" });
-const ASIS: AsisDocument[] = [
-  {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use", last_edit_id: null, tables: [],
-    groups: [101, 102, 103, 104, 105, 106].map((id, index) => ({ id, key: `7.${index + 1}`, heading_text: `Synthetic step ${index + 1}`, n_content_lines: 2, lines: [line(id * 10, `7.${index + 1} Synthetic step.`), line(id * 10 + 1, "Second line.")] })),
-  },
-];
-const TOBE: TobeDocument[] = [
-  {
-    id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
-    nodes: [
-      { id: 1, parent_id: null, path: "ch2", level: "chapter", label: "Chapter 2", title: "Weighing", title_fallback: false, is_section: false, n_lines: 0, head_text: "" },
-      { id: 2, parent_id: 1, path: "ch2/2.1", level: "step", label: "2.1", title: "Record", title_fallback: false, is_section: true, n_lines: 2, head_text: "Record the weight." },
-      { id: 3, parent_id: 2, path: "ch2/2.1/A", level: "line", label: "A", title: "", title_fallback: false, is_section: false, n_lines: 1, head_text: "" },
-      { id: 4, parent_id: null, path: "ch3", level: "chapter", label: "Chapter 3", title: "Cleanup", title_fallback: false, is_section: true, n_lines: 1, head_text: "" },
-    ],
-  },
-];
-const GROUP_IDS = ASIS[0].groups.map((group) => group.id);
 
-const unassigned = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
-const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): GroupState => ({ id, document_id: 1, state: "assigned", targets: [{ ...target, via: "group", mapping_id: id * 2 }], line_targets: null });
-const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassigned)): Mappings => ({
-  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, unnamed_icons: 0,
-  progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
+/** 문서의 줄 글 · 번호 · 자리를 정한다 - makeDocument는 줄 글이 모두 같은 꼴이라, 찾기 · 원본 시험이 읽는 글은 여기서 박는다 */
+function withLines(document: SideDocument, patch: (line: ParagraphLine) => Partial<ParagraphLine>): SideDocument {
+  return { ...document, lines: document.lines.map((line) => ({ ...line, ...patch(line) })) };
+}
+
+/** As-is: 문단 101~106(7.1~7.6, 모두 level 1)마다 대표 줄 하나와 "Second line." 하나. 대표 줄 글은 "7.k Synthetic step."(번호 7.k는 서버가 읽은 값) */
+function buildAsis(levels: readonly number[] = [1, 1, 1, 1, 1, 1], labels: readonly string[] = ["7.1", "7.2", "7.3", "7.4", "7.5", "7.6"]): SideDocument[] {
+  const specs: ParagraphSpec[] = levels.map((level, index) => ({ id: 101 + index, level, label: labels[index], title: `Synthetic step ${index + 1}`, lines: [(101 + index) * 10, (101 + index) * 10 + 1] }));
+  const document = makeDocument(1, "asis", "SOP-QA-0101", specs);
+  return [withLines(document, (line) => (line.is_head ? { text: `${labels[line.paragraph_id - 101]} Synthetic step.`, number: labels[line.paragraph_id - 101] } : { text: "Second line." }))];
+}
+const ASIS: SideDocument[] = buildAsis();
+
+/** To-be(WI-QA-0201): Chapter 2(1) › 2.1(2), Chapter 3(4). 2.1은 줄 셋(대표 · "Record the weight." · "Write it in the logbook."), 줄 자리(xml_path)는 원본에서 찾을 줄에만 */
+const TOBE: SideDocument[] = [
+  withLines(
+    makeDocument(50, "tobe", "WI-QA-0201", [
+      { id: 1, level: 1, label: "Chapter 2", title: "Weighing", lines: [10, 11] },
+      { id: 2, level: 2, label: "2.1", title: "Record", lines: [20, 21, 22], extra: { label_kind: "step" } },
+      { id: 4, level: 1, label: "Chapter 3", title: "Cleanup", lines: [40, 41] },
+    ]),
+    (line) =>
+      (
+        ({
+          10: { text: "Chapter 2 Weighing" },
+          11: { text: "Weigh the sample." },
+          20: { text: "2.1 Record", number: "2.1.", xml_path: "document/body/tbl[2]/tr[4]/tc[1]" },
+          21: { text: "Record the weight.", xml_path: "document/body/tbl[2]/tr[5]/tc[1]" },
+          22: { text: "Write it in the logbook." },
+          40: { text: "Chapter 3 Cleanup", xml_path: "document/body/tbl[3]/tr[3]/tc[1]" },
+          41: { text: "Remove the waste." },
+        }) as Record<number, Partial<ParagraphLine>>
+      )[line.id] ?? {},
+  ),
+];
+const NO_COVERAGE: Coverage = { documents: [], marks: [] };
+const PARA_IDS = ASIS[0].paragraphs.map((paragraph) => paragraph.id);
+
+/** 보낸 문단의 카드 - 판정 전(state null)이라 두 칸의 빈 표시가 없다 */
+const cardOf = (id: number, target: Pick<ResolvedTarget, "kind" | "paragraph_id">, over: Partial<RowCard> = {}): RowCard =>
+  makeCard(id * 2, { line_ids: [id * 10, id * 10 + 1], target_kind: target.kind, target_paragraph_id: target.paragraph_id, state: null, ...over });
+const unassigned = (id: number): ParagraphState => ({ id, document_id: 1, state: "unassigned", hidden: false, targets: [], line_targets: null, cards: [] });
+const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): ParagraphState => ({ id, document_id: 1, state: "assigned", hidden: false, targets: [{ ...target, via: "paragraph", mapping_id: id * 2 }], line_targets: null, cards: [cardOf(id, target)] });
+const mappings = (revision: number, paragraphs: ParagraphState[] = PARA_IDS.map(unassigned)): Mappings => ({
+  revision, rows: [], documents: [{ id: 1, targets: [] }], paragraphs, axis_undecided_asis: 0, unnamed_icons: 0, coverage: NO_COVERAGE,
+  progress: { paragraphs: paragraphs.length, assigned: paragraphs.filter((paragraph) => paragraph.state === "assigned").length, split: 0, partial: 0, unassigned: paragraphs.filter((paragraph) => paragraph.state === "unassigned").length },
 });
-const row = (groupId: number, nodeId: number | null): MappingRow => ({
-  id: groupId * 2, source_kind: "group", source_id: groupId, target_kind: nodeId === null ? "deleted" : "node", target_node_id: nodeId, position: 0, justification_extra: "", change_summary: "",
+const row = (paragraphId: number, targetId: number | null): MappingRow => ({
+  id: paragraphId * 2, source_kind: "paragraph", source_id: paragraphId, target_kind: targetId === null ? "deleted" : "paragraph", target_paragraph_id: targetId, position: 0, justification_extra: "",
   unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
 });
-/** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 묶음마다 그 대상으로 */
+/** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 문단마다 그 대상으로 */
 function answer(revision: number, ops: MappingOp[]): MappingWrite {
   const op = ops[0];
   if (op.op !== "set") throw new Error("the fake server only answers set");
   const target = op.targets[0];
-  const nodeId = target.kind === "node" ? target.node_id : null;
+  const targetId = target.kind === "paragraph" ? target.id : null;
   return {
-    revision: revision + 1, changed: true, rows_deleted: [], documents: [], unchanged: {},
-    rows_changed: op.sources.map((source) => row(source.id, nodeId)),
-    groups: op.sources.map((source) => sentTo(source.id, { kind: target.kind, node_id: nodeId })),
+    revision: revision + 1, changed: true, rows_deleted: [], documents: [], unchanged: {}, coverage: NO_COVERAGE, marks_removed: 0,
+    rows_changed: op.sources.map((source) => row(source.id, targetId)),
+    paragraphs: op.sources.map((source) => sentTo(source.id, { kind: target.kind, paragraph_id: targetId })),
   };
 }
 
@@ -135,22 +170,22 @@ function ruleError(status: number, code: string): ApiError {
   return error;
 }
 
-/** 묶음마다 같은 후보 목록(섹션 마디 id 차례)을 주는 추천 응답 */
-const suggest = (nodeIds: number[]): Recommendations => ({
-  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false })),
+/** 문단마다 같은 후보 목록(To-be 문단 id 차례)을 주는 추천 응답 */
+const suggest = (targetIds: number[]): Recommendations => ({
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
 
-/** AI 순위를 기다리는 추천 응답 - 글 후보는 왔고, waiting의 묶음은 서버가 AI 작업이 대기 · 실행 중이라고 한다(items[].ai_pending, P4) */
-const waitForAi = (nodeIds: number[], waiting: number[]): Recommendations => ({
-  ...suggest(nodeIds),
-  items: suggest(nodeIds).items.map((item) => ({ ...item, ai_pending: waiting.includes(item.group_id) })),
+/** AI 순위를 기다리는 추천 응답 - 글 후보는 왔고, waiting의 문단은 서버가 AI 작업이 대기 · 실행 중이라고 한다(items[].ai_pending, P4) */
+const waitForAi = (targetIds: number[], waiting: number[]): Recommendations => ({
+  ...suggest(targetIds),
+  items: suggest(targetIds).items.map((item) => ({ ...item, ai_pending: waiting.includes(item.paragraph_id) })),
   ai: { state: "pending" },
 });
 /** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
 const rankedByAi = (): Recommendations => ({
-  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: [{ node_id: 2, basis: ["ai", "text"] }, { node_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false })),
   axis_relaxed: false,
   ai: { state: "ready" },
 });
@@ -159,8 +194,8 @@ const aiJobs = ({ queued, done }: { queued: number; done: number }): RecentAiJob
   server_time: "2026-12-05T09:00:00+09:00",
   requests: [
     {
-      request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, groups: 1,
-      jobs: { queued, running: 0, done, failed: 0, stale: 0, cancelled: 0 }, error_counts: {}, background: false, requested_by_me: true,
+      request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, paragraphs: 1,
+      jobs: { queued, running: 0, done, failed: 0, stale: 0, cancelled: 0 }, error_counts: {}, background: false, ahead: null, requested_by_me: true,
       created_at: "2026-12-05T09:00:00+09:00", started_at: null, finished_at: done > 0 ? "2026-12-05T09:00:05+09:00" : null,
     },
   ],
@@ -168,14 +203,15 @@ const aiJobs = ({ queued, done }: { queued: number; done: number }): RecentAiJob
 
 let root: Root;
 let host: HTMLElement;
-const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-const chip = (groupId: number) => {
-  const el = find(`assign-group-${groupId}-chip`);
-  // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 읽는다
-  if (el === null) return { tone: find(`assign-group-${groupId}`)?.dataset.state === "unassigned" ? "unassigned" : undefined, text: "", isPending: false };
+// 플라이아웃 · 창은 body에 붙는다(포털) - 문서 전체에서 찾는다
+const find = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const chip = (paragraphId: number) => {
+  const el = find(`assign-para-${paragraphId}-chip`);
+  // 미배정 문단은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 읽는다
+  if (el === null) return { tone: find(`assign-para-${paragraphId}`)?.dataset.state === "unassigned" ? "unassigned" : undefined, text: "", isPending: false };
   return { tone: el.dataset.tone, text: el.textContent?.trim(), isPending: el.dataset.pending !== undefined };
 };
-const cursor = () => Number(host.querySelector<HTMLElement>("[data-cursor]")?.dataset.testid?.replace("assign-group-", ""));
+const cursor = () => Number(host.querySelector<HTMLElement>("[data-cursor]")?.dataset.testid?.replace("assign-para-", ""));
 const flush = () => act(async () => {
   await Promise.resolve();
   await Promise.resolve();
@@ -187,15 +223,19 @@ const press = (code: string, key: string, init: KeyboardEventInit = {}, target: 
     target.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init }));
   });
 const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { revision: number; ops: MappingOp[] });
+/** 문단 조작으로 나간 요청 본문 - 확인 창 전후의 다시 보내기까지 차례대로 */
+const editCalls = () => paraApi.postParagraphEdit.mock.calls.map(([, body]) => body as ParagraphEditInput & { base_revision: number });
+/** 한 쪽의 문단 읽기가 몇 번 나갔나 */
+const sideReads = (side: Side) => paraApi.getSideParagraphs.mock.calls.filter(([, which]) => which === side).length;
 /** 글쇠로 보낸 뒤 머묾이 지나 다음 미배정으로 넘어가기를 기다린다(사용자 요청 2026-12-06 - 전에는 보내는 즉시 옮겼다) */
 const waitAdvance = () =>
   act(async () => {
     await new Promise((done) => setTimeout(done, dwell.ms + 5));
   });
 
-async function mount(group: string | null = null, doc: string | null = null) {
+async function mount(paragraph: string | null = null, doc: string | null = null, more: { tobe?: string; tab?: string } = {}) {
   await act(async () => {
-    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { group, doc } })));
+    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { paragraph, doc, tobe: null, tab: null, ...more } })));
   });
   await flush();
 }
@@ -208,34 +248,30 @@ function AiJobsPoller() {
 
 async function mountWithAiJobs() {
   await act(async () => {
-    root.render(createElement(LangProvider, null, createElement(AiJobsPoller), createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { group: null, doc: null } })));
+    root.render(createElement(LangProvider, null, createElement(AiJobsPoller), createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { paragraph: null, doc: null, tobe: null, tab: null } })));
   });
   await flush();
+}
+
+/** 두 쪽 읽기를 이 문서들로 답하게 한다 - 문단 조작 뒤의 다시 읽기도 같은 답이다 */
+function serveSides(asis: SideDocument[], tobe: SideDocument[] = TOBE) {
+  paraApi.getSideParagraphs.mockImplementation(async (_bundleId: number, side: Side) => ({ revision: 5, documents: side === "asis" ? asis : tobe }));
 }
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = vi.fn();
   dwell.ms = 1;
-  for (const mock of Object.values(api)) mock.mockReset();
-  api.getBundleAsis.mockResolvedValue({ documents: ASIS });
-  api.getBundleTobe.mockResolvedValue({ documents: TOBE });
+  for (const mock of [...Object.values(api), ...Object.values(paraApi), ...Object.values(tobeOnlyApi)]) mock.mockReset();
+  serveSides(ASIS);
   api.getBundleMappings.mockResolvedValue(mappings(5));
-  api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.getPickLists.mockResolvedValue({ change_summary: [], justification: [] });
+  api.getMappingCompare.mockResolvedValue({ state: "changed", override: null, counts: { changed: 0, added: 0, removed: 0, same: 0 }, lines: [] });
+  api.getSummaryState.mockResolvedValue({ state: "none", ahead: null, error: "", suggestion: null });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
-  // 섹션을 고르면 그 글이 저절로 열린다(P3) - 기본은 빈 글
-  api.getTobeNodeLines.mockResolvedValue({ node_id: 0, lines: [], lang_fallback: false });
-  // To-be 원본의 자리 · 자동 번호(서버가 읽을 때 셈한 값) - 2.1은 머리 칸 · 글 칸, Chapter 3은 글 칸 하나, 2.1 머리 칸에 자동 번호
-  api.getTobePlaces.mockResolvedValue({
-    document_id: 50,
-    places: [{ node_id: 2, xml_paths: ["document/body/tbl[2]/tr[4]/tc[1]", "document/body/tbl[2]/tr[5]/tc[1]"] }, { node_id: 4, xml_paths: ["document/body/tbl[3]/tr[3]/tc[1]"] }],
-    numbers: [{ xml_path: "document/body/tbl[2]/tr[4]/tc[1]", number: "2.1." }],
-    line_paths: [],
-  });
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
-  clearTobePlaces();
   putBundle(BUNDLE);
   host = document.createElement("div");
   document.body.append(host);
@@ -259,26 +295,26 @@ function setWindowWidth(width: number) {
 }
 
 describe("AssignBoard", () => {
-  it("paints from the three reads sent side by side and hides line nodes", async () => {
+  it("paints from the three reads sent side by side and draws every visible To-be paragraph", async () => {
     await mount();
 
-    expect([api.getBundleAsis, api.getBundleTobe, api.getBundleMappings].map((mock) => mock.mock.calls.length)).toEqual([1, 1, 1]);
-    expect(GROUP_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
+    expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([1, 1, 1]);
+    expect(paraApi.getSideParagraphs.mock.calls.map(([id, side]) => [id, side]).sort()).toEqual([[BUNDLE_ID, "asis"], [BUNDLE_ID, "tobe"]]);
+    expect(PARA_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
     expect(find("assign-progress-unassigned")?.textContent).toContain("6");
     expect(find("assign-doc-1-progress")?.textContent).toBe("0 / 6");
-    expect([find("assign-node-2"), find("assign-node-3")].map((el) => el !== null)).toEqual([true, false]); // 줄 마디 A는 숨긴다
+    expect([1, 2, 4].map((id) => find(`assign-para-${id}`) !== null)).toEqual([true, true, true]); // To-be 문단은 줄 노드 없이 문단 셋이 그대로
     expect(find("assign-panel-empty")).not.toBeNull();
-    expect(find("assign-recommend-empty")).toBeNull(); // 고른 묶음이 없으면 판 전체가 빈 화면이다
+    expect(find("assign-recommend-empty")).toBeNull(); // 고른 문단이 없으면 판 전체가 빈 화면이다
   });
-
-  it("opens with the group named in the address picked and scrolled to (Go from the export screen)", async () => {
+  it("opens with the paragraph named in the address picked and scrolled to (Go from the export screen)", async () => {
     await mount("102");
 
     expect(cursor()).toBe(102);
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
-  it("opens an As-is document from the address on its first group, its head scrolled to the top (Documents row)", async () => {
+  it("opens an As-is document from the address on its first paragraph, its head scrolled to the top (Documents row)", async () => {
     const scrolled = vi.mocked(Element.prototype.scrollIntoView);
 
     await mount(null, "1");
@@ -294,8 +330,8 @@ describe("AssignBoard", () => {
     await mount(null, "50");
 
     expect(host.querySelector("[data-cursor]")).toBeNull();
-    expect(find("assign-tobe-doc-50")?.getAttribute("aria-expanded")).toBe("true");
-    expect(scrolled.mock.contexts.at(-1)).toBe(find("assign-tobe-doc-50"));
+    expect(find("assign-doc-50-fold")?.getAttribute("aria-expanded")).toBe("true");
+    expect(scrolled.mock.contexts.at(-1)).toBe(find("assign-doc-50"));
     expect(scrolled.mock.calls.at(-1)).toEqual([{ block: "start" }]);
   });
 
@@ -304,14 +340,14 @@ describe("AssignBoard", () => {
     await mount();
     const pending = defer<MappingWrite>();
     api.saveMappings.mockReturnValueOnce(pending.promise);
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
     expect(find("assign-picked-node")?.textContent).toContain("WI-QA-0201 › Chapter 2 › 2.1");
 
     await press("Enter", "Enter");
     await waitAdvance();
 
-    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }] }]);
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" }] }]);
     expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: true });
     expect(cursor()).toBe(102); // 다음 미배정으로
     expect(find("assign-progress-assigned")?.textContent).toContain("0"); // 진행 수는 아직 서버 값
@@ -321,19 +357,20 @@ describe("AssignBoard", () => {
 
     expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
     expect(find("assign-progress-assigned")?.textContent).toContain("1");
-    expect(find("assign-node-2-count")?.textContent).toBe("1");
+    expect(find("assign-para-2-count")?.textContent).toBe("←1");
+    expect(find("assign-para-3-count")).toBeNull(); // 받지 않은 To-be 문단은 수를 그리지 않는다(0 없음)
     expect(readBundleRevision(BUNDLE_ID)).toBe(6);
   });
 
-  it("the next unassigned group skips what was just sent while its answer is still out", async () => {
+  it("the next unassigned paragraph skips what was just sent while its answer is still out", async () => {
     await mount();
     const first = defer<MappingWrite>();
     api.saveMappings.mockReturnValueOnce(first.promise);
-    await click("assign-group-102");
-    await click("assign-node-2");
+    await click("assign-para-102");
+    await click("assign-para-2");
     await click("assign-do-assign"); // 102를 단추로 보낸다 - 그 자리에 머물고 답은 아직 오지 않았다
-    await click("assign-group-101");
-    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
+    await click("assign-para-101");
+    await click("assign-para-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
 
     await press("Enter", "Enter");
     await waitAdvance();
@@ -349,20 +386,20 @@ describe("AssignBoard", () => {
     expect([chip(101).isPending, chip(102).isPending, chip(101).tone]).toEqual([false, false, "node"]);
   });
 
-  it("Enter marks the sent group and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
+  it("Enter marks the sent paragraph and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
     // Arrange - 머묾은 넉넉히(전체 시험이 붐빌 때 40ms는 단언 전에 지나 버렸다)
     dwell.ms = 600;
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
 
     // Act
     await press("Enter", "Enter");
     await flush();
 
     // Assert - 머무는 동안: 보낸 줄에 확정 표시 · ✓, 보낸 곳 카드에 확정 표시, 판은 dwell, 커서는 그대로
-    expect(find("assign-group-101")?.dataset.confirmed).toBe("");
-    expect(find("assign-group-101-confirmed")).not.toBeNull();
+    expect(find("assign-para-101")?.dataset.confirmed).toBe("");
+    expect(find("assign-para-101-confirmed")).not.toBeNull();
     expect(find("assign-target-202")?.dataset.confirmed).toBe("");
     expect(find("assign-board")?.dataset.advance).toBe("dwell");
     expect(find("assign-board")?.style.getPropertyValue("--asg-dwell")).toBe("600ms");
@@ -382,8 +419,8 @@ describe("AssignBoard", () => {
     // Arrange - K로 101에 가면 넘어가기(103)는 버린다. 머묾은 넉넉히(붐빌 때 K보다 먼저 지나지 않게)
     dwell.ms = 600;
     await mount();
-    await click("assign-group-102");
-    await click("assign-node-2");
+    await click("assign-para-102");
+    await click("assign-para-2");
     await press("Enter", "Enter");
 
     // Act
@@ -396,8 +433,8 @@ describe("AssignBoard", () => {
 
     // 다시 Enter - 바로 다음 미배정(104)으로 가기만 하고, 그 묶음에는 보내지 않는다(두 번 보내기 방지)
     dwell.ms = 10_000;
-    await click("assign-group-103");
-    await click("assign-node-4");
+    await click("assign-para-103");
+    await click("assign-para-4");
     await press("Enter", "Enter");
     await press("Enter", "Enter");
     await flush();
@@ -405,27 +442,27 @@ describe("AssignBoard", () => {
     expect(saveCalls().map((call) => (call.ops[0] as { sources: { id: number }[] }).sources[0].id)).toEqual([102, 103]);
   });
 
-  it("a section clicked while it waits belongs to the next group - the move happens at once and Enter sends there", async () => {
+  it("a section clicked while it waits belongs to the next paragraph - the move happens at once and Enter sends there", async () => {
     dwell.ms = 10_000;
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
     await press("Enter", "Enter");
 
-    await click("assign-node-4");
+    await click("assign-para-4");
     await press("Enter", "Enter");
 
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
-      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" },
-      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" },
+      { op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" },
+      { op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 4 }], origin: "human" },
     ]);
   });
 
   it("a button send stays and does not wait to move", async () => {
     dwell.ms = 10_000;
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
 
     await click("assign-do-assign");
 
@@ -439,18 +476,18 @@ describe("AssignBoard", () => {
     await mount();
     const refused = defer<MappingWrite>();
     api.saveMappings.mockReturnValueOnce(refused.promise);
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
     await press("Enter", "Enter"); // 101을 보내고 102로
     await waitAdvance();
-    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
+    await click("assign-para-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
     await press("Enter", "Enter"); // 102도 보낸다 - 줄에 선다
 
-    await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
+    await act(async () => refused.reject(ruleError(422, "delete_with_target")));
     await flush();
 
     expect(chip(101)).toEqual({ tone: "unassigned", text: "", isPending: false });
-    expect(listToasts()[0]?.text).toBe("A line (A · B) cannot be a target yet. Pick its section.");
+    expect(listToasts()[0]?.text).toBe("Deleted cannot be combined with another target.");
     expect(saveCalls()).toHaveLength(2);
     expect(chip(102)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
     expect(find("assign-queue-halted")).toBeNull();
@@ -462,15 +499,15 @@ describe("AssignBoard", () => {
     await mount();
     api.saveMappings.mockRejectedValueOnce(ruleError(409, "revision_conflict"));
     // 다른 사람이 그 사이 103을 Chapter 3으로 보냈다
-    api.getBundleMappings.mockResolvedValue(mappings(9, GROUP_IDS.map((id) => (id === 103 ? sentTo(id, { kind: "node", node_id: 4 }) : unassigned(id)))));
-    await click("assign-group-101");
-    await click("assign-node-2");
+    api.getBundleMappings.mockResolvedValue(mappings(9, PARA_IDS.map((id) => (id === 103 ? sentTo(id, { kind: "paragraph", paragraph_id: 4 }) : unassigned(id)))));
+    await click("assign-para-101");
+    await click("assign-para-2");
 
     await press("Enter", "Enter");
     await flush();
     await flush();
 
-    expect([api.getBundleAsis, api.getBundleTobe, api.getBundleMappings].map((mock) => mock.mock.calls.length)).toEqual([2, 2, 2]);
+    expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([2, 2, 2]);
     expect(listToasts()[0]?.text).toBe("Someone else changed this bundle. Reloaded.");
     expect(saveCalls().map((call) => call.revision)).toEqual([5, 9]);
     expect(saveCalls()[1].ops).toEqual(saveCalls()[0].ops);
@@ -481,31 +518,31 @@ describe("AssignBoard", () => {
   it("a send that cannot reach the server halts the queue until retry", async () => {
     await mount();
     api.saveMappings.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await click("assign-group-101");
+    await click("assign-para-101");
     await press("Delete", "Delete");
     await press("KeyJ", "j");
-    await press("KeyN", "n");
+    await press("Delete", "Delete");
     await flush();
 
     expect(find("assign-queue-halted")).not.toBeNull();
     expect(saveCalls()).toHaveLength(1);
-    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", true], ["na", true]]);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", true], ["deleted", true]]);
 
     await click("assign-queue-retry");
     await flush();
 
     expect(saveCalls()).toHaveLength(3);
-    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", false], ["na", false]]);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", false], ["deleted", false]]);
     expect(find("assign-queue-halted")).toBeNull();
   });
 
-  it("Shift+J picks five groups and D sends them in one save; Ctrl+Z asks the server to undo", async () => {
+  it("Shift+J picks five paragraphs and D sends them in one save; Ctrl+Z asks the server to undo", async () => {
     // N9-AC4
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     for (let step = 0; step < 4; step += 1) await press("KeyJ", "J", { shiftKey: true });
     expect(host.querySelectorAll("[data-selected]")).toHaveLength(5);
-    expect(find("assign-panel-count")?.textContent).toBe("Groups picked: 5");
+    expect(find("assign-panel-count")?.textContent).toBe("Paragraphs picked: 5");
     expect(find("assign-panel-head")?.textContent).toContain("7.1"); // 머리는 고른 것 가운데 첫 묶음
 
     await press("Delete", "Delete");
@@ -516,19 +553,19 @@ describe("AssignBoard", () => {
     expect([101, 105, 106].map((id) => chip(id).tone)).toEqual(["deleted", "deleted", "unassigned"]);
     expect(cursor()).toBe(105); // D는 그 자리에 둔다
 
-    api.undoMappings.mockResolvedValue({ revision: 7, changed: true, rows_changed: [], rows_deleted: [202, 204, 206, 208, 210], documents: [], groups: [101, 102, 103, 104, 105].map(unassigned) });
+    api.undoMappings.mockResolvedValue({ revision: 7, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [], rows_deleted: [202, 204, 206, 208, 210], documents: [], paragraphs: [101, 102, 103, 104, 105].map(unassigned) });
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
 
     expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 6);
-    expect(GROUP_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
+    expect(PARA_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
   });
 
   it("reads this bundle's justifications again whenever the mapping revision moves, not only after a write that carries one", async () => {
     await mount();
     const before = api.listBundleJustifications.mock.calls.length;
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
 
     await press("Enter", "Enter");
     await waitAdvance();
@@ -538,8 +575,8 @@ describe("AssignBoard", () => {
   });
 
   it("drops the Batch justification result line once the revision moves on (Ctrl+Z)", async () => {
-    api.listBundleJustifications.mockResolvedValue({ items: [{ text: "Old.", rows: 1, groups: 1 }], revision: 5 });
-    api.replaceJustifications.mockResolvedValue({ revision: 6, changed: true, rows_changed: [{ ...row(101, 2), justification_extra: "New." }], rows_deleted: [], documents: [], groups: [], unchanged: {} });
+    api.listBundleJustifications.mockResolvedValue({ items: [{ text: "Old.", rows: 1, paragraphs: 1 }], revision: 5 });
+    api.replaceJustifications.mockResolvedValue({ revision: 6, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [{ ...row(101, 2), justification_extra: "New." }], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
     await mount();
     await press("KeyB", "b");
     await flush();
@@ -556,7 +593,7 @@ describe("AssignBoard", () => {
     expect(api.replaceJustifications).toHaveBeenCalledWith(BUNDLE_ID, { revision: 5, from: "Old.", to: "New." });
     expect(find("assign-batch-just-result")?.textContent).toBe("Rows changed: 1");
 
-    api.undoMappings.mockResolvedValue({ revision: 7, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} });
+    api.undoMappings.mockResolvedValue({ revision: 7, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
 
@@ -564,49 +601,49 @@ describe("AssignBoard", () => {
     expect(find("assign-batch-just-result")).toBeNull();
   });
 
-  it("Ctrl+Enter adds a second target and clicking Assign stays on the group", async () => {
+  it("Ctrl+Enter adds a second target and clicking Assign stays on the paragraph", async () => {
     // N9-AC5 · R11: 클릭으로 보냈으면 그 자리에 둔다
     await mount();
-    await click("assign-group-102");
-    await click("assign-node-2");
+    await click("assign-para-102");
+    await click("assign-para-2");
     await click("assign-do-assign");
     await flush();
     expect(cursor()).toBe(102);
 
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
-      groups: [{ id: 102, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 2, via: "group", mapping_id: 204 }, { kind: "node", node_id: 4, via: "group", mapping_id: 205 }] }],
+      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [], rows_deleted: [], documents: [],
+      paragraphs: [{ id: 102, document_id: 1, state: "assigned", hidden: false, cards: [], line_targets: null, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 204 }, { kind: "paragraph", paragraph_id: 4, via: "paragraph", mapping_id: 205 }] }],
     }));
-    await click("assign-node-4");
+    await click("assign-para-4");
     await press("Enter", "Enter", { ctrlKey: true });
     await flush();
 
-    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", targets: [{ kind: "node", node_id: 4 }] });
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", targets: [{ kind: "paragraph", id: 4 }] });
     expect(chip(102).text).toBe("2.1+1");
     expect(cursor()).toBe(102);
   });
 
-  it("→ opens the group, a clicked line is sent on its own, and Enter then stays in the group", async () => {
+  it("→ opens the paragraph, a clicked line is sent on its own, and Enter then stays in the paragraph", async () => {
     // N9-R9 · AC3: 줄을 고르면 그 줄 자신의 대상을 정한다 - 묶음 상태는 서버가 Split로 돌려준다
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await press("ArrowRight", "ArrowRight");
-    expect(find("assign-group-101-lines")).not.toBeNull();
+    expect(find("assign-para-101-lines")).not.toBeNull();
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
-      groups: [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }],
+      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [], rows_deleted: [], documents: [],
+      paragraphs: [{ id: 101, document_id: 1, state: "split", hidden: false, cards: [], targets: [], line_targets: { 1010: [], 1011: [{ kind: "paragraph", paragraph_id: 4, via: "line", mapping_id: 9 }] } }],
     }));
     // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07) - 첫 누르기는 묶음 그대로, 누른 줄과 묶음 줄이 반짝이고 겨눈 줄에 "한 번 더" 글
     await click("assign-line-1011");
     expect(find("assign-line-1011")?.dataset.flash).toBe("");
-    expect(find("assign-group-101")?.dataset.flash).toBe("");
+    expect(find("assign-para-101")?.dataset.flash).toBe("");
     expect(find("assign-line-1011")?.dataset.armed).toBe("");
     expect(find("assign-line-1011-armed")?.textContent).toBe("Click again to pick only this line");
     expect(find("assign-line-1011")?.dataset.selected).toBeUndefined();
     await click("assign-line-1011");
     expect(find("assign-line-1011")?.dataset.selected).toBe("");
     expect(find("assign-line-1011-armed")).toBeNull();
-    await click("assign-node-4");
+    await click("assign-para-4");
 
     await press("Enter", "Enter");
     await flush();
@@ -619,10 +656,19 @@ describe("AssignBoard", () => {
     expect(find("assign-progress-split")?.textContent).toContain("1");
   });
 
-  it("with one line picked the state pill draws that line's targets, not the group's Split", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }, ...[102, 103, 104, 105, 106].map(unassigned)]));
+  it("with one line picked the state pill draws that line's targets, not the paragraph's Split", async () => {
+    // 대표 줄(1010)은 문단 행이 그리고 펼친 줄에는 없다 - 줄 둘(1011 · 1012)을 따로 고를 수 있게 문단 101에 셋째 줄을 둔다
+    const [first] = ASIS;
+    serveSides([
+      {
+        ...first,
+        paragraphs: first.paragraphs.map((paragraph) => (paragraph.id === 101 ? { ...paragraph, counts: { lines: 3, hidden_lines: 0 } } : paragraph)),
+        lines: [...first.lines.slice(0, 2), makeLine(1012, 101, { text: "Third line." }), ...first.lines.slice(2)],
+      },
+    ]);
+    api.getBundleMappings.mockResolvedValue(mappings(5, [{ id: 101, document_id: 1, state: "split", hidden: false, targets: [], line_targets: { 1011: [{ kind: "paragraph", paragraph_id: 4, via: "line", mapping_id: 9 }], 1012: [] }, cards: [] }, ...[102, 103, 104, 105, 106].map(unassigned)]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     expect(find("assign-panel-state")?.dataset.state).toBe("split");
 
     // 고른 묶음의 줄은 저절로 열려 있다(사용자 요청 2026-12-05 P3 - 전에는 점으로 열었다, 지금 점을 누르면 닫힌다)
@@ -631,28 +677,28 @@ describe("AssignBoard", () => {
     await click("assign-line-1011");
     expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
     expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
-    await click("assign-line-1010");
-    expect(find("assign-panel-state")?.dataset.state).toBe("split"); // 다른 줄을 한 번 누르면 묶음으로 돌아간다
-    await click("assign-line-1010");
-    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned");
+    await click("assign-line-1012");
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned"); // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번에 옮겨 간다(사용자 요청 2026-12-08)
+    await click("assign-line-1012");
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned"); // 골라 둔 줄을 다시 눌러도 그 줄 그대로
   });
 
-  it("moving to another group lets go of the tree pick, unless the Preview shows only the To-be (사용자 요청 2026-12-07)", async () => {
+  it("moving to another paragraph lets go of the tree pick, unless the Preview shows only the To-be (사용자 요청 2026-12-07)", async () => {
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
-    expect(find("assign-node-2")?.dataset.picked).toBe("");
+    await click("assign-para-101");
+    await click("assign-para-2");
+    expect(find("assign-para-2")?.dataset.picked).toBe("");
 
     await press("KeyJ", "j");
-    expect(find("assign-node-2")?.dataset.picked).toBeUndefined();
+    expect(find("assign-para-2")?.dataset.picked).toBeUndefined();
 
-    await click("assign-node-2");
+    await click("assign-para-2");
     await press("KeyO", "o");
     await press("KeyO", "O", { shiftKey: true });
     await press("KeyO", "O", { shiftKey: true });
     expect(find("assign-preview")?.dataset.mode).toBe("tobe");
     await press("KeyJ", "j");
-    expect(find("assign-node-2")?.dataset.picked).toBe("");
+    expect(find("assign-para-2")?.dataset.picked).toBe("");
   });
 
   it("Esc clears the find text even when the focus is out of the find bar", async () => {
@@ -663,27 +709,57 @@ describe("AssignBoard", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await flush();
-    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-para-101")).toBeNull();
 
     await press("Escape", "Escape");
     await flush();
 
     expect(input.value).toBe("");
-    expect(find("assign-group-101")).not.toBeNull();
+    expect(find("assign-para-101")).not.toBeNull();
   });
 
-  it("a press on the picked group folds its lines and the next one opens them again", async () => {
+  it("F after Shift+/ turned the scope and Esc emptied the bar seeds the To-be section picked last, not the picked As-is line", async () => {
     await mount();
-    await click("assign-group-101", { detail: 1 });
-    expect(find("assign-group-101-lines")).not.toBeNull();
-
-    await click("assign-group-101", { detail: 1 });
+    const input = find("assign-tree-search") as HTMLInputElement;
+    const scope = () => host.querySelector('.asg-scope [aria-pressed="true"]')?.getAttribute("data-testid");
+    await click("assign-para-101");
+    await click("assign-line-1011", { detail: 1 });
+    await click("assign-line-1011", { detail: 2 });
+    await press("KeyF", "f");
     await flush();
-    expect(find("assign-group-101-lines")).toBeNull();
-
-    await click("assign-group-101", { detail: 1 });
+    expect(input.value).toBe("Second line.");
+    // 찾는 글이 있으면 칸 밖의 Shift+/ 는 찾을 곳을 돌린다 - As-is · To-be · 다시 Both(스모크처럼 To-be 찾기가 켜졌다 Both로 돌아온 보기)
+    const list = find("assign-asis-list") as HTMLElement;
+    for (const expected of ["assign-search-scope-asis", "assign-search-scope-tobe"]) {
+      await press("Slash", "?", { shiftKey: true }, list);
+      expect(scope()).toBe(expected);
+    }
+    await press("Slash", "?", { shiftKey: true }, list);
+    expect(scope()).toBe("assign-search-scope-both");
+    await press("Escape", "Escape", {}, input);
     await flush();
-    expect(find("assign-group-101-lines")).not.toBeNull();
+    expect(input.value).toBe("");
+
+    await click("assign-para-2", { detail: 1 });
+    expect(find("assign-para-2")?.dataset.picked).toBe("");
+    await press("KeyF", "f");
+    await flush();
+
+    expect(input.value).toBe("Record");
+  });
+
+  it("a press on the picked paragraph folds its lines and the next one opens them again", async () => {
+    await mount();
+    await click("assign-para-101", { detail: 1 });
+    expect(find("assign-para-101-lines")).not.toBeNull();
+
+    await click("assign-para-101", { detail: 1 });
+    await flush();
+    expect(find("assign-para-101-lines")).toBeNull();
+
+    await click("assign-para-101", { detail: 1 });
+    await flush();
+    expect(find("assign-para-101-lines")).not.toBeNull();
   });
 
   it("a double-click picks a line that was not picked, and opens the As-is Preview only on a picked line", async () => {
@@ -693,7 +769,7 @@ describe("AssignBoard", () => {
       await act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     };
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
 
     await doubleClick("assign-line-1011");
     expect(find("assign-line-1011")?.dataset.selected).toBe("");
@@ -705,20 +781,25 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toEqual([]);
   });
 
-  it("with several groups picked the note stands alone, not under the Sent to head", async () => {
+  it("with several paragraphs picked the note stands alone, not under the Sent to head", async () => {
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await press("KeyJ", "J", { shiftKey: true });
     expect(find("assign-targets-many")).not.toBeNull();
     expect(find("assign-targets-many")?.closest(".asg-isec")).toBeNull();
     expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
   });
 
-  it("the group text box draws the first 20 lines of a long group and counts the rest", async () => {
-    const long = { id: 101, key: "7.1", heading_text: "Long table", n_content_lines: 25, lines: Array.from({ length: 25 }, (_, i) => line(5000 + i, `Row ${i + 1}`)) };
-    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: [long, ...ASIS[0].groups.slice(1)] }] });
+  it("the paragraph text box draws the first 20 lines of a long paragraph and counts the rest", async () => {
+    const longLines = Array.from({ length: 25 }, (_, i) => makeLine(5000 + i, 101, { text: `Row ${i + 1}`, is_head: i === 0 }));
+    const long: SideDocument = {
+      ...ASIS[0],
+      paragraphs: ASIS[0].paragraphs.map((paragraph) => (paragraph.id === 101 ? { ...paragraph, title: "Long table", head_line_id: 5000, counts: { lines: 25, hidden_lines: 0 } } : paragraph)),
+      lines: [...longLines, ...ASIS[0].lines.filter((one) => one.paragraph_id !== 101)],
+    };
+    serveSides([long]);
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
 
     expect(find("assign-panel-text")?.querySelectorAll("p:not([data-testid])")).toHaveLength(20);
     expect(find("assign-panel-text-more")?.textContent).toBe("+ 5 more");
@@ -726,7 +807,7 @@ describe("AssignBoard", () => {
 
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     const search = find("assign-tree-search") as HTMLInputElement;
 
     await press("KeyJ", "j", {}, search);
@@ -755,47 +836,47 @@ describe("AssignBoard", () => {
 
     await typeSearch("2");
     // As-is: 7.2만 맞고 앞 · 뒤는 틈 하나씩, To-be: Chapter 2 · 2.1이 맞고 Chapter 3은 틈
-    expect(find("assign-group-102")).not.toBeNull();
-    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-para-102")).not.toBeNull();
+    expect(find("assign-para-101")).toBeNull();
     expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
     expect(find("assign-asis-gap-103")?.dataset.count).toBe("4");
     expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
     expect(find("assign-search-exact")?.dataset.count).toBe("3");
-    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다)
-    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["1 / 6", "2 / 3"]);
-    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
+    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다). As-is 머리는 진행 막대 · 거름 자리라 수 글이 없다(사용자 결정 2026-12-11 Q1 - 진행 수 옆의 둘째 분수가 헷갈린다)
+    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["2 / 3"]);
+    expect(find("assign-para-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
     // 찾는 동안 섹션 접힘은 듣지 않는다 - 접기 단추도 없다
-    expect(find("assign-node-1")).not.toBeNull();
-    expect(find("assign-node-1-fold")).toBeNull();
+    expect(find("assign-para-1")).not.toBeNull();
+    expect(find("assign-para-1-fold")).toBeNull();
 
     await press("Enter", "Enter", {}, input);
     expect(cursor()).toBe(102);
     await press("Enter", "Enter", {}, input);
-    expect(find("assign-node-1")?.dataset.picked).toBe("");
+    expect(find("assign-para-1")?.dataset.picked).toBe("");
     await press("Enter", "Enter", { shiftKey: true }, input);
     expect(cursor()).toBe(102);
 
     // 틈을 누르면 그 자리만 펼친다
     await click("assign-asis-gap-101");
-    expect(find("assign-group-101")?.dataset.tone).toBe("opened");
+    expect(find("assign-para-101")?.dataset.tone).toBe("opened");
     expect(find("assign-asis-gap-103")).not.toBeNull();
 
     // 범위 To-be - As-is는 거르지 않는다
     await click("assign-search-scope-tobe");
-    expect(find("assign-group-101")?.dataset.tone).toBeUndefined();
+    expect(find("assign-para-101")?.dataset.tone).toBeUndefined();
     expect(find("assign-tobe-gap-4")).not.toBeNull();
     await click("assign-search-scope-both");
 
     // In order는 옅은 칠
     await typeSearch("synthetic 3");
     expect([find("assign-search-exact")?.dataset.count, find("assign-search-order")?.dataset.count]).toEqual(["0", "1"]);
-    expect([...(find("assign-group-103")?.querySelectorAll("mark") ?? [])].map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([["Synthetic", "order"], ["3", "order"]]);
+    expect([...(find("assign-para-103")?.querySelectorAll("mark") ?? [])].map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([["Synthetic", "order"], ["3", "order"]]);
 
     await press("Escape", "Escape", {}, input);
     expect(input.value).toBe("");
     expect(find("assign-asis-gap-101")).toBeNull();
     expect(find("assign-search-counts")).toBeNull();
-    expect(find("assign-node-1-fold")).not.toBeNull();
+    expect(find("assign-para-1-fold")).not.toBeNull();
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
@@ -812,55 +893,54 @@ describe("AssignBoard", () => {
 
     // As-is: 줄 글 "Second line."에서만 맞는다 - 머리에 칠이 없고 꼬리표
     await typeSearch("second");
-    expect(find("assign-group-101")?.querySelector("mark")).toBeNull();
-    expect(find("assign-group-101-intext")?.textContent).toBe("in text");
+    expect(find("assign-para-101")?.querySelector("mark")).toBeNull();
+    expect(find("assign-para-101-intext")?.textContent).toBe("in text");
     // To-be: 첫 줄 "Record the weight."에서만 맞는다
     await typeSearch("weight");
-    expect(find("assign-node-2")?.querySelector("mark")).toBeNull();
-    expect(find("assign-node-2-intext")).not.toBeNull();
+    expect(find("assign-para-2")?.querySelector("mark")).toBeNull();
+    expect(find("assign-para-2-intext")).not.toBeNull();
 
     // 머리에서 맞으면 꼬리표 없이 칠만
     await typeSearch("7.2");
-    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("7.2");
-    expect(find("assign-group-102-intext")).toBeNull();
+    expect(find("assign-para-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("7.2");
+    expect(find("assign-para-102-intext")).toBeNull();
   });
 
-  it("Shift+J and Shift+click in a filtered view skip the toned parents, so a sent parent group is never picked over", async () => {
+  it("Shift+J and Shift+click in a filtered view skip the toned parents, so a sent parent paragraph is never picked over", async () => {
     // 7.2 · 7.3은 보낸 위 묶음, 아래 7.2.1 · 7.3.1은 미배정 - Unassigned 거름에서 7.2 · 7.3은 조상 톤으로만 남는다
-    const keys = ["7.1", "7.2", "7.2.1", "7.3", "7.3.1", "7.4"];
-    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: ASIS[0].groups.map((group, index) => ({ ...group, key: keys[index] })) }] });
-    api.getBundleMappings.mockResolvedValue(mappings(5, GROUP_IDS.map((id) => (id === 102 || id === 104 ? sentTo(id, { kind: "node", node_id: 2 }) : unassigned(id)))));
+    serveSides(buildAsis([1, 1, 2, 1, 2, 1], ["7.1", "7.2", "7.2.1", "7.3", "7.3.1", "7.4"]));
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => (id === 102 || id === 104 ? sentTo(id, { kind: "paragraph", paragraph_id: 2 }) : unassigned(id)))));
     await mount();
     await click("assign-filter-unassigned");
-    expect([find("assign-group-102")?.dataset.tone, find("assign-group-104")?.dataset.tone]).toEqual(["ancestor", "ancestor"]);
+    expect([find("assign-para-102")?.dataset.tone, find("assign-para-104")?.dataset.tone]).toEqual(["ancestor", "ancestor"]);
     // 거름 보기는 묶음 접힘을 듣지 않는다 - 접기 단추가 없다(거름을 풀면 돌아온다)
-    expect(find("assign-group-102-fold")).toBeNull();
+    expect(find("assign-para-102-fold")).toBeNull();
 
-    await click("assign-group-101");
+    await click("assign-para-101");
     await press("KeyJ", "J", { shiftKey: true });
     await press("KeyJ", "J", { shiftKey: true });
     const selected = () => [...host.querySelectorAll<HTMLElement>("[data-selected]")].map((row) => row.dataset.testid);
-    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105"]);
+    expect(selected()).toEqual(["assign-para-101", "assign-para-103", "assign-para-105"]);
 
-    await click("assign-group-101");
-    await click("assign-group-106", { shiftKey: true });
-    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105", "assign-group-106"]);
-    await click("assign-filter-all");
-    expect(find("assign-group-102-fold")).not.toBeNull();
+    await click("assign-para-101");
+    await click("assign-para-106", { shiftKey: true });
+    expect(selected()).toEqual(["assign-para-101", "assign-para-103", "assign-para-105", "assign-para-106"]);
+    await click("assign-filter-unassigned"); // 걸린 칩을 다시 누르면 All
+    expect(find("assign-para-102-fold")).not.toBeNull();
   });
 
   it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     await mount();
 
     await click("assign-filter-unassigned");
-    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-para-101")).toBeNull();
     expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
     expect(find("assign-search-filter")?.textContent).toContain("Filter · Unassigned");
 
     await click("assign-search-filter-clear");
     expect(find("assign-search-filter")).toBeNull();
-    expect(find("assign-group-101")).not.toBeNull();
+    expect(find("assign-para-101")).not.toBeNull();
   });
 
   it("waits for the reload after a refused undo, so a late read cannot cover the next save", async () => {
@@ -869,7 +949,7 @@ describe("AssignBoard", () => {
     api.undoMappings.mockRejectedValueOnce(ruleError(409, "undo_conflict"));
     const reread = defer<Mappings>();
     api.getBundleMappings.mockReturnValueOnce(reread.promise);
-    await click("assign-group-101");
+    await click("assign-para-101");
 
     await press("KeyZ", "z", { ctrlKey: true });
     await press("Delete", "Delete");
@@ -891,21 +971,22 @@ describe("AssignBoard", () => {
     // 묶음 제목 · 구성원을 고치면 캐시의 revision만 앞서간다 - 그 값을 실으면 낡은 매핑 화면이 409 없이 저장한다
     await mount();
     await act(async () => putBundle({ ...BUNDLE, revision: 8 }));
-    await click("assign-group-101");
+    await click("assign-para-101");
 
     await press("Delete", "Delete");
     await flush();
 
     expect(saveCalls()[0].revision).toBe(5);
-    await press("KeyN", "n");
+    await press("KeyJ", "j");
+    await press("Delete", "Delete");
     await flush();
     expect(saveCalls()[1].revision).toBe(6); // 쓴 뒤에는 응답의 revision
   });
 
   it("Enter after a mouse click on a panel button assigns instead of pressing that button again", async () => {
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
     const button = find("assign-do-deleted") as HTMLButtonElement;
     button.focus(); // 마우스로 누르면 브라우저가 단추에 포커스를 둔다
     await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
@@ -913,17 +994,17 @@ describe("AssignBoard", () => {
     expect(document.activeElement).not.toBe(button);
 
     await press("KeyJ", "j", {}, document.activeElement ?? document.body);
-    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
+    await click("assign-para-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
     await press("Enter", "Enter", {}, document.activeElement ?? document.body);
     await flush();
 
-    expect(saveCalls().map((call) => [(call.ops[0] as { sources: { id: number }[] }).sources[0].id, (call.ops[0] as { targets: { kind: string }[] }).targets[0].kind])).toEqual([[101, "deleted"], [102, "node"]]);
+    expect(saveCalls().map((call) => [(call.ops[0] as { sources: { id: number }[] }).sources[0].id, (call.ops[0] as { targets: { kind: string }[] }).targets[0].kind])).toEqual([[101, "deleted"], [102, "paragraph"]]);
   });
 
   it("a held write key sends once, a held move key keeps moving", async () => {
     await mount();
-    await click("assign-group-101");
-    await click("assign-node-2");
+    await click("assign-para-101");
+    await click("assign-para-2");
 
     await press("Enter", "Enter");
     await press("Enter", "Enter", { repeat: true });
@@ -942,54 +1023,54 @@ describe("AssignBoard", () => {
   it("a click on a section then Enter sends to it, and the document menu sends the whole document", async () => {
     // 사용자 결정 2026-12-05 D30: 두 번 눌러 보내기는 없다 - 섹션을 누르고 Enter(또는 Assign)로 보낸다. Enter로 보냈으니 커서는 다음 미배정으로 간다
     await mount();
-    await click("assign-group-103");
-    await click("assign-node-4");
+    await click("assign-para-103");
+    await click("assign-para-4");
     await press("Enter", "Enter");
     await flush();
     await waitAdvance();
 
-    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "group", id: 103 }], targets: [{ kind: "node", node_id: 4 }] });
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 103 }], targets: [{ kind: "paragraph", id: 4 }] });
     expect(cursor()).toBe(104);
 
     // 문서째: 그 문서의 묶음이 물려받는다 - 서버가 푼 값(via document)을 흐린 칩으로 그린다
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [],
-      documents: [{ id: 1, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] }],
-      groups: [104, 105].map((id) => ({ id, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] })),
+      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_changed: [], rows_deleted: [],
+      documents: [{ id: 1, targets: [{ kind: "paragraph", paragraph_id: 1, via: "document", mapping_id: 77 }] }],
+      paragraphs: [104, 105].map((id) => ({ id, document_id: 1, state: "assigned", hidden: false, cards: [], line_targets: null, targets: [{ kind: "paragraph", paragraph_id: 1, via: "document", mapping_id: 77 }] })),
     }));
-    await click("assign-node-1");
+    await click("assign-para-1");
     await click("assign-doc-1-menu");
     await act(async () => document.querySelector<HTMLElement>('[data-testid="assign-menu-document-1-assign"]')?.click());
     await flush();
 
-    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "document", id: 1 }], targets: [{ kind: "node", node_id: 1 }] });
-    const inherited = find("assign-group-104-chip");
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "document", id: 1 }], targets: [{ kind: "paragraph", id: 1 }] });
+    const inherited = find("assign-para-104-chip");
     expect([inherited?.dataset.inherited, inherited?.textContent]).toEqual(["document", "Chapter 2from document"]);
     expect(find("assign-doc-1-chip")?.textContent).toContain("Chapter 2");
-    expect(find("assign-group-103-chip")?.dataset.inherited).toBeUndefined(); // 따로 보낸 묶음은 자기 칩
+    expect(find("assign-para-103-chip")?.dataset.inherited).toBeUndefined(); // 따로 보낸 묶음은 자기 칩
   });
 
-  it("a tree pick survives Shift+J: Enter sends every picked group to the picked section, not the head's suggestion", async () => {
+  it("a tree pick survives Shift+J: Enter sends every picked paragraph to the picked section, not the head's suggestion", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    await click("assign-node-2");
+    await click("assign-para-2");
     await press("KeyJ", "J", { shiftKey: true });
     expect(cursor()).toBe(102);
     expect(find("assign-recommend-enter")).toBeNull(); // Enter는 고른 섹션으로 간다
 
     await press("Enter", "Enter");
 
-    expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }, { kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
+    expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }, { kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" }]);
   });
 
   it("without a tree pick Enter and 2 twice send to the suggestions as recommended", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    expect(api.getRecommendations.mock.calls[0][1]).toEqual({ group_ids: GROUP_IDS, tobe_doc_ids: [], focus_group_id: 101 });
+    expect(api.getRecommendations.mock.calls[0][1]).toEqual({ paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 });
     expect(find("assign-recommend-enter")).not.toBeNull();
 
     await press("Enter", "Enter");
@@ -1000,24 +1081,24 @@ describe("AssignBoard", () => {
     await press("Digit2", "2");
 
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
-      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" },
-      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" },
+      { op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" },
+      { op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" },
     ]);
   });
 
   it("an AI-tagged suggestion is sent as ai and the Deleted? chip sends Deleted as ai (N12-R8)", async () => {
     api.getRecommendations.mockResolvedValue({
-      items: GROUP_IDS.map((group_id) => ({
-        group_id,
-        candidates: [{ node_id: 2, basis: ["ai" as const, "text" as const] }, { node_id: 4, basis: ["text" as const] }],
-        deleted_hint: group_id === 102,
+      items: PARA_IDS.map((paragraph_id) => ({
+        paragraph_id,
+        candidates: [{ paragraph_id: 2, basis: ["ai" as const, "text" as const] }, { paragraph_id: 4, basis: ["text" as const] }],
+        deleted_hint: paragraph_id === 102,
         ai_pending: false,
       })),
       axis_relaxed: false,
       ai: { state: "ready" },
     });
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     expect(find("assign-recommend-1-ai")).not.toBeNull();
     expect(find("assign-recommend-deleted")).toBeNull(); // 101에는 삭제 힌트가 없다
@@ -1030,26 +1111,26 @@ describe("AssignBoard", () => {
     await click("assign-recommend-deleted");
 
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
-      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "ai" },
-      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "deleted" }], origin: "ai" },
+      { op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "ai" },
+      { op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "deleted" }], origin: "ai" },
     ]);
   });
 
-  it("a group with a saved target asks for suggestions only on Get suggestions and keeps them while the cursor stays (2026-12-06)", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+  it("a paragraph with a saved target asks for suggestions only on Get suggestions and keeps them while the cursor stays (2026-12-06)", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    expect(api.getRecommendations.mock.calls.at(-1)?.[1].group_ids).toEqual(GROUP_IDS.slice(1)); // 보낸 묶음은 덩이에서도 빠진다
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].paragraph_ids).toEqual(PARA_IDS.slice(1)); // 보낸 묶음은 덩이에서도 빠진다
     expect([find("assign-recommend"), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([null, null, true]);
     await press("Digit1", "1"); // 받기 전에는 1이 아무것도 하지 않는다
-    expect([document.querySelector('[data-testid^="assign-node-"][data-pointed]'), saveCalls()]).toEqual([null, []]);
+    expect([document.querySelector('[data-testid^="assign-para-"][data-pointed]'), saveCalls()]).toEqual([null, []]);
 
     await click("assign-recommend-ask");
     await flush();
 
-    expect(api.getRecommendations.mock.calls.at(-1)?.[1].group_ids).toEqual(GROUP_IDS);
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].paragraph_ids).toEqual(PARA_IDS);
     expect([find("assign-recommend-1")?.dataset.node, find("assign-recommend-ask")]).toEqual(["4", null]);
     await press("KeyJ", "j");
     await flush();
@@ -1058,10 +1139,10 @@ describe("AssignBoard", () => {
     expect([cursor(), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([101, null, true]); // 다른 묶음에 갔다 오면 다시 단추
   });
 
-  it("moving within the chunk does not reload the list but tells the server the picked group for the AI job (N12-R6)", async () => {
+  it("moving within the chunk does not reload the list but tells the server the picked paragraph for the AI job (N12-R6)", async () => {
     api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     expect(api.getRecommendations).toHaveBeenCalledTimes(1);
 
@@ -1070,8 +1151,8 @@ describe("AssignBoard", () => {
 
     expect(cursor()).toBe(102);
     expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
-      { group_ids: GROUP_IDS, tobe_doc_ids: [], focus_group_id: 101 },
-      { group_ids: [102], tobe_doc_ids: [], focus_group_id: 102 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
+      { paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 },
+      { paragraph_ids: [102], tobe_doc_ids: [], focus_paragraph_id: 102 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
     ]);
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
   });
@@ -1081,7 +1162,7 @@ describe("AssignBoard", () => {
     const reload = defer<Recommendations>();
     api.getRecommendations.mockReturnValueOnce(reload.promise);
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     await press("Digit1", "1"); // 가리키고(D20)
     await press("Digit1", "1"); // 보내면 revision이 바뀌어 추천을 다시 묻는다
@@ -1098,20 +1179,20 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter");
     expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 가리키지도 보내지도 않는다
 
-    await click("assign-node-2");
+    await click("assign-para-2");
     await press("Enter", "Enter");
-    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" });
+    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" });
 
     await act(async () => reload.resolve(suggest([4])));
     await flush();
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
   });
 
-  it("while the AI ranks the picked group the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing while nothing is picked in the tree, then the AI list comes (P4)", async () => {
+  it("while the AI ranks the picked paragraph the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing while nothing is picked in the tree, then the AI list comes (P4)", async () => {
     api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
     await mountWithAiJobs();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
 
     expect(find("assign-recommend-ai-wait")).not.toBeNull();
@@ -1123,7 +1204,7 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter");
     await press("Enter", "Enter", { ctrlKey: true });
     expect(saveCalls()).toEqual([]);
-    expect(host.querySelector('[data-testid^="assign-node-"][data-pointed]')).toBeNull();
+    expect(host.querySelector('[data-testid^="assign-para-"][data-pointed]')).toBeNull();
 
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 0, done: 1 }));
     await act(async () => pokeAiJobs());
@@ -1133,31 +1214,31 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1-ai")).not.toBeNull();
     await press("Digit1", "1");
     await press("Digit1", "1");
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "ai" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "ai" }]);
   });
 
   it("while the AI ranks, a section the person picked in the tree turns the buttons on and Enter · Ctrl+Enter send it as human, 1 still waits (사용자 요청 2026-12-06)", async () => {
     api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
     await mountWithAiJobs();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    await click("assign-node-2");
+    await click("assign-para-2");
 
     expect(find("assign-recommend-ai-wait")).not.toBeNull();
     expect(find("assign-do-assign")?.hasAttribute("disabled")).toBe(false);
     expect(find("assign-do-also")?.hasAttribute("disabled")).toBe(false);
     await press("Digit1", "1");
     expect(saveCalls()).toEqual([]);
-    expect(host.querySelector('[data-testid^="assign-node-"][data-pointed]')).toBeNull();
+    expect(host.querySelector('[data-testid^="assign-para-"][data-pointed]')).toBeNull();
     await press("Enter", "Enter");
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" }]);
   });
 
-  it("waits only on the group the server is ranking: another group of the same chunk shows its Text list at once (P4)", async () => {
+  it("waits only on the paragraph the server is ranking: another paragraph of the same chunk shows its Text list at once (P4)", async () => {
     api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     expect(find("assign-recommend-ai-wait")).not.toBeNull();
 
@@ -1174,7 +1255,7 @@ describe("AssignBoard", () => {
     try {
       api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
       await mount();
-      await click("assign-group-101");
+      await click("assign-para-101");
       await flush();
       expect(find("assign-recommend-ai-wait")).not.toBeNull();
 
@@ -1186,7 +1267,7 @@ describe("AssignBoard", () => {
       expect(find("assign-recommend-1-text")).not.toBeNull();
       await press("Digit1", "1");
       await press("Digit1", "1");
-      expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+      expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
     } finally {
       vi.useRealTimers();
     }
@@ -1195,35 +1276,35 @@ describe("AssignBoard", () => {
   it("1 points at the first suggestion and the same key again sends it; another number moves the pointer and the tree follows (D20)", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     expect(find("assign-recommend-1")?.dataset.pointed).toBe(""); // 처음엔 1을 가리킨다 - Enter가 갈 곳
     expect(find("assign-recommend-1")?.dataset.armed).toBeUndefined();
-    expect(find("assign-node-4")?.dataset.pointed).toBe(""); // 처음 모양도 나무가 따라 칠한다
+    expect(find("assign-para-4")?.dataset.pointed).toBe(""); // 처음 모양도 나무가 따라 칠한다
 
     await press("Digit2", "2");
     expect(saveCalls()).toHaveLength(0);
     expect(cursor()).toBe(101);
     expect(find("assign-recommend-2")?.dataset.armed).toBe("");
     expect(find("assign-recommend-1")?.dataset.pointed).toBeUndefined();
-    expect(find("assign-node-2")?.dataset.pointed).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다(고른 섹션과 다른 칠)
-    expect(find("assign-node-2")?.dataset.picked).toBeUndefined();
+    expect(find("assign-para-2")?.dataset.pointed).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다(고른 섹션과 다른 칠)
+    expect(find("assign-para-2")?.dataset.picked).toBeUndefined();
 
     await press("Digit1", "1"); // 다른 번호 - 가리킴만 옮긴다
     expect(saveCalls()).toHaveLength(0);
-    expect(find("assign-node-4")?.dataset.pointed).toBe("");
-    expect(find("assign-node-2")?.dataset.pointed).toBeUndefined();
+    expect(find("assign-para-4")?.dataset.pointed).toBe("");
+    expect(find("assign-para-2")?.dataset.pointed).toBeUndefined();
 
     await press("Digit1", "1");
     await waitAdvance();
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
     expect(cursor()).toBe(102);
   });
 
   it("↑ · ↓ point, Enter sends the pointed suggestion, and a card is pointed by its first click and sent by the second", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2, 1]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
 
     await press("ArrowDown", "ArrowDown");
@@ -1235,7 +1316,7 @@ describe("AssignBoard", () => {
 
     await press("Enter", "Enter");
     await waitAdvance();
-    expect(saveCalls()[0].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    expect(saveCalls()[0].ops[0]).toEqual({ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" });
     expect(cursor()).toBe(102);
     await flush();
 
@@ -1244,19 +1325,19 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-3")?.dataset.armed).toBe("");
     await click("assign-recommend-3");
     await waitAdvance();
-    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 1 }], origin: "recommended" });
+    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 1 }], origin: "recommended" });
     expect(cursor()).toBe(103);
   });
 
   it("sending releases the pointer: after Assign or Also the next first press points again", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
 
     await press("Digit2", "2");
     await click("assign-do-assign"); // 단추로 보내면 그 묶음에 머문다
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" }]);
     expect(cursor()).toBe(101);
     await flush();
     expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
@@ -1264,7 +1345,7 @@ describe("AssignBoard", () => {
     await press("Digit2", "2"); // 다시 가리키기만
     expect(saveCalls()).toHaveLength(1);
     await press("Enter", "Enter", { ctrlKey: true }); // Also도 가리킨 카드로
-    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" });
     await press("Digit1", "1"); // Also 뒤 숫자 한 번은 가리키기 - set으로 바꿔 보내지 않는다
     expect(saveCalls()).toHaveLength(2);
   });
@@ -1272,7 +1353,7 @@ describe("AssignBoard", () => {
   it("a pointer belongs to its pick: moving away and back drops it, and a click in the To-be Tree takes over", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
 
     await press("Digit2", "2");
@@ -1283,46 +1364,46 @@ describe("AssignBoard", () => {
     await press("Digit2", "2");
     expect(saveCalls()).toHaveLength(0);
 
-    await click("assign-node-4");
+    await click("assign-para-4");
     expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
     await press("Enter", "Enter");
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "human" }]);
   });
 
   it("pointing opens a closed To-be document and a folded Chapter so the pointed section shows, and leaves the Selected section alone", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-node-1-fold");
-    expect(find("assign-node-2")).toBeNull();
-    await click("assign-group-101");
+    await click("assign-para-1-fold");
+    expect(find("assign-para-2")).toBeNull();
+    await click("assign-para-101");
     await flush();
 
     await press("Digit2", "2");
-    expect(find("assign-node-2")?.dataset.pointed).toBe("");
+    expect(find("assign-para-2")?.dataset.pointed).toBe("");
     expect(find("assign-picked-node")?.dataset.empty).toBe(""); // 가리킴은 고른 섹션이 아니다
 
-    await click("assign-tobe-doc-50");
-    expect(find("assign-node-4")).toBeNull();
+    await click("assign-doc-50-fold");
+    expect(find("assign-para-4")).toBeNull();
     await press("Digit1", "1");
-    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(find("assign-para-4")?.dataset.pointed).toBe("");
     expect(saveCalls()).toHaveLength(0);
   });
 
   it("pointing a suggestion opens that section's lines and moves the To-be focus to it, by key and by card (사용자 요청 2026-12-06)", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    expect(find("assign-node-2-lines")).toBeNull();
+    expect(find("assign-para-2-lines")).toBeNull();
 
     await press("Digit2", "2");
-    expect(find("assign-node-2")?.dataset.pointed).toBe("");
-    expect(find("assign-node-2-lines")).not.toBeNull();
+    expect(find("assign-para-2")?.dataset.pointed).toBe("");
+    expect(find("assign-para-2-lines")).not.toBeNull();
 
     await click("assign-recommend-1");
-    expect(find("assign-node-4")?.dataset.pointed).toBe("");
-    expect(find("assign-node-4-lines")).not.toBeNull();
-    expect(find("assign-node-2-lines")).toBeNull(); // 저절로 연 줄은 하나 - 앞의 것은 닫힌다
+    expect(find("assign-para-4")?.dataset.pointed).toBe("");
+    expect(find("assign-para-4-lines")).not.toBeNull();
+    expect(find("assign-para-2-lines")).toBeNull(); // 저절로 연 줄은 하나 - 앞의 것은 닫힌다
     expect(find("assign-picked-node")?.dataset.empty).toBe(""); // 고름은 그대로
     expect(saveCalls()).toHaveLength(0);
   });
@@ -1330,7 +1411,7 @@ describe("AssignBoard", () => {
   it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     await press("KeyO", "o");
 
@@ -1338,66 +1419,171 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toHaveLength(0);
     await press("Digit1", "1");
 
-    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
   });
 });
 
 describe("assign board - unchanged (N10)", () => {
-  it("shows the server's chip, opens Compare, and flips through edit ops - no Change summary input any more", async () => {
-    const same = { ...row(101, 2), unchanged: { state: "same" as const, matched: 2, total: 2, override: null, no_justification: false } };
-    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [same] });
-    api.getMappingCompare.mockResolvedValue({
-      state: "same", machine_state: "same", override: null, matched: 2, total: 2,
-      asis: [{ line_id: 1010, text: "7.1 Synthetic step." }, { line_id: 1011, text: "Second line." }],
-      tobe: [{ line_id: 30, node_id: 2, node_label: "2.1", text: "Synthetic step." }, { line_id: 31, node_id: 2, node_label: "2.1", text: "Second line." }],
-      pairs: [
-        { asis_index: 0, tobe_index: 0, asis_line_id: 1010, tobe_line_id: 30, basis: "same" },
-        { asis_index: 1, tobe_index: 1, asis_line_id: 1011, tobe_line_id: 31, basis: "same" },
-      ],
-    });
+  const TARGET = { kind: "paragraph" as const, paragraph_id: 2 };
+  const serveCard = (over: Partial<RowCard>, revision = 5) =>
+    api.getBundleMappings.mockResolvedValue({ ...mappings(revision, [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2)] });
+  const answerCard = (over: Partial<RowCard>) =>
+    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
+      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_deleted: [], documents: [], unchanged: {}, rows_changed: [row(101, 2)],
+      paragraphs: [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }],
+    }));
+
+  it("shows the sent card for reading, opens Compare beside its button, and flips through edit_row", async () => {
+    serveCard({ state: "same", matched: 2 });
+    api.getMappingCompare.mockResolvedValue({ state: "same", override: null, counts: { changed: 0, added: 0, removed: 0, same: 2 }, lines: [{ kind: "same", segments: [{ text: "Synthetic step.", kind: "same" }], short: [] }, { kind: "same", segments: [{ text: "Second line.", kind: "same" }], short: [] }] });
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
 
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("same");
     expect(find("assign-target-202-unchanged")?.textContent).toBe("Same text");
     expect(find("assign-progress-changed")?.textContent).toBe("Changed rows0");
-    // Change summary는 결과 Excel이 계산한다 - 사람 입력 칸은 사유 하나(2026-12-06 명세 §3)
-    expect(find("assign-target-202-summary")).toBeNull();
-    expect(find("assign-target-202-summary-toggle")).toBeNull();
-    expect(find("assign-target-202-extra")).not.toBeNull();
+    expect(find("assign-target-202-summary")).toBeNull(); // 같은 글이면 Change summary가 없다
+    expect(find("assign-target-202-justification-empty")).not.toBeNull();
 
     await click("assign-target-202-compare");
     await flush();
     expect(api.getMappingCompare).toHaveBeenCalledWith(BUNDLE_ID, 202, expect.anything());
-    expect(host.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(2);
+    expect(document.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(0); // 바뀐 것만
+    await click("assign-compare-202-all");
+    expect(document.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(2);
 
     // 뒤집기 - 서버가 사람이 고친 바뀜으로 돌려준다
-    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, changed: true, rows_deleted: [], documents: [], groups: [],
-      rows_changed: [{ ...same, unchanged_override: "changed", unchanged: { state: "changed", matched: 2, total: 2, override: "changed", no_justification: true } }],
-      unchanged: {},
-    }));
-    await click("assign-target-202-mark-changed");
+    answerCard({ state: "changed", override: "changed" });
+    await click("assign-compare-mark-changed");
     await flush();
 
-    expect(saveCalls()[0].ops).toEqual([{ op: "edit", mapping_id: 202, unchanged_override: "changed" }]);
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, unchanged_override: "changed" }]);
+    expect(find("assign-fly-compare")).toBeNull();
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("changed");
     expect(find("assign-target-202-unchanged-human")).not.toBeNull();
+    expect(find("assign-progress-noSummary")?.textContent).toBe("No change summary1");
     expect(find("assign-progress-noJustification")?.textContent).toBe("No justification1");
-    expect(find("assign-target-202-mark-unchanged")).not.toBeNull();
+    expect(find("assign-target-202-summary-empty")).not.toBeNull();
   });
 
-  it("opens the original beside the pick, follows the picked group or line, and keeps it mounted when closed", async () => {
+  it("I opens the Change summary list, a number enters that text with one save, and the send keys rest while it is open", async () => {
+    serveCard({ state: "changed" });
+    api.getPickLists.mockResolvedValue({ justification: [], change_summary: [{ id: 1, text: "Wording is changed.", lang: "en", use_count: 3 }, { id: 2, text: "'__' is added.", lang: "en", use_count: 1 }] });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyI", "i");
+    await flush();
+    expect(find("assign-fly-pick")).not.toBeNull();
+    expect(find("assign-fly-item-1")?.textContent).toContain("Wording is changed.");
+
+    await press("KeyD", "d"); // Deleted로 보내지 않는다
+    expect(saveCalls()).toEqual([]);
+
+    const summary = { text: "Wording is changed.", segments: null, source: "picklist" as const, style: "" as const, lang: "en" as const, stale: false, by: "qa.member", at: null };
+    answerCard({ state: "changed", change_summary: summary });
+    await press("Digit1", "1");
+    await flush();
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "picklist", text: "Wording is changed.", lang: "en" } }]);
+    expect(find("assign-fly-pick")).toBeNull();
+    expect(find("assign-target-202-summary-text")?.textContent).toBe("Wording is changed.");
+    expect(cursor()).toBe(101);
+
+    // 빈칸이 든 글은 바로 넣지 않고 창을 연다 - Save까지 아무것도 저장하지 않는다
+    await press("KeyI", "i");
+    await press("Digit2", "2");
+    await flush();
+    const area = find("assign-edit-change_summary") as HTMLTextAreaElement;
+    expect(area.value).toBe("'__' is added.");
+    expect(saveCalls()).toHaveLength(1);
+    await click("assign-edit-cancel");
+    expect(find("assign-edit-texts")).toBeNull();
+    expect(saveCalls()).toHaveLength(1);
+  });
+
+  it("Shift+C asks the AI for that card, and its text is entered as AI text", async () => {
+    serveCard({ state: "changed" });
+    const suggestion = { texts: { brief: { en: "A step is added.", ko: "단계가 더해짐." } }, kinds: ["added"], justification: {}, numbers: { brief: { en: ["12"] } }, examples: [], created_at: "2026-12-11T09:00:00+09:00" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done); // 청한 뒤의 읽기는 서버가 만든 제안을 준다
+      return done;
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, false);
+    expect(find("assign-fly-item-1")?.textContent).toContain("A step is added.");
+    expect(find("assign-fly-item-1-numbers")?.textContent).toContain("12");
+    await click("assign-fly-lang-ko");
+    expect(find("assign-fly-item-1")?.textContent).toContain("단계가 더해짐.");
+    await click("assign-fly-item-1");
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "ai", text: "단계가 더해짐.", style: "brief", lang: "ko" } }]);
+  });
+
+  it("E opens both texts at the Change summary, and Save sends only what changed", async () => {
+    serveCard({ state: "changed", justification: "Split by task." });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyE", "e");
+    await flush();
+    const area = find("assign-edit-justification") as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(find("assign-edit-change_summary"));
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "Split by role.");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("assign-edit-save");
+
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, justification_extra: "Split by role." }]);
+    expect(find("assign-edit-texts")).toBeNull();
+  });
+
+  it("a refused save from the dialog opens it again with the text just written", async () => {
+    serveCard({ state: "changed" });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyE", "e", { shiftKey: true });
+    await flush();
+    const area = find("assign-edit-justification") as HTMLTextAreaElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "Split by role.");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    api.saveMappings.mockRejectedValueOnce(ruleError(404, "mapping_not_found"));
+    await click("assign-edit-save");
+    await flush();
+    await flush();
+
+    expect((find("assign-edit-justification") as HTMLTextAreaElement | null)?.value).toBe("Split by role.");
+  });
+
+  it("a card key right after sending drops the move to the next paragraph, so the list stays on the card just sent", async () => {
+    dwell.ms = 60;
+    serveCard({ state: "changed" });
+    await mount();
+    await click("assign-para-101");
+    await click("assign-para-2");
+    await press("Enter", "Enter");
+    await flush();
+    expect(find("assign-board")?.dataset.advance).toBe("dwell");
+
+    await press("KeyI", "I", { shiftKey: true });
+    await waitAdvance();
+
+    expect(cursor()).toBe(101);
+    expect(find("assign-fly-pick")).not.toBeNull();
+  });
+
+  it("opens the original beside the pick, follows the picked paragraph or line, and keeps it mounted when closed", async () => {
     // 줄마다 서버가 보낸 자리(xml_path)와 번호 - 자리가 없는 줄("")은 원본에서 찾지 않는다
-    const placed = ASIS.map((document) => ({
-      ...document,
-      groups: document.groups.map((group) => ({ ...group, lines: group.lines.map((one, index) => ({ ...one, xml_path: index === 0 ? `document/body/p[${one.id}]` : "", number: index === 0 ? group.key : null })) })),
-    }));
-    api.getBundleAsis.mockResolvedValue({ documents: placed });
+    const placed = ASIS.map((document) => withLines(document, (one) => ({ xml_path: one.is_head ? `document/body/p[${one.id}]` : "" })));
+    serveSides(placed);
     await mount();
     expect(find("assign-original-pane")).toBeNull(); // 처음 열 때 붙인다
 
-    await click("assign-group-102");
+    await click("assign-para-102");
     const isSelected = (tab: "send" | "preview") => find(`assign-tab-${tab}`)?.getAttribute("aria-selected");
     expect(isSelected("preview")).toBe("false");
     await click("assign-tab-preview");
@@ -1440,10 +1626,10 @@ describe("assign board - unchanged (N10)", () => {
     const doubleClick = (target: Element | null | undefined) => act(async () => target?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     const isPreview = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
     await mount();
-    await click("assign-group-103");
-    await click("assign-node-4");
+    await click("assign-para-103");
+    await click("assign-para-4");
 
-    await doubleClick(find("assign-node-4")?.querySelector(".tree-tx")); // To-be 섹션 - 전에는 바로 보냈다
+    await doubleClick(find("assign-para-4")?.querySelector(".tree-tx")); // To-be 섹션 - 전에는 바로 보냈다
     await flush();
     expect(isPreview()).toBe(true);
     expect(find("assign-preview")?.dataset.mode).toBe("tobe"); // 그 문서만 크게 - To-be 마디면 To-be만
@@ -1452,37 +1638,40 @@ describe("assign board - unchanged (N10)", () => {
 
     await press("KeyS", "s");
     await press("BracketRight", "]"); // 접어 둔 칸도 편다
-    await doubleClick(find("assign-group-102")?.querySelector(".tree-tx")); // As-is 묶음
+    await doubleClick(find("assign-para-102")?.querySelector(".tree-tx")); // As-is 묶음
     expect(isPreview()).toBe(true);
     expect(find("assign-preview")?.dataset.mode).toBe("asis");
     expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
 
     await press("KeyS", "s");
-    await doubleClick(find("assign-group-102-toggle")); // 줄 안의 단추를 두 번 누른 것은 그 단추의 일이다
+    await doubleClick(find("assign-para-102-toggle")); // 줄 안의 단추를 두 번 누른 것은 그 단추의 일이다
     expect(isPreview()).toBe(false);
     expect(saveCalls()).toEqual([]);
   });
 
-  it("shows the progress and each state filter once in the strip, the chip counting the groups it would show", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+  it("shows the progress and the state filters in the As-is Tree head - Unassigned as a chip, the rest in ▾ - each counting the paragraphs it would show", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     await mount();
 
-    expect(find("assign-progress-meter")?.textContent).toContain("1 / 6");
+    // 진행 띠는 없다 - 진행 막대와 거름은 As-is Tree 머리에(사용자 결정 2026-12-11 Q1 · Q3)
+    const asisHead = find("assign-asis")?.querySelector(".asg-col-head");
+    expect(asisHead?.querySelector('[data-testid="assign-progress-meter"]')?.textContent).toContain("1 / 6");
+    expect(asisHead?.querySelector('[data-testid="assign-filter-unassigned"]')?.textContent).toBe("Unassigned5");
+    expect(find("assign-filter-all")).toBeNull(); // 나머지는 ▾를 열어야 보인다
+    await click("assign-filter-more");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
-    expect(find("assign-filter-unassigned")?.textContent).toBe("Unassigned5");
     expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No justification0");
-    // 거름 칩은 띠에만 있다 - As-is Tree 머리에는 없다
-    expect(find("assign-asis")?.querySelector('[data-testid^="assign-filter-"]')).toBeNull();
+    await click("assign-filter-more");
 
     await click("assign-filter-unassigned");
     expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
-    expect(find("assign-group-101")).toBeNull();
-    expect(find("assign-group-102")).not.toBeNull();
+    expect(find("assign-para-101")).toBeNull();
+    expect(find("assign-para-102")).not.toBeNull();
   });
 
   it("folds the right column to an icon rail with ], keeps the decision buttons there, and S · O open it again", async () => {
     await mount();
-    await click("assign-group-102");
+    await click("assign-para-102");
     const isFolded = () => find("assign-panel")?.hasAttribute("data-folded");
     expect(isFolded()).toBe(false);
     expect(find("assign-rail")).toBeNull();
@@ -1494,7 +1683,7 @@ describe("assign board - unchanged (N10)", () => {
 
     await click("assign-rail-deleted"); // 레일의 판단 단추 - 펼친 칸의 단추와 같은 일
     await flush();
-    expect(saveCalls()[0].ops).toMatchObject([{ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "deleted" }] }]);
+    expect(saveCalls()[0].ops).toMatchObject([{ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "deleted" }] }]);
 
     await press("KeyO", "o"); // Preview 탭을 열며 편다
     expect(isFolded()).toBe(false);
@@ -1513,7 +1702,7 @@ describe("assign board - unchanged (N10)", () => {
     // 배치 B에서는 어느 폭에서도 두 Tree가 나란하다 - 원본이 나무 자리를 차지하던 1180px 아래의 규칙이 없다(사용자 결정 2026-12-05 D12)
     const isOpen = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
     await mount();
-    await click("assign-group-102");
+    await click("assign-para-102");
     await click("assign-tab-preview");
     expect(isOpen()).toBe(true);
 
@@ -1537,67 +1726,64 @@ describe("assign board - unchanged (N10)", () => {
     expect(document.activeElement).toBe(find("assign-tree-search"));
   });
 
-  it("draws both trees with the tree row: No justification first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {
-    const changed = { ...row(101, 2), unchanged: { state: "changed" as const, matched: 1, total: 2, override: null, no_justification: true } };
-    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [changed] });
+  it("draws both trees with the tree row: the sent-to chip carries an orange dot for the empty texts, → · ← open the cursor paragraph's lines, a folded section hides the ones under it", async () => {
+    const target = { kind: "paragraph" as const, paragraph_id: 2 };
+    const changed = { ...sentTo(101, target), cards: [cardOf(101, target, { state: "changed" })] };
+    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [changed, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2)] });
     await mount();
 
-    // D8: 손볼 것(No justification)이 먼저, 보낸 곳은 +1 뒤 팝오버에
-    expect(chip(101).tone).toBe("noJustification");
-    expect(find("assign-group-101-chip")?.dataset.tones).toBe("noJustification node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
-    expect(find("assign-group-101-chip-more")?.textContent).toBe("+1");
-    expect(find("assign-group-101-chip-pop")).toBeNull(); // 팝오버는 열 때만 그린다
-    await click("assign-group-101-chip-more");
-    expect(cursor()).toBeNaN(); // +n을 누른 것은 줄 고르기로 번지지 않는다
-    expect([0, 1].map((index) => find(`assign-group-101-chip-pop-${index}`)?.dataset.tone)).toEqual(["noJustification", "node"]);
+    // 할 일은 칩 따로가 아니라 보낸 곳 칩 안의 점(사용자 결정 2026-12-11) - 보낸 곳이 늘 첫 칩이고 +1이 없다
+    expect(chip(101).tone).toBe("node");
+    expect(find("assign-para-101-chip-more")).toBeNull();
+    expect(find("assign-para-101-chip-todo")?.dataset.todo).toContain("noJustification");
+    expect(find("assign-para-101-chip")?.dataset.tones).toContain("noJustification"); // 스모크는 첫 칩의 data-tones로 줄의 표시 전부를 읽는다
     expect(chip(102)).toEqual({ tone: "unassigned", text: "", isPending: false }); // D7: 미배정은 칩이 없다
 
-    await click("assign-group-102");
+    await click("assign-para-102");
     await press("ArrowRight", "ArrowRight");
-    expect(find("assign-group-102-lines")).not.toBeNull();
-    expect(find("assign-group-102-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(find("assign-para-102-lines")).not.toBeNull();
+    expect(find("assign-para-102-toggle")?.getAttribute("aria-expanded")).toBe("true");
     await press("ArrowLeft", "ArrowLeft");
-    expect(find("assign-group-102-lines")).toBeNull();
+    expect(find("assign-para-102-lines")).toBeNull();
 
     // To-be: Chapter 2 아래에 2.1이 있다 - 쉐브론이 접는다. 아래 마디가 없는 Chapter 3은 점(글 펼치기)
-    expect([find("assign-node-1-fold"), find("assign-node-4-toggle")].map((el) => el !== null)).toEqual([true, true]);
-    await click("assign-node-1-fold");
-    expect(find("assign-node-2")).toBeNull();
-    await click("assign-node-1-fold");
-    expect(find("assign-node-2")).not.toBeNull();
+    expect([find("assign-para-1-fold"), find("assign-para-4-toggle")].map((el) => el !== null)).toEqual([true, true]);
+    await click("assign-para-1-fold");
+    expect(find("assign-para-2")).toBeNull();
+    await click("assign-para-1-fold");
+    expect(find("assign-para-2")).not.toBeNull();
   });
 
-  it("G finds the next unassigned group inside a folded document and unfolds it", async () => {
+  it("G finds the next unassigned paragraph inside a folded document and unfolds it", async () => {
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await click("assign-doc-1-fold");
-    expect(find("assign-group-102")).toBeNull(); // 접힌 문서 - 커서 묶음만 남는다
+    expect(find("assign-para-102")).toBeNull(); // 접힌 문서 - 커서 묶음만 남는다
 
     await press("KeyG", "g");
 
     expect(cursor()).toBe(102); // 접힌 곳 안의 미배정도 건너뛰지 않는다
     expect(find("assign-doc-1-fold")?.getAttribute("aria-expanded")).toBe("true");
-    expect(GROUP_IDS.every((id) => find(`assign-group-${id}`) !== null)).toBe(true);
+    expect(PARA_IDS.every((id) => find(`assign-para-${id}`) !== null)).toBe(true);
   });
 
-  it("→ · ← open the text of the section just picked in the To-be Tree, then the cursor group's lines once a group is picked", async () => {
-    api.getTobeNodeLines.mockResolvedValue({ lines: [{ id: 900, text: "Weigh the sample.", icon_tokens: [] }] });
+  it("→ · ← open the text of the section just picked in the To-be Tree, then the cursor paragraph's lines once a paragraph is picked", async () => {
     await mount();
-    await click("assign-group-102");
-    await click("assign-node-1"); // Chapter 2 - 아래 마디가 있어 쉐브론은 접기다, 글은 글쇠로 연다
+    await click("assign-para-102");
+    await click("assign-para-1"); // Chapter 2 - 아래 마디가 있어 쉐브론은 접기다, 글은 글쇠로 연다
 
     await press("ArrowRight", "ArrowRight");
     await flush();
-    expect(find("assign-node-1-lines")?.textContent).toContain("Weigh the sample.");
+    expect(find("assign-para-1-lines")?.textContent).toContain("Weigh the sample.");
     // To-be 섹션을 골라도 As-is에서 저절로 연 102의 줄은 그대로다 - 저절로 연 것은 Tree마다 하나(P3)
-    expect(find("assign-group-102-lines")).not.toBeNull();
+    expect(find("assign-para-102-lines")).not.toBeNull();
     await press("ArrowLeft", "ArrowLeft");
-    expect(find("assign-node-1-lines")).toBeNull();
+    expect(find("assign-para-1-lines")).toBeNull();
 
-    await click("assign-group-103");
+    await click("assign-para-103");
     await press("ArrowRight", "ArrowRight");
-    expect(find("assign-group-103-lines")).not.toBeNull();
-    expect(find("assign-node-1-lines")).toBeNull();
+    expect(find("assign-para-103-lines")).not.toBeNull();
+    expect(find("assign-para-1-lines")).toBeNull();
   });
 
   it("switches the row text of both trees between two lines and one, and keeps it in the browser", async () => {
@@ -1622,7 +1808,7 @@ describe("assign board - Preview (D21)", () => {
   it("splits As-is over To-be, cycles with O, and a pane's ⤢ shows only that pane", async () => {
     setWindowWidth(1440); // 보기 고르기가 탭 줄에 서는 폭(좁은 단계는 아래 시험)
     await mount();
-    await click("assign-group-102");
+    await click("assign-para-102");
     await click("assign-tab-preview");
 
     expect(mode()).toBe("split");
@@ -1669,7 +1855,7 @@ describe("assign board - Preview (D21)", () => {
 
   it("keeps the layout switch out of the right column's tab row under 1280px, where the pane heads and O do it", async () => {
     await mount(); // 1024px - 좁은 단계
-    await click("assign-group-102");
+    await click("assign-para-102");
     await click("assign-tab-preview");
     const panelModes = () => find("assign-panel")?.querySelector('[data-testid="assign-preview-modes"]') ?? null;
 
@@ -1684,11 +1870,11 @@ describe("assign board - Preview (D21)", () => {
     expect(panelModes()).not.toBeNull();
   });
 
-  it("names on the To-be head the section the cursor group went to, else the pointed suggestion", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+  it("names on the To-be head the section the cursor paragraph went to, else the pointed suggestion", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     await click("assign-tab-preview");
 
@@ -1701,10 +1887,10 @@ describe("assign board - Preview (D21)", () => {
   });
 
   it("draws the To-be original once per document, paints the sent section strong and the pointed suggestion soft, and goes to the named one", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     await click("assign-recommend-ask"); // 보낸 묶음은 눌러야 추천을 받는다(사용자 요청 2026-12-06)
     await flush();
@@ -1712,54 +1898,52 @@ describe("assign board - Preview (D21)", () => {
     await flush();
 
     const original = () => find("assign-preview-tobe-original");
-    // 보낸 곳(2.1)을 진하게 칠하고 그리로 간다. 가리킨 추천(Chapter 3)은 옅게 - 자동 번호 자리가 마디 자리보다 앞이다
-    expect([original()?.dataset.doc, original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["50", "2", "4", "2"]);
-    expect([original()?.dataset.places, original()?.dataset.numbers]).toEqual(["-1,2,4", "-1=2.1."]);
+    // 보낸 곳(2.1)의 줄을 진하게 칠하고 그리로 간다. 가리킨 추천(Chapter 3)의 줄은 옅게 - 자리 · 자동 번호는 받아 둔 To-be 줄의 값이다(따로 읽지 않는다)
+    expect([original()?.dataset.doc, original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["50", "20,21,22", "40,41", "20"]);
+    expect([original()?.dataset.places, original()?.dataset.numbers]).toEqual(["20,21,40", "20=2.1."]);
     expect(find("assign-preview-tobe-point")?.textContent).toBe("2.1 ← 7.1"); // 판 머리는 원본 부품 앞에 그대로
-    const loads = api.getTobePlaces.mock.calls.length;
 
     await press("KeyJ", "j"); // 보내지 않은 묶음 - 가리킨 추천(처음엔 1)을 옅게 칠하고 그리로 간다
     await flush();
-    expect([original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["", "4", "4"]);
-    expect(loads).toBe(1);
+    expect([original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["", "40,41", "40"]);
 
-    // 떠 있는 창으로 옮겼다 돌아오면 판이 새로 붙는다 - 받아 둔 자리를 쓰고 다시 받지 않는다
+    // 떠 있는 창으로 옮겼다 돌아오면 판이 새로 붙는다 - 받아 둔 줄의 자리를 쓰고 To-be 문단을 다시 읽지 않는다
     await click("assign-preview-float-toggle");
     await flush();
     expect(find("assign-preview-float")?.contains(original())).toBe(true);
     await click("assign-preview-float-dock");
     await flush();
-    expect(original()?.dataset.places).toBe("-1,2,4");
-    expect(api.getTobePlaces).toHaveBeenCalledTimes(1);
+    expect(original()?.dataset.places).toBe("20,21,40");
+    expect(sideReads("tobe")).toBe(1);
   });
 
-  it("goes straight to the section a person points at on a sent group, while the first suggestion pointed by default leaves the sent one", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+  it("goes straight to the section a person points at on a sent paragraph, while the first suggestion pointed by default leaves the sent one", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
     await click("assign-recommend-ask"); // 보낸 묶음은 눌러야 추천을 받는다(사용자 요청 2026-12-06)
     await flush();
     await click("assign-tab-preview");
     await flush();
     const original = () => find("assign-preview-tobe-original");
-    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead]).toEqual(["2.1 ← 7.1", "2"]); // 처음 가리킴(1번)은 보낸 곳 뒤
+    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead]).toEqual(["2.1 ← 7.1", "20"]); // 처음 가리킴(1번)은 보낸 곳 뒤
 
     await press("Digit1", "1"); // 사람이 1을 가리켰다(첫 누르기 - 보내지 않는다)
     await flush();
 
-    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead, original()?.dataset.picked, original()?.dataset.soft]).toEqual(["Chapter 3 ← 7.1", "4", "2", "4"]);
+    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead, original()?.dataset.picked, original()?.dataset.soft]).toEqual(["Chapter 3 ← 7.1", "40", "20,21,22", "40,41"]);
     expect(saveCalls()).toEqual([]);
   });
 
-  it("names on the To-be head the section a person double-clicked, even over the section the group went to", async () => {
-    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+  it("names on the To-be head the section a person double-clicked, even over the section the paragraph went to", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     await mount();
-    await click("assign-group-101");
+    await click("assign-para-101");
     await flush();
-    await click("assign-node-4");
-    await act(async () => find("assign-node-4")?.querySelector(".tree-tx")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await click("assign-para-4");
+    await act(async () => find("assign-para-4")?.querySelector(".tree-tx")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     await flush();
 
     expect(find("assign-preview")?.dataset.mode).toBe("tobe");
@@ -1770,7 +1954,7 @@ describe("assign board - Preview (D21)", () => {
 
   it("floats with ⧉ over the trees while the right column keeps Send, docks back with ⇥, closes with × and not with Esc", async () => {
     await mount();
-    await click("assign-group-102");
+    await click("assign-para-102");
     await click("assign-tab-preview");
     await click("assign-preview-float-toggle");
 
@@ -1784,7 +1968,7 @@ describe("assign board - Preview (D21)", () => {
 
     await press("Escape", "Escape");
     expect(find("assign-preview-float")).not.toBeNull();
-await press("KeyO", "O", { shiftKey: true }); // 보이는 동안 Shift+O는 보기를 바꾼다 - O는 떠 있는 창에서 할 일이 없다
+    await press("KeyO", "O", { shiftKey: true }); // 보이는 동안 Shift+O는 보기를 바꾼다 - O는 떠 있는 창에서 할 일이 없다
     expect(mode()).toBe("asis");
 
     await click("assign-preview-float-dock");
@@ -1803,7 +1987,7 @@ await press("KeyO", "O", { shiftKey: true }); // 보이는 동안 Shift+O는 보
 
   it("stands as a fifth column with ▥ from 2240px and goes back to the tab when the window narrows", async () => {
     await mount();
-    await click("assign-group-102");
+    await click("assign-para-102");
     expect(find("assign-preview-side-toggle")?.hasAttribute("disabled")).toBe(true); // 1024px - 옆 칸은 2240px부터
 
     await act(async () => setWindowWidth(2560));
@@ -1829,5 +2013,549 @@ await press("KeyO", "O", { shiftKey: true }); // 보이는 동안 Shift+O는 보
     expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
     expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
     expect(countPreviews()).toBe(1);
+  });
+});
+
+describe("assign board - paragraph edits (one menu on both Trees)", () => {
+  /** 이 문단들에서 "위 문단에 붙이기"가 켜진 문서(켜짐은 서버 can_* 값이다 - 화면이 줄을 세어 정하지 않는다) */
+  const withAttach = (documents: SideDocument[], ids: readonly number[]): SideDocument[] =>
+    documents.map((document) => ({ ...document, paragraphs: document.paragraphs.map((paragraph) => (ids.includes(paragraph.id) ? { ...paragraph, can_attach_up: true } : paragraph)) }));
+  const wouldRemove = (count: number): ParagraphEditResult => ({ applied: false, revision: 5, edit_id: null, mappings_removed: count, edits: 1 });
+  const applied = (revision: number): ParagraphEditResult => ({ applied: true, revision, edit_id: 11, mappings_removed: 0, edits: 1 });
+  /** 문단 행 메뉴에서 항목 하나를 누른다 - 메뉴는 판 밖(포털)에 선다 */
+  async function pickMenuItem(paragraphId: number, op: string) {
+    await click(`assign-para-${paragraphId}-menu`);
+    await act(async () => document.querySelector<HTMLElement>(`[data-testid="assign-menu-paragraph-${paragraphId}-para-${op}"]`)?.click());
+    await flush();
+  }
+
+  it("a menu edit is queued with the revision the screen read; when the server would remove mappings it asks first, and Cancel sends nothing more", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockResolvedValue(wouldRemove(2));
+    await mount();
+
+    await pickMenuItem(102, "attach_up");
+
+    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5 }]);
+    expect(find("assign-para-confirm")?.textContent).toContain("2 mappings will be removed");
+    expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([1, 1, 1]); // 쓰지 않았으니 다시 읽지도 않는다
+
+    await click("assign-para-confirm-cancel");
+    await flush();
+
+    expect(find("assign-para-confirm")).toBeNull();
+    expect(editCalls()).toHaveLength(1);
+    expect(paraApi.undoParagraphEdit).not.toHaveBeenCalled();
+    expect(saveCalls()).toEqual([]);
+    expect([sideReads("asis"), api.getBundleMappings.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("Apply on the confirm window sends the same edit again with confirm: true, then reads that side and the mappings again", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockResolvedValueOnce(wouldRemove(2)).mockResolvedValueOnce(applied(6));
+    api.getBundleMappings.mockResolvedValueOnce(mappings(5)).mockResolvedValue(mappings(6));
+    await mount();
+    await pickMenuItem(102, "attach_up");
+    expect(find("assign-para-confirm")).not.toBeNull();
+
+    await click("assign-para-confirm-confirm");
+    await flush();
+    await flush();
+
+    expect(find("assign-para-confirm")).toBeNull();
+    expect(editCalls()).toEqual([
+      { op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5 },
+      { op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5, confirm: true },
+    ]);
+    // 받아들여지면 그 쪽(As-is)의 문단과 매핑만 다시 읽는다 - To-be Tree는 그대로
+    expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([2, 1, 2]);
+    expect(readBundleRevision(BUNDLE_ID)).toBe(6);
+  });
+
+  it("the same menu on a To-be paragraph sends its own document and, once applied, reads only the To-be side again", async () => {
+    serveSides(ASIS, withAttach(TOBE, [2]));
+    paraApi.postParagraphEdit.mockResolvedValue(applied(6));
+    api.getBundleMappings.mockResolvedValueOnce(mappings(5)).mockResolvedValue(mappings(6));
+    await mount();
+
+    await pickMenuItem(2, "attach_up");
+    await flush();
+
+    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 50, line_ids: [20, 21, 22], base_revision: 5 }]);
+    expect(find("assign-para-confirm")).toBeNull();
+    expect([sideReads("asis"), sideReads("tobe")]).toEqual([1, 2]);
+  });
+
+  it("Ctrl+Z after a menu edit undoes that edit on its document with the revision the screen now reads, not a mapping save", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockResolvedValue(applied(6));
+    paraApi.undoParagraphEdit.mockResolvedValue(applied(7));
+    api.getBundleMappings.mockResolvedValueOnce(mappings(5)).mockResolvedValueOnce(mappings(6)).mockResolvedValue(mappings(7));
+    await mount();
+    await pickMenuItem(102, "attach_up");
+    await flush();
+    expect(editCalls()).toHaveLength(1);
+
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+
+    expect(paraApi.undoParagraphEdit).toHaveBeenCalledTimes(1);
+    expect(paraApi.undoParagraphEdit).toHaveBeenCalledWith(BUNDLE_ID, { document_id: 1, base_revision: 6 });
+    expect(api.undoMappings).not.toHaveBeenCalled();
+    expect(sideReads("asis")).toBe(3); // 조작 뒤 · 되돌린 뒤 다시 읽는다
+    expect(readBundleRevision(BUNDLE_ID)).toBe(7);
+
+    // 기억은 한 번 되돌리면 비었다 - 다음 Ctrl+Z는 매핑 되돌리기로 간다
+    api.undoMappings.mockResolvedValue({ revision: 8, coverage: NO_COVERAGE, marks_removed: 0, changed: false, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 7);
+  });
+
+  it("an edit the server kept as two records (title take-over) is undone by two Ctrl+Z before a mapping undo", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockResolvedValue({ ...applied(7), edits: 2 });
+    paraApi.undoParagraphEdit.mockResolvedValueOnce(applied(8)).mockResolvedValueOnce(applied(9));
+    api.getBundleMappings.mockResolvedValueOnce(mappings(5)).mockResolvedValueOnce(mappings(7)).mockResolvedValueOnce(mappings(8)).mockResolvedValue(mappings(9));
+    await mount();
+    await pickMenuItem(102, "attach_up");
+    await flush();
+
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+
+    expect(paraApi.undoParagraphEdit).toHaveBeenCalledTimes(2);
+    expect(api.undoMappings).not.toHaveBeenCalled();
+    api.undoMappings.mockResolvedValue({ revision: 10, coverage: NO_COVERAGE, marks_removed: 0, changed: false, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 9);
+  });
+
+  it("a refused menu edit (409) is not sent again with a newer revision: it is dropped, told, and the three reads are taken again", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockRejectedValue(ruleError(409, "revision_conflict"));
+    await mount();
+
+    await pickMenuItem(102, "attach_up");
+    await flush();
+    await flush();
+
+    expect(editCalls()).toHaveLength(1); // 사람이 보지 못한 남의 조작 위에 다시 얹지 않는다(B3)
+    expect(find("assign-para-confirm")).toBeNull();
+    expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([2, 2, 2]);
+    expect(listToasts()[0]?.text).toBe("Someone changed this first. The latest version is loaded; try again.");
+  });
+});
+
+describe("the New tab (content only in the To-be)", () => {
+  const item = (paragraph_id: number, over: Partial<RemainingItem> = {}): RemainingItem => ({
+    paragraph_id, document_id: 50, label: String(paragraph_id), title: `Title ${paragraph_id}`, kind: "paragraph", lines: [{ id: paragraph_id * 10, text: `Text ${paragraph_id}` }], n_more: 0, n_new: 0, ...over,
+  });
+  const addedItem = (paragraph_id: number, cardId: number): AddedItem => ({
+    paragraph_id, document_id: 50, label: String(paragraph_id), title: `Title ${paragraph_id}`, n_lines: 0, text: `Text ${paragraph_id}`,
+    card: makeCard(cardId, { line_ids: [], target_paragraph_id: paragraph_id, change_summary: { text: `Text ${paragraph_id}`, segments: [{ kind: "add", text: `Text ${paragraph_id}` }], source: "compare", style: "", lang: "en", stale: false, by: "qa.member", at: null } }),
+  });
+  const list = (revision: number, over: Partial<ToBeOnly> = {}): ToBeOnly => ({ revision, undecided_asis: 0, scanned: 3, remaining: [item(1), item(2), item(4)], added: [], dropped: [], ...over });
+  const decided = (revision = 5) => mappings(revision, PARA_IDS.map((id) => sentTo(id, { kind: "deleted", paragraph_id: null })));
+  const marked = (revision: number): MappingWrite => ({ revision: revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {}, coverage: NO_COVERAGE, marks_removed: 0 });
+  /** 띠 한 바퀴가 끝났다 - jsdom에는 CSS 애니메이션이 없어 알림만 보낸다 */
+  const endRound = () => act(async () => {
+    const band = host.querySelector(".asg-new-scan .asg-scan-band");
+    for (const name of ["animationiteration", "webkitAnimationIteration"]) band?.dispatchEvent(new Event(name, { bubbles: true })); // React가 듣는 이름은 환경마다 다르다
+  });
+  const rows = () => [...host.querySelectorAll<HTMLElement>(".asg-new-row")].map((row) => Number(row.dataset.testid?.replace("assign-new-item-", "")));
+  const at = () => host.querySelector<HTMLElement>(".asg-new-row[data-cursor]")?.dataset.testid;
+
+  beforeEach(() => {
+    localStorage.clear(); // 앞 시험이 고른 글 언어가 Pick list의 번호를 바꾼다
+    api.getBundleMappings.mockResolvedValue(decided());
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5));
+    api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number }) => marked(body.revision));
+  });
+
+  it("asks for the As-is first and scans only when told to", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5));
+    await mount();
+    expect(find("assign-scan-next")).toBeNull();
+    await press("KeyN", "n");
+
+    expect(find("assign-new-blocked")?.textContent).toContain("6");
+    expect(tobeOnlyApi.getToBeOnly).not.toHaveBeenCalled();
+
+    await click("assign-new-scan-now");
+    await flush();
+    await endRound();
+
+    expect(rows()).toEqual([1, 2, 4]);
+  });
+
+  it("keeps the band until its round ends with the answer here, and skips it when nothing changed since", async () => {
+    const answer1 = defer<ToBeOnly>();
+    tobeOnlyApi.getToBeOnly.mockReturnValueOnce(answer1.promise);
+    await mount();
+    await click("assign-scan-next-go");
+
+    expect(find("assign-new-scanning")).not.toBeNull();
+    expect(find("assign-tobe")?.dataset.scanning).toBe("");
+    await endRound(); // 응답이 아직 - 한 바퀴 더
+    expect(find("assign-new-scanning")).not.toBeNull();
+    await act(async () => answer1.resolve(list(5)));
+    await flush();
+    expect(find("assign-new-scanning")).not.toBeNull(); // 응답이 와도 바퀴는 마친다
+    await endRound();
+    expect(rows()).toEqual([1, 2, 4]);
+    expect(find("assign-tobe")?.dataset.scanning).toBeUndefined();
+
+    await press("KeyS", "s");
+    await press("KeyN", "n");
+    expect(find("assign-new-scanning")).toBeNull();
+    expect(rows()).toEqual([1, 2, 4]);
+    expect(tobeOnlyApi.getToBeOnly).toHaveBeenCalledTimes(1);
+  });
+
+  async function openList() {
+    await mount(null, null, { tab: "new" });
+    await endRound();
+  }
+
+  it("stops on a failed scan and tries again", async () => {
+    tobeOnlyApi.getToBeOnly.mockRejectedValueOnce(new ApiError(500, "boom"));
+    await openList();
+    expect(find("assign-new-failed")).not.toBeNull();
+    expect(find("assign-tobe")?.dataset.scanning).toBeUndefined();
+
+    await click("assign-new-retry");
+    await flush();
+    await endRound();
+    expect(rows()).toEqual([1, 2, 4]);
+  });
+
+  it("puts the checked rows in Excel with Enter, hides them before the answer, and reads the list again quietly", async () => {
+    await openList();
+    await press("Space", " ");
+    await press("ArrowDown", "ArrowDown");
+    await press("Space", " ");
+    expect(find("assign-bottom-sheet")).toBeNull(); // Space는 여기서 체크다
+    expect(find("assign-new-put")?.textContent).toContain("2");
+    const pending = defer<MappingWrite>();
+    api.saveMappings.mockReturnValueOnce(pending.promise);
+
+    await press("Enter", "Enter");
+
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "mark", mark: "added", paragraph_ids: [1, 2] }] }]);
+    expect([rows(), at()]).toEqual([[4], "assign-new-item-4"]);
+
+    const second = defer<ToBeOnly>();
+    tobeOnlyApi.getToBeOnly.mockReturnValueOnce(second.promise);
+    await act(async () => pending.resolve(marked(5)));
+    await flush();
+    expect(rows()).toEqual([4]); // 낡은 목록이 남아 있어도 보낸 것은 돌아오지 않는다
+    await act(async () => second.resolve(list(6, { remaining: [item(4)], added: [addedItem(1, 91), addedItem(2, 92)] })));
+    await flush();
+    expect(find("assign-new-scanning")).toBeNull();
+    expect(find("assign-new-view-decided")?.textContent).toContain("2");
+  });
+
+  it("sends nothing of the As-is while the tab is open, and X leaves the cursor row out", async () => {
+    await openList();
+    await click("assign-para-101");
+    for (const [code, key] of [["Digit1", "1"], ["Delete", "Delete"], ["KeyU", "u"]]) await press(code, key);
+    await press("Enter", "Enter", { ctrlKey: true });
+    expect(saveCalls()).toEqual([]);
+
+    await press("KeyX", "x");
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "mark", mark: "no_row", paragraph_ids: [1] }] }]);
+  });
+
+  it("brings refused rows back checked", async () => {
+    api.saveMappings.mockRejectedValueOnce(ruleError(422, "mark_nothing"));
+    await openList();
+    await press("Enter", "Enter");
+    await flush();
+
+    expect(rows()).toEqual([1, 2, 4]);
+    expect(find("assign-new-check-1")?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("reads the list again when someone else saved first, then sends the rows with the new revision", async () => {
+    const conflict = new ApiError(409, "revision_conflict");
+    conflict.rule = { code: "revision_conflict" };
+    api.saveMappings.mockRejectedValueOnce(conflict);
+    await openList();
+    api.getBundleMappings.mockResolvedValue(decided(9));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(9, { remaining: [item(2), item(4)] }));
+    await press("Enter", "Enter");
+    await flush();
+    await flush();
+
+    expect(saveCalls().map((call) => call.revision)).toEqual([5, 9]);
+    expect(rows()).toEqual([2, 4]);
+  });
+
+  it("checks a range with Shift and follows a clicked row in the To-be Tree", async () => {
+    await openList();
+    await click("assign-new-item-1");
+    await click("assign-new-item-4", { shiftKey: true });
+
+    expect([1, 2, 4].map((id) => find(`assign-new-check-${id}`)?.getAttribute("aria-checked"))).toEqual(["true", "true", "true"]);
+    expect(find("assign-para-4")?.dataset.pointed).toBe("");
+  });
+
+  it("gives one justification to every selected card and takes a left-out row back", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91), addedItem(2, 92)], dropped: [{ paragraph_id: 4, document_id: 50, label: "4", title: "Title 4", n_lines: 0, mapping_ids: [77] }] }));
+    api.getPickLists.mockResolvedValue({ change_summary: [], justification: [{ id: 1, text: "New rule.", lang: "en", use_count: 1 }] });
+    await openList();
+    expect(find("assign-new-empty")).not.toBeNull();
+    await click("assign-new-view-decided");
+    expect(find("assign-target-91-compare")).toBeNull();
+
+    await click("assign-target-91-pick");
+    await click("assign-target-92-pick");
+    await press("KeyI", "I", { shiftKey: true });
+    await press("Digit1", "1");
+    expect(saveCalls()[0].ops).toEqual([91, 92].map((mapping_id) => ({ op: "edit_row", mapping_id, justification_extra: "New rule." })));
+    expect(find("assign-tab-new")?.getAttribute("aria-selected")).toBe("true");
+
+    await press("Enter", "Enter");
+    await click("assign-new-restore-4");
+    expect(saveCalls().slice(1).map((call) => call.ops)).toEqual([[{ op: "remove", mapping_ids: [77] }]]);
+  });
+
+  it("does not fade the To-be Tree for the As-is cursor while the tab is open", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => sentTo(id, { kind: "paragraph", paragraph_id: 4 }))));
+    await mount("101");
+    expect(find("assign-para-1")?.dataset.off).toBe("");
+
+    await press("KeyN", "n");
+    await endRound();
+
+    expect(host.querySelectorAll("[data-off]").length).toBe(0);
+  });
+
+  it("unfolds the right column when the address asks for the tab", async () => {
+    setRightFolded(true);
+    await openList();
+
+    expect(rows()).toEqual([1, 2, 4]);
+  });
+
+  it("moves to the next row that is left when someone else took the cursor row", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [item(1), item(2), item(4), item(5)] }));
+    await openList();
+    await press("ArrowDown", "ArrowDown");
+    const conflict = new ApiError(409, "revision_conflict");
+    conflict.rule = { code: "revision_conflict" };
+    api.saveMappings.mockRejectedValueOnce(conflict);
+    api.getBundleMappings.mockResolvedValue(decided(9));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(9, { remaining: [item(1), item(5)] }));
+    await press("Enter", "Enter"); // 2를 보내고 4로 - 4는 동료가 이미 정했다
+    await flush();
+    await flush();
+
+    expect([rows(), at()]).toEqual([[1, 5], "assign-new-item-5"]);
+  });
+
+  it("forgets the check of a row that left the list", async () => {
+    await openList();
+    await click("assign-new-check-4");
+    api.undoMappings.mockImplementation(async (_bundleId: number, revision: number) => marked(revision));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(1), item(2)] }));
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(rows()).toEqual([1, 2]);
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(7));
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    expect(rows()).toEqual([1, 2, 4]);
+    expect(find("assign-new-check-4")?.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("follows every press on a decided card, the first one too", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(4, 91)] }));
+    await openList();
+    await click("assign-new-view-decided");
+    const pressCard = () => act(async () => { find("assign-target-91")?.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(find("assign-para-4-lines")).toBeNull();
+    await pressCard();
+
+    expect(find("assign-para-4-lines")).not.toBeNull();
+  });
+
+  it("takes a decided row away at once, so a second press sends nothing", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)], dropped: [{ paragraph_id: 4, document_id: 50, label: "4", title: "Title 4", n_lines: 0, mapping_ids: [77] }] }));
+    await openList();
+    await click("assign-new-view-decided");
+    const answer = defer<MappingWrite>();
+    const reread = defer<ToBeOnly>();
+    api.saveMappings.mockReturnValueOnce(answer.promise);
+    tobeOnlyApi.getToBeOnly.mockReturnValueOnce(reread.promise);
+
+    await click("assign-new-restore-4");
+    expect(find("assign-new-dropped-4")).toBeNull();
+    expect(find("assign-new-view-decided")?.textContent).toContain("1");
+    await act(async () => answer.resolve(marked(5)));
+    await flush();
+    expect(find("assign-new-dropped-4")).toBeNull();
+  });
+
+  it("puts the text already on one selected card into the others from the dialog", async () => {
+    const first = addedItem(1, 91);
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [{ ...first, card: { ...first.card, justification: "Why." } }, addedItem(2, 92)] }));
+    await openList();
+    await click("assign-new-view-decided");
+    await click("assign-target-91-pick");
+    await click("assign-target-92-pick");
+    await press("KeyE", "E", { shiftKey: true });
+    expect(find("assign-edit-justification-rows")?.textContent).toContain("2");
+    await act(async () => find("assign-edit-save")?.click());
+
+    expect(saveCalls()[0].ops).toEqual([91, 92].map((mapping_id) => ({ op: "edit_row", mapping_id, justification_extra: "Why." })));
+  });
+
+  it("Shift+C asks the AI about an added row too, though it has no As-is to compare", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
+    const suggestion = { texts: { brief: { en: "A weekly check is added." } }, kinds: ["added"], justification: {}, numbers: {}, examples: [], created_at: "2026-12-11T09:00:00+09:00" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await openList();
+    await click("assign-new-view-decided");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false);
+    await click("assign-fly-item-1");
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 91, change_summary: { source: "ai", text: "A weekly check is added.", style: "brief", lang: "en" } }]);
+  });
+
+  it("opens the decided rows when the address asks for them", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
+    await mount(null, null, { tab: "decided" });
+
+    expect(find("assign-target-91")).not.toBeNull();
+  });
+
+  describe("the matching As-is of a row", () => {
+    const answer = { items: [{ paragraph_id: 102, basis: "text" }, { paragraph_id: 101, basis: "meaning" }], used_meaning: true };
+
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+
+    async function openFind() {
+      tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
+      await openList();
+      await press("ArrowDown", "ArrowDown");
+      await press("KeyR", "r");
+      await flush();
+    }
+
+    it("lists where each one went and how it was found", async () => {
+      await openFind();
+
+      expect(tobeOnlyApi.getAsisCandidates.mock.calls[0].slice(0, 2)).toEqual([BUNDLE_ID, 2]);
+      const items = [...document.querySelectorAll<HTMLElement>('[data-testid^="assign-new-find-item-"]')].filter((el) => el.tagName === "BUTTON");
+      expect(items.map((el) => el.dataset.paragraph)).toEqual(["102", "101"]);
+      expect(items[0].textContent).toContain("Deleted");
+      expect(items.map((el) => el.querySelector('[data-kind="meaning"]') !== null)).toEqual([false, true]);
+      expect(find("assign-new-find")?.textContent).toContain("Found by text and meaning");
+    });
+
+    it("picks both sides on Send with a number, and sends nothing by itself", async () => {
+      await openFind();
+      await press("Digit1", "1");
+
+      expect(find("assign-new-find")).toBeNull();
+      expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+      expect(cursor()).toBe(102);
+      expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
+      expect(saveCalls()).toEqual([]);
+
+      await press("Enter", "Enter");
+      expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }] });
+    });
+
+    it("clears the find and the filter that would hide the pick, so Enter still goes to that row", async () => {
+      api.getBundleMappings.mockResolvedValue(mappings(5)); // 아무것도 정하지 않았다 - 미배정 거름을 켠 채 훑는다
+      tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
+      await mount();
+      await click("assign-filter-more"); // 거름은 Unassigned 칩 + 나머지 ▾ 목록(2026-12-11 Q3)
+      await click("assign-filter-deleted");
+      await typeSearch("7.1");
+      await press("KeyN", "n");
+      await click("assign-new-scan-now");
+      await flush();
+      await endRound();
+      await press("ArrowDown", "ArrowDown");
+      await press("KeyR", "r");
+      await flush();
+      await press("Digit1", "1");
+      await flush();
+
+      expect((find("assign-tree-search") as HTMLInputElement).value).toBe("");
+      expect(find("assign-filter-more")?.getAttribute("data-filter")).toBe("all");
+      expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
+      await press("Enter", "Enter");
+      expect(saveCalls()[0].ops[0]).toMatchObject({ sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" });
+    });
+
+    it("holds the list keys while it is open and closes when its row leaves", async () => {
+      await openFind();
+      await press("KeyX", "x");
+      expect(saveCalls()).toEqual([]);
+
+      api.undoMappings.mockImplementation(async (_bundleId: number, revision: number) => marked(revision));
+      tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(1), item(4)] }));
+      await press("KeyZ", "z", { ctrlKey: true });
+      await flush();
+      expect(find("assign-new-find")).toBeNull();
+    });
+  });
+
+  it("tells how many added rows a send removed", async () => {
+    api.saveMappings.mockResolvedValue({ ...marked(5), marks_removed: 2 });
+    await mount("101");
+    await press("Delete", "Delete");
+    await flush();
+
+    expect(listToasts()[0]?.text).toBe("Removed 2 added rows · Ctrl+Z");
+  });
+
+  it("tells it for a table sent through the object dialog too", async () => {
+    serveSides([makeDocument(7, "asis", "QA-1", [{ id: 101, label: "1", level: 1, lines: [1010, 1011] }])].map((document) => ({ ...document, lines: document.lines.map((line) => (line.id === 1011 ? { ...line, kind: "cell" as const, table_index: 0 } : line)) })));
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "deleted", paragraph_id: null })]));
+    paraApi.postObjectGate.mockResolvedValue({ asis: { state: "object", start_line_id: 1011, refusal: null, kind: "table", name: "Table 1", recent: [], n_lines: 1, n_captions: 0, host_label: "1" }, tobe: null });
+    paraApi.postObjectSend.mockResolvedValue({ revision: 7, marks_removed: 1, objects: [{ side: "asis", document_id: 7, paragraph_id: 102 }] });
+    await mount("101");
+    await press("ArrowRight", "ArrowRight");
+    await click("assign-line-1011");
+    await click("assign-line-1011"); // 첫 누르기는 반짝이고 두 번째가 고른다
+    await press("Delete", "Delete");
+    await flush();
+    await click("assign-gate-send");
+    await flush();
+
+    expect(paraApi.postObjectSend).toHaveBeenCalledTimes(1);
+    expect(listToasts().some((toast) => toast.text === "Removed 1 added rows · Ctrl+Z")).toBe(true);
+  });
+
+  it("opens the To-be paragraph of a row without As-is from the address", async () => {
+    await mount(null, null, { tobe: "4" });
+
+    expect(find("assign-para-4")?.hasAttribute("data-cursor") || find("assign-para-4")?.hasAttribute("data-picked")).toBe(true);
   });
 });

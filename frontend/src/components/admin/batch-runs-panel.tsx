@@ -50,7 +50,7 @@ export function BatchRunsPanel() {
     <section data-testid="batch-runs-panel" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <PanelTitle title={t("admin.tab.batch")} info={t("batch.intro")} testId="batch-info" />
-        <ListViewToggle listKey={LIST_KEY} view={view} testId="batch-view" />
+        <ListViewToggle listKey={LIST_KEY} view={view} testId="batch-view" isEmpty={runs.data?.length === 0} />
       </div>
 
       {runs.error !== null && (

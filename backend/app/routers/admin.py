@@ -26,6 +26,7 @@ from app.db import get_session
 from app.hr.service import SyncTooSoon, build_sync_preview, get_upstream_status, run_full_sync
 from app.models import AiUsageEvent, BatchJobRun, HrSyncRun
 from app.settings import settings
+from app.sop.meaning import EmbedServerDown, check_embed_server, is_meaning_on
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,13 @@ class AiPingOut(BaseModel):
     model: str
     latency_ms: int
     reply_ok: bool
+
+
+class EmbedPingOut(BaseModel):
+    """임베딩 서버 연결 점검 결과 — 답한 모델 이름과 걸린 시간."""
+
+    model: str
+    latency_ms: int
 
 
 class AiUsageDayOut(BaseModel):
@@ -278,6 +286,26 @@ async def ping_ai(
     latency_ms = round((time.perf_counter() - started) * 1000)
     _endpoint, model_id = resolve_endpoint(None)
     return AiPingOut(ok=True, model=model_id, latency_ms=latency_ms, reply_ok=_is_ping_reply_ok(reply.content))
+
+
+@router.post("/ai/embed-ping", response_model=EmbedPingOut)
+async def ping_embed(
+    login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
+) -> EmbedPingOut:
+    """임베딩 서버(뜻으로 찾기)에 고정 문구 한 번을 보내 연결을 점검한다 — 답하면 꺼져 있던 뜻으로 찾기가 바로 다시 켜진다."""
+    if not is_meaning_on():
+        raise HTTPException(status_code=503, detail="Embedding is disabled")
+    await session.close()  # 호출 동안 연결을 돌려준다(ping_ai와 같은 까닭)
+    started = time.perf_counter()
+    try:
+        await check_embed_server(login_id)
+    except EmbedServerDown as exc:
+        cause = exc.__cause__
+        status = get_upstream_status(cause) if isinstance(cause, Exception) else None
+        raise HTTPException(
+            status_code=502, detail=f"Embedding endpoint error: {type(cause).__name__ if status is None else status}"
+        ) from exc
+    return EmbedPingOut(model=settings.embed_model, latency_ms=round((time.perf_counter() - started) * 1000))
 
 
 @router.get("/ai/usage", response_model=list[AiUsageDayOut], dependencies=[Depends(_require_ai_admin)])

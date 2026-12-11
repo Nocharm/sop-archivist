@@ -9,6 +9,10 @@ export const UI_PREFS = {
   theme: { key: "sopa.theme", attr: "data-theme", values: ["light", "dark"], fallback: "light" },
   // As-is · To-be Tree 줄 글의 줄 수(2L / 1L) - 두 Tree가 함께 따른다(styles/tree-row.css, D5)
   treeLines: { key: "sopa.treeLines", attr: "data-tree-lines", values: ["2", "1"], fallback: "2" },
+  // 찾기의 Similar 수준(lib/tree-search.ts SIMILAR_LEVEL_SHARE) - CSS는 쓰지 않고 값만 기억한다
+  similarLevel: { key: "sopa.similarLevel", attr: "data-similar-level", values: ["wide", "normal", "narrow"], fallback: "normal" },
+  // 찾기의 Meaning(뜻으로 찾기)을 켤지 - 서버가 되는지와 따로 사람이 끈다. CSS는 쓰지 않고 값만 기억한다
+  meaningFind: { key: "sopa.meaningFind", attr: "data-meaning-find", values: ["on", "off"], fallback: "on" },
   sourceFontEn: {
     key: "sopa.sourceFontEn",
     attr: "data-src-en",

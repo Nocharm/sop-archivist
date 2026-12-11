@@ -1,10 +1,10 @@
-// 문서 줄의 표시 규칙 - 경고 칩 문구 · 상태 까닭 문구를 서버가 보낸 값에서 짓는다(판정은 서버가 했다, 여기는 글자만 정한다).
+// 문서 줄의 표시 규칙 - 경고 칩 문구 · 상태 까닭 문구를 서버가 보낸 값에서 짓고(판정은 서버가 했다, 여기는 글자만 정한다), 줄 끝 단추 목록을 정한다(두 쪽 같다).
 import type { TFunc } from "./api-errors";
 import type { DocumentWarning, SopDocument } from "./api-documents";
 
 export interface WarningChip {
   label: string;
-  /** 라벨 뒤에 " · "로 잇는 수(변경 추적의 변경 수 · 겹친 섹션 번호 · 확인할 섹션 번호의 수) */
+  /** 라벨 뒤에 " · "로 잇는 수(변경 추적의 변경 수) */
   count: string | null;
   tip: string;
 }
@@ -27,24 +27,20 @@ export function getWarningChip(warning: DocumentWarning, t: TFunc): WarningChip 
       tip: t("documents.warning.otherLanguageTip", { output: t(`documents.lang.${output}`), shown: t(`documents.lang.${shown}`) }),
     };
   }
-  if (warning.kind === "duplicate_path") {
-    return {
-      label: t("documents.warning.duplicateSections"),
-      count: String(warning.detail.count),
-      tip: t("documents.warning.duplicateSectionsTip", { paths: warning.detail.paths.join(", ") }),
-    };
-  }
-  if (warning.kind === "suspicious_section_number") {
-    return {
-      label: t("documents.warning.checkSectionNumbers"),
-      count: String(warning.detail.count),
-      tip: t("documents.warning.checkSectionNumbersTip", { paths: warning.detail.paths.join(", ") }),
-    };
-  }
-  if (warning.kind === "no_sections") {
-    return { label: t("documents.warning.noSections"), count: null, tip: t("documents.warning.noSectionsTip") };
-  }
   return null;
+}
+
+/** 문서 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 원본)이 앞, 받기 · 다시 읽기 · 지우기가 뒤 */
+export type RowAction = "open-assign" | "original" | "paragraph-excel" | "reread" | "delete";
+
+/**
+ * 문서 줄 끝에 둘 단추 - As-is · To-be가 같은 목록이다(한 문단 모델 §7: 두 쪽 같은 파서 · 같은 조작이라 문서 단추도 쪽으로 가르지 않는다 -
+ * side를 읽지 않는다). 원본 · 문단 Excel은 원문이 실려 구성원(canWrite)에게만, 다시 읽기 · 지우기는 쓰기라 구성원에게만.
+ * 읽지 못한 문서는 Assign에서 열기(꺼진 채)와 지우기만
+ */
+export function listRowActions(document: Pick<SopDocument, "status">, canWrite: boolean): RowAction[] {
+  if (document.status !== "ready") return canWrite ? ["open-assign", "delete"] : ["open-assign"];
+  return canWrite ? ["open-assign", "original", "paragraph-excel", "reread", "delete"] : ["open-assign"];
 }
 
 /** 받지 않았거나 실패한 까닭의 문구 키 - 거절은 rule.<code>(서버 거절 코드와 같은 이름), 실패는 documents.failed.<code>. ready면 null */

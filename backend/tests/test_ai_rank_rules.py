@@ -7,7 +7,7 @@ from app.sop.ai.rank_rules import (
     SYSTEM_PROMPT,
     PromptCandidate,
     PromptExample,
-    PromptGroup,
+    PromptParagraph,
     RankResult,
     build_rank_payload,
     compute_input_hash,
@@ -28,18 +28,18 @@ def test_a_broken_reply_is_invalid_as_a_whole(text: str) -> None:
 
 
 def test_the_first_balanced_object_is_read_even_with_words_around_it() -> None:
-    text = 'Sure! {"items":[{"group_id":7,"ranking":[103,101],"deleted_likely":false,"note":"a } in text"}]} bye {"x":1}'
+    text = 'Sure! {"items":[{"paragraph_id":7,"ranking":[103,101],"deleted_likely":false,"note":"a } in text"}]} bye {"x":1}'
 
     assert parse_rank_reply(text, REQUEST) == {7: RankResult(ranking=(103, 101), deleted_likely=False)}
 
 
-def test_unknown_groups_and_ids_are_dropped_and_three_are_kept() -> None:
+def test_unknown_paragraphs_and_ids_are_dropped_and_three_are_kept() -> None:
     text = (
         '{"items":['
-        '{"group_id":7,"ranking":[999,104,104,true,"101",103,102,101],"deleted_likely":"yes"},'
-        '{"group_id":9,"ranking":[901],"deleted_likely":true},'
-        '{"group_id":7,"ranking":[105]},'
-        '{"group_id":8,"ranking":[101],"deleted_likely":true}'
+        '{"paragraph_id":7,"ranking":[999,104,104,true,"101",103,102,101],"deleted_likely":"yes"},'
+        '{"paragraph_id":9,"ranking":[901],"deleted_likely":true},'
+        '{"paragraph_id":7,"ranking":[105]},'
+        '{"paragraph_id":8,"ranking":[101],"deleted_likely":true}'
         "]}"
     )
 
@@ -52,7 +52,7 @@ def test_unknown_groups_and_ids_are_dropped_and_three_are_kept() -> None:
 
 
 def test_an_empty_ranking_without_deleted_is_no_suggestion() -> None:
-    found = parse_rank_reply('{"items":[{"group_id":8,"ranking":[],"deleted_likely":false}]}', REQUEST)
+    found = parse_rank_reply('{"items":[{"paragraph_id":8,"ranking":[],"deleted_likely":false}]}', REQUEST)
 
     assert found is not None and found[8].is_empty
     assert not RankResult(ranking=(), deleted_likely=True).is_empty
@@ -82,28 +82,28 @@ def test_no_ranking_leaves_the_text_order() -> None:
 # --- N12-R4 프롬프트 ---
 
 
-def test_example_lines_name_the_new_section_or_deleted_or_na() -> None:
+def test_example_lines_name_the_new_section_or_deleted() -> None:
     long_text = "a" * 400
 
-    node = format_example_line(PromptExample("weigh the sample", "node", "WI", "Chapter 2, 2.1", "Weigh"))
+    node = format_example_line(PromptExample("weigh the sample", "paragraph", "WI", "Chapter 2, 2.1", "Weigh"))
     deleted = format_example_line(PromptExample(long_text, "deleted", None, "", ""))
-    na = format_example_line(PromptExample("old\x00 text", "na", None, "", ""))
+    dirty = format_example_line(PromptExample("old\x00 text", "deleted", None, "", ""))
 
     assert node == 'OLD: weigh the sample → NEW: WI Chapter 2, 2.1 "Weigh"'
     assert deleted == f"OLD: {'a' * 300} → Deleted"
-    assert na == "OLD: old� text → N/A"  # 저장 못 하는 글자는 replace_unstorable_chars를 거친다
+    assert dirty == "OLD: old� text → Deleted"  # 저장 못 하는 글자는 replace_unstorable_chars를 거친다
 
 
-def test_the_payload_carries_groups_with_their_candidates() -> None:
-    group = PromptGroup(
+def test_the_payload_carries_paragraphs_with_their_candidates() -> None:
+    group = PromptParagraph(
         id=7, doc_kind="SOP", text="x" * 700,
         candidates=(PromptCandidate(id=101, doc_no="WI-QA-0201", label="Chapter 1, 1.1", title="Level", head="h" * 200),),
     )
 
-    payload = build_rank_payload([PromptExample("t", "na", None, "", "")], [group])
+    payload = build_rank_payload([PromptExample("t", "deleted", None, "", "")], [group])
 
-    assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → N/A"]
-    (sent,) = payload["groups"]  # type: ignore[misc]
+    assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → Deleted"]
+    (sent,) = payload["paragraphs"]  # type: ignore[misc]
     assert sent["id"] == 7 and sent["doc_kind"] == "SOP" and len(sent["text"]) == 600
     assert sent["candidates"] == [{"id": 101, "doc_no": "WI-QA-0201", "label": "Chapter 1, 1.1", "title": "Level", "head": "h" * 150}]
     assert SYSTEM_PROMPT.startswith("You help restructure SOP documents.") and SYSTEM_PROMPT.endswith("Answer with JSON only.")
@@ -113,7 +113,7 @@ def test_the_payload_carries_groups_with_their_candidates() -> None:
 
 
 def test_the_hash_follows_the_content_not_the_order_or_ids() -> None:
-    example = ("weigh the sample", "node", "WI", "Chapter 2, 2.1", "Weigh")
+    example = ("weigh the sample", "paragraph", "WI", "Chapter 2, 2.1", "Weigh")
     base = compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [example])
 
     # 앞 묶음 가산으로 후보 차례만 바뀌거나, 같은 확정이 새 id로 다시 쓰여도 같은 질문이다

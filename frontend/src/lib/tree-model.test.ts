@@ -1,77 +1,72 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { AsisDocument } from "./api-assign";
-import { listGroupEntries } from "./assign-model";
-import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
+import { buildParagraphIndex } from "./paragraph-model";
+import { makeDocument } from "./paragraph-test-data";
+import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
-const group = (id: number, key: string) => ({ id, key, heading_text: `Synthetic ${key}`, n_content_lines: 1, lines: [] });
-const DOCS: AsisDocument[] = [
-  {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Centrifuge", last_edit_id: null, tables: [],
-    groups: [group(1, "(front)"), group(2, "7.1"), group(3, "7.2"), group(4, "7.2.1"), group(5, "7.2.2"), group(6, "7.3"), group(7, "8.1")],
-  },
-  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", last_edit_id: null, tables: [], groups: [group(8, "7.2"), group(9, "7.2.1")], ungrouped_lines: [] },
+// 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
+const DOCS = [
+  makeDocument(1, "asis", "SOP-QA-0101", [
+    { id: 1, level: 1, label: "", title: "Front matter" },
+    { id: 2, level: 1, label: "7.1" },
+    { id: 3, level: 1, label: "7.2" },
+    { id: 4, level: 2, label: "7.2.1" },
+    { id: 5, level: 2, label: "7.2.2" },
+    { id: 6, level: 1, label: "7.3" },
+    { id: 7, level: 1, label: "8.1" },
+  ]),
+  makeDocument(2, "asis", "SOP-QA-0102", [
+    { id: 8, level: 1, label: "7.2" },
+    { id: 9, level: 2, label: "7.2.1" },
+  ]),
 ];
-const SHAPE = buildAsisTreeShape(DOCS);
-const NONE = { groups: new Set<number>(), documents: new Set<number>() };
-const ids = (plan: ReturnType<typeof planAsisRows>) => plan.items.map((item) => (item.type === "group" ? item.entry.group.id : `${item.type[0]}${item.document.id}`));
+const INDEX = buildParagraphIndex(DOCS);
+const NONE: TreeFolds = { paragraphs: new Set(), documents: new Set() };
+const view = (extra: Partial<TreeView> = {}): TreeView => ({ folds: NONE, keep: null, showHidden: false, ...extra });
+const folds = (paragraphs: number[], documents: number[] = []): TreeFolds => ({ paragraphs: new Set(paragraphs), documents: new Set(documents) });
+const ids = (plan: ReturnType<typeof planParagraphRows>) => plan.items.map((item) => (item.type === "paragraph" ? item.info.paragraph.id : `${item.type[0]}${item.document.id}`));
 
-describe("buildAsisTreeShape", () => {
-  it("nests a group under the group whose key starts it, in the same document", () => {
-    expect([...SHAPE.depth]).toEqual([[1, 0], [2, 0], [3, 0], [4, 1], [5, 1], [6, 0], [7, 0], [8, 0], [9, 1]]);
-    expect([...SHAPE.parents]).toEqual([3, 8]);
-  });
-
-  it("does not nest 7.10 under 7.1", () => {
-    const shape = buildAsisTreeShape([{ ...DOCS[0], groups: [group(1, "7.1"), group(2, "7.10"), group(3, "7.1.1")] }]);
-
-    expect([...shape.depth.values()]).toEqual([0, 0, 0]);
-  });
-});
-
-describe("planAsisRows", () => {
-  const entries = listGroupEntries(DOCS);
-
-  it("puts a document head before its groups", () => {
-    const plan = planAsisRows(entries, SHAPE, NONE, null);
+describe("planParagraphRows", () => {
+  it("puts a document head before its paragraphs, with the depth and children from the server level", () => {
+    const plan = planParagraphRows(DOCS, INDEX, view());
 
     expect(ids(plan)).toEqual(["d1", 1, 2, 3, 4, 5, 6, 7, "d2", 8, 9]);
     expect(plan.order).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(plan.items.find((item) => item.type === "paragraph" && item.info.paragraph.id === 4)).toMatchObject({ depth: 1, hasChildren: false });
+    expect(plan.items.find((item) => item.type === "paragraph" && item.info.paragraph.id === 3)).toMatchObject({ depth: 0, hasChildren: true });
   });
 
-  it("hides the groups under a folded group and skips them in the key order", () => {
-    const plan = planAsisRows(entries, SHAPE, { groups: new Set([3]), documents: new Set() }, null);
+  it("hides the paragraphs under a folded paragraph and skips them in the key order", () => {
+    const plan = planParagraphRows(DOCS, INDEX, view({ folds: folds([3]) }));
 
     expect(ids(plan)).toEqual(["d1", 1, 2, 3, 6, 7, "d2", 8, 9]);
-    expect(plan.items.find((item) => item.type === "group" && item.entry.group.id === 3)).toMatchObject({ hasChildren: true, isFolded: true, depth: 0 });
+    expect(plan.items.find((item) => item.type === "paragraph" && item.info.paragraph.id === 3)).toMatchObject({ hasChildren: true, isFolded: true, depth: 0 });
   });
 
-  it("keeps the cursor group even inside a fold", () => {
-    expect(ids(planAsisRows(entries, SHAPE, { groups: new Set([3]), documents: new Set() }, 5))).toEqual(["d1", 1, 2, 3, 5, 6, 7, "d2", 8, 9]);
-    expect(ids(planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, 4))).toEqual(["d1", 4, "d2", 8, 9]);
+  it("keeps the cursor paragraph even inside a fold", () => {
+    expect(ids(planParagraphRows(DOCS, INDEX, view({ folds: folds([3]), keep: 5 })))).toEqual(["d1", 1, 2, 3, 5, 6, 7, "d2", 8, 9]);
+    expect(ids(planParagraphRows(DOCS, INDEX, view({ folds: folds([], [1]), keep: 4 })))).toEqual(["d1", 4, "d2", 8, 9]);
   });
 
   it("keeps the head of a folded document", () => {
-    const plan = planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, null);
+    const plan = planParagraphRows(DOCS, INDEX, view({ folds: folds([], [1]) }));
 
     expect(ids(plan)).toEqual(["d1", "d2", 8, 9]);
     expect(plan.items[0]).toMatchObject({ type: "document", isFolded: true });
   });
 
-  it("lets a fold hide only the groups under a group that is shown", () => {
-    // 거름에 7.2가 빠지면 7.2.1 · 7.2.2는 접힘과 상관없이 보인다
-    const filtered = entries.filter((entry) => entry.group.id !== 3);
-
-    expect(ids(planAsisRows(filtered, SHAPE, { groups: new Set([3]), documents: new Set() }, null))).toEqual(["d1", 1, 2, 4, 5, 6, 7, "d2", 8, 9]);
+  it("draws only the documents asked for", () => {
+    expect(ids(planParagraphRows(DOCS, INDEX, view({ documentIds: new Set([2]) })))).toEqual(["d2", 8, 9]);
   });
 
-  it("adds the ungrouped lines at the end of an open document", () => {
-    const withNoise: AsisDocument[] = [{ ...DOCS[0], ungrouped_lines: [{ id: 99, kind: "sentence", lang: "en", text: "Footer", number: null, icon_tokens: [], block_seq: 99, xml_path: "" }] }];
-    const shape = buildAsisTreeShape(withNoise);
+  it("draws a hidden paragraph only in the hidden view, or when it is the kept one", () => {
+    const hidden = [makeDocument(3, "asis", "SOP-QA-0103", [{ id: 31, level: 1, label: "1" }, { id: 32, level: 1, label: "2", extra: { hidden: true } }])];
+    const index = buildParagraphIndex(hidden);
 
-    expect(ids(planAsisRows(listGroupEntries(withNoise), shape, NONE, null)).at(-1)).toBe("u1");
-    expect(ids(planAsisRows(listGroupEntries(withNoise), shape, { groups: new Set(), documents: new Set([1]) }, null))).toEqual(["d1"]);
+    expect(ids(planParagraphRows(hidden, index, view()))).toEqual(["d3", 31]);
+    expect(ids(planParagraphRows(hidden, index, view({ showHidden: true })))).toEqual(["d3", 31, 32]);
+    expect(ids(planParagraphRows(hidden, index, view({ keep: 32 })))).toEqual(["d3", 31, 32]);
   });
 });
 
@@ -96,15 +91,15 @@ describe("planFilterView", () => {
   });
 });
 
-describe("planAsisRows with a filtered view", () => {
-  const entries = listGroupEntries(DOCS);
-  const show = (plan: ReturnType<typeof planAsisRows>) =>
+describe("planParagraphRows with a filtered view", () => {
+  const show = (plan: ReturnType<typeof planParagraphRows>) =>
     plan.items.map((item) =>
-      item.type === "group" ? `${item.entry.group.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : `d${item.document.id}${item.type === "document" ? `(${item.nMatches})` : ""}`,
+      item.type === "paragraph" ? `${item.info.paragraph.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : `d${item.document.id}(${item.nMatches})`,
     );
+  const filter = (matches: number[], openedGaps: number[] = []) => ({ matches: new Set(matches), openedGaps: new Set(openedGaps) });
 
-  it("draws matches, their parent groups and gap rows per document, and keys move over the matches only - not the toned parents", () => {
-    const plan = planAsisRows(entries, SHAPE, NONE, null, { matches: new Set([4]), openedGaps: new Set() });
+  it("draws matches, their parent paragraphs and gap rows per document, and keys move over the matches only - not the toned parents", () => {
+    const plan = planParagraphRows(DOCS, INDEX, view({ filter: filter([4]) }));
 
     expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "gap5-6-7", "d2(0)"]);
     expect(plan.items.filter((item) => item.type === "document").map((item) => item.type === "document" && item.isEmpty === true)).toEqual([false, true]); // 맞는 것 없는 문서는 이름 줄만(P7)
@@ -112,20 +107,30 @@ describe("planAsisRows with a filtered view", () => {
     expect(plan.items.find((item) => item.type === "gap" && item.ids[0] === 5)).toMatchObject({ depth: 1 });
   });
 
-  it("keeps the cursor group, opens a pressed gap and does not let a folded group hide a match", () => {
-    const plan = planAsisRows(entries, SHAPE, { groups: new Set([3]), documents: new Set() }, 9, { matches: new Set([4]), openedGaps: new Set([5]) });
+  it("keeps the cursor paragraph, opens a pressed gap and does not let a folded paragraph hide a match", () => {
+    const plan = planParagraphRows(DOCS, INDEX, view({ folds: folds([3]), keep: 9, filter: filter([4], [5]) }));
 
     expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "5:opened", "6:opened", "7:opened", "d2(0)", "8:ancestor", "9:kept"]);
     expect(plan.order).toEqual([4, 5, 6, 7, 9]);
   });
 
   it("keeps a folded document folded", () => {
-    expect(show(planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, null, { matches: new Set([4, 9]), openedGaps: new Set() }))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
+    expect(show(planParagraphRows(DOCS, INDEX, view({ folds: folds([], [1]), filter: filter([4, 9]) })))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
+  });
+});
+
+describe("revealInFolds", () => {
+  it("opens every folded paragraph above and the folded document, and keeps the same value when nothing is folded on the way", () => {
+    const folded = folds([3, 8], [1]);
+
+    expect(revealInFolds(folded, INDEX, 4)).toEqual(folds([8]));
+    expect(revealInFolds(NONE, INDEX, 4)).toBe(NONE);
+    expect(revealInFolds(folded, INDEX, 999)).toBe(folded);
   });
 });
 
 describe("listSelectedAncestors", () => {
-  // 1 ─ 2 ─ 3, 1 ─ 4 (윗줄 id) - 두 Tree가 윗줄 읽기만 바꿔 쓴다(As-is 묶음 열쇠 · To-be parent_id)
+  // 1 ─ 2 ─ 3, 1 ─ 4 (윗줄 id) - 두 Tree가 같은 윗줄 읽기(paragraph-model parentId)를 쓴다
   const PARENT = new Map<number, number>([[2, 1], [3, 2], [4, 1]]);
   const readParent = (id: number) => PARENT.get(id);
 
@@ -142,7 +147,11 @@ describe("listSelectedAncestors", () => {
     expect([...listSelectedAncestors(5, (id) => loop.get(id))]).toEqual([6]);
   });
 
-  it("puts the cursor group itself in the lower tone when a line inside it is picked, not when the group is (P8)", () => {
+  it("reads the parents of the paragraph index", () => {
+    expect([...listSelectedAncestors(4, (id) => INDEX.get(id)?.parentId)]).toEqual([3]);
+  });
+
+  it("puts the cursor paragraph itself in the lower tone when a line inside it is picked, not when the paragraph is (P8)", () => {
     expect([...listAsisSelectedAncestors(3, [31], readParent)]).toEqual([3, 2, 1]);
     expect([...listAsisSelectedAncestors(3, [], readParent)]).toEqual([2, 1]);
     expect(listAsisSelectedAncestors(null, [31], readParent).size).toBe(0);
@@ -170,5 +179,29 @@ describe("unfoldSubtree", () => {
     const folded = new Set([6]);
 
     expect(unfoldSubtree(folded, 1, readParent)).toBe(folded);
+  });
+});
+
+describe("findHiddenSeam", () => {
+  const hide = (ids: number[]) => DOCS.map((document) => ({ ...document, paragraphs: document.paragraphs.map((paragraph) => (ids.includes(paragraph.id) ? { ...paragraph, hidden: true } : paragraph)) }));
+  const seam = (hidden: number[], id: number, extra: Partial<TreeView> = {}) => {
+    const docs = hide(hidden);
+    const plan = planParagraphRows(docs, buildParagraphIndex(docs), view(extra));
+    const document = docs.find((one) => one.paragraphs.some((paragraph) => paragraph.id === id))!;
+    return findHiddenSeam(plan, document, id);
+  };
+
+  it("is above the next shown paragraph, past hidden and folded ones", () => {
+    expect(seam([2], 2)).toEqual({ type: "paragraph", id: 3, edge: "before" });
+    expect(seam([3, 4], 3, { folds: folds([3]) })).toEqual({ type: "paragraph", id: 5, edge: "before" });
+  });
+
+  it("stays in its document - below the last shown paragraph, or below the head when none is shown", () => {
+    expect(seam([7], 7)).toEqual({ type: "paragraph", id: 6, edge: "after" });
+    expect(seam([8, 9], 9)).toEqual({ type: "document", id: 2, edge: "after" });
+  });
+
+  it("is nowhere when the Tree does not show the document", () => {
+    expect(seam([8], 8, { documentIds: new Set([1]) })).toBeNull();
   });
 });

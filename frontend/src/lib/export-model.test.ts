@@ -2,46 +2,45 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { PreviewRow, UnresolvedGroup, UnresolvedItem } from "./api-export";
+import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
 import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
-  readCellSegments, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
+  readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths } from "./export-model";
 
-const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], groups_truncated: false, ...extra });
-const grp = (id: number, position: number): UnresolvedGroup => ({ group_id: id, position, key: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
+const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?paragraph=${count}`, notice: false, paragraphs: [], paragraphs_truncated: false, ...extra });
+const grp = (id: number, position: number): UnresolvedParagraph => ({ paragraph_id: id, position, label: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
 const row = (groupId: number | null, shared: number[] = []): PreviewRow => ({
   cells: ["SOP-QA-0101", "3", "7.5", "Record.", "", "", "", "", ""],
-  meta: groupId === null ? null : { group_id: groupId, mapping_id: null, shared_cols: shared },
+  meta: groupId === null ? null : { paragraph_id: groupId, mapping_id: null, shared_cols: shared },
 });
 
 describe("groupUnresolved", () => {
   it("keeps items with a count as rows, folds zeros and shows notices only when they have a count", () => {
-    const items = [item("unassignedGroups", 5), item("partialGroups", 0), item("failedDocuments", 0), item("trackedChanges", 1, { notice: true }), item("other", 0, { notice: true })];
+    const items = [item("unassignedGroups", 5), item("partialParagraphs", 0), item("failedDocuments", 0), item("trackedChanges", 1, { notice: true }), item("other", 0, { notice: true })];
 
     const groups = groupUnresolved(items);
 
     expect(groups.open.map((entry) => entry.key)).toEqual(["unassignedGroups"]);
-    expect(groups.done.map((entry) => entry.key)).toEqual(["partialGroups", "failedDocuments"]);
+    expect(groups.done.map((entry) => entry.key)).toEqual(["partialParagraphs", "failedDocuments"]);
     expect(groups.notices.map((entry) => entry.key)).toEqual(["trackedChanges"]);
     // Go는 서버가 보낸 주소 그대로 - 배정 화면의 그 묶음
-    expect(groups.open[0].href).toBe("/bundles/4/assign?group=5");
+    expect(groups.open[0].href).toBe("/bundles/4/assign?paragraph=5");
   });
 });
 
 describe("buildRemainingModel", () => {
   it("merges group items into one row per group in Excel order and gathers chips", () => {
     const items = [
-      item("unassignedGroups", 2, { groups: [grp(1, 0), grp(3, 2)] }),
-      item("partialGroups", 1, { groups: [grp(2, 1)] }),
-      item("changedNoJustification", 2, { groups: [grp(2, 1), grp(4, 3)] }),
-      item("sectionNumbers", 1),
+      item("unassignedGroups", 2, { paragraphs: [grp(1, 0), grp(3, 2)] }),
+      item("partialParagraphs", 1, { paragraphs: [grp(2, 1)] }),
+      item("changedNoJustification", 2, { paragraphs: [grp(2, 1), grp(4, 3)] }),
       item("trackedChanges", 1, { notice: true }),
     ];
 
     const { rows, moreKeys } = buildRemainingModel(items);
 
-    expect(rows.map((entry) => entry.group.group_id)).toEqual([1, 2, 3, 4]);
+    expect(rows.map((entry) => entry.paragraph.paragraph_id)).toEqual([1, 2, 3, 4]);
     expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noJustification"], [], ["noJustification"]]);
-    // 사유만 비면 Write justification, 아니면 Assign
+    // 사유만 비면 Write the texts, 아니면 Assign
     expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "justification"]);
     expect(moreKeys).toEqual([]);
   });
@@ -50,8 +49,8 @@ describe("buildRemainingModel", () => {
     const capped = [grp(1, 0), grp(2, 1)];
 
     // 잘렸는지는 서버가 알린 값만 본다 - 개수로 짐작하지 않는다
-    expect(buildRemainingModel([item("unassignedGroups", 9, { groups: capped, groups_truncated: true })]).moreKeys).toEqual(["unassignedGroups"]);
-    expect(buildRemainingModel([item("unassignedGroups", 2, { groups: capped })]).moreKeys).toEqual([]);
+    expect(buildRemainingModel([item("unassignedGroups", 9, { paragraphs: capped, paragraphs_truncated: true })]).moreKeys).toEqual(["unassignedGroups"]);
+    expect(buildRemainingModel([item("unassignedGroups", 2, { paragraphs: capped })]).moreKeys).toEqual([]);
   });
 
   it("splits into two columns with the first one longer", () => {
@@ -60,7 +59,7 @@ describe("buildRemainingModel", () => {
   });
 
   it("keeps a group item whose rows have no group as a plain open item", () => {
-    const groups = groupUnresolved([item("changedNoJustification", 2, { href: null }), item("unassignedGroups", 1, { groups: [grp(1, 0)] })]);
+    const groups = groupUnresolved([item("changedNoJustification", 2, { href: null }), item("unassignedGroups", 1, { paragraphs: [grp(1, 0)] })]);
 
     expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoJustification"]);
   });
@@ -78,6 +77,13 @@ describe("shared cells", () => {
     const rows = [row(7), row(7), row(8), row(null), row(null)];
 
     expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, false, true, true, true]);
+  });
+
+  it("treats every To-be only row as its own group", () => {
+    const added = (tobe: number): PreviewRow => ({ cells: ["-"], meta: { paragraph_id: null, mapping_id: 90, tobe_paragraph_id: tobe, shared_cols: [] } });
+    const rows = [row(7), added(201), added(202), row(8)];
+
+    expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, true, true, true]);
   });
 });
 
@@ -101,6 +107,15 @@ describe("column layout", () => {
     expect(toColumnPercents([0, 0])).toEqual([50, 50]);
   });
 
+
+  it("keeps a minimum width for the document number columns and lets the others share the rest (Q8)", () => {
+    expect(buildColumnWidths([1, 1], ["change", "title"], { sop_no: 115 })).toEqual(["50%", "50%"]);
+    expect(buildColumnWidths([1, 1], null, { sop_no: 115 })).toEqual(["50%", "50%"]);
+    expect(buildColumnWidths([1, 3], ["sop_no", "description"], { sop_no: 115 })).toEqual([
+      "max(115px, var(--sv-w) * 0.25)",
+      "calc((var(--sv-w) - max(115px, var(--sv-w) * 0.25)) * 1)",
+    ]);
+  });
   it("spreads band tones over their columns", () => {
     expect(listBandTones([{ label: "As-is", span: 2, tone: "asis" }, { label: "To-be", span: 1, tone: "tobe" }], 4)).toEqual(["asis", "asis", "tobe", null]);
   });

@@ -1,32 +1,33 @@
-"""Batch 보내기(사용자 결정 2026-12-06) — 아직 보내지 않은 As-is 번호 묶음 가운데 내용이 To-be 섹션 하나와 글자까지 같은 것을 찾고(읽기),
-사람이 고른 것을 한 번의 저장으로 보낸다(쓰기). 이 판정은 여기 `match_exact_sections` 하나다(G15) — 화면은 서버가 보낸 목록을 그린다.
+"""Batch 보내기(사용자 결정 2026-12-06) — 아직 보내지 않은 As-is 문단 가운데 내용이 To-be 문단 하나와 글자까지 같은 것을 찾고(읽기),
+사람이 고른 것을 한 번의 저장으로 보낸다(쓰기). 이 판정은 여기 `match_exact_paragraphs` 하나다(G15) — 화면은 서버가 보낸 목록을 그린다.
 
-같다는 것: 묶음의 견줄 글 == 섹션의 견줄 글, 같은 언어끼리. 견줄 글(`build_match_text`)은 줄마다 "바뀌지 않음"(N10)이 쓰는 정규화 글
-(`CompareLine.key` — `normalize_identity`, 아이콘은 이름째)을 문서 차례로 빈칸 하나로 이은 것이다. 앞 번호 · 글머리 · 공백 · 따옴표 모양 ·
+같다는 것: As-is 문단의 견줄 글 == To-be 문단의 견줄 글, 같은 언어끼리. 견줄 글(`build_match_text`)은 줄마다 "바뀌지 않음"(N10)이 쓰는
+정규화 글(`CompareLine.key` — `normalize_identity`, 아이콘은 이름째)을 문서 차례로 빈칸 하나로 이은 것이다. 앞 번호 · 글머리 · 공백 · 따옴표 모양 ·
 줄 끝 마침표만 다른 글은 정규화가 같게 만든다(재구성으로 번호가 바뀐다) — 그 밖에는 한 글자라도, 줄 차례가 달라도 다르다.
-- 묶음 쪽: 출력 언어로 보이는 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line` — N10 · 묶음 상태와 같은 줄) 가운데 머리 줄을 뺀 것.
-  머리 줄 = 보이는 내용 줄의 맨 앞에 이어진 제목(heading) 줄이다(번호 · 제목 — To-be에서는 줄이 아니라 마디 제목이라 견줄 짝이 없다). 번호가 붙은
-  문장 줄은 머리가 아니다(번호만 정규화가 뗀다). 언어는 보이는 언어(출력 언어, 없으면 대체 언어).
-- 섹션 쪽: `tobe_tree.find_section_node`가 섹션으로 보는 마디(is_section)의 섹션 글(`build_section_text` — 그 마디와 아래의 섹션 아닌 마디의
-  줄, 마디 제목은 들지 않는다) 가운데 그림 · 캡션 · 글 없는 줄을 뺀 것(N10의 To-be 줄과 같은 거름). 묶음의 To-be 문서 전부(Ready).
-- 후보: 자기 행도 물려받은 행도 없는 묶음(`mapping_rules.resolve_targets` — 묶음 머리 · 문서가 비고 그 안 줄 자신의 행도 없다), 내용 줄이 있고,
-  견줄 글이 약하지 않다(`identity_text.is_identity_too_weak` — "N/A" 하나뿐인 묶음이 어디에나 맞지 않게). 같은 글의 섹션이 묶음 전체에서 정확히
-  하나일 때만 후보이고, 둘 이상이면 애매(ambiguous)로 수만 센다.
+- 두 쪽 같은 읽기: 문단의 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외) 가운데, 대표 줄
+  (`paragraphs.pick_head_line`)이 제목이면(`paragraphs.is_title_head` — 조항 · Chapter · 단계 · 부록 · 앞쪽 부분 문단이고 번호 뒤 글이 제목 꼴)
+  그 줄 하나를 뺀 것. 줄 종류(heading · cell)로 가르지 않는다 — 같은 제목이 한쪽은 제목 줄, 다른 쪽은 칸 줄이어도 두 쪽이 같게 뺀다. 번호
+  문장("7.4.1 합성 노즐을 점검한다.")과 글자 · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용이라 그대로 둔다. 대표 줄을 빼면 줄이 남지 않는 문단(제목뿐인 문단)은 제목(번호를 뗀 대표 줄 글, `build_paragraph_title`)이
+  견줄 글이다(1차 I, Q08-4 (c)) — 그래서 제목만 있는 To-be 문단과 맞을 수 있다. 줄의 견줄 꼴은 바뀌지 않음과 같은 함수
+  (`unchanged_rules.make_stored_compare_line`)다.
+  언어는 `paragraphs.read_shown_lang`(출력 언어, 출력 언어 줄이 없으면 보이는 다른 언어).
+- 후보: 자기 행도 물려받은 행도 없는 As-is 문단(`mapping_rules.resolve_targets` — 문단 머리 · 문서가 비고 그 안 줄 자신의 행도 없다), 내용 줄이
+  있고, 견줄 글이 약하지 않다(`identity_text.is_identity_too_weak` — "N/A" 하나뿐인 문단이 어디에나 맞지 않게). 같은 글의 To-be 문단이 묶음 전체에서
+  정확히 하나일 때만 후보이고, 둘 이상이면 애매(ambiguous)로 수만 센다. 줄이 모두 숨은 To-be 문단은 후보가 아니다.
 원문 글은 로그에 남기지 않는다.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis import build_heading_text
-from app.sop.asis_groups import HEADING_KIND, is_content_line, pick_visible_lines
-from app.sop.constants import ASIS_SIDE, OUTPUT_LANGS, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TOBE_SIDE
 from app.sop.errors import check_revision
+from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.identity_text import is_identity_too_weak
 from app.sop.mapping_rules import SourceRef, index_rows, resolve_targets
@@ -41,39 +42,30 @@ from app.sop.mappings import (
     apply_mapping_ops,
 )
 from app.sop.membership import lock_bundle
-from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeLine, TobeNode
-from app.sop.segment import NEUTRAL, has_visible_char
-from app.sop.tobe_live import select_live_nodes
-from app.sop.tobe_tree import LEVEL_LINE, build_section_text, format_node_label
-from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_compare_line
+from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
+from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, is_title_head, pick_head_line, read_shown_lang
+from app.sop.tobe_marks import is_asis_row
+from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_stored_compare_line
 
 READY_STATUS = "ready"
-TOBE_SKIPPED_KINDS = ("figure", "caption")  # unchanged.TOBE_SKIPPED_KINDS와 같은 거름 — 그림 · 캡션 줄은 견주지 않는다
 
 
 # --- 판정 (순수) ---
 
 
 @dataclass(frozen=True)
-class GroupText:
-    """견줄 묶음 하나 — lang은 보이는 언어, text는 build_match_text."""
+class ParagraphText:
+    """견줄 문단 하나(두 쪽 같다) — lang은 보이는 언어, text는 build_match_text."""
 
-    group_id: int
-    lang: str
-    text: str
-
-
-@dataclass(frozen=True)
-class SectionText:
-    node_id: int
+    paragraph_id: int
     lang: str
     text: str
 
 
 @dataclass(frozen=True)
 class ExactMatches:
-    matches: dict[int, int]  # 묶음 id → 같은 글의 섹션 하나(마디 id), 묶음 차례
-    ambiguous: frozenset[int]  # 같은 글의 섹션이 둘 이상인 묶음
+    matches: dict[int, int]  # As-is 문단 id → 같은 글의 To-be 문단 하나(문단 id), 문서 차례 → 문단 차례
+    ambiguous: frozenset[int]  # 같은 글의 To-be 문단이 둘 이상인 As-is 문단
 
 
 def build_match_text(lines: Iterable[CompareLine]) -> str:
@@ -84,64 +76,60 @@ def build_match_text(lines: Iterable[CompareLine]) -> str:
     return " ".join(line.key for line in lines if line.key)
 
 
-def match_exact_sections(groups: Sequence[GroupText], sections: Iterable[SectionText]) -> ExactMatches:
-    """묶음마다 글자까지 같은 섹션(같은 언어) — 이 판정은 이 함수 하나다(G15). 해시 맵 하나로 O(묶음 + 섹션).
+def match_exact_paragraphs(asis: Sequence[ParagraphText], tobe: Iterable[ParagraphText]) -> ExactMatches:
+    """As-is 문단마다 글자까지 같은 To-be 문단(같은 언어) — 이 판정은 이 함수 하나다(G15). 해시 맵 하나로 O(문단 + 문단).
 
-    약한 글(is_identity_too_weak)의 묶음은 후보도 애매도 아니다. 같은 글의 섹션이 하나면 후보, 둘 이상이면 애매, 없으면 빠진다.
+    약한 글(is_identity_too_weak)의 문단은 후보도 애매도 아니다. 같은 글의 To-be 문단이 하나면 후보, 둘 이상이면 애매, 없으면 빠진다.
     """
     by_text: dict[tuple[str, str], list[int]] = {}
-    for section in sections:
-        if section.text:
-            by_text.setdefault((section.lang, section.text), []).append(section.node_id)
+    for paragraph in tobe:
+        if paragraph.text:
+            by_text.setdefault((paragraph.lang, paragraph.text), []).append(paragraph.paragraph_id)
     matches: dict[int, int] = {}
     ambiguous: set[int] = set()
-    for group in groups:
-        if is_identity_too_weak(group.text, WEAK_PHRASES):
+    for paragraph in asis:
+        if is_identity_too_weak(paragraph.text, WEAK_PHRASES):
             continue
-        found = by_text.get((group.lang, group.text), ())
+        found = by_text.get((paragraph.lang, paragraph.text), ())
         if len(found) == 1:
-            matches[group.group_id] = found[0]
+            matches[paragraph.paragraph_id] = found[0]
         elif len(found) > 1:
-            ambiguous.add(group.group_id)
+            ambiguous.add(paragraph.paragraph_id)
     return ExactMatches(matches=matches, ambiguous=frozenset(ambiguous))
 
 
-def list_body_lines(visible: Sequence[tuple[Any, bool]]) -> list[Any]:
-    """묶음의 견줄 줄 — 보이는 내용 줄(pick_visible_lines의 결과에서 is_content_line)에서 맨 앞에 이어진 제목 줄(머리)을 뺀 것."""
-    content = [line for line, _ in visible if is_content_line(line)]
-    start = 0
-    while start < len(content) and content[start].kind == HEADING_KIND:
-        start += 1
-    return content[start:]
-
-
-def read_shown_lang(visible: Sequence[tuple[Any, bool]], output_lang: str) -> str:
-    """묶음이 보이는 언어 — 대체 언어 줄(lang_fallback)이 있으면 그 언어, 아니면 출력 언어(neutral 줄만 있어도 출력 언어)."""
-    return next((line.lang for line, fallback in visible if fallback and line.lang != NEUTRAL), output_lang)
+def list_body_lines(content: Sequence[Any], head: Any, label: str, label_kind: str) -> list[Any]:
+    """문단의 견줄 줄 — 대표 줄(head)이 제목이면(paragraphs.is_title_head) 보이는 내용 줄에서 그 줄 하나를 뺀 것, 아니면 내용 줄 전부. 빼면 비는
+    문단(제목뿐인 문단)은 대표 줄이 견줄 줄이다(1차 I — 견줄 글은 번호를 뗀 제목)."""
+    if head is None or not is_title_head(head, label, label_kind):
+        return list(content)
+    body = [line for line in content if line.id != head.id]
+    return body or [line for line in content if line.id == head.id]
 
 
 # --- 응답 · 요청 ---
 
 
 class ExactMatchOut(BaseModel):
-    group_id: int
-    group_key: str
-    heading: str  # 묶음 머리 글(asis.build_heading_text — /asis의 heading_text와 같다)
+    paragraph_id: int  # As-is 문단
+    label: str  # As-is 문단 번호 글(빈 글은 번호 없는 문단)
+    title: str  # 대표 줄 글에서 번호를 뺀 것
     document_id: int  # As-is 문서
-    node_id: int
-    tobe_document_id: int
-    node_label: str  # tobe_tree.format_node_label — 화면은 문서 · 윗마디와 이어 그린다
+    target_paragraph_id: int  # 같은 글의 To-be 문단 하나
+    target_document_id: int
+    target_label: str  # To-be Step No.(export_rows.format_step_no — Excel과 같은 꼴)
+    target_title: str
     n_lines: int  # 견준 As-is 줄 수(머리 줄 뺌)
 
 
 class ExactMatchCountsOut(BaseModel):
     candidates: int
-    ambiguous: int  # 같은 글의 섹션이 둘 이상이라 목록에 싣지 않은 묶음
+    ambiguous: int  # 같은 글의 To-be 문단이 둘 이상이라 목록에 싣지 않은 As-is 문단
 
 
 class ExactMatchesOut(BaseModel):
     revision: int
-    items: list[ExactMatchOut]  # As-is 문서 차례 → 묶음 차례
+    items: list[ExactMatchOut]  # As-is 문서 차례 → 문단 차례
     counts: ExactMatchCountsOut
 
 
@@ -150,8 +138,8 @@ class _StrictModel(BaseModel):
 
 
 class ExactSendItemIn(_StrictModel):
-    group_id: MappingId
-    node_id: MappingId
+    paragraph_id: MappingId
+    target_paragraph_id: MappingId
 
 
 class ExactSendIn(_StrictModel):
@@ -160,8 +148,8 @@ class ExactSendIn(_StrictModel):
 
 
 class ExactSendOut(MappingWriteOut):
-    """저장 응답(MappingWriteOut)에 보낸 수와 건너뛴 수 — 건너뜀은 보내는 순간 다시 판정해 더는 후보가 아니거나(그새 배정 · 글이 바뀜) 섹션이
-    달라진 묶음이다."""
+    """저장 응답(MappingWriteOut)에 보낸 수와 건너뛴 수 — 건너뜀은 보내는 순간 다시 판정해 더는 후보가 아니거나(그새 배정 · 글이 바뀜) To-be 문단이
+    달라진 문단이다."""
 
     sent: int
     skipped: int
@@ -171,151 +159,119 @@ class ExactSendOut(MappingWriteOut):
 
 
 @dataclass(frozen=True)
-class _Group:
+class _Paragraph:
     id: int
     document_id: int
-    key: str
-    heading: str
-    n_lines: int
-
-
-@dataclass(frozen=True)
-class _Node:
-    id: int
-    document_id: int
-    parent_id: int | None
-    level: str
     label: str
-    path: str
-    number_parts: tuple[int | str, ...]
-    is_section: bool
+    label_kind: str
+    level: int
+    title: str
+    n_lines: int  # 견준 줄 수(머리 줄 뺌)
 
 
 @dataclass(frozen=True)
-class _Line:
-    lang: str
-    order_index: int
-    compare: CompareLine
+class _Side:
+    """한 쪽의 읽은 문서 문단들 — texts는 견줄 글이 있는 문단(문서 차례 → 문단 차례), steps는 문서마다 문단 차례의 Step No. 재료."""
+
+    texts: list[ParagraphText]
+    info: dict[int, _Paragraph]
+    steps: dict[int, list[StepParagraph]]
+    at: dict[int, int]
 
 
-async def _load_candidate_groups(session: AsyncSession, bundle: Bundle, names: dict[str, str]) -> tuple[list[GroupText], dict[int, _Group]]:
-    """미배정이고 내용 줄이 있는 묶음의 견줄 글(As-is 문서 차례 → 묶음 차례)."""
-    groups = (await session.execute(
-        select(AsisGroup.id, AsisGroup.document_id, AsisGroup.key, AsisGroup.n_content_lines)
-        .join(Document, Document.id == AsisGroup.document_id)
-        .where(Document.bundle_id == bundle.id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
-        .order_by(AsisGroup.document_id, AsisGroup.order_index)
+async def _read_side(
+    session: AsyncSession, bundle: Bundle, side: str, names: dict[str, str], *, is_open: Any = None
+) -> _Side:
+    """한 쪽의 견줄 문단 — 보이는 내용 줄의 머리 줄을 뺀 글을 문서 차례 → 문단 차례로. is_open(문단 id, 문서 id, 줄들)이 거짓인 문단은 뺀다(As-is가
+    미배정만 거르려고). 두 쪽이 이 한 함수를 쓴다 — 읽기가 달라 글이 갈리지 않게."""
+    paragraphs = (await session.execute(
+        select(
+            DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level, DocParagraph.name,
+        )
+        .join(Document, Document.id == DocParagraph.document_id)
+        .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS)
+        .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
     )).all()
-    by_source = index_rows(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id)))
-    open_groups = [
-        group for group in groups
-        if group.n_content_lines > 0
-        and not resolve_targets(SourceRef(line_id=None, group_id=group.id, document_id=group.document_id), by_source)
-    ]
-    if not open_groups:
-        return [], {}
     lines_of: dict[int, list[Any]] = {}
     for line in await session.execute(
         select(
-            AsisLine.id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.number_hidden_len,
-            AsisLine.is_noise, AsisLine.icon_tokens,
+            DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.lang, DocLine.text, DocLine.hidden, DocLine.number_hidden_len,
+            DocLine.icon_tokens,
         )
-        .join(Document, Document.id == AsisLine.document_id)
-        .where(Document.bundle_id == bundle.id, Document.side == ASIS_SIDE, AsisLine.group_id.is_not(None))
-        .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
+        .join(Document, Document.id == DocLine.document_id)
+        .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS, DocLine.hidden.is_(False))
+        .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     ):
-        lines_of.setdefault(line.group_id, []).append(line)
-    texts: list[GroupText] = []
-    info: dict[int, _Group] = {}
-    for group in open_groups:
-        lines = lines_of.get(group.id, [])
-        if any(by_source.get((SOURCE_LINE, line.id)) for line in lines):
-            continue  # 줄 자신의 행이 있으면 보낸 묶음이다(Split · Partial)
-        visible = pick_visible_lines(lines, bundle.output_lang)
-        body = list_body_lines(visible)
+        lines_of.setdefault(line.paragraph_id, []).append(line)
+    result = _Side(texts=[], info={}, steps={}, at={})
+    for paragraph in paragraphs:
+        document_steps = result.steps.setdefault(paragraph.document_id, [])
+        result.at[paragraph.id] = len(document_steps)
+        document_steps.append(StepParagraph(
+            label=paragraph.label, label_kind=paragraph.label_kind, level=paragraph.level, name=paragraph.name,
+        ))
+        lines = lines_of.get(paragraph.id, [])
+        if not lines or (is_open is not None and not is_open(paragraph.id, paragraph.document_id, lines)):
+            continue
+        head = pick_head_line(lines)  # 숨은 줄을 거른 줄이라 보이는 첫 줄 — 바뀌지 않음과 같은 대표 줄
+        in_object = is_object_kind(paragraph.label_kind)
+        body = list_body_lines(
+            [line for line in lines if is_content_line(line, object_paragraph=in_object)], head, paragraph.label, paragraph.label_kind,
+        )
         if not body:
             continue
+        title_of = (paragraph.label, paragraph.label_kind)
         compare = [
-            make_compare_line(line.id, line.lang, line.text, line.number_hidden_len, icon_tokens=line.icon_tokens or (), names=names)
+            make_stored_compare_line(line, title_of=title_of if head is not None and line.id == head.id else None, names=names)
             for line in body
         ]
-        texts.append(GroupText(group_id=group.id, lang=read_shown_lang(visible, bundle.output_lang), text=build_match_text(compare)))
-        info[group.id] = _Group(
-            id=group.id, document_id=group.document_id, key=group.key,
-            heading=build_heading_text(line for line, _ in visible), n_lines=len(body),
+        result.texts.append(ParagraphText(
+            paragraph_id=paragraph.id, lang=read_shown_lang(body, bundle.output_lang), text=build_match_text(compare),
+        ))
+        result.info[paragraph.id] = _Paragraph(
+            id=paragraph.id, document_id=paragraph.document_id, label=paragraph.label, label_kind=paragraph.label_kind,
+            level=paragraph.level, title=build_paragraph_title(head, paragraph.label) if head is not None else "", n_lines=len(body),
         )
-    return texts, info
+    return result
 
 
-async def _load_section_texts(session: AsyncSession, bundle_id: int, names: dict[str, str]) -> tuple[list[SectionText], dict[int, _Node]]:
-    """묶음 To-be 문서(Ready) 섹션마다 언어별 견줄 글 — 마디 · 줄을 문서 하나씩이 아니라 묶음째 한 번에 읽는다."""
-    nodes = {
-        row.id: _Node(
-            id=row.id, document_id=row.document_id, parent_id=row.parent_id, level=row.level, label=row.label, path=row.path,
-            number_parts=tuple(row.number_parts or ()), is_section=row.is_section,
-        )
-        for row in await session.execute(
-            select_live_nodes(
-                TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.label, TobeNode.path,
-                TobeNode.number_parts, TobeNode.is_section,
-            )
-            .join(Document, Document.id == TobeNode.document_id)
-            .where(Document.bundle_id == bundle_id, Document.side == TOBE_SIDE, Document.status == READY_STATUS)
-            .order_by(TobeNode.document_id, TobeNode.order_index)
-        )
-    }
-    if not nodes:
-        return [], {}
-    children: dict[int, list[_Node]] = {}
-    for node in nodes.values():
-        if node.parent_id is not None:
-            children.setdefault(node.parent_id, []).append(node)
-    lines_of: dict[int, list[_Line]] = {}
-    for row in await session.execute(
-        select(TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text, TobeLine.order_index, TobeLine.icon_tokens, TobeLine.id)
-        .join(TobeNode, TobeNode.id == TobeLine.node_id)
-        .join(Document, Document.id == TobeNode.document_id)
-        .where(
-            Document.bundle_id == bundle_id, Document.side == TOBE_SIDE, Document.status == READY_STATUS,
-            TobeLine.kind.not_in(TOBE_SKIPPED_KINDS),
-        )
-    ):
-        if has_visible_char(row.text):
-            lines_of.setdefault(row.node_id, []).append(_Line(
-                lang=row.lang, order_index=row.order_index,
-                compare=make_compare_line(row.id, row.lang, row.text, node_id=row.node_id, icon_tokens=row.icon_tokens or (), names=names),
-            ))
-    sections: list[SectionText] = []
-    for node in nodes.values():
-        if not node.is_section or node.level == LEVEL_LINE:
-            continue
-        lines = build_section_text(node, None, lambda item: children.get(item.id, ()), lambda item: lines_of.get(item.id, ()))
-        for lang in OUTPUT_LANGS:
-            text = build_match_text(line.compare for line in lines if line.lang == lang)
-            if text:
-                sections.append(SectionText(node_id=node.id, lang=lang, text=text))
-    return sections, nodes
+async def find_bundle_exact_matches(
+    session: AsyncSession, bundle: Bundle
+) -> tuple[ExactMatches, dict[int, _Paragraph], _Side]:
+    """묶음의 Batch 후보 — 판정은 match_exact_paragraphs 하나. 읽기와 보내기(다시 판정)가 이 길을 함께 쓴다. (판정, As-is 문단 정보, To-be 쪽)."""
+    names = await load_icon_names(session, bundle.id)  # 견줄 글의 아이콘 이름(N6-R8) — N10과 같다
+    by_source = index_rows(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id, is_asis_row())))
+
+    def is_open(paragraph_id: int, document_id: int, lines: Sequence[Any]) -> bool:
+        """자기 행도 물려받은 행도 없고(문단 머리 · 문서), 줄 자신의 행도 없다 — 줄 자신의 행이 있으면 보낸 문단이다(Split · Partial)."""
+        if resolve_targets(SourceRef(line_id=None, paragraph_id=paragraph_id, document_id=document_id), by_source):
+            return False
+        return not any(by_source.get((SOURCE_LINE, line.id)) for line in lines)
+
+    asis = await _read_side(session, bundle, ASIS_SIDE, names, is_open=is_open)
+    if not asis.texts:
+        return ExactMatches(matches={}, ambiguous=frozenset()), asis.info, _Side(texts=[], info={}, steps={}, at={})
+    tobe = await _read_side(session, bundle, TOBE_SIDE, names)
+    return match_exact_paragraphs(asis.texts, tobe.texts), asis.info, tobe
 
 
-async def find_bundle_exact_matches(session: AsyncSession, bundle: Bundle) -> tuple[ExactMatches, dict[int, _Group], dict[int, _Node]]:
-    """묶음의 Batch 후보 — 판정은 match_exact_sections 하나. 읽기와 보내기(다시 판정)가 이 길을 함께 쓴다."""
-    names = await load_icon_names(session, bundle.id, bundle.output_lang)  # 견줄 글의 아이콘 이름(N6-R8) — N10과 같다
-    groups, info = await _load_candidate_groups(session, bundle, names)
-    if not groups:
-        return ExactMatches(matches={}, ambiguous=frozenset()), info, {}
-    sections, nodes = await _load_section_texts(session, bundle.id, names)
-    return match_exact_sections(groups, sections), info, nodes
+def _read_target_label(tobe: _Side, paragraph: _Paragraph) -> str:
+    """To-be 문단의 Step No. — 문서의 앞 문단들로 format_step_no 하나가 짓는다(Excel과 같은 꼴)."""
+    steps = tobe.steps[paragraph.document_id]
+    at = tobe.at[paragraph.id]
+    return format_step_no(replace(steps[at], title=paragraph.title), steps[:at])
 
 
 async def load_exact_matches(session: AsyncSession, bundle: Bundle) -> ExactMatchesOut:
     """Batch 탭의 목록(GET /bundles/{id}/exact-matches)."""
-    found, info, nodes = await find_bundle_exact_matches(session, bundle)
+    found, info, tobe = await find_bundle_exact_matches(session, bundle)
     items = []
-    for group_id, node_id in found.matches.items():
-        group, node = info[group_id], nodes[node_id]
+    for paragraph_id, target_id in found.matches.items():
+        paragraph, target = info[paragraph_id], tobe.info[target_id]
         items.append(ExactMatchOut(
-            group_id=group_id, group_key=group.key, heading=group.heading, document_id=group.document_id, node_id=node_id,
-            tobe_document_id=node.document_id, node_label=format_node_label(node), n_lines=group.n_lines,
+            paragraph_id=paragraph_id, label=paragraph.label, title=paragraph.title, document_id=paragraph.document_id,
+            target_paragraph_id=target_id, target_document_id=target.document_id, target_label=_read_target_label(tobe, target),
+            target_title=target.title, n_lines=paragraph.n_lines,
         ))
     return ExactMatchesOut(
         revision=bundle.revision, items=items,
@@ -328,23 +284,23 @@ async def load_exact_matches(session: AsyncSession, bundle: Bundle) -> ExactMatc
 
 async def send_exact_matches(session: AsyncSession, bundle: Bundle, body: ExactSendIn, *, actor: str) -> ExactSendOut:
     """고른 후보를 한 번의 저장으로 보낸다(POST /bundles/{id}/exact-matches/send) — 저장 길 `mappings.apply_mapping_ops` 한 번(둘째 쓰기 길을
-    만들지 않는다)이라 revision + 1 · 기록 한 줄 · 되돌리기 한 번이다. 묶음을 잠근 뒤 다시 판정해 지금도 그 섹션의 후보인 것만 보낸다(origin human —
-    사람이 목록을 보고 고른 것). 보낼 것이 없으면 바뀐 것 없는 저장(revision 그대로)이고 모두 건너뜀이다."""
+    만들지 않는다)이라 revision + 1 · 기록 한 줄 · 되돌리기 한 번이다. 묶음을 잠근 뒤 다시 판정해 지금도 그 To-be 문단의 후보인 것만 보낸다(origin
+    human — 사람이 목록을 보고 고른 것). 보낼 것이 없으면 바뀐 것 없는 저장(revision 그대로)이고 모두 건너뜀이다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, body.revision, bundle.revision)
     found, _, _ = await find_bundle_exact_matches(session, bundle)
-    wanted = {item.group_id: item.node_id for item in body.items}
-    by_node: dict[int, list[int]] = {}
-    for group_id, node_id in wanted.items():
-        if found.matches.get(group_id) == node_id:
-            by_node.setdefault(node_id, []).append(group_id)
+    wanted = {item.paragraph_id: item.target_paragraph_id for item in body.items}
+    by_target: dict[int, list[int]] = {}
+    for paragraph_id, target_id in wanted.items():
+        if found.matches.get(paragraph_id) == target_id:
+            by_target.setdefault(target_id, []).append(paragraph_id)
     ops = [
         SetOp(
-            op="set", sources=[SourceIn(kind=SOURCE_GROUP, id=group_id) for group_id in group_ids],
-            targets=[TargetIn(kind="node", node_id=node_id)], origin="human",
+            op="set", sources=[SourceIn(kind=SOURCE_PARAGRAPH, id=paragraph_id) for paragraph_id in paragraph_ids],
+            targets=[TargetIn(kind="paragraph", id=target_id)], origin="human",
         )
-        for node_id, group_ids in by_node.items()
+        for target_id, paragraph_ids in by_target.items()
     ]
-    sent = sum(len(group_ids) for group_ids in by_node.values())
+    sent = sum(len(paragraph_ids) for paragraph_ids in by_target.values())
     write = await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
     return ExactSendOut(**dict(write), sent=sent if write.changed else 0, skipped=len(wanted) - (sent if write.changed else 0))

@@ -13,6 +13,7 @@
 //   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
 //   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
 //   FAKE_AI_RANK_DELAY_MS(기본 1500)만큼 section_rank 답을 늦춘다 — 배정 화면이 AI 순위를 기다리는 동안의 점 넷 · 글쇠 쉼(P4)이 스모크에서 보이게. 0이면 바로 답한다.
+// change_summary(두 칸 AI 제안)는 쓰는 법 셋 · 두 언어로 답하고 FAKE_AI_SUMMARY_DELAY_MS(기본 1200)만큼 늦춘다 - 기다리는 점이 스모크에서 보이게.
 // GET /_requests는 받은 section_rank 요청의 data 구간을 최근 20개까지 돌려준다 — 다른 묶음의 확정이 예시로 들어갔는지 보는 용(N12-AC3, 로컬 전용).
 // data 구간이 없는 호출에는 {"ok": true}를 답한다 — 관리 화면의 연결 점검(ping) 배선 확인용. 사용량 집계용 usage는 늘 싣는다.
 import { createHash } from "node:crypto";
@@ -27,6 +28,7 @@ const TEXT_UNIT_KINDS = ["sentence", "heading", "cell_sentence"]; // 고쳐 쓴 
 const SPLIT_REWRITES = process.env.FAKE_AI_SPLIT === "1";
 const RANK_MODE = process.env.FAKE_AI_RANK ?? "reverse"; // reverse · unknown · deleted
 const RANK_DELAY_MS = Number(process.env.FAKE_AI_RANK_DELAY_MS ?? 1500); // section_rank 답을 늦추는 시간(ms) — backend AI 타임아웃(60초)보다 훨씬 짧게, 늘리면 스모크 assign:ai가 그만큼 오래 걸린다
+const DELAY_MS = { section_rank: RANK_DELAY_MS, change_summary: Number(process.env.FAKE_AI_SUMMARY_DELAY_MS ?? 1200) }; // 작업마다 답을 늦추는 시간(ms) - 0이면 바로 답한다
 const UNKNOWN_NODE_ID = 987654321; // 어느 묶음의 후보에도 없을 마디 id
 const KEPT_REQUESTS = 20; // GET /_requests가 돌려주는 최근 요청 수
 const rankRequests = [];
@@ -66,12 +68,34 @@ const TASK_REPLIES = {
     rankRequests.push(data);
     if (rankRequests.length > KEPT_REQUESTS) rankRequests.shift();
     return {
-      items: (data.groups ?? []).map((group) => {
-        const ids = (group.candidates ?? []).map((candidate) => candidate.id);
-        if (RANK_MODE === "unknown") return { group_id: group.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
-        if (RANK_MODE === "deleted") return { group_id: group.id, ranking: [], deleted_likely: true };
-        return { group_id: group.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
+      items: (data.paragraphs ?? []).map((paragraph) => {
+        const ids = (paragraph.candidates ?? []).map((candidate) => candidate.id);
+        if (RANK_MODE === "unknown") return { paragraph_id: paragraph.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
+        if (RANK_MODE === "deleted") return { paragraph_id: paragraph.id, ranking: [], deleted_likely: true };
+        return { paragraph_id: paragraph.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
       }),
+    };
+  },
+  // Change summary · 사유 - 쓰는 법 셋을 두 언어로. 첫 글에는 두 문서에 없는 숫자(777)를 끼워 숫자 경고를 보이고, 사유는 첫 후보를 고르되 없으면 짧게 쓴다
+  change_summary(data) {
+    const isAdded = !data.asis; // 실은 To-be(새로 더함) - 견줄 As-is가 없다
+    const start = String(data.asis || data.tobe || "").split(/\s+/).slice(0, 4).join(" ");
+    const justify = (lang, written) => ((data.justifications?.[lang] ?? []).length > 0 ? { pick: data.justifications[lang][0].number } : { write: written });
+    if (isAdded) {
+      return {
+        kinds: ["added"],
+        brief: { en: `'${start}' is added in 777 words.`, ko: `'${start}' 내용을 777자로 더함.` },
+        itemized: { en: `1) '${start}' is added.\n2) A check is added.`, ko: `1) '${start}' 내용을 더함.\n2) 점검을 더함.` },
+        standard: { en: `'${start}' is added.`, ko: `'${start}'가 더해짐.` },
+        justification: { en: justify("en", "A new requirement is added."), ko: justify("ko", "새 요구 사항을 더함.") },
+      };
+    }
+    return {
+      kinds: ["reworded"],
+      brief: { en: `'${start}' is reworded in 777 words.`, ko: `'${start}' 문장을 777자로 고침.` },
+      itemized: { en: `1) '${start}' is reworded.\n2) A step is added.`, ko: `1) '${start}' 문장을 고침.\n2) 단계가 더해짐.` },
+      standard: { en: "The sentence has been updated without changing its meaning.", ko: "뜻은 같고 문장만 고침." },
+      justification: { en: justify("en", "Wording is aligned with the new WI."), ko: justify("ko", "새 WI의 표현에 맞춤.") },
     };
   },
   // 벗긴 표 줄 순서 - 받은 차례를 거꾸로 답한다(옮길 줄이 생겨 미리 보기 경로를 밟는다)
@@ -164,14 +188,25 @@ function handleChatCompletions(req, res) {
         choices: [{ index: 0, message: { role: "assistant", content: buildReplyContent(data) }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
       });
-    if (data?.task === "section_rank" && RANK_DELAY_MS > 0) setTimeout(reply, RANK_DELAY_MS);
+    const delay = DELAY_MS[data?.task] ?? 0;
+    if (delay > 0) setTimeout(reply, delay);
     else reply();
   });
 }
 
-// 글자 해시로 정한 고정 벡터 — 값이 -0.5~0.5라 영벡터가 나오지 않고, 같은 글은 늘 같은 벡터다
+// 같은 뜻으로 칠 낱말 — 첫 낱말로 모은다. 뜻으로 찾기의 배선만 본다(진짜 모델이 아니다)
+const SAME_MEANING = [["clean", "wash", "wipe"], ["check", "verify", "confirm"], ["record", "write", "log"], ["balance", "scale"]];
+const EMBED_DIM = 256;
+
+// 낱말마다 해시로 정한 방향을 더한 고정 벡터 — 같은 글은 늘 같은 벡터, 같은 뜻 낱말을 나눠 쓰는 글끼리 가깝다
 function buildEmbedding(text) {
-  return [...createHash("sha256").update(text).digest()].map((byte) => byte / 255 - 0.5);
+  const vector = new Array(EMBED_DIM).fill(0.01); // 낱말이 없는 글도 영벡터가 아니게
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const same = SAME_MEANING.find((words) => words.includes(word));
+    const digest = createHash("sha256").update(same ? same[0] : word).digest();
+    for (let at = 0; at < 16; at += 2) vector[digest[at]] += digest[at + 1] < 128 ? -1 : 1;
+  }
+  return vector;
 }
 
 function handleEmbeddings(req, res) {

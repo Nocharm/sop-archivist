@@ -126,18 +126,19 @@ const mbtnScenes = [
   },
 }));
 
-// 묶음 머리 줄(코드 · 제목 · 출력 언어 · 역할 · Members · Edit bundle) - 긴 제목에서도 글자가 잘리거나 화면 밖으로 나가지 않고, 단추가 제목을 덮지 않는다
+// 상단 막대의 묶음 자리(제목 단추 · 출력 언어 · Members · Edit bundle, 사용자 결정 2026-12-11 Q2) - 긴 제목에서도 언어 · 단추가 잘리거나 화면 밖으로 나가지 않고 서로 덮지 않는다.
+// 제목 단추는 일부러 말줄임이라 잘림으로 세지 않는다(그 안의 글만 넘친다)
 const bundleHeadScene = {
   name: "bundle-head",
   user: "qa.member",
   run: async (page, report) => {
     await page.goto(`${BASE}/bundles/${BUNDLE}`);
-    await page.locator('[data-testid="bundle-title"]').waitFor({ timeout: T });
-    if (LONG) await page.locator('[data-testid="bundle-title"] *').last().evaluate((el) => { el.textContent = "SYNTHETIC extremely long bundle title that goes on and on to see how the head row of a bundle behaves when it runs out of room"; });
+    await page.locator('[data-testid="top-bar-bundle-title"]').waitFor({ timeout: T });
+    if (LONG) await page.locator('[data-testid="top-bar-bundle-title"] .truncate').evaluate((el) => { el.textContent = "SYNTHETIC extremely long bundle title that goes on and on to see how the top bar behaves when it runs out of room"; });
     await page.waitForTimeout(300);
-    for (const testId of ["bundle-members", "bundle-edit", "bundle-output-lang", "bundle-my-role"]) {
+    for (const testId of ["bundle-members", "bundle-edit", "top-bar-output-lang", "top-bar-user"]) {
       const target = page.locator(`[data-testid="${testId}"]`);
-      const spill = await findSpill(target);
+      const spill = await findSpill(target, ".tb-members-label");
       if (spill.length > 0) report(testId, spill.join(", "));
       const { hits } = await findCovered(target);
       if (hits.length > 0) report(testId, hits.join(", "));
@@ -145,15 +146,15 @@ const bundleHeadScene = {
   },
 };
 
-// Assign 배치 B(진행 띠 · 오른쪽 칸 · 접은 레일) - 띠의 단추와 판단 단추가 창 밖으로 나가거나 서로 덮지 않고, 접은 레일의 툴팁이 안쪽(왼쪽)으로 떠 창 안에 있다. 읽기만 한다
-// 띠의 글(.asg-strip-label)은 좁은 칸에서 일부러 감춘다(아이콘 + 숫자, 이름은 툴팁) - 잘림으로 세지 않는다
-const STRIP_SKIP = ".sr-only, .sr-only *, .asg-strip-label, .asg-prog-track, .asg-prog-track *";
+// Assign 배치 B(As-is Tree 머리의 진행 · 거름, 찾기 줄 끝 도구, 오른쪽 칸, 접은 레일 - 진행 띠는 2026-12-11 Q1에 걷었다) - 단추와 판단 단추가 창 밖으로 나가거나 서로 덮지 않고, 접은 레일의 툴팁이 안쪽(왼쪽)으로 떠 창 안에 있다. 읽기만 한다
+// 좁은 창의 진행 막대는 일부러 감춘다(수만, 값은 툴팁) - 잘림으로 세지 않는다
+const STRIP_SKIP = ".sr-only, .sr-only *, .asg-prog-track, .asg-prog-track *";
 const assignScene = {
   name: "assign-layout",
   user: "qa.member",
   run: async (page, report) => {
     await page.goto(`${BASE}/bundles/${BUNDLE}/assign`);
-    await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+    await page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T });
     await page.keyboard.press("j");
     await page.waitForTimeout(300);
     const audit = async (selector, skip = null) => {
@@ -166,12 +167,12 @@ const assignScene = {
         if (hits.length > 0) report(name, hits.join(", "));
       }
     };
-    await audit('[data-testid="assign-progress-meter"], [data-testid^="assign-filter-"], [data-testid="assign-next-unassigned"], [data-testid="assign-undo"], [data-testid="assign-export"]', STRIP_SKIP);
+    await audit('[data-testid="assign-progress-meter"], [data-testid="assign-filter-unassigned"], [data-testid="assign-filter-more"], [data-testid="assign-hidden"], [data-testid="assign-undo"]', STRIP_SKIP);
     await audit('[data-testid="assign-tab-send"], [data-testid="assign-tab-preview"], [data-testid="assign-fold"], [data-testid^="assign-do-"]');
     await audit('[data-testid="assign-tree-search"], [data-testid^="assign-search-scope-"], [data-testid="assign-search-prev"], [data-testid="assign-search-next"]');
-    // 띠의 알림(짧은 글 · 좁으면 아이콘 + 수)과 As-is Tree 머리의 도구(2L/1L · 문단 Excel · 숨은 줄)
-    await audit('[data-testid="assign-axis-notice"], [data-testid="assign-icons-notice"], [data-testid="assign-break-notice"]', STRIP_SKIP + ", button, button *");
-    await audit('[data-testid="assign-asis-lines"], [data-testid="assign-excel"], [data-testid="assign-asis-hidden"]');
+    // 단계 띠 Export의 알림 배지(번호 칸 옆 수)와 As-is Tree 머리의 도구(2L/1L · 문단 Excel)
+    await audit('[data-testid="stage-nav-export-badge"]', STRIP_SKIP);
+    await audit('[data-testid="assign-asis-lines"], [data-testid="assign-excel"]');
     try {
       await page.keyboard.press("]");
       await page.locator('[data-testid="assign-rail"]').waitFor({ timeout: T });
@@ -207,6 +208,7 @@ for (const scene of scenes) {
           localStorage.setItem("sopa.devUser", user);
           localStorage.setItem("sopa.lang", lang);
           localStorage.setItem("sopa.theme", theme);
+          localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
         }, { user: scene.user, lang, theme });
         const page = await ctx.newPage();
         const tag = `${scene.name} ${width} ${lang} ${theme}${LONG ? " long" : ""}`;

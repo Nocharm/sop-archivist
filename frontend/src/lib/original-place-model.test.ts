@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MARK_PREFIX, findPlaceId, getTablePlaceId, listLinePlaces, plantPlaceMarks, remapPlaceMarks, type OriginalPlace } from "./original-place-model";
+import { MARK_PREFIX, findPlaceId, getTablePlaceId, listLinePlaces, plantPlaceMarks, readSidePaper, remapPlaceMarks, type OriginalPlace } from "./original-place-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const NS = `xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"`;
@@ -225,6 +225,12 @@ describe("listLinePlaces", () => {
     expect(listLinePlaces({ groups: [] })).toEqual([]);
   });
 
+  it("puts the places of hidden numbered lines last, after every shown line (1차 N1)", () => {
+    const document = { groups: [{ lines: [{ id: 2, xml_path: "document/body/p[2]" }] }], hidden_numbers: [{ id: 1, xml_path: "document/body/p[1]" }] };
+
+    expect(listLinePlaces(document)).toEqual([place(2, "document/body/p[2]"), place(1, "document/body/p[1]")]);
+  });
+
   it("adds every table with a place after the lines, under ids that never meet a line id", () => {
     // 표 머리 줄을 누르면 Preview가 그 표로 간다(사용자 요청 2026-12-06) - 표 자리는 미리 심어 다시 그리지 않는다
     const document = {
@@ -238,6 +244,25 @@ describe("listLinePlaces", () => {
     expect(getTablePlaceId(0)).toBe(-1);
     expect(findPlaceId(places, "document/body/tbl[1]")).toBe(-1);
     expect(findPlaceId(places, "document/body/tbl[9]")).toBeUndefined();
+  });
+});
+
+describe("readSidePaper", () => {
+  it("places the shown lines first and the hidden ones after them, each by its line id, with the server numbers and the tables", () => {
+    const line = (id: number, xml_path: string, hidden = false, number: string | null = null) => ({ id, xml_path, hidden, number });
+    const read = readSidePaper({
+      lines: [line(1, "document/body/p[1]", true, "1."), line(2, "document/body/p[1]", false, "1."), line(3, ""), line(4, "document/body/p[3]")],
+      tables: [{ index: 0, xml_path: "document/body/tbl[1]" }],
+    });
+
+    expect(read.places).toEqual([
+      { id: 2, paths: ["document/body/p[1]"] },
+      { id: 4, paths: ["document/body/p[3]"] },
+      { id: 1, paths: ["document/body/p[1]"] },
+      { id: getTablePlaceId(0), paths: ["document/body/tbl[1]"] },
+    ]);
+    expect(read.numbers.get(1)).toBe("1.");
+    expect(read.numbers.get(3)).toBeNull();
   });
 });
 

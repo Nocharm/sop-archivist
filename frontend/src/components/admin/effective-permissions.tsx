@@ -1,4 +1,5 @@
-// 한 사람의 유효 권한 - 권한마다 켜졌는지와 출처(개인·부서, 역할·직접). 판정은 서버(getEffective)가 하고 여기는 그대로 그린다.
+// 한 사람의 유효 권한 - 가진 권한은 카드마다 출처(개인·부서, 역할·직접), 없는 권한은 아래 한 줄(사용자 결정 2026-12-11 Q6 - 카드 넷이 칸 절반을 썼다).
+// 판정은 서버(getEffective)가 하고 여기는 그대로 그린다.
 import { InlineNotice } from "@/components/inline-notice";
 import { SourceLine } from "@/components/permission-source-line";
 import { orderPermissions, PERMISSIONS } from "@/lib/access";
@@ -36,13 +37,12 @@ export function EffectivePermissions({ access }: { access: EffectiveAccess }) {
               )}
             </li>
           ))}
-          {missing.map((key) => (
-            <li key={key} className="adm-perm off">
-              <span className="adm-t1">{t(`permission.${key}`)}</span>
-              <span className="adm-t2">{t("grants.detail.notHeld")}</span>
-            </li>
-          ))}
         </ul>
+      )}
+      {held.length > 0 && missing.length > 0 && (
+        <p className="adm-note" data-testid="effective-not-held">
+          {t("grants.detail.notHeld")}: {missing.map((key) => t(`permission.${key}`)).join(" · ")}
+        </p>
       )}
     </div>
   );

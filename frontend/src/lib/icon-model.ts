@@ -1,4 +1,4 @@
-// 아이콘 화면의 순수 규칙(N06) - 줄 글을 글 조각 · 아이콘 칩으로 나누기, 출력 언어 이름 칸의 입력, 메타파일(EMF · WMF) 알아보기.
+// 아이콘 화면의 순수 규칙(N06) - 줄 글을 글 조각 · 아이콘 칩으로 나누기, 이름 칸의 입력, 메타파일(EMF · WMF) 알아보기.
 // 이름 고르기는 서버가 한다(icon_rules.resolve_icon_name) - 여기는 받은 토큰의 name을 그대로 쓴다.
 
 import type { BundleIcon, IconNameInput, IconToken } from "./api-icons";
@@ -22,9 +22,28 @@ export function splitIconText(text: string, tokens: readonly IconToken[]): IconT
   return parts;
 }
 
-/** 묶음 이름 저장 입력 - 출력 언어 칸은 적은 글, 다른 언어 칸은 지금 묶음 이름 그대로(접어 둔 칸을 고쳤으면 그 값) */
-export function buildIconNameInput(lang: "ko" | "en", own: string, other: string): IconNameInput {
-  return lang === "ko" ? { name_ko: own.trim(), name_en: other.trim() } : { name_ko: other.trim(), name_en: own.trim() };
+/** 묶음 이름 저장 입력 - 이름은 하나(출력 언어와 상관없이), 앞뒤 빈칸만 뗀다. 빈 이름은 묶음 이름을 지운다 */
+export function buildIconNameInput(name: string): IconNameInput {
+  return { name: name.trim() };
+}
+
+/** 창에서 처음 보이는 이름 - 묶음 · 사전 이름(없으면 빈 칸) */
+export function readShownIconName(kind: BundleIcon): string {
+  return kind.name ?? "";
+}
+
+/** Save가 보낼 것 - 처음 값과 다른 칸만. 비운 칸은 묶음 이름이 있을 때만 지우기(사전 이름만 있으면 지울 것이 없다) */
+export function listIconNameChanges(kinds: readonly BundleIcon[], drafts: Readonly<Record<string, string>>): { md5: string; name: string }[] {
+  const changes: { md5: string; name: string }[] = [];
+  for (const kind of kinds) {
+    const draft = drafts[kind.md5];
+    if (draft === undefined) continue;
+    const name = draft.trim();
+    if (name === readShownIconName(kind)) continue;
+    if (name === "" && kind.source !== "bundle") continue;
+    changes.push({ md5: kind.md5, name });
+  }
+  return changes;
 }
 
 /** 판의 두 목록 - 이름 없는 종류(위)와 이름 있는 종류(접어 둔 아래). 서버가 정한 차례를 그대로 둔다 */
@@ -37,30 +56,4 @@ export function isMetafile(view: DataView): boolean {
   if (view.byteLength >= 44 && view.getUint32(0, true) === 1 && view.getUint32(40, true) === 0x464d4520) return true;
   if (view.byteLength >= 22 && view.getUint32(0, true) === 0x9ac6cdd7) return true;
   return view.byteLength >= 18 && [1, 2].includes(view.getUint16(0, true)) && view.getUint16(2, true) === 9;
-}
-
-export type IconDiffPart = { kind: "text"; text: string; changed: boolean } | { kind: "icon"; token: IconToken };
-
-/** 단어 차이 조각(이어 붙이면 줄 글)에 아이콘 자리를 끼운다 - 비교 보기가 판정이 견준 이름과 같은 칩을 그 자리에 그린다 */
-export function placeIconsInParts(parts: readonly { text: string; changed: boolean }[], tokens: readonly IconToken[]): IconDiffPart[] {
-  const total = parts.reduce((sum, part) => sum + part.text.length, 0);
-  const queue = tokens.map((token, index) => ({ token, index, at: Math.min(Math.max(token.at, 0), total) })).sort((a, b) => a.at - b.at || a.index - b.index);
-  const out: IconDiffPart[] = [];
-  let offset = 0;
-  let next = 0;
-  for (const part of parts) {
-    let from = 0;
-    // 조각 경계의 자리는 뒤 조각의 앞에, 글 끝의 자리는 마지막에 둔다
-    while (next < queue.length && queue[next].at < offset + part.text.length) {
-      const cut = queue[next].at - offset;
-      if (cut > from) out.push({ kind: "text", text: part.text.slice(from, cut), changed: part.changed });
-      out.push({ kind: "icon", token: queue[next].token });
-      from = cut;
-      next += 1;
-    }
-    if (from < part.text.length) out.push({ kind: "text", text: part.text.slice(from), changed: part.changed });
-    offset += part.text.length;
-  }
-  for (; next < queue.length; next += 1) out.push({ kind: "icon", token: queue[next].token });
-  return out;
 }

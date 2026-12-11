@@ -3,7 +3,7 @@
 // 원본 그리개는 늘 한 자리에만 붙는다 - 화면(assign-board)은 dock이 가리키는 한 곳에만 Preview를 그리고, 자리를 옮기면 그려 둔 원본을 옮겨 붙인다(lib/use-original-render.ts keptRenders).
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readPreviewLayout, setPreviewDock, setPreviewFloat, usePreviewLayout } from "@/lib/preview-layout";
@@ -71,8 +71,12 @@ function measureFloatStart(view: { w: number; h: number }): FloatRect {
   return placeFloatStart(board ?? { left: 0, top: 0, width: 0, height: 0 }, panel?.left ?? 0, view);
 }
 
-export function useAssignPreview(): AssignPreview {
-  const [rawTab, setRawTab] = useState<RightTab>("send");
+/** startTab - 주소가 부른 탭. Send가 아니면 접어 둔 오른쪽 칸을 편다 */
+export function useAssignPreview(startTab: RightTab = "send"): AssignPreview {
+  useEffect(() => {
+    if (startTab !== "send") unfoldRight();
+  }, [startTab]);
+  const [rawTab, setRawTab] = useState<RightTab>(startTab);
   // Preview 탭을 열기 전의 탭 - O를 다시 누르면 돌아간다(사용자 요청 2026-12-07)
   const [backTab, setBackTab] = useState<RightTab>("send");
   const [mode, setMode] = useState<PreviewMode>("split");

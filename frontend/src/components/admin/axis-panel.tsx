@@ -10,7 +10,7 @@ import { useState, type FormEvent } from "react";
 import { InlineNotice } from "@/components/inline-notice";
 import { PanelTitle } from "@/components/admin/panel-title";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CommitInput } from "@/components/ui/commit-input";
+import { EditText } from "@/components/ui/edit-field";
 import { DataList, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MorphButton } from "@/components/ui/morph-button";
@@ -95,7 +95,7 @@ export function AxisPanel() {
       grow: true,
       minWidth: 200,
       cell: (value) => (
-        <CommitInput value={value.name} testId={`axis-row-${value.id}-name`} className="asg-field w-full" ariaLabel={t("admin.axis.colName")} maxLength={AXIS_NAME_MAX} onCommit={(next) => save(value, { name: next })} onEmpty={() => undefined} />
+        <EditText value={value.name} testId={`axis-row-${value.id}-name`} className="w-full max-w-[320px]" placeholder={t("admin.axis.namePlaceholder")} ariaLabel={t("admin.axis.colName")} maxLength={AXIS_NAME_MAX} onCommit={(next) => save(value, { name: next })} onEmpty={() => undefined} />
       ),
     },
     { key: "kind", header: t("admin.axis.colKind"), nowrap: true, cell: (value) => t(`documents.axis.${value.kind}`) },
@@ -105,7 +105,7 @@ export function AxisPanel() {
       grow: true,
       minWidth: 220,
       cell: (value) => (
-        <CommitInput value={formatAliases(value.aliases)} testId={`axis-row-${value.id}-aliases`} className="asg-field w-full" ariaLabel={t("admin.axis.colAliases")} placeholder={t("admin.axis.aliasesPlaceholder")} onCommit={(next) => save(value, { aliases: parseAliases(next) })} />
+        <EditText value={formatAliases(value.aliases)} testId={`axis-row-${value.id}-aliases`} className="w-full" ariaLabel={t("admin.axis.colAliases")} placeholder={t("admin.axis.aliasesPlaceholder")} onCommit={(next) => save(value, { aliases: parseAliases(next) })} />
       ),
     },
     { key: "used", header: t("admin.axis.colUsed"), align: "end", nowrap: true, cell: (value) => <span className="tabular-nums" data-testid={`axis-row-${value.id}-used`}>{value.used_by}</span> },
@@ -131,7 +131,7 @@ export function AxisPanel() {
   ];
 
   return (
-    <section data-testid="axis-panel" className="space-y-4">
+    <section data-testid="axis-panel" className="space-y-4" data-edit-scope="">
       <PanelTitle title={t("admin.tab.axis")} info={t("admin.axis.hint")} testId="axis-info" />
       <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void handleAdd(event)} data-testid="axis-add-form">
         <Select<AxisKind> testId="axis-add-kind" ariaLabel={t("admin.axis.colKind")} size="sm" value={kind} options={AXIS_KINDS.map((item) => ({ value: item, label: t(`documents.axis.${item}`) }))} onChange={setKind} />

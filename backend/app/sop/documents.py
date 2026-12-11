@@ -1,4 +1,5 @@
-"""문서 서비스 — 문서 줄 응답 짓기 · 목록 · 정보 고치기 · 지우기 · 지우기 영향 · 그림 · 원본 파일 읽기, 문서 경로의 접근 판정. 커밋은 라우터가 한다.
+"""문서 서비스 — 문서 줄 응답 짓기 · 목록 · 정보 고치기 · 지우기 · 다시 읽기 · 지우기 영향 · 그림 · 원본 파일 읽기, 문서 경로의 접근 판정.
+커밋은 라우터가 한다.
 
 쓰기(고치기 · 지우기)는 묶음 쓰기의 꼴을 따른다: 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → revision + 1 →
 `bundle_events` 한 줄(원문 글 없이 ID와 칸 이름만). 업로드는 `ingest.ingest_upload`.
@@ -20,17 +21,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
-from app.sop.asis import count_asis
 from app.sop.axis import AxisOut, build_axis_out, load_axis_names, validate_document_axis
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.mappings import EVENT_DOCUMENT_DELETE, count_document_mappings, delete_document_mappings
+from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
+from app.sop.ingest import find_output_language_warning, parse_extract_result
+from app.sop.mappings import (
+    EVENT_DOCUMENT_DELETE,
+    EVENT_DOCUMENT_REREAD,
+    MAPPING_EVENT_SCHEMA,
+    count_document_mappings,
+    delete_document_mappings,
+)
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
+from app.sop.paragraph_store import (
+    clear_document_structure, count_structure, count_structure_edits, load_extract_result, write_parsed,
+)
 from app.sop.template_rules import is_old_format, should_ask_side
 from app.sop.templates import refresh_template_refs, rescore_document
-from app.sop.tobe import count_nodes
 
 # 경로의 문서 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
 DocumentIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -39,6 +49,8 @@ DocumentIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 AXIS_FIELDS = ("axis_plants", "axis_instruments")
 SAFE_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/bmp", "image/tiff", "image/webp"})
 IMAGE_FALLBACK_TYPE = "application/octet-stream"
+READY_STATUS = "ready"
+MIN_REREAD_EXTRACTOR = 11  # 추출기 11부터 블록 · 표 · 그림 · 신호가 같다(extract/types.py) — 그 전 추출은 파서 신호가 없어 다시 올려야 한다
 
 
 class WarningOut(BaseModel):
@@ -62,8 +74,8 @@ class TemplateScoreOut(BaseModel):
 
 class DocumentOut(BaseModel):
     """문서 줄(N2-R7). template은 읽은 To-be 문서의 템플릿 점수(N05, As-is · 읽지 못한 문서는 null), ask_side는 "To-be가 맞나요?"를
-    물을 문서(N5-R6). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는 null). counts는 읽은 As-is 문서의
-    {lines, groups}(N03)와 읽은 To-be 문서의 {nodes}(N04, 섹션 나무의 마디 수) — 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
+    물을 문서(N5-R6). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는 null). counts는 읽은 문서의 {lines, paragraphs}(두 쪽
+    같다 — 한 문단 모델)."""
 
     id: int
     side: str
@@ -86,9 +98,17 @@ class DocumentOut(BaseModel):
 
 
 class ImpactOut(BaseModel):
-    """문서를 지우면 함께 지워지는 것의 수 — 화면이 0이 아니면 지우기 전에 묻는다."""
+    """문서를 지우거나 다시 읽거나 쪽을 바꾸면 함께 지워지는 것의 수 — 화면이 0이 아니면 하기 전에 묻는다."""
 
-    mappings: int
+    mappings: int  # 그 문서를 가리키는 매핑(As-is면 그 문서 · 문단 · 줄에서 나간 행, To-be면 그 문서의 문단으로 간 행)
+    edits: int  # 그 문서의 구조 조작 기록(다시 읽기가 지운다 — 쪽 바꾸기 · 지우기에는 상관없이 싣는다)
+
+
+class RereadResult(BaseModel):
+    """다시 읽기가 지운 것의 수 — 문서 줄 · 새 revision은 라우터가 붙인다."""
+
+    mappings_removed: int
+    edits_removed: int
 
 
 @dataclass(frozen=True)
@@ -122,12 +142,9 @@ def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awa
 
 
 async def load_document_counts(session: AsyncSession, documents: Sequence[Document]) -> dict[int, dict[str, object]]:
-    """문서 → counts 칸 — 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 셀 것이 없는 문서는 빠진다(null)."""
-    counts: dict[int, dict[str, object]] = dict(await count_asis(session, documents))
-    tobe_ids = [document.id for document in documents if document.side == TOBE_SIDE and document.status == "ready"]
-    nodes = await count_nodes(session, tobe_ids)
-    counts.update({document_id: {"nodes": nodes.get(document_id, 0)} for document_id in tobe_ids})
-    return counts
+    """문서 → counts 칸 — 읽은 문서는 {lines, paragraphs}(두 쪽 같다). 읽지 못한 문서는 빠진다(null)."""
+    ready = [document.id for document in documents if document.status == READY_STATUS]
+    return dict(await count_structure(session, ready))
 
 
 def _build_template_out(document: Document) -> TemplateScoreOut | None:
@@ -215,20 +232,24 @@ async def update_document(
 
 
 async def count_document_impact(session: AsyncSession, document: Document) -> ImpactOut:
-    """지우면 함께 지워지는 매핑 수 — As-is 문서면 그 문서 · 그 문서의 묶음 · 줄에서 나간 매핑, To-be 문서면 그 문서의 마디로 간 매핑."""
-    return ImpactOut(mappings=await count_document_mappings(session, document))
+    """지우기 · 다시 읽기 · 쪽 바꾸기로 함께 지워지는 매핑 수와 구조 조작 기록 수."""
+    return ImpactOut(
+        mappings=await count_document_mappings(session, document), edits=await count_structure_edits(session, document.id)
+    )
 
 
 async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> None:
-    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · As-is 줄과 묶음 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를
-    가리키는 매핑도 함께 지운다 — To-be 마디로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
+    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · 줄 · 문단 · 표 읽기 · 조작 기록을 지운다(DB의 ON DELETE CASCADE). 그 문서를
+    가리키는 매핑도 함께 지운다 — To-be 문단으로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
     기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다). To-be 문서면 함께 지운 매핑의 As-is 대상(종류 · id)과 문서 이름도 싣는다 —
     읽을 때 그 뒤로 다시 보내지 않은 묶음에 Target removed 까닭을 계산한다(D25, mapping_rules.find_target_removal)."""
     bundle, document = ctx.bundle, ctx.document
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     impact = await count_document_impact(session, document)
-    payload: dict[str, object] = {"document_id": document.id, "side": document.side, "mappings": impact.mappings}
+    payload: dict[str, object] = {
+        "document_id": document.id, "side": document.side, "mappings": impact.mappings, "schema": MAPPING_EVENT_SCHEMA,
+    }
     removed = await delete_document_mappings(session, document)
     if document.side == TOBE_SIDE and removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]
@@ -236,6 +257,46 @@ async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     await session.delete(document)
     bundle.revision += 1
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_DELETE, payload=payload)
+
+
+def _is_old_extractor(version: str) -> bool:
+    try:
+        return int(version) < MIN_REREAD_EXTRACTOR
+    except ValueError:
+        return True
+
+
+async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> RereadResult:
+    """저장된 추출로 다시 파싱한다(두 쪽 같다, 설계 §7) — 그 문서의 매핑 · 줄 · 문단 · 표 읽기 · 조작 기록을 지우고 업로드와 같은
+    파서로 새로 짓는다. 옛 id 지키기 · 매핑 옮기기는 없다(화면은 count_document_impact의 수로 먼저 묻는다).
+
+    묶음 쓰기 꼴(K1): 잠금 → revision 대조 → 지우기 · 짓기 → revision + 1 → `document.reread` 한 줄. To-be 문서면 지운 매핑의
+    As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 실어 Target removed(D25)가 보인다. 출력 언어 경고는 새 줄로 다시 본다."""
+    bundle, document = ctx.bundle, ctx.document
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    if document.status != READY_STATUS:
+        raise_rule(409, "document_not_ready")
+    result, version = await load_extract_result(session, document.id)
+    if _is_old_extractor(version):
+        raise_rule(409, "reread_old_extraction")
+    parsed = await asyncio.to_thread(parse_extract_result, result, document.lang_layout or "", bundle.output_lang)
+    mappings = await count_document_mappings(session, document)
+    removed = await delete_document_mappings(session, document)
+    edits = await clear_document_structure(session, document.id)
+    await write_parsed(session, document.id, parsed)
+    kept = [item for item in document.warnings if item.get("kind") == WARNING_TRACKED_CHANGES_ACCEPTED]
+    language = find_output_language_warning(document.lang_layout, bundle.output_lang, parsed)
+    document.warnings = [*kept, *([language] if language is not None else [])]
+    bundle.revision += 1
+    payload: dict[str, object] = {
+        "document_id": document.id, "side": document.side, "mappings": mappings, "edits": edits, "schema": MAPPING_EVENT_SCHEMA,
+    }
+    if document.side == TOBE_SIDE and removed:
+        payload["removed_sources"] = [list(key) for key in sorted(removed)]
+        payload["document_name"] = document.doc_no or document.title or document.file_name
+    record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_REREAD, payload=payload)
+    return RereadResult(mappings_removed=mappings, edits_removed=edits)
 
 
 @dataclass(frozen=True)

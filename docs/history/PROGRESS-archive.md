@@ -4,6 +4,267 @@
 
 > 날짜 머리는 기록 당시 그대로다. 계획 2(AI 층)와 v0.2.1 항목은 실제로는 2026-11-06–08에 했지만 `## 2026-11-04` 아래에 쌓였다. 날짜는 루트 `CHANGELOG.md`의 버전 날짜가 기준이다.
 
+## 2026-12-10 — 표 · 그림 게이트(v2.3.51, `feat/table-figure-gate`)
+
+- 목적: 표 · 그림을 고르고 보내면 이름을 받아 오브젝트로 올리고 바로 매핑(설계 `docs/superpowers/specs/2026-12-10-table-figure-gate-design.md`, 결정 12-10 — 표 안의 표 재귀는 뺌). 판정은 서버 `read_object_pick` 하나(읽기 `object-gate` · 쓰기 `object-sends`가 같이), 만들기 + 매핑 저장은 서버 쓰기 하나라 Ctrl+Z 한 번(`objects.send` 기록, 뒤에 다른 조작 · 저장이 있으면 409 `later_edits`).
+- 주요 결정: 화면의 묻기 거름은 표 줄 · `object` 표시 줄이 있을 때만(판정 사본 아님 — 표 행 일부면 서버가 게이트 아님). As-is 게이트면 보내는 출발은 고른 줄 전부(보내기 출발은 내용 줄만이라 표 자리 줄이 빠지던 것). 이름 접두어는 그 쪽 문서 언어(두 언어 문서는 묶음 출력 언어), 번호 없으면 접두어만 — Shift+N 이름 창도 같이 바뀜. 기존 스모크 "named object rows on both sides"는 origin/dev에서도 실패(창이 닫히자마자 읽는 스모크 + `load_side`의 문단 · 줄 두 번 읽기 경합 → 500 KeyError) — 이 브랜치 밖, 따로 알림.
+
+## 2026-12-10 — 표 머리 고르기 · 오브젝트 안 머리 빼기(v2.3.50, `feat/table-head-pick`)
+
+- 사용자 요청: 표 상자 머리를 문단 행과 같은 손놀림으로 — 누르기는 그 표의 고를 줄 전부(첫 줄 → Shift 끝 줄과 같은 `clickLine` 두 번, 두 쪽), 두 번은 Preview의 그 표, 접기는 쉐브론만. 오브젝트 안 표는 행 이름과 겹치던 머리를 빼고 칸만(`data-bare`). 표 단위 연결 게이트(표 · 그림을 고르고 보내면 오브젝트로 올리기)는 결정 뒤 다음 세션 — 이번 고르기가 그 입구다.
+
+## 2026-12-10 — 로컬 시험 보고 고침(v2.3.49, `fix/object-rows-hidden-fold-box-menu`)
+
+- 사용자 로컬 시험(BND-0001) 보고 셋. 표 오브젝트의 첫 행이 사라짐: 행에 그리는 대표 줄을 판정 하나(`paragraphs.pick_row_head_line`)로 — 오브젝트는 캡션(없으면 없음), 보통 문단은 글 없는 그림 · 표 자리 줄이면 없음(Process Flow 그림이 보이지 않던 것도). 문단 조작의 대표 줄(`pick_head_line`)은 그대로라, 그 뜻으로 `head_line_id`를 읽던 시험 도우미는 보이는 첫 줄을 직접 읽게 고쳤다.
+- 숨은 줄 보기에서 고른 문단을 다시 누르면 접혔다 바로 펴짐: 보기가 고른 문단을 펴 더하는 것이 사람이 닫은 것을 덮었다 — `LinesOpen.closed`(`isClosedByPerson`)로 사람이 닫은 문단은 더하지 않고, 다시 누르기 · 화살표는 보이는 펼침을 뒤집는다. 표 상자 머리 · 테두리 오른쪽 클릭이 ⋯과 같은 표 메뉴(상자 안 줄은 그 줄 메뉴). 드러난 김에 격자 표 첫 행의 짚기 표지를 첫 칸 안으로(칸이 한 줄 밀리던 것).
+
+## 2026-12-10 — 줄 단위 매핑 · 새 문단 이름 · 그림 줄 고르기(v2.3.48, 모음 `feat/line-target`)
+
+- 목적: To-be 문단 안의 `1)` 단계 하나만 받는 경우까지 매핑이 Excel에 그대로 나가게(설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md`, 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`, 스텝 다섯을 차례로 검토 뒤 합침).
+- 결과: Alembic `0019`(더하기만) `mappings.target_line_id` — To-be 줄로 보내기(두 번 누르기, 칩 `2.1 · 1)`, 줄 끝 `← 7.2`, 선은 그 줄까지). Excel To-be Step No. `1), 2) (Chapter 2, 2.1)`(To-be 문단마다 한 행), 바뀌지 않음 · Change summary는 그 줄 묶음만. 숨기기는 묻지 않고 두 쪽 매핑을 지운 뒤 알림 + Undo. 번호 없는 문단은 번호 자리 `·` · F2로 이름(`rename`을 넓힘, Excel `Sample prep (…)`). 그림 · 캡션 · 표 자리 줄도 고른다(Shift+N 오브젝트, To-be는 줄로 보내기).
+- 주요 결정: 줄의 문단은 읽을 때 찾는다(문단 조작 뒤에도 행이 줄을 따라감, 나누기는 조각마다 베낌). 줄 표지는 서버 `read_line_marker` 하나를 칩 · Excel이 함께. 판정은 서버에만 — `can_name`, `can_pick_line`(응답 5MiB 예산 때문에 줄 `object.can_pick`에만 싣고 화면은 `is_content || object.can_pick`). As-is는 고른 그림 줄을 보내지 않는다(진행 수 · Excel이 내용 줄만 센다). 사용자 결정에 맞춰 바꾼 옛 시험: 숨기기가 매핑을 지움, To-be 줄은 두 번 누르기, 그림 줄이 늘 흐림 → 시작 줄은 고름.
+
+## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
+
+- 목적: 표 · 그림(과 붙은 캡션)을 원래 문단 바로 뒤의 따로 선 문단(오브젝트, 이름 `Table 1`)으로 떼어 따로 매핑하고 Excel에 `Table 1 (6.1.1)`로 낸다. 0018(더하기만): `doc_paragraphs.name`, label 꼴 table · figure, 조작 make_object · release_object · rename.
+- 결정: 범위는 `find_object_range` 하나(메뉴 `line.object` · 미리보기 · 쓰기 — 캡션은 이웃 + 낱말로 몸을 찾고, 계획의 `caption_of`는 뺐다). 원래 문단은 저장하지 않고 원문 자리로 찾는다(그사이 합쳐져도 풀린다). 메뉴 판정은 줄마다 `object` 한 칸(평평한 셋은 최악 응답 5MiB 예산 초과). 내용 줄 판정 `is_content_line(line, *, object_paragraph)` — 오브젝트면 캡션 · 그림 · 표 자리 줄도 내용, 화면은 줄의 `is_content`만(사본 `isContentLine` 걷음, `source-rules`로 막음). Excel 괄호 번호는 level이 아니라 바로 앞 번호 문단(원래 문단이 합쳐지면 level이 낡는다).
+- 화면: 그림 · 캡션 줄 ⋯, 표는 표 상자 머리 ⋯의 New paragraph here → 이름 창(미리 채운 이름 · 범위 · 물려받기를 잃는 줄 수) → 오브젝트 행(종류 아이콘 + 이름 · 캡션), 메뉴 Rename… · Back into the paragraph · 숨기기. 그림 · 캡션 · 표 자리 줄은 고를 수 없어 Shift+N은 닿지 않는다(메뉴로만 — 사용자 확인 거리). Review Focus 다섯은 `test_paragraph_objects.py`, 화면은 스모크 `assign: a figure (line menu) and a table (box head menu) …`.
+- 사용자 확인 거리(:4444, 실사례): SOP-QC-00176 6.1.1 Figure 1 · Table 1, SOP-QC-00092 7.8 Table 5, SOP-QC-00077 9.1.2 Figure 3 — 만들기(이름 미리 채움 · 범위) · 행 · Excel `Table 1 (6.1.1)` · Ctrl+Z. 합성 두 언어 섞인 문서에서는 한글 캡션 뒤 영어 캡션을 파서가 문장으로 읽어 이름이 `그림 1`로 채워졌다 — 실사례에서도 그러면 따로 고친다.
+
+## 2026-12-10 — 숨은 것 더 흐리게(v2.3.45~46)
+
+- 사용자 요청: 숨김 보기에서 숨은 줄 · 문단이 배정됨 · 내용 아닌 줄과 같은 `data-dim` 글색이라 구분이 안 됐다 → `[data-hidden]`을 메뉴 꺼진 항목과 같은 흐림(ink-4 + 투명도 0.45, v2.3.46에서 맞춤 — 사용자 "우측 메뉴 비활성화 정도로"), 호버로 진해지지 않고 커서 · 고름만 0.7.
+
+## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
+
+- 표를 Tree에서 상자로(설계 T-range): 서버가 격자 재료를 보낸다 — 행 줄의 칸 글 `cells`(범위가 가리키는 칸 블록의 열로 나눔, `{col, text}` — 두 언어 표의 행 줄은 제 언어 칸만 품어 열이 비므로 계획의 `list[str]` 대신 열을 실음), 표의 `grid`(`is_grid_table` — 바깥 표 · 안쪽 표 없음 · 띠 · 틀 표 아님 · 병합 칸 없음). 화면은 `planLineChunks`가 같은 바깥 표의 이어진 줄을 상자로 묶고 서버 값만 읽는다.
+- 틀 표(WI 뼈대)는 상자 없음(문서 전체가 상자가 된다), 접기는 공용 `Collapse`(Tree 아코디언 훅은 맨 위 줄만 다룬다). 표 자리 줄(빈 글 표 아이콘)은 상자 안 격자 위에 그대로 — 오브젝트 스텝 3에서 상자 머리로 다시 본다.
+
+## 2026-12-10 — To-be 원본 누르기 · 빈 자동 번호 뒤 단계 칸(v2.3.42~43)
+
+- 목적(사용자 보고 12-10): To-be 원본은 문단을 눌러도 가지 않았고, 실제 WI 영어 묶음에서 A · B · C에 한글이 같이 보였다.
+- To-be 판에 `data-hv-pane`도 `linked`도 없어 종이 문단에 `data-hv`가 붙지 않았다 → 판 `tobepaper`로 As-is 종이와 같은 길(누르면 `showTobeParagraph` — 고름 + `revealInTobe`), 칠은 짚은 판 자신을 빼려고 `HoverLinks.tobePaper`를 따로 둔다.
+- 단계 행 첫 칸 앞의 글 없는 자동 번호를 `_restore_label`이 "1. 2.1. …"로 붙여 한쪽 언어의 단계가 안 열리고 그 아래 글자 문단의 경로가 한/영 달라 `_mark_language_hidden`이 짝을 못 찾았다(원인 분석은 사내 세션). 빈 칸용 되살리기는 남기고, 칸 글이 이미 머리 꼴이면 붙이지 않는다(`_is_frame_head_text`, 단계 꼴 `_match_typed_step` 하나).
+- `b716ccdf`는 rebase 충돌 중 커밋돼 v2.3.42 코드와 충돌 표시가 함께 올라갔다 — 다음 커밋이 표시를 걷었다.
+
+## 2026-12-10 — 표 · 그림 오브젝트 설계 · 계획(문서만)
+
+- 사용자 결정(12-10): 다음 큰 가지(줄 단위 매핑 · 두 칸 AI · 새로 더함)보다 표 · 그림 오브젝트를 먼저 — 표 · 그림 줄의 New paragraph here가 이름(`Table 1`)을 받아 표 · 그림 + 캡션을 원래 문단 바로 뒤 따로 선 문단으로 빼고 Excel `Table 1 (6.1.1)`로. "문단 안 오브젝트"(새 층) 대신 줄 차례를 옮겨 문단 이어짐 불변식을 지키는 쪽(사용자 제안).
+- 설계 `docs/superpowers/specs/2026-12-10-table-figure-object-design.md`(빌더 확인 반영), 계획 `docs/superpowers/plans/2026-12-10-table-figure-object.md`(스텝 0 표 상자 · 칸 격자 → 모음 `feat/table-object` 스텝 1~3).
+
+## 2026-12-10 — 한 문단 모델 뒤 다듬기(v2.3.28 ~ v2.3.41, 요약)
+
+- N/A 대상을 없애고 범위 밖은 숨김으로(v2.3.28), To-be도 여럿 고르기(v2.3.29), 고름 모양을 두 Tree에서 같게(v2.3.31). 번호 없는 · 번호 붙은 한/영 제목과 문장의 번역 짝을 파서가 잇는다(v2.3.30 · v2.3.32).
+- 문단 조작에 전환 효과(v2.3.33), Deleted 줄 취소선(v2.3.34), 번호 아래 첫 줄의 제목 대체와 그 전환(v2.3.35 · v2.3.36), 잘린 제목 툴팁(v2.3.37), 펼침 표지 · H 켜고 끄기(v2.3.38), 제목 줄을 숨기면 펼침(v2.3.39), 할 일 없는 메뉴 항목 꺼짐 · 문단 조작 글쇠(v2.3.40), 새 문단 글쇠 Shift+N(v2.3.41). 결정 · 까닭은 각 커밋 메시지와 CHANGELOG에.
+
+## 2026-12-10 — 한 문단 모델 계획 마감(문서만)
+
+- 계획에 끝난 상태 · 버전 변경(v3.0.0 → v2.3.27) · "구현 뒤 바뀐 것"을 적고 체크 칸을 닫았다. 검토 중 조정자가 정한 것(문단 행 메뉴는 문단 통째로, To-be 줄 고름은 메뉴 대상만, 여럿 고른 문단은 숨기기 · 보이기만 등)을 제품 명세 §2.3 "구현 때 정한 것"에 모으고, 설계 문서 §15가 그곳을 가리킨다 — 세션을 넘기기 전에 결정이 대화에만 남지 않게.
+
+## 2026-12-10 — 한 문단 모델(v2.3.27, feat/v3 스텝 1–7)
+
+- 버전: 계획은 MAJOR v3.0.0이었으나 사용자가 부담스럽다며 2.x로 정했다(12-10) — 운영에 안 나간 v2.3.x 줄의 다음 PATCH v2.3.27. 설계 · 배포 문서의 "v3"는 이 모델의 이름으로 남긴다.
+- 목적: As-is · To-be가 다른 구조(묶음 · 섹션 나무)와 다른 손질 도구를 가져 같은 문서가 쪽마다 다르게 읽히고 고침도 따로였다(사용자 12-10 "파싱은 복잡해도 표로 오는 결과는 깔끔해야", "조작은 하나로"). 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`, 계획 `…/plans/2026-12-10-unified-paragraph-model.md`.
+- 결과: 파서 하나 `paragraphs.parse_document`(문단 시작 판정 `read_paragraph_head` 하나, 규칙 채점 틀 + 정답 19건) → 저장된 문단(0016: `doc_lines` · `doc_paragraphs` · `line_tables` · `structure_edits`, 옛 표 열 · Seed · 추천 점검 들어냄, **기존 문서 · 매핑을 지움**). 매핑은 문단 id(As-is 문서 · 문단 · 줄 → To-be 문단 · Deleted · N/A), Excel은 대상 문단마다 한 행(Step No. `format_step_no`, 번호 없는 문단은 윗 번호 문단, 없으면 제목). 추천 · AI 순위 · Batch · 바뀌지 않음 · Change summary가 문단 단위이고 대표 줄 견주기는 두 쪽 같은 `make_stored_compare_line`(문장인 대표 줄은 내용). 조작 `paragraph_edit.py`(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기/보이기 + 나누기 · 잇기 · 표 읽기, K1 쓰기, 매핑이 지워지면 확인, 내 마지막 조작 되돌리기 — 다른 사람의 뒤 저장과 부딪히면 409). Assign 두 기둥은 같은 `paragraph-tree` · `paragraph-menu`(판정은 서버 `can_*` · `head_line_id` · `order_break_from`), Documents는 두 쪽 같은 단추(Re-read · Paragraph Excel), 아이콘 이름은 `/paragraphs`가 싣는다.
+- 주요 결정: 사용자 — 기존 자료 무시 · DB 비우기 가능, Seed 들어냄, 숨김과 Deleted만 남김, 번호 없는 To-be 문단 Step No.는 "위", 운영은 v3와 0016을 한 번에(v2.3.x 따로 올리지 않음). 조정자 — 문단 행 메뉴의 붙이기 · 보내기는 문단 통째로, To-be 줄도 메뉴 대상으로 고름(보낼 곳 그대로), 여럿 고른 문단은 숨기기 · 보이기만.
+- 검증: pytest 1824(`test_paragraphs_scale`는 병렬 부하에서 시간 상한을 넘어 한 번 실패, 홀로 통과 — `test_recommend_scale`과 같은 꼴) · ruff · vitest 1266 · lint · tsc · build 경고 0, `FULL=1` 스모크 648 통과(AI 두 단계는 AI 꺼짐으로 건너뜀), 감사 layout 146 · overlap 50 · contrast 전부 통과, 설명서 그림 15장면 다시 뽑음(새 장면 `assign-paragraph-fix`). 실사례 문서로는 재지 못했다(맥에 없음) — :4444에서 사용자가 본다. 운영 배포 전 `docs/deploy/v3-0016.md`대로 확인 · 백업.
+
+## 2026-12-10 — 한 문단 모델 설계(문서만)
+
+- 사용자 결정(12-10): As-is · To-be를 파서 하나 · 문단 조작 넷(여기서 새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)으로 통일, 숨김은 하나(까닭 없음), Seed · 추천 점검 들어냄, 문서 이하 자료는 비우고 다시 올림(옮기기 없음). 길 B(저장된 이어진 문단) — 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`.
+- 검토자 질문 일곱 중 사용자 답 둘: 운영은 v2.3.x를 건너뛰고 새 모델과 한 번에, 번호 없는 To-be 문단 Step No.는 가장 가까운 윗 번호. 나머지(비우는 범위 · WI 앞 표 셋은 보이는 문단 · 골든 줄 유지 · 규칙은 코드 기본값 · 고친 수는 db-viewer)는 내 판단으로 문서 §14. 시안 여섯 장면은 세션 아티팩트.
+
+## 2026-12-10 — 1차 계획(v2.3.14~v2.3.26, 옛 To-be 나무 위)
+
+- 넘김 MD B · C · G · H · I 스텝(To-be 다시 읽기 · Preview 흐름도 PNG · 구조 고침 Ctrl+Z · 합치기 · 묶음 열기/닫기 · 문장마다 나누기 · Batch 제목 섹션 · 두 쪽 숨기기 서버 판정). 대부분의 구조 코드는 v2.3.27 한 문단 모델이 바꿔 썼다 — 항목별 상세는 `docs/history/PROGRESS-archive.md` 맨 위.
+
+## 2026-12-10 — As-is 숨기기도 서버가 판정(v2.3.26)
+
+- 사용자 결정(12-10): "두 도구 완전히 맞추고 앞으로 수정은 두 개 동시에" — 판정을 `line_hide.can_hide_lines` 하나로(As-is는 번호 묶음, To-be는 마디 단위), As-is 서버 거절 `asis_line_hide_last` · `/asis` `can_hide`, 화면 사본 `canHideLines` 지움(source-rules가 막음), 루트 CLAUDE.md 체크리스트에 한 줄. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토: 큰 문제 없음. 바뀐 것 — 여러 줄을 골라 숨겨 묶음이 비면 회색 대신 거절 알림(서버가 한 번에 판정), As-is 그림 줄은 항목 없음(서버가 언어를 바꾸지 않아 눌러도 안 되던 것). 확인: pytest 2151 · ruff, vitest 1326 · lint · tsc · build, 스모크 assign · export 473 초록.
+
+## 2026-12-10 — To-be 줄 숨기기 · 보이기(v2.3.25, 1차 C2)
+
+- 사용자 답(12-10, "두 조작성 통일이 중요"): 넘김 MD C §4의 섹션 항목 · `lang_fix` · KO/EN 말을 빼고 As-is(LG)와 같은 Hide line / Show line만 — 공용 부품 `line-visibility-item.tsx`, 속은 op `lang`(리비전 0015, CHECK만 다시). 판정은 `tobe_structure.can_hide_lines` 한 곳(`/lines` `can_hide`와 서버 거절 `tobe_line_hide_last`). 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 마지막 줄을 섹션 단위로 세어 묶음(G1 대상)이 비던 것(줄이 바로 든 마디에서 셈), 숨은 줄 ⋯에 구조 항목이 보이던 것(Show line만), 제목 줄이 검사를 건너뛰던 것. 확인: pytest 2145 · ruff, vitest 1325 · lint · tsc · build, 스모크 assign · export 초록. 범위 밖: As-is 마지막 줄 숨기기는 서버가 거절하지 않음(화면만).
+
+## 2026-12-10 — 줄 앞 번호로 To-be 묶음을 저절로 엶(v2.3.24, 1차 G3)
+
+- 넘김 MD G §6, 사용자 답(12-10): `1.` · `1.1.` · `1.1` · `①`~`⑳`만 시작(판정은 `tobe_tree.read_line_front_number` 한 곳, `/lines` `front_key`로 G2 창을 미리 채움). `1.1A` 꼴은 실제 문서에 없어 뺐고(글자 칸 A는 이미 `A (Chapter 1, 1.1)`), `2.5 mL` 같은 소수 시작은 단위 규칙 없이 사람이 닫는다. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 표의 맨 숫자 칸 · 날짜 · 판 번호가 묶음을 열던 것(행 첫 칸 + 글, 4자리 앞 마디 · 4마디 이상 거절), 문서 정보 · 관계 문서 안 묶음과 그 줄 언어(부모를 따름), 다시 매긴 목록의 `#2` 경고(그 섹션 · 언어는 안 엶, 한영 번갈아는 합침), 다시 읽기에서 G2 묶음 매핑이 섹션으로 밀리던 것, 빈 번호 문단. 확인: pytest 2132 · ruff, vitest 1322 · lint · tsc, 스모크 assign · export · documents · seeds 579 초록. 실사례(SOP-00114 Appendix 4 = 10묶음)는 못 쟀다 — 읽기 규칙이라 새 업로드 · 다시 읽기에만.
+
+## 2026-12-10 — 사람이 To-be 묶음을 열고 닫음(v2.3.23, 1차 G2)
+
+- 넘김 MD G §5: op `start_group` · `drop_group`(리비전 0014 — CHECK만 다시, 행 그대로), 판정은 `tobe_structure` 한 곳(`/lines` `can_start_group`), 열쇠 손질은 As-is `clean_group_key`를 같이, 겹치면 `group_key_taken`. 사람이 연 묶음 경로는 `<섹션>/edit:<id>`(열쇠 경로는 숨긴 마디와 부딪혀서 — 라벨은 열쇠), 묶음 안 줄에서 열면 그 묶음을 나눈다(§0 "어느 줄에서나"). 다시 읽기는 첫 줄이 든 새 섹션에 다시 놓고 못 찾으면 섹션으로. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토 · 스모크로 고침: 닫은 묶음 제목이 합친 제목 줄로 들던 것(demote만 합침), 다시 읽기가 지금 부모로 섹션을 잡던 것, 닫으면 아래 묶음(A-1)으로 가던 것(같은 단계 A로), `/tobe`가 두 질의 사이 고침에 500(읽지 못한 마디의 줄은 뺌 — demote · promote에도 있던 경합). 확인: pytest 2087 · ruff, vitest 1321 · lint · tsc · build, 스모크 assign · export · 다시 읽기 · seeds 507 초록. G3(줄 앞 번호 미리 채우기)는 §7 확인 뒤.
+
+## 2026-12-10 — Seed가 줄 글자를 같은 열쇠 묶음으로(v2.3.22, 1차 G5)
+
+- 넘김 MD G §8, 사용자 결정 Q07-4: `seeds.resolve_tobe_hits` — 참고 매핑표의 줄 글자가 가리키는 섹션에 같은 열쇠 묶음(줄 마디)이 있으면 그 묶음으로(글자마다 행), 없으면 지금처럼 섹션 + 메모(묶음을 만들지 않음). 점검은 `find_answer_section`이 이미 섹션으로 올림(시험만 더함). 합성 정답표의 글자 행은 묶음이 없는 글자(C)로 바꿔 메모 길을 지키고 스모크 기대 글도 같이(묶음 길은 `test_seeds_api` 넷). 구현은 하위 에이전트(sonnet). 확인: pytest · ruff, seeds 스모크 32 초록. 실사례(QC 글자 행 777 중 748)는 못 쟀다.
+
+## 2026-12-10 — 스모크 F 찾기 단계를 지금 화면에 맞춤(시험만)
+
+- dev에서 늘 실패하던 `assign: F puts the selected row's text …` — 앱이 아니라 단계가 옛 화면을 가정: 묶음 안 줄은 두 번 눌러야 골라짐(12-07/08 — `data-armed`를 기다려 두 번), 고른 묶음을 다시 누르면 줄이 접힘(목록 초점 + →), 파트 · 제목뿐 마디는 제목이 번호 칸(T2 — 번호 칸 + 글 칸을 읽고 보통 섹션을 고름), Esc 뒤 미룬 찾기 그리기가 끝나길 기다림(`assign-search-counts`가 사라질 때까지). 기대값은 그대로, "Esc가 칸을 비움" 확인 하나 더함. vitest에 범위 돌린 뒤 F 시험 하나. 4회 연속 통과.
+
+## 2026-12-10 — To-be 묶음으로 보내기(v2.3.21, 1차 G1)
+
+- 넘김 MD G §4, 사용자 결정 Q07-3: 줄 마디(지금은 WI 글자 A · B · C-1)도 보낼 대상 — `line_target_not_open` 걷음. Excel 행은 "구간마다 대상 섹션 하나에 한 행", Step No. 꼴은 `export_rows.format_step_nos` 한 곳(`I, J (Chapter 3)`, 섹션 자신과 섞이면 열쇠만), 행 수 · 차례는 `group_row_targets` 하나를 남은 일 · Info · 바뀐 행 수가 같이 쓴다. 화면은 펼친 글 사이 묶음 행(처음 접힘) · **Groups: n**(바로 든 묶음만). E(빠진 내용)는 아직 없어 4번은 건너뜀. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 묶음 첫 줄에서 새 섹션을 열면 묶음째 id로 옮김(매핑이 빈 마디에 남던 것), 앞 묶음 가산은 섹션으로 올려 셈, 먼 묶음 굴림, C 접으면 C-1도. 남긴 것: 머리 줄뿐인 묶음을 올리면 빈 묶음, 숨은 줄만 든 묶음은 행 없음, 합친 행 Change summary 줄 차례. 확인: pytest 2065 · ruff, vitest 1315 · lint · tsc · build, 스모크 assign · export 460 통과 — 실패 둘은 dev에도 있는 F 찾기 단계(따로 고침). 실사례(QC WI-00632 Chapter 3 → `I, J (Chapter 3)`)는 못 봤다 — :4444.
+
+## 2026-12-10 — 문장마다 나누기(v2.3.20, 1차 C5)
+
+- 넘김 MD C §7(v1 #23.1): 나누기 창에 **Split by sentence · n pieces** — 경계는 서버 `segment.split_sentences(split_lines=True)`(As-is 줄 만들기와 같은 값) 한 곳, 창을 열 때만 `sentence-cuts`를 읽는다(줄 목록에 싣지 않음 — 2만 줄). split은 `at` 그대로에 `cuts` 목록을 더해(둘 중 하나) 뒤 자리부터 자르고, 하나라도 끝이면 전부 422. 되돌리기는 기록 하나라 한 번. Q03-6 설명서 한 줄(다중 잡음). 나눌 수 없는 줄의 cuts는 빈 목록으로 가정. 구현은 하위 에이전트(opus).
+- 확인: pytest 2051 · ruff, vitest 1307 · lint · tsc · build, 스모크(나누기 · 번호 튐 · Shift 범위) 52 초록. 실사례(SOP-MFE-00683 표 칸 3문장 → 3줄 · Ctrl+Z 한 번)는 못 봤다 — :4444.
+
+## 2026-12-10 — Batch가 제목만 섹션 · 제목 줄뿐인 묶음도 견줌(v2.3.19, 1차 I)
+
+- 넘김 MD I, 사용자 결정 Q08-4 (c): `exact_match`만 — 그 언어 섹션 글이 비면 마디 제목(라벨 · 번호뿐인 제목은 뺌, `read_title_match_text`), 머리 줄을 빼면 비는 묶음은 머리 줄로(`list_body_lines`). C4 합친 제목이 든 섹션은 비지 않은 것으로 본다. 구현은 하위 에이전트(sonnet). 확인: pytest 2042 · ruff, vitest 1305 · lint · tsc, Batch 스모크 22 초록. 실사례 숫자(EPCV 영문 1 → 11 · 한글 0 → 7, measure08)는 못 쟀다 — :4444에서.
+
+## 2026-12-10 — 합친 섹션의 제목 글을 남김(v2.3.18, 1차 C4)
+
+- 넘김 MD C §6, 설계 메모 `2026-12-10-tobe-merged-title-design.md`: 숨긴 마디의 제목을 읽을 때 줄처럼(`tobe_live.select_merged_titles` — 숨긴 마디를 읽는 유일한 길, 불변식 시험) 넣고 `tobe_tree.place_merged_titles` / `build_section_text(merged_titles=…)`로 쓰는 곳 다섯(바뀌지 않음 · 추천 점수 글 · Batch · `/lines` kind merged_title · 예시)이 같이 읽는다. 자리는 언어마다, 옮긴 첫 줄이 지금 든 섹션 앞(없으면 사슬), 첫 줄이 그 마디 제목 줄(T2)이면 넣지 않음. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 보일 언어를 저장된 줄로만 고름(합친 영어 제목 하나가 한국어 줄을 숨기던 것), 자리 줄이 다른 섹션으로 가면 제목도 따라감, 질의 셋으로(줄 글 전부 읽지 않음). 남긴 것: 찾기(/tobe/lines)에는 안 듦, 제목뿐인 섹션끼리 합치면 펼칠 단추 없음. 확인: pytest 2037 · ruff, vitest 1305 · lint · tsc · build, 스모크 69 초록, 화면에서 꼬리표 줄 봄. 실사례(SOP-00052 6.1.3.2 → 6.1.3.1)는 못 봤다 — :4444.
+
+## 2026-12-10 — 윗섹션에 합치기(v2.3.17, 1차 C3)
+
+- 넘김 MD C §5: 첫 자식 섹션(앞 형제 없음)은 윗마디가 섹션이면 윗섹션에 합친다. 판정은 `tobe_structure.map_merge_targets` 하나(`MergeTarget(into_id, previous|parent)`), 새 op 없이 demote의 합칠 곳만 넓힘 — 기록 꼴이 같아 되돌리기 · 다시 읽기(B4 DemoteRestore)는 그대로. `/tobe` 마디에 `demote_into`, `can_demote`는 같은 값으로 남김. 구현은 하위 에이전트(opus).
+- 합칠 곳이 윗섹션일 수 있어 확인 창 · 거절 문구를 "앞 섹션" 대신 중립으로("섹션 2로") — 스모크 확인 글도 라벨 뒤 마침표로 맞춤(기대값은 그대로 라벨 한정). 확인: pytest 전체 · ruff, vitest · lint · tsc, 스모크(To-be 구조 고침 · Batch · 다시 읽기) 초록. 실사례(parent 65곳, SOP-00052 6.1.3.1 → 6.1.3)는 못 봤다 — :4444에서 사용자가 본다.
+
+## 2026-12-10 — Ctrl+Z가 To-be 구조 고침도(v2.3.16, 1차 C1)
+
+- 넘김 MD C §3대로 화면만: 차례 기억에 `{kind: "tobe", documentId}`, Ctrl+Z가 고른 구조 고침 되돌리기는 머리 메뉴 되돌리기와 같은 응답 처리(확인 창 · 알림 한 길), 머리 메뉴로 되돌리면 그 문서의 맨 위 기억을 뺀다. 구현은 하위 에이전트(opus).
+- 가정: MD는 "undo_conflict면 기억을 버리지 않는다(As-is와 같다)"인데 As-is는 실제로 뺀다 — 남기면 매핑 충돌(`tobe_mappings`)에서도 Ctrl+Z가 같은 거절만 되풀이해 앞의 쓰기로 못 가니 As-is처럼 뺐다. 확인: vitest 전체 · lint · tsc, 스모크(To-be 합치기 → Ctrl+Z로 섹션 · 칩 복귀 · 서버 확인, As-is Shift 범위 Ctrl+Z) 초록.
+
+## 2026-12-10 — Preview 도형 흐름도 PNG(v2.3.15, 1차 H)
+
+- 원인: docx-preview가 도형 캔버스(wpc)도 VML 묶음(v:group)도 못 그려 흐름도가 빈 칸. 넘김 MD H 결정대로 서버가 v1 그리개(`drawing_image.py`, Pillow + 나눔고딕 — 저장소에)로 추출 신호 `drawing`을 PNG로 그리고, 화면은 그리기 전 그 도형 덩이를 책갈피로 바꿔 쪽 나누기 전에 원래 크기 상자를 박은 뒤 그림을 끼운다. 빈 곳은 설계 메모 `specs/2026-12-10-preview-drawing-png-design.md`(경로는 원본 파일과 같은 `/documents/{id}/…`, key = 블록 seq, 같은 문단 안 `index`). 꼬리표 설명은 판의 맡겨 두는 툴팁이 그림자 뿌리 안 `data-tip`도 읽게(`composedPath`) — 새 장치 없음. backend는 하위 에이전트(sonnet), 화면은 opus.
+- 확인: 새 시험(backend 렌더 · API, vitest 표지 · 상자), 새 Documents 스모크(합성 흐름도 둘 — 감싼 캔버스 · 묶음 — 하나는 그림, 하나는 404로 실패 상자) 초록. 헤드리스 Playwright는 그림자 뿌리 안에 pointerover를 내지 않아 꼬리표 설명은 초점으로 본다(호버 길은 같은 처리기 — 합성 이벤트로 확인). 실사례(SOP-MFE-00288 · SOP-00088 6장 흐름도, 쪽 밀림, J1 6 · 6.2 · 6.7 · 6.7.4 짚기)는 맥에 문서가 없어 못 봤다 — :4444에서 사용자가 본다. 브랜치 끝 검토(opus)로 고침: 화면이 문단 안 도형 그림을 셀 때 추출기 `read_drawing`처럼 빈 캔버스 · 사진뿐인 묶음 · 크기 0 틀을 빼고(서버 index와 같게), 종이 안 단추 누르기는 문단 고르기가 아니다(`use-hover-links`). 남긴 것: 같은 선반을 쓰는 두 판에서 그리던 원본이 밀려나면 남은 판의 상자가 loading으로 남는다(다시 열면 그린다).
+
+## 2026-12-10 — To-be 다시 읽기(v2.3.14, 1차 B4)
+
+- 목적: 고친 읽기 규칙(B1 · B2 · T2)을 이미 올린 To-be에 맞춘다 — 원본을 다시 올리지 않고 저장된 추출로 나무를 다시 짓는다. 넘김 MD B §4 그대로(같은 경로 마디 id · 매핑 지킴, 사라지는 마디의 매핑은 첫 줄이 간 섹션으로 · 같은 대상이면 합침 · 옮길 곳 없으면 지움, 구조 고침 지움, 바뀐 것 없으면 쓰지 않음, 창에 전후 그림). 빈 곳은 설계 메모 `docs/superpowers/specs/2026-12-10-tobe-reread-design.md`: 추출기 11 전 추출은 409 `reread_old_extraction`, 옛 줄 ↔ 새 줄은 `(block_seq, lang)` + 그 안 차례, 숨긴 마디도 되살림, B5 칸은 뺌(D2 미룸), 새 줄을 먼저 넣고 옛 줄을 지워 줄 id 최댓값(추천 색인 해시 재료)이 sqlite에서도 커진다.
+- 계획은 순수 `tobe_reread_rules.plan_reread` 하나(미리 보기와 쓰기가 같은 값), Target removed는 기록 `document.tobe_reread`의 `removed_sources`도 읽는다. 부분 제목 비우기를 `tobe_tree.pick_node_title` 하나로 모아 미리 보기 행도 같은 규칙. `unchanged.py`의 줄 마디 제목 건너뛰기를 걷었다(T2 메모) — v2.3.13 전에 올린 WI는 다시 읽어야 판정이 맞는다(CHANGELOG에 굵게). 화면(창 · 모델 · 설명서)은 하위 에이전트(opus). 브랜치 끝 검토(opus)로 고침: 지워지는 합치기 고침이 옮긴 매핑은 되살아나는 섹션으로, 줄 언어가 바뀐 블록 · 제 줄 없는 마디의 옮길 곳 폴백, 기록 nodes_before, 쓰기는 미리 보기의 revision으로(설계 메모 끝 절, 경로만 보는 한계도 거기).
+- 확인: 저장된 추출 = 원본 읽기 나무(합성 SOP · WI · 최악 40문서), 새 시험 14 · pytest 전체 · ruff, vitest · lint · tsc · build 경고 0, Documents 스모크(새 단계 — 막 올린 WI는 바뀐 것 없음 → 제목 고침 하나 뒤 미리 보기 · 쓰기 · 마디 id 그대로) 초록. 실사례 숫자는 못 쟀다 — :4444에서 SOP-00052를 다시 읽어 창이 섹션 84 → 107 · 지워지는 매핑 0인지, WI는 Document Information 줄이 영어로 바뀌는지 사용자가 본다.
+
+## 2026-12-09 — To-be 제목은 한 번만(v2.3.13, 1차 T2)
+
+- 원칙 1. 저장은 그대로 두고 읽을 때 한 곳에서 거른다(되돌릴 수 있고 이미 올린 문서에도 바로 맞는다): 마디 제목을 낸 줄 = 마디의 그 언어 첫 줄이 heading이고 앞 번호 뗀 글이 그 언어 제목과 같은 줄(`tobe_tree.is_title_line` — 새 섹션 시작이 제목을 짓는 `read_line_title`과 같은 함수). `tobe.load_title_line_ids`를 `/lines` · 섹션 행 줄 수와 첫 줄 · 찾기 줄 · 바뀌지 않음 비교가 같이 쓴다.
+- 부분: 라벨과 같은 제목은 `/tobe`가 ""로(화면에 "Document Information Document Information"이던 것 — 브라우저로 확인). WI 줄 마디(A · B): 지금 화면에 행으로 그려지지 않아 보이는 중복은 없었고, 새 업로드부터 행 글을 제목에 넣지 않는다(G1의 묶음 행은 첫 줄 글로 — MD G). `unchanged.py`의 줄 마디 제목 건너뛰기는 옛 업로드 때문에 남겼다(계획은 걷기였으나 걷으면 운영의 옛 문서 판정이 바뀐다 — B4 다시 읽기 뒤 걷는다).
+- 가정: 제목 줄은 `/lines`에서 아예 뺀다(그 줄 ⋯ 메뉴도 없다 — 되돌리기는 문서 머리). IMG_1991 몫(번호 없는 다른 언어 제목)은 문서를 받은 뒤. 확인: pytest 전체 · ruff, 스모크 To-be 6단계(찾기 · Preview To-be · 새 섹션 시작 · 추천 카드 · Batch · 호버 hv2) 초록.
+
+## 2026-12-09 — WI 한 벌짜리 부분의 줄 언어(v2.3.12, 1차 B2)
+
+- 실사례 WI 37개의 문서 정보 19줄이 글은 영어인데 ko였다 — 한글 반쪽이 앞이라 맨 앞 문서 정보가 뒤 Chapter 표(한글)의 범위를 따랐다. 문서 정보 · 관계 문서만 그 부분 줄의 다수결 언어 하나로(`_pick_text_lang`, Q02-4 (a)). 줄마다가 아니다 — 영어 18 + 한국어 1을 줄마다 정하면 한국어 묶음에 한 줄만 남는다. 같거나 글이 없거나 문서에 두 번이면 지금처럼 범위 언어.
+- 새 합성 시험 셋(영어 · 한국어 다수 · 영어 넷 + 한국어 둘), 흐름도 · 부록 시험 그대로, 전체 pytest 초록. 화면 코드 그대로라 스모크 없음. 새로 올린 문서부터. 실사례 WI의 `docinfo={'en': 19}`는 못 쟀다 — 회사 PC나 :4444에서 한국어 묶음에 WI를 올려 숨은 줄 보기에 Document Information이 흐려지지 않는지(영어로 대신 보이는지) 본다.
+
+## 2026-12-09 — SOP 깊은 자동 번호 문단 = 조항(v2.3.11, 1차 B1)
+
+- 원인(MD B §1.3): 깊은 번호 문단의 스타일에 언어 꼬리가 없으면(SOP-00052 `SBL_Text 3`) 제목다움(60자)만 남아 같은 문장이 영어로는 줄 · 한국어로는 섹션이 됐다. `_read_clause_number`가 열린 길을 `styled` · `auto` · `shape`로 돌려주고, Word 자동 번호 두 마디 이상은 제목다움을 보지 않고 조항(①), 세트 언어 표에 본문 문단이 연 조항(`auto` · `shape`)의 제목도 넣는다(②). 경고 `suspicious_section_number`는 `shape`만.
+- 새 합성 시험(꼬리 없는 `SYN_Text 3`, 한글 세트의 줄은 영어 표 칸뿐)이 ①만으로는 `1.1#2`로 실패하고 ①+②에서 통과하는 것을 봤다. 기존 To-be 시험 69개 · 전체 pytest 초록. 화면 코드는 그대로라 스모크는 돌리지 않음.
+- 새로 올린 문서부터 맞는다(기존 행을 고치는 리비전 없음 — 이미 올린 문서는 B4 다시 읽기 뒤). 실사례 숫자(SOP-00052 84 → 107 마디, 한글 제목만 32 → 0)는 맥에 문서가 없어 못 쟀다 — 회사 PC나 :4444에서 SOP-00052를 영어 묶음에 올려 6.1.3.2 · 6.1.2.3.1이 영어 제목인지 본다.
+
+## 2026-12-09 — 머리 글 줄의 표 머리 줄(v2.3.10, T1 회귀)
+
+- T1(v2.3.7)이 머리 글 줄을 펼친 줄에서 뺄 때 그 줄이 연 표 머리 줄까지 빠져, 표 칸 하나뿐인 묶음(시드 3.1)은 펼쳐도 줄이 없고 표 짚기 스모크가 실패했다. `listLineRows` · `hasGroupLinesBelow`가 표 머리 줄은 머리 글 줄을 포함한 보이는 줄로 세게 고침. 확인: vitest · lint · tsc, 스모크 6단계(표 · 그림 짚기, 줄 나누기 · 보내기, 줄 열기 · 찾기) 초록.
+
+## 2026-12-09 — Preview 숨은 줄 번호(v2.3.9, 1차 N1)
+
+- 사진 유추 재현(IMG_1992 · 1993): 영문 문단만 Word 자동 번호(1.1.1.1.)이고 뒤 한글 문단은 번호 없는 번역인 합성 docx. 한글 묶음에서 눈 단추를 끄면 Preview 번호표(`readLineNumbers`)가 받은 줄에만 번호를 걸어 영문 번호 문단 넷이 번호 없이 그려졌다. 서버가 숨은 줄을 싣지 않을 때 문서마다 `hidden_numbers`(번호 있는 숨은 줄의 id · 자리 · 번호, `asis._list_hidden_numbers`)를 얇게 싣고, 화면은 자리 · 번호표 맨 뒤에 더한다(같은 문단을 나눈 보이는 줄이 먼저 잡는다). 줄 만들기 · 골든은 그대로.
+- Tree 쪽 확인: 한글 문단에 번호가 없는 것은 원본 그대로이고 1.1.1.1은 묶음 깊이 3 규칙대로 1.1.1 묶음 안 — 줄 만들기 안의 원인이 아니라 묻지 않음(README §7 N1). 두 묶음 언어 모두 시험(영어 묶음은 `hidden_numbers` 빔).
+- 확인: pytest(asis) · ruff · vitest · lint · tsc, 브라우저로 한글 묶음 1.1.1 Preview(번호 넷 모두 걸림), Preview 스모크(표 · 그림 짚기 단계는 T1 회귀로 실패 — 바로 다음 커밋에서 고침). LG에서 남은 문서 줄(frontend/CLAUDE.md · frontend.md의 EN/KO 꼬리표)도 고침. pytest 전체에서 `test_recommend_scale.py::test_rank_at_the_text_caps`(시간 상한)가 개발 서버를 띄운 채 병렬로 돌 때 한 번 넘쳤고 혼자 돌리면 통과.
+
+## 2026-12-09 — 언어는 숨김/보임만(v2.3.8, 1차 LG)
+
+- 원칙 4: 두 Tree 숨은 줄의 KO/EN/– 꼬리표를 걷고(잡음 꼬리표는 남김), As-is 메뉴 Language → KO/EN/Neutral을 **Hide line** · **Show line**으로 — 속은 그대로 op `lang`(숨기기 = 출력 언어의 반대 언어, 보이기 = 출력 언어, neutral은 보내지 않음). 숨기기는 묶음에 보이는 출력 언어 줄이 남을 때만(`asis-edit-model.canHideLines`) — 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다(계획 §0.1, 묶음째 빼기는 N/A). 대신 보인 줄(출력 언어 줄 없는 묶음)도 숨길 수 없게 둠.
+- 화면이 안 읽던 `lang_fallback`(As-is 줄 · To-be `/lines`)과 시험만 쓰던 `segment.suggest_interleaved_pairs` · `count_pair_directions`(+ `MAX_PAIR_SIDE` · 짝 가드 상수), CSS `.lang-token` · `.strip-lang` · `.shape-langs`를 걷음. 내부 판정(`pick_visible_lines`의 대신 보임)은 그대로 — Excel · 같은 글 · 예시가 쓴다.
+- 스모크 `one Hidden lines button …`의 "To-be 숨은 줄에 EN/KO 꼬리표" 확인을 "두 Tree 숨은 줄에 언어 꼬리표 없음"으로 뒤집음(계획 LG — 사용자 결정 12-09 원칙 4). 확인: pytest 전체 · ruff · vitest 전체 · lint · tsc, As-is 스모크 6단계, 대비 감사 전부 PASS, 브라우저로 7.1 숨은 줄 보기(꼬리표 없음 · Hide line · 숨은 줄 Show line).
+
+## 2026-12-09 — As-is 묶음 제목 줄은 한 번만(v2.3.7, 1차 T1)
+
+- 묶음 행 제목(서버 `build_heading_text`)과 펼친 첫 줄이 같은 글을 두 번 보였다(원칙 1). 서버 `asis.find_heading_line`이 제목과 그 줄 id를 한 번에 내고(`/asis` `heading_line_id`, 제목이 200자에서 잘린 긴 줄은 null — 줄 목록에 남아 다 읽힘), 화면은 `listLineRows` · `hasGroupLinesBelow` · 찾기 펼침 · Match 글이 같은 id를 본다(글 비교 땜질 둘을 걷음 — 번호 붙은 문장 줄은 글 비교로 못 걸렀다). 꼴 가(질문 4): 펼친 동안 묶음 행 제목은 2L/1L로 줄이지 않고, 그 줄의 **Split here…**는 묶음 ⋯로. DB의 `heading_line_id`(첫 줄, 숨은 언어일 수 있음)는 쓰지 않았다.
+- 스모크 두 단계(`a line of its own splits …` · `a line sent elsewhere …`)는 7.2.1의 줄이 하나가 되어, 같은 묶음 안 옮겨 가기 확인만 줄이 둘인 7.1에서 보고 머리 줄 없음 · 묶음 메뉴 Split 확인을 더했다(기대값은 그대로). A1 커밋이 설명서에 굵게 쓴 `+ n more · show all`이 `manual-content.test.ts`를 깨뜨린 것을 코드 꼴로 고침.
+- 확인: pytest(asis · exact_match · export) · ruff · vitest 전체 · lint · tsc, As-is 스모크 10단계, 브라우저로 7.1 펼침(Preparation이 한 번만).
+
+## 2026-12-09 — To-be 줄바꿈 보이기 · 긴 칸 접기(v2.3.6, 1차 A1 · A2 뺌)
+
+- To-be 줄은 칸 글 전체라 칸 안 `\n`이 화면에서 빈칸으로 붙었다(실사례 줄 14%). 화면만 고침(Q01-1): `.asg-tline-text` · Compare 칸 `pre-line`, 조각 아홉 이상은 여섯 + `+ n more`(`lib/tobe-line-fold.ts`, 찾기 걸린 줄은 접지 않음, 표 줄에서 펴기가 Preview를 옮기지 않게 `TreeLinesMore`가 이벤트를 넘김). 서버 `_cut_head`는 첫 조각만(값만 바뀜, API 모양 그대로).
+- 확인: pytest 전체 · vitest · lint · tsc · build, 스모크 72 · 배치 감사 A1~A3 · 겹침 감사(1080 · 1920). 시드에 줄바꿈 칸이 없어 펼친 글 응답을 열 조각 칸으로 바꿔 끼워 브라우저로 봄(꺾임 · 접힘 · 펴짐). 실사례(WI-00454 2.1 · SOP-00052 5)는 맥에서 못 봄 — :4444에서 사용자 확인.
+- A2(두 Tree 경계 끌기)는 사용자 결정(12-09)으로 뺌 — 지금처럼 반반.
+
+## 2026-12-09 — As-is 없이 To-be Preview가 고른 섹션을 짚음(v2.3.5, 1차 M)
+
+- Preview는 나무에서 고른 섹션을 "지금 As-is 고름의 것"일 때만 받아(`pickedForSubject`) To-be만 올린 묶음에서 늘 비었다. `assign-model.readPreviewPickedNodeId` 하나로 As-is 고름이 비었을 때도 넘기고, 보내기(`pickEnterTarget`)는 그대로 `pickedForSubject`라 막힌다(사용자 확인 2026-12-09 — README §7 M).
+- 확인: vitest · Preview 스모크 44, To-be 하나만 올린 묶음을 브라우저로 — 1.1을 누르면 판 `data-node`가 1.1이고 원본에 그 문단 다섯이 옅게 칠해짐, Enter 뒤 매핑 0행.
+
+## 2026-12-09 — To-be 섹션 글은 숨은 줄까지 한 요청에(v2.3.4, 1차 L3 · L4 건너뜀)
+
+- `/tobe-nodes/{id}/lines`가 늘 두 언어를 싣고 줄마다 `hidden`(판정은 `load_node_lines` 한 곳 — 보이는 언어는 출력 언어, 없으면 다른 언어 · `lang_fallback`). 화면 `NodeLines`는 요청 하나를 받아 숨은 줄 보기가 꺼졌으면 `hidden` 줄을 거르기만 한다. `all_langs` 질의는 바로 지웠다(FastAPI가 모르는 질의를 무시해 옛 탭도 그대로 돈다). `lang_fallback`은 LG에서 걷으니 남겼다.
+- 숫자(합성 최악 묶음의 가장 큰 문서, 마디 154 · 섹션 40, sqlite): 섹션 글 한 요청 중앙값 4.7ms(전후 같음, 최대 5.4 → 7.3ms), 응답 852 → 1,758바이트. **L4(문서 단위 메모)는 기준 50ms 아래라 건너뜀**. 사용자 시험 묶음(문서당 섹션 약 150)과 postgres 숫자는 맥에서 못 잼 — :4444에서 섹션 펼침 · H가 느리면 다시 본다.(v2.3.3, 1차 L2)
+
+- To-be `showHidden`을 섹션 줄(`NodeRow`, memo) prop에서 빼 context로 펼친 글(`NodeLines`)만 읽게 했다. H 차오름은 배정 판 상태에서 빼 작은 저장소(`useSyncExternalStore`)에 두고 단추(`ProgressStrip`)만 구독한다 — `data-filling`은 그대로(스모크가 본다). 이펙트 수 그대로.
+- 확인: vitest 전체 · 숨은 줄 스모크 초록. Profiler로 커밋 범위를 재지는 않았다(구조로만 확인) — :4444 사용자 묶음에서 눈 단추 · H 체감은 사용자 확인.
+
+## 2026-12-09 — 숨은 줄 단추는 As-is만 다시 받기(v2.3.2, 1차 L1)
+
+- 눈 단추가 `load()`로 As-is · To-be 나무 · 매핑 셋을 다시 받아 두 Tree가 통째로 다시 그려지던 것을, H 잠깐 보기와 같은 길(`switchHidden`)로 합쳐 As-is만 받게 했다. 끌 때는 켜기 전 As-is로 바로 돌리고(그사이 손질이 있었으면 As-is만), 받는 동안 단추에 도는 표시(`aria-busy`).
+- 숫자(로컬 데모 묶음, 사용자 시험 묶음 크기는 맥에서 못 잼): 켤 때 요청 3 → 1(`/asis?with_hidden=1` 11ms, 단추 풀릴 때까지 111ms), 끌 때 3 → 0. 사용자 묶음 크기 재기는 :4444에서.
+
+## 2026-12-09 — 1차 범위 계획(원칙 넷 · 25스텝)
+
+- 넘김 묶음 A~N(38브랜치)을 1차 범위로 다시 짬: D · E · F는 2차, 차례 1-c → 1-a → 1-b. 사진 피드백마다 장치를 붙이지 않고 원칙 넷(한 번만 · 문단 단위로 읽기 · 잘못 읽힌 것만 고침 · 언어는 숨김/보임만)으로 거름 — 사용자 결정. 정한 것과 부딪힌 B3 뺌 · B5 · G4 · N2 미룸 · C2는 "숨기기/보이기"로(사용자 답).
+- 새 스텝 T1(As-is 머리 줄 한 번) · LG(언어 꼬리표 걷기) · T2(To-be 제목 한 번). IMG_1991 몫과 소제목 아래로 묶기는 미룸. 계획 `docs/superpowers/plans/2026-12-09-scope1-tobe-paragraphs.md`.
+
+## 2026-12-08 — 숨은 줄 단추 하나 · 같은 묶음 줄 한 번에 옮기기(v2.3.1)
+
+- 사용자 요청 여섯: 두 Tree의 숨은 줄을 띠의 단추 하나로(Undo 왼쪽, 이름 붙임), H는 그 단추가 차오른 뒤 켜짐(600ms, 떼면 원래대로), 숨은 줄 나타남 · 사라짐 움직임(사라짐은 판 `data-hidden-leaving` 160ms 뒤에 빼기, 움직임 줄이기면 바로), 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로(다른 묶음은 두 번 그대로 — 사용자 답).
+- To-be 머리 표시 툴팁이 키 글자로 보이던 까닭은 v2.3.0에서 `assign.tobe.peekHint` 문구를 빠뜨린 것. 표시는 단추 하나로 합치며 없앴고, 코드의 `t("…")` 글자 키가 en · ko 모두에 있는지 보는 시험을 `i18n-messages.test.ts`에 더했다(같은 종류 재발 방지).
+- 스모크 H 단계는 단추 하나에 맞춰 다시 썼다(옛 `assign-tobe-peek` · `assign-asis-hidden` 대신 `assign-hidden` — 단추 켜고 끄기 · Undo 왼쪽 · 차오르는 동안 숨김 · 다 차면 두 Tree · 떼면 끔). 줄 단계에 같은 묶음 한 번 옮기기 확인을 더했다(기대값을 낮추거나 뺀 단계 없음).
+
+## 2026-12-08 — 찾을 곳 유지 · Shift+/ · H 잠깐 보기(v2.3.0)
+
+- 사용자 요청: F가 찾을 곳을 Both로 되돌리지 않게, 찾는 중(칸에 커서 · 찾는 글 있음)의 Shift+/ 는 찾을 곳 돌리기(아니면 도움말 그대로), H 1초 누르고 있기는 두 Tree 숨은 줄 잠깐 보기(As-is도 — 사용자 답). As-is는 숨은 줄을 실은 As-is만 받아 끼우고 떼면 받기 전 것으로 바로 돌린다(그 사이 손질 · 다시 읽기가 있었으면 다시 읽음), To-be는 펼친 섹션 글을 `all_langs`로 한 번 더 받아 보통 글에 없는 줄을 EN/KO 꼬리표로 흐리게 — 서버 · API 계약은 그대로.
+- 조사(사용자 질문): To-be 줄 언어는 줄 글이 아니라 세트(반쪽) 언어라, 한/영이 섞인 줄이 영어 낱말 때문에 빠지지는 않는다(detect_language는 한글 한 글자면 ko). 대신 세트 경계가 틀리면 줄이 통째로 숨는다.
+- 남은 일: To-be 줄 언어 고침 — 세트 경계가 틀리면 줄이 통째로 숨고 되살리는 길이 없다(As-is의 Language 고침에 해당하는 To-be op 없음, N15와 무관). :4444 실사례에서 잘못 숨은 줄을 확인한 뒤 따로 설계.
+
+## 2026-12-07 — 골라진 묶음 위에서도 반짝임(v2.2.3)
+
+- 커서 묶음 줄은 이미 accent-tint라 22% 칠의 반짝임이 묻혔다. 묶음 줄만 30% 칠 + accent 테(outline, 기존 inset 그림자를 건드리지 않음)로 따로 두고, 줄은 그대로.
+
+## 2026-12-07 — 줄 첫 누르기가 보이게(v2.2.2)
+
+- 두 번 누르기의 첫 누르기가 물려받은 줄에서만 칩을 깜빡여, 대개는 아무 일도 없이 위 묶음만 잡혀 클릭 오류로 보였다(사용자). 첫 누르기마다 누른 줄 · 묶음 줄을 CSS 애니메이션(data-flash, 누르기 처리에서 걸고 animationend에 뗌 — 이펙트 없음)으로 함께 반짝이고, 겨눈 줄은 상태(`armed`)로 점선 테 + 안내 글을 남긴다. 고름이 그 묶음 하나에서 벗어나면 그리는 중에 푼다.
+
+## 2026-12-07 — As-is 문단 미리보기는 바닥 시트 탭(v2.2.1)
+
+- v2.2.0에서 물음의 보기에 시트 탭이 없어 Preview As-is 판에 넣었다가, 사용자 답으로 시트 탭에 옮김: `A`는 M과 같은 여닫기(상태 기계의 `match` · `paragraphs` 한 갈래), 받기는 커서 문서의 문단 Excel. Preview 판의 `A` · 받기 단추 · 받기 도우미 파일은 v2.1.3 그대로 되돌림.
+
+## 2026-12-07 — 배정 화면 사용성 묶음(v2.2.0, main에서 바로)
+
+- 사용자 요청 일곱(To-be 고름 풀기 · O/Shift+O · 줄 두 번 누르기와 깜빡임 · Esc 찾기 비우기 · Del · As-is 판 받기와 A · 다시 누르기 접기와 그림자). 답: As-is "미리보기"는 Preview의 As-is 판, 줄은 차례로 두 번(골라 둔 줄의 두 번 누르기만 Preview), 그림자는 두 Tree 다.
+- To-be 고름은 고른 때의 묶음이 고름 밖으로 갈 때만 푼다 — 전의 결정 "Shift+J로 넓혀도 고른 섹션으로 Enter"를 지키려고(같은 묶음의 줄을 골라도 남는다). 펼칠 것 없음은 서버 머리 글과 같은 줄(보이는 첫 글 줄) 말고 줄 · 표 머리 줄이 없을 때(`lines-open.hasGroupLinesBelow`), To-be는 `n_lines` 0. 깜빡임은 누르기 처리 안의 Web Animations라 이펙트 예산 그대로.
+
+- 공유 러너에서 `-n auto` 부하와 느린 CPU로 규모 시험 넷(asis · exact_match · recommend · unchanged)이 벽시계 예산을 넘었다. CI만 slow를 직렬로 · 예산 2배(`PERF_BUDGET_SCALE`), 로컬은 제품 예산 그대로(직렬 8개 통과 확인). 사용자 요청(12-07)으로 예산을 CI에서만 넓힘.
+
+## 2026-12-07 — 기반 스모크 "부여 없는 직원"
+
+- v2 시드가 qa.member에게 `bundle.create`를 직접 줘 "No grants" 찾기 검사가 v2.0.69부터 멈춰 있었다 — 부서로만 받는 qa.lead로 찾게 고침(상속 검사는 qa.member 그대로).
+
+## 2026-12-07 — 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열
+
+- 시트 짓기는 파일과 같은 `build_paragraph_sheet` 하나(열 고르기 · 잡음 줄 빼기 인자, 행 meta에 묶음 · `find_shared_cols`), 응답 꼴은 Export와 같게 하려고 `PreviewSheetOut`/`build_preview_sheet`를 `sheet_model`로 옮김(들여쓰기 `indents` 더함). 탭은 글쇠 없이 시작, 그 탭의 Space는 Result preview로. 극단 자료(7,000줄) 확인은 폴리싱 때.
+
+## 2026-12-07 — 시트 미리보기 같은 값 흐리기
+
+- 윗칸과 같은 칸 판정을 `sheet_model.find_shared_cols` 하나로 빼(결과 시트 규칙 그대로 — 빈 칸끼리도 같음으로 둠, 회귀 없음) 문단 시트(다음 스텝)가 함께 쓰게. 화면은 글 `#6B7076`(흰 종이 4.99:1 — #9AA0A6은 대비 감사 기준 4.5에 걸려 쓰지 않음) · 위 선 `#E8EAED`, 고른 행은 글 진하게.
+
+## 2026-12-07 — To-be Preview 위치 — 제 글 없는 조항 마디
+
+- SOP-00088 6장처럼 조항 문장이 제목인 마디(윗마디도 줄 없음)는 places에서 빠져 Preview가 맨 위로 갔다. 스키마 없이 읽을 때: 닻(그 언어의 제 줄이 있는 마디, 대체 자리는 닻 아님) 사이 구간에서 같은 블록 먼저 · 품은 블록 다음, 출력 언어 → 다른 언어 닻 → 아래 첫 줄 → 윗마디 첫 자리. 라벨은 구간 맞춤에 쓰지 않음(`6.1` ⊂ `6.10`). 실문서는 이 맥에 없어 합성 시험으로만 — 개발 스택에서 6.2 · 6.7.4 확인 남음.
+
+## 2026-12-07 — 사용자 메뉴 배치 하위 메뉴
+
+- `4b148b5a`의 긴 메뉴 굴리기(`overflow-y: auto` → x도 auto)가 바깥에 붙는 하위 메뉴를 잘랐다. 하위 메뉴를 품은 메뉴만 `Menu scroll={false}`(`data-scroll="off"`)로 굴리지 않게 — 긴 메뉴의 고침은 그대로. 스모크는 click이 상자를 굴려 누르므로 하위 메뉴 가운데 hit test로 본다.
+
 ## 2026-12-06 — v2 설명서 그림 장면
 
 - 설명서 그림 장면을 시연 묶음(seed_v2_showcase, 제목으로 찾고 id는 API로) 기준 12장(Documents · Template 칩 · Assign · 추천 가리킴 · 찾기 · Batch · 보낸 카드 · 구조 고침 ⋯ · Preview · 바닥 시트 · Export · Admin Roles) 더하고 그림 줄 15개를 넣음 — 그림 파일은 지휘자가 뽑는다(그때까지 manual-content 그림 빠짐 검사만 실패). 글은 낡은 두 곳(세 단계가 아직 안 열렸다는 줄 · 축 거름 "업데이트에서 켜짐")과 Change summary `Revised`를 고침.

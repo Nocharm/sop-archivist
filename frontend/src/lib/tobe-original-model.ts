@@ -1,51 +1,49 @@
-// Preview의 To-be 판(U7, 사용자 결정 2026-12-05 UI-D22 · 제품 명세 §2.3 U-g)의 순수 셈 - 서버가 셈한 마디 자리 · 자동 번호(GET /documents/{id}/tobe-places)를
-// 원본 그리개의 자리로 옮기고, 칠할 마디(보낸 곳 진하게 · 가리킨 추천과 나무에서 고른 마디 옅게)와 굴려 갈 마디를 고른다.
-// 자리를 화면이 찾지 않는다(서버 tobe_places.build_node_places) - 보낸 곳도 서버가 푼 값(listSentNodeIds)에서 고르기만 한다.
-import type { GroupState, TobePlaces } from "./api-assign";
-import type { NodeIndex } from "./assign-model";
-import { listSentNodeIds } from "./link-lines";
-import type { OriginalPlace } from "./original-place-model";
+// Preview의 To-be 판(U7, 사용자 결정 2026-12-05 UI-D22 · 제품 명세 §2.3 U-g)의 순수 셈 - 칠할 To-be 문단(보낸 곳 진하게 · 가리킨 추천과 나무에서 고른 문단 옅게)과
+// 굴려 갈 문단을 고르고, 그 문단들의 줄로 옮긴다. 자리는 받은 To-be 줄의 xml_path(As-is 판과 같은 줄 자리 - original-place-model readSidePaper)라 따로 묻지 않는다.
+// 보낸 곳은 서버가 푼 값(listSentTargetIds)에서 고르기만 한다.
+import type { ParagraphState } from "./api-assign";
+import type { SideDocument } from "./api-paragraphs";
+import { listSentTargetIds } from "./link-lines";
+import type { ParagraphIndex, ParagraphInfo } from "./paragraph-model";
 import type { TobePreviewTarget } from "./preview-model";
 
-export interface TobeOriginalPlaces {
-  /** 자동 번호 문단(id가 0보다 작다)이 먼저, 마디(id = 마디 id)가 뒤 - 그리개는 번호를 앞 자리부터 짝짓는다(original-render applyServerNumbers) */
-  places: readonly OriginalPlace[];
-  /** 자리 id → 서버가 읽은 번호 - 번호 자리만 있다 */
-  numbers: ReadonlyMap<number, string | null>;
-}
-
-/** 받은 자리 · 번호 → 원본 그리개의 자리 · 번호. 문서마다 한 번 짓고 같은 객체를 다시 쓴다(lib/use-tobe-places.ts) - 그리개가 배열이 바뀌면 표지를 다시 짝짓는다 */
-export function readTobeOriginalPlaces(response: TobePlaces): TobeOriginalPlaces {
-  const numberId = (index: number) => -(index + 1);
-  const numbered = response.numbers.map((row, index): OriginalPlace => ({ id: numberId(index), paths: [row.xml_path] }));
-  const sections = response.places.filter((place) => place.xml_paths.length > 0).map((place): OriginalPlace => ({ id: place.node_id, paths: place.xml_paths }));
-  // 그림 · 표 줄의 자리(사용자 요청 2026-12-06) - 번호 자리 뒤의 음수 id, 마디 뒤에 둔다(번호는 앞 자리부터 짝짓는다). 짚기는 경로로 찾는다(original-place-model findPlaceId)
-  const lines = response.line_paths.map((path, index): OriginalPlace => ({ id: numberId(response.numbers.length + index), paths: [path] }));
-  return { places: [...numbered, ...sections, ...lines], numbers: new Map(response.numbers.map((row, index) => [numberId(index), row.number])) };
-}
-
-/** To-be 판이 칠하고 굴릴 마디 - 모두 짚은 섹션(target)의 문서 안 마디다 */
+/** To-be 판이 칠하고 굴릴 줄 - 모두 짚은 To-be 문단(target)의 문서 안 줄이다(자리 id = 줄 id) */
 export interface TobePaint {
   documentId: number;
-  /** 굴려 갈 마디(lib/preview-model readTobePreviewTarget이 고른 것 - 고른 마디 → 보낸 곳 → 가리킨 추천) */
+  /** 그릴 문서 - 자리 · 번호를 이 줄들에서 짓는다 */
+  document: SideDocument;
+  /** 굴려 갈 줄 - 짚은 문단(lib/preview-model readTobePreviewTarget이 고른 것)의 대표 줄(자리가 없으면 자리가 있는 첫 줄) */
   leadId: number;
-  /** 진하게 - 커서 묶음이 보낸 마디(서버가 푼 값) */
+  /** 진하게 - 커서 문단이 보낸 To-be 문단(서버가 푼 값)의 줄 */
   strongIds: number[];
-  /** 옅게 - 가리킨 추천 · 나무에서 고른 마디(보낸 곳이면 진한 쪽만) */
+  /** 옅게 - 가리킨 추천 · 나무에서 고른 문단의 줄(보낸 곳이면 진한 쪽만) */
   softIds: number[];
   /** 그림 · 표 줄을 눌러 짚은 자리(lib/preview-jump-model applyTobeJump) - 있으면 leadId 대신 그 자리로 간다 */
   jump?: { path: string; seq: number };
 }
 
-/** pickedNodeId는 지금 고름의 것일 때만 넘긴다(readTobePreviewTarget과 같다). 짚은 섹션이 없거나 나무에 없으면 null */
-export function readTobePaint(target: TobePreviewTarget | null, state: GroupState | undefined, pointedNodeId: number | null, pickedNodeId: number | null, index: NodeIndex): TobePaint | null {
-  const documentId = target === null ? undefined : index.get(target.nodeId)?.document.id;
-  if (target === null || documentId === undefined) return null;
-  const isInDocument = (nodeId: number) => index.get(nodeId)?.document.id === documentId;
-  const strongIds = listSentNodeIds(state).filter(isInDocument);
-  const softIds: number[] = [];
-  for (const nodeId of [pointedNodeId, pickedNodeId]) {
-    if (nodeId !== null && isInDocument(nodeId) && !strongIds.includes(nodeId) && !softIds.includes(nodeId)) softIds.push(nodeId);
+/** 문단의 굴려 갈 줄 - 대표 줄, 그 줄에 자리가 없으면 자리가 있는 첫 줄, 그것도 없으면 대표 줄(없으면 첫 줄) */
+export function readLeadLineId(info: Pick<ParagraphInfo, "head" | "lines">): number | undefined {
+  if (info.head !== undefined && info.head.xml_path !== "") return info.head.id;
+  return (info.lines.find((line) => line.xml_path !== "") ?? info.head ?? info.lines[0])?.id;
+}
+
+/** 짚은 문단 하나의 칠 - 그 문서 · 굴려 갈 줄. 짚기(applyTobeJump)가 다른 문서를 열 때도 쓴다 */
+export function buildTobePaint(info: ParagraphInfo, strongIds: number[] = [], softIds: number[] = []): TobePaint {
+  return { documentId: info.document.id, document: info.document, leadId: readLeadLineId(info) ?? info.paragraph.id, strongIds, softIds };
+}
+
+/** pickedTargetId는 지금 고름의 것일 때만 넘긴다(readTobePreviewTarget과 같다). 짚은 문단이 없거나 나무에 없으면 null. index는 To-be 문단 색인 */
+export function readTobePaint(target: TobePreviewTarget | null, state: ParagraphState | undefined, pointedTargetId: number | null, pickedTargetId: number | null, index: ParagraphIndex): TobePaint | null {
+  const info = target === null ? undefined : index.get(target.paragraphId);
+  if (info === undefined) return null;
+  const documentId = info.document.id;
+  const isInDocument = (id: number) => index.get(id)?.document.id === documentId;
+  const strong = listSentTargetIds(state).filter(isInDocument);
+  const soft: number[] = [];
+  for (const id of [pointedTargetId, pickedTargetId]) {
+    if (id !== null && isInDocument(id) && !strong.includes(id) && !soft.includes(id)) soft.push(id);
   }
-  return { documentId, leadId: target.nodeId, strongIds, softIds };
+  const linesOf = (ids: readonly number[]) => ids.flatMap((id) => index.get(id)?.lines.map((line) => line.id) ?? []);
+  return buildTobePaint(info, linesOf(strong), linesOf(soft));
 }

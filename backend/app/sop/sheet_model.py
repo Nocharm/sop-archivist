@@ -64,10 +64,11 @@ class SheetCell(BaseModel):
 
 class RowMeta(BaseModel):
     """Restructuring 자료 줄의 화면 정보 — 미리보기에만 싣고 파일에는 쓰지 않는다(N11-R8). 화면은 칸 글을 읽지 않고 이 값으로
-    같은 묶음의 줄과 흐린 칸을 맞춘다."""
+    같은 문단의 줄과 흐린 칸을 맞춘다."""
 
-    group_id: int  # As-is 번호 묶음(asis_groups.id)
+    paragraph_id: int | None  # As-is 문단(doc_paragraphs.id) — To-be에만 있는 행은 None
     mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
+    tobe_paragraph_id: int | None = None  # To-be에만 있는 행의 To-be 문단 — 눌러서 그 자리로 간다. As-is가 있는 행은 None
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
 
 
@@ -192,10 +193,10 @@ def limit_preview(model: WorkbookModel, max_rows: int = MAX_PREVIEW_ROWS) -> Wor
 
 
 def limit_window(
-    sheet: Sheet, head_rows: int, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS, *, around_group_id: int | None = None
+    sheet: Sheet, head_rows: int, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS, *, around_paragraph_id: int | None = None
 ) -> Sheet:
-    """Assign 미리보기의 창 — 머리 줄 head_rows개는 늘 싣고, 자료 줄은 around_unit_id(또는 around_group_id — Restructuring 행의
-    meta.group_id, 배정 화면 바닥 시트 D23)의 첫 줄을 가운데로 max_rows줄까지. 찾지 못하면 앞에서부터.
+    """Assign 미리보기의 창 — 머리 줄 head_rows개는 늘 싣고, 자료 줄은 around_unit_id(또는 around_paragraph_id — Restructuring 행의
+    meta.paragraph_id, 배정 화면 바닥 시트 D23)의 첫 줄을 가운데로 max_rows줄까지. 찾지 못하면 앞에서부터.
 
     Restructuring 미리보기와 문단 Excel 미리보기가 같은 계약(truncated · offset)을 쓴다 — 화면의 다시 받기 규칙이 하나다.
     """
@@ -207,7 +208,7 @@ def limit_window(
     def is_around(row: SheetRow) -> bool:
         if around_unit_id is not None and around_unit_id in (row.unit_id, *row.unit_ids):
             return True
-        return around_group_id is not None and row.meta is not None and row.meta.group_id == around_group_id
+        return around_paragraph_id is not None and row.meta is not None and row.meta.paragraph_id == around_paragraph_id
 
     centre = next((index for index, row in enumerate(body) if is_around(row)), 0)
     start = min(max(centre - room // 2, 0), len(body) - room)
@@ -231,19 +232,19 @@ class PreviewRowOut(BaseModel):
 class PreviewSheetOut(BaseModel):
     name: str
     headers: list[str]
-    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행(around_group이면 그 묶음 첫 행을 가운데로 한 창)
+    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행(around_paragraph이면 그 문단 첫 행을 가운데로 한 창)
     total: int  # 파일의 자료 행 수
     widths: list[int]  # 열 비율(미리보기 폭)
     bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
     column_keys: list[str] | None
 
 
-def build_preview_sheet(sheet: Sheet, max_rows: int, around_group_id: int | None) -> PreviewSheetOut:
-    """시트 모델 → 미리보기 응답 — 머리 줄 하나 + 자료 max_rows행(around_group_id면 그 묶음의 첫 행을 가운데로 한 창)."""
+def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | None) -> PreviewSheetOut:
+    """시트 모델 → 미리보기 응답 — 머리 줄 하나 + 자료 max_rows행(around_paragraph_id면 그 문단의 첫 행을 가운데로 한 창)."""
     header, body = sheet.rows[0], sheet.rows[1:]
-    if around_group_id is not None:
-        # 머리 줄 하나 + 자료 max_rows행 — 그 묶음의 첫 행을 가운데로(없으면 앞에서부터, 묶음이 meta에 없는 시트도 앞에서부터)
-        body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_group_id=around_group_id).rows[1:]
+    if around_paragraph_id is not None:
+        # 머리 줄 하나 + 자료 max_rows행 — 그 문단의 첫 행을 가운데로(없으면 앞에서부터, 문단이 meta에 없는 시트도 앞에서부터)
+        body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_paragraph_id=around_paragraph_id).rows[1:]
     return PreviewSheetOut(
         name=sheet.name, headers=[cell.text for cell in header.cells],
         rows=[

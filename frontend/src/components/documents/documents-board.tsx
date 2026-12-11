@@ -3,9 +3,10 @@
 // 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
 // 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
 // 올린 To-be가 옛 꼴 점수면(서버의 ask_side) 그 문서에 한 번 "To-be가 맞나요?"를 묻는다(N5-R6, lib/side-question-model.ts).
+// 줄 끝 단추는 두 쪽 같다(lib/document-model.listRowActions). Re-read는 지워질 매핑 · 문단 조작 수(impact)를 먼저 보이고, 쓰면 그 줄과 revision만 넣는다.
 "use client";
 
-import { Files, Trash2 } from "lucide-react";
+import { Files, RotateCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { DocumentRow } from "@/components/documents/document-row";
@@ -18,23 +19,25 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import { downloadParagraphExcel } from "@/lib/api-asis-edit";
 import {
   answerSideQuestion,
   deleteDocument,
   DOC_SIDES,
   getDocumentImpact,
+  rereadDocument,
   updateDocument,
   uploadDocument,
   type DocSide,
   type SideAnswer,
   type DocumentUpdateInput,
+  type DocumentImpact,
   type DocumentWrite,
   type SopDocument,
 } from "@/lib/api-documents";
 import { listAxisValues } from "@/lib/api-axis";
 import { hasPermission } from "@/lib/access";
 import { humanizeApiError } from "@/lib/api-errors";
+import { downloadParagraphExcel } from "@/lib/api-paragraphs";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
@@ -51,6 +54,12 @@ interface PendingDelete {
   mappings: number;
 }
 
+/** 다시 읽기 확인 - 그 문서와 함께 지워질 수(impact) */
+interface PendingReread {
+  document: SopDocument;
+  impact: DocumentImpact;
+}
+
 export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
@@ -65,6 +74,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const [isAnswering, setIsAnswering] = useState(false);
   // 원본 창을 연 문서의 id - 목록에서 사라지면(지움) 창도 닫힌다
   const [originalId, setOriginalId] = useState<number | null>(null);
+  const [pendingReread, setPendingReread] = useState<PendingReread | null>(null);
+  const [isRereading, setIsRereading] = useState(false);
   // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   // bundle.admin이 구성원이 아닌 채 보면 읽기만
@@ -97,13 +108,12 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     );
   }
 
-  /** 쓰기가 거절됐다 - 알리고, 다른 사람이 먼저 고쳤으면(409) 묶음과 목록을 다시 읽는다 */
-  function handleWriteError(error: unknown) {
+  /** 쓰기가 거절됐다 - 알리고, 다른 사람이 먼저 고쳤으면(409) 묶음과 목록을 다시 읽는다. 묶음을 다 읽으면 풀린다(다시 읽기 창이 기다린다) */
+  function handleWriteError(error: unknown): Promise<void> {
     showToast(humanizeApiError(error, t), "error");
-    if (error instanceof ApiError && error.status === 409) {
-      void loadBundle(bundleId);
-      docs.reload();
-    }
+    if (!(error instanceof ApiError && error.status === 409)) return Promise.resolve();
+    docs.reload();
+    return loadBundle(bundleId);
   }
 
   async function saveDocument(document: SopDocument, change: Omit<DocumentUpdateInput, "revision">): Promise<boolean> {
@@ -169,9 +179,36 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
-  /** 문단 Excel(As-is 줄마다 한 줄)을 받는다 - 고쳐서 되받는 것은 배정 화면에서 한다 */
+  /** 다시 읽기 - 함께 지워질 매핑 · 문단 조작 수를 먼저 세어 확인 창에 보인다(0이어도 묻는다 - 줄 · 문단을 새로 짓는다) */
+  async function handleReread(document: SopDocument) {
+    try {
+      setPendingReread({ document, impact: await getDocumentImpact(document.id) });
+    } catch (error) {
+      handleWriteError(error);
+    }
+  }
+
+  /** 다시 읽기를 쓴다 - 그 줄과 revision만 넣는다. 그 사이 다른 쓰기가 있었으면(409) 본 수가 낡았으니 창을 닫고 다시 읽는다 */
+  async function rereadNow(document: SopDocument) {
+    const revision = readBundleRevision(bundleId);
+    if (revision === null) return;
+    setIsRereading(true);
+    try {
+      const out = await rereadDocument(document.id, { revision });
+      setBundleRevision(bundleId, out.bundle_revision);
+      docs.putDocument(out.document);
+      showToast(t("documents.reread.done"));
+    } catch (error) {
+      await handleWriteError(error);
+    } finally {
+      setPendingReread(null);
+      setIsRereading(false);
+    }
+  }
+
+  /** 문단 Excel(줄마다 한 줄, 문단 차례 - 두 쪽 같은 열)을 받는다 */
   function handleParagraphExcel(document: SopDocument) {
-    downloadParagraphExcel(bundleId, document.id, "paragraphs.xlsx")
+    downloadParagraphExcel(bundleId, document.side, document.id, "paragraphs.xlsx")
       .then(({ blob, fileName }) => saveBlob(blob, fileName))
       .catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
   }
@@ -198,25 +235,13 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
             <section key={side} className="doc-col grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
               <header className="flex min-w-0 items-baseline gap-2">
                 <h2 className="text-[15px] font-semibold text-ink">{t(`documents.side.${side}`)}</h2>
-                <span className="min-w-0 truncate text-xs text-ink-3">{t(`documents.side.${side}Hint`)}</span>
+                <span className="min-w-0 truncate text-xs text-ink-3">{t("documents.side.hint")}</span>
                 <span className="flex-1" />
                 <span className="text-xs tabular-nums text-ink-3" data-testid={`documents-count-${side}`}>
                   {t("documents.count", { n: sideDocs.length })}
                 </span>
               </header>
               {canWrite && <UploadDropBox side={side} onPick={(files) => handlePick(side, files)} />}
-              {sideDocs.length > 0 && (
-                <div className="doc-head" aria-hidden data-testid={`documents-head-${side}`}>
-                  <span>{t("documents.col.document")}</span>
-                  <span>
-                    {t("documents.axis.plant")} <i>{t("documents.axis.optional")}</i>
-                  </span>
-                  <span>
-                    {t("documents.axis.instrument")} <i>{t("documents.axis.optional")}</i>
-                  </span>
-                  <span />
-                </div>
-              )}
               <ul className="grid gap-1.5" data-edit-scope="" data-testid={`documents-list-${side}`}>
                 {sideDocs.map((document) => (
                   <DocumentRow
@@ -228,9 +253,9 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                     canManageAxis={hasPermission(me, "reference.manage")}
                     onSave={(change) => saveDocument(document, change)}
                     onDelete={() => void handleDelete(document)}
-                    // 원문 글이 든 파일이라 구성원에게만 연다(서버도 구성원이 아니면 404)
-                    onParagraphExcel={canWrite ? () => handleParagraphExcel(document) : undefined}
-                    onOriginal={canWrite ? () => setOriginalId(document.id) : undefined}
+                    onParagraphExcel={() => handleParagraphExcel(document)}
+                    onOriginal={() => setOriginalId(document.id)}
+                    onReread={() => void handleReread(document)}
                   />
                 ))}
                 {sideUploads.map((item) => (
@@ -243,6 +268,30 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       </div>
       {asking && <SideQuestionModal key={asking.id} document={asking} busy={isAnswering} onAnswer={(answer) => void answerSide(asking, answer)} />}
       {originalOf && <OriginalModal document={originalOf} onClose={() => setOriginalId(null)} />}
+      {pendingReread && (
+        <ConfirmModal
+          title={t("documents.reread.title")}
+          target={pendingReread.document.file_name}
+          summary={
+            <>
+              <p data-testid="documents-reread-body">{t("documents.reread.body")}</p>
+              <p className={pendingReread.impact.mappings > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-mappings">
+                {t("documents.reread.mappings", { n: pendingReread.impact.mappings })}
+              </p>
+              <p className={pendingReread.impact.edits > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-edits">
+                {t("documents.reread.edits", { n: pendingReread.impact.edits })}
+              </p>
+            </>
+          }
+          confirmLabel={t("documents.reread")}
+          confirmIcon={RotateCw}
+          danger={pendingReread.impact.mappings > 0 || pendingReread.impact.edits > 0}
+          busy={isRereading}
+          testId="documents-reread-confirm"
+          onConfirm={() => void rereadNow(pendingReread.document)}
+          onClose={() => setPendingReread(null)}
+        />
+      )}
       {pendingDelete && (
         <ConfirmModal
           title={t("documents.deleteTitle")}

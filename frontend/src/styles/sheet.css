@@ -2,11 +2,16 @@
 
 @layer components {
   .sv { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .sv-frame { overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
+  /* container-type: 열 폭 식(lib/export-model.ts buildColumnWidths)이 틀의 폭(cqw)으로 SOP No. · Doc No. 칸의 최소 폭을 뺀 나머지를 나눈다 - col의 %는 calc 안에서 먹지 않는다 */
+  .sv-frame { container-type: inline-size; overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
 
   /* 표 - 열 폭은 비율(%). 9열 시트(data-wide)는 보이는 폭이 1,000px보다 좁으면 가로로 굴려 본다 */
   .sv-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; }
   .sv-t[data-wide] { min-width: 1000px; }
+  .sv-t { --sv-w: 100cqw; }
+  .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
+  /* 문서 번호 칸(Q8) - 한 줄, 넘치면 말줄임(긴 파일 이름). 전체는 툴팁(data-tip-clip) */
+  .sv-t td[data-id] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sv-t thead { position: sticky; top: 0; z-index: 1; }
   .sv-t td, .sv-t th { padding: 3px 5px; font-size: 11px; line-height: 15px; vertical-align: top; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; word-break: keep-all; }
   /* 머리 칸 - 파일과 같은 어두운 바탕 · 흰 굵은 글자 · 아래 굵은 선. 머리 글은 띄어쓰기에서만 감는다 */
@@ -19,6 +24,9 @@
   /* Change summary 조각(서버가 계산) - 파일의 서식 있는 글과 같은 색: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글은 칸 글색 그대로 */
   .sv-seg[data-kind="del"] { color: var(--sheet-del); text-decoration: line-through; text-decoration-color: var(--sheet-del); }
   .sv-seg[data-kind="add"] { color: var(--sheet-add); }
+  /* As-is가 없는 행의 문서 번호 - 누르면 Assign에서 그 To-be 문단을 연다 */
+  .sv-open { color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--sheet-faint); text-underline-offset: 2px; cursor: pointer; }
+  .sv-open:hover { color: var(--sheet-accent); text-decoration-color: currentColor; }
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
   .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
@@ -28,10 +36,23 @@
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
-  /* 남은 일(Export 위 카드, components/export/remaining-rows.tsx) - 머리 줄 + 두 칸 Tree 줄. 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */
+  /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
+     카드는 중립 타일 + 왼쪽 주황 막대(막대 쪽 모서리 직각), 수는 크게 · 이름 · 가는 곳 두 줄. 카드 폭은 내용만큼 - 줄이 넘치면 다음 줄로 */
+  .exp-top { display: grid; gap: 10px; }
+  .exp-top-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .exp-top-head { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .exp-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+  .exp-card { display: flex; align-items: center; gap: 10px; min-width: 132px; height: 52px; padding: 0 14px 0 12px; border: 1px solid var(--line); border-left: 3px solid var(--warn-ink); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--surface); color: var(--ink); text-align: left; transition: box-shadow var(--dur-fast), border-color var(--dur-fast); }
+  button.exp-card { cursor: pointer; }
+  button.exp-card:hover { box-shadow: var(--shadow-1); border-top-color: var(--line-2); border-right-color: var(--line-2); border-bottom-color: var(--line-2); }
+  .exp-card-n { font: 600 20px / 1 var(--font-mono); color: var(--warn-ink); font-variant-numeric: tabular-nums; }
+  .exp-card-text { display: grid; gap: 1px; min-width: 0; }
+  .exp-card-name { font-size: var(--fs-ui); font-weight: 600; line-height: 18px; white-space: nowrap; }
+  .exp-card-go { font-size: var(--fs-cap); font-weight: 600; line-height: 16px; color: var(--accent); white-space: nowrap; }
+  button.exp-card:hover .exp-card-go { text-decoration: underline; }
+
+  /* 남은 일(접어 둔 목록, components/export/remaining-rows.tsx) - 두 칸 Tree 줄 + 아래 줄(앞 N개 안내 · Go to Assign). 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */
   .exp-remain { border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
-  .exp-remain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 34px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); }
-  .exp-remain-kinds { min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-remain-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .exp-remain-col { min-width: 0; }
   .exp-remain-col + .exp-remain-col { border-left: 1px solid var(--line); }
@@ -39,7 +60,8 @@
   .exp-remain-doc { margin-left: 4px; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
   .exp-remain-go { flex: none; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
   .exp-remain-go:hover { text-decoration: underline; }
-  .exp-remain-more { padding: 6px 10px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--ink-3); }
+  .exp-remain-foot { display: flex; align-items: center; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--line); }
+  .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }

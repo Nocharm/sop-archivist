@@ -1,0 +1,33 @@
+{
+  "case": "toc_history",
+  "output_lang": "ko",
+  "source": "synthetic: casebook pattern — TOC and revision history",
+  "starts": [
+    "합성 표준 절차서",
+    "1. 목적",
+    "2. 절차",
+    "3. 개정 이력",
+    "4. 첨부"
+  ],
+  "hidden": [
+    "합성 표준 절차서",
+    "문서 번호",
+    "SOP-QA-0401",
+    "제목 | 합성 세척 절차",
+    "Summary of Changes",
+    "개정",
+    "내용",
+    "1",
+    "처음 만듦",
+    "목차",
+    "1. 목적 ........ 3",
+    "2. 절차 ........ 3",
+    "3. 개정 이력 ........ 4",
+    "3. 개정 이력",
+    "개정 내용을 적는다.",
+    "Rev",
+    "Change",
+    "01",
+    "New document"
+  ]
+}

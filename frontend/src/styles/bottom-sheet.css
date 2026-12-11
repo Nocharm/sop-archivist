@@ -41,9 +41,13 @@
   /* 호버 연결(hv5) - As-is 줄 · 원본 문단에서 짚은 묶음의 행: 점선 테 + 아주 옅은 칠(고른 행 칠 위에 얹는다) */
   :is(.bsh-mt, .bsh .sv-t) tr[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; }
   :is(.bsh-mt, .bsh .sv-t) tr[data-linked] > td { background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
-  .bsh-mt tr[data-cur] > td[rowspan] { box-shadow: inset 3px 0 0 var(--accent); }
+  .bsh-mt tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  /* 한 문단의 카드 행끼리는 옅은 점선 - 문단 경계만 실선이라 문단 덩어리가 보인다 */
+  .bsh-mt tr:not([data-end]) > td { border-bottom-style: dashed; }
   .bsh-mt-from { overflow-wrap: anywhere; }
   .bsh-mt-no { margin-right: 6px; font: 600 11.5px / 18px var(--font-mono); color: var(--ink); }
+  .bsh-mt-cont { margin: 0 6px 0 10px; color: var(--ink-4); }
+  .bsh-mt-same { color: var(--ink-4); }
   .bsh-mt td.bsh-mt-arrow { padding-inline: 0; color: var(--ink-4); text-align: center; }
   .bsh-mt td.bsh-mt-empty { color: var(--ink-4); }
   /* 간 곳 - 누르면 To-be Tree가 그 섹션으로. 칸 전체가 단추 */
@@ -53,4 +57,11 @@
   .bsh-mt-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .bsh-mt-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
   .bsh-mt-text { display: block; overflow-wrap: anywhere; }
+  /* 간 곳과 표지 - 바뀜 · 같음과 빈 칸 점이 칸 오른쪽 한 세로줄에 서서 훑기 쉽다. 표지는 제목 줄 높이(경로 줄 16px 아래) */
+  .bsh-mt-cell { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+  .bsh-mt-cell > .bsh-mt-to { flex: 1 1 auto; }
+  .bsh-mt-marks { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-top: 16px; }
+  .bsh-mt-todo { flex: none; width: 12px; height: 18px; background: radial-gradient(circle, var(--warn-ink) 3px, transparent 3.5px); cursor: default; }
+  .bsh-mt-inh { padding: 0 6px; border: 1px dashed var(--line-2); border-radius: 999px; color: var(--ink-3); font-size: var(--fs-micro); line-height: 16px; white-space: nowrap; }
+  .bsh-mt tr[data-inherited] .bsh-mt-title b, .bsh-mt tr[data-inherited] .bsh-mt-text { color: var(--ink-3); font-weight: 500; }
 }

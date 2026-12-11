@@ -1,7 +1,8 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
 표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
 아이콘 사전 · 묶음 아이콘 이름(0008), As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009), AI 작업 · 제안 · 매핑 예시(0010),
-정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011), To-be 구조 고침 기록 · 숨긴 마디(0013).
+정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011), To-be 구조 고침 기록 · 숨긴 마디(0013), 두 쪽 같은 줄 · 문단 · 표 읽기 ·
+구조 조작 기록(0016 — 한 문단 모델).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -34,8 +35,6 @@ from app.sop.constants import (
     AI_JOB_KINDS,
     AI_JOB_STATUSES,
     AI_PRIORITY_USER,
-    ASIS_EDIT_OPS,
-    ASIS_LINE_KINDS,
     AXIS_KINDS,
     AXIS_RAW_MAX,
     AXIS_SOURCES,
@@ -43,27 +42,31 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
-    EVAL_KINDS,
     EXAMPLE_SOURCES,
-    GROUP_KEY_MAX,
     ICON_NAME_MAX,
     ICON_ORIGINS,
     ICON_STATUSES,
     KIND_SOURCES,
     LANGUAGE_LAYOUTS,
+    LINE_KINDS,
     LINE_LANGS,
     MAPPING_ORIGINS,
     MAPPING_SOURCE_KINDS,
+    EXAMPLE_TARGET_KINDS,
     MAPPING_TARGET_KINDS,
     MEMBER_ROLES,
     NUMBER_SOURCES,
+    OBJECT_NAME_MAX,
     OUTPUT_LANGS,
-    SEED_LINE_LABEL_MAX,
+    PICK_FIELDS,
+    PICK_JUSTIFICATION,
+    SUMMARY_SOURCES,
+    SUMMARY_STYLES,
+    PARAGRAPH_LABEL_KINDS,
+    PARAGRAPH_LABEL_MAX,
+    STRUCTURE_EDIT_OPS,
     TABLE_READ_AS,
     TEMPLATE_KINDS,
-    TOBE_EDIT_OPS,
-    TOBE_LEVELS,
-    TOBE_LINE_KINDS,
     UNCHANGED_OVERRIDES,
 )
 from app.sop.noise import NOISE_KINDS
@@ -88,8 +91,6 @@ class Bundle(Base):
     output_lang: Mapped[str] = mapped_column(String(2))
     # 묶음 사유(Justification) — 줄마다의 덧붙임은 매핑이 지닌다
     default_justification: Mapped[str] = mapped_column(Text, default="")
-    # 정답표 씨앗 묶음 — `reference.manage`에게만 목록에 보인다
-    is_seed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # 낙관적 동시성 — 묶음 아래의 쓰기마다 +1, 쓰기 요청은 읽은 값을 싣는다(errors.check_revision)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(100))
@@ -274,13 +275,84 @@ class DocImage(Base):
     content_type: Mapped[str] = mapped_column(String(100))
 
 
-# --- As-is 줄 · 번호 묶음 · 표 읽기 (0003) ---
+# --- 한 문단 모델 (0016) — 두 쪽이 같은 표를 쓴다(설계 2026-12-10 §4.1). 쪽은 documents.side만 가른다 ---
 
 
-class AsisTable(Base):
-    """As-is 문서의 표 하나를 읽는 방식 — 처음 값은 자동(asis_lines.pick_table_read_as), 사람이 N16에서 바꾼다."""
+class DocParagraph(Base):
+    """문단 — 문서 안에서 이어진 줄 구간이고 비지 않는다(불변식, test_invariants). 파서(paragraphs.parse_document)가 업로드 · 다시 읽기에서
+    짓고, 그 뒤로는 문단 조작(스텝 4)만 고친다. 대표 줄 · 제목 · 숨김은 저장하지 않고 읽을 때 셈한다(paragraph_store)."""
 
-    __tablename__ = "asis_tables"
+    __tablename__ = "doc_paragraphs"
+    # sqlite가 지운 id를 다시 쓰지 않게(postgres처럼) — 되돌리기 기록 · Target removed의 옛 문단 id가 다시 읽기 뒤 새 문단을 가리키지 않는다
+    __table_args__ = (
+        CheckConstraint(_build_in_check("label_kind", PARAGRAPH_LABEL_KINDS), name="label_kind"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터) — 조작이 문단을 끼우면 뒤 문단을 다시 센다(유일 제약을 두지 않는 까닭)
+    level: Mapped[int] = mapped_column(Integer)  # 1부터 — 번호 꼴에서 정한다(조항 마디 수 · Chapter 1 · step 2 · 글자 3 …)
+    label: Mapped[str] = mapped_column(String(PARAGRAPH_LABEL_MAX), default="")  # 대표 줄에서 읽은 번호 글("6.1.2" · "Chapter 2" · "B"), 없으면 ""
+    label_kind: Mapped[str] = mapped_column(String(14))
+    # 오브젝트(label_kind table · figure)의 이름("Table 1") — 그 밖의 문단은 "". Excel · 화면이 label 대신 쓴다
+    name: Mapped[str] = mapped_column(String(OBJECT_NAME_MAX), default="", server_default="")
+
+
+class DocLine(Base):
+    """줄 하나 — 파서의 줄(paragraphs.ParsedLine)을 칸 그대로 담는다. 곁 칸(style · heading_level · frame_row · wi_part · noise_kind ·
+    before_body · in_restarted_list)은 문단 판정(paragraphs.build_head_context)의 재료라, 조작이 DB에서 ParsedLine을 되살려 같은
+    판정을 다시 부른다. 글은 번호를 품은 원문 그대로다."""
+
+    __tablename__ = "doc_lines"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("kind", LINE_KINDS), name="kind"),
+        CheckConstraint(_build_in_check("lang", LINE_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("number_source", NUMBER_SOURCES), name="number_source"),
+        CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
+        CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
+        Index("ix_doc_lines_document_id_order_index", "document_id", "order_index"),
+        {"sqlite_autoincrement": True},  # 지운 줄 id를 다시 쓰지 않게(doc_paragraphs와 같은 까닭)
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    # 줄이 든 문단 — ondelete를 두지 않는다(NO ACTION): 줄이 남은 문단을 지우는 쓰기는 버그라 DB가 막고, 문서 지우기는 줄 · 문단이 같은
+    # 문장에서 함께 지워져 문장 끝 검사에 걸리지 않는다
+    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id"), index=True)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터)
+    part: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(10))
+    lang: Mapped[str] = mapped_column(String(7))  # 속의 값 — 화면 꼬리표 없음(원칙 4)
+    text: Mapped[str] = mapped_column(Text)
+    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
+    number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
+    number_source: Mapped[str | None] = mapped_column(String(5), default=None)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 보임 / 숨김 둘뿐 — 까닭은 없다(§1 요점 3)
+    is_ref: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    block_seq: Mapped[int] = mapped_column(Integer)  # 첫 블록 seq — 원본 보기가 그 문단으로 간다
+    xml_path: Mapped[str] = mapped_column(String(500), default="")
+    table_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    row_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    col_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)  # [{at, md5}] — 아이콘인지 · 이름은 N06
+    spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
+    edited_from: Mapped[list | None] = mapped_column(JSON, default=None)  # 나누거나 붙인 줄의 원래 줄 id 목록
+    # --- 곁 칸(문단 판정의 재료, paragraphs.ParsedLine과 같은 이름) ---
+    style: Mapped[str] = mapped_column(String(255), default="", server_default="")  # 첫 블록의 문단 스타일 이름
+    heading_level: Mapped[int | None] = mapped_column(Integer, default=None)  # 첫 블록의 개요 수준
+    frame_row: Mapped[str | None] = mapped_column(Text, default=None)  # WI 틀 표의 줄이면 그 행 첫 칸 글(칸 안 표 · 첫 칸 없는 행은 "")
+    wi_part: Mapped[str | None] = mapped_column(String(40), default=None)  # WI 앞쪽 표 첫 줄이면 그 부분 제목
+    noise_kind: Mapped[str | None] = mapped_column(String(10), default=None)  # toc | front | history — 문단을 열지 않는 까닭
+    before_body: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 본문 첫 번호 줄 앞(order_guard)
+    in_restarted_list: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 다시 매긴 줄 앞 번호 목록(G3)
+
+
+class LineTable(Base):
+    """문서의 표 하나를 읽는 방식 — 처음 값은 자동(asis_lines.pick_table_read_as), 사람이 표 읽기 조작으로 바꾼다. WI 틀 표(is_frame)는
+    표 읽기 메뉴가 없다."""
+
+    __tablename__ = "line_tables"
     __table_args__ = (
         UniqueConstraint("document_id", "table_index"),
         CheckConstraint(_build_in_check("read_as", TABLE_READ_AS), name="read_as"),
@@ -295,168 +367,20 @@ class AsisTable(Base):
     n_rows: Mapped[int] = mapped_column(Integer)
     n_cols: Mapped[int] = mapped_column(Integer)
     read_as: Mapped[str] = mapped_column(String(10))
-    read_as_auto: Mapped[str] = mapped_column(String(10))  # 처음 자동 값 — "자동으로 되돌리기"(N16)
+    read_as_auto: Mapped[str] = mapped_column(String(10))  # 처음 자동 값
+    is_frame: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
-class AsisGroup(Base):
-    """번호 묶음 — 같은 문서에서 묶음 열쇠(asis_groups.derive_group_keys)가 같은 줄들. 줄에서 셈한 결과라 rebuild_groups가 맞춘다.
+class StructureEdit(Base):
+    """구조 조작 기록 한 줄(두 쪽 같다) — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(스텝 4).
 
-    같은 (문서, 열쇠)의 묶음은 다시 셈해도 id를 그대로 둔다 — 매핑(N09)이 묶음 id를 가리킨다.
+    payload에는 줄 · 문단 id와 앞 값, 지운 매핑 스냅숏만 담는다(원문 글은 담지 않는다). 문서의 마지막 id가 그 문서 쓰기의 대조 값이다 —
+    sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼). 다시 읽기는 그 문서의 기록을 모두 지운다.
     """
 
-    __tablename__ = "asis_groups"
-    __table_args__ = (UniqueConstraint("document_id", "key"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
-    key: Mapped[str] = mapped_column(String(100))  # "7.4.1" · "(front)" · 사람이 연 글(N16)
-    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례 — 그 열쇠가 처음 나온 자리
-    # 묶음 첫 줄이 제목이거나 번호 줄이면 그 줄. 줄과 묶음이 서로 가리키는 고리를 만들지 않으려 FK를 두지 않는다 — 다시 셈할 때 고친다
-    heading_line_id: Mapped[int | None] = mapped_column(Integer, default=None)
-    # 묶음 출력 언어로 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다(asis_groups.is_content_line)
-    n_content_lines: Mapped[int] = mapped_column(Integer, default=0)
-
-
-class AsisLine(Base):
-    """As-is 줄 하나 — v1 단위 만들기(규칙 2)를 옮긴 asis_lines.build_asis_line_rows의 결과. 글은 번호를 품은 원문 그대로다.
-
-    다른 언어 줄과 잡음 줄도 담는다(바뀌지 않음 판정 · 2단계가 쓴다) — 보기와 Excel에서 빼는 것은 읽는 쪽이다.
-    """
-
-    __tablename__ = "asis_lines"
+    __tablename__ = "structure_edits"
     __table_args__ = (
-        CheckConstraint(_build_in_check("kind", ASIS_LINE_KINDS), name="kind"),
-        CheckConstraint(_build_in_check("lang", LINE_LANGS), name="lang"),
-        CheckConstraint(_build_in_check("number_source", NUMBER_SOURCES), name="number_source"),
-        CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
-        CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
-    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터)
-    part: Mapped[str] = mapped_column(String(10))  # 첫 블록의 부분(본문 · 머리말 · 꼬리말 …) — 머리말 · 꼬리말은 묶음에 들지 않는다
-    kind: Mapped[str] = mapped_column(String(10))
-    lang: Mapped[str] = mapped_column(String(7))
-    text: Mapped[str] = mapped_column(Text)  # 번호 포함 원문
-    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
-    number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
-    number_source: Mapped[str | None] = mapped_column(String(5), default=None)
-    group_id: Mapped[int | None] = mapped_column(
-        ForeignKey("asis_groups.id", ondelete="SET NULL"), index=True, default=None
-    )
-    is_noise: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    noise_kind: Mapped[str | None] = mapped_column(String(10), default=None)  # toc | front | history
-    # Reference 절 아래 참조 줄(v1의 REF) — 언어는 그 줄의 언어 그대로 둔다
-    is_ref: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    block_seq: Mapped[int] = mapped_column(Integer)  # 첫 블록 seq — 원본 보기(N9-R14)가 그 문단으로 간다
-    xml_path: Mapped[str] = mapped_column(String(500), default="")  # 첫 블록의 문서 안 자리
-    table_index: Mapped[int | None] = mapped_column(Integer, default=None)
-    row_index: Mapped[int | None] = mapped_column(Integer, default=None)
-    col_index: Mapped[int | None] = mapped_column(Integer, default=None)
-    # 줄에 든 글 속 그림 [{at, md5}] — at은 줄 글 안 자리. 아이콘인지 · 이름은 N06이 정한다
-    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
-    spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
-    opener: Mapped[str | None] = mapped_column(String(100), default=None)  # 이 줄이 여는 묶음 열쇠(asis_groups.find_opener)
-    # --- 사람 손질(N16, 0009) — 묶음 열쇠 셈(asis_groups.derive_group_keys)이 opener보다 먼저 본다 ---
-    # NULL = 자동을 따름, "" = 여기서 묶음을 열지 않음, 글 = 이 열쇠로 묶음을 엶(다음 번호까지 이어받는다)
-    key_start: Mapped[str | None] = mapped_column(String(GROUP_KEY_MAX), default=None)
-    key_pin: Mapped[str | None] = mapped_column(String(GROUP_KEY_MAX), default=None)  # 이 줄만 이 묶음에(뒤로 번지지 않는다)
-    # 이 줄의 차례 튐 ⚠를 사람이 껐다(asis_groups.find_order_breaks가 세지 않는다)
-    break_dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    edited_from: Mapped[list | None] = mapped_column(JSON, default=None)  # 나누거나 붙인 줄의 원래 줄 id 목록
-
-
-class AsisEdit(Base):
-    """As-is 손질 기록 한 줄 — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(asis_edit.undo_edit).
-
-    payload에는 줄 id와 바꾸기 전 · 뒤 값, 매핑 이동만 담는다(원문 글은 담지 않는다 — 글은 범위로 다시 읽는다). 문서의 마지막 id가
-    그 문서 쓰기의 base_edit_id이고 문단 Excel의 대조 값이다 — sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼).
-    """
-
-    __tablename__ = "asis_edits"
-    __table_args__ = (
-        CheckConstraint(_build_in_check("op", ASIS_EDIT_OPS), name="op"),
-        {"sqlite_autoincrement": True},
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
-    actor: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    op: Mapped[str] = mapped_column(String(20))
-    payload: Mapped[dict] = mapped_column(JSON, default=dict)
-
-
-# --- To-be 섹션 나무 (0004) ---
-
-
-class TobeNode(Base):
-    """To-be 문서 나무의 마디 — 문서가 Ready가 되는 트랜잭션에서 만들고(tobe_tree.build_tobe_tree), 그 뒤로는 구조 고침
-    `tobe_edit.py`만 고친다(2026-12-06 명세 — 경계 · 새 섹션 · 합치기 · 번호 제목).
-
-    국문 · 영문 두 세트에서 경로가 같으면 한 마디다 — 제목은 언어 칸에 따로, 줄은 tobe_lines에 언어와 함께.
-    앞 섹션에 합친 마디는 지우지 않고 retired_edit_id로 숨긴다 — 읽는 곳은 `tobe_live.select_live_nodes` 하나를 거친다.
-    """
-
-    __tablename__ = "tobe_nodes"
-    __table_args__ = (
-        UniqueConstraint("document_id", "path"),
-        CheckConstraint(_build_in_check("level", TOBE_LEVELS), name="level"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
-    parent_id: Mapped[int | None] = mapped_column(ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True, default=None)
-    # 문서 안에서 하나뿐인 경로 — WI `ch2/2.1/B`, SOP `6.1.2`, 몸통 밖 부분 `part:docinfo`. 같은 언어에 두 번 나오면 `#2`가 붙는다
-    path: Mapped[str] = mapped_column(String(200))
-    level: Mapped[str] = mapped_column(String(10))
-    # 문서에 적힌 그 마디만의 이름 — `Chapter 2` · `2.1` · `B` · `6.1.2` · `Appendix 1`(화면 꼴은 tobe_tree.format_node_label)
-    label: Mapped[str] = mapped_column(String(60))
-    # 번호 마디들 — Chapter [2], 단계 [2, 1], 줄 ["A", 1], 조항 [6, 1, 2], 부록 [1], 그 밖의 부분 []
-    number_parts: Mapped[list] = mapped_column(JSON, default=list)
-    title_ko: Mapped[str] = mapped_column(String(500), default="")
-    title_en: Mapped[str] = mapped_column(String(500), default="")
-    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 나무 차례(윗마디 다음에 아랫마디)
-    # 1단계 배정의 기본 깊이인가 — WI는 단계 · 단계 없는 Chapter · 부분, SOP는 조항 전부와 부분. 줄의 섹션은 find_section_node
-    is_section: Mapped[bool] = mapped_column(Boolean)
-    # 이 마디를 앞 섹션에 합쳐 숨긴 고침(tobe_edits.id) — NULL이면 보이는 마디. 행을 지우지 않는 까닭: 매핑 FK가 CASCADE라 지우면
-    # 매핑이 함께 사라지고, 되돌리기가 같은 id를 되살려야 한다. FK를 두지 않는다 — sqlite에서 FK 열을 더하면 표를 다시 짓는데(batch),
-    # 그때 이 표를 가리키는 줄 · 매핑이 CASCADE로 지워질 수 있다. 되돌리기가 먼저 NULL로 돌린 뒤 그 고침 행을 지운다
-    retired_edit_id: Mapped[int | None] = mapped_column(Integer, default=None)
-
-
-class TobeLine(Base):
-    """To-be 마디 바로 아래의 줄 — 아랫마디의 줄은 들지 않는다(아래까지 모은 글은 tobe_tree.build_section_text)."""
-
-    __tablename__ = "tobe_lines"
-    __table_args__ = (
-        CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
-        CheckConstraint(_build_in_check("kind", TOBE_LINE_KINDS), name="kind"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    node_id: Mapped[int] = mapped_column(ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True)
-    # 그 줄이 든 세트의 언어 — 줄 글의 글자가 아니라 세트로 정한다(국문 세트의 영어 약어 줄도 ko)
-    lang: Mapped[str] = mapped_column(String(2))
-    kind: Mapped[str] = mapped_column(String(10))
-    text: Mapped[str] = mapped_column(Text)
-    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(마디를 가로질러 하나로 센다)
-    block_seq: Mapped[int] = mapped_column(Integer)  # 이 줄이 나온 추출 블록
-    # 이 줄에 든 그림 [{at, md5}] — at은 text 안 자리(그림 줄은 0). 아이콘 판정 · 이름은 N06이 한다(N3-R2와 같은 꼴)
-    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
-
-
-class TobeEdit(Base):
-    """To-be 구조 고침 기록 한 줄 — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(tobe_edit.undo_edit).
-
-    payload에는 줄 · 마디 id와 바꾸기 전 값, 옮긴 매핑 행만 담는다(원문 글은 담지 않는다). 문서의 마지막 id가 그 문서 쓰기의
-    base_edit_id다 — sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼, 새 마디 경로 `edit:<id>`도 겹치지 않게).
-    """
-
-    __tablename__ = "tobe_edits"
-    __table_args__ = (
-        CheckConstraint(_build_in_check("op", TOBE_EDIT_OPS), name="op"),
+        CheckConstraint(_build_in_check("op", STRUCTURE_EDIT_OPS), name="op"),
         {"sqlite_autoincrement": True},
     )
 
@@ -470,31 +394,44 @@ class TobeEdit(Base):
 
 # --- 매핑 · 사유 목록 (0005) ---
 
-_NO_TARGET_NODE = text("target_node_id IS NULL")  # Deleted · N/A 행 — 마디가 없다
+_DELETED_TARGET = text("target_kind = 'deleted'")  # Deleted 행 — 대상마다 하나뿐(줄 행 여럿은 막지 않는다, 0019)
+_LINE_TARGET = text("target_line_id IS NOT NULL")  # 줄 대상 행 — 같은 출처 · 같은 줄은 하나
 
 
 class Mapping(Base):
     """사람이 확정한 "As-is 대상 → To-be 대상" 한 행 — 한 As-is 대상이 여러 행을 가질 수 있다(1:다, position 차례).
 
-    As-is 대상(source)은 문서 · 묶음 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
-    (mappings.delete_source_mappings). To-be 대상은 마디(FK, 마디가 지워지면 함께) · Deleted · N/A. 줄이 무엇을 물려받는지는
+    As-is 대상(source)은 문서 · 문단 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
+    (mappings.delete_document_mappings). To-be 대상은 문단(FK, 문단이 지워지면 함께) · 줄(FK, 0019 — 줄이 다른 문단으로 옮겨 가도 행은
+    그대로라 줄을 따라간다) · Deleted. 줄이 무엇을 물려받는지는
     mapping_rules.resolve_targets가 정한다. 사람의 저장만 쓴다(G9) — 추천 · AI는 origin으로 무엇을 눌러 받았는지만 남는다.
+
+    source_kind가 added · no_row인 행은 As-is 대상이 아니라 To-be 문단(또는 그 새 줄)에 건 표시다(0023, tobe_marks) — source_id는 표시할 때의
+    To-be 문단 id이고 대상은 문단 · 줄이다.
     """
 
     __tablename__ = "mappings"
     __table_args__ = (
-        UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_node_id"),
-        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted · N/A 행을 막지 못한다 — 마디 없는 행은 대상마다 하나만
+        UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_paragraph_id"),
+        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted 행을 막지 못한다 — 문단 없는 행은 대상마다 하나만
         Index(
-            "uq_mappings_source_without_node", "bundle_id", "source_kind", "source_id", unique=True,
-            sqlite_where=_NO_TARGET_NODE, postgresql_where=_NO_TARGET_NODE,
+            "uq_mappings_source_without_paragraph", "bundle_id", "source_kind", "source_id", unique=True,
+            sqlite_where=_DELETED_TARGET, postgresql_where=_DELETED_TARGET,
+        ),
+        Index(
+            "uq_mappings_source_line", "bundle_id", "source_kind", "source_id", "target_line_id", unique=True,
+            sqlite_where=_LINE_TARGET, postgresql_where=_LINE_TARGET,
         ),
         CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
         CheckConstraint(_build_in_check("target_kind", MAPPING_TARGET_KINDS), name="target_kind"),
-        # node이면 마디가 있고, 아니면 없다
-        CheckConstraint("(target_kind = 'node') = (target_node_id IS NOT NULL)", name="target_node"),
+        # paragraph이면 To-be 문단이 있고, 아니면 없다
+        CheckConstraint("(target_kind = 'paragraph') = (target_paragraph_id IS NOT NULL)", name="target_paragraph"),
+        CheckConstraint("(target_kind = 'line') = (target_line_id IS NOT NULL)", name="target_line"),
         CheckConstraint(_build_in_check("origin", MAPPING_ORIGINS), name="origin"),
         CheckConstraint(_build_in_check("unchanged_override", UNCHANGED_OVERRIDES), name="unchanged_override"),
+        CheckConstraint(_build_in_check("change_summary_source", ("", *SUMMARY_SOURCES)), name="change_summary_source"),
+        CheckConstraint(_build_in_check("change_summary_style", ("", *SUMMARY_STYLES)), name="change_summary_style"),
+        CheckConstraint(_build_in_check("change_summary_lang", ("", *OUTPUT_LANGS)), name="change_summary_lang"),
         # sqlite는 지운 행의 id를 다시 쓴다 — 되돌리기가 지운 행을 제 id로 되살리므로(mappings.undo_mappings) postgres처럼 다시 쓰지 않게 한다
         {"sqlite_autoincrement": True},
     )
@@ -502,18 +439,28 @@ class Mapping(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     source_kind: Mapped[str] = mapped_column(String(10))
-    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · asis_groups.id · asis_lines.id — FK 없음
+    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · doc_paragraphs.id · doc_lines.id(표시면 To-be 문단) — FK 없음
     target_kind: Mapped[str] = mapped_column(String(10))
-    target_node_id: Mapped[int | None] = mapped_column(
-        ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True, default=None
+    target_paragraph_id: Mapped[int | None] = mapped_column(
+        ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), index=True, default=None
     )
+    target_line_id: Mapped[int | None] = mapped_column(ForeignKey("doc_lines.id", ondelete="CASCADE"), index=True, default=None)
     position: Mapped[int] = mapped_column(Integer, default=0)  # 한 As-is 대상 안 차례(0부터)
     justification_extra: Mapped[str] = mapped_column(Text, default="")  # 묶음 사유에 덧붙이는 글(0~1,000자)
-    change_summary: Mapped[str] = mapped_column(Text, default="")  # 0~2,000자 — N10이 쓴다
+    # 그 글이 AI에서 왔다(고친 것까지) — 원문이 남아 있을 수 있어 다른 묶음에도 보이는 Pick list 후보로 모으지 않는다(0021). 비우면 거짓
+    justification_derived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     unchanged_override: Mapped[str | None] = mapped_column(String(10), default=None)  # N10이 쓴다
+    # Change summary(0020) — Excel 행마다 하나라 그 행을 덮는 매핑 행 전부에 같은 값을 쓴다(mappings.edit_row). 빈 글이면 아래 칸도 모두 빈 값
+    change_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
+    change_summary_source: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    change_summary_style: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    change_summary_lang: Mapped[str] = mapped_column(String(2), default="", server_default="")
+    change_summary_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")  # 넣을 때의 두 쪽 글 — 지금과 다르면 ⚠
+    change_summary_by: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    change_summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # 비교에서 넣고 고치지 않은 글의 조각 [[갈래, 글], …](change_summary.dump_segments) — Excel이 취소선 · 색으로 쓴다
+    change_summary_segments: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
     origin: Mapped[str] = mapped_column(String(12))
-    # 정답표 씨앗(N13)이 섹션으로 올리기 전의 줄 글자(`B` · `B, C` · `C-5`) — 1단계는 쓰지 않고 2단계(N15)가 읽는다. 사람 행은 빈 글
-    seed_line_label: Mapped[str] = mapped_column(String(SEED_LINE_LABEL_MAX), default="", server_default="")
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_by: Mapped[str] = mapped_column(String(100))
@@ -521,22 +468,30 @@ class Mapping(Base):
 
 
 class JustificationPhrase(Base):
-    """덧붙인 사유의 목록 — 전사 공용. 저장 때 새 글이면 행이 생기고 있던 글이면 use_count가 는다(mappings.note_phrase).
+    """Pick list 문구 — 두 칸(field)이 함께 쓰는 전사 공용 표(표 이름은 사유만 있던 때의 것). 관리자가 넣은 것(listed)만 고르는 목록에 나오고, 저장 때
+    사람이 쓴 새 글은 후보(listed=false)로 모였다가 관리자가 올리면 목록에 든다(pick_lists.note_pick).
 
-    글은 빈 글자를 접은 꼴(identity_text.fold_blanks)로 담아 그대로 유일하다. 사람이 쓴 사유이고 원문이 아니다.
+    글은 빈 글자를 접은 꼴(identity_text.fold_blanks)로 담아 칸 안에서 유일하다. 사람이 쓴 글이고 원문이 아니다.
     """
 
     __tablename__ = "justification_phrases"
-    __table_args__ = (CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),)
+    __table_args__ = (
+        UniqueConstraint("field", "text"),
+        CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("field", PICK_FIELDS), name="field"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    text: Mapped[str] = mapped_column(String(1000), unique=True)
-    lang: Mapped[str] = mapped_column(String(2))  # 처음 쓴 묶음의 출력 언어
+    field: Mapped[str] = mapped_column(String(16), default=PICK_JUSTIFICATION, server_default=PICK_JUSTIFICATION)
+    text: Mapped[str] = mapped_column(String(1000))
+    lang: Mapped[str] = mapped_column(String(2))  # 처음 쓴 묶음의 출력 언어, 관리자가 넣었으면 고른 언어
     use_count: Mapped[int] = mapped_column(Integer, default=1)
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     created_by: Mapped[str] = mapped_column(String(100))
-    # 관리자가 끄면 고르는 목록에서 빠진다(행과 쓰인 수는 남는다)
+    # 관리자가 끄면 고르는 목록 · 후보에서 빠진다(행과 쓰인 수는 남는다)
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # 고르는 목록에 든 문구인가 — 0020 앞에 있던 사유는 서버 기본값으로 목록에 남고, 앱이 모으는 새 글은 후보(false)로 시작한다
+    listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=true())
 
 
 # --- 공장 · 기기 값 (0006) ---
@@ -605,8 +560,7 @@ class IconKind(Base):
     )
 
     md5: Mapped[str] = mapped_column(String(32), primary_key=True)
-    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
-    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")  # 이름 하나 — 언어마다 따로 두지 않는다(0024)
     origin: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(10), index=True)
     # 그림 바이트(ICON_SAMPLE_MAX_BYTES 이하일 때만) — 관리 화면이 묶음 문서 없이 그림을 보인다
@@ -617,15 +571,14 @@ class IconKind(Base):
 
 
 class BundleIconName(Base):
-    """묶음에서 아이콘 종류에 붙인 이름 — 사전 이름보다 먼저다(N6-R4). 출력 언어 하나만 적어도 된다."""
+    """묶음에서 아이콘 종류에 붙인 이름 — 사전 이름보다 먼저다(N6-R4). 이름은 하나(출력 언어와 상관없이, 0024)."""
 
     __tablename__ = "bundle_icon_names"
 
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), primary_key=True)
     # 다른 묶음의 이름 제안(N6-R4 ③)과 관리 후보가 MD5로 찾는다
     md5: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
-    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
-    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
     named_by: Mapped[str] = mapped_column(String(100))
     named_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -641,7 +594,7 @@ def generate_request_id() -> str:
 class AiJob(Base):
     """AI 작업 — 요청이 쌓는 큐 한 줄. 실행기(ai.runner)가 queued 중 (priority, id) 차례로 꺼내 load → compute → apply를 돌린다.
 
-    대상은 번호 묶음 id 목록(group_ids, 한 작업에 10개까지)이고 종류별 인자는 payload(section_rank는 사람이 고른 To-be 문서 거름).
+    대상은 As-is 문단 id 목록(paragraph_ids, 한 작업에 10개까지)이고 종류별 인자는 payload(section_rank는 사람이 고른 To-be 문서 거름).
     실패 코드(error)는 정해진 짧은 값만 — 원문 · 서버 메시지는 담지 않는다.
     """
 
@@ -658,7 +611,7 @@ class AiJob(Base):
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(10))
-    group_ids: Mapped[list] = mapped_column(JSON, default=list)  # asis_groups.id — FK 없음(묶음이 다시 셈해 사라질 수 있다)
+    paragraph_ids: Mapped[list] = mapped_column(JSON, default=list)  # doc_paragraphs.id — FK 없음(문서를 다시 읽으면 문단이 사라진다)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(String(40), default="")
@@ -672,17 +625,17 @@ class AiJob(Base):
 
 
 class AiSuggestion(Base):
-    """AI 순위 제안 — 번호 묶음 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
+    """AI 순위 제안 — As-is 문단 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
 
-    input_hash는 작업이 읽은 입력(묶음 점수 글 · 후보 (마디, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
-    ranking은 그 묶음 후보 가운데 마디 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    input_hash는 작업이 읽은 입력(문단 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
+    ranking은 그 문단 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
     """
 
     __tablename__ = "ai_suggestions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    group_id: Mapped[int] = mapped_column(ForeignKey("asis_groups.id", ondelete="CASCADE"), unique=True)
+    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), unique=True)
     # 작업 행을 지워도 제안은 남는다(작업 목록은 기록일 뿐)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), index=True, default=None)
     ranking: Mapped[list] = mapped_column(JSON, default=list)
@@ -695,7 +648,7 @@ class MappingExample(Base):
     """매핑 예시 — 확정 매핑 한 대상을 AI 순위의 본보기(few-shot)로 쓰는 글(N12-R1). 매핑 저장과 같은 트랜잭션에서 바뀐 번호 묶음만
     새로 고친다(examples.refresh_examples). 사내 모델에만 가고 화면 · 로그에는 나가지 않는다(D5 · G10).
 
-    group_id는 지울 때 찾는 열쇠다(FK 없음 — 묶음이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted · N/A 예시에서 비고
+    paragraph_id는 지울 때 찾는 열쇠다(As-is 문단, FK 없음 — 문단이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted 예시에서 비고
     tobe_kind는 NULL이다.
     """
 
@@ -703,16 +656,16 @@ class MappingExample(Base):
     __table_args__ = (
         CheckConstraint(_build_in_check("source", EXAMPLE_SOURCES), name="source"),
         CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
-        CheckConstraint(_build_in_check("target_kind", MAPPING_TARGET_KINDS), name="target_kind"),
+        CheckConstraint(_build_in_check("target_kind", EXAMPLE_TARGET_KINDS), name="target_kind"),
         CheckConstraint(f"tobe_kind IS NULL OR {_build_in_check('tobe_kind', DOC_KINDS)}", name="tobe_kind"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source: Mapped[str] = mapped_column(String(10))
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    group_id: Mapped[int] = mapped_column(Integer, index=True)
+    paragraph_id: Mapped[int] = mapped_column(Integer, index=True)
     lang: Mapped[str] = mapped_column(String(2))
-    asis_text: Mapped[str] = mapped_column(Text)  # 묶음 점수 글(section_rank.build_group_score_text) — 1,000자 상한
+    asis_text: Mapped[str] = mapped_column(Text)  # 문단 점수 글(section_rank.build_paragraph_score_text) — 1,000자 상한
     target_kind: Mapped[str] = mapped_column(String(10))
     tobe_kind: Mapped[str | None] = mapped_column(String(5), default=None)
     tobe_label: Mapped[str] = mapped_column(String(100), default="")  # export_rows.format_step_no
@@ -721,68 +674,41 @@ class MappingExample(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-# --- 정답표 씨앗 · 추천 점검 (0011) ---
+class ChangeSummarySuggestion(Base):
+    """AI의 Change summary · 사유 제안(0020) — 물음(input_hash: 두 쪽 글 · 섹션 이름 · 프롬프트 판) 하나에 한 행. 매핑이 아니다(G9): 사람이 눌러야
+    mappings에 들어간다. 매핑 행에 매이지 않아 카드가 다시 묶여도 같은 글이면 다시 묻지 않는다.
 
-
-class SeedImport(Base):
-    """정답표 가져오기 한 번의 기록(N13-R6) — 파일은 남기지 않고 이름 · sha256과 고른 열(layout), 줄 수만 둔다. 못 맞춘 줄의 목록은
-    가져오기 응답으로만 보이고 저장하지 않는다(정답표 글이 DB에 남지 않게)."""
-
-    __tablename__ = "seed_imports"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    file_name: Mapped[str] = mapped_column(String(255))
-    sha256: Mapped[str] = mapped_column(String(64))
-    layout: Mapped[dict] = mapped_column(JSON, default=dict)  # {header_row, columns{역할: 열 글자}}
-    rows: Mapped[int] = mapped_column(Integer, default=0)  # 읽은 자료 줄(머리 위 줄 · 합계 줄은 빼고)
-    matched: Mapped[int] = mapped_column(Integer, default=0)
-    deleted: Mapped[int] = mapped_column(Integer, default=0)
-    na: Mapped[int] = mapped_column(Integer, default=0)
-    unmatched_doc: Mapped[int] = mapped_column(Integer, default=0)
-    unmatched_asis: Mapped[int] = mapped_column(Integer, default=0)
-    unmatched_tobe: Mapped[int] = mapped_column(Integer, default=0)
-    relaxed: Mapped[int] = mapped_column(Integer, default=0)  # 맞춘 줄 가운데 앞 마디(조항 · Chapter)로 올려 맞춘 줄
-    imported_by: Mapped[str] = mapped_column(String(100))
-    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-
-
-class SeedClear(Base):
-    """씨앗 묶음에서 사람이 지운(clear) As-is 대상 하나(B2) — 지우면 매핑 행이 남지 않으니, 다시 가져오기(seeds.import_answer_rows)가 이 표로
-    그 대상을 "사람이 고침"으로 알고 씨앗 답을 되살리지 않는다. 매핑 저장 길(mappings.apply_mapping_ops)이 씨앗 묶음의 clear에서만 쓰고,
-    그 저장을 되돌리면 지운다. 대상은 매핑처럼 FK가 아니다 — 대상을 지우는 서비스가 함께 지운다(mappings.delete_*_mappings)."""
-
-    __tablename__ = "seed_clears"
-    __table_args__ = (
-        UniqueConstraint("bundle_id", "source_kind", "source_id"),
-        CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    source_kind: Mapped[str] = mapped_column(String(10))
-    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · asis_groups.id · asis_lines.id — FK 없음
-    cleared_by: Mapped[str] = mapped_column(String(100))
-    cleared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-
-
-class EvalRun(Base):
-    """추천 점검 한 번(N13-R8) — 묶음 하나 · 종류 하나의 맞음 수만 둔다(글 · 마디 id 없음).
-
-    text는 evaluate_bundle을 바로 셈해 끝난 채로 쓴다. ai는 rank_eval 작업이 덩이마다 숫자를 더하고 마지막 덩이가 finished_at을 채운다
-    — 작업이 실패해 끝나지 못하면 finished_at이 빈 채로 남는다(화면은 돌고 있는 작업이 없으면 "끝나지 못함"으로 보인다).
+    texts는 {style: {lang: 글}}, kinds는 바뀐 꼴 이름들, justification_pick은 {lang: {text, from, head} | null}, number_flags는
+    {"texts": {style: {lang: [숫자]}}, "justification": {lang: [숫자]}} — 원문에 없는 숫자, examples는 프롬프트에 보인 이 묶음의 글.
     """
 
-    __tablename__ = "eval_runs"
-    __table_args__ = (CheckConstraint(_build_in_check("kind", EVAL_KINDS), name="kind"),)
+    __tablename__ = "change_summary_suggestions"
+    __table_args__ = (UniqueConstraint("bundle_id", "input_hash"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(4))
-    n: Mapped[int] = mapped_column(Integer, default=0)  # 센 번호 묶음 수(ai는 표본 — EVAL_MAX_GROUPS까지)
-    top1: Mapped[int] = mapped_column(Integer, default=0)
-    top3: Mapped[int] = mapped_column(Integer, default=0)
-    doc1: Mapped[int] = mapped_column(Integer, default=0)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
-    run_by: Mapped[str] = mapped_column(String(100))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), default=None)
+    texts: Mapped[dict] = mapped_column(JSON, default=dict)
+    kinds: Mapped[list] = mapped_column(JSON, default=list)
+    justification_pick: Mapped[dict] = mapped_column(JSON, default=dict)
+    number_flags: Mapped[dict] = mapped_column(JSON, default=dict)
+    examples: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LineVector(Base):
+    """줄 글의 임베딩 벡터(0022) — 뜻으로 찾기(meaning.py)의 색인. 글 자체가 아니라 글의 해시로 찾으니 줄을 나누거나 고치면 새 글만 다시 센다.
+
+    묶음마다 따로 둔다 — 묶음을 지우면 그 글에서 나온 벡터도 함께 지워진다. 언제든 다시 만들 수 있는 값이라 지워도 잃는 것이 없다.
+    """
+
+    __tablename__ = "line_vectors"
+    # 지운 id를 다시 쓰지 않는다(postgres처럼) — 행렬 기억(meaning._load_matrix)이 (행 수, 가장 큰 id)로 바뀐 것을 안다
+    __table_args__ = (UniqueConstraint("bundle_id", "model", "text_hash"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"))
+    model: Mapped[str] = mapped_column(String(200))  # EMBED_MODEL — 모델이 다르면 벡터를 견줄 수 없다
+    text_hash: Mapped[str] = mapped_column(String(64))  # meaning_rules.build_meaning_text의 sha256
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # 길이 1로 고른 float16 — 1,024차원이면 2KB

@@ -74,6 +74,12 @@ describe("readLineNumbers", () => {
     );
     expect(readLineNumbers({ groups: [] }).size).toBe(0);
   });
+
+  it("also reads the numbers of hidden lines the server sent without the lines (1차 N1)", () => {
+    const document = { groups: [{ lines: [{ id: 2, number: null }] }], hidden_numbers: [{ id: 1, number: "6.1.1.1." }] };
+
+    expect(readLineNumbers(document)).toEqual(new Map<number, string | null>([[2, null], [1, "6.1.1.1."]]));
+  });
 });
 
 describe("findNumberingPart", () => {

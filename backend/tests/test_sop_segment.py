@@ -14,13 +14,11 @@ from app.sop.segment import (
     TableView,
     build_unit_drafts,
     build_unit_text,
-    count_pair_directions,
     detect_language,
     find_marker_lines,
     split_block_text,
     split_paragraph,
     split_sentences,
-    suggest_interleaved_pairs,
 )
 
 
@@ -283,128 +281,6 @@ def test_build_unit_text_joins_spans_with_a_space_and_keeps_the_length() -> None
     assert build_unit_text([(3, 0, 9)], texts) == "첫 줄  둘째 줄"
 
     assert build_unit_text([(1, 0, 3), (1, 4, 7), (2, 0, 9)], texts) == "가나. 다라. Synthetic"
-
-
-def _langs(*langs: str) -> list[tuple[int, str, str]]:
-    """가드에 걸리지 않는 짧은 글(번호·숫자 없음)로 언어 순서만 시험한다."""
-    return [(unit_id, lang, "합성" if lang == "ko" else "Synthetic") for unit_id, lang in enumerate(langs, start=1)]
-
-
-def test_suggest_interleaved_pairs() -> None:
-    assert suggest_interleaved_pairs(_langs("ko", "en", "ko", "ko", "en", "neutral", "en")) == [([1], [2]), ([3, 4], [5, 7])]
-    # 한쪽이 MAX_PAIR_SIDE(3)를 넘는 두 덩어리는 짝을 만들지 않고 다음 두 덩어리로 넘어간다
-    assert suggest_interleaved_pairs(_langs("ko", "ko", "ko", "ko", "en", "ko", "en")) == [([6], [7])]
-
-
-def test_interleaved_pairs_start_at_korean() -> None:
-    # 앞머리 영어 줄(회사명·제목) 하나가 짝 방향을 뒤집지 않는다 — 한글 덩어리 뒤의 영어 덩어리만 잇는다
-    assert suggest_interleaved_pairs(_langs("en", "ko", "en", "ko", "en")) == [([2], [3]), ([4], [5])]
-    # 영어 뒤 한글도 이제 짝이다(영어 먼저 문서) — 중립은 건너뛴다
-    assert suggest_interleaved_pairs(_langs("en", "neutral", "ko")) == [([3], [1])]
-
-
-def _pair(*units: tuple[str, str]) -> list[tuple[list[int], list[int]]]:
-    return suggest_interleaved_pairs([(unit_id, lang, text) for unit_id, (lang, text) in enumerate(units, start=1)])
-
-
-def test_interleaved_pairs_en_first() -> None:
-    assert _pair(
-        ("en", "1. Purpose"), ("ko", "1. 목적"),
-        ("en", "2. Scope"), ("ko", "2. 범위"),
-        ("en", "3. Responsibilities"), ("ko", "3. 책임"),
-    ) == [([2], [1]), ([4], [3]), ([6], [5])]
-
-
-def test_interleaved_pairs_ko_first_unchanged() -> None:
-    assert _pair(
-        ("ko", "1. 목적"), ("en", "1. Purpose"),
-        ("ko", "2. 범위"), ("en", "2. Scope"),
-        ("ko", "3. 책임"), ("en", "3. Responsibilities"),
-    ) == [([1], [2]), ([3], [4]), ([5], [6])]
-
-
-def test_interleaved_pairs_en_first_with_stray_leading_ko() -> None:
-    # 첫 줄 외톨이 한글 뒤로 영어→한글이 반복된다 — 외톨이는 짝 없이 두고 나머지를 맞춘다
-    assert _pair(
-        ("ko", "문서 관리 표준"),
-        ("en", "1. Purpose"), ("ko", "1. 목적"),
-        ("en", "2. Scope"), ("ko", "2. 범위"),
-        ("en", "3. Responsibilities"), ("ko", "3. 책임"),
-    ) == [([3], [2]), ([5], [4]), ([7], [6])]
-
-
-def test_interleaved_pairs_tie_uses_preferred_direction() -> None:
-    # 번호·숫자가 없는 구간은 두 방향이 같은 수로 통과한다 — 기본은 한글 먼저, 문서 우세 순서를 넘기면 그쪽
-    units = [
-        (1, "en", "Put on gloves."), (2, "ko", "장갑을 낀다."), (3, "en", "Close the lid."),
-        (4, "ko", "뚜껑을 닫는다."), (5, "en", "Wash hands."),
-    ]
-    assert suggest_interleaved_pairs(units) == [([2], [3]), ([4], [5])]
-    assert suggest_interleaved_pairs(units, preferred="en_ko") == [([2], [1]), ([4], [3])]
-    assert count_pair_directions(units) == (2, 2)
-
-
-def test_interleaved_pairs_link_translations() -> None:
-    assert _pair(
-        ("ko", "3. 책임"),
-        ("en", "3. Responsibilities"),
-        ("ko", "5.1 장비의 전원을 켜고 30분간 예열한다."),
-        ("en", "5.1 Turn on the equipment and warm it up for 30 minutes."),
-        ("ko", "QC 팀장은 일탈 발생 시 1,000 mL 이상의 시료를 2024년 1월 기준으로 재검토한다."),
-        ("en", "The QC lead reviews samples of 1000 mL or more against the January 2024 baseline when a deviation occurs."),
-        # 번호가 한쪽에만 있으면 번호는 견주지 않는다 — 영어 제목에 번호를 다시 쓰지 않는 문서
-        ("ko", "4. 정의"),
-        ("en", "Definitions"),
-    ) == [([1], [2]), ([3], [4]), ([5], [6]), ([7], [8])]
-
-
-def test_interleaved_pairs_skip_a_sentence_without_translation() -> None:
-    # 번역이 빠진 한글 문장이 끼면 덩어리 크기가 어긋난다 — 그 덩어리는 잇지 않고(사람이 잇는다) 다음 덩어리부터 다시 맞춘다
-    assert _pair(
-        ("ko", "작업 전 장갑을 착용한다."),
-        ("en", "Put on gloves before work."),
-        ("ko", "기록은 QA 부서가 보관한다."),
-        ("ko", "작업대를 소독한다."),
-        ("en", "Disinfect the workbench."),
-        ("ko", "뚜껑을 닫는다."),
-        ("en", "Close the lid."),
-    ) == [([1], [2]), ([6], [7])]
-
-
-def test_interleaved_pairs_link_uneven_runs_only_on_strong_evidence() -> None:
-    # 한 문장을 두 문장으로 옮긴 번역 — 머리 번호가 같거나 숫자 토큰이 완전히 같을 때만 잇는다
-    assert _pair(
-        ("ko", "5.3 원심분리기를 3000 rpm으로 설정한다."),
-        ("en", "5.3 Set the centrifuge to 3000 rpm."),
-        ("en", "Close the lid."),
-    ) == [([1], [2, 3])]
-    assert _pair(
-        ("ko", "시료를 2-8 °C에서 24시간 보관한다."),
-        ("en", "Store the samples at 2-8 °C."),
-        ("en", "Keep them for 24 hours."),
-    ) == [([1], [2, 3])]
-    assert _pair(("ko", "뚜껑을 닫고 결과를 기록한다."), ("en", "Close the lid."), ("en", "Record the result.")) == []
-
-
-@pytest.mark.parametrize(
-    ("korean", "english"),
-    [
-        # 머리 번호가 다르다 — 번역이 아니라 다음 항목
-        ("3. 책임", "4. Procedure"),
-        ("5.1 장비를 켠다.", "5.2 Close the door."),
-        # 숫자가 한쪽에만 있다
-        ("작업자는 장갑을 착용한다.", "Use form QA-001."),
-        ("시료를 30분간 방치한다.", "Leave the samples to stand."),
-        # 숫자가 서로 다르다
-        ("온도를 25 °C로 맞춘다.", "Set the speed to 3000 rpm."),
-        # 길이가 번역으로 보기에는 너무 다르다
-        ("작업자는 반드시 보호 장갑과 보안경을 착용하고 작업 전 점검표를 작성하여야 한다.", "Note"),
-        ("주의 사항을 확인한다.", "The operator shall confirm every precaution listed in the batch record before starting the work."),
-    ],
-    ids=["heading-labels", "clause-labels", "digits-en-only", "digits-ko-only", "digits-differ", "too-short", "too-long"],
-)
-def test_interleaved_pairs_reject_unlikely_translations(korean: str, english: str) -> None:
-    assert _pair(("ko", korean), ("en", english)) == []
 
 
 # --- 규칙 2 — 문단 안 언어별 박스(설계 2026-11-25 R2) ---

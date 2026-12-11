@@ -13,7 +13,8 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.reset_db      # 로컬 데모 DB 초기화(backend/dev.db): Alembic base→head + dev 디렉터리·데모 권한. 옛 v1 DB면 표를 모두 지우고 v2 기준선부터 만든다. 서버 실행 금지
 .venv/bin/python -m scripts.seed_v2_demo  # 로컬 전용(운영 DB 금지): 합성 묶음 둘(ko 하나 · en 하나, owner qa.member · editor qa.lead)과 qa.member의 bundle.create 부여. reset_db 뒤에, 다시 돌려도 된다. AUTH_MODE=dev가 아니면 멈춘다
 .venv/bin/python -m scripts.seed_v2_demo --worst  # 최악 합성 묶음(As-is 약 8,000줄 · 번호 묶음 1,310개, To-be 40문서)을 하나 더 — 배정 화면 첫 그림 · 글쇠 이동을 잴 때만(몇 분 걸린다). 스모크 전에는 DB를 다시 시드한다
-.venv/bin/python -m scripts.seed_v2_showcase  # 로컬 전용(운영 DB 금지): 시연 묶음 하나(ko, As-is 5 · To-be 4) — Batch 후보 11 · 애매 2 · 한 글자 다름 3, 찾기 낱말 셋, To-be 5단 나무, 잘못 읽힌 To-be 세 곳(SOP-QA-2001), 미리 저장한 매핑 7묶음. 끝에 장면마다 숫자 · 마디 id를 찍는다. reset_db 뒤에(seed_v2_demo와 함께여도 된다), 다시 돌려도 된다. 다른 DB에는 DATABASE_URL=sqlite+aiosqlite:///./showcase.db AUTH_MODE=dev를 앞에
+.venv/bin/python -m scripts.seed_v2_showcase  # 로컬 전용(운영 DB 금지): 시연 묶음 하나(ko, As-is 5 · To-be 4) — Batch 후보 11 · 애매 2 · 한 글자 다름 3, 찾기 낱말 셋, To-be 5단 나무, 잘못 읽힌 To-be 세 곳(SOP-QA-2001), 미리 저장한 매핑 7묶음, 문단 조작 다섯(WI-QA-2103 넷 · SOP-QA-1004 하나 — 되돌리기 기록). 끝에 장면마다 숫자 · 마디 id를 찍는다. reset_db 뒤에(seed_v2_demo와 함께여도 된다), 다시 돌려도 된다. 다른 DB에는 DATABASE_URL=sqlite+aiosqlite:///./showcase.db AUTH_MODE=dev를 앞에
+.venv/bin/python -m scripts.dump_practice    # Assign 연습(/practice)의 녹화 frontend/src/lib/practice/recording.json 다시 뽑기 — 파서 · 추천 · 응답 꼴이 바뀌어 tests/test_practice_recording.py가 실패하면. 그 뒤 스모크 ONLY="practice:"
 .venv/bin/python -m scripts.dump_rule_cases  # 화면이 사본을 둔 규칙의 사례 frontend/src/lib/rule-cases.json 다시 뽑기(지금은 같은 글 정규화 하나) — 안 뽑으면 tests/test_rule_cases.py가, 사본이 다르면 frontend rule-cases.test.ts가 실패한다
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777   # 개발 서버. 옛 v1 DB면 "old v1 schema found …"를 남기고 멈춘다 — reset_db로 비운다
 .venv/bin/python -m pytest tests/ -q -n auto   # 테스트(병렬, 작업자마다 DB 파일이 따로) — conftest가 AUTH_MODE·AI·HR 등을 baseline으로 고정해 backend/.env가 있어도 안전. 한 파일만 볼 때는 -n 없이
@@ -58,7 +59,8 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m scripts.reset_db
 .venv\Scripts\python -m scripts.seed_v2_demo     # 로컬 전용(운영 DB 금지) — 설명은 bash 쪽과 같다
 .venv\Scripts\python -m scripts.seed_v2_demo --worst   # 최악 합성 묶음을 하나 더 — 설명은 bash 쪽과 같다
-.venv\Scripts\python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · To-be 구조 고침) — 설명은 bash 쪽과 같다. 다른 DB는 먼저 $env:DATABASE_URL="sqlite+aiosqlite:///./showcase.db"; $env:AUTH_MODE="dev"
+.venv\Scripts\python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · 두 쪽 문단 조작) — 설명은 bash 쪽과 같다. 다른 DB는 먼저 $env:DATABASE_URL="sqlite+aiosqlite:///./showcase.db"; $env:AUTH_MODE="dev"
+.venv\Scripts\python -m scripts.dump_practice    # Assign 연습 녹화 다시 뽑기 — 설명은 bash 쪽과 같다
 .venv\Scripts\python -m scripts.dump_rule_cases  # 규칙 사례 다시 뽑기 — 설명은 bash 쪽과 같다
 $env:AUTH_MODE="dev"; $env:DEV_ENFORCE_PERMISSIONS="true"; $env:APP_SYSADMINS="dev.admin"; .venv\Scripts\uvicorn app.main:app --reload --port 8777
 .venv\Scripts\python -m pytest tests\ -q -n auto

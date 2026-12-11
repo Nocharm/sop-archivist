@@ -11,13 +11,16 @@ import { LangProvider } from "@/lib/i18n";
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
 
+const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/nav-buffer")>()), ...nav }));
+
 const PREVIEW: ExportPreview = {
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
-    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups_truncated: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
-    { key: "changedNoJustification", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
-    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups_truncated: false, groups: [] },
+    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?paragraph=9", notice: false, paragraphs_truncated: false, paragraphs: [{ paragraph_id: 9, position: 0, label: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
+    { key: "changedNoJustification", count: 1, href: "/bundles/4/assign?paragraph=11", notice: false, paragraphs_truncated: false, paragraphs: [{ paragraph_id: 11, position: 1, label: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
+    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, paragraphs_truncated: false, paragraphs: [] },
   ],
   sheets: [
     {
@@ -26,7 +29,7 @@ const PREVIEW: ExportPreview = {
       rows: [
         {
           cells: ["SOP-QA-0101", "Record itthe result."],
-          meta: { group_id: 9, mapping_id: null, shared_cols: [] },
+          meta: { paragraph_id: 9, mapping_id: null, shared_cols: [] },
           segments: { "1": [{ kind: "same", text: "Record " }, { kind: "del", text: "it" }, { kind: "add", text: "the result" }, { kind: "same", text: "." }] },
         },
       ],
@@ -88,6 +91,19 @@ describe("ExportBoard", () => {
     expect(find("export-restructuring-row-0")?.textContent).toContain("SOP-QA-0101");
   });
 
+  it("opens the To-be paragraph of a row without As-is from its document number, and no other row", async () => {
+    const added = { cells: ["-", "WI-QA-0201"], meta: { paragraph_id: null, mapping_id: 5, tobe_paragraph_id: 77, shared_cols: [] } };
+    const [first, ...rest] = PREVIEW.sheets;
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [{ ...first, rows: [...first.rows, added], total: 2 }, ...rest] });
+
+    await mount();
+
+    expect(find("export-restructuring-row-0")?.querySelector("button")).toBeNull();
+    await act(async () => find("export-restructuring-row-1-open")?.click());
+    expect(find("export-restructuring-row-1-open")?.textContent).toBe("WI-QA-0201");
+    expect(nav.navigate.mock.calls).toEqual([["/bundles/4/assign?tobe=77"]]);
+  });
+
   it("draws the Change summary pieces the server sent in their colours, without computing anything", async () => {
     api.getExportPreview.mockResolvedValue(PREVIEW);
 
@@ -110,12 +126,33 @@ describe("ExportBoard", () => {
     await mount();
 
     expect(find("export-remaining-hint")?.textContent).toContain("3");
+    await act(async () => find("export-remaining-toggle")?.click());
     expect(find("export-remaining-row-9")?.classList.contains("tree-row")).toBe(true);
     expect(find("export-remaining-row-9-chip")).toBeNull(); // 미배정은 칩이 없다(D7)
     expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
     expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noJustification");
-    expect(find("export-remaining-go-11")?.textContent).toBe("Write justification →");
-    expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
+    expect(find("export-remaining-go-11")?.textContent).toBe("Write the texts →");
+    expect(find("export-remaining-kind-failedDocuments")?.tagName).toBe("BUTTON"); // 문단이 없는 항목은 카드가 가는 곳을 맡는다
     expect(find("export-legend")).not.toBeNull();
+  });
+
+  it("puts the headline and Download on the top line, a card per kind under it, and folds the list until asked (Q7)", async () => {
+    api.getExportPreview.mockResolvedValue(PREVIEW);
+
+    await mount();
+
+    const top = find("export-top");
+    expect(top?.contains(find("export-download"))).toBe(true);
+    expect(top?.contains(find("export-remaining-kind-changedNoJustification"))).toBe(true);
+    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("1No justificationWrite the texts →");
+    await act(async () => find("export-remaining-kind-failedDocuments")?.click());
+    expect(nav.navigate.mock.calls.at(-1)).toEqual(["/bundles/4"]);
+    expect(find("export-remaining")).toBeNull();
+    expect(find("export-remaining-toggle")?.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => find("export-remaining-toggle")?.click());
+
+    expect(find("export-remaining")).not.toBeNull();
+    expect(find("export-remaining-toggle")?.getAttribute("aria-expanded")).toBe("true");
   });
 });

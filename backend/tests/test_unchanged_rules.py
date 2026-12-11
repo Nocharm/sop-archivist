@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from app.sop.change_summary import get_display_text
 from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_NONE,
@@ -19,6 +20,7 @@ from app.sop.unchanged_rules import (
     align_with_judgement,
     judge_unchanged,
     make_compare_line,
+    make_stored_compare_line,
     is_changed_without_justification,
     read_effective_state,
 )
@@ -115,6 +117,14 @@ def test_a_neutral_line_follows_the_language_before_it() -> None:
 
     assert _judge(asis, _lines(ZERO, "0.0000 g ± 0.0001 g reading", lang="en", start=100)) == ("same", 2, 2)
     assert _judge(asis, [*_lines(ZERO, lang="en", start=100), *_lines("0.0000 g ± 0.0001 g reading", lang="ko", start=200)])[0] == "changed"
+
+
+def test_a_line_about_another_tank_is_changed() -> None:
+    # 줄 머리의 설비 번호는 단계 라벨이 아니다 — 탱크가 바뀐 줄이 "바뀌지 않음"이 되면 안 된다
+    asis = _lines("TK-101 Open the synthetic drain valve.")
+
+    assert _judge(asis, _lines("TK-102 Open the synthetic drain valve.", start=100)) == ("changed", 0, 1)
+    assert _judge(asis, _lines("TK-101 Open the synthetic drain valve.", start=100)) == ("same", 1, 1)
 
 
 def test_the_number_of_the_line_is_cut_before_comparing() -> None:
@@ -255,3 +265,57 @@ def test_an_icon_before_the_number_stays_after_the_number_range() -> None:
 
     assert asis.key == f"[Caution] {GLOVES[:-1]}"
     assert asis.text == "7.4.1 " + GLOVES  # 비교 보기는 줄 글 그대로
+
+
+@dataclass(frozen=True)
+class _Stored:
+    id: int
+    lang: str
+    text: str
+    number_hidden_len: int = 0
+    icon_tokens: tuple = ()
+
+
+def test_a_head_line_compares_by_its_title_on_both_sides() -> None:
+    # 대표 줄의 번호(조항 · Chapter · 단계)는 재구성으로 바뀐다 — 두 쪽이 같은 함수로 번호를 뗀 제목(build_paragraph_title)만 견준다
+    clause = make_stored_compare_line(_Stored(1, "ko", "7.6 시약 준비"), title_of=("7.6", "clause"))
+    chapter = make_stored_compare_line(_Stored(2, "ko", "Chapter 3. 시약 준비"), title_of=("Chapter 3", "chapter"))
+    auto = make_stored_compare_line(_Stored(3, "ko", "4.1시약 준비", number_hidden_len=3), title_of=("4.1", "clause"))
+    not_head = make_stored_compare_line(_Stored(4, "ko", "Chapter 3. 시약 준비"))
+    content_head = make_stored_compare_line(_Stored(5, "ko", "1) 시약 준비"), title_of=("1", "front_number"))
+
+    assert clause.key == chapter.key == auto.key == "시약 준비"
+    assert not_head.key != chapter.key  # 대표 줄이 아니면 번호째 견준다
+    assert content_head.key == "시약 준비"  # 내용 문단(글자 · 줄 앞 번호 · 번호 없음)의 대표 줄은 보통 줄처럼
+    assert chapter.text == "Chapter 3. 시약 준비"  # 비교 보기 · Change summary는 원문 줄을 그대로 받는다
+
+
+def test_a_leading_amount_read_as_a_number_is_compared_and_shown() -> None:
+    # 번호 칸은 "0.1"을 조항 번호로 읽는다 — 저장된 번호는 그대로 두고 견줄 글 · 비교 보기에서만 값으로 남긴다
+    old = make_stored_compare_line(_Stored(1, "ko", "0.1 N 합성 염산을 가한다.", number_hidden_len=3))
+    same = make_stored_compare_line(_Stored(2, "ko", "0.1 N 합성 염산을 가한다.", number_hidden_len=3))
+    other = make_stored_compare_line(_Stored(3, "ko", "0.5 N 합성 염산을 가한다.", number_hidden_len=3))
+
+    assert judge_unchanged([old], [same]).state == "same"
+    assert judge_unchanged([old], [other]).state == "changed"
+    assert get_display_text(old) == "0.1 N 합성 염산을 가한다."
+    # 제목의 번호는 재구성으로 바뀐다 — 0으로 시작해도 뗀다
+    assert make_stored_compare_line(_Stored(4, "ko", "0.1 시약 준비", number_hidden_len=3), title_of=("0.1", "clause")).key == "시약 준비"
+
+
+def test_a_sentence_head_line_compares_as_an_ordinary_line() -> None:
+    # 문장인 대표 줄은 제목이 아니라 내용이다 — 번호 떼기는 보통 줄과 같다(normalize_identity가 타자 번호만 뗀다)
+    sentence = make_stored_compare_line(_Stored(1, "ko", "Chapter 3. 합성 노즐을 점검한다."), title_of=("Chapter 3", "chapter"))
+    plain = make_stored_compare_line(_Stored(2, "ko", "Chapter 3. 합성 노즐을 점검한다."))
+
+    assert sentence.key == plain.key != "합성 노즐을 점검한다"
+
+
+def test_a_head_line_icon_before_the_title_stays_with_the_title() -> None:
+    icon = ({"at": 0, "md5": "a" * 32},)
+    names = {"a" * 32: "Safety"}
+
+    head = make_stored_compare_line(_Stored(1, "ko", "Chapter 3. 시약 준비", icon_tokens=icon), title_of=("Chapter 3", "chapter"), names=names)
+    plain = make_stored_compare_line(_Stored(2, "ko", "시약 준비", icon_tokens=icon), names=names)
+
+    assert head.key == plain.key

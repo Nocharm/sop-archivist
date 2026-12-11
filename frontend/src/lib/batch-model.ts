@@ -1,5 +1,5 @@
 // Batch 탭(사용자 결정 2026-12-06)의 화면 셈 - 서버가 판정해 보낸 후보 목록(GET /exact-matches)을 As-is 문서로 세고 거르고, 체크한 것을 고른다.
-// 무엇이 글자까지 같은지는 서버(exact_match.match_exact_sections) 한 곳이 정한다 - 여기는 받은 목록을 나누고 세기만 한다(판정 사본 아님).
+// 무엇이 글자까지 같은지는 서버(exact_match.match_exact_paragraphs) 한 곳이 정한다 - 여기는 받은 목록을 나누고 세기만 한다(판정 사본 아님).
 import type { ExactMatch, MappingWrite } from "./api-assign";
 
 export interface DocumentCount {
@@ -26,7 +26,7 @@ export function listShownMatches(items: readonly ExactMatch[], documentId: numbe
 
 /** 보낼 후보 - 보이는 것 가운데 체크를 뺀 것이 아닌 것(기본은 모두 체크) */
 export function listCheckedMatches(shown: readonly ExactMatch[], unchecked: ReadonlySet<number>): ExactMatch[] {
-  return shown.filter((item) => !unchecked.has(item.group_id));
+  return shown.filter((item) => !unchecked.has(item.paragraph_id));
 }
 
 export type CheckAll = "all" | "some" | "none";
@@ -41,30 +41,30 @@ export function readCheckAll(shown: readonly ExactMatch[], unchecked: ReadonlySe
 export function setAllChecked(shown: readonly ExactMatch[], unchecked: ReadonlySet<number>, isChecked: boolean): ReadonlySet<number> {
   const next = new Set(unchecked);
   for (const item of shown) {
-    if (isChecked) next.delete(item.group_id);
-    else next.add(item.group_id);
+    if (isChecked) next.delete(item.paragraph_id);
+    else next.add(item.paragraph_id);
   }
   return next;
 }
 
 /** 후보 하나의 체크를 바꾼다 */
-export function setOneChecked(unchecked: ReadonlySet<number>, groupId: number, isChecked: boolean): ReadonlySet<number> {
-  if (unchecked.has(groupId) !== isChecked) return unchecked;
+export function setOneChecked(unchecked: ReadonlySet<number>, paragraphId: number, isChecked: boolean): ReadonlySet<number> {
+  if (unchecked.has(paragraphId) !== isChecked) return unchecked;
   const next = new Set(unchecked);
-  if (isChecked) next.delete(groupId);
-  else next.add(groupId);
+  if (isChecked) next.delete(paragraphId);
+  else next.add(paragraphId);
   return next;
 }
 
 export interface BatchFocus {
-  groupId: number;
-  /** 그 후보가 갈 To-be 섹션 - 화면의 나무에 없으면(그새 합쳐지거나 지워짐) null */
-  nodeId: number | null;
+  paragraphId: number;
+  /** 그 후보가 갈 To-be 문단 - 화면의 나무에 없으면(그새 합쳐지거나 지워짐) null */
+  targetId: number | null;
 }
 
-/** 목록 줄을 눌렀다 - 커서가 갈 As-is 묶음과 To-be Tree에서 보이게 할 섹션(고르지는 않는다 - 보내기는 Batch 단추로만, 사용자 요청 2026-12-06) */
-export function readBatchFocus(item: ExactMatch, nodeIndex: ReadonlyMap<number, unknown>): BatchFocus {
-  return { groupId: item.group_id, nodeId: nodeIndex.has(item.node_id) ? item.node_id : null };
+/** 목록 줄을 눌렀다 - 커서가 갈 As-is 문단과 To-be Tree에서 보이게 할 문단(고르지는 않는다 - 보내기는 Batch 단추로만, 사용자 요청 2026-12-06). tobeIndex는 To-be 문단 색인 */
+export function readBatchFocus(item: ExactMatch, tobeIndex: ReadonlyMap<number, unknown>): BatchFocus {
+  return { paragraphId: item.paragraph_id, targetId: tobeIndex.has(item.target_paragraph_id) ? item.target_paragraph_id : null };
 }
 
 export interface BatchResult {

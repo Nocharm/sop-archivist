@@ -3,20 +3,23 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSearchHaystack,
-  clipSearchSeed,
   countSearchHits,
   findSearchHits,
   isMarked,
   isSearchEmpty,
+  listMeaningLines,
   markSearchFields,
   matchSearch,
   normalizeSearchText,
   orderSearchHits,
   parseSearchQuery,
+  SIMILAR_LEVELS,
   pickSearchSeed,
   SIMILAR_MIN_EOJEOL_KO,
   SIMILAR_MIN_WORDS_EN,
+  stepFromHit,
   stepSearchHit,
+  stepSearchScope,
   type SearchQuery,
 } from "./tree-search";
 
@@ -37,17 +40,9 @@ describe("isSearchEmpty", () => {
 
 describe("parseSearchQuery", () => {
   it("ignores case and runs of spaces, and is null for an empty query", () => {
-    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null });
+    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null, meaning: null });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
-  });
-});
-
-describe("clipSearchSeed", () => {
-  it("keeps short text, cuts long text at a word boundary within the limit, and hard-cuts one huge word", () => {
-    expect(clipSearchSeed("short text")).toBe("short text");
-    expect(clipSearchSeed("aaa bbb ccc", 8)).toBe("aaa bbb");
-    expect(clipSearchSeed("x".repeat(100))).toBe("x".repeat(80));
   });
 });
 
@@ -138,8 +133,8 @@ describe("hits", () => {
 
   it("counts each kind, and has no Similar count for a find too short for Similar", () => {
     const hits = orderSearchHits(new Map([[1, "order"], [2, "exact"], [3, "similar"]]), new Map([[9, "similar"]]));
-    expect(countSearchHits(hits, q("wipe with ethanol"))).toEqual({ exact: 1, order: 1, similar: 2 });
-    expect(countSearchHits(hits, q("wipe ethanol"))).toEqual({ exact: 1, order: 1, similar: null });
+    expect(countSearchHits(hits, q("wipe with ethanol"))).toEqual({ exact: 1, order: 1, similar: 2, meaning: null });
+    expect(countSearchHits(hits, q("wipe ethanol"))).toEqual({ exact: 1, order: 1, similar: null, meaning: null });
   });
 
   it("steps forward and back around the ends", () => {
@@ -148,6 +143,16 @@ describe("hits", () => {
     expect(stepSearchHit(2, 3, 1)).toBe(0);
     expect(stepSearchHit(0, 3, -1)).toBe(2);
     expect(stepSearchHit(0, 0, 1)).toBe(-1);
+  });
+
+  it("goes on from the last hit when more hits arrive, and starts over when that hit is gone", () => {
+    const hit = (id: number, tree: "asis" | "tobe" = "asis") => ({ tree, id, kind: "similar" as const });
+    const before = [hit(1), hit(2)];
+    const first = stepFromHit(before, null, 1);
+    expect(first).toEqual(hit(1));
+    expect(stepFromHit([hit(1), hit(2), hit(9, "tobe")], first, 1)).toEqual(hit(2));
+    expect(stepFromHit([hit(1, "tobe"), hit(2)], hit(1), 1)).toEqual(hit(1, "tobe"));
+    expect(stepFromHit([], first, 1)).toBeNull();
   });
 });
 
@@ -181,6 +186,29 @@ describe("Similar", () => {
     expect(match(["에탄올을 준비한다."], "에탄올 70%로 닦는다")).toBeNull();
   });
 
+  it("takes fewer lines the narrower the level (사용자 결정 2026-12-11)", () => {
+    const found = (line: string, asked: string) => SIMILAR_LEVELS.filter((level) => matchSearch(buildSearchHaystack([line]), parseSearchQuery(asked, level) as SearchQuery) === "similar");
+
+    expect(found("점검한 결과를 로그북에 남긴다", "점검 결과를 기록한다")).toEqual(["wide"]); // 38%
+    expect(found("에탄올 70%로 문지른다", "에탄올 70%로 닦는다")).toEqual(["wide", "normal"]); // 67%
+    expect(found("balance check before each use", "check the balance before use")).toEqual(["wide", "normal", "narrow"]); // 89%
+  });
+
+  it("takes the lines the server found by meaning last, only those it holds, and paints no letters in them", () => {
+    const query = parseSearchQuery("wash the vessel now", "normal", new Set([7])) as SearchQuery;
+    const item = (id: number, text: string) => ({ id, haystack: buildSearchHaystack([text]), lineIds: [id] });
+    const hits = findSearchHits([item(7, "Clean the tank"), item(8, "Clean the tank"), item(9, "Wash the vessel now")], query);
+    expect([...hits]).toEqual([[7, "meaning"], [9, "exact"]]);
+    expect(findSearchHits([item(7, "Wash the vessel now")], query).get(7)).toBe("exact"); // 글자로 걸린 줄은 글자가 먼저
+    expect(countSearchHits(orderSearchHits(hits, new Map()), query).meaning).toBe(1);
+    expect(isMarked(markSearchFields(["Clean the tank"], query, "meaning"))).toBe(false);
+  });
+
+  it("keeps the lines of a narrower level in the wider ones", () => {
+    const found = [{ line_id: 1, level: "narrow" }, { line_id: 2, level: "normal" }, { line_id: 3, level: "wide" }] as const;
+    expect(SIMILAR_LEVELS.map((level) => [...listMeaningLines(found, level)])).toEqual([[1, 2, 3], [1, 2], [1]]);
+  });
+
   it("keeps Exact and In order ahead of Similar", () => {
     expect(match(["에탄올 70%로 닦는다."], "에탄올 70%로 닦는다")).toBe("exact");
     expect(match(["Wipe it with 70% ethanol"], "wipe with 70% ethanol")).toBe("order");
@@ -199,5 +227,11 @@ describe("Similar", () => {
   it("paints the shared words lightly as Similar and leaves the other words plain", () => {
     expect(marks(["에탄올 70%로 문지른다."], "에탄올 70%로 닦는다")).toEqual([[["에탄올", "similar"], " ", ["70%로", "similar"], " 문지른다."]]);
     expect(marks(["Wipe it using ethanol 70%."], "wipe with 70% ethanol")).toEqual([[["Wipe", "similar"], " it using ", ["ethanol", "similar"], " ", ["70%", "similar"], "."]]);
+  });
+});
+
+describe("stepSearchScope", () => {
+  it("turns Both → As-is → To-be → Both (Shift+/ while finding)", () => {
+    expect([stepSearchScope("both"), stepSearchScope("asis"), stepSearchScope("tobe")]).toEqual(["asis", "tobe", "both"]);
   });
 });

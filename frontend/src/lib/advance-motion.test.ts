@@ -28,7 +28,7 @@ describe("readAdvanceDwell", () => {
 
 describe("readDwellKey", () => {
   it("finishes the move and drops a sending key, so Enter twice never sends twice", () => {
-    for (const id of ["assign", "also", "pick_1", "pick_2", "pick_3", "deleted", "na"] as const) expect(readDwellKey(id)).toBe("finish");
+    for (const id of ["assign", "also", "pick_1", "pick_2", "pick_3", "deleted"] as const) expect(readDwellKey(id)).toBe("finish");
   });
 
   it("cancels the move for a key that moves the cursor, and for undo", () => {

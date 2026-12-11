@@ -1,4 +1,4 @@
-"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
+"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 다시 읽기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
 
 묶음 아래의 문서는 그 묶음의 구성원(쓰기는 owner · editor)만 연다 — 아니면 있는 문서도 404다.
 """
@@ -15,6 +15,7 @@ from app.sop.documents import (
     DocumentContext,
     DocumentOut,
     ImpactOut,
+    RereadResult,
     build_content_disposition,
     count_document_impact,
     delete_document,
@@ -23,9 +24,11 @@ from app.sop.documents import (
     load_document_out,
     load_image_file,
     load_original_file,
+    reread_document,
     require_document_role,
     update_document,
 )
+from app.sop.drawings import DrawingOut, list_drawings, render_drawing
 from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.schemas import NO_NUL
@@ -147,6 +150,30 @@ async def post_side_answer(
     return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
 
 
+class RereadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+
+
+class RereadOut(RereadResult):
+    bundle_revision: int
+    document: DocumentOut  # 다시 읽은 문서 줄 — 화면이 그 줄을 갈아 끼운다
+
+
+@router.post("/documents/{document_id}/reread", response_model=RereadOut)
+async def post_reread(
+    body: RereadIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> RereadOut:
+    """저장된 추출로 다시 파싱한다(두 쪽 같다) — 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 impact가 먼저 낸다."""
+    result = await reread_document(session, ctx, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    document = await load_document_out(session, ctx.document)
+    return RereadOut(**result.model_dump(), bundle_revision=ctx.bundle.revision, document=document)
+
+
 @router.get("/documents/{document_id}/impact", response_model=ImpactOut)
 async def get_document_impact(
     ctx: DocumentContext = Depends(_require_writer), session: AsyncSession = Depends(get_session)
@@ -193,6 +220,26 @@ async def get_document_file(
         "X-Content-Type-Options": "nosniff",
     }
     return Response(content=content, media_type=DOCX_MEDIA_TYPE, headers=headers)
+
+
+@router.get("/documents/{document_id}/drawings")
+async def list_document_drawings(
+    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> list[DrawingOut]:
+    """Preview가 도형 흐름도 자리를 찾는 목록 — 그림 블록 seq(key) · 문단 자리 · 그 문단 안 차례 · 크기."""
+    return await list_drawings(session, ctx.document)
+
+
+@router.get("/documents/{document_id}/drawings/{key}.png")
+async def get_document_drawing(
+    key: Annotated[int, Path(ge=0)],
+    ctx: DocumentContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """도형 흐름도를 간이 PNG로 그려 보낸다 — 저장 · 캐시 없이 그릴 때마다, 원문이라 브라우저에도 남기지 않는다."""
+    content = await render_drawing(session, ctx.document, key)
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    return Response(content=content, media_type="image/png", headers=headers)
 
 
 def _matches_etag(if_none_match: str | None, etag: str) -> bool:

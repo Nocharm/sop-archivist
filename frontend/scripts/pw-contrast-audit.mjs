@@ -92,6 +92,7 @@ for (const theme of ["light", "dark"]) {
     if (location.protocol === "about:") return;
     window.localStorage.setItem("sopa.devUser", "qa.member");
     window.localStorage.setItem("sopa.theme", value);
+    window.localStorage.setItem("sopa.practice.seen", "1"); // Assign 첫 진입의 연습 권하기 창을 띄우지 않는다
   }, theme);
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`);
@@ -107,6 +108,11 @@ for (const theme of ["light", "dark"]) {
     await page.locator('[data-testid="bundle-members"]').click();
     await page.locator('[data-testid="members"]').waitFor({ timeout: T });
   }
+  // 문서 줄의 부수 자료(파일 이름 · 템플릿 점수 · 빈 + Plant/+ Instrument · 출처 아이콘)는 줄에 올릴 때만 보인다(2026-12-11 Q5) - 올린 줄 바탕에서 잰다
+  async function hoverDocumentRow(page) {
+    await page.locator('[data-testid="documents-list-tobe"] li.doc-row[data-ready]').first().hover();
+    await page.waitForTimeout(300);
+  }
   async function markManualPieces(page) {
     const firstId = (await page.locator('[data-testid^="manual-toc-"]').first().getAttribute("data-testid")).replace("manual-toc-", "");
     await page.evaluate((id) => window.localStorage.setItem("sopa.manual.read", JSON.stringify({ [id]: "stale" })), firstId);
@@ -121,6 +127,7 @@ for (const theme of ["light", "dark"]) {
     ["bundles", "/", '[data-testid^="bundles-row-"]'],
     ["new-bundle", "/", '[data-testid="bundles-new"]', openNewBundle],
     ["bundle-documents", `/bundles/${id}`, '[data-testid="documents-board"], [data-testid="documents-empty"]'],
+    ["bundle-documents-hover", `/bundles/${id}`, '[data-testid="documents-list-tobe"] li.doc-row[data-ready]', hoverDocumentRow],
     ["bundle-members", `/bundles/${id}`, '[data-testid="bundle-members"]', openMembers],
     ["bundle-assign", `/bundles/${id}/assign`, '[data-testid="assign-board"], [data-testid="assign-empty"]'],
     ["bundle-export", `/bundles/${id}/export`, '[data-testid="export-board"], [data-testid="export-empty"]'],

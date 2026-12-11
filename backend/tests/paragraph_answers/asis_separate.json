@@ -1,0 +1,26 @@
+{
+  "case": "asis_separate",
+  "output_lang": "ko",
+  "source": "generator: synthetic_asis.build_separate_sop",
+  "starts": [
+    "이 절차서는 합성 필터 교체를 정한다.",
+    "7.1 준비",
+    "7.2 교체",
+    "7.3 확인",
+    "7.1 Preparation",
+    "7.2 Replacement",
+    "7.3 Check",
+    "7.4 Disposal"
+  ],
+  "hidden": [
+    "Synthetic filter change proced",
+    "7.1 Preparation",
+    "Prepare a new filter.",
+    "7.2 Replacement",
+    "Take out the old filter and fi",
+    "Item | Limit",
+    "Differential pressure | Max. 0",
+    "7.3 Check",
+    "Check the differential pressur"
+  ]
+}

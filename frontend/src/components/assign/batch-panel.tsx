@@ -1,7 +1,7 @@
-// 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06) - 보내지 않은 As-is 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것을 훑어보고 한 번에 보낸다.
-// 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_exact_sections)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
-// 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(묶음 번호 · 제목 → To-be 문서 › 섹션, 줄 수 - 기본 모두 체크,
-// 줄을 누르면 그 묶음으로 커서가 가고 To-be Tree는 그 섹션을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
+// 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06) - 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것을 훑어보고 한 번에 보낸다.
+// 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_exact_paragraphs)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
+// 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 줄 수 - 기본 모두 체크,
+// 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
 "use client";
 
@@ -12,9 +12,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
 import { LoadError } from "@/components/ui/load-error";
-import { getExactMatches, type AsisDocument, type ExactMatch } from "@/lib/api-assign";
+import { getExactMatches, type ExactMatch } from "@/lib/api-assign";
+import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
-import { formatNodeLabelWithDoc, type NodeIndex } from "@/lib/assign-model";
 import {
   countByDocument,
   listCheckedMatches,
@@ -27,6 +27,7 @@ import {
   type BatchResult,
 } from "@/lib/batch-model";
 import { useI18n } from "@/lib/i18n";
+import { formatParagraphLabelWithDoc, type ParagraphIndex } from "@/lib/paragraph-model";
 import { useLoaded } from "@/lib/use-loaded";
 
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -35,23 +36,24 @@ interface BatchPanelProps {
   bundleId: number;
   /** 화면이 보고 있는 매핑의 revision - 바뀌면 목록을 다시 받는다 */
   revision: number;
-  asis: readonly AsisDocument[];
-  nodeIndex: NodeIndex;
-  /** 커서 묶음 - 그 줄을 칠한다 */
-  cursorGroupId: number | null;
+  asis: readonly SideDocument[];
+  /** To-be 문단 색인 */
+  tobeIndex: ParagraphIndex;
+  /** 커서 As-is 문단 - 그 줄을 칠한다 */
+  cursorParagraphId: number | null;
   canWrite: boolean;
   /** 보낸 Batch가 아직 줄에 있다 - 두 번 보내지 않게 단추를 쉰다 */
   isSending: boolean;
   /** 마지막으로 받아들여진 Batch 보내기의 결과(서버 수) */
   result: BatchResult | null;
   onSend: (items: readonly ExactMatch[]) => void;
-  /** 줄을 눌렀다 - 그 As-is 묶음으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 섹션을 보이게 한다(nodeId null이면 나무에 없는 섹션) */
-  onPick: (groupId: number, nodeId: number | null) => void;
+  /** 줄을 눌렀다 - 그 As-is 문단으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 문단을 보이게 한다(targetId null이면 나무에 없는 문단) */
+  onPick: (paragraphId: number, targetId: number | null) => void;
   /** 위에 서는 갈래 고르기(batch-tab.tsx) */
   switcher?: ReactNode;
 }
 
-export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId, canWrite, isSending, result, onSend, onPick, switcher }: BatchPanelProps) {
+export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, switcher }: BatchPanelProps) {
   const { t } = useI18n();
   const loaded = useLoaded((signal) => getExactMatches(bundleId, signal), `${bundleId}:${revision}`);
   const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(NO_IDS);
@@ -133,29 +135,29 @@ export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId,
             </div>
             <ul className="asg-bat-list" data-testid="assign-batch-list">
               {shown.map((item) => {
-                const node = nodeIndex.get(item.node_id)?.node;
+                const target = tobeIndex.get(item.target_paragraph_id)?.paragraph;
                 return (
-                  <li key={item.group_id} className="asg-bat-row" data-cursor={item.group_id === cursorGroupId ? "" : undefined} data-testid={`assign-batch-item-${item.group_id}`}>
+                  <li key={item.paragraph_id} className="asg-bat-row" data-cursor={item.paragraph_id === cursorParagraphId ? "" : undefined} data-testid={`assign-batch-item-${item.paragraph_id}`}>
                     <Checkbox
-                      checked={!unchecked.has(item.group_id)}
+                      checked={!unchecked.has(item.paragraph_id)}
                       disabled={!canWrite}
-                      ariaLabel={t("assign.batch.checkOne", { key: item.group_key })}
-                      testId={`assign-batch-check-${item.group_id}`}
-                      onChange={(isChecked) => setUnchecked(setOneChecked(unchecked, item.group_id, isChecked))}
+                      ariaLabel={t("assign.batch.checkOne", { key: item.label || item.title })}
+                      testId={`assign-batch-check-${item.paragraph_id}`}
+                      onChange={(isChecked) => setUnchecked(setOneChecked(unchecked, item.paragraph_id, isChecked))}
                     />
-                    <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.group_id}`} onClick={() => {
-                        const focus = readBatchFocus(item, nodeIndex);
-                        onPick(focus.groupId, focus.nodeId);
+                    <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.paragraph_id}`} onClick={() => {
+                        const focus = readBatchFocus(item, tobeIndex);
+                        onPick(focus.paragraphId, focus.targetId);
                       }}>
                       <span className="asg-bat-from">
-                        <span className="asg-bat-key">{item.group_key}</span>
-                        <span className="asg-ellipsis">{item.heading}</span>
+                        <span className="asg-bat-key">{item.label}</span>
+                        <span className="asg-ellipsis">{item.title}</span>
                       </span>
-                      <span className="asg-bat-to" data-testid={`assign-batch-to-${item.group_id}`}>
+                      <span className="asg-bat-to" data-testid={`assign-batch-to-${item.paragraph_id}`}>
                         <ArrowRight size={12} strokeWidth={1.75} aria-hidden className="flex-none" />
                         <span className="asg-ellipsis">
-                          {node === undefined ? item.node_label : formatNodeLabelWithDoc(item.node_id, nodeIndex)}
-                          {node !== undefined && node.title !== "" && <span className="text-ink-3"> {node.title}</span>}
+                          {target === undefined ? item.target_label : formatParagraphLabelWithDoc(item.target_paragraph_id, tobeIndex)}
+                          {target === undefined ? item.target_title !== "" && <span className="text-ink-3"> {item.target_title}</span> : target.title !== "" && <span className="text-ink-3"> {target.title}</span>}
                         </span>
                       </span>
                     </button>

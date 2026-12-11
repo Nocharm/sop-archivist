@@ -183,6 +183,28 @@ def test_call_embeddings_posts_inputs_and_orders_by_index(monkeypatch: pytest.Mo
     assert reply.prompt_tokens == 4
 
 
+@pytest.mark.parametrize("token", ["", "  "])
+def test_an_empty_token_sends_no_authorization_header(monkeypatch: pytest.MonkeyPatch, token: str) -> None:
+    """토큰을 요구하지 않는 서버는 .env의 토큰을 비워 둔다 — 빈 "Bearer "는 httpx가 보내기 전에 거절한다."""
+    enable_embed(monkeypatch)
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(settings, "embed_api_token", token)
+    monkeypatch.setattr(settings, "ai_api_token", token)
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        is_embed = request.url.path.endswith("/embeddings")
+        return httpx2.Response(200, json=SHUFFLED_EMBEDDINGS if is_embed else build_chat_body("{}"))
+
+    install_ai_transport(monkeypatch, handler)
+
+    asyncio.run(ai_client.call_embeddings(["a", "b"]))
+    asyncio.run(ai_client.call_ai(MESSAGES))
+
+    assert [("authorization" in request.headers) for request in seen] == [False, False]
+
+
 def test_call_embeddings_rejects_a_count_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     enable_embed(monkeypatch)
     one_vector = {"data": [{"index": 0, "embedding": [1.0, 0.0]}]}
@@ -250,12 +272,42 @@ def test_concurrency_limit(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
     assert asyncio.run(scenario()) == limit
 
 
-def test_embeddings_share_the_concurrency_limit_with_chat(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 채팅 1건 + 임베딩 1건을 동시에 시작해도 상한 1이면 겹치지 않는다 — 같은 세마포어를 쓴다는 증거
+def test_a_find_does_not_wait_for_background_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """뒤에서 도는 임베딩이 멈춰 있어도 찾기는 제 자리에서 바로 답을 받고, 시간 상한에는 자리를 기다린 시간도 든다."""
+    enable_embed(monkeypatch)
+    monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    monkeypatch.setattr(ai_client, "_embed_semaphores", {})
+    monkeypatch.setattr(ai_client, "_embed_background_semaphores", {})
+
+    async def run() -> None:
+        release = asyncio.Event()
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            if read_payload(request)["input"] == ["slow"]:
+                await release.wait()
+            return httpx2.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
+
+        install_ai_transport(monkeypatch, handler)
+        background = [asyncio.create_task(ai_client.call_embeddings(["slow"], is_background=True)) for _ in range(3)]
+        await asyncio.sleep(0)
+        await ai_client.call_embeddings(["find"], timeout_seconds=1.0)
+        busy = asyncio.create_task(ai_client.call_embeddings(["slow"]))
+        await asyncio.sleep(0.01)
+        with pytest.raises(TimeoutError):
+            await ai_client.call_embeddings(["find"], timeout_seconds=0.05)
+        release.set()
+        await asyncio.gather(*background, busy)
+
+    asyncio.run(run())
+
+
+def test_embeddings_do_not_wait_for_chat_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 상한 1에서 채팅이 자리를 쥐고 있어도 임베딩은 나간다 — 서버가 달라 상한을 따로 센다(뜻으로 찾기가 AI 순위를 기다리지 않게)
     enable_ai(monkeypatch)
     enable_embed(monkeypatch)
     monkeypatch.setattr(settings, "ai_max_concurrency", 1)
     monkeypatch.setattr(ai_client, "_semaphores", {})
+    monkeypatch.setattr(ai_client, "_embed_semaphores", {})
 
     async def scenario() -> int:
         active = 0
@@ -275,7 +327,7 @@ def test_embeddings_share_the_concurrency_limit_with_chat(monkeypatch: pytest.Mo
         await asyncio.gather(ai_client.call_ai(MESSAGES), ai_client.call_embeddings(["a"]))
         return peak
 
-    assert asyncio.run(scenario()) == 1
+    assert asyncio.run(scenario()) == 2
 
 
 # ── 모델 목록 ──────────────────────────────────────────────────────────────────

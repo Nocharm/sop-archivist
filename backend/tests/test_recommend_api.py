@@ -1,5 +1,5 @@
-"""섹션 추천 API와 점검 — 글이 거의 같은 묶음의 1순위(N8-AC1), 앞 묶음 가산(N8-AC2), 사람의 문서 거름(N8-AC3), 응답에 점수
-없음(N8-AC4), 색인 캐시 무효화(N8-T4), evaluate_bundle(N8-T6), 구성원만 · 쓰기 없음."""
+"""문단 추천 API — 글이 거의 같은 문단의 1순위(N8-AC1), 앞 문단 가산(N8-AC2), 사람의 문서 거름(N8-AC3), 응답에 점수
+없음(N8-AC4), 색인 캐시 무효화(N8-T4), 후보 = 보이는 To-be 문단(한 문단 모델 §7), 구성원만 · 쓰기 없음."""
 
 from collections.abc import Iterator
 
@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Document, Mapping, TobeNode
-from app.sop.recommend import AxisDoc, evaluate_bundle, pick_allowed_docs
+from app.sop.models import DocLine, Document, StructureEdit
+from app.sop.recommend import AxisDoc, pick_allowed_docs
 from scripts.synthetic_asis import RECOMMEND_DEMO_DOCUMENT
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -51,6 +51,20 @@ def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: st
     return response.json()["document"]["id"]
 
 
+def list_paths(document: dict) -> dict[str, int]:
+    """보이는 문단마다 윗 문단 label을 이은 경로 → id(처음 나온 것) — WI는 "Chapter 1/1.1/A"."""
+    paths: dict[str, int] = {}
+    stack: list[tuple[int, str]] = []
+    for paragraph in document["paragraphs"]:
+        if paragraph["hidden"]:
+            continue
+        while stack and stack[-1][0] >= paragraph["level"]:
+            stack.pop()
+        stack.append((paragraph["level"], paragraph["label"]))
+        paths.setdefault("/".join(label for _, label in stack), paragraph["id"])
+    return paths
+
+
 class Desk:
     """영어 묶음 하나 — As-is 저울 점검(7.1~7.5, To-be WI의 단계 글을 옮겨 적음)과 To-be WI-QA-0201(Chapter 셋)."""
 
@@ -60,17 +74,26 @@ class Desk:
         self.asis = _upload(client, self.bundle_id, RECOMMEND_DEMO_DOCUMENT.build(), RECOMMEND_DEMO_DOCUMENT.file_name, "asis")
         self.wi = _upload(client, self.bundle_id, build_tobe_wi(), TOBE_WI_FILE_NAME, "tobe")
         self.sop = _upload(client, self.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe") if with_sop else None
-        asis = client.get(f"/api/bundles/{self.bundle_id}/asis", headers=OWNER).json()["documents"][0]
-        self.groups = {group["key"]: group["id"] for group in asis["groups"]}
-        tobe = client.get(f"/api/bundles/{self.bundle_id}/tobe", headers=OWNER).json()["documents"]
-        self.nodes = {(document["id"], node["path"]): node["id"] for document in tobe for node in document["nodes"]}
-        self.doc_of = {node["id"]: document["id"] for document in tobe for node in document["nodes"]}
+        asis = self.read_side("asis")[0]
+        self.paragraphs = {paragraph["label"]: paragraph["id"] for paragraph in asis["paragraphs"] if paragraph["label"]}
+        # 첫 번호 앞의 줄들은 라벨 없는 첫 문단이다 — 시험은 v2 때 이름 그대로 "(front)"로 부른다
+        self.paragraphs["(front)"] = next(paragraph["id"] for paragraph in asis["paragraphs"] if not paragraph["label"])
+        self.asis_lines = asis["lines"]
+        tobe = self.read_side("tobe")
+        self.paths = {document["id"]: list_paths(document) for document in tobe}
+        self.doc_of = {paragraph["id"]: document["id"] for document in tobe for paragraph in document["paragraphs"]}
+        self.hidden = {paragraph["id"] for document in tobe for paragraph in document["paragraphs"] if paragraph["hidden"]}
 
-    def node(self, path: str) -> int:
-        return self.nodes[(self.wi, path)]
+    def read_side(self, side: str) -> list[dict]:
+        response = self.client.get(f"/api/bundles/{self.bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()["documents"]
+
+    def tobe(self, path: str, document_id: int | None = None) -> int:
+        return self.paths[document_id or self.wi][path]
 
     def ask(self, *keys: str, tobe_doc_ids: list[int] | None = None, headers: dict[str, str] = OWNER):  # noqa: ANN201 — httpx 응답
-        body: dict = {"group_ids": [self.groups[key] for key in keys]}
+        body: dict = {"paragraph_ids": [self.paragraphs[key] for key in keys]}
         if tobe_doc_ids is not None:
             body["tobe_doc_ids"] = tobe_doc_ids
         return self.client.post(f"/api/bundles/{self.bundle_id}/recommendations", json=body, headers=headers)
@@ -83,10 +106,23 @@ class Desk:
     def save(self, key: str, path: str) -> None:
         body = {
             "revision": get_bundle(self.client, self.bundle_id)["revision"],
-            "ops": [{"op": "set", "sources": [{"kind": "group", "id": self.groups[key]}], "targets": [{"kind": "node", "node_id": self.node(path)}]}],
+            "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": self.paragraphs[key]}], "targets": [{"kind": "paragraph", "id": self.tobe(path)}]}],
         }
         response = self.client.post(f"/api/bundles/{self.bundle_id}/mappings/save", json=body, headers=OWNER)
         assert response.status_code == 200, response.text
+
+    def hide_paragraphs(self, document_id: int, paragraph_ids: list[int] | None = None) -> None:
+        """문단의 줄을 모두 숨기고(한 문단이 숨는 꼴) 구조 조작 기록 한 줄을 더한다 — 조작(스텝 4)이 줄 · 문단을 바꿀 때 남기는 흔적이다."""
+
+        async def write(session: AsyncSession) -> None:
+            where = DocLine.document_id == document_id
+            if paragraph_ids is not None:
+                where = where & DocLine.paragraph_id.in_(paragraph_ids)
+            await session.execute(update(DocLine).where(where).values(hidden=True))
+            session.add(StructureEdit(document_id=document_id, actor="qa.member", op="hide", payload={}))
+            await session.commit()
+
+        run_in_session(write)
 
 
 @pytest.fixture
@@ -101,36 +137,75 @@ def either_desk(client: TestClient, request: pytest.FixtureRequest) -> Desk:
 
 
 @pytest.mark.parametrize(
-    ("key", "path"), [("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1"), ("7.4", "ch3")]
+    ("key", "path"),
+    [("7.1", "Chapter 1/1.1"), ("7.2", "Chapter 1/1.2"), ("7.3", "Chapter 2/2.1"), ("7.4", "Chapter 3/A")],  # 7.4는 글자 행 A와 같은 글로 시작한다
 )
-def test_the_section_with_the_same_text_is_first(either_desk: Desk, key: str, path: str) -> None:
+def test_the_paragraph_with_the_same_text_is_first(either_desk: Desk, key: str, path: str) -> None:
     found = either_desk.candidates(key)
 
-    assert found[0] == {"node_id": either_desk.node(path), "basis": ["text"]}
+    assert found[0] == {"paragraph_id": either_desk.tobe(path), "basis": ["text"]}
     assert 1 <= len(found) <= 3
 
 
-def test_the_previous_group_target_turns_an_unclear_group(either_desk: Desk) -> None:
+def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
+    # 영어 묶음의 To-be는 한글 줄이 숨어 있다 — 줄이 모두 숨은 문단(한글 Chapter · 단계 · 글자 행)은 어느 문서에서도 후보에 들지 않고,
+    # 단계 · 글자 행처럼 어느 level의 문단이든 후보가 된다
+    desk = either_desk
+    assert desk.hidden  # 숨은 To-be 문단이 있어야 시험이 뜻이 있다
+    seen: set[int] = set()
+    for key in desk.paragraphs:
+        for candidate in desk.candidates(key):
+            seen.add(candidate["paragraph_id"])
+            assert candidate["paragraph_id"] in desk.doc_of and candidate["paragraph_id"] not in desk.hidden
+
+    letters = {desk.tobe(path) for path in ("Chapter 1/1.1/A", "Chapter 1/1.1/B", "Chapter 3/A", "Chapter 3/B")}
+    assert seen & letters  # 글자 행(level 3)도 후보다 — 후보는 섹션만이 아니다
+
+
+def test_hidden_paragraph_not_a_candidate(desk: Desk) -> None:
+    first = desk.candidates("7.1")[0]["paragraph_id"]
+    assert first == desk.tobe("Chapter 1/1.1")
+
+    desk.hide_paragraphs(desk.wi, [first])  # 그 문단의 줄이 모두 숨는다 — 다음 요청이 색인을 다시 짓는다
+    after = desk.candidates("7.1")
+
+    assert first not in {candidate["paragraph_id"] for candidate in after}
+    assert after  # 다른 문단이 후보로 남는다
+
+
+def test_the_previous_paragraph_target_turns_an_unclear_paragraph(either_desk: Desk) -> None:
     desk = either_desk
     before = desk.candidates("7.5")
-    assert before[0]["node_id"] != desk.node("ch2/2.1")
     assert all("prev" not in candidate["basis"] for candidate in before)
 
-    desk.save("7.4", "ch2/2.1")
+    desk.save("7.4", "Chapter 2/2.1")
     after = desk.candidates("7.5")
 
-    assert after[0]["node_id"] == desk.node("ch2/2.1")
-    assert "prev" in after[0]["basis"]
+    # 글이 거의 겹치지 않는 문단이라 1순위는 아니지만 앞 문단의 대상이 가산 · 근거 prev를 받아 후보에 든다
+    turned = [candidate for candidate in after if candidate["paragraph_id"] == desk.tobe("Chapter 2/2.1")]
+    assert len(turned) == 1 and "prev" in turned[0]["basis"], after
 
 
-def test_a_chosen_document_keeps_its_sections_only(client: TestClient) -> None:
+def test_the_previous_paragraph_sent_to_a_letter_paragraph_gets_the_bonus_on_that_paragraph(desk: Desk) -> None:
+    # 후보가 모든 보이는 문단이라 앞 문단의 대상이 글자 행(1.2의 B)이어도 섹션으로 올리지 않고 그 문단이 가산 · 근거를 받는다
+    before = desk.candidates("7.5")
+    assert all("prev" not in candidate["basis"] for candidate in before)
+
+    desk.save("7.4", "Chapter 1/1.2/B")
+    after = desk.candidates("7.5")
+
+    assert any(candidate["paragraph_id"] == desk.tobe("Chapter 1/1.2/B") and "prev" in candidate["basis"] for candidate in after), after
+    assert all(candidate["paragraph_id"] != desk.tobe("Chapter 1/1.2") or "prev" not in candidate["basis"] for candidate in after)
+
+
+def test_a_chosen_document_keeps_its_paragraphs_only(client: TestClient) -> None:
     desk = Desk(client, with_sop=True)
 
     found = desk.candidates("7.1", tobe_doc_ids=[desk.sop])
     unfiltered = desk.candidates("7.1")
 
-    assert found and {desk.doc_of[candidate["node_id"]] for candidate in found} == {desk.sop}
-    assert unfiltered[0]["node_id"] == desk.node("ch1/1.1")
+    assert found and {desk.doc_of[candidate["paragraph_id"]] for candidate in found} == {desk.sop}
+    assert unfiltered[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
     # 이 묶음 것이 아닌 문서 id는 거름에 쓰지 않는다 — 남는 것이 없으면 거르지 않는다
     assert desk.candidates("7.1", tobe_doc_ids=[999_999]) == unfiltered
 
@@ -158,7 +233,7 @@ def _set_plants(plants: dict[int, list[int]]) -> None:
     run_in_session(write)
 
 
-def test_plant_a_asis_gets_no_plant_b_sections_unless_the_human_picks_that_document(client: TestClient) -> None:
+def test_plant_a_asis_gets_no_plant_b_paragraphs_unless_the_human_picks_that_document(client: TestClient) -> None:
     desk = Desk(client, with_sop=True)
     assert desk.sop is not None
     _set_plants({desk.asis: [PLANT_A], desk.wi: [PLANT_A], desk.sop: [PLANT_B]})
@@ -167,28 +242,23 @@ def test_plant_a_asis_gets_no_plant_b_sections_unless_the_human_picks_that_docum
     plain = desk.ask(*keys).json()
     chosen = desk.ask(*keys, tobe_doc_ids=[desk.sop]).json()
 
-    docs = {desk.doc_of[candidate["node_id"]] for item in plain["items"] for candidate in item["candidates"]}
-    assert docs == {desk.wi} and plain["axis_relaxed"] is False  # Plant B 문서의 섹션은 후보에 없다(N8-AC3)
-    chosen_docs = {desk.doc_of[candidate["node_id"]] for item in chosen["items"] for candidate in item["candidates"]}
+    docs = {desk.doc_of[candidate["paragraph_id"]] for item in plain["items"] for candidate in item["candidates"]}
+    assert docs == {desk.wi} and plain["axis_relaxed"] is False  # Plant B 문서의 문단은 후보에 없다(N8-AC3)
+    chosen_docs = {desk.doc_of[candidate["paragraph_id"]] for item in chosen["items"] for candidate in item["candidates"]}
     assert chosen_docs == {desk.sop}  # 사람이 고른 것이 이긴다
 
     _set_plants({desk.asis: [PLANT_C]})
     relaxed = desk.ask("7.1").json()
-    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["node_id"] == desk.node("ch1/1.1")
+    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
 
 
-def test_a_chosen_document_without_sections_gives_no_candidates(client: TestClient) -> None:
+def test_a_chosen_document_without_visible_paragraphs_gives_no_candidates(client: TestClient) -> None:
     desk = Desk(client, with_sop=True)
-
-    async def drop_sections(session: AsyncSession) -> None:
-        await session.execute(update(TobeNode).where(TobeNode.document_id == desk.sop).values(is_section=False))
-        await session.commit()
-
-    run_in_session(drop_sections)
-    recommend.clear_index_cache()  # 나무는 고치지 않는 것이라 해시가 그대로다 — 시험만 색인을 다시 짓게 한다
+    assert desk.sop is not None
+    desk.hide_paragraphs(desk.sop)  # SOP의 줄이 모두 숨는다
 
     assert desk.candidates("7.1", tobe_doc_ids=[desk.sop]) == []  # 거름을 버리고 WI를 추천하지 않는다
-    assert desk.candidates("7.1")[0]["node_id"] == desk.node("ch1/1.1")
+    assert desk.candidates("7.1")[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
 
 
 def test_the_response_carries_no_score(desk: Desk) -> None:
@@ -197,22 +267,22 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
     body = response.json()
     assert set(body) == {"items", "axis_relaxed", "ai"}
     assert body["axis_relaxed"] is False and body["ai"] == {"state": "off"}
-    assert [item["group_id"] for item in body["items"]] == [desk.groups["7.1"], desk.groups["7.2"]]
+    assert [item["paragraph_id"] for item in body["items"]] == [desk.paragraphs["7.1"], desk.paragraphs["7.2"]]
     for item in body["items"]:
-        assert set(item) == {"group_id", "candidates", "deleted_hint", "ai_pending"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert set(item) == {"paragraph_id", "candidates", "deleted_hint", "ai_pending"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
-            assert set(candidate) == {"node_id", "basis"}
+            assert set(candidate) == {"paragraph_id", "basis"}
 
 
-def test_unknown_groups_are_left_out_and_the_request_is_capped(desk: Desk) -> None:
+def test_unknown_paragraphs_are_left_out_and_the_request_is_capped(desk: Desk) -> None:
     url = f"/api/bundles/{desk.bundle_id}/recommendations"
 
-    response = desk.client.post(url, json={"group_ids": [desk.groups["7.1"], 999_999]}, headers=OWNER)
-    assert [item["group_id"] for item in response.json()["items"]] == [desk.groups["7.1"]]
-    assert desk.client.post(url, json={"group_ids": list(range(1, 102))}, headers=OWNER).status_code == 422
-    assert desk.client.post(url, json={"group_ids": [], "score": 1}, headers=OWNER).status_code == 422
-    assert desk.client.post(url, json={"group_ids": []}, headers=OWNER).json()["items"] == []
+    response = desk.client.post(url, json={"paragraph_ids": [desk.paragraphs["7.1"], 999_999]}, headers=OWNER)
+    assert [item["paragraph_id"] for item in response.json()["items"]] == [desk.paragraphs["7.1"]]
+    assert desk.client.post(url, json={"paragraph_ids": list(range(1, 102))}, headers=OWNER).status_code == 422
+    assert desk.client.post(url, json={"paragraph_ids": [], "score": 1}, headers=OWNER).status_code == 422
+    assert desk.client.post(url, json={"paragraph_ids": []}, headers=OWNER).json()["items"] == []
 
 
 def test_members_only_and_nothing_is_written(desk: Desk) -> None:
@@ -241,44 +311,31 @@ def test_the_index_is_built_again_when_a_tobe_document_is_added(desk: Desk, monk
     found = desk.candidates("7.1", tobe_doc_ids=[sop])
 
     assert len(builds) == 2
-    assert found  # 새 문서의 섹션이 후보에 든다
+    assert found  # 새 문서의 문단이 후보에 든다
 
 
-# --- N8-T6 evaluate_bundle ---
+def test_index_hash_changes_after_structure_edit(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 구조 조작은 structure_edits에 한 줄을 남긴다(조작 id 목록이 해시에 든다) — 그 줄만 직접 넣어도 다음 요청이 색인을 다시 짓는다
+    builds: list[int] = []
+    real = recommend._build_index
 
+    def spy(*args: object) -> object:
+        builds.append(1)
+        return real(*args)  # type: ignore[arg-type]
 
-def _evaluate(bundle_id: int) -> dict[str, int]:
-    return run_in_session(lambda session: evaluate_bundle(session, bundle_id))
+    monkeypatch.setattr(recommend, "_build_index", spy)
+    desk.candidates("7.1")
+    desk.candidates("7.1")
+    assert len(builds) == 1
 
-
-def test_evaluate_counts_the_confirmed_groups(desk: Desk) -> None:
-    assert _evaluate(desk.bundle_id) == {"top1": 0, "top3": 0, "doc1": 0, "n": 0}
-    for key, path in (("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1"), ("7.4", "ch3")):
-        desk.save(key, path)
-    revision = get_bundle(desk.client, desk.bundle_id)["revision"]
-
-    assert _evaluate(desk.bundle_id) == {"top1": 4, "top3": 4, "doc1": 4, "n": 4}
-    assert get_bundle(desk.client, desk.bundle_id)["revision"] == revision  # 쓰지 않는다
-
-    desk.save("7.1", "ch3")  # 틀린 정답 — 세기는 하고 맞지는 않는다
-    assert _evaluate(desk.bundle_id) == {"top1": 3, "top3": 3, "doc1": 4, "n": 4}
-
-
-def test_evaluate_lifts_a_line_target_to_its_section(desk: Desk) -> None:
-    async def add_line_mapping(session: AsyncSession) -> None:
-        # 줄 마디 대상은 1단계 저장이 받지 않는다(2단계 N15) — 점검이 섹션으로 올리는지 보려 행을 바로 넣는다
-        session.add(Mapping(
-            bundle_id=desk.bundle_id, source_kind="group", source_id=desk.groups["7.2"], target_kind="node",
-            target_node_id=desk.node("ch1/1.2/B"), origin="human", created_by="qa.member", updated_by="qa.member",
-        ))
+    async def insert_edit(session: AsyncSession) -> None:
+        session.add(StructureEdit(document_id=desk.wi, actor="qa.member", op="new_paragraph", payload={}))
         await session.commit()
 
-    run_in_session(add_line_mapping)
+    run_in_session(insert_edit)
+    desk.candidates("7.1")
+    assert len(builds) == 2
 
-    assert _evaluate(desk.bundle_id) == {"top1": 1, "top3": 1, "doc1": 1, "n": 1}
-
-
-def test_evaluate_needs_the_ai_rankings_of_a_rank_eval_job(desk: Desk) -> None:
-    # N13이 AI 칸을 이었다 — AI 순위는 rank_eval 작업이 물어 넘긴다(점검 함수는 AI를 부르지 않는다)
-    with pytest.raises(ValueError, match="ai_rankings"):
-        run_in_session(lambda session: evaluate_bundle(session, desk.bundle_id, use_ai=True))
+    run_in_session(insert_edit)  # 조작이 하나 더 — 되돌려 지워지는 것도 id 목록이 바뀌는 것이라 같다
+    desk.candidates("7.1")
+    assert len(builds) == 3

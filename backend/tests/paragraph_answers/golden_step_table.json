@@ -1,0 +1,17 @@
+{
+  "case": "golden_step_table",
+  "output_lang": "ko",
+  "source": "golden: S_STEP_TABLE",
+  "starts": [
+    "7 합성 절차",
+    "7.2 합성 세척",
+    "7.2.1",
+    "7.2.2",
+    "7.3 합성 기록"
+  ],
+  "hidden": [
+    "7.2.1",
+    "Synthetic depth three",
+    "7.2.2"
+  ]
+}

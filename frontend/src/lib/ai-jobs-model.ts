@@ -1,7 +1,7 @@
 // 상단 바 AI 작업 표시의 규칙 - 묻는 간격 · 요청 상태 · 표시 하나로 접기 · 묶음별 묶기 · 한 묶음의 작업 지문. 화면 없이 시험한다.
 // 옛 v1 ai-jobs-model(git show v1-final:frontend/src/lib/ai-jobs-model.ts)을 v2 응답(번호 묶음 작업)에 맞춰 줄였다.
 
-import type { AiJobCounts, RecentAiJobs, RecentAiRequest } from "./api-ai";
+import type { AiJobCounts, AiJobKind, RecentAiJobs, RecentAiRequest } from "./api-ai";
 
 /** 무엇인가 대기 · 실행 중일 때 다시 묻는 간격(ms) - 짧으면 서버에 자주 묻고, 길면 끝난 작업이 늦게 보인다 */
 export const AI_ACTIVE_POLL_MS = 3000;
@@ -62,7 +62,7 @@ export function getRetryMs(failures: number): number {
 }
 
 export interface BundleRequests {
-  /** 목록 묶음의 열쇠 - Bundle 하나면 `bundle-<id>`, 여러 Bundle에 걸친 요청(추천 점검)이면 `bundles-<request_id>` */
+  /** 목록 묶음의 열쇠 - Bundle 하나면 `bundle-<id>`, 여러 Bundle에 걸친 요청이면 `bundles-<request_id>` */
   key: string;
   bundleId: number;
   bundleCode: string;
@@ -74,7 +74,7 @@ export interface BundleRequests {
 
 /**
  * 묶음별로 모은다 - 도는 요청이 있는 묶음이 먼저이고, 묶음 안에서도 도는 요청이 먼저다. 나머지는 서버가 준 차례(최신 순).
- * 여러 Bundle에 걸친 요청(추천 점검 한 번)은 대표 Bundle 밑에 넣지 않고 따로 한 줄로 둔다.
+ * 여러 Bundle에 걸친 요청은 대표 Bundle 밑에 넣지 않고 따로 한 줄로 둔다.
  */
 export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): BundleRequests[] {
   const sorted = [...requests.filter(isRequestActive), ...requests.filter((request) => !isRequestActive(request))];
@@ -92,31 +92,23 @@ export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): Bun
   return [...groups.values()];
 }
 
-/** 한 묶음의 작업 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다.
- * 추천 점검(rank_eval)은 추천 결과를 바꾸지 않고, 여러 묶음 점검은 대표 묶음 하나에 실려 오므로 세지 않는다(점검이 도는 내내 다시 묻지 않게) */
-export function getBundleSignature(data: RecentAiJobs | null, bundleId: number): string {
+/** 한 묶음에서 그 갈래 작업의 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다. Change summary는 줄 선 자리(ahead)도 싣는다 -
+ * 앞사람의 작업이 끝나면 "앞에 n개"가 줄어든다. 마지막에 끝난 때도 싣는다 - 최근 목록은 50개까지라, 다 찬 뒤에는 하나가 쌓이고 끝나도 수가 처음과 같다 */
+export function getBundleSignature(data: RecentAiJobs | null, bundleId: number, kind: AiJobKind): string {
   const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
+  const ahead: number[] = [];
+  let lastFinished = "";
   for (const request of data?.requests ?? []) {
-    if (request.bundle_id !== bundleId || request.kind === "rank_eval") continue;
+    if (request.bundle_id !== bundleId || request.kind !== kind) continue;
+    if (kind === "change_summary" && request.ahead !== null) ahead.push(request.ahead);
+    if (kind === "change_summary" && request.finished_at !== null && request.finished_at > lastFinished) lastFinished = request.finished_at;
     for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
   }
-  return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
+  return [`${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`, ...ahead, ...(lastFinished === "" ? [] : [lastFinished])].join("|");
 }
 
-/** 한 작업 종류의 지문 - 그 종류의 작업이 쌓이거나 끝날 때만 바뀐다(추천 점검 화면이 rank_eval 덩이가 끝나면 다시 묻는다) */
-export function getKindSignature(data: RecentAiJobs | null, kind: string): string {
-  const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
-  for (const request of data?.requests ?? []) {
-    if (request.kind !== kind) continue;
-    for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
-  }
-  return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
-}
-
-/** 목록 한 줄이 여는 곳 - 추천 점검(rank_eval)은 관리 화면의 점검 탭(구성원이 아닌 묶음일 수 있다), 그 밖에는 그 묶음의 배정 화면.
- * 점검 탭을 열 수 없는 사람(canOpenEval=false - 탭의 권한이 없다)에게는 링크 없는 줄이다(null) */
-export function getRequestHref(request: Pick<RecentAiRequest, "kind" | "bundle_id">, canOpenEval: boolean): string | null {
-  if (request.kind === "rank_eval") return canOpenEval ? "/admin?tab=eval" : null;
+/** 목록 한 줄이 여는 곳 - 그 묶음의 배정 화면 */
+export function getRequestHref(request: Pick<RecentAiRequest, "bundle_id">): string {
   return `/bundles/${request.bundle_id}/assign`;
 }
 

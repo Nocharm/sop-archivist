@@ -28,62 +28,88 @@ async function openExport(page) {
   await wait(page, "export-board");
 }
 
+/** 남은 일 목록은 접혀 있다(가독성 검토 Q7) - 맨 위 줄의 "Show the list"로 편다 */
+async function openRemainingList(page) {
+  await page.locator('[data-testid="export-remaining-toggle"]').click();
+  await page.locator('[data-testid="export-remaining-toggle"][aria-expanded="true"]').waitFor({ timeout: T });
+}
+
 export async function run() {
   await runStep("export: remaining items and Go to the group", {}, async ({ page, takeShot }) => {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const unassigned = preview.unresolved.find((item) => item.key === "unassignedGroups");
+    const unassigned = preview.unresolved.find((item) => item.key === "unassignedParagraphs");
     await openExport(page);
-    const row = page.locator('[data-testid="export-remaining-kind-unassignedGroups"]');
+    const row = page.locator('[data-testid="export-remaining-kind-unassignedParagraphs"]');
     check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
     check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
     check("the remaining count is in the card headline", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
+    check("the remaining list starts folded", (await page.locator('[data-testid="export-remaining"]').count()) === 0);
+    const top = await page.locator('[data-testid="export-top"]').boundingBox();
+    const sheetBox = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
+    check("Download sits on the top line, above the sheet and inside the first screen", top !== null && sheetBox !== null && (await page.locator('[data-testid="export-top"] [data-testid="export-download"]').count()) === 1 && top.y + top.height <= sheetBox.y + 1 && top.y + top.height <= 300, JSON.stringify(top));
+    await openRemainingList(page);
     check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
     await takeShot("export-remaining.png");
 
-    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("group"));
-    check("the first unassigned group is the first row's group", unassigned.groups[0].group_id === groupId, JSON.stringify(unassigned.groups[0]));
+    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("paragraph"));
+    check("the first unassigned group is the first row's group", unassigned.paragraphs[0].paragraph_id === groupId, JSON.stringify(unassigned.paragraphs[0]));
     await page.locator(`[data-testid="export-remaining-go-${groupId}"]`).click();
-    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("group") === String(groupId), { timeout: T });
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("paragraph") === String(groupId), { timeout: T });
     await wait(page, "assign-board");
-    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
     check("Go opens Assign with that group picked", true);
     // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 본다
-    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).count()) === 0);
+    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-para-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-para-${groupId}-chip"]`).count()) === 0);
 
-    await page.locator('[data-testid="assign-export"]').click();
+    // 배지(이름 없는 아이콘 · 공장 미지정)가 있으면 단계 띠 Export는 메뉴를 연다 - Open Export로 간다(사용자 요청 2026-12-11)
+    await page.locator('[data-testid="stage-nav-export"]').click();
+    if ((await page.locator('[data-testid="stage-nav-export-badge"]').count()) > 0) await page.locator('[data-testid="stage-nav-export-menu-open"]').click();
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
     await wait(page, "export-board");
-    check("Export in the progress strip comes back", true);
+    check("Export in the stage strip comes back", true);
   });
 
   await runStep("export: remaining rows are Tree rows", {}, async ({ page, takeShot }) => {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const withGroups = preview.unresolved.filter((item) => !item.notice && item.groups.length > 0);
-    const wanted = new Set(withGroups.flatMap((item) => item.groups.map((group) => group.group_id)));
+    const withGroups = preview.unresolved.filter((item) => !item.notice && item.paragraphs.length > 0);
+    const wanted = new Set(withGroups.flatMap((item) => item.paragraphs.map((paragraph) => paragraph.paragraph_id)));
     await openExport(page);
+    await openRemainingList(page);
     check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
     check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
-    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.groups.length > 0);
+    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.paragraphs.length > 0);
     if (noJustification !== undefined) {
-      const id = noJustification.groups[0].group_id;
+      const id = noJustification.paragraphs[0].paragraph_id;
       check("a No justification group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noJustification"));
     }
-    // 바뀐 행인데 사유가 빈 것은 "사유 없음"(사용자 결정 2026-12-06 - 전 "요약 없음") - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
-    const noJustificationItem = preview.unresolved.find((item) => item.key === "changedNoJustification");
-    const itemLine = noJustificationItem !== undefined && noJustificationItem.count > 0 ? '[data-testid="export-remaining-kind-changedNoJustification"]' : '[data-testid="export-unresolved-done"]';
-    const itemText = noJustificationItem === undefined ? "" : await page.locator(itemLine).innerText();
-    check("the remaining list names changed rows without a justification, not a summary", itemText.includes("Changed rows with no justification") && !/summary/i.test(itemText), itemText);
+    // 바뀐 행인데 빈 글은 칸마다 따로 센다(Change summary · 사유, 사용자 결정 2026-12-11) - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
+    for (const [key, label] of [["changedNoJustification", "Changed rows with no justification"], ["changedNoSummary", "Changed rows with no Change summary"]]) {
+      const item = preview.unresolved.find((entry) => entry.key === key);
+      // 맨 위 칩은 짧은 이름이고 긴 이름은 툴팁 - 수가 있으면 칩의 툴팁(aria), 0이면 ✓ 줄에서 본다
+      const line = item !== undefined && item.count > 0 ? `[data-testid="export-remaining-kind-${key}"]` : '[data-testid="export-unresolved-done"]';
+      if (item !== undefined && item.count > 0) await page.locator(line).hover(); // 카드 - 긴 이름은 툴팁
+      const text = item === undefined ? "" : item.count > 0 ? await page.locator(".tip").last().innerText({ timeout: T }) : await page.locator(line).innerText();
+      check(`the remaining list names: ${label}`, text.includes(label), text);
+    }
+    // Download는 맨 위 줄로 갔다(Q7) - 띠에는 탭 · 범례 · 안내
     const strip = await page.locator(".exp-sheet-strip").boundingBox();
     const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
-    const download = await page.locator('[data-testid="export-download"]').boundingBox();
+    const legend = await page.locator('[data-testid="export-legend"]').boundingBox();
     const table = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
-    check("tabs · legend · Download sit in one strip above the table", strip !== null && tab !== null && download !== null && table !== null && tab.y >= strip.y - 1 && download.y + download.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
+    check("tabs · legend sit in one strip above the table", strip !== null && tab !== null && legend !== null && table !== null && tab.y >= strip.y - 1 && legend.y + legend.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
     check("the legend explains the faint cells", (await getText(page, "export-legend")).length > 0);
     check("the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
     await takeShot("export-remaining-rows.png");
   });
 
   await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {
+    // Excel에는 사람이 넣은 글만 나간다(사용자 결정 2026-12-11) - 바뀐 행 하나에 비교 글을 넣고 본다
+    const mappings = await json(await callApi(page, "GET", `/bundles/${enBundleId}/mappings`));
+    const changed = mappings.paragraphs.flatMap((state) => state.cards).find((card) => card.state === "changed" && card.editable);
+    const entered = await callApi(page, "POST", `/bundles/${enBundleId}/mappings/save`, {
+      data: { revision: mappings.revision, ops: [{ op: "edit_row", mapping_id: changed?.id ?? 0, change_summary: { source: "compare" } }] },
+    });
+    check("a comparison is entered on a changed row", entered.status() === 200, String(entered.status()));
     await openExport(page);
     check("Restructuring is the first tab", (await page.locator('[data-testid="export-tab-restructuring"]').getAttribute("aria-selected")) === "true");
     check("the nine headers of the first sheet", JSON.stringify(await readHeaders(page, "restructuring")) === JSON.stringify(R_HEADERS), JSON.stringify(await readHeaders(page, "restructuring")));

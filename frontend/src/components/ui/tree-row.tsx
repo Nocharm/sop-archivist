@@ -1,9 +1,9 @@
-// Tree 줄 부품 - As-is Tree(문서 → 묶음)와 To-be Tree(문서 → 섹션)가 같은 칸 순서로 그린다: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽][⋯ 18].
+// Tree 줄 부품 - As-is Tree(문서 → 묶음)와 To-be Tree(문서 → 섹션)가 같은 칸 순서로 그린다: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽], ⋯가 뜰 때만 칩이 비킨다.
 // 설계 docs/design/2026-12-05-v2-ui-base.html 층 2(D3~D6 · D9 · D10). 높이 · 들여쓰기 · 호버 바탕은 토큰(--row · --ind · --row-hover), 글 줄 수(2L / 1L)는
-// <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 여섯이다. 모양은 styles/tree-row.css.
+// <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 다섯이다. 모양은 styles/tree-row.css.
 "use client";
 
-import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
@@ -19,21 +19,25 @@ interface TreeRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "children">,
   toggle: ReactNode;
   number: ReactNode;
   text: ReactNode;
+  /** 글 전체 - 2L · 1L로 잘렸을 때만 호버 · 포커스 툴팁으로 보인다(감싼 Tree의 useDelegatedTip, data-tip-clip) */
+  fullText?: string;
   /** 오른쪽 - As-is는 상태 칩, To-be는 받은 수 */
   right?: ReactNode;
-  /** ⋯ 칸 - 줄에 올리거나 포커스일 때만 보이는 단추(.tree-menu) */
+  /** ⋯ - 칸 없이 오른쪽 끝에 뜨는 단추(.tree-menu), 올려 잠깐 머물거나 포커스일 때만 - 그때 칩이 왼쪽으로 미끄러져 비킨다 */
   more?: ReactNode;
 }
 
-export function TreeRow({ depth, toggle, number, text, right, more, className, style, ...rest }: TreeRowProps) {
+export function TreeRow({ depth, toggle, number, text, fullText, right, more, className, style, ...rest }: TreeRowProps) {
   return (
     <div {...rest} className={className ? `tree-row ${className}` : "tree-row"} style={{ ...style, "--d": depth } as CSSProperties}>
       <span aria-hidden />
       <span className="tree-tog">{toggle}</span>
       <span className="tree-no">{number}</span>
-      <span className="tree-tx">{text}</span>
+      <span className="tree-tx" data-tip={fullText || undefined} data-tip-clip={fullText ? "" : undefined}>
+        {text}
+      </span>
       <span className="tree-rt">{right}</span>
-      <span className="tree-more">{more}</span>
+      {more ? <span className="tree-more">{more}</span> : null}
     </div>
   );
 }
@@ -47,7 +51,7 @@ function Chevron() {
 }
 
 interface TreeToggleProps {
-  /** fold = 아래 마디 접기(늘 쉐브론), lines = 그 줄의 글 펼치기(닫히면 점, 펼친 동안만 열린 쉐브론) */
+  /** fold = 아래 마디 접기, lines = 그 줄의 글 펼치기 - 둘 다 쉐브론(사용자 요청 2026-12-10: 펼칠 것이 있으면 제목처럼). 펼칠 것이 없는 줄은 TreeDot */
   kind: "fold" | "lines";
   isOpen: boolean;
   label: string;
@@ -73,7 +77,7 @@ export function TreeToggle({ kind, isOpen, label, testId, onToggle }: TreeToggle
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      {kind === "lines" && !isOpen ? <i className="tree-dot" /> : <Chevron />}
+      <Chevron />
     </button>
   );
 }
@@ -133,11 +137,13 @@ export function TreeDocHead({ button, toggle, number, title, right, more, classN
 }
 
 /** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구. shortMeta가 있으면 좁은 창(1280 아래, lib/width-stage.ts)에서 그 짧은 꼴을 보인다(CSS @media) */
-export function TreePanelHead({ title, meta, shortMeta, tools }: { title: string; meta: string; shortMeta?: string; tools?: ReactNode }) {
+export function TreePanelHead({ title, meta, shortMeta, tools, extra }: { title: string; meta: string; shortMeta?: string; tools?: ReactNode; extra?: ReactNode }) {
   return (
     <div className="tree-head">
       <h2 className="tree-title">{title}</h2>
-      {shortMeta === undefined ? (
+      {/* 제목 바로 뒤의 도구(As-is Tree의 진행 막대 · 거름) - 그때 부르는 쪽은 수 글(meta)을 빈 글로 넘긴다 */}
+      {extra}
+      {meta === "" ? null : shortMeta === undefined ? (
         <span className="tree-meta">{meta}</span>
       ) : (
         <span className="tree-meta">
@@ -186,6 +192,16 @@ export function TreeSimilar({ testId }: { testId: string }) {
   );
 }
 
+/** Meaning으로 걸린 줄의 맨 앞 표지 ✦(2026-12-11) - 낱말은 달라도 뜻이 가깝다. 칠할 글자가 없어 이 표지가 왜 남았는지를 알린다 */
+export function TreeMeaning({ testId }: { testId: string }) {
+  const { t } = useI18n();
+  return (
+    <span className="tree-similar" data-kind="meaning" role="img" aria-label={t("tree.meaning")} data-tip={t("tree.meaning.tip")} data-testid={testId}>
+      ✦
+    </span>
+  );
+}
+
 /** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, Similar는 더 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
 export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
   return pieces.map((piece, at) =>
@@ -200,7 +216,7 @@ export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
 }
 
 /** 저절로 연 줄 내용의 끝 "+ n more · show all" - 고르면 열리는 내용은 앞 줄만 그린다(lib/lines-open.ts AUTO_OPEN_LINES), 누르면 모두(사람이 연 것이 된다) */
-export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId: string; onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
   const { t } = useI18n();
   return (
     <button type="button" className="tree-lines-more" data-testid={testId} data-count={count} onClick={onOpen}>

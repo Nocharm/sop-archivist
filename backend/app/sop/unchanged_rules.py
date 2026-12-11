@@ -17,8 +17,15 @@ from functools import cached_property
 from typing import Protocol
 
 from app.sop.icon_rules import build_compare_text, name_tokens
-from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
+from app.sop.identity_text import (
+    fold_blanks,
+    get_compare_number_len,
+    is_identity_too_weak,
+    normalize_identity,
+    normalize_stop_phrase,
+)
 from app.sop.numbering import get_content_start
+from app.sop.paragraphs import find_title_start, is_title_head
 from app.sop.segment import NEUTRAL
 
 STATE_SAME, STATE_CHANGED, STATE_EMPTY = "same", "changed", "empty"
@@ -71,10 +78,12 @@ class CompareLine:
     lang: str
     text: str
     number_len: int = 0
-    node_id: int | None = None
+    paragraph_id: int | None = None
     compare: str | None = None  # 아이콘 토큰이 든 줄의 견줄 글(icon_rules.build_compare_text) — 없으면 text 그대로
     # 이름을 실은 아이콘 토큰 {at, md5, name} — 비교 보기가 견준 글과 같은 칩을 그리게(판정에는 compare만 쓴다)
     icon_tokens: tuple[Mapping[str, object], ...] = field(default=(), compare=False)
+    # 문단의 제목이거나 번호 · 글자 표지뿐인 대표 줄(본문이 아니다) — 판정에는 쓰지 않고, 실은 To-be 글을 지을 때 뺀다(tobe_marks)
+    is_heading: bool = field(default=False, compare=False)
 
     @property
     def compare_text(self) -> str:
@@ -98,17 +107,51 @@ class CompareLine:
 
 
 def make_compare_line(
-    line_id: int | None, lang: str, text: str, number_len: int = 0, *, node_id: int | None = None,
-    icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None,
+    line_id: int | None, lang: str, text: str, number_len: int = 0, *, paragraph_id: int | None = None,
+    icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None, is_heading: bool = False,
 ) -> CompareLine:
     """줄 하나를 견줄 꼴로 — 아이콘 토큰은 이름째(없으면 MD5로) 글에 끼워 견준다(N6-R8). 번호 범위 앞 토큰은 번호 뒤에 둔다."""
     if not icon_tokens:
-        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id)
+        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id, is_heading=is_heading)
     start = get_content_start(text, number_len)
     compare = build_compare_text(_TokenLine(text, icon_tokens), names or {}, start=start)
     return CompareLine(
-        id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id, compare=compare,
-        icon_tokens=tuple(name_tokens(icon_tokens, names or {})),
+        id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id, compare=compare,
+        icon_tokens=tuple(name_tokens(icon_tokens, names or {})), is_heading=is_heading,
+    )
+
+
+
+class StoredLine(Protocol):
+    """저장된 줄(models.DocLine 행 · export_rows.SnapLine)의 견줄 칸."""
+
+    id: int
+    lang: str
+    text: str
+    number_hidden_len: int
+    icon_tokens: Sequence[Mapping[str, object]] | None
+
+
+def make_stored_compare_line(
+    line: StoredLine, *, title_of: tuple[str, str] | None = None, paragraph_id: int | None = None,
+    names: Mapping[str, str] | None = None,
+) -> CompareLine:
+    """저장된 줄 하나의 견줄 꼴 — 바뀌지 않음 · Change summary · Batch가 두 쪽 모두 이 함수 하나로 짓는다(G15). 그 줄이 문단의 대표 줄이면
+    title_of=(문단 label, label_kind)를 넘긴다: 제목인 대표 줄(paragraphs.is_title_head — 제목 문단이고 제목 꼴)은 번호를 뗀 제목
+    (build_paragraph_title과 같은 자리, paragraphs.find_title_start)부터 견준다. 문장인 대표 줄은 보통 줄처럼 견준다 — "7.6 시약 준비"와 "Chapter 3. 시약 준비"는 재구성으로 번호만 바뀐 같은 제목이다. 번호뿐인
+    줄은 남는 글이 없어 글 전체를 견준다(get_content_start). 원문 글은 그대로 두어 비교 보기 · Change summary가 줄을 그대로 보인다."""
+    number_len = get_compare_number_len(line.text, line.number_hidden_len)
+    is_heading = False
+    if title_of is not None:
+        label = title_of[0]
+        is_heading = is_title_head(line, *title_of)
+        if is_heading:
+            number_len = find_title_start(line, label)
+        else:  # WI 틀의 "A" 칸처럼 표지뿐인 줄 — 글은 다음 줄에 있다
+            is_heading = label != "" and line.text.strip().rstrip(".:") == label
+    return make_compare_line(
+        line.id, line.lang, line.text, number_len, paragraph_id=paragraph_id, icon_tokens=line.icon_tokens or (), names=names,
+        is_heading=is_heading,
     )
 
 
@@ -313,8 +356,13 @@ def read_effective_state(row: OverrideRow, judgement: Judgement) -> str:
 
 def is_changed_without_justification(effective_state: str | None, justification: str) -> bool:
     """바뀐 행인데 사람 Justification이 빈 행인가(N10 남은 일 `changedNoJustification` · 거름 "사유 없음" · 칩 "No justification") —
-    이 판정은 이 함수 하나다(G15). effective_state는 실효 상태(판정하지 않은 Deleted · N/A 행은 None — 세지 않는다)."""
+    이 판정은 이 함수 하나다(G15). effective_state는 실효 상태(판정하지 않은 Deleted 행은 None — 세지 않는다)."""
     return effective_state == STATE_CHANGED and not justification.strip()
+
+
+def is_changed_without_summary(effective_state: str | None, summary: str) -> bool:
+    """바뀐 행인데 사람이 넣은 Change summary가 없는가 — 카드 · 진행 띠 칩 · 남은 일이 함께 쓴다(is_changed_without_justification과 같은 꼴)."""
+    return effective_state == STATE_CHANGED and not summary.strip()
 
 
 # --- 줄 맞추기 ---
@@ -329,7 +377,7 @@ class Pair:
     basis: str
 
 
-def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> list[tuple[int, int]]:
+def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], target_lines: Sequence[CompareLine]) -> list[tuple[int, int]]:
     """같은 글 쌍 가운데 두 쪽 차례가 모두 늘어나는 가장 긴 줄(LIS) — 자리는 asis · tobe 목록 안의 차례.
 
     뒤에서부터 센다(As-is를 뒤에서, 같은 줄의 To-be 후보는 앞에서) — 길이가 같은 줄이 여럿이면 앞쪽 As-is 줄을 닻으로 잡는다.
@@ -337,7 +385,7 @@ def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence
     wanted = {asis_lines[index].key for index in asis}  # As-is에 없는 글의 To-be 줄은 닻이 못 된다 — 큰 섹션에서 자리 목록을 짓지 않게
     positions: dict[str, list[int]] = {}
     for at, index in enumerate(tobe):
-        key = tobe_lines[index].key
+        key = target_lines[index].key
         if key and key in wanted:
             positions.setdefault(key, []).append(at)
     tails: list[int] = []  # 길이 k+1 줄의 끝 값(-To-be 자리) 가운데 가장 작은 것
@@ -363,7 +411,7 @@ def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence
 
 
 def _pair_gap_by_content(
-    gap_a: Sequence[int], gap_t: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], *,
+    gap_a: Sequence[int], gap_t: Sequence[int], asis_lines: Sequence[CompareLine], target_lines: Sequence[CompareLine], *,
     min_ratio: float, backward: bool, open_start: bool,
 ) -> list[Pair]:
     """닻 사이 구간의 차례 쌍(하한 있음) — As-is 줄마다 커서에서 GAP_SEARCH_LINES줄 안의 To-be 줄 가운데 내용어가 가장 많이 겹치는 줄(같으면 앞
@@ -377,7 +425,7 @@ def _pair_gap_by_content(
         limit = len(order_t) if open_start and not matched else min(cursor + GAP_SEARCH_LINES, len(order_t))
         best, best_ratio = None, min_ratio
         for t_pos in range(cursor, limit):
-            ratio = content_ratio(asis_lines[a_index], tobe_lines[order_t[t_pos]])
+            ratio = content_ratio(asis_lines[a_index], target_lines[order_t[t_pos]])
             if ratio > best_ratio or (best is None and ratio >= best_ratio):
                 best, best_ratio = t_pos, ratio
         if best is not None:
@@ -397,17 +445,17 @@ def _pair_gap_by_content(
 
 
 def _align_one_lang(
-    asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine],
+    asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], target_lines: Sequence[CompareLine],
     min_ratio: float | None = None,
 ) -> list[Pair]:
     pairs: list[Pair] = []
     a_from = t_from = 0
-    anchors = _find_anchors(asis, tobe, asis_lines, tobe_lines)
+    anchors = _find_anchors(asis, tobe, asis_lines, target_lines)
     for a_at, t_at in [*anchors, (len(asis), len(tobe))]:
         gap_a, gap_t = asis[a_from:a_at], tobe[t_from:t_at]
         if min_ratio is not None:
             pairs += _pair_gap_by_content(
-                gap_a, gap_t, asis_lines, tobe_lines, min_ratio=min_ratio,
+                gap_a, gap_t, asis_lines, target_lines, min_ratio=min_ratio,
                 backward=a_from == 0 and a_at < len(asis), open_start=not anchors,
             )
         else:
@@ -422,7 +470,7 @@ def _align_one_lang(
 
 
 def align_lines(
-    asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], *, fallback_lang: str = NEUTRAL,
+    asis_lines: Sequence[CompareLine], target_lines: Sequence[CompareLine], *, fallback_lang: str = NEUTRAL,
     min_ratio: float | None = None,
 ) -> list[Pair]:
     """섹션 안 줄 맞추기(N10-R3) — 비교 보기와 2단계(N15) · Change summary가 쓴다. 언어끼리만 맺는다.
@@ -437,18 +485,18 @@ def align_lines(
     pairs: list[Pair] = []
     for lang in dict.fromkeys(langs):
         asis = [index for index, line_lang in enumerate(langs) if line_lang == lang]
-        tobe = [index for index, line in enumerate(tobe_lines) if lang == NEUTRAL or line.lang == lang]
-        pairs += _align_one_lang(asis, tobe, asis_lines, tobe_lines, min_ratio)
+        tobe = [index for index, line in enumerate(target_lines) if lang == NEUTRAL or line.lang == lang]
+        pairs += _align_one_lang(asis, tobe, asis_lines, target_lines, min_ratio)
     return pairs
 
 
 def align_with_judgement(
-    asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], judgement: Judgement, *, fallback_lang: str = NEUTRAL,
+    asis_lines: Sequence[CompareLine], target_lines: Sequence[CompareLine], judgement: Judgement, *, fallback_lang: str = NEUTRAL,
     min_ratio: float | None = None,
 ) -> list[Pair]:
     """비교 보기 · Change summary의 쌍 — align_lines에서 시작해 판정이 같은 글로 맺은 줄은 그 짝으로 고친다(차례가 엇갈린 같은 글 둘이 칩은
     Same text인데 한쪽이 짝 없음으로 보이지 않게). 경계 관대 맞추기로 맺은 As-is 줄은 basis가 contained다."""
-    pairs = align_lines(asis_lines, tobe_lines, fallback_lang=fallback_lang, min_ratio=min_ratio)
+    pairs = align_lines(asis_lines, target_lines, fallback_lang=fallback_lang, min_ratio=min_ratio)
     aligned = {(pair.asis_index, pair.tobe_index) for pair in pairs if pair.basis == BASIS_SAME}
     moved = {
         at: partner

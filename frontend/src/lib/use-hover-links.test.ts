@@ -15,10 +15,14 @@ let root: Root;
 let host: HTMLElement;
 let board: HTMLElement;
 const picked: number[] = [];
+const pickedPanes: string[] = [];
 
 /** 짚은 것을 DOM에 적는다 - 시험이 읽는다 */
 function Probe({ el }: { el: HTMLElement }) {
-  const source = useHoverSource(el, (lineId) => picked.push(lineId));
+  const source = useHoverSource(el, (pane, lineId) => {
+    picked.push(lineId);
+    pickedPanes.push(pane);
+  });
   return createElement("output", { "data-source": source === null ? "" : JSON.stringify(source) });
 }
 
@@ -38,15 +42,18 @@ beforeEach(async () => {
   vi.useFakeTimers();
   keyboard.on = true;
   picked.length = 0;
+  pickedPanes.length = 0;
   board = document.createElement("div");
   board.innerHTML = `
     <div data-hv-pane="asis"><div data-hv="g:10" id="row"><span id="text">7.1</span><span data-hv="n:2,6" id="chip">1.1 +1</span></div><div id="blank"></div></div>
     <ol data-hv-pane="send"><li><button data-hv="n:3" id="card">1.2</button></li></ol>
     <section data-hv-pane="paper"><div id="paper-host"></div></section>
+    <section data-hv-pane="tobepaper"><div id="tobe-host"></div></section>
     <div data-hv="g:99" id="outside"></div>`;
   document.body.append(board);
   const shadow = board.querySelector("#paper-host")!.attachShadow({ mode: "open" });
   shadow.innerHTML = '<p data-hv="l:100" id="para"><span>Zero the balance.</span></p>';
+  board.querySelector("#tobe-host")!.attachShadow({ mode: "open" }).innerHTML = '<p data-hv="l:20"><span>Check the level.</span></p>';
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -69,10 +76,10 @@ describe("useHoverSource", () => {
     await wait(10);
     expect(readSeen()).toEqual({ pane: "asis", kind: "g", ids: [10] });
 
-    // 보낸 곳 칩 위 - 칩의 섹션을 짚고, 품은 묶음 줄도 함께 읽는다(선 띠의 회색 점선이 그 묶음 것으로 남는다)
+    // 보낸 곳 칩 위 - 칩의 To-be 문단을 짚고, 품은 As-is 문단 줄도 함께 읽는다(선 띠의 회색 점선이 그 문단 것으로 남는다)
     await over(board.querySelector("#chip")!);
     await wait(HOVER_DWELL_MS);
-    expect(readSeen()).toEqual({ pane: "asis", kind: "n", ids: [2, 6], group: 10 });
+    expect(readSeen()).toEqual({ pane: "asis", kind: "n", ids: [2, 6], paragraph: 10 });
 
     await over(board.querySelector("#blank")!);
     await wait(HOVER_DWELL_MS);
@@ -138,6 +145,17 @@ describe("useHoverSource", () => {
     await act(async () => para.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true })));
     window.getSelection()!.removeAllRanges();
     expect(picked).toEqual([100]);
+    expect(pickedPanes).toEqual(["paper"]);
+  });
+
+  it("a click on the To-be paper picks its line on that pane", async () => {
+    const para = board.querySelector("#tobe-host")!.shadowRoot!.querySelector("span")!;
+    await over(para);
+    await wait(HOVER_DWELL_MS);
+    expect(readSeen()).toEqual({ pane: "tobepaper", kind: "l", ids: [20] });
+    await act(async () => para.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true })));
+    expect(picked).toEqual([20]);
+    expect(pickedPanes).toEqual(["tobepaper"]);
   });
 });
 

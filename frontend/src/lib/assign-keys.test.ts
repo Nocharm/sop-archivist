@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
+import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isSendKeyOnNewTab, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
 import { MESSAGES } from "./i18n-messages";
 import { readManualSource } from "./manual-files";
 
@@ -27,7 +27,13 @@ describe("findAssignKey", () => {
     expect(press("Delete", "Delete")).toBe("deleted");
     expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
     expect(press("Escape", "Escape")).toBe("clear_find");
-    expect(press("KeyN", "n")).toBe("na");
+    // N/A는 없앴다(사용자 결정 2026-12-10) — 맨 N은 New 탭(새로 더함 설계 2026-12-11), Shift+N이 New paragraph here, Shift+H는 숨기기 · 보이기, U는 Unassign(사용자 요청 2026-12-10)
+    expect(press("KeyN", "n")).toBe("tab_new");
+    expect(press("KeyN", "ㅜ")).toBe("tab_new");
+    expect(press("KeyX", "x")).toBe("new_drop");
+    expect(press("KeyR", "r")).toBe("new_find");
+    expect(press("KeyN", "N", { shiftKey: true })).toBe("new_paragraph");
+    expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
@@ -46,6 +52,9 @@ describe("findAssignKey", () => {
     expect(press("KeyB", "ㅠ")).toBe("tab_batch");
     expect(press("BracketRight", "]")).toBe("fold_right");
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
+    expect(press("KeyH", "h")).toBe("peek_hidden");
+    expect(press("KeyH", "ㅗ")).toBe("peek_hidden");
+    expect(press("KeyH", "H", { shiftKey: true })).toBe("hide_toggle");
   });
 
   it("reads the slash and the question mark by the character typed, whatever the layout needs to type it", () => {
@@ -58,14 +67,14 @@ describe("findAssignKey", () => {
 
   it("reads letter keys by position so the Korean input mode does not kill them", () => {
     expect(press("KeyJ", "ㅓ")).toBe("move_next");
-    expect(press("KeyN", "ㅜ")).toBe("na");
+    expect(press("KeyG", "ㅎ")).toBe("next_unassigned");
     expect(readKeyName({ key: "ㅏ", code: "KeyK" })).toBe("k");
   });
 
   it("leaves other combinations to the browser", () => {
     expect(press("KeyJ", "j", { altKey: true })).toBeNull();
     expect(press("KeyJ", "j", { ctrlKey: true })).toBeNull();
-    expect(press("KeyN", "N", { shiftKey: true })).toBeNull();
+    expect(press("KeyN", "N", { ctrlKey: true, shiftKey: true })).toBeNull();
     expect(press("KeyZ", "z")).toBeNull();
     expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBeNull(); // 다시 하기는 없다
     expect(press("Digit4", "4")).toBeNull();
@@ -110,6 +119,12 @@ describe("key labels", () => {
   });
 });
 
+describe("keys on the New tab", () => {
+  it("does not hear the keys that send an As-is paragraph", () => {
+    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnNewTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+  });
+});
+
 describe("keys held while the AI ranks (P4)", () => {
   it("holds 1 · 2 · 3 only - Enter and Ctrl+Enter still send a section picked in the tree (pickEnterTarget decides)", () => {
     const held = ASSIGN_KEYS.filter((entry) => isHeldWhileAiRanks(entry.id)).map((entry) => entry.id);
@@ -117,8 +132,8 @@ describe("keys held while the AI ranks (P4)", () => {
     expect(held).toEqual(["pick_1", "pick_2", "pick_3"]);
   });
 
-  it("lets moving, Deleted · N/A, undo and the tabs through", () => {
-    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "tab_batch", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
+  it("lets moving, Deleted, undo and the tabs through", () => {
+    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "undo", "next_unassigned", "find", "tab_send", "tab_batch", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
   });
 });
 

@@ -9,8 +9,12 @@ import re
 import tokenize
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -80,16 +84,6 @@ def logs_with_traceback(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "exception"
 
 
-def reads_tobe_nodes_directly(node: ast.AST) -> bool:
-    """`select(TobeNode…)` · `select_from(TobeNode)` — a To-be node list read that skips tobe_live.select_live_nodes."""
-    if not isinstance(node, ast.Call) or not node.args or ast.unparse(node.func).rsplit(".", 1)[-1] not in {"select", "select_from"}:
-        return False
-    root = node.args[0]
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    return isinstance(root, ast.Name) and root.id == "TobeNode"
-
-
 BARE_NOQA = re.compile(r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?\s*$")
 
 
@@ -133,11 +127,20 @@ def test_ai_handlers_never_write_mappings() -> None:
     assert found == [], f"AI code writes suggestion rows only (ai_suggestions); read mappings through recommend/mapping_rules: {found}"
 
 
+def test_no_seed_routes() -> None:
+    # v3 step 1 dropped the reference mapping sheet (Seed) and the recommendation check; their routes must not come back.
+    from app.main import app
+
+    paths = [getattr(route, "path", "") for route in app.routes]
+    found = [path for path in paths if "/seeds" in path or "/eval" in path]
+    assert found == [], f"Seed and recommendation-check routes were removed (user decision 2026-12-10); drop these routes: {found}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [
-        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py", APP / "routers" / "tobe.py",
-        APP / "routers" / "mappings.py",
+        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py",
+        APP / "routers" / "mappings.py", APP / "routers" / "paragraphs.py",
     ]
     found = _find(raises_http_exception, paths, frozenset({"app/sop/errors.py"}))
     assert found == [], f"Raise SOP rejections with app.sop.errors.raise_rule(status, code, **context): {found}"
@@ -149,16 +152,22 @@ def test_sop_logs_carry_no_traceback() -> None:
     assert found == [], f"Log ids, counts, status codes and type(exc).__name__ with logger.error, not logger.exception: {found}"
 
 
-def test_tobe_node_lists_skip_merged_nodes() -> None:
-    """A node merged into the section before it (To-be structure edit, tobe_nodes.retired_edit_id) stays as a row so its
-    mapping ids can come back on undo — every read that lists nodes as sections must hide it, through one function (G15).
+def test_no_side_specific_structure_modules() -> None:
+    """One parser and one paragraph model serve both sides (spec 2026-12-10 unified paragraph model) — app/sop has no asis_*.py / tobe_*.py
+    structure module. Only the line builder (asis_lines.py) and its span helpers (asis_spans.py) keep the old name; both are shared.
 
-    How to fix: start the query with `app.sop.tobe_live.select_live_nodes(TobeNode.id, …)` instead of `select(TobeNode…)`.
-    Only the structure edit and its undo (app/sop/tobe_edit.py) read hidden nodes.
+    How to fix: put the logic in a side-neutral module (paragraphs.py · paragraph_store.py · paragraph_edit.py) and branch on documents.side only
+    where the two sides really differ (the mapping direction, not the structure).
     """
-    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py"})
-    found = _find(reads_tobe_nodes_directly, APP.rglob("*.py"), allowed)
-    assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
+    kept = {
+        "asis_lines.py", "asis_spans.py",
+        # mapping direction, not structure — To-be paragraphs no As-is came to (spec 2026-12-11 tobe-only rows); they read paragraph_store's views
+        "tobe_marks.py", "tobe_coverage.py", "tobe_only.py", "asis_rank.py",
+    }
+    found = sorted(
+        path.name for pattern in ("asis_*.py", "tobe_*.py") for path in (APP / "sop").glob(pattern) if path.name not in kept
+    )
+    assert found == [], f"Side-specific structure modules came back; merge them into the shared paragraph modules: {found}"
 
 
 def test_noqa_comments_give_a_reason() -> None:
@@ -184,8 +193,6 @@ def test_noqa_comments_give_a_reason() -> None:
         (imports_external_model_sdk, "import openai.types", "import operator"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
-        (reads_tobe_nodes_directly, "select(TobeNode.id, TobeNode.level)", "select_live_nodes(TobeNode.id, TobeNode.level)"),
-        (reads_tobe_nodes_directly, "select(func.count()).select_from(TobeNode)", "select(TobeLine.node_id).join(TobeNode)"),
     ],
 )
 def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good: str) -> None:
@@ -257,4 +264,121 @@ def test_suggestion_reads_carry_no_score() -> None:
     ]
 
     assert leaked == []
-    assert set(CandidateOut.model_fields) == {"node_id", "basis"}
+    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis"}
+
+
+# --- 저장된 문단 불변식(설계 2026-12-10 §4.1) ---
+
+_PARAGRAPH_DOCS = ("S_AC1", "S_INTERLEAVED", "S_SEPARATE", "S_STEP_TABLE", "S_COVER_SPEC_APPENDIX", "S_BAND_NOISE")
+
+
+def test_stored_paragraphs_contiguous_nonempty(
+    client: "TestClient", clean_bundles: None, clean_directory: None, enforce: None, demo_access: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 문단은 이어진 줄 구간이고 비지 않는다 — 합성 As-is 사례 · To-be WI · SOP를 두 쪽에 올린 뒤 이 DB의 모든 문서를 본다.
+    # 어기면 paragraph_store.write_parsed나 그 문서를 고친 조작이 문단을 쪼개거나 비운 것이다(줄을 옮긴 뒤 빈 문단은 같은 쓰기에서 지운다)
+    from app.sop import ingest
+    from app.sop.extract import worker
+    from app.sop.paragraph_store import find_broken_paragraphs
+    from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
+    from tests.access_helpers import add_grant, run_in_session
+    from tests.golden.asis_cases import CASES
+    from tests.sop_helpers import OWNER, create_bundle
+
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    monkeypatch.setattr(ingest, "extract_in_subprocess", _run_extraction_inline(worker))
+    add_grant("user", "qa.member", permission="bundle.create")
+    bundle_id = create_bundle(client)["id"]
+    uploads = [(CASES[key](), f"SYNTHETIC_{key}.docx") for key in _PARAGRAPH_DOCS]
+    uploads += [(build_tobe_wi(), TOBE_WI_FILE_NAME), (build_tobe_sop(), TOBE_SOP_FILE_NAME)]
+    for data, name in uploads:
+        for side in ("asis", "tobe"):
+            response = client.post(
+                f"/api/bundles/{bundle_id}/documents", data={"side": side},
+                files={"file": (name, data, "application/octet-stream")}, headers=OWNER,
+            )
+            assert response.status_code == 201, response.text
+
+    assert run_in_session(find_broken_paragraphs) == []
+
+
+def _run_extraction_inline(worker: Any) -> Callable[..., Any]:
+    async def run_inline(data: bytes, file_format: str, limits: Any, **_: object) -> Any:
+        return worker.run_extraction(data, file_format, limits)
+
+    return run_inline
+
+
+def calls_content_line_without_context(node: ast.AST) -> bool:
+    """is_content_line(...) without object_paragraph= — the verdict needs the line's paragraph kind (object or not)."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    return name == "is_content_line" and not any(keyword.arg == "object_paragraph" for keyword in node.keywords)
+
+
+def test_content_line_calls_pass_the_paragraph_kind() -> None:
+    # 내용 줄 판정은 paragraphs.is_content_line 하나 — 오브젝트 문단(표 · 그림)이면 캡션 · 자리 줄도 내용이라(설계 2026-12-10 §5.6)
+    # 부르는 곳마다 그 줄 문단의 종류를 넘긴다. 시험이 지나지 않는 길(드문 분기)에서 인자가 빠져 TypeError가 나지 않게 소스로 본다
+    found = _find(calls_content_line_without_context, APP.rglob("*.py"))
+    assert found == [], (
+        f"is_content_line called without object_paragraph= at {found}. How to fix: pass "
+        "object_paragraph=is_object_kind(<that line's paragraph label_kind>) — join DocParagraph.label_kind into the line query "
+        "if the rows only carry lines."
+    )
+
+
+def _reads_mappings(node: ast.AST) -> bool:
+    """select(Mapping …) · select(Mapping.x, …) · select(…).select_from(Mapping)."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    if name not in {"select", "select_from"}:
+        return False
+    return any(isinstance(found, ast.Name) and found.id == "Mapping" for arg in node.args for found in ast.walk(arg))
+
+
+# mappings 표를 읽는 곳 — As-is 행만 보는 곳은 tobe_marks.is_asis_row()(또는 source_kind 조건)로 거르고, 표시("added" · "no_row")까지 보는
+# 곳은 그래야 하는 까닭이 있다(지우기 · 되살리기 · 사람이 쓴 글 모으기)
+MAPPING_READERS = {
+    # As-is 행만
+    ("app/sop/mappings.py", "_load_rows"),
+    ("app/sop/recommend.py", "_load_mapping_rows"),
+    ("app/sop/examples.py", "_plan_rows"),
+    ("app/sop/exact_match.py", "find_bundle_exact_matches"),
+    ("app/sop/object_send.py", "_list_line_rows_to_clear"),
+    ("app/sop/export.py", "load_snapshot"),
+    ("app/sop/paragraph_edit.py", "_load_line_rows"),
+    # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
+    ("app/sop/tobe_marks.py", "load_marks"),
+    ("app/sop/tobe_marks.py", "load_live_marks"),
+    ("app/sop/mappings.py", "_load_source_rows"),
+    ("app/sop/mappings.py", "_load_rows_by_id"),
+    ("app/sop/mappings.py", "count_document_mappings"),
+    ("app/sop/mappings.py", "delete_document_mappings"),
+    ("app/sop/bundles.py", "build_bundle_out"),
+    ("app/sop/change_summary_ai.py", "_load_bundle_texts"),
+    # 표시까지 — 문단 조작은 사라지는 문단 · 줄의 표시도 지우고 되살린다
+    ("app/sop/paragraph_edit.py", "_load_line_targets"),
+    ("app/sop/paragraph_edit.py", "_drop_paragraph"),
+    ("app/sop/paragraph_edit.py", "_apply_visibility"),
+    ("app/sop/paragraph_edit.py", "refresh_edit_examples"),
+    ("app/sop/paragraph_edit.py", "build_object_preview"),
+    ("app/sop/paragraph_edit.py", "_check_undo_mappings"),
+    ("app/sop/paragraph_edit.py", "_check_rehidden_mappings"),
+    ("app/sop/paragraph_edit.py", "_reverse_edit"),
+}
+
+
+def test_mapping_readers_know_marks() -> None:
+    found: set[tuple[str, str]] = set()
+    for path in APP.rglob("*.py"):
+        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(_reads_mappings(node) for node in ast.walk(function)):
+                found.add((_rel(path), function.name))
+    assert found == MAPPING_READERS, (
+        f"functions reading the mappings table changed: new {sorted(found - MAPPING_READERS)}, gone {sorted(MAPPING_READERS - found)}. "
+        "The table also holds marks on To-be paragraphs (source_kind 'added' / 'no_row'). How to fix: if the new read wants As-is rows "
+        "only, add tobe_marks.is_asis_row() to its WHERE, then list it in MAPPING_READERS."
+    )

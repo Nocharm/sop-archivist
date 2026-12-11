@@ -119,6 +119,14 @@
     border: 1px solid var(--line);
     flex: none;
   }
+  /* 화면이 놓은 알림 수(lib/use-stage-badge.ts) - 번호 칸 오른쪽 위에 걸친 작은 수. 바탕은 경고 잉크(파스텔 채움이 아니라 수 하나만 짙게) */
+  .stg-badge { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--warn-ink); color: var(--surface); font: 600 10px / 16px var(--font-mono); text-align: center; pointer-events: none; }
+  /* 상단 2단에서는 이름 뒤에 나란히 - 위에 걸치면 이름 끝 글자를 덮는다 */
+  :root:not([data-shell="rail"]) .stg-badge { position: static; }
+  /* 좁은 레일(40px 칸, 1280 아래)은 번호 칸과 겹치지 않게 수 없는 점 - 수와 풀이는 툴팁 · 낭독기 글에 */
+  @media (width < 1280px) {
+    :root[data-shell="rail"] .stg-badge { top: 3px; right: 3px; width: 8px; min-width: 8px; height: 8px; padding: 0; font-size: 0; }
+  }
   .stg[aria-current="page"] .stg-n {
     background: var(--hl);
     border-color: color-mix(in oklab, var(--on-hl) 30%, var(--hl));
@@ -169,6 +177,8 @@
     /* 이름은 화면 낭독기와 툴팁에 남긴다 - 그리지만 않는다 */
     :root[data-shell="rail"] .stg-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .user-btn .tb-dim { display: none; }
+    /* 묶음 자리의 Members는 아이콘 + 수만(이름은 툴팁) - 제목이 덜 줄어들게 */
+    .tb-members-label { display: none; }
   }
 
   /* ---- 버튼과 작은 표시 ---- */
@@ -683,7 +693,8 @@
     border-radius: 0 var(--r-1) var(--r-1) 0;
     outline: none;
   }
-  .menu-item:disabled, .menu-item[aria-disabled="true"] { color: var(--ink-4); cursor: not-allowed; }
+  /* 꺼진 항목 - 글색만 흐리면 켜진 항목과 잘 갈리지 않았다(사용자 요청 2026-12-10) - 아이콘 · 글쇠까지 통째로 흐린다 */
+  .menu-item:disabled, .menu-item[aria-disabled="true"] { color: var(--ink-4); opacity: 0.45; cursor: not-allowed; }
   /* 꺼진 항목은 포커스는 받되 호버 행 바탕은 입히지 않는다 */
   .menu-item[aria-disabled="true"]:hover { background: none; box-shadow: none; }
   .menu-item .check { margin-left: auto; color: var(--accent); flex: none; }
@@ -1211,16 +1222,16 @@
   .chip-toggle { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: var(--fs-cap); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
   .chip-toggle:hover { background: var(--menu-hover); color: var(--ink); }
   .chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-  /* 묶음 머리 줄(components/bundles/bundle-stage.tsx, D18) - 한 줄이다. 줄어드는 것은 제목(말줄임)과 사유 단추뿐이고 코드 · 칩 · 단추는 제 폭을 지킨다 */
-  .bundle-head > :not(.page-title, .bundle-just) { flex: none; }
-  /* 사유 - 남는 폭에 한 줄로 줄여 두고 누르면 아래에 전부. 긴 제목이 폭을 다 쓰면 사유 글 → 라벨 차례로 말줄임이 되고 ▾만 남는다(34px = 여백 12 + ▾ 14 + 틈 8).
-     넘친 글이 옆의 Members를 덮지 않게 단추가 제 안에서 자른다(겹침 감사 bundle-head LONG=1 1080) */
-  .bundle-just { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 34px; overflow: hidden; height: 28px; padding: 0 6px; border-radius: var(--r-2); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); text-align: left; cursor: pointer; }
-  .bundle-just-label { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .bundle-just-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bundle-just:hover { background: var(--hover); color: var(--ink-2); }
-  .bundle-just-chevron { flex: none; transition: transform var(--dur-fast); }
-  .bundle-just[aria-expanded="true"] .bundle-just-chevron { transform: rotate(180deg); }
+  /* 상단 막대의 묶음 자리(components/bundles/bundle-bar.tsx, 사용자 결정 2026-12-11 Q2) - 제목 단추만 줄어들고(말줄임) 언어 · Members · 연필은 제 폭을 지킨다.
+     제목 판(.bundle-info)은 코드 · 언어 · 역할 · 전체 제목 · 묶음 사유 - 사유는 2,000자까지라 판 안에서 굴린다 */
+  .tb-bundle { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; height: 30px; padding: 0 6px; border-radius: var(--r-2); color: var(--chrome-ink); cursor: pointer; }
+  .tb-bundle:hover, .tb-bundle[aria-expanded="true"] { background: var(--chrome-hover); }
+  .tb-members { flex: none; }
+  .bundle-info { display: grid; gap: 6px; width: min(420px, 80vw); padding: 10px 12px; }
+  .bundle-info-title { font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
+  .bundle-info-label { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); }
+  .bundle-info-text { max-height: 240px; margin: 0; overflow: auto; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bundle-info-text[data-empty] { color: var(--ink-3); }
 }
 
 /* ---- 문서 화면(2026-11-09): 버전 칸, 언어 배치 그림, 구분 표, 링크 제목, 미리보기 종이 ---- */
@@ -1781,24 +1792,6 @@
      Assign은 윗줄 오른쪽 아래 모서리의 연결 배지(.lbadge, right 4px·폭 20px+)를 비켜 30px 안쪽에 둔다.
      늘 그려 두고 줄을 올리거나 고를 때만 보인다 - 이웃한 짝 카드는 한 줄만 올리거나 골라도 카드 전체, 떨어진 짝은 고른 짝(data-partner)·올린 짝(data-mate-hover, Paper·Assign New 칸이 단다). Assign New 칸은 고른 줄·포커스(:focus-within)에도.
      z-index 2 - 고른 줄에서 위 틈(z-index 1)의 선보다 앞에 */
-  /* 언어 표시 한 벌(components/paper/lang-token.tsx) - Split·Assign 같은 모양. KO 파랑·EN 초록으로 색으로도 갈린다(글자 KO/EN은 그대로) */
-  .lang-token { display: inline-grid; place-items: center; height: 15px; padding: 0 3px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--surface); color: var(--ink-2); font: 600 10px / 1 var(--font-mono); }
-  .lang-token[data-lang="ko"] { border-color: var(--lang-ko-line); background: var(--lang-ko-bg); color: var(--lang-ko-ink); }
-  .lang-token[data-lang="en"] { border-color: var(--lang-en-line); background: var(--lang-en-bg); color: var(--lang-en-ink); }
-  .lang-token[data-lang="ref"] { border-color: var(--lang-ref-line); background: var(--lang-ref-bg); color: var(--lang-ref-ink); }
-  /* 참조 줄 제안 - 아직 사람이 확인하지 않아 점선 */
-  .lang-token[data-proposed] { border-style: dashed; }
-  .strip-lang { position: absolute; top: -8px; right: 9px; z-index: 2; visibility: hidden; opacity: 0; transition: opacity var(--dur-fast), visibility 0s var(--dur-fast); }
-  .assign-pane .strip-lang { right: 30px; }
-  .strip-lang:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* 고른 조각·그 짝·New의 고른 줄에만 - 마우스를 올린 곳에도 뜨면 그 문장이 고른 것처럼 보였다 */
-  .strip:is([data-sel], [data-partner], [data-mate]) > .strip-lang,
-  .strip-card:has(> .strip-row > .strip[data-sel]) > .strip-row > .strip > .strip-lang,
-  .new-line:is([data-state="picked"], [data-state="focus"], :focus-within) > .strip-lang,
-  /* 참조 줄(제안은 점선 REF?)은 고르지 않아도 늘 - 나누고 묶는 글이 아니라는 것을 훑어보며 알게. 바탕색은 짝 카드·이음 호버·고른 줄이 쓰고 있어 태그로 */
-  .strip-lang[data-lang="ref"],
-  /* 표·그림 종류 표시(TABLE/FIGURE)도 늘 - 묶음이라는 것을 훑어보며 알게 */
-  .strip-lang[data-lang="bundle"] { visibility: visible; opacity: 1; transition: opacity var(--dur-fast); }
   /* 쪼개기 오른쪽 칸: 섹션 머리 한 모양(작은 라벨 + 선) */
   .insp-h { display: flex; align-items: center; gap: 4px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
   .insp-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -2062,7 +2055,7 @@
   .pair-piece-id { flex: none; font: 600 var(--fs-micro) / 1 var(--font-mono); color: var(--ink-3); }
   .pair-piece-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .pair-piece[data-kind="heading"] .pair-piece-text { font-weight: 600; }
-  .pair-piece > :is(.lang-token, .schip) { flex: none; align-self: center; }
+  .pair-piece > .schip { flex: none; align-self: center; }
   /* 고른 줄 - Old 조각의 고른 테두리와 같은 굵기. 여럿 고름은 Old 조각의 고름 표시와 같다 */
   .pair-piece[data-sel]::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: calc(var(--r-1) + 2px); pointer-events: none; }
   .pair-piece[data-picked] { background: var(--accent-tint); outline: 1px dashed var(--accent-line); }
@@ -2234,7 +2227,6 @@
   .new-draft > .strip-row + .strip-row { margin-top: 4px; }
   .new-draft-tag { margin-bottom: 4px; color: var(--ink-3); font: var(--fs-cap) / var(--lh-cap) var(--font-ui); }
   .pg[data-strips] .new-draft-line { outline: 1.5px dashed var(--accent); outline-offset: -1.5px; box-shadow: none; }
-  .new-draft-line > .strip-lang { visibility: visible; opacity: 1; }
   /* New 칸 실시간 넣기 - 들어온 줄은 높이가 자라며 드러나고, 빠진 줄은 접히며 사라진다(높이는 grid 0fr↔1fr, 움직임 줄이기면 토큰이 0이라 바로) */
   .new-item { display: grid; grid-template-rows: 1fr; }
   .new-item-inner { min-height: 0; }
@@ -2398,23 +2390,6 @@
   .shape-acts { display: flex; flex: none; gap: 2px; opacity: 0; transition: opacity var(--dur-fast); }
   .shape-line:is(:hover, :focus-within) > .shape-acts, .shape-acts:has([data-on]) { opacity: 1; }
   @media (hover: none) { .shape-acts { opacity: 1; } }
-  /* 언어 세 칸 - 눌린 칸은 그 언어 색(lang-token과 같은 색), 나머지는 흐린 글자 */
-  .shape-langs { display: inline-flex; flex: none; padding: 1px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--sunken); }
-  .shape-langs button { flex: none; max-width: 40px; height: 20px; min-width: 28px; padding: 0 5px; overflow: hidden; border: 1px solid transparent; border-radius: 3px; color: var(--ink-3); font: 600 10px / 1 var(--font-mono); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), max-width var(--dur-fast), min-width var(--dur-fast), padding var(--dur-fast), opacity var(--dur-fast); }
-  /* 평소 한/영 줄은 KO | EN만(눌린 칸의 자리로도 언어를 읽는다), 참조 줄은 REF만 - 세 칸에 올리거나 Tab으로 들어가면 나머지가 펼쳐진다(참조 줄은 REF 왼쪽에 KO | EN).
-     줄에 올릴 때 펴면 오른쪽 단추로 가는 동안 글이 밀려 세 칸에 올릴 때만. 제안된 REF?는 늘 보이고, 올릴 수 없는 터치 화면은 늘 세 칸 */
-  @media (hover: hover) {
-    .shape-langs:not(:hover, :focus-within) button[data-lang="ref"]:not([aria-pressed="true"], [data-proposed]),
-    .shape-langs:not(:hover, :focus-within):has(button[data-lang="ref"][aria-pressed="true"]) button:not([data-lang="ref"]) { max-width: 0; min-width: 0; padding: 0; border-width: 0; opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) { .shape-langs button { transition: none; } }
-  .shape-langs button:not([aria-pressed="true"], [aria-disabled="true"]):hover { background: var(--menu-hover); color: var(--ink); }
-  .shape-langs button[aria-disabled="true"] { color: var(--ink-4); cursor: not-allowed; }
-  .shape-langs button[aria-pressed="true"] { cursor: default; }
-  .shape-langs button[aria-pressed="true"][data-lang="ko"] { border-color: var(--lang-ko-line); background: var(--lang-ko-bg); color: var(--lang-ko-ink); }
-  .shape-langs button[aria-pressed="true"][data-lang="en"] { border-color: var(--lang-en-line); background: var(--lang-en-bg); color: var(--lang-en-ink); }
-  .shape-langs button[aria-pressed="true"][data-lang="ref"] { border-color: var(--lang-ref-line); background: var(--lang-ref-bg); color: var(--lang-ref-ink); }
-  .shape-langs button[data-proposed] { border: 1px dashed var(--lang-ref-line); color: var(--lang-ref-ink); }
   /* 한 문장 ↔ 한/영 짝 - 눌린 쪽이 지금 모양 */
   .shape-mode-row { display: flex; align-items: center; justify-self: start; gap: 4px; margin-top: 4px; }
   .shape-mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-2); background: var(--sunken); }
@@ -2832,16 +2807,23 @@
   .ov-host[data-ov-fade="in"] { animation: ov-undim 140ms var(--ease-enter); }
   @keyframes ov-dim { to { opacity: .15; } }
   @keyframes ov-undim { from { opacity: .15; } }
-  /* 처음 그리는 동안 종이 모양 쉬머 */
-  .ov-shimmer { position: absolute; inset: 0; display: flex; justify-content: center; padding: 16px; pointer-events: none; }
-  .ov-shimmer > .sk { width: min(100%, 560px); aspect-ratio: 1 / 1.414; background: var(--ov-paper); box-shadow: var(--shadow-1); }
+  /* 처음 그리는 동안 - 같은 자리 · 같은 폭(A4 794px까지)의 종이에 글줄 막대. 종이는 다크에서도 흰색이라 막대 · 빛도 종이 색에서 짓는다(흰 종이에 --surface 빛은 보이지 않았다).
+     길이는 종이 폭의 비율(cqi) - 좁은 판에서는 원본처럼 함께 작아진다 */
+  .ov-shimmer { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; overflow: hidden; padding: 16px; pointer-events: none; animation: ov-appear 150ms var(--ease-enter); }
+  .ov-sk { flex: none; container-type: inline-size; width: min(100%, 794px); aspect-ratio: 1 / 1.414; overflow: hidden; background: var(--ov-paper); box-shadow: var(--shadow-1); }
+  .ov-sk > * { margin-inline: 11cqi; }
+  .ov-sk > i { display: block; height: 2.6cqi; }
+  .ov-sk > .sk { max-width: 78cqi; height: 1.7cqi; margin-bottom: 1.5cqi; background: color-mix(in oklab, var(--sheet-ink) 11%, var(--ov-paper)); }
+  .ov-sk > .sk::after { background: linear-gradient(90deg, transparent 20%, color-mix(in oklab, var(--ov-paper) 70%, transparent) 50%, transparent 80%); }
+  .ov-sk > .ov-sk-title { width: 46cqi; height: 3cqi; margin-top: 11cqi; }
+  .ov-sk > .ov-sk-table { height: 17cqi; }
   /* 쪽 칩 - 오른쪽 아래, 쪽이 바뀌면 key로 다시 붙어 살짝 커진다 */
   .ov-chip { position: absolute; right: 14px; bottom: 10px; z-index: 2; padding: 1px 8px; border-radius: var(--r-1); background: color-mix(in oklab, var(--ink) 74%, transparent); color: var(--surface); font: 600 11px / 18px var(--font-mono); pointer-events: none; animation: ov-chip-pop 200ms var(--ease-enter); }
   @keyframes ov-chip-pop { from { transform: scale(1.15); } }
   .ov-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: auto; padding: 24px; text-align: center; font-size: 13px; color: var(--ink-2); }
   .ov-empty-actions { display: flex; gap: 8px; }
   @media (prefers-reduced-motion: reduce) {
-    .ov-host[data-ready], .ov-chip { animation: none; }
+    .ov-host[data-ready], .ov-chip, .ov-shimmer, .ov-sk > .sk::after { animation: none; }
   }
 
   /* ---- Documents 단계: 두 칸 · 끌어 놓기 상자 · 문서 줄 ---- */
@@ -2877,21 +2859,38 @@
   .ef-static { display: flex; align-items: center; height: 28px; padding: 0 9px; min-width: 0; font-size: 12.5px; color: var(--ink-2); }
   .ef-static[data-empty] { color: var(--ink-4); }
 
-  /* 문서 줄 열 고정(D27) - 칸 폭에 따라 줄이 달라진다: 좁으면 아래에 Plant · Instrument 두 칸, 넓으면 문서 | Plant | Instrument | 단추 네 열이고 머리 줄이 선다 */
-  .doc-col { container: doc-col / inline-size; --doc-plant-w: 128px; --doc-inst-w: 148px; --doc-acts-w: 136px; }
-  .doc-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
-  .doc-main { display: grid; gap: 2px; min-width: 0; }
-  .doc-acts { display: flex; align-items: center; gap: 2px; justify-self: end; }
-  .doc-axis { grid-column: 1 / -1; display: grid; grid-template-columns: var(--doc-plant-w) var(--doc-inst-w); column-gap: 8px; align-items: center; min-width: 0; }
-  .doc-axis-notes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 0 9px; }
-  .doc-head { display: none; }
-  @container doc-col (min-width: 720px) {
-    .doc-row[data-ready] { grid-template-columns: minmax(0, 1fr) var(--doc-plant-w) var(--doc-inst-w) var(--doc-acts-w); }
-    .doc-row[data-ready] > .doc-axis { grid-column: 2 / 4; grid-row: 1; }
-    .doc-row[data-ready] > .doc-acts { grid-column: 4; grid-row: 1; }
-    .doc-head { display: grid; grid-template-columns: minmax(0, 1fr) var(--doc-plant-w) var(--doc-inst-w) var(--doc-acts-w); column-gap: 8px; padding: 0 7px; font-size: 11px; line-height: 18px; font-weight: 600; color: var(--ink-3); }
-    .doc-head > :nth-child(2), .doc-head > :nth-child(3) { padding-left: 9px; }
-    .doc-head i { font-style: normal; font-weight: 400; color: var(--ink-4); }
+  /* 문서 줄 모양(사용자 결정 2026-12-11 Q4 · Q5, components/documents/document-row.tsx) - 칸 폭과 상관없이 세 줄:
+     번호 · 제목(줄 폭 전부, 단추는 떠 있다) / 경고 · 템플릿 · 파일 이름 / 종류 · 판 · Plant · Instrument(쉬는 줄에서도 마지막 줄이 비지 않게).
+     넓은 칸에 Plant | Instrument | 단추 열을 따로 두면 제목이 칸 폭의 반도 못 써서 걷었다(사용자 교정 2026-12-11) */
+  .doc-col { --doc-plant-w: 128px; --doc-inst-w: 148px; }
+  .doc-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "l1 l1" "file file" "meta axis"; column-gap: 8px; align-items: center; }
+  .doc-row:not([data-ready]) { grid-template-areas: "l1 l1" "file file"; }
+  .doc-l1 { grid-area: l1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .doc-l1 > span:has(> .doc-name) { flex: 1 1 0; }
+  /* 번호 칸은 글 폭만큼(빈 칸은 자리표시 폭) - 제목에 폭을 더 준다. field-sizing이 없는 브라우저는 9rem */
+  .doc-no { width: 9rem; }
+  @supports (field-sizing: content) { .doc-no { field-sizing: content; width: auto; min-width: 3.5rem; max-width: 14rem; } }
+  .doc-file { grid-area: file; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 20px; padding: 0 6px; }
+  .doc-meta { grid-area: meta; display: flex; align-items: center; gap: 4px; }
+  /* 줄 끝 단추는 첫 줄 오른쪽 위에 떠 있다(쉴 때는 안 보이고 자리도 차지하지 않아 제목이 그 폭까지 쓴다). 바탕은 줄 바탕 그대로 - 덮인 제목 끝이 비치지 않게.
+     제목 · 번호를 고치는 동안에는 감춘다(고치는 글 끝을 덮지 않게) */
+  .doc-acts { position: absolute; top: 6px; right: 6px; z-index: 1; display: flex; align-items: center; gap: 2px; padding-left: 8px; background: inherit; border-radius: var(--r-2); }
+  .doc-row:has(.doc-l1 input:focus) .doc-acts { opacity: 0; pointer-events: none; }
+  .doc-axis { grid-area: axis; display: grid; grid-template-columns: var(--doc-plant-w) var(--doc-inst-w) minmax(0, 1fr); column-gap: 8px; align-items: center; min-width: 0; }
+  .doc-axis-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 0 9px; }
+  /* 줄 끝 단추의 자리 - 아이콘 단추 폭을 지키고, 올리거나 초점이 간 단추만 떠서 왼쪽으로 펼쳐진다(Q4). 옆 단추는 그 자리에 그대로라 포인터 아래 단추가 바뀌지 않는다 */
+  .doc-act { position: relative; flex: none; width: 32px; height: var(--ctl); }
+  .doc-act > .mbtn { position: absolute; top: 0; right: 0; }
+  .doc-act > .mbtn:is(:hover:not(:disabled), :focus-visible) { z-index: 1; box-shadow: var(--shadow-1); }
+  /* 칸의 자리표시(No. · Version · Title)와 빈 + Plant / + Instrument - 올린 줄 바탕(--hover)에서도 읽히게 ink-3(전에는 ink-4로 4.14:1) */
+  .doc-field::placeholder { color: var(--ink-3); }
+  .doc-row .ef-pick[data-empty] .ef-text { color: var(--ink-3); }
+  /* 부수 자료는 줄에 올리거나 초점이 있을 때만(Q5) - 자리는 지켜 줄 높이가 바뀌지 않는다. 포인터가 없는 기기에서는 늘 보인다 */
+  @media (hover: hover) {
+    .doc-quiet { transition: opacity var(--dur-fast), visibility var(--dur-fast); }
+    .doc-row:not(:hover, :focus-within) .doc-quiet { opacity: 0; visibility: hidden; }
+    .doc-row:not(:hover, :focus-within) .doc-field::placeholder { color: transparent; }
+    .doc-row:not(:hover, :focus-within) .ef-pick[data-empty] .ef-text { visibility: hidden; }
   }
 
   /* 읽은 문서의 파일 이름 - 그 문서를 연 Assign으로 가는 링크(고치지 않는 칸이라 글처럼 두고 호버 때만 링크로 보인다) */
@@ -2919,7 +2918,7 @@
   .icon-chip[data-unnamed] { border-style: dashed; background: var(--surface); color: var(--ink-3); padding-left: 5px; }
   .icon-chip-img { width: 16px; height: 16px; flex: none; object-fit: contain; }
   .icon-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* 아이콘 판의 큰 그림(32px) - 그림이 없으면 같은 자리의 점선 네모 */
+  /* 아이콘 이름 창의 큰 그림(32px) - 그림이 없으면 같은 자리의 점선 네모 */
   .icon-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sunken); }
   .icon-tile[data-unnamed] { border-style: dashed; background: var(--surface); }
   .icon-tile img { width: 32px; height: 32px; object-fit: contain; }

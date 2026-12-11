@@ -1,130 +1,134 @@
-// Assign 단계의 본문 - 진행 띠 아래 배치 B(사용자 결정 2026-12-05 D12): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
-// 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받고, 섹션 추천은 고른 묶음이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
-// 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
-// 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
-// 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O) · Batch(B - 글자까지 같은 묶음 한꺼번에, components/assign/batch-panel.tsx)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
+// Assign 단계의 본문 - 배치 B(사용자 결정 2026-12-05 D12, 진행 띠는 2026-12-11 Q1에 걷어 진행 · 거름은 As-is Tree 머리, 숨은 줄 · 되돌리기는 찾기 줄 끝 - components/assign/assign-top-tools.tsx): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
+// 두 Tree는 같은 문단 나무 하나(components/assign/paragraph-tree.tsx)와 같은 문단 메뉴(paragraph-menu.tsx)다(한 문단 모델 §6, 사용자 결정 2026-12-10) - 쪽마다 다른 것은
+// 고름의 뜻(As-is 커서 · 범위 / To-be 보낼 곳)과 As-is의 보내기 메뉴 칸뿐이다. 첫 그림은 세 읽기(/paragraphs?side=asis · tobe · /mappings)를 나란히 받고, 추천은 고른
+// 문단이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른 것만 응답 전에 먼저 보인다: 보낸 대상의
+// 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면 다시 읽은 뒤 이어 보낸다(K1). 문단 조작도 같은 줄에 서고, 서버가
+// 매핑을 지울 조작이라 답하면(applied: false) 확인 창 하나("매핑 n개가 지워집니다")를 띄워 confirm을 실어 다시 보낸다. Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든
+// 문단 조작이든)를 되돌린다. 글쇠는 표 하나(lib/assign-keys.ts)가 정한다.
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O) · Batch(B)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본 / 아래 To-be 판이고
 // (components/assign/preview-split.tsx), 탭 · 떠 있는 창 · 2240px부터 옆 칸 가운데 한 자리에만 붙는다 - 탭 · 보기 · 자리 상태는 lib/use-assign-preview.ts.
 // 호버 연결(D24, hv1~hv8)은 판 전체에 듣는 곳 하나(lib/use-hover-links.ts) - 판마다 짚힌 id 집합만 내려보낸다.
 "use client";
 
 import { Files } from "lucide-react";
-import { useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 
-import { useAsisEdit } from "@/components/assign/asis-edit-tools";
-import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
-import { AsisTree, type LineClickHow } from "@/components/assign/asis-tree";
 import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
-import { AxisNotice } from "@/components/assign/axis-notice";
 import { BatchJustificationPanel } from "@/components/assign/batch-justification-panel";
 import { BatchPanel } from "@/components/assign/batch-panel";
 import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
-import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
+import { NewFind } from "@/components/assign/new-find";
+import { NewTab } from "@/components/assign/new-tab";
+import { ObjectGateDialog } from "@/components/assign/object-gate-dialog";
+import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
 import { OriginalPane } from "@/components/assign/original-pane";
+import { ParagraphTree, type AsisDecor, type LineClickHow, type TobeDecor } from "@/components/assign/paragraph-tree";
 import { PreviewFloat } from "@/components/assign/preview-float";
 import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
 import { PreviewSide } from "@/components/assign/preview-side";
 import { PreviewSplit } from "@/components/assign/preview-split";
 import { PreviewTools } from "@/components/assign/preview-tools";
-import { ProgressStrip } from "@/components/assign/progress-strip";
+import { ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/assign/assign-top-tools";
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
-import { useTobeEdit } from "@/components/assign/tobe-edit-tools";
-import { TobeTree } from "@/components/assign/tobe-tree";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
-import { UnchangedBox } from "@/components/assign/unchanged-box";
-import { IconBoard } from "@/components/icons/icon-board";
-import { Modal } from "@/components/modal";
+import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
-import type { AsisEditResult } from "@/lib/api-asis-edit";
-import type { TobeEditResult } from "@/lib/api-tobe-edit";
-import { getBundleTobeLines, listBundleJustifications, listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { listBundleJustifications, type MappingOrigin, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
-import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
-import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
+import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
-import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
   buildClearCommand,
-  buildEditExtraCommand,
+  canClearSource,
   buildExactSendCommand,
   buildJustificationReplaceCommand,
-  buildNodeIndex,
-  buildOverrideCommand,
-  buildRemoveTargetCommand,
   buildSendCommand,
-  buildTobeRows,
-  armLineGroup,
-  clickGroup,
+  buildObjectSendCommand,
+  isSamePickedLines,
+  buildSendTargets,
+  armLineParagraph,
+  clickParagraph,
   clickLine,
-  isGroupReclick,
+  isParagraphReclick,
+  matchesParagraphFilter,
   readLineClick,
-  countChangedRows,
+  countChangedCards,
   countDocumentProgress,
-  countGroupsByNode,
+  countSourcesByTarget,
   countProgress,
   countStateFilters,
+  extendLines,
   extendPick,
+  EMPTY_PICK,
   findNextUnassigned,
-  findGroupLineHits,
-  findNodeLineHits,
+  findParagraphLineHits,
   readFindLineSeed,
   readFindRowSeed,
   readFoundPick,
   getSourceKey,
   keepVisiblePick,
-  listGroupEntries,
-  listNoJustificationGroups,
-  listPendingGroupIds,
+  readTargetSelection,
+  listParagraphTodos,
+  listPendingParagraphIds,
   listPendingPicks,
   listPickSources,
   moveCursor,
   isPickedForSubject,
+  readPreviewPickedTargetId,
   pickAlsoTarget,
   pickEnterTarget,
-  pickGroup,
+  pickParagraph,
   pickRecommendPage,
   getCandidateOrigin,
   readLineTargets,
   readOriginalPick,
   readStartView,
   type AssignCommand,
+  type SendInput,
   type ClickMods,
   type PickState,
   type StateFilter,
 } from "@/lib/assign-model";
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
+import { useHiddenView } from "@/lib/use-hidden-view";
+import { useOnIconNamesSaved } from "@/lib/use-icon-names";
+import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, formatParagraphLabelWithDoc, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
-import { getStageHref } from "@/lib/stages";
 import { isReducedMotion, useAdvanceMotion } from "@/lib/use-advance-motion";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
-import { useAssignQueue } from "@/lib/use-assign-queue";
+import { useAssignQueue, type ObjectsCommand, type ParagraphCommand } from "@/lib/use-assign-queue";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
+import { flashSeam } from "@/lib/seam-flash";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useNewTab } from "@/lib/use-new-tab";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
-import { forgetTobePlaces } from "@/lib/use-tobe-places";
-import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
-import { isSearchEmpty } from "@/lib/tree-search";
+import { hasAsisLines, listPickedCards } from "@/lib/row-card-model";
+import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
+import { buildMarkCommands } from "@/lib/tobe-only-model";
+import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
@@ -145,34 +149,75 @@ import {
   stepSuggestion,
   type SuggestPointer,
 } from "@/lib/suggest-model";
-import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
-import { NO_LINES_OPEN, closeLinesByPerson, hasGroupLinesBelow, hasNodeLinesBelow, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
+import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
-// 화면의 To-be 나무가 낡아 거절된 보내기(합쳐 숨긴 섹션 · 묶음에 없는 섹션) - 최신 나무를 다시 읽는다(문구 "최신 To-be 나무를 불러왔습니다")
-const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_node_merged", "target_node_not_in_bundle"]);
-// 접힌 곳 안이어도 남는 As-is 줄 - 커서 묶음(planAsisRows keep). 접는 움직임이 이 줄은 닫지 않는다
-const ASIS_KEPT_ROW = ".tree-row[data-cursor]";
+const NO_LINE_IDS: readonly number[] = [];
+const NO_CARDS: readonly RowCard[] = [];
+const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
+// 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
+const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "row_not_editable", "change_summary_same", "mark_not_tobe", "mark_nothing"]); // row_not_editable · change_summary_same은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것, mark_*는 싣거나 뺄 것이 그새 없어진 것
+// 접힌 곳 안이어도 남는 As-is 줄 - 커서 문단(planParagraphRows keep). 접는 움직임이 이 줄은 닫지 않는다
+const PLAIN_CLICK: ClickMods = { shift: false, ctrl: false };
+const SHIFT_CLICK: ClickMods = { shift: true, ctrl: false }; // 표 머리로 고를 때 - 첫 줄을 닻으로 끝 줄까지
 
-/** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
-function scrollToGroup(groupId: number, smooth = false): ScrollTarget {
-  return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest", smooth };
+const ASIS_KEPT_ROW = '.asg-para[data-side="asis"][data-cursor]';
+
+/** 그 문단 줄로 굴린다 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
+function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
+  return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
+}
+
+/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 */
+function revealParagraph(paragraphId: number): ScrollTarget {
+  return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]` };
 }
 
 /** 보낸 뒤 머무는 넘어가기(lib/use-advance-motion.ts) - 보낼 때의 고름이 그대로일 때만 from 다음 미배정으로 간다 */
 interface AdvancePlan {
   pick: PickState;
-  /** 확정 표시를 다는 묶음(보낸 묶음들) */
-  groupIds: readonly number[];
-  /** 보낸 섹션 - Send 탭의 그 카드에 확정 표시 */
-  nodeId: number;
+  /** 확정 표시를 다는 문단(보낸 문단들) */
+  paragraphIds: readonly number[];
+  /** 보낸 To-be 문단 - Send 탭의 그 카드에 확정 표시 */
+  targetId: number;
   from: number | null;
   justSent: readonly SourceRef[];
   /** 머무는 시간(ms) - 줄 아래 띠가 이 시간 동안 차오른다 */
   dwellMs: number;
-  /** 보낼 때 읽은 매핑 revision - 머무는 동안 추천은 이 값으로 둔다(머무는 사이 온 응답으로 보낸 묶음의 덩이를 한 번 더 묻지 않게 - 넘어간 뒤 한 번만) */
+  /** 보낼 때 읽은 매핑 revision - 머무는 동안 추천은 이 값으로 둔다(머무는 사이 온 응답으로 보낸 문단의 덩이를 한 번 더 묻지 않게 - 넘어간 뒤 한 번만) */
   revision: number;
+}
+
+/** 확인을 기다리는 문단 조작 - 서버가 지울 매핑 수를 알렸다 */
+/** 열린 오브젝트 이름 창 - 만들기는 서버 미리보기와 그 이름, 바꾸기는 지금 이름(미리보기 없음) */
+interface PendingObject {
+  side: Side;
+  subject: MenuSubject;
+  mode: "create" | "rename";
+  kind: "table" | "figure";
+  preview: ObjectPreview | null;
+  initialName: string;
+}
+
+/** 열린 표 · 그림 게이트 창 - 서버 게이트(쪽마다), 고른 줄, 창이 Send면 함께 갈 보내기 명령(save), 줄로 갈 쪽의 거절 사유 */
+interface PendingGate {
+  asis: ObjectGate | null;
+  tobe: ObjectGate | null;
+  refusals: string[];
+  picked: { asis: number[]; tobe: number[] };
+  save: AssignCommand;
+  /** 이 보내기에 실은 사유 칸 글 - 물을 때 칸을 비웠다, 창을 닫으면(보내지 않음) 칸이 그새 비어 있을 때만 되돌린다 */
+  extra: string;
+}
+
+interface PendingConfirm {
+  side: Side;
+  input: ParagraphEditInput;
+  count: number;
+  /** 줄을 따라 남는 매핑 수(서버 mappings_following) - 0이 아니면 창에 한 줄 */
+  following: number;
 }
 
 /** 이미 있으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
@@ -185,15 +230,25 @@ function removeIds(set: ReadonlySet<number>, ids: readonly number[]): ReadonlySe
   return ids.some((id) => set.has(id)) ? new Set([...set].filter((id) => !ids.includes(id))) : set;
 }
 
-/** 주소로 여는 자리 - 페이지가 주소에서 읽어 넘긴다(lib/assign-model.ts `readStartView`) */
-export interface AssignStart {
-  /** `?group=<id>` - 내보내기 화면 남은 일의 Go */
-  group: string | null;
-  /** `?doc=<id>` - Documents 행의 Open in Assign */
-  doc: string | null;
+/** 접힘 한 갈래(문단 · 문서)를 바꾼 접힘 - 그대로면 같은 객체 */
+function setFoldSet(folds: TreeFolds, kind: keyof TreeFolds, next: ReadonlySet<number>): TreeFolds {
+  if (folds[kind] === next) return folds;
+  return kind === "paragraphs" ? { ...folds, paragraphs: next } : { ...folds, documents: next };
 }
 
-const NO_START: AssignStart = { group: null, doc: null };
+/** 주소로 여는 자리 - 페이지가 주소에서 읽어 넘긴다(lib/assign-model.ts `readStartView`) */
+export interface AssignStart {
+  /** `?paragraph=<id>` - 내보내기 화면 남은 일의 Go */
+  paragraph: string | null;
+  /** `?doc=<id>` - Documents 행의 Open in Assign */
+  doc: string | null;
+  /** `?tobe=<id>` - As-is가 "-"인 Excel 행(Export 미리보기)의 To-be 문단 */
+  tobe: string | null;
+  /** `?tab=new` - 내보내기 화면 남은 일의 Go("To-be에만 있는 내용"), `?tab=decided` - 그 정한 것(실은 행의 빈 글) */
+  tab: string | null;
+}
+
+const NO_START: AssignStart = { paragraph: null, doc: null, tobe: null, tab: null };
 
 /** 두 번 누르기의 첫 누르기인가 - 몇 번째인지 모르는 누르기(글쇠로 누른 click은 0)도 첫 누르기다 */
 function isFirstPress(count: number | undefined): boolean {
@@ -219,247 +274,320 @@ export function AssignBoard({ bundleId, start = NO_START }: { bundleId: number; 
   if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
     return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
   }
-  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} asisEdit={data} start={start} />;
+  return <AssignDesk bundleId={bundleId} data={data.data} store={data} start={start} />;
 }
 
 interface AssignDeskProps {
   bundleId: number;
   data: AssignData;
-  reload: () => Promise<void>;
-  applyWrite: (write: MappingWrite) => void;
-  readRevision: () => number | null;
-  /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
-  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
-  /** 주소로 여는 자리(`?group=` · `?doc=`) */
+  /** 자료 길 - 다시 읽기, 쓰기 응답 넣기, 문단 조작 뒤 그 쪽 다시 읽기 */
+  store: Pick<AssignDataState, "reload" | "applyWrite" | "readRevision" | "applyParagraphEdit">;
+  /** 주소로 여는 자리(`?paragraph=` · `?doc=`) */
   start: AssignStart;
 }
 
-function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit, start }: AssignDeskProps) {
+function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null;
   const { asis, tobe, view } = data;
+  const { reload, applyWrite, readRevision } = store;
 
   // 처음 그릴 때 한 번 - 그 뒤 주소가 바뀌어도(같은 화면 안 이동) 사람이 고른 것을 덮지 않는다
   const [startView] = useState(() => readStartView(start, asis, tobe));
   const [rawPick, setPick] = useState<PickState>(startView.pick);
-  // 줄 내용(As-is 묶음의 줄 · To-be 섹션의 글)을 연 상태 - 사람이 연 것과 고르며 저절로 연 하나(P3, lib/lines-open.ts)
+  // 줄을 연 상태(두 Tree 각각) - 사람이 연 것과 고르며 저절로 연 하나(P3, lib/lines-open.ts)
   const [asisLines, setAsisLines] = useState<LinesOpen>(NO_LINES_OPEN);
-  const openGroups = useMemo(() => listOpenLines(asisLines), [asisLines]);
+  const openAsis = useMemo(() => listOpenLines(asisLines), [asisLines]);
+  const [tobeLines, setTobeLines] = useState<LinesOpen>(NO_LINES_OPEN);
+  const openTobe = useMemo(() => listOpenLines(tobeLines), [tobeLines]);
   const [filter, setFilter] = useState<StateFilter>("all");
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
-  const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
-  const [tobeLines, setTobeLines] = useState<LinesOpen>(NO_LINES_OPEN);
-  const openNodes = useMemo(() => listOpenLines(tobeLines), [tobeLines]);
-  // 아래 마디를 접은 묶음 · 문서 · To-be 마디(Tree 줄의 쉐브론) - 처음에는 모두 펼친다
-  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<number>>(NO_IDS);
-  const [foldedAsisDocuments, setFoldedAsisDocuments] = useState<ReadonlySet<number>>(NO_IDS);
-  const [foldedNodes, setFoldedNodes] = useState<ReadonlySet<number>>(NO_IDS);
-  // 나무에서 고른 섹션 - 화면 · 보내기는 찾기로 숨긴 고름을 뺀 pickedNodeId(아래 readFoundPick)를 읽는다
-  const [rawPickedNodeId, setPickedNodeId] = useState<number | null>(null);
-  // 섹션을 고른 때의 거름 보기(use-tree-search viewKey) - 그 보기에서 누른 위 마디 · 펼친 틈의 섹션은 찾기가 숨긴 고름이 아니다
+  // 아래 문단을 접은 문단 · 문단을 접은 문서(Tree 줄 · 문서 머리의 쉐브론, 두 Tree 같은 꼴) - 처음에는 모두 펼친다
+  const [asisFolds, setAsisFolds] = useState<TreeFolds>(NO_FOLDS);
+  const [tobeFolds, setTobeFolds] = useState<TreeFolds>(NO_FOLDS);
+  // To-be Tree에서 고른 문단(보낼 곳) - 화면 · 보내기는 찾기로 숨긴 고름을 뺀 pickedTargetId(아래 readFoundPick)를 읽는다
+  const [rawPickedTargetId, setPickedTargetId] = useState<number | null>(startView.tobeParagraphId);
+  // To-be 문단을 고른 때의 거름 보기(use-tree-search viewKey) - 그 보기에서 누른 위 문단 · 펼친 틈의 문단은 찾기가 숨긴 고름이 아니다
   const [pickedView, setPickedView] = useState<string | null>(null);
-  // 나무에서 섹션을 고른 때의 커서 묶음 - 그 묶음에서는 Enter가 첫 추천이 아니라 고른 섹션으로 보낸다
+  // To-be 문단을 고른 때의 As-is 커서 문단 - 그 문단에서는 Enter가 첫 추천이 아니라 고른 To-be 문단으로 보낸다
   const [pickedFor, setPickedFor] = useState<number | null>(null);
-  // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
-  const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
-  // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 묶음을 고른 채 겨눈 묶음 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 묶음 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
-  const [armed, setArmed] = useState<{ groupId: number; lineId: number } | null>(null);
-  // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 나무에서 고른 To-be 섹션을 푼다(아래 그리는 중 맞추기)
+  // To-be 문단을 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 문단의 줄을 여닫는다. As-is를 고르거나 옮기면 다시 커서 문단의 줄
+  const [targetKeysPick, setTargetKeysPick] = useState<PickState | null>(null);
+  // To-be 줄 고름(두 손질 도구는 같다 - 사용자 결정 2026-12-10): 문단 메뉴의 대상만 정하고 보낼 곳(pickedTargetId)은 바꾸지 않는다. 같은 PickState 꼴(clickLine · extendLines)
+  const [tobeLinePick, setTobeLinePick] = useState<PickState>(EMPTY_PICK);
+  // To-be 문단 여럿 고름(Shift · Ctrl, As-is와 같은 clickParagraph) - 고른 문단(rawPickedTargetId)이 커서다. 그냥 누르면 하나로 돌아간다
+  const [tobeMulti, setTobeMulti] = useState<PickState>(EMPTY_PICK);
+  // To-be 줄을 누른 때의 As-is 고름 - 그대로인 동안 Shift+J/K는 To-be 줄 범위를 넓힌다(→ · ←의 targetKeysPick과 같은 규칙)
+  const [tobeLineKeysPick, setTobeLineKeysPick] = useState<PickState | null>(null);
+  // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 문단을 고른 채 겨눈 문단 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 문단 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
+  const [armed, setArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
+  // To-be 겨눈 줄 - As-is와 같은 두 번 누르기(줄 단위 매핑 설계 L-click): 첫 누르기는 그 문단이 보낼 곳, 두 번째에 그 줄이 보낼 곳(줄 대상)
+  const [tobeArmed, setTobeArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
+  // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 To-be Tree에서 고른 문단을 푼다(아래 그리는 중 맞추기)
   const [seenSubject, setSeenSubject] = useState<string | null>(null);
-  // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 섹션을 누르면 풀린다
+  // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 To-be 문단을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
-  // Get suggestions를 누른 묶음(보낸 묶음은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
+  // Get suggestions를 누른 문단(보낸 문단은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
-  const [phrasesVersion, setPhrasesVersion] = useState(0);
+  // 다음 사유 글 → 그 글이 나온 이 묶음의 글. 게이트가 칸을 비웠다 되돌려도 글로 다시 찾는다
+  const extraBases = useRef(new Map<string, string>());
   // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - revision이 그대로인 거절된 바꾸기(404) 뒤에 올린다. 쓰기 · 되돌리기 · 충돌 재읽기는 revision이 열쇠에 든다
   const [justVersion, setJustVersion] = useState(0);
   const justKey = `${view.revision}:${justVersion}`;
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
-  // Batch 탭 줄을 누른 후보의 To-be 섹션(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
-  const [tobeFocus, setTobeFocus] = useState<number | null>(null);
-  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(null);
+  // Batch 탭 줄을 누른 후보의 To-be 문단(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
+  const [tobeFocus, setTobeFocus] = useState<number | null>(startView.tobeParagraphId);
+  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(() => (startView.tobeParagraphId === null ? null : revealParagraph(startView.tobeParagraphId)));
+  // 원본 종이에서 누른 숨은 줄(사용자 요청 2026-12-11) - 누른 때의 고름에 매인다: 고름이 바뀌거나 숨은 줄 보기를 켜면 상자가 걷힌다(shownSpot)
+  const [hiddenSpot, setHiddenSpot] = useState<{ side: Side; paragraphId: number; lineId: number; pick: PickState; targetId: number | null } | null>(null);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
-  // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
-  const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
+  // 매핑을 지울 문단 조작의 확인 창 - 서버가 applied: false와 지울 수를 알렸다
+  const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
+  // 표 · 그림 오브젝트 이름 창(만들기 · 바꾸기) - 두 Tree 메뉴와 Shift+N이 같은 창을 연다
+  const [objectDialog, setObjectDialog] = useState<PendingObject | null>(null);
+  // 표 · 그림 게이트 창(설계 2026-12-10 table-figure-gate) - 고른 표 · 그림을 보낼 때 서버 게이트가 object면 연다
+  const [gate, setGate] = useState<PendingGate | null>(null);
+  // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
+  const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
+  const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
-  const preview = useAssignPreview();
+  const preview = useAssignPreview(start.tab === "new" || start.tab === "decided" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
   const [jump, setJump] = useState<PreviewJump | null>(null);
   // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
+  // New 탭 - 접은 칸에서는 보이지 않는다(글쇠도 Send의 뜻 그대로)
+  const isRightFolded = useAssignLayout().rightFolded;
+  const isNewShown = preview.tab === "new" && !isRightFolded;
+  const [isNewMounted, setNewMounted] = useState(false);
+  if (isNewShown && !isNewMounted) setNewMounted(true);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
   // Batch 사유 갈래의 마지막으로 받아들여진 바꾸기에서 사유가 바뀐 행 수와 그 응답의 revision - revision이 움직이면(Ctrl+Z · 다른 쓰기) 결과 줄은 낡아 그리지 않는다
   const [justResult, setJustResult] = useState<{ rows: number; revision: number } | null>(null);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
+  // 숨은 줄 보기 하나(사용자 요청 2026-12-08) - 띠의 눈 단추 · H 누르고 있기가 두 Tree를 함께. 숨은 줄 · 문단은 이미 받아 두었다(서버가 모두 보낸다)
+  const [withHidden, setWithHidden] = useState(false);
+  // 숨은 줄 보기를 끄면 줄이 줄어 고른 줄이 화면 밖으로 밀릴 수 있다 - 두 Tree의 고른 줄을 화면 안으로 굴린다(사용자 요청 2026-12-10)
+  const revealPickedRows = useLatestCallback(() => {
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    for (const row of document.querySelectorAll(".asg-board .tree-row:is([data-cursor], [data-picked])")) row.scrollIntoView({ block: "nearest", behavior });
+  });
+  const hiddenView = useHiddenView({ withHidden, setWithHidden, onHidden: revealPickedRows });
+  // 알림(공장 미지정 · 이름 없는 아이콘)은 단계 띠 Export의 배지 - Export 남은 일에 같은 항목이 Go와 함께 선다(사용자 결정 2026-12-11 Q1, 수는 서버 값)
+  usePutStageBadge(buildExportNoticeBadge(bundleId, data.axisUndecidedAsis, data.unnamedIcons, t));
+  // 아이콘 이름 창(단계 띠 Export 메뉴)에서 이름을 저장하면 줄 칩 이름이 바뀌니 다시 읽는다
+  useOnIconNamesSaved(bundleId, () => void reload());
+  const showHidden = hiddenView.isShown;
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
   const foldMotion = useTreeFoldMotion(board);
-  const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
   const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justKey}`);
 
   const queue = useAssignQueue(bundleId, {
     readRevision,
-    readEditId: asisEdit.readEditId,
-    readWithHidden: () => asisEdit.withHidden,
-    onAsis: (result, command) => handleAsisResult(result, command),
-    readTobeEditId: asisEdit.readTobeEditId,
-    onTobe: (result, command) => handleTobeResult(result, command),
+    onParagraph: (result, command) => handleParagraphResult(result, command),
+    onObjects: (result, command) => handleObjectsResult(result, command),
     onWrite(write, command) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
-      // 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다(바꾸기도 새 글을 목록에 적는다)
-      if (command.type === "justification_replace" || (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra))) setPhrasesVersion((version) => version + 1);
+      noteMarkWritten(command);
+      tellMarksRemoved(write.marks_removed);
     },
     async onConflict() {
       await reload();
       showToast(t("assign.reloaded"), "info");
     },
+    onStaleUndo() {
+      showToast(t("assign.hide.undoStale"), "info");
+    },
     async onRefused(error, command) {
-      // 새 섹션 번호를 받지 않았으면 알림 대신 번호 창을 까닭과 함께 다시 연다(줄의 다른 명령은 그대로 이어 간다)
-      if (tobeEdit.handleRefused(error, command)) return;
       showToast(humanizeApiError(error, t), "error");
+      noteMarkRefused(command);
       // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
       if (command.type === "justification_replace") setJustVersion((version) => version + 1);
-      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 섹션으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
+      // 되돌리기 거절 · 지워진 대상 · 문단 조작의 revision 어긋남처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 문단으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
       if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
+      restoreRefusedTexts(command);
     },
   });
 
-  const entries = useMemo(() => listGroupEntries(asis), [asis]);
-  const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
-  const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
-  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
-  // 고른 섹션이 받은 나무에 없으면(합쳐 숨김 · 새 섹션 되돌리기 · 남의 고침) 비운다 - Enter가 없는 섹션으로 보내 422를 되풀이하지 않게
-  if (rawPickedNodeId !== null && !nodeIndex.has(rawPickedNodeId)) setPickedNodeId(null);
+  const asisIndex = useMemo(() => buildParagraphIndex(asis), [asis]);
+  const tobeIndex = useMemo(() => buildParagraphIndex(tobe), [tobe]);
+  const asisInfos = useMemo(() => listParagraphInfos(asis, asisIndex), [asis, asisIndex]);
+  const tobeInfos = useMemo(() => listParagraphInfos(tobe, tobeIndex), [tobe, tobeIndex]);
+  // 고른 To-be 문단이 받은 문단에 없으면(문단 조작으로 사라짐 · 남의 고침) 비운다 - Enter가 없는 문단으로 보내 422를 되풀이하지 않게
+  if (rawPickedTargetId !== null && !tobeIndex.has(rawPickedTargetId)) setPickedTargetId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
-  // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
-  // To-be 찾기는 섹션의 줄 글까지(사용자 요청 2026-12-06) - 줄은 To-be에 찾기가 걸릴 때 한 번 받고, 문서 · 구조 고침이 바뀌면 다시 받는다
-  const tobeLinesKey = `${bundleId}|${tobe.map((document) => `${document.id}:${document.last_edit?.id ?? 0}`).join(",")}`;
-  const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds, loadTobeLines: (signal) => getBundleTobeLines(bundleId, signal), tobeLinesKey });
-  const { asisMatches, asisHits, openedAsisGaps } = search;
+  // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts). 찾기는 받은 줄 안에서(두 쪽 같다)
+  const search = useTreeSearch({ bundleId, asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
+  const { asisMatches, asisHits, openedAsisGaps, openedTobeGaps } = search;
   // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
   // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
-  const pickedNodeId = readFoundPick(rawPickedNodeId, search.tobeHitIds, pickedView === search.viewKey);
+  const pickedTargetId = readFoundPick(rawPickedTargetId, search.tobeHitIds, pickedView === search.viewKey);
   // 찾기 결과 없음(tree-search.isSearchEmpty) - 그 Tree 칸에 찾는 글과 빈 상태(한쪽만 없으면 그쪽만)
-  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size) ? search.text : null;
-  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.isTobeLinesPending) ? search.text : null;
-  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
+  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size, search.meaning.isPending) ? search.text : null;
+  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.meaning.isPending) ? search.text : null;
+  // 접힌 곳 안이어도 커서 문단은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 문단은 건너뛴다). 거를 때는 거름 보기의 보이는 문단 차례
   const asisPlan = useMemo(
-    () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits }),
-    [entries, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor, asisMatches, openedAsisGaps, asisHits],
+    () => planParagraphRows(asis, asisIndex, { folds: asisFolds, keep: rawPick.cursor, showHidden, filter: asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits } }),
+    [asis, asisIndex, asisFolds, rawPick.cursor, showHidden, asisMatches, openedAsisGaps, asisHits],
   );
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
-  const noJustificationGroups = useMemo(() => listNoJustificationGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
+  const paragraphTodos = useMemo(() => listParagraphTodos(view.paragraphs.values()), [view.paragraphs]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
-  const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
-  const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
-  const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
-  const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
-  const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
-  const { tobeQueryText, openedTobeGaps, tobeLines: tobeSearchLines } = search;
-  // 찾는 동안 남은 고름(readFoundPick을 지난 것 - 지금 보기에서 누른 위 마디 · 펼친 틈의 섹션)은 맞지 않아도 남는다 - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
-  const tobeKeep = tobeQueryText === "" ? null : pickedNodeId;
-  const tobeRows = useMemo(
-    () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps, lines: tobeSearchLines }),
-    [tobe, nodeIndex, tobeDocumentIds, tobeQueryText, closedDocuments, foldedNodes, tobeKeep, openedTobeGaps, tobeSearchLines],
+  const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
+  // 정하지 않은 As-is - 0이면 To-be에만 있는 내용을 훑을 차례다
+  const nUndecided = progress.unassigned + progress.partial;
+  const newTab = useNewTab({ startView: start.tab === "decided" ? "decided" : "remaining", bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
+  const isNewDecided = isNewShown && newTab.view === "decided";
+  const changes = useMemo(() => countChangedCards(view.paragraphs.values()), [view.paragraphs]);
+  const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs), [asisInfos, view.paragraphs]);
+  const documentProgress = useMemo(() => countDocumentProgress(view.paragraphs.values()), [view.paragraphs]);
+  const targetCounts = useMemo(() => countSourcesByTarget(view.paragraphs.values()), [view.paragraphs]);
+  const isTobeSearching = search.tobeQuery !== null;
+  // 찾는 동안 남은 고름(readFoundPick을 지난 것 - 지금 보기에서 누른 위 문단 · 펼친 틈의 문단)은 맞지 않아도 남는다 - 찾지 않을 때는 문단을 골라도 줄을 다시 짓지 않는다
+  const tobeKeep = isTobeSearching ? pickedTargetId : null;
+  const tobeHitIds = search.tobeHitIds;
+  const tobeHits = search.tobeHits;
+  const tobePlan = useMemo(
+    () =>
+      planParagraphRows(tobe, tobeIndex, {
+        folds: tobeFolds,
+        keep: tobeKeep,
+        showHidden,
+        documentIds: tobeDocumentIds,
+        filter: tobeHitIds === null ? undefined : { matches: tobeHitIds, openedGaps: openedTobeGaps, hits: tobeHits },
+      }),
+    [tobe, tobeIndex, tobeFolds, tobeKeep, showHidden, tobeDocumentIds, tobeHitIds, openedTobeGaps, tobeHits],
   );
 
-  // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
+  // 거름이 가린 문단은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
-  const sources = listPickSources(pick);
+  const cursorLines = pick.cursor === null ? undefined : asisIndex.get(pick.cursor)?.lines;
+  // 보낼 줄 - 고른 줄 가운데 내용 줄(그림 · 캡션 줄은 골라도 보내지 않는다, L-objline). 보내기 · 판 머리 수 · Enter 선이 같은 줄을 쓴다
+  const sentLineIds = useMemo(() => pick.lines.filter((lineId) => cursorLines?.find((line) => line.id === lineId)?.is_content !== false), [pick.lines, cursorLines]);
+  const sources = listPickSources(pick, (lineId) => sentLineIds.includes(lineId));
+  const selectedAsis = useMemo(() => new Set(pick.paragraphs), [pick.paragraphs]);
   // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - 확정 표시를 잠깐 보인 뒤 다음 미배정으로. 그 사이 고름이 바뀌었으면(누르기 · 찾기 · J/K) 넘어가지 않는다
   const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));
   const advancePlan = advanceMotion.pending;
   const isDwelling = isAdvanceLive(advancePlan, rawPick);
-  const confirmedGroups = useMemo(() => (advancePlan === null ? NO_IDS : new Set(advancePlan.groupIds)), [advancePlan]);
-  // Send 탭의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
-  const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
-  // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
-  // 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
-  const isSent = (groupId: number) => (view.groups.get(groupId)?.state ?? "unassigned") !== "unassigned" || listPendingGroupIds(unsettled).has(groupId);
-  // 저장된 대상이 있는 묶음은 추천을 저절로 받지 않는다 - Get suggestions를 누르면 그 묶음만 덩이에 넣어 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
-  // 누른 묶음은 머리 묶음이 바뀌면 그리는 중에 맞춘다(readSuggestAsked - 머무는 동안 남고, 다른 묶음에 가면 풀린다)
-  const headGroupId = headEntry?.group.id ?? null;
-  const isAutoSuggest = (groupId: number) => isSuggestAuto(view.groups.get(groupId)?.state);
-  const isHeadAuto = headGroupId !== null && isAutoSuggest(headGroupId);
-  const nextAsked = readSuggestAsked(suggestAsked, headGroupId, isHeadAuto);
+  const confirmedParagraphs = useMemo(() => (advancePlan === null ? NO_IDS : new Set(advancePlan.paragraphIds)), [advancePlan]);
+  // Send 탭의 머리는 고른 것 가운데 첫 문단이다(여럿을 골랐으면 그 수를 함께 보인다)
+  const headInfo = pick.cursor === null ? undefined : asisIndex.get(pick.paragraphs[0] ?? pick.cursor);
+  // 추천은 고른 것 가운데 첫 문단의 것 - 그 문단이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
+  // 사람이 이미 보낸 문단(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
+  const isSent = (paragraphId: number) => (view.paragraphs.get(paragraphId)?.state ?? "unassigned") !== "unassigned" || listPendingParagraphIds(unsettled).has(paragraphId);
+  // 저장된 대상이 있는 문단은 추천을 저절로 받지 않는다 - Get suggestions를 누르면 그 문단만 덩이에 넣어 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
+  // 누른 문단은 머리 문단이 바뀌면 그리는 중에 맞춘다(readSuggestAsked - 머무는 동안 남고, 다른 문단에 가면 풀린다)
+  const headParagraphId = headInfo?.paragraph.id ?? null;
+  const isAutoSuggest = (paragraphId: number) => isSuggestAuto(view.paragraphs.get(paragraphId)?.state);
+  const isHeadAuto = headParagraphId !== null && isAutoSuggest(headParagraphId);
+  const nextAsked = readSuggestAsked(suggestAsked, headParagraphId, isHeadAuto);
   if (nextAsked !== suggestAsked) setSuggestAsked(nextAsked);
-  const isSuggestOn = isSuggestShown(nextAsked, headGroupId, isHeadAuto);
+  const isSuggestOn = isSuggestShown(nextAsked, headParagraphId, isHeadAuto);
   const suggestRevision = isDwelling && advancePlan !== null ? advancePlan.revision : view.revision;
-  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headGroupId), isAutoSuggest, nextAsked), tobeFilter, suggestRevision, {
-    focusGroupId: headGroupId,
+  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked), tobeFilter, suggestRevision, {
+    focusParagraphId: headParagraphId,
     isSent,
   });
-  // 추천을 보이지 않는 묶음(눌러야 받는 보낸 묶음)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 섹션은 그대로 보낸다
+  // 추천을 보이지 않는 문단(눌러야 받는 보낸 문단)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 To-be 문단은 그대로 보낸다
   const suggestLoading = isSuggestOn && recommendations.isLoading;
-  // 고른 묶음의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
-  // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 묶음에서) 글 추천으로 떨어진다
+  // 고른 문단의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
+  // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 문단에서) 글 추천으로 떨어진다
   const aiWaitInput = {
     aiState: recommendations.aiState,
-    isGroupPending: headGroupId !== null && recommendations.aiPendingGroups.has(headGroupId),
-    isSent: headGroupId !== null && isSent(headGroupId),
+    isParagraphPending: headParagraphId !== null && recommendations.aiPendingParagraphs.has(headParagraphId),
+    isSent: headParagraphId !== null && isSent(headParagraphId),
     failed: recommendations.failed,
   };
-  const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, String(headGroupId));
+  const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, String(headParagraphId));
   const isAiWaiting = isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
-  const candidates = (headGroupId === null || isAiWaiting || !isSuggestOn ? undefined : recommendations.byGroup.get(headGroupId)) ?? NO_CANDIDATES;
-  // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
+  const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn ? undefined : recommendations.byParagraph.get(headParagraphId)) ?? NO_CANDIDATES;
+  // 나무에서 고른 To-be 문단이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 문단이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
-  // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
+  // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(문단 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
   const subjectKey = readSubjectKey(sources);
-  if (armed !== null && (pick.cursor !== armed.groupId || pick.groups.length !== 1 || pick.lines.length > 0)) setArmed(null);
+  if (armed !== null && (pick.cursor !== armed.paragraphId || pick.paragraphs.length !== 1 || pick.lines.length > 0)) setArmed(null);
+  if (tobeArmed !== null && (rawPickedTargetId !== tobeArmed.paragraphId || tobeLinePick.lines.length > 0)) setTobeArmed(null);
   if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
-  // As-is를 다른 묶음으로 고르면 나무에서 고른 To-be 섹션을 푼다(사용자 요청 2026-12-07). 고른 때의 묶음이 고름 안에 남으면(Shift+J로 넓힘 · 그 묶음의 줄) 그대로 - Enter가 그 섹션으로 보낸다.
+  // As-is를 다른 문단으로 고르면 나무에서 고른 To-be 문단을 푼다(사용자 요청 2026-12-07). 고른 때의 문단이 고름 안에 남으면(Shift+J로 넓힘 · 그 문단의 줄) 그대로 - Enter가 그 문단으로 보낸다.
   // Preview가 To-be만 보는 중이면 남긴다(To-be 원본을 보며 As-is를 고르는 중이다). 고름이 바뀐 그림에서만 본다 - 보기를 바꾼다고 풀리지 않게
   if (subjectKey !== seenSubject) {
     setSeenSubject(subjectKey);
-    if (rawPickedNodeId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) setPickedNodeId(null);
+    if (rawPickedTargetId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) {
+      setPickedTargetId(null);
+      setTobeLinePick(EMPTY_PICK); // 고른 To-be 줄도 보낼 곳이라 함께 푼다
+    }
   }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
-  // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
-  const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
-  // Enter가 지금 보낼 섹션 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
-  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedNodeId, pickedForSubject });
-  // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
-  const isTobeSearching = search.tobeQuery !== null;
-  const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
-  const cursorGroup = pick.cursor === null ? undefined : entryById.get(pick.cursor)?.group;
-  const cursorGroupId = cursorGroup?.id ?? null;
-  const cursorKey = cursorGroup?.key ?? "";
-  const cursorState = cursorGroupId === null ? undefined : view.groups.get(cursorGroupId);
-  // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
-  const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
+  // To-be Tree가 따로 칠하는 가리킨 문단(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 문단(pickedTargetId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
+  const pointedTargetId = shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
+  // Enter가 지금 보낼 To-be 문단 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
+  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
+  // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
+  const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeSearching), [tobePlan.items, isTobeSearching]);
+  const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
+  const cursorParagraphId = cursorInfo?.paragraph.id ?? null;
+  const cursorKey = cursorInfo?.paragraph.label ?? "";
+  const cursorState = cursorParagraphId === null ? undefined : view.paragraphs.get(cursorParagraphId);
+  // 추천은 Send 탭 머리 문단의 것 - 커서 문단이 그 문단일 때만 잇는다
+  const cursorCandidates = cursorParagraphId !== null && headParagraphId === cursorParagraphId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
-  // 내용을 펼친 묶음에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
-  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: enterTarget?.nodeId ?? null, enterLines: pick.lines, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
-  // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음(그 안 줄을 골랐으면 커서 묶음 자신도 - P8), To-be는 나무에서 고른 마디.
+  // 줄을 펼친 문단에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
+  const links = useTobeLinks({
+    cursorParagraphId,
+    cursorKey,
+    state: cursorState,
+    candidates: cursorCandidates,
+    pickedTargetId,
+    enterTargetId: enterTarget?.paragraphId ?? null,
+    enterLines: sentLineIds,
+    index: tobeIndex,
+    shown: tobeShown,
+    isSearching,
+    openParagraphs: openAsis,
+    enterTobeLines: enterTarget !== null && tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
+  });
+  // 고른 줄이 하위 문단이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 문단(그 안 줄을 골랐으면 커서 문단 자신도 - P8), To-be는 나무에서 고른 문단.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
-  const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));
-  const tobeAncestors = listSelectedAncestors(pickedNodeId, (id) => nodeIndex.get(id)?.node.parent_id);
-  const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown, openGroups);
-  const jumpBasis = formatJumpBasis(pick, pickedNodeId, pointedNodeId);
-  const originalSubject = preview.isMounted ? applyAsisJump(readOriginalPick(pick, entryById), pickActiveJump(jump, "asis", jumpBasis), asis) : null;
+  const asisAncestors = listAsisSelectedAncestors(cursorParagraphId, pick.lines, (id) => asisIndex.get(id)?.parentId);
+  const tobeAncestors = listSelectedAncestors(pickedTargetId, (id) => tobeIndex.get(id)?.parentId);
+  const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
+  // 숨은 줄 보기 동안 고른 문단에 숨은 줄이 있으면 펼쳐 보인다(사용자 요청 2026-12-10) - 상태가 아니라 보이는 동안만 더한다(끄면 원래대로).
+  // 사람이 닫은 문단은 더하지 않는다 - 더하면 다시 눌러 접을 때 접혔다 바로 펴져 튄다(사용자 보고 2026-12-10)
+  const hiddenOpenAsis = showHidden && !isClosedByPerson(asisLines, pick.cursor) ? pick.cursor : null;
+  const hiddenOpenTobe = showHidden && !isClosedByPerson(tobeLines, pickedTargetId) ? pickedTargetId : null;
+  const shownOpenAsis = useMemo(() => addHiddenLinesOpen(openAsis, hiddenOpenAsis, asisIndex), [openAsis, hiddenOpenAsis, asisIndex]);
+  const shownOpenTobe = useMemo(() => addHiddenLinesOpen(openTobe, hiddenOpenTobe, tobeIndex), [openTobe, hiddenOpenTobe, tobeIndex]);
+  const pickedTargets = useMemo(() => (pickedTargetIds.length === 0 ? NO_IDS : new Set(pickedTargetIds)), [pickedTargetIds]);
+  const readHoverEnds = (paragraphId: number | null) => listHoverEnds(paragraphId, links, paragraphId === null ? undefined : view.paragraphs.get(paragraphId), tobeIndex, tobeShown, openAsis);
+  const jumpBasis = formatJumpBasis(pick, pickedTargetId, pointedTargetId);
+  // As-is 쪽 상자는 As-is 고름에, To-be 쪽은 보낼 곳까지 매인다(As-is를 옮기면 보낼 곳은 어차피 풀린다)
+  const shownSpot = hiddenSpot !== null && !showHidden && hiddenSpot.pick === rawPick && (hiddenSpot.side === "asis" || hiddenSpot.targetId === rawPickedTargetId) ? hiddenSpot : null;
+  const paperSpot = (side: Side) => (shownSpot?.side === side ? { lineId: shownSpot.lineId, onShow: handleShowHiddenSpot } : null);
+  const originalSubject = preview.isMounted ? applyAsisJump(readOriginalPick(pick, asisIndex), pickActiveJump(jump, "asis", jumpBasis), asis) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
   function unfoldRight() {
     if (readAssignLayout().rightFolded) setRightFolded(false);
   }
 
-  /** 보낼 섹션이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
-  function askForNode() {
+  /** 보낼 To-be 문단이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
+  function askForTarget() {
     showToast(t("assign.needNode"), "info");
   }
 
@@ -468,34 +596,32 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
 
-  const readGroupParent = (groupId: number) => asisShape.parentOf.get(groupId);
-  const readNodeParent = (nodeId: number) => nodeIndex.get(nodeId)?.node.parent_id ?? undefined;
+  const readIndex = (side: Side): ParagraphIndex => (side === "asis" ? asisIndex : tobeIndex);
+  const readParent = (side: Side) => (id: number) => readIndex(side).get(id)?.parentId ?? undefined;
 
-  /** 고른 묶음 아래 접힌 묶음을 끝까지 편다(P3) - 바뀌는 것이 있을 때만, 글쇠를 꾹 누르는 동안은 움직임 없이. 사람이 접은 묶음도 다시 고르면 편다 */
-  function unfoldUnderGroup(groupId: number, animate: boolean) {
-    if (unfoldSubtree(foldedGroups, groupId, readGroupParent) === foldedGroups) return;
-    const change = () => setFoldedGroups((prev) => unfoldSubtree(prev, groupId, readGroupParent));
+  /** 고른 문단 아래 접힌 문단을 끝까지 편다(P3) - 바뀌는 것이 있을 때만, 글쇠를 꾹 누르는 동안은 움직임 없이. 사람이 접은 문단도 다시 고르면 편다.
+   * 찾는 동안은 접힘을 듣지 않아 화면은 그대로이고, 찾기를 지우면 펼쳐져 있다 */
+  function unfoldUnder(side: Side, paragraphId: number, animate: boolean) {
+    const folds = side === "asis" ? asisFolds : tobeFolds;
+    const update = side === "asis" ? setAsisFolds : setTobeFolds;
+    if (unfoldSubtree(folds.paragraphs, paragraphId, readParent(side)) === folds.paragraphs) return;
+    const change = () => update((prev) => setFoldSet(prev, "paragraphs", unfoldSubtree(prev.paragraphs, paragraphId, readParent(side))));
     if (animate) foldMotion.open(change);
     else change();
   }
 
-  /** 고른 마디 아래 접힌 마디를 끝까지 편다(P3) - 찾는 동안은 접힘을 듣지 않아 화면은 그대로이고, 찾기를 지우면 펼쳐져 있다 */
-  function unfoldUnderNode(nodeId: number) {
-    if (unfoldSubtree(foldedNodes, nodeId, readNodeParent) === foldedNodes) return;
-    foldMotion.open(() => setFoldedNodes((prev) => unfoldSubtree(prev, nodeId, readNodeParent)));
+  /** 접기 · 펴기(Tree 줄 · 문서 머리의 쉐브론) - 접을 때는 아래 줄이 닫힌 뒤에 상태가 바뀐다. As-is는 커서 문단이 접힌 곳 안이어도 남는다(planParagraphRows keep) */
+  function toggleFold(side: Side, kind: keyof TreeFolds, id: number, rowSelector: string) {
+    const folds = side === "asis" ? asisFolds : tobeFolds;
+    const update = side === "asis" ? setAsisFolds : setTobeFolds;
+    if (!folds[kind].has(id)) foldMotion.close(rowSelector, "subtree", () => update((prev) => setFoldSet(prev, kind, addId(prev[kind], id))), side === "asis" ? ASIS_KEPT_ROW : undefined);
+    else foldMotion.open(() => update((prev) => setFoldSet(prev, kind, removeIds(prev[kind], [id]))));
   }
 
-  /** 접기 · 펴기(Tree 줄 · 문서 머리의 쉐브론) - 접을 때는 아래 줄이 닫힌 뒤에 상태가 바뀐다. keep - 접힌 곳 안이어도 남는 줄(As-is 커서 묶음, planAsisRows keep) */
-  function setFolded(folded: ReadonlySet<number>, update: Dispatch<SetStateAction<ReadonlySet<number>>>, id: number, isFolding: boolean, rowSelector: string, keep?: string) {
-    if (folded.has(id) === isFolding) return;
-    if (isFolding) foldMotion.close(rowSelector, "subtree", () => update((prev) => addId(prev, id)), keep);
-    else foldMotion.open(() => update((prev) => removeIds(prev, [id])));
-  }
-
-  /** 줄 펼침(As-is 묶음의 줄 · To-be 섹션의 글) - 점 · → · ← */
-  function setLinesOpen(kind: "group" | "node", id: number, isOpening: boolean) {
-    const state = kind === "group" ? asisLines : tobeLines;
-    const update = kind === "group" ? setAsisLines : setTobeLines;
+  /** 줄 펼침(두 Tree 같은 꼴) - 점 · → · ← */
+  function setLinesOpen(side: Side, id: number, isOpening: boolean) {
+    const state = side === "asis" ? asisLines : tobeLines;
+    const update = side === "asis" ? setAsisLines : setTobeLines;
     if (isOpening) {
       if (state.manual.has(id)) return;
       // 저절로 연 줄이면 이미 보인다 - 사람의 것으로만 바꾼다(남고, 앞 줄만 보이던 글이 모두 보인다)
@@ -503,26 +629,23 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       else foldMotion.open(() => update((prev) => openLinesByPerson(prev, id)));
       return;
     }
-    if (!isLinesOpen(state, id)) return;
-    foldMotion.close(`[data-testid="assign-${kind}-${id}"]`, "block", () => update((prev) => closeLinesByPerson(prev, id)));
+    // 숨은 줄 보기로만 펼친 문단도 닫는다 - closeLinesByPerson이 닫은 것으로 남겨 다시 펴지 않는다
+    if (!isLinesOpen(state, id) && !(side === "asis" ? shownOpenAsis : shownOpenTobe).has(id)) return;
+    foldMotion.close(`[data-testid="assign-para-${id}"]`, "block", () => update((prev) => closeLinesByPerson(prev, id)));
   }
 
-  /** 그 줄에 펼칠 내용이 있는가 - 모르는 줄(손질 중 사라짐)은 있다고 본다 */
-  function readHasLinesBelow(kind: "group" | "node", id: number): boolean {
-    if (kind === "group") {
-      const entry = entryById.get(id);
-      return entry === undefined || hasGroupLinesBelow(entry.group, entry.document.tables);
-    }
-    const node = nodeIndex.get(id)?.node;
-    return node === undefined || hasNodeLinesBelow(node);
+  /** 그 문단에 펼칠 줄이 있는가 - 모르는 문단(조작 중 사라짐)은 있다고 본다 */
+  function readHasLinesBelow(side: Side, id: number): boolean {
+    const info = readIndex(side).get(id);
+    return info === undefined || hasLinesBelow(info, showHidden);
   }
 
-  /** 고른 줄의 내용을 저절로 연다(P3 드릴인) - Tree마다 하나, 앞서 저절로 연 줄은 닫힌다. 사람이 연 줄은 건드리지 않는다 */
-  function autoOpenLines(kind: "group" | "node", id: number, animate: boolean) {
-    const state = kind === "group" ? asisLines : tobeLines;
-    const update = kind === "group" ? setAsisLines : setTobeLines;
-    // 펼칠 내용이 없는 줄은 열지 않는다 - 고른 줄은 그림자로 떠 보인다(data-leaf, 사용자 요청 2026-12-07)
-    const hasBelow = readHasLinesBelow(kind, id);
+  /** 고른 문단의 줄을 저절로 연다(P3 드릴인) - Tree마다 하나, 앞서 저절로 연 줄은 닫힌다. 사람이 연 줄은 건드리지 않는다 */
+  function autoOpenLines(side: Side, id: number, animate: boolean) {
+    const state = side === "asis" ? asisLines : tobeLines;
+    const update = side === "asis" ? setAsisLines : setTobeLines;
+    // 펼칠 줄이 없는 문단은 열지 않는다 - 고른 줄은 그림자로 떠 보인다(data-leaf, 사용자 요청 2026-12-07)
+    const hasBelow = readHasLinesBelow(side, id);
     const next = pickAutoOpen(state, id, hasBelow);
     if (next === state) return;
     const open = () => update((prev) => pickAutoOpen(prev, id, hasBelow));
@@ -532,53 +655,50 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const closing = next.closing;
     if (closing === null || closing === state.closing) return;
     const settle = () => update((prev) => settleClosing(prev, closing));
-    if (animate) foldMotion.close(`[data-testid="assign-${kind}-${closing}"]`, "block", settle);
+    if (animate) foldMotion.close(`[data-testid="assign-para-${closing}"]`, "block", settle);
     else settle();
   }
 
-  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 하고(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3). 새 고름을 돌려준다 */
-  function moveTo(groupId: number, smooth = false): PickState {
-    const entry = entryById.get(groupId);
-    if (entry !== undefined) {
-      const folds = revealInFolds({ groups: foldedGroups, documents: foldedAsisDocuments }, asisShape, groupId, entry.document.id);
-      const groups = unfoldSubtree(folds.groups, groupId, readGroupParent);
-      if (groups !== foldedGroups || folds.documents !== foldedAsisDocuments) {
-        foldMotion.open(() => {
-          setFoldedGroups(groups);
-          setFoldedAsisDocuments(folds.documents);
-        });
-      }
+  /** 그 As-is 문단으로 간다 - 접힌 윗문단 · 문서 안이면 펼쳐 보이게 하고(커서 문단은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3). 새 고름을 돌려준다 */
+  function moveTo(paragraphId: number, smooth = false): PickState {
+    if (asisIndex.has(paragraphId)) {
+      const folds = revealInFolds(asisFolds, asisIndex, paragraphId);
+      const next = setFoldSet(folds, "paragraphs", unfoldSubtree(folds.paragraphs, paragraphId, readParent("asis")));
+      if (next !== asisFolds) foldMotion.open(() => setAsisFolds(next));
     }
-    autoOpenLines("group", groupId, true);
-    const next = pickGroup(groupId);
+    autoOpenLines("asis", paragraphId, true);
+    const next = pickParagraph(paragraphId);
     setPick(next);
-    setScrollTo(scrollToGroup(groupId, smooth));
+    setScrollTo(scrollToParagraph(paragraphId, smooth));
     return next;
   }
 
-  // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 묶음으로(hv6)
-  const hover = useHoverLinks({ root: board, groups: view.groups, entries, nodeIndex, tobeShown, onPaperPick: moveTo });
+  // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 문단으로(hv6)
+  // To-be 원본 종이의 문단을 누르면 To-be Tree가 그 문단을 골라 보이게 한다(As-is 종이와 같은 길) - 선언 차례가 뒤인 처리기는 부를 때 읽는다
+  const handleAsisPaperPick = useLatestCallback((paragraphId: number, lineId: number) => pickOnPaper("asis", paragraphId, lineId));
+  const handleTobePaperPick = useLatestCallback((paragraphId: number, lineId: number) => pickOnPaper("tobe", paragraphId, lineId));
+  const hover = useHoverLinks({ root: board, states: view.paragraphs, asisInfos, asisIndex, tobeIndex, tobeShown, onPaperPick: handleAsisPaperPick, onTobePaperPick: handleTobePaperPick });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
-  // 고른 묶음 · 섹션을 다시 눌러 여닫은 것(두 번 누르기로 Preview를 열면 첫 누르기의 여닫기를 되돌린다)
+  // 고른 문단을 다시 눌러 여닫은 것(두 번 누르기로 Preview를 열면 첫 누르기의 여닫기를 되돌린다)
   const lineWasPicked = useRef(false);
-  const reclickFold = useRef<{ kind: "group" | "node"; id: number; wasOpen: boolean } | null>(null);
+  const reclickFold = useRef<{ side: Side; id: number; wasOpen: boolean } | null>(null);
 
-  /** 고른 줄을 다시 눌렀다 - 펼칠 내용이 있으면 여닫고, 두 번 누르기의 둘째 누르기는 건너뛴다(첫 누르기가 이미 했다) */
-  function toggleOnReclick(kind: "group" | "node", id: number, count: number | undefined) {
-    if (!isFirstPress(count) || !readHasLinesBelow(kind, id)) return;
-    const wasOpen = (kind === "group" ? openGroups : openNodes).has(id);
-    reclickFold.current = { kind, id, wasOpen };
-    setLinesOpen(kind, id, !wasOpen);
+  /** 고른 문단을 다시 눌렀다 - 펼칠 줄이 있으면 여닫고, 두 번 누르기의 둘째 누르기는 건너뛴다(첫 누르기가 이미 했다) */
+  function toggleOnReclick(side: Side, id: number, count: number | undefined) {
+    if (!isFirstPress(count) || !readHasLinesBelow(side, id)) return;
+    const wasOpen = (side === "asis" ? shownOpenAsis : shownOpenTobe).has(id);
+    reclickFold.current = { side, id, wasOpen };
+    setLinesOpen(side, id, !wasOpen);
   }
 
   /**
-   * 줄을 겨눴다 - 누른 줄이 한 번 부드럽게 반짝이고 이어 잡힌 묶음 줄이 반짝인다(사용자 요청 2026-12-07 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보였다).
+   * 줄을 겨눴다 - 누른 줄이 한 번 부드럽게 반짝이고 이어 잡힌 문단 줄이 반짝인다(사용자 요청 2026-12-07 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보였다).
    * CSS 애니메이션(data-flash, styles/assign.css)을 누르기 처리 안에서 다시 걸고 끝나면 뗀다 - 이펙트 · 타이머가 없다
    */
-  function flashArmedLine(groupId: number, lineId: number) {
-    for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-group-${groupId}"]`]) {
+  function flashArmedLine(paragraphId: number, lineId: number) {
+    for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-para-${paragraphId}"]`]) {
       const element = document.querySelector<HTMLElement>(selector);
       if (element === null) continue;
       element.removeAttribute("data-flash");
@@ -586,7 +706,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       element.setAttribute("data-flash", "");
       // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
       const handleEnd = (event: AnimationEvent) => {
-        if (event.target !== element) return;
+        // 숨은 줄은 나타나는 움직임(asg-hidden-in)이 먼저 끝난다 - 반짝임의 끝만
+        if (event.target !== element || !event.animationName.startsWith("asg-flash")) return;
         element.removeAttribute("data-flash");
         element.removeEventListener("animationend", handleEnd);
       };
@@ -594,170 +715,468 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     }
   }
 
-  const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
+  // As-is를 눌렀다 - 글쇠(→ · ← · Shift+J/K · N · Shift+H · F2)의 대상은 마지막으로 누른 Tree다. As-is 고름이 그대로여도(같은 문단 다시 누르기 · 그 문단 줄의
+  // 첫 누르기) To-be 쪽 글쇠 표시를 푼다 - 남기면 글쇠가 전에 고른 To-be 줄에 썼다(검토 F3). 보낼 곳(To-be 줄 고름)은 그대로 둔다
+  function takeKeysToAsis() {
+    setTargetKeysPick(null);
+    setTobeLineKeysPick(null);
+  }
+
+  const handleParagraphClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     advanceMotion.cancel();
     setRepeating(false);
     setArmed(null);
-    // 고른 묶음 하나를 그냥 다시 누르면 줄 펼침을 여닫는다(사용자 요청 2026-12-07)
-    if (isGroupReclick(pick, groupId, mods)) {
-      // → · ←도 다시 이 묶음의 것 - 마지막으로 누른 Tree가 As-is다
-      setNodeKeysPick(null);
-      toggleOnReclick("group", groupId, mods.count);
+    takeKeysToAsis();
+    // 고른 문단 하나를 그냥 다시 누르면 줄 펼침을 여닫는다(사용자 요청 2026-12-07)
+    if (isParagraphReclick(pick, paragraphId, mods)) {
+      toggleOnReclick("asis", paragraphId, mods.count);
       return;
     }
     reclickFold.current = null;
     // 그냥 누르기만 아래를 편다 - Shift · Ctrl은 고름을 넓히는 중이라 줄 차례를 바꾸지 않는다
     if (!mods.shift && !mods.ctrl) {
-      unfoldUnderGroup(groupId, true);
-      autoOpenLines("group", groupId, true);
+      unfoldUnder("asis", paragraphId, true);
+      autoOpenLines("asis", paragraphId, true);
     }
-    setPick((prev) => clickGroup(prev, order, groupId, mods));
+    setPick((prev) => clickParagraph(prev, order, paragraphId, mods));
   });
-  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시)
-  const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
-    const entry = entryById.get(groupId);
-    const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
+  // 문단 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 문단을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시).
+  // 그 문단에서 줄을 골라 둔 동안은 같은 문단의 다른 줄이 한 번에 고른다
+  const handleLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
+    const info = asisIndex.get(paragraphId);
+    const lineOrder = info === undefined ? [] : listPickableLines(info);
     advanceMotion.cancel();
     setRepeating(false);
     reclickFold.current = null;
+    takeKeysToAsis();
     const isPicked = pick.lines.includes(lineId);
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
-    if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods) === "pick") {
+    // 하위 문단 모드 - 이 문단에서 줄을 골라 둔 동안은 같은 문단의 다른 줄로 한 번에 옮긴다(사용자 요청 2026-12-08, 다른 문단의 줄은 두 번)
+    const inLineMode = pick.cursor === paragraphId && pick.lines.length > 0;
+    if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
       setArmed(null);
-      setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
+      setPick((prev) => clickLine(prev, paragraphId, lineOrder, lineId, mods));
       return;
     }
-    setArmed({ groupId, lineId });
-    if (pick.cursor !== groupId) {
-      unfoldUnderGroup(groupId, true);
-      autoOpenLines("group", groupId, true);
+    setArmed({ paragraphId, lineId });
+    if (pick.cursor !== paragraphId) {
+      unfoldUnder("asis", paragraphId, true);
+      autoOpenLines("asis", paragraphId, true);
     }
-    setPick((prev) => armLineGroup(prev, groupId));
-    flashArmedLine(groupId, lineId);
+    setPick((prev) => armLineParagraph(prev, paragraphId));
+    flashArmedLine(paragraphId, lineId);
   });
-  const handleToggleGroup = useLatestCallback((groupId: number) => setLinesOpen("group", groupId, !openGroups.has(groupId)));
-  const handleToggleNode = useLatestCallback((nodeId: number) => setLinesOpen("node", nodeId, !openNodes.has(nodeId)));
+  // To-be 문단 안 줄 - As-is와 같은 두 번 누르기(readLineClick, 줄 단위 매핑 설계 L-click): 첫 누르기는 그 문단을 보낼 곳으로 고르고 줄을 겨누며, 두 번째에 그 줄을 고른다.
+  // 줄을 골라 둔 동안 같은 문단의 다른 줄은 한 번에, Shift · Ctrl · 메뉴 열기는 바로 줄. 고른 줄은 보낼 곳(Enter · Also to…)이자 문단 메뉴의 대상이다
+  const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how?: LineClickHow) => {
+    const info = tobeIndex.get(paragraphId);
+    const isPicked = tobeLinePick.lines.includes(lineId);
+    const inLineMode = tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0;
+    if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
+    if (how?.isDirect === true || readLineClick(tobeArmed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
+      setTobeArmed(null);
+      // 줄을 고르면 보낼 곳은 그 줄들 - 여럿 고른 문단을 남겨 두면 칠은 그대로인데 보내기에서 빠진다(검토 지적)
+      setTobeMulti(EMPTY_PICK);
+      setTobeLinePick((prev) => clickLine(prev, paragraphId, info === undefined ? [] : listPickableLines(info), lineId, mods));
+      setTobeLineKeysPick(rawPick);
+      return;
+    }
+    setTobeArmed({ paragraphId, lineId });
+    setTobeLinePick(EMPTY_PICK);
+    flashArmedLine(paragraphId, lineId);
+  });
+  // 표 상자 머리 누르기 - 그 표의 고를 줄 전부를 한 범위로 고른다(첫 줄 → Shift 끝 줄과 같다, 사용자 요청 2026-12-10). As-is는 보낼 줄, To-be는 보낼 곳 줄
+  const handlePickAsisLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+    const info = asisIndex.get(paragraphId);
+    if (info === undefined || lineIds.length === 0) return;
+    const order = listPickableLines(info);
+    advanceMotion.cancel();
+    setRepeating(false);
+    reclickFold.current = null;
+    setArmed(null);
+    takeKeysToAsis();
+    setPick((prev) => clickLine(clickLine(prev, paragraphId, order, lineIds[0], PLAIN_CLICK), paragraphId, order, lineIds[lineIds.length - 1], SHIFT_CLICK));
+  });
+  const handlePickTobeLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+    const info = tobeIndex.get(paragraphId);
+    if (info === undefined || lineIds.length === 0) return;
+    const order = listPickableLines(info);
+    if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
+    setTobeArmed(null);
+    setTobeMulti(EMPTY_PICK);
+    setTobeLinePick((prev) => clickLine(clickLine(prev, paragraphId, order, lineIds[0], PLAIN_CLICK), paragraphId, order, lineIds[lineIds.length - 1], SHIFT_CLICK));
+    setTobeLineKeysPick(rawPick);
+  });
+  // 화살표는 보이는 펼침(숨은 줄 보기가 더한 것 포함)을 뒤집는다 - Tree가 그리는 isOpen과 같은 집합
+  const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !shownOpenAsis.has(paragraphId)));
+  const handleToggleTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, !shownOpenTobe.has(paragraphId)));
   // 저절로 연 줄의 "+ n more" - 사람이 연 것으로 바꿔 모두 보인다
-  const handleShowAllGroupLines = useLatestCallback((groupId: number) => setLinesOpen("group", groupId, true));
-  const handleShowAllNodeLines = useLatestCallback((nodeId: number) => setLinesOpen("node", nodeId, true));
-  const handleToggleDocument = useLatestCallback((documentId: number) =>
-    setFolded(closedDocuments, setClosedDocuments, documentId, !closedDocuments.has(documentId), `[data-testid="assign-tobe-doc-${documentId}"]`),
-  );
-  const handleFoldGroup = useLatestCallback((groupId: number) => setFolded(foldedGroups, setFoldedGroups, groupId, !foldedGroups.has(groupId), `[data-testid="assign-group-${groupId}"]`, ASIS_KEPT_ROW));
-  const handleFoldAsisDocument = useLatestCallback((documentId: number) =>
-    setFolded(foldedAsisDocuments, setFoldedAsisDocuments, documentId, !foldedAsisDocuments.has(documentId), `[data-testid="assign-doc-${documentId}"]`, ASIS_KEPT_ROW),
-  );
-  const handleFoldNode = useLatestCallback((nodeId: number) => setFolded(foldedNodes, setFoldedNodes, nodeId, !foldedNodes.has(nodeId), `[data-testid="assign-node-${nodeId}"]`));
+  const handleShowAllAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, true));
+  const handleShowAllTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, true));
+  const handleFoldAsis = useLatestCallback((paragraphId: number) => toggleFold("asis", "paragraphs", paragraphId, `[data-testid="assign-para-${paragraphId}"]`));
+  const handleFoldTobe = useLatestCallback((paragraphId: number) => toggleFold("tobe", "paragraphs", paragraphId, `[data-testid="assign-para-${paragraphId}"]`));
+  const handleFoldAsisDocument = useLatestCallback((documentId: number) => toggleFold("asis", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
+  const handleFoldTobeDocument = useLatestCallback((documentId: number) => toggleFold("tobe", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
 
-  /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
-  function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
-    if (!canWrite) return false;
+  /** 보낼 To-be 대상 - 그 문단에서 To-be 줄을 골라 두었으면 그 줄들(줄 대상), 나무에서 여럿 고른 문단(pickedTargetIds)의 커서로 보내면 그 문단 전부, 아니면 그 문단 하나(추천 카드 등) */
+  function listSendTargets(paragraphId: number): TargetInput[] {
+    if (paragraphId === pickedTargetId && tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0) return buildSendTargets(paragraphId, tobeLinePick.lines);
+    const ids = paragraphId === pickedTargetId && pickedTargetIds.length > 1 ? pickedTargetIds : [paragraphId];
+    return ids.map((id) => ({ kind: "paragraph", id }));
+  }
+
+  // 게이트를 서버에 묻는 중(보통 수십 ms) - 그동안의 보내기 · 쓰기는 받지 않는다. 물은 뒤 줄에 서는 보내기가 그 사이 누른 쓰기보다 뒤에 서지 않게(검토 G3)
+  const gateAsking = useRef(false);
+
+  /** 거절된 카드 글 저장이면 쓴 글 그대로 창을 다시 연다 - 다시 읽은 뒤의 화면에서 */
+  const restoreRefusedTexts = useLatestCallback((command: AssignCommand) => cardPanels.restoreRefused(command));
+
+  /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로). 게이트를 물으면 false를 돌려주고, 묻고 나서 게이트가 아니라
+   * 줄로 보냈으면 onSent를 부른다(보낸 뒤 할 일 - 넘어가기 · 가리킴 풀기를 지금 보내기와 같게). 이름 창이 열리면 창의 Send를 기다린다(넘어가지 않는다) */
+  function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human", onSent?: () => void): boolean {
+    if (!canWrite || gateAsking.current) return false;
+    // 고른 줄에 표 줄이나 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다. "출발 없음"은 물은 뒤에 본다 - 그림 줄만 고르면 보내는 출발(내용 줄)이 비지만 게이트는 연다(검토 G2).
+    // As-is는 고른 줄 그대로 묻는다 - 보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다(표 전체 · 그림 판정은 고른 줄로)
+    const fromPick = to.every((source) => source.kind === "line" && pick.lines.includes(source.id));
+    const picked = {
+      asis: fromPick ? [...pick.lines] : to.flatMap((source) => (source.kind === "line" ? [source.id] : [])),
+      tobe: targets.flatMap((target) => (target.kind === "line" && target.id !== undefined ? [target.id] : [])),
+    };
+    const draft = { targets, mode, justificationExtra: extraDraft, justificationBase: extraBases.current.get(extraDraft), origin };
+    if (shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)])) {
+      // 사유는 이 보내기에 실렸다 - 묻는 동안 칸을 비워 다른 보내기에 같은 사유가 실리지 않게
+      if (extraDraft !== "") setExtraDraft("");
+      void openGate(to, draft, picked, onSent);
+      return false;
+    }
     if (to.length === 0) {
       showToast(t("assign.needSource"), "info");
       return false;
     }
-    queue.enqueue(buildSendCommand({ sources: to, targets, mode, justificationExtra: extraDraft, origin }));
+    queue.enqueue(buildSendCommand({ sources: to, ...draft }));
     if (extraDraft !== "") setExtraDraft("");
     return true;
   }
 
+  /** 게이트를 서버에 묻고 - object면 이름 창, 올릴 수 없는 표면 줄로 보내고 알림 한 줄, 아니면 지금 보내기. 묻지 못하면 알리고 보내지 않는다(사람이 다시 누른다).
+   * As-is가 오브젝트면 보내는 출발은 고른 줄 전부다 - 서버가 그 줄들을 오브젝트 문단 하나로 바꾼다 */
+  async function openGate(to: readonly SourceRef[], draft: Omit<SendInput, "sources">, picked: { asis: number[]; tobe: number[] }, onSent?: () => void) {
+    let gates;
+    gateAsking.current = true;
+    try {
+      gates = await postObjectGate(bundleId, { asis_line_ids: picked.asis, tobe_line_ids: picked.tobe });
+    } catch (error) {
+      showToast(humanizeApiError(error, t), "error");
+      restoreExtraDraft(draft.justificationExtra);
+      return;
+    } finally {
+      gateAsking.current = false;
+    }
+    const plan = planObjectGate(gates);
+    const sources: readonly SourceRef[] = plan.kind === "dialog" && plan.asis !== null ? picked.asis.map((id) => ({ kind: "line", id })) : to;
+    if (sources.length === 0) {
+      showToast(t("assign.needSource"), "info");
+      restoreExtraDraft(draft.justificationExtra);
+      return;
+    }
+    const command = buildSendCommand({ sources, ...draft });
+    if (plan.kind === "dialog") {
+      setGate({ asis: plan.asis, tobe: plan.tobe, refusals: plan.refusals, picked, save: command, extra: draft.justificationExtra });
+      return;
+    }
+    queue.enqueue(command);
+    if (plan.kind === "refused") showRefusedGate(plan.refusals);
+    onSent?.();
+  }
+
+  /** 다음 사유를 쓴다 - 이 묶음의 글을 골라 고친 것이면(앞서 고른 글을 다시 고친 것도) 고른 글을 함께 기억한다 */
+  function writeNextText(text: string, picked: string | null) {
+    const base = picked ?? extraBases.current.get(extraDraft);
+    if (text !== "" && base !== undefined) extraBases.current.set(text, base);
+    setExtraDraft(text);
+  }
+
+  /** 보내지 않은 보내기의 사유를 칸에 되돌린다 - 그새 새로 쓴 글이 있으면 그것을 둔다 */
+  function restoreExtraDraft(text: string) {
+    if (text !== "") setExtraDraft((prev) => (prev === "" ? text : prev));
+  }
+
+  function showRefusedGate(refusals: readonly string[]) {
+    if (refusals.length > 0) showToast(t("assign.gate.refused", { reason: t(`rule.object_not_allowed.${refusals[0]}`) }), "info");
+  }
+
+  /** 게이트 보내기 · 그 되돌리기의 응답 뒤 고름 옮기기 - 다시 읽은 뒤의 고름을 읽게 지금 그림의 처리기다. 보낸 뒤 그새 다른 줄을 골랐으면 그 쪽 고름은 둔다(검토 G3) */
+  const movePickToObjects = useLatestCallback((result: ObjectSendResult, command: ObjectsCommand) => {
+    const made = (side: Side) => result.objects.find((item) => item.side === side)?.paragraph_id ?? null;
+    const sent = command.type === "object_send" ? command.picked : null;
+    const asisMade = sent !== null ? made("asis") : null;
+    setPick((prev) => {
+      if (sent !== null && !isSamePickedLines(prev.lines, sent.asis)) return prev;
+      return asisMade !== null ? pickParagraph(asisMade) : prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null };
+    });
+    if (sent !== null && !isSamePickedLines(tobeLinePick.lines, sent.tobe)) return;
+    setTobeLinePick(EMPTY_PICK);
+    const tobeMade = sent !== null ? made("tobe") : null;
+    if (tobeMade !== null) setPickedTargetId(tobeMade);
+  });
+
+  /** 게이트 보내기 · 그 되돌리기의 응답 - 그 쪽(들)의 문단과 매핑을 다시 읽고, 보냈으면 고름을 새 오브젝트로 옮긴다(줄 고름은 사라진 줄일 수 있어 비운다) */
+  async function handleObjectsResult(result: ObjectSendResult, command: ObjectsCommand) {
+    const sides = [...new Set(result.objects.map((item) => item.side))];
+    // 오브젝트마다 만들기(되돌리기) 하나 + 매핑 저장(되돌리기) 하나가 revision을 올린다 - 그만큼은 내 쓰기다(검토 G4 - 늘 셋을 다시 읽던 것)
+    if (sides.length === 1) await store.applyParagraphEdit(sides[0], result.revision, result.objects.length + 1);
+    else await reload();
+    movePickToObjects(result, command);
+    tellMarksRemoved(result.marks_removed);
+  }
+
+  /** 보내기가 "새로 더함" 행을 풀었다 - 그 행에 쓴 글도 함께 사라지니 되돌릴 길을 알린다 */
+  function tellMarksRemoved(n: number) {
+    if (n > 0) showToast(t("assign.new.marksRemoved", { n, key: formatAssignKey("undo") }), "info");
+  }
+
   function enqueue(command: AssignCommand) {
-    if (canWrite) queue.enqueue(command);
+    if (canWrite && !gateAsking.current) queue.enqueue(command);
   }
 
-  const edit = useAsisEdit({ bundleId, pick, nodeIndex, isBusy: unsettled.length > 0, enqueue, readRevision, reload });
-  const handleBreak = useLatestCallback(edit.openBreak);
-  const tobeEdit = useTobeEdit({ nodeIndex, lang: bundle?.output_lang === "ko" ? "ko" : "en", enqueue });
+  // 두 Tree의 고름을 모두 푼다 - Esc(찾는 글이 없을 때) · Tree 빈 곳 · 두 Tree 사이 선 띠의 빈 곳(사용자 요청 2026-12-10)
+  const clearPicks = useLatestCallback(() => {
+    advanceMotion.cancel();
+    setArmed(null);
+    setPointer(null);
+    setPick(EMPTY_PICK);
+    setPickedTargetId(null);
+    setTobeMulti(EMPTY_PICK);
+    setTobeLinePick(EMPTY_PICK);
+    setTobeArmed(null);
+  });
 
-  /** To-be 구조 고침 · 되돌리기의 응답 - 그 문서의 나무를 갈아 끼우고 매핑을 다시 읽은 뒤(줄이 기다린다, 추천은 새 revision으로 다시 묻는다) 확인 창 · 알림을 띄운다 */
-  async function handleTobeResult(result: TobeEditResult, command: AssignCommand) {
-    if (result.applied && result.changed && result.document !== null) {
-      forgetTobePlaces(result.document.id);
-      await asisEdit.applyTobeEdit(result);
+  /** 배정 풀기가 지울 것이 있는가(assign-model canClearSource) - 줄 대상은 커서 문단의 상태를 읽는다 */
+  function canClearAny(list: readonly SourceRef[]): boolean {
+    return list.some((source) =>
+      canClearSource(source, view.paragraphs.get(source.kind === "line" ? (pick.cursor ?? -1) : source.id), source.kind === "document" ? view.documents.get(source.id) : undefined, pending.get(`${source.kind}:${source.id}`)),
+    );
+  }
+
+  /** Unassign(판단 단추 · U) - 고른 것이 없으면 알리고, 풀 것이 없으면 아무것도 하지 않는다(단추는 꺼져 있다) */
+  function clearSources() {
+    if (sources.length === 0) showToast(t("assign.needSource"), "info");
+    else if (canClearAny(sources)) enqueue(buildClearCommand(sources));
+  }
+
+  /**
+   * 글쇠의 문단 조작 대상 - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
+   */
+  function readKeySubject(): { side: Side; subject: MenuSubject } | null {
+    if (tobeLineKeysPick === rawPick && tobeLinePick.lines.length > 0 && tobeLinePick.cursor !== null) {
+      const subject = buildKeySubject(tobeIndex.get(tobeLinePick.cursor), tobeLinePick.lines, NO_IDS, tobeInfos);
+      return subject === null ? null : { side: "tobe", subject };
     }
-    tobeEdit.handleResult(result, command);
-  }
-
-  /** As-is 손질 · 손질 되돌리기의 응답 - 그 문서를 갈아 끼우고 매핑을 다시 읽은 뒤(줄이 기다린다) 확인 창 · 알림을 띄운다 */
-  async function handleAsisResult(result: AsisEditResult, command: AssignCommand) {
-    if (result.applied && result.changed) {
-      await asisEdit.applyAsisEdit(result);
-      // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(묶음 고름은 그릴 때 거른다)
-      setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
+    if (targetKeysPick === rawPick && pickedTargetId !== null) {
+      const subject = buildKeySubject(tobeIndex.get(pickedTargetId), [], pickedTargets, tobeInfos);
+      return subject === null ? null : { side: "tobe", subject };
     }
-    edit.handleResult(result, command);
+    if (pick.cursor === null) return null;
+    const lineIds = pick.lines.length > 0 ? pick.lines : armed !== null && armed.paragraphId === pick.cursor ? [armed.lineId] : [];
+    const subject = buildKeySubject(asisIndex.get(pick.cursor), lineIds, selectedAsis, asisInfos);
+    return subject === null ? null : { side: "asis", subject };
   }
 
-  /** 띠의 번호 튐 알림 - 번호 튐 거름을 켜고(칩을 누른 것과 같다) 커서를 첫 번호 튐 묶음으로(P6). 찾는 글은 지운다 - 번호 튐이 모두 보이게. 견주기 창은 줄의 ⚠가 연다 */
-  function openFirstBreak() {
-    const group = findFirstBreakGroup(asis);
-    if (group === undefined || !entryById.has(group.id)) return;
-    setFilter("breaks");
-    search.setText("");
-    moveTo(group.id);
+  /** F2 - 고른 문단의 이름(줄 단위 매핑 설계 L-name): 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 이름을 못 넣는 문단이면 알린다 */
+  function runKeyName() {
+    if (!canWrite) return;
+    const found = readKeySubject();
+    const paragraph = found?.subject.info.paragraph;
+    if (found == null || paragraph === undefined) return showToast(t("assign.key.nameOff"), "info");
+    if (isObjectParagraph(paragraph) && paragraph.can_rename === true) return handleOpenObject(found.side, { kind: "paragraph", info: found.subject.info }, "rename");
+    if (!canNameInPlace(paragraph)) return showToast(t("assign.key.nameOff"), "info");
+    setNaming({ side: found.side, paragraphId: paragraph.id });
   }
 
-  /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다. 옮겼으면 새 고름, 없으면 null */
+  /** N · Shift+H - 메뉴에서 켜진 조작만(판정은 메뉴와 같은 menuItemsFor), 꺼졌으면 알린다 */
+  function runKeyEdit(ops: readonly ParagraphEditOp[]) {
+    if (!canWrite) return;
+    const found = readKeySubject();
+    const op = found === null ? null : pickKeyEdit(found.subject, ops);
+    if (found === null || op === null) {
+      showToast(t("assign.key.editOff"), "info");
+      return;
+    }
+    // 상자 머리(표 자리 줄) · 상자 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
+    if (op === "make_object") return handleOpenObject(found.side, found.subject, "create");
+    handleEdit(found.side, buildEditInput(op, found.subject));
+  }
+
+  // 두 Tree의 문단 메뉴 - 같은 쓰기 줄에 선다(확인은 서버 답을 보고 아래 handleParagraphResult가 묻는다).
+  // 숨기기는 묻지 않고 confirm을 실어 보낸다 - 지운 매핑 수는 알림으로(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-hide)
+  const handleEdit = useLatestCallback((side: Side, input: ParagraphEditInput) => enqueue({ type: "paragraph_edit", side, input: input.op === "hide" ? { ...input, confirm: true } : input }));
+
+  /** 오브젝트 이름 창 - 만들기는 서버 미리보기(범위 · 미리 채운 이름 · 물려받기를 잃는 줄)를 받고 연다(못 만들면 서버 사유 알림), 바꾸기는 지금 이름으로 */
+  const handleOpenObject = useLatestCallback((side: Side, subject: MenuSubject, mode: "create" | "rename") => {
+    if (mode === "rename") {
+      const paragraph = subject.info.paragraph;
+      setObjectDialog({ side, subject, mode, kind: paragraph.label_kind === "figure" ? "figure" : "table", preview: null, initialName: paragraph.name ?? "" });
+      return;
+    }
+    if (subject.kind !== "line") return;
+    const line = subject.lines[0] ?? subject.line;
+    void getObjectPreview(bundleId, line.id).then(
+      (preview) => setObjectDialog({ side, subject, mode, kind: preview.kind, preview, initialName: preview.name }),
+      (error: unknown) => showToast(humanizeApiError(error, t), "error"),
+    );
+  });
+
+  /** 문단 조작 · 되돌리기의 응답 - 받아들여졌으면 그 쪽의 문단과 매핑을 다시 읽고(줄이 기다린다, 추천은 새 revision으로 다시 묻는다), 지울 매핑이 있어 멈췄으면 확인 창 */
+  async function handleParagraphResult(result: ParagraphEditResult, command: ParagraphCommand) {
+    if (result.applied) {
+      // 조작이 지운 문단에 있던 커서 · 고른 곳은 그 줄을 받은 문단으로(맨 위로 튀지 않게) - 받은 문단은 조작 전후 모두 있어 다시 읽기 전에 옮긴다.
+      // 판정은 조작 전 차례로(paragraph-model planCursorAfterEdit)
+      const moved = command.type === "paragraph_edit" ? planCursorAfterEdit(command.input, command.side === "asis" ? asisIndex : tobeIndex) : null;
+      if (moved !== null && command.side === "asis") setPick((prev) => (prev.cursor === moved.removedId || prev.paragraphs.includes(moved.removedId) ? pickParagraph(moved.receiverId) : prev));
+      if (moved !== null && command.side === "tobe") setPickedTargetId((prev) => (prev === moved.removedId ? moved.receiverId : prev));
+      // 숨기기는 빠질 줄이 접힌 뒤 다시 읽고, 조작이 새로 만든 문단 줄은 열리며 반짝인다(사용자 요청 2026-12-10 - 시선 유도). 숨은 줄 보기면 빠지지 않는다
+      const isHiding = command.type === "paragraph_edit" && command.input.op === "hide" && !showHidden;
+      const index = command.side === "asis" ? asisIndex : tobeIndex;
+      const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const), command.side === "asis" ? rawPick.cursor : tobeKeep) : [];
+      // 숨은 줄 보기에서 제목 줄을 숨기면 제목이 바뀌고(숨은 영어 짝 줄 등) 숨긴 줄은 그 문단 안으로 들어간다 - 다시 읽은 커밋에서 그 문단을 펼친다(사용자 요청 2026-12-10)
+      const reveal = command.type === "paragraph_edit" && command.input.op === "hide" && showHidden ? listParagraphsToRevealAfterHide(command.input.line_ids, index) : [];
+      const updateLines = command.side === "asis" ? setAsisLines : setTobeLines;
+      const reload = async () => {
+        await store.applyParagraphEdit(command.side, result.revision, command.type === "paragraph_edit" ? Math.max(1, result.edits) : 1);
+        if (reveal.length > 0) updateLines((prev) => reveal.reduce(openLinesByPerson, prev));
+      };
+      // 바뀐 제목은 조작이면 아래에서 올라오고(제목 대체 - 아래 줄이 제목이 됨), 되돌리기면 위에서 내려온다(돌아온 제목이 그 줄을 밀어냄)
+      await foldMotion.playEdit(leaving, reload, command.type === "paragraph_undo" ? "down" : "up");
+      // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
+      if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
+      else setTobeLinePick(EMPTY_PICK);
+      const hidden = readHiddenRemoved(command.type === "paragraph_edit" ? command.input : null, result);
+      // 알림의 Undo는 이 숨기기만 - 그 뒤 다른 쓰기가 받아들여졌으면 되돌리지 않고 알린다(검토 F2 - 마지막 쓰기를 되돌리던 것)
+      const hide = queue.peekUndoEntry();
+      if (hidden !== null) showToast(t("assign.hide.removed", { n: hidden }), "info", { action: { label: t("assign.hide.undo"), run: () => enqueue({ type: "undo", expect: hide }) } });
+      return;
+    }
+    const count = readConfirmCount(result);
+    if (command.type === "paragraph_edit" && count !== null) setConfirm({ side: command.side, input: command.input, count, following: result.mappings_following ?? 0 });
+  }
+
+  /** 다음 미배정 문단으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다. 옮겼으면 새 고름, 없으면 null */
   function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = [], smooth = false): PickState | null {
-    const skip = listPendingGroupIds(unsettled);
-    for (const source of justSent) if (source.kind === "group") skip.add(source.id);
-    // 거름만 지난 차례에서 찾는다 - 접힌 묶음 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다)
-    const next = findNextUnassigned(filteredOrder, view.groups, from, skip);
+    const skip = listPendingParagraphIds(unsettled);
+    for (const source of justSent) if (source.kind === "paragraph") skip.add(source.id);
+    // 거름만 지난 차례에서 찾는다 - 접힌 문단 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다)
+    const next = findNextUnassigned(filteredOrder, view.paragraphs, from, skip);
     if (next !== null) return moveTo(next, smooth);
     showToast(t("assign.noUnassigned"), "info");
     return null;
   }
 
   /**
-   * 보낸다 - chosen(가리킨 추천 카드 - 기본은 사람이 가리킨 카드)이 있으면 그 추천으로(Also도). 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
-   * (pickEnterTarget - Enter 선과 같은 판정). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
+   * 보낸다 - chosen(가리킨 추천 카드 - 기본은 사람이 가리킨 카드)이 있으면 그 추천으로(Also도). 없으면 지금 고름에서 나무로 고른 To-be 문단, 그다음 첫 추천, 그다음 전에 고른 문단
+   * (pickEnterTarget - Enter 선과 같은 판정). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 문단이다.
    * advance면 확정 표시로 잠깐 머문 뒤 다음 미배정으로 간다(글쇠로 보냈을 때 - lib/advance-motion.ts)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
     if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
-        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedNodeId, pickedForSubject })
+        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
         : chosen !== undefined
-          ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
-          : pickAlsoTarget(pickedNodeId, pickedForSubject);
+          ? { paragraphId: chosen.paragraph_id, origin: getCandidateOrigin(chosen) }
+          : pickAlsoTarget(pickedTargetId, pickedForSubject);
     if (target === null) {
-      // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다. AI 순위를 기다리는 동안도 같다(고른 섹션이 없는 Enter는 막힌다 - P4)
-      if (!suggestLoading && !isAiWaiting) askForNode();
+      // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다. AI 순위를 기다리는 동안도 같다(고른 문단이 없는 Enter는 막힌다 - P4)
+      if (!suggestLoading && !isAiWaiting) askForTarget();
       return;
     }
-    if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
-    // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
-    setPointer(null);
-    // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
-    const dwellMs = readAdvanceDwell({ advance, nLines: pick.lines.length, isReduced: isReducedMotion() });
-    if (dwellMs === null) return;
-    const groupIds = sources.flatMap((source) => (source.kind === "group" ? [source.id] : []));
-    advanceMotion.start({ pick: rawPick, groupIds, nodeId: target.nodeId, from: pick.groups.at(-1) ?? pick.cursor, justSent: sources, dwellMs, revision: view.revision }, dwellMs);
+    // 보낸 뒤 할 일은 누른 때의 값으로 - 게이트를 물은 뒤 줄로 보냈을 때도 같다(그새 고름이 바뀌었으면 isAdvanceLive가 넘어가지 않는다)
+    const sentPick = rawPick;
+    const nLines = pick.lines.length;
+    const from = pick.paragraphs.at(-1) ?? pick.cursor;
+    const revision = view.revision;
+    const sent = sources;
+    const afterSent = () => {
+      // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
+      setPointer(null);
+      // 줄을 보냈으면 그 문단에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
+      const dwellMs = readAdvanceDwell({ advance, nLines, isReduced: isReducedMotion() });
+      if (dwellMs === null) return;
+      const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
+      advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, dwellMs, revision }, dwellMs);
+    };
+    if (send(sources, listSendTargets(target.paragraphId), mode, target.origin, afterSent)) afterSent();
   }
 
-  /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 섹션을 보이게 한다(revealInTobe - 윗마디 · 닫힌 문서 · 섹션 내용 줄 · 굴림 · 포커스). 사람이 고른 섹션(pickedNodeId)은 건드리지 않는다.
-   * 찾기로 걸러진 동안 그 섹션이 숨어 있으면 펼치지 않는다(P20/P21 - 걸러진 Tree는 접힘을 듣지 않고 숨은 섹션을 끌어오지 않는다) */
+  /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 문단을 보이게 한다(revealInTobe - 윗문단 · 접힌 문서 · 줄 · 굴림 · 포커스). 사람이 고른 문단(pickedTargetId)은 건드리지 않는다.
+   * 찾기로 걸러진 동안 그 문단이 숨어 있으면 펼치지 않는다(P20/P21 - 걸러진 Tree는 접힘을 듣지 않고 숨은 문단을 끌어오지 않는다) */
   function pointAt(next: SuggestPointer) {
     setPointer(next);
-    if (search.tobeHitIds !== null && !search.tobeHitIds.has(next.nodeId)) return;
-    revealInTobe(next.nodeId);
+    if (search.tobeHitIds !== null && !search.tobeHitIds.has(next.targetId)) return;
+    revealInTobe(next.targetId);
   }
 
-  /** To-be Tree에서 그 섹션이 보이게 - 닫힌 문서 · 접힌 윗마디 펼침, 내용 줄 펼침, 굴림, To-be 포커스를 그 섹션으로(Batch 줄 · 추천 카드가 같이 쓴다).
-   * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
-  function revealInTobe(nodeId: number) {
-    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
-    setClosedDocuments(shown.closedDocuments);
-    setFoldedNodes(shown.foldedNodes);
-    autoOpenLines("node", nodeId, true);
-    setTobeFocus(nodeId);
-    setTobeScrollTo({
-      selector: `[data-testid="assign-node-${nodeId}"]`,
-      block: "reveal",
-      content: `[data-testid="assign-node-${nodeId}-lines"], [data-testid="assign-node-${nodeId}-lines-loading"]`,
-      pending: `[data-testid="assign-node-${nodeId}-lines-loading"]`,
-    });
+  /** To-be Tree에서 그 문단이 보이게 - 접힌 문서 · 윗문단 펼침, 줄 펼침, 굴림, To-be 포커스를 그 문단으로(Batch 줄 · 추천 카드가 같이 쓴다).
+   * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
+  function revealInTobe(paragraphId: number, animate = true) {
+    setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
+    autoOpenLines("tobe", paragraphId, animate);
+    setTobeFocus(paragraphId);
+    setTobeScrollTo(revealParagraph(paragraphId));
+  }
+
+  /** New 탭에서 간 문단 - 추천 가리키기와 같이 찾기로 걸러진 Tree는 건드리지 않는다 */
+  function revealFromNew(paragraphId: number, animate = true) {
+    if (search.tobeHitIds !== null && !search.tobeHitIds.has(paragraphId)) return;
+    revealInTobe(paragraphId, animate);
+  }
+
+  /** 싣기 · 빼기 - 체크한 것(없으면 커서 칸). 저장 하나가 되돌리기 한 번이다 */
+  function markNew(mark: ToBeOnlyMark) {
+    if (!canWrite || newTab.targets.length === 0) return;
+    const { ids, cursor } = newTab.take();
+    for (const command of buildMarkCommands(mark, ids)) enqueue(command);
+    if (cursor !== null) revealFromNew(cursor);
+  }
+
+  // 쓰기 줄의 처리기가 부른다(New 탭의 상태는 줄 뒤에 만들어진다)
+  function noteMarkWritten(command: AssignCommand) {
+    newTab.noteWritten(command);
+  }
+  function noteMarkRefused(command: AssignCommand) {
+    newTab.noteRefused(command);
+  }
+
+  function openNewTab() {
+    preview.openTab("new");
+    unfoldRight();
+  }
+
+  /** New 탭의 막힘에서 As-is로 - Send 탭을 열고 다음 미배정 문단으로 */
+  function leaveNewForUnassigned() {
+    preview.openTab("send");
+    goNextUnassigned(pick.cursor);
+  }
+
+  /** 맞는 As-is를 골랐다 - Send 탭에서 두 쪽을 고른 채로 둔다. 보내는 것은 사람이다(이미 보낸 As-is면 Enter는 바꾸기, Ctrl+Enter는 또 보내기) */
+  function pickMatchingAsis(asisId: number, tobeId: number) {
+    newTab.setFindFor(null);
+    preview.openTab("send");
+    // 거름이나 찾기가 감춘 문단이면 그것만 푼다 - 감춘 To-be 고름은 없는 것으로 읽혀(readFoundPick) Enter가 첫 추천으로 간다
+    const asisInfo = asisIndex.get(asisId);
+    const tobeInfo = tobeIndex.get(tobeId);
+    if (asisInfo !== undefined && !matchesParagraphFilter(asisInfo.paragraph, view.paragraphs.get(asisId), filter)) setFilter("all");
+    if ((search.asisQuery !== null && !asisHits.has(asisId)) || (search.tobeHitIds !== null && !search.tobeHitIds.has(tobeId))) search.setText("");
+    if (tobeInfo !== undefined && tobeDocumentIds !== null && !tobeDocumentIds.has(tobeInfo.document.id)) setTobeFilter([]);
+    moveTo(asisId);
+    setPointer(null);
+    setArmed(null);
+    setTobeArmed(null);
+    setTobeLinePick(EMPTY_PICK);
+    setTobeMulti(EMPTY_PICK);
+    setPickedTargetId(tobeId);
+    setPickedView(search.viewKey);
+    setPickedFor(asisId);
+    revealInTobe(tobeId);
   }
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
@@ -769,67 +1188,147 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
     if (action === "clear") enqueue(buildClearCommand([source]));
-    else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
-    else if (pickedNodeId === null) askForNode();
-    else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
+    else if (action === "deleted") send([source], [{ kind: "deleted" }], "set");
+    else if (pickedTargetId === null) askForTarget();
+    else send([source], listSendTargets(pickedTargetId), action === "also" ? "add" : "set");
   });
 
-  // To-be Tree의 섹션을 눌렀다 - 고른 섹션을 그냥 다시 누르면 글을 여닫는다(사용자 요청 2026-12-07), 아니면 고른다
-  const handleNodeClick = useLatestCallback((nodeId: number, count: number) => {
-    if (nodeId === rawPickedNodeId && !isDwelling) {
-      // → · ←도 다시 이 섹션의 글 - 마지막으로 누른 Tree가 To-be다
-      setNodeKeysPick(rawPick);
-      toggleOnReclick("node", nodeId, count);
+  // To-be Tree의 문단을 눌렀다 - 고른 문단을 그냥 다시 누르면 줄을 여닫는다(사용자 요청 2026-12-07), 아니면 보낼 곳으로 고른다
+  // 두 Tree의 장식 - 그릴 때마다 새 객체를 주면 memo된 Tree가 매번 다시 그려진다
+  const asisDecor = useMemo<AsisDecor>(
+    () => ({
+      states: view.paragraphs,
+      pending,
+      todos: paragraphTodos,
+      documentTargets: view.documents,
+      documentProgress,
+      tobeIndex,
+      hasTarget: pickedTargetId !== null,
+      onMenuAction: handleMenuAction,
+      confirmed: confirmedParagraphs,
+    }),
+    [view.paragraphs, pending, paragraphTodos, view.documents, documentProgress, tobeIndex, pickedTargetId, handleMenuAction, confirmedParagraphs],
+  );
+  // New 탭의 남은 것을 보는 동안은 그 커서를 짚는다(가리킨 추천과 같은 칠 - 고른 문단과 다르다)
+  const treePointedId = newTab.isListShown ? newTab.cursor : pointedTargetId;
+  // New 탭에서는 As-is 커서가 보낸 곳만 남기고 흐리지 않는다 - 지금 살피는 것은 보내지 않은 문단이다
+  const tobeDecor = useMemo<TobeDecor>(
+    () => ({ counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId, coverage: view.coverage }),
+    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, view.coverage],
+  );
+
+  const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
+    // 문단을 누르면 그 전에 고른 To-be 줄은 푼다(As-is도 문단을 누르면 줄 고름이 빈다)
+    setTobeLinePick(EMPTY_PICK);
+    // Shift · Ctrl - 고른 문단에서 여럿으로 넓힌다(As-is clickParagraph와 같은 규칙, 펼치지 않는다)
+    if ((mods.shift || mods.ctrl) && rawPickedTargetId !== null) {
+      const base = tobeMulti.paragraphs.includes(rawPickedTargetId) ? tobeMulti : pickParagraph(rawPickedTargetId);
+      const next = clickParagraph(base, tobePlan.order, paragraphId, mods);
+      reclickFold.current = null;
+      if (next.cursor === null) {
+        setPickedTargetId(null);
+        setTobeMulti(EMPTY_PICK);
+        return;
+      }
+      handlePickTarget(next.cursor, true);
+      setTobeMulti(next);
+      return;
+    }
+    if (paragraphId === rawPickedTargetId && !isDwelling) {
+      // → · ←도 다시 이 문단의 줄 - 마지막으로 누른 Tree가 To-be다
+      setTargetKeysPick(rawPick);
+      toggleOnReclick("tobe", paragraphId, mods.count);
       return;
     }
     reclickFold.current = null;
-    handlePickNode(nodeId);
+    handlePickTarget(paragraphId);
   });
 
-  const handlePickNode = useLatestCallback((nodeId: number) => {
-    // 넘어가기를 기다리는 동안 고른 섹션은 다음 묶음의 것 - 바로 넘어간 뒤 그 묶음에 매인다(보낸 묶음에 매이면 다음 묶음의 Enter가 고른 섹션이 아니라 첫 추천으로 간다)
+  const handlePickTarget = useLatestCallback((paragraphId: number, isExtending = false) => {
+    // 넘어가기를 기다리는 동안 고른 To-be 문단은 다음 문단의 것 - 바로 넘어간 뒤 그 문단에 매인다(보낸 문단에 매이면 다음 문단의 Enter가 고른 곳이 아니라 첫 추천으로 간다)
     const moved = isDwelling ? advanceMotion.finish() : null;
     setPointer(null);
-    setPickedNodeId(nodeId);
+    setPickedTargetId(paragraphId);
     setPickedView(search.viewKey);
     setPickedFor(moved === null ? pick.cursor : moved.cursor);
-    setNodeKeysPick(moved ?? rawPick);
-    unfoldUnderNode(nodeId);
-    autoOpenLines("node", nodeId, true);
+    setTargetKeysPick(moved ?? rawPick);
+    setTobeMulti(EMPTY_PICK);
+    if (isExtending) return;
+    unfoldUnder("tobe", paragraphId, true);
+    autoOpenLines("tobe", paragraphId, true);
   });
 
-  // 바닥 시트 Match의 섹션을 눌렀다 - To-be Tree에서 그 마디가 보이게 펼치고 골라 그리로 굴린다
-  const handleShowNode = useLatestCallback((nodeId: number) => {
-    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
-    setClosedDocuments(shown.closedDocuments);
-    setFoldedNodes(shown.foldedNodes);
-    handlePickNode(nodeId);
-    setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+  /** To-be 문단을 고르고 Tree에서 보이게 한다 - To-be 원본 종이의 문단 누르기(As-is 종이의 moveTo와 짝). 고른 To-be 줄은 푼다(나무에서 문단을 누를 때와 같다) */
+  function showTobeParagraph(paragraphId: number) {
+    setTobeLinePick(EMPTY_PICK);
+    handlePickTarget(paragraphId);
+    revealInTobe(paragraphId);
+  }
+
+  /**
+   * 원본 종이의 문단을 눌렀다 - 그 문단으로 간다. 누른 줄이 숨은 줄이면 종이의 그 자리에 "Hidden · Show"를 세우고, 문단째 숨어 Tree에 없으면
+   * 커서 · 보낼 곳으로 잡지 않는다(보이지 않는 문단으로 Enter가 보내지 않게) - 대신 Tree에서 그 문단이 있었을 틈을 빛낸다
+   */
+  function pickOnPaper(side: Side, paragraphId: number, lineId: number) {
+    const info = (side === "asis" ? asisIndex : tobeIndex).get(paragraphId);
+    if (info === undefined) return;
+    const plan = side === "asis" ? asisPlan : tobePlan;
+    const isLineHidden = !showHidden && info.lines.some((line) => line.id === lineId && line.hidden);
+    if (!showHidden && info.paragraph.hidden && !plan.order.includes(paragraphId)) {
+      const seam = findHiddenSeam(plan, info.document, paragraphId);
+      if (seam !== null) flashSeam(seam);
+      setHiddenSpot({ side, paragraphId, lineId, pick: rawPick, targetId: rawPickedTargetId });
+      return;
+    }
+    let next = rawPick;
+    if (side === "asis") next = moveTo(paragraphId);
+    else showTobeParagraph(paragraphId);
+    setHiddenSpot(isLineHidden ? { side, paragraphId, lineId, pick: next, targetId: paragraphId } : null);
+  }
+
+  /** 종이 꼬리표의 Show - 숨은 줄 보기를 켜고 그 줄로 가 반짝인다 */
+  const handleShowHiddenSpot = useLatestCallback(() => {
+    if (shownSpot === null) return;
+    const { side, paragraphId, lineId } = shownSpot;
+    hiddenView.show(() => flashArmedLine(paragraphId, lineId));
+    if (side === "asis") moveTo(paragraphId);
+    else showTobeParagraph(paragraphId);
+    if (isClosedByPerson(side === "asis" ? asisLines : tobeLines, paragraphId)) setLinesOpen(side, paragraphId, true);
+    // 대표 줄은 줄 목록에 없다 - 문단 행이 그 글이다
+    const isHead = (side === "asis" ? asisIndex : tobeIndex).get(paragraphId)?.paragraph.head_line_id === lineId;
+    const target: ScrollTarget = { selector: `[data-testid="assign-${isHead ? `para-${paragraphId}` : `line-${lineId}`}"]`, block: "reveal" };
+    if (side === "asis") setScrollTo(target);
+    else setTobeScrollTo(target);
   });
 
-  // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 묶음으로 커서(내용이 저절로 열린다), To-be는 그 후보가 갈 섹션을 펼쳐(닫힌 문서 · 접힌 윗마디) 글을 열고 굴러 간다.
-  // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 섹션으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
-  const handleBatchPick = useLatestCallback((groupId: number, nodeId: number | null) => {
-    moveTo(groupId);
-    if (nodeId === null) return;
-    revealInTobe(nodeId);
+  // 바닥 시트 Match의 To-be 문단을 눌렀다 - To-be Tree에서 그 문단이 보이게 펼치고 골라 그리로 굴린다
+  const handleShowTarget = useLatestCallback((paragraphId: number) => {
+    setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
+    handlePickTarget(paragraphId);
+    // 다른 곳을 보낼 곳으로 골랐다 - 앞서 고른 To-be 줄이 보낼 곳으로 남지 않게(나무에서 문단을 누를 때와 같다)
+    setTobeLinePick(EMPTY_PICK);
+    setTobeArmed(null);
+    setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 
-  // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)
+  // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 문단으로 커서(줄이 저절로 열린다), To-be는 그 후보가 갈 문단을 펼쳐(접힌 문서 · 윗문단) 줄을 열고 굴러 간다.
+  // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 문단으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
+  const handleBatchPick = useLatestCallback((paragraphId: number, targetId: number | null) => {
+    moveTo(paragraphId);
+    if (targetId === null) return;
+    revealInTobe(targetId);
+  });
+
+  // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 문단은 커서, To-be 문단은 고른 곳)
   function stepSearch(direction: 1 | -1) {
     const hit = search.step(direction);
     if (hit === null) return;
-    if (hit.tree === "tobe") {
-      handleShowNode(hit.id);
-      // 줄 글로 걸린 섹션이면 첫 걸린 줄로 굴린다(사용자 요청 2026-12-06) - 걸린 줄은 섹션 줄 바로 아래에 펼쳐져 있다(lines-open planShownLines)
-      const firstLine = search.tobeQuery === null ? undefined : findNodeLineHits(search.tobeLines?.get(hit.id), search.tobeQuery).revealed[0];
-      if (firstLine !== undefined) setScrollTo({ selector: `[data-testid="assign-tobe-line-${firstLine}"]`, block: "nearest" });
-      return;
-    }
-    moveTo(hit.id);
-    // 줄 글로 걸린 묶음이면 첫 걸린 줄이 보이게 굴린다(사용자 요청 2026-12-06) - 걸린 줄은 묶음 줄 바로 아래에 펼쳐져 있다(lines-open planShownLines)
-    const group = entryById.get(hit.id)?.group;
-    const lineId = group === undefined || search.asisQuery === null ? undefined : findGroupLineHits(group, search.asisQuery).revealed[0];
+    const query = hit.tree === "tobe" ? search.tobeQuery : search.asisQuery;
+    const info = readIndex(hit.tree).get(hit.id);
+    if (hit.tree === "tobe") handleShowTarget(hit.id);
+    else moveTo(hit.id);
+    // 줄 글로 걸린 문단이면 첫 걸린 줄이 보이게 굴린다(사용자 요청 2026-12-06) - 걸린 줄은 문단 줄 바로 아래에 펼쳐져 있다(lines-open planShownLines)
+    const lineId = info === undefined || query === null ? undefined : findParagraphLineHits(info, query).revealed[0];
     if (lineId !== undefined) setScrollTo({ selector: `[data-testid="assign-line-${lineId}"]`, block: "nearest" });
   }
 
@@ -837,24 +1336,24 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleClearSearch = useLatestCallback(() => search.setText(""));
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
-  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
-  // 묶음 안 줄은 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
-  const handleOpenAsisPreview = useLatestCallback((row: "group" | "line") => {
+  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
+  // 문단 안 줄은 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
+  const handleOpenAsisPreview = useLatestCallback((row: "paragraph" | "line") => {
     if (row === "line" && !lineWasPicked.current) return;
-    undoReclickFold("group");
+    undoReclickFold("asis");
     preview.showOnly("asis");
   });
   const handleOpenTobePreview = useLatestCallback(() => {
-    undoReclickFold("node");
+    undoReclickFold("tobe");
     preview.showOnly("tobe");
   });
 
-  /** 두 번 누르기의 첫 누르기가 고른 줄을 여닫았으면 되돌린다 - 두 번 누르기는 Preview를 여는 손짓이다 */
-  function undoReclickFold(kind: "group" | "node") {
+  /** 두 번 누르기의 첫 누르기가 고른 문단을 여닫았으면 되돌린다 - 두 번 누르기는 Preview를 여는 손짓이다 */
+  function undoReclickFold(side: Side) {
     const fold = reclickFold.current;
     reclickFold.current = null;
-    if (fold === null || fold.kind !== kind) return;
-    setLinesOpen(kind, fold.id, fold.wasOpen);
+    if (fold === null || fold.side !== side) return;
+    setLinesOpen(side, fold.id, fold.wasOpen);
   }
   // 그림 · 표 줄을 눌렀다 - 열린 Preview가 그 자리로 간다(닫혀 있으면 열지 않는다). 줄의 표지(reveal)는 Preview를 열고 그 판을 보인 뒤 간다
   const handleJump = useLatestCallback((request: JumpRequest, reveal: boolean) => {
@@ -862,17 +1361,89 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (reveal) preview.reveal(request.side);
   });
 
+  const singleSource = sources.length === 1 ? sources[0] : null;
+  // 문단 하나 안에서 골랐으면(줄 하나 · 여럿 · 문단) 그 줄이 든 카드를 모두 보인다 - 어느 줄이 한 카드인지는 서버가 정한다
+  const headState = headInfo === undefined ? undefined : view.paragraphs.get(headInfo.paragraph.id);
+  const pickedCards = pick.paragraphs.length === 1 ? listPickedCards(headState, sentLineIds) : NO_CARDS;
+  const subject: PanelSubject | null =
+    headInfo === undefined
+      ? null
+      : {
+          info: headInfo,
+          state: headState,
+          nParagraphs: pick.paragraphs.length,
+          nLines: sentLineIds.length,
+          lineIds: sentLineIds,
+          cards: pickedCards,
+          // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
+          inherited: singleSource === null ? [] : (singleSource.kind === "line" ? readLineTargets(headState, singleSource.id) : (headState?.targets ?? [])).filter((target) => target.via !== singleSource.kind),
+          lineTargets: singleSource?.kind === "line" ? readLineTargets(headState, singleSource.id) : null,
+        };
+  const cardPanels = useCardPanels({
+    bundleId,
+    revision: view.revision,
+    outputLang: bundle?.output_lang ?? "en",
+    // New 탭의 정한 것을 보는 동안은 그 카드들이 글쇠 · 플라이아웃의 것이다
+    cards: isNewDecided ? newTab.added.map((item) => item.card) : pickedCards,
+    together: isNewDecided ? newTab.pickedCards : undefined,
+    states: view.paragraphs,
+    justifications: ownJustifications.data?.items ?? [],
+    canWrite,
+    nextText: extraDraft,
+    onNextText: writeNextText,
+    describePath: describeCardPath,
+    onCommand: enqueue,
+    onOpen: () => advanceMotion.cancel(),
+  });
+
+  /** 창 제목 옆 한 줄 - As-is 문단 → To-be 문단. 다음에 실을 사유는 갈 곳이 아직 없다 */
+  function describeCardPath(card: RowCard | null): string {
+    const from = headInfo === undefined ? "" : `${headInfo.paragraph.label} ${headInfo.paragraph.title}`.trim();
+    if (card === null) return from;
+    const to = card.target_kind === "deleted" ? t("assign.deleted") : card.target_paragraph_id === null ? "" : formatParagraphLabelWithDoc(card.target_paragraph_id, tobeIndex);
+    if (!hasAsisLines(card)) return to;
+    return to === "" ? from : `${from} → ${to}`;
+  }
+
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
+    // New 탭의 남은 것에서 Space는 커서 칸의 체크다(시트의 Space보다 먼저 - bottom-sheet isSpaceTaken). 키보드로 간 단추 위라면 그 단추의 것
+    if (hit?.id === "sheet_result" && newTab.isListShown) {
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
+      if (control !== null && hasKeyboardFocus(control)) return;
+      event.preventDefault();
+      if (!event.repeat && canWrite && newTab.cursor !== null) newTab.toggle(newTab.cursor, false);
+      return;
+    }
     // Space · M · A는 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
     if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match" || hit.id === "sheet_paragraphs") return;
+    // H는 keyup까지 보는 lib/use-hidden-view.ts의 것이다
+    if (hit.id === "peek_hidden") return;
+    // New 탭이 보이는 동안 - ↑ · ↓는 남은 것의 커서, As-is를 보내는 글쇠는 듣지 않는다. X는 그 목록에서만
+    if ((hit.id === "new_drop" || hit.id === "new_find") && !newTab.isListShown) return;
+    // "맞는 As-is"가 열린 동안 - 싣기 · 빼기는 쉰다(고르다 다른 일이 되지 않게)
+    if (newTab.findFor !== null && isWriteKey(hit.id) && hit.id !== "undo") return;
+    if (isNewShown && isSendKeyOnNewTab(hit.id)) return;
+    if (isNewShown && (hit.id === "point_next" || hit.id === "point_prev")) {
+      if (!newTab.isListShown) return;
+      event.preventDefault();
+      const next = newTab.step(hit.id === "point_next" ? 1 : -1);
+      if (next !== null) revealFromNew(next, !event.repeat); // 꾹 누르면 줄이 여닫히는 움직임 없이
+      return;
+    }
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
-    if (hit.id === "clear_find" && search.text === "") return;
+    // Esc - 찾는 글이 없으면 두 Tree의 고름을 푼다(사용자 요청 2026-12-10 - 고름이 남으면 To-be가 흐린 채라 숨김과 헷갈렸다)
+    if (hit.id === "clear_find" && search.text === "") {
+      if (pick.cursor === null && rawPickedTargetId === null) return;
+      event.preventDefault();
+      clearPicks();
+      return;
+    }
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // 그 단추가 다시 눌리지 않게 포커스를 뗀다
@@ -881,6 +1452,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       control?.blur();
     }
     event.preventDefault();
+    if (isCardKey(hit.id)) {
+      if (event.repeat) return;
+      // 카드는 Send 탭(과 New 탭의 정한 것)에 있다 - 다른 탭이거나 칸이 접혔으면 먼저 연다(플라이아웃이 붙을 단추가 그려지게)
+      if (!isNewDecided) {
+        preview.openTab("send");
+        unfoldRight();
+      }
+      cardPanels.runKey(hit.id);
+      return;
+    }
+    // 플라이아웃이 열린 동안 보내는 글쇠는 쉰다 - 글을 고르다 다른 곳으로 보내지 않게(되돌리기는 듣는다)
+    if (cardPanels.isPanelOpen && isWriteKey(hit.id) && hit.id !== "undo") return;
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
     // 보낸 뒤 머무는 동안 - 보내는 글쇠는 바로 넘어가기만 하고 버린다(두 번 보내기 방지), 커서를 옮기는 글쇠 · 되돌리기는 넘어가기를 버리고 그대로 듣는다
@@ -892,7 +1475,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       }
       if (dwellKey === "cancel") advanceMotion.cancel();
     }
-    // 고른 묶음의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3은 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있을 때만 보낸다(assign)
+    // 고른 문단의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3은 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있을 때만 보낸다(assign)
     if (isAiWaiting && isHeldWhileAiRanks(hit.id)) return;
     setRepeating(event.repeat);
     switch (hit.id) {
@@ -901,33 +1484,51 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         const next = moveCursor(pick, order, hit.id === "move_next" ? 1 : -1);
         setPick(next);
         if (next.cursor !== null) {
-          unfoldUnderGroup(next.cursor, !event.repeat);
-          autoOpenLines("group", next.cursor, !event.repeat);
-          setScrollTo(scrollToGroup(next.cursor));
+          unfoldUnder("asis", next.cursor, !event.repeat);
+          autoOpenLines("asis", next.cursor, !event.repeat);
+          setScrollTo(scrollToParagraph(next.cursor));
         }
         break;
       }
       case "extend_next":
       case "extend_prev": {
-        const next = extendPick(pick, order, hit.id === "extend_next" ? 1 : -1);
+        const delta = hit.id === "extend_next" ? 1 : -1;
+        // 마지막으로 누른 것이 To-be 줄이면 그 문단 안 줄 범위를 넓힌다(문단 메뉴의 대상 - 보낼 곳은 그대로)
+        if (tobeLineKeysPick === rawPick && tobeLinePick.lines.length > 0) {
+          const lineInfo = tobeLinePick.cursor === null ? undefined : tobeIndex.get(tobeLinePick.cursor);
+          setTobeLinePick(extendLines(tobeLinePick, lineInfo === undefined ? [] : listPickableLines(lineInfo), delta));
+          break;
+        }
+        const next = extendPick(pick, order, delta);
         setPick(next);
-        if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
+        if (next.cursor !== null) setScrollTo(scrollToParagraph(next.cursor));
         break;
       }
       case "open_lines":
       case "close_lines": {
-        // → 펼치기 · ← 접기 - 방금 누른 To-be 마디의 글, 아니면 커서 묶음의 줄. 이미 그 상태면 그대로
+        // → 펼치기 · ← 접기 - 방금 누른 To-be 문단의 줄, 아니면 커서 문단의 줄. 이미 그 상태면 그대로
         const isOpening = hit.id === "open_lines";
-        const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
-        if (nodeId !== null) {
-          setLinesOpen("node", nodeId, isOpening);
+        const targetId = targetKeysPick === rawPick ? pickedTargetId : null;
+        if (targetId !== null) {
+          setLinesOpen("tobe", targetId, isOpening);
           break;
         }
-        if (pick.cursor !== null) setLinesOpen("group", pick.cursor, isOpening);
+        if (pick.cursor !== null) setLinesOpen("asis", pick.cursor, isOpening);
         break;
       }
       case "assign":
+        // New 탭에서 Enter는 싣기다 - 목록이 없는 때(막힘 · 훑는 중 · 정한 것)에도 보이지 않는 As-is를 보내지 않는다
+        if (isNewShown) {
+          if (newTab.isListShown) markNew("added");
+          break;
+        }
         assign("set", true);
+        break;
+      case "new_drop":
+        markNew("no_row");
+        break;
+      case "new_find":
+        if (!event.repeat && canWrite) newTab.setFindFor(newTab.findFor === null ? newTab.cursor : null);
         break;
       case "pick_1":
       case "pick_2":
@@ -946,27 +1547,34 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "deleted":
         send(sources, [{ kind: "deleted" }], "set");
         break;
-      case "na":
-        send(sources, [{ kind: "na" }], "set");
-        break;
       case "undo":
         enqueue({ type: "undo" });
         break;
+      case "new_paragraph":
+        runKeyEdit(["new_paragraph", "make_object"]);
+        break;
+      case "hide_toggle":
+        runKeyEdit(["hide", "show"]);
+        break;
+      case "name":
+        runKeyName();
+        break;
+      case "clear":
+        clearSources();
+        break;
       case "next_unassigned":
-        goNextUnassigned(pick.cursor);
+        if (isNewShown && newTab.scan.phase === "blocked") leaveNewForUnassigned();
+        else goNextUnassigned(pick.cursor);
         break;
       case "find_row": {
-        // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다(범위 Both). 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다
-        const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
-        const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
-        // As-is가 마지막이고 묶음 안 줄을 골랐으면 묶음 제목이 아니라 그 줄의 글 - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
+        // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다. 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다.
+        // 찾을 곳(Both · As-is · To-be)은 마지막에 고른 그대로 둔다(사용자 요청 2026-12-08 - 전에는 매번 Both로 돌아갔다)
+        const targetId = targetKeysPick === rawPick ? pickedTargetId : null;
+        // As-is가 마지막이고 문단 안 줄을 골랐으면 문단 제목이 아니라 그 줄의 글 - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
         const focusedLine = /^assign-line-(\d+)$/.exec(document.activeElement?.closest<HTMLElement>('[data-testid^="assign-line-"]')?.dataset.testid ?? "");
-        const lineSeed = nodeId === null ? readFindLineSeed(cursorEntry, pick.lines, focusedLine === null ? null : Number(focusedLine[1])) : null;
-        const seed = lineSeed ?? readFindRowSeed(nodeId === null ? undefined : nodeIndex.get(nodeId)?.node, cursorEntry);
-        if (seed !== null) {
-          search.setScope("both");
-          search.setText(seed);
-        }
+        const lineSeed = targetId === null ? readFindLineSeed(cursorInfo, pick.lines, focusedLine === null ? null : Number(focusedLine[1])) : null;
+        const seed = lineSeed ?? readFindRowSeed(targetId === null ? undefined : tobeIndex.get(targetId), cursorInfo);
+        if (seed !== null) search.setText(seed);
         const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
         input?.focus();
         break;
@@ -985,6 +1593,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         preview.openTab("batch");
         unfoldRight();
         break;
+      case "tab_new":
+        openNewTab();
+        break;
       case "clear_find":
         search.setText("");
         break;
@@ -1001,46 +1612,37 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
         break;
       case "help":
+        // 찾는 글이 있으면 Shift+/ 는 찾을 곳을 돌린다(사용자 요청 2026-12-08), 없으면 도움말. 찾기 칸 안의 Shift+/ 는 칸이 받는다(tree-search-bar)
+        if (search.text !== "") {
+          search.setScope(stepSearchScope(search.scope));
+          break;
+        }
         if (!help.isOpen) unfoldRight();
         setHelpOpen("assign", !help.isOpen);
         break;
     }
   });
 
-  let subject: PanelSubject | null = null;
-  if (headEntry !== undefined) {
-    const source = sources.length === 1 ? sources[0] : null;
-    const state = view.groups.get(headEntry.group.id);
-    subject = {
-      entry: headEntry,
-      state,
-      nGroups: pick.groups.length,
-      nLines: pick.lines.length,
-      rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
-      // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
-      inherited: source === null ? [] : (source.kind === "line" ? readLineTargets(state, source.id) : (state?.targets ?? [])).filter((target) => target.via !== source.kind),
-      lineTargets: source?.kind === "line" ? readLineTargets(state, source.id) : null,
-    };
-  }
-  const singleSource = sources.length === 1 ? sources[0] : null;
   // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다.
   // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   // 사람이 가리킨 추천(armedIndex)은 보낸 곳보다 먼저 짚는다 - 처음 가리킴(1번)은 보낸 곳 뒤
-  const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null, armedIndex !== null);
+  // As-is 고름이 없으면(To-be만 올린 묶음) 나무에서 고른 To-be 문단을 Preview가 짚는다 - 보내기는 pickedForSubject 그대로라 막힌다
+  const previewPickedTargetId = readPreviewPickedTargetId(pick, pickedFor, pickedTargetId);
+  const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedTargetId, tobeIndex, previewPickedTargetId, armedIndex !== null);
   // 그림 · 표 줄을 눌러 짚었으면 그 자리로(다른 문서면 그 문서를 연다) - lib/preview-jump-model applyTobeJump
   const tobePreview = applyTobeJump(
     tobePreviewTarget,
-    readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, pickedForSubject ? pickedNodeId : null, nodeIndex),
+    readTobePaint(tobePreviewTarget, cursorState, pointedTargetId, previewPickedTargetId, tobeIndex),
     pickActiveJump(jump, "tobe", jumpBasis),
-    nodeIndex,
+    tobeIndex,
   );
   const previewBody = preview.isMounted ? (
     <PreviewSplit
       mode={preview.mode}
       split={preview.split}
-      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} />}
+      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} hiddenSpot={paperSpot("asis")} />}
       tobe={
         <TobePreviewPane
           target={tobePreview.target}
@@ -1049,10 +1651,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           repeating={repeating}
           isSingle={preview.mode === "tobe"}
           onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
+          linked={hover.links.tobePaper}
+          hiddenSpot={paperSpot("tobe")}
         />
       }
     />
   ) : null;
+  const asisTotal = asisInfos.length;
 
   return (
     <div
@@ -1061,34 +1666,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       data-testid="assign-board"
       // 보낸 뒤 넘어가기(styles/assign.css) - dwell: 확정 표시가 머무는 시간(--asg-dwell) 동안, arrive: 막 넘어와 커서 줄 · 오른쪽 칸이 바뀌는 동안
       data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
+      // 숨은 줄이 흐려지며 빠지는 동안(lib/use-hidden-view.ts)
+      data-hidden-leaving={hiddenView.isLeaving ? "" : undefined}
       style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
         // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Mark Deleted · Unassign …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
         if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
       }}
     >
-      <ProgressStrip
-        progress={progress}
-        changes={changes}
-        filter={filter}
-        filterCounts={filterCounts}
-        onFilter={setFilter}
-        canWrite={canWrite}
-        nSending={unsettled.length}
-        isHalted={queueState.halted !== null}
-        onNextUnassigned={() => goNextUnassigned(pick.cursor)}
-        onUndo={() => enqueue({ type: "undo" })}
-        onExport={() => navigate(getStageHref(bundleId, "export"))}
-        onRetry={queue.retry}
-        onDrop={queue.drop}
-        notices={
-          <>
-            <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
-            <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
-            <AsisNotice nBreaks={countBreaks(asis)} onOpenBreak={openFirstBreak} />
-          </>
-        }
-      />
       <AssignColumns
         side={
           preview.dock === "side" && previewBody !== null ? (
@@ -1105,84 +1690,113 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               scope={search.scope}
               onScope={search.setScope}
               counts={search.counts}
+              similarLevel={search.similarLevel}
+              onSimilarLevel={search.setSimilarLevel}
+              countSimilarLevels={search.countSimilarLevels}
+              meaning={search.meaning}
               filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
               onClearFilter={() => setFilter("all")}
               onStep={stepSearch}
+              tools={
+                <SearchRowTools
+                  canWrite={canWrite}
+                  nSending={unsettled.length}
+                  isHalted={queueState.halted !== null}
+                  onUndo={() => enqueue({ type: "undo" })}
+                  hidden={hiddenView}
+                  onRetry={queue.retry}
+                  onDrop={queue.drop}
+                />
+              }
             />
-            <AsisTree
+            <ParagraphTree
+              side="asis"
+              documents={asis}
+              bundleId={bundleId}
               plan={asisPlan}
-              total={entries.length}
               nDocuments={asis.length}
-              noJustification={noJustificationGroups}
-              groups={view.groups}
-              documentTargets={view.documents}
-              documentProgress={documentProgress}
-              nodeIndex={nodeIndex}
-              pending={pending}
-              pick={pick}
-              openGroups={openGroups}
-              fullGroups={asisLines.manual}
-              onShowAllLines={handleShowAllGroupLines}
-              filter={filter}
-              query={search.viewKey}
-              search={search.asisQuery}
+              total={asisTotal}
               nMatches={asisMatches === null ? null : asisMatches.size}
-              onOpenGap={handleOpenAsisGap}
+              headExtra={
+                <>
+                  <ProgressMeter progress={progress} changes={changes} />
+                  <StateFilterPicker filter={filter} counts={filterCounts} onFilter={setFilter} />
+                </>
+              }
+              resetKey={`${filter}|${search.viewKey}`}
+              search={search.asisQuery}
               noResultText={asisNoResult}
               onClearSearch={handleClearSearch}
+              onOpenGap={handleOpenAsisGap}
+              showHidden={showHidden}
               canWrite={canWrite}
-              hasNode={pickedNodeId !== null}
-              onGroupClick={handleGroupClick}
+              openLines={shownOpenAsis}
+              fullLines={asisLines.manual}
+              onShowAllLines={handleShowAllAsisLines}
+              onToggleLines={handleToggleAsisLines}
+              onFold={handleFoldAsis}
+              onFoldDocument={handleFoldAsisDocument}
+              cursorId={pick.cursor}
+              selected={selectedAsis}
+              ancestors={asisAncestors}
+              pickedLines={pick.lines}
               armedLineId={armed?.lineId ?? null}
+              linkedIds={hover.links.asis}
+              asis={asisDecor}
+              onParagraphClick={handleParagraphClick}
+              onBlankClick={clearPicks}
               onLineClick={handleLineClick}
+              onPickLines={handlePickAsisLines}
               onOpenPreview={handleOpenAsisPreview}
               onJump={handleJump}
-              onToggleGroup={handleToggleGroup}
-              onFoldGroup={handleFoldGroup}
-              onFoldDocument={handleFoldAsisDocument}
-              onMenuAction={handleMenuAction}
-              headTools={<ParagraphExcelTool canWrite={canWrite} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />}
-              withHidden={asisEdit.withHidden}
-              onWithHidden={asisEdit.setWithHidden}
-              renderEditItems={canWrite ? edit.renderMenuItems : undefined}
-              onBreak={handleBreak}
-              linked={hover.links.asis}
-              cursorAncestors={asisAncestors}
-              confirmed={confirmedGroups}
+              onEdit={handleEdit}
+              onOpenObject={handleOpenObject}
+              namingId={naming?.side === "asis" ? naming.paragraphId : null}
+              onNaming={handleNaming}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} found={search.tobeHitIds} />
-            <TobeTree
-              rows={tobeRows}
-              hasDocuments={tobe.length > 0}
-              resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
-              counts={nodeCounts}
-              pickedNodeId={pickedNodeId}
-              pickedAncestors={tobeAncestors}
-              pointedNodeId={pointedNodeId}
-              focusDocumentId={startView.tobeDocumentId}
-              focusNodeId={tobeFocus}
-              openNodes={openNodes}
-              fullNodes={tobeLines.manual}
-              onShowAllLines={handleShowAllNodeLines}
-              foldedNodes={foldedNodes}
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} found={search.tobeHitIds} onBlankClick={clearPicks} />
+            <ParagraphTree
+              side="tobe"
+              documents={tobe}
+              bundleId={bundleId}
+              plan={tobePlan}
               nDocuments={tobe.length}
-              nSections={nodeIndex.size}
+              total={search.tobeCount?.total ?? tobeInfos.length}
+              nMatches={search.tobeCount?.matches ?? null}
+              resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
               search={search.tobeQuery}
-              searchLines={tobeSearchLines}
-              filtered={search.tobeCount}
-              onOpenGap={handleOpenTobeGap}
               noResultText={tobeNoResult}
               onClearSearch={handleClearSearch}
-              links={links}
-              linked={hover.anchors}
-              fromKeys={hover.fromKeys}
-              onPickNode={handleNodeClick}
+              onOpenGap={handleOpenTobeGap}
+              showHidden={showHidden}
+              canWrite={canWrite}
+              openLines={shownOpenTobe}
+              fullLines={tobeLines.manual}
+              onShowAllLines={handleShowAllTobeLines}
+              onToggleLines={handleToggleTobeLines}
+              onFold={handleFoldTobe}
+              onFoldDocument={handleFoldTobeDocument}
+              cursorId={pickedTargetId}
+              selected={pickedTargets}
+              ancestors={tobeAncestors}
+              pickedLines={tobeLinePick.lines}
+              linePickParagraphId={tobeLinePick.cursor ?? undefined}
+              armedLineId={tobeArmed?.lineId ?? null}
+              focusDocumentId={startView.tobeDocumentId}
+              focusParagraphId={tobeFocus}
+              linkedAnchors={hover.anchors}
+              tobe={tobeDecor}
+              isScanning={newTab.scan.isSweeping}
+              onParagraphClick={handleTargetClick}
+              onBlankClick={clearPicks}
+              onLineClick={handleTobeLineClick}
+              onPickLines={handlePickTobeLines}
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}
-              onToggleNode={handleToggleNode}
-              onFoldNode={handleFoldNode}
-              onToggleDocument={handleToggleDocument}
-              renderEditItems={canWrite ? tobeEdit.renderMenuItems : undefined}
+              onEdit={handleEdit}
+              onOpenObject={handleOpenObject}
+              namingId={naming?.side === "tobe" ? naming.paragraphId : null}
+              onNaming={handleNaming}
             />
           </div>
         }
@@ -1191,17 +1805,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedNodeId !== null}
-            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
+            canAssign={isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null}
+            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-            onNa={() => send(sources, [{ kind: "na" }], "set")}
-            onClear={() => {
-              if (sources.length === 0) showToast(t("assign.needSource"), "info");
-              else enqueue(buildClearCommand(sources));
-            }}
-            help={<AssignHelp />}
+            canClear={canClearAny(sources)}
+            onClear={clearSources}
+            help={<AssignHelp bundleId={bundleId} />}
             preview={preview.dock === "tab" ? previewBody : null}
             batch={
               isBatchMounted ? (
@@ -1211,8 +1822,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                       bundleId={bundleId}
                       revision={view.revision}
                       asis={asis}
-                      nodeIndex={nodeIndex}
-                      cursorGroupId={cursorGroupId}
+                      tobeIndex={tobeIndex}
+                      cursorParagraphId={cursorParagraphId}
                       canWrite={canWrite}
                       isSending={unsettled.some((command) => command.type === "exact_send")}
                       result={batchResult}
@@ -1241,52 +1852,55 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 />
               ) : null
             }
+            newTab={
+              isNewMounted ? (
+                <NewTab
+                  state={newTab}
+                  undecided={nUndecided}
+                  coverage={view.coverage}
+                  tobe={tobe}
+                  tobeIndex={tobeIndex}
+                  canWrite={canWrite}
+                  cardActions={cardPanels.actions}
+                  onReveal={revealFromNew}
+                  onNextUnassigned={leaveNewForUnassigned}
+                />
+              ) : null
+            }
+            newActions={newTab.view === "decided" ? null : { count: newTab.isListShown ? newTab.targets.length : 0, onMark: markNew }}
             previewDock={preview.dock}
             previewModes={preview.isNarrow ? null : previewModes}
             previewTools={preview.dock === "side" ? null : previewTools}
             send={
               <PickPanel
                 subject={subject}
-                nodeIndex={nodeIndex}
-                confirmedNodeId={advancePlan !== null && headGroupId !== null && confirmedGroups.has(headGroupId) ? advancePlan.nodeId : null}
+                tobeIndex={tobeIndex}
+                confirmedTargetId={advancePlan !== null && headParagraphId !== null && confirmedParagraphs.has(headParagraphId) ? advancePlan.targetId : null}
                 arrive={advanceMotion.arrive}
                 tobeDocuments={tobe}
                 tobeFilter={tobeFilter}
-                pickedNodeId={pickedNodeId}
+                pickedTargetId={pickedTargetId}
                 candidates={candidates}
                 recommendFailed={recommendations.failed}
                 recommendLoading={suggestLoading}
-                askNeeded={headGroupId !== null && !isSuggestOn}
-                onAsk={() => setSuggestAsked(headGroupId)}
+                askNeeded={headParagraphId !== null && !isSuggestOn}
+                onAsk={() => setSuggestAsked(headParagraphId)}
                 pointed={shownPointer}
                 armed={armedIndex}
                 // 눌러서 받은 목록은 짧게 - 긴 늦춤은 보낸 곳을 먼저 읽게 하려는 것인데 사람이 이미 추천을 청했다
-                revealMs={readRevealDelay(headGroupId !== null && isSent(headGroupId) && isHeadAuto)}
-                deletedHint={isSuggestOn && headGroupId !== null && recommendations.deletedHints.has(headGroupId)}
+                revealMs={readRevealDelay(headParagraphId !== null && isSent(headParagraphId) && isHeadAuto)}
+                deletedHint={isSuggestOn && headParagraphId !== null && recommendations.deletedHints.has(headParagraphId)}
                 aiPending={recommendations.aiState === "pending"}
                 aiWaiting={isAiWaiting}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-                ownJustifications={ownJustifications.data?.items ?? []}
                 extraDraft={extraDraft}
-                phrases={phrases.data?.phrases ?? []}
+                rows={view.rows}
+                cardActions={cardPanels.actions}
                 canWrite={canWrite}
+                onScanNext={canWrite && nUndecided === 0 && progress.paragraphs > 0 ? openNewTab : null}
                 onTobeFilter={setTobeFilter}
-                onExtraDraft={setExtraDraft}
                 onPointCandidate={pressCandidate}
                 onSendCandidate={(candidate) => assign("set", true, candidate)}
-                onRemoveTarget={(mappingId) => {
-                  if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
-                }}
-                onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
-                renderTargetExtra={(row) => (
-                  <UnchangedBox
-                    bundleId={bundleId}
-                    row={row}
-                    revision={view.revision}
-                    canWrite={canWrite}
-                    onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-                  />
-                )}
               />
             }
           />
@@ -1298,33 +1912,77 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         </PreviewFloat>
       )}
       <BottomSheet
+        isSpaceTaken={newTab.isListShown}
         bundleId={bundleId}
         revision={view.revision}
-        asis={asis}
-        entries={entries}
-        entryById={entryById}
+        paragraphRevision={view.revision}
+        asisInfos={asisInfos}
+        asisIndex={asisIndex}
         pick={pick}
-        groups={view.groups}
-        noJustification={noJustificationGroups}
-        nodeIndex={nodeIndex}
+        states={view.paragraphs}
+        tobeIndex={tobeIndex}
+        tobeInfos={tobeInfos}
+        pickedTargetId={pickedTargetId}
         onMoveTo={moveTo}
-        onShowNode={handleShowNode}
+        onShowTarget={handleShowTarget}
         linked={hover.links.sheet}
       />
-      {edit.dialogs}
-      {tobeEdit.dialogs}
-      {iconsChanged !== null && bundle && (
-        <Modal
-          title={t("icons.title")}
-          size="xl"
-          testId="assign-icons-modal"
-          onClose={() => {
-            if (iconsChanged) void reload();
-            setIconsChanged(null);
+      {cardPanels.nodes}
+      {newTab.findFor !== null && (
+        <NewFind
+          key={newTab.findFor}
+          bundleId={bundleId}
+          revision={view.revision}
+          paragraphId={newTab.findFor}
+          asisIndex={asisIndex}
+          tobeIndex={tobeIndex}
+          states={view.paragraphs}
+          onPick={(asisId) => pickMatchingAsis(asisId, newTab.findFor as number)}
+          onClose={() => newTab.setFindFor(null)}
+        />
+      )}
+      {gate !== null && (
+        <ObjectGateDialog
+          asis={gate.asis}
+          tobe={gate.tobe}
+          picked={gate.picked}
+          onSubmit={(objects) => {
+            enqueue(buildObjectSendCommand(objects, gate.save, gate.picked));
+            showRefusedGate(gate.refusals);
+            setGate(null);
           }}
-        >
-          <IconBoard bundleId={bundleId} lang={bundle.output_lang} canWrite={canWrite} onChanged={() => setIconsChanged(true)} />
-        </Modal>
+          onClose={() => {
+            restoreExtraDraft(gate.extra);
+            setGate(null);
+          }}
+        />
+      )}
+      {objectDialog !== null && (
+        <ObjectNameDialog
+          kind={objectDialog.kind}
+          mode={objectDialog.mode}
+          preview={objectDialog.preview}
+          initialName={objectDialog.initialName}
+          onSubmit={(name) => {
+            handleEdit(objectDialog.side, buildEditInput(objectDialog.mode === "create" ? "make_object" : "rename", objectDialog.subject, { name }));
+            setObjectDialog(null);
+          }}
+          onClose={() => setObjectDialog(null)}
+        />
+      )}
+      {confirm !== null && (
+        <ConfirmModal
+          title={t("assign.para.confirmTitle")}
+          summary={confirm.following > 0 ? `${t("assign.para.confirmBody", { n: confirm.count })} · ${t("assign.para.confirmFollowing", { n: confirm.following })}` : t("assign.para.confirmBody", { n: confirm.count })}
+          confirmLabel={t("assign.para.confirmOk")}
+          danger
+          testId="assign-para-confirm"
+          onConfirm={() => {
+            enqueue({ type: "paragraph_edit", side: confirm.side, input: { ...confirm.input, confirm: true } });
+            setConfirm(null);
+          }}
+          onClose={() => setConfirm(null)}
+        />
       )}
       {leaveHref !== null && (
         <ConfirmModal

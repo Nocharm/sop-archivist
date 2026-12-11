@@ -1,0 +1,21 @@
+{
+  "case": "fake_front_number",
+  "output_lang": "ko",
+  "source": "synthetic: casebook pattern — fake 6.5.1 before chapter 1",
+  "starts": [
+    "합성 표준 절차서",
+    "1 목적",
+    "2 범위",
+    "3 절차",
+    "3.1 준비",
+    "3.2 기록"
+  ],
+  "hidden": [
+    "합성 표준 절차서",
+    "문서 번호",
+    "SOP-QA-0301",
+    "판",
+    "3.0",
+    "6.5.1 합성 장비 사용 기록"
+  ]
+}

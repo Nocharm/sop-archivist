@@ -2,9 +2,9 @@
 
 ## Project
 
-**SOP Archivist — SOP Restructuring T/F가 쓰는 사내 웹 서비스** (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP(As-is)가 새 SOP·WI(To-be)의 어느 섹션으로 갔는지 정리해 첨부 Excel을 낸다: As-is 문서를 줄로 쪼개 번호 묶음으로 묶기 → 사람이 묶음마다 To-be 섹션 고르기(앱은 추천으로 거든다) → 결과 Excel(첫 시트 9열, 한 언어). **제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)**, 진행 장부는 두지 않는다(끝난 설계 · 계획의 결정은 제품 명세 §2.3으로 옮겼다), 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`, 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md`. 옛 명세 둘(`2026-11-05-…-e2e-design.md` · `2026-11-04-…-baseline-design.md`)은 v1 기준이다 — 인증 · 권한 · 디렉터리 · 배포는 기반 명세가 지금도 맞다.
+**SOP Archivist — SOP Restructuring T/F가 쓰는 사내 웹 서비스** (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP(As-is)가 새 SOP·WI(To-be)의 어느 섹션으로 갔는지 정리해 첨부 Excel을 낸다: As-is · To-be 문서를 같은 파서로 줄 · 문단으로 읽기 → 사람이 As-is 문단마다 To-be 문단 고르기(앱은 추천으로 거든다) → 결과 Excel(첫 시트 9열, 한 언어). **제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)**, 진행 장부는 두지 않는다(끝난 설계 · 계획의 결정은 제품 명세 §2.3으로 옮겼다), 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`, 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md`. 옛 명세 둘(`2026-11-05-…-e2e-design.md` · `2026-11-04-…-baseline-design.md`)은 v1 기준이다 — 인증 · 권한 · 디렉터리 · 배포는 기반 명세가 지금도 맞다.
 
-> 상태: **v2 정식 업데이트 v2.2.3(2026-12-07, 태그 `v2.2.3` — 첫 v2 태그는 v2.0.68, `main`에서 바로 작업)** — 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1)은 태그 `v1-final`에 남기고(`git show v1-final:<경로>`), 같은 저장소 · 같은 배포 자리에서 앱 코드를 새로 짠다. 모음 `feat/v2`를 `dev`에 합치는 푸시가 2.0.0이고 그 뒤로 PATCH를 올린다. 운영(:7777)은 v2.1.3(2026-12-07 사용자 배포 — DB 비우기 포함)이고 v2.2.3 운영 배포는 사용자가 GitLab에서 한다. 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`. **운영 DB는 v2 첫 배포 때 사용자 결정(2026-12-03)으로 한 번 비운 뒤부터 다시 지울 수 없는 자료다**(개발 스택 :4444도 v2를 올리기 전에 한 번 비운다 — `docs/deploy/v2-reset.md`, 비우지 않은 옛 DB에서는 backend가 기동을 거절한다). 그 뒤로는 Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. 추천과 AI 순위는 합성 자료와 실사례 자료로 검증한다.
+> 상태: **v2.3.98 정식 업데이트 준비(dev, 2026-12-11) — 한 문단 모델**(설계 · 문서의 이름은 "v3"지만 버전은 2.x로 — 사용자 결정 2026-12-10): As-is · To-be를 파서 하나 · 같은 문단 표 · 문단 조작 넷과 숨김으로 다시 짰다(결정은 제품 명세 §2.3 "한 문단 모델" 절). 옛 v1 앱은 태그 `v1-final`(`git show v1-final:<경로>`), 정식 릴리스 태그는 `v2.3.98`(그전 `v2.2.3`). 운영(:7777)은 아직 v2.1.3이고, v2.3.98를 리비전 `0016`의 DB 비우기(문서 · 매핑 · 씨앗 묶음) · `0024`의 아이콘 이름 합치기와 함께 한 번에 올린다 — 사용자가 확인 · 백업 뒤 GitLab에서 배포한다(`docs/deploy/v3-0016.md`, 검증 결과는 CHANGELOG `## v2.3.98`). 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`. **운영 DB는 v2 첫 배포 때 사용자 결정(2026-12-03)으로 한 번 비운 뒤부터 다시 지울 수 없는 자료다**(개발 스택 :4444도 v2를 올리기 전에 한 번 비운다 — `docs/deploy/v2-reset.md`, 비우지 않은 옛 DB에서는 backend가 기동을 거절한다). 그 뒤로는 Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. 추천과 AI 순위는 합성 자료와 실사례 자료로 검증한다.
 > **DB**: 로컬은 sqlite 파일(연결마다 `PRAGMA foreign_keys=ON`), 서버는 postgres. 스키마는 **Alembic**(backend 기동 때 head까지 자동 적용, v2 기준선 `0001`).
 > **원칙**: 정하는 것은 사람이다 — 매핑에는 사람의 저장만 남고, 추천 · AI 순위 · "바뀌지 않음" 판정은 읽을 때 계산하거나 제안으로만 둔다. AI나 임베딩이 꺼져도 모든 화면과 Excel이 돈다. 서비스 안 검토 · 승인은 없다. AI는 사내 모델로만 부른다(외부 모델·MCP 금지) — 직원 실명·로그인 ID는 그 기능에 필요할 때 실어도 된다(사용자 결정 2026-11-26, 전에는 실명 금지). 공개 저장소라 실서버 IP·사내 호스트명·시크릿은 추적 파일에 넣지 않는다(`<server-ip>` 등). **실사례 문서(인계 `02-real-cases` · 실사례 docx · 정답표 · 템플릿)는 진짜 정보를 가린 자료라 다른 문서와 똑같이 쓴다** — 저장소 · 시험 · 커밋 · 아티팩트 · 개발 스택 어디든 (사용자 결정 2026-12-04).
 
@@ -17,7 +17,7 @@
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.reset_db        # 로컬 데모 DB(backend/dev.db). 서버 실행 금지
 .venv/bin/python -m scripts.seed_v2_demo   # 합성 묶음 둘(ko · en, owner qa.member에게 bundle.create 부여). 로컬 전용(AUTH_MODE=dev)
-.venv/bin/python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · To-be 구조 고침, 끝에 장면별 숫자). 로컬 전용
+.venv/bin/python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · 문단 조작, 끝에 장면별 숫자). 로컬 전용
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
 .venv/bin/python -m pytest tests/ -q -n auto   # 작업자마다 DB 파일이 따로. 한 파일만 볼 때는 -n 없이, 고친 뒤 다시 볼 때는 --lf(지난번 실패만) — 전체는 커밋 전에 한 번
 .venv/bin/ruff check app/ tests/
@@ -51,7 +51,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 
 같은 화면의 fix가 되풀이되지 않게 세운 검사: `frontend/src/source-rules.test.ts`·`frontend/effect-baseline.json`, `backend/tests/test_invariants.py`, `rule-cases.json` 대조(화면이 사본을 둔 규칙만 — 지금은 같은 글 정규화 하나), 편집 hook `.claude/hooks/lint-edited.sh`, 기능 맵 `docs/qa/feature-map.md`(사용자 결정 2026-11-19).
 
-- **판정은 한 곳에** — 묶음 열쇠 · 섹션 · Step No. 꼴 · 같은 글 · 물려받기 · 바뀌지 않음 같은 판정은 서버 함수 하나만 두고, 화면은 서버가 계산해 보낸 값을 그린다(사본을 두지 않는다. 제품 명세 §3 G15).
+- **판정은 한 곳에** — 문단 열기 · 문단 조작 메뉴 · Step No. 꼴 · 같은 글 · 물려받기 · 바뀌지 않음 같은 판정은 서버 함수 하나만 두고, 화면은 서버가 계산해 보낸 값을 그린다(사본을 두지 않는다. 제품 명세 §3 G15).
 - **같은 교정이나 같은 종류의 fix가 두 번째면 `/harden`** — 설계로 못 하게 → lint·타입·소스 검사 → 실행 검증 → 그래도 안 될 때만 산문 한 줄(왜 검사로 못 하는지와 함께). lint·시험 메시지에는 고치는 방법까지 적는다.
 - **스모크 기대값을 낮추거나 단계를 빼서 통과시키지 않는다** — 필요하면 사용자 승인을 받고 커밋 메시지에 사유를 적는다.
 
@@ -72,6 +72,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 - **새 권한(permission) — 3곳을 한 커밋에서:** backend `app/access/catalog.py` `PERMISSIONS` ↔ frontend `src/lib/access.ts` `PERMISSIONS`(같은 값·순서) ↔ i18n `permission.<key>`(en·ko). 키가 `permission.`으로 시작하면 메시지 키는 `permission.permission.manage`. 라우트는 `Depends(require_permission("<key>"))`(모르는 키는 import 때 `ValueError`). 카탈로그에서 뺀 키는 저장된 역할·부여에서 조용히 버려진다.
 - **새 env — 3곳:** `app/settings.py` · `.env.example` · `docker-compose.yml` backend `environment:`(`VAR: ${VAR:-}`). backend에 `env_file`이 없어 compose에 빠지면 서버에서만 조용히 기본값이다. 빈 문자열이 기동을 죽이는 int/bool은 Settings 기본값과 같은 폴백. 시크릿 값은 어디에도 쓰지 않는다.
 - **새 업무 규칙 거절 코드(`raise_rule`) = 프런트 문구:** `rule.<code>` en·ko를 같은 커밋에서(세부 사유는 `rule.<code>.<reason>`). 없으면 상태 코드 문구로 떨어진다 — backend `tests/test_invariants.py`가 코드마다 두 언어 문구가 있는지 본다.
+- **As-is · To-be 손질 도구(줄 메뉴 Hide/Show 등 두 쪽에 다 있는 조작) — 한쪽을 고치면 다른 쪽도 같은 커밋에서, 판정은 공용 함수 하나·말·아이콘은 공용 부품 (사용자 결정 2026-12-10)**: 판정은 backend 문단 조작의 `app/sop/paragraph_edit.py` 한 곳(서버가 줄 · 문단마다 `can_*`를 보낸다), 화면은 두 기둥이 같은 나무 `components/assign/paragraph-tree.tsx`와 같은 메뉴 `paragraph-menu.tsx`(켜짐은 `lib/paragraph-model.ts` `menuItemsFor` 한 곳 — `source-rules` "paragraph edit verdicts" · "Assign columns"). 규칙 자체는 그대로다.
 - **화면·동작·라벨을 바꾸면 사용 설명서(`frontend/public/manual/user-manual.md`)의 글도 같은 커밋에서** — backend만 고쳐 동작이 달라질 때도. 그림은 정식 업데이트 준비 때 바뀐 장면만(세부 `frontend/CLAUDE.md`, 설명서 버전 `docs/deploy/release.md`).
 
 ## Operations / Deployment

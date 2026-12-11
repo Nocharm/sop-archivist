@@ -23,8 +23,16 @@ interface DelegatedTip {
   node: ReactNode;
 }
 
-function findHost(target: EventTarget | null): HTMLElement | null {
-  return target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
+/** data-tip-clip - 글이 잘렸을 때만 띄운다(Tree 줄 글 전체, 사용자 요청 2026-12-10). 줄 수 제한(line-clamp) · 한 줄 말줄임 모두 넘친 높이 · 폭으로 읽는다 */
+function isTipWanted(host: HTMLElement): boolean {
+  if (!host.hasAttribute("data-tip-clip")) return true;
+  return host.scrollHeight > host.clientHeight + 1 || host.scrollWidth > host.clientWidth + 1;
+}
+
+/** 이벤트가 처음 닿은 요소에서 찾는다 - 그림자 뿌리(원본 종이) 안의 요소는 밖에서 target이 host로 바뀌어 오니 composedPath의 첫째로 */
+function findHost(event: { target: EventTarget | null; nativeEvent: Event }): HTMLElement | null {
+  const origin = event.nativeEvent.composedPath()[0] ?? event.target;
+  return origin instanceof Element ? origin.closest<HTMLElement>("[data-tip]") : null;
 }
 
 export function useDelegatedTip(): DelegatedTip {
@@ -71,19 +79,20 @@ export function useDelegatedTip(): DelegatedTip {
     if (host === hostRef.current) return;
     hide();
     if (!host) return;
+    if (!isTipWanted(host)) return;
     hostRef.current = host;
     timerRef.current = window.setTimeout(() => setLabel(host.dataset.tip ?? null), SHOW_DELAY_MS);
   }
 
   return {
     handlers: {
-      onPointerOver: (event) => show(findHost(event.target)),
+      onPointerOver: (event) => show(findHost(event)),
       onPointerOut: (event) => {
         // 같은 요소 안에서 옮겨 간 것은 나간 것이 아니다
         if (hostRef.current && !(event.relatedTarget instanceof Node && hostRef.current.contains(event.relatedTarget))) hide();
       },
       onPointerDown: hide,
-      onFocus: (event) => show(findHost(event.target)),
+      onFocus: (event) => show(findHost(event)),
       onBlur: hide,
     },
     node:

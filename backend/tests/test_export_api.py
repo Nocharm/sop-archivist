@@ -1,4 +1,4 @@
-"""결과 Excel API — 합성 묶음 다섯(같음 · 갈라짐 · 1:다 · 삭제 · 미배정)이 7행(N11-AC1), Step No. 꼴(AC3), 수식 막기(AC4),
+"""결과 Excel API — 합성 문단 다섯(같음 · 갈라짐 · 1:다 · 삭제 · 미배정)이 7행(N11-AC1), Step No. 꼴(AC3), 수식 막기(AC4),
 남은 일이 있어도 받기(AC6), 파일 열어 보기(N11-T3), 골든(N11-T4 — `UPDATE_GOLDEN=1`이면 다시 뽑는다), 기계가 계산한 Change summary의
 서식 있는 글과 행의 사람 Justification(사용자 결정 2026-12-06)."""
 
@@ -31,6 +31,7 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 GOLDEN_PATH = pathlib.Path(__file__).parent / "golden" / "SYNTHETIC_v2_restructuring.json"
 REASON = "Synthetic: per-instrument SOPs regrouped."
 EXTRA = "Cleaning moved to Chapter 3."
+SUMMARY = "Logbook step moved as is."
 # 번호 묶음 다섯 — 7.4.1 같음(한 곳, 글도 WI 1.1의 줄과 같다 — N10), 7.4.2 갈라짐(둘째 줄만 다른 곳), 7.5 1:다, 7.6 삭제, 8.1 미배정
 AC1_ASIS = build_docx(
     p("7.4.1 Look at the level indicator of Instrument X.")
@@ -65,8 +66,22 @@ def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: st
     return response.json()["document"]
 
 
+def _list_paths(document: dict) -> dict[str, int]:
+    """보이는 문단마다 윗 문단 label을 이은 경로 → id(처음 나온 것) — WI는 "Chapter 1/1.1", 조항 SOP는 "6/6.1/6.1.1"."""
+    paths: dict[str, int] = {}
+    stack: list[tuple[int, str]] = []
+    for paragraph in document["paragraphs"]:
+        if paragraph["hidden"]:
+            continue
+        while stack and stack[-1][0] >= paragraph["level"]:
+            stack.pop()
+        stack.append((paragraph["level"], paragraph["label"]))
+        paths.setdefault("/".join(label for _, label in stack), paragraph["id"])
+    return paths
+
+
 class Ac1Bundle:
-    """N11-AC1 합성 묶음 — As-is 하나(번호 묶음 다섯)와 To-be WI · SOP, 매핑을 저장해 둔다."""
+    """N11-AC1 합성 묶음 — As-is 하나(문단 다섯)와 To-be WI · SOP, 매핑을 저장해 둔다."""
 
     def __init__(self, client: TestClient) -> None:
         self.client = client
@@ -74,30 +89,52 @@ class Ac1Bundle:
         self.asis = _upload(client, self.bundle_id, AC1_ASIS, "SYNTHETIC_SOP-QA-0101 export.docx", "asis")
         self.wi = _upload(client, self.bundle_id, build_tobe_wi(), TOBE_WI_FILE_NAME, "tobe")
         self.sop = _upload(client, self.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
-        asis = client.get(f"/api/bundles/{self.bundle_id}/asis", headers=OWNER).json()["documents"][0]
-        self.groups = {group["key"]: group for group in asis["groups"]}
-        tobe = client.get(f"/api/bundles/{self.bundle_id}/tobe", headers=OWNER).json()["documents"]
-        self.nodes = {(document["id"], node["path"]): node["id"] for document in tobe for node in document["nodes"]}
-        assert sorted(self.groups) == ["7.4.1", "7.4.2", "7.5", "7.6", "8.1"]
+        asis = self.read_side("asis")[0]
+        self.paragraphs = {paragraph["label"]: paragraph for paragraph in asis["paragraphs"]}
+        self.lines = asis["lines"]
+        self.tobe = {document["id"]: _list_paths(document) for document in self.read_side("tobe")}
+        assert sorted(self.paragraphs) == ["7.4.1", "7.4.2", "7.5", "7.6", "8.1"]
 
-        def group(key: str) -> dict:
-            return {"kind": "group", "id": self.groups[key]["id"]}
+        def paragraph(label: str) -> dict:
+            return {"kind": "paragraph", "id": self.paragraphs[label]["id"]}
 
-        def node(document: dict, path: str) -> dict:
-            return {"kind": "node", "node_id": self.nodes[(document["id"], path)]}
+        def target(document: dict, path: str) -> dict:
+            return {"kind": "paragraph", "id": self.tobe[document["id"]][path]}
 
-        split_tail = self.groups["7.4.2"]["lines"][1]["id"]
+        split_tail = [line for line in self.lines if line["paragraph_id"] == self.paragraphs["7.4.2"]["id"]][1]["id"]
         saved = client.post(f"/api/bundles/{self.bundle_id}/mappings/save", headers=OWNER, json={
             "revision": get_bundle(client, self.bundle_id)["revision"],
             "ops": [
-                {"op": "set", "sources": [group("7.4.1")], "targets": [node(self.wi, "ch1/1.1")]},
-                {"op": "set", "sources": [group("7.4.2")], "targets": [node(self.wi, "ch1/1.2")]},
-                {"op": "set", "sources": [{"kind": "line", "id": split_tail}], "targets": [node(self.wi, "ch3")], "justification_extra": EXTRA},
-                {"op": "set", "sources": [group("7.5")], "targets": [node(self.wi, "ch2/2.1"), node(self.sop, "6.1.1")]},
-                {"op": "set", "sources": [group("7.6")], "targets": [{"kind": "deleted"}]},
+                {"op": "set", "sources": [paragraph("7.4.1")], "targets": [target(self.wi, "Chapter 1/1.1")]},
+                {"op": "set", "sources": [paragraph("7.4.2")], "targets": [target(self.wi, "Chapter 1/1.2")]},
+                {"op": "set", "sources": [{"kind": "line", "id": split_tail}], "targets": [target(self.wi, "Chapter 3")], "justification_extra": EXTRA},
+                {"op": "set", "sources": [paragraph("7.5")], "targets": [target(self.wi, "Chapter 2/2.1"), target(self.sop, "6/6.1/6.1.1")]},
+                {"op": "set", "sources": [paragraph("7.6")], "targets": [{"kind": "deleted"}]},
             ],
         })
         assert saved.status_code == 200, saved.text
+        # Change summary는 사람이 넣은 글만 Excel에 간다 — 7.4.2 → 1.2는 비교에서(서식 조각), 7.5 → 2.1은 직접 쓴 글. 나머지 바뀐 행은 비워 둔다
+        rows = client.get(f"/api/bundles/{self.bundle_id}/mappings", headers=OWNER).json()["rows"]
+
+        def row_id(label: str, path: str, document: dict) -> int:
+            return next(
+                row["id"] for row in rows
+                if row["source_id"] == self.paragraphs[label]["id"] and row["target_paragraph_id"] == self.tobe[document["id"]][path]
+            )
+
+        entered = client.post(f"/api/bundles/{self.bundle_id}/mappings/save", headers=OWNER, json={
+            "revision": get_bundle(client, self.bundle_id)["revision"],
+            "ops": [
+                {"op": "edit_row", "mapping_id": row_id("7.4.2", "Chapter 1/1.2", self.wi), "change_summary": {"source": "compare"}},
+                {"op": "edit_row", "mapping_id": row_id("7.5", "Chapter 2/2.1", self.wi), "change_summary": {"source": "manual", "text": SUMMARY}},
+            ],
+        })
+        assert entered.status_code == 200, entered.text
+
+    def read_side(self, side: str) -> list[dict]:
+        response = self.client.get(f"/api/bundles/{self.bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()["documents"]
 
     def preview(self, headers: dict[str, str] = OWNER):  # noqa: ANN201 -- httpx 응답
         return self.client.get(f"/api/bundles/{self.bundle_id}/export/preview", headers=headers)
@@ -115,7 +152,7 @@ def _sheet(preview: dict, name: str) -> dict:
     return next(sheet for sheet in preview["sheets"] if sheet["name"] == name)
 
 
-def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
+def test_five_paragraphs_export_seven_rows(ac1: Ac1Bundle) -> None:
     preview = ac1.preview().json()
 
     restructuring = _sheet(preview, "Restructuring")
@@ -124,13 +161,15 @@ def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert [row[2] for row in cells] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.5", "7.6", "8.1"]
     same, deleted, unassigned = cells[0], cells[5], cells[6]
     assert same[3] == "Look at the level indicator of Instrument X." and same[7] == ""  # 같은 글 행의 Change summary는 빈칸(N10)
-    # 바뀐 행의 Change summary는 기계가 계산한 조각 — 칸 글은 조각 글을 이은 것이고, 빠짐 · 더함이 있다(사용자 결정 2026-12-06)
-    for row in restructuring["rows"][1:5]:
-        segments = row["segments"]["7"]
-        assert row["cells"][7] == "".join(piece["text"] for piece in segments) != ""
-        assert {piece["kind"] for piece in segments} & {"del", "add"}
-    # 조각은 바뀐 행만 — 같음 · Deleted · 미배정 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
-    assert not any("segments" in row for row in [*restructuring["rows"][0:1], *restructuring["rows"][5:], *_sheet(preview, "Info")["rows"]])
+    # Change summary는 사람이 넣은 글만(사용자 결정 2026-12-11) — 비교에서 넣은 행(7.4.2 → 1.2)은 서식 조각이 딸리고 칸 글은 조각 글을 이은 것이다.
+    # 직접 쓴 글(7.5 → 2.1)은 평문, 넣지 않은 바뀐 행(Chapter 3 · 6.1.1)은 기계가 채우지 않고 빈칸
+    compared = restructuring["rows"][1]
+    assert compared["cells"][7] == "".join(piece["text"] for piece in compared["segments"]["7"]) != ""
+    assert {piece["kind"] for piece in compared["segments"]["7"]} & {"del", "add"}
+    assert [row[7] for row in cells[2:5]] == ["", SUMMARY, ""] and "segments" not in restructuring["rows"][3]
+    # 조각은 비교에서 넣은 행만 — 나머지 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
+    assert [index for index, row in enumerate(restructuring["rows"]) if "segments" in row] == [1]
+    assert not any("segments" in row for row in _sheet(preview, "Info")["rows"])
     assert (deleted[4], deleted[6], deleted[7]) == ("Deleted", "Deleted", "")
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
     assert cells[2][8] == EXTRA and cells[1][8] == ""  # 행의 사람 사유만 — 묶음 사유는 Info에만
@@ -138,35 +177,36 @@ def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert info["Bundle justification"] == REASON
     # Step No. 꼴(AC3) — WI 단계 · 단계 없는 Chapter · SOP 조항
     assert [row[6] for row in cells[:5]] == ["Chapter 1, 1.1", "Chapter 1, 1.2", "Chapter 3", "Chapter 2, 2.1", "6.1.1"]
-    assert [row["meta"]["group_id"] for row in restructuring["rows"]] == [ac1.groups[row[2]]["id"] for row in cells]
+    assert [row["meta"]["paragraph_id"] for row in restructuring["rows"]] == [ac1.paragraphs[row[2]]["id"] for row in cells]
 
 
 def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bundle) -> None:
     preview = ac1.preview().json()
 
     items = {item["key"]: item for item in preview["unresolved"]}
-    unassigned_id = ac1.groups["8.1"]["id"]
-    unassigned = items["unassignedGroups"]
+    unassigned_id = ac1.paragraphs["8.1"]["id"]
+    unassigned = items["unassignedParagraphs"]
     assert {key: unassigned[key] for key in ("key", "count", "href", "notice")} == {
-        "key": "unassignedGroups", "count": 1, "href": f"/bundles/{ac1.bundle_id}/assign?group={unassigned_id}", "notice": False,
+        "key": "unassignedParagraphs", "count": 1, "href": f"/bundles/{ac1.bundle_id}/assign?paragraph={unassigned_id}", "notice": False,
     }
-    # 묶음 단위 항목은 줄로 그릴 재료(번호 · 글)도 싣는다 — Export 남은 일 줄이 읽는다
-    assert [(group["group_id"], group["key"]) for group in unassigned["groups"]] == [(unassigned_id, "8.1")]
-    # 제목은 Assign As-is Tree 줄과 같은 머리 글(번호를 뺀 글) — 묶음 열쇠가 글 앞에 다시 붙지 않는다
-    title = unassigned["groups"][0]["title"]
-    assert title != "" and not title.startswith("8.1") and unassigned["groups_truncated"] is False
-    assert items["failedDocuments"]["groups"] == []  # 문서 항목은 묶음이 없다
-    assert items["partialGroups"]["count"] == 0 and items["partialGroups"]["href"] is None
+    # 문단 단위 항목은 줄로 그릴 재료(번호 · 글)도 싣는다 — Export 남은 일 줄이 읽는다
+    assert [(item["paragraph_id"], item["label"]) for item in unassigned["paragraphs"]] == [(unassigned_id, "8.1")]
+    # 제목은 Assign 문단 행과 같은 대표 줄 글(번호를 뺀 글) — 문단 번호가 글 앞에 다시 붙지 않는다
+    title = unassigned["paragraphs"][0]["title"]
+    assert title != "" and not title.startswith("8.1") and unassigned["paragraphs_truncated"] is False
+    assert items["failedDocuments"]["paragraphs"] == []  # 문서 항목은 문단이 없다
+    assert items["partialParagraphs"]["count"] == 0 and items["partialParagraphs"]["href"] is None
     assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
     # 이름 없는 아이콘 종류(N06) — 합성 WI Key Symbol 셋, Go는 묶음 아이콘 판
     assert items["unnamedIcons"] == {
-        "key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False, "groups": [],
-        "groups_truncated": False,
+        "key": "unnamedIcons", "count": 3, "href": None, "notice": False, "paragraphs": [],
+        "paragraphs_truncated": False,
     }
-    # 사유 없는 바뀐 행 — 묶음 · 줄 자신의 행이 있는 묶음이 줄로 실린다(문서째 행은 수에만). 사유를 적은 7.4.2 둘째 줄 행은 빠진다
+    # 사유 없는 바뀐 행 — 문단 · 줄 자신의 행이 있는 문단이 줄로 실린다(문서째 행은 수에만). 사유를 적은 7.4.2 둘째 줄 행은 빠진다
     no_justification = items["changedNoJustification"]
-    assert [group["group_id"] for group in no_justification["groups"]] and len(no_justification["groups"]) <= no_justification["count"]
-    assert "changedNoSummary" not in items
+    assert [item["paragraph_id"] for item in no_justification["paragraphs"]] and len(no_justification["paragraphs"]) <= no_justification["count"]
+    # 넣은 Change summary가 없는 바뀐 행 — 넣은 둘(7.4.2 → 1.2 · 7.5 → 2.1)은 빠지고 Chapter 3 · 6.1.1 두 행이 남는다
+    assert items["changedNoSummary"]["count"] == 2 and list(items).index("changedNoSummary") < list(items).index("changedNoJustification")
     info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
     assert info["Unnamed icons"] == "3"
     assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
@@ -190,7 +230,7 @@ def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundl
     assert [sheet.column_dimensions[letter].width for letter in "ABCDEFGHI"] == list(R_COLUMN_WIDTHS)
     assert sheet.cell(7, 5).value == "Deleted" and sheet.cell(8, 5).value is None
     info = {row[0].value: row[1].value for row in book["Info"].iter_rows(min_row=2)}
-    assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member" and info["Groups"] == "5"
+    assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member" and info["Paragraphs"] == "5"
     assert [cell.value for cell in book["Documents"][1]][:2] == ["Side", "Doc No."]
     # 받기는 기록 한 줄을 남기고 revision은 그대로다(묶음을 바꾸지 않는다)
     assert get_bundle(ac1.client, ac1.bundle_id)["revision"] == revision
@@ -208,7 +248,7 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
     sheet = book["Restructuring"]
 
     assert sheet.cell(2, 8).value is None  # 같은 글 행은 빈칸
-    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜)
+    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜 · 비교에서 넣은 글)
     assert isinstance(cell, CellRichText)
     runs = [(run.text, run.font.color.rgb, bool(run.font.strike)) for run in cell if isinstance(run, TextBlock)]
     assert {(rgb, strike) for _, rgb, strike in runs} <= {(DELETED_COLOR, True), (ADDED_COLOR, False)} and runs
@@ -216,6 +256,7 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
     assert [(text, rgb == DELETED_COLOR) for text, rgb, _ in runs] == [
         (piece["text"], piece["kind"] == "del") for piece in preview if piece["kind"] != "same"
     ]  # 파일과 미리보기가 같은 조각
+    assert sheet.cell(4, 8).value is None and sheet.cell(5, 8).value == SUMMARY  # 넣지 않은 바뀐 행은 빈칸, 직접 쓴 글은 평문
     assert sheet.cell(4, 9).value == EXTRA and sheet.cell(3, 9).value is None  # Justification은 행의 사람 사유만
 
 
@@ -243,36 +284,36 @@ def test_formula_like_text_stays_text(client: TestClient) -> None:
 
     cell = sheet.cell(2, 4)
     assert (cell.value, cell.data_type) == ("=SUM(1) stays text in the file.", "s")
-    assert sheet.cell(2, 3).value is None  # (front) 묶음의 Step No.는 빈칸
+    assert sheet.cell(2, 3).value is None  # 번호 없는 첫 문단의 Step No.는 빈칸
 
 
-def test_preview_window_around_a_group(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
-    # 배정 화면 바닥 시트(D23): around_group이면 시트마다 그 묶음의 첫 행을 가운데로 한 창, 없으면 앞에서부터(Export 화면 그대로)
+def test_preview_window_around_a_paragraph(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 배정 화면 바닥 시트(D23): around_paragraph이면 시트마다 그 문단의 첫 행을 가운데로 한 창, 없으면 앞에서부터(Export 화면 그대로)
     monkeypatch.setattr("app.sop.sheet_model.MAX_PREVIEW_ROWS", 2)
-    late = ac1.groups["8.1"]["id"]
+    late = ac1.paragraphs["8.1"]["id"]
     url = f"/api/bundles/{ac1.bundle_id}/export/preview"
 
     plain = ac1.preview().json()
-    around = ac1.client.get(f"{url}?around_group={late}", headers=OWNER).json()
-    missing = ac1.client.get(f"{url}?around_group=999999", headers=OWNER).json()
+    around = ac1.client.get(f"{url}?around_paragraph={late}", headers=OWNER).json()
+    missing = ac1.client.get(f"{url}?around_paragraph=999999", headers=OWNER).json()
 
     head_rows = _sheet(plain, "Restructuring")["rows"]
     window_rows = _sheet(around, "Restructuring")["rows"]
     assert [row["cells"][2] for row in head_rows] == ["7.4.1", "7.4.2"]
-    assert len(window_rows) == 2 and window_rows[-1]["meta"]["group_id"] == late
+    assert len(window_rows) == 2 and window_rows[-1]["meta"]["paragraph_id"] == late
     assert _sheet(around, "Restructuring")["total"] == _sheet(plain, "Restructuring")["total"] == 7
-    # 묶음 정보가 없는 시트 · 찾지 못한 묶음은 앞에서부터 - 인자 없는 응답과 같다
+    # 문단 정보가 없는 시트 · 찾지 못한 문단은 앞에서부터 - 인자 없는 응답과 같다
     assert _sheet(around, "Documents") == _sheet(plain, "Documents")
     assert missing["sheets"] == plain["sheets"]
 
 
-def test_preview_window_refuses_a_bad_group_and_outsiders(ac1: Ac1Bundle) -> None:
+def test_preview_window_refuses_a_bad_paragraph_and_outsiders(ac1: Ac1Bundle) -> None:
     url = f"/api/bundles/{ac1.bundle_id}/export/preview"
-    group = ac1.groups["7.5"]["id"]
+    paragraph = ac1.paragraphs["7.5"]["id"]
 
-    assert ac1.client.get(f"{url}?around_group=0", headers=OWNER).status_code == 422
-    assert ac1.client.get(f"{url}?around_group=x", headers=OWNER).status_code == 422
-    assert ac1.client.get(f"{url}?around_group={group}", headers=OUTSIDER).status_code == 404
+    assert ac1.client.get(f"{url}?around_paragraph=0", headers=OWNER).status_code == 422
+    assert ac1.client.get(f"{url}?around_paragraph=x", headers=OWNER).status_code == 422
+    assert ac1.client.get(f"{url}?around_paragraph={paragraph}", headers=OUTSIDER).status_code == 404
 
 
 def test_export_opens_to_members_only(ac1: Ac1Bundle) -> None:

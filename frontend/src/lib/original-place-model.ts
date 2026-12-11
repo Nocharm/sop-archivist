@@ -41,11 +41,18 @@ function* iterChildren(el: Element): Generator<Element> {
 }
 
 /** 부분 하나의 탐색 도우미 - 요소마다 자식 목록과 글상자 목록을 한 번만 훑어 둔다(3천 경로 문서) */
-class PartWalker {
+export class PartWalker {
   private readonly children = new Map<Element, Map<string, Element[]>>();
   private readonly boxes = new Map<Element, Element[]>();
 
   constructor(readonly root: Element) {}
+
+  /** 경로 조각들을 끝까지 따라간 요소 그대로 - 끊기면 null(물러나지 않는다). 도형 그림 표지(lib/original-drawing-model)가 쓴다 */
+  walk(start: Element, segments: readonly string[]): Element | null {
+    let el: Element | null = start;
+    for (let i = 0; el !== null && i < segments.length; i += 1) el = this.step(el, segments[i]);
+    return el;
+  }
 
   /** 경로 조각들을 따라간다 - 끝까지 가면 exact, 중간에 끊기면 가장 깊은 p·tc·tbl 조상(없으면 null) */
   resolve(start: Element, segments: readonly string[]): Resolved {
@@ -53,20 +60,12 @@ class PartWalker {
     let anchor: Element | null = null;
     const mirrors: { from: Element; rest: readonly string[] }[] = [];
     for (let i = 0; i < segments.length; i += 1) {
-      const match = SEGMENT_RE.exec(segments[i]);
-      if (match === null) return toFallback(anchor);
-      const [, name, rawIndex] = match;
-      const index = rawIndex === undefined ? 1 : Number(rawIndex);
-      let next: Element | null;
-      if (name === "txbx") {
-        const box = this.listBoxes(el)[index - 1] ?? null;
-        const copy = box === null ? null : this.findFallbackCopy(box);
-        if (copy !== null) mirrors.push({ from: copy, rest: segments.slice(i + 1) });
-        next = box;
-      } else {
-        next = this.listChildren(el, name)[index - 1] ?? null;
-      }
+      const next = this.step(el, segments[i]);
       if (next === null) return toFallback(anchor);
+      if (SEGMENT_RE.exec(segments[i])?.[1] === "txbx") {
+        const copy = this.findFallbackCopy(next);
+        if (copy !== null) mirrors.push({ from: copy, rest: segments.slice(i + 1) });
+      }
       el = next;
       if (ANCHOR_NAMES.has(el.localName)) anchor = el;
     }
@@ -79,6 +78,16 @@ class PartWalker {
       if (copy?.exact) targets.push(...copy.targets);
     }
     return { targets, exact: true };
+  }
+
+  /** 경로 조각 하나 - "txbx[n]"은 문단 안 n번째 글상자, 그 밖은 같은 이름 자식의 n번째. 못 가면 null */
+  private step(el: Element, segment: string): Element | null {
+    const match = SEGMENT_RE.exec(segment);
+    if (match === null) return null;
+    const [, name, rawIndex] = match;
+    const index = rawIndex === undefined ? 1 : Number(rawIndex);
+    if (name === "txbx") return this.listBoxes(el)[index - 1] ?? null;
+    return this.listChildren(el, name)[index - 1] ?? null;
   }
 
   private listChildren(el: Element, name: string): readonly Element[] {
@@ -335,16 +344,28 @@ export function getTablePlaceId(tableIndex: number): number {
 }
 
 /**
- * As-is 문서의 줄들(/asis 응답 - 묶음 안 줄과, 숨은 줄 보기일 때의 묶음 밖 줄)과 표들 → 원본에서 찾을 자리들. 자리가 없는 줄 · 표("")는 뺀다.
+ * As-is 문서의 줄들(/asis 응답 - 묶음 안 줄과, 숨은 줄 보기일 때의 묶음 밖 줄, 아닐 때의 숨은 번호 줄)과 표들 → 원본에서 찾을 자리들. 자리가 없는 줄 · 표("")는 뺀다.
  * 표 자리(표 전체 - 칠은 table)는 표 머리 줄을 누르면 Preview가 그 표로 가게 미리 심는다(사용자 요청 2026-12-06)
  */
-export function listLinePlaces(document: { groups: readonly { lines: readonly PlacedLine[] }[]; ungrouped_lines?: readonly PlacedLine[]; tables?: readonly PlacedTable[] }): OriginalPlace[] {
-  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? [])];
+export function listLinePlaces(document: { groups: readonly { lines: readonly PlacedLine[] }[]; ungrouped_lines?: readonly PlacedLine[]; hidden_numbers?: readonly PlacedLine[]; tables?: readonly PlacedTable[] }): OriginalPlace[] {
+  // 싣지 않은 숨은 줄의 번호 자리는 맨 뒤 - 같은 문단을 나눈 보이는 줄이 먼저 그 문단을 잡는다(applyServerNumbers는 앞 줄의 값을 쓴다)
+  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? []), ...(document.hidden_numbers ?? [])];
   const places = lines.filter((line) => line.xml_path !== "").map((line) => ({ id: line.id, paths: [line.xml_path] }));
   for (const table of document.tables ?? []) {
     if (table.xml_path !== undefined && table.xml_path !== "") places.push({ id: getTablePlaceId(table.index), paths: [table.xml_path] });
   }
   return places;
+}
+
+/**
+ * 문단 모델 문서(두 쪽 같은 꼴 - api-paragraphs SideDocument)의 원본 자리와 서버 번호 - 자리 id는 줄 id(표는 getTablePlaceId)다. 두 Preview 판이 같은 것을 쓴다.
+ * 숨은 줄은 뒤에 둔다(listLinePlaces의 차례 규칙 - 같은 문단을 나눈 보이는 줄이 먼저 그 문단을 잡는다). 번호는 서버가 읽은 줄 값 그대로(화면이 세지 않는다)
+ */
+export function readSidePaper(document: { lines: readonly (PlacedLine & { hidden: boolean; number: string | null })[]; tables?: readonly PlacedTable[] }): { places: OriginalPlace[]; numbers: Map<number, string | null> } {
+  const shown = document.lines.filter((line) => !line.hidden);
+  const hidden = document.lines.filter((line) => line.hidden);
+  const places = listLinePlaces({ groups: [{ lines: shown }], hidden_numbers: hidden, tables: document.tables });
+  return { places, numbers: new Map([...shown, ...hidden].map((line) => [line.id, line.number])) };
 }
 
 /** 경로 하나만 가진 자리 가운데 그 경로의 것(그림 줄 · 표 · To-be 줄 자리) - 짚기(lib/preview-jump-model)가 굴려 갈 자리. 없으면 undefined(그린 원본에 심지 않았다) */

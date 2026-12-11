@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { DocumentWarning } from "./api-documents";
-import { getReasonKey, getWarningChip } from "./document-model";
+import type { SopDocument } from "./api-documents";
+import { getReasonKey, getWarningChip, listRowActions } from "./document-model";
 import { interpolateMessage } from "./i18n";
 import { MESSAGES } from "./i18n-messages";
 
@@ -29,36 +29,28 @@ describe("getWarningChip", () => {
     expect(getWarningChip(warning, inLang("ko"))?.tip).toBe("이 문서에는 한글 줄이 없어 영어 줄로 보입니다");
   });
 
-  it("labels the section tree warnings of a To-be document", () => {
-    const duplicate: DocumentWarning = { kind: "duplicate_path", detail: { count: 2, paths: ["ch1#2", "ch1#2/1.1"] } };
-    const flat: DocumentWarning = { kind: "no_sections", detail: {} };
+  it("draws nothing for a warning it does not know, such as the old To-be tree warnings", () => {
+    for (const kind of ["later_module", "suspicious_section_number", "duplicate_path", "no_sections"]) {
+      expect(getWarningChip({ kind, detail: { count: 1, paths: [] } } as never, inLang("en"))).toBeNull();
+    }
+  });
+});
 
-    const chip = getWarningChip(duplicate, inLang("en"));
+describe("listRowActions", () => {
+  it("gives As-is and To-be rows the same buttons: reread, paragraph Excel, original and delete", () => {
+    const asis: Pick<SopDocument, "status" | "side"> = { status: "ready", side: "asis" };
+    const tobe: Pick<SopDocument, "status" | "side"> = { status: "ready", side: "tobe" };
 
-    expect([chip?.label, chip?.count].join(" · ")).toBe("Duplicate sections · 2");
-    expect(chip?.tip).toBe("The same section number appears more than once in one language. The later ones are kept apart with #2: ch1#2, ch1#2/1.1");
-    expect(getWarningChip(duplicate, inLang("ko"))?.label).toBe("겹친 섹션 번호");
-    expect(getWarningChip(flat, inLang("en"))).toEqual({
-      label: "No sections found",
-      count: null,
-      tip: "No numbered headings or Chapter tables were found, so the whole document is read as one section.",
-    });
-    expect(getWarningChip(flat, inLang("ko"))?.tip).toBe("번호 제목이나 Chapter 표를 찾지 못해 문서 전체를 섹션 하나로 읽었습니다");
+    const asisActions = listRowActions(asis, true);
+
+    expect(asisActions).toEqual(listRowActions(tobe, true));
+    expect(asisActions).toEqual(expect.arrayContaining(["reread", "paragraph-excel", "original", "delete"]));
   });
 
-  it("asks to check section numbers that may be ordinary text", () => {
-    const warning: DocumentWarning = { kind: "suspicious_section_number", detail: { count: 2, paths: ["ch1/2.5", "0.5"] } };
-
-    const chip = getWarningChip(warning, inLang("en"));
-
-    expect([chip?.label, chip?.count].join(" · ")).toBe("Check section numbers · 2");
-    expect(chip?.tip).toContain(": ch1/2.5, 0.5");
-    expect(getWarningChip(warning, inLang("ko"))?.label).toBe("섹션 번호 확인");
-    expect(getWarningChip(warning, inLang("ko"))?.tip).toContain("문장 앞의 0.5 같은 숫자): ch1/2.5, 0.5");
-  });
-
-  it("draws nothing for a warning it does not know", () => {
-    expect(getWarningChip({ kind: "later_module", detail: {} } as never, inLang("en"))).toBeNull();
+  it("keeps the file and the writes to members, and only delete for a file that was not read", () => {
+    expect(listRowActions({ status: "ready" }, false)).toEqual(["open-assign"]);
+    expect(listRowActions({ status: "failed" }, true)).toEqual(["open-assign", "delete"]);
+    expect(listRowActions({ status: "rejected" }, false)).toEqual(["open-assign"]);
   });
 });
 

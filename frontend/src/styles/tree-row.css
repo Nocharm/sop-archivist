@@ -10,11 +10,11 @@
   .tree-lines { display: inline-grid; place-items: center; height: 24px; min-width: 28px; padding: 0 6px; border-radius: var(--r-2); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-3); cursor: pointer; }
   .tree-lines:hover { background: var(--hover); color: var(--ink); }
 
-  /* ---- 줄: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽][⋯ 18], 위 정렬 - 글이 두 줄이 되어도 번호 · 칩은 첫 줄에 ---- */
+  /* ---- 줄: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽], 위 정렬 - 글이 두 줄이 되어도 번호 · 칩은 첫 줄에. ⋯는 칸 없이 오른쪽 끝 위에 뜬다(아래 .tree-menu) ---- */
   .tree-row {
     position: relative;
     display: grid;
-    grid-template-columns: calc(var(--d, 0) * var(--ind)) 16px minmax(44px, max-content) minmax(0, 1fr) auto 18px;
+    grid-template-columns: calc(var(--d, 0) * var(--ind)) 16px minmax(44px, max-content) minmax(0, 1fr) auto;
     align-items: start;
     column-gap: 6px;
     min-height: var(--row);
@@ -36,17 +36,25 @@
   /* 호버는 바탕만(D9) - 번호 · 글 색은 그대로. 고른 줄은 연한 바탕, 커서는 왼쪽 곧은 막대와 테두리(막대 쪽 모서리는 둥글리지 않는다), To-be 고른 섹션은 막대만 */
   .tree-row:hover { background: var(--row-hover); }
   .tree-row[data-selected] { background: var(--accent-tint); }
-  .tree-row[data-cursor] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line); }
-  .tree-row[data-cursor] .tree-no { color: var(--accent); }
-  .tree-row[data-picked] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+  /* As-is 커서와 To-be 고른 문단은 같은 모양(사용자 요청 2026-12-10 - 두 Tree의 고름이 달라 보였다) */
+  .tree-row:is([data-cursor], [data-picked]) { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line); }
+  .tree-row:is([data-cursor], [data-picked]) .tree-no { color: var(--accent); }
   /* 펼칠 내용이 없는 줄(data-leaf)은 고르면 아코디언 대신 살짝 떠 보인다(사용자 요청 2026-12-07) - 그림자가 이웃 줄 위로 오게 쌓는다 */
   .tree-row:is([data-cursor], [data-picked])[data-leaf] { position: relative; z-index: 1; }
-  .tree-row[data-cursor][data-leaf] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line), var(--shadow-1); }
-  .tree-row[data-picked][data-leaf] { box-shadow: inset 3px 0 0 var(--accent), var(--shadow-1); }
+  .tree-row:is([data-cursor], [data-picked])[data-leaf] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line), var(--shadow-1); }
+  /* 문단 조작이 새로 만든 문단 줄(lib/use-tree-fold-motion.ts playEdit) - 한 번 반짝여 시선을 끈다 */
+  .tree-row[data-arrived] { animation: asg-flash-row 900ms var(--ease-enter, ease-out); outline: 1px solid transparent; outline-offset: -1px; }
+  /* 여럿 고름(Shift · Ctrl, 두 Tree 같게) - 이어진 고른 줄들은 바깥 테두리 하나를 굵게(위는 첫 줄, 아래는 끝 줄에만), 그 안 커서는 왼쪽 막대가 더 굵다 */
+  .tree-row[data-sel-block] { --sel-t: 0px; --sel-b: 0px; --sel-l: 2px; background: var(--accent-tint); box-shadow: inset var(--sel-l) 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 var(--sel-t) 0 var(--accent), inset 0 calc(-1 * var(--sel-b)) 0 var(--accent); }
+  .tree-row[data-sel-block][data-sel-first] { --sel-t: 2px; }
+  .tree-row[data-sel-block][data-sel-last] { --sel-b: 2px; }
+  .tree-row[data-sel-block]:is([data-cursor], [data-picked]) { --sel-l: 4px; }
   /* 호버 연결(D24, 시안 3-8 .lk) - 다른 판에서 짚은 곳과 이어진 줄: 커서와 다른 점선 테 + 아주 옅은 칠(바탕 · 커서 칠 위에 얹는다) */
   :is(.tree-row, .tree-doc, .tree-skip)[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
-  /* Deleted · N/A - 글을 흐리게, Deleted는 취소선까지(D7) */
+  /* Deleted - 글을 흐리게, Deleted는 취소선까지(D7) */
   .tree-row[data-dim] :is(.tree-no, .tree-tx) { color: var(--ink-4); }
+  /* 숨기기 · 보내기로 흐려지는 것도 바로 바뀌지 않고 옅어진다(사용자 요청 2026-12-10 - 시선 유도) */
+  .tree-row :is(.tree-no, .tree-tx) { transition: color var(--dur-base) var(--ease-enter, ease-out); }
   .tree-row[data-struck] .tree-tx { text-decoration: line-through; text-decoration-color: var(--ink-4); }
   .tree-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -58,10 +66,28 @@
   .tree-tg[data-open] .tree-chev { transform: rotate(90deg); }
   .tree-dot { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-4); opacity: 0.7; }
 
-  /* ⋯ 메뉴 - 줄에 올리거나 포커스 · 커서일 때만(글을 덮지도 자리를 비우지도 않는다: 칸이 늘 18px) */
-  .tree-menu { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); color: var(--ink-3); opacity: 0; cursor: pointer; transition: opacity var(--dur-fast); }
-  .tree-row:is(:hover, :focus-within, [data-cursor]) .tree-menu, .tree-menu[aria-expanded="true"], .tree-menu:focus-visible { opacity: 1; }
-  .tree-menu:hover { background: var(--menu-hover); color: var(--ink); }
+  /* ⋯ 메뉴 - 칸을 두지 않는다(사용자 요청 2026-12-11 - 늘 비어 있는 ⋯ 칸이 칩을 오른쪽 끝에서 떼어 놓았다). 칩은 끝에 붙어 있다가 ⋯가 뜰 때
+     왼쪽으로 미끄러져 비키고, ⋯는 비운 자리로 따라 들어온다 - 둘 다 느리게-빠르게-느리게(--ease-move, 사용자 요청 2026-12-11 - 갑자기 바뀌지 않게).
+     transform이라 글 칸 폭은 그대로다(줄바꿈 · 줄 높이가 흔들리지 않는다). 비킨 칩은 줄 바탕을 이어받아 글 끝을 덮는다.
+     올리면 잠깐 머문 뒤에만(스치면 안 보인다), 포커스 · 연 동안은 바로. 보이기 전에는 누르기를 받지 않는다 - 빨리 누른 칩 자리가 메뉴를 열지 않게
+     (pointer-events도 같은 늦춤 - transition-behavior: allow-discrete). 커서 · 고른 줄이라고 늘 보이지 않는다. 움직임 줄이기면 --dur-slow가 0이라 바로 */
+  .tree-row {
+    --menu-reveal-delay: 250ms; /* 올린 뒤 움직이기까지 - 줄이면 스칠 때도 칩이 움찔하고, 늘리면 메뉴를 찾는 손이 기다린다 */
+    --menu-slot: 24px; /* ⋯ 18px + 칸 사이 6px - 칩이 비키는 거리 */
+  }
+  .tree-row > .tree-rt { position: relative; background: inherit; transition: transform var(--dur-slow) var(--ease-move); }
+  /* 비킨 칩 앞 6px도 줄 바탕으로 - 글이 칩에 바로 붙어 보이지 않게 */
+  .tree-row > .tree-rt:not(:empty)::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 6px; background: inherit; }
+  .tree-row > .tree-more {
+    position: absolute; top: calc((var(--row) - 18px) / 2); right: 6px; padding-left: 6px; background: inherit;
+    opacity: 0; transform: translateX(8px); pointer-events: none;
+    transition: opacity var(--dur-slow) var(--ease-move), transform var(--dur-slow) var(--ease-move), pointer-events 0s; transition-behavior: allow-discrete;
+  }
+  .tree-row:has(> .tree-more):hover > .tree-rt { transform: translateX(calc(-1 * var(--menu-slot))); transition-delay: var(--menu-reveal-delay); }
+  .tree-row:hover > .tree-more { opacity: 1; transform: none; pointer-events: auto; transition-delay: var(--menu-reveal-delay); }
+  .tree-row:has(> .tree-more):is(:focus-within, :has(.tree-menu[aria-expanded="true"])) > .tree-rt { transform: translateX(calc(-1 * var(--menu-slot))); transition-delay: 0s; }
+  .tree-row:is(:focus-within, :has(.tree-menu[aria-expanded="true"])) > .tree-more { opacity: 1; transform: none; pointer-events: auto; transition-delay: 0s; }
+  .tree-menu { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
 
   /* ---- 문서: 사이 10px 띠 + 진한 머리 32px(위에 붙어 다닌다, D6) ---- */
   .tree-gap { height: 10px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
@@ -92,10 +118,16 @@
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tree-typ { padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-2); }
-  .tree-doc[data-faded] { opacity: 0.55; }
-  /* 맞는 것이 없는 문서(P7) - 이름 줄만: 한 단계 더 낮은 톤, 점선 테두리 알약 느낌(칠 · 수 · 칩 · 메뉴 없음) */
-  .tree-doc[data-empty] { height: 26px; margin: 3px 6px; width: auto; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: transparent; box-shadow: none; opacity: 0.8; }
-  .tree-doc[data-empty] :is(.tree-no, .tree-doc-title) { font-weight: 500; color: var(--doc-empty-ink); }
+  /* 글만 흐린다 - 머리째 흐리면 위에 붙은 동안 지나가는 줄이 비친다 */
+  .tree-doc[data-faded] > * { opacity: 0.55; }
+  /* 맞는 것 없는 문서(찾기 · 거름 중) - 이름 줄만, 이어진 것끼리 카드처럼 포갠다: 다음 카드가 앞 카드의 아래 여백(8px)만 덮어 이름은 다 보인다(사용자 요청 2026-12-11).
+     위에 붙지 않고 바탕이 막혀 있다 - 붙은 채 비치면 굴릴수록 이름이 같은 자리에 겹쳐 쌓였다. 올리면 앞으로 나온다 */
+  .tree-doc[data-empty] { position: relative; z-index: 0; align-items: start; height: 26px; margin: 4px 6px; width: auto; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: var(--surface); box-shadow: none; }
+  .tree-doc[data-empty] + .tree-doc[data-empty] { margin-top: -12px; }
+  .tree-doc[data-empty]:is(:hover, :focus-within) { z-index: 1; border-style: solid; }
+  .tree-doc[data-empty] > * { opacity: 1; }
+  .tree-doc[data-empty] :is(.tree-no, .tree-doc-title) { font-weight: 500; line-height: 16px; color: var(--doc-empty-ink); }
+  .tree-doc[data-empty] .tree-tg { height: 16px; }
   .tree-doc[data-empty] :is(.tree-doc-right, .asg-more, .tree-typ) { display: none; }
   .tree-doc .asg-more { opacity: 0.35; }
   .tree-doc:is(:hover, :focus-within) .asg-more, .tree-doc .asg-more[aria-expanded="true"] { opacity: 1; }
@@ -107,13 +139,16 @@
   .tree-mark[data-kind="similar"] { background: var(--find-similar); }
   /* Similar로 걸린 줄의 맨 앞 ≈ - 칠이 옅어 놓치기 쉬우니 글 앞에 흐린 표지 하나(툴팁은 data-tip) */
   .tree-similar { display: inline-block; margin-right: 4px; font: 600 11px / 16px var(--font-mono); color: var(--ink-3); cursor: default; }
+  .tree-mark[data-kind="meaning"] { background: transparent; }
+  .tree-mark[data-kind="meaning"][data-active] { background: color-mix(in oklab, var(--st-ai-ink) 10%, var(--surface)); }
+  .tree-similar[data-kind="meaning"] { color: var(--st-ai-ink); }
   /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
   .tree-intext { margin-left: 6px; font: 500 10.5px / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
   /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */
   /* 고른 · 커서 표시가 이긴다 - 톤 다운 바탕이 덮으면 고른 줄이 안 보인 채 Enter로 덮어쓴다 */
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) { background: var(--sunken); }
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt { opacity: 0.5; }
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt > * { opacity: 0.5; }
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
   /* 고른 줄의 조상 줄(P5) - 고른 줄이 하위 항목이면 위 줄들은 한 단계 낮은 선택 톤(옅은 칠 + 흐린 막대). 고른 · 커서 줄은 제 칠 그대로 */
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]) { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }

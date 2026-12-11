@@ -1,10 +1,10 @@
-// Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
-// the original view (Original draws the As-is file as pages and paints the picked group),
-// a line of its own (Split), a whole document (inherited chips), filters and the one find bar (filtered view with gap rows), section suggestions (1 sends, Prev after the group before),
-// unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
-// and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z),
-// and the bottom sheet (Space tap / hold → Result preview of the cursor's document, M → Match, Esc),
-// and the hover links hv1~hv8 (a row, a section, a chip, a card, a sheet row or a paragraph points at what it is joined to; tooltips; the edge count).
+// Smoke steps for the Assign step, drawn from ONE paragraph model on both sides (As-is and To-be use the same row, line and menu ids: assign-para-{id}, assign-line-{id}, assign-menu-{paragraph|line|document}-{id}).
+// Covered: the seeded bundle's demo mappings and the bottom sheet (Space tap / hold, M → Match, A → As-is paragraphs tab, Esc), tree rows (indent, fold, 2L / 1L, a pick opens its lines, → keeps them),
+// the original view (Preview paints the picked paragraph, 1100px, split / float / side column, figure and table jumps, To-be pane), the one find bar (filter, gap rows, hit lines, Similar, empty state, F),
+// the Hidden lines button and a held H, sending (Enter, undo, 1:n, a note, D, a line of its own, a whole document inherited, filters), section suggestions (1 sends, Prev after the paragraph before),
+// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
+// the hover links hv1~hv8, the Number jumps chip (a ⚠ is a tooltip only), and the shared paragraph tools:
+// both columns' line menus carry the same paragraph items, New paragraph here, Attach to paragraph above asking before it deletes a paragraph (cancel keeps everything, Ctrl+Z brings it back), Hide line and a held H.
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
 // frontend/scripts/fake-ai-server.mjs) - with the rank off it prints a skip line and checks nothing.
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
@@ -24,14 +24,68 @@ const ASIS_FILES = ["SYNTHETIC_asis_ko_en_interleaved.docx", "SYNTHETIC_asis_en_
 const TOBE_FILES = ["SYNTHETIC_tobe_WI-QA-0201.docx", "SYNTHETIC_tobe_SOP-QA-0101.docx"];
 // 합성 To-be WI의 단계 글을 옮겨 적은 As-is(7.1~7.5) - 추천이 무엇을 1순위로 낼지 정해져 있다(backend tests/test_recommend_api.py)
 const RECOMMEND_FILES = ["SYNTHETIC_asis_balance_check.docx"];
-// 자동 묶기가 틀리는 꼴의 As-is(표지 버전 칸 15.0 · 사양표 7.2 kg · 글머리표 다섯) - ⚠ 둘, 묶음 (front) · 15.0 · 1 · 4.1 · 6.1 · 7.2 · 6.2
-// (backend scripts/synthetic_asis.py EDIT_DEMO_DOCUMENT, tests/test_asis_order_breaks.py)
-const EDIT_FILES = ["SYNTHETIC_asis_messy_groups.docx"];
+// 번호 차례가 정말로 튀는 As-is(1 · 2 · 2.1 · 2.2 · 1.4 · 3 · 2.5) - ⚠ 둘(1.4 · 2.5). 옛 "자동 묶기가 틀리는 꼴"(messy_groups)은 문단 파서가 표지 버전 칸 15.0 ·
+// 사양표 7.2 kg을 번호로 읽지 않아 ⚠가 없다(v3 스텝 2) - backend scripts/synthetic_asis.py JUMP_DEMO_DOCUMENT, tests/test_paragraphs.py
+const JUMP_FILES = ["SYNTHETIC_asis_order_jumps.docx"];
+// 단계(7.2.1 · 7.2.2)를 큰 표의 행으로 쓴 As-is - 뼈대 표 · 안쪽 상자 · 칸 안 그림과 캡션(backend scripts/synthetic_asis.py STEP_TABLE_DEMO_DOCUMENT)
+const STEP_TABLE_FILES = ["SYNTHETIC_asis_step_table.docx"];
 
 // 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서는 그 묶음을 처음 짓느라 오래 걸린다
 const ORIGINAL_T = 60000;
 
 const json = async (response) => response.json();
+
+/**
+ * 문단 줄의 ⋯를 누른다 - ⋯는 줄에 잠깐 머문 뒤에야 보이고 누르기를 받으니(styles/tree-row.css .tree-more) 사람처럼 줄에 먼저 올린다.
+ * 화면을 연 직후 To-be Tree가 보낸 문단으로 굴러가는 중이면 올린 줄이 손 밑에서 빠져나가니 다시 올린다
+ */
+async function clickParagraphMenu(page, paragraphId) {
+  const menu = page.locator(`[data-testid="assign-para-${paragraphId}-menu"]`);
+  for (let attempt = 1; ; attempt++) {
+    await page.locator(`[data-testid="assign-para-${paragraphId}"]`).hover();
+    try {
+      await menu.click({ timeout: 3000 });
+      return;
+    } catch (error) {
+      if (attempt >= 5) throw error;
+    }
+  }
+}
+
+/** 한 쪽(asis | tobe)의 문서마다 문단 · 줄을 읽어 온다 - 문단에 그 줄(대표 줄 포함)을 붙이고, 열쇠(key)는 문단 라벨(번호 없는 문단은 "(front)")이다 */
+async function readSide(page, bundleId, side) {
+  const documents = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=${side}`))).documents;
+  return documents.map((document) => ({
+    ...document,
+    paragraphs: document.paragraphs.map((paragraph) => ({ ...paragraph, key: paragraph.label !== "" ? paragraph.label : "(front)", lines: document.lines.filter((line) => line.paragraph_id === paragraph.id) })),
+  }));
+}
+/** 문단 행 밑에 펼쳐지는 줄 - 대표 줄(문단 행이 그리는 줄)과 숨은 줄은 뺀다 */
+const bodyLinesOf = (paragraph) => paragraph.lines.filter((line) => !line.is_head && !line.hidden);
+/** 내용 줄 - 서버가 줄마다 보낸 is_content(오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도) */
+const contentLinesOf = (paragraph) => bodyLinesOf(paragraph).filter((line) => line.is_content);
+/** 윗 문단 - 바로 앞 문단 가운데 level이 더 낮은 것(들여쓰기 나무의 부모) */
+const parentOf = (document, paragraph) => document.paragraphs.slice(0, document.paragraphs.indexOf(paragraph)).findLast((other) => other.level < paragraph.level);
+/** 매핑 읽기의 문단 상태 · 결과 미리보기 행이 가리키는 As-is 문단 id */
+const stateId = (state) => state.paragraph_id ?? state.id;
+const rowParagraphId = (row) => row.meta.paragraph_id; // To-be에만 있는 "-" 행은 null
+/** 옛 경로 열쇠("ch1/1.1/A")로 To-be 문단 id를 찾아 쓴다 - Chapter n은 chn, 아래 문단은 그 라벨, 들여쓰기(level)로 경로를 짓는다 */
+function buildNodeIds(document) {
+  const ids = {};
+  const stack = [];
+  const part = (paragraph) => {
+    const chapter = /^Chapter (\d+)$/.exec(paragraph.label);
+    return chapter !== null ? `ch${chapter[1]}` : paragraph.label !== "" ? paragraph.label : paragraph.title;
+  };
+  // 숨은 문단(다른 언어 반쪽의 짝 등)은 나무에 서지 않는다 - 보이는 문단만 열쇠를 갖는다
+  for (const paragraph of document.paragraphs.filter((item) => !item.hidden)) {
+    while (stack.length > 0 && stack.at(-1).level >= paragraph.level) stack.pop();
+    stack.push(paragraph);
+    const path = stack.map(part).join("/");
+    if (ids[path] === undefined) ids[path] = paragraph.id;
+  }
+  return ids;
+}
 /** 미룬 글(useDeferredValue)로 그리는 값 - isDone이 설 때까지(최대 T) 다시 읽고 마지막 값을 돌려준다. 단언은 부르는 쪽의 check가 그대로 한다 */
 async function readUntil(read, isDone) {
   const end = Date.now() + T;
@@ -46,6 +100,24 @@ async function readUntil(read, isDone) {
 const squash = (text) => text.replace(/\s+/g, "");
 /** 원본 칸의 종이에서 칠해진 문단 · 칸의 글(그림자 뿌리 안) */
 const readPainted = (page) => page.locator('[data-testid="assign-original"] .is-ov-picked').evaluateAll((painted) => painted.map((el) => el.textContent ?? "").join("|"));
+
+/**
+ * WI 글자 문단(A · B)을 위 단계 끝에 붙인다(Attach to paragraph above - 문단 조작 API, 매핑이 없어 확인 없이 쓰인다). 한 문단 모델에서 글자 행은
+ * 제 문단이라, 옛 "단계 글 = 단계 줄 + 글자 행 줄" 자료(바뀌지 않음 · Batch의 같은 글)를 만들려면 붙인다 - backend test_exact_match의 데모 대조와 같은 길
+ */
+async function attachLetterRows(page, bundleId, paths) {
+  for (const path of paths) {
+    const wi = (await readSide(page, bundleId, "tobe")).find((document) => document.doc_no === "WI-QA-0201");
+    const paragraph = wi.paragraphs.find((item) => item.id === buildNodeIds(wi)[path]);
+    const revision = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`))).revision;
+    // 갓 만든 묶음이라 지워질 매핑이 없다 - confirm은 그래도 싣는다(지울 것이 없으면 뜻이 없다)
+    const response = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
+      devUser: "qa.member",
+      data: { op: "attach_up", document_id: wi.id, line_ids: [paragraph.lines.at(-1).id], base_revision: revision, confirm: true },
+    });
+    check(`WI ${path} is attached to the step above`, response.status() === 200 && (await response.json()).applied === true, String(response.status()));
+  }
+}
 
 /** 합성 문서 넷(As-is 둘 · To-be 둘)을 올린 영어 묶음을 만들어 run에 넘기고, 끝나면 지운다 - asisFiles로 As-is를 바꾼다 */
 async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
@@ -68,16 +140,18 @@ async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
         if (status !== "ready") throw new Error(`smoke document ${name} was not read: ${status}`);
       }
     }
-    const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
-    const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents;
+    const asis = await readSide(page, bundleId, "asis");
+    const tobe = await readSide(page, bundleId, "tobe");
     const wi = tobe.find((document) => document.doc_no === "WI-QA-0201");
     await run({
       bundleId,
       asis,
-      // 한/영 연달아 문서의 묶음: (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5(저울 점검 문서면 (front) · 7.1~7.5)
-      groups: Object.fromEntries(asis[0].groups.map((group) => [group.key, group])),
-      order: asis.flatMap((document) => document.groups.map((group) => group.id)),
-      nodes: Object.fromEntries(wi.nodes.map((node) => [node.path, node.id])),
+      tobe,
+      // 한/영 연달아 문서의 문단 열쇠(라벨): (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5(저울 점검 문서면 (front) · 7.1~7.5)
+      // 보이는 문단만, 같은 열쇠면 앞 것(숨은 다른 언어 짝은 나무에 서지 않는다)
+      groups: Object.fromEntries(asis[0].paragraphs.filter((paragraph) => !paragraph.hidden).reverse().map((paragraph) => [paragraph.key, paragraph])),
+      order: asis.flatMap((document) => document.paragraphs.filter((paragraph) => !paragraph.hidden).map((paragraph) => paragraph.id)),
+      nodes: buildNodeIds(wi),
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -89,7 +163,7 @@ async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
   }
 }
 
-const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}-chip"]`);
+const chipOf = (page, groupId) => page.locator(`[data-testid="assign-para-${groupId}-chip"]`);
 /**
  * 그 묶음의 칩에 그 색이 서버 답까지 받아 들어올 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending).
  * 줄의 칩은 첫 칩 하나와 +n이고(D8 - 첫 칩은 가장 중요한 것, No justification이 보낸 곳보다 앞), 첫 칩의 data-tones가 줄의 칩 전부다.
@@ -98,71 +172,83 @@ const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${gro
 const waitChip = (page, groupId, tone) =>
   tone === "unassigned"
     ? page.waitForFunction(
-        (id) => document.querySelector(`[data-testid="assign-group-${id}"]`)?.dataset.state === "unassigned" && document.querySelector(`[data-testid="assign-group-${id}-chip"]`) === null,
+        (id) => document.querySelector(`[data-testid="assign-para-${id}"]`)?.dataset.state === "unassigned" && document.querySelector(`[data-testid="assign-para-${id}-chip"]`) === null,
         groupId,
         { timeout: T },
       )
-    : page.locator(`[data-testid="assign-group-${groupId}-chip"][data-tones~="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
+    : page.locator(`[data-testid="assign-para-${groupId}-chip"][data-tones~="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
 /** 그 색의 칩 - 첫 칩이면 그것, 아니면 +n에 올려 연 팝오버 안의 칩(D8). 팝오버는 마우스가 +n 위에 있는 동안 열려 있다 */
 const toneChipOf = async (page, groupId, tone = "node") => {
   const first = chipOf(page, groupId);
   if ((await first.getAttribute("data-tone")) === tone) return first;
-  await page.locator(`[data-testid="assign-group-${groupId}-chip-more"]`).hover();
-  return page.locator(`[data-testid^="assign-group-${groupId}-chip-pop-"][data-tone="${tone}"]`).first();
+  await page.locator(`[data-testid="assign-para-${groupId}-chip-more"]`).hover();
+  return page.locator(`[data-testid^="assign-para-${groupId}-chip-pop-"][data-tone="${tone}"]`).first();
 };
 const nodeChipText = async (page, groupId) => (await toneChipOf(page, groupId)).innerText();
-const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-group-"][data-cursor]').getAttribute("data-testid")).replace("assign-group-", ""));
+const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-para-"][data-cursor]').getAttribute("data-testid")).replace("assign-para-", ""));
 // 글쇠로 보내면 확정 표시로 잠깐(약 0.4초 - lib/advance-motion.ts ADVANCE_DWELL_MS) 머문 뒤 다음 미배정으로 간다 - 커서가 그 묶음에 설 때까지 기다린다
-const waitCursor = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+const waitCursor = (page, groupId) => page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
 // 머묾(0.4초)이 지나고도 넉넉한 때 - 넘어가지 않았어야 할 때 기다린다
 const ADVANCE_WAIT = 900;
 /** 보낸 순간의 확정 표시 - 그 묶음 줄의 data-confirmed · ✓, 판의 data-advance, 커서가 아직 그 줄인가(한 번에 읽는다 - 머묾이 짧다) */
 const readAdvanceMark = (page, groupId) =>
   page.evaluate((id) => {
-    const row = document.querySelector(`[data-testid="assign-group-${id}"]`);
+    const row = document.querySelector(`[data-testid="assign-para-${id}"]`);
     return {
       confirmed: row?.hasAttribute("data-confirmed") ?? false,
-      check: document.querySelector(`[data-testid="assign-group-${id}-confirmed"]`) !== null,
+      check: document.querySelector(`[data-testid="assign-para-${id}-confirmed"]`) !== null,
       advance: document.querySelector('[data-testid="assign-board"]')?.getAttribute("data-advance") ?? null,
       cursor: row?.hasAttribute("data-cursor") ?? false,
     };
   }, groupId);
-const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).click();
-const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).click();
-const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
+const clickAsis = (page, groupId) => page.locator(`[data-testid="assign-para-${groupId}"] .tree-tx`).click();
+const clickTobe = (page, nodeId) => page.locator(`[data-testid="assign-para-${nodeId}"] .tree-tx`).click();
+// 옛 이름 "groups"로 부르면 문단 수 칸(assign-progress-paragraphs)을 읽는다
+const count = async (page, key) => {
+  const ids = [`assign-progress-${key === "groups" ? "paragraphs" : key}`];
+  return Number((await page.locator(ids.map((id) => `[data-testid="${id}"] b`).join(", ")).first().innerText()).trim());
+};
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
-const readAsis = async (page, bundleId) => (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents[0];
-/** 진행 띠의 묶음 수가 n이 될 때까지 기다린다 - 손질은 응답 뒤에 매핑을 다시 읽어야 수가 바뀐다 */
-const waitGroups = (page, n) => page.waitForFunction((want) => document.querySelector('[data-testid="assign-progress-groups"] b')?.textContent?.trim() === String(want), n, { timeout: T });
-/** 덧붙일 사유 칸을 펼친다 - 이미 펼쳐져 있으면 그대로(한 번 더 누르면 접힌다) */
-async function openExtra(page) {
+/** 상태 거름 걸기 - Unassigned는 As-is Tree 머리의 칩, 나머지는 ▾ 목록(사용자 결정 2026-12-11 Q3). "all"은 걸린 거름을 푼다 */
+async function pickFilter(page, key) {
+  if (key === "unassigned") return page.locator('[data-testid="assign-filter-unassigned"]').click();
+  await page.locator('[data-testid="assign-filter-more"]').click();
+  await page.locator(`[data-testid="assign-filter-${key}"]`).click();
+}
+/** 다음에 보낼 사유를 적는다 - ▾를 펴고(이미 펼쳐져 있으면 그대로) Edit 창에서 쓴다(사용자 결정 2026-12-11) */
+async function writeNextJustification(page, text) {
   const toggle = page.locator('[data-testid="assign-extra-toggle"]');
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await wait(page, "assign-extra-input");
+  await page.locator('[data-testid="assign-extra-next-edit"]').click();
+  await page.locator('[data-testid="assign-edit-justification"]').fill(text);
+  await page.locator('[data-testid="assign-edit-save"]').click();
+  await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
 }
+/** 묶음에서 그 문단의 카드(Excel 행) - 서버가 정한 것 그대로 */
+const readCards = async (page, bundleId, groupId) => (await readMappings(page, bundleId)).paragraphs.find((state) => state.id === groupId).cards;
 
 async function openAssign(page, bundleId) {
   await page.goto(`${BASE}/bundles/${bundleId}/assign`);
   await wait(page, "assign-board");
-  await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+  await page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T });
 }
 
 /** 호버 연결(U9): 짚힌 줄 · 행 - 0.12초 머문 뒤 data-linked가 선다 */
 const linkedOf = (page, testId) => page.locator(`[data-testid="${testId}"][data-linked]`);
-const hoverRow = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).hover();
+const hoverRow = (page, groupId) => page.locator(`[data-testid="assign-para-${groupId}"] .tree-tx`).hover();
 /** 판 밖(상단 막대 왼쪽 위)으로 - 짚기가 풀린다 */
 const leaveBoard = (page) => page.mouse.move(0, 0);
 /** 첫 칩이 보낸 곳인 묶음과 그 칩이 짚는 섹션(data-hv의 첫 id) */
 async function pickSentGroup(page) {
-  const chip = page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tone="node"][data-hv]').first();
+  const chip = page.locator('[data-testid^="assign-para-"][data-testid$="-chip"][data-tone="node"][data-hv]').first();
   await chip.waitFor({ timeout: T });
   return { chip, groupId: Number((await chip.getAttribute("data-testid")).split("-")[2]), nodeId: Number((await chip.getAttribute("data-hv")).slice(2).split(",")[0]) };
 }
-/** 그 묶음과 같은 As-is 문서의 다른 묶음 - 커서를 두면 시트 · Preview가 그 문서를 보인다 */
+/** 그 문단과 같은 As-is 문서의 다른 문단 - 커서를 두면 시트 · Preview가 그 문서를 보인다 */
 async function findSibling(page, bundleId, groupId) {
-  const documents = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
-  const document = documents.find((item) => item.groups.some((group) => group.id === groupId));
-  return { group: document.groups.find((group) => group.id === groupId), other: document.groups.find((group) => group.id !== groupId) };
+  const documents = await readSide(page, bundleId, "asis");
+  const document = documents.find((item) => item.paragraphs.some((group) => group.id === groupId));
+  return { group: document.paragraphs.find((group) => group.id === groupId), other: document.paragraphs.find((group) => group.id !== groupId && !group.hidden) };
 }
 
 export async function run() {
@@ -172,27 +258,30 @@ export async function run() {
     const seeded = await readMappings(page, enBundleId);
     check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 4 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
     // 줄의 칩 전부(+n 뒤 포함)는 첫 칩의 data-tones에 있다(D8, 사용자 결정 2026-12-05)
-    const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.flatMap((chip) => (chip.dataset.tones ?? "").split(" ")));
+    const tones = await page.locator('[data-testid^="assign-para-"][data-testid$="-chip"]').evaluateAll((chips) => chips.flatMap((chip) => (chip.dataset.tones ?? "").split(" ")));
     // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태(data-state)로 본다
-    const bareUnassigned = await page.locator('[data-testid^="assign-group-"][data-state="unassigned"]').evaluateAll((rows) => rows.filter((row) => row.querySelector('[data-testid$="-chip"]') === null).length);
+    const bareUnassigned = await page.locator('[data-testid^="assign-para-"][data-state="unassigned"]').evaluateAll((rows) => rows.filter((row) => row.querySelector('[data-testid$="-chip"]') === null).length);
     check("the chips show assigned, split and deleted groups, unassigned groups show no chip", ["node", "split", "deleted"].every((tone) => tones.includes(tone)) && !tones.includes("unassigned") && bareUnassigned > 0, JSON.stringify({ tones, bareUnassigned }));
     // 두 섹션으로 간 묶음은 보낸 곳 칩이 "첫 섹션 +1" - 그 칩이 +n 뒤에 있으면 팝오버를 열어 읽는다
-    const sentIds = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tones~="node"]').evaluateAll((chips) => chips.map((chip) => Number(chip.dataset.testid.split("-")[2])));
+    const sentIds = await page.locator('[data-testid^="assign-para-"][data-testid$="-chip"][data-tones~="node"]').evaluateAll((chips) => chips.map((chip) => Number(chip.dataset.testid.split("-")[2])));
     const sentTexts = [];
     for (const id of sentIds) sentTexts.push((await nodeChipText(page, id)).replace(/\s+/g, ""));
     await page.mouse.move(0, 0);
     check("one group goes to two sections", sentTexts.filter((text) => text.includes("+1")).length === 1, JSON.stringify(sentTexts));
     check("both Trees, the right column and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
     await page.keyboard.press("j");
-    check("J picks the first group", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 1 && (await page.locator('[data-testid="assign-panel-head"]').count()) === 1);
+    check("J picks the first group", (await page.locator('[data-testid^="assign-para-"][data-cursor]').count()) === 1 && (await page.locator('[data-testid="assign-panel-head"]').count()) === 1);
     await page.keyboard.press("?");
     await wait(page, "assign-help-keys");
     check("the help lists the keys of the table", (await getText(page, "assign-help-keys")).includes("Ctrl+Enter"));
     await page.keyboard.press("?");
     await takeShot("assign-seeded.png");
-    await page.locator('[data-testid="assign-export"]').click();
+    // 띠의 Export 단추는 없다 - 단계 띠의 Export로 간다(사용자 결정 2026-12-11 Q1)
+    // 배지가 있으면 메뉴가 열린다 - Open Export(사용자 요청 2026-12-11)
+    await page.locator('[data-testid="stage-nav-export"]').click();
+    if ((await page.locator('[data-testid="stage-nav-export-badge"]').count()) > 0) await page.locator('[data-testid="stage-nav-export-menu-open"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
-    check("Export goes to the Export step", true);
+    check("the stage strip's Export goes to the Export step", true);
   });
 
   // 바닥 시트(D23): 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
@@ -200,13 +289,13 @@ export async function run() {
     await openAssign(page, enBundleId);
     const sheet = page.locator('[data-testid="assign-sheet"]');
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const asisDocs = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const asisDocs = (await readSide(page, enBundleId, "asis"));
     /** 그 묶음이 든 As-is 문서의 결과 행 수와 그 묶음의 행 수 - 서버 미리보기 첫 시트에서 센다 */
     const expectRows = (groupId) => {
-      const doc = asisDocs.find((item) => item.groups.some((group) => group.id === groupId));
-      const ids = new Set(doc.groups.map((group) => group.id));
+      const doc = asisDocs.find((item) => item.paragraphs.some((group) => group.id === groupId));
+      const ids = new Set(doc.paragraphs.map((group) => group.id));
       const rows = preview.sheets[0].rows.filter((row) => row.meta !== null);
-      return { doc, inDoc: rows.filter((row) => ids.has(row.meta.group_id)).length, strong: rows.filter((row) => row.meta.group_id === groupId).length };
+      return { doc, inDoc: rows.filter((row) => ids.has(rowParagraphId(row))).length, strong: rows.filter((row) => rowParagraphId(row) === groupId).length };
     };
     const strongRows = () => page.locator('[data-testid^="assign-sheet-result-row-"][data-cur]').count();
 
@@ -227,7 +316,10 @@ export async function run() {
     check("J still moves the cursor with the sheet open and the strong rows follow", second !== first && (await strongRows()) === expectRows(second).strong && (await sheet.count()) === 1, `${first} → ${second}`);
     // 시트가 Trees 아래를 덮는다 - 몇 번 더 내려가도 커서 줄은 시트 위(보이는 자리)에 있다(두 Tree 본문의 아래 여백 · scroll-padding = 시트 높이)
     for (let step = 0; step < 8; step += 1) await page.keyboard.press("j");
-    const rowBox = await page.locator(`[data-testid="assign-group-${await cursorId(page)}"]`).boundingBox();
+    const cursorRow = page.locator(`[data-testid="assign-para-${await cursorId(page)}"]`);
+    // 앞 문단의 줄이 닫히는 움직임(약 160ms)이 끝난 자리를 본다 - 움직임이 남은 동안의 자리는 실행마다 다르다
+    await page.waitForFunction(() => document.querySelector('[data-testid="assign-asis-list"]').getAnimations({ subtree: true }).every((animation) => animation.playState !== "running"), null, { timeout: T });
+    const rowBox = await cursorRow.boundingBox();
     const sheetTop = (await sheet.boundingBox()).y;
     check("the cursor row stays above the open sheet", rowBox !== null && rowBox.y + rowBox.height <= sheetTop + 1, JSON.stringify({ rowBottom: rowBox && rowBox.y + rowBox.height, sheetTop }));
 
@@ -235,20 +327,30 @@ export async function run() {
     await wait(page, "assign-sheet-match");
     const doc = expectRows(await cursorId(page)).doc;
     check("M turns the open sheet to Match", (await sheet.getAttribute("data-tab")) === "match" && (await sheet.getAttribute("data-state")) === "kept");
-    check("Match has one row per group of the document", (await page.locator('[data-testid="assign-sheet-match"] td[rowspan]').count()) === doc.groups.length, String(doc.groups.length));
-    const states = (await readMappings(page, enBundleId)).groups;
-    const unsent = doc.groups.find((group) => states.find((state) => state.id === group.id)?.state === "unassigned");
+    check("Match starts one row group per paragraph of the document", (await page.locator('[data-testid="assign-sheet-match"] tr[data-first]').count()) === doc.paragraphs.length, String(doc.paragraphs.length));
+    const states = (await readMappings(page, enBundleId)).paragraphs;
+    // 행 = 서버 카드(= Excel 행) - 덜 보낸 줄이 있는 문단(Partial)은 그 줄 덩어리 행이 더 붙는다
+    const docStates = doc.paragraphs.map((group) => states.find((item) => stateId(item) === group.id));
+    const rowsOf = await page.locator('[data-testid="assign-sheet-match"] tbody tr').evaluateAll((rows) => rows.map((row) => row.getAttribute("data-hv")));
+    const wantRows = docStates.map((item) => (item === undefined || item.state === "partial" ? null : Math.max(1, item.cards.length)));
+    const gotRows = doc.paragraphs.map((group) => rowsOf.filter((hv) => hv === `g:${group.id}`).length);
+    check("Match has one row per card of each paragraph", wantRows.every((want, at) => (want === null ? gotRows[at] >= 1 : gotRows[at] === want)), JSON.stringify({ wantRows, gotRows }));
+    const ownCards = docStates.flatMap((item) => (item?.cards ?? []).filter((card) => card.editable));
+    const marks = (suffix) => page.locator(`[data-testid="assign-sheet-match"] [data-testid$="${suffix}"]`).count();
+    check("each own card shows its Same text · Changed", (await marks("-state")) === ownCards.filter((card) => card.state !== null).length, String(ownCards.length));
+    check("each card with an empty field has one orange dot", (await marks("-todo")) === ownCards.filter((card) => card.no_change_summary || card.no_justification).length);
+    const unsent = doc.paragraphs.find((group) => states.find((state) => stateId(state) === group.id)?.state === "unassigned");
     if (unsent !== undefined) check("a group not sent says not assigned yet", (await getText(page, `assign-sheet-match-${unsent.id}`)).includes("— not assigned yet"), await getText(page, `assign-sheet-match-${unsent.id}`));
     await takeShot("assign-sheet-match.png");
 
-    const target = doc.groups[0].id;
-    await page.locator(`[data-testid="assign-sheet-match-${target}"] td[rowspan]`).click();
+    const target = doc.paragraphs[0].id;
+    await page.locator(`[data-testid="assign-sheet-match-${target}"] td.bsh-mt-from`).click();
     check("a Match row moves the cursor", (await cursorId(page)) === target, String(await cursorId(page)));
-    const section = page.locator('[data-testid^="assign-sheet-match-"][data-testid*="-node-"]').first();
+    const section = page.locator('[data-testid^="assign-sheet-match-"][data-testid*="-target-"]').first();
     if ((await section.count()) > 0) {
-      const nodeId = (await section.getAttribute("data-testid")).split("-node-")[1];
+      const nodeId = (await section.getAttribute("data-testid")).split("-target-")[1];
       await section.click();
-      await page.locator(`[data-testid="assign-node-${nodeId}"][data-picked]`).waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${nodeId}"][data-picked]`).waitFor({ timeout: T });
       check("a section in Match picks that node in the To-be Tree", true);
     }
 
@@ -268,39 +370,49 @@ export async function run() {
     check("letting Space go after a hold closes it", (await sheet.count()) === 0);
   });
 
-  // As-is 문단 탭(사용자 요청 2026-12-07) - 커서 묶음이 든 문서의 문단 Excel 줄을 읽기만, 칸 넷 · 잡음 줄 없음 · 커서 묶음 진하게
-  await runStep("assign: the bottom sheet's As-is paragraphs tab shows the cursor document's lines without noise", {}, async ({ page, takeShot }) => {
+  // 문단 탭(사용자 요청 2026-12-07, 두 쪽 v3 스텝 6) - 커서 문단이 든 문서의 문단 Excel 줄을 읽기만, 칸 넷 · 숨은 줄 없음 · 커서 문단 진하게.
+  // As-is · To-be 바꾸기로 To-be 문서(고른 To-be 문단이 없으면 첫 문서)를 같은 칸으로 본다
+  await runStep("assign: the bottom sheet's Paragraphs tab shows the cursor document's lines without hidden ones, and the same columns for To-be", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);
     const sheet = page.locator('[data-testid="assign-sheet"]');
     await page.keyboard.press("j");
     const cursor = await cursorId(page);
-    const asisDocs = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    const doc = asisDocs.find((item) => item.groups.some((group) => group.id === cursor));
-    const served = await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis/paragraph-sheet?document_id=${doc.id}`));
+    const asisDocs = (await readSide(page, enBundleId, "asis"));
+    const doc = asisDocs.find((item) => item.paragraphs.some((group) => group.id === cursor));
+    const served = await json(await callApi(page, "GET", `/bundles/${enBundleId}/paragraph-sheet?side=asis&document_id=${doc.id}`));
     await page.keyboard.press("Space");
     await wait(page, "assign-sheet");
     await page.locator('[data-testid="assign-sheet-tab-paragraphs"]').click();
     await page.locator('[data-testid="assign-sheet-paragraphs-sheet"] tbody tr').first().waitFor({ timeout: T });
     check("the paragraphs tab keeps the sheet open on that tab", (await sheet.getAttribute("data-tab")) === "paragraphs" && (await sheet.getAttribute("data-state")) === "kept");
     const headers = await page.locator('[data-testid="assign-sheet-paragraphs-headers"] th').allInnerTexts();
-    check("the tab shows Group, Section No., Text and Lang only", headers.join("|") === "Group|Section No.|Text|Lang", headers.join("|"));
+    check("the tab shows Paragraph, Section No., Text and Lang only", headers.join("|") === "Paragraph|Section No.|Text|Lang", headers.join("|"));
     check("the tab names the cursor's document", (await getText(page, "assign-sheet-scope")).includes(doc.doc_no || doc.title), await getText(page, "assign-sheet-scope"));
-    check("the rows are the server's paragraph lines, every one in a group (noise lines left out)", served.rows.length > 0 && served.rows.every((row) => row.meta !== null) && (await page.locator('[data-testid^="assign-sheet-paragraphs-row-"]').count()) === served.rows.length, String(served.rows.length));
-    const strongOf = (groupId) => served.rows.filter((row) => row.meta.group_id === groupId).length;
+    check("the rows are the server's paragraph lines, every one in a paragraph (hidden lines left out)", served.rows.length > 0 && served.rows.every((row) => row.meta !== null) && (await page.locator('[data-testid^="assign-sheet-paragraphs-row-"]').count()) === served.rows.length, String(served.rows.length));
+    const strongOf = (groupId) => served.rows.filter((row) => rowParagraphId(row) === groupId).length;
     const strong = () => page.locator('[data-testid^="assign-sheet-paragraphs-row-"][data-cur]').count();
     check("the cursor group's lines are strong", (await strong()) === strongOf(cursor) && strongOf(cursor) > 0, String(strongOf(cursor)));
     await page.keyboard.press("j");
     const next = await cursorId(page);
-    if (doc.groups.some((group) => group.id === next)) check("the strong lines follow J", (await strong()) === strongOf(next), `${cursor} → ${next}`);
+    if (doc.paragraphs.some((group) => group.id === next)) check("the strong lines follow J", (await strong()) === strongOf(next), `${cursor} → ${next}`);
     await takeShot("assign-sheet-paragraphs.png");
     // Download Excel - 그 문서의 문단 Excel 파일(사용자 요청 2026-12-07)
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="assign-sheet-paragraphs-download"]').click()]);
     check("the paragraphs tab downloads that document's paragraph Excel", download.suggestedFilename().endsWith(".xlsx"), download.suggestedFilename());
+    // To-be 쪽 - 같은 칸 넷, 서버의 To-be 문단 시트 행 그대로
+    const [firstTobe] = await readSide(page, enBundleId, "tobe");
+    const tobeServed = await json(await callApi(page, "GET", `/bundles/${enBundleId}/paragraph-sheet?side=tobe&document_id=${firstTobe.id}`));
+    await page.locator('[data-testid="assign-sheet-paragraphs-side-tobe"]').click();
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="assign-sheet-paragraphs-row-"]').length === n, tobeServed.rows.length, { timeout: T });
+    const tobeHeaders = await page.locator('[data-testid="assign-sheet-paragraphs-headers"] th').allInnerTexts();
+    check("the To-be side has the same four columns and names the To-be document", tobeHeaders.join("|") === "Paragraph|Section No.|Text|Lang" && (await getText(page, "assign-sheet-scope")).includes(firstTobe.doc_no || firstTobe.title), `${tobeHeaders.join("|")} · ${await getText(page, "assign-sheet-scope")}`);
+    check("the side switch says To-be", (await page.locator('[data-testid="assign-sheet-paragraphs-side-tobe"]').getAttribute("aria-pressed")) === "true");
+    await page.locator('[data-testid="assign-sheet-paragraphs-side-asis"]').click();
     await page.keyboard.press("Space");
     check("Space on the paragraphs tab turns to the Result preview", (await sheet.getAttribute("data-tab")) === "result");
-    // A - 다른 탭에서는 As-is 문단으로, 보던 중이면 닫는다(M과 같은 여닫기)
+    // A - 다른 탭에서는 문단 탭으로, 보던 중이면 닫는다(M과 같은 여닫기)
     await page.keyboard.press("a");
-    check("A turns to the As-is paragraphs tab", (await sheet.getAttribute("data-tab")) === "paragraphs");
+    check("A turns to the Paragraphs tab", (await sheet.getAttribute("data-tab")) === "paragraphs");
     await page.keyboard.press("a");
     await sheet.waitFor({ state: "detached", timeout: T });
     check("A again closes the sheet", (await sheet.count()) === 0);
@@ -310,7 +422,7 @@ export async function run() {
   await runStep("assign: tree rows indent, fold, open lines with the arrows, 2L / 1L", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, asis, groups }) => {
       await openAssign(page, bundleId);
-      const rowOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
+      const rowOf = (groupId) => page.locator(`[data-testid="assign-para-${groupId}"]`);
       const textX = async (groupId) => (await rowOf(groupId).locator(".tree-tx").boundingBox()).x;
       check("the panels are named As-is Tree and To-be Tree", (await page.locator('[data-testid="assign-asis"] .tree-title').innerText()) === "As-is Tree" && (await page.locator('[data-testid="assign-tobe"] .tree-title').innerText()) === "To-be Tree");
       const height = (await rowOf(groups["7.1"].id).boundingBox()).height;
@@ -320,18 +432,18 @@ export async function run() {
       check("7.2.1 is indented one step under 7.2", indent === "14px" && (await textX(groups["7.2.1"].id)) > (await textX(groups["7.3"].id)), indent);
       check("a document after the first has the band before its head", await page.locator(`[data-testid="assign-doc-${asis[1].id}"]`).evaluate((head) => head.previousElementSibling?.classList.contains("tree-gap") === true));
 
-      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${groups["7.2"].id}-fold"]`).click();
       // 접기는 닫히는 움직임(약 0.16초, P3) 뒤에 줄이 빠진다 - 빠질 때까지 다시 읽는다
       check("the chevron of 7.2 folds 7.2.1 away", (await readUntil(() => rowOf(groups["7.2.1"].id).count(), (n) => n === 0)) === 0);
-      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${groups["7.2"].id}-fold"]`).click();
       await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
 
       // 고르면 그 묶음의 줄이 저절로 열린다(사용자 요청 2026-12-05 P3 - 전에는 →로 열었다. →는 연 줄을 남기는 글쇠가 됐다)
-      await clickGroup(page, groups["7.3"].id);
-      await wait(page, `assign-group-${groups["7.3"].id}-lines`);
+      await clickAsis(page, groups["7.3"].id);
+      await wait(page, `assign-para-${groups["7.3"].id}-lines`);
       check("picking the group opens its lines by itself", true);
       await page.keyboard.press("ArrowLeft");
-      check("← closes them", (await readUntil(() => page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count(), (n) => n === 0)) === 0);
+      check("← closes them", (await readUntil(() => page.locator(`[data-testid="assign-para-${groups["7.3"].id}-lines"]`).count(), (n) => n === 0)) === 0);
 
       await page.locator('[data-testid="assign-asis-lines"]').click();
       check("1L turns both trees to one line and is kept", (await page.evaluate(() => document.documentElement.getAttribute("data-tree-lines"))) === "1" && (await page.locator('[data-testid="assign-tobe-lines"]').innerText()) === "1L");
@@ -344,44 +456,43 @@ export async function run() {
   // 고르면 끝까지 펼침(P3): 접힌 부모를 누르면 손자까지 보이고 다른 가지는 그대로 - As-is 7.2(7.4는 접힌 채), To-be SOP의 Procedures › Procedure 1 › Leveling
   await runStep("assign: picking a folded row unfolds everything under it, other branches stay folded", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
-      const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents;
+      const tobe = await readSide(page, bundleId, "tobe");
       const sop = tobe.find((document) => document.doc_no === "SOP-QA-0101");
-      const sections = (sop?.nodes ?? []).filter((node) => node.level !== "line");
-      const byId = new Map(sections.map((node) => [node.id, node]));
+      const sections = sop?.paragraphs ?? [];
       const leveling = sections.find((node) => node.title === "Leveling");
-      const procedure = byId.get(leveling?.parent_id);
-      const procedures = byId.get(procedure?.parent_id);
+      const procedure = leveling === undefined ? undefined : parentOf(sop, leveling);
+      const procedures = procedure === undefined ? undefined : parentOf(sop, procedure);
       const relationships = sections.find((node) => node.title === "Document Relationships");
-      const related = sections.find((node) => node.parent_id === relationships?.id);
+      const related = sections.find((node) => relationships !== undefined && parentOf(sop, node)?.id === relationships.id);
       check("the synthetic SOP has Procedures › Procedure 1 › Leveling and another branch with a section", procedures !== undefined && related !== undefined, JSON.stringify({ leveling: leveling?.id, procedure: procedure?.id, procedures: procedures?.id, related: related?.id }));
       if (procedures === undefined || related === undefined) return;
       await openAssign(page, bundleId);
-      const groupRow = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
-      const nodeRow = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"]`);
+      const groupRow = (groupId) => page.locator(`[data-testid="assign-para-${groupId}"]`);
+      const nodeRow = (nodeId) => page.locator(`[data-testid="assign-para-${nodeId}"]`);
       // 접기는 닫히는 움직임 뒤에 줄이 빠진다
       const isGone = async (row) => (await readUntil(() => row.count(), (n) => n === 0)) === 0;
 
-      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
-      await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${groups["7.2"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${groups["7.4"].id}-fold"]`).click();
       check("the chevrons fold 7.2.1 and 7.4.1 away", (await isGone(groupRow(groups["7.2.1"].id))) && (await isGone(groupRow(groups["7.4.1"].id))));
-      await clickGroup(page, groups["7.2"].id);
+      await clickAsis(page, groups["7.2"].id);
       await groupRow(groups["7.2.1"].id).waitFor({ timeout: T });
       check(
         "picking the folded 7.2 shows 7.2.1, the folded 7.4 stays as it was",
-        (await groupRow(groups["7.4.1"].id).count()) === 0 && (await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).getAttribute("aria-expanded")) === "false",
+        (await groupRow(groups["7.4.1"].id).count()) === 0 && (await page.locator(`[data-testid="assign-para-${groups["7.4"].id}-fold"]`).getAttribute("aria-expanded")) === "false",
       );
 
-      await page.locator(`[data-testid="assign-node-${procedure.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${procedure.id}-fold"]`).click();
       check("the chevron of Procedure 1 folds Leveling away", await isGone(nodeRow(leveling.id)));
-      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
-      await page.locator(`[data-testid="assign-node-${relationships.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${procedures.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${relationships.id}-fold"]`).click();
       check("the chevrons fold Procedures and the other branch", (await isGone(nodeRow(procedure.id))) && (await isGone(nodeRow(related.id))));
-      await clickNode(page, procedures.id);
+      await clickTobe(page, procedures.id);
       await nodeRow(leveling.id).waitFor({ timeout: T });
       check("picking the folded Procedures shows down to its grandchild Leveling", (await nodeRow(procedure.id).count()) === 1 && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
       check("the other branch stays folded", (await nodeRow(related.id).count()) === 0);
       // 사람이 다시 접으면 다시 고를 때까지 접힌 채다
-      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-para-${procedures.id}-fold"]`).click();
       check("folding the picked section again keeps it folded", (await isGone(nodeRow(procedure.id))) && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
     });
   });
@@ -390,20 +501,20 @@ export async function run() {
   await runStep("assign: picking a row opens its content, the next pick closes it, → keeps it", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
       await openAssign(page, bundleId);
-      const linesOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}-lines"]`);
-      const textOf = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}-lines"]`);
+      const linesOf = (groupId) => page.locator(`[data-testid="assign-para-${groupId}-lines"]`);
+      const textOf = (nodeId) => page.locator(`[data-testid="assign-para-${nodeId}-lines"]`);
       // 닫기는 닫히는 움직임(약 0.16초) 뒤에 빠진다
       const isGone = async (locator) => (await readUntil(() => locator.count(), (n) => n === 0)) === 0;
       // 닫히는 움직임보다 길게 기다린 뒤 남았는지 본다
       const settle = () => page.waitForTimeout(500);
 
-      await clickGroup(page, groups["7.1"].id);
+      await clickAsis(page, groups["7.1"].id);
       await linesOf(groups["7.1"].id).waitFor({ timeout: T });
-      await clickGroup(page, groups["7.3"].id);
+      await clickAsis(page, groups["7.3"].id);
       await linesOf(groups["7.3"].id).waitFor({ timeout: T });
       check("picking 7.3 opens its lines and closes the lines 7.1 opened by itself", await isGone(linesOf(groups["7.1"].id)));
       await page.keyboard.press("ArrowRight");
-      await clickGroup(page, groups["7.5"].id);
+      await clickAsis(page, groups["7.5"].id);
       await linesOf(groups["7.5"].id).waitFor({ timeout: T });
       await settle();
       check("the lines kept with → stay open when another group is picked", (await linesOf(groups["7.3"].id).count()) === 1);
@@ -411,12 +522,12 @@ export async function run() {
       check("← closes the picked group's lines", await isGone(linesOf(groups["7.5"].id)));
       await settle();
       check("a group closed with ← stays closed until it is picked again", (await linesOf(groups["7.5"].id).count()) === 0);
-      await clickGroup(page, groups["7.5"].id);
+      await clickAsis(page, groups["7.5"].id);
       await linesOf(groups["7.5"].id).waitFor({ timeout: T });
 
-      await clickNode(page, nodes["ch1/1.1"]);
+      await clickTobe(page, nodes["ch1/1.1"]);
       await textOf(nodes["ch1/1.1"]).waitFor({ timeout: T });
-      await clickNode(page, nodes["ch1/1.2"]);
+      await clickTobe(page, nodes["ch1/1.2"]);
       await textOf(nodes["ch1/1.2"]).waitFor({ timeout: T });
       check("picking another section opens its text and closes the text the first one opened by itself", await isGone(textOf(nodes["ch1/1.1"])));
       check("the To-be pick leaves the As-is lines as they were", (await linesOf(groups["7.5"].id).count()) === 1 && (await linesOf(groups["7.3"].id).count()) === 1);
@@ -426,7 +537,7 @@ export async function run() {
   await runStep("assign: a Shift press on a Tree row only picks - no text selection and no drag card", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
       await openAssign(page, bundleId);
-      const rows = [page.locator(`[data-testid="assign-group-${groups["7.3"].id}"]`), page.locator('[data-testid^="assign-node-"].asg-node, [data-testid^="assign-node-"][role="option"]').first()];
+      const rows = [page.locator(`[data-testid="assign-para-${groups["7.3"].id}"]`), page.locator('.asg-para[data-side="tobe"]').first()];
       for (const [index, row] of rows.entries()) {
         const box = await row.boundingBox();
         await page.keyboard.down("Shift");
@@ -444,8 +555,8 @@ export async function run() {
   // Preview 탭은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
   await runStep("assign: the Preview tab draws the As-is file as pages and paints the picked group", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);
-    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    const groupById = new Map(asis.flatMap((document) => document.groups.map((group) => [group.id, group])));
+    const asis = (await readSide(page, enBundleId, "asis"));
+    const groupById = new Map(asis.flatMap((document) => document.paragraphs.map((group) => [group.id, group])));
     /** 그 묶음의 줄 가운데 하나라도 칠해진 글에 들어 있는가 - 줄 글의 끝 여덟 자로 본다(앞은 자동 번호일 수 있다) */
     const paintsGroup = (painted, groupId) => groupById.get(groupId).lines.some((line) => squash(line.text).length >= 8 && squash(painted).includes(squash(line.text).slice(-8)));
 
@@ -521,7 +632,7 @@ export async function run() {
   // 찾기 줄 하나 · 거름 보기(사용자 결정 2026-12-05 D14 · D15) - 두 Tree를 함께 찾고, 맞지 않는 줄은 "⋯ n hidden"으로 줄어든다. 읽기만 한다(시드 지문을 바꾸지 않는다)
   await runStep("assign: one find bar filters both Trees, Enter walks the hits, a gap row opens its place and Esc clears", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const keys = await page.locator(".asg-group .tree-no").allTextContents();
+    const keys = await page.locator(".asg-para[data-side='asis'] .tree-no").allTextContents();
     const key = keys.filter((text) => /\d+\.\d+/.test(text)).at(-1) ?? keys.at(-1) ?? "";
     await page.keyboard.press("/");
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -533,7 +644,7 @@ export async function run() {
     const found = await readUntil(
       async () => ({
         exact: Number(await page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count")),
-        painted: await page.locator('.asg-group mark.tree-mark[data-kind="exact"]').count(),
+        painted: await page.locator(".asg-para[data-side='asis'] mark.tree-mark[data-kind=\"exact\"]").count(),
         gaps: await gaps.count(),
       }),
       (value) => value.exact >= 1 && value.painted >= 1 && value.gaps >= 1,
@@ -541,8 +652,8 @@ export async function run() {
     check("a group number is found as Exact and painted strongly", found.exact >= 1 && found.painted >= 1, JSON.stringify({ key, ...found }));
     check("the rows that do not match fold into ⋯ n hidden rows", found.gaps >= 1);
     await input.press("Enter");
-    await page.locator(".asg-group[data-cursor]").waitFor({ timeout: T });
-    const cursorTone = await readUntil(() => page.locator(".asg-group[data-cursor]").getAttribute("data-tone"), (tone) => tone === "match");
+    await page.locator(".asg-para[data-side='asis'][data-cursor]").waitFor({ timeout: T });
+    const cursorTone = await readUntil(() => page.locator(".asg-para[data-side='asis'][data-cursor]").getAttribute("data-tone"), (tone) => tone === "match");
     check("Enter moves the cursor to the first Exact hit", cursorTone === "match");
 
     const firstGap = gaps.first();
@@ -559,23 +670,44 @@ export async function run() {
     await page.locator('[data-testid="assign-filter-unassigned"]').click();
     check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
     await page.locator('[data-testid="assign-search-filter-clear"]').click();
-    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
+    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-unassigned"]').getAttribute("aria-pressed")) === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all");
+  });
+
+  // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
+  await runStep("assign: documents without a match overlap like cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const documents = await readSide(page, enBundleId, "asis");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const last = documents.at(-1);
+    const title = last.paragraphs.filter((item) => !item.hidden && item.title.length > 6).map((item) => item.title).find((text) => !documents.slice(0, -1).some((document) => JSON.stringify(document.lines).toLowerCase().includes(text.toLowerCase())));
+    check("the last As-is document has a title no other document has", title !== undefined);
+    await input.fill(title ?? "");
+    const read = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="assign-asis-list"] .tree-doc')].map((el) => {
+      const name = el.querySelector(".tree-doc-title").getBoundingClientRect();
+      return { isEmpty: el.hasAttribute("data-empty"), position: getComputedStyle(el).position, background: getComputedStyle(el).backgroundColor, top: el.getBoundingClientRect().top, nameBottom: name.bottom };
+    }));
+    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === documents.length - 1);
+    const empty = heads.filter((head) => head.isEmpty);
+    check("every document without a match keeps its name row", empty.length === documents.length - 1 && heads.length === documents.length, JSON.stringify(heads));
+    check("those rows do not stick and are not see-through", empty.every((head) => head.position !== "sticky" && !/^(transparent|rgba\(.*, 0\))$/.test(head.background)), JSON.stringify(empty));
+    check("neighbours overlap, but never over a name", empty.slice(1).every((head, at) => head.top - empty[at].top <= 20 && head.top >= empty[at].nameBottom - 1), JSON.stringify(empty));
+    await input.press("Escape");
+    check("clearing the find brings every head back", (await readUntil(read, (value) => value.every((head) => !head.isEmpty))).length === documents.length);
   });
 
   // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
   await runStep("assign: a word only in a content line opens that group's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     // 처음 고른 묶음은 저절로 열려 있다 - 그 묶음은 건너뛴다
-    const cursorId = await page.locator(".asg-group[data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-group-", "") ?? NaN));
-    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    // 머리 글 줄(보이는 첫 글 줄) 밖의 내용 줄에만 있는 낱말 - 묶음 번호 · 머리 글에는 없다. 그 줄이 든 첫 묶음(차례가 앞이라 늘 그려진다)
+    const cursorId = await page.locator(".asg-para[data-side='asis'][data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-para-", "") ?? NaN));
+    const documents = await readSide(page, enBundleId, "asis");
+    // 대표 줄(문단 행) 밖의 내용 줄에만 있는 낱말 - 문단 번호 · 제목에는 없다. 그 줄이 든 첫 문단(차례가 앞이라 늘 그려진다)
     let picked = null;
-    for (const group of documents.flatMap((document) => document.groups)) {
-      if (picked !== null || group.id === cursorId) continue;
-      const head = `${group.key} ${group.heading_text}`.toLowerCase();
-      const textLines = group.lines.filter((line) => line.hidden !== true && line.text.trim() !== "");
-      for (const line of textLines.slice(1)) {
-        if (line.is_content === false || line.icon_tokens.length > 0) continue;
+    for (const group of documents.flatMap((document) => document.paragraphs)) {
+      if (picked !== null || group.id === cursorId || group.hidden) continue;
+      const head = `${group.key} ${group.title}`.toLowerCase();
+      for (const line of bodyLinesOf(group).filter((item) => item.text.trim() !== "")) {
+        if (!line.is_content || line.icon_tokens.length > 0) continue;
         const word = (line.text.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !head.includes(candidate.toLowerCase()));
         if (word !== undefined) {
           picked = { groupId: group.id, lineId: line.id, word };
@@ -585,7 +717,7 @@ export async function run() {
     }
     check("the seed has a group with a word only in a content line", picked !== null);
     if (picked === null) return;
-    const block = page.locator(`[data-testid="assign-group-${picked.groupId}-lines"]`);
+    const block = page.locator(`[data-testid="assign-para-${picked.groupId}-lines"]`);
     check("the group's lines are closed before the search", (await block.count()) === 0, JSON.stringify(picked));
 
     await page.keyboard.press("/");
@@ -608,17 +740,16 @@ export async function run() {
   // 찾기 Similar(사용자 결정 2026-12-06) - 내용 줄의 끝 두 낱말을 바꿔 친 글(Exact도 In order도 아니고 조각은 다 있다)로 찾으면 Similar 칩 · 줄 앞 ≈ · 옅은 칠. 읽기만 한다
   await runStep("assign: a find that says nearly the same as a content line shows the Similar count, the ≈ mark and the faint paint on that line", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const cursorId = await page.locator(".asg-group[data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-group-", "") ?? NaN));
-    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    const groups = documents.flatMap((document) => document.groups);
-    const haystacks = groups.map((group) => [group.key, group.heading_text, ...group.lines.map((line) => line.text)].join(" ").toLowerCase().replace(/\s+/g, " "));
-    // 머리 글 줄 밖의 아이콘 없는 내용 줄, 낱말 다섯 이상 - 끝 두 낱말(서로 다른)을 바꿔 친 글이 어느 묶음에도 그대로 없는 것. 그 줄이 든 첫 묶음(차례가 앞이라 늘 그려진다)
+    const cursorId = await page.locator(".asg-para[data-side='asis'][data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-para-", "") ?? NaN));
+    const documents = await readSide(page, enBundleId, "asis");
+    const groups = documents.flatMap((document) => document.paragraphs);
+    const haystacks = groups.map((group) => [group.key, group.title, ...group.lines.map((line) => line.text)].join(" ").toLowerCase().replace(/\s+/g, " "));
+    // 대표 줄 밖의 아이콘 없는 내용 줄, 낱말 다섯 이상 - 끝 두 낱말(서로 다른)을 바꿔 친 글이 어느 문단에도 그대로 없는 것. 그 줄이 든 첫 문단(차례가 앞이라 늘 그려진다)
     let picked = null;
     for (const group of groups) {
-      if (picked !== null || group.id === cursorId) continue;
-      const textLines = group.lines.filter((line) => line.hidden !== true && line.text.trim() !== "");
-      for (const line of textLines.slice(1)) {
-        if (line.is_content === false || line.icon_tokens.length > 0) continue;
+      if (picked !== null || group.id === cursorId || group.hidden) continue;
+      for (const line of bodyLinesOf(group).filter((item) => item.text.trim() !== "")) {
+        if (!line.is_content || line.icon_tokens.length > 0) continue;
         const words = line.text.toLowerCase().match(/[a-z]+/g) ?? [];
         if (words.length < 5 || words.at(-1).length < 4 || words.at(-2).length < 4 || words.at(-1) === words.at(-2)) continue;
         const swapped = [...words.slice(0, -2), words.at(-1), words.at(-2)];
@@ -638,7 +769,7 @@ export async function run() {
     }
     check("the seed has a content line of five words or more", picked !== null);
     if (picked === null) return;
-    const block = page.locator(`[data-testid="assign-group-${picked.groupId}-lines"]`);
+    const block = page.locator(`[data-testid="assign-para-${picked.groupId}-lines"]`);
 
     await page.keyboard.press("/");
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -655,6 +786,25 @@ export async function run() {
       JSON.stringify({ ...picked, hit: await hitLine.getAttribute("data-search-hit") }),
     );
 
+    // 수준 고르기(사용자 결정 2026-12-11) - 칩을 누르면 수준마다 걸릴 수, 고르면 그 수가 칩에 서고 다시 열어도 그 수준이다
+    const chip = page.locator('[data-testid="assign-search-similar"]');
+    const pickLevel = async (level) => {
+      await chip.click();
+      const told = Number(await page.locator(`[data-testid="assign-similar-${level}-count"]`).textContent());
+      await page.locator(`[data-testid="assign-similar-${level}"]`).click();
+      return { told, shown: await readUntil(async () => ({ level: await chip.getAttribute("data-level"), count: Number(await chip.getAttribute("data-count")) }), (value) => value.level === level && value.count === told) };
+    };
+    const narrow = await pickLevel("narrow");
+    const wide = await pickLevel("wide");
+    check("each Similar level finds as many as its menu said, and wide finds at least as many as narrow", [narrow, wide].every((item) => item.shown.count === item.told) && wide.told >= narrow.told, JSON.stringify({ narrow, wide }));
+    check("after picking a level the cursor is back in the find bar", await input.evaluate((el) => el === document.activeElement));
+    await page.reload();
+    await input.waitFor({ timeout: T });
+    await input.fill(picked.query);
+    await chip.waitFor({ timeout: T });
+    check("the level is remembered after a reload", (await chip.getAttribute("data-level")) === "wide");
+    await pickLevel("normal");
+
     // 두 낱말만 남기면 Similar 기준(영어 낱말 3개) 미만 - 칩이 없다
     await input.fill(picked.query.split(" ").slice(0, 2).join(" "));
     await page.locator('[data-testid="assign-search-similar"]').waitFor({ state: "detached", timeout: T });
@@ -663,27 +813,67 @@ export async function run() {
     await block.waitFor({ state: "detached", timeout: T });
   });
 
+  // 뜻으로 찾기(사용자 결정 2026-12-11) - 개발 스택에는 임베딩 서버가 없다. 먼저 있는 그대로(꺼짐)를 보고, 그다음 두 응답을 흉내 내 켜짐 · 끔 · 멈춤을 본다
+  await runStep("assign: find by meaning shows whether the embedding server works, marks its lines, and turns off without touching the other finds", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const groups = (await readSide(page, enBundleId, "asis")).flatMap((document) => document.paragraphs).filter((group) => !group.hidden);
+    const query = "quokka umbrella lantern"; // 어느 줄과도 글자가 겹치지 않는 글 - 걸리는 것은 뜻(흉내 낸 응답)뿐이다
+    const target = groups.flatMap((group) => bodyLinesOf(group).map((line) => ({ groupId: group.id, line }))).find((item) => item.line.text.trim() !== "" && !item.line.hidden);
+    check("the seed has a content line", target !== undefined);
+    if (target === undefined) return;
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const chip = page.locator('[data-testid="assign-search-meaning"]');
+    const row = page.locator(`[data-testid="assign-para-${target.groupId}"]`);
+    const readState = (state) => readUntil(() => chip.getAttribute("data-state"), (value) => value === state);
+
+    const real = await page.evaluate(async (id) => (await fetch(`/api/bundles/${id}/meaning`, { headers: { "X-Dev-User": localStorage.getItem("sopa.devUser") } })).json(), enBundleId);
+    await input.fill(query);
+    if (real.state === "off") {
+      check("without an embedding server the chip says off and cannot be pressed", (await readState("off")) === "off" && (await chip.getAttribute("aria-disabled")) === "true" && (await chip.getAttribute("data-active")) === null);
+    }
+
+    let state = "ready";
+    await page.route(`**/api/bundles/${enBundleId}/meaning`, (route) => route.fulfill({ json: { state, indexed: 9, total: 9 } }));
+    await page.route(`**/api/bundles/${enBundleId}/meaning-search`, (route) => route.fulfill({ json: { state, indexed: 9, total: 9, hits: state === "ready" ? [{ line_id: target.line.id, level: "normal" }] : [] } }));
+    await page.reload();
+    await input.waitFor({ timeout: T });
+    await input.fill(query);
+    await page.locator(`[data-testid="assign-line-${target.line.id}-meaning"]`).waitFor({ timeout: T });
+    check("a line close in meaning stays with its ✦ mark and the chip counts it", (await readState("ready")) === "ready" && (await chip.getAttribute("data-active")) === "" && (await chip.getAttribute("data-count")) === "1" && (await row.getAttribute("data-search-hit")) === "meaning");
+
+    await chip.click();
+    await row.waitFor({ state: "detached", timeout: T });
+    check("pressing the chip turns it off, its lines go, and the cursor is back in the find bar", (await chip.getAttribute("aria-pressed")) === "false" && (await input.evaluate((el) => el === document.activeElement)));
+    await chip.click();
+    await row.waitFor({ timeout: T });
+
+    state = "down";
+    await input.fill(`${query} again`);
+    check("when the server stops answering the chip turns off by itself", (await readState("down")) === "down" && (await chip.getAttribute("aria-disabled")) === "true");
+    await input.fill(target.line.text);
+    check("the other finds still work while it is off", Number(await readUntil(() => page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count"), (value) => Number(value) >= 1)) >= 1);
+  });
+
   // To-be 섹션 줄 글로 걸린 섹션(사용자 요청 2026-12-06) - 찾는 동안 그 섹션의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
   await runStep("assign: a word only in a To-be section's lines opens that section's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
-    const found = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe/lines`))).lines;
-    // 머리(라벨 · 제목 · 첫 줄)에는 없고 그 섹션의 둘째 줄부터에만 있는 낱말 - 나무 차례로 첫 섹션(앞이라 늘 그려진다)
+    const documents = await readSide(page, enBundleId, "tobe");
+    // 머리(라벨 · 제목)에는 없고 그 문단의 대표 줄 밖 줄에만 있는 낱말 - 나무 차례로 첫 문단(앞이라 늘 그려진다)
     let picked = null;
-    for (const node of documents.flatMap((document) => document.nodes)) {
-      if (picked !== null || node.level === "line") continue;
-      const head = `${node.label} ${node.title} ${node.head_text}`.toLowerCase();
-      for (const line of found.filter((item) => item.node_id === node.id).slice(1)) {
+    for (const node of documents.flatMap((document) => document.paragraphs)) {
+      if (picked !== null || node.hidden) continue;
+      const head = `${node.label} ${node.title}`.toLowerCase();
+      for (const line of bodyLinesOf(node)) {
         const word = (line.text.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !head.includes(candidate.toLowerCase()));
         if (word !== undefined) {
-          picked = { nodeId: node.id, lineId: line.line_id, word };
+          picked = { nodeId: node.id, lineId: line.id, word };
           break;
         }
       }
     }
     check("the seed has a To-be section with a word only in its lines", picked !== null);
     if (picked === null) return;
-    const block = page.locator(`[data-testid="assign-node-${picked.nodeId}-lines"]`);
+    const block = page.locator(`[data-testid="assign-para-${picked.nodeId}-lines"]`);
     check("the section's lines are closed before the search", (await block.count()) === 0, JSON.stringify(picked));
 
     await page.keyboard.press("/");
@@ -692,7 +882,7 @@ export async function run() {
     await input.fill(picked.word);
     await block.and(page.locator("[data-search-lines]")).waitFor({ timeout: T });
     check("while searching, the section opens to only its hit lines", await block.isVisible(), JSON.stringify(picked));
-    const hitLine = page.locator(`[data-testid="assign-tobe-line-${picked.lineId}"]`);
+    const hitLine = page.locator(`[data-testid="assign-line-${picked.lineId}"]`);
     check(
       "the hit line is painted strongly as Exact",
       (await hitLine.getAttribute("data-search-hit")) === "exact" && (await hitLine.locator('mark.tree-mark[data-kind="exact"]').count()) >= 1,
@@ -711,17 +901,16 @@ export async function run() {
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
         const paths = page.locator('[data-testid="assign-links"] path');
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
         await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
         // 찾기 전 커서 묶음의 선이 가는 섹션(Enter 선 · 추천 선)
         const before = await paths.evaluateAll((list) => list.map((path) => path.getAttribute("data-to")));
         const targets = new Set(before.filter((to) => to?.startsWith("n")).map((to) => Number(to.slice(1))));
         // 그 섹션들의 글(라벨 · 제목 · 첫 줄 · 줄 글)에 없는, 다른 섹션 제목의 낱말 - 찾으면 다른 섹션만 걸린다
-        const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.flatMap((document) => document.nodes);
-        const found = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe/lines`))).lines;
-        const targetText = tobe.filter((node) => targets.has(node.id)).map((node) => `${node.label} ${node.title} ${node.head_text} ${found.filter((line) => line.node_id === node.id).map((line) => line.text).join(" ")}`).join(" ").toLowerCase();
-        const word = tobe.filter((node) => node.level !== "line" && !targets.has(node.id)).flatMap((node) => node.title.match(/[A-Za-z]{5,}/g) ?? []).find((candidate) => !targetText.includes(candidate.toLowerCase()));
+        const tobe = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs);
+        const targetText = tobe.filter((node) => targets.has(node.id)).map((node) => `${node.label} ${node.title} ${node.lines.map((line) => line.text).join(" ")}`).join(" ").toLowerCase();
+        const word = tobe.filter((node) => !node.hidden && !targets.has(node.id)).flatMap((node) => node.title.match(/[A-Za-z]{5,}/g) ?? []).find((candidate) => !targetText.includes(candidate.toLowerCase()));
         check("the cursor group draws lines and another section has a word its sections lack", targets.size >= 1 && word !== undefined, JSON.stringify({ before, word }));
         if (word === undefined) return;
 
@@ -733,7 +922,7 @@ export async function run() {
         // 선을 다시 그리는 것은 다음 프레임 - 걸리지 않은 섹션으로 가는 선이 없어질 때까지 기다린다
         const strays = () => paths.evaluateAll((list) => list.flatMap((path) => {
           const to = path.getAttribute("data-to") ?? "";
-          const row = to.startsWith("n") ? document.querySelector(`[data-testid="assign-node-${to.slice(1)}"]`) : null;
+          const row = to.startsWith("n") ? document.querySelector(`[data-testid="assign-para-${to.slice(1)}"]`) : null;
           return row?.getAttribute("data-tone") === "match" ? [] : [`${path.getAttribute("data-kind")}>${to}`];
         }));
         const left = await readUntil(strays, (list) => list.length === 0);
@@ -755,12 +944,12 @@ export async function run() {
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
         const groupId = groups["7.1"].id;
-        await clickGroup(page, groupId);
+        await clickAsis(page, groupId);
         const first = Number(await page.locator('[data-testid="assign-recommend-1"][data-node]').getAttribute("data-node", { timeout: T }));
         // 첫 추천이 아닌 섹션을 나무에서 고른다 - Enter가 그리로 가는지 첫 추천으로 가는지 가를 수 있게
         const picked = [nodes["ch2/2.1"], nodes["ch1/1.1"]].find((id) => id !== undefined && id !== first);
-        await clickNode(page, picked);
-        await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).waitFor({ timeout: T });
+        await clickTobe(page, picked);
+        await page.locator(`[data-testid="assign-para-${picked}"][data-picked]`).waitFor({ timeout: T });
         check("the picked section shows in Send as Selected section", (await page.locator('[data-testid="assign-picked-node"]:not([data-empty])').count()) === 1, String(picked));
 
         await page.keyboard.press("/");
@@ -769,12 +958,12 @@ export async function run() {
         await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ timeout: T });
         await page.locator('[data-testid="assign-asis-no-result"]').waitFor({ timeout: T });
         check("each Tree with no hit says so with the find text and a Clear find button", (await getText(page, "assign-tobe-no-result")).includes("zzzqqq") && (await page.locator('[data-testid="assign-asis-no-result-clear"]').count()) === 1, await getText(page, "assign-tobe-no-result"));
-        check("the pick the find hides is not drawn and Selected section reads none", (await page.locator(`[data-testid="assign-node-${picked}"]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
+        check("the pick the find hides is not drawn and Selected section reads none", (await page.locator(`[data-testid="assign-para-${picked}"]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
 
         // 한쪽만 찾으면 그쪽만 - As-is 범위면 To-be는 찾지 않아 빈 상태가 없고 고름도 돌아온다
         await page.locator('[data-testid="assign-search-scope-asis"]').click();
         await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ state: "detached", timeout: T });
-        check("finding only in As-is leaves the To-be Tree and its pick as they were", (await page.locator('[data-testid="assign-asis-no-result"]').count()) === 1 && (await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).count()) === 1);
+        check("finding only in As-is leaves the To-be Tree and its pick as they were", (await page.locator('[data-testid="assign-asis-no-result"]').count()) === 1 && (await page.locator(`[data-testid="assign-para-${picked}"][data-picked]`).count()) === 1);
         await page.locator('[data-testid="assign-search-scope-both"]').click();
         await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ timeout: T });
 
@@ -783,10 +972,10 @@ export async function run() {
         await page.locator('[data-testid="assign-asis-list"]').focus();
         await page.keyboard.press("Enter");
         const after = await readUntil(() => readMappings(page, bundleId), (value) => value.revision > before);
-        check("Enter does not send to the pick the find hides", after.rows.every((row) => !(row.source_id === groupId && row.target_node_id === picked)), JSON.stringify(after.rows.filter((row) => row.source_id === groupId)));
+        check("Enter does not send to the pick the find hides", after.rows.every((row) => !(row.source_id === groupId && row.target_paragraph_id === picked)), JSON.stringify(after.rows.filter((row) => row.source_id === groupId)));
 
         await page.locator('[data-testid="assign-tobe-no-result-clear"]').click();
-        await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${picked}"][data-picked]`).waitFor({ timeout: T });
         check("Clear find empties the find bar and the pick comes back", (await input.inputValue()) === "" && (await page.locator('[data-testid="assign-picked-node"]:not([data-empty])').count()) === 1);
       },
       { asisFiles: RECOMMEND_FILES },
@@ -798,31 +987,68 @@ export async function run() {
     await openAssign(page, enBundleId);
     const input = page.locator('[data-testid="assign-tree-search"]');
     const bare = (text) => text.replace(/^[\s\d.]+/, "").trim().toLowerCase();
-    const row = page.locator(".asg-group").first();
+    const row = page.locator(".asg-para[data-side='asis']").first();
     await row.click();
     const asisText = ((await row.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();
     await page.keyboard.press("f");
     check("F focuses the find bar", await input.evaluate((el) => el === document.activeElement));
     const asisValue = (await input.inputValue()).toLowerCase();
     check("after an As-is row, the bar holds that row's title text (number left out)", asisValue !== "" && asisText.includes(bare(asisValue)), JSON.stringify({ asisValue, asisText }));
-    check("the scope is Both", (await page.locator('[data-testid="assign-search-scope-both"]').getAttribute("aria-pressed")) === "true");
+    const readScope = () => page.locator('.asg-scope [aria-pressed="true"]').getAttribute("data-testid");
+    check("the scope starts as Both", (await readScope()) === "assign-search-scope-both");
+    // Shift+/ 는 찾기 칸 안에서 찾을 곳을 돌리고 물음표를 치지 않는다(사용자 요청 2026-12-08)
+    await input.press("Shift+Slash");
+    check("Shift+/ in the find bar turns the scope to As-is and types nothing", (await readScope()) === "assign-search-scope-asis" && (await input.inputValue()).toLowerCase() === asisValue, JSON.stringify({ scope: await readScope(), value: await input.inputValue() }));
+    await page.locator('[data-testid="assign-search-scope"]').hover();
+    const scopeTip = page.locator('[role="tooltip"]', { hasText: "Shift+/" });
+    await scopeTip.waitFor({ timeout: T });
+    check("hovering the scope buttons tells the Shift+/ key", (await scopeTip.count()) === 1);
     await input.press("Escape");
 
     // 묶음 안 줄을 골라 둔 채 F - 묶음 제목이 아니라 그 줄의 글(사용자 요청 2026-12-06)
-    await row.click();
+    // 고른 묶음을 다시 누르면 줄이 접힌다(사용자 요청 2026-12-07) - 묶음은 이미 커서다. As-is 목록에 초점만 두고 →로 줄을 편다(이미 펴져 있으면 그대로)
+    await page.locator('[data-testid="assign-asis-list"]').focus();
     await page.keyboard.press("ArrowRight");
     const contentLine = page.locator(".asg-line:not([data-dim])").first();
     await contentLine.waitFor({ timeout: T });
-    await contentLine.click();
-    const lineText = ((await contentLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    // 묶음 안 줄은 두 번 눌러야 따로 골라진다(사용자 요청 2026-12-08 - 첫 누르기는 묶음 그대로)
+    const lineId = await contentLine.getAttribute("data-testid");
+    const pickedLine = page.locator(`[data-testid="${lineId}"]`);
+    await pickedLine.click();
+    await page.locator(`[data-testid="${lineId}"][data-armed]`).waitFor({ timeout: T });
+    await pickedLine.click();
+    await page.locator(".asg-line[aria-selected=\"true\"]").first().waitFor({ timeout: T });
+    const lineText = ((await pickedLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     await page.keyboard.press("f");
     const lineValue = (await input.inputValue()).toLowerCase();
-    check("after a picked line inside a group, the bar holds that line's text (clipped to 80 characters)", lineValue !== "" && lineValue.length <= 80 && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
+    check("after a picked line inside a group, the bar holds that line's text", lineValue !== "" && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
+    check("F keeps the scope picked last (As-is) instead of going back to Both", (await readScope()) === "assign-search-scope-asis", String(await readScope()));
+    // 찾기 칸 밖에서도 찾는 글이 있으면 Shift+/ 는 찾을 곳을 돌린다 - 도움말은 열지 않는다
+    const readHelpOpen = () => page.locator('[data-testid="assign-help-toggle"]').getAttribute("aria-expanded");
+    const helpBefore = await readHelpOpen();
+    await page.locator('[data-testid="assign-asis-list"]').focus();
+    await page.keyboard.press("Shift+Slash");
+    check("Shift+/ outside the bar with a find text turns the scope (To-be) and leaves Help as it was", (await readScope()) === "assign-search-scope-tobe" && (await readHelpOpen()) === helpBefore, JSON.stringify({ scope: await readScope(), helpBefore, help: await readHelpOpen() }));
+    await page.keyboard.press("Shift+Slash");
+    check("one more Shift+/ comes back to Both", (await readScope()) === "assign-search-scope-both");
+    await input.focus();
     await input.press("Escape");
+    const cleared = await readUntil(() => input.inputValue(), (value) => value === "");
+    check("Esc in the find bar empties it before the To-be pick", cleared === "", JSON.stringify(cleared));
+    // 칸은 바로 비지만 두 Tree는 미룬 글(use-tree-search useDeferredValue)로 다시 그린다 - 다 그리기 전에 누르면 아직 "Purpose"로 걸러 보이는
+    // To-be(SOP 1 Purpose)를 고른다. 찾기 수 칩은 같은 미룬 글을 따르니 그것이 사라지면 두 Tree도 거르지 않은 보기다
+    await page.locator('[data-testid="assign-search-counts"]').waitFor({ state: "detached", timeout: T });
 
-    const node = page.locator(".asg-node").first();
+    // 번호 · 제목이 있는 보통 섹션 - 맨 위 파트 줄(Document Information)은 줄을 고른 뒤 To-be가 굴러 문서 머리 밑에 걸릴 수 있다.
+    // 누른 마디와 읽는 마디가 같도록 testid로 한 번 잡는다(.first()는 부를 때마다 다시 찾는다)
+    // 번호 · 제목이 있는 보통 문단 - 문서 정보 같은 이름뿐인 문단은 줄을 고른 뒤 To-be가 굴러 문서 머리 밑에 걸릴 수 있다
+    const sectionParagraph = (await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs).find((item) => !item.hidden && item.label !== "" && item.title !== "");
+    const nodeTestId = `assign-para-${sectionParagraph.id}`;
+    const node = page.locator(`[data-testid="${nodeTestId}"]`);
     await node.click();
-    const nodeText = ((await node.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();
+    await page.locator(`[data-testid="${nodeTestId}"][data-picked]`).waitFor({ timeout: T });
+    // 제목이 번호 칸에 서는 마디(파트 · 제목뿐 - 1차 T2)도 있어 번호 칸과 글 칸을 함께 읽는다
+    const nodeText = ((await node.locator(".tree-no, .tree-tx").allTextContents()).join(" ")).trim().toLowerCase();
     await page.keyboard.press("f");
     const nodeValue = (await input.inputValue()).toLowerCase();
     check("after a To-be node (the last Tree picked), the bar holds that node's title text", nodeValue !== "" && nodeText.includes(bare(nodeValue)), JSON.stringify({ nodeValue, nodeText }));
@@ -838,6 +1064,53 @@ export async function run() {
     const shrunk = await readUntil(readShrunk, (value) => value.asis && value.tobe && value.rows === 0);
     check("with no match at all, both Trees show the no-result state instead of name rows - no kept cursor row or hidden picked node is left", shrunk.asis && shrunk.tobe && shrunk.rows === 0, JSON.stringify(shrunk));
     await input.press("Escape");
+  });
+
+  // 숨은 줄 단추 하나(사용자 요청 2026-12-08) - 위쪽 띠 단추가 두 Tree를 함께 켜고 끈다. H를 누르고 있으면 단추가 차오른 뒤 떼기 전까지 보인다. 읽기만 한다
+  await runStep("assign: one Hidden lines button and a held H show the hidden lines of both Trees", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    // 줄을 펼칠 문단 - 보이는 본문 줄과 숨은 줄이 함께 있는 문단(시드 문서는 한/영 반쪽이라 두 Tree 모두 숨은 다른 언어 줄이 있다)
+    const hasBoth = (item) => !item.hidden && item.counts.hidden_lines > 0 && bodyLinesOf(item).length > 0;
+    const asisRich = (await readSide(page, enBundleId, "asis")).flatMap((document) => document.paragraphs).find(hasBoth);
+    const tobeRich = (await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs).find(hasBoth);
+    check("both seeded sides have a paragraph with a visible body line and a hidden line", asisRich !== undefined && tobeRich !== undefined);
+    await clickAsis(page, asisRich.id);
+    await page.locator(`[data-testid="assign-para-${asisRich.id}-lines"]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-para-${tobeRich.id}-toggle"]`).click();
+    await page.locator(`[data-testid="assign-para-${tobeRich.id}-lines"]`).waitFor({ timeout: T });
+    const readHidden = () => page.evaluate(() => ({
+      on: document.querySelector('[data-testid="assign-hidden"]')?.getAttribute("aria-pressed") ?? null,
+      filling: document.querySelector('[data-testid="assign-hidden"]')?.hasAttribute("data-filling") ?? null,
+      asis: document.querySelectorAll('[data-testid="assign-asis"] .asg-line[data-hidden]').length,
+      tobe: document.querySelectorAll('[data-testid="assign-tobe"] .asg-line[data-hidden]').length,
+    }));
+    const isAllShown = (value) => value.on === "true" && value.asis > 0 && value.tobe > 0;
+    const isAllHidden = (value) => value.on === "false" && value.asis === 0 && value.tobe === 0;
+    check("before anything, no hidden line is drawn", isAllHidden(await readHidden()), JSON.stringify(await readHidden()));
+    const [button, undo] = [await page.locator('[data-testid="assign-hidden"]').boundingBox(), await page.locator('[data-testid="assign-undo"]').boundingBox()];
+    check("the Hidden lines button sits left of Undo", button !== null && undo !== null && button.x + button.width <= undo.x + 1, JSON.stringify({ button, undo }));
+
+    // 단추 하나로 두 Tree를 함께 켜고 끈다
+    await page.locator('[data-testid="assign-hidden"]').click();
+    const clickedOn = await readUntil(readHidden, isAllShown);
+    check("the button shows the hidden lines of both Trees", isAllShown(clickedOn), JSON.stringify(clickedOn));
+    // 숨은 줄은 흐림만 - 언어 꼬리표는 두지 않는다(원칙 4, 1차 LG 사용자 결정 2026-12-09 — 전에는 EN · KO 꼬리표를 보았다)
+    check("hidden lines carry no language tag in either Tree", (await page.locator('[data-testid="assign-tobe"] .asg-line[data-hidden] .asg-line-tag').count()) === 0 && (await page.locator('[data-testid="assign-asis"] .asg-line[data-hidden] .asg-line-tag').filter({ hasText: /^(EN|KO|–)$/ }).count()) === 0);
+    await page.locator('[data-testid="assign-hidden"]').click();
+    const clickedOff = await readUntil(readHidden, isAllHidden);
+    check("pressing it again hides them in both Trees", isAllHidden(clickedOff), JSON.stringify(clickedOff));
+
+    // H 누르고 있기 - 단추가 차오르는 동안은 아직 숨김, 다 차면 보이고, 떼면 원래대로
+    await page.locator('[data-testid="assign-asis-list"]').focus();
+    await page.keyboard.down("h");
+    await page.waitForTimeout(150);
+    const early = await readHidden();
+    check("a short press fills the button and shows nothing yet", early.filling === true && early.asis === 0 && early.tobe === 0, JSON.stringify(early));
+    const held = await readUntil(readHidden, isAllShown);
+    check("held until the button is full, both Trees show their hidden lines", isAllShown(held), JSON.stringify(held));
+    await page.keyboard.up("h");
+    const released = await readUntil(readHidden, (value) => isAllHidden(value) && value.filling === false);
+    check("let go, the hidden lines are gone again and the button is off", isAllHidden(released) && released.filling === false, JSON.stringify(released));
   });
 
   // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다
@@ -896,7 +1169,9 @@ export async function run() {
       const moved = await float.boundingBox();
       check("dragging the head bar moves the window and the place is remembered", Math.abs(moved.x - (floatBox.x - 100)) <= 2 && Math.abs(moved.y - (floatBox.y + 30)) <= 2 && (await readStored("sopa.assign.previewFloat"))?.startsWith(`${Math.round(moved.x)},`), JSON.stringify(moved));
       await page.keyboard.press("Escape");
-      check("Esc does not close the floating window", await float.isVisible());
+      // 찾는 글이 없는 Esc는 이제 두 Tree의 고름을 푼다(v2.3.31, 사용자 요청 2026-12-10) - 떠 있는 창은 그대로이고, 다시 고르면 같은 그림이 남아 있다
+      check("Esc does not close the floating window and clears the pick", (await float.isVisible()) && (await page.locator('.asg-para[data-side="asis"][data-cursor]').count()) === 0);
+      await page.keyboard.press("j");
 
       await page.locator('[data-testid="assign-preview-float-dock"]').click();
       await float.waitFor({ state: "detached", timeout: T });
@@ -912,31 +1187,31 @@ export async function run() {
   // Preview의 To-be 판(U7, UI-D22 · 제품 명세 §2.3 U-g) - 데모 매핑이 섹션으로 보낸 묶음을 고르면 아래 판에 그 To-be 원본을 그리고 보낸 섹션을 칠한다. 읽기만 한다
   await runStep("assign: Preview To-be draws the original and marks the sent section", {}, async ({ page, takeShot }) => {
     const seeded = await readMappings(page, enBundleId);
-    const sent = seeded.groups.find((group) => group.targets.some((target) => target.kind === "node"));
+    const sent = seeded.paragraphs.find((paragraph) => paragraph.targets.some((target) => target.kind === "paragraph"));
     if (sent === undefined) throw new Error("the seeded English bundle has no group sent to a section");
-    await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${sent.id}`);
+    await page.goto(`${BASE}/bundles/${enBundleId}/assign?paragraph=${stateId(sent)}`);
     await wait(page, "assign-board");
-    await page.locator(`[data-testid="assign-group-${sent.id}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-para-${stateId(sent)}"][data-cursor]`).waitFor({ timeout: T });
     const original = page.locator('[data-testid="assign-preview-tobe-original"]');
     try {
       await page.locator('[data-testid="assign-tab-preview"]').click();
       await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
-      const sentNodeIds = sent.targets.filter((target) => target.kind === "node").map((target) => String(target.node_id));
+      const sentNodeIds = sent.targets.filter((target) => target.kind === "paragraph").map((target) => String(target.paragraph_id));
       check(
         "the To-be pane draws the original of the sent section and names it on the head, under the As-is original",
         (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "split" && sentNodeIds.includes(await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node")) &&
           (await getText(page, "assign-preview-tobe-point")).trim() !== "" && (await getText(page, "assign-preview-tobe-doc")).trim() !== "",
         JSON.stringify({ sentNodeIds, node: await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node") }),
       );
-      // 보낸 섹션은 원본에서 찾아 진하게 칠한다(자리는 서버 /tobe-places) - 못 찾았으면 머리에 흐린 알림이 선다.
-      // 칠한 글이 보낸 마디의 제목이나 그 마디의 글(/tobe-nodes/{id}/lines)을 담는지 본다 - 끝 여덟 자로(앞은 자동 번호일 수 있다)
+      // 보낸 문단은 원본에서 찾아 진하게 칠한다(자리는 서버 줄의 xml_path) - 못 찾았으면 머리에 흐린 알림이 선다.
+      // 칠한 글이 보낸 문단의 제목이나 그 문단의 줄 글(GET /paragraphs?side=tobe)을 담는지 본다 - 끝 여덟 자로(앞은 자동 번호일 수 있다)
       const painted = squash(await page.locator('[data-testid="assign-preview-tobe-original"] .is-ov-picked').evaluateAll((els) => els.map((el) => el.textContent ?? "").join("|")));
-      const nodes = new Map((await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents.flatMap((document) => document.nodes.map((node) => [String(node.id), node])));
+      const nodes = new Map((await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs.map((node) => [String(node.id), node])));
       const sentTexts = [];
       for (const nodeId of sentNodeIds) {
         sentTexts.push(nodes.get(nodeId)?.title ?? "");
-        for (const line of (await json(await callApi(page, "GET", `/tobe-nodes/${nodeId}/lines`))).lines) sentTexts.push(line.text);
+        for (const line of nodes.get(nodeId)?.lines ?? []) sentTexts.push(line.text);
       }
       const isPainted = (text) => squash(text).length >= 8 && painted.includes(squash(text).slice(-8));
       check(
@@ -958,7 +1233,7 @@ export async function run() {
   });
 
   // 그림 · 표 줄 짚기(사용자 요청 2026-12-06) - As-is 표 머리 줄 · 그림 줄, To-be 펼친 글의 표 줄을 누르면 열린 Preview가 원본의 그 표 · 그림으로 굴러 가 번쩍이고,
-  // Preview가 닫혀 있으면 줄 앞 표지(Show in Preview)가 열고 간다. 자리는 서버 값(/asis tables[].xml_path · 줄 xml_path, /tobe-nodes/{id}/lines place). 읽기만 한다
+  // Preview가 닫혀 있으면 줄 앞 표지(Show in Preview)가 열고 간다. 자리는 서버 값(GET /paragraphs?side= 의 tables[].xml_path · 줄 xml_path - 두 쪽 같다). 읽기만 한다
   await runStep("assign: pressing a figure or table row takes the Preview to that figure or table in the original", {}, async ({ page, takeShot }) => {
     /** 판의 굴려 간 자리(그림자 뿌리 안 [data-ov-lead]) - 태그 · 그림이 들었나 · 판 안에 보이나 */
     const readLead = (testId) =>
@@ -972,31 +1247,36 @@ export async function run() {
       }, testId);
     const waitLead = (testId, isWanted) => readUntil(() => readLead(testId), (lead) => lead !== null && lead.inView && isWanted(lead));
 
-    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    const tableHit = asis.flatMap((document) => document.tables.filter((table) => table.read_as !== "heading" && table.xml_path).map((table) => ({ table, group: document.groups.find((group) => group.lines.some((line) => line.table_index === table.index)) }))).find((hit) => hit.group !== undefined);
-    const figureHit = asis.flatMap((document) => document.groups.map((group) => ({ group, line: group.lines.find((line) => line.kind === "figure" && line.xml_path) }))).find((hit) => hit.line !== undefined);
+    const asis = await readSide(page, enBundleId, "asis");
+    // 표의 손잡이 줄은 서버가 정한다(tables[].head_line_id - 첫 보이는 줄, 숨은 표 자리 줄은 건너뛴다)
+    const tableHit = asis
+      .flatMap((document) => (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => ({ table, line: document.lines.find((line) => line.id === table.head_line_id) })))
+      .filter((hit) => hit.line !== undefined && !hit.line.is_head)
+      .map((hit) => ({ ...hit, group: asis.flatMap((document) => document.paragraphs).find((paragraph) => paragraph.id === hit.line?.paragraph_id) }))
+      .find((hit) => hit.line !== undefined && hit.group !== undefined);
+    const figureHit = asis.flatMap((document) => document.paragraphs.map((group) => ({ group, line: bodyLinesOf(group).find((line) => line.kind === "figure" && line.xml_path) }))).find((hit) => hit.line !== undefined);
     if (tableHit === undefined || figureHit === undefined) throw new Error("the seeded English bundle has no As-is table head or figure line with a place (backend scripts/demo_docs.py build_balance_sop)");
     try {
       // 표가 든 묶음을 고르고(내용 줄이 저절로 열린다) Preview를 연 뒤 표 머리 줄을 누른다
-      await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${tableHit.group.id}`);
+      await page.goto(`${BASE}/bundles/${enBundleId}/assign?paragraph=${tableHit.group.id}`);
       await wait(page, "assign-board");
-      await page.locator(`[data-testid="assign-group-${tableHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
-      // ?group=은 고르기만 하고 내용 줄은 누를 때 열린다(lines-open) - 묶음 줄을 눌러 연다
-      await clickGroup(page, tableHit.group.id);
-      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"]`).waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${tableHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      // ?paragraph=은 고르기만 하고 내용 줄은 누를 때 열린다(lines-open) - 묶음 줄을 눌러 연다
+      await clickAsis(page, tableHit.group.id);
+      await page.locator(`[data-testid="assign-para-${tableHit.group.id}-lines"]`).waitFor({ timeout: T });
       await page.locator('[data-testid="assign-tab-preview"]').click();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
-      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"] [data-testid="assign-table-${tableHit.table.index}"][data-jump]`).click();
+      await page.locator(`[data-testid="assign-line-${tableHit.line.id}"][data-jump]`).click();
       const table = await waitLead("assign-original", (lead) => lead.tag === "TABLE");
       check("pressing the As-is table head row takes the As-is original to that table and it is in the pane", table?.tag === "TABLE" && table.inView === true, JSON.stringify(table));
       await takeShot("assign-jump-table.png");
 
       // 그림 줄 - 그 그림 문단으로
-      await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${figureHit.group.id}`);
+      await page.goto(`${BASE}/bundles/${enBundleId}/assign?paragraph=${figureHit.group.id}`);
       await wait(page, "assign-board");
-      await page.locator(`[data-testid="assign-group-${figureHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
-      await clickGroup(page, figureHit.group.id);
-      await page.locator(`[data-testid="assign-group-${figureHit.group.id}-lines"]`).waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${figureHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      await clickAsis(page, figureHit.group.id);
+      await page.locator(`[data-testid="assign-para-${figureHit.group.id}-lines"]`).waitFor({ timeout: T });
       await page.locator('[data-testid="assign-tab-preview"]').click();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
       await page.locator(`[data-testid="assign-line-${figureHit.line.id}"][data-jump]`).click();
@@ -1014,25 +1294,23 @@ export async function run() {
       check("the Show in Preview mark opens the Preview tab and goes to the figure", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && revealed?.inView === true, JSON.stringify(revealed));
 
       // To-be 펼친 글의 표 줄 - 아래 To-be 판이 그 표로
-      const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+      const tobe = await readSide(page, enBundleId, "tobe");
       let tobeHit;
       for (const document of tobe) {
-        for (const node of document.nodes.filter((one) => one.is_section)) {
-          const line = (await json(await callApi(page, "GET", `/tobe-nodes/${node.id}/lines`))).lines.find((one) => one.place?.kind === "table");
-          if (line !== undefined) {
-            tobeHit = { document, node, line };
-            break;
-          }
+        const heads = (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => document.lines.find((one) => one.id === table.head_line_id));
+        const line = heads.find((one) => one !== undefined && !one.is_head);
+        if (line !== undefined) {
+          tobeHit = { document, node: document.paragraphs.find((paragraph) => paragraph.id === line.paragraph_id), line };
+          break;
         }
-        if (tobeHit !== undefined) break;
       }
       if (tobeHit === undefined) throw new Error("the seeded English bundle has no To-be table line (backend scripts/synthetic_tobe.py build_tobe_sop)");
       await page.goto(`${BASE}/bundles/${enBundleId}/assign?doc=${tobeHit.document.id}`);
       await wait(page, "assign-board");
       // 섹션을 고르면 글이 저절로 열린다 - 고른 묶음이 없어도 짚기가 그 문서를 연다(lib/preview-jump-model applyTobeJump)
-      await page.locator(`[data-testid="assign-node-${tobeHit.node.id}"]`).click();
+      await page.locator(`[data-testid="assign-para-${tobeHit.node.id}"]`).click();
       await page.locator(`[data-testid="assign-tab-preview"]`).click();
-      await page.locator(`[data-testid="assign-tobe-line-${tobeHit.line.id}"][data-jump]`).click();
+      await page.locator(`[data-testid="assign-line-${tobeHit.line.id}"][data-jump]`).click();
       await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
       const tobeTable = await waitLead("assign-preview-tobe-original", (lead) => lead.tag === "TABLE");
       check("pressing a To-be table line takes the To-be original to that table and it is in the pane", tobeTable?.tag === "TABLE" && tobeTable.inView === true, JSON.stringify(tobeTable));
@@ -1091,6 +1369,7 @@ export async function run() {
 
       await page.keyboard.press("]");
       await wait(page, "assign-rail");
+      // 탭 넷(New — 2026-12-11) · 펼치기 · 판단 셋(Assign · Also · Deleted)
       check(
         "] folds the right column to a 44px rail with the tab and decision icons",
         Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 8 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
@@ -1105,14 +1384,14 @@ export async function run() {
       await page.mouse.move(0, 0);
 
       // D30: 줄을 두 번 누르면 Preview 탭에서 그 문서만 크게 열린다(접어 둔 칸도 편다) - 보내지 않는다. As-is 줄이면 As-is만, To-be 마디면 To-be만(D21)
-      await page.locator('[data-testid^="assign-group-"][data-cursor] .tree-tx').dblclick();
+      await page.locator('[data-testid^="assign-para-"][data-cursor] .tree-tx').dblclick();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
       check(
         "a double-click on an As-is row unfolds the column on the Preview tab with only the As-is original",
         (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-rail"]').count()) === 0 && (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "asis",
       );
       await page.keyboard.press("s");
-      await page.locator('[data-testid^="assign-node-"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
+      await page.locator('.asg-para[data-side="tobe"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
       await page.locator('[data-testid="assign-preview-tobe"]').waitFor({ state: "visible", timeout: T });
       check(
         "a double-click on a To-be section opens Preview with only the To-be pane and nothing is saved",
@@ -1129,17 +1408,17 @@ export async function run() {
   await runStep("assign: send with Enter, undo, 1:n, a note in the list, several with D", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups, order, nodes }) => {
       await openAssign(page, bundleId);
-      const total = (await readMappings(page, bundleId)).progress.groups;
+      const total = (await readMappings(page, bundleId)).progress.paragraphs;
       check("the strip counts every group as unassigned at first", (await count(page, "groups")) === total && (await count(page, "unassigned")) === total && (await count(page, "assigned")) === 0, `${await count(page, "groups")}/${total}`);
       check("nothing is picked yet", (await page.locator('[data-testid="assign-panel-empty"]').count()) === 1);
-      check("line nodes are hidden in the To-be tree", (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1/A"]}"]`).count()) === 0 && (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).count()) === 1);
+      check("a letter paragraph (A) is a row of its own in the To-be Tree, next to its section", (await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1/A"]}"]`).count()) === 1 && (await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1"]}"]`).count()) === 1);
 
       // 나무에서 고르고 Enter - 칩이 바뀌고 다음 미배정으로 간다(N9-AC1)
-      await clickGroup(page, groups["7.1"].id);
+      await clickAsis(page, groups["7.1"].id);
       check("the panel names the picked group", (await getText(page, "assign-panel-head")).includes("7.1"), await getText(page, "assign-panel-head"));
       await wait(page, "assign-recommend-1");
       check("the panel shows suggestions for the picked group", (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) >= 1);
-      await clickNode(page, nodes["ch1/1.1"]);
+      await clickTobe(page, nodes["ch1/1.1"]);
       check("the picked section is named with its document", (await getText(page, "assign-picked-node")).includes("WI-QA-0201 › Chapter 1 › 1.1"), await getText(page, "assign-picked-node"));
       check("a section picked for this group takes Enter from the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 0);
       await page.keyboard.press("Enter");
@@ -1151,7 +1430,7 @@ export async function run() {
       await waitCursor(page, groups["7.2"].id);
       check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
       check("the strip counts one assigned", (await count(page, "assigned")) === 1 && (await count(page, "unassigned")) === total - 1);
-      check("the section counts the group sent to it", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-count`)).trim() === "1");
+      check("the section counts the group sent to it", (await getText(page, `assign-para-${nodes["ch1/1.1"]}-count`)).trim() === "←1");
       await takeShot("assign-sent.png");
 
       await page.keyboard.press("Control+z");
@@ -1159,12 +1438,12 @@ export async function run() {
       check("Ctrl+Z puts it back to Unassigned", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
 
       // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다. 다른 묶음으로 옮겼다 오면 나무에서 고른 섹션이 풀려 있어 다시 고른다(사용자 요청 2026-12-07)
-      await clickGroup(page, groups["7.1"].id);
-      await clickNode(page, nodes["ch1/1.1"]);
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, nodes["ch1/1.1"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, groups["7.1"].id, "node");
       check("sending with the button stays on the group", (await cursorId(page)) === groups["7.1"].id);
-      await clickNode(page, nodes["ch2/2.1"]);
+      await clickTobe(page, nodes["ch2/2.1"]);
       await page.keyboard.press("Control+Enter");
       // 보낸 곳 칩이 첫 칩이 아니면(D8) +n의 팝오버를 연 채 그 칩이 +1이 되기를 기다린다
       await (await toneChipOf(page, groups["7.1"].id)).and(page.locator(":not([data-pending])")).filter({ hasText: "+1" }).waitFor({ timeout: T });
@@ -1174,28 +1453,28 @@ export async function run() {
       check("the chip shortens to the first section and +1", twoText.replace(/\s+/g, "").endsWith("1.1+1"), twoText);
       check("both targets are listed in the panel", (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 2);
 
-      // 덧붙일 사유 - 저장하면 목록에 쌓여 다른 묶음의 칸에서 고를 수 있다(N9-AC6)
+      // 다음에 보낼 사유 - 보낸 카드에 실리고, 다른 카드의 Pick list에서 "이 묶음에서 쓴 글"로 다시 고를 수 있다(N9-AC6)
       const note = `SYNTHETIC smoke note ${Date.now()}`;
-      await clickGroup(page, groups["7.2"].id);
-      await openExtra(page);
-      await page.locator('[data-testid="assign-extra-input"]').fill(note);
-      await clickNode(page, nodes["ch3"]);
+      await clickAsis(page, groups["7.2"].id);
+      await writeNextJustification(page, note);
+      await clickTobe(page, nodes["ch3"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, groups["7.2"].id, "node");
-      await clickGroup(page, groups["7.2.1"].id);
-      await openExtra(page);
-      const firstPhrase = page.locator('[data-testid^="assign-extra-phrase-"]').first();
-      await firstPhrase.waitFor({ timeout: T });
-      check("the new note is first in the list for another group", (await firstPhrase.innerText()).includes(note), await firstPhrase.innerText());
-      await clickGroup(page, groups["7.2"].id);
-      check("the note sits on the saved target", (await page.locator('[data-testid^="assign-target-"][data-testid$="-extra"]').first().inputValue()) === note);
+      check("the note sits on the saved card", (await page.locator('[data-testid^="assign-target-"][data-testid$="-justification-text"]').first().innerText()).trim() === note);
+      await clickAsis(page, groups["7.1"].id);
+      await page.keyboard.press("Shift+I");
+      const reused = page.locator('[data-testid="assign-fly-bundle"]').getByText(note);
+      await reused.waitFor({ timeout: T });
+      check("the note can be picked for another group, under Used in this bundle", (await page.locator('[data-testid="assign-fly-item-1"]').innerText()).includes(note));
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-fly-pick"]').waitFor({ state: "detached", timeout: T });
 
       // 여러 개 고르고 D - 한 번의 저장, 되돌리기도 한 번(N9-AC4)
       const from = order.indexOf(groups["7.3"].id);
       const five = order.slice(from, from + 5);
-      await clickGroup(page, five[0]);
+      await clickAsis(page, five[0]);
       for (let step = 0; step < 4; step += 1) await page.keyboard.press("Shift+J");
-      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-group-"][data-selected]').count()) === 5 && (await getText(page, "assign-panel-count")).trim() === "Groups picked: 5", await getText(page, "assign-panel-count"));
+      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-para-"][data-selected]').count()) === 5 && /^(Groups|Paragraphs) picked: 5$/.test((await getText(page, "assign-panel-count")).trim()), await getText(page, "assign-panel-count"));
       const before = (await readMappings(page, bundleId)).revision;
       await page.keyboard.press("Delete");
       for (const id of five) await waitChip(page, id, "deleted");
@@ -1205,12 +1484,16 @@ export async function run() {
       for (const id of five) await waitChip(page, id, "unassigned");
       check("one Ctrl+Z brought all five back", (await readMappings(page, bundleId)).rows.every((row) => row.target_kind !== "deleted"));
 
-      // 줄 마디는 대상으로 받지 않는다(N9-AC7)
-      const revision = (await readMappings(page, bundleId)).revision;
-      const refused = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
-        data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.4"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1/A"] }] }] },
-      });
-      check("a line node is refused with line_target_not_open", refused.status() === 422 && (await refused.json()).detail.code === "line_target_not_open", String(refused.status()));
+      // To-be 문단 A(1.1 밑의 글자 문단)도 다른 문단처럼 보낸다 - To-be 나무의 제 줄이다. 보낸 뒤 Ctrl+Z로 되돌린다
+      const letterParagraph = nodes["ch1/1.1/A"];
+      await clickAsis(page, groups["7.4"].id);
+      await clickTobe(page, letterParagraph);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.4"].id, "node");
+      const sentRows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_kind === "paragraph" && row.source_id === groups["7.4"].id);
+      check("a letter paragraph (A) is sent like any other paragraph", sentRows.length === 1 && sentRows[0].target_paragraph_id === letterParagraph, JSON.stringify(sentRows.map((row) => row.target_paragraph_id)));
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.4"].id, "unassigned");
     });
   });
 
@@ -1221,23 +1504,23 @@ export async function run() {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
       await openAssign(page, bundleId);
       for (const key of ["7.2", "7.3"]) {
-        await clickGroup(page, groups[key].id);
-        await clickNode(page, nodes["ch3"]);
+        await clickAsis(page, groups[key].id);
+        await clickTobe(page, nodes["ch3"]);
         await page.locator('[data-testid="assign-do-assign"]').click();
         await waitChip(page, groups[key].id, "node");
       }
 
       // Enter - 확정 표시가 서고 커서는 잠깐 7.1에 머문 뒤, 보낸 7.2를 건너 다음 미배정 7.2.1로
-      await clickGroup(page, groups["7.1"].id);
-      await clickNode(page, nodes["ch1/1.1"]);
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, nodes["ch1/1.1"]);
       await page.keyboard.press("Enter");
       const marked = await readAdvanceMark(page, groups["7.1"].id);
       check("Enter marks the sent group with a check and stays on it for a moment", marked.confirmed && marked.check && marked.advance === "dwell" && marked.cursor, JSON.stringify(marked));
       await waitCursor(page, groups["7.2.1"].id);
-      check("then it moves on to the next unassigned group and the mark goes", (await page.locator('[data-testid^="assign-group-"][data-confirmed]').count()) === 0, String(await cursorId(page)));
+      check("then it moves on to the next unassigned group and the mark goes", (await page.locator('[data-testid^="assign-para-"][data-confirmed]').count()) === 0, String(await cursorId(page)));
 
       // 머무는 동안 J - 넘어가기(7.4)가 아니라 J가 가리킨 7.3(보냄)으로 가고, 머묾이 지나도 그대로
-      await clickNode(page, nodes["ch1/1.2"]);
+      await clickTobe(page, nodes["ch1/1.2"]);
       await page.keyboard.press("Enter");
       await page.keyboard.press("j");
       await page.waitForTimeout(ADVANCE_WAIT);
@@ -1245,8 +1528,8 @@ export async function run() {
       await waitChip(page, groups["7.2.1"].id, "node");
 
       // 머무는 동안 다시 Enter - 바로 다음 미배정(7.4.1)으로 가기만 하고, 그 묶음에는 보내지 않는다
-      await clickGroup(page, groups["7.4"].id);
-      await clickNode(page, nodes["ch2/2.1"]);
+      await clickAsis(page, groups["7.4"].id);
+      await clickTobe(page, nodes["ch2/2.1"]);
       await page.keyboard.press("Enter");
       await page.keyboard.press("Enter");
       await waitCursor(page, groups["7.4.1"].id);
@@ -1265,55 +1548,104 @@ export async function run() {
     await withAssignBundle(page, async ({ bundleId, asis, groups, nodes }) => {
       await openAssign(page, bundleId);
       const group = groups["7.2.1"];
-      const lines = group.lines.filter((line) => line.is_content !== false);
+      // 머리 글 줄(head_line_id)은 묶음 행이 보이고 줄 목록에 없다(1차 T1)
+      const lines = contentLinesOf(group);
 
       // 묶음을 보내고, 펼쳐 줄 하나만 다른 곳으로(N9-AC3)
-      await clickGroup(page, group.id);
-      await clickNode(page, nodes["ch1/1.2"]);
+      await clickAsis(page, group.id);
+      await clickTobe(page, nodes["ch1/1.2"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
       // 고른 묶음을 다시 누르면 저절로 연 줄이 접힌다(사용자 요청 2026-12-07) - 접히기를 기다려 →로 남겨 편다
-      await clickGroup(page, group.id);
-      await readUntil(() => page.locator(`[data-testid="assign-group-${group.id}-lines"]`).count(), (n) => n === 0);
+      await clickAsis(page, group.id);
+      await readUntil(() => page.locator(`[data-testid="assign-para-${group.id}-lines"]`).count(), (n) => n === 0);
       // 줄 펼치기는 → (Space는 바닥 시트의 글쇠가 됐다 - 사용자 결정 2026-12-05 D23)
       await page.keyboard.press("ArrowRight");
-      await wait(page, `assign-group-${group.id}-lines`);
-      check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      await wait(page, `assign-para-${group.id}-lines`);
+      const [sent] = lines;
+      // 머리 글 줄은 한 번만 - 묶음 행이 보이고 줄 목록에 다시 서지 않는다. 그 줄의 나누기는 묶음 행 메뉴로 옮겨 간다(1차 T1)
+      check("the heading line is not repeated under the group row", group.head_line_id != null && (await page.locator(`[data-testid="assign-line-${group.head_line_id}"]`).count()) === 0, String(group.head_line_id));
+      await clickParagraphMenu(page, group.id);
+      const splitItem = page.locator(`[data-testid="assign-menu-paragraph-${group.id}-para-split_line"]`);
+      check("the paragraph row menu splits the head line", (await splitItem.count()) === 1 && (await splitItem.isEnabled()));
+      // 나누기 창은 열 때만 서버에 문장 경계를 묻고, 경계가 하나 이상이면 Split by sentence · n pieces를 보인다(C5)
+      const cuts = (await json(await callApi(page, "GET", `/bundles/${bundleId}/lines/${group.head_line_id}/sentence-cuts`))).cuts;
+      const cutsRead = page.waitForResponse((response) => response.url().includes(`/lines/${group.head_line_id}/sentence-cuts`), { timeout: T });
+      await splitItem.click();
+      await wait(page, "assign-split-dialog");
+      await cutsRead;
+      const bySentence = page.locator('[data-testid="assign-split-sentences"]');
+      if (cuts.length > 0) await bySentence.waitFor({ timeout: T });
+      check(
+        "the split dialog offers Split by sentence only when the server found more than one sentence",
+        cuts.length > 0 ? (await bySentence.textContent()).trim() === `Split by sentence · ${cuts.length + 1} pieces` : (await bySentence.count()) === 0,
+        JSON.stringify(cuts),
+      );
+      await page.locator('[data-testid="assign-split-cancel"]').click();
+      await page.locator('[data-testid="assign-split-dialog"]').waitFor({ state: "detached", timeout: T });
+      check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${sent.id}-chip"]`).getAttribute("data-inherited")) === "paragraph");
+      // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08) - 7.2.1은 머리 글 줄 밖의 줄이 하나라(1차 T1) 줄이 둘인 7.1에서 본다
+      const other = groups["7.1"];
+      const pair = contentLinesOf(other);
+      await clickAsis(page, other.id);
+      await wait(page, `assign-para-${other.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
-      await clickNode(page, nodes["ch3"]);
+      await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).click();
+      check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
+      check("and one press moves it back", (await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      // 7.2.1로 돌아와 그 줄을 고른다(→로 연 줄은 남아 있다)
+      await clickAsis(page, group.id);
+      await wait(page, `assign-para-${group.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${sent.id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${sent.id}"]`).click();
+      check("the panel counts the picked line of 7.2.1", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
+      await clickTobe(page, nodes["ch3"]);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");
-      const lineChip = page.locator(`[data-testid="assign-line-${lines[1].id}-chip"]`);
+      const lineChip = page.locator(`[data-testid="assign-line-${sent.id}-chip"]`);
       check("the line carries its own chip", (await lineChip.innerText()).includes("Chapter 3") && (await lineChip.getAttribute("data-inherited")) === null, await lineChip.innerText());
       check("the strip counts one split group", (await count(page, "split")) === 1);
       check("sending a line stays in the group", (await cursorId(page)) === group.id);
       await takeShot("assign-split.png");
 
       // 거름 - Split만. 거름 보기(D15)라 위 묶음 7.2는 톤 다운으로 남고, 맞는 묶음은 그 하나다
-      await page.locator('[data-testid="assign-filter-split"]').click();
+      await pickFilter(page, "split");
       check(
         "the Split filter leaves that group only, under its parent group toned down",
-        (await page.locator('[data-testid^="assign-group-"][data-state]:not([data-tone="ancestor"])').count()) === 1 &&
-          (await page.locator(`[data-testid="assign-group-${group.id}"]`).count()) === 1 &&
-          (await page.locator(`[data-testid="assign-group-${groups["7.2"].id}"][data-tone="ancestor"]`).count()) === 1,
+        (await page.locator('[data-testid^="assign-para-"][data-state]:not([data-tone="ancestor"])').count()) === 1 &&
+          (await page.locator(`[data-testid="assign-para-${group.id}"]`).count()) === 1 &&
+          (await page.locator(`[data-testid="assign-para-${groups["7.2"].id}"][data-tone="ancestor"]`).count()) === 1,
       );
-      await page.locator('[data-testid="assign-filter-all"]').click();
+      await pickFilter(page, "all");
 
-      // 그림 줄은 흐리게 보이기만 한다
+      // 그림 줄 - 오브젝트 시작 줄(표 밖 그림)이면 고를 수 있어 흐리지 않고, 아니면 흐리게 보이기만 한다(사용자 결정 2026-12-10 줄 단위 매핑 설계
+      // L-objline - 전에는 그림 줄을 늘 흐리게 봤다). 판정은 서버 object.can_pick
       const withFigure = groups["7.3"];
-      const figure = withFigure.lines.find((line) => line.kind === "figure");
-      await page.locator(`[data-testid="assign-group-${withFigure.id}-toggle"]`).click();
-      check("a figure line is shown dimmed and cannot be picked", figure !== undefined && (await page.locator(`[data-testid="assign-line-${figure.id}"][data-dim]`).count()) === 1);
+      const figure = bodyLinesOf(withFigure).find((line) => line.kind === "figure");
+      await page.locator(`[data-testid="assign-para-${withFigure.id}-toggle"]`).click();
+      const figureRow = page.locator(`[data-testid="assign-line-${figure?.id}"]`);
+      await figureRow.waitFor({ timeout: T });
+      const isPickable = figure?.object?.can_pick === true;
+      check(
+        "a figure line is dimmed only when the server does not let it be picked",
+        figure !== undefined && ((await figureRow.getAttribute("data-dim")) === null) === isPickable && ((await figureRow.getAttribute("role")) === "option") === isPickable,
+        JSON.stringify(figure?.object),
+      );
 
       // 문서째 보내기 - 모든 묶음이 흐린 물려받은 칩, 그 가운데 하나만 따로 보내면 그 묶음만 진한 칩(N9-AC2)
       const second = asis[1];
-      await clickNode(page, nodes["ch1"]);
+      await clickTobe(page, nodes["ch1"]);
       await page.locator(`[data-testid="assign-doc-${second.id}-menu"]`).click();
       await page.locator(`[data-testid="assign-menu-document-${second.id}-assign"]`).click();
-      const content = second.groups.filter((item) => item.n_content_lines > 0);
+      const sentStates = (await readMappings(page, bundleId)).paragraphs;
+      const content = second.paragraphs.filter((item) => {
+        const state = sentStates.find((one) => stateId(one) === item.id);
+        return state !== undefined && !state.hidden && state.state !== "empty";
+      });
       for (const item of content) await waitChip(page, item.id, "node");
       // 물려받음은 보낸 곳 칩의 것이다 - 첫 칩이 아니면 팝오버에서(D8)
       const inherited = [];
@@ -1321,9 +1653,9 @@ export async function run() {
       await page.mouse.move(0, 0);
       check("every group of the document shows the inherited chip", inherited.every((value) => value === "document"), JSON.stringify(inherited));
       check("the document row shows its target and progress", (await getText(page, `assign-doc-${second.id}-chip`)).includes("Chapter 1") && (await getText(page, `assign-doc-${second.id}-progress`)).trim() === `${content.length} / ${content.length}`, await getText(page, `assign-doc-${second.id}-progress`));
-      await clickGroup(page, content[1].id);
+      await clickAsis(page, content[1].id);
       check("the panel says the group follows the document", (await page.locator('[data-testid="assign-targets-inherited"]').count()) === 1);
-      await clickNode(page, nodes["ch2/2.1"]);
+      await clickTobe(page, nodes["ch2/2.1"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await (await toneChipOf(page, content[1].id)).and(page.locator(":not([data-pending]):not([data-inherited])")).waitFor({ timeout: T });
       await chipOf(page, content[1].id).and(page.locator(":not([data-pending])")).waitFor({ timeout: T });
@@ -1334,16 +1666,18 @@ export async function run() {
       await takeShot("assign-inherited.png");
 
       // 찾기(/ - 두 Tree에 하나, D14) · 섹션 글 펼치기
-      await clickGroup(page, group.id);
+      await clickAsis(page, group.id);
       await page.keyboard.press("/");
       check("the slash key puts the cursor in the find bar", await page.locator('[data-testid="assign-tree-search"]').evaluate((el) => el === document.activeElement));
-      await page.keyboard.type("Cleanup");
-      await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).waitFor({ state: "detached", timeout: T });
-      check("the search keeps the matching section", (await page.locator(`[data-testid="assign-node-${nodes["ch3"]}"]`).count()) === 1);
+      // 한 문단 모델: 문단 제목은 제 대표 줄 글이다 - Chapter 3의 머리 칸은 "Chapter 3."뿐이라 옛 목차 제목 Cleanup은 그 문단에 없고, 제 글 "Use dry wipes only."로 찾는다
+      await page.keyboard.type("dry wipes");
+      await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1"]}"]`).waitFor({ state: "detached", timeout: T });
+      check("the search keeps the matching section", (await page.locator(`[data-testid="assign-para-${nodes["ch3"]}"]`).count()) === 1);
       await page.locator('[data-testid="assign-tree-search"]').fill("");
-      await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}-toggle"]`).click();
-      await wait(page, `assign-node-${nodes["ch1/1.1"]}-lines`);
-      check("a section opens to its text", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-lines`)).trim().length > 0);
+      // 펼침 점(줄 열기)은 아래 문단이 없는 문단에만 선다 - 1.1은 글자 문단 A · B를 자식으로 둬 접기 점이라, 자식 없이 글이 있는 Appendix 1로 본다
+      await page.locator(`[data-testid="assign-para-${nodes["Appendix 1"]}-toggle"]`).click();
+      await wait(page, `assign-para-${nodes["Appendix 1"]}-lines`);
+      check("a section opens to its text", (await getText(page, `assign-para-${nodes["Appendix 1"]}-lines`)).trim().length > 0);
 
       // 다시 열어도 그대로다 - 화면은 서버가 푼 값을 그린다
       await page.reload();
@@ -1361,20 +1695,20 @@ export async function run() {
       page,
       async ({ bundleId, groups }) => {
         await openAssign(page, bundleId);
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
         await card.waitFor({ timeout: T });
         const nodeId = await card.getAttribute("data-node");
-        check("no section lines are open before pointing", (await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).count()) === 0);
+        check("no section lines are open before pointing", (await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).count()) === 0);
         await card.click();
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
-        await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
-        check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-pointed]`).count()) === 1);
+        await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).waitFor({ timeout: T });
+        check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-pointed]`).count()) === 1);
         // 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아코디언이 보이지 않았다). 아코디언 · 내용 받기가 끝날 때까지 기다린다
         const readPlace = (id) => {
           const pane = document.querySelector('[data-testid="assign-tobe-list"]')?.getBoundingClientRect();
-          const head = document.querySelector(`[data-testid="assign-node-${id}"]`)?.getBoundingClientRect();
-          const last = [...document.querySelectorAll(`[data-testid="assign-node-${id}-lines"] .asg-tline`)].at(-1)?.getBoundingClientRect();
+          const head = document.querySelector(`[data-testid="assign-para-${id}"]`)?.getBoundingClientRect();
+          const last = [...document.querySelectorAll(`[data-testid="assign-para-${id}-lines"] .asg-line`)].at(-1)?.getBoundingClientRect();
           if (pane === undefined || head === undefined || last === undefined) return null;
           return { headInUpperHalf: head.top >= pane.top && head.bottom <= pane.top + pane.height / 2, lastInside: last.top >= pane.top && last.bottom <= pane.bottom };
         };
@@ -1395,7 +1729,7 @@ export async function run() {
         const first = (nodeId) => page.locator(`[data-testid="assign-recommend-1"][data-node="${nodeId}"]`);
 
         // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1)
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await first(nodes["ch1/1.1"]).waitFor({ timeout: T });
         check("the section with the same text is first, with the Text tag", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1 && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3);
         check("Enter goes to the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
@@ -1418,15 +1752,19 @@ export async function run() {
         check("the saved row says it came from a suggestion", (await readMappings(page, bundleId)).rows.map((row) => row.origin).join() === "recommended");
 
         // 앞 묶음이 간 곳이 애매한 다음 묶음의 1순위로 오른다(N8-AC2) - 7.4를 나무에서 2.1로 보낸 뒤 7.5
-        await clickGroup(page, groups["7.4"].id);
-        await clickNode(page, nodes["ch2/2.1"]);
+        await clickAsis(page, groups["7.4"].id);
+        await clickTobe(page, nodes["ch2/2.1"]);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.4"].id, "node");
-        check("a section picked in the tree is sent as human", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.4"].id && row.origin === "human" && row.target_node_id === nodes["ch2/2.1"]));
+        check("a section picked in the tree is sent as human", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.4"].id && row.origin === "human" && row.target_paragraph_id === nodes["ch2/2.1"]));
         await waitCursor(page, groups["7.5"].id);
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
-        await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
-        check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+        // 한 문단 모델: 글자 문단(A-1 "Tell the supervisor …")이 제 문단이라 글로 1순위가 되고, 앞 묶음이 간 2.1은 가산 · Prev를 받아 후보에 든다
+        // (1순위는 아니다 - backend tests/test_recommend_api.py test_the_previous_paragraph_target_turns_an_unclear_paragraph, 스텝 3)
+        const lifted = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodes["ch2/2.1"]}"]`);
+        await lifted.waitFor({ timeout: T });
+        const liftedRank = (await lifted.getAttribute("data-testid")).replace("assign-recommend-", "");
+        check("the next group's suggestions carry where the group before went, tagged Prev", (await page.locator(`[data-testid="assign-recommend-${liftedRank}-prev"]`).count()) === 1, liftedRank);
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -1439,43 +1777,43 @@ export async function run() {
       page,
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
-        const nodeRow = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"]`);
+        const nodeRow = (nodeId) => page.locator(`[data-testid="assign-para-${nodeId}"]`);
         const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
         check("the synthetic WI has Chapter 1 and 1.1", step !== undefined && chapter !== undefined, Object.keys(nodes).join(","));
 
         // 안 보낸 묶음 - 추천으로 옅은 점선, 추천만 밝고 나머지 마디는 흐림, 추천 마디에 차례
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
         // 첫 추천에는 Enter 선(next)이 선다(사용자 요청 2026-12-06) - 추천 선 + Enter 선이 추천 수다
         await waitLine("next");
         check("an unsent group draws guide lines to its suggestions and no saved line", (await lines("to").count()) === 0 && (await lines("sug").count()) + (await lines("next").count()) >= 1);
         check(
           "the first suggestion is bright with its rank, sections unrelated to the cursor group are dimmed",
-          (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-node-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
+          (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-para-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
         );
 
         // 보낸 묶음 - 실선, 보낸 마디에 하늘색 막대와 ← 7.1, 그 윗마디도 밝다
-        await clickNode(page, step);
+        await clickTobe(page, step);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await waitLine("to");
         check("a sent group draws one solid line to its section", (await lines("to").count()) === 1);
-        check("the sent section has the bar and the cursor group's number", (await nodeRow(step).getAttribute("data-follow")) === "" && (await getText(page, `assign-node-${step}-follow`)).includes("7.1"));
+        check("the sent section has the bar and the cursor group's number", (await nodeRow(step).getAttribute("data-follow")) === "" && (await getText(page, `assign-para-${step}-follow`)).includes("7.1"));
         check("the parent of the sent section is bright again", (await nodeRow(chapter).getAttribute("data-off")) === null);
 
         // 다른 묶음에 마우스를 올리면 0.12초 뒤 그 묶음이 간 곳으로 회색 점선 - 커서는 안 보낸 7.2, 마우스는 보낸 7.1
-        await clickGroup(page, groups["7.2"].id);
-        await page.locator(`[data-testid="assign-group-${groups["7.1"].id}"] .tree-tx`).hover();
+        await clickAsis(page, groups["7.2"].id);
+        await page.locator(`[data-testid="assign-para-${groups["7.1"].id}"] .tree-tx`).hover();
         await waitLine("hov");
         check("hovering a sent group draws a grey dashed line to where it went", (await lines("hov").count()) === 1);
         await page.mouse.move(0, 0);
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="assign-links"] path[data-kind="hov"]').length === 0, null, { timeout: T });
 
         // 화면 밖 - 낮은 창에서 To-be Tree를 끝까지 굴리면 1.1로 가는 선 대신 ↑ n, 누르면 그쪽 끝이 판 가운데로 와 선이 다시 그어진다
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.setViewportSize({ width: VIEWPORT.width, height: 520 });
         const tobeList = page.locator('[data-testid="assign-tobe-list"]');
         const scrollTobeToEnd = () => tobeList.evaluate((el) => {
@@ -1486,7 +1824,7 @@ export async function run() {
           await wait(page, "assign-links-up");
           check("an end scrolled away shows as ↑ n on the band instead of a line", Number(await page.locator('[data-testid="assign-links-up"]').getAttribute("data-count")) >= 1 && (await lines("to").count()) === 0);
           // ↑는 선이 나가는 As-is 줄(커서 묶음 7.1) 바로 위에 뜬다 - 그 줄이 띠 위 끝에 가까우면 띠 안쪽 끝에 붙는다(사용자 요청 2026-12-06, placeLinkChips)
-          const [chipBox, groupBox, asisBox] = [await getBox(page, "assign-links-up"), await page.locator(`[data-testid="assign-group-${groups["7.1"].id}"]`).boundingBox(), await page.locator('[data-testid="assign-asis-list"]').boundingBox()];
+          const [chipBox, groupBox, asisBox] = [await getBox(page, "assign-links-up"), await page.locator(`[data-testid="assign-para-${groups["7.1"].id}"]`).boundingBox(), await page.locator('[data-testid="assign-asis-list"]').boundingBox()];
           const groupMid = groupBox === null ? Number.NaN : groupBox.y + groupBox.height / 2;
           const chipBottom = chipBox === null ? Number.NaN : chipBox.y + chipBox.height;
           check(
@@ -1507,6 +1845,17 @@ export async function run() {
           await waitLine("to");
           const [row, list] = [await nodeRow(step).boundingBox(), await tobeList.boundingBox()];
           check("moving the cursor rolls the To-be Tree to the sent section", row !== null && list !== null && row.y >= list.y && row.y + row.height <= list.y + list.height, JSON.stringify({ row, list }));
+
+          // 안 보낸 묶음으로 옮기면 추천으로 굴리지 않는다(사용자 요청 2026-12-11) - To-be를 골라 둔 채여도, 추천이 온 뒤에도 사람이 둔 자리 그대로
+          await clickTobe(page, step);
+          await scrollTobeToEnd();
+          const kept = await tobeList.evaluate((el) => el.scrollTop);
+          await clickAsis(page, groups["7.2"].id);
+          await page.locator(`[data-testid="assign-para-${groups["7.2"].id}"][data-cursor]`).waitFor({ timeout: T });
+          await page.locator('[data-testid="assign-recommend-1"]').waitFor({ timeout: T });
+          await page.waitForTimeout(500);
+          const after = await tobeList.evaluate((el) => el.scrollTop);
+          check("moving to an unsent group leaves the To-be Tree where it was, suggestions or not", kept > 0 && after === kept, JSON.stringify({ kept, after }));
         } finally {
           await page.setViewportSize(VIEWPORT);
         }
@@ -1521,10 +1870,12 @@ export async function run() {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
+        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행)
+        await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
         await openAssign(page, bundleId);
         const [groupId, nodeId] = [groups["7.3"]?.id, nodes["ch2/2.1"]];
         check("the balance check As-is has 7.3 and the WI has 2.1", groupId !== undefined && nodeId !== undefined, Object.keys(groups).join(","));
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.keyboard.press("b");
         await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
         const item = page.locator(`[data-testid="assign-batch-item-${groupId}"]`);
@@ -1537,15 +1888,15 @@ export async function run() {
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
         await waitCursor(page, groupId);
         check("clicking the row moves the cursor to 7.3 and keeps the Batch tab", (await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').count()) === 1);
-        await page.locator(`[data-testid="assign-group-${groupId}-lines"]`).waitFor({ timeout: T });
-        await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
-        const nodeInView = await page.locator(`[data-testid="assign-node-${nodeId}"]`).evaluate((row) => {
+        await page.locator(`[data-testid="assign-para-${groupId}-lines"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).waitFor({ timeout: T });
+        const nodeInView = await page.locator(`[data-testid="assign-para-${nodeId}"]`).evaluate((row) => {
           const list = row.closest('[data-testid="assign-tobe-list"]').getBoundingClientRect();
           const box = row.getBoundingClientRect();
           return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
         });
         check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
-        check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
+        check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
 
         const before = (await readMappings(page, bundleId)).revision;
         await page.locator('[data-testid="assign-batch-send"]').click();
@@ -1553,8 +1904,10 @@ export async function run() {
         await wait(page, "assign-batch-result");
         const after = await readMappings(page, bundleId);
         const sent = after.rows.filter((row) => row.source_id === groupId);
-        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_node_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
-        check("the change summary stays empty for the same text", sent[0]?.change_summary === "", JSON.stringify(sent[0]));
+        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        // Change summary는 매핑 행에 저장하지 않고 결과 Excel이 읽을 때 셈한다(스텝 3) - 미리보기 첫 시트에서 그 묶음 행의 칸(7)을 본다
+        const summaryRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${groupId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === groupId);
+        check("the change summary stays empty for the same text", summaryRows.length === 1 && summaryRows[0].cells[7] === "" && summaryRows[0].segments?.["7"] === undefined, JSON.stringify(summaryRows));
         check("the result line reads Sent 1 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 1 · skipped 0"), await getText(page, "assign-batch-result"));
         await wait(page, "assign-batch-empty");
         check("the sent group left the list", (await item.count()) === 0);
@@ -1565,6 +1918,148 @@ export async function run() {
         check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId));
         await item.waitFor({ timeout: T });
         check("the group is a candidate again", (await item.count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // New 탭(새로 더함, 사용자 결정 2026-12-11) - As-is를 다 정한 뒤 To-be에만 있는 내용을 훑어 싣고 빼고, Export에 "-" 행으로 선다. 움직임 줄이기에서는 띠 없이 같은 목록
+  await runStep('assign: the New tab scans once every As-is is decided, adds and drops rows, and Export shows them with "-"', {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, order, nodes }) => {
+        const save = async (ops) => {
+          const { revision } = await readMappings(page, bundleId);
+          const response = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision, ops } });
+          check("the As-is paragraphs are decided", response.status() === 200, String(response.status()));
+        };
+        const scans = [];
+        page.on("response", (response) => { if (response.url().endsWith("/to-be-only")) scans.push(response.status()); });
+        const items = page.locator('[data-testid^="assign-new-item-"]');
+        const readCount = async (view) => Number((await page.locator(`[data-testid="assign-new-view-${view}"] b`).getAttribute("data-count")) ?? Number.NaN);
+        const waitCount = (view, n) => page.locator(`[data-testid="assign-new-view-${view}"] b[data-count="${n}"]`).waitFor({ timeout: T });
+
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-blocked");
+        check("with As-is left the tab asks for them first and scans nothing", scans.length === 0 && (await getText(page, "assign-new-blocked")).includes(String(order.length)), await getText(page, "assign-new-blocked"));
+
+        // 7.3은 WI 2.1로, 나머지는 Deleted로
+        const rest = order.filter((id) => id !== groups["7.3"].id);
+        await save([{ op: "set", sources: [{ kind: "paragraph", id: groups["7.3"].id }], targets: [{ kind: "paragraph", id: nodes["ch2/2.1"] }] }, { op: "set", sources: rest.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }]);
+        await page.reload();
+        await wait(page, "assign-scan-next-go");
+        await page.locator('[data-testid="assign-scan-next-go"]').click();
+        await wait(page, "assign-new-scanning");
+        check("the To-be Tree is scanned together with the list", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 1);
+        await wait(page, "assign-new-list");
+        const server = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const nAll = server.remaining.length;
+        check("the list shows what the server found", nAll > 3 && (await readCount("remaining")) === nAll && scans.length === 1, `${nAll} · ${await readCount("remaining")} · ${scans.length}`);
+
+        // Space = 체크(바닥 시트는 열리지 않는다), 둘을 싣고 다음 하나를 뺀다
+        const [first, second, third] = server.remaining.map((item) => item.paragraph_id);
+        await page.keyboard.press("Space");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Space");
+        check("Space checks rows and leaves the bottom sheet shut", (await page.locator('[data-testid^="assign-new-check-"][aria-checked="true"]').count()) === 2 && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
+        await takeShot("assign-new.png");
+        await page.keyboard.press("Enter");
+        await waitCount("remaining", nAll - 2);
+        await page.locator(`[data-testid="assign-para-${first}-mark"][data-mark="added"]`).waitFor({ timeout: T });
+        check("the cursor stands on the next row", (await page.locator(`[data-testid="assign-new-item-${third}"][data-cursor]`).count()) === 1);
+        await page.keyboard.press("x");
+        await waitCount("remaining", nAll - 3);
+        await waitCount("decided", 3);
+        check("the rows left the list", (await page.locator(`[data-testid="assign-new-item-${first}"], [data-testid="assign-new-item-${second}"], [data-testid="assign-new-item-${third}"]`).count()) === 0 && (await items.count()) > 0);
+
+        // 정한 것 - To-be 글이 저절로 들어가 있고, 고른 카드 둘이 사유 하나를 함께 받는다
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-dropped-${third}"]`).waitFor({ timeout: T });
+        const decided = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        const cards = decided.added.map((item) => item.card);
+        check("each added row starts with the To-be text as its Change summary", cards.length === 2 && cards.every((card) => card.change_summary.text.trim() !== ""), JSON.stringify(cards.map((card) => card.change_summary.text)));
+        for (const card of cards) await page.locator(`[data-testid="assign-target-${card.id}-pick"]`).click();
+        await page.keyboard.press("Shift+E");
+        await page.locator('[data-testid="assign-edit-justification"]').fill("SYNTHETIC: new requirement.");
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
+        await page.waitForFunction((n) => [...document.querySelectorAll('[data-testid="assign-new-decided"] .asg-tcard')].filter((card) => card.textContent.includes("SYNTHETIC: new requirement.")).length === n, 2, { timeout: T });
+        await takeShot("assign-new-decided.png");
+
+        // Export - As-is 네 칸이 "-"이고, 번호를 누르면 그 To-be 문단으로 간다
+        const sheet = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`))).sheets[0];
+        const at = sheet.rows.findIndex((row) => row.meta?.tobe_paragraph_id === first);
+        const added = sheet.rows.filter((row) => row.meta !== null && rowParagraphId(row) === null);
+        check('Export carries the two added rows with "-" in the As-is cells', added.length === 2 && added.every((row) => row.cells.slice(0, 4).every((cell) => cell === "-") && row.cells[7] !== "" && row.cells[8].includes("SYNTHETIC: new requirement.")), JSON.stringify(added.map((row) => row.cells)));
+        await page.goto(`${BASE}/bundles/${bundleId}/export`);
+        await page.locator(`[data-testid="export-restructuring-row-${at}-open"]`).click();
+        await wait(page, "assign-board");
+        await page.locator(`[data-testid="assign-para-${first}"][data-picked]`).waitFor({ timeout: T });
+        check("the row opens its To-be paragraph in Assign", new URL(page.url()).searchParams.get("tobe") === String(first), page.url());
+
+        // 빼기 되돌리기 · Ctrl+Z - 새로 연 화면의 되돌리기는 그 화면이 저장한 것부터다
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        check("with reduced motion the list stands without a band", (await page.locator('[data-testid="assign-tobe"][data-scanning]').count()) === 0 && (await readCount("remaining")) === nAll - 3);
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await page.locator(`[data-testid="assign-new-restore-${third}"]`).click();
+        await waitCount("remaining", nAll - 2);
+        await page.keyboard.press("Control+z");
+        await waitCount("remaining", nAll - 3);
+        check("Ctrl+Z leaves the row out again", (await page.locator(`[data-testid="assign-new-dropped-${third}"]`).count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 맞는 As-is(설계 2026-12-11 §10) - 남은 것 하나에서 거꾸로 찾고, 고르면 Send에서 두 쪽이 골라질 뿐 저장은 Enter를 눌러야 된다
+  await runStep("assign: Matching As-is on the New tab picks both sides on Send, and only Enter saves", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, order }) => {
+        const { revision } = await readMappings(page, bundleId);
+        const decided = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision, ops: [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }] } });
+        check("the As-is paragraphs are decided", decided.status() === 200, String(decided.status()));
+        // 글자가 겹치는 As-is가 있는 칸을 서버에 물어 고른다
+        const { remaining } = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`));
+        let found = null;
+        for (const { paragraph_id: tobeId } of remaining) {
+          const { items } = await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only/${tobeId}/asis`));
+          if (items.length > 0) {
+            found = { tobeId, items };
+            break;
+          }
+        }
+        if (found === null) throw new Error("no remaining row has a matching As-is paragraph");
+        const { tobeId, items } = found;
+        const asisId = items[0].paragraph_id;
+
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        await page.locator(`[data-testid="assign-new-item-${tobeId}"]`).click();
+        const height = async () => (await page.locator(`[data-testid="assign-new-item-${tobeId}"]`).boundingBox()).height;
+        await page.locator(`[data-testid="assign-new-find-${tobeId}"]`).waitFor({ timeout: T });
+        const closed = await height();
+        await page.keyboard.press("r");
+        await wait(page, "assign-new-find-item-1");
+        const shown = await page.locator("[data-paragraph][data-fly-item]").evaluateAll((nodes) => nodes.map((node) => Number(node.dataset.paragraph)));
+        check("the list keeps the server's order", JSON.stringify(shown) === JSON.stringify(items.map((item) => item.paragraph_id)), JSON.stringify(shown));
+        check("opening it leaves the row as tall as it was", Math.abs((await height()) - closed) < 1);
+        await takeShot("assign-new-find.png");
+        await page.keyboard.press("x");
+        check("X leaves nothing out while it is open", (await page.locator('[data-testid="assign-new-find"]').count()) === 1 && (await readMappings(page, bundleId)).revision === revision + 1);
+        await page.keyboard.press("1");
+        await wait(page, "assign-send");
+        await page.locator(`[data-testid="assign-para-${asisId}"][data-cursor]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${tobeId}"][data-picked]`).waitFor({ timeout: T });
+        check("picking one saves nothing", (await readMappings(page, bundleId)).revision === revision + 1);
+        await page.keyboard.press("Enter");
+        await page.locator(`[data-testid="assign-para-${asisId}-chip"]:not([data-pending])[data-tone="node"]`).waitFor({ timeout: T });
+        const after = (await readMappings(page, bundleId)).paragraphs.find((item) => item.id === asisId);
+        check("Enter sends that As-is to the row's To-be paragraph", after.targets.length === 1 && after.targets[0].paragraph_id === tobeId, JSON.stringify(after.targets));
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -1582,22 +2077,22 @@ export async function run() {
           data: {
             revision: (await readMappings(page, bundleId)).revision,
             ops: [
-              { op: "set", sources: [{ kind: "group", id: groups["7.1"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1"] }], justification_extra: merged },
-              { op: "set", sources: [{ kind: "group", id: groups["7.2"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.2"] }], justification_extra: merged },
-              { op: "set", sources: [{ kind: "group", id: groups["7.3"].id }], targets: [{ kind: "node", node_id: nodes["ch3"] }], justification_extra: split },
+              { op: "set", sources: [{ kind: "paragraph", id: groups["7.1"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.1"] }], justification_extra: merged },
+              { op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }], justification_extra: merged },
+              { op: "set", sources: [{ kind: "paragraph", id: groups["7.3"].id }], targets: [{ kind: "paragraph", id: nodes["ch3"] }], justification_extra: split },
             ],
           },
         });
         check("three groups are sent with two justifications", saved.status() === 200, String(saved.status()));
         await openAssign(page, bundleId);
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.keyboard.press("b");
         await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
         await page.locator('[data-testid="assign-batch-mode-justification"]').click();
         await wait(page, "assign-batch-just-list");
         const items = page.locator('[data-testid^="assign-batch-just-item-"]');
         const mergedItem = items.filter({ hasText: merged });
-        check("the view lists each justification once with its rows and groups", (await items.count()) === 2 && (await mergedItem.locator('[data-testid^="assign-batch-just-n-"]').innerText()).trim() === "Rows 2 · groups 2", await mergedItem.innerText());
+        check("the view lists each justification once with its rows and groups", (await items.count()) === 2 && (await mergedItem.locator('[data-testid^="assign-batch-just-n-"]').innerText()).trim().replace("paragraphs", "groups") === "Rows 2 · groups 2", await mergedItem.innerText());
 
         await page.locator('[data-testid="assign-batch-just-sort"]').click();
         check("the sort button turns the list descending", (await page.locator('[data-testid="assign-batch-just-sort"]').getAttribute("data-order")) === "desc" && (await items.first().innerText()).includes(split), await items.first().innerText());
@@ -1644,13 +2139,17 @@ export async function run() {
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
         // 색을 RGB로 - 캔버스 한 점에 칠해 읽는다(oklch · color-mix 계산값을 한 꼴로). spread = 가장 큰 채널 - 가장 작은 채널(회색이면 작다)
-        const readColor = (locator, prop) => locator.evaluate((el, name) => {
+        // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path의 값들을 한 틱 안에서 함께 읽는다
+        const readLine = (kind) => page.waitForFunction((name) => {
+          const path = document.querySelector(`[data-testid="assign-links"] path[data-kind="${name}"]`);
+          const style = path === null ? null : getComputedStyle(path);
+          if (style === null || style.stroke === "") return null;
           const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          ctx.fillStyle = getComputedStyle(el)[name];
+          ctx.fillStyle = style.stroke;
           ctx.fillRect(0, 0, 1, 1);
           const rgb = [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb) };
-        }, prop);
+          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb), cap: style.strokeLinecap, dash: style.strokeDasharray };
+        }, kind, { timeout: T }).then((handle) => handle.jsonValue());
         const accent = await page.locator('[data-testid="assign-links"]').evaluate((gutter) => {
           const probe = document.createElement("span");
           probe.style.color = "var(--accent)";
@@ -1663,7 +2162,7 @@ export async function run() {
         });
 
         // 안 보낸 묶음 - 추천 선과 Enter 선, 추천 선은 모두 낮은 톤이고 흐르는 것은 Enter 선뿐이다
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
         // 첫 추천에는 Enter 선이 서니(추천이 하나뿐이면 추천 선은 없다) Enter 선을 기다리고, 추천 선 + Enter 선의 수가 예전 추천 선의 수다
         await waitLine("next");
@@ -1674,18 +2173,18 @@ export async function run() {
           sugTones.length + nextCount >= 1 && nextCount === 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]:not([data-kind="next"])').count()) === 0,
           `${sugTones.join()} next=${nextCount}`,
         );
-        const nextColor = await readColor(lines("next").first(), "stroke");
+        const nextColor = await readLine("next");
         check("the Enter line is drawn in the theme colour", nextColor.rgb.every((value, at) => Math.abs(value - accent[at]) <= 3), JSON.stringify({ nextColor, accent }));
         // 추천이 하나뿐이면 추천 선이 없다(그 자리는 Enter 선) - 있으면 회색 · 둥근 끝 · 점 사이 6px 이상
-        const sugLook = (await lines("sug").count()) === 0 ? null : { ...(await readColor(lines("sug").first(), "stroke")), cap: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeLinecap), dash: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeDasharray) };
+        const sugLook = (await lines("sug").count()) === 0 ? null : await readLine("sug");
         const sugGap = sugLook === null ? 0 : Number.parseFloat(sugLook.dash.split(/[ ,]+/)[1] ?? "0");
         check("suggestion lines are grey round dots, spaced apart", sugLook === null || (sugLook.spread <= 40 && sugLook.cap === "round" && sugGap >= 6), JSON.stringify(sugLook));
 
         // 보낸 묶음 - 저장된 선은 strong에 멈춘 실선, 끝이 1.1(하위 항목)이라 sub
-        await clickNode(page, step);
+        await clickTobe(page, step);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await waitLine("to");
         // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path를 한 틱 안에서 읽는다
         const sent = await page.waitForFunction(() => {
@@ -1696,18 +2195,18 @@ export async function run() {
         }, null, { timeout: T }).then((handle) => handle.jsonValue());
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
-        const subColor = await readColor(lines("to").first(), "stroke");
+        const subColor = await readLine("to");
         check("the saved line to a sub-section is a low-saturation grey, not the theme colour", subColor.spread <= 40 && subColor.spread * 2 < Math.max(...accent) - Math.min(...accent), JSON.stringify({ subColor, accent }));
 
         // Chapter로 보낸 묶음 - 맨 위 마디라 top
-        await clickGroup(page, groups["7.2"].id);
-        await clickNode(page, chapter);
+        await clickAsis(page, groups["7.2"].id);
+        await clickTobe(page, chapter);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.2"].id, "node");
-        await clickGroup(page, groups["7.2"].id);
+        await clickAsis(page, groups["7.2"].id);
         await waitLine("to");
         check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
-        const topColor = await readColor(lines("to").first(), "stroke");
+        const topColor = await readLine("to");
         check("the saved line to a Chapter is a neutral grey", topColor.spread <= 12, JSON.stringify(topColor));
       },
       { asisFiles: RECOMMEND_FILES },
@@ -1726,22 +2225,22 @@ export async function run() {
         const [first, picked] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
 
         // 안 보낸 묶음 - 아무것도 가리키지 않아도 Enter가 갈 첫 추천에 흐르는 선
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${first}"]`).waitFor({ timeout: T });
         await nextTo(first).first().waitFor({ state: "attached", timeout: T });
         const line = await nextTo(first).first().evaluate((path) => ({ flow: path.hasAttribute("data-flow"), animation: getComputedStyle(path).animationName }));
         check("the Enter line flows to the first suggestion", (await nextLines.count()) === 1 && line.flow && line.animation !== "none", JSON.stringify(line));
 
         // 나무에서 고른 섹션 - Enter 선이 그리로 옮겨 가고 Enter가 그 곳으로 보낸다
-        await clickNode(page, picked);
+        await clickTobe(page, picked);
         await nextTo(picked).first().waitFor({ state: "attached", timeout: T });
         check("a section picked in the tree takes the Enter line", (await nextLines.count()) === 1);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
-        check("Enter sends where the Enter line pointed", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.1"].id && row.target_node_id === picked));
+        check("Enter sends where the Enter line pointed", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.1"].id && row.target_paragraph_id === picked));
 
         // 보낸 묶음으로 돌아오면 그 곳은 저장 선(실선) 하나 - Enter 선을 따로 긋지 않는다
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${picked}"]`).first().waitFor({ state: "attached", timeout: T });
         check("a sent section keeps only its saved line", (await nextTo(picked).count()) === 0);
       },
@@ -1761,24 +2260,24 @@ export async function run() {
         const [step, sentTo] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
 
         // 안 보낸 7.1은 저절로 받는다 - 1.1이 첫 추천. 나무에서 2.1을 골라 보낸다
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
         check("an unsent group gets its suggestions without a click", (await ask.count()) === 0);
-        await clickNode(page, sentTo);
+        await clickTobe(page, sentTo);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
         // Enter는 잠깐 머문 뒤 다음 묶음으로 넘어간다(P14) - 머무는 사이 7.1을 누르면 넘어가기를 버리고 머물러 받은 목록이 남으니, 넘어간 뒤에 돌아온다
         await page.waitForFunction(() => document.querySelector('[data-testid="assign-board"]')?.dataset.advance !== "dwell", null, { timeout: T });
 
         // 보낸 7.1로 돌아오면 저장 선만 - 추천 선 · 추천 차례 · 카드 없이 단추 하나
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         await lines("to").first().waitFor({ state: "attached", timeout: T });
         await ask.waitFor({ timeout: T });
         check(
           "a sent group draws no suggestion line and shows Get suggestions instead of the cards",
           (await lines("sug").count()) === 0 &&
             (await page.locator(`[data-testid="assign-links"] path[data-to="n${step}"]`).count()) === 0 &&
-            (await page.locator(`[data-testid="assign-node-${step}-suggest"]`).count()) === 0 &&
+            (await page.locator(`[data-testid="assign-para-${step}-suggest"]`).count()) === 0 &&
             (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) === 0,
         );
 
@@ -1788,7 +2287,7 @@ export async function run() {
         await page.locator(`[data-testid="assign-links"] path[data-to="n${step}"]`).first().waitFor({ state: "attached", timeout: T });
         check(
           "Get suggestions brings the cards and a line to the suggested section",
-          (await ask.count()) === 0 && (await getText(page, `assign-node-${step}-suggest`)).trim() !== "" && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) >= 1,
+          (await ask.count()) === 0 && (await getText(page, `assign-para-${step}-suggest`)).trim() !== "" && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) >= 1,
         );
 
         // 다른 묶음에 갔다 오면 다시 단추
@@ -1801,85 +2300,86 @@ export async function run() {
     );
   });
 
-  // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 3(B). 내용을 펼친 동안 B로 가는 선은
+  // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 2(B). 한 문단 모델에서 WI 글자 행이 제 행이라 1.2와 Chapter 3은 한 화면에 함께 서지 않아(선 대신 ↓ 수) 바로 아래 Chapter 2로 본다. 내용을 펼친 동안 B로 가는 선은
   // 그 줄에서, A로 가는 선은 묶음 줄에서 나가고(path data-from · data-to, d의 시작 y), 내용을 접으면 B 선도 묶음 줄에서. 줄을 고르면 그 묶음 줄은 조상 톤
   await runStep("assign: a line sent elsewhere starts its link line at that line, the group's target at the group row, and a picked line tones its group down", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
       await openAssign(page, bundleId);
       const group = groups["7.2.1"];
-      const lines = group.lines.filter((line) => line.is_content !== false);
-      const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch3"]];
-      check("the synthetic group has two content lines and the WI has 1.2 and Chapter 3", lines.length >= 2 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
+      // 머리 글 줄(head_line_id)은 묶음 행이 보이고 줄 목록에 없다(1차 T1)
+      const lines = contentLinesOf(group);
+      const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch2"]];
+      check("the synthetic group has a content line below its heading and the WI has 1.2 and Chapter 2", lines.length >= 1 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
       const pathTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${nodeId}"]`);
-      const groupRow = page.locator(`[data-testid="assign-group-${group.id}"]`);
+      const groupRow = page.locator(`[data-testid="assign-para-${group.id}"]`);
 
-      await clickGroup(page, group.id);
-      await clickNode(page, nodeA);
+      await clickAsis(page, group.id);
+      await clickTobe(page, nodeA);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
       // 고른 묶음을 다시 누르면 저절로 연 줄이 접힌다(사용자 요청 2026-12-07) - 접히기를 기다려 →로 남겨 편다
-      await clickGroup(page, group.id);
-      await readUntil(() => page.locator(`[data-testid="assign-group-${group.id}-lines"]`).count(), (n) => n === 0);
+      await clickAsis(page, group.id);
+      await readUntil(() => page.locator(`[data-testid="assign-para-${group.id}-lines"]`).count(), (n) => n === 0);
       await page.keyboard.press("ArrowRight");
-      await wait(page, `assign-group-${group.id}-lines`);
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
-      await clickNode(page, nodeB);
+      await wait(page, `assign-para-${group.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
+      await clickTobe(page, nodeB);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");
       // 묶음을 다시 골라 줄 고름을 푼다(→로 연 내용은 남는다) - 선은 커서 묶음의 것
-      await clickGroup(page, group.id);
+      await clickAsis(page, group.id);
       await pathTo(nodeB).waitFor({ state: "attached", timeout: T });
       await pathTo(nodeA).waitFor({ state: "attached", timeout: T });
       const startY = async (nodeId) => Number(/^M0,(-?[\d.]+)/.exec((await pathTo(nodeId).getAttribute("d")) ?? "")?.[1]);
       const gutter = await page.locator('[data-testid="assign-links"]').boundingBox();
-      const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).boundingBox(), await groupRow.boundingBox()];
+      const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).boundingBox(), await groupRow.boundingBox()];
       const isInside = (y, box) => gutter !== null && box !== null && Number.isFinite(y) && gutter.y + y >= box.y && gutter.y + y <= box.y + box.height;
       const [yA, yB] = [await startY(nodeA), await startY(nodeB)];
-      check("the line to Chapter 3 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[1].id}`, JSON.stringify({ yB, lineBox, gutter }));
+      check("the line to Chapter 2 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[0].id}`, JSON.stringify({ yB, lineBox, gutter }));
       check("the line to 1.2 starts inside the group row", isInside(yA, groupBox) && (await pathTo(nodeA).getAttribute("data-from")) === `g${group.id}`, JSON.stringify({ yA, groupBox, gutter }));
 
       // 줄 하나를 고르면 묶음 줄은 조상 톤(진한 선택은 그 줄), 묶음을 고르면 다시 커서 톤
       await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
       await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
-      await page.locator(`[data-testid="assign-group-${group.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${group.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
       check("a picked line puts its group row in the lower tone and keeps the strong pick itself", (await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).getAttribute("data-selected")) === "");
-      await clickGroup(page, group.id);
-      await page.locator(`[data-testid="assign-group-${group.id}"][data-cursor]:not([data-ancestor-of-selected])`).waitFor({ timeout: T });
+      await clickAsis(page, group.id);
+      await page.locator(`[data-testid="assign-para-${group.id}"][data-cursor]:not([data-ancestor-of-selected])`).waitFor({ timeout: T });
 
-      // 내용을 접으면 줄이 없으니 Chapter 3 선도 묶음 줄에서 - 같은 두 끝의 선은 하나
+      // 내용을 접으면 줄이 없으니 Chapter 2 선도 묶음 줄에서 - 같은 두 끝의 선은 하나
       await page.keyboard.press("ArrowLeft");
-      await page.locator(`[data-testid="assign-group-${group.id}-lines"]`).waitFor({ state: "detached", timeout: T });
+      await page.locator(`[data-testid="assign-para-${group.id}-lines"]`).waitFor({ state: "detached", timeout: T });
       await page.locator(`[data-testid="assign-links"] path[data-to="n${nodeB}"][data-from="g${group.id}"]`).waitFor({ state: "attached", timeout: T });
-      check("with the lines folded the line to Chapter 3 starts at the group row, once", (await pathTo(nodeB).count()) === 1);
+      check("with the lines folded the line to Chapter 2 starts at the group row, once", (await pathTo(nodeB).count()) === 1);
     });
   });
 
   // 고른 하위 줄의 조상 톤(P5) - 읽기만 한다(시드 영어 묶음, 고르기는 저장하지 않는다): As-is 커서 묶음의 앞마디 묶음 · To-be 고른 마디의 윗마디에 data-ancestor-of-selected
   await runStep("assign: picking a sub row puts a lower selection tone on the rows above it", {}, async ({ page }) => {
-    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
-    const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
-    // 열쇠의 앞마디(7.2.1 → 7.2)가 같은 문서에 있는 묶음 - 화면의 나무(tree-model buildAsisTreeShape)도 그 아래에 둔다
+    const asis = await readSide(page, enBundleId, "asis");
+    const tobe = await readSide(page, enBundleId, "tobe");
+    // 윗 문단(level이 낮은 바로 앞 문단)이 같은 문서에 있는 문단 - 화면의 나무도 그 아래에 둔다
     const nested = asis
-      .flatMap((document) => document.groups.flatMap((group) => {
-        const parent = group.key.includes(".") ? document.groups.find((other) => other.key === group.key.slice(0, group.key.lastIndexOf("."))) : undefined;
-        return parent === undefined ? [] : [{ child: group, parent }];
+      .flatMap((document) => document.paragraphs.flatMap((group) => {
+        const parent = parentOf(document, group);
+        return parent === undefined || group.hidden || parent.hidden ? [] : [{ child: group, parent }];
       }))
       .at(0);
-    const sections = tobe.flatMap((document) => document.nodes.filter((node) => node.level !== "line"));
+    const sections = tobe.flatMap((document) => document.paragraphs.filter((node) => !node.hidden).map((node) => ({ ...node, parent_id: parentOf(document, node)?.id ?? null })));
     const subNode = sections.find((node) => node.parent_id !== null && sections.some((other) => other.id === node.parent_id));
-    check("the seed has an As-is group under another and a To-be section under another", nested !== undefined && subNode !== undefined, JSON.stringify({ child: nested?.child.key, node: subNode?.label }));
+    check("the seed has an As-is paragraph under another and a To-be paragraph under another", nested !== undefined && subNode !== undefined, JSON.stringify({ child: nested?.child.key, node: subNode?.label }));
     if (nested === undefined || subNode === undefined) return;
     await openAssign(page, enBundleId);
 
-    await clickGroup(page, nested.child.id);
-    await page.locator(`[data-testid="assign-group-${nested.parent.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
-    const child = page.locator(`[data-testid="assign-group-${nested.child.id}"]`);
+    await clickAsis(page, nested.child.id);
+    await page.locator(`[data-testid="assign-para-${nested.parent.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const child = page.locator(`[data-testid="assign-para-${nested.child.id}"]`);
     check("the picked As-is sub group keeps the cursor tone, the group above it gets the lower tone", (await child.getAttribute("data-cursor")) === "" && (await child.getAttribute("data-ancestor-of-selected")) === null);
 
-    await clickNode(page, subNode.id);
-    await page.locator(`[data-testid="assign-node-${subNode.parent_id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
-    const node = page.locator(`[data-testid="assign-node-${subNode.id}"]`);
+    await clickTobe(page, subNode.id);
+    await page.locator(`[data-testid="assign-para-${subNode.parent_id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const node = page.locator(`[data-testid="assign-para-${subNode.id}"]`);
     check("the picked To-be sub-section keeps the picked tone, the section above it gets the lower tone", (await node.getAttribute("data-picked")) === "" && (await node.getAttribute("data-ancestor-of-selected")) === null);
   });
 
@@ -1889,10 +2389,10 @@ export async function run() {
     await openAssign(page, enBundleId);
     const { groupId, nodeId } = await pickSentGroup(page);
     const { other } = await findSibling(page, enBundleId, groupId);
-    await clickGroup(page, other.id);
+    await clickAsis(page, other.id);
     await hoverRow(page, groupId);
-    await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
-    check("hovering an As-is row points at the section it went to, not at the row itself", (await linkedOf(page, `assign-group-${groupId}`).count()) === 0);
+    await linkedOf(page, `assign-para-${nodeId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering an As-is row points at the section it went to, not at the row itself", (await linkedOf(page, `assign-para-${groupId}`).count()) === 0);
 
     await leaveBoard(page);
     await page.keyboard.press("Space");
@@ -1900,7 +2400,7 @@ export async function run() {
     await hoverRow(page, groupId);
     await page.locator('[data-testid^="assign-sheet-result-row-"][data-linked]').first().waitFor({ state: "attached", timeout: T });
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const want = preview.sheets[0].rows.filter((row) => row.meta !== null && row.meta.group_id === groupId).length;
+    const want = preview.sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === groupId).length;
     check("its Result preview rows are marked", (await page.locator('[data-testid^="assign-sheet-result-row-"][data-linked]').count()) === want, String(want));
     await page.keyboard.press("m");
     await wait(page, "assign-sheet-match");
@@ -1926,12 +2426,14 @@ export async function run() {
     await openAssign(page, enBundleId);
     const { groupId, nodeId } = await pickSentGroup(page);
     const { group } = await findSibling(page, enBundleId, groupId);
-    await page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).hover();
-    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
-    check("hovering a section points at the As-is group sent there, not at the section itself", (await linkedOf(page, `assign-node-${nodeId}`).count()) === 0);
-    const count = page.locator(`[data-testid="assign-node-${nodeId}-count"]`);
+    await page.locator(`[data-testid="assign-para-${nodeId}"] .tree-tx`).hover();
+    await linkedOf(page, `assign-para-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a section points at the As-is group sent there, not at the section itself", (await linkedOf(page, `assign-para-${nodeId}`).count()) === 0);
+    const count = page.locator(`[data-testid="assign-para-${nodeId}-count"]`);
     const tip = (await count.getAttribute("data-tip")) ?? "";
     check("the count's tooltip lists the As-is numbers sent there", tip.includes("from") && tip.includes(group.key), tip);
+    // 줄에 머물면 칩 칸이 ⋯ 자리만큼 비킨다(styles/tree-row.css) - 다 비킨 뒤 수에 올린다(사람 손도 옮긴 수를 따라간다)
+    await page.waitForTimeout(600);
     await count.hover();
     await wait(page, "paper-tip");
     check("hovering the count shows it", (await getText(page, "paper-tip")).includes(group.key));
@@ -1940,21 +2442,21 @@ export async function run() {
   await runStep("assign: hover links hv3 - a sent-to chip spells the whole path and points at its section, so does the SENT TO card", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const { groupId, nodeId, chip } = await pickSentGroup(page);
-    const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
-    const doc = tobe.find((item) => item.nodes.some((node) => node.id === nodeId));
+    const tobe = (await readSide(page, enBundleId, "tobe"));
+    const doc = tobe.find((item) => item.paragraphs.some((node) => node.id === nodeId));
     const tip = (await chip.getAttribute("data-tip")) ?? "";
     check("the chip's tooltip is the whole path from its To-be document, in English", tip.startsWith("Sent to ") && tip.includes(doc.doc_no || doc.title) && tip.includes(" › "), tip);
     await chip.hover();
-    await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+    await linkedOf(page, `assign-para-${nodeId}`).waitFor({ state: "attached", timeout: T });
     await wait(page, "paper-tip");
     check("hovering the chip shows the path and points at its section", (await getText(page, "paper-tip")).startsWith("Sent to "));
     await leaveBoard(page);
-    await clickGroup(page, groupId);
+    await clickAsis(page, groupId);
     const card = page.locator('[data-testid^="assign-target-"][data-hv]').first();
     await card.waitFor({ timeout: T });
     const cardNode = (await card.getAttribute("data-hv")).slice(2);
     await card.hover();
-    await linkedOf(page, `assign-node-${cardNode}`).waitFor({ state: "attached", timeout: T });
+    await linkedOf(page, `assign-para-${cardNode}`).waitFor({ state: "attached", timeout: T });
     check("hovering a SENT TO card points at its section", true);
   });
 
@@ -1963,12 +2465,12 @@ export async function run() {
       page,
       async ({ bundleId, groups }) => {
         await openAssign(page, bundleId);
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
         await card.waitFor({ timeout: T });
         const nodeId = await card.getAttribute("data-node");
         await card.hover();
-        await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+        await linkedOf(page, `assign-para-${nodeId}`).waitFor({ state: "attached", timeout: T });
         check("hovering a suggestion points at its section and does not arm it", (await page.locator('[data-testid^="assign-recommend-"][data-armed]').count()) === 0);
       },
       { asisFiles: RECOMMEND_FILES },
@@ -1979,19 +2481,19 @@ export async function run() {
     await openAssign(page, enBundleId);
     const { groupId } = await pickSentGroup(page);
     const { other } = await findSibling(page, enBundleId, groupId);
-    await clickGroup(page, other.id);
+    await clickAsis(page, other.id);
     await page.keyboard.press("m");
     await wait(page, "assign-sheet-match");
-    await page.locator(`[data-testid="assign-sheet-match-${groupId}"] td[rowspan]`).hover();
-    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    await page.locator(`[data-testid="assign-sheet-match-${groupId}"] td.bsh-mt-from`).hover();
+    await linkedOf(page, `assign-para-${groupId}`).waitFor({ state: "attached", timeout: T });
     check("hovering a Match row points at its As-is row", (await linkedOf(page, `assign-sheet-match-${groupId}`).count()) === 0);
     await page.keyboard.press("Space");
     const row = page.locator(`[data-testid^="assign-sheet-result-row-"][data-hv="g:${groupId}"]`).first();
     await row.waitFor({ timeout: T });
     await leaveBoard(page);
-    await page.waitForFunction((id) => document.querySelector(`[data-testid="assign-group-${id}"][data-linked]`) === null, groupId, { timeout: T });
+    await page.waitForFunction((id) => document.querySelector(`[data-testid="assign-para-${id}"][data-linked]`) === null, groupId, { timeout: T });
     await row.hover();
-    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    await linkedOf(page, `assign-para-${groupId}`).waitFor({ state: "attached", timeout: T });
     check("hovering a Result preview row points at its As-is row", true);
     await page.keyboard.press("Escape");
   });
@@ -2000,36 +2502,84 @@ export async function run() {
     await openAssign(page, enBundleId);
     const { groupId } = await pickSentGroup(page);
     const { other, group } = await findSibling(page, enBundleId, groupId);
-    await clickGroup(page, other.id);
+    await clickAsis(page, other.id);
     await page.keyboard.press("o");
     await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
     const paragraph = page.locator(group.lines.map((line) => `[data-testid="assign-original"] [data-hv="l:${line.id}"]`).join(", ")).first();
     await paragraph.waitFor({ state: "attached", timeout: T });
     await paragraph.hover();
-    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    await linkedOf(page, `assign-para-${groupId}`).waitFor({ state: "attached", timeout: T });
     check("hovering a paragraph points at its As-is group", true);
     await paragraph.click();
-    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
     check("a click on the paragraph moves the cursor to its group", (await cursorId(page)) === groupId);
+  });
+
+  // To-be 종이도 As-is 종이와 같다(사용자 요청 2026-12-10) - 종이 문단에 올리면 Tree의 그 To-be 문단을 짚고, 누르면 그 문단을 고른다
+  await runStep("assign: hover links - a paragraph on the To-be paper points at its To-be paragraph and a click picks it", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId } = await pickSentGroup(page);
+    await page.goto(`${BASE}/bundles/${enBundleId}/assign?paragraph=${groupId}`);
+    await page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator('[data-testid="assign-tab-preview"]').click();
+    await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    const shown = String(await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node"));
+    // 맨 끝 줄 - 짚힌 문단(보낸 곳)과 다른 문단이기 쉽다
+    const stamps = await page.locator('[data-testid="assign-preview-tobe-original"] [data-hv^="l:"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-hv").slice(2)));
+    check("the To-be paper marks its paragraphs with their lines", stamps.length >= 2, String(stamps.length));
+    const lineId = stamps.at(-1);
+    const paragraph = page.locator(`[data-testid="assign-preview-tobe-original"] [data-hv="l:${lineId}"]`);
+    await paragraph.scrollIntoViewIfNeeded();
+    await paragraph.click();
+    const picked = page.locator('[data-hv-pane="tobe"] [data-picked]');
+    await picked.first().waitFor({ timeout: T });
+    const pickedId = (await picked.first().getAttribute("data-hv"))?.slice(2);
+    const lines = await page.evaluate((id) => [...document.querySelectorAll(`[data-testid="assign-para-${id}-lines"] [data-line-id]`)].map((el) => el.getAttribute("data-line-id")), pickedId);
+    check("a click on the To-be paper picks the To-be paragraph of that line", pickedId !== shown && lines.includes(lineId), JSON.stringify({ shown, lineId, pickedId, lines }));
+  });
+
+  // 숨은 곳 누르기(사용자 요청 2026-12-11) - 문단째 숨은 곳은 보낼 곳으로 잡지 않고 틈만 빛내며, 종이의 "Hidden · Show"가 숨은 줄 보기를 켜고 그리로 간다
+  await runStep("assign: hidden spot on the To-be paper - a click says Hidden, does not pick it, and Show goes there", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/paragraphs?side=tobe`))).documents;
+    await page.locator('.asg-para[data-side="asis"]').nth(1).click();
+    await page.locator('[data-testid="assign-tab-preview"]').click();
+    const paper = page.locator('[data-testid="assign-preview-tobe-original"]');
+    await paper.and(page.locator('[data-state="ready"]')).waitFor({ timeout: ORIGINAL_T });
+    const hidden = new Set(documents.flatMap((one) => one.paragraphs.filter((paragraph) => paragraph.hidden).map((paragraph) => paragraph.id)));
+    const paragraphOf = new Map(documents.flatMap((one) => one.lines.map((line) => [String(line.id), line.paragraph_id])));
+    const stamps = await paper.locator('[data-hv^="l:"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-hv").slice(2)));
+    const lineId = stamps.find((id) => hidden.has(paragraphOf.get(id)));
+    check("the paper has a paragraph the Tree hides", lineId !== undefined);
+    const paragraphId = paragraphOf.get(lineId);
+    const pickedBefore = await page.locator('[data-hv-pane="tobe"] [data-picked]').count();
+    await paper.locator(`[data-hv="l:${lineId}"]`).click();
+    await paper.locator(".is-ov-hidden").waitFor({ timeout: T });
+    check("the clicked place says Hidden", (await paper.locator(".sopa-ov-hidden-tag").innerText()).includes("Hidden"));
+    check("the Tree lights the gap it belongs to", (await page.locator('[data-hv-pane="tobe"] [data-seam]').count()) === 1);
+    check("a hidden paragraph is not picked", (await page.locator(`[data-testid="assign-para-${paragraphId}"]`).count()) === 0 && (await page.locator('[data-hv-pane="tobe"] [data-picked]').count()) === pickedBefore);
+    await paper.locator("[data-ov-show-hidden]").click();
+    await page.locator(`[data-testid="assign-para-${paragraphId}"][data-picked]`).waitFor({ timeout: T });
+    check("Show turns hidden lines on and picks the paragraph", (await paper.locator(".is-ov-hidden").count()) === 0);
   });
 
   await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const todo = { split: "Lines of this group go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
+    const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
     for (const [tone, text] of Object.entries(todo)) {
-      const head = page.locator(`[data-testid^="assign-group-"][data-testid$="-chip"][data-tone="${tone}"]`).first();
+      const head = page.locator(`[data-testid^="assign-para-"][data-testid$="-chip"][data-tone="${tone}"]`).first();
       if ((await head.count()) > 0) {
         check(`the ${tone} chip carries its to-do`, (await head.getAttribute("data-tip")) === text, await head.getAttribute("data-tip"));
         continue;
       }
       // 첫 칩이 아니면 +n 팝오버의 그 칩 옆에 같은 글
-      const row = page.locator(`[data-testid^="assign-group-"][data-testid$="-chip"][data-tones~="${tone}"]`).first();
+      const row = page.locator(`[data-testid^="assign-para-"][data-testid$="-chip"][data-tones~="${tone}"]`).first();
       const id = (await row.getAttribute("data-testid")).split("-")[2];
-      await page.locator(`[data-testid="assign-group-${id}-chip-more"]`).hover();
-      check(`the ${tone} chip carries its to-do in the +n popover`, (await getText(page, `assign-group-${id}-chip-pop`)).includes(text));
+      await page.locator(`[data-testid="assign-para-${id}-chip-more"]`).hover();
+      check(`the ${tone} chip carries its to-do in the +n popover`, (await getText(page, `assign-para-${id}-chip-pop`)).includes(text));
       await leaveBoard(page);
     }
-    const split = page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tip]').first();
+    const split = page.locator('[data-testid^="assign-para-"][data-testid$="-chip"][data-tip]').first();
     await split.hover();
     await wait(page, "paper-tip");
     check("hovering a chip shows its tooltip", (await getText(page, "paper-tip")) === (await split.getAttribute("data-tip")));
@@ -2043,9 +2593,12 @@ export async function run() {
     const meterTip = await tooltip.first().innerText();
     check("the progress count tells assigned · unassigned · split", ["Assigned", "Unassigned", "Split"].every((label) => meterTip.includes(label)), meterTip);
     await leaveBoard(page);
+    // Split은 ▾ 목록 안에 있다(Q3) - 항목에 올리면 옆에 풀이가 뜬다
+    await page.locator('[data-testid="assign-filter-more"]').click();
     await page.locator('[data-testid="assign-filter-split"]').hover();
     await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("different sections")), null, { timeout: T });
     check("a filter chip tells what it shows and how many", true);
+    await page.keyboard.press("Escape");
     await leaveBoard(page);
     await page.locator('[data-testid="assign-progress-meter"]').focus();
     await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("Unassigned")), null, { timeout: T });
@@ -2060,13 +2613,13 @@ export async function run() {
       const tobeList = page.locator('[data-testid="assign-tobe-list"]');
       // 짚을 섹션이 판 밖에 가게 - 아래에 있으면 맨 위로, 위쪽이면 맨 아래로 굴린다
       const scrollTop = await tobeList.evaluate((el, id) => {
-        const row = el.querySelector(`[data-testid="assign-node-${id}"]`);
+        const row = el.querySelector(`[data-testid="assign-para-${id}"]`);
         const at = row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
         el.scrollTop = at > el.clientHeight / 2 ? 0 : el.scrollHeight;
         return el.scrollTop;
       }, nodeId);
       await hoverRow(page, groupId);
-      await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+      await linkedOf(page, `assign-para-${nodeId}`).waitFor({ state: "attached", timeout: T });
       await page.locator('[data-testid="assign-tobe-hover-up"], [data-testid="assign-tobe-hover-down"]').first().waitFor({ timeout: T });
       const edge = page.locator('[data-testid="assign-tobe-hover-up"], [data-testid="assign-tobe-hover-down"]').first();
       check("the To-be edge says how many pointed rows are out of view", Number(await edge.getAttribute("data-count")) >= 1 && /more (above|below)/.test(await edge.innerText()), await edge.innerText());
@@ -2080,7 +2633,7 @@ export async function run() {
   // (사용자 요청 2026-12-05 P4 - 전에는 Text 후보가 먼저 보였다). 작업이 끝나면 AI 꼬리표 후보가 앞인 목록이 나타나고, 그것을 1로 보내면 origin ai.
   // 가짜 AI는 섹션 순위 답을 FAKE_AI_RANK_DELAY_MS(기본 1500ms) 늦춰 실행기 주기(2초) · 상단 바 폴러(3초)와 함께 기다림이 몇 초 보인다
   await runStep("assign:ai the AI rank arrives in place of the waiting dots, and keys wait with them", {}, async ({ page, takeShot }) => {
-    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { group_ids: [] } })).json();
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { paragraph_ids: [], tobe_doc_ids: [] } })).json();
     if (probe.ai?.state === "off") {
       console.log("SKIP assign:ai - the AI section rank is off (AI_ENABLED + AI_SECTION_RANK_ENABLED with the fake AI turn it on)");
       return;
@@ -2089,7 +2642,7 @@ export async function run() {
       page,
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         // 글자 겹침 후보를 먼저 보이지 않는다 - 점 넷과 "Checking the AI rank…"만
         const aiWait = page.locator('[data-testid="assign-recommend-ai-wait"]');
         await aiWait.waitFor({ timeout: T });
@@ -2104,7 +2657,7 @@ export async function run() {
         await page.keyboard.press("Control+Enter");
         await page.waitForTimeout(300);
         const heldRows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
-        const pointedNodes = await page.locator('[data-testid^="assign-node-"][data-pointed]').count();
+        const pointedNodes = await page.locator('[data-testid^="assign-para-"][data-pointed]').count();
         check("1 · Enter · Ctrl+Enter send nothing while the dots wait", (await aiWait.isVisible()) && heldRows.length === 0 && pointedNodes === 0, `rows=${heldRows.length} pointed=${pointedNodes}`);
         // 가짜 AI는 후보 차례를 거꾸로 답한다 - 실행기 주기(2초) · 늦춤 · 상단 바 폴러(3초)를 지나 AI 꼬리표 후보가 앞인 목록이 나타난다
         await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
@@ -2125,7 +2678,7 @@ export async function run() {
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
         const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
-        check("a pick on the AI suggestion is saved as ai", rows.length === 1 && rows[0].origin === "ai" && rows[0].target_node_id === firstNode, JSON.stringify(rows));
+        check("a pick on the AI suggestion is saved as ai", rows.length === 1 && rows[0].origin === "ai" && rows[0].target_paragraph_id === firstNode, JSON.stringify(rows));
 
         // 상단 바 AI 작업 - Section ranking 요청이 그 묶음 아래에 보인다
         await wait(page, "top-bar-ai");
@@ -2137,7 +2690,7 @@ export async function run() {
         // 가짜 AI가 받은 요청 - 후보는 이 묶음의 섹션, 예시는 다른 묶음 · 이 묶음의 확정(시드 영어 묶음의 데모 매핑)
         const fakeAi = process.env.FAKE_AI_URL ?? "http://127.0.0.1:9999";
         const seen = await fetch(`${fakeAi}/_requests`).then((response) => response.json(), () => null);
-        const asked = seen?.section_rank?.flatMap((request) => request.groups) ?? [];
+        const asked = seen?.section_rank?.flatMap((request) => request.paragraphs) ?? [];
         check("the fake AI got this group with its candidates", asked.some((group) => group.id === groups["7.1"].id && group.candidates.some((candidate) => candidate.id === nodes["ch1/1.1"])), `requests=${seen?.section_rank?.length ?? "unreachable"}`);
       },
       { asisFiles: RECOMMEND_FILES },
@@ -2147,7 +2700,7 @@ export async function run() {
   // AI 순위를 기다리는 동안에도 나무에서 사람이 고른 섹션은 Enter가 보낸다(사용자 요청 2026-12-06) - 고른 섹션이 없는 Enter · 1은 위 단계가 보인 대로 쉰다.
   // 보낸 뒤 AI 순위가 와도 저장은 사람 것(human) 그대로다. 가짜 AI가 켜진 개발 스택에서만
   await runStep("assign:ai Enter sends a section picked in the tree while the dots wait", {}, async ({ page }) => {
-    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { group_ids: [] } })).json();
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { paragraph_ids: [], tobe_doc_ids: [] } })).json();
     if (probe.ai?.state === "off") {
       console.log("SKIP assign:ai Enter picked - the AI section rank is off");
       return;
@@ -2156,15 +2709,15 @@ export async function run() {
       page,
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         const aiWait = page.locator('[data-testid="assign-recommend-ai-wait"]');
         await aiWait.waitFor({ timeout: T });
-        await clickNode(page, nodes["ch1/1.2"]);
+        await clickTobe(page, nodes["ch1/1.2"]);
         check("a section picked in the tree turns Assign on while the dots wait", await page.locator('[data-testid="assign-do-assign"]').isEnabled());
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
         const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
-        check("Enter sent the picked section while the dots waited, saved as human", rows.length === 1 && rows[0].origin === "human" && rows[0].target_node_id === nodes["ch1/1.2"], JSON.stringify(rows));
+        check("Enter sent the picked section while the dots waited, saved as human", rows.length === 1 && rows[0].origin === "human" && rows[0].target_paragraph_id === nodes["ch1/1.2"], JSON.stringify(rows));
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -2175,13 +2728,15 @@ export async function run() {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
+        // 한 문단 모델: WI 1.1 · 1.2의 글자 행은 제 문단이라, 옛 섹션 글(단계 + 글자 행)이 되게 위 단계에 붙인 뒤 보낸다 - 7.1 = 1.1(같음), 7.2는 한 줄이 1.2의 A · B 둘로 나뉨(2/3)
+        await attachLetterRows(page, bundleId, ["ch1/1.1/A", "ch1/1.2/A", "ch1/1.2/B"]);
         const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
           devUser: "qa.member",
           data: {
             revision: (await readMappings(page, bundleId)).revision,
             ops: [
-              { op: "set", sources: [{ kind: "group", id: groups["7.1"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1"] }] },
-              { op: "set", sources: [{ kind: "group", id: groups["7.2"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.2"] }] },
+              { op: "set", sources: [{ kind: "paragraph", id: groups["7.1"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.1"] }] },
+              { op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] },
             ],
           },
         });
@@ -2189,30 +2744,43 @@ export async function run() {
         const rows = (await readMappings(page, bundleId)).rows;
         const same = rows.find((row) => row.source_id === groups["7.1"].id);
         const changed = rows.find((row) => row.source_id === groups["7.2"].id);
-        check("the server judged one row same and one changed", same?.unchanged?.state === "same" && changed?.unchanged?.state === "changed", JSON.stringify([same?.unchanged, changed?.unchanged]));
+        const [sameCard] = await readCards(page, bundleId, groups["7.1"].id);
+        const [changedCard] = await readCards(page, bundleId, groups["7.2"].id);
+        check("the server judged one row same and one changed, 2 of 3 lines", sameCard.state === "same" && changedCard.state === "changed" && changedCard.matched === 2 && changedCard.total === 3, JSON.stringify([sameCard, changedCard]));
         await openAssign(page, bundleId);
-        check("the strip counts one changed row without a justification", (await count(page, "changed")) === 1 && (await count(page, "noJustification")) === 1);
+        check("the strip counts one changed row without a Change summary and a justification", (await count(page, "changed")) === 1 && (await count(page, "noSummary")) === 1 && (await count(page, "noJustification")) === 1);
 
-        await clickGroup(page, groups["7.1"].id);
+        await clickAsis(page, groups["7.1"].id);
         const sameChip = page.locator(`[data-testid="assign-target-${same.id}-unchanged"]`);
         await sameChip.waitFor({ timeout: T });
         check("the same-text row reads Same text", (await sameChip.getAttribute("data-state")) === "same" && (await sameChip.innerText()).trim() === "Same text", await sameChip.innerText());
-        // 사람이 쓰는 칸은 사유 하나 - 같은 글인 행에도 있고, Change summary 입력은 없다(결과 Excel이 계산한다, 사용자 결정 2026-12-06)
-        check("its card has the Justification field and no Change summary input", (await page.locator(`[data-testid="assign-target-${same.id}-extra"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"], [data-testid="assign-target-${same.id}-summary-toggle"]`).count()) === 0);
+        // 같은 글인 행에는 사유만 쓴다 - Change summary는 바뀐 행의 칸이다(사용자 결정 2026-12-11)
+        check("its card has the Justification field and no Change summary field", (await page.locator(`[data-testid="assign-target-${same.id}-justification"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"]`).count()) === 0);
 
-        await clickGroup(page, groups["7.2"].id);
+        await clickAsis(page, groups["7.2"].id);
         const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);
         await chip.waitFor({ timeout: T });
-        check("the changed row reads Changed · 2/3 same", (await chip.getAttribute("data-state")) === "changed" && (await chip.innerText()).includes("2/3"), await chip.innerText());
-        await page.locator(`[data-testid="assign-target-${changed.id}-compare"]`).click();
+        check("the changed row reads Changed and has both fields", (await chip.getAttribute("data-state")) === "changed" && (await page.locator(`[data-testid="assign-target-${changed.id}-summary-empty"], [data-testid="assign-target-${changed.id}-justification-empty"]`).count()) === 2, await chip.innerText());
+        const button = page.locator(`[data-testid="assign-target-${changed.id}-compare"]`);
+        await button.click();
         await wait(page, `assign-compare-${changed.id}`);
-        const bases = await page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.basis));
-        check("Compare pairs the same lines and the changed line in order", bases.includes("same") && bases.includes("order"), JSON.stringify(bases));
-        check("the changed words are marked", (await page.locator(`[data-testid="assign-compare-${changed.id}"] .asg-diff`).count()) >= 1);
+        const fly = await getBox(page, "assign-fly-compare");
+        const anchor = await button.boundingBox();
+        // 아래에 자리가 모자라면(이 창은 720px 높이) 단추 바로 위로 뒤집힌다
+        const gap = fly.y >= anchor.y ? fly.y - (anchor.y + anchor.height) : anchor.y - (fly.y + fly.height);
+        check("Compare opens right next to its button, right edges in line", gap >= 0 && gap <= 12 && Math.abs(fly.x + fly.width - (anchor.x + anchor.width)) <= 2, JSON.stringify({ fly, anchor }));
+        const readKinds = () => page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.kind));
+        const short = await readKinds();
+        check("Compare shows only the changed lines first", short.length >= 1 && !short.includes("same"), JSON.stringify(short));
+        check("the removed or added words are marked", (await page.locator(`[data-testid="assign-compare-${changed.id}"] .sv-seg:is([data-kind="del"], [data-kind="add"])`).count()) >= 1);
         await takeShot("assign-compare.png");
+        await page.locator(`[data-testid="assign-compare-${changed.id}-all"]`).click();
+        const all = await readKinds();
+        check("All lines adds the same lines", all.length > short.length && all.includes("same"), JSON.stringify(all));
 
-        await page.locator(`[data-testid="assign-target-${changed.id}-mark-unchanged"]`).click();
+        await page.locator('[data-testid="assign-compare-mark-unchanged"]').click();
         await page.locator(`[data-testid="assign-target-${changed.id}-unchanged"][data-state="same"]`).waitFor({ timeout: T });
+        check("the flyout closes after the flip", (await page.locator('[data-testid="assign-fly-compare"]').count()) === 0);
         check("the flipped chip is marked as set by hand", (await page.locator(`[data-testid="assign-target-${changed.id}-unchanged-human"]`).count()) === 1);
         check("the strip has no changed row left", (await count(page, "changed")) === 0);
         const flipped = (await readMappings(page, bundleId)).rows.find((row) => row.id === changed.id);
@@ -2220,6 +2788,206 @@ export async function run() {
       },
       { asisFiles: RECOMMEND_FILES },
     );
+  });
+
+  // 두 칸(사용자 결정 2026-12-11) - 관리자가 넣은 문구를 글쇠로 고르고, 빈칸 문구는 창에서 채우고, 창의 Save는 한 번에 저장하고, Compare를 글로 넣고, 되돌린다
+  await runStep("assign: the sent card takes a Change summary and a justification", {}, async ({ page, takeShot }) => {
+    const stamp = Date.now();
+    const [plain, blank] = [`SYNTHETIC wording ${stamp}`, `SYNTHETIC '__' is added ${stamp}`];
+    for (const text of [plain, blank]) {
+      const added = await callApi(page, "POST", "/admin/pick-lists", { devUser: "dev.admin", data: { field: "change_summary", text, lang: "en" } });
+      check("an admin adds a text to the Change summary list", added.status() === 201, String(added.status()));
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        check("the group is sent", saved.status() === 200, String(saved.status()));
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        const card = (part) => page.locator(`[data-testid="assign-target-${id}-${part}"]`);
+        const item = (text) => page.locator('[data-testid^="assign-fly-item-"]').filter({ hasText: text }).first();
+        const readSummary = async () => (await readCards(page, bundleId, groups["7.2"].id))[0].change_summary;
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await card("summary-empty").waitFor({ timeout: T });
+        check("the buttons of the card show their keys", (await card("compare").locator("kbd").innerText()) === "C" && (await card("summary-pick").locator("kbd").innerText()) === "I" && (await card("justification-edit").locator("kbd").innerText()) === "⇧E");
+
+        await page.keyboard.press("i");
+        await item(plain).waitFor({ timeout: T });
+        const fly = await getBox(page, "assign-fly-pick");
+        const anchor = await card("summary-pick").boundingBox();
+        check("the Pick list opens next to its button", Math.min(Math.abs(fly.y - (anchor.y + anchor.height)), Math.abs(anchor.y - (fly.y + fly.height))) <= 12, JSON.stringify({ fly, anchor }));
+        await takeShot("assign-pick-list.png");
+        // 낮은 창에서 카드 칸을 굴린다 - 연 채로 단추가 나가도, 단추가 안 보일 때 글쇠로 열어도 플라이아웃은 화면 안에 온전히 있다
+        const fullSize = page.viewportSize();
+        await page.setViewportSize({ width: fullSize.width, height: 480 });
+        const readFly = async () => {
+          const [box, button] = [await getBox(page, "assign-fly-pick"), await card("summary-pick").boundingBox()];
+          return { box, button, isInside: box.x >= 0 && box.y >= 0 && box.x + box.width <= fullSize.width && box.y + box.height <= 480 && box.height >= 120 };
+        };
+        const scrollPanel = async (edge) => {
+          const moved = await card("summary-pick").evaluate((button, to) => {
+            const pane = button.closest(".asg-ibd");
+            pane.scrollTop = to === "top" ? 0 : pane.scrollHeight;
+            return pane.scrollHeight - pane.clientHeight;
+          }, edge);
+          await page.waitForTimeout(150);
+          return moved;
+        };
+        for (const edge of ["top", "bottom"]) {
+          const room = await scrollPanel(edge);
+          const now = await readFly();
+          check(`the open Pick list stays inside the window with its panel scrolled to the ${edge}`, room > 100 && now.isInside, JSON.stringify({ room, ...now }));
+        }
+        await page.keyboard.press("Escape");
+        for (const edge of ["top", "bottom"]) {
+          await scrollPanel(edge);
+          const before = await card("summary-pick").boundingBox();
+          await page.keyboard.press("i");
+          await item(plain).waitFor({ timeout: T });
+          const now = await readFly();
+          check(`the key opens the Pick list inside the window from a panel scrolled to the ${edge}`, now.isInside && now.button.y >= 0 && now.button.y + now.button.height <= 480, JSON.stringify({ before, ...now }));
+          await page.keyboard.press("Escape");
+        }
+        await page.setViewportSize(fullSize);
+        await page.keyboard.press("i");
+        await item(plain).waitFor({ timeout: T });
+        const revision = (await readMappings(page, bundleId)).revision;
+        await page.keyboard.press("Delete");
+        await page.waitForTimeout(300);
+        check("the send keys rest while the Pick list is open", (await readMappings(page, bundleId)).revision === revision);
+        const number = (await item(plain).getAttribute("data-testid")).split("-").pop();
+        if (Number(number) <= 9) await page.keyboard.press(number);
+        else await item(plain).click();
+        await card("summary-text").filter({ hasText: plain }).waitFor({ timeout: T });
+        check("the picked text is entered in one save and the list closes", (await readMappings(page, bundleId)).revision === revision + 1 && (await page.locator('[data-testid="assign-fly-pick"]').count()) === 0 && (await readSummary()).source === "picklist");
+        check("the strip has no changed row without a Change summary", (await count(page, "noSummary")) === 0 && (await count(page, "noJustification")) === 1);
+
+        // 빈칸이 든 문구 - 바로 넣지 않고 창을 연다, 첫 빈칸이 골라져 있어 치면 채워진다
+        await page.keyboard.press("i");
+        await item(`is added ${stamp}`).click(); // 빈칸(__)은 글자가 아니라 밑줄 자리로 그린다
+        await wait(page, "assign-edit-texts");
+        check("a text with a blank is not saved yet", (await readSummary()).text === plain);
+        await page.keyboard.type("Step D");
+        const filled = blank.replace("__", "Step D");
+        check("typing fills the blank", (await page.locator('[data-testid="assign-edit-change_summary"]').inputValue()) === filled, await page.locator('[data-testid="assign-edit-change_summary"]').inputValue());
+        await page.locator('[data-testid="assign-edit-justification"]').fill("SYNTHETIC split by task.\nSecond line.");
+        await takeShot("assign-edit-texts.png");
+        await page.keyboard.press("Control+Enter");
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
+        await card("justification-text").waitFor({ timeout: T });
+        check("Save writes both texts at once", (await readMappings(page, bundleId)).revision === revision + 2 && (await readSummary()).text === filled);
+
+        // Compare를 글로 - 서식이 남고, 되돌리면 앞 글이 온다
+        await page.keyboard.press("c");
+        await page.locator('[data-testid="assign-compare-enter"]').click();
+        await card("summary-text").locator('.sv-seg[data-kind="add"], .sv-seg[data-kind="del"]').first().waitFor({ timeout: T });
+        check("the comparison is entered with its colours", (await readSummary()).source === "compare");
+        await takeShot("assign-card-texts.png");
+        await page.keyboard.press("Control+z");
+        await card("summary-text").filter({ hasText: filled }).waitFor({ timeout: T });
+        check("Ctrl+Z brings the old text back", (await readSummary()).text === filled);
+
+        // 입력 뒤에도 초점이 칸에 갇히지 않는다 - 글쇠 이동이 그대로 듣는다
+        await page.keyboard.press("k");
+        await waitCursor(page, groups["7.1"].id);
+        check("K still moves after the texts are entered", (await cursorId(page)) === groups["7.1"].id);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 카드의 AI 제안 - 가짜 AI가 켜진 개발 스택에서만. 청할 때만 쓰고, 번호로 넣으면 AI 글로 남는다
+  await runStep("assign:ai the card asks the AI for a Change summary", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        if (state.state === "off") {
+          console.log("SKIP assign:ai Change summary - AI is off (AI_ENABLED with the fake AI turns it on)");
+          return;
+        }
+        check("the AI is not asked before a person does", state.state === "none", state.state);
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await wait(page, "assign-fly-ai-waiting");
+        await takeShot("assign-ai-writing.png");
+        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
+        check("the three styles come at once", (await page.locator('[data-testid="assign-fly-ai"] [data-testid^="assign-fly-item-"]:not([data-testid$="-numbers"])').count()) === 3);
+        check("a number the documents do not have is called out", (await getText(page, "assign-fly-item-1-numbers")).includes("777"));
+        await takeShot("assign-ai-texts.png");
+        await page.keyboard.press("3");
+        await wait(page, `assign-target-${id}-summary-ai`);
+        const [card] = await readCards(page, bundleId, groups["7.2"].id);
+        check("the text is saved as AI text in its style", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 실은 To-be 행의 AI 제안(새로 더함 설계 §11) - As-is 없이도 같은 글쇠로 청하고, 넣으면 저절로 들어간 To-be 글을 갈아 끼운다
+  await runStep("assign:ai an added row asks the AI too", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, order, nodes }) => {
+        const tobeId = nodes["ch1/1.2"];
+        // 싣기는 한 저장에 홀로 선다
+        for (const op of [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }, { op: "mark", mark: "added", paragraph_ids: [tobeId] }]) {
+          const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision: (await readMappings(page, bundleId)).revision, ops: [op] } });
+          check(`the ${op.op} is saved`, saved.status() === 200, String(saved.status()));
+        }
+        const readCard = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`))).added[0].card;
+        const { id } = await readCard();
+        const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        if (state.state === "off") {
+          console.log("SKIP assign:ai an added row - AI is off (AI_ENABLED with the fake AI turns it on)");
+          return;
+        }
+        check("an added row can be asked", state.state === "none", state.state);
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
+        await takeShot("assign-ai-added.png");
+        await page.keyboard.press("3");
+        await wait(page, `assign-target-${id}-summary-ai`);
+        const card = await readCard();
+        check("the AI text takes the place of the To-be text", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 관리 > Pick lists(사용자 결정 2026-12-10) - 갈래 둘, 넣기 · 고치기 · 끄기
+  await runStep("assign: an admin manages the Pick lists", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
+    const text = `SYNTHETIC list text ${Date.now()}`;
+    await page.goto(`${BASE}/admin?tab=justifications`);
+    await wait(page, "picklists-panel"); // 옛 주소도 이 화면을 연다
+    await page.locator('[data-testid="picklists-tab-justification"]').click();
+    await page.locator('[data-testid="picklists-add"]').click();
+    await page.locator('[data-testid="picklists-form-text"]').fill(text);
+    await page.locator('[data-testid="picklists-form-save"]').click();
+    const row = page.locator('[data-testid^="picklists-row-"]').filter({ hasText: text }).first();
+    await row.waitFor({ timeout: T });
+    const read = async () => (await json(await callApi(page, "GET", "/pick-lists"))).justification.map((item) => item.text);
+    check("the added text is offered to everyone", (await read()).includes(text));
+    await takeShot("admin-pick-lists.png");
+    await row.locator('[data-testid$="-active"]').click();
+    await row.locator('[data-testid$="-active"]:not(:checked)').waitFor({ timeout: T });
+    check("switched off, it is no longer offered", !(await read()).includes(text));
+    await page.locator('[data-testid="picklists-tab-change_summary"]').click();
+    check("the other field does not list it", (await page.locator('[data-testid^="picklists-row-"]').filter({ hasText: text }).count()) === 0);
   });
 
   // 다른 사람이 먼저 고친 뒤의 저장 하나가 409를 받는다 - 그 요청만 콘솔 오류에서 뺀다
@@ -2231,12 +2999,12 @@ export async function run() {
       const revision = (await readMappings(page, bundleId)).revision;
       const other = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
         devUser: "qa.member",
-        data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.5"].id }], targets: [{ kind: "deleted" }] }] },
+        data: { revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.5"].id }], targets: [{ kind: "deleted" }] }] },
       });
       check("the other save went in", other.status() === 200, String(other.status()));
 
-      await clickGroup(page, groups["7.1"].id);
-      await clickNode(page, nodes["ch1/1.1"]);
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, nodes["ch1/1.1"]);
       await page.keyboard.press("Enter");
       await waitChip(page, groups["7.1"].id, "node");
       await waitChip(page, groups["7.5"].id, "deleted");
@@ -2246,57 +3014,35 @@ export async function run() {
     });
   });
 
-  // As-is 손질(N16) - 번호 차례가 튄 곳의 ⚠에서 Not a group start를 누르면 그 묶음이 사라진다
-  await runStep("assign: a break chip opens both lines and Not a group start takes the group away", {}, async ({ page, takeShot }) => {
+  // 번호 튐을 바로 찾아가기(P6, 사용자 요청 2026-12-05) - 읽기만 한다. 칩 = 번호 튐 문단만 + 조상, J/K는 번호 튐 사이, ⚠는 툴팁만(띠 알림은 v3 스텝 5에서 걷었다)
+  await runStep("assign: the Number jumps chip shows only the jump groups, J walks them, and the ⚠ is a tooltip only", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
       await openAssign(page, bundleId);
-      const total = (await readMappings(page, bundleId)).progress.groups;
-      check("the messy document has seven groups and two breaks", total === 7 && (await page.locator('[data-testid$="-break"][data-count]').count()) === 2, `${total} groups`);
-      check("the strip counts the breaks the server found", (await page.locator('[data-testid="assign-break-notice"]').getAttribute("data-count")) === "2");
-      check("the break sits on the group that opened too small a number", (await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).count()) === 1 && (await page.locator(`[data-testid="assign-group-${groups["6.2"].id}-break"]`).count()) === 1);
-
-      await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).click();
-      await wait(page, "assign-break-dialog");
-      check("the dialog shows the line opened before and the line opened here", (await getText(page, "assign-break-prev-text")) === "15.0" && (await getText(page, "assign-break-here-text")) === "1. Purpose", `${await getText(page, "assign-break-prev-text")} / ${await getText(page, "assign-break-here-text")}`);
-      await takeShot("assign-break.png");
-      await page.locator('[data-testid="assign-break-prev-close"]').click();
-      await waitGroups(page, total - 1);
-      check("the 15.0 group is gone and one break is left", (await page.locator(`[data-testid="assign-group-${groups["15.0"].id}"]`).count()) === 0 && (await page.locator('[data-testid$="-break"][data-count]').count()) === 1);
-      const afterCover = await readAsis(page, bundleId);
-      check("the cover lines are all in (front) on the server", afterCover.groups[0].key === "(front)" && afterCover.groups[0].lines.length === 4 && afterCover.last_edit_id !== null, `${afterCover.groups[0].lines.length} lines`);
-
-      // 사양표: 표 머리 줄에서 표 전체에 Not a group start
-      await page.locator(`[data-testid="assign-group-${groups["6.1"].id}-toggle"]`).click();
-      await page.locator('[data-testid="assign-table-1-menu"]').click();
-      await page.locator('[data-testid="assign-edit-table-not-start"]').click();
-      await waitGroups(page, total - 2);
-      check("no break is left after the spec table is closed", (await page.locator('[data-testid$="-break"][data-count]').count()) === 0 && (await page.locator('[data-testid="assign-break-notice"]').count()) === 0);
-      const afterTable = await readAsis(page, bundleId);
-      check("the value cell is back in 6.1", afterTable.groups.map((group) => group.key).join(" ") === "(front) 1 4.1 6.1 6.2", afterTable.groups.map((group) => group.key).join(" "));
-    }, { asisFiles: EDIT_FILES });
-  });
-
-  // 번호 튐을 바로 찾아가기(P6, 사용자 요청 2026-12-05) - 읽기만 한다. 칩 수 = 알림 수, 칩 = 번호 튐 묶음만 + 조상, J/K는 번호 튐 사이, 알림 = 같은 거름 + 첫 번호 튐
-  await runStep("assign: the Number jumps chip shows only the jump groups, J walks them, and the strip notice opens the same view", {}, async ({ page }) => {
-    await withAssignBundle(page, async ({ bundleId, groups }) => {
-      await openAssign(page, bundleId);
-      const jumps = [groups["1"].id, groups["6.2"].id];
+      const jumps = [groups["1.4"].id, groups["2.5"].id];
+      check("the server flags exactly those two paragraphs as order breaks and draws a ⚠ on each", groups["1.4"].order_break === true && groups["2.5"].order_break === true && Object.values(groups).filter((paragraph) => paragraph.order_break).length === 2 && (await page.locator('[data-testid^="assign-para-"][data-testid$="-break"]').count()) === 2);
+      // 번호 튐 거름은 ▾ 목록 안에 있고(Q3), 번호 튐이 있으면 ▾에 ⚠가 붙는다
+      const more = page.locator('[data-testid="assign-filter-more"]');
+      check("the ▾ of the filters carries a ⚠ while there are number jumps", (await more.locator(".asg-fmore-warn").count()) === 1);
+      await more.click();
       const chip = page.locator('[data-testid="assign-filter-breaks"]');
+      await chip.waitFor({ state: "visible", timeout: T }); // 목록은 자리를 잰 다음 프레임에 보인다 - 그 전의 innerText는 빈 글이다
       const chipCount = (await chip.locator("b").innerText()).trim();
-      check("the Number jumps chip counts what the strip notice counts", chipCount === "2" && (await page.locator('[data-testid="assign-break-notice"]').getAttribute("data-count")) === chipCount, chipCount);
-      const tip = await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).getAttribute("data-tip");
-      check("the ⚠ tells the jump the server found (earlier number → this number)", (tip ?? "").includes("15.0 → 1"), tip);
+      check("the Number jumps chip counts the two order breaks", chipCount === "2", chipCount);
+      const tip = await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).getAttribute("data-tip");
+      check("the ⚠ is a tooltip that tells the number does not follow the one before", (tip ?? "").includes("The number does not follow the one before"), tip);
+      // 서버가 견준 앞 번호 → 이 번호(order_break_from - 옛 "15.0 → 1"과 같은 꼴)
+      check("the ⚠ tells the jump the server found (earlier number → this number)", (tip ?? "").includes("2.2 → 1.4") && groups["1.4"].order_break_from === "2.2", tip);
 
       /** 거름 보기의 줄 - 맞는 줄(match) id와, 맞지 않는데 그려진 줄의 톤 */
       const readView = () =>
-        page.locator(".asg-group").evaluateAll((rows) => ({
-          match: rows.filter((row) => row.dataset.tone === "match").map((row) => Number(row.dataset.testid.replace("assign-group-", ""))),
+        page.locator(".asg-para[data-side='asis']").evaluateAll((rows) => ({
+          match: rows.filter((row) => row.dataset.tone === "match").map((row) => Number(row.dataset.testid.replace("assign-para-", ""))),
           others: rows.filter((row) => row.dataset.tone !== "match").map((row) => row.dataset.tone ?? "none"),
         }));
       const isJumpView = (view) => view.match.join(",") === jumps.join(",") && view.others.every((tone) => tone === "ancestor" || tone === "kept");
       await chip.click();
       const view = await readUntil(readView, isJumpView);
-      check("the chip shows only the jump groups and their ancestors", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(view), JSON.stringify(view));
+      check("the chip shows only the jump groups and their ancestors", (await more.getAttribute("aria-pressed")) === "true" && (await more.getAttribute("data-filter")) === "breaks" && isJumpView(view), JSON.stringify(view));
       check("the other groups fold into ⋯ n hidden rows", (await page.locator('[data-testid^="assign-asis-gap-"]').count()) >= 1);
 
       await page.locator('[data-testid="assign-asis-list"]').focus();
@@ -2306,129 +3052,710 @@ export async function run() {
       const second = await readUntil(() => cursorId(page), (id) => id === jumps[1]);
       check("J goes from one jump group to the next", first === jumps[0] && second === jumps[1], `${first} → ${second}`);
 
-      await page.locator('[data-testid="assign-filter-all"]').click();
-      await clickGroup(page, groups["4.1"].id);
-      await page.locator('[data-testid="assign-break-notice-open"]').click();
-      const after = await readUntil(readView, isJumpView);
-      const cursor = await readUntil(() => cursorId(page), (id) => id === jumps[0]);
-      check("the strip notice turns on the same filter and puts the cursor on the first jump", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(after) && cursor === jumps[0], JSON.stringify({ after, cursor }));
-      check("the notice does not open the compare dialog (the row's ⚠ does)", (await page.locator('[data-testid="assign-break-dialog"]').count()) === 0);
-    }, { asisFiles: EDIT_FILES });
+      await pickFilter(page, "all");
+      await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).click();
+      check("a ⚠ opens no dialog", (await page.locator('[role="dialog"]').count()) === 0);
+    }, { asisFiles: JUMP_FILES });
   });
 
-  await runStep("assign: a Shift range of lines moves to a new group and Ctrl+Z brings it back", {}, async ({ page, takeShot }) => {
-    await withAssignBundle(page, async ({ bundleId, groups }) => {
+  // 공용 문단 도구(한 문단 모델) - 두 기둥의 줄 메뉴는 같은 문단 항목을 같은 차례로 낸다
+  await runStep("assign: both columns' line menus have the same paragraph items", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
       await openAssign(page, bundleId);
-      const total = (await readMappings(page, bundleId)).progress.groups;
-      const bullets = groups["4.1"].lines.filter((line) => line.text.startsWith("•")).map((line) => line.id);
-      check("the 4.1 group has five bullet lines", bullets.length === 5, String(bullets.length));
-
-      await page.locator(`[data-testid="assign-group-${groups["4.1"].id}-toggle"]`).click();
-      await page.locator(`[data-testid="assign-line-${bullets[2]}"]`).click();
-      await page.locator(`[data-testid="assign-line-${bullets[2]}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
-      await page.locator(`[data-testid="assign-line-${bullets[4]}"]`).click({ modifiers: ["Shift"] });
-      check("Shift+click picks the three lines", (await page.locator(".asg-line[data-selected]").count()) === 3);
-      await page.locator(`[data-testid="assign-line-${bullets[3]}"]`).click({ button: "right" });
-      check("the menu opened on the picked range keeps the pick", (await page.locator(".asg-line[data-selected]").count()) === 3);
-      // 줄 메뉴는 길다(보내기 다섯 + 손질 열) - 줄 한가운데에서 열어도 화면 안에 다 들어와야 아래 항목을 누를 수 있다
-      // 메뉴는 첫 프레임에 숨긴 채(top 0) 크기를 잰 뒤 자리를 잡는다 - 자리를 잡아 보인 뒤에 잰다(전에는 숨은 첫 프레임을 재 y -4로 흔들렸다)
-      const lineMenu = page.locator(`[data-testid="assign-menu-line-${bullets[3]}"]`);
-      await lineMenu.waitFor({ state: "visible" });
-      const menuBox = await lineMenu.boundingBox();
-      const windowHeight = page.viewportSize().height;
-      check("the whole line menu is inside the window", menuBox !== null && menuBox.y >= 0 && menuBox.y + menuBox.height <= windowHeight, JSON.stringify(menuBox));
-      await page.locator('[data-testid="assign-edit-line-move"]').click();
-      await wait(page, "assign-key-dialog");
-      check("the dialog says how many lines it moves", (await getText(page, "assign-key-dialog")).includes("Lines · 3"));
-      await page.locator('[data-testid="assign-key-input"]').fill("4.3");
-      await takeShot("assign-move-to-group.png");
-      await page.locator('[data-testid="assign-key-confirm"]').click();
-      await waitGroups(page, total + 1);
-      const moved = await readAsis(page, bundleId);
-      const made = moved.groups.find((group) => group.key === "4.3");
-      check("the three lines are in the new 4.3 group on the server", made !== undefined && made.lines.map((line) => line.id).join() === bullets.slice(2).join() && made.lines.every((line) => line.key_pin === "4.3"), JSON.stringify(made?.lines.map((line) => line.id)));
-      check("the new group shows in the list", (await page.locator(`[data-testid="assign-group-${made?.id}"]`).count()) === 1);
-
-      // 마지막 쓰기가 손질이라 Ctrl+Z는 손질을 되돌린다
-      await page.keyboard.press("Control+z");
-      await waitGroups(page, total);
-      const back = await readAsis(page, bundleId);
-      check("Ctrl+Z undoes the As-is edit", back.groups.every((group) => group.key !== "4.3") && back.last_edit_id === null && back.groups.find((group) => group.key === "4.1").lines.length === 6, back.groups.map((group) => group.key).join(" "));
-      check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
-    }, { asisFiles: EDIT_FILES });
+      const readItems = async (paragraph) => {
+        await clickPara(page, paragraph.id);
+        const line = bodyLinesOf(paragraph)[0];
+        const row = page.locator(`[data-testid="assign-line-${line.id}"]`);
+        await row.waitFor({ timeout: T });
+        await row.hover();
+        await page.locator(`[data-testid="assign-line-${line.id}-menu"]`).click();
+        const menu = page.locator(`[data-testid="assign-menu-line-${line.id}"]`);
+        await menu.waitFor({ timeout: T });
+        const items = await menu.locator('[data-testid*="-para-"]').evaluateAll((nodes) => nodes.map((node) => node.dataset.testid.split("-para-").at(-1)));
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached", timeout: T });
+        return items;
+      };
+      const asisParagraph = asis.flatMap((document) => document.paragraphs).find((paragraph) => !paragraph.hidden && contentLinesOf(paragraph).length >= 1);
+      const tobeParagraph = tobe.flatMap((document) => document.paragraphs).find((paragraph) => !paragraph.hidden && contentLinesOf(paragraph).length >= 1);
+      const clickPara = (target, id) => (asis.some((document) => document.paragraphs.some((paragraph) => paragraph.id === id)) ? clickAsis(target, id) : clickTobe(target, id));
+      const asisItems = await readItems(asisParagraph);
+      const tobeItems = await readItems(tobeParagraph);
+      check("an As-is line menu lists the paragraph items", asisItems.includes("new_paragraph") && asisItems.includes("attach_up") && asisItems.includes("split_line"), JSON.stringify(asisItems));
+      check("the To-be line menu lists the same paragraph items in the same order", JSON.stringify(asisItems) === JSON.stringify(tobeItems), JSON.stringify({ asisItems, tobeItems }));
+    });
   });
-  // To-be 구조 바로잡기(사용자 결정 2026-12-06) - 줄 ⋯ → 새 섹션 시작 → 나무에 새 섹션 · "고침" 표시, 매핑을 보낸 섹션을 앞 섹션에 합치기 → 확인 창 →
-  // 칩이 앞 섹션으로, 문서 머리 ⋯의 되돌리기 두 번(둘째는 새 섹션의 매핑을 원래 섹션으로 옮기는 확인)으로 나무가 원래대로
-  await runStep("assign: a To-be line starts a new section, merging it back moves its chip after a confirm, and two undos restore the tree", {}, async ({ page, takeShot }) => {
-    await withAssignBundle(page, async ({ bundleId, groups }) => {
-      const readSop = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.find((document) => document.doc_no === "SOP-QA-0101");
-      const sop = await readSop();
-      const paths = sop.nodes.map((node) => node.path).join(" ");
-      const scope = sop.nodes.find((node) => node.path === "2");
-      // 칩 끝이 그 섹션 번호인가(칩은 "문서 › … › 번호")
-      const endsAt = (text, label) => { const tail = text.trim(); return tail === label || tail.endsWith(` ${label}`) || tail.endsWith(`›${label}`); };
-      const lines = (await json(await callApi(page, "GET", `/tobe-nodes/${scope.id}/lines`))).lines;
-      const pivot = lines.find((line) => line.text.startsWith("Out of Scope"));
-      check("the Scope section's second line is the Out of Scope line", lines[0]?.text.startsWith("In Scope") && pivot !== undefined, lines.map((line) => line.text).join(" | "));
-      await openAssign(page, bundleId);
 
-      // 섹션 첫 줄은 새 섹션을 열지 못한다(서버가 보낸 글 차례) - 흐린 항목
-      await page.locator(`[data-testid="assign-node-${scope.id}-toggle"]`).click();
-      await page.locator(`[data-testid="assign-tobe-line-${lines[0].id}"]`).hover();
-      await page.locator(`[data-testid="assign-tobe-line-${lines[0].id}-menu"]`).click();
-      check("the first line cannot start a new section", (await page.locator('[data-testid="assign-tobe-edit-promote"]').getAttribute("aria-disabled")) === "true");
+  // 새 문단 - 둘째 본문 줄에서 열면 문단이 하나 늘고 그 줄이 대표 줄이다
+  await runStep("assign: New paragraph here makes one more row and that line is its head", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.1"];
+      const body = bodyLinesOf(group);
+      check("the paragraph has two body lines", body.length >= 2, String(body.length));
+      const countParagraphs = async () => (await readSide(page, bundleId, "asis")).reduce((sum, document) => sum + document.paragraphs.length, 0);
+      const before = await countParagraphs();
+      await clickAsis(page, group.id);
+      const line = page.locator(`[data-testid="assign-line-${body[1].id}"]`);
+      await line.waitFor({ timeout: T });
+      await line.hover();
+      await page.locator(`[data-testid="assign-line-${body[1].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-new_paragraph"]`).click();
+      const after = await readUntil(countParagraphs, (n) => n === before + 1);
+      check("the As-is side has one more paragraph", after === before + 1, `${before} -> ${after}`);
+      const made = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.head_line_id === body[1].id);
+      check("the line is the head of the new paragraph", made !== undefined && made.id !== group.id, JSON.stringify(made?.id));
+      const madeRow = page.locator(`[data-testid="assign-para-${made.id}"][data-side="asis"]`);
+      await madeRow.waitFor({ timeout: T });
+      const madeText = await madeRow.locator(".tree-tx").innerText();
+      // 새 문단의 행 글은 대표 줄(고른 줄)의 글이고, 그 줄은 원래 문단의 줄 목록에서 빠졌다
+      check("the new paragraph is drawn as a row of its own, titled by that line", madeText.trim() !== "" && body[1].text.includes(madeText.trim().slice(0, 12)) && (await page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="assign-line-${body[1].id}"]`).count()) === 0, madeText);
+    });
+  });
+
+  // 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) - 새로 연 문단의 번호 자리 · 를 눌러 이름 → ✎ 이름, Export As-is Step No. "Sample prep (7.1)", F2는 같은 입력을 연다
+  await runStep("assign: a numberless paragraph takes a name at its number spot (· then ✎), Export reads it, F2 opens the same input", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.1"];
+      const body = bodyLinesOf(group);
+      await clickAsis(page, group.id);
+      const line = page.locator(`[data-testid="assign-line-${body[1].id}"]`);
+      await line.waitFor({ timeout: T });
+      await line.hover();
+      await page.locator(`[data-testid="assign-line-${body[1].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-new_paragraph"]`).click();
+      const findMade = async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.head_line_id === body[1].id && paragraph.id !== group.id);
+      const made = await readUntil(findMade, (value) => value !== undefined);
+      check("the new paragraph has no number and can take a name", made?.label === "" && made?.can_name === true, JSON.stringify(made));
+      const spot = page.locator(`[data-testid="assign-para-${made.id}-name"]`);
+      await spot.waitFor({ timeout: T });
+      check("its number spot shows ·", (await spot.innerText()).trim() === "·");
+
+      await spot.click();
+      const input = page.locator(`[data-testid="assign-para-${made.id}-name-input"]`);
+      await input.waitFor({ timeout: T });
+      await input.fill("Sample prep");
+      await input.press("Enter");
+      const named = await readUntil(findMade, (value) => value?.name === "Sample prep");
+      check("Enter saves the name", named?.name === "Sample prep", JSON.stringify(named?.name));
+      await readUntil(async () => (await spot.innerText()).trim(), (text) => text === "Sample prep");
+      check("the number spot shows ✎ and the name", (await spot.innerText()).trim() === "Sample prep" && (await spot.locator("svg").count()) === 1);
+      const preview = await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`));
+      const cells = preview.sheets.find((sheet) => sheet.name === "Restructuring").rows.map((row) => row.cells[2]);
+      check("Export As-is Step No. reads Name (number above)", cells.includes("Sample prep (7.1)"), JSON.stringify(cells));
+      await takeShot("assign-name-numberless.png");
+
+      await clickAsis(page, made.id);
+      await page.keyboard.press("F2");
+      await input.waitFor({ timeout: T });
+      check("F2 opens the name input with the name in it", (await input.inputValue()) === "Sample prep");
+      await input.press("Escape");
+      await input.waitFor({ state: "detached", timeout: T });
+      check("Esc closes it and keeps the name", (await findMade())?.name === "Sample prep");
+    });
+  });
+
+  // 오브젝트 시작 줄 고르기(줄 단위 매핑 설계 L-objline) - 표 밖 그림 줄은 흐리지 않고 두 번 눌러 고르며, Shift+N이 오브젝트 이름 창을 연다
+  await runStep("assign: an As-is figure line is pickable (not dimmed, no chip) and Shift+N on it opens the object name dialog", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const lines = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && !item.hidden && item.object?.can_pick === true) })));
+      const figure = lines.find((item) => item.line !== undefined);
+      check("the server marks an As-is figure line pickable", figure !== undefined);
+      await clickAsis(page, figure.paragraph.id);
+      const row = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      await row.waitFor({ timeout: T });
+      check("the figure line is not dimmed", (await row.getAttribute("data-dim")) === null);
+      await row.click();
+      await row.click();
+      await readUntil(() => row.getAttribute("aria-selected"), (value) => value === "true");
+      check("two clicks pick the figure line", (await row.getAttribute("aria-selected")) === "true");
+      check("a picked figure line shows no send chip", (await row.locator('[data-testid^="assign-line-"][data-testid$="-chip"]').count()) === 0);
+      await page.keyboard.press("Shift+N");
+      const dialog = page.locator('[data-testid="assign-object-dialog"]');
+      await dialog.waitFor({ timeout: T });
+      check("Shift+N on the picked figure line opens the object name dialog", await dialog.isVisible());
       await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+      await takeShot("assign-pick-figure.png");
+      await page.keyboard.press("Shift+N");
+      await dialog.waitFor({ timeout: T });
+      await takeShot("assign-pick-figure-dialog.png");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+    });
+  });
 
-      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}"]`).hover();
-      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}-menu"]`).click();
-      await page.locator('[data-testid="assign-tobe-edit-promote"]').click();
-      await wait(page, "assign-tobe-label-dialog");
-      await page.locator('[data-testid="assign-tobe-label-input"]').fill("2.9");
-      await page.locator('[data-testid="assign-tobe-label-confirm"]').click();
-      await page.locator('[data-path^="edit:"]').first().waitFor({ timeout: T });
-      const newId = Number((await page.locator('[data-path^="edit:"]').first().getAttribute("data-testid")).replace("assign-node-", ""));
-      check("the new section 2.9 shows in the tree", (await getText(page, `assign-node-${newId}`)).includes("2.9"), await getText(page, `assign-node-${newId}`));
-      check("the new section and the section it came from carry the edited mark", (await page.locator(`[data-testid="assign-node-${newId}-edited"]`).getAttribute("data-op")) === "promote" && (await page.locator(`[data-testid="assign-node-${scope.id}-edited"]`).count()) === 1);
-      check("the server has the promote as the document's last fix", (await readSop()).last_edit?.op === "promote");
-      await takeShot("assign-tobe-promote.png");
+  // 표 · 그림 오브젝트(설계 2026-12-10) - As-is 그림 줄 ⋯, To-be 표 상자 머리 ⋯에서 New paragraph here → 이름 창(미리 채운 이름) → Create →
+  // 원래 문단 아래 오브젝트 행, Export 미리보기에 "Figure 1 (7.3)" 행, Ctrl+Z 한 번이 되돌린다
+  await runStep("assign: a figure (line menu) and a table (box head menu) become named object rows on both sides, Export reads them, Ctrl+Z undoes", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const countSide = async (side) => (await readSide(page, bundleId, side)).reduce((sum, document) => sum + document.paragraphs.length, 0);
+      const findStart = async (side, kind) => {
+        for (const document of await readSide(page, bundleId, side)) {
+          for (const paragraph of document.paragraphs.filter((item) => !item.hidden)) {
+            const line = paragraph.lines.find((item) => item.kind === kind && item.object?.can_make === true && (kind === "table" || !item.hidden));
+            if (line !== undefined) return { paragraph, line };
+          }
+        }
+        return null;
+      };
+      const create = async (side, expectName) => {
+        const dialog = page.locator('[data-testid="assign-object-dialog"]');
+        await dialog.waitFor({ timeout: T });
+        const name = await page.locator('[data-testid="assign-object-name"]').inputValue();
+        check(`the ${side} name dialog is prefilled from the caption or left for a person`, expectName === null || name === expectName, JSON.stringify(name));
+        if (name.trim() === "") await page.locator('[data-testid="assign-object-name"]').fill("Table 9");
+        const typed = await page.locator('[data-testid="assign-object-name"]').inputValue();
+        await page.locator('[data-testid="assign-object-create"]').click();
+        await dialog.waitFor({ state: "detached", timeout: T });
+        return typed.trim();
+      };
 
-      // 7.1을 새 섹션으로 보낸 뒤 그 섹션을 앞 섹션(2)에 합친다 - 매핑이 옮겨지니 확인 창
-      await clickGroup(page, groups["7.1"].id);
-      await clickNode(page, newId);
+      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(고른 뒤 Shift+N도 같은 창 - 위 단계)
+      const figure = await findStart("asis", "figure");
+      check("an As-is figure outside tables can become an object", figure !== null);
+      const asisBefore = await countSide("asis");
+      await clickAsis(page, figure.paragraph.id);
+      const figureRow = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      await figureRow.waitFor({ timeout: T });
+      await figureRow.hover();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}-menu"]`).click();
+      const makeItem = page.locator(`[data-testid="assign-menu-line-${figure.line.id}-para-make_object"]`);
+      check("the figure line's New paragraph here makes an object", await makeItem.isEnabled());
+      await makeItem.click();
+      const figureName = await create("asis", null);
+      check("the As-is name is prefilled from the figure caption", /^(Figure|그림) 1$/.test(figureName), JSON.stringify(figureName));
+      const asisAfter = await readUntil(() => countSide("asis"), (n) => n === asisBefore + 1);
+      check("the As-is side has one more paragraph - the object", asisAfter === asisBefore + 1, `${asisBefore} -> ${asisAfter}`);
+      const asisObject = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === figureName);
+      check("the object is a figure paragraph with its name", asisObject?.label_kind === "figure", JSON.stringify(asisObject?.label_kind));
+      const objectMark = page.locator(`[data-testid="assign-para-${asisObject.id}-object"]`);
+      await objectMark.waitFor({ timeout: T });
+      check("the object row shows its name with the figure icon", (await objectMark.innerText()).trim() === figureName && (await objectMark.getAttribute("data-kind")) === "figure");
+      const preview = await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`));
+      const rows = preview.sheets.find((sheet) => sheet.name === "Restructuring").rows;
+      const objectRow = rows.find((row) => row.cells[2] === `${figureName} (${figure.paragraph.label})`);
+      check("Export has the object row as Name (host number), unassigned", objectRow !== undefined && objectRow.cells[4] === "", JSON.stringify(rows.map((row) => row.cells[2])));
+      await takeShot("assign-object-asis.png");
+
+      // To-be - 표 상자 머리 ⋯(표 자리 줄 메뉴)의 New paragraph here
+      const table = await findStart("tobe", "table");
+      check("a To-be table can become an object", table !== null);
+      const tobeBefore = await countSide("tobe");
+      await clickTobe(page, table.paragraph.id);
+      const boxMenu = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-menu"]`);
+      await boxMenu.waitFor({ timeout: T });
+      // 머리 글 누르기 = 그 표의 줄 고르기(접지 않는다), 접기 · 펴기는 쉐브론만(사용자 요청 2026-12-10)
+      const tableBox = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}"]`);
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-head"]`).click();
+      await tableBox.and(page.locator("[data-picked]")).waitFor({ timeout: T });
+      check("clicking the table box head picks the table's lines and does not fold it", (await tableBox.getAttribute("data-folded")) === null && (await page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count()) > 0);
+      const chevron = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-toggle"]`);
+      await chevron.click();
+      await tableBox.and(page.locator("[data-folded]")).waitFor({ timeout: T });
+      await chevron.click();
+      check("the chevron folds and unfolds the table box", (await readUntil(() => tableBox.getAttribute("data-folded"), (value) => value === null)) === null);
+      // 상자 머리의 오른쪽 클릭도 ⋯과 같은 표 메뉴다(사용자 보고 2026-12-10)
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-toggle"]`).click({ button: "right" });
+      const tableMake = page.locator(`[data-testid="assign-menu-line-${table.line.id}-para-make_object"]`);
+      await tableMake.waitFor({ timeout: T });
+      check("right-clicking the table box head opens the table menu", await tableMake.isEnabled());
+      await tableMake.click();
+      const tableName = await create("tobe", null);
+      const tobeAfter = await readUntil(() => countSide("tobe"), (n) => n === tobeBefore + 1);
+      check("the To-be side has one more paragraph - the table object", tobeAfter === tobeBefore + 1, `${tobeBefore} -> ${tobeAfter}`);
+      const tobeObject = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === tableName);
+      check("the To-be object is a table paragraph", tobeObject?.label_kind === "table", JSON.stringify(tobeObject?.label_kind));
+      await page.locator(`[data-testid="assign-para-${tobeObject.id}-object"]`).waitFor({ timeout: T });
+      // 오브젝트 행 글은 캡션(없으면 이름)이라 표 첫 행은 펼친 줄에 남는다 - 첫 행이 대표 줄로 빠져 사라졌다(사용자 보고 2026-12-10)
+      const rowsOf = tobeObject.lines.filter((line) => !line.hidden && line.kind !== "caption");
+      check("the table object keeps its first row as a line (the row head is a caption or none)", rowsOf.length > 0 && rowsOf.every((line) => !line.is_head), JSON.stringify(rowsOf.map((line) => [line.text, line.is_head])));
+      const objectToggle = page.locator(`[data-testid="assign-para-${tobeObject.id}-toggle"]`);
+      if ((await objectToggle.getAttribute("aria-expanded")) !== "true") await objectToggle.click();
+      await page.locator(`[data-testid="assign-line-${rowsOf[0].id}"]`).waitFor({ timeout: T });
+      // 오브젝트 안 표는 머리 없이 칸만 - 행이 이미 이름을 그린다(제목이 겹쳐 보였다, 사용자 요청 2026-12-10)
+      const objectBox = page.locator(`[data-testid^="assign-table-box-${tobeObject.id}-"][data-bare]`);
+      check("the table inside the object has no head of its own", (await objectBox.count()) === 1 && (await page.locator(`[data-testid^="assign-table-box-${tobeObject.id}-"][data-testid$="-head"]`).count()) === 0);
+
+      // Ctrl+Z 두 번 - 표, 그다음 그림이 원래 문단으로 돌아간다
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z takes the To-be object back", (await readUntil(() => countSide("tobe"), (n) => n === tobeBefore)) === tobeBefore);
+      await page.keyboard.press("Control+z");
+      check("a second Ctrl+Z takes the As-is object back", (await readUntil(() => countSide("asis"), (n) => n === asisBefore)) === asisBefore);
+    });
+  });
+
+  // 뼈대 표(설계 2026-12-11 table-skeleton-boxes) - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
+  // 그림째(칸 안 캡션과 함께) 오브젝트가 된다
+  await runStep("assign: a figure inside a step table becomes a figure object with its in-cell caption, and only the tables inside keep a box", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const findParagraph = async (label) => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.label === label);
+      const boxesOf = (paragraph) => page.locator(`[data-testid^="assign-table-box-${paragraph.id}-"][data-table-index]`).evaluateAll((boxes) => boxes.map((box) => Number(box.dataset.tableIndex)));
+
+      // 7.2 - 띠 표 · 단계 표는 상자가 없고 Process | Flow(1) · 제목 카드(3)만 상자
+      const section = await findParagraph("7.2");
+      await clickAsis(page, section.id);
+      await page.locator(`[data-testid="assign-para-${section.id}-lines"]`).waitFor({ timeout: T });
+      check("7.2 boxes only its content tables, not the band or the step table", JSON.stringify(await boxesOf(section)) === "[1,3]", JSON.stringify(await boxesOf(section)));
+      for (const index of await boxesOf(section)) {
+        await page.locator(`[data-testid="assign-table-box-${section.id}-${index}-menu"]`).click();
+        const slot = section.lines.find((line) => line.kind === "table" && line.table_index === index);
+        const make = page.locator(`[data-testid="assign-menu-line-${slot.id}-para-make_object"]`);
+        await make.waitFor({ timeout: T });
+        check(`the head menu of box ${index} always offers New paragraph here`, await make.isEnabled());
+        await page.keyboard.press("Escape");
+        await make.waitFor({ state: "detached", timeout: T });
+      }
+      await takeShot("assign-step-table-section.png");
+
+      // 7.2.1 - 그림 줄은 흐리지 않고, ⋯ → New paragraph here가 캡션과 함께 그림 오브젝트를 만든다
+      const step = await findParagraph("7.2.1");
+      const figure = step.lines.find((line) => line.kind === "figure");
+      await clickAsis(page, step.id);
+      const row = page.locator(`[data-testid="assign-line-${figure.id}"]`);
+      await row.waitFor({ timeout: T });
+      check("7.2.1 has no box", (await boxesOf(step)).length === 0);
+      check("the figure inside the step table is not dimmed", (await row.getAttribute("data-dim")) === null);
+      await row.hover();
+      await page.locator(`[data-testid="assign-line-${figure.id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${figure.id}-para-make_object"]`).click();
+      const name = page.locator('[data-testid="assign-object-name"]');
+      await name.waitFor({ timeout: T });
+      check("the name dialog starts with Figure (the caption has no number)", (await name.inputValue()).trim() === "Figure", JSON.stringify(await name.inputValue()));
+      await takeShot("assign-step-table-dialog.png");
+      await page.locator('[data-testid="assign-object-create"]').click();
+      const made = await readUntil(async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === "Figure"), (paragraph) => paragraph !== undefined);
+      check("the object holds the in-cell caption and the figure only", JSON.stringify(made?.lines.map((line) => [line.kind, line.text])) === JSON.stringify([["cell", "Figure. Synthetic spool"], ["figure", ""]]), JSON.stringify(made?.lines.map((line) => [line.kind, line.text])));
+      const left = await findParagraph("7.2.1");
+      check("7.2.1 keeps its text lines", left.lines.every((line) => line.kind === "cell") && left.lines.length === 2, JSON.stringify(left.lines.map((line) => line.text)));
+      const objectRow = page.locator(`[data-testid="assign-para-${made.id}"]`);
+      await page.locator(`[data-testid="assign-para-${made.id}-object"]`).waitFor({ timeout: T });
+      check("the object row reads its caption", (await objectRow.innerText()).includes("Figure. Synthetic spool"), JSON.stringify(await objectRow.innerText()));
+      await takeShot("assign-step-table-object.png");
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z puts the figure back", (await readUntil(() => findParagraph("7.2.1"), (paragraph) => paragraph.lines.length === 4)).lines.length === 4);
+    }, { asisFiles: STEP_TABLE_FILES });
+  });
+
+  // 표 · 그림 게이트(설계 2026-12-10 table-figure-gate) - As-is 표 상자 머리로 표 전체를 고르고 To-be 문단으로 Enter → 이름 창(미리 채운 이름) → Send →
+  // 표가 오브젝트가 되고 그 오브젝트가 보내진다. Ctrl+Z 한 번이 오브젝트와 매핑을 함께 되돌린다
+  await runStep("assign: sending a whole As-is table opens the gate, Send makes the object and maps it, one Ctrl+Z undoes both", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const countSide = async (side) => (await readSide(page, bundleId, side)).reduce((sum, document) => sum + document.paragraphs.length, 0);
+      const table = (await readSide(page, bundleId, "asis"))
+        .flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "table" && item.object?.can_make === true) })))
+        .find((item) => item.line !== undefined);
+      check("an As-is table can become an object", table !== undefined);
+      const target = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((item) => !item.hidden && item.label !== "" && item.label_kind !== "table");
+      const before = await countSide("asis");
+      const mappedBefore = (await readMappings(page, bundleId)).rows.length;
+      await clickAsis(page, table.paragraph.id);
+      const head = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-head"]`);
+      await head.waitFor({ timeout: T });
+      await head.click();
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}"][data-picked]`).waitFor({ timeout: T });
+      await clickTobe(page, target.id);
       await page.keyboard.press("Enter");
-      await waitChip(page, groups["7.1"].id, "node");
-      const sentText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, "2.9"));
-      check("the chip reads the new section", endsAt(sentText, "2.9"), sentText);
-      await page.locator(`[data-testid="assign-node-${newId}"] .tree-tx`).hover();
-      await page.locator(`[data-testid="assign-node-${newId}-menu"]`).click();
-      await page.locator('[data-testid="assign-tobe-edit-demote"]').click();
-      await wait(page, "assign-tobe-confirm");
-      const asked = await getText(page, "assign-tobe-confirm-text");
-      check("the confirm says one group moves to the Scope section", asked.includes("1 group(s)") && asked.includes(`section ${scope.label} `), asked);
-      await page.locator('[data-testid="assign-tobe-confirm-confirm"]').click();
-      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ state: "detached", timeout: T });
-      const mergedText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, scope.label));
-      check("the chip moved to the Scope section", endsAt(mergedText, scope.label), mergedText);
-      const mergedRows = (await readMappings(page, bundleId)).rows;
-      check("the server moved the mapping to the Scope section", mergedRows.length === 1 && mergedRows[0].target_node_id === scope.id, JSON.stringify(mergedRows.map((row) => row.target_node_id)));
+      const gate = page.locator('[data-testid="assign-gate"]');
+      await gate.waitFor({ timeout: T });
+      const name = await page.locator('[data-testid="assign-gate-name-asis"]').inputValue();
+      check("the gate opens with the name prefilled (prefix, caption number)", /^(Table|표)( \d+)?$/.test(name), JSON.stringify(name));
+      await takeShot("assign-gate.png");
+      await page.locator('[data-testid="assign-gate-send"]').click();
+      await gate.waitFor({ state: "detached", timeout: T });
+      // 창이 닫히면 쓰기가 줄에 선 것뿐이다 - 화면이 오브젝트 행을 그린 뒤(쓰기 · 다시 읽기 끝) API를 읽는다
+      await page.locator('[data-testid="assign-asis"] [data-testid^="assign-para-"][data-testid$="-object"]', { hasText: name }).first().waitFor({ timeout: T });
+      const after = await readUntil(() => countSide("asis"), (n) => n === before + 1);
+      check("Send makes the table an object paragraph", after === before + 1, `${before} -> ${after}`);
+      const made = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.label_kind === "table" && item.name === name);
+      check("the object carries the gate name", made !== undefined);
+      const rows = await readUntil(async () => (await readMappings(page, bundleId)).rows, (list) => list.some((row) => row.source_kind === "paragraph" && row.source_id === made?.id));
+      const sent = rows.filter((row) => row.source_kind === "paragraph" && row.source_id === made.id);
+      check("the object itself is sent to the picked To-be paragraph", sent.length === 1 && sent[0].target_paragraph_id === target.id, JSON.stringify(sent));
+      await page.locator(`[data-testid="assign-para-${made.id}-object"]`).waitFor({ timeout: T });
+      await takeShot("assign-gate-sent.png");
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z takes the object back", (await readUntil(() => countSide("asis"), (n) => n === before)) === before);
+      check("and its mapping with it", (await readUntil(async () => (await readMappings(page, bundleId)).rows.length, (n) => n === mappedBefore)) === mappedBefore);
+    });
+  });
 
-      // 되돌리기 하나 - 합치기가 풀려 새 섹션과 그 매핑이 돌아온다
-      await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
-      await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
-      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ timeout: T });
-      const backText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, "2.9"));
-      check("the first undo brings the section and its chip back", endsAt(backText, "2.9"), backText);
+  // 게이트 고침(검토 G2 · G3 · G6) - As-is 그림 줄만 골라도 게이트가 열리고(보내는 출발인 내용 줄이 비어도), 창을 닫으면 덧붙일 사유가 칸에 돌아오며,
+  // 이름 칸에서 Enter가 Send다. 보낸 매핑에는 그 사유가 실린다
+  // 다시 들어온 뒤의 Ctrl+Z는 매핑 되돌리기부터 묻는다 - 서버가 게이트 안 저장이라 409로 알리면 화면이 게이트 되돌리기로 넘긴다(그 거절 하나)
+  const gateSaveUndo = { method: "POST", path: /^\/api\/bundles\/\d+\/mappings\/undo$/, status: 409, count: 1 };
+  await runStep("assign: an As-is figure alone opens the gate, closing it gives the note back, Enter in the name box sends", { expectedFailedRequests: [gateSaveUndo] }, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const figure = (await readSide(page, bundleId, "asis"))
+        .flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && item.object?.can_make === true) })))
+        .find((item) => item.line !== undefined);
+      check("an As-is figure can become an object", figure !== undefined);
+      const target = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((item) => !item.hidden && item.label !== "" && item.label_kind !== "table");
+      await clickAsis(page, figure.paragraph.id);
+      const line = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      if (!(await line.isVisible())) {
+        await page.locator('[data-testid="assign-asis-list"]').focus();
+        await page.keyboard.press("ArrowRight");
+      }
+      await line.click();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}"][data-armed]`).waitFor({ timeout: T });
+      await line.click();
+      await page.locator(`[data-testid="assign-line-${figure.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
+      const note = `SYNTHETIC gate note ${Date.now()}`;
+      await writeNextJustification(page, note);
+      const shown = page.locator('[data-testid="assign-extra-next-text"]');
+      check("the note waits for the next send", (await shown.innerText()).trim() === note);
+      await clickTobe(page, target.id);
+      const gate = page.locator('[data-testid="assign-gate"]');
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await gate.waitFor({ timeout: T });
+      check("picking only the figure line opens the gate (the content sources are empty)", (await gate.count()) === 1);
+      check("the note leaves the box while the gate asks", (await shown.count()) === 0);
+      await page.locator('[data-testid="assign-gate-cancel"]').click();
+      await gate.waitFor({ state: "detached", timeout: T });
+      check("closing the gate gives the note back", (await shown.count()) === 1 && (await shown.innerText()).trim() === note);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await gate.waitFor({ timeout: T });
+      const name = page.locator('[data-testid="assign-gate-name-asis"]');
+      await name.press("Enter");
+      await gate.waitFor({ state: "detached", timeout: T });
+      const made = await readUntil(
+        async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.label_kind === "figure"),
+        (item) => item !== undefined,
+      );
+      check("Enter in the name box sends - the figure is an object", made !== undefined);
+      const rows = await readUntil(async () => (await readMappings(page, bundleId)).rows, (list) => list.some((row) => row.source_kind === "paragraph" && row.source_id === made?.id));
+      const sent = rows.filter((row) => row.source_kind === "paragraph" && row.source_id === made.id);
+      check("the figure object is sent with the note", sent.length === 1 && sent[0].target_paragraph_id === target.id && sent[0].justification_extra === note, JSON.stringify(sent));
 
-      // 되돌리기 둘 - 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지니 확인 창, 그 뒤 나무가 처음 모양
-      await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
-      await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
-      await wait(page, "assign-tobe-confirm");
-      await page.locator('[data-testid="assign-tobe-confirm-confirm"]').click();
-      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ state: "detached", timeout: T });
-      const restored = await readSop();
-      check("two undos restore the tree", restored.last_edit === null && restored.nodes.map((node) => node.path).join(" ") === paths && (await page.locator(".asg-node[data-edited]").count()) === 0, restored.nodes.map((node) => node.path).join(" "));
-      const restoredText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, scope.label));
-      check("the mapping stays on the Scope section", endsAt(restoredText, scope.label), restoredText);
+      // 검토 F5 - 다시 들어온 화면(차례 기억 없음)의 Ctrl+Z도 게이트를 통째로 되돌린다 - 매핑만 되돌려 오브젝트가 남지 않게
+      await openAssign(page, bundleId);
+      await clickAsis(page, figure.paragraph.id);
+      await page.keyboard.press("Control+z");
+      const objects = await readUntil(
+        async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).filter((item) => item.label_kind === "figure").length,
+        (n) => n === 0,
+      );
+      const left = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === made.id);
+      check("after reopening, Ctrl+Z takes the figure object and its mapping back together", objects === 0 && left.length === 0, JSON.stringify({ objects, left }));
+    });
+  });
+
+  // 위 문단에 붙이기가 문단을 지우면(매핑이 딸려 지워질 때) 먼저 묻는다 - 취소하면 그대로, 확인하면 지워지고 Ctrl+Z가 되살린다
+  await runStep("assign: Attach to paragraph above that would delete a paragraph asks first, cancel keeps everything", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      const target = groups["7.2"];
+      const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        devUser: "qa.member",
+        data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: target.id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+      });
+      check("the paragraph is sent first so it has a mapping", saved.status() === 200, String(saved.status()));
+      await openAssign(page, bundleId);
+      const mapped = await readMappings(page, bundleId);
+      const nMappings = mapped.rows.filter((row) => row.source_id === target.id).length;
+      const row = page.locator(`[data-testid="assign-para-${target.id}"]`);
+      const attach = async () => {
+        await clickParagraphMenu(page, target.id);
+        await page.locator(`[data-testid="assign-menu-paragraph-${target.id}-para-attach_up"]`).click();
+        await wait(page, "assign-para-confirm");
+      };
+      await attach();
+      check("the confirm says how many mappings will be removed", (await getText(page, "assign-para-confirm")).includes(`${nMappings} mappings will be removed`), await getText(page, "assign-para-confirm"));
+      await page.locator('[data-testid="assign-para-confirm-cancel"]').click();
+      await page.locator('[data-testid="assign-para-confirm"]').waitFor({ state: "detached", timeout: T });
+      const kept = await readMappings(page, bundleId);
+      check("cancel keeps the paragraph row and every mapping as they were", (await row.count()) === 1 && kept.revision === mapped.revision && JSON.stringify(kept.rows.map((item) => item.id)) === JSON.stringify(mapped.rows.map((item) => item.id)));
+
+      await attach();
+      await page.locator('[data-testid="assign-para-confirm-confirm"]').click();
+      await row.waitFor({ state: "detached", timeout: T });
+      const applied = await readMappings(page, bundleId);
+      check("confirm removes the paragraph and its mapping", (await row.count()) === 0 && applied.rows.every((item) => item.source_id !== target.id), JSON.stringify(applied.rows.map((item) => item.source_id)));
+
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.press("Control+z");
+      await row.waitFor({ timeout: T });
+      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.some((item) => item.source_id === target.id));
+      check("Ctrl+Z brings the row and its mapping back", (await row.count()) === 1 && back.rows.some((item) => item.source_id === target.id && item.target_paragraph_id === nodes["ch1/1.2"]), JSON.stringify(back.rows));
+    });
+  });
+
+  // 줄 숨기기 - 숨기면 나무에서 빠지고, H를 누르고 있는 동안 흐리게(data-hidden) 보인다
+  await runStep("assign: Hide line, then H shows it dimmed", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.1"];
+      const body = bodyLinesOf(group);
+      await clickAsis(page, group.id);
+      const line = page.locator(`[data-testid="assign-line-${body[1].id}"]`);
+      await line.waitFor({ timeout: T });
+      await line.hover();
+      await page.locator(`[data-testid="assign-line-${body[1].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-hide"]`).click();
+      check("a hidden line leaves the tree", (await readUntil(() => line.count(), (n) => n === 0)) === 0);
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.down("h");
+      const shown = await readUntil(() => page.locator(`[data-testid="assign-line-${body[1].id}"][data-hidden]`).count(), (n) => n === 1);
+      check("held H draws the hidden line dimmed (data-hidden)", shown === 1, String(shown));
+      await page.keyboard.up("h");
+      check("letting H go takes it out again", (await readUntil(() => line.count(), (n) => n === 0)) === 0);
+      // 숨은 줄 보기를 켠 채 고른 문단을 다시 누르면 접히고 접힌 채 남는다 - 보기가 고른 문단을 다시 펴 접혔다 바로 펴지며 튀었다(사용자 보고 2026-12-10)
+      await page.locator('[data-testid="assign-hidden"]').click();
+      const groupLines = page.locator(`[data-testid="assign-para-${group.id}-lines"]`);
+      await groupLines.waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${group.id}"] .tree-tx`).click();
+      await groupLines.waitFor({ state: "detached", timeout: T });
+      await page.waitForTimeout(600);
+      check("with hidden lines shown, clicking the picked paragraph again folds it and it stays folded", (await groupLines.count()) === 0);
+      await page.locator('[data-testid="assign-hidden"]').click();
+    });
+  });
+
+  // Shift 범위 줄 손질(옛 "a Shift range of lines moves to a new group"을 문단 조작으로) - 줄 둘을 Shift로 골라 숨기기 한 번이 그 둘만 숨기고, 이어 셋째 줄에서
+  // 새 문단, Ctrl+Z 두 번이 나무를 처음 모양으로 돌린다. 매핑 저장은 되돌리지도 만들지도 않는다(차례 기억 - 마지막 쓰기가 문단 조작이면 그 문서의 조작)
+  await runStep("assign: a Shift range of lines is hidden in one edit, a new paragraph after it, and two Ctrl+Z restore the tree without touching mappings", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis }) => {
+      const paragraph = asis.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 3 && contentLinesOf(item).every((line) => line.can_start));
+      if (paragraph === undefined) throw new Error("the As-is demo has no paragraph with three content lines below its head");
+      const body = contentLinesOf(paragraph);
+      /** 문단 · 줄의 모양(id · 라벨 · 숨김 · 어느 문단) - 되돌리기 뒤 처음과 같아야 한다 */
+      const readShape = async () => JSON.stringify((await readSide(page, bundleId, "asis")).map((document) => [document.paragraphs.map((item) => [item.id, item.label, item.hidden]), document.lines.map((line) => [line.id, line.paragraph_id, line.hidden])]));
+      const start = await readShape();
+      const startMappings = await readMappings(page, bundleId);
+      await openAssign(page, bundleId);
+      await clickAsis(page, paragraph.id);
+      const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+      await lineOf(body[0]).click();
+      await lineOf(body[0]).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
+      await lineOf(body[1]).click({ modifiers: ["Shift"] });
+      check("Shift+click picks the two lines", (await page.locator('[data-testid="assign-asis"] .asg-line[data-selected]').count()) === 2);
+      await lineOf(body[1]).click({ button: "right" });
+      check("the menu opened on the picked range keeps the pick", (await page.locator('[data-testid="assign-asis"] .asg-line[data-selected]').count()) === 2);
+      // 줄 메뉴는 길다(보내기 다섯 + 문단 항목) - 줄 한가운데에서 열어도 화면 안에 다 들어와야 아래 항목을 누를 수 있다. 자리를 잡아 보인 뒤에 잰다
+      const lineMenu = page.locator(`[data-testid="assign-menu-line-${body[1].id}"]`);
+      await lineMenu.waitFor({ state: "visible", timeout: T });
+      const menuBox = await lineMenu.boundingBox();
+      check("the whole line menu is inside the window", menuBox !== null && menuBox.y >= 0 && menuBox.y + menuBox.height <= page.viewportSize().height, JSON.stringify(menuBox));
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-hide"]`).click();
+      const readHidden = async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.lines).filter((line) => body.some((one) => one.id === line.id)).map((line) => line.hidden);
+      const hidden = await readUntil(readHidden, (value) => value[0] && value[1]);
+      check("one Hide sends only the picked range - the third line stays", hidden.join() === [true, true, ...body.slice(2).map(() => false)].join(), hidden.join());
+
+      // 새 문단 - 셋째 줄에서
+      await lineOf(body[2]).hover();
+      await page.locator(`[data-testid="assign-line-${body[2].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[2].id}-para-new_paragraph"]`).click();
+      const made = await readUntil(async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.head_line_id === body[2].id && item.id !== paragraph.id), (item) => item !== undefined);
+      check("the third line heads a new paragraph", made !== undefined, JSON.stringify(made?.id));
+
+      // 되돌리기 둘 - 새 문단, 그다음 숨기기
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.press("Control+z");
+      await page.locator(`[data-testid="assign-para-${made?.id}"]`).waitFor({ state: "detached", timeout: T });
+      await page.keyboard.press("Control+z");
+      const back = await readUntil(readShape, (value) => value === start);
+      check("two undos restore the tree", back === start);
+      const endMappings = await readMappings(page, bundleId);
+      check("no mapping save was undone or made", endMappings.rows.length === startMappings.rows.length && endMappings.rows.length === 0);
+    });
+  });
+
+  // To-be 줄 고르기(두 손질 도구는 같다 - 사용자 결정 2026-12-10) - 누르기 · Shift+J · Shift+누르기로 고른 줄 범위가 문단 메뉴의 대상이고 보낼 곳은 그대로,
+  // 숨기기 한 번이 그 범위만 숨기고 Ctrl+Z가 To-be 조작을 되돌린다
+  await runStep("assign: To-be lines are picked like As-is lines for the menu, the send target stays, and Ctrl+Z undoes the To-be edit", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, tobe }) => {
+      // 표 칸이 아닌 글 줄이 넷 이상인 문단을 먼저(표 첫 줄은 짚기 손잡이라 누르면 Preview 짚기도 한다), 없으면 아무 넷
+      const candidates = tobe.flatMap((document) => document.paragraphs).filter((item) => !item.hidden && contentLinesOf(item).length >= 4);
+      const paragraph = candidates.find((item) => contentLinesOf(item).slice(0, 4).every((line) => line.table_index === null)) ?? candidates[0];
+      if (paragraph === undefined) throw new Error("the To-be demo has no paragraph with four content lines below its head");
+      const body = contentLinesOf(paragraph);
+      const readTobeHidden = async () => (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).filter((line) => body.some((one) => one.id === line.id)).map((line) => line.hidden);
+      await openAssign(page, bundleId);
+      await clickTobe(page, paragraph.id);
+      await page.locator(`[data-testid="assign-para-${paragraph.id}"][data-picked]`).waitFor({ timeout: T });
+      const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+      const picked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
+      check("To-be content lines are not dimmed", (await lineOf(body[0]).getAttribute("data-dim")) === null);
+      // 두 번 누르기(사용자 결정 2026-12-10, 줄 단위 매핑 설계 L-click) - 첫 누르기는 줄을 겨누기만, 두 번째에 그 줄을 고른다
+      await lineOf(body[0]).click();
+      check("the first click on a To-be line only arms it", (await lineOf(body[0]).getAttribute("data-armed")) !== null && (await picked()) === 0);
+      await lineOf(body[0]).click();
+      check("the second click picks the To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
+      await page.keyboard.press("Shift+J");
+      check("Shift+J grows the To-be line range by one", (await readUntil(picked, (n) => n === 2)) === 2);
+      await lineOf(body[2]).click({ modifiers: ["Shift"] });
+      check("Shift+click makes it a range of three", (await readUntil(picked, (n) => n === 3)) === 3);
+      check("picking To-be lines keeps the send target", (await page.locator(`[data-testid="assign-para-${paragraph.id}"][data-picked]`).count()) === 1);
+      await lineOf(body[1]).click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-hide"]`).click();
+      const hidden = await readUntil(readTobeHidden, (value) => value[0] && value[1] && value[2]);
+      check("one Hide on the To-be range hides only those three lines", hidden.join() === [true, true, true, ...body.slice(3).map(() => false)].join(), hidden.join());
+      await page.locator('[data-testid="assign-tobe-list"]').focus();
+      await page.keyboard.press("Control+z");
+      const back = await readUntil(readTobeHidden, (value) => value.every((one) => !one));
+      check("Ctrl+Z undoes the To-be edit", back.every((one) => !one), back.join());
+      check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    });
+  });
+
+  const back0 = (mapped) => mapped.rows[0].id;
+  // 줄 단위 매핑(설계 2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
+  // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)
+  await runStep("assign: a To-be line takes a mapping (double-click), chip shows the line, hiding it removes the mapping with an Undo toast", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, tobe }) => {
+      // 윗 문단이 있는 문단 - 윗 문단과 함께 여럿 고른 채 줄을 고르는 경우까지 본다(검토 지적: 여럿 고름이 칠만 남고 보내기에서 빠지던 것)
+      const withAbove = tobe.flatMap((document) => document.paragraphs.map((item, at) => ({ item, above: document.paragraphs.slice(0, at).reverse().find((one) => one.level < item.level && !one.hidden) })));
+      const candidates = withAbove.filter(({ item, above }) => above !== undefined && !item.hidden && contentLinesOf(item).length >= 2);
+      const found = candidates.find(({ item }) => contentLinesOf(item).slice(0, 2).every((one) => one.table_index === null)) ?? candidates[0];
+      if (found === undefined) throw new Error("the To-be demo has no paragraph with two content lines below its head and a paragraph above it");
+      const { item: paragraph, above } = found;
+      const [line] = contentLinesOf(paragraph);
+      const source = groups["7.2"];
+      const lineOf = page.locator(`[data-testid="assign-line-${line.id}"]`);
+      await openAssign(page, bundleId);
+      await clickAsis(page, source.id);
+      await clickTobe(page, above.id);
+      await page.locator(`[data-testid="assign-para-${paragraph.id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+      const multi = () => page.locator('[data-testid="assign-tobe"] [data-sel-block]').count();
+      check("Ctrl/Cmd+click picks two To-be paragraphs", (await readUntil(multi, (n) => n === 2)) === 2);
+      await page.keyboard.press("ArrowRight"); // 여럿 고름은 줄을 저절로 열지 않는다 - →로 커서 문단의 줄을 연다
+      await lineOf.waitFor({ timeout: T });
+      await lineOf.click();
+      await lineOf.click();
+      await page.locator(`[data-testid="assign-line-${line.id}"][data-selected]`).waitFor({ timeout: T });
+      check("picking a To-be line drops the other picked paragraphs - the line is the only send target", (await readUntil(multi, (n) => n === 0)) === 0);
+      await page.keyboard.press("Enter");
+      const sent = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("Enter sends 7.2 to the picked To-be line", sent.rows.length === 1 && sent.rows[0].target_kind === "line" && sent.rows[0].target_line_id === line.id, JSON.stringify(sent.rows));
+      await waitChip(page, source.id, "node");
+      const chip = await nodeChipText(page, source.id);
+      const mark = line.marker || line.text.slice(0, 12);
+      check("the chip names the line after its paragraph", chip.includes(` · ${mark}`), `${chip} / ${mark}`);
+      await clickAsis(page, source.id);
+      await page.locator(`[data-testid="assign-line-${line.id}-follow"]`).waitFor({ timeout: T });
+      check("the To-be line row says where it came from", (await getText(page, `assign-line-${line.id}-follow`)).includes("7.2"), await getText(page, `assign-line-${line.id}-follow`));
+      const card = await getText(page, `assign-target-${back0(sent)}-label`);
+      check("the SENT TO card names the line", card.includes(` · ${mark}`), card);
+      await takeShot("assign-line-target.png");
+
+      await lineOf.click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
+      const toast = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" });
+      await toast.waitFor({ timeout: T });
+      check("hiding the line asks nothing", (await page.locator('[data-testid="assign-para-confirm"]').count()) === 0);
+      await takeShot("assign-hide-toast.png");
+      const gone = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
+      check("hiding the line removes its mapping", gone.rows.length === 0, JSON.stringify(gone.rows));
+      await toast.locator(".toast-action").click();
+      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("the toast's Undo brings the mapping back", back.rows.length === 1 && back.rows[0].target_line_id === line.id, JSON.stringify(back.rows));
+      const shown = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
+      check("and the line is shown again", shown !== undefined && !shown.hidden);
+
+      // 검토 F2 - 알림의 Undo는 그 숨기기만 되돌린다: 숨긴 뒤 다른 보내기가 받아들여졌으면 그 보내기를 지우지 않고 알린다
+      await lineOf.click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
+      const again = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" }).last();
+      await again.waitFor({ timeout: T });
+      await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, above.id);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      const later = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("a later send is saved after the hide", later.rows.length === 1 && later.rows[0].source_id === groups["7.1"].id, JSON.stringify(later.rows));
+      await again.locator(".toast-action").click();
+      await page.locator('[data-testid="toast-info"]').filter({ hasText: "after this hide" }).waitFor({ timeout: T });
+      const kept = await readMappings(page, bundleId);
+      const still = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
+      check("the hide toast's Undo then undoes nothing - the later send stays, the line stays hidden", kept.rows.length === 1 && kept.rows[0].source_id === groups["7.1"].id && still?.hidden === true, JSON.stringify({ rows: kept.rows, hidden: still?.hidden }));
+    });
+  });
+
+  // 검토 F3 - 글쇠의 대상은 마지막으로 누른 Tree다: To-be 줄을 고른 뒤 As-is 줄을 한 번 누르면(같은 As-is 문단 - 고름은 그대로) Shift+H는 As-is 줄을 숨긴다
+  await runStep("assign: after a To-be line pick, a press on As-is takes the keys back to As-is", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      const paragraph = tobe.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 2 && contentLinesOf(item).every((one) => one.table_index === null));
+      const [tobeLine] = contentLinesOf(paragraph);
+      const source = asis.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 2 && contentLinesOf(item).every((one) => one.table_index === null));
+      const [asisLine] = contentLinesOf(source);
+      await openAssign(page, bundleId);
+      await clickAsis(page, source.id);
+      await clickTobe(page, paragraph.id);
+      const tobeLineOf = page.locator(`[data-testid="assign-line-${tobeLine.id}"]`);
+      await tobeLineOf.waitFor({ timeout: T });
+      await tobeLineOf.click();
+      await tobeLineOf.click();
+      await page.locator(`[data-testid="assign-line-${tobeLine.id}"][data-selected]`).waitFor({ timeout: T });
+      const asisLineOf = page.locator(`[data-testid="assign-line-${asisLine.id}"]`);
+      await asisLineOf.click();
+      await page.locator(`[data-testid="assign-line-${asisLine.id}"][data-armed]`).waitFor({ timeout: T });
+      await page.keyboard.press("Shift+H");
+      const readHidden = async (side, id) => (await readSide(page, bundleId, side)).flatMap((document) => document.lines).find((one) => one.id === id)?.hidden;
+      const asisHidden = await readUntil(() => readHidden("asis", asisLine.id), (hidden) => hidden === true);
+      const tobeHidden = await readHidden("tobe", tobeLine.id);
+      check("Shift+H hides the As-is line pressed last, not the picked To-be line", asisHidden === true && tobeHidden === false, JSON.stringify({ asisHidden, tobeHidden }));
+    });
+  });
+
+  // 검토 초점 3 - As-is가 보낸 To-be 문단을 행 메뉴로 위 문단에 붙이면 문단이 통째로 합쳐져(행 메뉴는 문단의 줄 전부를 보낸다 - §6.1) 그 매핑이
+  // 지워지니 먼저 묻는다: 취소는 그대로, 확인은 지우고, Ctrl+Z가 문단과 매핑을 되살린다. 대표 줄이 끝 줄인 글자 문단과 대표 줄 뒤에 줄이 더 있는 문단 둘 다
+  await runStep("assign: attaching a To-be paragraph that As-is was sent to merges the whole paragraph after a confirm, cancel keeps it and Ctrl+Z brings the mapping back", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes, tobe }) => {
+      const all = tobe.flatMap((document) => document.paragraphs.map((paragraph, at) => ({ paragraph, document, next: document.paragraphs[at + 1], prev: document.paragraphs[at - 1] })));
+      const letter = all.find((item) => item.paragraph.id === nodes["ch1/1.2/B"]);
+      check("WI 1.2/B is a letter paragraph whose head is its last line and can attach up", letter !== undefined && letter.paragraph.head_line_id === letter.paragraph.lines.at(-1)?.id && letter.paragraph.can_attach_up, JSON.stringify(letter?.paragraph.lines.map((line) => line.id)));
+      // 대표 줄 뒤에 보이는 내용 줄이 더 있는 문단 - 아래 문단이 없는 것을 먼저(행이 늘 보인다)
+      const longer = all.filter((item) => !item.paragraph.hidden && item.paragraph.can_attach_up && item.prev !== undefined && !item.prev.hidden && item.paragraph.head_line_id !== item.paragraph.lines.at(-1)?.id && contentLinesOf(item.paragraph).length >= 1);
+      const rest = longer.find((item) => item.next === undefined || item.next.level <= item.paragraph.level) ?? longer[0];
+      if (letter === undefined || rest === undefined) throw new Error("the To-be demo lacks a letter paragraph 1.2/B or a paragraph with lines after its representative");
+      const source = groups["7.2"];
+      for (const { paragraph: target, prev } of [letter, rest]) {
+        const targetId = target.id;
+        const lineIds = target.lines.map((line) => line.id);
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          devUser: "qa.member",
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: source.id }], targets: [{ kind: "paragraph", id: targetId }] }] },
+        });
+        check(`7.2 is sent to To-be ${target.key} first`, saved.status() === 200, String(saved.status()));
+        await openAssign(page, bundleId);
+        const mapped = await readMappings(page, bundleId);
+        const row = page.locator(`[data-testid="assign-para-${targetId}"]`);
+        const attach = async () => {
+          await row.locator(".tree-tx").hover();
+          await clickParagraphMenu(page, targetId);
+          await page.locator(`[data-testid="assign-menu-paragraph-${targetId}-para-attach_up"]`).click();
+          await wait(page, "assign-para-confirm");
+        };
+        await attach();
+        check(`the confirm for ${target.key} counts the As-is mapping that goes with it`, (await getText(page, "assign-para-confirm")).includes("1 mappings will be removed"), await getText(page, "assign-para-confirm"));
+        await page.locator('[data-testid="assign-para-confirm-cancel"]').click();
+        await page.locator('[data-testid="assign-para-confirm"]').waitFor({ state: "detached", timeout: T });
+        const kept = await readMappings(page, bundleId);
+        check(`cancel keeps the To-be row ${target.key} and the mapping`, (await row.count()) === 1 && kept.revision === mapped.revision && kept.rows.some((item) => item.target_paragraph_id === targetId));
+
+        await attach();
+        await page.locator('[data-testid="assign-para-confirm-confirm"]').click();
+        await row.waitFor({ state: "detached", timeout: T });
+        const owners = async () => (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).filter((line) => lineIds.includes(line.id)).map((line) => line.paragraph_id);
+        const merged = await readUntil(owners, (value) => value.every((id) => id === prev.id));
+        check(`confirm merges every line of ${target.key} into the paragraph above`, merged.length === lineIds.length && merged.every((id) => id === prev.id), merged.join());
+        const applied = await readMappings(page, bundleId);
+        check(`confirm removes the mapping to ${target.key}`, applied.rows.every((item) => item.target_paragraph_id !== targetId), JSON.stringify(applied.rows.map((item) => item.target_paragraph_id)));
+        await waitChip(page, source.id, "unassigned");
+
+        await page.locator('[data-testid="assign-tobe-list"]').focus();
+        await page.keyboard.press("Control+z");
+        await row.waitFor({ timeout: T });
+        const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.some((item) => item.target_paragraph_id === targetId));
+        check(`Ctrl+Z brings ${target.key} and the mapping back`, back.rows.some((item) => item.source_id === source.id && item.target_paragraph_id === targetId) && (await owners()).every((id) => id === targetId), JSON.stringify(back.rows));
+        await waitChip(page, source.id, "node");
+      }
     });
   });
 }
