@@ -129,7 +129,7 @@ To-be 줄에는 `Template 83` 꼴의 점수 칩이 붙습니다. 공식 Template
 
 ### Plant · Instrument {#documents-axis}
 
-문서 줄의 두 칸(**Plant** · **Instrument**)이 그 문서의 Plant와 Instrument입니다. 두 칸은 줄마다 같은 자리에 서 있고(좁은 화면에서는 줄 아래), 머리 줄에 **optional** 이라고 적혀 있듯 꼭 채울 칸이 아닙니다. 평소에는 글만 보이고 빈 칸은 줄에 마우스를 올렸을 때 **+ Plant** · **+ Instrument** 로 보입니다 — 칸에 마우스를 올리면 테두리와 ▾가 나타나고(손 모양 커서), 누르거나 Tab으로 들어가 Enter · 위아래 화살표로 열어 고릅니다. 여러 개를 고를 수 있고, 아무것도 고르지 않기로 저장한 **Common (not filtered)** 은 거르지 않는다는 뜻이라 칸에 **Common** 으로 보입니다. 이 값은 Assign에서 To-be 섹션을 추천할 때 다른 Plant · Instrument의 문서를 빼는 데 쓰입니다. 언제든 고칠 수 있고, 고르는 즉시 저장됩니다(줄 끝 아이콘이 값의 출처 — 표 · 제목 · 사람 — 를 보입니다).
+문서 줄의 두 칸(**Plant** · **Instrument**)이 그 문서의 Plant와 Instrument입니다. 두 칸은 줄의 맨 아랫줄(종류 · 판 오른쪽)에 줄마다 같은 자리로 서 있고, 꼭 채울 칸이 아닙니다. 평소에는 글만 보이고 빈 칸은 줄에 마우스를 올렸을 때 **+ Plant** · **+ Instrument** 로 보입니다 — 칸에 마우스를 올리면 테두리와 ▾가 나타나고(손 모양 커서), 누르거나 Tab으로 들어가 Enter · 위아래 화살표로 열어 고릅니다. 여러 개를 고를 수 있고, 아무것도 고르지 않기로 저장한 **Common (not filtered)** 은 거르지 않는다는 뜻이라 칸에 **Common** 으로 보입니다. 이 값은 Assign에서 To-be 섹션을 추천할 때 다른 Plant · Instrument의 문서를 빼는 데 쓰입니다. 언제든 고칠 수 있고, 고르는 즉시 저장됩니다(줄 끝 아이콘이 값의 출처 — 표 · 제목 · 사람 — 를 보입니다).
 
 - **To-be** 는 올리는 순간 자동으로 채워집니다. WI는 문서 정보 표의 `Building` 칸, SOP는 범위 표의 `Building` 열과 `Manufacturer` · `Model Name` 값, 그리고 제목 · 파일 이름에서 목록의 이름과 별칭을 찾습니다. 표에는 값이 있는데 목록에 없으면 `Not in the list: '…'` 안내가 보이고, 관리 권한(`reference.manage`)이 있으면 **Add to the list** 로 바로 목록에 더하러 갈 수 있습니다. 더한 뒤에는 사람이 고치지 않은 To-be 문서가 다시 읽혀 맞춰집니다.
 - **As-is** 는 올린 뒤 사람이 고릅니다. 새 줄의 Plant 칸은 비어 있습니다(**+ Plant**). 제목에서 목록의 이름이나 별칭(예: `(PA)`)을 찾으면 그 Plant를 미리 골라 두고 **Found in the title — check** 표시를 붙입니다 — 확인하고 고르거나 **Common (not filtered)** 을 눌러 저장하면 표시가 사라집니다.

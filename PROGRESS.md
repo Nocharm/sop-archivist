@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.27(2026-12-10)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 넓은 칸에서도 문서 줄 세 줄(v2.3.87, `fix/documents-rows-wide`)
+
+- 사용자 교정: v2.3.80의 세 줄(번호 · 제목 / 파일 / 종류 · 판 · 공장 · 기기)이 좁은 칸에만 걸리고, 720px 넘는 칸은 옛 네 열(문서 | Plant | Instrument | 단추 444px)이라 제목이 칸 폭의 반도 못 썼다. 넓은 칸 규칙과 머리 줄(`documents-head-<side>`)을 걷어 어느 폭에서도 세 줄 — 단추는 좁은 칸처럼 첫 줄 위에 뜬다.
+
 ## 2026-12-11 — 종이의 숨은 곳 누르기 · 원본 스켈레톤(v2.3.86, `fix/preview-skeleton`)
 
 - 사용자 요청: 원본 종이에서 숨은 곳을 누르면 갈 곳이 없었다. 결정 — 누른 자리에 점선 상자 + "Hidden · Show"(까닭은 시선이 있는 곳에), Tree는 그 문단이 있었을 틈으로 굴러 이웃 줄 가장자리를 한 번 빛낸다(`tree-model.findHiddenSeam` · `lib/seam-flash.ts`). 늘 표시하지 않고 누를 때만 — 데모 To-be는 157곳 중 111곳이 숨은 줄이라 종이가 상자로 덮인다.

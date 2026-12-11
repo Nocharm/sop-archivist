@@ -242,18 +242,6 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                 </span>
               </header>
               {canWrite && <UploadDropBox side={side} onPick={(files) => handlePick(side, files)} />}
-              {sideDocs.length > 0 && (
-                <div className="doc-head" aria-hidden data-testid={`documents-head-${side}`}>
-                  <span>{t("documents.col.document")}</span>
-                  <span>
-                    {t("documents.axis.plant")} <i>{t("documents.axis.optional")}</i>
-                  </span>
-                  <span>
-                    {t("documents.axis.instrument")} <i>{t("documents.axis.optional")}</i>
-                  </span>
-                  <span />
-                </div>
-              )}
               <ul className="grid gap-1.5" data-edit-scope="" data-testid={`documents-list-${side}`}>
                 {sideDocs.map((document) => (
                   <DocumentRow
