@@ -156,6 +156,12 @@
   /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Mark Deleted · Unassign */
   .asg-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); }
   .asg-act > .btn { height: 34px; justify-content: center; }
+  /* 두 단추가 다 들어가려면 안쪽 326px이 든다 - 그보다 좁은 칸(창 1080, 320px까지)에서는 글쇠 칸이 눌려 글자가 밖으로 나오므로 아이콘을 뺀다 */
+  .asg-act { container-type: inline-size; }
+  .asg-act kbd { flex: none; }
+  @container (max-width: 329px) {
+    .asg-act > .btn > svg { display: none; }
+  }
   .asg-act-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
   .asg-act-row > .btn { height: 28px; }
 
