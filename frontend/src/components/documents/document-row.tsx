@@ -1,10 +1,12 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(두 쪽 같다 - lib/document-model.listRowActions), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
+// 문서 줄 하나(사용자 결정 2026-12-11 Q4 · Q5) - 첫 줄은 번호 · 제목(넘치면 말줄임, 올리면 온 제목) · 줄 끝 단추, 둘째 줄은 파일 이름 · 경고 칩 · 템플릿 점수(N05, To-be만),
+// 맨 아랫줄은 종류(To-be만) · 판 · 공장/기기 칸(N07) - 쉬는 줄에서도 마지막 줄이 비지 않게. 넓은 칸에서는 공장 · 기기가 오른쪽 열이고 종류 · 판은 파일 이름 줄 앞에 선다(components.css).
+// 부수 자료(Ready 칩 · 파일 이름 · 정상 템플릿 점수 · 빈 + Plant/+ Instrument · 출처 아이콘 · 빈 칸 자리표시)는 줄에 올리거나 초점이 있을 때만(.doc-quiet) - 자리는 지켜 줄 높이가 그대로다.
+// 줄 끝 단추(두 쪽 같다 - lib/document-model.listRowActions)는 자리(.doc-act)를 지키고, 올린 단추만 떠서 왼쪽으로 펼쳐진다 - 옆 단추가 밀리지 않는다.
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
-// 틀(D27): 문서(.doc-main) | Plant | Instrument(.doc-axis, 열 폭 고정) | 줄 끝 단추(.doc-acts) - 좁은 칸에서는 Plant · Instrument가 아래 줄이다(components.css).
 "use client";
 
-import { FileSpreadsheet, FileText, ListTree, RotateCw, Trash2, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, FileText, ListTree, RotateCw, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Select } from "@/components/ui/select";
@@ -20,8 +22,8 @@ import { getReasonKey, getWarningChip, listRowActions } from "@/lib/document-mod
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 
-/** 줄 안 칸 - 평소 테두리 없이 글처럼, 호버 · 포커스 때 칸으로 */
-const FIELD = "h-7 min-w-0 rounded border border-transparent bg-transparent px-1.5 text-[13px] text-ink placeholder:text-ink-4 hover:border-line-2 focus:border-accent focus:outline-none disabled:hover:border-transparent";
+/** 줄 안 칸 - 평소 테두리 없이 글처럼, 호버 · 포커스 때 칸으로(자리표시 색 · 쉬는 줄에서 감추기는 .doc-field) */
+const FIELD = "doc-field h-7 min-w-0 rounded border border-transparent bg-transparent px-1.5 text-[13px] text-ink hover:border-line-2 focus:border-accent focus:outline-none disabled:hover:border-transparent";
 const STATUS_TONE = { ready: "muted", rejected: "danger", failed: "danger" } as const;
 
 interface DocumentRowProps {
@@ -44,6 +46,15 @@ interface DocumentRowProps {
   onReread: () => void;
 }
 
+/** 줄 끝 단추 하나 - 자리(아이콘 폭)를 지키고, 올리면 단추만 떠서 펼쳐진다 */
+function RowAction(props: { icon: LucideIcon; label: string; testId: string; tone?: "danger"; disabled?: boolean; onClick: () => void }) {
+  return (
+    <span className="doc-act">
+      <MorphButton icon={props.icon} label={props.label} tone={props.tone} testId={props.testId} disabled={props.disabled} onClick={props.onClick} />
+    </span>
+  );
+}
+
 export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
@@ -57,95 +68,100 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
 
   return (
     <li className="doc-row" data-testid={`documents-row-${id}`} data-status={document.status} data-ready={isReady ? "" : undefined}>
-      <div className="doc-main">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className={`pill ${STATUS_TONE[document.status]} flex-none`} data-testid={`documents-row-${id}-status`}>
-            {t(`documents.status.${document.status}`)}
-          </span>
-          {isReady ? (
-            <>
+      <div className="doc-l1">
+        {/* Ready는 늘 같은 말이라 낭독기에만 - 읽는 중 · 거절 · 실패만 보인다 */}
+        <span className={`pill ${STATUS_TONE[document.status]} flex-none${isReady ? " sr-only" : ""}`} data-testid={`documents-row-${id}-status`}>
+          {t(`documents.status.${document.status}`)}
+        </span>
+        {isReady ? (
+          <>
+            <CommitInput
+              value={document.doc_no}
+              testId={`documents-row-${id}-number`}
+              className={`${FIELD} doc-no flex-none font-mono`}
+              placeholder={t("documents.col.number")}
+              ariaLabel={t("documents.col.number")}
+              maxLength={DOC_NO_MAX}
+              disabled={!canWrite}
+              onCommit={(doc_no) => onSave({ doc_no })}
+            />
+            <Tooltip label={document.title} shrinks whenClipped>
               <CommitInput
-                value={document.doc_no}
-                testId={`documents-row-${id}-number`}
-                className={`${FIELD} w-36 font-mono`}
-                placeholder={t("documents.col.number")}
-                ariaLabel={t("documents.col.number")}
-                maxLength={DOC_NO_MAX}
+                value={document.title}
+                testId={`documents-row-${id}-title`}
+                className={`${FIELD} doc-name w-full text-ellipsis`}
+                placeholder={t("documents.col.title")}
+                ariaLabel={t("documents.col.title")}
+                maxLength={DOC_TITLE_MAX}
                 disabled={!canWrite}
-                onCommit={(doc_no) => onSave({ doc_no })}
+                clip
+                onCommit={(title) => onSave({ title })}
               />
-              <CommitInput
-                value={document.version}
-                testId={`documents-row-${id}-version`}
-                className={`${FIELD} w-16 tabular-nums`}
-                placeholder={t("documents.col.version")}
-                ariaLabel={t("documents.col.version")}
-                maxLength={DOC_VERSION_MAX}
-                disabled={!canWrite}
-                onCommit={(version) => onSave({ version })}
-              />
-              {document.side === "tobe" && (
-                <Select<DocKind>
-                  testId={`documents-row-${id}-kind`}
-                  ariaLabel={t("documents.col.kind")}
-                  size="sm"
-                  className="flex-none"
-                  value={document.kind}
-                  disabled={!canWrite}
-                  options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
-                  onChange={(kind) => void onSave({ kind })}
-                />
-              )}
-            </>
-          ) : (
-            <span className="min-w-0 flex-1 text-xs text-danger" data-testid={`documents-row-${id}-reason`}>
-              {reasonKey ? t(reasonKey) : ""}
-            </span>
-          )}
-        </div>
-        {isReady && (
-          <CommitInput
-            value={document.title}
-            testId={`documents-row-${id}-title`}
-            className={`${FIELD} w-full`}
-            placeholder={t("documents.col.title")}
-            ariaLabel={t("documents.col.title")}
-            maxLength={DOC_TITLE_MAX}
-            disabled={!canWrite}
-            onCommit={(title) => onSave({ title })}
-          />
-        )}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1.5">
-          {isReady ? (
-            <Link href={assignHref} className="doc-file-link min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
-              <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
-            </Link>
-          ) : (
-            <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
-          )}
-          {chips.map((chip) => (
-            <Tooltip key={chip.key} label={chip.tip}>
-              <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
-                <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
-                {chip.label}
-                {chip.count && <span className="tabular-nums">· {chip.count}</span>}
-              </span>
             </Tooltip>
-          ))}
-          {isReady && document.side === "tobe" && <TemplateCell document={document} />}
-        </div>
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 text-xs text-danger" data-testid={`documents-row-${id}-reason`}>
+            {reasonKey ? t(reasonKey) : ""}
+          </span>
+        )}
       </div>
+      <div className="doc-file">
+        {/* 경고 · 옛 꼴 점수(늘 보임)가 앞, 올릴 때만 보이는 파일 이름이 뒤 - 쉬는 줄에서 경고가 줄 첫머리에 선다 */}
+        {chips.map((chip) => (
+          <Tooltip key={chip.key} label={chip.tip}>
+            <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
+              <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+              {chip.label}
+              {chip.count && <span className="tabular-nums">· {chip.count}</span>}
+            </span>
+          </Tooltip>
+        ))}
+        {isReady && document.side === "tobe" && <TemplateCell document={document} />}
+        {isReady ? (
+          <Link href={assignHref} className="doc-file-link doc-quiet min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
+            <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
+          </Link>
+        ) : (
+          <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
+        )}
+      </div>
+      {isReady && (
+        <div className="doc-meta">
+          {document.side === "tobe" && (
+            <Select<DocKind>
+              testId={`documents-row-${id}-kind`}
+              ariaLabel={t("documents.col.kind")}
+              size="sm"
+              className="flex-none"
+              value={document.kind}
+              disabled={!canWrite}
+              options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
+              onChange={(kind) => void onSave({ kind })}
+            />
+          )}
+          <CommitInput
+            value={document.version}
+            testId={`documents-row-${id}-version`}
+            className={`${FIELD} w-16 flex-none tabular-nums`}
+            placeholder={t("documents.col.version")}
+            ariaLabel={t("documents.col.version")}
+            maxLength={DOC_VERSION_MAX}
+            disabled={!canWrite}
+            onCommit={(version) => onSave({ version })}
+          />
+        </div>
+      )}
       <div className="doc-acts">
         {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
         {actions.has("open-assign") && (
-          <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
+          <RowAction icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
         )}
-        {actions.has("original") && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
+        {actions.has("original") && <RowAction icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
         {actions.has("paragraph-excel") && (
-          <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
+          <RowAction icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
         )}
-        {actions.has("reread") && <MorphButton icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />}
-        {actions.has("delete") && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
+        {actions.has("reread") && <RowAction icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />}
+        {actions.has("delete") && <RowAction icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>
       {isReady && <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />}
     </li>

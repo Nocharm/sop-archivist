@@ -17,9 +17,11 @@ interface CommitInputProps {
   autoFocus?: boolean;
   /** 떠났는데 비어 있다 - 비어 있으면 안 되는 칸이 거둘 때 쓴다(없으면 빈 값도 저장한다) */
   onEmpty?: () => void;
+  /** 말줄임으로 잘리면 감싼 툴팁(Tooltip whenClipped)이 온 글을 띄운다 */
+  clip?: boolean;
 }
 
-export function CommitInput({ value, onCommit, className, testId, placeholder, maxLength, disabled, ariaLabel, autoFocus, onEmpty }: CommitInputProps) {
+export function CommitInput({ value, onCommit, className, testId, placeholder, maxLength, disabled, ariaLabel, autoFocus, onEmpty, clip = false }: CommitInputProps) {
   const [text, setText] = useState(value);
   // 저장된 값이 바뀌면 그 값으로 - 렌더 중 상태 맞추기
   const [seen, setSeen] = useState(value);
@@ -58,6 +60,7 @@ export function CommitInput({ value, onCommit, className, testId, placeholder, m
     <input
       className={className}
       data-testid={testId}
+      data-clip={clip ? "" : undefined}
       value={text}
       placeholder={placeholder}
       maxLength={maxLength}
