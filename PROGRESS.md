@@ -6,7 +6,7 @@
 
 ## 2026-12-11 — 사용 현황 · 활동 기록 설계(문서만)
 
-- 유지보수(5xx · 느린 요청이 `docker logs`와 함께 사라짐)와 내부 동향 파악용 — 규제 audit trail이 아니다(사용자). 서버가 요청마다 한 줄(B안), Usage 탭은 `system.view`, 기록은 항목별로 켜고 끄기(`permission.manage`), 시안 두 판으로 U1~U8 · D1~D5 확정. bpm과 비교해 피드백은 앱 안 창 대신 허브 사이트 링크(`FEEDBACK_URL`), 백업 목록 · 공지는 Usage 다음에 따로(사용자). 설계 `docs/superpowers/specs/2026-12-11-usage-log-design.md`.
+- 유지보수(5xx · 느린 요청이 `docker logs`와 함께 사라짐)와 내부 동향 파악용 — 규제 audit trail이 아니다(사용자). 서버가 요청마다 한 줄(B안), Usage 탭은 `system.view`, 기록은 항목별로 켜고 끄기(`permission.manage`), 시안 두 판으로 U1~U8 · D1~D5 확정. bpm과 비교해 피드백은 앱 안 창 대신 허브 사이트 링크(`FEEDBACK_URL`), 백업 목록 · 공지는 Usage 다음에 따로(사용자). 설계 `docs/superpowers/specs/2026-12-11-usage-log-design.md`, 계획 `docs/superpowers/plans/2026-12-11-usage-log.md`(모음 `feat/usage-log` 스텝 셋 · Task 11, 오류 번호는 화면마다가 아니라 토스트 한 길로).
 
 ## 2026-12-11 — v2.3.98 정식 업데이트 준비(`chore/release-v2.3.98`)
 
