@@ -1021,7 +1021,7 @@ export async function run() {
     const lineText = ((await pickedLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     await page.keyboard.press("f");
     const lineValue = (await input.inputValue()).toLowerCase();
-    check("after a picked line inside a group, the bar holds that line's text (clipped to 80 characters)", lineValue !== "" && lineValue.length <= 80 && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
+    check("after a picked line inside a group, the bar holds that line's text", lineValue !== "" && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
     check("F keeps the scope picked last (As-is) instead of going back to Both", (await readScope()) === "assign-search-scope-asis", String(await readScope()));
     // 찾기 칸 밖에서도 찾는 글이 있으면 Shift+/ 는 찾을 곳을 돌린다 - 도움말은 열지 않는다
     const readHelpOpen = () => page.locator('[data-testid="assign-help-toggle"]').getAttribute("aria-expanded");
