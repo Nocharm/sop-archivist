@@ -4,6 +4,27 @@
 
 > 날짜 머리는 기록 당시 그대로다. 계획 2(AI 층)와 v0.2.1 항목은 실제로는 2026-11-06–08에 했지만 `## 2026-11-04` 아래에 쌓였다. 날짜는 루트 `CHANGELOG.md`의 버전 날짜가 기준이다.
 
+## 2026-12-10 — 한 문단 모델 계획 마감(문서만)
+
+- 계획에 끝난 상태 · 버전 변경(v3.0.0 → v2.3.27) · "구현 뒤 바뀐 것"을 적고 체크 칸을 닫았다. 검토 중 조정자가 정한 것(문단 행 메뉴는 문단 통째로, To-be 줄 고름은 메뉴 대상만, 여럿 고른 문단은 숨기기 · 보이기만 등)을 제품 명세 §2.3 "구현 때 정한 것"에 모으고, 설계 문서 §15가 그곳을 가리킨다 — 세션을 넘기기 전에 결정이 대화에만 남지 않게.
+
+## 2026-12-10 — 한 문단 모델(v2.3.27, feat/v3 스텝 1–7)
+
+- 버전: 계획은 MAJOR v3.0.0이었으나 사용자가 부담스럽다며 2.x로 정했다(12-10) — 운영에 안 나간 v2.3.x 줄의 다음 PATCH v2.3.27. 설계 · 배포 문서의 "v3"는 이 모델의 이름으로 남긴다.
+- 목적: As-is · To-be가 다른 구조(묶음 · 섹션 나무)와 다른 손질 도구를 가져 같은 문서가 쪽마다 다르게 읽히고 고침도 따로였다(사용자 12-10 "파싱은 복잡해도 표로 오는 결과는 깔끔해야", "조작은 하나로"). 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`, 계획 `…/plans/2026-12-10-unified-paragraph-model.md`.
+- 결과: 파서 하나 `paragraphs.parse_document`(문단 시작 판정 `read_paragraph_head` 하나, 규칙 채점 틀 + 정답 19건) → 저장된 문단(0016: `doc_lines` · `doc_paragraphs` · `line_tables` · `structure_edits`, 옛 표 열 · Seed · 추천 점검 들어냄, **기존 문서 · 매핑을 지움**). 매핑은 문단 id(As-is 문서 · 문단 · 줄 → To-be 문단 · Deleted · N/A), Excel은 대상 문단마다 한 행(Step No. `format_step_no`, 번호 없는 문단은 윗 번호 문단, 없으면 제목). 추천 · AI 순위 · Batch · 바뀌지 않음 · Change summary가 문단 단위이고 대표 줄 견주기는 두 쪽 같은 `make_stored_compare_line`(문장인 대표 줄은 내용). 조작 `paragraph_edit.py`(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기/보이기 + 나누기 · 잇기 · 표 읽기, K1 쓰기, 매핑이 지워지면 확인, 내 마지막 조작 되돌리기 — 다른 사람의 뒤 저장과 부딪히면 409). Assign 두 기둥은 같은 `paragraph-tree` · `paragraph-menu`(판정은 서버 `can_*` · `head_line_id` · `order_break_from`), Documents는 두 쪽 같은 단추(Re-read · Paragraph Excel), 아이콘 이름은 `/paragraphs`가 싣는다.
+- 주요 결정: 사용자 — 기존 자료 무시 · DB 비우기 가능, Seed 들어냄, 숨김과 Deleted만 남김, 번호 없는 To-be 문단 Step No.는 "위", 운영은 v3와 0016을 한 번에(v2.3.x 따로 올리지 않음). 조정자 — 문단 행 메뉴의 붙이기 · 보내기는 문단 통째로, To-be 줄도 메뉴 대상으로 고름(보낼 곳 그대로), 여럿 고른 문단은 숨기기 · 보이기만.
+- 검증: pytest 1824(`test_paragraphs_scale`는 병렬 부하에서 시간 상한을 넘어 한 번 실패, 홀로 통과 — `test_recommend_scale`과 같은 꼴) · ruff · vitest 1266 · lint · tsc · build 경고 0, `FULL=1` 스모크 648 통과(AI 두 단계는 AI 꺼짐으로 건너뜀), 감사 layout 146 · overlap 50 · contrast 전부 통과, 설명서 그림 15장면 다시 뽑음(새 장면 `assign-paragraph-fix`). 실사례 문서로는 재지 못했다(맥에 없음) — :4444에서 사용자가 본다. 운영 배포 전 `docs/deploy/v3-0016.md`대로 확인 · 백업.
+
+## 2026-12-10 — 한 문단 모델 설계(문서만)
+
+- 사용자 결정(12-10): As-is · To-be를 파서 하나 · 문단 조작 넷(여기서 새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)으로 통일, 숨김은 하나(까닭 없음), Seed · 추천 점검 들어냄, 문서 이하 자료는 비우고 다시 올림(옮기기 없음). 길 B(저장된 이어진 문단) — 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`.
+- 검토자 질문 일곱 중 사용자 답 둘: 운영은 v2.3.x를 건너뛰고 새 모델과 한 번에, 번호 없는 To-be 문단 Step No.는 가장 가까운 윗 번호. 나머지(비우는 범위 · WI 앞 표 셋은 보이는 문단 · 골든 줄 유지 · 규칙은 코드 기본값 · 고친 수는 db-viewer)는 내 판단으로 문서 §14. 시안 여섯 장면은 세션 아티팩트.
+
+## 2026-12-10 — 1차 계획(v2.3.14~v2.3.26, 옛 To-be 나무 위)
+
+- 넘김 MD B · C · G · H · I 스텝(To-be 다시 읽기 · Preview 흐름도 PNG · 구조 고침 Ctrl+Z · 합치기 · 묶음 열기/닫기 · 문장마다 나누기 · Batch 제목 섹션 · 두 쪽 숨기기 서버 판정). 대부분의 구조 코드는 v2.3.27 한 문단 모델이 바꿔 썼다 — 항목별 상세는 `docs/history/PROGRESS-archive.md` 맨 위.
+
 ## 2026-12-10 — As-is 숨기기도 서버가 판정(v2.3.26)
 
 - 사용자 결정(12-10): "두 도구 완전히 맞추고 앞으로 수정은 두 개 동시에" — 판정을 `line_hide.can_hide_lines` 하나로(As-is는 번호 묶음, To-be는 마디 단위), As-is 서버 거절 `asis_line_hide_last` · `/asis` `can_hide`, 화면 사본 `canHideLines` 지움(source-rules가 막음), 루트 CLAUDE.md 체크리스트에 한 줄. 구현은 하위 에이전트(opus).
