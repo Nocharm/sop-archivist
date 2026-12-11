@@ -9,6 +9,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.activity.middleware import ActivityMiddleware
+from app.activity.recording import warm_recording_cache
+from app.activity.rollup import run_activity_rollup_loop
 from app.db import OldSchemaError, SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.hr.scheduler import run_hr_sync_loop
@@ -28,6 +31,7 @@ from app.routers import paragraphs as paragraphs_router
 from app.routers import me as me_router
 from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
+from app.routers import usage as usage_router
 from app.settings import settings
 from app.sop.ai.runner import requeue_running_jobs, run_ai_worker
 from app.sop.meaning import stop_indexing
@@ -46,6 +50,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # 옛 v1 DB에는 손대지 않고 멈춘다 — 사람이 비운 뒤에 다시 올린다
         logger.error("%s", exc)
         raise
+    # 기록 켜고 끄기 설정을 메모리로 — 미들웨어가 요청마다 DB를 읽지 않는다
+    await warm_recording_cache()
+    if settings.feedback_url.strip() and not settings.resolved_feedback_url():
+        logger.warning("FEEDBACK_URL ignored: it must start with http:// or https://")
     # dev 모드만 가짜 부서·사용자를 시드한다 — 실 인증(keycloak)은 HR 동기화로 채운 실제 디렉터리를 쓴다.
     if settings.resolved_auth_mode() == "dev":
         async with SessionLocal() as session:
@@ -57,9 +65,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         hr_task = asyncio.create_task(run_hr_sync_loop())
     # AI 작업 실행기 — AI가 켜져 있을 때만. 섹션 순위(AI_SECTION_RANK_ENABLED)가 꺼져 있어도 Change summary 요청을 돌린다
     ai_task = asyncio.create_task(run_ai_worker()) if settings.ai_enabled else None
+    # 오래된 활동 기록 접기 — 매일 03:30 KST(ACTIVITY_KEEP_DAYS보다 앞의 날)
+    rollup_task = asyncio.create_task(run_activity_rollup_loop())
     yield
     await stop_indexing()
-    for task in (hr_task, ai_task):
+    for task in (hr_task, ai_task, rollup_task):
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -68,6 +78,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="SOP Archivist", lifespan=lifespan)
+# 요청마다 X-Request-Id와 기록 한 줄 — Starlette이 ServerErrorMiddleware 안쪽에 둬 처리되지 않은 예외도 여기서 500으로 답한다
+app.add_middleware(ActivityMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -93,6 +105,7 @@ app.include_router(axis_router.router)
 app.include_router(templates_router.router)
 app.include_router(icons_router.router)
 app.include_router(ai_jobs_router.router)
+app.include_router(usage_router.router)
 
 
 @app.get("/api/health")

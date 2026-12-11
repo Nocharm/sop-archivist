@@ -136,6 +136,20 @@ def test_no_seed_routes() -> None:
     assert found == [], f"Seed and recommendation-check routes were removed (user decision 2026-12-10); drop these routes: {found}"
 
 
+def test_every_write_route_has_a_feature() -> None:
+    # 쓰기 라우트를 더하고 기능 표를 잊으면 Usage의 기능별 숫자 · 스위치에서 조용히 빠진다
+    from fastapi.routing import APIRoute
+
+    from app.activity.rules import EXCLUDED_ROUTES, FEATURES
+    from app.main import app
+
+    routes = {(method, route.path) for route in app.routes if isinstance(route, APIRoute) for method in route.methods}
+    missing = sorted(key for key in routes if key[0] != "GET" and key not in FEATURES and key not in EXCLUDED_ROUTES)
+    stale = sorted(key for key in FEATURES if key not in routes)
+    assert missing == [], f"add (method, route) to FEATURES or EXCLUDED_ROUTES in app/activity/rules.py: {missing}"
+    assert stale == [], f"stale FEATURES key — the route was renamed or removed; fix app/activity/rules.py: {stale}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [

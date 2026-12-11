@@ -4,7 +4,7 @@ import logging
 from functools import lru_cache
 
 import jwt
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from app.settings import settings
 
@@ -21,16 +21,20 @@ def _jwk_client() -> jwt.PyJWKClient:
 
 
 def get_current_user(
+    request: Request,
     authorization: str | None = Header(None),
     x_dev_user: str | None = Header(None),
 ) -> str:
     """요청 사용자 loginId — 모든 보호 라우트의 의존성. 모드별로 검증기만 다르고 반환 계약은 같다."""
     if settings.resolved_auth_mode() == "dev":
-        return x_dev_user or settings.dev_user  # 헤더는 dev 모드에서만 신뢰
-
-    if authorization is None or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="missing bearer token")
-    return _decode_keycloak_token(authorization.removeprefix("Bearer "))
+        login_id = x_dev_user or settings.dev_user  # 헤더는 dev 모드에서만 신뢰
+    else:
+        if authorization is None or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="missing bearer token")
+        login_id = _decode_keycloak_token(authorization.removeprefix("Bearer "))
+    # 활동 기록 미들웨어가 응답 뒤에 읽는다(app/activity/middleware.py)
+    request.state.login_id = login_id
+    return login_id
 
 
 def _decode_keycloak_token(token: str) -> str:

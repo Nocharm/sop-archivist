@@ -1,14 +1,16 @@
 """SQLAlchemy declarative base and shared column helpers (each model change needs an Alembic revision)."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
     ColumnElement,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     String,
@@ -237,3 +239,52 @@ class AiUsageEvent(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ActivityEvent(Base):
+    """API 요청 1건의 기록 — 경로 꼴 · 상태 · 걸린 시간만, 본문 · 질의 문자열 · 원문은 남기지 않는다."""
+
+    __tablename__ = "activity_events"
+    __table_args__ = (
+        Index("ix_activity_events_login_id_at", "login_id", "at"),
+        Index("ix_activity_events_feature_at", "feature", "at"),
+        Index("ix_activity_events_bundle_id_at", "bundle_id", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    # 인증 전에 끝난 요청(401 등)은 사람이 없다
+    login_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    method: Mapped[str] = mapped_column(String(10))
+    # 라우트 꼴(/api/bundles/{bundle_id}) — 실제 값이 든 경로는 남기지 않는다
+    route: Mapped[str] = mapped_column(String(200))
+    feature: Mapped[str | None] = mapped_column(String(50), default=None)
+    status: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    # FK를 걸지 않는다 — 묶음을 지워도 그 묶음의 기록은 집계에 남아야 한다
+    bundle_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    request_id: Mapped[str] = mapped_column(String(16))
+
+
+class ActivityDaily(Base):
+    """오래된 activity_events를 날 · 사람 · 기능으로 접은 합계 — 원본을 지운 뒤에도 추세가 남는다."""
+
+    __tablename__ = "activity_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # PK에 null을 둘 수 없어 사람 없음은 "", 기능 없음은 "other"
+    login_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    feature: Mapped[str] = mapped_column(String(50), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    slow: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AppSetting(Base):
+    """서비스 전체 설정 한 칸(키 → JSON) — 관리 화면에서 바꾸는 값을 env 없이 둔다."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

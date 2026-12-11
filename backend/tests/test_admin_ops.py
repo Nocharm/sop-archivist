@@ -219,8 +219,11 @@ def test_hr_sync_unexpected_error_is_not_swallowed(client: TestClient, monkeypat
 
     monkeypatch.setattr(hr_client, "fetch_all_employees", fail_fetch)
 
-    with pytest.raises(RuntimeError):  # HR 호출 실패(502)로 분류되지 않는 오류는 500으로 그대로 올라온다
-        client.post(HR_SYNC, headers=OPS)
+    # HR 호출 실패(502)로 분류되지 않는 오류는 500으로 올라온다 — 활동 기록 미들웨어가 오류 번호와 함께 답하고 예외 글은 싣지 않는다
+    response = client.post(HR_SYNC, headers=OPS)
+
+    assert response.status_code == 500 and "X-Request-Id" in response.headers
+    assert HR_TEST_URL not in response.text
 
     failure = _get_batch_run(JOB_HR_SYNC, "failure")
     assert failure is not None and failure.detail == "RuntimeError"  # 클래스명만 — 메시지는 기록하지 않는다

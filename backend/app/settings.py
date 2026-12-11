@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     # (인계 01-evidence §1). 바꾸면 모든 묶음 열쇠가 바뀐다 — 비즈니스 상수, env 미노출 (rules/backend/config.md).
     sop_group_depth: int = 3
 
+    # 활동 기록(app/activity) — 느린 요청 기준(ms, 이상이면 느림)과 원본 보관 날 수(지나면 activity_daily로 접는다)
+    activity_slow_ms: int = 5000
+    activity_keep_days: int = 180
+    # 사용자 메뉴 "Send feedback"과 서버 오류 알림이 여는 주소(허브의 이 서비스 피드백 쪽). 비면 둘 다 숨는다
+    feedback_url: str = ""
+
+    def resolved_feedback_url(self) -> str:
+        """http(s) 주소만 — 그 밖의 꼴(javascript: 등 잘못 넣은 값)은 빈 값으로 내 링크를 만들지 않는다."""
+        raw = self.feedback_url.strip()
+        return raw if raw.lower().startswith(("http://", "https://")) else ""
+
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""
         raw = self.auth_mode.strip().lower()

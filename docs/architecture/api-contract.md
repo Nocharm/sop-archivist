@@ -6,6 +6,7 @@
 
 - 경로 앞은 모두 `/api`다(nginx와 Next rewrites가 backend로 넘긴다). 본문은 JSON, 시각은 KST(`+09:00`) ISO 문자열.
 - 인증: Keycloak Bearer 토큰, 로컬 dev 모드는 `X-Dev-User: <login_id>` 헤더.
+- 모든 `/api/*` 응답에 `X-Request-Id`(8자 hex) 머리가 붙는다 — 서버 로그 · 요청 기록과 같은 값이라 오류를 알릴 때 이 번호로 찾는다. 처리되지 않은 서버 오류는 `500 {"detail": "internal error"}`이다.
 - 업무 규칙 거절은 `detail = {"code": "<code>", ...문맥}` 한 가지 모양이다(backend `app/sop/errors.raise_rule`). 화면은 `rule.<code>` 문구(en · ko)로 보인다. 입력 형식 오류는 FastAPI 기본 422(`detail = [{type, loc, msg}]`)다.
 - **쓰기는 읽은 `revision`을 싣는다.** 묶음 아래의 쓰기는 모두 `bundles.revision`을 하나 올리고, 요청이 든 값이 지금과 다르면 409 `revision_conflict`다 — 화면은 묶음을 다시 읽고 알린다. 겹치는 대상만 가리는 더 정교한 장치는 두지 않는다(착수 결정 K1).
 
@@ -850,10 +851,43 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 
 `hits`는 가까운 글부터, `level`은 걸리는 가장 좁은 수준(넓은 수준은 좁은 수준을 품는다). **점수는 싣지 않는다.** 숨은 줄도 오고 화면이 보이는 줄만 쓴다. `embed-ping`(`ai.admin`)은 `{ model, latency_ms }`, 설정이 없으면 503 · 답하지 않으면 502(주소 없이).
 
+## 7.3 사용 현황 — `/api/admin/usage/*`(`system.view`)
+
+`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다.
+
+```json
+// PUT 본문
+{"disabled_groups": ["read"], "disabled_features": ["original.view"]}
+// 응답(GET도 같다)
+{"features": [{"key": "mapping.save", "group": "write"}, {"key": "suggest", "group": "read"}],
+ "disabled_groups": ["read"], "disabled_features": ["original.view"],
+ "off_since": {"group:read": "2026-12-12T10:00:00+09:00", "feature:original.view": "2026-12-12T10:05:00+09:00"},
+ "history": [{"at": "2026-12-12T10:05:00+09:00", "by": "dev.admin", "name": "…", "disabled_groups": ["read"], "disabled_features": ["original.view"]}]}
+```
+
+`GET /api/admin/usage/summary?days=7|30|90&bundle_id=&login_id=` — Usage 탭 한 번에 그릴 재료(그 밖의 `days`는 422). `bundle_id` · `login_id`는 모든 칸을 그 묶음 · 사람으로 좁힌다.
+
+```json
+{"days": 7,
+ "kpis": [{"key": "active_users", "value": 12, "previous": 9}, {"key": "mapping_saves", "value": 340, "previous": 280}, …],
+ "daily": [{"day": "2026-12-06", "active_users": 0}, …],
+ "features": [{"key": "mapping.save", "count": 340, "is_off": false}, {"key": "other", "count": 50, "is_off": false}],
+ "people": [{"login_id": "…", "name": "…", "department": "…", "active_days": 5, "saves": 120, "last_14": [0, 3, …], "last_at": "…+09:00"}],
+ "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "is_hidden": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
+```
+
+KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
+
+`GET /api/admin/usage/requests?kind=error|slow&before=<id>&limit=50`(최대 200, 그 밖 422) — 오류(5xx) · 느린(`ACTIVITY_SLOW_MS` 이상) 요청, 최신순. `[{id, at, method, route, feature, status, duration_ms, login_id, name, request_id}]`. `before`는 앞 쪽 마지막 줄의 `id`(없는 id는 404). `request_id`로 서버 로그(`request_id=…`)를 찾는다.
+
+`GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
+
+갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
+
 ## 8. 그대로인 API
 
-인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
+인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록을 보는 화면은 Usage 쓰기 기록(7.3절)으로 옮겼다 — `GET /api/access/audit`는 부여 상세의 "최근 변경"을 위해 남는다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.

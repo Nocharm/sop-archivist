@@ -3,6 +3,14 @@
 루트 [`CHANGELOG.md`](../../CHANGELOG.md)에서 옮긴 지난 릴리스 항목이다. 정식 업데이트마다 루트에는 `Unreleased (dev)`와 최근 릴리스만 남기고 그 전 항목을 이 파일 맨 위로 옮긴다(`rules/common/git.md` "정식 업데이트 때 문서 정리"). 0.x(v0.1.0~v0.16.0)는 1.0.0 정식 업데이트 뒤 2026-11-14에 옮겼다.
 
 
+## v2.2.3 — 2026-12-07
+
+- **범위**: v2.2.2 반짝임이 이미 골라진 묶음 줄 위에서는 거의 보이지 않던 것(사용자 2026-12-07 — 위가 선택되어 있어도 나와야 한다). `main`에서 바로.
+- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0~v2.2.2를 운영에 올리지 않았으면 이 번호로 바로 올린다.
+- **검증과 한계**: vitest · `npm run build` 경고 0, 브라우저에서 묶음을 고른 채 · 다른 줄을 고른 채 두 경우 모두 반짝임을 색으로 잼.
+
+- v2.2.3 — 2026-12-07: Assign: the group row's flash on a line's first press is strong enough to see on a group already picked — a deeper tint and an accent ring for a moment — 이미 골라진 묶음 줄에서도 보이게 반짝임을 진하게 + 테
+
 ## v2.3.14 ~ v2.3.26 — 개발 빌드(2026-12-10)
 
 한 문단 모델(v2.3.27) 바로 앞까지다. 루트 `CHANGELOG.md`의 `Unreleased (dev)`가 크기 상한을 넘어 먼저 옮겼다.

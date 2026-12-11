@@ -315,23 +315,12 @@ await runStep("admin access as qa.lead", { devUser: "qa.lead" }, async ({ page, 
   check("new grant row names the person and the role", detailText.includes("Production Member") && detailText.includes("prod.member") && (await smokeGrant.innerText()).includes("Smoke Role"), detailText.replace(/\s+/g, " ").slice(0, 160));
   await takeShot("baseline-admin-grants.png");
 
-  // 변경 기록 - 최신순이라 부여 추가가 위, 역할 생성이 그 아래
-  await findById(page, "access-sub-audit").click();
-  await wait(page, "audit-table");
-  const actions = await findByPrefix(page, "audit-row-").evaluateAll((els) => els.map((el) => el.getAttribute("data-action")));
-  check("newest changes are grant.add then role.create", actions[0] === "grant.add" && actions[1] === "role.create", actions.slice(0, 3).join(","));
-  const topRow = await findByPrefix(page, "audit-row-").first().innerText();
-  check("audit row reads in plain language", topRow.includes("qa.lead") && topRow.includes("Grant added") && topRow.includes("Granted role") && topRow.includes("Smoke Role") && topRow.includes("prod.member"), topRow.replace(/\s+/g, " "));
-  // 거르기 - 종류 알약과 찾기. 날짜로 묶여 있고 시각만 남는다
-  check("records are grouped by day", (await findByPrefix(page, "audit-table-group-").count()) >= 1);
-  await findById(page, "audit-filter-role").click();
-  const roleActions = await findByPrefix(page, "audit-row-").evaluateAll((els) => els.map((el) => el.getAttribute("data-action")));
-  check("the role pill keeps only role changes", roleActions.length > 0 && roleActions.every((action) => action?.startsWith("role.")), roleActions.join(","));
-  await findById(page, "audit-filter-all").click();
-  await findById(page, "audit-search").fill("no such record");
-  await wait(page, "audit-empty");
-  await findById(page, "audit-search").fill("");
-  await wait(page, "audit-table");
+  // 변경 기록은 Usage 쓰기 기록으로 옮겼다 - qa.lead는 Usage(system.view)가 없어 옛 주소가 권한 탭으로 떨어진다. 기록 확인은 아래 dev.admin 단계
+  await page.goto(`${BASE}/admin?tab=access&sub=audit`);
+  await wait(page, "access-sub-roles");
+  check("the old audit address falls back to Access without a log tab", (await isSelected(page, "admin-tab-access")) && (await countById(page, "access-sub-audit")) === 0);
+  await page.goto(`${BASE}/admin?tab=access&sub=grants`);
+  await wait(page, "grants-table");
   await takeShot("baseline-admin-access.png");
 
   // 유효 권한 - 옛 조회 항목은 부여 화면에 들어왔다(옛 주소 sub=lookup도 부여로 연다)
@@ -470,6 +459,31 @@ await runStep("admin access as qa.lead", { devUser: "qa.lead" }, async ({ page, 
 });
 
 // 8) 업무 오류는 사람 말로 - 같은 이름 역할(409)·부여가 남은 역할 삭제(409). 일부러 4xx를 일으키므로 콘솔 오류 검사는 건너뛴다.
+// 쓰기 기록 - 권한 변경 줄은 system.view와 permission.manage가 둘 다 있는 사람에게 섞인다. 바로 앞 단계가 남긴 역할 생성 · 부여 추가가 최신순으로 위에
+await runStep("usage write log shows permission changes as dev.admin", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
+  // 옛 권한 > 기록 주소는 Usage로 열리고 주소도 Usage로 바뀐다
+  await page.goto(`${BASE}/admin?tab=access&sub=audit`);
+  await wait(page, "usage-logs");
+  check("the old audit address opens Usage", (await isSelected(page, "admin-tab-usage")) && page.url().endsWith("/admin?tab=usage"), page.url());
+  await findById(page, "usage-logs-tab-writes").click();
+  await pickOptionByLabel(page, "usage-writes-feature", "Permission changes");
+  await wait(page, "usage-writes-table");
+  const rowsOf = () => findByPrefix(page, "usage-writes-row-").evaluateAll((els) => els.map((el) => [el.getAttribute("data-kind"), el.getAttribute("data-action")]));
+  const rows = await rowsOf();
+  check("only permission rows remain", rows.length > 0 && rows.every(([kind]) => kind === "access"), JSON.stringify(rows.slice(0, 3)));
+  // 앞 단계는 끝에 Smoke Role을 지워 그 정리 줄(role.delete · grant.remove)이 맨 위다 - 그 아래에서 부여 추가가 역할 생성보다 앞선다
+  const actions = rows.map(([, action]) => action);
+  check("the grant came after the role was made", actions.includes("grant.add") && actions.indexOf("grant.add") < actions.indexOf("role.create"), actions.slice(0, 5).join(","));
+  const topRow = await page.locator('[data-testid^="usage-writes-row-"][data-action="grant.add"]').first().innerText();
+  check("permission row reads in plain language", topRow.includes("qa.lead") && topRow.includes("Grant added") && topRow.includes("Granted role") && topRow.includes("Smoke Role") && topRow.includes("prod.member"), topRow.replace(/\s+/g, " "));
+  check("records are grouped by day", (await findByPrefix(page, "usage-writes-table-group-").count()) >= 1);
+  await findById(page, "usage-writes-search").fill("no such record");
+  await wait(page, "usage-writes-empty");
+  await findById(page, "usage-writes-search").fill("");
+  await wait(page, "usage-writes-table");
+  await takeShot("baseline-admin-usage-writes.png");
+});
+
 await runStep("admin errors as qa.lead", { devUser: "qa.lead", allowConsoleErrors: true }, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/admin`);
   await wait(page, "roles-list");
@@ -744,27 +758,28 @@ await runStep("admin leftovers as qa.lead", { devUser: "qa.lead" }, async ({ pag
   await takeShot("baseline-admin-lookup-bootstrap.png");
 });
 
-// 변경 기록 이어 불러오기 - 30건씩, 끝에 닿으면 마지막 기록 id 앞부터 받는다
-await runStep("audit log keeps loading older records", { devUser: "qa.lead" }, async ({ page }) => {
+// 쓰기 기록 이어 불러오기 - 50줄씩, 끝에 닿으면 마지막 줄의 key 앞부터 받는다(옛 권한 > 기록의 이어 받기를 옮겼다)
+await runStep("usage write log keeps loading older rows", { devUser: "dev.admin" }, async ({ page }) => {
   const asked = [];
-  const makeEvents = (from, count) =>
-    Array.from({ length: count }, (_, index) => ({ id: from - index, occurred_at: "2026-11-20T10:00:00+09:00", actor: "seed", action: "role.create", detail: { name: `Role ${from - index}`, permissions: [] } }));
-  await page.route("**/api/access/audit**", (route) => {
+  const makeRows = (from, count) =>
+    Array.from({ length: count }, (_, index) => ({ key: `k${from - index}`, at: "2026-11-20T10:00:00+09:00", kind: "access", login_id: "seed", name: "", feature: "access", route: null, bundle_id: null, bundle_title: null, status: null, action: "role.create", detail: { name: `Role ${from - index}`, permissions: [] } }));
+  await page.route("**/api/admin/usage/writes**", (route) => {
     const before = new URL(route.request().url()).searchParams.get("before");
     asked.push(before);
-    const body = before === null ? makeEvents(100, 30) : before === "71" ? makeEvents(70, 30) : makeEvents(40, 5);
+    const body = before === null ? makeRows(150, 50) : before === "k101" ? makeRows(100, 50) : makeRows(50, 5);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   });
-  await page.goto(`${BASE}/admin?tab=access&sub=audit`);
-  await page.locator('[data-testid="audit-row-100"]').waitFor({ state: "visible", timeout: T });
+  await page.goto(`${BASE}/admin?tab=usage`);
+  await findById(page, "usage-logs-tab-writes").click();
+  await page.locator('[data-testid="usage-writes-row-k150"]').waitFor({ state: "visible", timeout: T });
   // 끝까지 굴려 다음 묶음들을 부른다 - 화면 안에 닿으면 바로 이어진다
   await page.waitForFunction(() => {
-    const more = document.querySelector('[data-testid="audit-more"]');
+    const more = document.querySelector('[data-testid="usage-writes-more"]');
     more?.scrollIntoView();
-    return document.querySelectorAll('[data-testid^="audit-row-"]').length >= 65 && !more;
+    return document.querySelectorAll('[data-testid^="usage-writes-row-"]').length >= 105 && !more;
   }, null, { timeout: T });
   // 첫 묶음은 개발 모드(StrictMode)에서 두 번 물을 수 있다 - 이어 부른 커서만 본다
-  check("older records are asked for by the last id", [...new Set(asked)].join(",") === ",71,41", asked.join(","));
+  check("older rows are asked for by the last key", [...new Set(asked)].join(",") === ",k101,k51", asked.join(","));
 });
 
 // 15) 사용 설명서 - 로그인 전에 받은 조각 링크가 로그인 뒤 같은 조각으로 돌아오고, 읽음 표시가 읽은 양에 잡히며, 상단 바 도움말이 지금 화면을 설명하는 조각을 가리킨다

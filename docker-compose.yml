@@ -89,6 +89,10 @@ services:
       SOP_PARSE_TIMEOUT_SECONDS: ${SOP_PARSE_TIMEOUT_SECONDS:-60}
       # 파싱 자식 프로세스 RLIMIT_AS(MiB) — 위 MALLOC_ARENA_MAX와 함께여야 충분하다
       SOP_PARSE_MEMORY_MB: ${SOP_PARSE_MEMORY_MB:-2048}
+      # 활동 기록 — 폴백은 Settings 기본값과 같다(.env.example 참고)
+      ACTIVITY_SLOW_MS: ${ACTIVITY_SLOW_MS:-5000}
+      ACTIVITY_KEEP_DAYS: ${ACTIVITY_KEEP_DAYS:-180}
+      FEEDBACK_URL: ${FEEDBACK_URL:-}
       # uvicorn이 X-Forwarded-For를 믿을 프록시 대역 — compose 네트워크 실제 서브넷(첫 기동 뒤
       # docker network inspect sop-archivist_default)과 같아야 backend 접속 로그의 클라이언트 주소가 nginx 주소로 찍히지 않는다.
       # backend는 호스트에 포트를 열지 않아 그 대역 밖에서는 직접 닿지 않는다.

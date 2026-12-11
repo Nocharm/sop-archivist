@@ -4,9 +4,11 @@
 
 
 
-## 2026-12-11 — 사용 현황 · 활동 기록 설계(문서만)
+## 2026-12-12 — 사용 현황 · 요청 기록 · 오류 번호(v2.4.0, 모음 `feat/usage-log`)
 
-- 유지보수(5xx · 느린 요청이 `docker logs`와 함께 사라짐)와 내부 동향 파악용 — 규제 audit trail이 아니다(사용자). 서버가 요청마다 한 줄(B안), Usage 탭은 `system.view`, 기록은 항목별로 켜고 끄기(`permission.manage`), 시안 두 판으로 U1~U8 · D1~D5 확정. bpm과 비교해 피드백은 앱 안 창 대신 허브 사이트 링크(`FEEDBACK_URL`), 백업 목록 · 공지는 Usage 다음에 따로(사용자). 설계 `docs/superpowers/specs/2026-12-11-usage-log-design.md`, 계획 `docs/superpowers/plans/2026-12-11-usage-log.md`(모음 `feat/usage-log` 스텝 셋 · Task 11, 오류 번호는 화면마다가 아니라 토스트 한 길로).
+- 목적: 5xx · 느린 요청이 `docker logs`와 함께 사라지던 유지보수 공백과 내부 동향 파악(규제 audit trail 아님, 사용자). 설계 `docs/superpowers/specs/2026-12-11-usage-log-design.md`, 계획 `docs/superpowers/plans/2026-12-11-usage-log.md`.
+- 결과: 순수 ASGI `ActivityMiddleware`가 `/api/*`마다 `X-Request-Id`와 한 줄(`activity_events`, 0025 — 표 더하기만), 판정은 `app/activity/rules.py` 한 곳(묻기만 하는 POST는 읽기, 오류 · 느림은 다른 스위치를 꺼도 남음). 기록 켜고 끄기는 `app_settings`(바꾸기는 `permission.manage`). 관리 > **Usage**(`system.view`): 숫자 여섯 · 일별 · 기능별 · 사람 · 묶음, 아래 탭 둘(오류 · 느린 요청 / 쓰기 기록). 매일 03:30 접기(`activity_daily`, `ACTIVITY_KEEP_DAYS`). 5xx에는 요청 래퍼가 "Server error · ref …" 알림 하나, `FEEDBACK_URL`이 있으면 번호 복사 + 허브 피드백 열기와 사용자 메뉴 **Send feedback**.
+- 결정: 권한 > 기록 화면은 Usage 쓰기 기록으로 옮겼다(권한 줄은 `system.view` + `permission.manage`, 설계 D3) — `GET /api/access/audit`은 부여 상세 "최근 변경"이 써서 남긴다. 못 여는 묶음은 제목 · 진행 숨김(`is_hidden`). 오류 알림은 503(꺼짐 · 설정 안 됨)에 띄우지 않는다, Usage 오류 수는 5xx 전부. 쓰기 기록 커서는 `"<시각>~<activity|access>~<id>"`. 피드백은 앱 안 창 대신 링크(허브 연동은 나중).
 
 ## 2026-12-11 — v2.3.98 정식 업데이트 준비(`chore/release-v2.3.98`)
 
