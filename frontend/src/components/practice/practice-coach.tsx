@@ -2,7 +2,7 @@
 // 상자에 aria-modal을 달지 않는다 - 배정 화면의 글쇠는 창이 떠 있으면 쉰다.
 "use client";
 
-import { ArrowRight, BookOpen, Check, LogOut, SkipForward } from "lucide-react";
+import { ArrowRight, BookOpen, Check, LogOut } from "lucide-react";
 import type { RefObject } from "react";
 
 import { formatAssignKey } from "@/lib/assign-keys";
@@ -90,8 +90,7 @@ export function PracticeCoach({ guide, coachRef, onQuit }: PracticeCoachProps) {
           </button>
           <span className="flex-1" />
           {!isLast && (
-            <button type="button" className="btn ghost" data-testid="practice-skip" onClick={guide.skipScene}>
-              <SkipForward size={14} strokeWidth={1.5} aria-hidden />
+            <button type="button" className="prac-skip" data-testid="practice-skip" onClick={guide.skipScene}>
               {t("practice.skip")}
             </button>
           )}
