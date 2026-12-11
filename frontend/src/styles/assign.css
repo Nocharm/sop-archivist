@@ -505,6 +505,8 @@
   .asg-tf-ai { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-micro); font-weight: 600; color: var(--st-ai-ink); }
   .asg-tf-acts { display: flex; gap: 4px; margin-left: auto; opacity: 0; transition: opacity var(--dur-fast); }
   .asg-tf:is(:hover, :focus-within, [data-open], [data-empty]) .asg-tf-acts { opacity: 1; }
+  /* 글쇠 칸은 두 글자(⇧I) 자리로 - Change summary(I · E)와 사유(⇧I · ⇧E)의 단추가 같은 폭으로 위아래 맞는다. 여백을 줄여 맞춘 것은 넓히면 1440 폭에서 다음 줄로 밀려서다 */
+  .asg-tf-acts kbd { min-width: calc(2ch + 6px); padding: 0 2px; }
   /* 글이 든 칸의 단추는 호버 때만 보인다 - 좁은 칸에서 다음 줄로 밀리면 이름과 글 사이가 빈 줄로 남아, 그 폭에서는 이름을 접는다 */
   .asg-tf { container: asg-tf / inline-size; }
   @container asg-tf (width < 350px) { .asg-tf:not([data-empty]) .asg-tf-acts [data-clip] { display: none; } }
