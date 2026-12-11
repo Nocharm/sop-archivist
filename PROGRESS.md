@@ -14,9 +14,9 @@
 - 가독성 검토 결정 Q2(세 단계 모두): 머리 줄이 상단 막대의 제목 · 언어를 한 번 더 그리며 48px를 썼다 → 상단 막대 `BundleBar`에 제목 단추(판에 코드 · 역할 · 사유) · Members · 연필. Assign 첫 문단 줄 255 → 205px(1440). 스모크 · 감사의 확인은 판을 열어 같은 testid를 읽는다(빼지 않음).
 - 창 둘을 막대 안에 그리면 `.tb`의 글 색을 물려받아 라이트에서 흰 글(대비 감사가 잡음) → body로 portal.
 
-## 2026-12-11 — 3차 새로 더함: New 탭(v2.3.74, `feat/tobe-only` 스텝 1~3)
+## 2026-12-11 — 3차 새로 더함: New 탭(v2.3.74 · 76 · 77)
 
-설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`, 계획 `docs/superpowers/plans/2026-12-11-tobe-only-rows.md`. 남은 스텝은 맞는 As-is(4) · AI 요약(5).
+설계 `docs/superpowers/specs/2026-12-11-tobe-only-rows-design.md`, 계획 `docs/superpowers/plans/2026-12-11-tobe-only-rows.md`. 다섯 스텝 끝(v2.3.77).
 
 - 목록 한 칸 = To-be 문단 하나 = Excel 한 행(사용자 "더 심플하게"). 갈래는 남은 것 · 정한 것 둘. 여러 As-is가 한 To-be로 오면 합쳐서 견주므로 As-is를 다 정한 뒤에 훑는다.
 - 표시는 새 표가 아니라 `mappings`의 As-is 종류 둘(`added` · `no_row`, 리비전 0023은 CHECK만 넓힘) — 되돌리기 · 두 칸 · AI 요약 · 문단 붙이기를 그대로 쓰려고. 매핑을 읽는 함수의 목록을 시험이 고정해(`test_mapping_readers_know_marks`) 새 읽기는 표시를 볼지 거를지 적어야 한다.
@@ -32,9 +32,10 @@
 
 - 사용자 결정(결정 페이지 다섯, 모두 추천안 + 점에 툴팁): Match가 v2.3.62 카드 이전 꼴이라 같은 To-be 문단의 줄 대상이 하나로 접히고(`kind:paragraph_id` 열쇠), 어느 As-is 줄이 어디로 · 바뀜/같음 · Change summary 빈 칸 · 문서째 물려받음이 안 보였다 → 서버 `ParagraphState.cards`를 한 행씩 편다(판정 사본 없음). 빈 칸 점은 나무 칩과 같은 `listCardTodos`(`listParagraphTodos`가 그것을 합친다), 대상 없는 줄 덩어리는 서버 `line_targets`의 빈 목록에서. To-be 기준 보기는 두지 않는다 — 3차 New 탭이 맡는다.
 - 쓰는 곳이 없어진 `listNoJustificationParagraphs`를 걷었다.
-## 2026-12-11 — 열린 작은 단추의 호버(v2.3.72, `fix/mini-button-hover`)
+## 2026-12-11 — 카드의 작은 단추(v2.3.72 호버 · v2.3.79 폭)
 
 - 보낸 곳 카드의 Pick list · Compare가 열린 채 마우스를 올리면 `.btn:hover`의 밝은 바탕이 이겨 흰 글이 묻혔다 → 열린 때의 호버 칠을 주 버튼과 같은 `--accent-hover`로. 같은 꼴(눌림 · 펼침 칠을 호버가 덮는 것)은 다른 화면에 없었다.
+- 사용자 교정: `I`와 `⇧I` 탓에 두 칸의 단추 폭이 달랐다 → 글쇠 칸을 두 글자 자리로. 여백은 줄였다(넓히면 1440에서 두 줄).
 
 ## 2026-12-11 — 문단 줄 칩 정리(v2.3.71, `fix/row-chips`)
 
