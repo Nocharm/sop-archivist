@@ -169,6 +169,8 @@
     /* 이름은 화면 낭독기와 툴팁에 남긴다 - 그리지만 않는다 */
     :root[data-shell="rail"] .stg-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .user-btn .tb-dim { display: none; }
+    /* 묶음 자리의 Members는 아이콘 + 수만(이름은 툴팁) - 제목이 덜 줄어들게 */
+    .tb-members-label { display: none; }
   }
 
   /* ---- 버튼과 작은 표시 ---- */
@@ -1212,16 +1214,16 @@
   .chip-toggle { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: var(--fs-cap); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
   .chip-toggle:hover { background: var(--menu-hover); color: var(--ink); }
   .chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-  /* 묶음 머리 줄(components/bundles/bundle-stage.tsx, D18) - 한 줄이다. 줄어드는 것은 제목(말줄임)과 사유 단추뿐이고 코드 · 칩 · 단추는 제 폭을 지킨다 */
-  .bundle-head > :not(.page-title, .bundle-just) { flex: none; }
-  /* 사유 - 남는 폭에 한 줄로 줄여 두고 누르면 아래에 전부. 긴 제목이 폭을 다 쓰면 사유 글 → 라벨 차례로 말줄임이 되고 ▾만 남는다(34px = 여백 12 + ▾ 14 + 틈 8).
-     넘친 글이 옆의 Members를 덮지 않게 단추가 제 안에서 자른다(겹침 감사 bundle-head LONG=1 1080) */
-  .bundle-just { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 34px; overflow: hidden; height: 28px; padding: 0 6px; border-radius: var(--r-2); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); text-align: left; cursor: pointer; }
-  .bundle-just-label { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .bundle-just-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bundle-just:hover { background: var(--hover); color: var(--ink-2); }
-  .bundle-just-chevron { flex: none; transition: transform var(--dur-fast); }
-  .bundle-just[aria-expanded="true"] .bundle-just-chevron { transform: rotate(180deg); }
+  /* 상단 막대의 묶음 자리(components/bundles/bundle-bar.tsx, 사용자 결정 2026-12-11 Q2) - 제목 단추만 줄어들고(말줄임) 언어 · Members · 연필은 제 폭을 지킨다.
+     제목 판(.bundle-info)은 코드 · 언어 · 역할 · 전체 제목 · 묶음 사유 - 사유는 2,000자까지라 판 안에서 굴린다 */
+  .tb-bundle { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; height: 30px; padding: 0 6px; border-radius: var(--r-2); color: var(--chrome-ink); cursor: pointer; }
+  .tb-bundle:hover, .tb-bundle[aria-expanded="true"] { background: var(--chrome-hover); }
+  .tb-members { flex: none; }
+  .bundle-info { display: grid; gap: 6px; width: min(420px, 80vw); padding: 10px 12px; }
+  .bundle-info-title { font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
+  .bundle-info-label { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); }
+  .bundle-info-text { max-height: 240px; margin: 0; overflow: auto; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bundle-info-text[data-empty] { color: var(--ink-3); }
 }
 
 /* ---- 문서 화면(2026-11-09): 버전 칸, 언어 배치 그림, 구분 표, 링크 제목, 미리보기 종이 ---- */
