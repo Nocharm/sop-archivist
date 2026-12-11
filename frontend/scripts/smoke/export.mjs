@@ -85,7 +85,7 @@ export async function run() {
       const item = preview.unresolved.find((entry) => entry.key === key);
       // 맨 위 칩은 짧은 이름이고 긴 이름은 툴팁 - 수가 있으면 칩의 툴팁(aria), 0이면 ✓ 줄에서 본다
       const line = item !== undefined && item.count > 0 ? `[data-testid="export-remaining-kind-${key}"]` : '[data-testid="export-unresolved-done"]';
-      if (item !== undefined && item.count > 0) await page.locator(line).hover();
+      if (item !== undefined && item.count > 0) await page.locator(line).hover(); // 카드 - 긴 이름은 툴팁
       const text = item === undefined ? "" : item.count > 0 ? await page.locator(".tip").last().innerText({ timeout: T }) : await page.locator(line).innerText();
       check(`the remaining list names: ${label}`, text.includes(label), text);
     }

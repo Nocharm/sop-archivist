@@ -1,5 +1,5 @@
-// Export 단계의 본문 - 맨 위 한 줄: 남은 수 · 종류별 수 칩 · "Show the list ▾" · Download Excel(가독성 검토 Q7, 사용자 결정 2026-12-11),
-// 그 아래 접어 둔 남은 일 목록(묶음마다 Tree 줄 · 막지 않음), 아래: 시트 탭 · 범례가 붙은 시트 미리보기(시트마다 500행).
+// Export 단계의 본문 - 맨 위: 머리 글 · "Show the list ▾" · Download Excel 한 줄과 그 아래 종류마다 카드(가독성 검토 Q7 + 사용자 요청 2026-12-11 카드식 알림),
+// 그 아래 접어 둔 남은 일 목록(문단마다 Tree 줄 · 막지 않음), 아래: 시트 탭 · 범례가 붙은 시트 미리보기(시트마다 500행).
 // 미리보기와 남은 일은 한 응답(GET …/export/preview)이고, 받기는 서버가 지은 파일을 그대로 저장한다.
 "use client";
 
@@ -7,7 +7,7 @@ import { ChevronDown, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { useState } from "react";
 
 import { SheetPreview } from "@/components/export/sheet-preview";
-import { RemainingSummary, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
+import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
@@ -42,7 +42,7 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
   const [sheetName, setSheetName] = useState(preview.sheets[0]?.name ?? "");
   const [isDownloading, setDownloading] = useState(false);
   const [isListOpen, setListOpen] = useState(false); // 접어 둔 채로 연다 - 시트와 받기가 첫 화면에 들게
-  const hasList = hasUnresolvedList(preview.unresolved, preview.remaining);
+  const hasList = hasUnresolvedList(preview.unresolved);
   const sheet = preview.sheets.find((item) => item.name === sheetName) ?? preview.sheets[0];
 
   async function handleDownload() {
@@ -60,7 +60,8 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
   return (
     <div className="grid gap-4" data-testid="export-board">
       <section className="exp-top" data-testid="export-top">
-        <RemainingSummary items={preview.unresolved} remaining={preview.remaining} />
+        <div className="exp-top-line">
+        <RemainingHeadline remaining={preview.remaining} />
         <span className="flex-1" />
         {hasList && (
           <button
@@ -79,6 +80,8 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
           {isDownloading ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin" aria-hidden /> : <Download size={15} strokeWidth={1.75} aria-hidden />}
           {t("export.download")}
         </button>
+        </div>
+        <RemainingCards items={preview.unresolved} />
       </section>
       {hasList && isListOpen && (
         <section id="export-remaining-list" className="grid gap-2">

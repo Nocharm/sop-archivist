@@ -132,11 +132,11 @@ describe("ExportBoard", () => {
     expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
     expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noJustification");
     expect(find("export-remaining-go-11")?.textContent).toBe("Write the texts →");
-    expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
+    expect(find("export-remaining-kind-failedDocuments")?.tagName).toBe("BUTTON"); // 문단이 없는 항목은 카드가 가는 곳을 맡는다
     expect(find("export-legend")).not.toBeNull();
   });
 
-  it("puts the count, the kind chips and Download on the top line and folds the list until asked (Q7)", async () => {
+  it("puts the headline and Download on the top line, a card per kind under it, and folds the list until asked (Q7)", async () => {
     api.getExportPreview.mockResolvedValue(PREVIEW);
 
     await mount();
@@ -144,7 +144,9 @@ describe("ExportBoard", () => {
     const top = find("export-top");
     expect(top?.contains(find("export-download"))).toBe(true);
     expect(top?.contains(find("export-remaining-kind-changedNoJustification"))).toBe(true);
-    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("No justification 1");
+    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("1No justificationWrite the texts →");
+    await act(async () => find("export-remaining-kind-failedDocuments")?.click());
+    expect(nav.navigate.mock.calls.at(-1)).toEqual(["/bundles/4"]);
     expect(find("export-remaining")).toBeNull();
     expect(find("export-remaining-toggle")?.getAttribute("aria-expanded")).toBe("false");
 

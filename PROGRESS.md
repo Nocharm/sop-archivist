@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — Export 남은 일 카드(v2.3.83, `feat/export-cards`)
+
+- 사용자 요청: 위쪽 폭을 다 쓰는 띠 대신 아이템별 카드식 알림을 가로로. 카드 = 큰 수 · 짧은 이름 · 가는 곳(`export.card.<key>`), 주소가 있으면 카드 전체가 단추, 중립 타일 + 왼쪽 주황 막대(막대 쪽 직각). 위 줄은 띠 없이 머리 글 · 목록 펼치기 · Download.
+- 문단이 없는 항목의 목록 줄(수 + Go)은 카드와 겹쳐 걷었다 — 스모크(아이콘)는 같은 항목을 카드에서 수 · 누르기로 본다(빼는 확인 없음).
+
 ## 2026-12-11 — Export 받기 줄을 맨 위로(v2.3.82, `feat/export-download-top`)
 
 - 가독성 검토 결정 Q7 · Q8: 남은 수 · 종류별 수 칩 · 목록 펼치기 · Download를 맨 위 한 줄로, 남은 일 목록은 접어 둔다(1440에서 Download 603 → 55px). 칩은 짧은 이름(`export.kind.*`, Assign 칩과 같은 낱말) + 툴팁에 긴 이름 — 스모크의 긴 이름 확인은 칩 툴팁에서 읽는다. **Go to Assign →** 는 목록 아래 줄로.
