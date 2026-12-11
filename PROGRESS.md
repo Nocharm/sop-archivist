@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-12 — 사용 현황 스텝 1: 요청 기록(`feat/usage-log-1-record`)
+
+- 0025: `activity_events`(요청마다 한 줄, 묶음 · 사람 FK 없음 — 지워도 기록은 남게) · `activity_daily`(접은 합계, PK에 null을 못 둬 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 표 더하기만이라 승인 불필요.
+
 ## 2026-12-11 — 사용 현황 · 활동 기록 설계(문서만)
 
 - 유지보수(5xx · 느린 요청이 `docker logs`와 함께 사라짐)와 내부 동향 파악용 — 규제 audit trail이 아니다(사용자). 서버가 요청마다 한 줄(B안), Usage 탭은 `system.view`, 기록은 항목별로 켜고 끄기(`permission.manage`), 시안 두 판으로 U1~U8 · D1~D5 확정. bpm과 비교해 피드백은 앱 안 창 대신 허브 사이트 링크(`FEEDBACK_URL`), 백업 목록 · 공지는 Usage 다음에 따로(사용자). 설계 `docs/superpowers/specs/2026-12-11-usage-log-design.md`, 계획 `docs/superpowers/plans/2026-12-11-usage-log.md`(모음 `feat/usage-log` 스텝 셋 · Task 11, 오류 번호는 화면마다가 아니라 토스트 한 길로).
