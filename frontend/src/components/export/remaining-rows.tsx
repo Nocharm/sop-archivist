@@ -11,41 +11,31 @@ import { navigate } from "@/lib/nav-buffer";
 
 const buildAssignHref = (bundleId: number, paragraphId: number) => `/bundles/${bundleId}/assign?paragraph=${paragraphId}`;
 
-export function RemainingRows({ bundleId, items, remaining }: { bundleId: number; items: readonly UnresolvedItem[]; remaining: number }) {
+export function RemainingRows({ bundleId, items }: { bundleId: number; items: readonly UnresolvedItem[] }) {
   const { t } = useI18n();
   const { rows, moreKeys, shown } = buildRemainingModel(items);
-  const counted = items.filter((item) => !item.notice && item.count > 0);
   const [left, right] = splitInHalf(rows);
   const first = rows[0];
   return (
     <div className="exp-remain" data-testid="export-remaining">
-      <div className="exp-remain-head">
-        <b data-testid="export-remaining-hint">{t("export.remaining.headline", { n: remaining })}</b>
-        <span className="exp-remain-kinds">
-          {counted.map((item, index) => (
-            <span key={item.key} data-testid={`export-remaining-kind-${item.key}`} data-count={item.count}>
-              {index > 0 && " · "}
-              {t(`export.unresolved.${item.key}`)} {item.count}
-            </span>
-          ))}
-        </span>
-        <span className="flex-1" />
-        {first !== undefined && (
-          <button type="button" className="btn h-[26px] px-3 text-xs" data-testid="export-remaining-go-assign" onClick={() => navigate(buildAssignHref(bundleId, first.paragraph.paragraph_id))}>
-            {t("export.remaining.goAssign")}
-          </button>
-        )}
-      </div>
       {rows.length > 0 && (
         <div className="exp-remain-cols">
           <RemainingColumn bundleId={bundleId} rows={left} />
           <RemainingColumn bundleId={bundleId} rows={right} />
         </div>
       )}
-      {moreKeys.length > 0 && (
-        <p className="exp-remain-more" data-testid="export-remaining-capped">
-          {t("export.remaining.capped", { n: shown })}
-        </p>
+      {first !== undefined && (
+        <div className="exp-remain-foot">
+          {moreKeys.length > 0 && (
+            <p className="exp-remain-more" data-testid="export-remaining-capped">
+              {t("export.remaining.capped", { n: shown })}
+            </p>
+          )}
+          <span className="flex-1" />
+          <button type="button" className="btn h-[26px] px-3 text-xs" data-testid="export-remaining-go-assign" onClick={() => navigate(buildAssignHref(bundleId, first.paragraph.paragraph_id))}>
+            {t("export.remaining.goAssign")}
+          </button>
+        </div>
       )}
     </div>
   );

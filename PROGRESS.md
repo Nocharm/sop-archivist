@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — Export 받기 줄을 맨 위로(v2.3.82, `feat/export-download-top`)
+
+- 가독성 검토 결정 Q7 · Q8: 남은 수 · 종류별 수 칩 · 목록 펼치기 · Download를 맨 위 한 줄로, 남은 일 목록은 접어 둔다(1440에서 Download 603 → 55px). 칩은 짧은 이름(`export.kind.*`, Assign 칩과 같은 낱말) + 툴팁에 긴 이름 — 스모크의 긴 이름 확인은 칩 툴팁에서 읽는다. **Go to Assign →** 는 목록 아래 줄로.
+- 미리보기 SOP No. · Doc No. 칸 최소 16자(115px), Ver. 34px: col의 %는 calc 안에서 먹지 않아 틀에 `container-type`을 주고 `--sv-w`(cqw)로 남은 폭을 나눈다(`buildColumnWidths`). 칸은 한 줄 말줄임 + 잘렸을 때만 툴팁(맡겨 두는 툴팁 — Export에는 툴팁 영역이 없어 To-be 열기 단추의 설명도 이제 뜬다).
+- 스모크: 토글을 열고 같은 것을 본다, "Download가 시트 띠에" 확인은 "맨 위 줄, 시트 위 300px 안"으로(받기를 옮긴 결정 그대로 — 뺀 확인 없음).
+
 ## 2026-12-11 — 관리 화면 다듬기(v2.3.81, `feat/admin-readability`)
 
 - 가독성 검토 결정 Q6 a · b · c · d · f: 공장 · 기기 이름 · 별칭은 공용 편집 칸 `EditText`(D26, 빈 값 거두기 `onEmpty`를 더함), Roles 표는 이름 열 sticky + 오른쪽 끝 그림자, 빈 목록에서 `ListViewToggle isEmpty`, AI Test connection 옆 한 줄, Grants 없는 권한은 카드 대신 한 줄. e(Icons 후보 이름 칸)는 고르지 않았다.
