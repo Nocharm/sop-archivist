@@ -269,11 +269,14 @@ interface ListViewToggleProps {
   listKey: string;
   view: ListView;
   testId: string;
+  /** 목록이 비었다 - 바꿀 보기가 없어 단추를 그리지 않는다(사용자 결정 2026-12-11 Q6) */
+  isEmpty?: boolean;
 }
 
 /** 목록 머리의 표·카드 전환 - 고른 보기는 listKey마다 이 브라우저에 남는다 */
-export function ListViewToggle({ listKey, view, testId }: ListViewToggleProps) {
+export function ListViewToggle({ listKey, view, testId, isEmpty = false }: ListViewToggleProps) {
   const { t } = useI18n();
+  if (isEmpty) return null;
   const options: { value: ListView; label: string; icon: ReactNode }[] = [
     { value: "table", label: t("list.viewTable"), icon: <Rows3 size={14} strokeWidth={1.5} aria-hidden /> },
     { value: "cards", label: t("list.viewCards"), icon: <LayoutGrid size={14} strokeWidth={1.5} aria-hidden /> },

@@ -119,10 +119,14 @@ export function AiPanel() {
       <PanelTitle title={t("admin.tab.ai")} info={t("ai.intro")} testId="ai-info" />
 
       <div className="space-y-3">
-        <button type="button" data-testid="ai-ping" className={BUTTON_PRIMARY} disabled={isPinging} onClick={() => void handlePing()}>
-          {isPinging ? <Loader2 size={16} strokeWidth={1.5} className="animate-spin" /> : <Zap size={16} strokeWidth={1.5} />}
-          {isPinging ? t("ai.pinging") : t("ai.pingRun")}
-        </button>
+        {/* 아래 임베딩 단추처럼 무엇을 시험하는지 한 줄(사용자 결정 2026-12-11 Q6) */}
+        <div className="flex items-center gap-3">
+          <button type="button" data-testid="ai-ping" className={BUTTON_PRIMARY} disabled={isPinging} onClick={() => void handlePing()}>
+            {isPinging ? <Loader2 size={16} strokeWidth={1.5} className="animate-spin" /> : <Zap size={16} strokeWidth={1.5} />}
+            {isPinging ? t("ai.pinging") : t("ai.pingRun")}
+          </button>
+          <p className="text-sm text-ink-3" data-testid="ai-ping-hint">{t("ai.ping.hint")}</p>
+        </div>
         {pingResult !== null && <PingOutcome result={pingResult} />}
       </div>
       <EmbedPingRow />
@@ -138,7 +142,7 @@ export function AiPanel() {
               options={USAGE_DAY_OPTIONS.map((option) => ({ value: String(option), label: t("ai.usage.days", { days: option }) }))}
               onChange={(next) => setDays(Number(next))}
             />
-            <ListViewToggle listKey={LIST_KEY} view={view} testId="ai-usage-view" />
+            <ListViewToggle listKey={LIST_KEY} view={view} testId="ai-usage-view" isEmpty={usage.data?.length === 0} />
           </div>
         </div>
         {usage.error !== null && (

@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 관리 화면 다듬기(v2.3.81, `feat/admin-readability`)
+
+- 가독성 검토 결정 Q6 a · b · c · d · f: 공장 · 기기 이름 · 별칭은 공용 편집 칸 `EditText`(D26, 빈 값 거두기 `onEmpty`를 더함), Roles 표는 이름 열 sticky + 오른쪽 끝 그림자, 빈 목록에서 `ListViewToggle isEmpty`, AI Test connection 옆 한 줄, Grants 없는 권한은 카드 대신 한 줄. e(Icons 후보 이름 칸)는 고르지 않았다.
+- 그림자 · 이름 열 경계는 JS 없이 가로 굴림 타임라인(`scroll-timeline` · `timeline-scope`)으로 — 굴릴 것이 없으면 타임라인이 비활성이라 둘 다 없다. 이펙트 예산을 쓰지 않으려는 선택(지원 없는 브라우저는 그림자만 없다).
+
 ## 2026-12-11 — 문서 줄 낮추기 · 줄 끝 단추 띄우기(v2.3.80, `feat/documents-rows`)
 
 - 가독성 검토 결정 Q4 · Q5: 번호 · 제목 한 줄(말줄임 + 잘렸을 때만 툴팁), 종류 · 판은 맨 아랫줄 Plant · Instrument 앞(사용자: 쉬는 줄의 마지막 줄이 비지 않게), 표의 부수 자료는 줄 호버 · 포커스 때만(visibility라 높이 그대로). 1440에서 줄 120 → 94px, 2560 72px.

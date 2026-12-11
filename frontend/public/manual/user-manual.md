@@ -522,9 +522,11 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 **Access** 아래에 **Roles**(역할과 그 권한) · **Grants**(누구에게 무엇을 주었는지) · **Audit log**(바꾼 기록)가 있습니다. **Directory sync** · **Batch jobs** · **AI** 는 운영 담당이 봅니다. **Pick lists** 는 Assign의 `Change summary`와 `Justification`에서 고르는 문구입니다 — 위 탭으로 갈래를 바꾸고, **Add text** 로 넣고, **Edit** 로 고치고, **In the list** 를 꺼서 뺍니다(이미 저장된 행의 글은 바뀌지 않습니다). 사람이 채울 자리는 `__`로 적습니다. 아래 **Written by people, not in the list yet** 에는 사람들이 직접 쓴 글이 모입니다 — **Add to list** 를 눌러야 모두의 목록에 듭니다.
 
+좁은 창에서 **Roles** 표는 이름 열이 왼쪽에 붙은 채 나머지 열이 옆으로 밀리고, 오른쪽에 열이 더 있으면 표 끝에 그림자가 보입니다. **Grants** 에서 사람을 고르면 가진 권한은 출처와 함께 카드로, 없는 권한은 그 아래 한 줄(**Not held**: …)로 보입니다. **AI** 의 **Test connection** 옆에는 이 모델을 쓰는 기능이 적혀 있습니다. 목록이 비어 있으면 표 · 카드 보기 바꾸기 단추는 보이지 않습니다.
+
 ### Plant · Instrument 목록과 별칭 {#admin-axis}
 
-**Plants & instruments** 는 문서에 고르는 Plant · Instrument 값의 공용 목록입니다(`reference.manage`). 위 줄에서 종류와 이름, 별칭을 적고 **Add** 로 더합니다. 별칭은 표나 제목에 적히는 다른 꼴이고 쉼표로 나눕니다(예: `Plant A` 의 `PA`, `P-A`). 이름과 별칭은 대소문자 · 공백 · `-` · `_` · `.` 를 가리지 않고 낱말 단위로 맞춥니다 — `Plant 1` 은 `Plant 10` 과 맞지 않습니다. 이름 · 별칭은 칸에서 고치고 떠나면 저장되고, **In the list** 를 끄면 새로 고르는 목록에서 빠집니다(이미 고른 문서는 그대로). **Documents** 는 그 값을 고른 문서 수이고, 쓰이는 값은 **Delete** 가 막혀 있습니다 — 끄세요. 목록을 더하거나 고치면 사람이 고치지 않은 To-be 문서가 다시 읽힙니다.
+**Plants & instruments** 는 문서에 고르는 Plant · Instrument 값의 공용 목록입니다(`reference.manage`). 위 줄에서 종류와 이름, 별칭을 적고 **Add** 로 더합니다. 별칭은 표나 제목에 적히는 다른 꼴이고 쉼표로 나눕니다(예: `Plant A` 의 `PA`, `P-A`). 이름과 별칭은 대소문자 · 공백 · `-` · `_` · `.` 를 가리지 않고 낱말 단위로 맞춥니다 — `Plant 1` 은 `Plant 10` 과 맞지 않습니다. 이름 · 별칭은 평소 글만 보이고 마우스를 올리면 칸 테두리가 나타납니다 — 누르거나 Tab으로 들어가 고치고 떠나거나 Enter를 누르면 저장되고, **In the list** 를 끄면 새로 고르는 목록에서 빠집니다(이미 고른 문서는 그대로). **Documents** 는 그 값을 고른 문서 수이고, 쓰이는 값은 **Delete** 가 막혀 있습니다 — 끄세요. 목록을 더하거나 고치면 사람이 고치지 않은 To-be 문서가 다시 읽힙니다.
 
 ### 공식 Template {#admin-templates}
 

@@ -150,6 +150,7 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
       )}
       {data.length > 0 && (
         <>
+          <div className="adm-matrix-frame">
           <div className="adm-matrix-wrap">
             <table className="adm-matrix" data-acts={hasActsInName ? "name" : "end"} data-testid="roles-list">
               <thead>
@@ -235,6 +236,9 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                 })}
               </tbody>
             </table>
+          </div>
+          {/* 오른쪽에 열이 더 있다 - 옆으로 굴릴 수 있는 동안만 그림자(styles/admin.css 굴림 타임라인, 사용자 결정 2026-12-11 Q6) */}
+          <i className="adm-matrix-edge" aria-hidden />
           </div>
           {changedCells > 0 && (
             <div className="adm-bar" role="region" aria-label={t("roles.matrix.barLabel")} data-testid="roles-bar">

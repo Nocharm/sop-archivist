@@ -55,7 +55,7 @@ export function AccessAudit() {
     <section data-testid="access-audit" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <PanelTitle title={t("admin.sub.audit")} info={t("audit.intro")} testId="audit-info" />
-        <ListViewToggle listKey={LIST_KEY} view={view} testId="audit-view" />
+        <ListViewToggle listKey={LIST_KEY} view={view} testId="audit-view" isEmpty={items.length === 0 && !hasMore} />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
