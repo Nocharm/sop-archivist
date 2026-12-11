@@ -1,10 +1,11 @@
-// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · Meaning n(뜻으로 찾기, 되는지 점으로 - 사용자 결정 2026-12-11) · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
+// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · Meaning n(뜻으로 찾기, 되는지 점으로 - 사용자 결정 2026-12-11) · 범위 Both | As-is | To-be · ↑↓,
+// As-is Tree 머리의 거름이 걸려 있으면 "Filter · Unassigned ✕", 끝에 화면의 도구(숨은 줄 · 되돌리기 · 알림 - components/assign/assign-top-tools.tsx, 사용자 결정 2026-12-11 Q1).
 // / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Shift+/ = 찾을 곳 돌리기, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
 // 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
 
 import { ChevronDown, ChevronUp, Search, SearchX, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { Menu, MenuRadio } from "@/components/ui/menu";
@@ -30,11 +31,13 @@ interface TreeSearchBarProps {
   /** 수준마다 걸릴 수 - 메뉴를 열 때 부른다 */
   countSimilarLevels: () => Record<SimilarLevel, number>;
   meaning: TreeSearch["meaning"];
-  /** 띠에서 건 상태 거름의 이름 - 없으면 null */
+  /** As-is Tree 머리에서 건 상태 거름의 이름 - 없으면 null */
   filterName: string | null;
   onClearFilter: () => void;
   /** 다음(1) · 앞(-1) 결과 */
   onStep: (direction: 1 | -1) => void;
+  /** 줄 끝의 화면 도구 */
+  tools?: ReactNode;
 }
 
 /** Esc 뒤에 갈 Tree - 범위가 To-be면 To-be Tree, 아니면 As-is Tree */
@@ -170,7 +173,7 @@ function MeaningChip({ count, meaning }: { count: number | null; meaning: TreeSe
   );
 }
 
-export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, meaning, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
+export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, meaning, filterName, onClearFilter, onStep, tools }: TreeSearchBarProps) {
   const { t } = useI18n();
   const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) + (counts.meaning ?? 0) > 0;
   return (
@@ -243,6 +246,7 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLev
           </button>
         </Tooltip>
       </div>
+      {tools}
     </div>
   );
 }

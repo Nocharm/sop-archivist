@@ -50,10 +50,10 @@ export async function run() {
     // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 본다
     check("the picked group is unassigned", (await page.locator(`[data-testid="assign-para-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-para-${groupId}-chip"]`).count()) === 0);
 
-    await page.locator('[data-testid="assign-export"]').click();
+    await page.locator('[data-testid="stage-nav-export"]').click();
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
     await wait(page, "export-board");
-    check("Export in the progress strip comes back", true);
+    check("Export in the stage strip comes back", true);
   });
 
   await runStep("export: remaining rows are Tree rows", {}, async ({ page, takeShot }) => {

@@ -207,6 +207,12 @@ const count = async (page, key) => {
   return Number((await page.locator(ids.map((id) => `[data-testid="${id}"] b`).join(", ")).first().innerText()).trim());
 };
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
+/** 상태 거름 걸기 - Unassigned는 As-is Tree 머리의 칩, 나머지는 ▾ 목록(사용자 결정 2026-12-11 Q3). "all"은 걸린 거름을 푼다 */
+async function pickFilter(page, key) {
+  if (key === "unassigned") return page.locator('[data-testid="assign-filter-unassigned"]').click();
+  await page.locator('[data-testid="assign-filter-more"]').click();
+  await page.locator(`[data-testid="assign-filter-${key}"]`).click();
+}
 /** 다음에 보낼 사유를 적는다 - ▾를 펴고(이미 펼쳐져 있으면 그대로) Edit 창에서 쓴다(사용자 결정 2026-12-11) */
 async function writeNextJustification(page, text) {
   const toggle = page.locator('[data-testid="assign-extra-toggle"]');
@@ -268,9 +274,10 @@ export async function run() {
     check("the help lists the keys of the table", (await getText(page, "assign-help-keys")).includes("Ctrl+Enter"));
     await page.keyboard.press("?");
     await takeShot("assign-seeded.png");
-    await page.locator('[data-testid="assign-export"]').click();
+    // 띠의 Export 단추는 없다 - 단계 띠의 Export로 간다(사용자 결정 2026-12-11 Q1)
+    await page.locator('[data-testid="stage-nav-export"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
-    check("Export goes to the Export step", true);
+    check("the stage strip's Export goes to the Export step", true);
   });
 
   // 바닥 시트(D23): 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
@@ -659,7 +666,7 @@ export async function run() {
     await page.locator('[data-testid="assign-filter-unassigned"]').click();
     check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
     await page.locator('[data-testid="assign-search-filter-clear"]').click();
-    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
+    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-unassigned"]').getAttribute("aria-pressed")) === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all");
   });
 
   // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
@@ -1602,14 +1609,14 @@ export async function run() {
       await takeShot("assign-split.png");
 
       // 거름 - Split만. 거름 보기(D15)라 위 묶음 7.2는 톤 다운으로 남고, 맞는 묶음은 그 하나다
-      await page.locator('[data-testid="assign-filter-split"]').click();
+      await pickFilter(page, "split");
       check(
         "the Split filter leaves that group only, under its parent group toned down",
         (await page.locator('[data-testid^="assign-para-"][data-state]:not([data-tone="ancestor"])').count()) === 1 &&
           (await page.locator(`[data-testid="assign-para-${group.id}"]`).count()) === 1 &&
           (await page.locator(`[data-testid="assign-para-${groups["7.2"].id}"][data-tone="ancestor"]`).count()) === 1,
       );
-      await page.locator('[data-testid="assign-filter-all"]').click();
+      await pickFilter(page, "all");
 
       // 그림 줄 - 오브젝트 시작 줄(표 밖 그림)이면 고를 수 있어 흐리지 않고, 아니면 흐리게 보이기만 한다(사용자 결정 2026-12-10 줄 단위 매핑 설계
       // L-objline - 전에는 그림 줄을 늘 흐리게 봤다). 판정은 서버 object.can_pick
@@ -2557,9 +2564,12 @@ export async function run() {
     const meterTip = await tooltip.first().innerText();
     check("the progress count tells assigned · unassigned · split", ["Assigned", "Unassigned", "Split"].every((label) => meterTip.includes(label)), meterTip);
     await leaveBoard(page);
+    // Split은 ▾ 목록 안에 있다(Q3) - 항목에 올리면 옆에 풀이가 뜬다
+    await page.locator('[data-testid="assign-filter-more"]').click();
     await page.locator('[data-testid="assign-filter-split"]').hover();
     await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("different sections")), null, { timeout: T });
     check("a filter chip tells what it shows and how many", true);
+    await page.keyboard.press("Escape");
     await leaveBoard(page);
     await page.locator('[data-testid="assign-progress-meter"]').focus();
     await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("Unassigned")), null, { timeout: T });
@@ -2981,7 +2991,12 @@ export async function run() {
       await openAssign(page, bundleId);
       const jumps = [groups["1.4"].id, groups["2.5"].id];
       check("the server flags exactly those two paragraphs as order breaks and draws a ⚠ on each", groups["1.4"].order_break === true && groups["2.5"].order_break === true && Object.values(groups).filter((paragraph) => paragraph.order_break).length === 2 && (await page.locator('[data-testid^="assign-para-"][data-testid$="-break"]').count()) === 2);
+      // 번호 튐 거름은 ▾ 목록 안에 있고(Q3), 번호 튐이 있으면 ▾에 ⚠가 붙는다
+      const more = page.locator('[data-testid="assign-filter-more"]');
+      check("the ▾ of the filters carries a ⚠ while there are number jumps", (await more.locator(".asg-fmore-warn").count()) === 1);
+      await more.click();
       const chip = page.locator('[data-testid="assign-filter-breaks"]');
+      await chip.waitFor({ state: "visible", timeout: T }); // 목록은 자리를 잰 다음 프레임에 보인다 - 그 전의 innerText는 빈 글이다
       const chipCount = (await chip.locator("b").innerText()).trim();
       check("the Number jumps chip counts the two order breaks", chipCount === "2", chipCount);
       const tip = await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).getAttribute("data-tip");
@@ -2998,7 +3013,7 @@ export async function run() {
       const isJumpView = (view) => view.match.join(",") === jumps.join(",") && view.others.every((tone) => tone === "ancestor" || tone === "kept");
       await chip.click();
       const view = await readUntil(readView, isJumpView);
-      check("the chip shows only the jump groups and their ancestors", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(view), JSON.stringify(view));
+      check("the chip shows only the jump groups and their ancestors", (await more.getAttribute("aria-pressed")) === "true" && (await more.getAttribute("data-filter")) === "breaks" && isJumpView(view), JSON.stringify(view));
       check("the other groups fold into ⋯ n hidden rows", (await page.locator('[data-testid^="assign-asis-gap-"]').count()) >= 1);
 
       await page.locator('[data-testid="assign-asis-list"]').focus();
@@ -3008,7 +3023,7 @@ export async function run() {
       const second = await readUntil(() => cursorId(page), (id) => id === jumps[1]);
       check("J goes from one jump group to the next", first === jumps[0] && second === jumps[1], `${first} → ${second}`);
 
-      await page.locator('[data-testid="assign-filter-all"]').click();
+      await pickFilter(page, "all");
       await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).click();
       check("a ⚠ opens no dialog", (await page.locator('[role="dialog"]').count()) === 0);
     }, { asisFiles: JUMP_FILES });

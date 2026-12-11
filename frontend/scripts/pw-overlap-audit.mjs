@@ -146,9 +146,9 @@ const bundleHeadScene = {
   },
 };
 
-// Assign 배치 B(진행 띠 · 오른쪽 칸 · 접은 레일) - 띠의 단추와 판단 단추가 창 밖으로 나가거나 서로 덮지 않고, 접은 레일의 툴팁이 안쪽(왼쪽)으로 떠 창 안에 있다. 읽기만 한다
-// 띠의 글(.asg-strip-label)은 좁은 칸에서 일부러 감춘다(아이콘 + 숫자, 이름은 툴팁) - 잘림으로 세지 않는다
-const STRIP_SKIP = ".sr-only, .sr-only *, .asg-strip-label, .asg-prog-track, .asg-prog-track *";
+// Assign 배치 B(As-is Tree 머리의 진행 · 거름, 찾기 줄 끝 도구, 오른쪽 칸, 접은 레일 - 진행 띠는 2026-12-11 Q1에 걷었다) - 단추와 판단 단추가 창 밖으로 나가거나 서로 덮지 않고, 접은 레일의 툴팁이 안쪽(왼쪽)으로 떠 창 안에 있다. 읽기만 한다
+// 좁은 창의 진행 막대는 일부러 감춘다(수만, 값은 툴팁) - 잘림으로 세지 않는다
+const STRIP_SKIP = ".sr-only, .sr-only *, .asg-prog-track, .asg-prog-track *";
 const assignScene = {
   name: "assign-layout",
   user: "qa.member",
@@ -167,11 +167,11 @@ const assignScene = {
         if (hits.length > 0) report(name, hits.join(", "));
       }
     };
-    await audit('[data-testid="assign-progress-meter"], [data-testid^="assign-filter-"], [data-testid="assign-next-unassigned"], [data-testid="assign-hidden"], [data-testid="assign-undo"], [data-testid="assign-export"]', STRIP_SKIP);
+    await audit('[data-testid="assign-progress-meter"], [data-testid="assign-filter-unassigned"], [data-testid="assign-filter-more"], [data-testid="assign-hidden"], [data-testid="assign-undo"]', STRIP_SKIP);
     await audit('[data-testid="assign-tab-send"], [data-testid="assign-tab-preview"], [data-testid="assign-fold"], [data-testid^="assign-do-"]');
     await audit('[data-testid="assign-tree-search"], [data-testid^="assign-search-scope-"], [data-testid="assign-search-prev"], [data-testid="assign-search-next"]');
-    // 띠의 알림(짧은 글 · 좁으면 아이콘 + 수)과 As-is Tree 머리의 도구(2L/1L · 문단 Excel)
-    await audit('[data-testid="assign-axis-notice"], [data-testid="assign-icons-notice"], [data-testid="assign-break-notice"]', STRIP_SKIP + ", button, button *");
+    // 단계 띠 Export의 알림 배지(번호 칸 옆 수)와 As-is Tree 머리의 도구(2L/1L · 문단 Excel)
+    await audit('[data-testid="stage-nav-export-badge"]', STRIP_SKIP);
     await audit('[data-testid="assign-asis-lines"], [data-testid="assign-excel"]');
     try {
       await page.keyboard.press("]");

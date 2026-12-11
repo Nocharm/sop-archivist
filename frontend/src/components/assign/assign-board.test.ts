@@ -842,8 +842,8 @@ describe("AssignBoard", () => {
     expect(find("assign-asis-gap-103")?.dataset.count).toBe("4");
     expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
     expect(find("assign-search-exact")?.dataset.count).toBe("3");
-    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다)
-    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["1 / 6", "2 / 3"]);
+    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다). As-is 머리는 진행 막대 · 거름 자리라 수 글이 없다(사용자 결정 2026-12-11 Q1 - 진행 수 옆의 둘째 분수가 헷갈린다)
+    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["2 / 3"]);
     expect(find("assign-para-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
     // 찾는 동안 섹션 접힘은 듣지 않는다 - 접기 단추도 없다
     expect(find("assign-para-1")).not.toBeNull();
@@ -925,7 +925,7 @@ describe("AssignBoard", () => {
     await click("assign-para-101");
     await click("assign-para-106", { shiftKey: true });
     expect(selected()).toEqual(["assign-para-101", "assign-para-103", "assign-para-105", "assign-para-106"]);
-    await click("assign-filter-all");
+    await click("assign-filter-unassigned"); // 걸린 칩을 다시 누르면 All
     expect(find("assign-para-102-fold")).not.toBeNull();
   });
 
@@ -1649,16 +1649,19 @@ describe("assign board - unchanged (N10)", () => {
     expect(saveCalls()).toEqual([]);
   });
 
-  it("shows the progress and each state filter once in the strip, the chip counting the paragraphs it would show", async () => {
+  it("shows the progress and the state filters in the As-is Tree head - Unassigned as a chip, the rest in ▾ - each counting the paragraphs it would show", async () => {
     api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     await mount();
 
-    expect(find("assign-progress-meter")?.textContent).toContain("1 / 6");
+    // 진행 띠는 없다 - 진행 막대와 거름은 As-is Tree 머리에(사용자 결정 2026-12-11 Q1 · Q3)
+    const asisHead = find("assign-asis")?.querySelector(".asg-col-head");
+    expect(asisHead?.querySelector('[data-testid="assign-progress-meter"]')?.textContent).toContain("1 / 6");
+    expect(asisHead?.querySelector('[data-testid="assign-filter-unassigned"]')?.textContent).toBe("Unassigned5");
+    expect(find("assign-filter-all")).toBeNull(); // 나머지는 ▾를 열어야 보인다
+    await click("assign-filter-more");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
-    expect(find("assign-filter-unassigned")?.textContent).toBe("Unassigned5");
     expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No justification0");
-    // 거름 칩은 띠에만 있다 - As-is Tree 머리에는 없다
-    expect(find("assign-asis")?.querySelector('[data-testid^="assign-filter-"]')).toBeNull();
+    await click("assign-filter-more");
 
     await click("assign-filter-unassigned");
     expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
@@ -2490,6 +2493,7 @@ describe("the New tab (content only in the To-be)", () => {
       api.getBundleMappings.mockResolvedValue(mappings(5)); // 아무것도 정하지 않았다 - 미배정 거름을 켠 채 훑는다
       tobeOnlyApi.getAsisCandidates.mockResolvedValue(answer);
       await mount();
+      await click("assign-filter-more"); // 거름은 Unassigned 칩 + 나머지 ▾ 목록(2026-12-11 Q3)
       await click("assign-filter-deleted");
       await typeSearch("7.1");
       await press("KeyN", "n");
@@ -2503,7 +2507,7 @@ describe("the New tab (content only in the To-be)", () => {
       await flush();
 
       expect((find("assign-tree-search") as HTMLInputElement).value).toBe("");
-      expect(find("assign-filter-all")?.getAttribute("aria-pressed")).toBe("true");
+      expect(find("assign-filter-more")?.getAttribute("data-filter")).toBe("all");
       expect(find("assign-para-2")?.hasAttribute("data-picked")).toBe(true);
       await press("Enter", "Enter");
       expect(saveCalls()[0].ops[0]).toMatchObject({ sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" });
