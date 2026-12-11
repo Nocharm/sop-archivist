@@ -128,5 +128,15 @@ def test_summary_marks_off_features(client: TestClient, monkeypatch: pytest.Monk
     assert features["original.view"]["is_off"] is True
 
 
+def test_summary_lists_every_feature_of_a_switched_off_group(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 읽기 갈래를 통째로 끄면 그 기간에 안 쓴 읽기 기능도 "꺼짐" 0으로 남아야 한다 — 빠지면 "안 씀"으로 읽힌다
+    monkeypatch.setattr(recording, "_cached", RecordingSetting(disabled_groups=frozenset({"read"})))
+
+    features = {row["key"]: row for row in client.get(URL, params={"days": 7}, headers=ADMIN).json()["features"]}
+
+    assert features["original.view"] == {"key": "original.view", "count": 0, "is_off": True}
+    assert "mapping.save" not in features  # 쓰기 기능은 켜져 있고 안 썼으니 싣지 않는다
+
+
 def test_summary_rejects_other_ranges(client: TestClient) -> None:
     assert client.get(URL, params={"days": 14}, headers=ADMIN).status_code == 422

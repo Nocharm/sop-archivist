@@ -128,6 +128,10 @@ async def _list_features(session: AsyncSession, scope: ColumnElement, lo: dateti
     setting = get_cached_recording()
     for key in setting.disabled_features:
         counts.setdefault(key, 0)
+    # 갈래를 통째로 끈 경우도 같다 — 그 갈래의 기능을 모두 싣는다
+    for route, feature in FEATURES.items():
+        if read_group(*route) in setting.disabled_groups:
+            counts.setdefault(feature.key, 0)
     out = [UsageFeatureOut(key=key, count=count, is_off=_is_feature_off(key)) for key, count in counts.items()]
     return sorted(out, key=lambda item: (-item.count, item.key))
 
