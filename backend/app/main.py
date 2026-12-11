@@ -52,6 +52,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         raise
     # 기록 켜고 끄기 설정을 메모리로 — 미들웨어가 요청마다 DB를 읽지 않는다
     await warm_recording_cache()
+    if settings.feedback_url.strip() and not settings.resolved_feedback_url():
+        logger.warning("FEEDBACK_URL ignored: it must start with http:// or https://")
     # dev 모드만 가짜 부서·사용자를 시드한다 — 실 인증(keycloak)은 HR 동기화로 채운 실제 디렉터리를 쓴다.
     if settings.resolved_auth_mode() == "dev":
         async with SessionLocal() as session:

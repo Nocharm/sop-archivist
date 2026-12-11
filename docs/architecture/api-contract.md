@@ -886,7 +886,7 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 ## 8. 그대로인 API
 
-인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
+인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
 ## 9. 없어진 API
 

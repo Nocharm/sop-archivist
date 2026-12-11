@@ -6,6 +6,7 @@
 
 ## 2026-12-12 — 사용 현황 스텝 3: 기록 목록 · 접기 · 오류 번호(`feat/usage-log-3-lists`)
 
+- 오류 번호 · 피드백 링크: 5xx 응답이면 요청 래퍼(`lib/api.ts`)가 `X-Request-Id`로 "Server error · ref …" 알림 하나(행동은 번호 복사 + `FEEDBACK_URL` 열기, 주소가 없으면 복사만). 화면마다의 문구는 그대로 — 설계 5.8의 "문구 뒤에 번호"를 알림 하나로 바꿨다. `FEEDBACK_URL`은 `/api/me` `feedback_url`(http(s)만)로 넘기고 사용자 메뉴에 Send feedback.
 - 매일 03:30 KST 접기(`activity/rollup.py`): 보존 기간이 지난 날을 하루씩 `activity_daily`에 더하고 원본을 지운다 — 다시 돌거나 늦게 온 줄도 합이 맞게 더하기. 결과는 배치 작업 탭 `activity_rollup`. 기록 표만 지우는 일이라 승인 대상 아님.
 - `GET /api/admin/usage/requests`(오류 · 느림) · `/writes`(쓰기 활동 줄 + 권한 변경 줄 — 권한 줄은 `permission.manage`에게만, `access.*` 활동 줄은 빼 한 번만). 옛 `GET /api/access/audit`는 지웠다(시험은 표를 직접 읽게). 커서 열쇠는 계획의 `kind[0]`이 둘 다 `a`라 종류 이름 전체로.
 

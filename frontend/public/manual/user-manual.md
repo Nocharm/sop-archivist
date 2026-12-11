@@ -526,7 +526,9 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ## 계정, 권한, 관리 {#admin}
 
-오른쪽 위 이름을 누르면 사용자 메뉴가 열립니다. **My account** 에서 내 정보와 받은 권한을 보고, **Layout** 에서 단계 띠의 자리(**Left rail** · **Top tabs**)와 **Theme**(**Light** · **Dark**)을 고릅니다. 관리 권한이 있으면 **Admin** 이 보입니다.
+오른쪽 위 이름을 누르면 사용자 메뉴가 열립니다. **My account** 에서 내 정보와 받은 권한을 보고, **Layout** 에서 단계 띠의 자리(**Left rail** · **Top tabs**)와 **Theme**(**Light** · **Dark**)을 고릅니다. 관리 권한이 있으면 **Admin** 이 보입니다. 피드백 쪽이 설정돼 있으면 **Send feedback** 이 새 탭으로 허브의 피드백 쪽을 엽니다.
+
+서버에서 오류가 나면 오른쪽 위에 `Server error · ref ab12cd1f` 같은 알림이 뜹니다. 그 번호(오류 번호)가 있으면 관리자가 무슨 일이었는지 찾을 수 있습니다 — **Copy and send feedback** 을 누르면 번호가 복사되고 피드백 쪽이 열리니, 붙여 넣어 무엇을 하다 났는지 함께 적어 주세요(피드백 쪽이 설정돼 있지 않으면 **Copy ref** 로 번호만 복사합니다).
 
 ![My account — 내 정보와 받은 권한](img/account.png)
 

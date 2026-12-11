@@ -16,6 +16,7 @@ const BASE_ME: Me = {
   auth_mode: "dev",
   ai_enabled: false,
   last_login_at: null,
+  feedback_url: "",
 };
 
 describe("access", () => {

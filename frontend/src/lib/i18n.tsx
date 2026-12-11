@@ -26,6 +26,12 @@ export function interpolateMessage(template: string, vars?: Record<string, strin
   return str;
 }
 
+/** 훅 밖(요청 래퍼 · 모듈 함수)에서 지금 언어로 문구를 읽는다 - 언어는 LangToggle이 <html lang>에 둔 값 */
+export function translateNow(key: string, vars?: Record<string, string | number>): string {
+  const lang: Lang = typeof document !== "undefined" && document.documentElement.lang === "ko" ? "ko" : "en";
+  return interpolateMessage(MESSAGES[lang][key] ?? key, vars);
+}
+
 export function LangProvider({ children }: { children: ReactNode }) {
   // 언어는 첫 페인트 전 부트 스크립트가 <html lang>에 붙인다 - 마운트 뒤 복원하면 첫 화면이 영어로 튄다
   const lang = useLangPref();

@@ -2,6 +2,7 @@
 // 경로는 `/api` 뒤만 적는다(`apiFetch("/me")` → `/api/me`). 개발 서버는 next.config rewrites, 운영은 nginx가 backend로 넘긴다.
 
 import { getStoredDevUser } from "./dev-auth";
+import { reportServerError, shouldReportServerError } from "./server-error";
 
 // 인증 토큰 — Providers가 Keycloak 로그인 후 주입한다. dev 모드면 null로 두고 X-Dev-User를 쓴다.
 let authToken: string | null = null;
@@ -26,6 +27,8 @@ export function setApiStandIn(standIn: ApiStandIn | null): void {
 export class ApiError extends Error {
   /** SOP API의 업무 규칙 거절 - detail이 {code, ...문맥} 모양일 때만 있다(backend app/sop/errors.raise_rule) */
   rule: ApiRule | null = null;
+  /** 서버가 붙인 요청 번호(X-Request-Id) - 서버 로그 · Usage 오류 목록에서 이 요청을 찾는다. 서버에 닿지 못했으면 null */
+  requestId: string | null = null;
 
   constructor(
     readonly status: number,
@@ -157,6 +160,9 @@ async function sendRequest(path: string, init?: RequestInit): Promise<Response> 
       `API ${method} ${path} failed: ${response.status}${detail ? ` - ${detail}` : ""}`,
     );
     error.rule = rule;
+    error.requestId = response.headers.get("X-Request-Id");
+    // 5xx는 화면마다의 문구와 따로 번호를 알린다 - 번호가 없으면(프록시가 대신 답함) 찾을 길이 없어 띄우지 않는다
+    if (error.requestId && shouldReportServerError(response.status, path)) reportServerError(error.requestId);
     throw error;
   }
   return response;
@@ -177,6 +183,8 @@ export interface Me {
   ai_enabled: boolean;
   /** 오늘 이전 마지막 접속일의 첫 접속 시각(KST 하루 단위). 처음 쓰는 날은 null */
   last_login_at: string | null;
+  /** FEEDBACK_URL(http(s)만) - 비면 사용자 메뉴의 Send feedback을 숨긴다 */
+  feedback_url: string;
 }
 
 export function getMe(): Promise<Me> {
