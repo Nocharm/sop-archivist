@@ -2900,13 +2900,11 @@ export async function run() {
       page,
       async ({ bundleId, order, nodes }) => {
         const tobeId = nodes["ch1/1.2"];
-        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
-          data: {
-            revision: (await readMappings(page, bundleId)).revision,
-            ops: [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }, { op: "mark", mark: "added", paragraph_ids: [tobeId] }],
-          },
-        });
-        check("the row is in Excel", saved.status() === 200, String(saved.status()));
+        // 싣기는 한 저장에 홀로 선다
+        for (const op of [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }, { op: "mark", mark: "added", paragraph_ids: [tobeId] }]) {
+          const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision: (await readMappings(page, bundleId)).revision, ops: [op] } });
+          check(`the ${op.op} is saved`, saved.status() === 200, String(saved.status()));
+        }
         const readCard = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`))).added[0].card;
         const { id } = await readCard();
         const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
