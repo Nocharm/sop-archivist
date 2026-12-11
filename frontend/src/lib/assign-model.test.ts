@@ -439,10 +439,9 @@ describe("readFindLineSeed", () => {
     expect(readFindLineSeed(undefined, [1002], null)).toBeNull();
   });
 
-  it("clips a long line to 80 characters at a word boundary", () => {
+  it("keeps a long line whole", () => {
     const long = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
-    const seed = readFindLineSeed(buildInfo([[5000, long]]), [5000], null);
-    expect(seed !== null && seed.length <= 80 && long.startsWith(seed) && long[seed.length] === " ").toBe(true);
+    expect(readFindLineSeed(buildInfo([[5000, long]]), [5000], null)).toBe(long);
   });
 });
 

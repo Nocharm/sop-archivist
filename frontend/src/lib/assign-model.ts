@@ -24,7 +24,7 @@ import type {
 } from "./api-assign";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
-import { clipSearchSeed, findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
+import { findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- 거름 ---
@@ -161,14 +161,14 @@ export function readFindRowSeed(tobe: ParagraphInfo | undefined, asis: Paragraph
   return info === undefined ? null : pickSearchSeed(info.paragraph.title, info.paragraph.label);
 }
 
-/** F로 고른 As-is 내용 줄의 글 - 줄을 여럿 골랐으면 초점이 있는 줄(없거나 고른 줄이 아니면 처음 고른 줄) 하나. 번호는 빼고 80자 안에서 낱말 경계로 자른다. 고른 줄이 없거나 글이 비면 null */
+/** F로 고른 As-is 내용 줄의 글 - 줄을 여럿 골랐으면 초점이 있는 줄(없거나 고른 줄이 아니면 처음 고른 줄) 하나. 번호만 빼고 긴 글도 자르지 않는다(사용자 2026-12-11). 고른 줄이 없거나 글이 비면 null */
 export function readFindLineSeed(info: ParagraphInfo | undefined, lineIds: readonly number[], focusedLineId: number | null): string | null {
   if (info === undefined || lineIds.length === 0) return null;
   const id = focusedLineId !== null && lineIds.includes(focusedLineId) ? focusedLineId : lineIds[0];
   const line = info.lines.find((candidate) => candidate.id === id);
   if (line === undefined) return null;
   const seed = pickSearchSeed(line.text, line.number ?? "");
-  return seed === "" ? null : clipSearchSeed(seed);
+  return seed === "" ? null : seed;
 }
 
 // --- 고름 ---

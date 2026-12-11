@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSearchHaystack,
-  clipSearchSeed,
   countSearchHits,
   findSearchHits,
   isMarked,
@@ -44,14 +43,6 @@ describe("parseSearchQuery", () => {
     expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null, meaning: null });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
-  });
-});
-
-describe("clipSearchSeed", () => {
-  it("keeps short text, cuts long text at a word boundary within the limit, and hard-cuts one huge word", () => {
-    expect(clipSearchSeed("short text")).toBe("short text");
-    expect(clipSearchSeed("aaa bbb ccc", 8)).toBe("aaa bbb");
-    expect(clipSearchSeed("x".repeat(100))).toBe("x".repeat(80));
   });
 });
 

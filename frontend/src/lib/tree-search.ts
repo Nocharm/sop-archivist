@@ -82,16 +82,6 @@ export function pickSearchSeed(title: string, number: string): string {
   return text === "" ? head : text;
 }
 
-/** 찾기 칸에 넣을 글의 길이 한도(글자) - 넘치면 낱말 경계에서 자른다. 앞부분이 Exact로 자기 줄에 맞으니 잘라도 그 줄을 찾는다 */
-export const SEARCH_SEED_MAX = 80;
-
-export function clipSearchSeed(text: string, max: number = SEARCH_SEED_MAX): string {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max + 1);
-  const space = cut.lastIndexOf(" ");
-  return (space > 0 ? cut.slice(0, space) : cut.slice(0, max)).trim();
-}
-
 export function parseSearchQuery(raw: string, level: SimilarLevel = "normal", meaning: ReadonlySet<number> | null = null): SearchQuery | null {
   const phrase = normalizeSearchText(raw);
   if (phrase === "") return null;
