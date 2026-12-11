@@ -107,7 +107,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             for line in view.lines:
                 lines_of.setdefault(line.paragraph_id, []).append(SnapLine(
                     id=line.id, kind=line.kind, lang=line.lang, text=line.text, number_hidden_len=line.number_hidden_len,
-                    hidden=line.hidden, icon_tokens=tuple(line.icon_tokens),
+                    hidden=line.hidden, icon_tokens=tuple(line.icon_tokens), table_index=line.table_index,
                 ))
         paragraphs_of[view.document_id] = tuple(
             SnapParagraph(

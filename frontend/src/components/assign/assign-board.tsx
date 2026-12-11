@@ -1002,7 +1002,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showToast(t("assign.key.editOff"), "info");
       return;
     }
-    // 표 자리 줄 · 표 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
+    // 상자 머리(표 자리 줄) · 상자 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
     if (op === "make_object") return handleOpenObject(found.side, found.subject, "create");
     handleEdit(found.side, buildEditInput(op, found.subject));
   }

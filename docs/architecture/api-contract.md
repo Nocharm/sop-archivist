@@ -239,7 +239,8 @@ interface Table {
   is_frame: boolean;         // WI 틀 표 — 읽기 항목 · 짚기를 두지 않는다
   xml_path: string;          // 원본 보기의 그 표 자리
   head_line_id: number | null;   // 표의 손잡이 줄 — 문서 차례로 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뜀), 없으면 null. 화면의 Read table as… · 표 짚기가 이 줄에 선다
-  grid: boolean;             // 칸 격자로 그릴 수 있나(paragraph_store.is_grid_table — 바깥 표 · 안쪽 표 없음 · 띠 · 틀 표 아님 · 병합 칸 없음). 아니면 Tree 표 상자 안에 줄 목록
+  box_index: number | null;  // 이 표의 줄이 그려질 상자 표(자기 · 바깥 표의 index). 뼈대 표(문단을 넘거나 여는 줄을 품은 표 · WI 틀)면 null — 보통 줄로 그린다. 저장하지 않고 읽을 때 셈한다(paragraph_edit.build_object_context)
+  grid: boolean;             // 칸 격자로 그릴 수 있나(paragraph_store.is_grid_table — 자기가 상자 표 · 안쪽 표 없음 · 띠 표 아님 · 병합 칸 없음). 아니면 Tree 표 상자 안에 줄 목록
 }
 
 interface Paragraph {
@@ -289,9 +290,9 @@ interface Line {
   can_send_down: boolean;
   can_split: boolean;        // Split here… — 글 줄이고 목차 · 이력 · 행 줄이 아니며 보이는 글이 있다(read_line_edit_refusal)
   can_join: boolean;         // Join with next — 같은 문단 · 같은 칸에 붙일 같은 언어의 다음 줄이 있다(read_join_refusal, 쓰기 거절과 같은 함수)
-  // 이 줄의 New paragraph here가 오브젝트 만들기가 되나(표 자리 줄 · 표 밖 그림 · 그 캡션) — null이면 can_start를 읽는다.
+  // 이 줄의 New paragraph here가 오브젝트 만들기가 되나(상자 표의 표 자리 줄 · 상자 밖 그림 · 그 캡션) — null이면 can_start를 읽는다.
   // 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수). 칸 셋을 줄마다 펼치지 않는다(최악 문서 응답 5MiB 예산)
-  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null; can_pick: boolean } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. can_pick: 내용 줄이 아니어도 고를 수 있다(숨지 않은 오브젝트 시작 줄, 줄 단위 매핑 설계 L-objline) — 고를 수 있는 줄 = is_content 또는 object.can_pick(줄마다 칸을 두면 최악 응답이 5MiB 예산을 넘는다)
+  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null; can_pick: boolean } | null;   // refusal: already_object · whole_paragraph · includes_opening. can_pick: 내용 줄이 아니어도 고를 수 있다(숨지 않은 오브젝트 시작 줄, 줄 단위 매핑 설계 L-objline) — 고를 수 있는 줄 = is_content 또는 object.can_pick(줄마다 칸을 두면 최악 응답이 5MiB 예산을 넘는다)
   is_content: boolean;       // 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트면 캡션 · 그림 · 표 자리 줄도). 화면의 고를 수 있는 줄 · 흐림은 이 값만
   marker: string;            // 줄 머리 표지("1)" · "(a)" · "①" · "가." — paragraphs.read_line_marker, 글 먼저 · 없으면 자동 번호). 없으면 "". 줄 대상의 Step No. 재료(줄 단위 매핑 설계 §5.6)
 }
@@ -344,7 +345,7 @@ interface ObjectPreview {
 interface ObjectGateRequest { asis_line_ids: number[]; tobe_line_ids: number[] }
 interface ObjectGates { asis: ObjectGate | null; tobe: ObjectGate | null }   // null = 게이트 아님(표 행 일부 · 캡션만 · 이미 오브젝트 안) — 지금처럼 줄로 보낸다
 interface ObjectGate extends ObjectPreview {   // refused면 ObjectPreview 칸은 빈 값
-  state: "object" | "refused";   // refused = 올릴 수 없는 표(includes_opening · frame_table · spans_paragraphs …) — 창 없이 줄로 보내고 알림 한 줄
+  state: "object" | "refused";   // refused = 올릴 수 없는 표 · 그림(whole_paragraph · includes_opening) — 창 없이 줄로 보내고 알림 한 줄
   start_line_id: number;         // 범위 고르기를 시작할 줄(표 자리 줄 · 그림 줄)
   refusal: string | null;        // rule.object_not_allowed.<사유>
 }

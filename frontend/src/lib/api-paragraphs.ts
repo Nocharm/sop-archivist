@@ -84,7 +84,7 @@ export interface ParagraphLine {
   /** 나누기… · 다음 줄과 붙이기 - 서버 판정(paragraph_edit.read_line_edit_refusal · read_join_refusal). 오지 않으면 꺼짐 */
   can_split?: boolean;
   can_join?: boolean;
-  /** 이 줄의 New paragraph here가 오브젝트 만들기가 될 때만(표 자리 줄 · 표 밖 그림 · 그 캡션) - 서버 판정(find_object_range). null · 없음이면 can_start */
+  /** 이 줄의 New paragraph here가 오브젝트 만들기가 될 때만(상자 표의 표 자리 줄 · 상자 밖 그림 · 그 캡션) - 서버 판정(find_object_range). null · 없음이면 can_start */
   object?: LineObject | null;
 }
 
@@ -117,6 +117,8 @@ export interface LineTable {
   xml_path?: string;
   /** 표의 손잡이 줄(서버 - 그 표의 첫 보이는 줄) - Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 null */
   head_line_id: number | null;
+  /** 이 표의 줄이 그려질 상자 표(자기 · 바깥 표의 index) - 뼈대 표(문단을 넘거나 여는 표 · WI 틀)면 null, 줄을 보통 줄로 그린다 */
+  box_index: number | null;
   /** 칸 격자로 그릴 수 있나(서버 is_grid_table) - 아니면 Tree 표 상자 안에 줄 목록 */
   grid?: boolean;
 }

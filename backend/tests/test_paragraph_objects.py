@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.paragraph_edit import ObjectRange, find_object_range, read_prefix_lang, suggest_object_name
+from app.sop.paragraph_edit import ObjectRange, build_object_context, find_object_range, read_prefix_lang, suggest_object_name
 from app.sop.paragraphs import pick_row_head_line
 from tests.access_helpers import add_grant
 from tests.docx_factory import build_docx, p
@@ -78,10 +78,10 @@ FIGURE_RANGE = ObjectRange(kind="figure", line_ids=(12, 13, 14), host_id=1, capt
     ("line_id", "expected"),
     [
         (5, TABLE_RANGE),  # 표 자리 줄 — 표 가족 전부 + 앞 캡션 두 언어(숨은 줄도 범위에)
-        (8, TABLE_RANGE),  # 안쪽 표 자리 줄 — 바깥 표로 올라간다
+        (8, "not_object_start"),  # 안쪽 표 자리 줄 — 시작점은 상자(가장 바깥 내용 표) 머리뿐
         (6, "not_object_start"),  # 표 칸 줄
         (18, "not_object_start"),  # 행 줄
-        (10, "not_object_start"),  # 표 안 그림
+        (10, "not_object_start"),  # 상자 안 그림 — 빼려면 상자째
         (2, "not_object_start"),  # 글 줄
         (12, FIGURE_RANGE),  # 표 밖 그림 — 뒤 캡션, 사이 숨은 줄은 범위에, 캡션 아닌 보이는 줄에서 멈춤
         (14, FIGURE_RANGE),  # 캡션 줄 — 가리키는 그림에서
@@ -124,15 +124,19 @@ def _step_table(*, frame: bool = False, object_kind: str | None = None) -> tuple
 
 
 def test_object_range_refusals() -> None:
-    lines, tables, paragraphs = _step_table()
-    assert find_object_range(lines, tables, paragraphs, 2) == "spans_paragraphs"  # 행이 단계 문단을 연다
-    lines, tables, paragraphs = _step_table(frame=True)
-    assert find_object_range(lines, tables, paragraphs, 2) == "frame_table"
+    for frame in (False, True):  # 행이 단계 문단을 여는 표 · WI 틀 표 — 상자가 없으니 시작점도 아니다(거절 문구 없이 보통 나누기)
+        lines, tables, paragraphs = _step_table(frame=frame)
+        assert build_object_context(lines, tables, paragraphs).boxes == {0: None}
+        assert find_object_range(lines, tables, paragraphs, 2) == "not_object_start"
     only = [_Line(1, 1, "heading", "6 Title"), _Line(2, 2, "table", table_index=0), _Line(3, 2, "cell", "x", table_index=0, row_index=0, col_index=0)]
     paragraphs = [_Paragraph(1, "clause"), _Paragraph(2, "none")]
-    assert find_object_range(only, {0: _Table(0)}, paragraphs, 2) == "whole_paragraph"  # 문단이 표뿐
     opening = [*only, _Line(4, 2, "sentence", "After.")]
-    assert find_object_range(opening, {0: _Table(0)}, paragraphs, 2) == "includes_opening"  # 표 첫 칸이 문단을 연다
+    for lines in (only, opening):  # 문단이 표뿐 · 표 첫 칸이 문단을 연다 — 문단 행이 곧 그 표라 상자가 없다
+        assert build_object_context(lines, {0: _Table(0)}, paragraphs).boxes == {0: None}
+        assert find_object_range(lines, {0: _Table(0)}, paragraphs, 2) == "not_object_start"
+    alone = [_Line(1, 1, "heading", "6 Title"), _Line(2, 2, "figure"), _Line(3, 2, "caption", "Figure 1")]
+    assert find_object_range(alone, {}, paragraphs, 2) == "whole_paragraph"  # 문단이 그림 + 캡션뿐
+    assert find_object_range([*alone, _Line(4, 2, "sentence", "After.")], {}, paragraphs, 3) == "includes_opening"  # 그림이 문단을 연다
     inside = [_Line(1, 1, "heading", "6 Title"), _Line(2, 2, "caption", "Table 1"), _Line(3, 2, "table", table_index=0),
               _Line(4, 2, "cell", "x", table_index=0, row_index=0, col_index=0)]
     assert find_object_range(inside, {0: _Table(0)}, [_Paragraph(1, "clause"), _Paragraph(2, "table")], 3) == "already_object"

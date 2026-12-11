@@ -43,12 +43,12 @@ from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.paragraph_store import (
-    PARSED_LINE_FIELDS, READ_TRIES, LineObjectOut, ParagraphsOut, has_line_parents, load_extract_result, load_side, load_side_tables,
-    to_parsed_line,
+    PARSED_LINE_FIELDS, READ_TRIES, LineObjectOut, ParagraphsOut, has_line_parents, is_grid_table, load_extract_result, load_side,
+    load_side_tables, to_parsed_line,
 )
 from app.sop.paragraphs import (
-    CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_content_line, is_object_kind, pick_head_line,
-    read_paragraph_head,
+    CONTENT_KINDS, KIND_NONE, ParsedLine, ParsedParagraph, build_head_context, is_content_line, is_object_caption, is_object_kind,
+    pick_head_line, read_paragraph_head,
 )
 from app.sop.schemas import NO_NUL
 from app.sop.segment import build_unit_text, detect_language, has_visible_char
@@ -303,6 +303,9 @@ def fill_menu_verdicts(out: ParagraphsOut) -> None:
         layout = build_edit_layout(document.lines, [paragraph.id for paragraph in document.paragraphs], objects)
         tables = {table.index: _TableKey(table.index, table.parent_index, table.is_frame) for table in document.tables}
         context = build_object_context(document.lines, tables, document.paragraphs)
+        for table in document.tables:
+            table.box_index = context.boxes[table.index]
+            table.grid = is_grid_table(table, document.tables)
         members: dict[int, list[int]] = {}
         for at, line in enumerate(document.lines):
             line.can_start, line.can_attach_up, line.can_send_down = _read_verdicts(layout, [line.id])
@@ -341,11 +344,9 @@ def _read_verdicts(layout: EditLayout, line_ids: Sequence[int]) -> tuple[bool, b
 
 
 
-# --- 표 · 그림 오브젝트 범위 (설계 2026-12-10 §5.2 — 메뉴 · 미리보기 · 쓰기가 같은 함수) ---
+# --- 표 · 그림 오브젝트 범위 (설계 2026-12-10 §5.2 · 2026-12-11 뼈대 표 — 상자 · 메뉴 · 미리보기 · 쓰기가 같은 재료 · 같은 함수) ---
 
-_CAPTION_KIND = "caption"
 _FIGURE_KIND = "figure"
-_OBJECT_START_KINDS = (_TABLE_KIND, _FIGURE_KIND, _CAPTION_KIND)  # 오브젝트 시작점이 될 수 있는 줄 종류(read_object_kind가 가린다)
 OBJECT_TABLE, OBJECT_FIGURE = "table", "figure"  # paragraphs.KIND_TABLE · KIND_FIGURE와 같은 값(오브젝트 문단의 label_kind)
 # 캡션 머리의 이름 — "Table 1." · "Fig. 3" · "표 2" · "그림 4". 낱말은 캡션의 언어 그대로(Fig. → Figure)
 _OBJECT_NAME_RE = re.compile(r"^\s*(table|figure|fig\.?|표|그림)\s*(\d{1,4})(?!\d)", re.IGNORECASE)
@@ -376,25 +377,89 @@ class ObjectRange:
     caption_ids: tuple[int, ...]
 
 
-def _find_root_table(tables: MappingType[int, TableRef], table_index: int) -> int:
-    seen = {table_index}
-    while (parent := tables[table_index].parent_index) is not None and parent in tables and parent not in seen:
-        table_index = parent
-        seen.add(parent)
-    return table_index
+def _list_table_chain(tables: MappingType[int, TableRef], table_index: int) -> tuple[int, ...]:
+    """그 표와 그것을 품은 표들 — 안쪽부터 바깥쪽 차례."""
+    chain = [table_index]
+    while (parent := tables[chain[-1]].parent_index) is not None and parent in tables and parent not in chain:
+        chain.append(parent)
+    return tuple(chain)
 
 
-def _read_object_start(line: JoinLineRef) -> str | None:
-    """이 줄이 그 자체로 오브젝트의 몸인가(표 자리 줄 · 표 밖 그림 줄)."""
-    if line.kind == _TABLE_KIND and line.table_index is not None:
+@dataclass(frozen=True)
+class ObjectContext:
+    """한 문서의 상자 · 범위 고르기 재료 — 한 번 짓고 줄마다 O(1)로 읽는다(읽기 응답이 줄마다 부른다). 저장하지 않는다 — 문단 조작 뒤
+    다음 읽기에서 저절로 따라 바뀐다."""
+
+    lines: Sequence[JoinLineRef]
+    position: dict[int, int]  # 줄 id → 문서 차례 자리
+    boxes: dict[int, int | None]  # 표 번호 → 그 표의 줄이 그려질 상자 표 번호(자기 · 바깥 표), 뼈대뿐이면 None
+    box_span: dict[int, tuple[int, int]]  # 상자 표 번호 → 그 가족 줄(안쪽 표 포함)의 첫 · 끝 자리
+    paragraph_span: dict[int, tuple[int, int]]  # 문단 id → 첫 · 끝 자리(문단은 이어진 구간)
+    kinds: dict[int, str]  # 문단 id → label_kind
+
+    def find_box(self, line: JoinLineRef) -> int | None:
+        """그 줄이 든 상자 표 — 표 밖 줄 · 뼈대 표의 줄이면 None."""
+        return self.boxes.get(line.table_index) if line.table_index is not None else None
+
+
+def build_object_context(
+    lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef],
+) -> ObjectContext:
+    """뼈대 표(설계 2026-12-11 §3.1)를 매기고 표마다 상자를 고른다. 표의 가족 줄(안쪽 표 · 표 자리 줄 · 숨은 줄 포함)이 ① WI 틀 표이거나
+    ② 문단 둘 이상에 있거나 ③ 어떤 문단의 여는 줄을 품으면 뼈대 — 상자 없이 안이 지나간다. 상자는 바깥부터 뼈대를 벗기고 남은 첫 표라,
+    늘 한 문단 안이고 여는 줄을 품지 않는다. 오브젝트 문단은 ③을 보지 않는다(통째로 빠진 표는 제 문단을 열어도 내용이다) — ②는 본다:
+    그림만 빠져나간 표는 문단을 넘는 표다."""
+    kinds = {paragraph.id: paragraph.label_kind for paragraph in paragraphs}
+    chains = {table_index: _list_table_chain(tables, table_index) for table_index in tables}
+    paragraph_span: dict[int, tuple[int, int]] = {}
+    openings: dict[int, int] = {}  # 문단 id → 여는 줄 자리(표 자리 줄이 아닌 첫 줄 — _read_opening과 같은 정의)
+    family_span: dict[int, tuple[int, int]] = {}
+    hosts: dict[int, int] = {}  # 표 번호 → 가족 줄이 처음 나온 문단
+    skeletons = {table_index for table_index, table in tables.items() if table.is_frame}
+    for index, line in enumerate(lines):
+        paragraph_span[line.paragraph_id] = (paragraph_span.get(line.paragraph_id, (index, index))[0], index)
+        if line.kind != _TABLE_KIND:
+            openings.setdefault(line.paragraph_id, index)
+        for table_index in chains.get(line.table_index, ()) if line.table_index is not None else ():
+            family_span[table_index] = (family_span.get(table_index, (index, index))[0], index)
+            if hosts.setdefault(table_index, line.paragraph_id) != line.paragraph_id:
+                skeletons.add(table_index)
+    for paragraph_id, (first, _) in paragraph_span.items():
+        opening = lines[openings.get(paragraph_id, first)]
+        if opening.table_index is not None and not is_object_kind(kinds.get(paragraph_id, "")):
+            skeletons.update(chains.get(opening.table_index, ()))
+    boxes = {
+        table_index: next((item for item in reversed(chain) if item not in skeletons), None) for table_index, chain in chains.items()
+    }
+    return ObjectContext(
+        lines=lines, position={line.id: index for index, line in enumerate(lines)}, boxes=boxes,
+        box_span={table_index: span for table_index, span in family_span.items() if boxes[table_index] == table_index},
+        paragraph_span=paragraph_span, kinds=kinds,
+    )
+
+
+def _read_object_start(context: ObjectContext, line: JoinLineRef) -> str | None:
+    """이 줄이 그 자체로 오브젝트의 몸인가 — 상자 표의 표 자리 줄(상자 머리 ⋯) · 상자 밖 그림(표 밖이든 뼈대 표 안이든)."""
+    box = context.find_box(line)
+    if line.kind == _TABLE_KIND and box is not None and box == line.table_index:
         return OBJECT_TABLE
-    if line.kind == _FIGURE_KIND and line.table_index is None:
-        return OBJECT_FIGURE
-    return None
+    return OBJECT_FIGURE if line.kind == _FIGURE_KIND and box is None else None
 
 
-def _is_outside_caption(line: JoinLineRef) -> bool:
-    return line.kind == _CAPTION_KIND and line.table_index is None  # 칸 안 캡션은 표의 몸이다
+def _read_cell_key(line: JoinLineRef) -> tuple[int, int | None, int | None, int | None]:
+    return line.paragraph_id, line.table_index, line.row_index, line.col_index
+
+
+def _is_caption_line(context: ObjectContext, line: JoinLineRef) -> bool:
+    """캡션일 수 있는 줄 — 표 밖 캡션, 뼈대 표 칸 안의 "Figure …" 줄. 상자 안 캡션은 표의 몸이다."""
+    return context.find_box(line) is None and is_object_caption(OBJECT_FIGURE, line)
+
+
+def _is_caption_of(line: JoinLineRef, body: JoinLineRef, kind: str) -> bool:
+    """이 줄이 그 몸의 캡션인가(자리는 부르는 쪽이 본다) — 표 밖 캡션은 다른 종류를 이름하지 않을 때, 칸 안 캡션은 같은 칸 그림의 것만."""
+    if not is_object_caption(kind, line) or _read_caption_word(line) not in (None, kind):
+        return False
+    return line.table_index is None or _read_cell_key(line) == _read_cell_key(body)
 
 
 def _read_caption_word(line: JoinLineRef) -> str | None:
@@ -405,76 +470,60 @@ def _read_caption_word(line: JoinLineRef) -> str | None:
     return OBJECT_TABLE if _OBJECT_NAME_WORDS[found.group(1).lower()] in ("Table", "표") else OBJECT_FIGURE
 
 
-def _guess_caption_target(lines: Sequence[JoinLineRef], at: int) -> int | None:
-    """캡션이 가리키는 몸 — 앞 · 뒤로 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 표 줄이나 표 밖 그림이면 그 자리. 캡션 낱말("Table" ·
-    "Figure")과 종류가 맞는 쪽을 먼저, 낱말이 없으면 앞쪽을 먼저 본다(그림 캡션은 뒤에, 표 캡션은 앞에 오는 일이 많아 낱말이 가른다).
-    원문 블록의 caption_of 표시는 읽지 않는다 — 메뉴 판정(읽기 응답)과 쓰기가 같은 재료로 같은 답을 내게."""
-    word = _read_caption_word(lines[at])
+def _guess_caption_target(context: ObjectContext, at: int) -> tuple[int, str] | None:
+    """캡션이 가리키는 몸 (자리, 종류) — 앞 · 뒤로 캡션 · 숨은 줄을 건너뛴 첫 보이는 줄이 상자 표의 줄이나 상자 밖 그림이면 그것. 칸 안
+    캡션은 같은 칸의 그림만. 캡션 낱말("Table" · "Figure")과 종류가 맞는 쪽을 먼저, 낱말이 없으면 앞쪽을 먼저 본다(그림 캡션은 뒤에, 표
+    캡션은 앞에 오는 일이 많아 낱말이 가른다). 원문 블록의 caption_of 표시는 읽지 않는다 — 메뉴 판정(읽기 응답)과 쓰기가 같은 재료로
+    같은 답을 내게."""
+    lines, caption = context.lines, context.lines[at]
+    word = _read_caption_word(caption)
     found: list[tuple[int, str]] = []
     for step in (-1, 1):
         index = at + step
-        while 0 <= index < len(lines) and (_is_outside_caption(lines[index]) or lines[index].hidden):
+        while 0 <= index < len(lines) and (_is_caption_line(context, lines[index]) or lines[index].hidden):
             index += step
-        if 0 <= index < len(lines):
-            kind = OBJECT_TABLE if lines[index].table_index is not None else _read_object_start(lines[index])
-            if kind is not None:
-                found.append((index, kind))
-    matching = [index for index, kind in found if kind == word]
+        if not 0 <= index < len(lines):
+            continue
+        kind = OBJECT_TABLE if context.find_box(lines[index]) is not None else _read_object_start(context, lines[index])
+        if kind is not None and (caption.table_index is None or _is_caption_of(caption, lines[index], kind)):
+            found.append((index, kind))
+    matching = [target for target in found if target[1] == word]
     if matching:
         return matching[0]
-    return found[0][0] if found and word is None else None
+    return found[0] if found and word is None else None
 
 
-def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, host_id: int, kind: str) -> tuple[int, int]:
+def _collect_captions(lines: Sequence[JoinLineRef], first: int, last: int, kind: str) -> tuple[int, int]:
     """몸 앞 · 뒤에 이어진 캡션까지 넓힌 [first, last] — 숨은 줄은 건너뛰되 캡션에 닿을 때만 범위에 든다. 문단 경계 · 보이는 다른 줄 ·
     다른 종류를 이름하는 캡션(표 옆의 "Figure 1")에서 멈춘다."""
+    body = lines[first]
     bounds = [first, last]
     for side, step in ((0, -1), (1, 1)):
         index = bounds[side] + step
-        while 0 <= index < len(lines) and lines[index].paragraph_id == host_id:
+        while 0 <= index < len(lines) and lines[index].paragraph_id == body.paragraph_id:
             line = lines[index]
-            if _is_outside_caption(line) and _read_caption_word(line) in (None, kind):
+            if _is_caption_of(line, body, kind):
                 bounds[side] = index
-            elif _is_outside_caption(line) or not line.hidden:
+            elif not line.hidden or (line.table_index is None and is_object_caption(kind, line)):
                 break
             index += step
     return bounds[0], bounds[1]
 
 
-@dataclass(frozen=True)
-class ObjectContext:
-    """한 문서의 범위 고르기 재료 — 한 번 짓고 줄마다 O(1)로 읽는다(읽기 응답이 표 · 그림 · 캡션 줄마다 부른다)."""
-
-    lines: Sequence[JoinLineRef]
-    tables: MappingType[int, TableRef]
-    position: dict[int, int]  # 줄 id → 문서 차례 자리
-    roots: dict[int, int]  # 표 번호 → 가장 바깥 표 번호
-    root_span: dict[int, tuple[int, int]]  # 바깥 표 번호 → 그 가족 줄의 첫 · 끝 자리
-    paragraph_span: dict[int, tuple[int, int]]  # 문단 id → 첫 · 끝 자리(문단은 이어진 구간)
-    kinds: dict[int, str]  # 문단 id → label_kind
-
-
-def build_object_context(
-    lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef],
-) -> ObjectContext:
-    roots = {table_index: _find_root_table(tables, table_index) for table_index in tables}
-    root_span: dict[int, tuple[int, int]] = {}
-    paragraph_span: dict[int, tuple[int, int]] = {}
-    for index, line in enumerate(lines):
-        first = paragraph_span.get(line.paragraph_id, (index, index))[0]
-        paragraph_span[line.paragraph_id] = (first, index)
-        if line.table_index is not None and line.table_index in roots:
-            root = roots[line.table_index]
-            root_span[root] = (root_span.get(root, (index, index))[0], index)
-    return ObjectContext(
-        lines=lines, tables=tables, position={line.id: index for index, line in enumerate(lines)}, roots=roots, root_span=root_span,
-        paragraph_span=paragraph_span, kinds={paragraph.id: paragraph.label_kind for paragraph in paragraphs},
-    )
-
-
 def read_line_object_kind(context: ObjectContext, line: JoinLineRef) -> str | None:
-    """오브젝트 시작 줄(표 자리 줄 · 표 밖 그림 · 그 캡션)이면 그 종류 — 읽기 API의 줄 object와 고를 수 있는 줄(can_pick)이 같은 판정이다."""
-    return read_object_kind(context, line.id) if line.kind in _OBJECT_START_KINDS else None
+    """이 줄에서 New paragraph here를 누르면 무엇이 되나 — table · figure, 오브젝트 시작점(상자 표의 표 자리 줄 · 상자 밖 그림 · 그 캡션)이
+    아니면 None(그 줄은 보통 나누기). 읽기 API의 줄 object와 고를 수 있는 줄(can_pick)이 같은 판정이다."""
+    body = _find_object_body(context, context.position[line.id])
+    return body[1] if body is not None else None
+
+
+def _find_object_body(context: ObjectContext, at: int) -> tuple[int, str] | None:
+    """그 줄에서 시작하는 오브젝트의 몸 (자리, 종류) — 캡션 줄이면 그 캡션이 가리키는 몸."""
+    line = context.lines[at]
+    if _is_caption_line(context, line):
+        return _guess_caption_target(context, at)
+    kind = _read_object_start(context, line)
+    return None if kind is None else (at, kind)
 
 
 def can_pick_line(line: JoinLineRef, *, is_content: bool, object_kind: str | None) -> bool:
@@ -497,46 +546,25 @@ async def find_object_start_lines(session: AsyncSession, bundle_id: int, side: s
     return found
 
 
-def read_object_kind(context: ObjectContext, line_id: int) -> str | None:
-    """이 줄에서 New paragraph here를 누르면 무엇이 되나 — table · figure, 오브젝트 시작점이 아니면 None(그 줄은 보통 나누기)."""
-    at = context.position[line_id]
-    lines = context.lines
-    if _is_outside_caption(lines[at]):
-        guessed = _guess_caption_target(lines, at)
-        if guessed is None:
-            return None
-        return OBJECT_TABLE if lines[guessed].table_index is not None else OBJECT_FIGURE
-    return _read_object_start(lines[at])
-
-
 def find_object_range(
     lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef], line_id: int,
     context: ObjectContext | None = None,
 ) -> ObjectRange | str:
-    """그 줄에서 New paragraph here를 누르면 오브젝트가 될 범위, 아니면 거절 사유 — not_object_start(표 칸 · 행 · 표 안 그림 · 글 줄 —
-    그 줄은 보통 나누기) · frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. 캡션 줄은 그 캡션의 몸
-    (_guess_caption_target)에서 시작한다. 메뉴(fill_menu_verdicts) · 미리보기 · 쓰기가 이 함수 하나를 부른다."""
+    """그 줄에서 New paragraph here를 누르면 오브젝트가 될 범위, 아니면 거절 사유 — not_object_start(상자 안의 줄 · 뼈대 표의 칸 · 행 · 글 줄 —
+    그 줄은 보통 나누기) · already_object · whole_paragraph · includes_opening. 상자 표는 늘 한 문단 안이고 여는 줄을 품지 않는다
+    (build_object_context). 캡션 줄은 그 캡션의 몸(_guess_caption_target)에서 시작한다. 메뉴(fill_menu_verdicts) · 미리보기 · 쓰기가 이
+    함수 하나를 부른다."""
     context = context or build_object_context(lines, tables, paragraphs)
-    kind = read_object_kind(context, line_id)
-    if kind is None:
+    body = _find_object_body(context, context.position[line_id])
+    if body is None:
         return "not_object_start"
-    at = context.position[line_id]
-    if _is_outside_caption(lines[at]):
-        at = int(_guess_caption_target(lines, at))  # type: ignore[arg-type] -- read_object_kind가 몸을 찾았다
-    if kind == OBJECT_TABLE:
-        root = context.roots[int(lines[at].table_index)]  # type: ignore[arg-type] -- 표 줄은 표 번호가 있다
-        if tables[root].is_frame:
-            return "frame_table"
-        first, last = context.root_span[root]
-    else:
-        first = last = at
-    hosts = {line.paragraph_id for line in lines[first:last + 1]}
-    if len(hosts) != 1:
-        return "spans_paragraphs"
-    (host_id,) = hosts
+    at, kind = body
+    box = context.find_box(lines[at])
+    first, last = context.box_span[box] if box is not None else (at, at)
+    host_id = lines[at].paragraph_id
     if is_object_kind(context.kinds[host_id]):
         return "already_object"
-    first, last = _collect_captions(lines, first, last, host_id, kind)
+    first, last = _collect_captions(lines, first, last, kind)
     span_first, span_last = context.paragraph_span[host_id]
     if first == span_first and last == span_last:
         return "whole_paragraph"
@@ -546,7 +574,7 @@ def find_object_range(
     picked = lines[first:last + 1]
     return ObjectRange(
         kind=kind, line_ids=tuple(line.id for line in picked), host_id=host_id,
-        caption_ids=tuple(line.id for line in picked if _is_outside_caption(line)),
+        caption_ids=tuple(line.id for line in picked if is_object_caption(kind, line)),
     )
 
 
@@ -569,8 +597,8 @@ def _is_pickable(context: ObjectContext, line: JoinLineRef) -> bool:
 
 
 def read_object_pick(context: ObjectContext, picked_ids: Collection[int]) -> ObjectPick | None:
-    """보낼 때 고른 줄(한 쪽)이 표 · 그림 게이트인가(게이트 설계 §4.1) — 표는 그 문단 안의 그 바깥 표 줄 가운데 고를 수 있는 줄을 모두
-    품을 때(표 머리 고르기 = 표 전체), 그림은 그 그림 줄을 품을 때, 그 밖의 고른 줄은 그 몸에 붙은 캡션뿐일 때만. 게이트면 몸의 시작
+    """보낼 때 고른 줄(한 쪽)이 표 · 그림 게이트인가(게이트 설계 §4.1) — 표는 그 상자 표 가족의 줄 가운데 고를 수 있는 줄을 모두
+    품을 때(상자 머리 고르기 = 표 전체), 그림은 그 그림 줄을 품을 때, 그 밖의 고른 줄은 그 몸에 붙은 캡션뿐일 때만. 게이트면 몸의 시작
     줄로 find_object_range(메뉴 · 쓰기와 같은 함수)를 불러 범위나 거절 사유를 싣는다. 표 행 일부 · 캡션만 · 이미 오브젝트 안이면 None —
     지금처럼 줄로 보낸다. 읽기(POST /object-gate)와 쓰기(POST /object-sends)가 이 함수 하나를 부른다."""
     lines = context.lines
@@ -578,26 +606,26 @@ def read_object_pick(context: ObjectContext, picked_ids: Collection[int]) -> Obj
     at = sorted(context.position[line_id] for line_id in wanted if line_id in context.position)
     if not at or len(at) != len(wanted) or len({lines[index].paragraph_id for index in at}) != 1:
         return None
-    host_id = lines[at[0]].paragraph_id
-    roots = {context.roots[lines[index].table_index] for index in at if lines[index].table_index in context.roots}  # type: ignore[index]
-    figures = [index for index in at if _read_object_start(lines[index]) == OBJECT_FIGURE]
-    if roots and not figures and len(roots) == 1:
-        (root,) = roots
-        family = [index for index, line in enumerate(lines) if line.table_index in context.roots and context.roots[line.table_index] == root]
-        required = {lines[index].id for index in family if lines[index].paragraph_id == host_id and _is_pickable(context, lines[index])}
-        body = {lines[index].id for index in family}
-        slots = [lines[index] for index in family if lines[index].kind == _TABLE_KIND]
+    boxes = {box for index in at if (box := context.find_box(lines[index])) is not None}
+    figures = [index for index in at if _read_object_start(context, lines[index]) == OBJECT_FIGURE]
+    if len(boxes) == 1 and not figures:
+        (box,) = boxes
+        first, last = context.box_span[box]
+        family = [line for line in lines[first:last + 1] if context.find_box(line) == box]
+        required = {line.id for line in family if _is_pickable(context, line)}
+        body = {line.id for line in family}
+        slots = [line for line in family if _read_object_start(context, line) == OBJECT_TABLE]
         if not slots or not required <= wanted:
             return None
         kind, start = OBJECT_TABLE, slots[0].id
-    elif len(figures) == 1 and not roots:
+    elif len(figures) == 1 and not boxes:
         kind, start = OBJECT_FIGURE, lines[figures[0]].id
         body = {start}
     else:
         return None
-    if any(not _is_outside_caption(lines[index]) for index in at if lines[index].id not in body):
+    if any(not _is_caption_line(context, lines[index]) for index in at if lines[index].id not in body):
         return None
-    found = find_object_range(lines, context.tables, [], start, context)
+    found = find_object_range(lines, {}, [], start, context)
     if isinstance(found, str):
         return None if found in PICK_SILENT_REFUSALS else ObjectPick(kind=kind, start_line_id=start, found=found)
     if not wanted <= set(found.line_ids):
