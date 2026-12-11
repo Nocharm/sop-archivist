@@ -70,8 +70,10 @@ ADDED_RULES = (
     "value or the document, so a reader knows what is new without opening the document. Never say it was moved, reworded, changed, removed, "
     "summarized, split or merged. `kinds` is [\"added\"].\n"
     "- brief: like 'A weekly filter check is added.' / '주 1회 필터 점검을 더함.'\n"
-    "- itemized: one item for each new requirement or definition.\n"
-    "- standard: only ''X' is added.' / ''X'가 더해짐.', where X is a short name of the new content, not the whole sentence."
+    "- itemized: one item for each new requirement or definition; still at most 4 items, so group related ones.\n"
+    "- standard: only ''X' is added.' / ''X'가 더해짐.', where X is a short name of the new content, not the whole sentence.\n"
+    "- justification: pick a listed one only if it fits content that is newly added (not one about typos, wording or moved text); otherwise write only "
+    "what is newly required or defined."
 )
 PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
 ADDED_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, ADDED_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)

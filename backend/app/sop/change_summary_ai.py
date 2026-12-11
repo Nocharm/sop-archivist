@@ -23,6 +23,7 @@ from app.sop.change_summary import build_change_segments, get_display_text, hash
 from app.sop.constants import (
     AI_ACTIVE_STATUSES,
     AI_KIND_CHANGE_SUMMARY,
+    MARK_ADDED,
     MARK_KINDS,
     PICK_JUSTIFICATION,
     SUMMARY_COMPARE,
@@ -33,6 +34,7 @@ from app.sop.mappings import load_cards, normalize_justification
 from app.sop.membership import lock_bundle
 from app.sop.models import AiJob, Bundle, ChangeSummarySuggestion, Mapping
 from app.sop.pick_lists import list_picks
+from app.sop.segment import has_visible_char
 from app.sop.unchanged_rules import STATE_CHANGED
 
 STATE_OFF, STATE_SAME, STATE_NONE, STATE_DONE, STATE_FAILED = "off", "same", "none", "done", "failed"
@@ -77,7 +79,7 @@ class SummaryQuestion:
 
 async def _load_bundle_texts(session: AsyncSession, bundle_id: int, *, is_added: bool) -> tuple[list[str], list[str]]:
     """(이 묶음의 사유 — 많이 쓴 차례, 사람이 넣은 Change summary — 최근 것부터 MAX_EXAMPLES개). 비교에서 넣은 글은 사람의 말이 아니라 뺀다.
-    본보기는 같은 종류의 행에서만 — 옮긴 글을 적은 말("고침")이 새 글의 본보기가 되지 않게."""
+    본보기는 같은 종류의 행에서만 — 옮긴 글을 적은 말("고침")이 새 글의 본보기가 되지 않게. 뺀 행의 글은 어디에도 쓰지 않는다."""
     rows = (await session.execute(
         select(Mapping.justification_extra, Mapping.change_summary, Mapping.change_summary_source, Mapping.change_summary_at,
                Mapping.source_kind)
@@ -86,7 +88,7 @@ async def _load_bundle_texts(session: AsyncSession, bundle_id: int, *, is_added:
     counts = Counter(text for row in rows if (text := normalize_justification(row.justification_extra)))
     written = [
         row for row in rows
-        if row.change_summary and row.change_summary_source != SUMMARY_COMPARE and (row.source_kind in MARK_KINDS) == is_added
+        if row.change_summary and row.change_summary_source != SUMMARY_COMPARE and (row.source_kind == MARK_ADDED if is_added else row.source_kind not in MARK_KINDS)
     ]
     written.sort(key=lambda row: row.change_summary_at.isoformat() if row.change_summary_at is not None else "", reverse=True)
     return [text for text, _ in counts.most_common()], list(dict.fromkeys(row.change_summary for row in written))[:MAX_EXAMPLES]
@@ -101,8 +103,9 @@ async def load_question(session: AsyncSession, bundle: Bundle, mapping_id: int) 
     section = " ".join(part for part in (brief.doc_no, brief.label, brief.title) if part) if brief is not None else ""
     justifications, examples = await _load_bundle_texts(session, bundle.id, is_added=found.is_mark)
     listed = [] if justifications else [(pick.text, pick.lang) for pick in await list_picks(session, PICK_JUSTIFICATION)]
-    # 실은 행은 글이 있으면 물을 수 있다. 보통 행은 사람이 "바뀜"으로 뒤집었어도 글이 같으면 물을 것이 없다
-    is_changed = bool(tobe) if found.is_mark else (
+    # 실은 행은 보이는 글이 있으면 물을 수 있다(글 없는 그림 문단을 물으면 모델이 지어낸다). 보통 행은 사람이 "바뀜"으로 뒤집었어도 글이 같으면
+    # 물을 것이 없다
+    is_changed = any(has_visible_char(get_display_text(line)) for line in tobe) if found.is_mark else (
         found.context.read_state(found.card) == STATE_CHANGED and bool(build_change_segments(asis, tobe, output_lang=bundle.output_lang))
     )
     return SummaryQuestion(

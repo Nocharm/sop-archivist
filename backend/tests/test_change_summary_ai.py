@@ -23,7 +23,7 @@ from app.sop.ai.summary_rules import (
     find_unknown_numbers,
     parse_summary_reply,
 )
-from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, Mapping
+from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, DocParagraph, Mapping
 from tests.access_helpers import run_in_session
 from tests.fake_ai import FakeAi, install_fake_ai
 from tests.sop_helpers import OUTSIDER, OWNER
@@ -209,6 +209,38 @@ def test_examples_come_from_rows_of_the_same_kind(client: TestClient, ai: FakeAi
     (data,) = ai.requests
     assert data["examples"] == ["A purpose section is added."]
     assert [item["text"] for item in data["justifications"]["en"]] == ["New template."]
+
+
+def test_a_left_out_row_gives_no_example(client: TestClient, ai: FakeAi) -> None:
+    """뺀 행의 글은 사람이 싣지 않기로 한 것이다."""
+    desk = MarkDesk(client)
+    desk.mark("added", "1", "2")
+    desk.edit_mark(_mark_card(desk, "1")["id"], change_summary={"source": "manual", "text": "A purpose section is added."})
+    desk.mark("no_row", "1")
+
+    _ask_mark(desk, "2")
+
+    assert ai.requests[0]["examples"] == []
+
+
+def test_an_added_row_without_text_is_not_asked(client: TestClient, ai: FakeAi) -> None:
+    """글 없는 그림 문단 — 물으면 모델이 없는 내용을 지어낸다."""
+    desk = MarkDesk(client)
+    desk.mark("added", "2")
+    card, paragraph_id = _mark_card(desk, "2"), desk.paragraph("2")
+
+    async def make_figure(session: AsyncSession) -> None:
+        await session.execute(update(DocParagraph).where(DocParagraph.id == paragraph_id).values(label_kind="figure"))
+        await session.execute(update(DocLine).where(DocLine.paragraph_id == paragraph_id).values(kind="figure", text="", number_hidden_len=0))
+        await session.commit()
+
+    run_in_session(make_figure)
+    url = f"/mappings/{card['id']}/change-summary"
+
+    asked = client.post(f"/api/bundles/{desk.bundle_id}{url}/suggest", json={"force": False}, headers=OWNER)
+
+    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert desk.get(url)["state"] == "same" and ai.requests == []
 
 
 def test_jobs_take_turns_between_people(desk: Desk) -> None:

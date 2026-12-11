@@ -54,6 +54,12 @@ describe("editing several cards at once", () => {
     ]]);
   });
 
+  it("marks an AI justification as AI text on every picked card", () => {
+    const change = { justification_extra: "New rule.", justification_from: "ai" as const };
+
+    expect(read(buildCardEditCommands(1, [1, 2], change))).toEqual([[{ op: "edit_row", mapping_id: 1, ...change }, { op: "edit_row", mapping_id: 2, ...change }]]);
+  });
+
   it("edits only the one card when it is not among the picked, or when only the summary changes", () => {
     expect(read(buildCardEditCommands(9, [1, 2], { justification_extra: "New rule." }))).toEqual([[{ op: "edit_row", mapping_id: 9, justification_extra: "New rule." }]]);
     expect(read(buildCardEditCommands(1, [1, 2], { change_summary: { source: "manual", text: "a" } }))).toEqual([[{ op: "edit_row", mapping_id: 1, change_summary: { source: "manual", text: "a" } }]]);
