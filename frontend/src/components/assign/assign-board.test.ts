@@ -2416,6 +2416,24 @@ describe("the New tab (content only in the To-be)", () => {
     expect(saveCalls()[0].ops).toEqual([91, 92].map((mapping_id) => ({ op: "edit_row", mapping_id, justification_extra: "Why." })));
   });
 
+  it("Shift+C asks the AI about an added row too, though it has no As-is to compare", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
+    const suggestion = { texts: { brief: { en: "A weekly check is added." } }, kinds: ["added"], justification: {}, numbers: {}, examples: [], created_at: "2026-12-11T09:00:00+09:00" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await openList();
+    await click("assign-new-view-decided");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false);
+    await click("assign-fly-item-1");
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 91, change_summary: { source: "ai", text: "A weekly check is added.", style: "brief", lang: "en" } }]);
+  });
+
   it("opens the decided rows when the address asks for them", async () => {
     tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
     await mount(null, null, { tab: "decided" });

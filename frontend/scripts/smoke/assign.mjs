@@ -2894,6 +2894,44 @@ export async function run() {
     );
   });
 
+  // 실은 To-be 행의 AI 제안(새로 더함 설계 §11) - As-is 없이도 같은 글쇠로 청하고, 넣으면 저절로 들어간 To-be 글을 갈아 끼운다
+  await runStep("assign:ai an added row asks the AI too", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, order, nodes }) => {
+        const tobeId = nodes["ch1/1.2"];
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: {
+            revision: (await readMappings(page, bundleId)).revision,
+            ops: [{ op: "set", sources: order.map((id) => ({ kind: "paragraph", id })), targets: [{ kind: "deleted" }] }, { op: "mark", mark: "added", paragraph_ids: [tobeId] }],
+          },
+        });
+        check("the row is in Excel", saved.status() === 200, String(saved.status()));
+        const readCard = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`))).added[0].card;
+        const { id } = await readCard();
+        const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        if (state.state === "off") {
+          console.log("SKIP assign:ai an added row - AI is off (AI_ENABLED with the fake AI turns it on)");
+          return;
+        }
+        check("an added row can be asked", state.state === "none", state.state);
+        await openAssign(page, bundleId);
+        await page.keyboard.press("n");
+        await wait(page, "assign-new-list");
+        await page.locator('[data-testid="assign-new-view-decided"]').click();
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
+        await takeShot("assign-ai-added.png");
+        await page.keyboard.press("3");
+        await wait(page, `assign-target-${id}-summary-ai`);
+        const card = await readCard();
+        check("the AI text takes the place of the To-be text", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 관리 > Pick lists(사용자 결정 2026-12-10) - 갈래 둘, 넣기 · 고치기 · 끄기
   await runStep("assign: an admin manages the Pick lists", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
     const text = `SYNTHETIC list text ${Date.now()}`;

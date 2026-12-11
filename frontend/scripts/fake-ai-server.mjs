@@ -78,8 +78,18 @@ const TASK_REPLIES = {
   },
   // Change summary · 사유 - 쓰는 법 셋을 두 언어로. 첫 글에는 두 문서에 없는 숫자(777)를 끼워 숫자 경고를 보이고, 사유는 첫 후보를 고르되 없으면 짧게 쓴다
   change_summary(data) {
-    const start = String(data.asis ?? "").split(/\s+/).slice(0, 4).join(" ");
+    const isAdded = !data.asis; // 실은 To-be(새로 더함) - 견줄 As-is가 없다
+    const start = String(data.asis || data.tobe || "").split(/\s+/).slice(0, 4).join(" ");
     const justify = (lang, written) => ((data.justifications?.[lang] ?? []).length > 0 ? { pick: data.justifications[lang][0].number } : { write: written });
+    if (isAdded) {
+      return {
+        kinds: ["added"],
+        brief: { en: `'${start}' is added in 777 words.`, ko: `'${start}' 내용을 777자로 더함.` },
+        itemized: { en: `1) '${start}' is added.\n2) A check is added.`, ko: `1) '${start}' 내용을 더함.\n2) 점검을 더함.` },
+        standard: { en: `'${start}' is added.`, ko: `'${start}'가 더해짐.` },
+        justification: { en: justify("en", "A new requirement is added."), ko: justify("ko", "새 요구 사항을 더함.") },
+      };
+    }
     return {
       kinds: ["reworded"],
       brief: { en: `'${start}' is reworded in 777 words.`, ko: `'${start}' 문장을 777자로 고침.` },
