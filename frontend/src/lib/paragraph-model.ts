@@ -225,7 +225,7 @@ export function addHiddenLinesOpen(open: ReadonlySet<number>, paragraphId: numbe
 
 /** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
 /**
- * 고를 수 있는 줄인가 - 내용 줄 또는 서버가 고를 수 있다고 한 오브젝트 시작 줄(캡션 · 표 밖 그림 · 표 자리, 줄 단위 매핑 설계 L-objline).
+ * 고를 수 있는 줄인가 - 내용 줄 또는 서버가 고를 수 있다고 한 오브젝트 시작 줄(캡션 · 상자 밖 그림 · 표 자리, 줄 단위 매핑 설계 L-objline).
  * 두 값 모두 서버 판정이다(can_pick은 응답 예산 때문에 시작 줄의 object에만 싣는다 - paragraph_store.LineObjectOut)
  */
 export function isPickableLine(line: Pick<ParagraphLine, "is_content" | "object">): boolean {
@@ -264,9 +264,9 @@ export function listReadChoices(table: Pick<LineTable, "read_as" | "read_as_auto
 /** 격자의 한 행 - 칸 줄 행(열마다 그 칸의 줄 id, 한 칸에 줄 여럿이면 세로로) · 행 줄 하나(Rows로 읽은 표 - 칸 글은 서버 cells) */
 export type TableGridRow = { kind: "cells"; row: number; cells: number[][] } | { kind: "line"; row: number; lineId: number };
 
-/** 문단 안 이어진 표 줄 조각 하나 - 바깥 표 기준. 격자가 아니면 줄 목록으로 그린다 */
+/** 문단 안 이어진 표 줄 조각 하나 - 상자 표(서버 box_index) 기준. 격자가 아니면 줄 목록으로 그린다 */
 export interface TableBox {
-  /** 바깥 표 순번 */
+  /** 상자 표 순번 */
   tableIndex: number;
   lineIds: number[];
   /** 서버 grid - 칸 격자로 그린다 */
@@ -286,17 +286,6 @@ export type LineChunk = { type: "line"; line: ParagraphLine } | { type: "box"; b
 
 const MIN_COL_WEIGHT = 4; // 글자 - 짧은 칸(번호 · 값)도 이만큼은 넓다
 const MAX_COL_WEIGHT = 32; // 글자 - 긴 글 칸이 다른 칸을 밀어내지 않게(넘치면 칸 안에서 줄바꿈)
-
-/** 줄의 바깥 표 - parent_index를 따라 올라간다(서버 tables). 표를 모르면 그 순번 그대로 */
-function findRootTable(tables: ReadonlyMap<number, LineTable>, tableIndex: number): { index: number; table: LineTable | undefined } {
-  let index = tableIndex;
-  let table = tables.get(index);
-  for (let guard = 0; table?.parent_index != null && guard < 16; guard += 1) {
-    index = table.parent_index;
-    table = tables.get(index);
-  }
-  return { index, table };
-}
 
 function buildTableBox(tableIndex: number, table: LineTable | undefined, lines: readonly ParagraphLine[]): TableBox {
   const grid = table?.grid === true;
@@ -330,21 +319,21 @@ function buildTableBox(tableIndex: number, table: LineTable | undefined, lines: 
 }
 
 /**
- * 펼친 줄 → 줄 · 표 상자 덩이(문서 차례 그대로). 같은 바깥 표 가족의 이어진 줄이 상자 하나 - 보통 줄이 끼면 조각마다 상자,
- * 안쪽 표 줄은 바깥 상자에 든다. WI 틀 표는 문서 뼈대라 상자를 두지 않는다. 격자 여부 · 행 수는 서버 값(tables[].grid · n_rows)만 읽는다
+ * 펼친 줄 → 줄 · 표 상자 덩이(문서 차례 그대로). 같은 상자 표(서버 tables[].box_index)의 이어진 줄이 상자 하나 - 보통 줄이 끼면 조각마다
+ * 상자. box_index가 null인 줄(뼈대 표 - 문단을 넘거나 여는 표 · WI 틀)은 보통 줄이다. 어느 표가 상자인지 · 격자 여부 · 행 수는 서버 값만 읽는다(G15)
  */
 export function planLineChunks(lines: readonly ParagraphLine[], tables: readonly LineTable[] | undefined): LineChunk[] {
   const byIndex = new Map((tables ?? []).map((table) => [table.index, table]));
   const chunks: LineChunk[] = [];
   for (const line of lines) {
-    const root = line.table_index === null ? null : findRootTable(byIndex, line.table_index);
-    if (root === null || root.table?.is_frame === true) {
+    const box = line.table_index === null ? null : (byIndex.get(line.table_index)?.box_index ?? null);
+    if (box === null) {
       chunks.push({ type: "line", line });
       continue;
     }
     const last = chunks.at(-1);
-    if (last?.type === "box" && last.box.tableIndex === root.index) last.lines.push(line);
-    else chunks.push({ type: "box", box: buildTableBox(root.index, root.table, []), lines: [line] });
+    if (last?.type === "box" && last.box.tableIndex === box) last.lines.push(line);
+    else chunks.push({ type: "box", box: buildTableBox(box, byIndex.get(box), []), lines: [line] });
   }
   return chunks.map((chunk) => (chunk.type === "box" ? { ...chunk, box: buildTableBox(chunk.box.tableIndex, byIndex.get(chunk.box.tableIndex), chunk.lines) } : chunk));
 }
@@ -491,7 +480,7 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
       hideItem,
     ];
   }
-  // 표 자리 줄 · 표 밖 그림 · 그 캡션에서는 New paragraph here가 오브젝트 만들기다(같은 라벨 · 같은 글쇠, 서버 find_object_range 판정)
+  // 상자 머리(표 자리 줄) · 상자 밖 그림 · 그 캡션에서는 New paragraph here가 오브젝트 만들기다(같은 라벨 · 같은 글쇠, 서버 find_object_range 판정)
   const object = isRow ? null : (first?.object ?? null);
   if (subject.kind === "line" && subject.tableBox === true) {
     return object === null ? [] : [{

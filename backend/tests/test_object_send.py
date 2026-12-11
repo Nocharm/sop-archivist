@@ -17,7 +17,7 @@ from tests.test_paragraph_objects import (  # noqa: F401 -- api는 usefixtures�
 # --- 게이트 판정 (순수) ---
 
 CONTEXT = build_object_context(LINES, TABLES, PARAGRAPHS)
-TABLE_HEAD_PICK = [5, 6, 7, 8, 9]  # 표 머리 고르기 — 문단 1 안의 바깥 표 0 가족 가운데 고를 수 있는 줄(표 안 그림 10은 고르지 않는다)
+TABLE_HEAD_PICK = [5, 6, 7, 8, 9]  # 상자 머리 고르기 — 상자 표 0 가족 가운데 고를 수 있는 줄(상자 안 그림 10은 고르지 않는다)
 
 
 @pytest.mark.parametrize(
@@ -26,7 +26,8 @@ TABLE_HEAD_PICK = [5, 6, 7, 8, 9]  # 표 머리 고르기 — 문단 1 안의 �
         (TABLE_HEAD_PICK, ObjectPick("table", 5, TABLE_RANGE)),
         ([3, *TABLE_HEAD_PICK], ObjectPick("table", 5, TABLE_RANGE)),  # 표 + 붙은 캡션
         ([6, 7], None),  # 행 · 칸 일부 — 지금처럼 줄로(G-scope)
-        ([5, 6, 7, 9], None),  # 안쪽 표 자리 줄을 빼면 표 전체가 아니다
+        ([5, 6, 7, 9], ObjectPick("table", 5, TABLE_RANGE)),  # 안쪽 표 자리 줄은 고를 수 있는 줄이 아니다
+        ([5, 6, 7], None),  # 안쪽 표 칸을 빼면 표 전체가 아니다
         ([2, *TABLE_HEAD_PICK], None),  # 캡션이 아닌 줄이 섞였다
         ([12], ObjectPick("figure", 12, FIGURE_RANGE)),
         ([12, 14], ObjectPick("figure", 12, FIGURE_RANGE)),
@@ -42,11 +43,12 @@ def test_object_pick(picked: list[int], expected: ObjectPick | None) -> None:
 
 
 def test_object_pick_refusals_are_gates_with_a_reason() -> None:
-    lines, tables, paragraphs = _step_table()
-    pick = read_object_pick(build_object_context(lines, tables, paragraphs), [2, 3])  # 머리 고르기는 이 문단 조각만 — 행이 단계 문단을 연다
-    assert pick == ObjectPick("table", 2, "spans_paragraphs")
-    lines, tables, paragraphs = _step_table(frame=True)
-    assert read_object_pick(build_object_context(lines, tables, paragraphs), [2, 3]) == ObjectPick("table", 2, "frame_table")
+    for frame in (False, True):  # 뼈대 표(행이 단계 문단을 연다 · WI 틀)의 줄은 게이트가 아니다 — 알림 없이 줄로
+        lines, tables, paragraphs = _step_table(frame=frame)
+        assert read_object_pick(build_object_context(lines, tables, paragraphs), [2, 3]) is None
+    alone = [_Line(1, 1, "heading", "6 Title"), _Line(2, 2, "figure"), _Line(3, 2, "caption", "Figure 1")]
+    context = build_object_context(alone, {}, [_Paragraph(1, "clause"), _Paragraph(2, "none")])
+    assert read_object_pick(context, [2]) == ObjectPick("figure", 2, "whole_paragraph")
     inside = [_Line(1, 1, "heading", "6 Title"), _Line(2, 2, "caption", "Table 1"), _Line(3, 2, "table", table_index=0),
               _Line(4, 2, "cell", "x", table_index=0, row_index=0, col_index=0)]
     context = build_object_context(inside, {0: _Table(0)}, [_Paragraph(1, "clause"), _Paragraph(2, "table")])
@@ -112,17 +114,21 @@ def test_gate_reads_both_sides(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("api")
-def test_gate_refused_table_carries_the_reason(client: TestClient) -> None:
-    from tests.golden.asis_cases import h, table
+def test_gate_refused_figure_carries_the_reason(client: TestClient) -> None:
+    from tests.golden.asis_cases import figure, h, p, table
 
-    body = table(["Item", "Value"], ["A", "1"]) + h("6. Procedure") + h("6.1 Setup", 2)  # 첫 문단이 표뿐 — 올릴 수 없다
+    body = figure() + p("Figure 1 Rotor", "Caption") + h("6. Procedure") + h("6.1 Setup", 2)  # 첫 문단이 그림뿐 — 뺄 것이 없다
     desk = Desk(client)
     asis = desk.upload(build_docx(body, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
-    gate = _gate(desk, _table_pick(desk, asis), []).json()["asis"]
-    assert gate is not None and gate["state"] == "refused" and gate["refusal"] is not None
+    gate = _gate(desk, [_figure(desk, asis)], []).json()["asis"]
+    assert gate is not None and gate["state"] == "refused" and gate["refusal"] == "whole_paragraph"
     assert gate["name"] == "" and gate["refusal"] == next(
-        line["object"]["refusal"] for line in desk.read(asis)["lines"] if line["kind"] == "table"
+        line["object"]["refusal"] for line in desk.read(asis)["lines"] if line["kind"] == "figure"
     )  # 메뉴(line.object)와 같은 판정
+    # 첫 문단이 표뿐 — 문단이 곧 그 표라 상자도 게이트도 없다(줄로 보낸다)
+    only = desk.upload(build_docx(table(["Item", "Value"], ["A", "1"]) + h("6. Procedure"), styles=STYLES), "tobe")
+    assert [table["box_index"] for table in desk.read(only)["tables"]] == [None]
+    assert _gate(desk, [], _table_pick(desk, only)).json()["tobe"] is None
 
 
 @pytest.mark.usefixtures("api")

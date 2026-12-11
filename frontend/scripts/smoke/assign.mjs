@@ -27,6 +27,8 @@ const RECOMMEND_FILES = ["SYNTHETIC_asis_balance_check.docx"];
 // 번호 차례가 정말로 튀는 As-is(1 · 2 · 2.1 · 2.2 · 1.4 · 3 · 2.5) - ⚠ 둘(1.4 · 2.5). 옛 "자동 묶기가 틀리는 꼴"(messy_groups)은 문단 파서가 표지 버전 칸 15.0 ·
 // 사양표 7.2 kg을 번호로 읽지 않아 ⚠가 없다(v3 스텝 2) - backend scripts/synthetic_asis.py JUMP_DEMO_DOCUMENT, tests/test_paragraphs.py
 const JUMP_FILES = ["SYNTHETIC_asis_order_jumps.docx"];
+// 단계(7.2.1 · 7.2.2)를 큰 표의 행으로 쓴 As-is - 뼈대 표 · 안쪽 상자 · 칸 안 그림과 캡션(backend scripts/synthetic_asis.py STEP_TABLE_DEMO_DOCUMENT)
+const STEP_TABLE_FILES = ["SYNTHETIC_asis_step_table.docx"];
 
 // 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서는 그 묶음을 처음 짓느라 오래 걸린다
 const ORIGINAL_T = 60000;
@@ -3284,6 +3286,59 @@ export async function run() {
       await page.keyboard.press("Control+z");
       check("a second Ctrl+Z takes the As-is object back", (await readUntil(() => countSide("asis"), (n) => n === asisBefore)) === asisBefore);
     });
+  });
+
+  // 뼈대 표(설계 2026-12-11 table-skeleton-boxes) - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
+  // 그림째(칸 안 캡션과 함께) 오브젝트가 된다
+  await runStep("assign: a figure inside a step table becomes a figure object with its in-cell caption, and only the tables inside keep a box", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const findParagraph = async (label) => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.label === label);
+      const boxesOf = (paragraph) => page.locator(`[data-testid^="assign-table-box-${paragraph.id}-"][data-table-index]`).evaluateAll((boxes) => boxes.map((box) => Number(box.dataset.tableIndex)));
+
+      // 7.2 - 띠 표 · 단계 표는 상자가 없고 Process | Flow(1) · 제목 카드(3)만 상자
+      const section = await findParagraph("7.2");
+      await clickAsis(page, section.id);
+      await page.locator(`[data-testid="assign-para-${section.id}-lines"]`).waitFor({ timeout: T });
+      check("7.2 boxes only its content tables, not the band or the step table", JSON.stringify(await boxesOf(section)) === "[1,3]", JSON.stringify(await boxesOf(section)));
+      for (const index of await boxesOf(section)) {
+        await page.locator(`[data-testid="assign-table-box-${section.id}-${index}-menu"]`).click();
+        const slot = section.lines.find((line) => line.kind === "table" && line.table_index === index);
+        const make = page.locator(`[data-testid="assign-menu-line-${slot.id}-para-make_object"]`);
+        await make.waitFor({ timeout: T });
+        check(`the head menu of box ${index} always offers New paragraph here`, await make.isEnabled());
+        await page.keyboard.press("Escape");
+        await make.waitFor({ state: "detached", timeout: T });
+      }
+      await takeShot("assign-step-table-section.png");
+
+      // 7.2.1 - 그림 줄은 흐리지 않고, ⋯ → New paragraph here가 캡션과 함께 그림 오브젝트를 만든다
+      const step = await findParagraph("7.2.1");
+      const figure = step.lines.find((line) => line.kind === "figure");
+      await clickAsis(page, step.id);
+      const row = page.locator(`[data-testid="assign-line-${figure.id}"]`);
+      await row.waitFor({ timeout: T });
+      check("7.2.1 has no box", (await boxesOf(step)).length === 0);
+      check("the figure inside the step table is not dimmed", (await row.getAttribute("data-dim")) === null);
+      await row.hover();
+      await page.locator(`[data-testid="assign-line-${figure.id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${figure.id}-para-make_object"]`).click();
+      const name = page.locator('[data-testid="assign-object-name"]');
+      await name.waitFor({ timeout: T });
+      check("the name dialog starts with Figure (the caption has no number)", (await name.inputValue()).trim() === "Figure", JSON.stringify(await name.inputValue()));
+      await takeShot("assign-step-table-dialog.png");
+      await page.locator('[data-testid="assign-object-create"]').click();
+      const made = await readUntil(async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === "Figure"), (paragraph) => paragraph !== undefined);
+      check("the object holds the in-cell caption and the figure only", JSON.stringify(made?.lines.map((line) => [line.kind, line.text])) === JSON.stringify([["cell", "Figure. Synthetic spool"], ["figure", ""]]), JSON.stringify(made?.lines.map((line) => [line.kind, line.text])));
+      const left = await findParagraph("7.2.1");
+      check("7.2.1 keeps its text lines", left.lines.every((line) => line.kind === "cell") && left.lines.length === 2, JSON.stringify(left.lines.map((line) => line.text)));
+      const objectRow = page.locator(`[data-testid="assign-para-${made.id}"]`);
+      await page.locator(`[data-testid="assign-para-${made.id}-object"]`).waitFor({ timeout: T });
+      check("the object row reads its caption", (await objectRow.innerText()).includes("Figure. Synthetic spool"), JSON.stringify(await objectRow.innerText()));
+      await takeShot("assign-step-table-object.png");
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z puts the figure back", (await readUntil(() => findParagraph("7.2.1"), (paragraph) => paragraph.lines.length === 4)).lines.length === 4);
+    }, { asisFiles: STEP_TABLE_FILES });
   });
 
   // 표 · 그림 게이트(설계 2026-12-10 table-figure-gate) - As-is 표 상자 머리로 표 전체를 고르고 To-be 문단으로 Enter → 이름 창(미리 채운 이름) → Send →

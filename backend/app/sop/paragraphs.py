@@ -958,13 +958,33 @@ def pick_head_line(lines: Sequence[HL]) -> HL | None:
 _TEXTLESS_KINDS = ("figure", _TABLE_KIND)  # 글이 없는 줄 — 문단 행에 그릴 글이 없어 행의 대표 줄로 삼지 않는다
 
 
-def pick_row_head_line(label_kind: str, lines: Sequence[HL]) -> HL | None:
+class CaptionLine(HeadLine, Protocol):
+    """오브젝트 캡션 판정이 더 읽는 칸."""
+
+    table_index: int | None
+
+
+CL = TypeVar("CL", bound=CaptionLine)
+
+# 칸 안 그림 캡션의 머리 — "Figure." · "Figure 1" · "Fig. 3" · "그림1"(번호는 없어도 된다). 낱말이 이어지면("Figures" · "그림은") 아니다
+_CELL_FIGURE_RE = re.compile(r"\s*(?:figure|fig\.?|그림)(?![a-z가-힣])", re.IGNORECASE)
+
+
+def is_object_caption(object_kind: str, line: CaptionLine) -> bool:
+    """표 · 그림 오브젝트의 캡션 줄인가(몸이 아닌 줄) — 표 밖 캡션, 그림이면 칸 안의 "Figure …" 줄도(칸 안 글은 종류가 cell이다). 범위
+    고르기(paragraph_edit) · 문단 행 글 · Excel Simple Description이 이 함수 하나를 쓴다. 표 안의 캡션은 표의 몸이다."""
+    if line.table_index is None:
+        return line.kind == "caption"
+    return object_kind == KIND_FIGURE and line.kind not in _TEXTLESS_KINDS and _CELL_FIGURE_RE.match(line.text) is not None
+
+
+def pick_row_head_line(label_kind: str, lines: Sequence[CL]) -> CL | None:
     """문단 행에 그리는 대표 줄 — 화면은 이 줄을 문단 행 글로 그리고 펼친 줄에서 뺀다(paragraph_store가 head_line_id · is_head로 보낸다).
     오브젝트는 행 글이 캡션(보이는 것 먼저)이라 그 캡션 줄, 캡션이 없으면 없음 — 표 첫 행 · 그림 줄이 펼친 줄에 남는다(사용자 보고 2026-12-10:
     표를 오브젝트로 만들자 첫 행이 숨김 보기에서도 사라졌다). 보통 문단은 pick_head_line이되, 그 줄이 그림 · 표 자리 줄이면 없음(글이 없어 행에 그리지 못한다).
     문단 조작 판정(paragraph_edit)은 pick_head_line 그대로다."""
     if is_object_kind(label_kind):
-        captions = [line for line in lines if line.kind == "caption"]
+        captions = [line for line in lines if is_object_caption(label_kind, line)]
         return next((line for line in captions if not line.hidden), captions[0] if captions else None)
     head = pick_head_line(lines)
     return None if head is None or head.kind in _TEXTLESS_KINDS else head

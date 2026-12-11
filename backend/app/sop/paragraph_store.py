@@ -438,7 +438,7 @@ class LineOut(BaseModel):
     # 배정 대상 내용 줄인가 — 서버 판정 하나(paragraphs.is_content_line, 오브젝트 문단이면 캡션 · 자리 줄도). 화면은 사본을 두지 않는다(G15)
     is_content: bool = False
     marker: str = ""  # 줄 머리 표지 "1)" · "(a)" · "①"(paragraphs.read_line_marker), 없으면 "" — 화면 칩 · 받은 표시가 이것만 쓴다(G15)
-    # 표 · 그림 오브젝트 시작점(표 자리 줄 · 표 밖 그림 · 그 캡션)만 — 아니면 null(그때 New paragraph here는 can_start). 칸 셋을 줄마다
+    # 표 · 그림 오브젝트 시작점(상자 표의 표 자리 줄 · 상자 밖 그림 · 그 캡션)만 — 아니면 null(그때 New paragraph here는 can_start). 칸 셋을 줄마다
     # 펼쳐 싣지 않는 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale)
     object: LineObjectOut | None = None
     noise_kind: str | None = Field(default=None, exclude=True)  # 판정 재료 — 응답에는 없다
@@ -483,7 +483,11 @@ class TableOut(BaseModel):
     is_frame: bool  # WI 틀 표 — 표 읽기 메뉴가 없다
     xml_path: str  # 원본의 그 표 자리(마지막 추출의 doc_tables) — 모르면 ""
     head_line_id: int | None = None  # 표의 손잡이 줄(find_table_head_lines) — Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 None
+    # 이 표의 줄이 그려질 상자 표(자기 · 바깥 표의 index) — 뼈대 표(문단을 넘거나 여는 표 · WI 틀)의 줄이면 None, 화면은 보통 줄로 그린다.
+    # 문단에 따라 바뀌어 paragraph_edit.fill_menu_verdicts가 줄 object와 같은 재료(ObjectContext)로 채운다(grid도)
+    box_index: int | None = None
     grid: bool = False  # 칸 격자로 그릴 수 있나(is_grid_table) — 아니면 화면은 상자 안에 줄 목록으로 그린다
+    has_merged: bool = Field(default=False, exclude=True)  # 병합 칸이 있다 — grid의 재료, 응답에는 없다
 
 
 class SideDocumentOut(BaseModel):
@@ -517,7 +521,7 @@ def _select_latest_extractions(document_ids: Sequence[int]) -> Any:  # noqa: ANN
 
 
 async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, list[TableOut]]:
-    """문서마다 표 읽기 값 · 원본 자리 · 격자 판정 — 자리 · 병합 칸은 문서의 마지막 추출의 doc_tables · blocks(같은 table_index)."""
+    """문서마다 표 읽기 값 · 원본 자리 · 병합 칸 — 자리 · 병합 칸은 문서의 마지막 추출의 doc_tables · blocks(같은 table_index)."""
     if not document_ids:
         return {}
     latest = _select_latest_extractions(document_ids)
@@ -544,20 +548,16 @@ async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -
         tables.setdefault(row.document_id, []).append(TableOut(
             index=row.table_index, parent_index=row.parent_index, n_rows=row.n_rows, n_cols=row.n_cols, read_as=row.read_as,
             read_as_auto=row.read_as_auto, is_frame=row.is_frame, xml_path=paths.get((row.document_id, row.table_index), ""),
+            has_merged=(row.document_id, row.table_index) in merged,
         ))
-    for document_id, own in tables.items():
-        for at, table in enumerate(own):
-            own[at] = table.model_copy(
-                update={"grid": is_grid_table(table, own, merged=(document_id, table.index) in merged)}
-            )
     return tables
 
 
-def is_grid_table(table: TableOut, tables: Sequence[TableOut], *, merged: bool) -> bool:
-    """표를 칸 격자로 그릴 수 있나 — 바깥 표 · 안쪽 표 없음 · 띠 표(heading 읽기) 아님 · WI 틀 표 아님 · 병합 칸 없음.
+def is_grid_table(table: TableOut, tables: Sequence[TableOut]) -> bool:
+    """표를 칸 격자로 그릴 수 있나 — 자기가 상자 표(box_index) · 안쪽 표 없음 · 띠 표(heading 읽기) 아님 · 병합 칸 없음.
     아니면 화면은 상자 안에 줄 목록으로 그린다(설계 2026-12-10 표 · 그림 오브젝트 T-range). 화면은 이 값만 읽는다(G15)."""
     return (
-        table.parent_index is None and not table.is_frame and table.read_as != "heading" and not merged
+        table.box_index == table.index and table.read_as != "heading" and not table.has_merged
         and not any(other.parent_index == table.index for other in tables)
     )
 

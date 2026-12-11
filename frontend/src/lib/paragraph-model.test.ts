@@ -72,7 +72,7 @@ function doc(side: Side): SideDocument {
       line(30, 3), line(31, 3, { table_index: 0, can_start: true }), line(32, 3, { table_index: 0 }),
       line(40, 4),
     ],
-    tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 31 }],
+    tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 31, box_index: 0 }],
   };
 }
 
@@ -207,7 +207,7 @@ describe("objects (tables and figures)", () => {
       lines: [
         line(10, 1), line(11, 1, { kind: "table", text: "", table_index: 0, is_content: false, object: { kind: "table", can_make: true, refusal: null } }),
         line(12, 1, { kind: "cell", table_index: 0, row_index: 0, col_index: 0 }),
-        line(13, 1, { kind: "table", text: "", table_index: 1, is_content: false, object: { kind: "table", can_make: false, refusal: "frame_table" } }),
+        line(13, 1, { kind: "table", text: "", table_index: 1, is_content: false, object: { kind: "table", can_make: false, refusal: "includes_opening" } }),
         line(20, 2, { kind: "caption", text: "Table 1. Login fields" }), line(21, 2, { kind: "table", text: "", table_index: 2, is_content: true }),
         line(30, 3),
       ],
@@ -230,7 +230,7 @@ describe("objects (tables and figures)", () => {
     const info = buildParagraphIndex([objectDoc()]).get(1)!;
     const frame = info.lines[3];
     expect(menuItemsFor({ kind: "line", info, line: frame, lines: [frame] })[0]).toMatchObject({
-      id: "make_object", enabled: false, disabledReasonKey: "rule.object_not_allowed.frame_table",
+      id: "make_object", enabled: false, disabledReasonKey: "rule.object_not_allowed.includes_opening",
     });
   });
 
@@ -425,7 +425,7 @@ describe("undo stack", () => {
 
 describe("planLineChunks (table boxes)", () => {
   const tbl = (index: number, extra: Partial<LineTable> = {}): LineTable => ({
-    index, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: null, grid: true, ...extra,
+    index, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: null, box_index: index, grid: true, ...extra,
   });
   const cellLine = (id: number, table: number, row: number, col: number, text = `Cell ${id}`) => line(id, 1, { kind: "cell", table_index: table, row_index: row, col_index: col, text });
 
@@ -443,7 +443,7 @@ describe("planLineChunks (table boxes)", () => {
 
   it("keeps inner table lines in the outer box and draws a list there", () => {
     const lines = [cellLine(2, 0, 0, 0), cellLine(3, 1, 0, 0), cellLine(4, 0, 1, 1)];
-    const boxes = planTableBoxes(lines, [tbl(0, { grid: false }), tbl(1, { parent_index: 0, grid: false })]);
+    const boxes = planTableBoxes(lines, [tbl(0, { grid: false }), tbl(1, { parent_index: 0, box_index: 0, grid: false })]);
     expect(boxes.map((box) => [box.tableIndex, box.lineIds, box.grid])).toEqual([[0, [2, 3, 4], false]]);
     expect(boxes[0].gridRows).toEqual([]);
   });
@@ -469,9 +469,15 @@ describe("planLineChunks (table boxes)", () => {
     expect(formatGridColumns(box)).toBe("minmax(0, 4fr) minmax(0, 19fr)");
   });
 
-  it("leaves WI frame tables and lines outside tables as plain lines", () => {
+  it("leaves lines without a server box (skeleton tables, lines outside tables) as plain lines", () => {
     const lines = [cellLine(2, 0, 0, 0), line(3, 1)];
-    expect(planLineChunks(lines, [tbl(0, { is_frame: true })]).map((chunk) => chunk.type)).toEqual(["line", "line"]);
+    expect(planLineChunks(lines, [tbl(0, { box_index: null })]).map((chunk) => chunk.type)).toEqual(["line", "line"]);
+  });
+
+  it("boxes only the inner table when the outer one is a skeleton", () => {
+    const lines = [cellLine(2, 0, 0, 0), cellLine(3, 1, 0, 0), cellLine(4, 1, 0, 1), cellLine(5, 0, 1, 0)];
+    const chunks = planLineChunks(lines, [tbl(0, { box_index: null, grid: false }), tbl(1, { parent_index: 0 })]);
+    expect(chunks.map((chunk) => (chunk.type === "line" ? chunk.line.id : [chunk.box.tableIndex, chunk.box.lineIds, chunk.box.grid]))).toEqual([2, [1, [3, 4], true], 5]);
   });
 });
 

@@ -213,7 +213,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const { side, plan, canWrite } = props;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  // 접은 표 상자(문단 id:바깥 표 순번) - 화면만의 보기 상태(저장하지 않는다). 바꾸는 함수는 setter만 써 행 memo를 깨지 않는다
+  // 접은 표 상자(문단 id:상자 표 순번) - 화면만의 보기 상태(저장하지 않는다). 바꾸는 함수는 setter만 써 행 memo를 깨지 않는다
   const [foldedBoxes, setFoldedBoxes] = useState<ReadonlySet<string>>(() => new Set());
   const [toggleBox] = useState(() => (key: string) => setFoldedBoxes((prev) => {
     const next = new Set(prev);
@@ -938,7 +938,7 @@ interface TableBoxViewProps {
 }
 
 /**
- * 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
+ * 표 상자(설계 2026-12-10 T-range · 2026-12-11 뼈대 표) - 같은 상자 표(서버 box_index)의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
 function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {

@@ -314,7 +314,7 @@ describe("table boxes", () => {
     return {
       ...doc,
       lines: doc.lines.map((line) => (cells[line.id] === undefined ? line : { ...line, kind: "cell" as const, table_index: 0, row_index: cells[line.id][0], col_index: cells[line.id][1], text: `Cell ${line.id}` })),
-      tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs" as const, read_as_auto: "paragraphs" as const, is_frame: false, head_line_id: 712, grid: true }],
+      tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs" as const, read_as_auto: "paragraphs" as const, is_frame: false, head_line_id: 712, box_index: 0, grid: true }],
     };
   })();
 
@@ -454,7 +454,7 @@ describe("table box head (object start)", () => {
         line.id === 711 ? { ...line, kind: "table", text: "", hidden: true, is_content: false, table_index: 0, object: { kind: "table", can_make: true, refusal: null } }
         : line.id === 712 || line.id === 713 ? { ...line, kind: "cell", table_index: 0, row_index: 0, col_index: line.id - 712 }
         : line),
-      tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 712 }],
+      tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 712, box_index: 0 }],
     };
     const index = buildParagraphIndex([doc]);
     const onOpenObject = vi.fn();

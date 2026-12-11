@@ -33,7 +33,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.numbering import get_content_start
-from app.sop.paragraphs import is_content_line, is_object_kind
+from app.sop.paragraphs import is_content_line, is_object_caption, is_object_kind
 from app.sop.row_groups import RowTarget, Run, group_row_targets, join_justifications, list_covering_ids, split_runs
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
@@ -199,6 +199,7 @@ class SnapLine:
     number_hidden_len: int
     hidden: bool
     icon_tokens: tuple[Mapping[str, object], ...] = ()
+    table_index: int | None = None  # 오브젝트의 캡션 판정(paragraphs.is_object_caption)이 읽는다
 
 
 @dataclass(frozen=True)
@@ -366,7 +367,7 @@ def build_simple_description(line: SnapLine, names: Mapping[str, str] | None = N
 def build_object_description(paragraph: SnapParagraph, output_lang: str, names: Mapping[str, str] | None = None) -> str:
     """오브젝트 행의 Simple Description — 캡션(출력 언어 → 다른 언어, 보이는 것 먼저), 없으면 이름. 캡션의 "Table 1."은 문단 번호가
     아니라 떼지 않는다(number_hidden_len을 보지 않는다)."""
-    captions = [line for line in paragraph.lines if line.kind == "caption" and line.text.strip()]
+    captions = [line for line in paragraph.lines if is_object_caption(paragraph.label_kind, line) and line.text.strip()]
     if not captions:
         return paragraph.name
     caption = min(captions, key=lambda line: (line.hidden, line.lang != output_lang))

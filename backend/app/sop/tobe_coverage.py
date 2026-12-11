@@ -40,6 +40,7 @@ class TobeLine:
     kind: str
     text: str
     number_hidden_len: int
+    table_index: int | None = None  # 오브젝트의 캡션 판정(paragraphs.is_object_caption)이 읽는다
     hidden: bool = False
 
 
@@ -159,6 +160,7 @@ async def load_shown_paragraphs(session: AsyncSession, bundle_id: int) -> list[T
         select(
             DocParagraph.id, DocParagraph.document_id, DocParagraph.order_index, DocParagraph.level, DocParagraph.label,
             DocParagraph.label_kind, DocParagraph.name, DocLine.id, DocLine.kind, DocLine.text, DocLine.number_hidden_len,
+            DocLine.table_index,
         )
         .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
         .join(Document, Document.id == DocLine.document_id)

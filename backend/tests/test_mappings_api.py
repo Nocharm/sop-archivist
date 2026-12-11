@@ -13,6 +13,7 @@ from app.sop.events import record_event
 from app.sop.extract.types import ExtractLimits
 from app.sop.mappings import MAPPING_EVENT_SCHEMA
 from app.sop.models import BundleEvent, DocLine, DocParagraph, JustificationPhrase, Mapping
+from scripts.synthetic_asis import build_step_table_sop
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.golden.asis_cases import CASES
@@ -1033,8 +1034,10 @@ def test_save_line_targets_four_combos(desk: Desk) -> None:
 
 def test_save_line_target_refusals(desk: Desk) -> None:
     paragraph, (first, second, *_) = _tobe_lines(desk)
-    document = _read_side(desk.client, desk.bundle_id, "tobe")[0]
-    not_pickable = next(line for line in document["lines"] if not line["is_content"] and not line["hidden"])
+    # 고를 수 없는 줄 = 상자 안 그림(뼈대 표 안 그림은 object.can_pick으로 고를 수 있다 — 합성 WI에는 상자 안 그림이 없다)
+    _upload(desk.client, desk.bundle_id, build_step_table_sop(), "SYNTHETIC_SOP-QA-0117 Steps.docx", "tobe")
+    not_pickable = next(line for line in _read_side(desk.client, desk.bundle_id, "tobe")[1]["lines"] if line["kind"] == "figure")
+    assert not_pickable["object"] is None and not not_pickable["hidden"]
     hidden = _edit_tobe(desk, "hide", [second["id"]])
     assert hidden.status_code == 200, hidden.text
     before = desk.revision

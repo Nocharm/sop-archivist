@@ -120,7 +120,7 @@ def test_each_document_carries_its_tables_with_the_read_and_the_original_place(c
     used = {line["table_index"] for line in document["lines"] if line["table_index"] is not None}
     assert used <= {table["index"] for table in tables}
     assert all(table["xml_path"] and table["read_as"] in ("paragraphs", "rows", "heading") for table in tables)
-    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path", "head_line_id", "grid"}
+    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path", "head_line_id", "box_index", "grid"}
     # 손잡이 줄은 서버가 정한다 — 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뛴다)
     for table in tables:
         own = [line for line in document["lines"] if line["table_index"] == table["index"]]
@@ -218,8 +218,8 @@ def test_grid_table_flags(client: TestClient) -> None:
     ))
 
     assert [table["grid"] for table in simple.read()["tables"]] == [True]
-    # 안쪽 표가 든 바깥 표 · 안쪽 표 모두 줄 목록으로(격자에 안 맞는다)
-    assert [table["grid"] for table in nested.read()["tables"]] == [False, False]
+    # 행이 단계 문단을 여는 바깥 표는 뼈대(상자 없음), 그 칸 안의 값 표는 제 상자라 격자로 — 내용 표 안의 표는 test_table_boxes
+    assert [(table["box_index"], table["grid"]) for table in nested.read()["tables"]] == [(None, False), (1, True)]
     assert [table["grid"] for table in merged.read()["tables"]] == [False]  # 병합 칸
 
 
