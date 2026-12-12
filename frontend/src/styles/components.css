@@ -334,6 +334,13 @@
   /* 두 줄 제한 - td가 아니라 칸 안을 감싼 요소에 건다(td를 직접 제한하면 줄 테두리가 깨진다) */
   .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .clamp-6 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
+  /* 더 보기(components/ui/show-more.tsx) - 접으면 --sm-lines 줄(줄 수 제한 + 같은 높이 상한: 안에 블록이 섞여도 넘지 않게), 펼치면 다 또는 --sm-open-max까지 칸 안에서 굴림 */
+  .show-more { min-width: 0; }
+  .show-more-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--sm-lines); max-height: calc(var(--sm-lines) * 1lh); overflow: hidden; overflow-wrap: anywhere; }
+  .show-more-body[data-open] { display: block; -webkit-line-clamp: none; max-height: none; overflow: visible; }
+  .show-more-body[data-scroll] { max-height: var(--sm-open-max); overflow-y: auto; padding-right: 4px; }
+  .show-more-btn { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-cap); font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
+  .show-more-btn:hover { text-decoration: underline; }
   /* 문서 목록의 줄 틀(Documents 화면 설계 §4, components/documents/doc-row.tsx) - 표가 아니라 줄 상자의 목록.
      열: 화살표 · 식별(고정 폭) · 본문(제목 줄 + 딸린 정보 줄) · 끝(상태 + 줄 끝 단추).
      --doc-id-w: New 줄은 종류 표 + 14자 번호(SOP-CDO-111334) + EQUIS 아이콘이 한 줄에 드는 폭 - 166px부터 한 줄(160px은 두 줄, en · ko 같다, 잰 값 2026-11-17)에 여유 6px.

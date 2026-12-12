@@ -13,6 +13,7 @@ import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { ShowMore } from "@/components/ui/show-more";
 import type { TFunc } from "@/lib/api-errors";
 import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
@@ -164,16 +165,19 @@ export function PickPanel(props: PickPanelProps) {
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
-            {textLines.slice(0, QUOTE_LINES).map((line) => (
-              <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
-                <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
-              </p>
-            ))}
-            {nMoreLines > 0 && (
-              <p data-dim="" data-testid="assign-panel-text-more">
-                {t("assign.inspector.moreLines", { n: nMoreLines })}
-              </p>
-            )}
+            {/* 1080에서 글 상자가 칸을 차지해 보낸 곳 카드가 밀려나지 않게 네 줄 + 더 보기 - 펼치면 지금처럼 여덟 줄 높이에서 상자 안 굴림 */}
+            <ShowMore key={paragraph.id} lines={4} testId="assign-panel-text-body">
+              {textLines.slice(0, QUOTE_LINES).map((line) => (
+                <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
+                  <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
+                </p>
+              ))}
+              {nMoreLines > 0 && (
+                <p data-dim="" data-testid="assign-panel-text-more">
+                  {t("assign.inspector.moreLines", { n: nMoreLines })}
+                </p>
+              )}
+            </ShowMore>
           </div>
         )}
 

@@ -448,6 +448,10 @@
   .asg-tcard-t { grid-column: 2 / -1; min-width: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
   .asg-tcard-s { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
   .asg-tcard-more { grid-column: 2 / -1; display: grid; gap: 4px; min-width: 0; margin-top: 4px; }
+  /* 카드가 여럿일 때 두 칸(Change summary · Justification)을 접은 단추 - 빈 칸이 있으면 Match 시트와 같은 주황 점 */
+  .asg-tcard-fold { display: flex; align-items: center; gap: 4px; justify-self: start; max-width: 100%; min-width: 0; padding: 1px 4px 1px 0; border: 0; background: none; font-size: var(--fs-cap); font-weight: 600; line-height: 18px; color: var(--ink-3); cursor: pointer; }
+  .asg-tcard-fold:hover { color: var(--accent); }
+  .asg-tcard-fold-todo { flex: none; width: 12px; height: 18px; background: radial-gradient(circle, var(--warn-ink) 3px, transparent 3.5px); }
   /* 보낸 곳(저장됨) - 파란 칠 + 왼쪽 막대 + 둥근 ✓, 경로도 파랑. × 빼기는 올리거나 포커스가 가면(.row-actions) */
   .asg-tcard[data-kind="sent"] { border-color: var(--accent-line); border-radius: 0 6px 6px 0; background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
   .asg-tcard[data-kind="sent"] .asg-tcard-n { width: 18px; border-color: var(--accent); border-radius: 50%; background: var(--accent); color: var(--on-accent); }
