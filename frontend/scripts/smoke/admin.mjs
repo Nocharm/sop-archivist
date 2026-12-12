@@ -1,5 +1,5 @@
 // Smoke steps for the admin Notices tab (write · Load from file with no drafts · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
-// Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
+// Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads, except the notices step, which writes one notice and deletes it again - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
 

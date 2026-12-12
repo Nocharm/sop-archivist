@@ -197,6 +197,36 @@ def test_create_and_patch_period(client: TestClient) -> None:
     assert client.post(ADMIN, json={**payload, "body_md": "x" * 20001}, headers=WRITER).status_code == 422
 
 
+@pytest.mark.parametrize("field", ["title", "body_md", "importance", "start_date"])
+def test_patch_rejects_null_for_required_fields(client: TestClient, field: str) -> None:
+    notice_id = _add_notice("공지")
+
+    response = client.patch(f"{ADMIN}/{notice_id}", headers=WRITER, json={field: None})
+
+    assert response.status_code == 422
+
+
+def test_read_survives_a_row_written_between_check_and_insert(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 두 요청이 함께 와 둘 다 "아직 없음"을 본 경우 — 먼저 끝난 쪽의 줄이 이미 있다
+    notice_id = _add_notice("공지")
+
+    async def _add_read(session: AsyncSession) -> None:
+        session.add(NoticeRead(notice_id=notice_id, login_id="qa.member", read_at=clock.now()))
+        await session.commit()
+
+    run_in_session(_add_read)
+    real_get = AsyncSession.get
+
+    async def _get_missing(self: AsyncSession, entity: object, ident: object, **kwargs: object) -> object:
+        return None if entity is NoticeRead else await real_get(self, entity, ident, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(AsyncSession, "get", _get_missing)
+
+    response = client.post(f"{FEED}/{notice_id}/read", headers=OTHER)
+
+    assert (response.status_code, _count_reads(notice_id)) == (204, 1)
+
+
 def test_visitor_count_counts_visits_and_readers(client: TestClient) -> None:
     notice_id = _add_notice("counted", starts=timedelta(days=-2))
     start_day = (clock.now() - timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
@@ -235,6 +265,19 @@ def test_draft_names_outside_pattern_are_404(client: TestClient, tmp_path: Path,
 
     for name in ("..%2F..%2Fetc%2Fpasswd", "README.md", "2026-12-20-x.txt", "2026-12-21-missing.md"):
         assert client.get(f"{DRAFTS}/{name}", headers=WRITER).status_code == 404, name
+
+
+def test_draft_not_in_utf8_keeps_the_list(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 윈도 메모장이 CP949로 저장한 초안 하나가 목록 전체를 막지 않는다
+    (tmp_path / "2026-12-20-good.md").write_text("# 좋음\n\n본문", encoding="utf-8")
+    (tmp_path / "2026-12-21-cp949.md").write_bytes("# 깨짐\n\n본문".encode("cp949"))
+    monkeypatch.setattr(settings, "app_notice_dir", str(tmp_path))
+
+    listing = client.get(DRAFTS, headers=WRITER)
+    draft = client.get(f"{DRAFTS}/2026-12-21-cp949.md", headers=WRITER)
+
+    assert (listing.status_code, [item["file"] for item in listing.json()]) == (200, ["2026-12-21-cp949.md", "2026-12-20-good.md"])
+    assert draft.status_code == 200
 
 
 def test_drafts_empty_without_folder(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

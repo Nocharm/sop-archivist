@@ -5,7 +5,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
@@ -111,6 +111,14 @@ class NoticePatch(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     draft_file: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _reject_null_required(self) -> "NoticePatch":
+        # 보내지 않은 칸은 그대로 두지만, null로 보낸 필수 칸은 경계에서 막는다(그대로 두면 DB NOT NULL에서 500)
+        nulled = [name for name in ("title", "body_md", "importance", "start_date") if name in self.model_fields_set and getattr(self, name) is None]
+        if nulled:
+            raise ValueError(f"{', '.join(nulled)} cannot be null")
+        return self
 
 
 class DraftItemOut(BaseModel):

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, union
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
@@ -94,9 +95,15 @@ async def mark_notice_read(session: AsyncSession, notice_id: int, login_id: str,
     live = await session.scalar(select(Notice.id).where(Notice.id == notice_id, is_live(now)))
     if live is None:
         return False
-    if await session.get(NoticeRead, (notice_id, login_id)) is None:
-        session.add(NoticeRead(notice_id=notice_id, login_id=login_id, read_at=now))
-        await session.commit()
+    if await session.get(NoticeRead, (notice_id, login_id)) is not None:
+        return True
+    # 같은 사람의 두 요청이 함께 와 둘 다 "아직 없음"을 볼 수 있다(창이 저절로 열린 직후 그 줄을 누름) — 늦은 쪽은 이미 있는 줄로 본다
+    try:
+        async with session.begin_nested():
+            session.add(NoticeRead(notice_id=notice_id, login_id=login_id, read_at=now))
+    except IntegrityError:
+        pass
+    await session.commit()
     return True
 
 
@@ -237,7 +244,8 @@ def parse_draft(text: str) -> tuple[str, str]:
 
 
 def _read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    # UTF-8이 아닌 초안(윈도 메모장 CP949 등) 하나가 목록 전체를 500으로 막지 않게 — 깨진 글자로 보여 사람이 알아챈다
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def list_drafts(folder: Path | None, posted: set[str]) -> list[DraftItem]:
