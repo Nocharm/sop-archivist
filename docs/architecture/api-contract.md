@@ -899,11 +899,11 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 
 | 경로 | 응답 |
 |---|---|
-| `GET /api/admin/backups` | `{state, files: [{name, size, modified_at}], requested_at}`. `state`: `off`(설정 없음 — 로컬) · `no_sidecar`(`.alive` 없음 — 개발 스택) · `stale`(`.alive`가 120초보다 오래됨) · `ready`. `files`는 이름 `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만, 최신 먼저(설정이 있으면 state와 상관없이 보인다). `requested_at`: 사이드카가 아직 집지 않은 요청 시각 또는 null |
-| `POST /api/admin/backups/run` | 202 `{requested_at}` — `('db_backup', 'requested', 요청자)` upsert(두 번 눌러도 한 줄). `state`가 `ready`가 아니면 409 `{"detail": "backup_unavailable"}`(줄을 쓰지 않는다) |
+| `GET /api/admin/backups` | `{state, files: [{name, size, modified_at}], pending, failed}`. `state`: `off`(설정 없음 — 로컬) · `no_sidecar`(`.alive` 없음 — 개발 스택) · `stale`(`.alive`가 120초보다 오래됨) · `ready`. `files`는 이름 `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만, 최신 먼저(설정이 있으면 state와 상관없이 보인다). 폴더를 못 읽으면 `stale` · 빈 목록. `pending`: `{stage, since, age_seconds}` — `waiting`(사이드카가 집기 전) · `running`(뜨는 중, 끝나면 null), `age_seconds`는 서버 시계로 잰 요청 뒤 초. `failed`: 가장 최근 `db_backup` 결과가 실패면 `{at, detail}`, 아니면 null |
+| `POST /api/admin/backups/run` | 202 `{requested_at}` — `('db_backup', 'requested', 요청자)` 한 줄. 이미 기다리거나 뜨는 중이면 쓰지 않고 그 시각(두 번 눌러도 덤프 하나). `state`가 `ready`가 아니면 409 `{"detail": "backup_unavailable"}`(줄을 쓰지 않는다) |
 | `GET /api/admin/backups/{name}` | 덤프 바이트(`application/octet-stream`, attachment). 이름이 꼴 밖이거나 없으면 404 `unknown backup file` |
 
-`GET /api/admin/batch-runs`(`system.view`)는 `requested` 줄을 내보내지 않는다.
+`GET /api/admin/batch-runs`(`system.view`)는 `requested` · `running` 줄을 내보내지 않는다.
 
 ## 8. 그대로인 API
 

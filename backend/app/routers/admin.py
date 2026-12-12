@@ -24,11 +24,14 @@ from app.access.deps import require_permission
 from app.ai_client import resolve_endpoint
 from app.ai_usage import call_ai_recorded
 from app.backups import (
-    REQUESTED,
+    PENDING_OUTCOMES,
     BackupState,
+    PendingStage,
     find_backup_file,
     list_backup_files,
+    read_age_seconds,
     read_backup_state,
+    read_last_failure,
     read_pending_request,
     request_backup,
 )
@@ -222,10 +225,10 @@ async def list_hr_sync_runs(
 
 @router.get("/batch-runs", response_model=list[BatchRunOut], dependencies=[Depends(_require_system_view)])
 async def list_batch_runs(session: AsyncSession = Depends(get_session)) -> list[BatchJobRun]:
-    # 지금 백업 요청 줄(사이드카가 집어 가기 전)은 실행 결과가 아니다 — DB backups 상자가 따로 읽는다
+    # 지금 백업 요청 · 뜨는 중 줄은 실행 결과가 아니다 — DB backups 상자가 따로 읽는다
     rows = await session.scalars(
         select(BatchJobRun)
-        .where(BatchJobRun.outcome != REQUESTED)
+        .where(BatchJobRun.outcome.notin_(PENDING_OUTCOMES))
         .order_by(BatchJobRun.job, BatchJobRun.outcome)
     )
     return list(rows)
@@ -241,12 +244,26 @@ class BackupFileOut(BaseModel):
     modified_at: KstDatetime
 
 
+class BackupPendingOut(BaseModel):
+    """지금 백업 요청 — waiting: 사이드카가 집기 전, running: 뜨는 중. age_seconds는 서버 시계로 잰 요청 뒤 초."""
+
+    stage: PendingStage
+    since: KstDatetime
+    age_seconds: int
+
+
+class BackupFailedOut(BaseModel):
+    at: KstDatetime
+    detail: str | None
+
+
 class BackupListOut(BaseModel):
-    """DB backups 상자 — state가 ready일 때만 Back up now를 받는다. requested_at: 사이드카가 아직 집지 않은 요청 시각."""
+    """DB backups 상자 — state가 ready일 때만 Back up now를 받는다. failed: 가장 최근 결과가 실패일 때만."""
 
     state: BackupState
     files: list[BackupFileOut]
-    requested_at: KstDatetime | None
+    pending: BackupPendingOut | None
+    failed: BackupFailedOut | None
 
 
 class BackupRunOut(BaseModel):
@@ -258,10 +275,15 @@ async def list_backups(session: AsyncSession = Depends(get_session)) -> BackupLi
     folder = settings.app_backup_dir
     state = await asyncio.to_thread(read_backup_state, folder, time.time())
     files = await asyncio.to_thread(list_backup_files, folder)
+    pending = await read_pending_request(session)
+    failure = await read_last_failure(session)
     return BackupListOut(
         state=state,
         files=[BackupFileOut.model_validate(item) for item in files],
-        requested_at=await read_pending_request(session),
+        pending=None
+        if pending is None
+        else BackupPendingOut(stage=pending.stage, since=pending.since, age_seconds=read_age_seconds(pending.since, now())),
+        failed=None if failure is None else BackupFailedOut(at=failure.at, detail=failure.detail),
     )
 
 

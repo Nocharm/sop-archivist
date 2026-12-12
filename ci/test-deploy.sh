@@ -400,6 +400,11 @@ expect_guard_failure "dev with an unknown auth mode" "must be 'dev' or 'keycloak
   SOP_DEPLOY_ENV=dev SOP_DEV_DEPLOY_DIR="$DEPLOY"
 
 setup_case
+write_env "AUTH_MODE=dev" "DEV_ENFORCE_PERMISSIONS=true" "BACKUP_DIR=$CASE/srv/prod-backups" "DBV_NETWORK=dbv-test" "APP_PORT=4444" "DBV_DB_ALIAS=sop-archivist-dev-db"
+expect_guard_failure "dev with an absolute BACKUP_DIR (production dumps)" "BACKUP_DIR must stay ./backups on the dev stack" \
+  SOP_DEPLOY_ENV=dev SOP_DEV_DEPLOY_DIR="$DEPLOY"
+
+setup_case
 write_env "AUTH_MODE=keycloak" "BACKUP_DIR=./backups" "DBV_NETWORK=dbv-test"
 expect_guard_failure "dev with the production .env (port)" "APP_PORT must be the dev stack's own port" \
   SOP_DEPLOY_ENV=dev SOP_DEV_DEPLOY_DIR="$DEPLOY"

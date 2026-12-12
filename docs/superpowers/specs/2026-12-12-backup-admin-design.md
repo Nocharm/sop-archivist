@@ -56,7 +56,7 @@
 - `umask 022`로 바꾸고, 기동 때 `chmod 755 /backups`와 이미 있는 `sop-archivist_*.dump`를 `chmod 644`(운영에 있는 0600 덤프를 한 번 풀어 준다). `pre-restore-*.dump`는 건드리지 않는다(사람이 sudo로 만든 것).
 - 루프 간격을 60초에서 **5초**로. 매 바퀴:
   1. **살아 있음 표지** `/backups/.alive`를 `touch`한다(backend가 mtime으로 사이드카가 도는지 본다).
-  2. **지금 백업 요청**을 DB에서 집어 간다: `DELETE FROM batch_job_runs WHERE job='db_backup' AND outcome='requested' RETURNING detail`. 줄이 나오면 바로 `run_backup` 한 번(검증 · 기록 · 보존 정리 그대로). 성공 기록의 detail은 `<파일> (<크기>) · on demand by <login_id>`.
+  2. **지금 백업 요청**을 DB에서 집어 간다: 남은 `running` 줄을 지우고 `UPDATE batch_job_runs SET outcome='running' WHERE job='db_backup' AND outcome='requested' RETURNING <거른 요청자>`(요청자는 `[A-Za-z0-9._-]`만, 비면 `-` — 집은 요청은 늘 덤프로 간다). 줄이 나오면 바로 `run_backup` 한 번(검증 · 기록 · 보존 정리 그대로), 끝나면(성공 · 실패) `running` 줄을 지운다 — 화면은 `running`인 동안 "백업 중"을 두고, 줄이 사라진 응답에 새 덤프가 있다(검토 2026-12-12: 처음엔 집을 때 지워서 덤프가 끝나기 전에 화면이 기다리기를 그만뒀다). 성공 기록의 detail은 `<파일> (<크기>) · on demand by <login_id>`.
   3. 기존 하루 한 번 판정(04:00 이후 오늘자 덤프가 없으면)은 그대로. psql은 1분에 12번이라 가볍다 — 다만 `batch_job_runs`가 아직 없으면(첫 기동) 요청 확인을 건너뛴다(`wait_for_status_table`을 매 바퀴 부르지 않는다 — 한 번 확인되면 기억).
 - 요청을 파일이 아니라 DB 줄로 받는 까닭: backend가 백업 폴더에 쓰지 않아도 되어 **읽기 전용 마운트**로 둘 수 있다(bpm은 누구나 쓰는 하위 폴더를 둔다).
 
@@ -74,11 +74,12 @@
 
 | 라우트 | 응답 |
 |---|---|
-| `GET /api/admin/backups` | `{state, files, requested_at}` — `state`: `off`(설정 없음) · `no_sidecar`(`.alive` 없음) · `stale`(`.alive`가 2분보다 오래됨 — 사이드카가 멈춤) · `ready`. `files`: `[{name, size, modified_at}]` 이름 정규식 `^sop-archivist_\d{8}-\d{6}\.dump$`만, 최신 먼저. `requested_at`: 아직 집어 가지 않은 요청 줄의 시각(없으면 null) |
-| `POST /api/admin/backups/run` | 202 `{requested_at}` — `batch_job_runs`에 `('db_backup','requested', now, login_id)` upsert(이미 있으면 시각만 새로 — 두 번 눌러도 덤프 하나). `state`가 `ready`가 아니면 409 `backup_unavailable`(`raise_rule`이 아니라 admin 라우터의 기존 방식 — 5.6) |
+| `GET /api/admin/backups` | `{state, files, pending, failed}` — `state`: `off`(설정 없음) · `no_sidecar`(`.alive` 없음) · `stale`(`.alive`가 2분보다 오래됨 — 사이드카가 멈춤) · `ready`. `files`: `[{name, size, modified_at}]` 이름 정규식 `^sop-archivist_\d{8}-\d{6}\.dump$`만, 최신 먼저. `pending`: `{stage: waiting|running, since, age_seconds}`(서버 시계로 잰 초 — PC 시계와 상관없이 30초 경고) 또는 null. `failed`: 가장 최근 `db_backup` 결과가 실패면 `{at, detail}` — 실행 기록을 못 보는 `backup.manage`에게도 알린다 |
+| `POST /api/admin/backups/run` | 202 `{requested_at}` — `batch_job_runs`에 `('db_backup','requested', now, login_id)`를 넣는다. 이미 기다리거나 뜨는 중이면 넣지 않고 그 시각을 준다(두 번 눌러도 덤프 하나, 동시에 눌러 PK가 겹치면 먼저 넣은 줄을 쓴다 — 고치지 않아 사이드카의 UPDATE와 겹쳐도 깨지지 않는다). `state`가 `ready`가 아니면 409 `backup_unavailable`(`raise_rule`이 아니라 admin 라우터의 기존 방식 — 5.6) |
 | `GET /api/admin/backups/{name}` | 파일 바이트(`FileResponse`, `application/octet-stream`, attachment). 이름이 정규식에 안 맞거나 파일이 없으면 404 |
 
-- `GET /admin/batch-runs`는 `requested` 줄을 내보내지 않는다(배치 작업 표에는 성공 · 실패만).
+- 폴더를 못 읽으면(`PermissionError` 등) `stale`, 목록은 빈 채 — 500이 아니다. 개발 스택 `.env`의 `BACKUP_DIR`은 `./backups`만 받는다(`ci/deploy.sh` — 개발 스택은 헤더 인증이라 운영 덤프 경로를 가리키면 내준다).
+- `GET /admin/batch-runs`는 `requested` · `running` 줄을 내보내지 않는다(배치 작업 표에는 성공 · 실패만).
 - **사용 현황**: `activity/rules.py` `FEATURES`에 `admin.backup`(POST run은 쓰기), 받기 GET도 같은 기능 이름으로 읽기 갈래 — 누가 받았는지가 사용 현황에 남는다.
 - `batch_job_runs` 스키마는 바꾸지 않는다(`outcome` String(10)에 `requested` 9자, CHECK 없음). **Alembic 리비전 없음.**
 
@@ -87,7 +88,7 @@
 - **Batch jobs 탭**은 `system.view` 또는 `backup.manage`가 있으면 보인다(`AdminTab`이 권한 여럿을 받게). 탭 안에서 실행 기록 표는 `system.view`, **DB backups** 상자는 `backup.manage`일 때만 그린다.
 - 상자 `components/admin/backups-panel.tsx`, API `lib/api.ts`(또는 `api-admin`)에 세 함수, 상태 판정은 순수 모델 `lib/backups-model.ts`(어떤 안내 · 단추를 보일지).
   - `ready`: **Back up now** + 목록. 줄마다 **Download** — 누르면 확인 창(대외비 문구) → `saveBlob`. 덤프 크기가 수십 MB라 메모리로 받아도 된다(수백 MB가 되면 다시 본다).
-  - 요청 뒤(`requested_at`이 있음): 단추 자리에 "Requested…" — 공용 폴링 훅으로 3초마다 목록을 다시 받고, 요청 줄이 사라지고 새 파일이 생기면 멈춘다. 30초가 지나도 안 집어 가면 `stale`과 같은 안내.
+  - 요청 뒤(`pending`이 있음): 단추 자리에 "Backing up…" — `lib/use-backups.ts`가 3초 `setInterval`로 목록을 다시 받고(받기가 한 번 실패해도 이어 간다), `pending`이 사라지면 멈춘다. `waiting`이 30초를 넘으면 안내. `failed`가 있으면(뜨는 중이 아닐 때) 실패 안내.
   - `no_sidecar` · `off`: "이 서버에는 백업 사이드카가 없습니다(개발 스택 · 로컬)" 안내만. `stale`: "백업 사이드카가 응답하지 않습니다 — 서버에서 `docker compose ps db-backup`".
 - 타이머는 공용 훅에만(effect 예산) — 있는 폴링 훅을 쓰고, 없으면 `lib/use-poll.ts`류를 하나 더한다(기준선 승인 필요 없게 `lib/use-*`).
 - 사용 설명서 `{#admin}` 조각에 Batch jobs의 DB backups 글, `feature-map.md` 한 줄, 권한 표 글.

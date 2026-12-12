@@ -1,36 +1,43 @@
 import { describe, expect, it } from "vitest";
 
 import type { BackupList } from "./api-backups";
-import { formatBytes, readBackupView, REQUEST_WAIT_WARN_MS } from "./backups-model";
+import { formatBytes, readBackupView, REQUEST_WAIT_WARN_SECONDS } from "./backups-model";
 
 const AT = "2026-12-12T12:00:00+09:00";
-const AT_MS = Date.parse(AT);
 
 function makeList(partial: Partial<BackupList>): BackupList {
-  return { state: "ready", files: [], requested_at: null, ...partial };
+  return { state: "ready", files: [], pending: null, failed: null, ...partial };
 }
 
 describe("readBackupView", () => {
   it("waits for the first answer", () => {
-    expect(readBackupView(null, AT_MS).kind).toBe("loading");
+    expect(readBackupView(null).kind).toBe("loading");
   });
 
   it.each(["off", "no_sidecar"] as const)("%s has no sidecar to ask", (state) => {
-    expect(readBackupView(makeList({ state }), AT_MS)).toEqual({ kind: "unavailable", isRequested: false, isWaitingTooLong: false });
+    expect(readBackupView(makeList({ state }))).toEqual({ kind: "unavailable", isPending: false, isWaitingTooLong: false });
   });
 
   it("a stopped sidecar is stale", () => {
-    expect(readBackupView(makeList({ state: "stale" }), AT_MS).kind).toBe("stale");
+    expect(readBackupView(makeList({ state: "stale" })).kind).toBe("stale");
   });
 
-  it("a pending request is shown until the sidecar takes it", () => {
-    const view = readBackupView(makeList({ requested_at: AT }), AT_MS + 5_000);
+  it("a waiting request is pending", () => {
+    const view = readBackupView(makeList({ pending: { stage: "waiting", since: AT, age_seconds: 5 } }));
 
-    expect(view).toEqual({ kind: "ready", isRequested: true, isWaitingTooLong: false });
+    expect(view).toEqual({ kind: "ready", isPending: true, isWaitingTooLong: false });
   });
 
-  it("warns when the request waits too long", () => {
-    expect(readBackupView(makeList({ requested_at: AT }), AT_MS + REQUEST_WAIT_WARN_MS + 1).isWaitingTooLong).toBe(true);
+  it("stays pending while the sidecar runs the dump, without the waiting warning", () => {
+    const view = readBackupView(makeList({ pending: { stage: "running", since: AT, age_seconds: REQUEST_WAIT_WARN_SECONDS + 60 } }));
+
+    expect(view).toEqual({ kind: "ready", isPending: true, isWaitingTooLong: false });
+  });
+
+  it("warns when the sidecar has not taken the request (server clock)", () => {
+    const view = readBackupView(makeList({ pending: { stage: "waiting", since: AT, age_seconds: REQUEST_WAIT_WARN_SECONDS + 1 } }));
+
+    expect(view.isWaitingTooLong).toBe(true);
   });
 });
 

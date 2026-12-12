@@ -83,19 +83,29 @@ run_backup() {
     rm -f "$tmp"
     log "FAIL - dump or verify failed$note, retry in 60s"
     record_status failure "pg_dump or verify failed"
+    finish_request
     # 하루 한 번 판정이 바퀴마다(5초) 다시 뜨지 않게 쉰다 — .alive 기준(120초)보다 짧다
     sleep 60
     return 1
   fi
 }
 
-# "Back up now" 요청 집기 — backend(app/backups.py request_backup)가 쓴 requested 줄을 지우며 요청자를 읽는다.
-# 요청자는 글자 · 숫자 · . _ - 만 남긴다(기록 SQL 문자열에 그대로 들어간다). 없거나 표가 아직 없으면 빈 값.
+# "Back up now" 요청 집기 — backend(app/backups.py request_backup)가 쓴 requested 줄을 running으로 바꾸며 요청자를 읽는다
+# (화면은 running인 동안 "백업 중"을 두고, 덤프가 끝나 줄이 사라지면 새 목록을 받는다). 앞 바퀴가 못 지운 running은 먼저 지운다.
+# 요청자는 글자 · 숫자 · . _ - 만 남기고(기록 SQL 문자열에 그대로 들어간다) 비면 '-' — 집은 요청은 늘 덤프로 이어진다.
+# 요청이 없거나 표가 아직 없으면 빈 값.
 take_request() {
   has_status_table || return 0
-  # -q: 명령 태그("DELETE 0")가 섞이면 요청으로 읽힌다
-  psql -qtA -c "DELETE FROM batch_job_runs WHERE job = 'db_backup' AND outcome = 'requested' RETURNING coalesce(detail, '-')" 2>/dev/null \
+  # -q: 명령 태그("UPDATE 0")가 섞이면 요청으로 읽힌다
+  psql -qtA -c "DELETE FROM batch_job_runs WHERE job = 'db_backup' AND outcome = 'running'; UPDATE batch_job_runs SET outcome = 'running' WHERE job = 'db_backup' AND outcome = 'requested' RETURNING coalesce(nullif(regexp_replace(coalesce(detail, ''), '[^A-Za-z0-9._-]', '', 'g'), ''), '-')" 2>/dev/null \
     | head -n 1 | tr -cd 'A-Za-z0-9._-'
+}
+
+# 지금 백업이 끝나면(성공 · 실패) running 줄을 지운다 — 못 지우면 다음 take_request가 지운다
+finish_request() {
+  [ "$table_seen" = 1 ] || return 0
+  psql -q -c "DELETE FROM batch_job_runs WHERE job = 'db_backup' AND outcome = 'running'" >/dev/null 2>&1 \
+    || log "running row not cleared (next check clears it)"
 }
 
 mkdir -p "$BACKUP_DIR"
@@ -112,7 +122,8 @@ while :; do
   requester=$(take_request)
   if [ -n "$requester" ]; then
     log "on-demand request from $requester"
-    run_backup "on demand by $requester"
+    run_backup "on demand by $requester" || :
+    finish_request
   else
     # HH:MM → HHMM 숫자 비교(문자열 > 는 POSIX test 미보장). 실패 시 오늘자 덤프가 없어 다음 턴에 재시도.
     now=$(TZ=$KST date +%H%M)

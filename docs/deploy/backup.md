@@ -40,9 +40,9 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 같은 탭의 **DB backups** 상자(권한 `backup.manage` — 권한 화면에서 준다, sysadmin은 늘 가진다):
 
-- **Back up now** — 즉시 백업 1회. backend가 `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓰고, 사이드카가 5초마다 그 줄을 지우며 집어 `pg_dump`를 한다(검증 · 기록 · 보존 정리는 하루 한 번과 같다, 성공 기록 끝에 `· on demand by <id>`). 두 번 눌러도 줄은 하나다. 같은 이름 꼴이라 **14일 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다(사용자 결정 2026-12-12).
+- **Back up now** — 즉시 백업 1회. backend가 `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓰고, 사이드카가 5초마다 그 줄을 `running`으로 바꾸며 집어 `pg_dump`를 하고 끝나면 지운다(그동안 단추는 **Backing up…**)(검증 · 기록 · 보존 정리는 하루 한 번과 같다, 성공 기록 끝에 `· on demand by <id>`). 두 번 눌러도 줄은 하나다. 마지막 결과가 실패면 상자에 실패 안내가 뜬다(`docker compose logs db-backup`). 같은 이름 꼴이라 **14일 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다(사용자 결정 2026-12-12).
 - **Download** — `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만 최신순으로 보이고 받을 수 있다(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖). 받기 전에 대외비 확인 창이 한 번 뜨고, 받은 요청은 사용 현황에 남는다. 받은 사본은 §5처럼 사적으로 다룬다.
-- **상태** — 사이드카가 5초마다 `backups/.alive`를 갱신한다. 2분 넘게 그대로면 상자가 "응답 없음"을 보이고 **Back up now**를 거절한다(`docker compose ps db-backup` · `logs`로 본다). 개발 스택(:4444)과 로컬에는 사이드카가 없어 "이 서버에는 백업이 없다"는 안내만 보인다.
+- **상태** — 사이드카가 5초마다 `backups/.alive`를 갱신한다. 2분 넘게 그대로면 상자가 "응답 없음"을 보이고 **Back up now**를 거절한다(`docker compose ps db-backup` · `logs`로 본다). 개발 스택(:4444)과 로컬에는 사이드카가 없어 "이 서버에는 백업이 없다"는 안내만 보인다 — 개발 스택은 헤더 인증이라 `.env`의 `BACKUP_DIR`을 `./backups` 밖으로 두면 배포 스크립트가 거절한다(운영 덤프를 내주지 않게).
 
 전제: backend가 같은 호스트 폴더를 `/backups`로 **읽기 전용** 마운트한다(compose `${BACKUP_DIR:-./backups}:/backups:ro` + env `APP_BACKUP_DIR=/backups`). 스크립트가 바뀐 배포는 `ci/deploy.sh`가 사이드카를 다시 만든다 — 버튼이 "응답 없음"에서 풀리지 않으면 `docker compose up -d --force-recreate db-backup`.
 
@@ -115,5 +115,5 @@ echo "exit=$?"                                                    # 0이 아니�
   ```
 
 - **사본도 사적으로 다룬다.** 덤프에는 직원 이름·loginId·부서와 접속 기록, SOP 원문 글자와 원본 파일(대외비)이 들어 있다. 소유자 전용 권한이나 접근이 통제된 저장소에만 두고, 공용 공유 폴더·메신저·메일 첨부로 옮기지 않으며, 필요 없어지면 지운다.
-- **NAS 마운트가 생기면**: `.env`의 `BACKUP_DIR`만 그 경로로 바꾸면 된다(코드 무변경, 스크립트가 `chmod 700`을 다시 건다).
+- **NAS 마운트가 생기면**: `.env`의 `BACKUP_DIR`만 그 경로로 바꾸면 된다(코드 무변경, 스크립트가 폴더 `0755` · 덤프 `0644`로 맞춘다).
 - **타 서버 전송을 자동화하려면**: `scripts/db-backup.sh`의 백업 성공 지점에 scp/rsync 단계를 추가한다(SSH 키 준비 필요). 스크립트를 바꾼 배포는 사이드카를 다시 만들어야 하는데, 배포 스크립트가 `scripts/db-backup.sh` 변경을 보고 `--force-recreate db-backup`을 한다([`deploy.md`](deploy.md) §2).

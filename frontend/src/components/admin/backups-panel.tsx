@@ -21,7 +21,8 @@ import { useBackups } from "@/lib/use-backups";
 export function BackupsPanel() {
   const { t } = useI18n();
   const backups = useBackups();
-  const view = readBackupView(backups.data, backups.checkedAt);
+  const view = readBackupView(backups.data);
+  const failed = backups.data?.failed ?? null;
   const [isSending, setIsSending] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -82,11 +83,11 @@ export function BackupsPanel() {
             type="button"
             className={BUTTON_PRIMARY}
             data-testid="backups-run"
-            disabled={isSending || view.isRequested}
+            disabled={isSending || view.isPending}
             onClick={() => void handleRun()}
           >
-            {isSending || view.isRequested ? <Loader2 size={15} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <DatabaseBackup size={15} strokeWidth={1.5} aria-hidden />}
-            {view.isRequested ? t("backups.requested") : t("backups.run")}
+            {isSending || view.isPending ? <Loader2 size={15} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <DatabaseBackup size={15} strokeWidth={1.5} aria-hidden />}
+            {view.isPending ? t("backups.requested") : t("backups.run")}
           </button>
         )}
       </div>
@@ -104,6 +105,11 @@ export function BackupsPanel() {
       {view.kind === "ready" && view.isWaitingTooLong && (
         <InlineNotice testId="backups-waiting" tone="error">
           {t("backups.waiting")}
+        </InlineNotice>
+      )}
+      {failed !== null && !view.isPending && (
+        <InlineNotice testId="backups-failed" tone="error">
+          {t("backups.failed", { at: formatKst(failed.at) })}
         </InlineNotice>
       )}
       {view.kind === "ready" && (

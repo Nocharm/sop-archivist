@@ -60,7 +60,7 @@ def test_state_off_without_setting(client: TestClient, backup_dir: Path, monkeyp
 
     body = client.get(BACKUPS, headers=KEEPER).json()
 
-    assert body == {"state": "off", "files": [], "requested_at": None}
+    assert body == {"state": "off", "files": [], "pending": None, "failed": None}
 
 
 def test_state_no_sidecar_without_alive(client: TestClient, backup_dir: Path) -> None:
@@ -102,7 +102,50 @@ def test_run_twice_keeps_one_request(client: TestClient, backup_dir: Path) -> No
     assert _count_requests() == 1
     row = run_in_session(lambda session: session.get(BatchJobRun, (JOB_DB_BACKUP, "requested")))
     assert row is not None and row.detail == "ops.member"
-    assert client.get(BACKUPS, headers=KEEPER).json()["requested_at"] == second.json()["requested_at"]
+    assert first.json()["requested_at"] == second.json()["requested_at"]
+    pending = client.get(BACKUPS, headers=KEEPER).json()["pending"]
+    assert pending["stage"] == "waiting" and pending["since"] == first.json()["requested_at"]
+    assert 0 <= pending["age_seconds"] < 60
+
+
+def test_running_request_is_pending_and_blocks_a_second(client: TestClient, backup_dir: Path) -> None:
+    _write_alive(backup_dir)
+    run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, "running", "ops.member"))
+
+    response = client.post(RUN, headers=KEEPER)
+
+    assert response.status_code == 202
+    assert _count_requests() == 0  # 뜨는 중이면 줄을 더 쌓지 않는다
+    assert client.get(BACKUPS, headers=KEEPER).json()["pending"]["stage"] == "running"
+
+
+@pytest.mark.parametrize(("newer", "shown"), [("failure", True), ("success", False)])
+def test_failed_only_when_latest_result_failed(client: TestClient, backup_dir: Path, newer: str, shown: bool) -> None:
+    older = "success" if newer == "failure" else "failure"
+    run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, older, "x"))
+    time.sleep(0.01)
+    run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, newer, "pg_dump or verify failed"))
+
+    failed = client.get(BACKUPS, headers=KEEPER).json()["failed"]
+
+    assert (failed is not None) == shown
+    if shown:
+        assert failed["detail"] == "pg_dump or verify failed"
+
+
+def test_unreadable_folder_is_stale_not_500(client: TestClient, backup_dir: Path) -> None:
+    _write_alive(backup_dir)
+    _write_dump(backup_dir, NEW_DUMP, 1)
+    backup_dir.chmod(0o000)
+    try:
+        response = client.get(BACKUPS, headers=KEEPER)
+        download = client.get(f"{BACKUPS}/{NEW_DUMP}", headers=KEEPER)
+    finally:
+        backup_dir.chmod(0o755)
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "stale" and response.json()["files"] == []
+    assert download.status_code == 404
 
 
 @pytest.mark.parametrize("age", [None, STALE_AFTER_SECONDS + 1])
@@ -152,9 +195,10 @@ def test_backup_routes_need_backup_manage(client: TestClient, backup_dir: Path, 
     assert response.json() == {"detail": "missing permission: backup.manage"}
 
 
-def test_batch_runs_hide_requested(client: TestClient) -> None:
+def test_batch_runs_hide_pending_rows(client: TestClient) -> None:
     run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, "success", "x.dump (1K)"))
     run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, "requested", "ops.member"))
+    run_in_session(lambda session: record_batch_run(session, JOB_DB_BACKUP, "running", "qa.member"))
 
     runs = client.get(BATCH_RUNS, headers=PROD).json()
 

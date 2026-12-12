@@ -14,8 +14,10 @@ export interface BackupList {
   state: BackupState;
   /** 최신 먼저 */
   files: BackupFile[];
-  /** 사이드카가 아직 집지 않은 지금 백업 요청 시각 */
-  requested_at: string | null;
+  /** 지금 백업 요청 - waiting: 사이드카가 집기 전 · running: 뜨는 중(끝나면 null). age_seconds는 서버 시계로 잰 요청 뒤 초 */
+  pending: { stage: "waiting" | "running"; since: string; age_seconds: number } | null;
+  /** 가장 최근 결과가 실패일 때만 */
+  failed: { at: string; detail: string | null } | null;
 }
 
 export function listBackups(signal?: AbortSignal): Promise<BackupList> {

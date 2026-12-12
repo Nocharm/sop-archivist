@@ -162,6 +162,15 @@ check_env_file() {
       ;;
     *) fail ".env BACKUP_DIR is a relative path other than ./backups; the sync would delete it. Use ./backups or an absolute path outside." ;;
   esac
+  # The dev backend mounts BACKUP_DIR read-only and lists and serves its dumps to backup.manage, and the
+  # dev stack trusts the X-Dev-User header (AUTH_MODE=dev): a dev .env pointing at production dumps
+  # would hand them out. The dev stack has no sidecar, so its folder stays the empty default.
+  if [ "$DEPLOY_ENV" != "production" ]; then
+    case "$backup_dir" in
+      "" | "./backups" | "./backups/" | "backups" | "backups/") ;;
+      *) fail ".env BACKUP_DIR must stay ./backups on the dev stack; its backend serves the dumps in that folder." ;;
+    esac
+  fi
 }
 
 # "The folder exists in the job" does not prove the host has the same folder at the same path.
