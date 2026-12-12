@@ -11,8 +11,10 @@ import {
   getOffItemLabelKey,
   groupFeatures,
   isAiFeature,
+  isExportRangeValid,
   isSameRecording,
   isWeekend,
+  listExportMonths,
   listLastDays,
   listOffItems,
   readWriteLabel,
@@ -164,5 +166,22 @@ describe("readWriteLabel", () => {
     expect(label.startsWith("Grant added · ")).toBe(true);
     expect(label).toContain("Smoke Role");
     expect(label).toContain("prod.member");
+  });
+});
+
+describe("usage CSV months", () => {
+  it("counts back from this month across a year boundary, newest first", () => {
+    expect(listExportMonths("2026-02", 4)).toEqual(["2026-02", "2026-01", "2025-12", "2025-11"]);
+  });
+
+  it("gives 24 months so any pick stays inside the server's 24-month cap", () => {
+    const months = listExportMonths("2026-12", 24);
+    expect(months).toHaveLength(24);
+    expect(months.at(-1)).toBe("2025-01");
+  });
+
+  it("accepts one month and rejects a start after the end", () => {
+    expect(isExportRangeValid("2026-03", "2026-03")).toBe(true);
+    expect(isExportRangeValid("2026-04", "2026-03")).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 // 관리 > Usage API - 집계(GET /admin/usage/summary) · 기록 켜고 끄기(GET · PUT /admin/usage/recording) · 오류 · 느린 요청과 쓰기 기록 목록(커서) · 사람 창(GET /admin/usage/people/{login}). 꼴은 api-contract.md 7.3절.
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiFetchBlobWithName } from "@/lib/api";
 
 /** 기간 단추 - 서버도 이 셋만 받는다(그 밖은 422) */
 export type UsageDays = 7 | 30 | 90;
@@ -189,4 +189,13 @@ export function listWrites(filter: WriteFilter, before: string | null, limit: nu
   if (filter.feature !== undefined) query.set("feature", filter.feature);
   if (before !== null) query.set("before", before);
   return apiFetch<WriteRow[]>(`/admin/usage/writes?${query.toString()}`);
+}
+
+export type UsageExportKind = "daily" | "people" | "requests" | "writes";
+export const USAGE_EXPORT_KINDS: readonly UsageExportKind[] = ["daily", "people", "requests", "writes"];
+
+/** 달 범위 CSV(from · to = "YYYY-MM") - 인증 헤더가 필요해 링크가 아니라 받아서 저장한다 */
+export function fetchUsageExport(kind: UsageExportKind, from: string, to: string): Promise<{ blob: Blob; fileName: string | null }> {
+  const query = new URLSearchParams({ kind, from, to });
+  return apiFetchBlobWithName(`/admin/usage/export?${query.toString()}`);
 }
