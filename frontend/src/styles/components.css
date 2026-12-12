@@ -343,6 +343,7 @@
   .show-more-body[data-scroll] { max-height: var(--sm-open-max); overflow-y: auto; padding-right: 4px; }
   .show-more-btn { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-cap); font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
   .show-more-btn:hover { text-decoration: underline; }
+  .show-more:not([data-clipped]) > .show-more-btn[aria-expanded="false"] { display: none; } /* 잘렸을 때만 - 잘림은 show-more.tsx가 DOM에 바로 단다 */
   /* 문서 목록의 줄 틀(Documents 화면 설계 §4, components/documents/doc-row.tsx) - 표가 아니라 줄 상자의 목록.
      열: 화살표 · 식별(고정 폭) · 본문(제목 줄 + 딸린 정보 줄) · 끝(상태 + 줄 끝 단추).
      --doc-id-w: New 줄은 종류 표 + 14자 번호(SOP-CDO-111334) + EQUIS 아이콘이 한 줄에 드는 폭 - 166px부터 한 줄(160px은 두 줄, en · ko 같다, 잰 값 2026-11-17)에 여유 6px.
