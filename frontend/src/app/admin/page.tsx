@@ -1,7 +1,7 @@
 // 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
-import { Activity, Bot, ChartColumn, Factory, FileStack, ListChecks, Megaphone, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Activity, Bot, ChartColumn, Factory, FileStack, History, ListChecks, Megaphone, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -16,12 +16,13 @@ import { IconsPanel } from "@/components/admin/icons-panel";
 import { NoticesPanel } from "@/components/admin/notices-panel";
 import { PickListsPanel } from "@/components/admin/pick-lists-panel";
 import { TemplatesPanel } from "@/components/admin/templates-panel";
+import { UpdatesPanel } from "@/components/admin/updates-panel";
 import { UsagePanel } from "@/components/admin/usage-panel";
 import { hasAnyPermission, hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
-type AdminTabKey = "access" | "directory" | "batch" | "usage" | "ai" | "notices" | "picklists" | "axis" | "templates" | "icons";
+type AdminTabKey = "access" | "directory" | "batch" | "usage" | "ai" | "notices" | "updates" | "picklists" | "axis" | "templates" | "icons";
 type AccessSubKey = "roles" | "grants";
 
 interface AdminTab {
@@ -39,6 +40,7 @@ const ADMIN_TABS: AdminTab[] = [
   { key: "usage", permissions: ["system.view"], Icon: ChartColumn },
   { key: "ai", permissions: ["ai.admin"], Icon: Bot },
   { key: "notices", permissions: ["notice.manage"], Icon: Megaphone },
+  { key: "updates", permissions: ["system.view"], Icon: History },
   { key: "picklists", permissions: ["reference.manage"], Icon: ListChecks },
   { key: "axis", permissions: ["reference.manage"], Icon: Factory },
   { key: "templates", permissions: ["reference.manage"], Icon: FileStack },
@@ -49,7 +51,7 @@ const ADMIN_TABS: AdminTab[] = [
 type NavGroup = "people" | "ops" | "reference";
 const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] = [
   { group: "people", tabs: ["access"] },
-  { group: "ops", tabs: ["directory", "batch", "usage", "ai", "notices"] },
+  { group: "ops", tabs: ["directory", "batch", "usage", "ai", "notices", "updates"] },
   { group: "reference", tabs: ["picklists", "axis", "templates", "icons"] },
 ];
 
@@ -186,6 +188,7 @@ function AdminContent() {
           {activeTab.key === "usage" && <UsagePanel />}
           {activeTab.key === "ai" && <AiPanel />}
           {activeTab.key === "notices" && <NoticesPanel />}
+          {activeTab.key === "updates" && <UpdatesPanel />}
           {activeTab.key === "picklists" && <PickListsPanel />}
           {activeTab.key === "axis" && <AxisPanel />}
           {activeTab.key === "templates" && <TemplatesPanel />}

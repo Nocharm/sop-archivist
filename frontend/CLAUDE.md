@@ -46,7 +46,7 @@ v2(섹션 매핑)는 모듈마다 화면을 더해 간다 — 지금 있는 것�
   - 사람 고르기 `subject-picker.tsx` · `lib/people-order.ts`는 부서명으로 찾지 않는다. 도메인 용어 Bundle·As-is·To-be·Step No.와 역할 Owner·Editor는 화면 언어와 상관없이 영어.
 - **사용 설명서(`/manual`)**: 글은 `frontend/public/manual/user-manual.md` 한 벌, `##`·`###`마다 자리 이름 `{#id}`가 있어야 한다(조각: `overview` · `bundles` · `documents` · `assign` · `export` · `admin`). `lib/manual-files.ts`(node:fs)는 브라우저 쪽 코드가 가져오지 않는다. 뷰어가 그리지 않는 문법은 `manual-content.test.ts`가 잡는다. → 12
 - **포커스 테두리**: 전역 `:focus-visible`(`base.css` `@layer base`)을 끄는 곳은 자기 포커스 표시를 반드시 그린다(레이어 밖으로 다시 빼지 않는다). → 13
-- **상단 막대**: 워드마크 · 버전(`APP_VERSION`) · 묶음 제목과 출력 언어 · AI 작업 표시(`ai-jobs-indicator.tsx` → `ai-jobs-popover.tsx`, 하루 안에 작업이 있을 때만) · 공지 확성기(`components/notices/` — 공지 창도 상단 바가 둔다, 받기 · 저절로 열기는 `lib/use-notices.ts` 하나) · 설명서 · 사용자 메뉴 · 언어. AI 작업 폴러는 `lib/use-ai-jobs.ts` 하나 — 화면은 타이머를 두지 않고 그 지문(`useAiBundleSignature`)으로 다시 묻는다. → 14 · 4
+- **상단 막대**: 워드마크 · 버전(`APP_VERSION`, `system.view`면 관리 Updates 링크) · 묶음 제목과 출력 언어 · AI 작업 표시(`ai-jobs-indicator.tsx` → `ai-jobs-popover.tsx`, 하루 안에 작업이 있을 때만) · 공지 확성기(`components/notices/` — 공지 창도 상단 바가 둔다, 받기 · 저절로 열기는 `lib/use-notices.ts` 하나) · 설명서 · 사용자 메뉴 · 언어. AI 작업 폴러는 `lib/use-ai-jobs.ts` 하나 — 화면은 타이머를 두지 않고 그 지문(`useAiBundleSignature`)으로 다시 묻는다. → 14 · 4
 
 ## 체크리스트 — 같이 움직여야 하는 곳
 

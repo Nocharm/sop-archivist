@@ -38,6 +38,7 @@
 - `app/orgchart.py`: 부서 체인 해석.
 - `app/backups.py`(설계 2026-12-12): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 지우며 집는다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
 - `app/notices.py`(설계 2026-12-12): 앱 안 공지 — 게시 중 판정은 `read_notice_status`(파이썬) · `is_live`(SQL) 둘뿐이고 시험 하나가 맞춘다. 보기 `read_notice_feed`(게시 중 · `is_read` · 저절로 열 `auto_open_id`) · 읽음 `mark_notice_read`(`notice_reads` 사람마다 한 줄, login_id는 FK 아님), 관리 `list_managed_notices`(읽은 사람 수 · 들어온 사람 수 — `login_records` ∪ 읽은 사람) · 쓰기, 초안 `list_drafts` · `read_draft`(`DRAFT_NAME_RE`만, 폴더 `APP_NOTICE_DIR` — compose `./docs/notices:/notices:ro`). 라우터 `routers/notices.py`의 `router`(`/api/notices`) · `admin_router`(`/api/admin/notices`, `notice.manage`).
+- `app/changelog.py`(2026-12-12): 관리 > Updates의 업데이트 기록 — CHANGELOG 두 파일을 읽을 때 나눠 정식 업데이트 · 급한 수정 · 접은 개발 줄 · 아직 dev로 세우고, 운영 자리(`status`)를 정한다(`parse_changelog` 하나, 새로 쓰는 것 없음). 빌드는 번호가 그보다 크거나 같은 가장 가까운 정식 업데이트에 든다. 폴더 `APP_CHANGELOG_DIR` — compose가 `./CHANGELOG.md` · `./docs/history`를 `/changelog` 아래 읽기 전용으로 붙인다(배포가 폴더를 지우고 다시 풀어 `ci/deploy.sh`가 backend를 매번 다시 만든다). 라우터 `routers/updates.py`(`/api/admin/updates`, `system.view`).
 
 ## 5. 섹션 매핑 코어 — `app/sop/`
 

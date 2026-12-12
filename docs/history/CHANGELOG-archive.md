@@ -156,6 +156,7 @@
 - **배포 메모**:
   - 운영이 아직 v1.5.0이면 이 번호로 바로 올린다 — **v2.0.68의 배포 메모(운영 DB 한 번 비우기 · 백업 확인 · `0011`이 `ai_jobs` rank_eval 행 지움 · env · 역할 다시 주기 · 씨앗 다시 넣기)가 그대로 적용된다.**
   - v2.0.69 뒤 Alembic 리비전 없음(새 리비전 · 기존 행 바꿈 없음). 새 API는 읽기 하나(`GET /bundles/{id}/asis/paragraph-sheet`), 미리보기 행에 `indents`가 더해질 뿐. env · 의존성 · 베이스 이미지 변경 없음. `.gitlab-ci.yml` backend-test가 두 줄로(나머지 병렬 → slow 직렬 `PERF_BUDGET_SCALE=2`).
+  - **운영 배포 2026-12-07.** 사용자가 사내 GitLab 파이프라인으로 올렸다(관리 > Updates가 이 줄을 읽어 운영 번호로 보인다).
 - **검증과 한계**(dev `9c24c2dc`): pytest 1994(나머지 1986 병렬 · slow 8 직렬, 로컬 제품 예산) · ruff · vitest 1248 · lint · tsc · `npm run build` 경고 0, `FULL=1` 전체 스모크 ALL PASS 595(AI 꺼짐 SKIP 셋), 기반 스모크 ALL PASS, 배치 146 · 겹침 50 · 대비 ALL PASS. 설명서 그림은 바뀐 장면 둘(`assign-sheet` · `export`)만 다시 뽑음. SOP-00088 실문서의 To-be Preview 자리(6.2 · 6.7.4)는 이 맥에 문서가 없어 합성 시험으로만 — 개발 스택에서 확인 남음. 배포 CI의 slow 직렬 실행은 아직 러너에서 돌려 보지 못했다.
 
 - v2.1.3 — 2026-12-07: Assign: the bottom sheet has an As-is paragraphs tab — the cursor's As-is document line by line as in the paragraph Excel (Group · Section No. · Text · Lang, indented, noise lines left out), the picked group strong; read only, no shortcut. The paragraph Excel now hides Line ID, Number note and Remark (values and the Line ID lock stay, import is unchanged) — 바닥 시트에 As-is 문단 탭 · 문단 Excel의 정보 열 숨김 (사용자 요청 · 결정 2026-12-07)
