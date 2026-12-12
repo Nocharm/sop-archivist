@@ -79,7 +79,9 @@ export async function run() {
     }
   });
 
+  // 막대의 Members · Edit bundle은 1280부터(좁은 창은 제목 판으로 옮긴다 - 아래 "a narrow window" 단계). 스모크 기본 폭 1248은 좁은 창이다
   await runStep("bundles: the owner sees Members and Edit bundle", {}, async ({ page, takeShot }) => {
+    await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "bundle-members");
     check("the member count is on the button", (await getText(page, "bundle-members")).includes("2"), await getText(page, "bundle-members"));
@@ -108,6 +110,7 @@ export async function run() {
     const createdId = (await (await callApi(page, "POST", "/bundles", { data: { title, output_lang: "en" } })).json()).id;
     let deleted = false;
     try {
+      await page.setViewportSize({ width: 1440, height: 720 });
       await page.goto(`${BASE}/bundles/${createdId}`);
       await wait(page, "bundle-edit");
       await page.locator('[data-testid="bundle-edit"]').click();
@@ -140,17 +143,59 @@ export async function run() {
   });
 
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "bundle-members");
     await page.locator('[data-testid="top-bar-bundle-title"]').click();
     await wait(page, "bundle-info");
     check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
+    check("the title panel has Members but no Edit bundle for an editor", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 0);
     await page.keyboard.press("Escape");
     check("no Edit bundle for an editor", (await page.locator('[data-testid="bundle-edit"]').count()) === 0);
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");
     check("the list is read only", (await page.locator('[data-testid="members-add"]').count()) === 0 && (await page.locator('[data-testid^="members-remove-"]').count()) === 0);
     check("roles are plain text", (await getText(page, "members-role-qa.member")).trim() === "Owner", await getText(page, "members-role-qa.member"));
+  });
+
+  // 좁은 창(1280 아래)은 묶음 제목에 자리를 준다 - Members · Edit bundle은 제목 판으로, AI 작업 · 공지 · 설명서 · 피드백은 ⋯ 하나로(사용자 요청 2026-12-12)
+  await runStep("bundles: a narrow window folds the bar into the title panel and More", {}, async ({ page, takeShot }) => {
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, "top-bar-more");
+    for (const testId of ["bundle-members", "bundle-edit", "notice-button", "top-bar-manual", "top-bar-ai"]) {
+      check(`${testId} is folded away`, (await page.locator(`[data-testid="${testId}"]`).count()) === 0);
+    }
+    const bar = await page.locator('[data-testid="top-bar"]').evaluate((el) => el.scrollWidth - el.clientWidth);
+    check("the bar does not overflow", bar <= 0, String(bar));
+
+    await page.locator('[data-testid="top-bar-more"]').click();
+    await wait(page, "top-bar-more-menu");
+    check("More lists notices and the manual", (await page.locator('[data-testid="top-bar-more-notices"]').count()) === 1 && (await page.locator('[data-testid="top-bar-more-manual"]').count()) === 1);
+    await takeShot("top-bar-more.png");
+    await page.locator('[data-testid="top-bar-more-notices"]').click();
+    await wait(page, "notice-window");
+    check("Notices in More opens the notice window", (await page.locator('[data-testid="top-bar-more-menu"]').count()) === 0);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="notice-window"]').waitFor({ state: "detached", timeout: T });
+
+    await page.locator('[data-testid="top-bar-bundle-title"]').click();
+    await wait(page, "bundle-info");
+    await page.locator('[data-testid="bundle-info-members"]').click();
+    await wait(page, "members");
+    check("Members in the title panel opens the members window", (await page.locator('[data-testid="bundle-info"]').count()) === 0);
+    await page.locator('[data-testid="members-close"]').click();
+    await page.locator('[data-testid="members"]').waitFor({ state: "detached", timeout: T });
+
+    await page.locator('[data-testid="top-bar-bundle-title"]').click();
+    await page.locator('[data-testid="bundle-info-edit"]').click();
+    await wait(page, "bundle-edit-window");
+    check("Edit bundle in the title panel opens the edit window", (await page.locator('[data-testid="bundle-edit-title"]').inputValue()) === SEED_KO_TITLE);
+    await page.locator('[data-testid="bundle-edit-cancel"]').click();
+    await page.locator('[data-testid="bundle-edit-window"]').waitFor({ state: "detached", timeout: T });
+
+    await page.goto(`${BASE}/`);
+    await wait(page, "notice-button");
+    check("outside a bundle the bar keeps its buttons", (await page.locator('[data-testid="top-bar-more"]').count()) === 0);
   });
 
   // 일부러 거절(403 · 404)을 보므로 콘솔 오류는 세지 않는다

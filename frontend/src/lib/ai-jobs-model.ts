@@ -53,6 +53,11 @@ export function summarizeAiJobs(data: RecentAiJobs | null, error: unknown, seen:
   return { state, active, failedUnseen };
 }
 
+/** 끝났는데 실패가 든 요청 - 목록을 열어 보면 배지에서 뺀다(상단 AI 단추 · 좁은 창 ⋯ 메뉴) */
+export function listFailedRequestIds(data: RecentAiJobs | null): string[] {
+  return (data?.requests ?? []).filter((request) => !isRequestActive(request) && request.jobs.failed > 0).map((request) => request.request_id);
+}
+
 export function getNextPollMs(data: RecentAiJobs | null): number {
   return (data?.requests ?? []).some(isRequestActive) ? AI_ACTIVE_POLL_MS : AI_IDLE_POLL_MS;
 }
