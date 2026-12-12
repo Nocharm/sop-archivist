@@ -1,17 +1,19 @@
 // 관리 > Usage 그림 둘 - 일별 활동 사람 세로 막대(주말 흐림)와 기능별 가로 막대(AI 기능은 AI 색, 꺼진 기능은 빗금 + Off). 막대마다 data-tip(패널의 useDelegatedTip이 띄운다).
+// 두 그림은 한 줄에 같은 높이로 선다 - 일별 그림은 칸 높이를 채우고(viewBox를 늘린다), 높이는 기능 그림의 줄 수가 정한다.
 "use client";
 
-import { useId, useState } from "react";
+import { CalendarDays, ChartBar } from "lucide-react";
+import { useId } from "react";
 
 import { formatCount, translateOrRaw } from "@/lib/admin-format";
 import type { UsageDay, UsageFeature } from "@/lib/api-usage";
 import { useI18n } from "@/lib/i18n";
 import { formatShortDay, isAiFeature, isWeekend, scaleBars } from "@/lib/usage-model";
 
-const DAILY_HEIGHT = 128; // px - 막대 칸 높이. 위 4px는 가장 큰 막대 위 여유
-const DAILY_HEADROOM = 4; // px
+const DAILY_PLOT = 100; // viewBox 높이 단위 - 칸 높이에 맞춰 늘어난다(preserveAspectRatio none)
+const DAILY_HEADROOM = 4; // viewBox 단위 - 가장 큰 막대 위 여유
 const BAR_FILL = 0.7; // 날 한 칸에서 막대가 차지하는 몫 - 나머지는 막대 사이 틈
-const FEATURE_ROWS = 10; // 접힌 기능 그림의 줄 수 - 꺼진 기능은 늘 함께 보인다
+const FEATURE_ROWS = 8; // 접힌 기능 그림의 줄 수 - 꺼진 기능은 늘 함께 보인다. 늘리면 그림 줄이 높아져 아래 판이 준다(1280x800에서 한 화면)
 const OFF_SEGMENT = 16; // % - 꺼진 기능 막대 끝에 붙이는 빗금 길이
 
 interface DailyChartProps {
@@ -21,7 +23,7 @@ interface DailyChartProps {
 export function DailyChart({ daily }: DailyChartProps) {
   const { t } = useI18n();
   const values = daily.map((day) => day.active_users);
-  const heights = scaleBars(values, DAILY_HEIGHT - DAILY_HEADROOM);
+  const heights = scaleBars(values, DAILY_PLOT - DAILY_HEADROOM);
   const slot = 100 / Math.max(1, daily.length);
   const peak = Math.max(0, ...values);
   const first = daily.at(0);
@@ -30,26 +32,32 @@ export function DailyChart({ daily }: DailyChartProps) {
   return (
     <figure className="adm-usage-card" data-testid="usage-daily">
       <figcaption className="adm-usage-card-head">
-        <span className="adm-usage-card-title">{t("usage.daily.title")}</span>
+        <span className="adm-usage-card-title">
+          <CalendarDays size={15} strokeWidth={1.5} aria-hidden />
+          {t("usage.daily.title")}
+        </span>
         <span className="adm-meta">{t("usage.daily.peak", { n: formatCount(peak) })}</span>
       </figcaption>
-      <svg className="adm-usage-daily" width="100%" height={DAILY_HEIGHT} role="img" aria-label={t("usage.daily.label", { days: daily.length, n: formatCount(peak) })}>
+      <div className="adm-usage-plot">
+      <svg className="adm-usage-daily" viewBox={`0 0 100 ${DAILY_PLOT}`} preserveAspectRatio="none" role="img" aria-label={t("usage.daily.label", { days: daily.length, n: formatCount(peak) })}>
         {daily.map((day, index) => (
           <g key={day.day} data-tip={t("usage.daily.tip", { day: day.day, n: formatCount(day.active_users) })} data-testid={`usage-daily-${day.day}`} data-value={day.active_users}>
             {/* 0인 날도 올리면 툴팁이 뜨게 - 칸 전체 높이의 투명 상자 */}
-            <rect className="adm-usage-hit" x={`${index * slot}%`} y={0} width={`${slot}%`} height={DAILY_HEIGHT} />
+            <rect className="adm-usage-hit" x={index * slot} y={0} width={slot} height={DAILY_PLOT} />
             <rect
               className="adm-usage-bar"
               data-weekend={isWeekend(day.day) ? "" : undefined}
-              x={`${index * slot + (slot * (1 - BAR_FILL)) / 2}%`}
-              y={DAILY_HEIGHT - heights[index]}
-              width={`${slot * BAR_FILL}%`}
+              x={index * slot + (slot * (1 - BAR_FILL)) / 2}
+              y={DAILY_PLOT - heights[index]}
+              width={slot * BAR_FILL}
               height={heights[index]}
             />
           </g>
         ))}
-        <line className="adm-usage-base" x1="0" x2="100%" y1={DAILY_HEIGHT - 0.5} y2={DAILY_HEIGHT - 0.5} />
+        {/* 늘린 viewBox에서도 1px - 선 굵기는 늘리지 않는다 */}
+        <line className="adm-usage-base" x1="0" x2="100" y1={DAILY_PLOT} y2={DAILY_PLOT} vectorEffect="non-scaling-stroke" />
       </svg>
+      </div>
       {first && last && (
         <div className="adm-usage-axis" aria-hidden>
           <span>{formatShortDay(first.day)}</span>
@@ -62,6 +70,9 @@ export function DailyChart({ daily }: DailyChartProps) {
 
 interface FeatureChartProps {
   features: readonly UsageFeature[];
+  /** 모두 보기 - 패널이 쥔다(펴면 한 화면 틀을 풀고 아래로 늘어난다) */
+  isAll: boolean;
+  onToggleAll: () => void;
 }
 
 /** 접힌 동안 보일 줄 - 많은 순 FEATURE_ROWS개와 꺼진 기능(0이어도 "꺼짐"이 보이게) */
@@ -70,9 +81,8 @@ function pickShownFeatures(features: readonly UsageFeature[], isAll: boolean): r
   return features.filter((feature, index) => index < FEATURE_ROWS || feature.is_off);
 }
 
-export function FeatureChart({ features }: FeatureChartProps) {
+export function FeatureChart({ features, isAll, onToggleAll }: FeatureChartProps) {
   const { t } = useI18n();
-  const [isAll, setIsAll] = useState(false);
   // useId의 글자(«» 등)는 url(#…) 안에서 깨질 수 있어 글자 · 숫자만 남긴다
   const hatchId = `usage-hatch-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const max = Math.max(0, ...features.map((feature) => feature.count));
@@ -82,7 +92,10 @@ export function FeatureChart({ features }: FeatureChartProps) {
   return (
     <figure className="adm-usage-card" data-testid="usage-features">
       <figcaption className="adm-usage-card-head">
-        <span className="adm-usage-card-title">{t("usage.features.title")}</span>
+        <span className="adm-usage-card-title">
+          <ChartBar size={15} strokeWidth={1.5} aria-hidden />
+          {t("usage.features.title")}
+        </span>
       </figcaption>
       {features.length === 0 ? (
         <p className="adm-note" data-testid="usage-features-empty">
@@ -126,7 +139,7 @@ export function FeatureChart({ features }: FeatureChartProps) {
             );
           })}
           {(hiddenCount > 0 || isAll) && features.length > FEATURE_ROWS && (
-            <button type="button" className="adm-link adm-usage-more" data-testid="usage-features-more" aria-expanded={isAll} onClick={() => setIsAll((current) => !current)}>
+            <button type="button" className="adm-link adm-usage-more" data-testid="usage-features-more" aria-expanded={isAll} onClick={onToggleAll}>
               {isAll ? t("usage.features.fewer") : t("usage.features.all", { n: features.length })}
             </button>
           )}

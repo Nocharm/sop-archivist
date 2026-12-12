@@ -216,22 +216,60 @@
   /* Usage(usage-panel.tsx) - 중립 타일 + 토큰 색 막대. 막대는 모서리를 둥글리지 않는다(바닥 쪽이 둥글면 손톱 같다) */
   .adm-usage-band { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--st-hold-fill); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--sunken); font-size: var(--fs-ui); color: var(--ink-2); }
   .adm-usage-band-icon { flex: none; margin-top: 2px; color: var(--st-hold-ink); }
+  /* 한 화면 틀: 1280px부터 패널이 본문 높이(상단 막대 44 + 관리 머리 52 + 위아래 여백 40)를 채우고 판 둘이 남은 높이를 갖는다.
+     기능 그림을 모두 펴면(data-grow) 틀을 풀어 아래로 늘어나고, 판은 고정 높이로 선다 */
+  .adm-usage { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .adm-usage-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .adm-usage-settings { margin-left: auto; }
   .adm-usage-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .adm-usage-body { display: grid; gap: 16px; min-width: 0; transition: opacity var(--dur-fast); }
-  .adm-usage-body[data-stale] { opacity: .55; }
+  .adm-usage-kpis, .adm-usage-charts, .adm-usage-scroll { transition: opacity var(--dur-fast); }
+  .adm-usage [data-stale] { opacity: .55; }
+  .adm-usage-pane { display: flex; flex-direction: column; height: 440px; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+  @media (min-width: 1280px) {
+    /* 136 = 상단 막대 44 + 관리 머리 52 + 패널 위아래 여백 40(관리 화면에는 단계 줄이 없어 bar 틀도 같다) */
+    .adm-usage:not([data-grow]) { height: calc(100dvh - 136px); min-height: 640px; }
+    .adm-usage:not([data-grow]) .adm-usage-pane { flex: 1; height: auto; min-height: 220px; }
+  }
+  .adm-usage-pane-head { flex: none; padding: 0 10px 0 4px; }
+  .adm-usage-pane-head [role="tab"] { display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px; }
+  .adm-usage-pane-head [role="tab"] svg { color: var(--ink-3); }
+  .adm-usage-pane-head [role="tab"][aria-selected="true"] svg { color: var(--accent); }
+  .adm-usage-tabsep { align-self: center; width: 1px; height: 18px; margin: 0 6px; background: var(--line-2); }
+  .adm-usage-tabcount { min-width: 20px; padding: 0 6px; border-radius: var(--r-1); background: var(--sunken); font-size: var(--fs-cap); line-height: 18px; font-weight: 500; color: var(--ink-3); text-align: center; font-variant-numeric: tabular-nums; }
+  .adm-usage-pane-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .adm-usage-shown { margin-left: auto; white-space: nowrap; }
+  .adm-usage-pill { display: inline-flex; align-items: center; gap: 5px; }
+  /* 판 안에서 굴린다 - 막대는 숨기고, 아래에 더 있으면 끝 28px가 옅어진다(굴림에 묶인 애니메이션이 끝에 닿으면 걷는다).
+     굴릴 것이 없으면 타임라인이 서지 않아 --adm-usage-fade가 처음 값 0 그대로다 */
+  .adm-usage-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--adm-usage-fade)), transparent);
+    animation: adm-usage-fade linear both; animation-timeline: scroll(self); }
+  .adm-usage-scroll::-webkit-scrollbar { display: none; }
+  .adm-usage-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .adm-usage-scroll > .dcards { padding: 10px; }
+  /* 관리 표 머리는 바탕이 비어 있어(adm-scope) 판 안에서 굴리면 줄이 비친다 - 머리만 칠한다 */
+  .adm-usage-scroll .dtable th { z-index: 2; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line-2); }
+  .adm-usage-scroll .empty-state, .adm-usage-scroll > [data-testid$="-error"] { margin: 12px; }
   /* 여섯 칸은 한 줄 아니면 3 + 3 - auto-fit은 1080에서 5 + 1로 한 칸이 외톨이가 된다 */
   .adm-usage-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
   @media (max-width: 1279px) { .adm-usage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .adm-usage-kpi { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
-  .adm-usage-kpi-label { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
-  .adm-usage-kpi-value { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-  .adm-usage-kpi-delta { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  /* 숫자 칸: 이름 · 값 왼쪽, 오른쪽 위 아이콘 타일(중립 바탕 + 토큰 색 아이콘), 견줌은 칸 폭 전부 */
+  .adm-usage-kpi { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; min-width: 0; padding: 8px 12px 8px 14px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+  .adm-usage-kpi-icon { grid-column: 2; grid-row: 1 / span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-2); background: var(--sunken); color: var(--accent); }
+  .adm-usage-kpi-icon[data-bad] { color: var(--danger-ink); }
+  .adm-usage-kpi-label { grid-column: 1; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .adm-usage-kpi-value { grid-column: 1; grid-row: 2; font-size: 22px; line-height: 28px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .adm-usage-kpi-delta { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .adm-usage-kpi-delta[data-bad] { color: var(--danger-ink); }
-  .adm-usage-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
-  .adm-usage-card { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
-  .adm-usage-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .adm-usage-card-title { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
-  .adm-usage-daily { display: block; overflow: visible; }
+  /* 그림 둘은 같은 높이 - 기능 그림의 줄 수가 높이를 정하고 일별 그림이 그 높이를 채운다 */
+  .adm-usage-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: stretch; }
+  @media (min-width: 1280px) { .adm-usage-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .adm-usage-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 10px 14px 12px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+  .adm-usage-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .adm-usage-card-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .adm-usage-card-title svg { color: var(--accent); }
+  .adm-usage-plot { position: relative; flex: 1; min-height: 120px; }
+  .adm-usage-daily { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
   .adm-usage-hit { fill: transparent; }
   .adm-usage-bar { fill: var(--accent); }
   .adm-usage-bar[data-weekend] { fill: var(--accent-line); }
@@ -241,8 +279,8 @@
   .adm-usage-base { stroke: var(--line-2); stroke-width: 1; }
   .adm-usage-axis { display: flex; justify-content: space-between; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .adm-usage-defs { position: absolute; }
-  .adm-usage-hbars { display: grid; gap: 4px; }
-  .adm-usage-hrow { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) minmax(64px, auto); align-items: center; gap: 10px; min-height: 22px; border-radius: var(--r-1); }
+  .adm-usage-hbars { display: grid; gap: 2px; }
+  .adm-usage-hrow { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) minmax(64px, auto); align-items: center; gap: 10px; min-height: 20px; border-radius: var(--r-1); }
   .adm-usage-hrow:hover { background: var(--hover); }
   .adm-usage-hlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-2); }
   .adm-usage-htrack { display: block; }
@@ -251,9 +289,7 @@
   .adm-usage-hatch-line { stroke: var(--ink-4); stroke-width: 2; }
   .adm-usage-hvalue { font-size: var(--fs-cap); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .adm-usage-off { color: var(--ink-3); }
-  .adm-usage-more { justify-self: start; padding-top: 4px; }
-  .adm-usage-sect { display: grid; gap: 8px; min-width: 0; }
-  .adm-usage-sect-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .adm-usage-more { justify-self: start; padding-top: 2px; }
   .adm-usage-spark { display: block; }
   .adm-usage-muted { font-weight: 400; color: var(--ink-3); }
   /* 기록 설정 창 */
@@ -268,3 +304,7 @@
   .adm-usage-history-who { font-weight: 600; }
   .adm-usage-history-what { min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 }
+
+/* Usage 굴리는 칸의 끝 옅어짐(.adm-usage-scroll) - @property · @keyframes는 층 밖에 둔다 */
+@property --adm-usage-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes adm-usage-fade { 0%, 97% { --adm-usage-fade: 28px; } 100% { --adm-usage-fade: 0px; } }
