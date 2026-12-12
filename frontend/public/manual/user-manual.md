@@ -542,6 +542,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 | `directory.sync` | 직원 동기화를 실행한다(**Directory sync**) |
 | `ai.admin` | AI 연결을 시험하고 사용량을 본다(**AI**) |
 | `system.view` | 배치 작업 결과와 사용 현황을 본다(**Batch jobs** · **Usage**) |
+| `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 뜬다(**Batch jobs** 의 **DB backups**) |
 | `bundle.create` | 새 Bundle을 만든다 |
 | `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
 | `reference.manage` | 참조 자료를 관리한다 — 고르는 문구(**Pick lists**) · Plant · Instrument(**Plants & instruments**) · 공식 Template(**Templates**) · 아이콘 사전(**Icons**) |
@@ -553,6 +554,8 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 **Access** 아래에 **Roles**(역할과 그 권한) · **Grants**(누구에게 무엇을 주었는지)가 있습니다. 권한을 바꾼 기록은 **Usage** 의 **Write log** 에서 봅니다(아래 사용 현황 — `system.view` 와 `permission.manage` 가 둘 다 있어야 보입니다). **Directory sync** · **Batch jobs** · **Usage** · **AI** 는 운영 담당이 봅니다. **Pick lists** 는 Assign의 `Change summary`와 `Justification`에서 고르는 문구입니다 — 위 탭으로 갈래를 바꾸고, **Add text** 로 넣고, **Edit** 로 고치고, **In the list** 를 꺼서 뺍니다(이미 저장된 행의 글은 바뀌지 않습니다). 사람이 채울 자리는 `__`로 적습니다. 아래 **Written by people, not in the list yet** 에는 사람들이 직접 쓴 글이 모입니다 — **Add to list** 를 눌러야 모두의 목록에 듭니다.
 
 좁은 창에서 **Roles** 표는 이름 열이 왼쪽에 붙은 채 나머지 열이 옆으로 밀리고, 오른쪽에 열이 더 있으면 표 끝에 그림자가 보입니다. **Grants** 에서 사람을 고르면 가진 권한은 출처와 함께 카드로, 없는 권한은 그 아래 한 줄(**Not held**: …)로 보입니다. **AI** 의 **Test connection** 옆에는 이 모델을 쓰는 기능이 적혀 있습니다. 목록이 비어 있으면 표 · 카드 보기 바꾸기 단추는 보이지 않습니다.
+
+**Batch jobs** 아래 **DB backups** 는 서버의 백업 사이드카가 남긴 DB 덤프 목록입니다(`backup.manage`). 매일 04:00 KST 이후 하나씩 뜨고 14일 뒤 지워집니다. 위험한 배포 전처럼 지금 하나가 필요하면 **Back up now** 를 누릅니다 — 덤프를 뜨는 동안 단추가 **Backing up…** 이고, 끝나면 목록 맨 위에 새 줄이 생깁니다. 이것도 14일 뒤 지워지니 오래 둘 것은 **Download** 로 받아 둡니다. 덤프에는 직원 전 행과 SOP 원문 · 파일이 들어 있어, 받기 전에 확인을 한 번 묻고 누가 받았는지 사용 현황에 남습니다. 받은 파일은 공용 폴더 · 메신저 · 메일로 옮기지 않습니다. 마지막 백업이 실패했으면 상자 위에 알림이 뜹니다. 개발 서버처럼 백업 사이드카가 없는 곳에서는 안내만 보입니다.
 
 ### 사용 현황 {#admin-usage}
 

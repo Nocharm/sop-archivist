@@ -42,7 +42,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 - **모델 변경 = Alembic 리비전 필수.** 다음 번호로 `--rev-id 000N`, 생성물을 직접 읽고 다듬는다. `create_all`은 쓰지 않는다(`test_invariants.py`). → 8.2
   - `test_models_match_migrations`는 **CHECK 제약 차이를 못 잡는다** — 제약을 건드리면 마이그레이션된 DB에 부딪쳐 보는 테스트를 둔다(`test_migrations.py`).
   - 불리언 `server_default`는 `sa.false()` · `sa.true()`로 쓴다 — sqlite에서 만든 생성물의 `sa.text('0')`은 postgres가 거절한다.
-  - `batch_job_runs`는 백업 사이드카 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT도 함께 바꾼다.
+  - `batch_job_runs`는 백업 사이드카 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT · 요청 집기(`outcome='requested'`, `app/backups.py`)도 함께 바꾼다.
   - v2 리비전 번호는 옛 v1 번호(0001~0043)와 겹친다 — 기동 가드는 번호가 아니라 표로 가린다(`db.SchemaState.is_v1`: v1에만 있던 `unit_decisions`가 있거나 v2의 `bundles`가 없으면 v1). v2에 `unit_decisions` 표를 만들지 않고 `bundles` 표 이름을 바꾸지 않는다.
 - **묶음 API를 더하거나 바꾸면** `docs/architecture/api-contract.md`의 그 절을 같은 커밋에서. 거절은 `errors.raise_rule(status, code, **context)`만(`app/sop`·`routers/bundles.py`에서 `HTTPException` 직접 금지 — `test_invariants.py`), 새 코드는 프런트 `rule.<code>` en · ko(없으면 `test_every_rule_code_has_a_message_in_both_languages`가 실패한다). DB까지 가는 글자 입력 칸은 `schemas.NO_NUL`(`StringConstraints` 뒤에). → 8.3
 - **Assign 연습의 녹화**: 파서 · 추천 · 매핑 응답이 바뀌면 `tests/test_practice_recording.py`가 실패한다 — `.venv/bin/python -m scripts.dump_practice`로 다시 뽑고(예시 문서는 `scripts/practice_docs.py`) `/practice`의 장면이 아직 맞는지 본다.

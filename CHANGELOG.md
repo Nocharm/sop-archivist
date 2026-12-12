@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.4.5 — 2026-12-12: Admin **Batch jobs** › **DB backups** (new permission `backup.manage`): the dumps on the server, **Download** (asks first — the dump is confidential) and **Back up now**, taken by the backup sidecar within seconds and kept 14 days like the daily ones — 백업 목록 · 받기 · 지금 백업
+  - 배포 메모: **`db-backup.sh`가 바뀌어 배포가 사이드카를 다시 만들고, 사이드카가 기동할 때 운영 `backups/`를 `0755` · 덤프를 `0644`로 푼다(root 전용 `0700` · `0600`에서 — 사용자 결정 2026-12-12, 서버 계정이면 sudo 없이 읽는다).** backend가 같은 폴더를 읽기 전용으로 붙인다(compose, 새 env `APP_BACKUP_DIR`은 compose가 넣는다 — `.env` 손댈 것 없음). Alembic 변경 없음. 개발 스택은 사이드카가 없어 안내만 보인다. 권한 화면에서 `backup.manage`를 줄 사람을 정한다(sysadmin은 늘 가진다).
 - v2.4.4 — 2026-12-12: Admin **Usage** › **Export CSV** — daily totals, people, requests or the write log for a month range (KST, up to 24 months), opens in Excel with Korean intact — 사용 현황 CSV 받기
 - v2.4.3 — 2026-12-12: Admin **Usage**: names are chips — press one for a person window (both names, ID, department path, **Left**, this period, **Open chat** in the messenger, **Write mail**, **Show only this person**) — 사람 칩 · 사람 창
   - 배포 메모: 새 env `MAIL_DOMAIN`(서버 `.env`, 비면 메일 단추만 숨는다). Alembic 변경 없음.

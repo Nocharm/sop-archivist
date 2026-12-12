@@ -32,6 +32,7 @@ const EXACT_DETAIL_KEYS: Record<number, Record<string, string>> = {
     "role is still granted": "error.roleStillGranted",
     "grant already exists": "error.grantExists",
     "sync ran too recently": "error.syncTooSoon",
+    backup_unavailable: "error.backupUnavailable",
   },
   422: {
     "unknown subject": "error.subjectGone",

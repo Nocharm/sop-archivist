@@ -9,13 +9,14 @@ import { AccessGrants } from "@/components/admin/access-grants";
 import { AccessRoles } from "@/components/admin/access-roles";
 import { AiPanel } from "@/components/admin/ai-panel";
 import { AxisPanel } from "@/components/admin/axis-panel";
+import { BackupsPanel } from "@/components/admin/backups-panel";
 import { BatchRunsPanel } from "@/components/admin/batch-runs-panel";
 import { HrSyncPanel } from "@/components/admin/hr-sync-panel";
 import { IconsPanel } from "@/components/admin/icons-panel";
 import { PickListsPanel } from "@/components/admin/pick-lists-panel";
 import { TemplatesPanel } from "@/components/admin/templates-panel";
 import { UsagePanel } from "@/components/admin/usage-panel";
-import { hasPermission, type PermissionKey } from "@/lib/access";
+import { hasAnyPermission, hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
@@ -24,21 +25,22 @@ type AccessSubKey = "roles" | "grants";
 
 interface AdminTab {
   key: AdminTabKey;
-  permission: PermissionKey;
+  /** 하나라도 있으면 탭이 보인다 */
+  permissions: readonly PermissionKey[];
   Icon: LucideIcon;
 }
 
 // 화면 순서 = 탭 순서. 실제 차단은 각 API의 require_permission이 하고 여기서는 보이는 것만 거른다.
 const ADMIN_TABS: AdminTab[] = [
-  { key: "access", permission: "permission.manage", Icon: ShieldCheck },
-  { key: "directory", permission: "directory.sync", Icon: RefreshCw },
-  { key: "batch", permission: "system.view", Icon: Activity },
-  { key: "usage", permission: "system.view", Icon: ChartColumn },
-  { key: "ai", permission: "ai.admin", Icon: Bot },
-  { key: "picklists", permission: "reference.manage", Icon: ListChecks },
-  { key: "axis", permission: "reference.manage", Icon: Factory },
-  { key: "templates", permission: "reference.manage", Icon: FileStack },
-  { key: "icons", permission: "reference.manage", Icon: Shapes },
+  { key: "access", permissions: ["permission.manage"], Icon: ShieldCheck },
+  { key: "directory", permissions: ["directory.sync"], Icon: RefreshCw },
+  { key: "batch", permissions: ["system.view", "backup.manage"], Icon: Activity },
+  { key: "usage", permissions: ["system.view"], Icon: ChartColumn },
+  { key: "ai", permissions: ["ai.admin"], Icon: Bot },
+  { key: "picklists", permissions: ["reference.manage"], Icon: ListChecks },
+  { key: "axis", permissions: ["reference.manage"], Icon: Factory },
+  { key: "templates", permissions: ["reference.manage"], Icon: FileStack },
+  { key: "icons", permissions: ["reference.manage"], Icon: Shapes },
 ];
 
 // 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 Pick lists · 공장/기기 · 템플릿 · 아이콘 사전이 있다
@@ -77,7 +79,7 @@ function AdminContent() {
   const [grantsRole, setGrantsRole] = useState(() => searchParams.get("role") ?? "");
   const sub = readSub(searchParams.get("sub")) ?? lastSub;
 
-  const allowedTabs = ADMIN_TABS.filter((tab) => hasPermission(me, tab.permission));
+  const allowedTabs = ADMIN_TABS.filter((tab) => hasAnyPermission(me, tab.permissions));
   // 숨겨진 탭을 가리키는 딥링크(?tab=)는 허용된 첫 탭으로 떨어진다
   // 옛 주소(?tab=justifications)는 이름이 바뀐 Pick lists로, 권한 > 기록(?sub=audit)은 그 줄을 옮겨 받은 Usage 쓰기 기록으로
   const isOldAudit = searchParams.get("tab") === "access" && searchParams.get("sub") === "audit";
@@ -172,7 +174,13 @@ function AdminContent() {
         >
           {activeTab.key === "access" && <AccessPanel sub={sub} grantsRole={grantsRole} onOpenGrants={openGrantsOfRole} />}
           {activeTab.key === "directory" && <HrSyncPanel />}
-          {activeTab.key === "batch" && <BatchRunsPanel />}
+          {activeTab.key === "batch" && (
+            <div className="space-y-8">
+              {/* 실행 기록은 system.view, 백업 상자는 backup.manage - 둘 중 하나만 있어도 탭이 열린다 */}
+              {hasPermission(me, "system.view") && <BatchRunsPanel />}
+              {hasPermission(me, "backup.manage") && <BackupsPanel />}
+            </div>
+          )}
           {activeTab.key === "usage" && <UsagePanel />}
           {activeTab.key === "ai" && <AiPanel />}
           {activeTab.key === "picklists" && <PickListsPanel />}
