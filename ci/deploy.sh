@@ -343,6 +343,9 @@ main() {
     run_compose up -d --build proxy frontend backend db || show_failure_and_exit "docker compose up failed."
   fi
 
+  # The sync deletes and re-extracts the folder, so backend's file mounts (CHANGELOG.md, docs/history,
+  # docs/notices) would keep pointing at the deleted copies until the container is made again.
+  run_compose up -d --no-deps --force-recreate backend || show_failure_and_exit "backend recreate failed."
   # nginx resolves the backend name only at start; a recreated backend gets a new address.
   run_compose restart proxy || show_failure_and_exit "proxy restart failed."
   if [ "$DEPLOY_ENV" = "production" ] \

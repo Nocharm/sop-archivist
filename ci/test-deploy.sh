@@ -211,7 +211,9 @@ check "marker records commit" grep -qx "commit=abc123" "$DEPLOY/.deployed"
 check "probe file cleaned up" test -z "$(find "$DEPLOY" -name '.deploy-probe.*')"
 check "compose up --build ran" has_call "compose -p sop-archivist up -d --build"
 check "proxy restarted" has_call "compose -p sop-archivist restart proxy"
-check "db-backup not recreated when unchanged" sh -c "! grep -qF -- '--force-recreate' '$CTL/calls.log'"
+check "db-backup not recreated when unchanged" sh -c "! grep -qF -- '--force-recreate db-backup' '$CTL/calls.log'"
+# backend의 파일 붙임(CHANGELOG · docs/notices)은 sync가 지우고 다시 푼 뒤 옛 것을 가리킨다 — 매번 다시 만든다
+check "backend recreated after the sync" has_call "compose -p sop-archivist up -d --no-deps --force-recreate backend"
 expected_images="$(printf '%s\n' "image inspect nginx:1.27-alpine" "image inspect node:24.22.1-alpine" \
   "image inspect postgres:16-alpine" "image inspect python:3.11-slim")"
 check "base images read from Dockerfiles and compose" \
