@@ -218,7 +218,12 @@
      기능 그림을 모두 펴면(data-grow) 틀을 풀어 아래로 늘어나고, 판은 고정 높이로 선다 */
   .adm-usage { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .adm-usage-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .adm-usage-settings { margin-left: auto; }
+  .adm-usage-actions { display: flex; gap: 8px; margin-left: auto; }
+  .adm-export-kinds { display: grid; gap: 6px; }
+  .adm-export-kind { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-2); cursor: pointer; }
+  .adm-export-kind:hover { background: var(--sel-bg); }
+  .adm-export-kind[data-checked="true"] { border-color: var(--accent-line); background: var(--sel-bg); }
+  .adm-export-kind input { margin-top: 3px; accent-color: var(--accent); }
   .adm-usage-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .adm-usage-kpis, .adm-usage-charts, .adm-usage-scroll { transition: opacity var(--dur-fast); }
   .adm-usage [data-stale] { opacity: .55; }

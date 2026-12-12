@@ -1,4 +1,4 @@
-// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900 and the person window (opened from a chip, Show only this person).
+// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -78,5 +78,29 @@ export async function run() {
     await page.locator('[data-testid="usage-people"]:not([data-stale])').waitFor();
     const chips = page.locator('[data-testid="usage-people-table"] [data-testid^="usage-person-chip-"]');
     check("Show only this person narrows the page to them", (await chips.count()) === 1 && (await chips.first().getAttribute("data-testid")) === `usage-person-chip-${loginId}`, String(await chips.count()));
+  });
+
+  await runStep("admin: usage CSV export", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=usage`);
+    await wait(page, "usage-kpis");
+    await page.locator('[data-testid="usage-export-open"]').click();
+    await wait(page, "usage-export");
+    const months = await page.locator('[data-testid="usage-export-to"]').innerText();
+    const thisMonth = months.trim();
+    // 끝 달을 한 달 앞으로 - 시작 달이 끝 달보다 뒤가 되어 받기가 꺼진다
+    await page.locator('[data-testid="usage-export-to"]').click();
+    const options = page.locator('[data-testid^="usage-export-to-option-"]');
+    const earlier = (await options.nth(1).getAttribute("data-testid")).replace("usage-export-to-option-", "");
+    await options.nth(1).click();
+    check("Download is off while the start month is after the end month", await page.locator('[data-testid="usage-export-download"]').isDisabled(), `${thisMonth} > ${earlier}`);
+    await page.locator('[data-testid="usage-export-to"]').click();
+    await page.locator(`[data-testid="usage-export-to-option-${thisMonth}"]`).click();
+    await page.locator('[data-testid="usage-export-kind-people"]').check();
+    const download = page.waitForEvent("download");
+    await page.locator('[data-testid="usage-export-download"]').click();
+    const file = await download;
+    check("the file is named for the kind and months", file.suggestedFilename() === `usage-people-${thisMonth}_${thisMonth}.csv`, file.suggestedFilename());
+    await page.locator('[data-testid="usage-export"]').waitFor({ state: "detached" });
+    check("the window closes after the download", (await page.locator('[data-testid="usage-export"]').count()) === 0);
   });
 }

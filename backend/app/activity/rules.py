@@ -126,8 +126,11 @@ def read_group(method: str, route: str) -> Literal["write", "read"]:
     return "read" if method in ("GET", "HEAD") else "write"
 
 
+ERROR_STATUS = 500  # 이 상태 이상이 오류 — 요약 KPI · 오류 목록 · 하루 접기 · CSV가 같은 값을 쓴다
+
+
 def is_problem(status: int, duration_ms: int) -> bool:
-    return status >= 500 or duration_ms >= settings.activity_slow_ms
+    return status >= ERROR_STATUS or duration_ms >= settings.activity_slow_ms
 
 
 def should_record(method: str, route: str, status: int, duration_ms: int, setting: RecordingSetting) -> bool:

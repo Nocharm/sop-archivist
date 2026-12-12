@@ -2,12 +2,13 @@
 // 1280px부터는 스크롤 없는 한 화면 - 아래 판이 남은 높이를 채우고 안에서 굴린다. 기능 그림을 모두 펴면 그 틀을 풀어 아래로 늘어난다.
 "use client";
 
-import { CirclePause, FileSpreadsheet, Save, ServerCrash, Settings2, Timer, Upload, Users, type LucideIcon } from "lucide-react";
+import { CirclePause, FileDown, FileSpreadsheet, Save, ServerCrash, Settings2, Timer, Upload, Users, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
 import { PanelTitle } from "@/components/admin/panel-title";
 import { DailyChart, FeatureChart } from "@/components/admin/usage-charts";
+import { UsageExportModal } from "@/components/admin/usage-export-modal";
 import { UsageLogs } from "@/components/admin/usage-logs";
 import { UsageRecordingModal } from "@/components/admin/usage-recording-modal";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
@@ -50,6 +51,7 @@ export function UsagePanel() {
   const [bundleId, setBundleId] = useState("");
   const [loginId, setLoginId] = useState("");
   const [isRecordingOpen, setIsRecordingOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isFeaturesAll, setIsFeaturesAll] = useState(false);
   const summary = useLoaded(
     (signal) => getUsageSummary(days, { bundleId: bundleId === "" ? undefined : Number(bundleId), loginId: loginId === "" ? undefined : loginId }, signal),
@@ -96,11 +98,17 @@ export function UsagePanel() {
           <Select testId="usage-bundle" ariaLabel={t("usage.bundle")} value={bundleId} options={bundleOptions} width={220} onChange={setBundleId} />
           <Select testId="usage-person" ariaLabel={t("usage.person")} value={loginId} options={personOptions} width={200} onChange={setLoginId} />
         </div>
-        <button type="button" className={`${BUTTON_SECONDARY} adm-usage-settings`} data-testid="usage-recording-open" disabled={recording.data === null} onClick={() => setIsRecordingOpen(true)}>
-          <Settings2 size={16} strokeWidth={1.5} aria-hidden />
-          {t("usage.recording.open")}
-          {offCount > 0 && <span className="adm-c">· {t("usage.recording.offCount", { n: offCount })}</span>}
-        </button>
+        <div className="adm-usage-actions">
+          <button type="button" className={BUTTON_SECONDARY} data-testid="usage-export-open" onClick={() => setIsExportOpen(true)}>
+            <FileDown size={16} strokeWidth={1.5} aria-hidden />
+            {t("usage.export.open")}
+          </button>
+          <button type="button" className={BUTTON_SECONDARY} data-testid="usage-recording-open" disabled={recording.data === null} onClick={() => setIsRecordingOpen(true)}>
+            <Settings2 size={16} strokeWidth={1.5} aria-hidden />
+            {t("usage.recording.open")}
+            {offCount > 0 && <span className="adm-c">· {t("usage.recording.offCount", { n: offCount })}</span>}
+          </button>
+        </div>
       </div>
 
       {offItems.length > 0 && (
@@ -132,6 +140,7 @@ export function UsagePanel() {
         tables={data === null ? null : { people: data.people, bundles: data.bundles, today: data.daily.at(-1)?.day ?? "", isStale: summary.isLoading }}
       />
 
+      {isExportOpen && <UsageExportModal onClose={() => setIsExportOpen(false)} />}
       {isRecordingOpen && recording.data !== null && (
         <UsageRecordingModal
           recording={recording.data}

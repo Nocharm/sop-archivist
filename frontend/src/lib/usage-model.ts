@@ -122,3 +122,17 @@ export function readWriteLabel(row: WriteRow, t: TFunc): string {
 export function formatDuration(ms: number): string {
   return ms < 1000 ? `${formatCount(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
+
+/** CSV 받기 달 목록 - 이번 달(KST)부터 거슬러 count달, 최신 먼저. 서버 상한(24달 · 미래 달 없음)과 같다 */
+export function listExportMonths(thisMonth: string, count: number): string[] {
+  const [year, month] = thisMonth.split("-").map(Number);
+  return Array.from({ length: count }, (_, index) => {
+    const total = year * 12 + (month - 1) - index;
+    return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+  });
+}
+
+/** "YYYY-MM" 두 개 - 문자열 비교가 곧 달 순서다 */
+export function isExportRangeValid(from: string, to: string): boolean {
+  return from <= to;
+}

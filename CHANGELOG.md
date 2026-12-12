@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.4.4 — 2026-12-12: Admin **Usage** › **Export CSV** — daily totals, people, requests or the write log for a month range (KST, up to 24 months), opens in Excel with Korean intact — 사용 현황 CSV 받기
 - v2.4.3 — 2026-12-12: Admin **Usage**: names are chips — press one for a person window (both names, ID, department path, **Left**, this period, **Open chat** in the messenger, **Write mail**, **Show only this person**) — 사람 칩 · 사람 창
   - 배포 메모: 새 env `MAIL_DOMAIN`(서버 `.env`, 비면 메일 단추만 숨는다). Alembic 변경 없음.
 - v2.4.2 — 2026-12-12: Admin tables drop zebra stripes for hairlines; Usage rows are shorter, errors and slow requests group by day, lists load before the bottom; a feedback button sits beside the manual — 관리 표 줄선 · 피드백 단추
