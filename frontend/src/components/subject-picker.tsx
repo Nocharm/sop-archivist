@@ -86,8 +86,9 @@ function PersonSearch({ testId, value, onChange, allowLoginIdEntry }: Omit<Subje
                   className="picker-option"
                   onClick={() => onChange({ id: person.login_id, label: getDisplayName(person, lang) })}
                 >
-                  <span className="shrink-0 font-semibold">{getDisplayName(person, lang)}</span>
-                  <span className="shrink-0 font-mono text-xs text-ink-3">{person.login_id}</span>
+                  {/* 이름 · 아이디는 정보성 - 칸 끝에서 잘리지 않게 각각 최대 55% · 30%에서 말줄임 + 툴팁, 부서는 남는 폭 */}
+                  <Truncate className="max-w-[55%] font-semibold" text={getDisplayName(person, lang)} />
+                  <Truncate className="max-w-[30%] font-mono text-xs text-ink-3" text={person.login_id} />
                   <Truncate className="min-w-0 flex-1 text-xs text-ink-3" text={person.dept_path || person.department} />
                 </button>
               </li>

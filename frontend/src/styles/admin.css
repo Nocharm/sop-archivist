@@ -65,9 +65,13 @@
   .adm-detail { min-width: 0; padding: 2px 0; }
 
   /* 글 두 줄 = 종류가 다른 정보(이름 + 작은 흐린 글) */
-  .adm-two { display: grid; gap: 1px; min-width: 0; }
+  .adm-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
   .adm-t1 { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
   .adm-t2 { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); overflow-wrap: anywhere; }
+  /* 목록 줄의 아이디 · 부서 - 한 줄, 부서가 먼저 줄고(아이디는 반까지) 둘 다 말줄임 + 툴팁(Truncate) */
+  .adm-t2-line { display: flex; min-width: 0; white-space: nowrap; }
+  .adm-t2-line > .adm-key { flex: 0 1 auto; max-width: 50%; }
+  .adm-t2-dept { flex: 1 1 0; }
   .adm-key, .adm-id { font-family: var(--font-mono); font-size: var(--fs-cap); font-weight: 400; color: var(--ink-3); }
   .adm-dicon { flex: none; color: var(--ink-3); }
   .adm-note { font-size: var(--fs-ui); color: var(--ink-3); }
