@@ -3,7 +3,7 @@
 "use client";
 
 import { ChevronRight, GitBranch, Maximize2, Presentation, Rows3 } from "lucide-react";
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { PanelTitle } from "@/components/admin/panel-title";
 import { InlineNotice } from "@/components/inline-notice";
@@ -100,7 +100,7 @@ function Heads({ log }: { log: UpdateLog }) {
 function Timeline({ log }: { log: UpdateLog }) {
   const { t } = useI18n();
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <Heads log={log} />
       <ol className="upd-line" data-testid="updates-timeline" aria-label={t("updates.view.timeline")}>
         {buildTimeline(log.entries).map((item) => {
@@ -113,47 +113,52 @@ function Timeline({ log }: { log: UpdateLog }) {
   );
 }
 
-function EntryHead({ entry }: { entry: UpdateEntry }) {
+function EntryRow({ entry, children }: { entry: UpdateEntry; children?: ReactNode }) {
   const { t, lang } = useI18n();
   const isUnreleased = entry.kind === "unreleased";
+  const topics = readTopics(entry, TIMELINE_TOPICS).join(" · ");
   return (
-    <div className="upd-row">
+    <>
       <span className="upd-version" data-words={isUnreleased ? "" : undefined}>
         {isUnreleased ? t("updates.unreleased") : entry.version}
       </span>
-      <span className="upd-date">
-        {isUnreleased ? `${entry.builds.at(-1)?.version ?? ""} – ${entry.version}` : formatUpdateDay(entry.date, lang)}
-      </span>
+      <span className="upd-date">{formatUpdateDay(entry.date, lang)}</span>
       <StatusPill entry={entry} />
-    </div>
+      <span className="upd-topics-line">
+        {topics}
+      </span>
+      {children}
+    </>
   );
 }
 
 function EntryItem({ entry }: { entry: UpdateEntry }) {
   const { t } = useI18n();
-  const topics = readTopics(entry, TIMELINE_TOPICS);
+  const count = t("updates.buildsShort", { count: entry.build_count });
   return (
     <li className="upd-item" data-status={entry.status} data-testid={`updates-entry-${entry.version}`}>
       <span className="upd-node" aria-hidden />
-      <EntryHead entry={entry} />
-      {topics.length > 0 && (
-        <ul className="upd-topics">
-          {topics.map((topic, at) => (
-            // 아직 정식 업데이트 전이면 칩이 빌드 제목이라 같은 글이 둘일 수 있다
-            <li key={`${at}:${topic}`}>{topic}</li>
-          ))}
-        </ul>
-      )}
       {entry.builds.length > 0 ? (
-        <details className="upd-builds" data-testid={`updates-builds-${entry.version}`}>
-          <summary>
-            <ChevronRight size={14} strokeWidth={1.75} className="upd-chevron" aria-hidden />
-            {t("updates.builds", { count: entry.build_count })}
+        // 줄 전체가 개발 빌드 펼치기 - 한 줄로 훑고, 궁금한 업데이트만 연다
+        <details className="upd-fold" data-testid={`updates-builds-${entry.version}`}>
+          <summary className="upd-row">
+            <EntryRow entry={entry}>
+              <span className="upd-count">
+                {count}
+                <ChevronRight size={14} strokeWidth={1.75} className="upd-chevron" aria-hidden />
+              </span>
+            </EntryRow>
           </summary>
           <BuildDays builds={entry.builds} />
         </details>
       ) : (
-        entry.build_count > 0 && <p className="upd-builds-note">{t("updates.buildsSummarised", { count: entry.build_count })}</p>
+        <div className="upd-row">
+          <EntryRow entry={entry}>{entry.build_count > 0 && (
+            <span className="upd-count" data-summary="">
+              {count}
+            </span>
+          )}</EntryRow>
+        </div>
       )}
     </li>
   );
@@ -195,25 +200,32 @@ function BuildDays({ builds }: { builds: readonly UpdateBuild[] }) {
 function HotfixItem({ entries }: { entries: readonly UpdateEntry[] }) {
   const { t, lang } = useI18n();
   const newest = entries[0];
+  const titles = entries.map((entry) => entry.builds[0]?.title ?? entry.topics[0] ?? "").join(" · ");
   return (
     <li className="upd-item" data-status={newest.status} data-kind="hotfix" data-testid={`updates-hotfixes-${newest.version}`}>
       <span className="upd-node" aria-hidden />
-      <div className="upd-row">
-        <span className="upd-version">{`${entries.at(-1)?.version} – ${newest.version}`}</span>
-        <span className="upd-date">{formatUpdateDay(newest.date, lang)}</span>
-        <span className="upd-pill" data-status="hotfix">
-          {t("updates.hotfix", { count: entries.length })}
-        </span>
-        <StatusPill entry={newest} />
-      </div>
-      <ul className="upd-compact">
-        {entries.map((entry) => (
-          <li key={entry.version}>
-            <span className="upd-build-version">{entry.version}</span>
-            <span className="upd-build-title">{entry.builds[0]?.title ?? entry.topics[0] ?? ""}</span>
-          </li>
-        ))}
-      </ul>
+      <details className="upd-fold">
+        <summary className="upd-row">
+          <span className="upd-version">{`${entries.at(-1)?.version}–${newest.version}`}</span>
+          <span className="upd-date">{formatUpdateDay(newest.date, lang)}</span>
+          <StatusPill entry={newest} />
+          <span className="upd-topics-line">
+            {titles}
+          </span>
+          <span className="upd-count">
+            {t("updates.hotfix", { count: entries.length })}
+            <ChevronRight size={14} strokeWidth={1.75} className="upd-chevron" aria-hidden />
+          </span>
+        </summary>
+        <ul className="upd-compact">
+          {entries.map((entry) => (
+            <li key={entry.version}>
+              <span className="upd-build-version">{entry.version}</span>
+              <span className="upd-build-title">{entry.builds[0]?.title ?? entry.topics[0] ?? ""}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </li>
   );
 }
@@ -223,12 +235,15 @@ function EarlyItem({ entries }: { entries: readonly UpdateEntry[] }) {
   return (
     <li className="upd-item" data-status="early" data-testid="updates-early">
       <span className="upd-node" aria-hidden />
-      <details className="upd-builds">
-        <summary>
-          <ChevronRight size={14} strokeWidth={1.75} className="upd-chevron" aria-hidden />
-          <span className="upd-version">{`${entries.at(-1)?.version} – ${entries[0].version}`}</span>
-          <span className="upd-date">
-            {t("updates.early")} · {t("updates.releases", { count: entries.length })}
+      <details className="upd-fold">
+        <summary className="upd-row">
+          <span className="upd-version">{`${entries.at(-1)?.version}–${entries[0].version}`}</span>
+          <span className="upd-date">{`${formatUpdateDay(entries.at(-1)?.date ?? "", lang)}~`}</span>
+          <span />
+          <span className="upd-topics-line">{t("updates.early")}</span>
+          <span className="upd-count">
+            {t("updates.releases", { count: entries.length })}
+            <ChevronRight size={14} strokeWidth={1.75} className="upd-chevron" aria-hidden />
           </span>
         </summary>
         <ul className="upd-compact">
@@ -273,7 +288,6 @@ function Overview({ log }: { log: UpdateLog }) {
             key={entry.version}
             className="upd-axis-dot"
             data-status={entry.status}
-            title={entry.version}
             style={{ "--at": `${readAxisPosition(entry.deployed_on ?? entry.date, overview)}%` } as CSSProperties}
           />
         ))}

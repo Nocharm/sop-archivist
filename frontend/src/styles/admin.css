@@ -353,54 +353,54 @@
   .upd-switch button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px color-mix(in oklab, var(--ink) 12%, transparent); }
   .upd-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
-  .upd-heads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .upd-head { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--surface); box-shadow: inset 3px 0 0 var(--band); }
+  /* 머리 셋 — 한 줄짜리 얇은 칸(라벨 · 번호 · 메모) */
+  .upd-heads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .upd-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 6px 12px; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--surface); box-shadow: inset 3px 0 0 var(--band); }
   .upd-head[data-tone="production"] { --band: var(--st-ok-fill); }
   .upd-head[data-tone="tagged"] { --band: var(--st-hold-fill); }
   .upd-head[data-tone="dev"] { --band: var(--st-none-fill); }
-  .upd-head-label { font-size: var(--fs-cap); color: var(--ink-3); }
-  .upd-head-version { font-family: var(--font-mono); font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; color: var(--ink); }
-  .upd-head-note { font-size: var(--fs-cap); color: var(--ink-2); min-height: var(--lh-cap); }
+  .upd-head-label { font-size: var(--fs-cap); color: var(--ink-3); white-space: nowrap; }
+  .upd-head-version { font-family: var(--font-mono); font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .upd-head-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-2); }
 
-  /* 세로 줄: 마디 가운데(왼쪽 11px)를 지나는 선 하나 */
-  .upd-line { position: relative; display: flex; flex-direction: column; gap: 6px; }
-  .upd-line::before { content: ""; position: absolute; left: 11px; top: 14px; bottom: 14px; width: 2px; background: var(--line-2); }
-  .upd-item { position: relative; padding: 10px 12px 12px 36px; border-radius: var(--r-2); }
-  .upd-item:hover { background: var(--hover); }
-  .upd-node { position: absolute; left: 6px; top: 15px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--st-none-fill); background: var(--surface); }
-  .upd-item[data-status="production"] .upd-node { width: 16px; height: 16px; left: 4px; top: 13px; border-color: var(--st-ok-fill); background: var(--st-ok-fill); box-shadow: 0 0 0 3px color-mix(in oklab, var(--st-ok-fill) 22%, transparent); }
+  /* 흐름 — 업데이트 하나가 한 줄(번호 · 날짜 · 상태 · 주제 · 빌드 수), 줄을 누르면 빌드가 펼쳐진다 */
+  .upd-line { position: relative; display: flex; flex-direction: column; }
+  .upd-line::before { content: ""; position: absolute; left: 9px; top: 12px; bottom: 12px; width: 2px; background: var(--line-2); }
+  .upd-item { position: relative; padding-left: 26px; }
+  .upd-node { position: absolute; left: 5px; top: 10px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--st-none-fill); background: var(--surface); }
+  .upd-item[data-status="production"] .upd-node { left: 3px; top: 8px; width: 14px; height: 14px; border-color: var(--st-ok-fill); background: var(--st-ok-fill); box-shadow: 0 0 0 3px color-mix(in oklab, var(--st-ok-fill) 22%, transparent); }
   .upd-item[data-status="deployed"] .upd-node { border-color: var(--st-ok-fill); background: var(--st-ok-fill); }
   .upd-item[data-status="shipped_with"] .upd-node { border-color: var(--st-ok-fill); }
   .upd-item[data-status="waiting"] .upd-node { border-color: var(--st-hold-fill); background: var(--st-hold-fill); }
   .upd-item[data-status="in_development"] .upd-node { border-style: dashed; border-color: var(--accent); }
-  .upd-item[data-kind="hotfix"] .upd-node { width: 10px; height: 10px; left: 7px; top: 16px; }
-  .upd-item[data-status="shelved"] .upd-version, .upd-item[data-status="shelved"] .upd-topics li { color: var(--ink-3); }
+  .upd-item[data-kind="hotfix"] .upd-node { left: 6px; top: 11px; width: 8px; height: 8px; }
+  .upd-item[data-status="shelved"] :is(.upd-version, .upd-topics-line) { color: var(--ink-3); }
 
-  .upd-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
-  .upd-version { font-family: var(--font-mono); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 600; color: var(--ink); }
+  /* 상태 칸 폭을 고정해 주제가 한 세로줄에서 시작한다(가장 긴 상태 "In production since Dec 7"이 들어가는 폭) */
+  .upd-row { display: grid; grid-template-columns: 112px 64px 156px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 30px; padding: 2px 8px; border-radius: var(--r-1); }
+  .upd-row:hover { background: var(--hover); }
+  .upd-fold > summary { cursor: pointer; list-style: none; }
+  .upd-fold > summary::-webkit-details-marker { display: none; }
+  .upd-fold > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .upd-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
   .upd-version[data-words], .upd-card-version[data-words] { font-family: inherit; }
-  .upd-date { font-size: var(--fs-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-  .upd-pill { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 999px; font-size: var(--fs-micro); line-height: 18px; color: var(--ink-2); white-space: nowrap; }
+  .upd-item[data-kind="hotfix"] .upd-version, .upd-item[data-status="early"] .upd-version { font-weight: 500; font-size: var(--fs-cap); letter-spacing: -.02em; }
+  .upd-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .upd-pill { display: inline-flex; align-items: center; justify-self: start; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 999px; font-size: var(--fs-micro); line-height: 17px; color: var(--ink-2); white-space: nowrap; }
   .upd-pill[data-status="production"], .upd-pill[data-status="deployed"] { border-color: var(--st-ok-fill); color: var(--st-ok-ink); }
   .upd-pill[data-status="waiting"] { border-color: var(--st-hold-fill); color: var(--st-hold-ink); }
   .upd-pill[data-status="in_development"] { border-style: dashed; border-color: var(--accent); color: var(--accent); }
   .upd-pill[data-status="shelved"], .upd-pill[data-status="not_deployed"] { color: var(--ink-3); }
+  .upd-topics-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); color: var(--ink-2); }
+  .upd-count { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-cap); color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .upd-count[data-summary] { padding-right: 16px; }
+  .upd-chevron { transition: transform var(--dur-1, .15s) ease; color: var(--ink-4); }
+  .upd-fold[open] > summary .upd-chevron { transform: rotate(90deg); }
+  .upd-fold[open] > summary .upd-topics-line { white-space: normal; }
 
-  .upd-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .upd-topics li { padding: 2px 9px; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sunken); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); }
-
-  .upd-builds { margin-top: 8px; }
-  .upd-builds > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: var(--fs-ui); color: var(--ink-2); border-radius: var(--r-1); }
-  .upd-builds > summary::-webkit-details-marker { display: none; }
-  .upd-builds > summary:hover { color: var(--ink); }
-  .upd-builds > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .upd-chevron { transition: transform var(--dur-1, .15s) ease; color: var(--ink-3); }
-  .upd-builds[open] > summary .upd-chevron { transform: rotate(90deg); }
-  .upd-builds-note { margin-top: 8px; font-size: var(--fs-cap); color: var(--ink-3); }
-
-  .upd-days { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-  .upd-day-date { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); margin-bottom: 2px; }
-  .upd-build, .upd-compact li { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 3px 0; }
+  .upd-days { margin: 2px 0 8px 8px; padding-left: 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .upd-day-date { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); }
+  .upd-build, .upd-compact li { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 1px 0; }
   .upd-build > summary { display: contents; cursor: pointer; list-style: none; }
   .upd-build > summary::-webkit-details-marker { display: none; }
   /* summary가 display: contents라 제 상자가 없다 - 초점은 제목 글에 그린다 */
@@ -409,8 +409,8 @@
   .upd-build > summary:hover .upd-build-title { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
   .upd-build-version { font-family: var(--font-mono); font-size: var(--fs-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .upd-build-title { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); min-width: 0; }
-  .upd-build-text { grid-column: 2; margin: 2px 0 4px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
-  .upd-compact { margin-top: 8px; }
+  .upd-build-text { grid-column: 2; margin: 1px 0 3px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .upd-compact { margin: 2px 0 8px 8px; padding-left: 12px; border-left: 2px solid var(--line); }
   .upd-compact li { grid-template-columns: 64px auto minmax(0, 1fr) auto; }
   .upd-item[data-kind="hotfix"] .upd-compact li { grid-template-columns: 64px minmax(0, 1fr); }
 
