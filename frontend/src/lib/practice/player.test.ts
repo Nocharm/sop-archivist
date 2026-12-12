@@ -1,4 +1,4 @@
-/** The practice answers from the recording only: the expected write moves on, anything else is refused, and nothing but the allowed reads reaches the server. */
+/** The practice answers from the recording only: the expected write moves on, anything else is refused, and nothing but the allowed reads (and the person's own notice reads) reaches the server. */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -63,6 +63,18 @@ describe("practice player", () => {
     await expect(apiFetch(`${base}/not-recorded`)).rejects.toMatchObject({ status: 404 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(logged).toHaveBeenCalledTimes(3);
+  });
+
+  it("lets the top bar's notices and the person's own reads through", async () => {
+    // 상단 바는 연습 중에도 눌린다 - 공지 읽음은 연습 자료가 아니라 그 사람의 실제 읽음(빠지면 중요 공지가 다시 저절로 열린다)
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    setApiStandIn(createPlayer(recording).answer);
+    await apiFetch("/notices");
+    await apiFetch("/notices/3/read", { method: "POST" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(apiFetch("/notices/3", { method: "DELETE" })).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("answers suggestions only for the paragraphs asked about", async () => {

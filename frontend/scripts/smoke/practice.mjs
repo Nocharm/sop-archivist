@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { BASE, T, check, getText, koBundleId, runStep, wait } from "./common.mjs";
 
 const { targets } = JSON.parse(readFileSync(new URL("../../src/lib/practice/recording.json", import.meta.url), "utf8"));
-const ALLOWED = new Set(["GET /api/me", "GET /api/ai/jobs/recent", "GET /api/auth/mode"]);
+const ALLOWED = new Set(["GET /api/me", "GET /api/ai/jobs/recent", "GET /api/auth/mode", "GET /api/notices"]);
+// 공지 읽음은 그 사람의 실제 읽음이라 연습 중에도 서버로 간다(lib/practice/player.ts NOTICE_READ)
+const NOTICE_READ = /^POST \/api\/notices\/\d+\/read$/;
 
 const at = (page, testId) => page.locator(`[data-testid="${testId}"]`).first();
 const clickPara = (name) => (page) => at(page, `assign-para-${targets[name]}`).click();
@@ -97,7 +99,7 @@ function watchRequests(page) {
     const { pathname } = new URL(request.url());
     if (pathname.startsWith("/api/") && new URL(page.url()).pathname === "/practice") sent.push(`${request.method()} ${pathname}`);
   });
-  return () => [...new Set(sent)].filter((line) => !ALLOWED.has(line));
+  return () => [...new Set(sent)].filter((line) => !ALLOWED.has(line) && !NOTICE_READ.test(line));
 }
 
 export async function run() {
