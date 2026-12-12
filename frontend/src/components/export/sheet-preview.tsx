@@ -88,6 +88,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const widths = readable?.widths ?? buildColumnWidths(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1), sheet.column_keys, COLUMN_MIN_PX);
   const pan = useGrabPan();
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
+  const lastFrozen = frozen.length - 1;
+  const frozenPx = lastFrozen < 0 ? 0 : frozen[lastFrozen] + (READABLE_PX[FROZEN_KEYS[lastFrozen]] ?? 0); // 띠 라벨이 그 오른쪽에 붙는다
   const freezeAt = (column: number) => (column < frozen.length ? { "data-freeze": column === frozen.length - 1 ? "last" : "", style: { left: frozen[column] } } : {});
   const idColumns = sheet.column_keys?.map((key) => ID_COLUMN_KEYS.has(key)) ?? [];
   const bandTones = listBandTones(sheet.bands, columnCount);
@@ -113,7 +115,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           className="sv-t"
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
-          style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px` } as CSSProperties)}
+          style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
             {widths.map((width, index) => (
@@ -125,7 +127,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
               <tr>
                 {splitBandsAt(sheet.bands, frozen.length).map((band, index) => (
                   <th key={index} colSpan={band.span} className="sv-band" data-tone={band.tone} data-freeze={band.isFrozen ? "last" : undefined}>
-                    {band.label}
+                    <span className="sv-band-label">{band.label}</span>
                   </th>
                 ))}
               </tr>

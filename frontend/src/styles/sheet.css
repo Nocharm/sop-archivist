@@ -21,6 +21,8 @@
   .sv-t tbody td[data-freeze] { background-color: var(--sheet-paper); }
   .sv-t thead th[data-freeze] { z-index: 2; }
   .sv-t th.sv-band[data-freeze] { left: 0; }
+  /* 옮긴 표에서도 To-be 띠 라벨이 붙은 칸 바로 오른쪽에 남는다(아니면 붙은 칸 밑으로 들어가 "-be"로 잘린다) */
+  .sv-t[data-layout="readable"] th.sv-band:not([data-freeze]) > .sv-band-label { display: inline-block; position: sticky; left: calc(var(--sv-frozen) + 5px); }
   .sv-t :is(td, th)[data-freeze="last"] { box-shadow: inset -1px 0 0 var(--sheet-line-medium); }
   .sv-t tbody tr[data-cur] > td[data-freeze="last"]:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent), inset -1px 0 0 var(--sheet-line-medium); }
   /* 고른 행으로 굴릴 때 붙어 있는 머리(띠 + 머리 줄, 9열에서 42~54px) 밑에 행 머리가 오게 */

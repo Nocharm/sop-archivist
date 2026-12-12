@@ -36,13 +36,14 @@ const stopRowEvent = (event: SyntheticEvent) => event.stopPropagation();
 export function ShowMore({ lines, openMaxHeight, children, className = "", testId }: ShowMoreProps) {
   const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
-  const [isClipped, setIsClipped] = useState(false);
 
-  // 폭(창 크기 · 열 폭)이나 글이 바뀌면 다시 잰다. 펼친 동안은 재지 않는다 - 다 보이니 잘림이 사라져 단추가 없어진다
+  // 폭(창 크기 · 열 폭)이나 글이 바뀌면 다시 잰다. 펼친 동안은 재지 않는다 - 다 보이니 잘림이 사라져 단추가 없어진다.
+  // 잘림은 상태가 아니라 겉 상자의 data-clipped로 바로 단다(단추는 CSS가 보인다) - 상태로 두면 단추가 한 번 더 그린 뒤에 붙어,
+  // 그 사이 굴린 자리(바닥 시트가 커서 행으로 굴림)가 위 행들이 단추만큼 자라며 밀렸다(2026-12-13)
   const measureRef = useCallback((element: HTMLDivElement | null) => {
     if (element === null) return;
     const check = () => {
-      if (!element.hasAttribute("data-open")) setIsClipped(element.scrollHeight > element.clientHeight + 1);
+      if (!element.hasAttribute("data-open")) element.parentElement?.toggleAttribute("data-clipped", element.scrollHeight > element.clientHeight + 1);
     };
     check();
     // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다) - 그때는 글이 바뀔 때만 다시 잰다
@@ -62,25 +63,23 @@ export function ShowMore({ lines, openMaxHeight, children, className = "", testI
       <div ref={measureRef} className="show-more-body" style={style} data-open={isOpen ? "" : undefined} data-scroll={isOpen && openMaxHeight !== undefined ? "" : undefined}>
         {children}
       </div>
-      {(isClipped || isOpen) && (
-        <button
-          type="button"
-          className="show-more-btn"
-          aria-expanded={isOpen}
-          data-testid={testId === undefined ? undefined : `${testId}-toggle`}
-          onPointerDown={stopRowEvent}
-          onMouseDown={stopRowEvent}
-          onDoubleClick={stopRowEvent}
-          onKeyDown={stopRowEvent}
-          onClick={(event) => {
-            event.stopPropagation();
-            swallowNextDoubleClick(event.timeStamp);
-            setIsOpen((prev) => !prev);
-          }}
-        >
-          {isOpen ? t("common.showLess") : t("common.showMore")}
-        </button>
-      )}
+      <button
+        type="button"
+        className="show-more-btn"
+        aria-expanded={isOpen}
+        data-testid={testId === undefined ? undefined : `${testId}-toggle`}
+        onPointerDown={stopRowEvent}
+        onMouseDown={stopRowEvent}
+        onDoubleClick={stopRowEvent}
+        onKeyDown={stopRowEvent}
+        onClick={(event) => {
+          event.stopPropagation();
+          swallowNextDoubleClick(event.timeStamp);
+          setIsOpen((prev) => !prev);
+        }}
+      >
+        {isOpen ? t("common.showLess") : t("common.showMore")}
+      </button>
     </div>
   );
 }
