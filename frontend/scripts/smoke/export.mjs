@@ -102,6 +102,34 @@ export async function run() {
     await takeShot("export-remaining-rows.png");
   });
 
+  // 9열 시트는 칸마다 읽을 폭(합 1,298px)을 지키고 창이 좁으면 가로로 굴린다 - 상자를 끌어 옮기고, 그 자리는 다시 열어도 남고, 폭에 맞추기는 창 폭에 담는다(사용자 요청 2026-12-12 H1)
+  await runStep("export: the wide sheet pans by dragging and Fit to width squeezes it", {}, async ({ page }) => {
+    await page.goto(`${BASE}/bundles/${enBundleId}/export`);
+    await wait(page, "export-restructuring-sheet");
+    const frame = page.locator('[data-testid="export-restructuring-sheet"]');
+    const readSizes = () => frame.evaluate((el) => ({ frame: el.clientWidth, table: Math.round(el.querySelector("table").getBoundingClientRect().width), left: el.scrollLeft }));
+    const before = await readSizes();
+    check("the table keeps readable columns and is wider than the frame", before.table >= 1298 && before.table > before.frame, JSON.stringify(before));
+    const box = await frame.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 - 120, box.y + 60, { steps: 6 });
+    await page.mouse.up();
+    const dragged = await readSizes();
+    check("dragging the table moves it sideways", dragged.left >= 60, JSON.stringify(dragged));
+    check("dragging does not select text", (await page.evaluate(() => String(getSelection()))) === "");
+    await page.reload();
+    await wait(page, "export-restructuring-sheet");
+    const reloaded = await readSizes();
+    check("the sideways place is kept after reopening", Math.abs(reloaded.left - dragged.left) <= 2, JSON.stringify({ dragged: dragged.left, reloaded: reloaded.left }));
+    await page.locator('[data-testid="export-fit"]').click();
+    const fitted = await readSizes();
+    check("Fit to width squeezes the columns", (await page.locator('[data-testid="export-fit"]').getAttribute("aria-pressed")) === "true" && fitted.table < before.table, JSON.stringify(fitted));
+    // 다음 단계 · 다음 실행을 위해 처음 모양으로
+    await page.locator('[data-testid="export-fit"]').click();
+    await frame.evaluate((el) => { el.scrollLeft = 0; el.dispatchEvent(new Event("scroll")); });
+  });
+
   await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {
     // Excel에는 사람이 넣은 글만 나간다(사용자 결정 2026-12-11) - 바뀐 행 하나에 비교 글을 넣고 본다
     const mappings = await json(await callApi(page, "GET", `/bundles/${enBundleId}/mappings`));
@@ -116,7 +144,10 @@ export async function run() {
     const body = await page.locator('[data-testid="export-restructuring-sheet"] tbody').innerText();
     check("a deleted group reads Deleted", body.includes("Deleted"));
     check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
-    check("the As-is · To-be bands are drawn", (await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').count()) === 2);
+    // 붙는 앞 세 칸 위에서 As-is 띠가 라벨 몫 · 같은 색 빈 몫으로 갈린다(H1) - 라벨 둘과 아홉 칸을 다 덮는지 본다
+    const bands = await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').evaluateAll((cells) => cells.map((cell) => ({ label: cell.textContent.trim(), span: cell.colSpan, tone: cell.dataset.tone })));
+    const labelled = bands.filter((band) => band.label !== "").map((band) => band.label);
+    check("the As-is · To-be bands are drawn", JSON.stringify(labelled) === JSON.stringify(["As-is", "To-be"]) && bands.reduce((sum, band) => sum + band.span, 0) === 9 && bands.filter((band) => band.tone === "asis").reduce((sum, band) => sum + band.span, 0) === 4, JSON.stringify(bands));
     // Change summary는 서버가 계산한 조각(segments)을 파일과 같은 색으로 그린다 - 빠진 글 빨강 취소선 · 더한 글 초록(화면은 계산하지 않는다)
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const pieces = preview.sheets[0].rows.flatMap((row) => Object.values(row.segments ?? {}).flat());

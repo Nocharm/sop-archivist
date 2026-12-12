@@ -6,7 +6,7 @@
 import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes } from "lucide-react";
 import { useState } from "react";
 
-import { SheetPreview } from "@/components/export/sheet-preview";
+import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
 import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -121,6 +121,7 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
             {t("export.legend.faint")}
           </span>
           <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
+          {sheet !== undefined && <SheetFitToggle sheet={sheet} viewKey={`export-${sheet.name.toLowerCase()}`} testId="export-fit" />}
         </div>
         {sheet !== undefined && (
           <div role="tabpanel" data-testid={`export-panel-${sheet.name.toLowerCase()}`}>

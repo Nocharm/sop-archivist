@@ -2,17 +2,71 @@
 // 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups),
 // 호버 연결이 짚은 묶음의 행은 점선 테(linkedGroups), 그때만 행이 `data-hv`로 짚힌다(Export 화면에는 없다).
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
+// 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
+// 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
+"use client";
 
-import type { PreviewSheet } from "@/lib/api-export";
+import { FoldHorizontal } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
-import { buildColumnWidths, ID_COLUMN_KEYS, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
+import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
+import { Tooltip } from "@/components/ui/tooltip";
+import type { PreviewSheet } from "@/lib/api-export";
+import { buildColumnWidths, buildReadableColumns, ID_COLUMN_KEYS, listFrozenOffsets, splitBandsAt, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
+import { readSheetLeft, setSheetFit, useSheetFit, writeSheetLeft } from "@/lib/sheet-view-prefs";
+import { useGrabPan } from "@/lib/use-grab-pan";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
 const CELL_PAD_PX = 5; // 칸 왼쪽 여백 - styles/sheet.css의 .sv-t td padding과 같은 값
 // 열 열쇠마다 최소 폭(px) - 문서 번호 칸은 11px 글꼴로 16자 + 좌우 여백 10px(Q8), Ver.는 머리 글 "Ver."가 한 줄에 들 만큼. 늘리면 Simple Description 칸이 그만큼 준다
 const COLUMN_MIN_PX: Readonly<Record<string, number>> = { sop_no: 115, doc_no: 115, version: 34 };
 const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸) - 파일의 맞춤 indent와 같은 단계 수
+// 열 열쇠마다 읽을 폭(px, H1) - 11px 글꼴로 Simple Description 한 줄 약 45자, Change summary · Justification 약 35자. 합 1,298px - 창이 이보다 좁으면 가로로 굴린다.
+// 늘리면 1280 창에서도 굴림이 생기고, 줄이면 긴 칸이 다시 길게 늘어진다
+const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 92, change: 220, justification: 220 };
+const GROW_KEYS = ["change", "justification"]; // 창이 넓으면 남는 폭을 받는 칸(사용자 요청 "뒤 두 칸을 넓게")
+const FROZEN_KEYS = ["sop_no", "version", "step_no"]; // 끌어 옮겨도 왼쪽에 붙어 있는 칸 - 어느 줄인지 보이게(H1). 합 231px
+const SHOW_MORE_LINES = 4; // 긴 글 칸(LONG_TEXT_CHARS 넘음)을 접어 보일 줄 수
+const SHOW_MORE_OPEN_PX = 200; // 펼친 칸의 최대 높이 - 32,000자 칸을 표에 다 펼치지 않는다
+
+/** 칸의 글 - 서식 있는 칸은 서버가 계산한 조각을 그대로 칠한다 */
+function renderCellText(text: string, segments: ReturnType<typeof readCellSegments>): ReactNode {
+  if (segments === null) return text;
+  return segments.map((segment, at) => (
+    <span key={at} className="sv-seg" data-kind={segment.kind}>
+      {segment.text}
+    </span>
+  ));
+}
+
+/** 이 시트에 읽을 폭 배치가 있나 - 없으면 폭에 맞추기 단추도 없다(9열 Restructuring만 있다) */
+function getReadableColumns(sheet: PreviewSheet) {
+  return sheet.headers.length > WIDE_COLUMNS ? buildReadableColumns(sheet.column_keys ?? null, READABLE_PX, GROW_KEYS) : null;
+}
+
+/** 화면 머리 줄 오른쪽에 두는 "폭에 맞추기" 단추 - 표(viewKey = 그 SheetPreview의 testId)와 같은 기억을 읽고 쓴다 */
+export function SheetFitToggle({ sheet, viewKey, testId }: { sheet: PreviewSheet | null | undefined; viewKey: string; testId: string }) {
+  const { t } = useI18n();
+  const isFit = useSheetFit(viewKey);
+  if (sheet === null || sheet === undefined || getReadableColumns(sheet) === null) return null;
+  return (
+    <Tooltip label={isFit ? t("export.preview.fitOn") : t("export.preview.fitOff")}>
+      <button
+        type="button"
+        className="btn ghost h-7 flex-none sv-fit"
+        aria-pressed={isFit}
+        data-testid={testId}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => setSheetFit(viewKey, !isFit)}
+      >
+        <FoldHorizontal size={14} strokeWidth={1.75} aria-hidden />
+        {t("export.preview.fit")}
+      </button>
+    </Tooltip>
+  );
+}
 
 interface SheetPreviewProps {
   sheet: PreviewSheet;
@@ -28,15 +82,39 @@ interface SheetPreviewProps {
 export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
-  const widths = buildColumnWidths(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1), sheet.column_keys, COLUMN_MIN_PX);
+  const isWide = columnCount > WIDE_COLUMNS;
+  const isFit = useSheetFit(testId);
+  const readable = isFit ? null : getReadableColumns(sheet);
+  const widths = readable?.widths ?? buildColumnWidths(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1), sheet.column_keys, COLUMN_MIN_PX);
+  const pan = useGrabPan();
+  const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
+  const freezeAt = (column: number) => (column < frozen.length ? { "data-freeze": column === frozen.length - 1 ? "last" : "", style: { left: frozen[column] } } : {});
   const idColumns = sheet.column_keys?.map((key) => ID_COLUMN_KEYS.has(key)) ?? [];
   const bandTones = listBandTones(sheet.bands, columnCount);
   const tip = useDelegatedTip(); // 말줄임된 문서 번호 · To-be 열기 단추의 설명
   return (
     <div className="sv" {...tip.handlers}>
       {tip.node}
-      <div className="sv-frame" role="region" aria-label={sheet.name} tabIndex={0} data-testid={`${testId}-sheet`}>
-        <table className="sv-t" data-wide={columnCount > WIDE_COLUMNS ? "" : undefined}>
+      <div
+        // 지난 가로 자리로 - 표가 이미 그려진 뒤라 넘치는 만큼만 먹는다(다 들면 0)
+        ref={(element) => {
+          if (element !== null && isWide) element.scrollLeft = readSheetLeft(testId);
+        }}
+        className="sv-frame"
+        role="region"
+        aria-label={sheet.name}
+        tabIndex={0}
+        data-testid={`${testId}-sheet`}
+        data-pan={isWide ? "" : undefined}
+        onScroll={isWide ? (event) => writeSheetLeft(testId, event.currentTarget.scrollLeft) : undefined}
+        {...(isWide ? pan : {})}
+      >
+        <table
+          className="sv-t"
+          data-wide={isWide ? "" : undefined}
+          data-layout={readable === null ? undefined : "readable"}
+          style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px` } as CSSProperties)}
+        >
           <colgroup>
             {widths.map((width, index) => (
               <col key={index} style={{ width }} />
@@ -45,8 +123,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           <thead>
             {sheet.bands.length > 0 && (
               <tr>
-                {sheet.bands.map((band) => (
-                  <th key={band.label} colSpan={band.span} className="sv-band" data-tone={band.tone}>
+                {splitBandsAt(sheet.bands, frozen.length).map((band, index) => (
+                  <th key={index} colSpan={band.span} className="sv-band" data-tone={band.tone} data-freeze={band.isFrozen ? "last" : undefined}>
                     {band.label}
                   </th>
                 ))}
@@ -54,7 +132,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
             )}
             <tr data-testid={`${testId}-headers`}>
               {sheet.headers.map((header, index) => (
-                <th key={index} className="sv-head" scope="col">
+                <th key={index} className="sv-head" scope="col" {...freezeAt(index)}>
                   {header}
                 </th>
               ))}
@@ -93,19 +171,20 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         data-id={idColumns[column] === true ? "" : undefined}
                         data-tip={idColumns[column] === true && text !== "" ? text : undefined}
                         data-tip-clip={idColumns[column] === true ? "" : undefined}
-                        style={indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : undefined}
+                        {...freezeAt(column)}
+                        style={{ ...freezeAt(column).style, ...(indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : {}) }}
                       >
-                        {tobeId !== null && column === openColumn ? (
+                        {text.length > LONG_TEXT_CHARS && idColumns[column] !== true ? (
+                          <ShowMore lines={SHOW_MORE_LINES} openMaxHeight={SHOW_MORE_OPEN_PX}>
+                            {renderCellText(text, segments)}
+                          </ShowMore>
+                        ) : tobeId !== null && column === openColumn ? (
                           <button type="button" className="sv-open" data-tip={t("export.preview.openTobe")} data-testid={`${testId}-row-${index}-open`} onClick={() => onOpenTobe?.(tobeId)}>
                             {text}
                           </button>
-                        ) : segments === null
-                          ? text
-                          : segments.map((segment, at) => (
-                              <span key={at} className="sv-seg" data-kind={segment.kind}>
-                                {segment.text}
-                              </span>
-                            ))}
+                        ) : (
+                          renderCellText(text, segments)
+                        )}
                       </td>
                     );
                   })}
