@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # 사내 n8n HR 웹훅 — 사용자·조직도 단일 소스. 둘 다 비우면 비활성.
     n8n_hr_url: str = ""  # 예: http://<n8n-host>:5678/webhook/hr-dept
     n8n_hr_token: str = ""  # X-API-Key 시크릿 (.env만)
-    hr_sync_interval_hours: int = 24  # 내장 스케줄러 주기(시간). 0 = off
+    hr_sync_interval_hours: int = 24  # 0 = 자동 동기화 off, 0이 아니면 매일 05:30 KST(hr/scheduler.py — 값은 켜짐만 본다, 서버 .env를 그대로 두려고 이름 유지)
     hr_sync_delete_cap_pct: int = 20  # 전체 동기화 삭제 상한(% of 배치 관리 행). 0 = 가드 off
 
     # SOP 문서 업로드·파싱 상한(Tuning) — 부하 검증 전 추천값(설계 §7.1). 넘는 파일은 사유를 남기고 거절한다.

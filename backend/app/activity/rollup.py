@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.activity.rules import ERROR_STATUS
 from app.batch_runs import JOB_ACTIVITY_ROLLUP, record_batch_run
-from app.clock import KST
+from app.clock import KST, get_seconds_until_kst
 from app.clock import now as now_kst
 from app.db import SessionLocal
 from app.models import ActivityDaily, ActivityEvent
@@ -18,8 +18,9 @@ from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# DB 백업(04:00 KST)과 겹치지 않게 그 앞에 — 지우는 작업이 덤프 중에 돌지 않는다
-ROLLUP_HOUR_KST = 3
+# DB 백업(05:00 KST)과 겹치지 않게 그 앞에 — 지우는 작업이 덤프 중에 돌지 않는다. 같은 서버의 bpm(03:30 정리 · 04:00 백업)과는
+# 30분씩 비켜 선다(사용자 결정 2026-12-12 — HR은 같은 n8n을 부른다): 04:30 접기 → 05:00 백업 → 05:30 HR 동기화
+ROLLUP_HOUR_KST = 4
 ROLLUP_MINUTE_KST = 30
 NO_PERSON = ""  # activity_daily PK에 null을 둘 수 없어 사람 없음(인증 전 401 등)
 NO_FEATURE = "other"  # 기능 표에 없는 라우트 — Usage 기능 그림의 "other"와 같은 이름
@@ -33,12 +34,8 @@ class RollupResult:
 
 
 def get_next_rollup_delay(now: datetime) -> float:
-    """다음 03:30 KST까지 초 — 지금이 딱 03:30이면 내일 03:30(방금 돌았다)."""
-    local = now.astimezone(KST)
-    target = local.replace(hour=ROLLUP_HOUR_KST, minute=ROLLUP_MINUTE_KST, second=0, microsecond=0)
-    if target <= local:
-        target += timedelta(days=1)
-    return (target - local).total_seconds()
+    """다음 04:30 KST까지 초 — 지금이 딱 04:30이면 내일 04:30(방금 돌았다)."""
+    return get_seconds_until_kst(now, ROLLUP_HOUR_KST, ROLLUP_MINUTE_KST)
 
 
 def _start_of(day: date) -> datetime:
@@ -105,7 +102,7 @@ async def rollup_old_days(session: AsyncSession, *, keep_days: int, today: date)
 
 
 async def run_activity_rollup_loop() -> None:
-    """lifespan이 태스크로 띄우고 종료 때 취소한다 — 매일 03:30 KST에 한 번, 결과는 배치 작업 탭(batch_job_runs)에."""
+    """lifespan이 태스크로 띄우고 종료 때 취소한다 — 매일 04:30 KST에 한 번, 결과는 배치 작업 탭(batch_job_runs)에."""
     while True:
         await asyncio.sleep(get_next_rollup_delay(now_kst()))
         try:

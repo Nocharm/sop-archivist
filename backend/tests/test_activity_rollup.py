@@ -1,4 +1,4 @@
-"""Nightly rollup — waits until 03:30 KST, folds only days past keep_days into daily totals, adds to existing totals."""
+"""Nightly rollup — waits until 04:30 KST, folds only days past keep_days into daily totals, adds to existing totals."""
 
 import asyncio
 from datetime import date, datetime, timedelta
@@ -62,9 +62,9 @@ def count(model: type) -> int:
 
 
 def test_next_delay_waits_until_0330_kst() -> None:
-    assert get_next_rollup_delay(kst(2026, 12, 11, 3, 0)) == 30 * 60
-    assert get_next_rollup_delay(kst(2026, 12, 11, 3, 30)) == 24 * 3600
-    assert get_next_rollup_delay(kst(2026, 12, 11, 23, 30)) == 4 * 3600
+    assert get_next_rollup_delay(kst(2026, 12, 11, 4, 0)) == 30 * 60
+    assert get_next_rollup_delay(kst(2026, 12, 11, 4, 30)) == 24 * 3600
+    assert get_next_rollup_delay(kst(2026, 12, 11, 23, 30)) == 5 * 3600
 
 
 def test_rollup_folds_only_days_older_than_keep(client: TestClient) -> None:

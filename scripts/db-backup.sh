@@ -10,7 +10,7 @@
 umask 022
 
 BACKUP_DIR=/backups
-BACKUP_TIME="${BACKUP_TIME:-04:00}"            # KST HH:MM — 이 시각 이후 하루 1회
+BACKUP_TIME="${BACKUP_TIME:-05:00}"            # KST HH:MM — 이 시각 이후 하루 1회. 같은 서버 bpm의 04:00 덤프와 30분 비켜 선다(사용자 결정 2026-12-12)
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"  # 보존 일수 — 초과분은 백업 성공 시마다 삭제
 PREFIX="sop-archivist_"                        # 파일 이름 접두 — 같은 서버의 다른 스택 덤프와 구별. backend app/backups.py BACKUP_NAME_RE와 계약
 ALIVE="$BACKUP_DIR/.alive"                     # 바퀴마다 갱신 — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)

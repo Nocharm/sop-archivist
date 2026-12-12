@@ -34,7 +34,7 @@
 
 ## 4. HR — `app/hr/`·`app/orgchart.py`
 
-- `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler`)·회차 기록(`history`).
+- `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler` — 매일 05:30 KST 고정, 마지막 회차가 하루를 넘겼으면 기동 5분 뒤 한 번 따라잡음. 밤 작업은 bpm 03:30 · 04:00과 30분씩 비켜 04:30 접기 → 05:00 백업 → 05:30 HR, 시각 계산은 `clock.get_seconds_until_kst`)·회차 기록(`history`).
 - `app/orgchart.py`: 부서 체인 해석.
 - `app/backups.py`(설계 2026-12-12): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 지우며 집는다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
 
@@ -303,7 +303,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **`store.py`**: `write_activity`는 자기 짧은 세션 — 실패(DB 잠김 등)는 `activity record failed: <예외 클래스>` 경고 한 줄이고 응답 · 요청에 닿지 않는다.
 - **`recording.py`** = 기록 켜고 끄기: `app_settings`의 `activity.recording` 한 값(꺼진 갈래 · 기능 + 바뀐 이력 최대 200줄). `save_recording`이 모르는 키를 422로 거절하고 커밋 뒤 프로세스 캐시를 바꾼다 — 미들웨어는 `get_cached_recording`만 읽는다(요청마다 DB를 읽지 않는다, 단일 워커). 기동 때 `warm_recording_cache`. "꺼진 기간"은 `read_off_since`가 이력에서 계산한다. API는 `routers/usage.py`(`/api/admin/usage/recording`, 바꾸기는 `permission.manage`도).
 - **`summary.py`** = Usage 탭 집계(`build_summary`, SQL GROUP BY — 날 묶음은 sqlite `date(at)` · postgres `date(timezone('Asia/Seoul', at))`). 묶음 줄은 보는 사람이 열 수 있을 때만 제목 · 진행을 싣는다(`list_openable_bundles` — 묶음 목록과 같은 규칙).
-- **`rollup.py`** = 매일 03:30 KST(DB 백업 04:00 앞)에 `ACTIVITY_KEEP_DAYS`보다 앞의 날을 오래된 날부터 하루씩 한 트랜잭션으로 `activity_daily`(날 · 사람 · 기능, 사람 없음은 `""` · 기능 없음은 `"other"`)에 더하고 원본을 지운다. 결과는 배치 작업 탭(`batch_job_runs`의 `activity_rollup`). lifespan이 HR 루프와 같은 꼴로 띄우고 종료 때 취소한다.
+- **`rollup.py`** = 매일 04:30 KST(DB 백업 05:00 앞)에 `ACTIVITY_KEEP_DAYS`보다 앞의 날을 오래된 날부터 하루씩 한 트랜잭션으로 `activity_daily`(날 · 사람 · 기능, 사람 없음은 `""` · 기능 없음은 `"other"`)에 더하고 원본을 지운다. 결과는 배치 작업 탭(`batch_job_runs`의 `activity_rollup`). lifespan이 HR 루프와 같은 꼴로 띄우고 종료 때 취소한다.
 - **`lists.py`** = 오류 · 느린 요청 목록(`list_requests`, 커서는 줄 id — (시각, id)로 끊는다)과 쓰기 기록(`list_writes`): 쓰기 기능 · 400 미만 활동 줄(`access.*`는 빼고 — 같은 일이 권한 기록 줄로 더 자세히 있다)과 `access_audit_events`(보는 사람이 `permission.manage`일 때만, 묶음 거름이 없을 때만)를 (시각, 종류, id) 내림차순으로 합친다. 커서는 `"<시각 ISO>~<activity|access>~<id>"`. 질의 짓기(`build_activity_write_query` · `build_access_write_query` · `can_see_access_rows`)는 CSV 쓰기 줄과 함께 쓴다.
 - **`export.py`** = 달 범위 CSV(`stream_usage_csv`, 라우터 `GET /api/admin/usage/export`): 날 · 사람 줄은 `activity_daily`와 원본 `activity_events`(KST 날 · 사람 · 기능으로 묶음)를 **한 문장의 UNION ALL**로 읽는다 — 접기가 하루를 한 트랜잭션으로 더하고 지우니 한 시점에서는 겹치지 않고, 문장 둘로 읽으면 그 사이 접힌 날을 두 번 세거나 빠뜨린다. 저장 · 올림 · Excel 수는 KPI와 같은 키 · 400 미만(`summary.SAVE_FEATURE` 등 · `OK_BELOW`), 접힌 날은 400 미만 수가 없어 `requests - errors`(근사). 요청 줄은 원본만, 쓰기 줄은 `lists.py`의 질의를 두 세션에서 시각순으로 합친다. 응답 세션이 아니라 자기 세션으로 `yield_per` 묶음씩 읽고(흐르는 동안 요청 세션은 닫힌다), 수식으로 읽힐 글 칸 앞에 `'`.
 - **`person_card.py`** = Usage 사람 창(`load_person_card`): 직원 표의 이름 두 언어 · 부서 · `resolve_org_path`의 경로 조각 · 재직, 직원 표에 없는 아이디는 `is_known=false`로 아이디만. 메일 주소는 `settings.resolved_mail_address`(env `MAIL_DOMAIN`이 도메인 꼴일 때만 `<login>@<domain>` — 직원 표에 메일 칸이 없다).
