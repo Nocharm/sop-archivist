@@ -1,4 +1,4 @@
-// Smoke steps for the admin Usage tab: six counts, the two charts, the two log tabs and the Recording settings window (opened and closed, nothing saved).
+// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), and the one-page frame at 1440x900.
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -15,11 +15,18 @@ export async function run() {
     // 앞 요청들이 기록돼 오늘 활동한 사람이 적어도 하나(지금 이 사람)
     check("today counts the viewer", Number(await page.locator('[data-testid^="usage-daily-"]').last().getAttribute("data-value")) >= 1);
 
+    // 아래 판은 탭 넷 - 처음은 People
+    await page.locator('[data-testid="usage-people-table"], [data-testid="usage-people-empty"]').first().waitFor();
+    await page.locator('[data-testid="usage-tables-tab-bundles"]').click();
+    await page.locator('[data-testid="usage-bundles-table"], [data-testid="usage-bundles-empty"]').first().waitFor();
     await page.locator('[data-testid="usage-logs-tab-problems"]').click();
     await page.locator('[data-testid="usage-requests-table"], [data-testid="usage-requests-empty"]').first().waitFor();
     await page.locator('[data-testid="usage-logs-tab-writes"]').click();
     await page.locator('[data-testid="usage-writes-table"], [data-testid="usage-writes-empty"]').first().waitFor();
-    check("both log tabs open", (await page.locator('[data-testid="usage-logs-tab-writes"]').getAttribute("aria-selected")) === "true");
+    check("all four tabs open", (await page.locator('[data-testid="usage-logs-tab-writes"]').getAttribute("aria-selected")) === "true");
+    // 기능 그림과 일별 그림은 같은 높이(한 줄에 설 때 빈 곳이 없게)
+    const [daily, features] = await Promise.all(["usage-daily", "usage-features"].map((id) => page.locator(`[data-testid="${id}"]`).boundingBox()));
+    check("the two charts are as tall as each other", daily !== null && features !== null && (daily.y !== features.y || Math.abs(daily.height - features.height) < 1), `${daily?.height} / ${features?.height}`);
 
     await page.locator('[data-testid="usage-recording-open"]').click();
     await wait(page, "usage-recording");
@@ -27,5 +34,21 @@ export async function run() {
     await page.locator('[data-testid="usage-recording-cancel"]').click();
     await page.locator('[data-testid="usage-recording"]').waitFor({ state: "detached" });
     check("the settings window closes without saving", (await page.locator('[data-testid="usage-off-band"]').count()) === 0);
+  });
+
+  await runStep("admin: usage fits one screen", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/admin?tab=usage`);
+    await wait(page, "usage-kpis");
+    await page.locator('[data-testid="usage-people-table"], [data-testid="usage-people-empty"]').first().waitFor();
+    const overflow = await page.evaluate(() => [...document.querySelectorAll("*")].filter((node) => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY === "auto" && !node.classList.contains("adm-usage-scroll")).map((node) => node.dataset.testid ?? node.className.toString().slice(0, 40)));
+    check("no page scroll at 1440x900 - only the pane lists scroll", overflow.length === 0, overflow.join(","));
+    const [daily, features] = await Promise.all(["usage-daily", "usage-features"].map((id) => page.locator(`[data-testid="${id}"]`).boundingBox()));
+    check("side by side, the two charts are as tall as each other", daily !== null && features !== null && daily.y === features.y && Math.abs(daily.height - features.height) < 1, `${daily?.height} / ${features?.height}`);
+    // 기능이 여덟을 넘을 때만 모두 보기가 있다(시드는 그날의 요청에 따라 다르다)
+    if ((await page.locator('[data-testid="usage-features-more"]').count()) > 0) {
+      await page.locator('[data-testid="usage-features-more"]').click();
+      check("Show all lets the page grow", (await page.locator('[data-testid="usage-panel"]').getAttribute("data-grow")) === "");
+    }
   });
 }

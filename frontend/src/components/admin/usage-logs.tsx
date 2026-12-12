@@ -1,20 +1,22 @@
-// 관리 > Usage 아래 기록 탭 둘 - 오류 · 느린 요청(요청 번호로 서버 로그를 찾는다)과 쓰기 기록(누가 무엇을 바꿨나, 권한 변경 줄은 permission.manage에게만). 서버 커서로 이어 받는다.
+// 관리 > Usage 기록 판(탭 둘) - 오류 · 느린 요청(요청 번호로 서버 로그를 찾는다)과 쓰기 기록(누가 무엇을 바꿨나, 권한 변경 줄은 permission.manage에게만). 서버 커서로 이어 받는다.
 "use client";
 
-import { Copy, ScrollText, Search } from "lucide-react";
+import { Archive, Copy, PencilLine, ScrollText, Search, ServerCrash, Timer, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
+import { UsageScroll } from "@/components/admin/usage-scroll";
+import { BundlesTable, PeopleTable, USAGE_BUNDLES_LIST_KEY, USAGE_PEOPLE_LIST_KEY } from "@/components/admin/usage-tables";
 import { ClampText } from "@/components/ui/clamp-text";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { showToast } from "@/components/ui/toast";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { formatCount, translateOrRaw } from "@/lib/admin-format";
-import { listRequests, listWrites, type RequestKind, type RequestRow, type WriteFilter, type WriteRow } from "@/lib/api-usage";
+import { listRequests, listWrites, type RequestKind, type RequestRow, type UsageBundle, type UsagePerson, type WriteFilter, type WriteRow } from "@/lib/api-usage";
 import { humanizeApiError } from "@/lib/api-errors";
 import { copyText } from "@/lib/clipboard";
-import { formatKst } from "@/lib/datetime";
+import { formatKst, formatKstShort } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { useCursorList } from "@/lib/use-cursor-list";
 import { useListView } from "@/lib/use-list-view";
@@ -23,8 +25,19 @@ import { formatDuration, readWriteLabel } from "@/lib/usage-model";
 // 한 번에 이어 받는 줄 수 - 서버 상한은 200
 const PAGE = 50;
 const REQUEST_KINDS: readonly RequestKind[] = ["error", "slow"];
-type LogTab = "problems" | "writes";
-const LOG_TABS: readonly LogTab[] = ["problems", "writes"];
+type PaneTab = "people" | "bundles" | "problems" | "writes";
+type ListView = ReturnType<typeof useListView>;
+const TABLE_TABS: readonly PaneTab[] = ["people", "bundles"];
+const LOG_TABS: readonly PaneTab[] = ["problems", "writes"];
+const PANE_TAB_ICONS: Record<PaneTab, LucideIcon> = { people: Users, bundles: Archive, problems: TriangleAlert, writes: PencilLine };
+const PANE_TAB_LABELS: Record<PaneTab, string> = { people: "usage.people.title", bundles: "usage.bundles.title", problems: "usage.logs.tab.problems", writes: "usage.logs.tab.writes" };
+// 탭 식별자는 판을 합치기 전 그대로(스모크가 읽는다)
+const PANE_TAB_TEST_IDS: Record<PaneTab, string> = { people: "usage-tables-tab-people", bundles: "usage-tables-tab-bundles", problems: "usage-logs-tab-problems", writes: "usage-logs-tab-writes" };
+const PANE_VIEW_TEST_IDS: Record<PaneTab, string> = { people: "usage-people-view", bundles: "usage-bundles-view", problems: "usage-requests-view", writes: "usage-writes-view" };
+const REQUESTS_LIST_KEY = "usage-requests";
+const WRITES_LIST_KEY = "usage-writes";
+const PANE_LIST_KEYS: Record<PaneTab, string> = { people: USAGE_PEOPLE_LIST_KEY, bundles: USAGE_BUNDLES_LIST_KEY, problems: REQUESTS_LIST_KEY, writes: WRITES_LIST_KEY };
+const KIND_ICONS = { error: ServerCrash, slow: Timer } as const;
 // 쓰기 기록 거름에서 권한 변경 줄만 고르는 값(서버 lists.ACCESS_FEATURE)
 const ACCESS_FEATURE = "access";
 
@@ -35,27 +48,56 @@ interface UsageLogsProps {
   writeFeatures: readonly string[];
   /** 권한 변경 줄이 섞이는 사람 - 서버도 같은 기준으로 거른다 */
   canSeeAccess: boolean;
+  /** 사람 · 묶음 표 - 요약을 아직 못 받았으면 null(두 탭은 빈 칸) */
+  tables: { people: readonly UsagePerson[]; bundles: readonly UsageBundle[]; today: string; isStale: boolean } | null;
 }
 
-export function UsageLogs({ filter, writeFeatures, canSeeAccess }: UsageLogsProps) {
+/** 아래 판 하나 - 탭 넷(사람 · 묶음 │ 오류 · 느림 · 쓰기 기록). 머리 오른쪽은 지금 탭의 표 · 카드 바꾸기, 목록은 판 안에서 굴린다 */
+export function UsageLogs({ filter, writeFeatures, canSeeAccess, tables }: UsageLogsProps) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<LogTab>("problems");
+  const [tab, setTab] = useState<PaneTab>("people");
+  const views: Record<PaneTab, ListView> = {
+    people: useListView(USAGE_PEOPLE_LIST_KEY),
+    bundles: useListView(USAGE_BUNDLES_LIST_KEY),
+    problems: useListView(REQUESTS_LIST_KEY),
+    writes: useListView(WRITES_LIST_KEY),
+  };
+  const counts: Partial<Record<PaneTab, number>> = tables ? { people: tables.people.length, bundles: tables.bundles.length } : {};
+  const isTableEmpty = (tab === "people" || tab === "bundles") && (counts[tab] ?? 0) === 0;
+  const renderTab = (key: PaneTab) => {
+    const Icon = PANE_TAB_ICONS[key];
+    const count = counts[key];
+    return (
+      <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={PANE_TAB_TEST_IDS[key]} onClick={() => setTab(key)}>
+        <Icon size={15} strokeWidth={1.5} aria-hidden />
+        {t(PANE_TAB_LABELS[key])}
+        {count !== undefined && <span className="adm-usage-tabcount">{formatCount(count)}</span>}
+      </button>
+    );
+  };
   return (
-    <section className="space-y-3" data-testid="usage-logs">
-      <div className="adm-picktabs">
+    <section className="adm-usage-pane" data-testid="usage-logs">
+      <div className="adm-picktabs adm-usage-pane-head">
         <div role="tablist" aria-label={t("usage.logs.label")}>
-          {LOG_TABS.map((key) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`usage-logs-tab-${key}`} onClick={() => setTab(key)}>
-              {t(`usage.logs.tab.${key}`)}
-            </button>
-          ))}
+          {TABLE_TABS.map(renderTab)}
+          <span className="adm-usage-tabsep" aria-hidden />
+          {LOG_TABS.map(renderTab)}
         </div>
+        <ListViewToggle listKey={PANE_LIST_KEYS[tab]} view={views[tab]} testId={PANE_VIEW_TEST_IDS[tab]} isEmpty={isTableEmpty} />
       </div>
-      {tab === "problems" ? (
-        <RequestLog />
+      {tab === "people" || tab === "bundles" ? (
+        tables === null ? (
+          <div className="adm-usage-scroll" aria-hidden />
+        ) : tab === "people" ? (
+          <PeopleTable people={tables.people} today={tables.today} view={views.people} isStale={tables.isStale} />
+        ) : (
+          <BundlesTable bundles={tables.bundles} view={views.bundles} isStale={tables.isStale} />
+        )
+      ) : tab === "problems" ? (
+        <RequestLog view={views.problems} />
       ) : (
         // 거름이 바뀌면 처음부터 다시 받는다 - 커서는 거름마다 따로다
-        <WriteLog key={`${filter.bundleId ?? ""}|${filter.loginId ?? ""}`} filter={filter} writeFeatures={writeFeatures} canSeeAccess={canSeeAccess} />
+        <WriteLog key={`${filter.bundleId ?? ""}|${filter.loginId ?? ""}`} filter={filter} writeFeatures={writeFeatures} canSeeAccess={canSeeAccess} view={views.writes} />
       )}
     </section>
   );
@@ -86,35 +128,36 @@ function PersonCell({ name, loginId }: { name: string; loginId: string | null })
   );
 }
 
-function RequestLog() {
+function RequestLog({ view }: { view: ListView }) {
   const { t } = useI18n();
   const [kind, setKind] = useState<RequestKind>("error");
-  return (
-    <div className="space-y-3">
-      <span className="adm-pills" role="group" aria-label={t("usage.logs.kind.label")}>
-        {REQUEST_KINDS.map((key) => (
-          <button key={key} type="button" className="adm-pill" aria-pressed={kind === key} data-testid={`usage-requests-kind-${key}`} onClick={() => setKind(key)}>
+  const pills = (
+    <span className="adm-pills" role="group" aria-label={t("usage.logs.kind.label")}>
+      {REQUEST_KINDS.map((key) => {
+        const Icon = KIND_ICONS[key];
+        return (
+          <button key={key} type="button" className="adm-pill adm-usage-pill" aria-pressed={kind === key} data-testid={`usage-requests-kind-${key}`} onClick={() => setKind(key)}>
+            <Icon size={14} strokeWidth={1.5} aria-hidden />
             {t(`usage.logs.kind.${key}`)}
           </button>
-        ))}
-      </span>
-      <RequestList key={kind} kind={kind} />
-    </div>
+        );
+      })}
+    </span>
   );
+  return <RequestList key={kind} kind={kind} tools={pills} view={view} />;
 }
 
-function RequestList({ kind }: { kind: RequestKind }) {
+function RequestList({ kind, tools, view }: { kind: RequestKind; tools: ReactNode; view: ListView }) {
   const { t } = useI18n();
   const list = useCursorList<RequestRow>((last) => listRequests(kind, last?.id ?? null, PAGE), PAGE);
-  const view = useListView("usage-requests");
   const columns: DataColumn<RequestRow>[] = [
-    { key: "time", header: t("usage.logs.column.time"), card: "badge", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2">{formatKst(row.at)}</span> },
+    { key: "time", header: t("usage.logs.column.time"), card: "badge", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2" data-tip={formatKst(row.at)}>{formatKstShort(row.at)}</span> },
     {
       key: "request",
       header: t("usage.logs.column.request"),
       card: "title",
       grow: true,
-      minWidth: 240,
+      minWidth: 200,
       cell: (row) => (
         <span className="grid min-w-0">
           <span className="truncate">{translateOrRaw(t, `usage.feature.${row.feature ?? "other"}`, row.feature ?? "other")}</span>
@@ -139,13 +182,12 @@ function RequestList({ kind }: { kind: RequestKind }) {
   ];
   return (
     <LogList
+      tools={tools}
       hasMore={list.hasMore}
       error={list.error}
       onRetry={list.retry}
-      total={list.items.length}
       sentinelRef={list.sentinelRef}
       view={view}
-      listKey="usage-requests"
       rows={list.items}
       columns={columns}
       testId="usage-requests"
@@ -155,7 +197,7 @@ function RequestList({ kind }: { kind: RequestKind }) {
   );
 }
 
-function WriteLog({ filter, writeFeatures, canSeeAccess }: UsageLogsProps) {
+function WriteLog({ filter, writeFeatures, canSeeAccess, view }: Pick<UsageLogsProps, "filter" | "writeFeatures" | "canSeeAccess"> & { view: ListView }) {
   const { t } = useI18n();
   const [feature, setFeature] = useState("");
   const options: SelectOption<string>[] = [
@@ -167,15 +209,15 @@ function WriteLog({ filter, writeFeatures, canSeeAccess }: UsageLogsProps) {
     <WriteList
       key={feature}
       filter={{ ...filter, feature: feature === "" ? undefined : feature }}
+      view={view}
       featureSelect={<Select testId="usage-writes-feature" ariaLabel={t("usage.logs.feature.label")} value={feature} options={options} width={220} onChange={setFeature} />}
     />
   );
 }
 
-function WriteList({ filter, featureSelect }: { filter: WriteFilter; featureSelect: ReactNode }) {
+function WriteList({ filter, featureSelect, view }: { filter: WriteFilter; featureSelect: ReactNode; view: ListView }) {
   const { t, lang } = useI18n();
   const list = useCursorList<WriteRow>((last) => listWrites(filter, last?.key ?? null, PAGE), PAGE);
-  const view = useListView("usage-writes");
   const [text, setText] = useState("");
   const needle = text.trim().toLowerCase();
   const rows = needle === "" ? list.items : list.items.filter((row) => `${readWriteLabel(row, t)} ${row.name} ${row.login_id} ${row.bundle_title ?? ""}`.toLowerCase().includes(needle));
@@ -197,22 +239,21 @@ function WriteList({ filter, featureSelect }: { filter: WriteFilter; featureSele
     { key: "time", header: t("usage.logs.column.time"), card: "badge", align: "end", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2">{formatKst(row.at).slice(11)}</span> },
   ];
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        {featureSelect}
-        <label className="adm-search w-[min(300px,100%)]">
-          <Search size={14} strokeWidth={1.5} aria-hidden />
-          <input type="text" data-testid="usage-writes-search" value={text} maxLength={200} placeholder={t("usage.logs.search")} aria-label={t("usage.logs.search")} onChange={(event) => setText(event.target.value)} />
-        </label>
-      </div>
-      <LogList
+    <LogList
+        tools={
+          <>
+            {featureSelect}
+            <label className="adm-search w-[min(220px,100%)]">
+              <Search size={14} strokeWidth={1.5} aria-hidden />
+              <input type="text" data-testid="usage-writes-search" value={text} maxLength={200} placeholder={t("usage.logs.search")} aria-label={t("usage.logs.search")} onChange={(event) => setText(event.target.value)} />
+            </label>
+          </>
+        }
         hasMore={list.hasMore}
         error={list.error}
         onRetry={list.retry}
-        total={list.items.length}
         sentinelRef={list.sentinelRef}
         view={view}
-        listKey="usage-writes"
         rows={rows}
         columns={columns}
         testId="usage-writes"
@@ -222,19 +263,17 @@ function WriteList({ filter, featureSelect }: { filter: WriteFilter; featureSele
         getRowGroup={(row) => ({ key: row.at.slice(0, 10), label: dayLabel.format(new Date(row.at)) })}
         emptyTitle={list.items.length === 0 ? t("usage.logs.empty.writes") : t("usage.logs.noMatch")}
       />
-    </div>
   );
 }
 
 interface LogListProps<T> {
+  /** 목록 위 도구 줄 왼쪽(종류 알약 · 거름 · 찾기) - 굴려도 판 위에 남는다 */
+  tools: ReactNode;
   hasMore: boolean;
   error: unknown;
   onRetry: () => void;
-  /** 받은 줄 수(거르기 전) - 빈 목록과 거른 결과 없음을 가른다 */
-  total: number;
   sentinelRef: (node: Element | null) => void;
-  view: ReturnType<typeof useListView>;
-  listKey: string;
+  view: ListView;
   rows: readonly T[];
   columns: DataColumn<T>[];
   testId: string;
@@ -245,40 +284,41 @@ interface LogListProps<T> {
 }
 
 /** 두 목록이 같이 쓰는 몸통 - 보기 바꾸기 · 오류와 다시 · 빈 안내 · 이어 받기 표지 */
-function LogList<T>({ hasMore, error, onRetry, total, sentinelRef, view, listKey, rows, columns, testId, getRowKey, getRowData, getRowGroup, emptyTitle }: LogListProps<T>) {
+function LogList<T>({ tools, hasMore, error, onRetry, sentinelRef, view, rows, columns, testId, getRowKey, getRowData, getRowGroup, emptyTitle }: LogListProps<T>) {
   const { t } = useI18n();
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="adm-note" data-testid={`${testId}-shown`}>
+    <>
+      <div className="adm-usage-pane-tools">
+        {tools}
+        <span className="adm-note adm-usage-shown" data-testid={`${testId}-shown`}>
           {t(hasMore ? "usage.logs.shownMore" : "usage.logs.shownAll", { count: formatCount(rows.length) })}
         </span>
-        <ListViewToggle listKey={listKey} view={view} testId={`${testId}-view`} isEmpty={total === 0 && !hasMore} />
       </div>
-      {error !== null && (
-        <InlineNotice testId={`${testId}-error`} tone="error">
-          {humanizeApiError(error, t)}{" "}
-          <button type="button" className="adm-link" data-testid={`${testId}-retry`} onClick={onRetry}>
-            {t("common.retry")}
-          </button>
-        </InlineNotice>
-      )}
-      {!hasMore && error === null && rows.length === 0 && <EmptyState icon={ScrollText} testId={`${testId}-empty`} title={emptyTitle} compact />}
-      {rows.length > 0 && (
-        <DataList
-          view={view}
-          rows={rows}
-          columns={columns}
-          getRowKey={getRowKey}
-          testId={`${testId}-table`}
-          rowTestId={(row) => `${testId}-row-${getRowKey(row)}`}
-          getRowData={getRowData}
-          getRowGroup={getRowGroup}
-          cardMinWidth={320}
-          framed
-        />
-      )}
-      {hasMore && <div ref={sentinelRef} className="adm-more" data-testid={`${testId}-more`} aria-hidden />}
-    </div>
+      <UsageScroll label={t(testId === "usage-requests" ? "usage.logs.tab.problems" : "usage.logs.tab.writes")} testId={`${testId}-scroll`}>
+        {error !== null && (
+          <InlineNotice testId={`${testId}-error`} tone="error">
+            {humanizeApiError(error, t)}{" "}
+            <button type="button" className="adm-link" data-testid={`${testId}-retry`} onClick={onRetry}>
+              {t("common.retry")}
+            </button>
+          </InlineNotice>
+        )}
+        {!hasMore && error === null && rows.length === 0 && <EmptyState icon={ScrollText} testId={`${testId}-empty`} title={emptyTitle} compact />}
+        {rows.length > 0 && (
+          <DataList
+            view={view}
+            rows={rows}
+            columns={columns}
+            getRowKey={getRowKey}
+            testId={`${testId}-table`}
+            rowTestId={(row) => `${testId}-row-${getRowKey(row)}`}
+            getRowData={getRowData}
+            getRowGroup={getRowGroup}
+            cardMinWidth={320}
+          />
+        )}
+        {hasMore && <div ref={sentinelRef} className="adm-more" data-testid={`${testId}-more`} aria-hidden />}
+      </UsageScroll>
+    </>
   );
 }

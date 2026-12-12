@@ -1,19 +1,20 @@
-// 관리 > Usage 표 둘 - 사람별(활동 날 · 저장 · 14일 작은 막대 · 마지막 활동)과 묶음별(사람 · 쓰기 · 진행). 지운 묶음은 Deleted, 못 여는 묶음은 No access(제목 · 진행 없음).
+// 관리 > Usage 표 둘(아래 판의 탭 둘, 판은 usage-logs.tsx) - 사람별(활동 날 · 저장 · 14일 작은 막대 · 마지막 활동)과 묶음별(사람 · 쓰기 · 진행). 지운 묶음은 Deleted, 못 여는 묶음은 No access(제목 · 진행 없음).
 "use client";
 
 import { Archive, Users } from "lucide-react";
+import { UsageScroll } from "@/components/admin/usage-scroll";
 
-import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
+import { DataList, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatCount } from "@/lib/admin-format";
 import type { UsageBundle, UsagePerson } from "@/lib/api-usage";
-import { formatKst } from "@/lib/datetime";
+import { formatKstShort } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { useListView } from "@/lib/use-list-view";
 import { formatShortDay, listLastDays, scaleBars } from "@/lib/usage-model";
 
-const PEOPLE_LIST_KEY = "admin-usage-people";
-const BUNDLES_LIST_KEY = "admin-usage-bundles";
+export const USAGE_PEOPLE_LIST_KEY = "admin-usage-people";
+export const USAGE_BUNDLES_LIST_KEY = "admin-usage-bundles";
 const SPARK_HEIGHT = 18; // px - 사람 표 14칸 막대 높이
 const SPARK_BAR = 4; // px - 막대 폭
 const SPARK_GAP = 2; // px - 막대 사이
@@ -43,14 +44,18 @@ function Spark({ values, today, testId }: SparkProps) {
   );
 }
 
+type ListView = ReturnType<typeof useListView>;
+
 interface PeopleTableProps {
   people: readonly UsagePerson[];
   today: string;
+  view: ListView;
+  /** 거름을 바꿔 다시 받는 중 - 지난 표를 흐리게 둔다 */
+  isStale: boolean;
 }
 
-export function PeopleTable({ people, today }: PeopleTableProps) {
+export function PeopleTable({ people, today, view, isStale }: PeopleTableProps) {
   const { t } = useI18n();
-  const view = useListView(PEOPLE_LIST_KEY);
   const columns: DataColumn<UsagePerson>[] = [
     {
       key: "person",
@@ -68,15 +73,11 @@ export function PeopleTable({ people, today }: PeopleTableProps) {
     { key: "days", header: t("usage.people.column.activeDays"), align: "end", nowrap: true, cell: (person) => formatCount(person.active_days) },
     { key: "saves", header: t("usage.people.column.saves"), align: "end", nowrap: true, cell: (person) => formatCount(person.saves) },
     { key: "last14", header: t("usage.people.column.last14"), nowrap: true, cell: (person) => <Spark values={person.last_14} today={today} testId={`usage-person-${person.login_id}-spark`} /> },
-    { key: "last", header: t("usage.people.column.lastAt"), nowrap: true, cell: (person) => <span className="tabular-nums text-ink-2">{formatKst(person.last_at)}</span> },
+    { key: "last", header: t("usage.people.column.lastAt"), nowrap: true, cell: (person) => <span className="tabular-nums text-ink-2">{formatKstShort(person.last_at)}</span> },
   ];
 
   return (
-    <section className="adm-usage-sect" data-testid="usage-people">
-      <div className="adm-usage-sect-head">
-        <h3 className="adm-usage-card-title">{t("usage.people.title")}</h3>
-        <ListViewToggle listKey={PEOPLE_LIST_KEY} view={view} testId="usage-people-view" isEmpty={people.length === 0} />
-      </div>
+    <UsageScroll label={t("usage.people.title")} testId="usage-people" isStale={isStale}>
       {people.length === 0 ? (
         <EmptyState icon={Users} testId="usage-people-empty" title={t("usage.people.empty")} compact />
       ) : (
@@ -88,10 +89,9 @@ export function PeopleTable({ people, today }: PeopleTableProps) {
           testId="usage-people-table"
           rowTestId={(person) => `usage-person-${person.login_id}`}
           cardMinWidth={260}
-          framed
         />
       )}
-    </section>
+    </UsageScroll>
   );
 }
 
@@ -146,11 +146,12 @@ function BundleProgress({ bundle }: { bundle: UsageBundle }) {
 
 interface BundlesTableProps {
   bundles: readonly UsageBundle[];
+  view: ListView;
+  isStale: boolean;
 }
 
-export function BundlesTable({ bundles }: BundlesTableProps) {
+export function BundlesTable({ bundles, view, isStale }: BundlesTableProps) {
   const { t } = useI18n();
-  const view = useListView(BUNDLES_LIST_KEY);
   const columns: DataColumn<UsageBundle>[] = [
     { key: "bundle", header: t("usage.bundles.column.bundle"), card: "title", grow: true, minWidth: 200, cell: (bundle) => <BundleName bundle={bundle} /> },
     { key: "people", header: t("usage.bundles.column.people"), align: "end", nowrap: true, cell: (bundle) => formatCount(bundle.people) },
@@ -159,11 +160,7 @@ export function BundlesTable({ bundles }: BundlesTableProps) {
   ];
 
   return (
-    <section className="adm-usage-sect" data-testid="usage-bundles">
-      <div className="adm-usage-sect-head">
-        <h3 className="adm-usage-card-title">{t("usage.bundles.title")}</h3>
-        <ListViewToggle listKey={BUNDLES_LIST_KEY} view={view} testId="usage-bundles-view" isEmpty={bundles.length === 0} />
-      </div>
+    <UsageScroll label={t("usage.bundles.title")} testId="usage-bundles" isStale={isStale}>
       {bundles.length === 0 ? (
         <EmptyState icon={Archive} testId="usage-bundles-empty" title={t("usage.bundles.empty")} compact />
       ) : (
@@ -176,9 +173,9 @@ export function BundlesTable({ bundles }: BundlesTableProps) {
           rowTestId={(bundle) => `usage-bundle-${bundle.bundle_id}`}
           getRowData={(bundle) => ({ "data-state": bundle.is_deleted ? "deleted" : bundle.is_hidden ? "hidden" : "open" })}
           cardMinWidth={260}
-          framed
         />
       )}
-    </section>
+    </UsageScroll>
   );
 }
+
