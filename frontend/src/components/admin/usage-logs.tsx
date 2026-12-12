@@ -16,7 +16,7 @@ import { formatCount, translateOrRaw } from "@/lib/admin-format";
 import { listRequests, listWrites, type RequestKind, type RequestRow, type UsageBundle, type UsagePerson, type WriteFilter, type WriteRow } from "@/lib/api-usage";
 import { humanizeApiError } from "@/lib/api-errors";
 import { copyText } from "@/lib/clipboard";
-import { formatKst, formatKstShort } from "@/lib/datetime";
+import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { useCursorList } from "@/lib/use-cursor-list";
 import { useListView } from "@/lib/use-list-view";
@@ -38,6 +38,12 @@ const REQUESTS_LIST_KEY = "usage-requests";
 const WRITES_LIST_KEY = "usage-writes";
 const PANE_LIST_KEYS: Record<PaneTab, string> = { people: USAGE_PEOPLE_LIST_KEY, bundles: USAGE_BUNDLES_LIST_KEY, problems: REQUESTS_LIST_KEY, writes: WRITES_LIST_KEY };
 const KIND_ICONS = { error: ServerCrash, slow: Timer } as const;
+/** 날 묶음 머리 - 열쇠는 KST 날(자정 앞뒤 줄이 같은 날 머리 아래로), 줄에는 시각만 */
+function useDayGroup(lang: string) {
+  const label = new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", year: "numeric", month: "short", day: "numeric", weekday: "short" });
+  return (iso: string) => ({ key: formatKst(iso).slice(0, 10), label: label.format(new Date(iso)) });
+}
+
 // 쓰기 기록 거름에서 권한 변경 줄만 고르는 값(서버 lists.ACCESS_FEATURE)
 const ACCESS_FEATURE = "access";
 
@@ -83,7 +89,8 @@ export function UsageLogs({ filter, writeFeatures, canSeeAccess, tables }: Usage
           <span className="adm-usage-tabsep" aria-hidden />
           {LOG_TABS.map(renderTab)}
         </div>
-        <ListViewToggle listKey={PANE_LIST_KEYS[tab]} view={views[tab]} testId={PANE_VIEW_TEST_IDS[tab]} isEmpty={isTableEmpty} />
+        {/* 기록 탭은 받은 줄을 아는 도구 줄 오른쪽에 둔다 - 빈 기록에는 숨긴다 */}
+        {(tab === "people" || tab === "bundles") && <ListViewToggle listKey={PANE_LIST_KEYS[tab]} view={views[tab]} testId={PANE_VIEW_TEST_IDS[tab]} isEmpty={isTableEmpty} />}
       </div>
       {tab === "people" || tab === "bundles" ? (
         tables === null ? (
@@ -148,10 +155,11 @@ function RequestLog({ view }: { view: ListView }) {
 }
 
 function RequestList({ kind, tools, view }: { kind: RequestKind; tools: ReactNode; view: ListView }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const dayGroup = useDayGroup(lang);
   const list = useCursorList<RequestRow>((last) => listRequests(kind, last?.id ?? null, PAGE), PAGE);
   const columns: DataColumn<RequestRow>[] = [
-    { key: "time", header: t("usage.logs.column.time"), card: "badge", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2" data-tip={formatKst(row.at)}>{formatKstShort(row.at)}</span> },
+    { key: "time", header: t("usage.logs.column.time"), card: "badge", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2">{formatKst(row.at).slice(11)}</span> },
     {
       key: "request",
       header: t("usage.logs.column.request"),
@@ -191,7 +199,9 @@ function RequestList({ kind, tools, view }: { kind: RequestKind; tools: ReactNod
       rows={list.items}
       columns={columns}
       testId="usage-requests"
+      listKey={REQUESTS_LIST_KEY}
       getRowKey={(row) => row.id}
+      getRowGroup={(row) => dayGroup(row.at)}
       emptyTitle={t(`usage.logs.empty.${kind}`)}
     />
   );
@@ -217,11 +227,11 @@ function WriteLog({ filter, writeFeatures, canSeeAccess, view }: Pick<UsageLogsP
 
 function WriteList({ filter, featureSelect, view }: { filter: WriteFilter; featureSelect: ReactNode; view: ListView }) {
   const { t, lang } = useI18n();
+  const dayGroup = useDayGroup(lang);
   const list = useCursorList<WriteRow>((last) => listWrites(filter, last?.key ?? null, PAGE), PAGE);
   const [text, setText] = useState("");
   const needle = text.trim().toLowerCase();
   const rows = needle === "" ? list.items : list.items.filter((row) => `${readWriteLabel(row, t)} ${row.name} ${row.login_id} ${row.bundle_title ?? ""}`.toLowerCase().includes(needle));
-  const dayLabel = new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", year: "numeric", month: "short", day: "numeric", weekday: "short" });
   const columns: DataColumn<WriteRow>[] = [
     { key: "what", header: t("usage.logs.column.what"), card: "title", grow: true, minWidth: 260, cell: (row) => <ClampText text={readWriteLabel(row, t)} /> },
     {
@@ -257,16 +267,19 @@ function WriteList({ filter, featureSelect, view }: { filter: WriteFilter; featu
         rows={rows}
         columns={columns}
         testId="usage-writes"
+        listKey={WRITES_LIST_KEY}
         getRowKey={(row) => row.key}
         // data-kind · data-action은 식별 전용(스모크가 어떤 줄인지 읽는다)
         getRowData={(row) => ({ "data-kind": row.kind, "data-action": row.action ?? row.feature ?? "" })}
-        getRowGroup={(row) => ({ key: row.at.slice(0, 10), label: dayLabel.format(new Date(row.at)) })}
+        getRowGroup={(row) => dayGroup(row.at)}
         emptyTitle={list.items.length === 0 ? t("usage.logs.empty.writes") : t("usage.logs.noMatch")}
       />
   );
 }
 
 interface LogListProps<T> {
+  /** 표 · 카드 기억 열쇠(useListView) */
+  listKey: string;
   /** 목록 위 도구 줄 왼쪽(종류 알약 · 거름 · 찾기) - 굴려도 판 위에 남는다 */
   tools: ReactNode;
   hasMore: boolean;
@@ -284,7 +297,7 @@ interface LogListProps<T> {
 }
 
 /** 두 목록이 같이 쓰는 몸통 - 보기 바꾸기 · 오류와 다시 · 빈 안내 · 이어 받기 표지 */
-function LogList<T>({ tools, hasMore, error, onRetry, sentinelRef, view, rows, columns, testId, getRowKey, getRowData, getRowGroup, emptyTitle }: LogListProps<T>) {
+function LogList<T>({ tools, listKey, hasMore, error, onRetry, sentinelRef, view, rows, columns, testId, getRowKey, getRowData, getRowGroup, emptyTitle }: LogListProps<T>) {
   const { t } = useI18n();
   return (
     <>
@@ -293,6 +306,7 @@ function LogList<T>({ tools, hasMore, error, onRetry, sentinelRef, view, rows, c
         <span className="adm-note adm-usage-shown" data-testid={`${testId}-shown`}>
           {t(hasMore ? "usage.logs.shownMore" : "usage.logs.shownAll", { count: formatCount(rows.length) })}
         </span>
+        <ListViewToggle listKey={listKey} view={view} testId={`${testId}-view`} isEmpty={rows.length === 0} />
       </div>
       <UsageScroll label={t(testId === "usage-requests" ? "usage.logs.tab.problems" : "usage.logs.tab.writes")} testId={`${testId}-scroll`}>
         {error !== null && (

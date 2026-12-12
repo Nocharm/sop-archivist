@@ -21,6 +21,9 @@ export async function run() {
     await page.locator('[data-testid="usage-bundles-table"], [data-testid="usage-bundles-empty"]').first().waitFor();
     await page.locator('[data-testid="usage-logs-tab-problems"]').click();
     await page.locator('[data-testid="usage-requests-table"], [data-testid="usage-requests-empty"]').first().waitFor();
+    if ((await page.locator('[data-testid="usage-requests-table"]').count()) > 0) {
+      check("errors and slow requests group by day", (await page.locator('[data-testid^="usage-requests-table-group-"]').count()) >= 1);
+    }
     await page.locator('[data-testid="usage-logs-tab-writes"]').click();
     await page.locator('[data-testid="usage-writes-table"], [data-testid="usage-writes-empty"]').first().waitFor();
     check("all four tabs open", (await page.locator('[data-testid="usage-logs-tab-writes"]').getAttribute("aria-selected")) === "true");
@@ -40,6 +43,9 @@ export async function run() {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${BASE}/admin?tab=usage`);
     await wait(page, "usage-kpis");
+    // 피드백 단추는 서버에 FEEDBACK_URL이 있을 때만 상단 막대에 선다
+    const feedbackUrl = await page.evaluate(() => fetch("/api/me", { headers: { "X-Dev-User": "dev.admin" } }).then((response) => response.json()).then((me) => me.feedback_url ?? null));
+    check("the feedback button sits beside the manual only when a feedback page is set", (await page.locator('[data-testid="top-bar-feedback"]').count()) === (feedbackUrl ? 1 : 0), String(feedbackUrl));
     await page.locator('[data-testid="usage-people-table"], [data-testid="usage-people-empty"]').first().waitFor();
     const overflow = await page.evaluate(() => [...document.querySelectorAll("*")].filter((node) => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY === "auto" && !node.classList.contains("adm-usage-scroll")).map((node) => node.dataset.testid ?? node.className.toString().slice(0, 40)));
     check("no page scroll at 1440x900 - only the pane lists scroll", overflow.length === 0, overflow.join(","));
