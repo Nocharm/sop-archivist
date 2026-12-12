@@ -8,7 +8,7 @@ from app.models import BatchJobRun
 JOB_HR_SYNC = "hr_sync"
 # 'db_backup'은 scripts/db-backup.sh(psql)가 기록 — 백엔드에선 조회만.
 JOB_DB_BACKUP = "db_backup"
-# 오래된 활동 기록 접기(app/activity/rollup.py, 매일 03:30 KST)
+# 오래된 활동 기록 접기(app/activity/rollup.py, 매일 04:30 KST)
 JOB_ACTIVITY_ROLLUP = "activity_rollup"
 
 
