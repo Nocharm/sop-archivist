@@ -177,6 +177,8 @@
     /* 이름은 화면 낭독기와 툴팁에 남긴다 - 그리지만 않는다 */
     :root[data-shell="rail"] .stg-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .user-btn .tb-dim { display: none; }
+    /* 긴 이름은 104px에서 말줄임 - 전체 이름은 메뉴 머리에 있다(사용자 확인 2026-12-12, 극단 자료 점검 M1) */
+    .user-btn > .truncate { max-width: 104px; }
     /* 묶음 자리의 Members는 아이콘 + 수만(이름은 툴팁) - 제목이 덜 줄어들게 */
     .tb-members-label { display: none; }
   }
@@ -1162,6 +1164,18 @@
   .menu.flyout { position: absolute; top: -5px; width: 220px; min-width: 0; }
   .menu.flyout[data-side="right"] { left: calc(100% + 6px); }
   .menu.flyout[data-side="left"] { right: calc(100% + 6px); }
+  /* 좁은 창 ⋯ 메뉴의 AI 작업 하위 메뉴(components/top-bar-more.tsx) - 요청 줄이 한 줄씩 드는 폭, 길면 제 안에서 굴린다.
+     ::before는 항목과의 6px 틈을 메우는 투명 다리 - 포인터가 건너는 동안 감싼 줄의 mouseleave가 나지 않는다 */
+  .menu.flyout.tb-more-ai { width: 340px; max-height: none; overflow: visible; }
+  .tb-more-ai-list { max-height: min(70vh, 480px); overflow-y: auto; }
+  .tb-more-ai::before { content: ""; position: absolute; top: 0; width: 8px; height: 40px; }
+  .tb-more-ai[data-side="right"]::before { right: 100%; }
+  .tb-more-ai[data-side="left"]::before { left: 100%; }
+  .notice-dot.tb-more-icon-dot { top: -4px; right: -5px; }
+  /* AI 작업 요청 줄은 두 줄(종류 · 진행 / 상태 · 때) - 메뉴 항목의 한 줄 높이를 풀어 준다(상단 AI 단추의 목록과 ⋯ 하위 메뉴가 같이 쓴다) */
+  .menu-item.ai-jobs-row { height: auto; min-height: var(--ctl); align-items: flex-start; padding-block: 5px; }
+  .menu-item.ai-jobs-row > svg { margin-top: 3px; }
+  .tb-more-dot { width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
 }
 
 /* ---- 개요 개편(2026-11-09): 단계 레일 History·잠금, 다음 할 일 배지, 오른쪽 상자, 검토 조건 카드, 작업 기록 ---- */

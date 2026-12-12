@@ -83,12 +83,12 @@ const AUDIT_ENTRIES = [
     note: "document does not overflow horizontally on any scene",
   },
   {
-    // B2: 묶음 머리 줄의 Members 단추는 창 안에 있다(좁은 창에서 밀려 나가지 않는다)
+    // B2: 묶음 머리 줄의 Members 단추는 창 안에 있다(좁은 창에서 밀려 나가지 않는다) - 좁은 창(1280 아래)은 Members를 제목 판으로 옮기고 ⋯ 단추를 둔다, 그 단추가 창 안에 있다
     id: "B2", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}`),
-    measure: (page) => isInViewport(page, '[data-testid="bundle-members"]'),
+    measure: (page) => isInViewport(page, '[data-testid="bundle-members"], [data-testid="top-bar-more"]'),
     expect: (value) => value === true,
-    note: "the Members button of the bundle head stays inside the viewport",
+    note: "the Members button (or the narrow window's More button) of the bundle head stays inside the viewport",
   },
   {
     // X1: 상단 막대의 언어 단추(맨 오른쪽)가 창 안에 있다 - 1080에서 EN | KO가 잘리던 자리

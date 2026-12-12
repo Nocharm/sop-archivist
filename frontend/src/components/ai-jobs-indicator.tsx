@@ -7,12 +7,13 @@ import { useRef, useState } from "react";
 
 import { AiJobsPopover } from "@/components/ai-jobs-popover";
 import { Tooltip } from "@/components/ui/tooltip";
-import { isRequestActive, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import { listFailedRequestIds, summarizeAiJobs } from "@/lib/ai-jobs-model";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { markFailuresSeen, useAiJobsPolling, useAiJobsSnapshot, useSeenFailures } from "@/lib/use-ai-jobs";
 
-export function AiJobsIndicator() {
+/** isFolded - 좁은 창의 묶음 안에서는 단추를 ⋯ 메뉴(top-bar-more.tsx)로 접는다. 폴러는 여기서 켜 두므로 그때도 그린다(아무것도 보이지 않는다) */
+export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
   const { t } = useI18n();
   const { me } = useSession();
   // 직원 행이 없는 첫 로그인(/api/me의 name이 빈 글)은 묶음이 없고 목록이 늘 403이다 - 폴러를 켜지 않는다
@@ -23,7 +24,7 @@ export function AiJobsIndicator() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const summary = summarizeAiJobs(snapshot.data, snapshot.error, seen);
-  if (loginId === null || (summary.state === "hidden" && !open)) return null;
+  if (isFolded || loginId === null || (summary.state === "hidden" && !open)) return null;
 
   const parts: string[] = [];
   if (summary.active > 0) parts.push(t("aiJobs.tipActive", { n: summary.active }));
@@ -34,7 +35,7 @@ export function AiJobsIndicator() {
   function toggle() {
     if (!open) {
       // 열어 본 실패는 배지에서 뺀다
-      markFailuresSeen((snapshot.data?.requests ?? []).filter((request) => !isRequestActive(request) && request.jobs.failed > 0).map((request) => request.request_id));
+      markFailuresSeen(listFailedRequestIds(snapshot.data));
     }
     setOpen((value) => !value);
   }

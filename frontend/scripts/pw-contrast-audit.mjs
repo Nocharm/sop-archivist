@@ -104,8 +104,10 @@ for (const theme of ["light", "dark"]) {
     await page.locator('[data-testid="new-bundle"]').waitFor({ timeout: T });
     await page.locator('[data-testid="new-bundle-lang-ko"]').check();
   }
+  // 좁은 창(1280 아래)은 막대의 Members를 걷고 제목 판에서 연다(components/bundles/bundle-bar.tsx) - 이 감사는 1248이다
   async function openMembers(page) {
-    await page.locator('[data-testid="bundle-members"]').click();
+    await page.locator('[data-testid="top-bar-bundle-title"]').click();
+    await page.locator('[data-testid="bundle-info-members"]').click();
     await page.locator('[data-testid="members"]').waitFor({ timeout: T });
   }
   // 문서 줄의 부수 자료(파일 이름 · 템플릿 점수 · 빈 + Plant/+ Instrument · 출처 아이콘)는 줄에 올릴 때만 보인다(2026-12-11 Q5) - 올린 줄 바탕에서 잰다
@@ -128,7 +130,7 @@ for (const theme of ["light", "dark"]) {
     ["new-bundle", "/", '[data-testid="bundles-new"]', openNewBundle],
     ["bundle-documents", `/bundles/${id}`, '[data-testid="documents-board"], [data-testid="documents-empty"]'],
     ["bundle-documents-hover", `/bundles/${id}`, '[data-testid="documents-list-tobe"] li.doc-row[data-ready]', hoverDocumentRow],
-    ["bundle-members", `/bundles/${id}`, '[data-testid="bundle-members"]', openMembers],
+    ["bundle-members", `/bundles/${id}`, '[data-testid="top-bar-bundle-title"]', openMembers],
     ["bundle-assign", `/bundles/${id}/assign`, '[data-testid="assign-board"], [data-testid="assign-empty"]'],
     ["bundle-export", `/bundles/${id}/export`, '[data-testid="export-board"], [data-testid="export-empty"]'],
     ["manual", "/manual", '[data-testid^="manual-unit-"]'],

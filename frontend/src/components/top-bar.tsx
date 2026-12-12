@@ -13,6 +13,7 @@ import { LangToggle } from "@/components/lang-toggle";
 import { BackLink, NavProgress } from "@/components/nav-host";
 import { NoticeButton } from "@/components/notices/notice-button";
 import { NoticeWindow } from "@/components/notices/notice-window";
+import { TopBarMore } from "@/components/top-bar-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
 import { isBundleUnavailable } from "@/lib/api-errors";
@@ -23,6 +24,7 @@ import { hasPermission } from "@/lib/access";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
 import { useSession } from "@/lib/session";
 import { useNotices } from "@/lib/use-notices";
+import { useWidthStage } from "@/lib/use-width-stage";
 
 // next.config.ts env가 package.json version을 빌드 때 인라인한다
 const APP_VERSION = process.env.APP_VERSION ?? "";
@@ -37,6 +39,9 @@ export function TopBar() {
   const isBundleLoadFailed = inBundle !== null && isBundleUnavailable(bundleError) && bundle === null;
   const isBundleOpen = inBundle !== null && !isBundleLoadFailed;
   const notices = useNotices(pathname);
+  // 좁은 창(1280 아래)의 묶음 안은 막대가 모자라다 - AI 작업 · 공지 · 설명서 · 피드백을 ⋯ 하나로 접어 묶음 제목에 자리를 준다(사용자 요청 2026-12-12)
+  const widthStage = useWidthStage();
+  const isFolded = isBundleOpen && widthStage === "narrow";
 
   return (
     <header className="tb" data-testid="top-bar">
@@ -64,12 +69,13 @@ export function TopBar() {
         </>
       )}
       <span className="flex-1" />
-      <AiJobsIndicator />
+      <AiJobsIndicator isFolded={isFolded} />
+      {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} />}
       {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}
-      {me && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
+      {me && !isFolded && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
       {notices.isOpen && notices.feed !== null && <NoticeWindow feed={notices.feed} selectedId={notices.selectedId} onSelect={notices.select} onClose={notices.close} />}
       {/* 지금 화면을 설명하는 조각에서 열린다. 하던 일을 덮지 않게 새 탭으로 */}
-      {pathname !== MANUAL_PATH && (
+      {pathname !== MANUAL_PATH && !isFolded && (
         <Tooltip label={t("nav.manual")}>
           <a className="btn ghost icon" href={getManualHref(pathname)} target="_blank" rel="noreferrer" aria-label={t("nav.manual")} data-testid="top-bar-manual">
             <BookOpen size={16} strokeWidth={1.5} aria-hidden />
@@ -77,7 +83,7 @@ export function TopBar() {
         </Tooltip>
       )}
       {/* 피드백 허브(서버 FEEDBACK_URL) - 사용자 메뉴에도 있지만 설명서 옆에 한 번 눌러 닿게. 설정이 없으면 안 그린다 */}
-      {me?.feedback_url && (
+      {me?.feedback_url && !isFolded && (
         <Tooltip label={t("nav.feedback")}>
           <a className="btn ghost icon" href={me.feedback_url} target="_blank" rel="noreferrer" aria-label={t("nav.feedback")} data-testid="top-bar-feedback">
             <MessageSquare size={16} strokeWidth={1.5} aria-hidden />
