@@ -31,9 +31,10 @@ function getSafeHref(url: string): string {
 }
 
 // 줄 안 서식 - escape한 뒤에 바꾸므로 원문의 태그가 살아나지 않는다.
-// 앱 안 주소(/…)와 같은 글의 자리(#…)는 이 탭에서 열고, 바깥 주소만 새 탭으로 보낸다
+// 같은 글의 자리(#…)는 이 탭에서 연다. 앱 안 주소(/…)도 이 탭이 기본이고, 창 안에서 읽는 글(공지)은 openAppLinksInNewTab으로 새 탭에 -
+// 창 뒤의 하던 일을 덮지 않게. 바깥 주소는 늘 새 탭
 // 글쇠 표기 <kbd>J</kbd>만은 escape한 글자에서 되살린다(안의 글자는 이미 escape됐고 다른 태그는 살아나지 않는다)
-function formatInline(text: string): string {
+function formatInlineWith(text: string, appLinksInNewTab = false): string {
   return escapeHtml(text)
     .replace(/&lt;kbd&gt;([^&<]{1,24})&lt;\/kbd&gt;/g, "<kbd>$1</kbd>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -41,7 +42,8 @@ function formatInline(text: string): string {
     .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label: string, url: string) => {
       const href = getSafeHref(url);
-      const outside = /^[#/]/.test(href) ? "" : ' target="_blank" rel="noreferrer"';
+      const isHere = href.startsWith("#") || (href.startsWith("/") && !appLinksInNewTab);
+      const outside = isHere ? "" : ' target="_blank" rel="noreferrer"';
       return `<a href="${escapeAttr(href)}"${outside}>${label}</a>`;
     });
 }
@@ -59,6 +61,8 @@ export interface MarkdownOptions {
   imageSizes?: Readonly<Record<string, MarkdownImageSize>>;
   /** 코드 복사 단추를 읽어 주는 이름(화면 언어) */
   copyLabel?: string;
+  /** 앱 안 주소(/…) 링크도 새 탭으로 - 창 안에서 읽는 글(공지). 기본은 이 탭(설명서) */
+  openAppLinksInNewTab?: boolean;
 }
 
 // 그림은 같은 사이트의 그림 파일만 그린다 - 바깥 주소·data:·상위 경로(..)는 링크 글자로 남는다
@@ -83,7 +87,7 @@ function buildFigure(match: RegExpExecArray, options: MarkdownOptions): string |
   const size = options.imageSizes?.[written];
   const sizeAttrs = size ? ` width="${size.width}" height="${size.height}"` : "";
   const image = `<img src="${escapeAttr(src)}" alt="${escapeAttr(escapeHtml(alt))}"${sizeAttrs} loading="lazy">`;
-  const captionHtml = caption ? `<figcaption>${formatInline(caption)}</figcaption>` : "";
+  const captionHtml = caption ? `<figcaption>${formatInlineWith(caption, options.openAppLinksInNewTab)}</figcaption>` : "";
   // 그림은 글 폭에 맞춰 줄어드니, 누르면 원래 크기를 새 탭으로 연다
   return `<figure class="md-fig"><a href="${escapeAttr(src)}" target="_blank" rel="noreferrer">${image}</a>${captionHtml}</figure>`;
 }
@@ -104,6 +108,7 @@ const PARAGRAPH_STOP = /^(#{1,6}\s|>|\s*[-*]\s|\s*\d+\.\s|```|-{3,}\s*$|!\[)/;
 /** 마크다운 → HTML(escape 뒤 서식). 단위 테스트가 직접 본다 */
 export function convertMarkdownToHtml(source: string, options: MarkdownOptions = {}): string {
   const copyLabel = escapeAttr(escapeHtml(options.copyLabel ?? "Copy"));
+  const formatInline = (text: string) => formatInlineWith(text, options.openAppLinksInNewTab);
   const lines = source.replace(/\r/g, "").split("\n");
   let html = "";
   let i = 0;
@@ -234,7 +239,7 @@ export function convertMarkdownToHtml(source: string, options: MarkdownOptions =
   return html;
 }
 
-interface MarkdownViewProps extends Pick<MarkdownOptions, "imageBase" | "imageSizes"> {
+interface MarkdownViewProps extends Pick<MarkdownOptions, "imageBase" | "imageSizes" | "openAppLinksInNewTab"> {
   source: string;
   className?: string;
   testId?: string;
@@ -243,11 +248,14 @@ interface MarkdownViewProps extends Pick<MarkdownOptions, "imageBase" | "imageSi
 }
 
 /** 마크다운 읽기 보기 - 코드 블록은 호버한 복사 단추로, 줄 안 코드는 눌러서 복사한다 */
-export function MarkdownView({ source, className = "", testId, lang, imageBase, imageSizes }: MarkdownViewProps) {
+export function MarkdownView({ source, className = "", testId, lang, imageBase, imageSizes, openAppLinksInNewTab = false }: MarkdownViewProps) {
   const { t } = useI18n();
   const copyLabel = t("common.copy");
   // 긴 글(설명서)이 읽음 표시 같은 화면 상태가 바뀔 때마다 다시 변환되지 않게 한다
-  const html = useMemo(() => convertMarkdownToHtml(source, { imageBase, imageSizes, copyLabel }), [source, imageBase, imageSizes, copyLabel]);
+  const html = useMemo(
+    () => convertMarkdownToHtml(source, { imageBase, imageSizes, copyLabel, openAppLinksInNewTab }),
+    [source, imageBase, imageSizes, copyLabel, openAppLinksInNewTab],
+  );
 
   // 그린 HTML 안의 단추라 클릭을 위임받는다. 복사가 실패하면(평문 HTTP의 폴백 실패) 완료 표시를 내지 않는다
   function handleClick(event: MouseEvent<HTMLDivElement>) {

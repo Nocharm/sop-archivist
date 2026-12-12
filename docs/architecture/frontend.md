@@ -174,7 +174,7 @@
 
 ## 14. 상단 막대
 
-- `components/top-bar.tsx`: 워드마크 · 버전(`top-bar-version`, `next.config.ts`가 `package.json` version을 `APP_VERSION`으로 인라인) · 묶음 안이면 묶음 자리(`components/bundles/bundle-bar.tsx` — 제목 판 · 출력 언어 · Members · Edit bundle) · 설명서 단추 · 피드백 단추(`me.feedback_url`이 있을 때만 `top-bar-feedback`) · dev 사용자 바꾸기 · 사용자 메뉴(`user-menu.tsx` — 계정 · 관리 · 레이아웃 하위 메뉴 · 설명서 · 로그아웃 · 마지막 로그인) · 언어(`lang-toggle.tsx`).
+- `components/top-bar.tsx`: 워드마크 · 버전(`top-bar-version`, `next.config.ts`가 `package.json` version을 `APP_VERSION`으로 인라인) · 묶음 안이면 묶음 자리(`components/bundles/bundle-bar.tsx` — 제목 판 · 출력 언어 · Members · Edit bundle) · 공지 확성기(`components/notices/notice-button.tsx` — 안 읽음 점 · 창 `notice-window.tsx`, 상태 · 받기 · 저절로 열기는 `lib/use-notices.ts` 하나, 언제 여는지 · 점은 `lib/notices-model.ts` — 어느 공지를 여는지는 서버 `auto_open_id`) · 설명서 단추 · 피드백 단추(`me.feedback_url`이 있을 때만 `top-bar-feedback`) · dev 사용자 바꾸기 · 사용자 메뉴(`user-menu.tsx` — 계정 · 관리 · 레이아웃 하위 메뉴 · 설명서 · 로그아웃 · 마지막 로그인) · 언어(`lang-toggle.tsx`).
 - AI 작업 표시 `components/ai-jobs-indicator.tsx`(`top-bar-ai` — 도는 요청 수 · 보지 않은 실패 배지, 하루 안에 작업이 없으면 숨는다) → 목록 `ai-jobs-popover.tsx`(공용 `Menu` — Bundle마다(`ai-jobs-bundle-<id>`, 여러 Bundle에 걸친 요청은 따로 "Bundle n개" 머리 `ai-jobs-bundles-<request_id>` — `ai-jobs-model.groupRequestsByBundle`) 요청 줄 `ai-jobs-request-<request_id>`: 종류 `ai.kind.<kind>`(Section ranking) · 진행 n/N · 묶음 수 · 상태 · 실패 이유, 누르면 그 Bundle의 Assign(`ai-jobs-model.getRequestHref`)). 취소 · 다시 시도 단추는 없다(실패한 묶음은 서버가 몇 분 뒤 다시 쌓는다). 열면 실패를 본 것으로 둔다(이번 창에서만).
 
 ## 15. 옛 v1에서 옮길 것 (태그 `v1-final`)

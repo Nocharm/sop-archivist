@@ -1,4 +1,4 @@
-// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·설명서 단추·피드백 단추(FEEDBACK_URL이 있을 때만)·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
+// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·공지 확성기·설명서 단추·피드백 단추(FEEDBACK_URL이 있을 때만)·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
 "use client";
 
 import { BookOpen, LogOut, MessageSquare } from "lucide-react";
@@ -11,6 +11,8 @@ import { BrandMark } from "@/components/brand-mark";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { LangToggle } from "@/components/lang-toggle";
 import { BackLink, NavProgress } from "@/components/nav-host";
+import { NoticeButton } from "@/components/notices/notice-button";
+import { NoticeWindow } from "@/components/notices/notice-window";
 import { Tooltip } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
 import { isBundleUnavailable } from "@/lib/api-errors";
@@ -19,6 +21,7 @@ import { parseBundlePath } from "@/lib/stages";
 import { useI18n } from "@/lib/i18n";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
 import { useSession } from "@/lib/session";
+import { useNotices } from "@/lib/use-notices";
 
 // next.config.ts env가 package.json version을 빌드 때 인라인한다
 const APP_VERSION = process.env.APP_VERSION ?? "";
@@ -32,6 +35,7 @@ export function TopBar() {
   // 못 여는 Bundle이면 묶음 안 내비(뒤로·구분선·제목)를 그리지 않는다 - 화면의 목록으로 가기 단추가 길이다
   const isBundleLoadFailed = inBundle !== null && isBundleUnavailable(bundleError) && bundle === null;
   const isBundleOpen = inBundle !== null && !isBundleLoadFailed;
+  const notices = useNotices(pathname);
 
   return (
     <header className="tb" data-testid="top-bar">
@@ -51,6 +55,9 @@ export function TopBar() {
       )}
       <span className="flex-1" />
       <AiJobsIndicator />
+      {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}
+      {me && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
+      {notices.isOpen && notices.feed !== null && <NoticeWindow feed={notices.feed} selectedId={notices.selectedId} onSelect={notices.select} onClose={notices.close} />}
       {/* 지금 화면을 설명하는 조각에서 열린다. 하던 일을 덮지 않게 새 탭으로 */}
       {pathname !== MANUAL_PATH && (
         <Tooltip label={t("nav.manual")}>

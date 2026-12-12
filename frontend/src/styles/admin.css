@@ -147,7 +147,8 @@
   .adm-matrix { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .adm-matrix th { padding: 8px 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); font-weight: 500; color: var(--ink-3); text-align: left; vertical-align: bottom; border-bottom: 1px solid var(--line); }
   .adm-matrix th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--ink-2); font-weight: 600; }
-  .adm-matrix th.perm { min-width: 74px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
+  /* 권한 열 9개가 1280px 창에서 가로로 굴리지 않고 들어가는 폭(10번째가 생기면 다시 잰다 — pw-overlap-audit admin-roles) */
+  .adm-matrix th.perm { min-width: 66px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
   .adm-matrix td { height: 52px; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   .adm-matrix th.name, .adm-matrix td.name { position: sticky; left: 0; z-index: 2; min-width: 200px; max-width: 320px; padding-left: 16px; background: var(--surface); }
   /* 이름 칸: 이름 · 설명, 좁은 모드에서는 그 오른쪽에 Edit · Delete(components/admin/access-roles.tsx hasActsInName) - 단추 자리(108px)만큼 이름 칸을 넓힌다 */

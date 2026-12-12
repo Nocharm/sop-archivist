@@ -1,6 +1,6 @@
 // 연습(/practice)의 녹화 재생 - backend가 낸 응답(recording.json)을 상태마다 그대로 돌려준다. 아무것도 계산하지 않는다(판정은 서버 한 곳, 제품 명세 §3 G15).
 // 상태는 한 줄로 늘어서고 쓰기 하나가 다음 상태 하나다: 지금 기다리는 쓰기와 같으면 그 응답을 주고 다음으로, 다르면 거절(rule practice_only)하고 그대로.
-// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기뿐이라, 연습 중의 쓰기가 실제 자료에 닿는 길은 없다.
+// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기와 그 사람의 공지 읽음(NOTICE_READ)뿐이라, 연습 중의 쓰기가 묶음 자료에 닿는 길은 없다.
 import type { ApiStandIn } from "../api";
 
 export interface PracticeWrite {
@@ -31,8 +31,10 @@ export interface Player {
   onWrite: (listener: () => void) => () => void;
 }
 
-/** 연습 중에도 서버가 답하는 읽기 - 누구인지와 상단 막대의 AI 작업 목록. 묶음 자료는 하나도 없다 */
-const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/ai/jobs/recent"]);
+/** 연습 중에도 서버가 답하는 읽기 - 누구인지와 상단 막대의 AI 작업 목록 · 공지. 묶음 자료는 하나도 없다 */
+const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/ai/jobs/recent", "/notices"]);
+// 공지 읽음 - 연습 자료가 아니라 그 사람의 실제 읽음이라 서버로 보낸다(막히면 중요 공지가 다음에 또 저절로 열린다)
+const NOTICE_READ = /^\/notices\/\d+\/read$/;
 /** 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
 const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name"]);
 
@@ -89,6 +91,7 @@ export function createPlayer(recording: Recording): Player {
   return {
     answer: (path, method, body) => {
       if (method === "GET" && PASS_THROUGH.has(path)) return null;
+      if (method === "POST" && NOTICE_READ.test(path)) return null;
       if (!writePaths.has(path)) return answerRead(method, path, body);
       const next = recording.writes[state];
       if (next === undefined || next.path !== path || !isSameWrite(next.body, body)) {
