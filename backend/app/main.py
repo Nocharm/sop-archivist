@@ -29,6 +29,7 @@ from app.routers import mappings as mappings_router
 from app.routers import meaning as meaning_router
 from app.routers import paragraphs as paragraphs_router
 from app.routers import me as me_router
+from app.routers import notices as notices_router
 from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
 from app.routers import usage as usage_router
@@ -106,6 +107,8 @@ app.include_router(templates_router.router)
 app.include_router(icons_router.router)
 app.include_router(ai_jobs_router.router)
 app.include_router(usage_router.router)
+app.include_router(notices_router.router)
+app.include_router(notices_router.admin_router)
 
 
 @app.get("/api/health")

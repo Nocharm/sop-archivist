@@ -257,6 +257,22 @@ def test_every_rule_code_has_a_message_in_both_languages() -> None:
     assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
 
 
+def test_every_usage_feature_has_a_label_in_both_languages() -> None:
+    """Admin > Usage names a feature by usage.feature.<key>; a missing label shows the raw key in the chart and switches.
+
+    How to fix: add `"usage.feature.<key>": "<short name>"` to both `en` and `ko` in frontend/src/lib/i18n-messages.ts in the
+    same commit as the FEATURES entry in app/activity/rules.py.
+    """
+    from app.activity.rules import FEATURES
+
+    source = (APP.parents[1] / "frontend" / "src" / "lib" / "i18n-messages.ts").read_text(encoding="utf-8")
+    keys = sorted({feature.key for feature in FEATURES.values()})
+    missing = [f"{lang} usage.feature.{key}" for lang in ("en", "ko") for key in keys if f"usage.feature.{key}" not in _read_message_keys(source, lang)]
+
+    assert keys, "FEATURES is empty — the collector no longer matches app/activity/rules.py"
+    assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
+
+
 # Words a field name would use for a closeness number — a suggestion read tells the reason by name (basis) only
 SCORE_WORDS = ("score", "similarity", "distance", "confidence", "cosine", "rank", "weight")
 

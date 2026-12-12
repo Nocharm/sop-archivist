@@ -96,6 +96,13 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_read("admin.backup_download", ("GET", "/api/admin/backups/{name}")),
     **_read("export.download", ("GET", f"{_B}/export.xlsx")),
     **_read("export.paragraph_excel", ("GET", f"{_B}/paragraph-excel")),
+    **_write(
+        "notice.manage",
+        ("POST", "/api/admin/notices"),
+        ("PATCH", "/api/admin/notices/{notice_id}"),
+        ("DELETE", "/api/admin/notices/{notice_id}"),
+    ),
+    **_write("notice.read", ("POST", "/api/notices/{notice_id}/read")),
 }
 
 # 남기지 않는 라우트 — 헬스 체크와 화면을 열 때마다(또는 몇 초마다) 불려 기록을 덮는 것
@@ -105,6 +112,8 @@ EXCLUDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/ai/jobs/recent"),
         ("GET", "/api/me"),
         ("GET", "/api/auth/mode"),
+        # 앱을 열 때(와 탭이 다시 보일 때) 상단 바 확성기가 부른다
+        ("GET", "/api/notices"),
     }
 )
 

@@ -288,3 +288,34 @@ class AppSetting(Base):
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class Notice(Base):
+    """앱 안 공지 — 관리자(notice.manage)가 쓰고 모두가 상단 바 확성기로 본다. 게시 중 판정은 app/notices.py 하나."""
+
+    __tablename__ = "notices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body_md: Mapped[str] = mapped_column(Text, default="")
+    # important: 처음 들어올 때 한 번 저절로 열린다 · normal: 점만
+    importance: Mapped[str] = mapped_column(String(10), default="normal")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # null이면 끝 없음
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # 불러온 초안 파일 이름(docs/notices) — 초안 목록의 "게시됨" 표시 재료
+    draft_file: Mapped[str | None] = mapped_column(String(200), default=None)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class NoticeRead(Base):
+    """공지 읽음 — 사람마다 한 줄(어느 PC든 한 번). login_id는 FK가 아니다(직원 행이 사라져도 남는다)."""
+
+    __tablename__ = "notice_reads"
+
+    notice_id: Mapped[int] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"), primary_key=True)
+    login_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

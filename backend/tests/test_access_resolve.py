@@ -14,7 +14,7 @@ pytestmark = pytest.mark.usefixtures("enforce", "clean_directory", "demo_access"
 
 def test_catalog_lists_the_admin_permissions_in_order() -> None:
     assert PERMISSIONS == (
-        "permission.manage", "directory.sync", "ai.admin", "system.view", "backup.manage",
+        "permission.manage", "directory.sync", "ai.admin", "system.view", "backup.manage", "notice.manage",
         "bundle.create", "bundle.admin", "reference.manage",
     )
     assert is_known_permission("system.view") is True

@@ -37,6 +37,7 @@
 - `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler` — 매일 05:30 KST 고정, 마지막 회차가 하루를 넘겼으면 기동 5분 뒤 한 번 따라잡음. 밤 작업은 bpm 03:30 · 04:00과 30분씩 비켜 04:30 접기 → 05:00 백업 → 05:30 HR, 시각 계산은 `clock.get_seconds_until_kst`)·회차 기록(`history`).
 - `app/orgchart.py`: 부서 체인 해석.
 - `app/backups.py`(설계 2026-12-12): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 지우며 집는다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
+- `app/notices.py`(설계 2026-12-12): 앱 안 공지 — 게시 중 판정은 `read_notice_status`(파이썬) · `is_live`(SQL) 둘뿐이고 시험 하나가 맞춘다. 보기 `read_notice_feed`(게시 중 · `is_read` · 저절로 열 `auto_open_id`) · 읽음 `mark_notice_read`(`notice_reads` 사람마다 한 줄, login_id는 FK 아님), 관리 `list_managed_notices`(읽은 사람 수 · 들어온 사람 수 — `login_records` ∪ 읽은 사람) · 쓰기, 초안 `list_drafts` · `read_draft`(`DRAFT_NAME_RE`만, 폴더 `APP_NOTICE_DIR` — compose `./docs/notices:/notices:ro`). 라우터 `routers/notices.py`의 `router`(`/api/notices`) · `admin_router`(`/api/admin/notices`, `notice.manage`).
 
 ## 5. 섹션 매핑 코어 — `app/sop/`
 

@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     # 백업 사이드카 폴더(컨테이너 안 경로) — 관리 Batch jobs의 DB backups. compose가 /backups로 넣는다. 비면 기능 꺼짐(로컬 기본)
     # 이름에 APP_를 붙인다 — .env의 BACKUP_DIR은 compose가 쓰는 호스트 경로다
     app_backup_dir: str = ""
+    # 공지 초안 폴더(컨테이너 안 경로) — 관리 Notices의 Load from file. compose가 /notices(./docs/notices 읽기 전용)를 넣는다.
+    # 비면 저장소의 docs/notices(로컬), 그것도 없으면 초안 목록이 빈다
+    app_notice_dir: str = ""
     # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
     mail_domain: str = ""
 
