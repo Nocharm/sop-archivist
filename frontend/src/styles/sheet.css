@@ -10,9 +10,26 @@
   .sv-t[data-wide] { min-width: 1000px; }
   .sv-t { --sv-w: 100cqw; }
   .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
+  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 읽을 폭의 합(--sv-total, sheet-preview.tsx READABLE_PX)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
+  .sv-t[data-layout="readable"] { min-width: var(--sv-total); --sv-w: max(100cqw, var(--sv-total)); }
+  /* 넓은 표는 상자 어디든 끌어 옮긴다(lib/use-grab-pan.ts) - 끄는 동안은 글이 긁히지 않는다. Alt+끌기는 글 긁기 */
+  .sv-frame[data-pan] { cursor: grab; }
+  .sv-frame[data-panning] { cursor: grabbing; user-select: none; }
+  .sv-frame[data-pan] :is(button, a) { cursor: pointer; }
+  /* 앞 번호 칸(SOP No. · Ver. · Step No.)은 끌어 옮겨도 왼쪽에 붙는다 - 자리(left)는 sheet-preview.tsx가 읽을 폭으로 준다. 바탕을 채워 밑으로 지나가는 글을 가리고, 마지막 칸 오른쪽에 선 */
+  .sv-t :is(td, th)[data-freeze] { position: sticky; z-index: 1; }
+  .sv-t tbody td[data-freeze] { background-color: var(--sheet-paper); }
+  .sv-t thead th[data-freeze] { z-index: 2; }
+  .sv-t th.sv-band[data-freeze] { left: 0; }
+  .sv-t :is(td, th)[data-freeze="last"] { box-shadow: inset -1px 0 0 var(--sheet-line-medium); }
+  .sv-t tbody tr[data-cur] > td[data-freeze="last"]:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent), inset -1px 0 0 var(--sheet-line-medium); }
+  /* 고른 행으로 굴릴 때 붙어 있는 머리(띠 + 머리 줄, 9열에서 42~54px) 밑에 행 머리가 오게 */
+  .sv-t tbody tr { scroll-margin-top: 56px; }
+  .sv-fit[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
   /* 문서 번호 칸(Q8) - 한 줄, 넘치면 말줄임(긴 파일 이름). 전체는 툴팁(data-tip-clip) */
   .sv-t td[data-id] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sv-t thead { position: sticky; top: 0; z-index: 1; }
+  /* z-index 3 - 머리는 한 쌓임 층이라 그 안 칸의 z-index는 밖에서 먹지 않는다. 붙은 본문 칸(z 1)이 굴려 올라와도 머리 밑으로 지나가게 */
+  .sv-t thead { position: sticky; top: 0; z-index: 3; }
   .sv-t td, .sv-t th { padding: 3px 5px; font-size: 11px; line-height: 15px; vertical-align: top; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; word-break: keep-all; }
   /* 머리 칸 - 파일과 같은 어두운 바탕 · 흰 굵은 글자 · 아래 굵은 선. 머리 글은 띄어쓰기에서만 감는다 */
   .sv-t th.sv-head { background: var(--sheet-head-bg); color: var(--sheet-head-ink); font-size: 10px; line-height: 12px; font-weight: 700; white-space: normal; border-bottom: 2px solid var(--sheet-line-thick); }

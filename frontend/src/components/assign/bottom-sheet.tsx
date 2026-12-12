@@ -11,7 +11,7 @@ import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from "re
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/status-chip";
-import { SheetPreview } from "@/components/export/sheet-preview";
+import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
 import { LoadError } from "@/components/ui/load-error";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { showToast } from "@/components/ui/toast";
@@ -252,6 +252,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
           </span>
         )}
         <span className="bsh-sp" />
+        {state.tab === "result" && <SheetFitToggle sheet={shownSheet} viewKey="assign-sheet-result" testId="assign-sheet-fit" />}
         {state.tab !== "match" && (
           <button
             type="button"

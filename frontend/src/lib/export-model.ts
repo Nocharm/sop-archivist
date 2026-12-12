@@ -114,6 +114,50 @@ export function buildColumnWidths(ratios: readonly number[], keys: readonly stri
   );
 }
 
+export interface ReadableColumns {
+  /** col 폭 - 늘지 않는 칸은 px, 늘어나는 칸은 남는 폭(--sv-w - total)을 똑같이 나눠 더한다 */
+  widths: string[];
+  /** 칸마다 읽을 폭의 합(px) - 창이 이보다 좁으면 표가 이 폭이 되어 가로로 굴린다 */
+  total: number;
+}
+
+/** 칸마다 읽을 폭(px)을 지키는 열 폭(사용자 요청 2026-12-12 H1) - 남는 폭은 growKeys 칸(Change summary · Justification)만 나눠 받는다.
+ * 열 열쇠가 없거나 읽을 폭이 없는 열이 하나라도 있으면 null(그 시트는 폭에 맞춘 비율 그대로). 폭의 바탕은 --sv-w = max(틀 폭, total) */
+export function buildReadableColumns(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, growKeys: readonly string[]): ReadableColumns | null {
+  if (keys === null || keys.length === 0 || keys.some((key) => readablePx[key] === undefined)) return null;
+  const total = keys.reduce((sum, key) => sum + readablePx[key], 0);
+  const growCount = keys.filter((key) => growKeys.includes(key)).length;
+  const widths = keys.map((key) =>
+    growCount > 0 && growKeys.includes(key) ? `calc(${readablePx[key]}px + (var(--sv-w) - ${total}px) / ${growCount})` : `${readablePx[key]}px`,
+  );
+  return { widths, total };
+}
+
+/** 끌어 옮겨도 붙어 있는 앞 칸들의 왼쪽 자리(px, H1) - keys가 frozenKeys로 그대로 시작하는 만큼만(읽을 폭 배치에서만 부른다) */
+export function listFrozenOffsets(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, frozenKeys: readonly string[]): number[] {
+  const offsets: number[] = [];
+  let left = 0;
+  for (let index = 0; index < frozenKeys.length && keys?.[index] === frozenKeys[index]; index += 1) {
+    offsets.push(left);
+    left += readablePx[frozenKeys[index]] ?? 0;
+  }
+  return offsets;
+}
+
+export interface BandCell extends PreviewBand {
+  /** 붙어 있는 앞 칸 위의 띠 - 같이 붙는다 */
+  isFrozen: boolean;
+}
+
+/** 붙는 앞 칸(count개) 위에서 첫 띠를 둘로 가른다 - 라벨은 붙는 쪽에만(옮겨도 As-is가 보인다), 나머지는 같은 색 빈 띠 */
+export function splitBandsAt(bands: readonly PreviewBand[], count: number): BandCell[] {
+  const cells = bands.map((band) => ({ ...band, isFrozen: false }));
+  const first = cells[0];
+  if (first === undefined || count <= 0 || first.span < count) return cells;
+  if (first.span === count) return [{ ...first, isFrozen: true }, ...cells.slice(1)];
+  return [{ ...first, span: count, isFrozen: true }, { ...first, span: first.span - count, label: "" }, ...cells.slice(1)];
+}
+
 /** 열마다 그 열을 덮는 띠의 색 갈래 - 띠가 없는 열은 null */
 export function listBandTones(bands: readonly PreviewBand[], columnCount: number): (PreviewBand["tone"] | null)[] {
   const tones: (PreviewBand["tone"] | null)[] = [];
