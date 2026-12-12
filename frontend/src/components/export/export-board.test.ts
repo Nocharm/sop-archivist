@@ -144,7 +144,7 @@ describe("ExportBoard", () => {
     const top = find("export-top");
     expect(top?.contains(find("export-download"))).toBe(true);
     expect(top?.contains(find("export-remaining-kind-changedNoJustification"))).toBe(true);
-    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("1No justificationWrite the texts →");
+    expect(find("export-remaining-kind-changedNoJustification")?.textContent).toBe("1No JustificationWrite the texts →");
     await act(async () => find("export-remaining-kind-failedDocuments")?.click());
     expect(nav.navigate.mock.calls.at(-1)).toEqual(["/bundles/4"]);
     expect(find("export-remaining")).toBeNull();
