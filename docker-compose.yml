@@ -111,7 +111,7 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups:ro
       # 관리 Notices의 Load from file이 읽는 초안(docs/deploy/release.md 정식 업데이트가 쓴다). 읽기 전용
       - ./docs/notices:/notices:ro
-      # 관리 Updates가 읽는 업데이트 기록. 배포가 폴더를 지우고 다시 풀어 붙임이 끊기므로 ci/deploy.sh가 backend를 매번 다시 만든다
+      # 관리 Updates가 읽는 업데이트 기록. 배포가 폴더를 지우고 다시 풀어 붙임이 옛 것을 가리키므로 ci/deploy.sh가 up이 그대로 둔 backend를 다시 띄운다
       - ./CHANGELOG.md:/changelog/CHANGELOG.md:ro
       - ./docs/history:/changelog/docs/history:ro
     depends_on:

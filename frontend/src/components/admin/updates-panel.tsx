@@ -138,8 +138,9 @@ function EntryItem({ entry }: { entry: UpdateEntry }) {
       <EntryHead entry={entry} />
       {topics.length > 0 && (
         <ul className="upd-topics">
-          {topics.map((topic) => (
-            <li key={topic}>{topic}</li>
+          {topics.map((topic, at) => (
+            // 아직 정식 업데이트 전이면 칩이 빌드 제목이라 같은 글이 둘일 수 있다
+            <li key={`${at}:${topic}`}>{topic}</li>
           ))}
         </ul>
       )}
@@ -209,7 +210,7 @@ function HotfixItem({ entries }: { entries: readonly UpdateEntry[] }) {
         {entries.map((entry) => (
           <li key={entry.version}>
             <span className="upd-build-version">{entry.version}</span>
-            <span className="upd-build-title">{entry.topics[0] ?? ""}</span>
+            <span className="upd-build-title">{entry.builds[0]?.title ?? entry.topics[0] ?? ""}</span>
           </li>
         ))}
       </ul>
@@ -251,7 +252,6 @@ function Overview({ log }: { log: UpdateLog }) {
   const overview = readOverview(log);
   if (overview === null) return null;
   const milestones = pickMilestones(log);
-  const first = milestones[0];
 
   return (
     <div ref={frame} className="upd-overview" data-testid="updates-overview">
@@ -260,7 +260,8 @@ function Overview({ log }: { log: UpdateLog }) {
           <p className="upd-hero-title">{t("updates.overview.title", { days: overview.days })}</p>
           <p className="upd-hero-sub">{t("updates.overview.sub", { releases: overview.releases, deploys: overview.deploys, builds: overview.builds })}</p>
         </div>
-        <button type="button" className={`${BUTTON_SECONDARY} upd-fullscreen`} data-testid="updates-fullscreen" onClick={() => void frame.current?.requestFullscreen?.()}>
+        {/* 화면 가득을 브라우저가 거절해도(정책 · 이미 가득) 그대로 보면 된다 - 알릴 것이 없다 */}
+        <button type="button" className={`${BUTTON_SECONDARY} upd-fullscreen`} data-testid="updates-fullscreen" onClick={() => void frame.current?.requestFullscreen?.().catch(() => undefined)}>
           <Maximize2 size={15} strokeWidth={1.5} aria-hidden />
           {t("updates.fullscreen")}
         </button>
@@ -272,6 +273,7 @@ function Overview({ log }: { log: UpdateLog }) {
             key={entry.version}
             className="upd-axis-dot"
             data-status={entry.status}
+            title={entry.version}
             style={{ "--at": `${readAxisPosition(entry.deployed_on ?? entry.date, overview)}%` } as CSSProperties}
           />
         ))}
@@ -289,19 +291,12 @@ function Overview({ log }: { log: UpdateLog }) {
               <span className="upd-card-version" data-words={entry.kind === "unreleased" ? "" : undefined}>
                 {entry.kind === "unreleased" ? t("updates.unreleased") : entry.version}
               </span>
-              {/* 첫 기록은 운영 자리가 아니라 출발점 - "운영에 안 올림"으로 보이지 않게 */}
-              {entry === first && entry.status === "not_deployed" ? (
-                <span className="upd-pill" data-status="start">
-                  {t("updates.start")}
-                </span>
-              ) : (
-                <StatusPill entry={entry} />
-              )}
+              <StatusPill entry={entry} />
             </div>
             <p className="upd-card-date">{formatUpdateDay(entry.date, lang)}</p>
             <ul className="upd-card-topics">
-              {readTopics(entry, CARD_TOPICS).map((topic) => (
-                <li key={topic}>{topic}</li>
+              {readTopics(entry, CARD_TOPICS).map((topic, at) => (
+                <li key={`${at}:${topic}`}>{topic}</li>
               ))}
             </ul>
           </li>

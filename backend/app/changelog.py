@@ -30,7 +30,7 @@ _DEPLOYED_RE = re.compile(r"운영 배포 (\d{4}-\d{2}-\d{2})")
 _DEPLOYED_WITH_RE = re.compile(rf"따로 올리지 않고 ({_VERSION}) 배포에 함께")
 _RANGE_LINE_RE = re.compile(r"^- \*\*범위\*\*:? ?(.+)$", re.M)
 _RANGE_COUNT_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)~v(\d+)\.(\d+)\.(\d+)")
-_LEAD_RE = re.compile(rf"^(?:운영 {_VERSION} 뒤의 [^—]*? — |{_VERSION} 뒤 dev 업데이트 [^—]*? — |{_VERSION} 뒤(?: — | ))")
+_LEAD_RE = re.compile(rf"^(?:운영 {_VERSION} 뒤의 [^—]*? — |{_VERSION} 뒤[^—]{{0,40}}? — |{_VERSION} 뒤 )")
 _REQUEST_NOTE_RE = re.compile(r"\s*\([^()]*\d{4}-\d{2}-\d{2}\)$")  # 줄 끝 "(사용자 요청 2026-12-07)" — 제목에는 군더더기
 _PAREN_RE = re.compile(r"\([^()]*\)")
 _HANGUL_RE = re.compile(r"[가-힣]")
@@ -139,7 +139,8 @@ def parse_changelog(texts: list[str]) -> UpdateLog:
             deployed = _DEPLOYED_RE.search(section)
             deployed_with = _DEPLOYED_WITH_RE.search(section)
             releases[release.group(1)] = UpdateEntry(
-                kind="hotfix" if "main에서 바로" in summary else "release",
+                # 급한 수정 = 운영 줄의 PATCH를 main에서 바로(docs/deploy/release.md) — MINOR는 main에서 했어도 정식 업데이트
+                kind="hotfix" if "main에서 바로" in summary and _key(release.group(1))[2] > 0 else "release",
                 version=release.group(1),
                 date=date.fromisoformat(release.group(2)),
                 deployed_on=date.fromisoformat(deployed.group(1)) if deployed else None,
@@ -165,7 +166,7 @@ def parse_changelog(texts: list[str]) -> UpdateLog:
         owner = next((entry for entry in ordered if _key(entry.version) >= _key(build.version)), None)
         if owner is None:
             unreleased.append(build)
-        elif not (owner.kind == "hotfix" and owner.version == build.version):
+        else:
             owner.builds.append(build)
     for entry in ordered:
         counted = _RANGE_COUNT_RE.search(entry.summary)
@@ -181,6 +182,7 @@ def parse_changelog(texts: list[str]) -> UpdateLog:
     entries.sort(key=lambda entry: _key(entry.version), reverse=True)
     deployed = [entry.version for entry in ordered if entry.deployed_on is not None and entry.deployed_with is None]
     production = max(deployed, key=_key) if deployed else None
+    _fill_shipped_with(ordered, deployed)
     for entry in entries:
         entry.status = _read_status(entry, production)
     all_versions = [entry.version for entry in entries]
@@ -190,6 +192,17 @@ def parse_changelog(texts: list[str]) -> UpdateLog:
         tagged=ordered[-1].version if ordered else None,
         dev=max(all_versions, key=_key) if all_versions else None,
     )
+
+
+def _fill_shipped_with(ordered: list[UpdateEntry], deployed: list[str]) -> None:
+    """기록 없는 옛 번호 = 같은 MAJOR에서 그 위로 가장 가까운 운영 번호와 함께 나갔다(배포는 그때까지의 dev를 다 싣는다).
+    MAJOR는 넘지 않는다 — v1 마지막(v1.6.50)은 운영에 안 올리고 v2로 다시 짰다."""
+    for entry in ordered:
+        if entry.deployed_on is not None or entry.deployed_with is not None:
+            continue
+        above = [version for version in deployed if _key(version) > _key(entry.version) and _key(version)[0] == _key(entry.version)[0]]
+        if above:
+            entry.deployed_with = min(above, key=_key)
 
 
 def _read_status(entry: UpdateEntry, production: str | None) -> EntryStatus:

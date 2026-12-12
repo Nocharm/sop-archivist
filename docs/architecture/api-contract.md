@@ -926,7 +926,7 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 
 | 메서드 · 경로 | 응답 |
 |---|---|
-| `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께") · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
+| `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
 
 
 ## 8. 그대로인 API

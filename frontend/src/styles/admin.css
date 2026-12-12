@@ -403,6 +403,9 @@
   .upd-build, .upd-compact li { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 3px 0; }
   .upd-build > summary { display: contents; cursor: pointer; list-style: none; }
   .upd-build > summary::-webkit-details-marker { display: none; }
+  /* summary가 display: contents라 제 상자가 없다 - 초점은 제목 글에 그린다 */
+  .upd-build > summary:focus-visible { outline: none; }
+  .upd-build > summary:focus-visible .upd-build-title { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
   .upd-build > summary:hover .upd-build-title { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
   .upd-build-version { font-family: var(--font-mono); font-size: var(--fs-cap); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .upd-build-title { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); min-width: 0; }

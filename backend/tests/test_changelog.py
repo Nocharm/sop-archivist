@@ -51,6 +51,14 @@ v1 위에 쌓았으나 운영에 올리지 않고 v2로 대신했다.
 
 - **범위**: 아카이브의 옛 사본 — 루트가 먼저다.
 
+## v2.0.0 — 2026-12-04
+
+- **범위**: 새로 짠 v2의 첫 번호. 운영에는 v2.0.2로 나갔다.
+
+## v1.2.0 — 2026-11-27
+
+- **범위**: v1 마지막 정식 업데이트.
+
 ## v1.0.0 — 2026-11-14
 
 v0.9.0 뒤 dev 업데이트 v0.9.1~v0.9.15 — 화면 검토 반영, 용지 표시 정리.
@@ -76,8 +84,8 @@ def _entry(log, version):
 
 def test_entries_newest_first_with_the_three_heads(log) -> None:
     assert [(entry.kind, entry.version) for entry in log.entries] == [
-        ("unreleased", "v2.1.1"), ("release", "v2.0.5"), ("hotfix", "v2.0.3"), ("release", "v2.0.2"),
-        ("shelved", "v1.1.2"), ("release", "v1.0.0"), ("release", "v0.9.0"),
+        ("unreleased", "v2.1.1"), ("release", "v2.0.5"), ("hotfix", "v2.0.3"), ("release", "v2.0.2"), ("release", "v2.0.0"),
+        ("release", "v1.2.0"), ("shelved", "v1.1.2"), ("release", "v1.0.0"), ("release", "v0.9.0"),
     ]
     assert (log.production, log.tagged, log.dev) == ("v2.0.2", "v2.0.5", "v2.1.1")
 
@@ -86,9 +94,13 @@ def test_status_says_where_each_entry_stands(log) -> None:
     status = {entry.version: entry.status for entry in log.entries}
     assert status == {
         "v2.1.1": "in_development", "v2.0.5": "waiting", "v2.0.3": "waiting", "v2.0.2": "production",
+        "v2.0.0": "shipped_with", "v1.2.0": "not_deployed",
         "v1.1.2": "shelved", "v1.0.0": "deployed", "v0.9.0": "shipped_with",
     }
     assert _entry(log, "v0.9.0").deployed_with == "v1.0.0"
+    # 기록 없는 옛 번호는 같은 MAJOR에서 그 위로 가장 가까운 운영 번호와 함께 나갔다 — MAJOR를 넘지 않는다(v1 마지막은 v2로 다시 짰다)
+    assert _entry(log, "v2.0.0").deployed_with == "v2.0.2"
+    assert _entry(log, "v1.2.0").deployed_with is None
     assert str(_entry(log, "v1.0.0").deployed_on) == "2026-11-14"
 
 
@@ -96,8 +108,8 @@ def test_builds_go_to_the_release_that_carries_them(log) -> None:
     assert [build.version for build in _entry(log, "v2.0.5").builds] == ["v2.0.5", "v2.0.4"]
     assert [build.version for build in _entry(log, "v2.0.2").builds] == ["v2.0.2", "v2.0.1"]
     assert [build.version for build in _entry(log, "v2.1.1").builds] == ["v2.1.1", "v2.1.0"]
-    # 급한 수정은 제 줄 하나뿐 — 빌드로 두 번 보이지 않는다
-    assert _entry(log, "v2.0.3").builds == []
+    # 급한 수정은 제 줄 하나 — 그 글이 화면에 남는다
+    assert [build.version for build in _entry(log, "v2.0.3").builds] == ["v2.0.3"]
     # 접은 줄의 빌드는 어느 정식 업데이트에도 들지 않는다
     assert [build.version for build in _entry(log, "v1.1.2").builds] == ["v1.1.2", "v1.1.1"]
 
@@ -108,6 +120,11 @@ def test_build_title_is_the_korean_tail_without_the_request_note(log) -> None:
     assert older.title == "관리 공지 탭"
     # 한국어 꼬리가 없으면 첫 문장
     assert _entry(log, "v2.0.5").builds[1].title == "Find bar keeps the whole line."
+
+
+def test_only_a_patch_from_main_is_a_hotfix() -> None:
+    log = parse_changelog(["## v3.1.0 — 2026-12-20\n\n- **범위**: 사용성 묶음 하나. `main`에서 바로 작업.\n\n- v3.1.0 — 2026-12-20: Usability — 사용성 묶음\n"])
+    assert [(entry.kind, [build.title for build in entry.builds]) for entry in log.entries] == [("release", ["사용성 묶음"])]
 
 
 def test_summarised_release_counts_builds_from_its_range(log) -> None:
@@ -126,6 +143,7 @@ def test_topics_drop_the_lead_and_brackets() -> None:
     assert read_topics("운영 v2.1.3 뒤의 v2.2.0 ~ v2.3.98 전부 — 한 문단 모델, 뜻으로 찾기") == ["한 문단 모델", "뜻으로 찾기"]
     assert read_topics("v1.4.0 뒤 dev 업데이트 v1.4.1~v1.4.19 — Assign 피드백 13가지(B1–B13). 줄마다의 기록") == ["Assign 피드백 13가지"]
     assert read_topics("v2.1.3 뒤 배정 화면 사용성 묶음 하나") == ["배정 화면 사용성 묶음 하나"]
+    assert read_topics("v0.13.0 뒤 사용자 요청 — AI 작업 상태, 섹션 번호 생략") == ["AI 작업 상태", "섹션 번호 생략"]
     assert read_topics("v0.16.0 뒤 dev 업데이트 v0.16.1~v0.16.15 — 언어 축 걷어 내기 (1)~(4)(결과물 한 벌), 작은 화면 개선") == ["언어 축 걷어 내기", "작은 화면 개선"]
     assert read_topics("v2 첫 정식 업데이트 — v1을 걷어 내고 새로 짠 v2") == ["v2 첫 정식 업데이트", "v1을 걷어 내고 새로 짠 v2"]
 

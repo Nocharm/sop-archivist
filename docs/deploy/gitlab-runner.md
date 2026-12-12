@@ -257,6 +257,7 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env
 ```bash
 cd /data/home_<계정>/deployments/sop-archivist
 docker compose up -d --build
+docker compose restart backend                      # 파일 붙임(CHANGELOG · docs/notices)을 새로 푼 것으로
 docker compose restart proxy
 docker compose up -d --force-recreate db-backup     # scripts/db-backup.sh가 바뀐 경우만
 curl -s http://localhost:7777/api/health            # {"status":"ok"} — 나머지 확인은 deploy.md §3

@@ -335,6 +335,7 @@ main() {
   log "synced commit ${CI_COMMIT_SHA:-unknown} (version $(read_app_version))"
 
   cd "$DEPLOY_DIR"
+  backend_before="$(run_compose ps -q backend)"
   run_compose config --quiet || fail "docker compose config rejected the deploy folder (output hidden: it expands secrets)."
   if [ "$DEPLOY_ENV" = "production" ]; then
     run_compose up -d --build || show_failure_and_exit "docker compose up failed."
@@ -343,9 +344,13 @@ main() {
     run_compose up -d --build proxy frontend backend db || show_failure_and_exit "docker compose up failed."
   fi
 
-  # The sync deletes and re-extracts the folder, so backend's file mounts (CHANGELOG.md, docs/history,
-  # docs/notices) would keep pointing at the deleted copies until the container is made again.
-  run_compose up -d --no-deps --force-recreate backend || show_failure_and_exit "backend recreate failed."
+  # The sync deletes and re-extracts the folder, so a backend that up kept running still has its file mounts
+  # (CHANGELOG.md, docs/history, docs/notices) on the deleted copies; a restart mounts the new ones. A backend
+  # that up just made already has them, and restarting it would cut its first boot (Alembic) short.
+  if [ "$(run_compose ps -q backend)" = "$backend_before" ]; then
+    log "backend kept by up: restarting it so its file mounts follow the sync"
+    run_compose restart backend || show_failure_and_exit "backend restart failed."
+  fi
   # nginx resolves the backend name only at start; a recreated backend gets a new address.
   run_compose restart proxy || show_failure_and_exit "proxy restart failed."
   if [ "$DEPLOY_ENV" = "production" ] \

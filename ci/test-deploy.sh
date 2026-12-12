@@ -50,8 +50,14 @@ case "$1" in
     case "$1" in
       version) echo "2.99.0-fake"; exit 0 ;;
       config | restart) exit 0 ;;
-      up) if [ -f "$CTL/up-fail" ]; then echo "build failed" >&2; exit 1; fi; exit 0 ;;
-      ps) echo "NAME STATUS (fake ps)"; exit 0 ;;
+      up)
+        if [ -f "$CTL/up-fail" ]; then echo "build failed" >&2; exit 1; fi
+        if [ -f "$CTL/new-backend" ]; then echo new-backend > "$CTL/backend-id"; fi
+        exit 0 ;;
+      ps)
+        # ps -q backend: container id, changed by up when the case says the backend image is new
+        if [ "$2" = "-q" ]; then cat "$CTL/backend-id" 2>/dev/null || echo old-backend; exit 0; fi
+        echo "NAME STATUS (fake ps)"; exit 0 ;;
       logs) echo "fake backend logs"; exit 0 ;;
       exec)
         count=0
@@ -212,8 +218,13 @@ check "probe file cleaned up" test -z "$(find "$DEPLOY" -name '.deploy-probe.*')
 check "compose up --build ran" has_call "compose -p sop-archivist up -d --build"
 check "proxy restarted" has_call "compose -p sop-archivist restart proxy"
 check "db-backup not recreated when unchanged" sh -c "! grep -qF -- '--force-recreate db-backup' '$CTL/calls.log'"
-# backend의 파일 붙임(CHANGELOG · docs/notices)은 sync가 지우고 다시 푼 뒤 옛 것을 가리킨다 — 매번 다시 만든다
-check "backend recreated after the sync" has_call "compose -p sop-archivist up -d --no-deps --force-recreate backend"
+# backend의 파일 붙임(CHANGELOG · docs/notices)은 sync가 지우고 다시 푼 뒤 옛 것을 가리킨다 — up이 그대로 둔 backend만 다시 띄운다
+check "backend kept by up is restarted" has_call "compose -p sop-archivist restart backend"
+
+setup_case
+touch "$CTL/new-backend"
+run_deploy
+check "backend made by up is not restarted (first boot runs Alembic)" sh -c "[ $rc = 0 ] && ! grep -qF 'restart backend' '$CTL/calls.log'"
 expected_images="$(printf '%s\n' "image inspect nginx:1.27-alpine" "image inspect node:24.22.1-alpine" \
   "image inspect postgres:16-alpine" "image inspect python:3.11-slim")"
 check "base images read from Dockerfiles and compose" \
