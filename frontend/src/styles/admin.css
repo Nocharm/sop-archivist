@@ -160,6 +160,12 @@
   .adm-name-row > .adm-two { flex: 1 1 auto; }
   .adm-matrix[data-acts="name"] :is(th.name, td.name) { min-width: 300px; max-width: 380px; }
   .adm-matrix td.cell { text-align: center; }
+  /* Granted to - 한 줄, 오른쪽 맞춤(사용자 요청 2026-12-12 "보기 이쁘게"). 1440 아래에서는 이름 칸 · 권한 열을 줄여 이 열이 고정 단추 열 밑에 가리지 않게(극단 자료 점검 M4) */
+  .adm-matrix :is(th.holders, td.holders) { text-align: right; white-space: nowrap; }
+  @media (max-width: 1439px) {
+    .adm-matrix[data-acts="end"] :is(th.name, td.name) { min-width: 180px; max-width: 212px; }
+    .adm-matrix th.perm { min-width: 56px; }
+  }
   .adm-matrix td.act, .adm-matrix th.act { width: 90px; padding-right: 12px; }
   /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */
   .adm-matrix td.act, .adm-matrix th.act { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--line); }

@@ -79,15 +79,16 @@ function BundleCard({ bundle, onOpen }: { bundle: BundleListItem; onOpen: (bundl
         </span>
         <span data-testid={`bundles-docs-${bundle.id}`}>{t("bundles.docCounts", { asis: bundle.n_asis_docs, tobe: bundle.n_tobe_docs })}</span>
       </div>
-      <div className="bcard-meta">
+      {/* 구성원 · 날짜 줄은 한 줄 - 이름이 길면 이름이 줄고 날짜는 늘 오른쪽(카드 높이가 176 · 200px로 갈리던 것, 극단 자료 점검 L8) */}
+      <div className="bcard-meta bcard-meta-people">
         <Tooltip label={names.join(", ")} shrinks>
           <span className="bcard-people" data-testid={`bundles-members-${bundle.id}`}>
-            <Users size={12} strokeWidth={1.5} aria-hidden />
+            <Users size={12} strokeWidth={1.5} className="flex-none" aria-hidden />
             <span className="truncate">{shown}</span>
             {rest > 0 && <span className="flex-none">{`+${rest}`}</span>}
           </span>
         </Tooltip>
-        <span className="ml-auto tabular-nums">{formatKst(bundle.updated_at)}</span>
+        <span className="ml-auto flex-none tabular-nums">{formatKst(bundle.updated_at)}</span>
       </div>
     </article>
   );

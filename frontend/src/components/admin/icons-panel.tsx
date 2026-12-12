@@ -150,7 +150,7 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
       <span className="grid min-w-0 flex-1 gap-0.5 text-sm">
         <span className="flex flex-wrap items-center gap-2">
           <span className="tag">{t(`admin.icons.origin.${candidate.origin}`)}</span>
-          {candidate.bundles > 0 && <span className="text-ink-3">{t("admin.icons.bundles", { n: candidate.bundles })}</span>}
+          {candidate.bundles > 0 && <span className="text-ink-3">{candidate.bundles === 1 ? t("admin.icons.bundleOne") : t("admin.icons.bundles", { n: candidate.bundles })}</span>}
         </span>
         {variants.length > 0 && (
           <span className="truncate text-xs text-ink-3" data-testid={`${testBase}-variants`}>
@@ -192,7 +192,7 @@ function DismissedRow({ item, t, onRestore }: { item: IconDismissed; t: TFunc; o
         <span className="flex flex-wrap items-center gap-2">
           <span className="tag">{t(`admin.icons.origin.${item.origin}`)}</span>
           {name !== "" && <span className="min-w-0 break-words" data-testid={`${testBase}-name`}>{name}</span>}
-          {item.bundles > 0 && <span className="text-ink-3">{t("admin.icons.bundles", { n: item.bundles })}</span>}
+          {item.bundles > 0 && <span className="text-ink-3">{item.bundles === 1 ? t("admin.icons.bundleOne") : t("admin.icons.bundles", { n: item.bundles })}</span>}
         </span>
         {item.dismissed_by !== null && item.dismissed_at !== null && (
           <span className="text-xs text-ink-3" data-testid={`${testBase}-by`}>

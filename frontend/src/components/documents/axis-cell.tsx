@@ -5,6 +5,7 @@
 
 import { FileText, Info, Layers, Plus, Table, User, type LucideIcon } from "lucide-react";
 
+import { Truncate } from "@/components/ui/motion";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { AxisKind, AxisValue } from "@/lib/api-axis";
@@ -100,7 +101,8 @@ export function AxisCell({ document, values, canWrite, canManage, onSave }: Axis
           <span className="inline-flex min-w-0 items-center gap-1" data-testid={`documents-row-${id}-axis-raw`}>
             <span className="inline-flex min-w-0 items-center gap-1 text-xs text-ink-3">
               <Info size={12} strokeWidth={1.5} aria-hidden />
-              <span className="min-w-0 truncate">{t("documents.axis.unlisted", { raw: axis.raw ?? "" })}</span>
+              {/* 원문은 한 글자로 줄지 않게 최소 6em, 잘리면 툴팁(WI-QA-8003의 "N…") */}
+              <Truncate className="min-w-[6em]" text={t("documents.axis.unlisted", { raw: axis.raw ?? "" })} />
             </span>
             {canManage && (
               <button type="button" className="btn ghost" data-testid={`documents-row-${id}-axis-add`} onClick={() => navigate(buildAddValueHref(axis.raw ?? ""))}>
