@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.activity.rules import ERROR_STATUS
 from app.batch_runs import JOB_ACTIVITY_ROLLUP, record_batch_run
 from app.clock import KST
 from app.clock import now as now_kst
@@ -58,7 +59,7 @@ async def _fold_day(session: AsyncSession, day: date) -> tuple[int, int]:
                 ActivityEvent.login_id,
                 ActivityEvent.feature,
                 func.count(),
-                func.sum(case((ActivityEvent.status >= 500, 1), else_=0)),
+                func.sum(case((ActivityEvent.status >= ERROR_STATUS, 1), else_=0)),
                 func.sum(case((ActivityEvent.duration_ms >= settings.activity_slow_ms, 1), else_=0)),
             )
             .where(*in_day)

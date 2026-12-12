@@ -2,12 +2,14 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import AfterValidator, BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
+from app.activity.export import MONTH_PATTERN, ExportKind, build_month_range, make_filename, stream_usage_csv
 from app.activity.recording import RecordingState, load_recording, read_off_since, save_recording
 from app.activity.rules import FEATURES, RecordingSetting
 from app.activity.lists import RequestRowOut, WriteRowOut, list_requests, list_writes
@@ -145,4 +147,23 @@ async def get_writes(
     # 권한 변경 줄은 permission.manage가 있을 때만 섞는다 — system.view만으로 권한 기록이 새로 보이지 않게(설계 장면 7)
     return await list_writes(
         session, viewer=viewer, login_id=login_id, bundle_id=bundle_id, feature=feature, before=before, limit=limit
+    )
+
+@router.get("/export")
+async def get_export(
+    kind: ExportKind,
+    from_month: str = Query(alias="from", pattern=MONTH_PATTERN),
+    to_month: str = Query(alias="to", pattern=MONTH_PATTERN),
+    viewer: str = Depends(_require_system_view),
+) -> StreamingResponse:
+    # 달 범위 검사는 경계에서 — 응답이 흐르기 시작한 뒤에는 상태 코드를 바꿀 수 없다
+    try:
+        span = build_month_range(from_month, to_month, now().date())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    filename = make_filename(kind, from_month, to_month)
+    return StreamingResponse(
+        stream_usage_csv(kind, span, viewer),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

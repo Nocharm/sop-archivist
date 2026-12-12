@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resolve import get_effective_access
 from app.activity.recording import get_cached_recording
-from app.activity.rules import FEATURES, list_write_feature_keys, read_group
+from app.activity.rules import ERROR_STATUS, FEATURES, list_write_feature_keys, read_group
 from app.clock import KST
 from app.models import ActivityEvent, Employee
 from app.routers.admin import KstDatetime
@@ -22,6 +22,11 @@ from app.sop.models import Bundle, BundleMember
 KpiKey = Literal["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"]
 LAST_DAYS = 14  # 사람 표의 작은 막대 칸 수(오늘까지)
 OTHER_FEATURE = "other"  # 기능 표에 없는 라우트 — activity_daily의 기능 없음과 같은 이름
+# KPI 매핑 저장 · 문서 올림 · Excel 받기의 기능 키 — 사람 표 saves와 CSV 사람 줄도 같은 키 · 같은 성공 기준(OK_BELOW)으로 센다
+SAVE_FEATURE = "mapping.save"
+UPLOAD_FEATURE = "document.upload"
+EXCEL_FEATURE = "export.download"
+OK_BELOW = 400  # 이 상태 미만만 성공 — 거절된 저장(409 등)은 세지 않는다
 
 
 class UsageKpiOut(BaseModel):
@@ -72,14 +77,14 @@ class UsageSummaryOut(BaseModel):
 
 
 _A = ActivityEvent
-_OK = _A.status < 400
+_OK = _A.status < OK_BELOW
 
 
 def _start_of(day: date) -> datetime:
     return datetime.combine(day, datetime.min.time(), tzinfo=KST)
 
 
-def _kst_day(dialect: str) -> ColumnElement:
+def make_kst_day_column(dialect: str) -> ColumnElement:
     # sqlite는 KST 벽시계를 시간대 없이 담고, postgres는 timestamptz라 KST로 옮긴 뒤 날짜를 뗀다
     if dialect == "postgresql":
         return func.date(func.timezone("Asia/Seoul", _A.at))
@@ -99,10 +104,10 @@ async def _count_kpis(session: AsyncSession, scope: ColumnElement, lo: datetime,
         await session.execute(
             select(
                 func.count(distinct(_A.login_id)),
-                _count_when(and_(_A.feature == "mapping.save", _OK)),
-                _count_when(and_(_A.feature == "document.upload", _OK)),
-                _count_when(and_(_A.feature == "export.download", _OK)),
-                _count_when(_A.status >= 500),
+                _count_when(and_(_A.feature == SAVE_FEATURE, _OK)),
+                _count_when(and_(_A.feature == UPLOAD_FEATURE, _OK)),
+                _count_when(and_(_A.feature == EXCEL_FEATURE, _OK)),
+                _count_when(_A.status >= ERROR_STATUS),
                 _count_when(_A.duration_ms >= settings.activity_slow_ms),
             ).where(scope, _A.at >= lo, _A.at < hi)
         )
@@ -141,7 +146,7 @@ async def _list_people(
     start: date, today: date,
 ) -> list[UsagePersonOut]:
     rows = await session.execute(
-        select(_A.login_id, _count_when(and_(_A.feature == "mapping.save", _OK)), func.max(_A.at))
+        select(_A.login_id, _count_when(and_(_A.feature == SAVE_FEATURE, _OK)), func.max(_A.at))
         .where(scope, _A.login_id.is_not(None), _A.at >= lo, _A.at < hi)
         .group_by(_A.login_id)
     )
@@ -231,7 +236,7 @@ async def build_summary(
 
     # (사람, 날) 짝 — 날마다 활동 사용자 · 사람 표의 활동 날 수 · 14칸 막대가 함께 쓴다(사람 × 날이라 작다)
     dialect = session.bind.dialect.name
-    day_column = _kst_day(dialect)
+    day_column = make_kst_day_column(dialect)
     window_lo = _start_of(min(start, today - timedelta(days=LAST_DAYS - 1)))
     pair_rows = await session.execute(
         select(_A.login_id, day_column, func.count())

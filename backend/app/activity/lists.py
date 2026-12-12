@@ -5,11 +5,11 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resolve import get_effective_access
-from app.activity.rules import list_write_feature_keys
+from app.activity.rules import ERROR_STATUS, list_write_feature_keys
 from app.activity.summary import list_openable_bundles
 from app.models import AccessAuditEvent, ActivityEvent, Employee
 from app.routers.admin import KstDatetime
@@ -59,7 +59,7 @@ async def _load_names(session: AsyncSession, login_ids: set[str]) -> dict[str, s
 async def list_requests(
     session: AsyncSession, *, kind: Literal["error", "slow"], before: int | None, limit: int
 ) -> list[RequestRowOut]:
-    condition = ActivityEvent.status >= 500 if kind == "error" else ActivityEvent.duration_ms >= settings.activity_slow_ms
+    condition = ActivityEvent.status >= ERROR_STATUS if kind == "error" else ActivityEvent.duration_ms >= settings.activity_slow_ms
     query = select(ActivityEvent).where(condition)
     if before is not None:
         anchor = await session.get(ActivityEvent, before)
@@ -105,6 +105,39 @@ def _make_key(at: datetime, kind: WriteKind, row_id: int) -> str:
     return f"{at.isoformat()}~{kind}~{row_id}"
 
 
+def build_activity_write_query(*, login_id: str | None, bundle_id: int | None, feature: str | None) -> Select | None:
+    """쓰기 기록의 활동 줄 질의(정렬 · 범위 없이) — 목록과 CSV가 같은 거름을 쓴다. 고른 기능이 쓰기가 아니면 None."""
+    # 권한 변경은 권한 기록 줄이 더 자세하다 — 같은 일의 활동 줄(access.*)은 빼고 한 번만 보인다
+    write_keys = [key for key in list_write_feature_keys() if not key.startswith("access.")]
+    if feature not in (None, "") and feature not in write_keys:
+        return None
+    query = select(ActivityEvent).where(
+        ActivityEvent.feature.in_([feature] if feature else write_keys), ActivityEvent.status < 400
+    )
+    if login_id:
+        query = query.where(ActivityEvent.login_id == login_id)
+    if bundle_id is not None:
+        query = query.where(ActivityEvent.bundle_id == bundle_id)
+    return query
+
+
+async def can_see_access_rows(session: AsyncSession, viewer: str) -> bool:
+    """권한 변경 줄은 permission.manage가 있을 때만 — system.view만으로 권한 기록이 새로 보이지 않게(설계 장면 7)."""
+    return PERMISSION_MANAGE in (await get_effective_access(session, viewer)).permissions
+
+
+def build_access_write_query(
+    *, can_see_access: bool, login_id: str | None, bundle_id: int | None, feature: str | None
+) -> Select | None:
+    """쓰기 기록의 권한 줄 질의(정렬 · 범위 없이) — 못 보는 사람 · 묶음 거름 · 다른 기능 거름이면 None."""
+    if not can_see_access or bundle_id is not None or feature not in (None, "", ACCESS_FEATURE):
+        return None
+    query = select(AccessAuditEvent)
+    if login_id:
+        query = query.where(AccessAuditEvent.actor == login_id)
+    return query
+
+
 async def list_writes(
     session: AsyncSession, *, viewer: str, login_id: str | None, bundle_id: int | None, feature: str | None,
     before: str | None, limit: int,
@@ -112,16 +145,8 @@ async def list_writes(
     cursor = _parse_cursor(before) if before else None
     rows: list[tuple[tuple[datetime, str, int], WriteRowOut]] = []
 
-    # 권한 변경은 권한 기록 줄이 더 자세하다 — 같은 일의 활동 줄(access.*)은 빼고 한 번만 보인다
-    write_keys = [key for key in list_write_feature_keys() if not key.startswith("access.")]
-    if feature in (None, "") or feature in write_keys:
-        query = select(ActivityEvent).where(
-            ActivityEvent.feature.in_([feature] if feature else write_keys), ActivityEvent.status < 400
-        )
-        if login_id:
-            query = query.where(ActivityEvent.login_id == login_id)
-        if bundle_id is not None:
-            query = query.where(ActivityEvent.bundle_id == bundle_id)
+    query = build_activity_write_query(login_id=login_id, bundle_id=bundle_id, feature=feature)
+    if query is not None:
         if cursor is not None:
             query = query.where(_before(ActivityEvent.at, ActivityEvent.id, "activity", cursor))
         events = (await session.scalars(query.order_by(ActivityEvent.at.desc(), ActivityEvent.id.desc()).limit(limit))).all()
@@ -140,11 +165,11 @@ async def list_writes(
             )
             rows.append(((out.at, "activity", event.id), out))
 
-    can_see_access = PERMISSION_MANAGE in (await get_effective_access(session, viewer)).permissions
-    if can_see_access and bundle_id is None and feature in (None, "", ACCESS_FEATURE):
-        query = select(AccessAuditEvent)
-        if login_id:
-            query = query.where(AccessAuditEvent.actor == login_id)
+    query = build_access_write_query(
+        can_see_access=await can_see_access_rows(session, viewer), login_id=login_id, bundle_id=bundle_id,
+        feature=feature,
+    )
+    if query is not None:
         if cursor is not None:
             query = query.where(_before(AccessAuditEvent.occurred_at, AccessAuditEvent.id, "access", cursor))
         audits = (

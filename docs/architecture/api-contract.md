@@ -882,6 +882,13 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 `GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
 
+`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
+
+- `daily` — `day, login_id, name, department, feature, requests, errors, slow`(날 · 사람 · 기능 순). 접힌 날(`activity_daily`, `ACTIVITY_KEEP_DAYS`보다 오래된 날)과 원본 날을 함께 — 한 문장으로 읽어 겹쳐 세지 않는다. 사람 없음(401 등)은 `login_id` 빈칸, 기능 없음은 `other`. 오류 = 5xx, 느림 = `ACTIVITY_SLOW_MS` 이상(요약과 같다).
+- `people` — `login_id, name, korean_name, department, active_days, requests, mapping_saves, uploads, excel_downloads, errors, slow, last_active`(활동 날 많은 순, 같으면 `login_id`). 사람 없는 줄은 뺀다. `mapping_saves` · `uploads` · `excel_downloads`는 KPI와 같은 `mapping.save` · `document.upload` · `export.download`의 400 미만 — **접힌 날은 400 미만 수가 남지 않아 `requests - errors`(4xx도 성공으로 센다, 근사)**. `last_active`는 범위 안 원본 줄이 있으면 마지막 요청 시각, 모두 접힌 날이면 날짜(`YYYY-MM-DD`)만.
+- `requests` — `at, login_id, name, method, route, feature, status, duration_ms, request_id`(시각 · id 순). 원본 줄만 — `ACTIVITY_KEEP_DAYS`보다 오래된 날은 접혀 요청 줄이 없다.
+- `writes` — `at, login_id, name, kind, feature, action, bundle_id, bundle_title, status`(시각순). `/writes` 목록과 같은 줄 · 같은 규칙: 권한 줄(`kind = access`)은 보는 사람이 `permission.manage`일 때만, `bundle_title`은 보는 사람이 열 수 있는 묶음만(아니면 빈칸).
+
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
 ## 8. 그대로인 API
