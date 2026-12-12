@@ -65,3 +65,9 @@ def test_person_card_needs_system_view(client: TestClient) -> None:
     response = client.get(URL.format(login_id="card.person"), headers={"X-Dev-User": "qa.member"})
 
     assert response.status_code == 403
+
+
+def test_person_card_has_no_mail_for_an_id_that_is_not_a_mail_name(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "mail_domain", "example.com")
+
+    assert client.get(URL.format(login_id="odd%3Fcc%3Dx"), headers=ADMIN).json()["mail"] is None

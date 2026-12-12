@@ -6,7 +6,7 @@ import { createContext, use, useState, type ReactNode } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
-import { Spark } from "@/components/admin/usage-tables";
+import { Spark } from "@/components/admin/usage-spark";
 import { showToast } from "@/components/ui/toast";
 import { formatCount } from "@/lib/admin-format";
 import { getUsagePersonCard, type UsagePerson } from "@/lib/api-usage";
@@ -83,7 +83,8 @@ function PersonCardModal({ loginId, person, today, onClose, onShowOnly }: Person
   const english = data?.name || person?.name || "";
   const korean = data?.korean_name ?? "";
   const primary = (lang === "ko" ? korean || english : english || korean) || loginId;
-  const secondary = lang === "ko" ? (korean ? english : "") : korean;
+  // 다른 언어 이름이 없으면(제목이 이미 그 이름) 부제를 비운다 - 같은 이름이 두 번 서지 않게
+  const secondary = lang === "ko" ? (korean ? english : "") : english ? korean : "";
   const leafDept = lang === "ko" ? data?.korean_dept || data?.dept_path.at(-1) || data?.department : data?.dept_path.at(-1) || data?.department;
   const copyId = () => {
     void copyText(loginId).then((copied) => {

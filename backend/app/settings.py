@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 # MAIL_DOMAIN 꼴 - 마디는 글자 · 숫자 · 하이픈, 점으로 잇고 마지막은 글자 둘 이상
+_MAIL_LOCAL = re.compile(r"[A-Za-z0-9._-]+")  # 메일 앞부분으로 받는 아이디 꼴
 _MAIL_DOMAIN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
@@ -93,9 +94,9 @@ class Settings(BaseSettings):
         return raw if raw.lower().startswith(("http://", "https://")) else ""
 
     def resolved_mail_address(self, login_id: str) -> str | None:
-        """도메인 꼴(글자 · 숫자 · 점 · 하이픈, 점 하나 이상)일 때만 주소를 만든다 - 잘못 넣은 값으로 mailto를 만들지 않는다."""
+        """도메인 꼴일 때, 아이디가 메일 앞부분 꼴(글자 · 숫자 · . _ -)일 때만 주소를 만든다 - ? & 가 든 아이디로 mailto에 머리(cc 등)를 끼우지 못하게."""
         domain = self.mail_domain.strip().lstrip("@")
-        if not _MAIL_DOMAIN.fullmatch(domain) or "@" in login_id:
+        if not _MAIL_DOMAIN.fullmatch(domain) or not _MAIL_LOCAL.fullmatch(login_id):
             return None
         return f"{login_id}@{domain}"
 
