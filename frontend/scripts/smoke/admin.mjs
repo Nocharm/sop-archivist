@@ -1,4 +1,4 @@
-// Smoke steps for the admin Notices tab (write · Load from file with the repo draft and its overwrite prompt · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
+// Smoke steps for the admin Updates tab (timeline heads, builds by day, overview cards, the top-bar version link; plain version without system.view), the admin Notices tab (write · Load from file with the repo draft and its overwrite prompt · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads, except the notices step, which writes one notice and deletes it again - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -52,6 +52,30 @@ export async function run() {
     await page.locator('[data-testid="notice-delete-confirm"]').click();
     await page.locator(`[data-testid="notice-row-${id}"]`).waitFor({ state: "detached" });
     check("the deleted row is gone", (await page.locator(`[data-testid="notice-row-${id}"]`).count()) === 0);
+  });
+
+  await runStep("admin: updates timeline, builds, overview and the version link", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.goto(`${BASE}/`);
+    await page.locator('a[data-testid="top-bar-version"]').click();
+    await page.waitForURL("**/admin?tab=updates");
+    await wait(page, "updates-timeline");
+    check("three heads", (await page.locator('[data-testid^="updates-head-"]').count()) === 3);
+    check("production head shows a version", /^v\d+\.\d+\.\d+$/.test((await page.locator('[data-testid="updates-head-production"] .upd-head-version').innerText()).trim()));
+    check("one entry is in production", (await page.locator('.upd-item[data-status="production"]').count()) === 1);
+    const builds = page.locator('details[data-testid^="updates-builds-"]').first();
+    await builds.locator(":scope > summary").click();
+    check("builds open grouped by day", (await builds.locator(".upd-day").count()) > 0 && (await builds.getAttribute("open")) !== null);
+    check("early builds folded", (await page.locator('[data-testid="updates-early"] details').getAttribute("open")) === null);
+    await page.locator('[data-testid="updates-view-overview"]').click();
+    await wait(page, "updates-overview");
+    check("overview shows milestone cards", (await page.locator('[data-testid^="updates-card-"]').count()) >= 2);
+    check("overview has a full screen button", await page.locator('[data-testid="updates-fullscreen"]').isVisible());
+  });
+
+  await runStep("admin: updates hidden and version plain without system.view", { devUser: "qa.member" }, async ({ page }) => {
+    await page.goto(`${BASE}/`);
+    await wait(page, "top-bar-version");
+    check("version is not a link", (await page.locator('a[data-testid="top-bar-version"]').count()) === 0);
   });
 
   await runStep("admin: notices hidden without notice.manage", { devUser: "prod.member" }, async ({ page }) => {

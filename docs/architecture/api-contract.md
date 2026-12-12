@@ -920,6 +920,15 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 | `GET /api/admin/notices/drafts` | `[{file, title, posted}]` — 초안 폴더(env `APP_NOTICE_DIR`, 비면 저장소 `docs/notices`)의 `YYYY-MM-DD-<이름>.md`만, 이름 내림차순. `posted`: 그 파일을 `draft_file`로 가진 공지가 있음. 폴더가 없으면 `[]` |
 | `GET /api/admin/notices/drafts/{file}` | `{file, title, body_md}` — 첫 `# ` 줄이 제목(본문에서 빠짐), `<!-- -->`는 빠짐. 꼴 밖 · 없음은 404 |
 
+## 7.6 업데이트 기록 — `/api/admin/updates`(`system.view`, 2026-12-12)
+
+CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_CHANGELOG_DIR` — 비면 저장소 루트)를 읽을 때 나눈다. 새로 적는 것은 없다 — `/release`가 쓰는 `## vX.Y.Z — 날짜` · `- vX.Y.Z — 날짜: …` · `운영 배포 YYYY-MM-DD` · `**범위**` 줄만 읽는다. 판정은 `app/changelog.py` 하나.
+
+| 메서드 · 경로 | 응답 |
+|---|---|
+| `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
+
+
 ## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.

@@ -19,6 +19,7 @@ import { isBundleUnavailable } from "@/lib/api-errors";
 import { useBundle } from "@/lib/bundle-store";
 import { parseBundlePath } from "@/lib/stages";
 import { useI18n } from "@/lib/i18n";
+import { hasPermission } from "@/lib/access";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
 import { useSession } from "@/lib/session";
 import { useNotices } from "@/lib/use-notices";
@@ -43,9 +44,18 @@ export function TopBar() {
         <BrandMark size={22} />
         SOP Archivist
       </Link>
-      <span data-testid="top-bar-version" className="tb-dim shrink-0 whitespace-nowrap font-mono text-[11px]">
-        {`v${APP_VERSION}`}
-      </span>
+      {/* system.view가 있으면 버전이 관리 > Updates로 가는 길 - 지금 올라간 번호에서 바로 기록을 본다 */}
+      {me !== null && hasPermission(me, "system.view") ? (
+        <Tooltip label={t("topBar.versionLink")}>
+          <Link href="/admin?tab=updates" data-testid="top-bar-version" className="tb-dim shrink-0 whitespace-nowrap font-mono text-[11px] hover:underline">
+            {`v${APP_VERSION}`}
+          </Link>
+        </Tooltip>
+      ) : (
+        <span data-testid="top-bar-version" className="tb-dim shrink-0 whitespace-nowrap font-mono text-[11px]">
+          {`v${APP_VERSION}`}
+        </span>
+      )}
       {!isBundleLoadFailed && <BackLink />}
       {isBundleOpen && (
         <>

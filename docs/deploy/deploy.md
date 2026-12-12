@@ -62,7 +62,7 @@ GitLab **Build → Pipelines**에서 `main` 파이프라인의 test 3개가 통�
 2. 사전 점검 — 데몬·compose 버전, 공유 네트워크(`DBV_NETWORK`), 베이스 이미지.
 3. 동기화 — 배포 폴더에서 `.env`·`backups/`를 뺀 전부를 지우고 checkout(`.git` 제외)을 깐다. 배포한 커밋·버전은 `.deployed`.
 4. `docker compose config --quiet` → `docker compose up -d --build`(빈 환경에서 — CI 변수가 `.env`를 덮지 못한다).
-5. `docker compose restart proxy`(늘), `scripts/db-backup.sh`가 바뀌었거나 첫 배포면 `docker compose up -d --force-recreate db-backup`.
+5. backend를 `up`이 그대로 두었으면(이미지가 같아 컨테이너 id가 그대로) `docker compose restart backend` — 동기화가 폴더를 지우고 다시 풀어 `CHANGELOG.md` · `docs/history` · `docs/notices` 붙임이 옛 것을 가리키기 때문이다(새로 만든 backend는 첫 기동의 Alembic을 끊지 않게 그대로 둔다). 그다음 `docker compose restart proxy`(늘), `scripts/db-backup.sh`가 바뀌었거나 첫 배포면 `docker compose up -d --force-recreate db-backup`.
 6. 헬스체크 — proxy 안에서 `/api/health` ok, `/api/auth/mode`가 keycloak, `/` 200(재시도하며 최대 5분, 첫 기동 마이그레이션 몫) → `docker compose ps`. 실패하면 `ps`와 backend·proxy 로그 80줄을 보이고 Job이 실패한다. 자동 롤백은 없다(§7).
 
 손으로 치는 배포 명령은 러너를 고칠 수 없을 때의 **비상 수동 경로**뿐이다 → [`gitlab-runner.md`](gitlab-runner.md) 8절.

@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     # 공지 초안 폴더(컨테이너 안 경로) — 관리 Notices의 Load from file. compose가 /notices(./docs/notices 읽기 전용)를 넣는다.
     # 비면 저장소의 docs/notices(로컬), 그것도 없으면 초안 목록이 빈다
     app_notice_dir: str = ""
+    # 관리 > Updates가 읽는 CHANGELOG 폴더 — compose는 /changelog(저장소 CHANGELOG.md · docs/history 읽기 전용), 비면 저장소 루트
+    app_changelog_dir: str = ""
     # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
     mail_domain: str = ""
 
