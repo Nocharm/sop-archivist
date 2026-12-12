@@ -60,7 +60,8 @@ export function useCursorList<T>(fetchPage: (last: T | null) => Promise<T[]>, pa
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) requestNext();
       },
-      { rootMargin: PRELOAD_MARGIN },
+      // 굴리는 칸 안의 목록이면 그 칸이 뿌리 - 창 기준 여백은 칸에 잘려 끝에 닿아서야 부른다
+      { root: findScrollParent(sentinel), rootMargin: PRELOAD_MARGIN },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -77,4 +78,13 @@ export function useCursorList<T>(fetchPage: (last: T | null) => Promise<T[]>, pa
       setAttempt((count) => count + 1);
     },
   };
+}
+
+/** 가장 가까운 세로로 굴리는 조상 - 없으면 null(창) */
+function findScrollParent(node: Element): Element | null {
+  for (let parent = node.parentElement; parent !== null; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return null;
 }
