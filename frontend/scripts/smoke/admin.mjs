@@ -1,4 +1,4 @@
-// Smoke steps for the admin Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
+// Smoke steps for the admin Notices tab (write · Load from file with no drafts · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -6,6 +6,54 @@ import { BASE, check, runStep, wait } from "./common.mjs";
 const KPI_KEYS = ["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"];
 
 export async function run() {
+  // 쓴 공지는 지우고 끝낸다 - 시드 공지(일반 하나)는 건드리지 않는다
+  await runStep("admin: notices write and edit", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=notices`);
+    await wait(page, "notices-panel");
+    await page.locator('[data-testid="notice-new"]').click();
+    await wait(page, "notice-edit-modal");
+    check("Post is off with no title", await page.locator('[data-testid="notice-save"]').isDisabled());
+    // 로컬 docs/notices에는 .gitkeep뿐 - 초안 없음
+    await page.locator('[data-testid="notice-load"]').click();
+    await wait(page, "notice-draft-menu");
+    await wait(page, "notice-no-drafts");
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="notice-draft-menu"]').waitFor({ state: "detached" });
+    const title = `SMOKE notice ${Date.now()}`;
+    await page.locator('[data-testid="notice-title"]').fill(title);
+    await page.locator('[data-testid="notice-body-input"]').fill("**smoke** body");
+    await page.locator('[data-testid="notice-preview"]').click();
+    check("the preview draws Markdown", (await page.locator('[data-testid="notice-preview-body"] strong').textContent()) === "smoke");
+    await page.locator('[data-testid="notice-save"]').click();
+    await page.locator('[data-testid="notice-edit-modal"]').waitFor({ state: "detached" });
+    const row = page.locator('[data-testid^="notice-row-"]', { hasText: title }).first();
+    await row.waitFor();
+    const id = (await row.getAttribute("data-testid"))?.replace("notice-row-", "") ?? "";
+    check("a new notice is live", (await page.locator(`[data-testid="notice-row-${id}-status"]`).getAttribute("data-status")) === "live");
+
+    await row.hover();
+    await page.locator(`[data-testid="notice-row-${id}-edit"]`).click();
+    await wait(page, "notice-edit-modal");
+    check("the window opens with the saved title", (await page.locator('[data-testid="notice-title"]').inputValue()) === title);
+    await page.locator('[data-testid="notice-title"]').fill(`${title} edited`);
+    await page.locator('[data-testid="notice-save"]').click();
+    await page.locator('[data-testid="notice-edit-modal"]').waitFor({ state: "detached" });
+    await page.locator(`[data-testid="notice-row-${id}"]`, { hasText: `${title} edited` }).waitFor();
+
+    await page.locator(`[data-testid="notice-row-${id}"]`).hover();
+    await page.locator(`[data-testid="notice-row-${id}-delete"]`).click();
+    await wait(page, "notice-delete");
+    await page.locator('[data-testid="notice-delete-confirm"]').click();
+    await page.locator(`[data-testid="notice-row-${id}"]`).waitFor({ state: "detached" });
+    check("the deleted row is gone", (await page.locator(`[data-testid="notice-row-${id}"]`).count()) === 0);
+  });
+
+  await runStep("admin: notices hidden without notice.manage", { devUser: "prod.member" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=notices`);
+    await wait(page, "admin-tab-batch");
+    check("no Notices tab for system.view only", (await page.locator('[data-testid="admin-tab-notices"]').count()) === 0);
+  });
+
   // 로컬 backend는 APP_BACKUP_DIR이 비어 사이드카가 없다 - 상자는 안내만, 지금 백업 단추는 없다(dev.admin은 sysadmin이라 backup.manage)
   await runStep("admin: batch backups notice", { devUser: "dev.admin" }, async ({ page }) => {
     await page.goto(`${BASE}/admin?tab=batch`);

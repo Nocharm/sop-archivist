@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.4.7 — 2026-12-12: Admin **Notices** (new permission `notice.manage`): write a notice in Markdown with **Preview**, a start and an optional end date and **Important**, or fill it from a release draft with **Load from file**; the table shows status, the posting period and how many opened it out of those who came in — 관리 공지 탭 · 초안 불러오기
+  - 배포 메모: 리비전 `0026`(표 둘 — `notices` · `notice_reads` — 더하기만). 초안 폴더는 compose가 `./docs/notices`를 `/notices`로 읽기 전용으로 붙이고 새 env `APP_NOTICE_DIR`도 compose가 넣는다 — `.env` 손댈 것 없음. 권한 화면에서 `notice.manage`를 줄 사람을 정한다(sysadmin은 늘 가진다). 보는 쪽(상단 바 확성기)은 다음 번호에서.
 - v2.4.6 — 2026-12-12: Night jobs move 30 minutes clear of bpm on the same server (03:30 · 04:00): usage log rollup 04:30, DB backup 05:00, and the HR sync now runs daily at 05:30 KST instead of 24 hours after the last run (it also calls n8n) — 밤 작업 시각 bpm과 비켜 서기
   - 배포 메모: `db-backup.sh`가 바뀌어 배포가 사이드카를 다시 만든다(백업 05:00). `HR_SYNC_INTERVAL_HOURS`는 이제 켜짐만 본다(0 = 끔, 그 밖은 매일 05:30) — 서버 `.env` 손댈 것 없음. 배포 직후 마지막 HR 회차가 하루를 넘겼으면 5분 뒤 한 번 돌고 그다음부터 05:30. Alembic 변경 없음.
 - v2.4.5 — 2026-12-12: Admin **Batch jobs** › **DB backups** (new permission `backup.manage`): the dumps on the server, **Download** (asks first — the dump is confidential) and **Back up now**, taken by the backup sidecar within seconds and kept 14 days like the daily ones — 백업 목록 · 받기 · 지금 백업

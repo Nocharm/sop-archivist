@@ -543,6 +543,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 | `ai.admin` | AI 연결을 시험하고 사용량을 본다(**AI**) |
 | `system.view` | 배치 작업 결과와 사용 현황을 본다(**Batch jobs** · **Usage**) |
 | `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 뜬다(**Batch jobs** 의 **DB backups**) |
+| `notice.manage` | 공지를 쓰고 고치고 지운다(**Notices**) |
 | `bundle.create` | 새 Bundle을 만든다 |
 | `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
 | `reference.manage` | 참조 자료를 관리한다 — 고르는 문구(**Pick lists**) · Plant · Instrument(**Plants & instruments**) · 공식 Template(**Templates**) · 아이콘 사전(**Icons**) |
@@ -556,6 +557,12 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 좁은 창에서 **Roles** 표는 이름 열이 왼쪽에 붙은 채 나머지 열이 옆으로 밀리고, 오른쪽에 열이 더 있으면 표 끝에 그림자가 보입니다. **Grants** 에서 사람을 고르면 가진 권한은 출처와 함께 카드로, 없는 권한은 그 아래 한 줄(**Not held**: …)로 보입니다. **AI** 의 **Test connection** 옆에는 이 모델을 쓰는 기능이 적혀 있습니다. 목록이 비어 있으면 표 · 카드 보기 바꾸기 단추는 보이지 않습니다.
 
 **Batch jobs** 아래 **DB backups** 는 서버의 백업 사이드카가 남긴 DB 덤프 목록입니다(`backup.manage`). 매일 05:00 KST 이후 하나씩 뜨고 14일 뒤 지워집니다. 위험한 배포 전처럼 지금 하나가 필요하면 **Back up now** 를 누릅니다 — 덤프를 뜨는 동안 단추가 **Backing up…** 이고, 끝나면 목록 맨 위에 새 줄이 생깁니다. 이것도 14일 뒤 지워지니 오래 둘 것은 **Download** 로 받아 둡니다. 덤프에는 직원 전 행과 SOP 원문 · 파일이 들어 있어, 받기 전에 확인을 한 번 묻고 누가 받았는지 사용 현황에 남습니다. 받은 파일은 공용 폴더 · 메신저 · 메일로 옮기지 않습니다. 마지막 백업이 실패했으면 상자 위에 알림이 뜹니다. 개발 서버처럼 백업 사이드카가 없는 곳에서는 안내만 보입니다.
+
+### 공지 {#notices}
+
+**Admin** › **Notices** 에서 모두에게 알릴 공지를 씁니다(`notice.manage`). **New notice** 를 누르면 쓰기 창이 열립니다 — 제목, Markdown 본문(**Preview** 로 그려진 모양을 봅니다), 시작 · 끝 날짜(끝을 비우면 지울 때까지 게시)를 적고 **Post** 를 누릅니다. **Important** 를 켜면 들어온 사람마다 처음 한 번 저절로 열립니다. 정식 업데이트 때 바뀐 것을 정리한 초안이 저장소 `docs/notices`에 남아 있으면 창 오른쪽 위 **Load from file** 에서 골라 제목과 본문을 채웁니다(이미 올린 초안에는 **Posted** 가 붙고, 쓴 내용이 있으면 바꾸기 전에 한 번 묻습니다).
+
+표에는 공지마다 상태(**Scheduled** · **Live** · **Ended**), 게시 기간, **Read**(연 사람 / 게시 기간에 들어온 사람)가 보입니다. 줄 끝 **Edit** 로 고치고(**Save**), **Delete** 로 지웁니다 — 지우면 누가 읽었는지도 함께 지워집니다.
 
 ### 사용 현황 {#admin-usage}
 
