@@ -1,8 +1,8 @@
-"""Usage admin API — recording switches, the summary and the error/slow and write lists (system.view)."""
+"""Usage admin API — recording switches, the summary, the error/slow and write lists and the person card (system.view)."""
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from pydantic import AfterValidator, BaseModel
 from sqlalchemy import select
@@ -12,6 +12,7 @@ from app.access.deps import require_permission
 from app.activity.export import MONTH_PATTERN, ExportKind, build_month_range, make_filename, stream_usage_csv
 from app.activity.recording import RecordingState, load_recording, read_off_since, save_recording
 from app.activity.rules import FEATURES, RecordingSetting
+from app.activity.person_card import UsagePersonCardOut, load_person_card
 from app.activity.lists import RequestRowOut, WriteRowOut, list_requests, list_writes
 from app.activity.summary import UsageSummaryOut, build_summary
 from app.clock import now
@@ -167,3 +168,10 @@ async def get_export(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+@router.get("/people/{login_id}", response_model=UsagePersonCardOut, dependencies=[Depends(_require_system_view)])
+async def get_person_card(
+    login_id: str = Path(max_length=100),
+    session: AsyncSession = Depends(get_session),
+) -> UsagePersonCardOut:
+    return await load_person_card(session, login_id)

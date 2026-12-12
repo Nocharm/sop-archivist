@@ -125,6 +125,7 @@ export function UsagePanel() {
       )}
       {data !== null && <UsageBody data={data} days={days} isStale={summary.isLoading} isFeaturesAll={isFeaturesAll} onToggleFeatures={() => setIsFeaturesAll((current) => !current)} />}
       <UsageLogs
+        onShowOnly={setLoginId}
         filter={filter}
         writeFeatures={(recording.data?.features ?? []).filter((feature) => feature.group === "write").map((feature) => feature.key)}
         canSeeAccess={canEdit}

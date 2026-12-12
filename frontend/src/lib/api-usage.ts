@@ -1,4 +1,4 @@
-// 관리 > Usage API - 집계(GET /admin/usage/summary) · 기록 켜고 끄기(GET · PUT /admin/usage/recording) · 오류 · 느린 요청과 쓰기 기록 목록(커서). 꼴은 api-contract.md 7.3절.
+// 관리 > Usage API - 집계(GET /admin/usage/summary) · 기록 켜고 끄기(GET · PUT /admin/usage/recording) · 오류 · 느린 요청과 쓰기 기록 목록(커서) · 사람 창(GET /admin/usage/people/{login}). 꼴은 api-contract.md 7.3절.
 import { apiFetch } from "@/lib/api";
 
 /** 기간 단추 - 서버도 이 셋만 받는다(그 밖은 422) */
@@ -106,6 +106,25 @@ export function getUsageSummary(days: UsageDays, filter: UsageFilter, signal?: A
   if (filter.bundleId !== undefined) query.set("bundle_id", String(filter.bundleId));
   if (filter.loginId !== undefined) query.set("login_id", filter.loginId);
   return apiFetch<UsageSummary>(`/admin/usage/summary?${query.toString()}`, { signal });
+}
+
+/** 사람 창 - 직원 표의 이름 · 부서 경로 · 재직, 메일 주소는 서버 MAIL_DOMAIN이 있을 때만 */
+export interface UsagePersonCard {
+  login_id: string;
+  /** 직원 표에 없는 아이디 - 아이디만 보인다 */
+  is_known: boolean;
+  name: string;
+  korean_name: string;
+  department: string;
+  korean_dept: string;
+  /** 루트 → 말단 */
+  dept_path: string[];
+  is_active: boolean;
+  mail: string | null;
+}
+
+export function getUsagePersonCard(loginId: string, signal?: AbortSignal): Promise<UsagePersonCard> {
+  return apiFetch<UsagePersonCard>(`/admin/usage/people/${encodeURIComponent(loginId)}`, { signal });
 }
 
 export function getRecording(signal?: AbortSignal): Promise<Recording> {

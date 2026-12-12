@@ -1,8 +1,14 @@
 """Application settings loaded from environment / .env."""
 
+import re
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# MAIL_DOMAIN 꼴 - 마디는 글자 · 숫자 · 하이픈, 점으로 잇고 마지막은 글자 둘 이상
+_MAIL_LOCAL = re.compile(r"[A-Za-z0-9._-]+")  # 메일 앞부분으로 받는 아이디 꼴
+_MAIL_DOMAIN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 class Settings(BaseSettings):
@@ -79,11 +85,20 @@ class Settings(BaseSettings):
     activity_keep_days: int = 180
     # 사용자 메뉴 "Send feedback"과 서버 오류 알림이 여는 주소(허브의 이 서비스 피드백 쪽). 비면 둘 다 숨는다
     feedback_url: str = ""
+    # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
+    mail_domain: str = ""
 
     def resolved_feedback_url(self) -> str:
         """http(s) 주소만 — 그 밖의 꼴(javascript: 등 잘못 넣은 값)은 빈 값으로 내 링크를 만들지 않는다."""
         raw = self.feedback_url.strip()
         return raw if raw.lower().startswith(("http://", "https://")) else ""
+
+    def resolved_mail_address(self, login_id: str) -> str | None:
+        """도메인 꼴일 때, 아이디가 메일 앞부분 꼴(글자 · 숫자 · . _ -)일 때만 주소를 만든다 - ? & 가 든 아이디로 mailto에 머리(cc 등)를 끼우지 못하게."""
+        domain = self.mail_domain.strip().lstrip("@")
+        if not _MAIL_DOMAIN.fullmatch(domain) or not _MAIL_LOCAL.fullmatch(login_id):
+            return None
+        return f"{login_id}@{domain}"
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""

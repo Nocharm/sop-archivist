@@ -1,4 +1,4 @@
-// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), and the one-page frame at 1440x900.
+// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900 and the person window (opened from a chip, Show only this person).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -21,6 +21,9 @@ export async function run() {
     await page.locator('[data-testid="usage-bundles-table"], [data-testid="usage-bundles-empty"]').first().waitFor();
     await page.locator('[data-testid="usage-logs-tab-problems"]').click();
     await page.locator('[data-testid="usage-requests-table"], [data-testid="usage-requests-empty"]').first().waitFor();
+    if ((await page.locator('[data-testid="usage-requests-table"]').count()) > 0) {
+      check("errors and slow requests group by day", (await page.locator('[data-testid^="usage-requests-table-group-"]').count()) >= 1);
+    }
     await page.locator('[data-testid="usage-logs-tab-writes"]').click();
     await page.locator('[data-testid="usage-writes-table"], [data-testid="usage-writes-empty"]').first().waitFor();
     check("all four tabs open", (await page.locator('[data-testid="usage-logs-tab-writes"]').getAttribute("aria-selected")) === "true");
@@ -40,6 +43,9 @@ export async function run() {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${BASE}/admin?tab=usage`);
     await wait(page, "usage-kpis");
+    // 피드백 단추는 서버에 FEEDBACK_URL이 있을 때만 상단 막대에 선다
+    const feedbackUrl = await page.evaluate(() => fetch("/api/me", { headers: { "X-Dev-User": "dev.admin" } }).then((response) => response.json()).then((me) => me.feedback_url ?? null));
+    check("the feedback button sits beside the manual only when a feedback page is set", (await page.locator('[data-testid="top-bar-feedback"]').count()) === (feedbackUrl ? 1 : 0), String(feedbackUrl));
     await page.locator('[data-testid="usage-people-table"], [data-testid="usage-people-empty"]').first().waitFor();
     const overflow = await page.evaluate(() => [...document.querySelectorAll("*")].filter((node) => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY === "auto" && !node.classList.contains("adm-usage-scroll")).map((node) => node.dataset.testid ?? node.className.toString().slice(0, 40)));
     check("no page scroll at 1440x900 - only the pane lists scroll", overflow.length === 0, overflow.join(","));
@@ -50,5 +56,27 @@ export async function run() {
       await page.locator('[data-testid="usage-features-more"]').click();
       check("Show all lets the page grow", (await page.locator('[data-testid="usage-panel"]').getAttribute("data-grow")) === "");
     }
+  });
+
+  await runStep("admin: usage person window", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=usage`);
+    await wait(page, "usage-kpis");
+    const chip = page.locator('[data-testid="usage-people-table"] [data-testid^="usage-person-chip-"]').first();
+    if ((await chip.count()) === 0) {
+      check("no people yet - nothing to open", (await page.locator('[data-testid="usage-people-empty"]').count()) === 1);
+      return;
+    }
+    const loginId = (await chip.getAttribute("data-testid")).replace("usage-person-chip-", "");
+    await chip.click();
+    await wait(page, "usage-person-card");
+    check("the window shows the login it was opened for", (await page.locator('[data-testid="usage-person-card-login"]').innerText()) === loginId, loginId);
+    check("the window carries this period's numbers", (await page.locator('[data-testid="usage-person-card-stats"]').count()) === 1);
+    check("chat opens the in-house messenger", ((await page.locator('[data-testid="usage-person-card-chat"]').getAttribute("href")) ?? "").startsWith("mysingleim://"));
+    await page.locator('[data-testid="usage-person-card-only"]').click();
+    await page.locator('[data-testid="usage-person-card"]').waitFor({ state: "detached" });
+    // 다시 받는 동안은 지난 표가 흐리게 남는다(data-stale) - 새 표가 설 때까지 기다린다
+    await page.locator('[data-testid="usage-people"]:not([data-stale])').waitFor();
+    const chips = page.locator('[data-testid="usage-people-table"] [data-testid^="usage-person-chip-"]');
+    check("Show only this person narrows the page to them", (await chips.count()) === 1 && (await chips.first().getAttribute("data-testid")) === `usage-person-chip-${loginId}`, String(await chips.count()));
   });
 }

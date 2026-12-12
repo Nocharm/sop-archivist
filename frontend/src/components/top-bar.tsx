@@ -1,7 +1,7 @@
-// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·설명서 단추·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
+// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·설명서 단추·피드백 단추(FEEDBACK_URL이 있을 때만)·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
 "use client";
 
-import { BookOpen, LogOut } from "lucide-react";
+import { BookOpen, LogOut, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -56,6 +56,14 @@ export function TopBar() {
         <Tooltip label={t("nav.manual")}>
           <a className="btn ghost icon" href={getManualHref(pathname)} target="_blank" rel="noreferrer" aria-label={t("nav.manual")} data-testid="top-bar-manual">
             <BookOpen size={16} strokeWidth={1.5} aria-hidden />
+          </a>
+        </Tooltip>
+      )}
+      {/* 피드백 허브(서버 FEEDBACK_URL) - 사용자 메뉴에도 있지만 설명서 옆에 한 번 눌러 닿게. 설정이 없으면 안 그린다 */}
+      {me?.feedback_url && (
+        <Tooltip label={t("nav.feedback")}>
+          <a className="btn ghost icon" href={me.feedback_url} target="_blank" rel="noreferrer" aria-label={t("nav.feedback")} data-testid="top-bar-feedback">
+            <MessageSquare size={16} strokeWidth={1.5} aria-hidden />
           </a>
         </Tooltip>
       )}
