@@ -1560,7 +1560,8 @@ describe("assign board - unchanged (N10)", () => {
   });
 
   it("a card key right after sending drops the move to the next paragraph, so the list stays on the card just sent", async () => {
-    dwell.ms = 60;
+    // 머묾은 진짜 시계다 - 60ms면 바쁜 러너에서 Enter 뒤 그리기만으로 지나 dwell을 못 본다(2026-12-12, 맥에 부하를 주면 재현). 다른 머묾 시험과 같은 600
+    dwell.ms = 600;
     serveCard({ state: "changed" });
     await mount();
     await click("assign-para-101");
