@@ -1,4 +1,4 @@
-// Smoke steps for the admin Notices tab (write · Load from file with no drafts · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
+// Smoke steps for the admin Notices tab (write · Load from file with the repo draft and its overwrite prompt · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads, except the notices step, which writes one notice and deletes it again - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -13,12 +13,18 @@ export async function run() {
     await page.locator('[data-testid="notice-new"]').click();
     await wait(page, "notice-edit-modal");
     check("Post is off with no title", await page.locator('[data-testid="notice-save"]').isDisabled());
-    // 로컬 docs/notices에는 .gitkeep뿐 - 초안 없음
+    // 저장소 docs/notices의 초안(첫 공지 소개) - 빈 폼이면 묻지 않고 채우고, 쓴 것이 있으면 바꾸기 전에 묻는다
+    const draftItem = page.locator('[data-testid="notice-draft-menu"] [role="menuitem"][data-testid^="notice-draft-"]').first();
     await page.locator('[data-testid="notice-load"]').click();
-    await wait(page, "notice-draft-menu");
-    await wait(page, "notice-no-drafts");
-    await page.keyboard.press("Escape");
-    await page.locator('[data-testid="notice-draft-menu"]').waitFor({ state: "detached" });
+    await draftItem.waitFor();
+    await draftItem.click();
+    await page.locator('[data-testid="notice-title"]:not([value=""])').waitFor();
+    check("a draft fills the title and body", (await page.locator('[data-testid="notice-body-input"]').inputValue()).length > 0);
+    await page.locator('[data-testid="notice-load"]').click();
+    await draftItem.click();
+    await wait(page, "notice-overwrite");
+    await page.locator('[data-testid="notice-overwrite-cancel"]').click();
+    await page.locator('[data-testid="notice-overwrite"]').waitFor({ state: "detached" });
     const title = `SMOKE notice ${Date.now()}`;
     await page.locator('[data-testid="notice-title"]').fill(title);
     await page.locator('[data-testid="notice-body-input"]').fill("**smoke** body");

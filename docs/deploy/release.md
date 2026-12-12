@@ -11,6 +11,7 @@
 1. `CHANGELOG.md` — `## Unreleased (dev)` 아래 줄들 위에 `## vX.Y.Z — 날짜` 제목(지금 `package.json`의 번호)을 달고 배포 메모 · 검증 결과를 덧붙인다. 줄마다의 기록은 다시 쓰지 않고 그대로 두고, `Unreleased (dev)`는 비워서 맨 위에 남긴다. 운영 DB의 기존 행을 지우거나 바꾸는 Alembic 리비전이 있으면 배포 메모에 굵게.
 2. 사용 설명서 머리 `version`·`updated`(아래 "사용 설명서"), 루트 `CLAUDE.md` 상태 줄, `README.md` 현재 버전.
 3. 이 묶음으로 끝난 설계 스냅숏 · 구현 계획을 지운다(`docs/README.md` "문서 정리 정책", 인덱스도).
+4. 공지 초안 `docs/notices/<오늘>-vX.Y.Z.md`(꼴은 `docs/notices/README.md`) — 가장 최근 `docs/notices` 초안 뒤의 CHANGELOG 줄에서 **쓰는 사람에게 보이는 변경만** 한국어로 옮긴다(배포 메모 · 리비전 · env · 시험 · 내부 정리는 뺀다). 절은 "먼저 확인해 주세요"(하던 일이 달라지는 것) · 화면별(Documents · Assign · Export …) · "관리자께"(권한 · 관리 화면), 화면 라벨은 영어 그대로 굵게, 자세한 것은 설명서 절 링크 `/manual#<절>`. 한 화면에 읽히는 길이로.
 
 그 커밋에 annotated 태그 `vX.Y.Z`를 달고 `main`에 합친 뒤 브랜치와 태그를 푸시한다(`git push origin vX.Y.Z`). 태그는 옮기거나 다시 달지 않는다. 고칠 것이 생기면 `dev`에서 고쳐 다음 업데이트로.
 
@@ -25,6 +26,8 @@ git tag -a vX.Y.Z -m "vX.Y.Z — 정식 업데이트" && git switch main && git 
 ## 배포 기록
 
 운영 서버에 올린 뒤 상단 바 버전으로 확인하고, `CHANGELOG.md` 해당 항목에 배포일을 적는다. 개발 스택 배포는 적지 않는다.
+
+그다음 준비 커밋의 공지 초안을 관리 › **Notices** 에서 **Load from file** 로 불러 게시하고(바뀐 것이 하던 일에 걸리면 **Important**), CHANGELOG 그 항목에 "공지 게시 <날짜>"를 덧붙인다.
 
 ## 운영 급한 수정
 

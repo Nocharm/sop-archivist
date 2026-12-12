@@ -33,6 +33,7 @@
 | [deploy/setup-once.md](deploy/setup-once.md) | 서버 최초 1회 셋업 — GitLab·러너·배포 폴더, `.env`, Keycloak 클라이언트, 첫 파이프라인·`FORWARDED_ALLOW_IPS`, 첫 HR 동기화, `permission.manage` 위임, 절대 하지 말 것 |
 | [deploy/gitlab-runner.md](deploy/gitlab-runner.md) | GitLab Runner 배포 파이프라인 — 프로젝트 설정, 러너 두 개 등록, 배포 폴더, 평소 흐름, `.env`만 바꿀 때, 가드 메시지별 트러블슈팅, 되돌리기, 비상 수동 경로 |
 | [deploy/deploy.md](deploy/deploy.md) | 매 배포 런북 — GitLab 파이프라인 ▶, 베이스 이미지 tar 반입, 헬스체크, 트러블슈팅, 롤백 |
+| [notices/README.md](notices/README.md) | 앱 안 공지 초안 — 이름 · 꼴(첫 `# ` = 제목, `<!-- -->` = 게시 메모), 게시 절차. 정식 업데이트 준비 커밋이 `<날짜>-vX.Y.Z.md`를 남기고 운영 배포 뒤 관리 › **Notices** 에서 올린다 |
 | [deploy/release.md](deploy/release.md) | 정식 업데이트(dev→main) · 태그 · 배포 기록 · 운영 급한 수정 · MAJOR · 설명서 그림과 버전 · 문서 정리 절차(`/release`가 읽는다). 평소 dev 푸시마다의 버전 규칙은 `rules/common/git.md` |
 | [deploy/backup.md](deploy/backup.md) | 일간 DB 백업 정책(덤프에 SOP 원문·원본 파일이 들어 있어 대외비), 기존 스택 복구·신규 서버 복구, 오프서버 사본 |
 | [deploy/db-viewer-readonly.md](deploy/db-viewer-readonly.md) | db-viewer 읽기 전용 연결(`dbviewer_ro`, 별칭 `sop-archivist-db`) |
