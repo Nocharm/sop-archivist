@@ -5,6 +5,7 @@ import { Archive, Copy, PencilLine, ScrollText, Search, ServerCrash, Timer, Tria
 import { useState, type ReactNode } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
+import { PersonCardProvider, PersonChip } from "@/components/admin/usage-person-card";
 import { UsageScroll } from "@/components/admin/usage-scroll";
 import { BundlesTable, PeopleTable, USAGE_BUNDLES_LIST_KEY, USAGE_PEOPLE_LIST_KEY } from "@/components/admin/usage-tables";
 import { ClampText } from "@/components/ui/clamp-text";
@@ -54,12 +55,14 @@ interface UsageLogsProps {
   writeFeatures: readonly string[];
   /** 권한 변경 줄이 섞이는 사람 - 서버도 같은 기준으로 거른다 */
   canSeeAccess: boolean;
+  /** 사람 창의 이 사람만 보기 - 머리 줄 사람 거름을 바꾼다 */
+  onShowOnly: (loginId: string) => void;
   /** 사람 · 묶음 표 - 요약을 아직 못 받았으면 null(두 탭은 빈 칸) */
   tables: { people: readonly UsagePerson[]; bundles: readonly UsageBundle[]; today: string; isStale: boolean } | null;
 }
 
 /** 아래 판 하나 - 탭 넷(사람 · 묶음 │ 오류 · 느림 · 쓰기 기록). 머리 오른쪽은 지금 탭의 표 · 카드 바꾸기, 목록은 판 안에서 굴린다 */
-export function UsageLogs({ filter, writeFeatures, canSeeAccess, tables }: UsageLogsProps) {
+export function UsageLogs({ filter, writeFeatures, canSeeAccess, onShowOnly, tables }: UsageLogsProps) {
   const { t } = useI18n();
   const [tab, setTab] = useState<PaneTab>("people");
   const views: Record<PaneTab, ListView> = {
@@ -82,6 +85,7 @@ export function UsageLogs({ filter, writeFeatures, canSeeAccess, tables }: Usage
     );
   };
   return (
+    <PersonCardProvider people={tables?.people ?? []} today={tables?.today ?? ""} onShowOnly={onShowOnly}>
     <section className="adm-usage-pane" data-testid="usage-logs">
       <div className="adm-picktabs adm-usage-pane-head">
         <div role="tablist" aria-label={t("usage.logs.label")}>
@@ -107,6 +111,7 @@ export function UsageLogs({ filter, writeFeatures, canSeeAccess, tables }: Usage
         <WriteLog key={`${filter.bundleId ?? ""}|${filter.loginId ?? ""}`} filter={filter} writeFeatures={writeFeatures} canSeeAccess={canSeeAccess} view={views.writes} />
       )}
     </section>
+    </PersonCardProvider>
   );
 }
 
@@ -127,12 +132,7 @@ function CopyRefButton({ requestId }: { requestId: string }) {
 function PersonCell({ name, loginId }: { name: string; loginId: string | null }) {
   const { t } = useI18n();
   if (!loginId) return <span className="text-ink-3">{t("usage.logs.anonymous")}</span>;
-  return (
-    <span className="grid min-w-0">
-      <span className="truncate">{name || loginId}</span>
-      {name && <span className="adm-c truncate">{loginId}</span>}
-    </span>
-  );
+  return <PersonChip loginId={loginId} name={name} />;
 }
 
 function RequestLog({ view }: { view: ListView }) {

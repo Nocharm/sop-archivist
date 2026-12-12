@@ -2,6 +2,7 @@
 "use client";
 
 import { Archive, Users } from "lucide-react";
+import { PersonChip } from "@/components/admin/usage-person-card";
 import { UsageScroll } from "@/components/admin/usage-scroll";
 
 import { DataList, type DataColumn } from "@/components/ui/data-list";
@@ -26,7 +27,7 @@ interface SparkProps {
   testId: string;
 }
 
-function Spark({ values, today, testId }: SparkProps) {
+export function Spark({ values, today, testId }: SparkProps) {
   const { t } = useI18n();
   const heights = scaleBars(values, SPARK_HEIGHT);
   const days = listLastDays(today, values.length);
@@ -62,11 +63,12 @@ export function PeopleTable({ people, today, view, isStale }: PeopleTableProps) 
       header: t("usage.people.column.person"),
       card: "title",
       grow: true,
-      minWidth: 180,
+      minWidth: 260,
+      // 이름 · 아이디는 칩 하나로(누르면 사람 창), 부서는 그 아래 한 줄
       cell: (person) => (
-        <span className="adm-two">
-          <span className="adm-t1">{person.name || person.login_id}</span>
-          <span className="adm-t2">{[person.department, person.login_id].filter(Boolean).join(" · ")}</span>
+        <span className="adm-two items-start">
+          <PersonChip loginId={person.login_id} name={person.name} />
+          {person.department && <span className="adm-t2">{person.department}</span>}
         </span>
       ),
     },

@@ -304,5 +304,6 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **`summary.py`** = Usage 탭 집계(`build_summary`, SQL GROUP BY — 날 묶음은 sqlite `date(at)` · postgres `date(timezone('Asia/Seoul', at))`). 묶음 줄은 보는 사람이 열 수 있을 때만 제목 · 진행을 싣는다(`list_openable_bundles` — 묶음 목록과 같은 규칙).
 - **`rollup.py`** = 매일 03:30 KST(DB 백업 04:00 앞)에 `ACTIVITY_KEEP_DAYS`보다 앞의 날을 오래된 날부터 하루씩 한 트랜잭션으로 `activity_daily`(날 · 사람 · 기능, 사람 없음은 `""` · 기능 없음은 `"other"`)에 더하고 원본을 지운다. 결과는 배치 작업 탭(`batch_job_runs`의 `activity_rollup`). lifespan이 HR 루프와 같은 꼴로 띄우고 종료 때 취소한다.
 - **`lists.py`** = 오류 · 느린 요청 목록(`list_requests`, 커서는 줄 id — (시각, id)로 끊는다)과 쓰기 기록(`list_writes`): 쓰기 기능 · 400 미만 활동 줄(`access.*`는 빼고 — 같은 일이 권한 기록 줄로 더 자세히 있다)과 `access_audit_events`(보는 사람이 `permission.manage`일 때만, 묶음 거름이 없을 때만)를 (시각, 종류, id) 내림차순으로 합친다. 커서는 `"<시각 ISO>~<activity|access>~<id>"`.
+- **`person_card.py`** = Usage 사람 창(`load_person_card`): 직원 표의 이름 두 언어 · 부서 · `resolve_org_path`의 경로 조각 · 재직, 직원 표에 없는 아이디는 `is_known=false`로 아이디만. 메일 주소는 `settings.resolved_mail_address`(env `MAIL_DOMAIN`이 도메인 꼴일 때만 `<login>@<domain>` — 직원 표에 메일 칸이 없다).
 - 표: `activity_events`(묶음 · 사람 FK 없음 — 묶음을 지워도 남는다, `test_bundle_delete`의 `KEPT_AFTER_DELETE`) · `activity_daily`(오래된 날을 날 · 사람 · 기능으로 접은 합계, 사람 없음 `""` · 기능 없음 `"other"`) · `app_settings`(키 → JSON). 0025.
-- env: `ACTIVITY_SLOW_MS`(5000) · `ACTIVITY_KEEP_DAYS`(180).
+- env: `ACTIVITY_SLOW_MS`(5000) · `ACTIVITY_KEEP_DAYS`(180) · `MAIL_DOMAIN`(비면 사람 창의 메일 단추가 숨는다).

@@ -259,6 +259,27 @@
   .adm-usage-scroll > .dcards { padding: 10px; }
   /* 관리 표 머리는 바탕이 비어 있어(adm-scope) 판 안에서 굴리면 줄이 비친다 - 머리만 칠한다 */
   .adm-usage-scroll .dtable th { z-index: 2; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line-2); }
+  /* 사람 칩 - 이름(굵게) · 아이디(흐리게), 누르면 사람 창 */
+  .adm-person-chip { display: inline-flex; justify-self: start; align-items: center; gap: 6px; width: fit-content; max-width: 100%; min-width: 0; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: var(--fs-ui); cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+  .adm-person-chip:hover { border-color: var(--accent-line); background: var(--sel-bg); }
+  .adm-person-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .adm-person-chip svg { flex: none; color: var(--ink-3); }
+  .adm-person-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .adm-person-chip-id { flex: none; color: var(--ink-3); font-size: var(--fs-cap); }
+  .adm-person-id { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+  .adm-person-flag { margin-left: auto; padding: 1px 8px; border-radius: 10px; background: var(--sunken); color: var(--ink-2); font-size: var(--fs-cap); }
+  .adm-person-flag[data-bad] { background: var(--danger-tint); color: var(--danger-ink); }
+  .adm-person-dept { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-2); }
+  .adm-person-dept > svg { flex: none; margin-top: 3px; color: var(--ink-3); }
+  .adm-person-dept-leaf { color: var(--ink); }
+  .adm-person-path { margin-top: 4px; color: var(--ink-3); font-size: var(--fs-cap); line-height: 1.6; }
+  .adm-person-path li:last-child { color: var(--ink-2); }
+  .adm-person-stats { padding-top: 12px; border-top: 1px solid var(--line); }
+  .adm-person-stats h3 { margin-bottom: 8px; color: var(--ink-3); font-size: var(--fs-cap); font-weight: 500; }
+  .adm-person-stats dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .adm-person-stats dt { color: var(--ink-3); font-size: var(--fs-cap); }
+  .adm-person-stats dd { color: var(--ink); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .adm-person-spark { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; color: var(--ink-3); font-size: var(--fs-cap); }
   .adm-usage-scroll .empty-state, .adm-usage-scroll > [data-testid$="-error"] { margin: 12px; }
   /* 여섯 칸은 한 줄 아니면 3 + 3 - auto-fit은 1080에서 5 + 1로 한 칸이 외톨이가 된다 */
   .adm-usage-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }

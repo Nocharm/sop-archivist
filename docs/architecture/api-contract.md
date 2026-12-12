@@ -882,6 +882,8 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 `GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
 
+`GET /api/admin/usage/people/{login_id}` — 사람 창. `{login_id, is_known, name, korean_name, department, korean_dept, dept_path: [루트 → 말단], is_active, mail}`. 직원 표에 없는 아이디는 `is_known=false`에 빈 이름 · 경로(404가 아니다 — 기록에는 남아 있는 사람). `mail`은 env `MAIL_DOMAIN`이 도메인 꼴일 때만 `<login_id>@<domain>`, 아니면 null.
+
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
 ## 8. 그대로인 API
