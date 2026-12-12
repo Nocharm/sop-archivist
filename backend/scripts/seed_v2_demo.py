@@ -1,5 +1,5 @@
 """로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 넷(As-is 둘 · To-be 둘), 번호 문단을
-보이는 합성 As-is 셋(언어 배치마다 하나, scripts/synthetic_asis.py), 합성 공식 템플릿 셋(SOP · WI · General)을 만든다.
+보이는 합성 As-is 셋(언어 배치마다 하나, scripts/synthetic_asis.py), 합성 공식 템플릿 셋(SOP · WI · General), 게시 중 일반 공지 하나를 만든다.
 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
 
 `scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음 · 같은 이름의 문서를 또 만들지
@@ -25,7 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import SessionLocal, engine
-from app.models import AccessGrant, Employee
+from app import clock
+from app.models import AccessGrant, Employee, Notice
+from app.notices import NoticeInput, create_notice
 from app.settings import settings
 from app.sop.axis import create_axis_value, load_axis_values
 from app.sop.bundles import create_bundle, put_member
@@ -233,6 +235,21 @@ async def seed_worst_bundle(session: AsyncSession) -> tuple[int, int]:
     return bundle_id, await seed_demo_documents(session, [bundle_id], tuple(build_worst_documents()))
 
 
+SEED_NOTICE_TITLE = "SYNTHETIC 공지 — 시연"  # 제목이 열쇠 — 다시 돌리면 건너뛴다
+
+
+async def seed_demo_notice(session: AsyncSession) -> int:
+    """게시 중 일반 공지 하나 — 중요 공지는 만들지 않는다(시드를 쓰는 다른 스모크에서 창이 저절로 열려 화면을 덮지 않게)."""
+    if await session.scalar(select(Notice.id).where(Notice.title == SEED_NOTICE_TITLE)) is not None:
+        return 0
+    data = NoticeInput(
+        title=SEED_NOTICE_TITLE, body_md="합성 공지입니다.\n\n오른쪽 위 **확성기**에서 지난 공지를 다시 볼 수 있습니다.",
+        importance="normal", start_date=clock.now().date(), end_date=None, draft_file=None,
+    )
+    await create_notice(session, data, "dev.admin")
+    return 1
+
+
 async def main(argv: list[str]) -> int:
     try:
         if settings.resolved_auth_mode() != "dev":
@@ -248,9 +265,10 @@ async def main(argv: list[str]) -> int:
             documents += await seed_asis_documents(session, bundle_ids)
             mappings = await seed_demo_mappings(session, bundle_ids[1])
             documents += await seed_axis_demo(session, bundle_ids[:1])
+            notices = await seed_demo_notice(session)
             print(
                 f"seeded  bundles={bundle_ids} templates={templates} documents={documents} mappings={mappings} owner={SEED_OWNER} "
-                f"editor={SEED_EDITOR} grant={SEED_PERMISSION}"
+                f"editor={SEED_EDITOR} grant={SEED_PERMISSION} notices={notices}"
             )
             if "--worst" in argv:
                 worst_id, worst_documents = await seed_worst_bundle(session)

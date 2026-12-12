@@ -215,8 +215,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     summaries = {"change_summary_suggestions"}  # 0020
     vectors = {"line_vectors"}  # 0022
     activity = {"activity_events", "activity_daily", "app_settings"}  # 0025
+    notices = {"notices", "notice_reads"}  # 0026
     assert tables == (
-        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity
+        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity | notices
     )
 
 

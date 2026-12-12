@@ -9,6 +9,7 @@ const GROUP_BY_KEY: Record<PermissionKey, PermissionGroup> = {
   "ai.admin": "ops",
   "system.view": "ops",
   "backup.manage": "ops",
+  "notice.manage": "ops",
   "bundle.create": "work",
   "bundle.admin": "work",
   "reference.manage": "reference",

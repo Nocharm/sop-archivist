@@ -905,6 +905,21 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 
 `GET /api/admin/batch-runs`(`system.view`)는 `requested` · `running` 줄을 내보내지 않는다.
 
+## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 설계 2026-12-12)
+
+게시 중 = `starts_at <= now` 그리고 (`ends_at` 없음 또는 `ends_at >= now`). 날짜는 KST — 시작 00:00:00, 끝 23:59:59. 판정 · 쓰기는 `app/notices.py` 하나.
+
+| 경로 | 응답 |
+|---|---|
+| `GET /api/notices` | `{notices: [{id, title, body_md, importance, starts_at, ends_at, is_read}], auto_open_id}` — 게시 중만, `starts_at` 최신 먼저. `auto_open_id`: 안 읽은 게시 중 `important` 가운데 가장 최근 것(없으면 null). 사용 현황에 기록하지 않는다 |
+| `POST /api/notices/{id}/read` | 204(두 번 와도 줄 하나). 게시 중이 아니거나 없으면 404 `notice not live` |
+| `GET /api/admin/notices` | 전부, 최신 먼저: `[{id, title, body_md, importance, status, start_date, end_date, draft_file, read_count, visitor_count, updated_by, updated_at}]`. `status`: `scheduled` · `live` · `ended`. `visitor_count` = 게시 기간 날짜(KST)에 `login_records`가 있는 사람 ∪ 읽은 사람 |
+| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` |
+| `PATCH /api/admin/notices/{id}` | 보낸 칸만 고친다(`end_date: null` = 끝 없음). 끝 < 시작이면 422 `end_before_start`, 없으면 404. 읽음은 그대로 |
+| `DELETE /api/admin/notices/{id}` | 204, 읽음도 지워진다(CASCADE). 없으면 404 |
+| `GET /api/admin/notices/drafts` | `[{file, title, posted}]` — 초안 폴더(env `APP_NOTICE_DIR`, 비면 저장소 `docs/notices`)의 `YYYY-MM-DD-<이름>.md`만, 이름 내림차순. `posted`: 그 파일을 `draft_file`로 가진 공지가 있음. 폴더가 없으면 `[]` |
+| `GET /api/admin/notices/drafts/{file}` | `{file, title, body_md}` — 첫 `# ` 줄이 제목(본문에서 빠짐), `<!-- -->`는 빠짐. 꼴 밖 · 없음은 404 |
+
 ## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.

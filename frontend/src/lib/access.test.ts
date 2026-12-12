@@ -59,6 +59,7 @@ describe("access", () => {
       "ai.admin",
       "system.view",
       "backup.manage",
+      "notice.manage",
       "bundle.create",
       "bundle.admin",
       "reference.manage",
