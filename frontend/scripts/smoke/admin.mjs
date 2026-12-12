@@ -1,4 +1,4 @@
-// Smoke steps for the admin Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
+// Smoke steps for the admin Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
 // Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads - the seed stays as it was.
 
 import { BASE, check, runStep, wait } from "./common.mjs";
@@ -6,6 +6,22 @@ import { BASE, check, runStep, wait } from "./common.mjs";
 const KPI_KEYS = ["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"];
 
 export async function run() {
+  // 로컬 backend는 APP_BACKUP_DIR이 비어 사이드카가 없다 - 상자는 안내만, 지금 백업 단추는 없다(dev.admin은 sysadmin이라 backup.manage)
+  await runStep("admin: batch backups notice", { devUser: "dev.admin" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=batch`);
+    await wait(page, "backups-panel");
+    await wait(page, "backups-unavailable");
+    check("no Back up now without a sidecar", (await page.locator('[data-testid="backups-run"]').count()) === 0);
+    check("the batch job list still shows", (await page.locator('[data-testid="batch-runs-panel"]').count()) === 1);
+  });
+
+  // system.view만 가진 사람은 실행 기록만 - 백업 상자는 그리지 않는다
+  await runStep("admin: batch backups hidden without backup.manage", { devUser: "prod.member" }, async ({ page }) => {
+    await page.goto(`${BASE}/admin?tab=batch`);
+    await wait(page, "batch-runs-panel");
+    check("no backups box for system.view only", (await page.locator('[data-testid="backups-panel"]').count()) === 0);
+  });
+
   await runStep("admin: usage tab", { devUser: "dev.admin" }, async ({ page }) => {
     await page.goto(`${BASE}/admin?tab=usage`);
     await wait(page, "usage-kpis");

@@ -23,6 +23,11 @@ export function hasPermission(me: Me, key: string): boolean {
   return me.is_sysadmin || me.permissions.includes(key);
 }
 
+// 권한 여럿 중 하나라도 - 관리 탭 하나를 두 권한이 함께 여는 자리(Batch jobs: system.view · backup.manage)
+export function hasAnyPermission(me: Me, keys: readonly string[]): boolean {
+  return keys.some((key) => hasPermission(me, key));
+}
+
 // 관리 화면은 관리 탭이 있는 권한 중 하나라도 있으면 들어갈 수 있다(탭별 노출은 관리 화면이 다시 가린다)
 export function canSeeAdmin(me: Me): boolean {
   return ADMIN_TAB_PERMISSIONS.some((key) => hasPermission(me, key));
