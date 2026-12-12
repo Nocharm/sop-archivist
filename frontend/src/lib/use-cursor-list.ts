@@ -80,11 +80,11 @@ export function useCursorList<T>(fetchPage: (last: T | null) => Promise<T[]>, pa
   };
 }
 
-/** 가장 가까운 세로로 굴리는 조상 - 없으면 null(창) */
+/** 가장 가까운 세로로 굴리는 조상 - 없으면 null(창). overflow-x만 준 감싸개도 overflowY가 auto로 계산되니, 실제로 넘치는 것만 친다(아니면 표지가 늘 보여 묶음을 잇달아 부른다) */
 function findScrollParent(node: Element): Element | null {
   for (let parent = node.parentElement; parent !== null; parent = parent.parentElement) {
     const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") return parent;
+    if ((overflowY === "auto" || overflowY === "scroll") && parent.scrollHeight > parent.clientHeight) return parent;
   }
   return null;
 }

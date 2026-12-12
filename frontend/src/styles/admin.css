@@ -156,7 +156,7 @@
   .adm-matrix[data-acts="name"] :is(th.name, td.name) { min-width: 300px; max-width: 380px; }
   .adm-matrix td.cell { text-align: center; }
   .adm-matrix td.act, .adm-matrix th.act { width: 90px; padding-right: 12px; }
-  /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 짝수 줄·호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */
+  /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */
   .adm-matrix td.act, .adm-matrix th.act { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--line); }
   .adm-matrix tbody tr:last-child td { border-bottom: 0; }
   .adm-matrix tbody tr:hover td { background: var(--hover); }
@@ -242,9 +242,14 @@
   .adm-usage-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
     mask-image: linear-gradient(to bottom, black calc(100% - var(--adm-usage-fade)), transparent);
     animation: adm-usage-fade linear both; animation-timeline: scroll(self); }
-  /* 세로 막대만 숨긴다 - 좁은 창에서 넓은 표의 가로 막대는 보여야 옆에 더 있는 줄 안다(webkit 막대는 scrollbar-width가 없을 때만 먹는다) */
+  /* 세로 막대만 숨긴다 - 좁은 창에서 넓은 표의 가로 막대는 보여야 옆에 더 있는 줄 안다.
+     Chrome은 scrollbar-width · scrollbar-color가 auto가 아니면 webkit 막대 규칙을 무시하는데, 앱 전역(motion.css *, .is-scrolling)이 둘을 두니 여기서 auto로 되돌린다 */
+  @supports selector(::-webkit-scrollbar) {
+    .adm-usage-scroll, .adm-usage-scroll.is-scrolling, .adm-usage-scroll.is-scroll-near { scrollbar-width: auto; scrollbar-color: auto; }
+  }
   .adm-usage-scroll::-webkit-scrollbar { width: 0; height: 8px; }
   .adm-usage-scroll::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--line-2); }
+  /* webkit 막대가 없는 브라우저(Firefox)는 둘 다 숨긴다 - 사내 표준은 Chrome */
   @supports not selector(::-webkit-scrollbar) { .adm-usage-scroll { scrollbar-width: none; } }
   /* 포커스 테두리 아래가 옅어짐에 먹히지 않게 포커스 동안은 가림을 끈다 */
   .adm-usage-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; mask-image: none; }
