@@ -596,6 +596,15 @@
     transition: background var(--dur-fast), color var(--dur-fast);
   }
   .side-nav-item:hover { background: var(--hover); color: var(--ink); }
+  /* 상단 바 확성기의 안 읽음 점 - 막대 바탕색 테두리로 아이콘과 떼어 놓는다 */
+  .notice-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--chrome); }
+  /* 공지 창 목록 - 고른 줄은 왼쪽 막대, 막대 쪽 모서리는 직각 */
+  .notice-item { position: relative; display: grid; gap: 2px; width: 100%; padding: 8px 10px; border-radius: var(--r-2); text-align: left; color: var(--ink-2); transition: background var(--dur-fast); }
+  .notice-item:hover { background: var(--hover); color: var(--ink); }
+  .notice-item[aria-current="true"] { background: var(--sel-bg); color: var(--ink); border-radius: 0 var(--r-2) var(--r-2) 0; box-shadow: inset 2px 0 0 var(--accent); }
+  .notice-item-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+  .notice-item[data-read="false"] .notice-item-title { font-weight: 600; }
+  .notice-item-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   .side-nav-item[aria-selected="true"] { background: var(--sel-bg); color: var(--ink); }
   .side-nav-item[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 1px; background: var(--accent); }
   .side-nav-item.sub { height: 28px; padding-left: 34px; font-size: var(--fs-cap); }

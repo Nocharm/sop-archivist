@@ -27,6 +27,20 @@ describe("convertMarkdownToHtml", () => {
     expect(convertMarkdownToHtml("[x](javascript:alert(1))")).toContain('href="#"');
   });
 
+  it("opens app links in a new tab only when asked", () => {
+    const links = convertMarkdownToHtml("[m](/manual#notices) [o](https://x) [a](#top)", { openAppLinksInNewTab: true });
+    expect(links).toContain('<a href="/manual#notices" target="_blank" rel="noreferrer">m</a>');
+    expect(links).toContain('<a href="https://x" target="_blank" rel="noreferrer">o</a>');
+    expect(links).toContain('<a href="#top">a</a>');
+    expect(convertMarkdownToHtml("[m](/manual#notices)")).toBe('<p><a href="/manual#notices">m</a></p>');
+  });
+
+  it("keeps escaping and script-link refusal with app links in new tabs", () => {
+    const html = convertMarkdownToHtml("[x](javascript:alert(1)) <b>y</b>", { openAppLinksInNewTab: true });
+    expect(html).toContain('href="#"');
+    expect(html).toContain("&lt;b&gt;");
+  });
+
   it("keeps code block text as written", () => {
     expect(convertMarkdownToHtml("```\n<<<DATA {nonce}>>>\n```")).toContain("<pre><code>&lt;&lt;&lt;DATA {nonce}&gt;&gt;&gt;</code></pre>");
   });
