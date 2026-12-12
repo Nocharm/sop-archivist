@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
+import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
@@ -1113,6 +1114,8 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
     );
   // 격자 표의 행 줄은 칸을 상자의 열 틀에 놓는다 - 앞 표지는 첫 칸 안에(칸 밖에 두면 한 줄을 따로 차지해 칸이 아랫줄로 밀린다)
   const isGridRow = line.cells != null && line.cells.length > 0 && readGridTable(info, line);
+  // 펼친 문단의 긴 줄은 여섯 줄 + 더 보기 - 한 줄이 화면을 다 덮지 않게(극단 자료 2,000px). 단추는 줄 고르기 · Preview로 가지 않는다
+  const isLong = !isGridRow && line.text.length > LONG_TEXT_CHARS;
   return (
     <div
       className="asg-line"
@@ -1144,9 +1147,14 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       }}
     >
       <span className="asg-line-text">
-        {!isGridRow && lead}
+        {!isGridRow && !isLong && lead}
         {isGridRow ? (
           <RowCells line={line} lead={lead} />
+        ) : isLong ? (
+          <ShowMore lines={6}>
+            {lead}
+            {renderLineText(line, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)}
+          </ShowMore>
         ) : (
           renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)
         )}

@@ -7,12 +7,13 @@
 "use client";
 
 import { Download, Loader2 } from "lucide-react";
-import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetPreview } from "@/components/export/sheet-preview";
 import { LoadError } from "@/components/ui/load-error";
+import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { ParagraphState } from "@/lib/api-assign";
@@ -322,6 +323,11 @@ interface MatchTableProps {
 }
 
 /** 카드의 표지 - 문서째 물려받음 꼬리표, 또는 바뀜 · 같음(Send 탭 카드와 같은 말)과 빈 칸 점(나무 칩 안 점과 같은 값 · 툴팁) */
+/** Match 시트의 As-is 칸 - 긴 원문만 여섯 줄 + 더 보기(행이 시트보다 높아져 To-be 제목이 표 머리 밑에 걸리지 않게). 짧은 글은 감싸지 않는다 */
+function LongFrom({ isLong, children }: { isLong: boolean; children: ReactNode }) {
+  return isLong ? <ShowMore lines={6}>{children}</ShowMore> : <>{children}</>;
+}
+
 function MatchMarks({ row, testId, t }: { row: MatchRow; testId: string; t: TFunc }) {
   if (row.isInherited) {
     return (
@@ -393,14 +399,16 @@ function MatchTable({ rows, documentLabel, currentParagraphs, linked, t, onMoveT
               onClick={() => onMoveTo(id)}
             >
               <td className="bsh-mt-from">
-                {row.at === 0 ? (
-                  <span className="bsh-mt-no">{row.label}</span>
-                ) : (
-                  <span className="bsh-mt-cont" aria-hidden>
-                    ↳
-                  </span>
-                )}
-                {row.isSameLines ? <span className="bsh-mt-same">{t("assign.sheet.matchSameLines")}</span> : row.text}
+                <LongFrom isLong={!row.isSameLines && row.text.length > LONG_TEXT_CHARS}>
+                  {row.at === 0 ? (
+                    <span className="bsh-mt-no">{row.label}</span>
+                  ) : (
+                    <span className="bsh-mt-cont" aria-hidden>
+                      ↳
+                    </span>
+                  )}
+                  {row.isSameLines ? <span className="bsh-mt-same">{t("assign.sheet.matchSameLines")}</span> : row.text}
+                </LongFrom>
               </td>
               <td className="bsh-mt-arrow" aria-hidden>
                 →

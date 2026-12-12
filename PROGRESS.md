@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-12 — 긴 글 더 보기(v2.4.11, `fix/show-more-long-text`)
+
+- 극단 자료 점검 개선안(아티팩트) 스텝 1 — 사용자 규칙 "고칠 때 읽어야 하는 글은 더 보기, 정보성은 툴팁". 공용 `ShowMore`(N줄, 실제로 잘렸을 때만 단추, 줄 · 행의 누르기 · 두 번 누르기 · 끌기로 가지 않음 — 사용자 메모 "클릭 버블링 확인")를 Directory sync · Batch jobs 메모, Pick lists, Send 문단 글, 긴 Tree 줄 · Match As-is 칸에. 카드가 여럿인 Send 칸은 두 칸을 접는다 — 플라이아웃이 열리면 펴진 채로(글쇠 I로 열어도 붙을 자리가 있게). H1(결과 미리보기)은 사용자 물음(그랩 · 좌우 굴림 · 폭에 맞추기)에 답을 받은 뒤.
+
 ## 2026-12-12 — 배포 CI 시험 점검(`fix/dwell-test-timing`)
 
 - 사용자 "테스트들은 메인 빌드 때 안 될 수 있으니 점검" — 로컬 전체 실행에서 실패했던 둘을 봤다. vitest "a card key right after sending…"는 머묾 60ms를 진짜 시계로 재는데 Enter 뒤 그리기만 한가할 때 29ms라 바쁜 러너에서 넘었다 → 다른 머묾 시험과 같은 600ms. backend `test_rank_at_the_text_caps`는 다른 시험과 동시에 돌 때만 넘었고, CI처럼 혼자(`-p no:xdist -m slow`, 예산 ×2) 돌리면 9개 다 통과(색인 1.5~1.7초 / CI 예산 4초) — 고치지 않음.

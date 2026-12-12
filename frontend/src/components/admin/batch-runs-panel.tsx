@@ -7,6 +7,7 @@ import { OutcomePill } from "@/components/status";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PanelTitle } from "@/components/admin/panel-title";
+import { ShowMore } from "@/components/ui/show-more";
 import { describeRunDetail, translateOrRaw } from "@/lib/admin-format";
 import { listBatchRuns } from "@/lib/api";
 import { groupBatchRuns, type BatchJob } from "@/lib/batch-jobs";
@@ -43,7 +44,19 @@ export function BatchRunsPanel() {
         </span>
       ),
     },
-    { key: "detail", header: t("batch.column.detail"), card: "body", grow: true, minWidth: 200, cell: (item) => describeRunDetail(item.latest.outcome, item.latest.detail, t) },
+    {
+      key: "detail",
+      header: t("batch.column.detail"),
+      card: "body",
+      grow: true,
+      minWidth: 200,
+      // 실행 메모는 고칠 때 읽는 글 - 두 줄 + 더 보기(Directory sync 기록과 같은 부품)
+      cell: (item) => (
+        <ShowMore lines={2} openMaxHeight={160} testId={`batch-row-${item.job}-detail`}>
+          {describeRunDetail(item.latest.outcome, item.latest.detail, t)}
+        </ShowMore>
+      ),
+    },
   ];
 
   return (
