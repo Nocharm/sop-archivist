@@ -609,7 +609,7 @@
   .notice-item { position: relative; display: grid; gap: 2px; width: 100%; padding: 8px 10px; border-radius: var(--r-2); text-align: left; color: var(--ink-2); transition: background var(--dur-fast); }
   .notice-item:hover { background: var(--hover); color: var(--ink); }
   .notice-item[aria-current="true"] { background: var(--sel-bg); color: var(--ink); border-radius: 0 var(--r-2) var(--r-2) 0; box-shadow: inset 2px 0 0 var(--accent); }
-  .notice-item-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+  .notice-item-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .notice-item[data-read="false"] .notice-item-title { font-weight: 600; }
   .notice-item-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   .side-nav-item[aria-selected="true"] { background: var(--sel-bg); color: var(--ink); }
@@ -648,6 +648,8 @@
   .bcard-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--ink-3); }
   .bcard-meta b { font: 600 12px var(--font-mono); color: var(--ink-2); }
   .bcard-people { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+  .bcard-meta-people { flex-wrap: nowrap; }
+  .bcard-meta-people > :first-child { flex: 1 1 0; }
 
   .track { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
   .track > i { display: block; height: 100%; background: var(--st-ok-fill); border-radius: 2px; }
@@ -2885,14 +2887,20 @@
   .doc-l1 > span:has(> .doc-name) { flex: 1 1 0; }
   /* 번호 칸은 글 폭만큼(빈 칸은 자리표시 폭) - 제목에 폭을 더 준다. field-sizing이 없는 브라우저는 9rem */
   .doc-no { width: 9rem; }
+  .doc-no-slot { position: relative; display: inline-flex; flex: none; }
   @supports (field-sizing: content) { .doc-no { field-sizing: content; width: auto; min-width: 3.5rem; max-width: 14rem; } }
-  .doc-file { grid-area: file; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 20px; padding: 0 6px; }
+  /* 한 줄 - 파일 이름이 줄고 경고 · 템플릿 점수는 제 폭. 줄바꿈을 두면 긴 파일 이름이 줄을 다 차지해 쉬는 줄에서 숨은 점수가 빈 둘째 줄을 만들었다(극단 자료 점검 L4) */
+  .doc-file { grid-area: file; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 20px; padding: 0 6px; }
+  .doc-file > * { flex: none; }
+  .doc-file > :is(.doc-file-link, .truncate) { flex: 0 1 auto; min-width: 6em; }
   .doc-meta { grid-area: meta; display: flex; align-items: center; gap: 4px; }
   /* 줄 끝 단추는 첫 줄 오른쪽 위에 떠 있다(쉴 때는 안 보이고 자리도 차지하지 않아 제목이 그 폭까지 쓴다). 바탕은 줄 바탕 그대로 - 덮인 제목 끝이 비치지 않게.
      제목 · 번호를 고치는 동안에는 감춘다(고치는 글 끝을 덮지 않게) */
   .doc-acts { position: absolute; top: 6px; right: 6px; z-index: 1; display: flex; align-items: center; gap: 2px; padding-left: 8px; background: inherit; border-radius: var(--r-2); }
   .doc-row:has(.doc-l1 input:focus) .doc-acts { opacity: 0; pointer-events: none; }
+  /* 좁은 칸에서는 Plant · Instrument 칸이 먼저 줄어 끝의 안내(목록에 없는 원문)가 최소 6em을 지킨다 - 한 글자 "N…"로 줄지 않게 */
   .doc-axis { grid-area: axis; display: grid; grid-template-columns: var(--doc-plant-w) var(--doc-inst-w) minmax(0, 1fr); column-gap: 8px; align-items: center; min-width: 0; }
+  .doc-axis:has(.doc-axis-notes > *) { grid-template-columns: minmax(96px, var(--doc-plant-w)) minmax(110px, var(--doc-inst-w)) minmax(6em, 1fr); }
   .doc-axis-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 0 9px; }
   /* 줄 끝 단추의 자리 - 아이콘 단추 폭을 지키고, 올리거나 초점이 간 단추만 떠서 왼쪽으로 펼쳐진다(Q4). 옆 단추는 그 자리에 그대로라 포인터 아래 단추가 바뀌지 않는다 */
   .doc-act { position: relative; flex: none; width: 32px; height: var(--ctl); }
@@ -2907,6 +2915,7 @@
     .doc-row:not(:hover, :focus-within) .doc-quiet { opacity: 0; visibility: hidden; }
     .doc-row:not(:hover, :focus-within) .doc-field::placeholder { color: transparent; }
     .doc-row:not(:hover, :focus-within) .ef-pick[data-empty] .ef-text { visibility: hidden; }
+    .doc-row:not(:hover, :focus-within) .doc-no-slot[data-empty]::after { content: "—"; position: absolute; top: 50%; left: 7px; translate: 0 -50%; font-family: var(--font-mono); color: var(--ink-4); pointer-events: none; }
   }
 
   /* 읽은 문서의 파일 이름 - 그 문서를 연 Assign으로 가는 링크(고치지 않는 칸이라 글처럼 두고 호버 때만 링크로 보인다) */

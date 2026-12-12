@@ -133,7 +133,7 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
           </div>
           {isPreview ? (
             <div className="max-h-80 min-h-40 overflow-auto rounded-md border border-line px-3 py-2">
-              <MarkdownView source={form.body_md} testId="notice-preview-body" />
+              <MarkdownView source={form.body_md} className="md-notice" testId="notice-preview-body" />
             </div>
           ) : (
             <textarea
