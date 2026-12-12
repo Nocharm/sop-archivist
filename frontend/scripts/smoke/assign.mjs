@@ -2680,14 +2680,14 @@ export async function run() {
         const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
         check("a pick on the AI suggestion is saved as ai", rows.length === 1 && rows[0].origin === "ai" && rows[0].target_paragraph_id === firstNode, JSON.stringify(rows));
 
-        // 상단 바 AI 작업 - Section ranking 요청이 그 묶음 아래에 보인다. 스모크 폭 1248은 좁은 창이라 ⋯ 메뉴의 하위 메뉴로 연다(top-bar-more.tsx)
+        // 상단 바 AI 작업 - AI rank 요청이 그 묶음 아래에 보인다. 스모크 폭 1248은 좁은 창이라 ⋯ 메뉴의 하위 메뉴로 연다(top-bar-more.tsx)
         await wait(page, "top-bar-more");
         await page.locator('[data-testid="top-bar-more"]').click();
         await wait(page, "top-bar-more-ai");
         await page.locator('[data-testid="top-bar-more-ai"]').press("ArrowRight");
         await wait(page, `ai-jobs-bundle-${bundleId}`);
         check("the AI jobs flyout takes the focus", await page.locator('[data-testid="top-bar-more-ai-flyout"]').evaluate((el) => el.contains(document.activeElement)));
-        check("the top bar lists the Section ranking job", (await page.locator(`[data-testid="ai-jobs-bundle-${bundleId}"]`).innerText()).includes("Section ranking"));
+        check("the top bar lists the AI rank job", (await page.locator(`[data-testid="ai-jobs-bundle-${bundleId}"]`).innerText()).includes("AI rank"));
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
 

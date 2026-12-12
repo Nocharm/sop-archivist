@@ -26,7 +26,7 @@ describe("getWarningChip", () => {
     const warning = { kind: "no_output_language_lines", detail: { output_lang: "ko", shown_lang: "en" } } as const;
 
     expect(getWarningChip(warning, inLang("en"))?.label).toBe("Other language only");
-    expect(getWarningChip(warning, inLang("ko"))?.tip).toBe("이 문서에는 한글 줄이 없어 영어 줄로 보입니다");
+    expect(getWarningChip(warning, inLang("ko"))?.tip).toBe("이 문서에는 한국어 줄이 없어 영어 줄로 보입니다");
   });
 
   it("draws nothing for a warning it does not know, such as the old To-be tree warnings", () => {

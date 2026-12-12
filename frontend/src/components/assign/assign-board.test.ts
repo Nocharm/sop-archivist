@@ -816,7 +816,7 @@ describe("AssignBoard", () => {
 
     await press("Enter", "Enter"); // 고른 섹션도 추천도 없다
     expect(saveCalls()).toHaveLength(0);
-    expect(listToasts()[0]?.text).toBe("Pick a section in the To-be tree first.");
+    expect(listToasts()[0]?.text).toBe("Pick a section in the To-be Tree first.");
 
     await press("Slash", "/");
     expect(document.activeElement).toBe(find("assign-tree-search"));
@@ -1461,8 +1461,8 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-fly-compare")).toBeNull();
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("changed");
     expect(find("assign-target-202-unchanged-human")).not.toBeNull();
-    expect(find("assign-progress-noSummary")?.textContent).toBe("No change summary1");
-    expect(find("assign-progress-noJustification")?.textContent).toBe("No justification1");
+    expect(find("assign-progress-noSummary")?.textContent).toBe("No Change summary1");
+    expect(find("assign-progress-noJustification")?.textContent).toBe("No Justification1");
     expect(find("assign-target-202-summary-empty")).not.toBeNull();
   });
 
@@ -1661,7 +1661,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-filter-all")).toBeNull(); // 나머지는 ▾를 열어야 보인다
     await click("assign-filter-more");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
-    expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No justification0");
+    expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No Justification0");
     await click("assign-filter-more");
 
     await click("assign-filter-unassigned");
@@ -1713,7 +1713,7 @@ describe("assign board - unchanged (N10)", () => {
     (document.activeElement as HTMLElement).blur();
 
     // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
-    const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be tree first.")?.id;
+    const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be Tree first.")?.id;
     const asked = findAsked();
     await press("Enter", "Enter", { ctrlKey: true }); // 또 보내기 - 고른 섹션이 없다, 나무에서 골라야 한다
     expect(isOpen()).toBe(true);
