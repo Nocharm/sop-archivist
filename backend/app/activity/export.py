@@ -42,6 +42,9 @@ BATCH_ROWS = 1000  # DB에서 한 번에 당겨 오는 줄 수 — 키우면 메
 CSV_BOM = "\ufeff"  # Excel이 UTF-8로 읽게(없으면 한글 이름이 깨진다)
 # 이 글자로 시작하는 칸은 Excel이 수식으로 읽는다 — 앞에 '를 붙여 글로 둔다(CSV injection)
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+# 권한 변경 활동 줄(access.*) — 날별 · 요청 CSV는 permission.manage가 있을 때만 싣는다(쓰기 목록 · 설계 장면 7과 같은 규칙).
+# 사람별 합계는 요청 수에 섞여 누가 언제 무엇을 했는지 드러나지 않아 그대로 센다.
+ACCESS_ACTIVITY_PREFIX = "access."
 
 HEADERS: dict[ExportKind, tuple[str, ...]] = {
     "daily": ("day", "login_id", "name", "department", "feature", "requests", "errors", "slow"),
@@ -134,7 +137,7 @@ def _sum_when(condition: Any, value: Any = 1) -> Any:
     return func.coalesce(func.sum(case((condition, value), else_=0)), 0)
 
 
-def _build_combined_daily(span: MonthRange) -> Subquery:
+def _build_combined_daily(span: MonthRange, *, hide_access: bool = False) -> Subquery:
     """(날, 사람, 기능) 합계 — 접힌 날(activity_daily)과 아직 원본인 날(activity_events)을 한 문장의 UNION ALL로.
 
     겹쳐 세지 않는 까닭: 하루 접기(rollup._fold_day)는 그날 원본을 더하는 것과 지우는 것을 한 트랜잭션에서 하므로
@@ -157,6 +160,8 @@ def _build_combined_daily(span: MonthRange) -> Subquery:
         (_D.requests - _D.errors).label("ok"),
         cast(null(), DateTime(timezone=True)).label("last_at"),
     ).where(_D.day >= span.first, _D.day < span.end)
+    if hide_access:
+        rolled = rolled.where(~_D.feature.startswith(ACCESS_ACTIVITY_PREFIX))
     raw = (
         select(
             day,
@@ -171,11 +176,13 @@ def _build_combined_daily(span: MonthRange) -> Subquery:
         .where(_A.at >= span.lo, _A.at < span.hi)
         .group_by(day, login_id, feature)
     )
+    if hide_access:
+        raw = raw.where(~feature.startswith(ACCESS_ACTIVITY_PREFIX))
     return union_all(rolled, raw).subquery("combined")
 
 
-def _build_daily_query(span: MonthRange) -> Select:
-    c = _build_combined_daily(span).c
+def _build_daily_query(span: MonthRange, *, hide_access: bool) -> Select:
+    c = _build_combined_daily(span, hide_access=hide_access).c
     return (
         select(
             c.day, c.login_id, Employee.name, Employee.department, c.feature,
@@ -207,8 +214,8 @@ def _build_people_query(span: MonthRange) -> Select:
     )
 
 
-def _build_requests_query(span: MonthRange) -> Select:
-    return (
+def _build_requests_query(span: MonthRange, *, hide_access: bool) -> Select:
+    query = (
         select(
             _A.at, _A.login_id, Employee.name, _A.method, _A.route, _A.feature, _A.status, _A.duration_ms,
             _A.request_id,
@@ -217,6 +224,10 @@ def _build_requests_query(span: MonthRange) -> Select:
         .where(_A.at >= span.lo, _A.at < span.hi)
         .order_by(_A.at, _A.id)
     )
+    if hide_access:
+        # 기능 없는(NULL) 줄도 남게 coalesce 뒤에 견준다
+        query = query.where(~func.coalesce(_A.feature, NO_FEATURE).startswith(ACCESS_ACTIVITY_PREFIX))
+    return query
 
 
 async def _stream_rows(session: AsyncSession, query: Select) -> AsyncIterator[Any]:
@@ -329,15 +340,20 @@ async def _stream_writes(span: MonthRange, viewer: str) -> AsyncIterator[str]:
         yield _format_lines(batch)
 
 
+async def _can_see_access(viewer: str) -> bool:
+    async with SessionLocal() as session:
+        return await can_see_access_rows(session, viewer)
+
+
 async def stream_usage_csv(kind: ExportKind, span: MonthRange, viewer: str) -> AsyncIterator[str]:
     """BOM + 머리 줄 + 줄들 — 응답이 흐르는 동안 읽으므로 요청 세션이 아니라 자기 세션으로 읽는다."""
     yield CSV_BOM + _format_lines([HEADERS[kind]])
     if kind == "daily":
-        lines = _stream_formatted(_build_daily_query(span), _format_daily)
+        lines = _stream_formatted(_build_daily_query(span, hide_access=not await _can_see_access(viewer)), _format_daily)
     elif kind == "people":
         lines = _stream_formatted(_build_people_query(span), _format_person)
     elif kind == "requests":
-        lines = _stream_formatted(_build_requests_query(span), _format_request)
+        lines = _stream_formatted(_build_requests_query(span, hide_access=not await _can_see_access(viewer)), _format_request)
     else:
         lines = _stream_writes(span, viewer)
     async for chunk in lines:

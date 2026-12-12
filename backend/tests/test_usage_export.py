@@ -25,6 +25,7 @@ UPLOAD = ("POST", "/api/bundles/{bundle_id}/documents", "document.upload")
 EXCEL = ("GET", "/api/bundles/{bundle_id}/export.xlsx", "export.download")
 FILE = ("GET", "/api/documents/{document_id}/file", "original.view")
 OTHER = ("GET", "/api/directory/search", None)
+GRANT = ("POST", "/api/access/grants", "access.grant")
 
 # 내보내기 요청 자신도 이번 달에 기록되므로, 줄을 통째로 견주는 시험은 지난달까지만 본다
 pytestmark = pytest.mark.usefixtures("enforce", "demo_access", "clean_activity", "clean_bundles", "sysadmin")
@@ -244,3 +245,18 @@ def test_export_needs_system_view(client: TestClient) -> None:
 
     assert response.status_code == 403
     assert response.json() == {"detail": "missing permission: system.view"}
+
+
+@pytest.mark.parametrize("kind", ["requests", "daily"])
+def test_permission_change_rows_need_permission_manage(client: TestClient, kind: str) -> None:
+    add_event(kst(2026, 10, 5, 9), "qa.lead", GRANT)
+    add_event(kst(2026, 10, 5, 10), "qa.lead", FILE)
+    add_daily(date(2026, 10, 1), "qa.lead", "access.grant", requests=2)
+
+    seen_by_admin = export(client, kind, "2026-10", "2026-10")
+    seen_by_viewer = export(client, kind, "2026-10", "2026-10", headers=SYSTEM_VIEW_ONLY)
+
+    # system.view만으로는 권한 기록(누가 언제 권한을 바꿨나)이 새로 보이지 않는다 — 쓰기 목록과 같은 규칙
+    assert any("access.grant" in row for row in seen_by_admin)
+    assert not any("access.grant" in row for row in seen_by_viewer)
+    assert any("original.view" in row for row in seen_by_viewer)
