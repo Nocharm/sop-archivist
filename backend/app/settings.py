@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     activity_keep_days: int = 180
     # 사용자 메뉴 "Send feedback"과 서버 오류 알림이 여는 주소(허브의 이 서비스 피드백 쪽). 비면 둘 다 숨는다
     feedback_url: str = ""
+    # 백업 사이드카 폴더(컨테이너 안 경로) — 관리 Batch jobs의 DB backups. compose가 /backups로 넣는다. 비면 기능 꺼짐(로컬 기본)
+    # 이름에 APP_를 붙인다 — .env의 BACKUP_DIR은 compose가 쓰는 호스트 경로다
+    app_backup_dir: str = ""
     # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
     mail_domain: str = ""
 

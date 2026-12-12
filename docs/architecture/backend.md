@@ -22,7 +22,7 @@
 
 ## 3. 권한 — `app/access/`(권한 판정 단일 소스)
 
-- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의, 7개): `permission.manage` · `directory.sync` · `ai.admin` · `system.view` · `bundle.create` · `bundle.admin` · `reference.manage`. 프런트 `lib/access.ts`와 같은 값 · 같은 차례. 카탈로그에서 뺀 키는 저장된 역할 · 부여에서 조용히 버려진다.
+- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의, 8개): `permission.manage` · `directory.sync` · `ai.admin` · `system.view` · `backup.manage` · `bundle.create` · `bundle.admin` · `reference.manage`. 프런트 `lib/access.ts`와 같은 값 · 같은 차례. 카탈로그에서 뺀 키는 저장된 역할 · 부여에서 조용히 버려진다.
 - `resolve.py` `get_effective_access`(개인 부여 ∪ 소속 부서 체인 부여, 역할은 권한으로 펼침, 퇴직자 무권한, `APP_SYSADMINS`는 전권, dev 모드는 `DEV_ENFORCE_PERMISSIONS`가 꺼져 있으면 모두 전권).
 - `deps.py` `require_permission("<key>")`(라우터 의존성, 모르는 키는 import 때 `ValueError`).
 - `sources.py`(권한 출처 응답 `SourceOut`·대상 이름 조회 — `/api/me`의 `sources`와 유효 권한 조회가 공유).
@@ -36,6 +36,7 @@
 
 - `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler`)·회차 기록(`history`).
 - `app/orgchart.py`: 부서 체인 해석.
+- `app/backups.py`(설계 2026-12-12): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 지우며 집는다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
 
 ## 5. 섹션 매핑 코어 — `app/sop/`
 

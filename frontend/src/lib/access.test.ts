@@ -58,6 +58,7 @@ describe("access", () => {
       "directory.sync",
       "ai.admin",
       "system.view",
+      "backup.manage",
       "bundle.create",
       "bundle.admin",
       "reference.manage",

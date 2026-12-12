@@ -542,6 +542,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 | `directory.sync` | 직원 동기화를 실행한다(**Directory sync**) |
 | `ai.admin` | AI 연결을 시험하고 사용량을 본다(**AI**) |
 | `system.view` | 배치 작업 결과와 사용 현황을 본다(**Batch jobs** · **Usage**) |
+| `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 뜬다(**Batch jobs** 의 백업 상자) |
 | `bundle.create` | 새 Bundle을 만든다 |
 | `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
 | `reference.manage` | 참조 자료를 관리한다 — 고르는 문구(**Pick lists**) · Plant · Instrument(**Plants & instruments**) · 공식 Template(**Templates**) · 아이콘 사전(**Icons**) |

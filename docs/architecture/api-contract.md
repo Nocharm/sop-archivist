@@ -893,6 +893,18 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
+## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 설계 2026-12-12)
+
+db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `/backups` 읽기 전용)를 읽고, 지금 백업 요청은 `batch_job_runs` 줄로 남긴다.
+
+| 경로 | 응답 |
+|---|---|
+| `GET /api/admin/backups` | `{state, files: [{name, size, modified_at}], requested_at}`. `state`: `off`(설정 없음 — 로컬) · `no_sidecar`(`.alive` 없음 — 개발 스택) · `stale`(`.alive`가 120초보다 오래됨) · `ready`. `files`는 이름 `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만, 최신 먼저(설정이 있으면 state와 상관없이 보인다). `requested_at`: 사이드카가 아직 집지 않은 요청 시각 또는 null |
+| `POST /api/admin/backups/run` | 202 `{requested_at}` — `('db_backup', 'requested', 요청자)` upsert(두 번 눌러도 한 줄). `state`가 `ready`가 아니면 409 `{"detail": "backup_unavailable"}`(줄을 쓰지 않는다) |
+| `GET /api/admin/backups/{name}` | 덤프 바이트(`application/octet-stream`, attachment). 이름이 꼴 밖이거나 없으면 404 `unknown backup file` |
+
+`GET /api/admin/batch-runs`(`system.view`)는 `requested` 줄을 내보내지 않는다.
+
 ## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.

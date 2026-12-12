@@ -1,9 +1,10 @@
-"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, 사내 AI 연결 점검(ping)·일별 사용량.
+"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, DB 백업 목록·받기·지금 백업, 사내 AI 연결 점검(ping)·일별 사용량.
 
 엔드포인트마다 필요한 권한이 달라 라우터 단 게이트를 두지 않는다. 새 엔드포인트는 자기 권한을
 의존성으로 직접 걸어야 하고, 빠뜨리면 test_admin_ops의 라우트 순회 테스트가 잡는다.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -13,6 +14,7 @@ from typing import Annotated
 
 import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,6 +23,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.ai_client import resolve_endpoint
 from app.ai_usage import call_ai_recorded
+from app.backups import (
+    REQUESTED,
+    BackupState,
+    find_backup_file,
+    list_backup_files,
+    read_backup_state,
+    read_pending_request,
+    request_backup,
+)
 from app.clock import KST, now
 from app.db import get_session
 from app.hr.service import SyncTooSoon, build_sync_preview, get_upstream_status, run_full_sync
@@ -33,6 +44,7 @@ logger = logging.getLogger(__name__)
 _require_directory_sync = require_permission("directory.sync")
 _require_system_view = require_permission("system.view")
 _require_ai_admin = require_permission("ai.admin")
+_require_backup_manage = require_permission("backup.manage")
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -210,8 +222,68 @@ async def list_hr_sync_runs(
 
 @router.get("/batch-runs", response_model=list[BatchRunOut], dependencies=[Depends(_require_system_view)])
 async def list_batch_runs(session: AsyncSession = Depends(get_session)) -> list[BatchJobRun]:
-    rows = await session.scalars(select(BatchJobRun).order_by(BatchJobRun.job, BatchJobRun.outcome))
+    # 지금 백업 요청 줄(사이드카가 집어 가기 전)은 실행 결과가 아니다 — DB backups 상자가 따로 읽는다
+    rows = await session.scalars(
+        select(BatchJobRun)
+        .where(BatchJobRun.outcome != REQUESTED)
+        .order_by(BatchJobRun.job, BatchJobRun.outcome)
+    )
     return list(rows)
+
+
+class BackupFileOut(BaseModel):
+    """덤프 파일 하나 — 이름 꼴은 backups.BACKUP_NAME_RE."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    size: int
+    modified_at: KstDatetime
+
+
+class BackupListOut(BaseModel):
+    """DB backups 상자 — state가 ready일 때만 Back up now를 받는다. requested_at: 사이드카가 아직 집지 않은 요청 시각."""
+
+    state: BackupState
+    files: list[BackupFileOut]
+    requested_at: KstDatetime | None
+
+
+class BackupRunOut(BaseModel):
+    requested_at: KstDatetime
+
+
+@router.get("/backups", response_model=BackupListOut, dependencies=[Depends(_require_backup_manage)])
+async def list_backups(session: AsyncSession = Depends(get_session)) -> BackupListOut:
+    folder = settings.app_backup_dir
+    state = await asyncio.to_thread(read_backup_state, folder, time.time())
+    files = await asyncio.to_thread(list_backup_files, folder)
+    return BackupListOut(
+        state=state,
+        files=[BackupFileOut.model_validate(item) for item in files],
+        requested_at=await read_pending_request(session),
+    )
+
+
+@router.post(
+    "/backups/run", status_code=202, response_model=BackupRunOut,
+)
+async def run_backup_now(
+    login_id: str = Depends(_require_backup_manage), session: AsyncSession = Depends(get_session)
+) -> BackupRunOut:
+    # 사이드카가 없거나 멈췄으면 아무도 집지 않을 줄을 쌓지 않는다 — 화면은 같은 state로 단추를 이미 끈다
+    state = await asyncio.to_thread(read_backup_state, settings.app_backup_dir, time.time())
+    if state != "ready":
+        raise HTTPException(status_code=409, detail="backup_unavailable")
+    return BackupRunOut(requested_at=await request_backup(session, login_id))
+
+
+@router.get("/backups/{name}", dependencies=[Depends(_require_backup_manage)])
+async def download_backup(name: str) -> FileResponse:
+    path = await asyncio.to_thread(find_backup_file, settings.app_backup_dir, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="unknown backup file")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
 
 
 def _build_ai_error(exc: Exception) -> HTTPException:

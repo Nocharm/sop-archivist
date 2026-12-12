@@ -60,6 +60,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
         ("POST", "/api/admin/icons/{md5}/restore"),
     ),
     **_write("admin.usage_recording", ("PUT", "/api/admin/usage/recording")),
+    **_write("admin.backup", ("POST", "/api/admin/backups/run")),
     **_write("bundle.create", ("POST", "/api/bundles")),
     **_write("bundle.edit", ("PATCH", _B)),
     **_write("bundle.delete", ("DELETE", _B)),
@@ -91,6 +92,8 @@ FEATURES: dict[tuple[str, str], Feature] = {
         ("GET", f"{_D}/drawings/{{key}}.png"),
     ),
     **_read("export.preview", ("GET", f"{_B}/export/preview")),
+    # 덤프(대외비)를 누가 받았는지 사용 현황에 이름으로 남긴다
+    **_read("admin.backup_download", ("GET", "/api/admin/backups/{name}")),
     **_read("export.download", ("GET", f"{_B}/export.xlsx")),
     **_read("export.paragraph_excel", ("GET", f"{_B}/paragraph-excel")),
 }
