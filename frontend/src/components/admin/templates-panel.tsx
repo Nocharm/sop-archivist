@@ -10,6 +10,7 @@ import { PanelTitle } from "@/components/admin/panel-title";
 import { DataList, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MorphButton } from "@/components/ui/morph-button";
+import { Truncate } from "@/components/ui/motion";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -60,7 +61,7 @@ export function TemplatesPanel() {
 
   const columns: DataColumn<AdminTemplate>[] = [
     { key: "kind", header: t("admin.templates.kind"), nowrap: true, cell: (template) => t(`admin.templates.kind.${template.kind}`) },
-    { key: "file", header: t("admin.templates.colFile"), card: "title", grow: true, minWidth: 200, cell: (template) => <span className="break-all">{template.file_name}</span> },
+    { key: "file", header: t("admin.templates.colFile"), card: "title", grow: true, minWidth: 200, cell: (template) => <Truncate text={template.file_name} /> },
     {
       key: "check",
       header: t("admin.templates.colCheck"),

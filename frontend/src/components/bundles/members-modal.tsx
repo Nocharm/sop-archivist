@@ -8,7 +8,7 @@ import { useState } from "react";
 import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
 import { SubjectPicker, type PickedSubject } from "@/components/subject-picker";
-import { Collapse } from "@/components/ui/motion";
+import { Collapse, Truncate } from "@/components/ui/motion";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MEMBER_ROLES, putBundleMember, removeBundleMember, type Bundle, type MemberRole } from "@/lib/api-bundles";
@@ -59,9 +59,9 @@ export function MembersModal({ bundle, onClose }: { bundle: Bundle; onClose: () 
           <li key={member.login_id} className="grid grid-cols-[minmax(0,1fr)_140px_32px] items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover" data-testid={`members-row-${member.login_id}`}>
             <span className="min-w-0">
               <span className="block truncate">{getDisplayName(member, lang)}</span>
-              <small className="flex items-center gap-1.5 font-mono text-[11px] leading-4 text-ink-3">
-                {member.login_id}
-                {!member.active && <span className="pill danger">{t("members.noAccess")}</span>}
+              <small className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-4 text-ink-3">
+                <Truncate text={member.login_id} />
+                {!member.active && <span className="pill danger shrink-0">{t("members.noAccess")}</span>}
               </small>
             </span>
             {canEdit ? (

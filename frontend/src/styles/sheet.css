@@ -57,7 +57,8 @@
   .exp-remain-col { min-width: 0; }
   .exp-remain-col + .exp-remain-col { border-left: 1px solid var(--line); }
   .exp-remain-col .tree-row:last-child { border-bottom: 0; }
-  .exp-remain-doc { margin-left: 4px; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
+  /* 문서 번호는 정보성 - 12em에서 말줄임 + 툴팁(Truncate). 번호가 줄 폭을 다 쓰면 옆 열 제목이 한 글자씩 접혔다(극단 자료 100자) */
+  .exp-remain-doc { display: inline-block; max-width: 12em; margin-left: 4px; vertical-align: bottom; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); }
   .exp-remain-go { flex: none; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
   .exp-remain-go:hover { text-decoration: underline; }
   .exp-remain-foot { display: flex; align-items: center; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--line); }

@@ -2,6 +2,7 @@
 // 줄 · 칩 · 어느 묶음인가는 서버가 계산해 보낸 값(남은 일 항목의 paragraphs)이고 여기서 다시 세지 않는다. 두 칸으로 나누는 기준은 lib/export-model.ts splitInHalf.
 
 import { StatusChips } from "@/components/assign/status-chip";
+import { Truncate } from "@/components/ui/motion";
 import { TreeDot, TreeRow } from "@/components/ui/tree-row";
 import type { UnresolvedItem } from "@/lib/api-export";
 import { sortChips, type Chip } from "@/lib/assign-model";
@@ -57,7 +58,11 @@ function RemainingColumn({ bundleId, rows }: { bundleId: number; rows: readonly 
             text={
               <>
                 {paragraph.title}
-                {paragraph.doc_no !== "" && <span className="exp-remain-doc"> {paragraph.doc_no}</span>}
+                {paragraph.doc_no !== "" && (
+                  <span className="exp-remain-doc">
+                    <Truncate text={paragraph.doc_no} />
+                  </span>
+                )}
               </>
             }
             right={
