@@ -1,17 +1,20 @@
 #!/bin/sh
 # 일간 pg_dump 백업 루프 (compose db-backup 사이드카 전용) — 정책·복구 절차: docs/deploy/backup.md
 # 매일 BACKUP_TIME(KST) 이후 하루 1회 덤프. 기동 직후에도 오늘자 덤프가 없으면 즉시 1회(배포 베이스라인).
+# 관리 화면 "Back up now"(backend가 batch_job_runs에 쓴 requested 줄)를 5초마다 집어 가 즉시 1회 덤프.
 # 검증(pg_restore --list) 통과 시에만 .dump로 확정 — 깨진 덤프가 정상 파일로 남지 않게.
 # 접속 정보는 표준 PG* 환경변수(PGHOST/PGUSER/PGPASSWORD/PGDATABASE) — compose가 주입.
 
-# 덤프에는 직원 디렉터리를 포함한 모든 행이 들어 있다. 호스트 바인드 마운트에서 다른 계정이 읽지 못하도록
-# 이 스크립트가 만드는 모든 파일(.tmp·.dump)을 소유자 전용(0600)으로 만든다 — mkdir/pg_dump보다 먼저 건다.
-umask 077
+# 덤프는 서버 계정이 읽을 수 있게 둔다(폴더 0755 · 덤프 0644, 사용자 결정 2026-12-12) — 비root backend가
+# 읽기 전용 마운트로 목록 · 받기를 낸다. 서버에 들어오는 사람이 곧 관리자다. 서버 밖으로 옮긴 사본은 여전히 대외비.
+umask 022
 
 BACKUP_DIR=/backups
 BACKUP_TIME="${BACKUP_TIME:-04:00}"            # KST HH:MM — 이 시각 이후 하루 1회
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"  # 보존 일수 — 초과분은 백업 성공 시마다 삭제
-PREFIX="sop-archivist_"                        # 파일 이름 접두 — 같은 서버의 다른 스택 덤프와 구별
+PREFIX="sop-archivist_"                        # 파일 이름 접두 — 같은 서버의 다른 스택 덤프와 구별. backend app/backups.py BACKUP_NAME_RE와 계약
+ALIVE="$BACKUP_DIR/.alive"                     # 바퀴마다 갱신 — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)
+TICK_SECONDS=5                                 # 바퀴 간격(초) — "Back up now"가 집히기까지 걸리는 최대 시간
 # alpine(musl)엔 zoneinfo가 없어 TZ=Asia/Seoul이 조용히 UTC로 폴백 → POSIX 오프셋 표기 사용(KST는 DST 없음)
 KST="KST-9"
 
@@ -29,15 +32,23 @@ wait_for_status_table() {
   tries=0
   while [ "$tries" -lt 12 ]; do
     tries=$((tries + 1))
-    reg=$(psql -tA -c "SELECT to_regclass('public.batch_job_runs')")
-    [ -n "$reg" ] && return 0
+    has_status_table && return 0
     [ "$tries" -eq 1 ] && log "batch_job_runs not found yet - waiting for backend migrations"
     [ "$tries" -lt 12 ] && sleep 5
   done
   return 1
 }
 
-# 실행 기록(batch_job_runs) — 설정 Batch jobs 탭 소스. 스키마는 Alembic이 소유한다(backend 모델
+# 한 번 보이면 기억한다 — 바퀴마다 묻지 않게
+table_seen=0
+has_status_table() {
+  [ "$table_seen" = 1 ] && return 0
+  reg=$(psql -tA -c "SELECT to_regclass('public.batch_job_runs')" 2>/dev/null)
+  [ -n "$reg" ] || return 1
+  table_seen=1
+}
+
+# 실행 기록(batch_job_runs) — 관리 Batch jobs 탭 소스. 스키마는 Alembic이 소유한다(backend 모델
 # models.BatchJobRun과 계약): 컬럼을 바꾸면 이 INSERT도 함께 갱신. 기록 실패(테이블 없음, db 재기동 중)는
 # 백업 흐름을 막지 않는다 — 로그만 남긴다.
 record_status() {
@@ -50,35 +61,64 @@ record_status() {
     >/dev/null || log "status write failed ($1)"
 }
 
+# $1: 덧붙일 말(지금 백업이면 "on demand by <id>") — 성공 기록 detail 끝에 붙는다
 run_backup() {
   ts=$(TZ=$KST date +%Y%m%d-%H%M%S)
+  # 같은 초에 두 번 뜨면(기동 덤프 직후 지금 백업) 앞 파일을 덮는다 — 이름이 비는 초까지 기다린다
+  while [ -e "$BACKUP_DIR/${PREFIX}$ts.dump" ]; do
+    sleep 1
+    ts=$(TZ=$KST date +%Y%m%d-%H%M%S)
+  done
   name="${PREFIX}$ts.dump"
   tmp="$BACKUP_DIR/$name.tmp"
+  note=""
+  [ -n "$1" ] && note=" · $1"
   if pg_dump -Fc -f "$tmp" && pg_restore --list "$tmp" >/dev/null; then
     mv "$tmp" "$BACKUP_DIR/$name"
     size=$(du -h "$BACKUP_DIR/$name" | cut -f1)
-    log "ok $name ($size)"
-    record_status success "$name ($size)"
+    log "ok $name ($size)$note"
+    record_status success "$name ($size)$note"
     find "$BACKUP_DIR" -name "${PREFIX}*.dump" -mtime +"$RETENTION_DAYS" -delete
   else
     rm -f "$tmp"
-    log "FAIL - dump or verify failed, retry in 60s"
+    log "FAIL - dump or verify failed$note, retry in 60s"
     record_status failure "pg_dump or verify failed"
+    # 하루 한 번 판정이 바퀴마다(5초) 다시 뜨지 않게 쉰다 — .alive 기준(120초)보다 짧다
+    sleep 60
     return 1
   fi
 }
 
+# "Back up now" 요청 집기 — backend(app/backups.py request_backup)가 쓴 requested 줄을 지우며 요청자를 읽는다.
+# 요청자는 글자 · 숫자 · . _ - 만 남긴다(기록 SQL 문자열에 그대로 들어간다). 없거나 표가 아직 없으면 빈 값.
+take_request() {
+  has_status_table || return 0
+  # -q: 명령 태그("DELETE 0")가 섞이면 요청으로 읽힌다
+  psql -qtA -c "DELETE FROM batch_job_runs WHERE job = 'db_backup' AND outcome = 'requested' RETURNING coalesce(detail, '-')" 2>/dev/null \
+    | head -n 1 | tr -cd 'A-Za-z0-9._-'
+}
+
 mkdir -p "$BACKUP_DIR"
-# 디렉터리가 이미 있으면(마운트·이전 배포) mkdir의 umask가 적용되지 않으므로 권한을 직접 좁힌다.
-chmod 700 "$BACKUP_DIR"
-log "started (daily at $BACKUP_TIME KST, retention ${RETENTION_DAYS}d)"
-has_dump_today || run_backup
+# 디렉터리가 이미 있으면(마운트·이전 배포) mkdir의 umask가 적용되지 않으므로 권한을 직접 맞춘다.
+# 예전 스크립트(umask 077)가 만든 0600 덤프도 함께 푼다 — 사람이 sudo로 만든 pre-restore-*는 건드리지 않는다.
+chmod 755 "$BACKUP_DIR"
+find "$BACKUP_DIR" -maxdepth 1 -name "${PREFIX}*.dump" -exec chmod 644 {} +
+log "started (daily at $BACKUP_TIME KST, retention ${RETENTION_DAYS}d, on-demand checks every ${TICK_SECONDS}s)"
+touch "$ALIVE"
+has_dump_today || run_backup ""
 
 while :; do
-  sleep 60
-  # HH:MM → HHMM 숫자 비교(문자열 > 는 POSIX test 미보장). 실패 시 오늘자 덤프가 없어 다음 턴에 재시도.
-  now=$(TZ=$KST date +%H%M)
-  if ! has_dump_today && [ "$now" -ge "$(echo "$BACKUP_TIME" | tr -d ':')" ]; then
-    run_backup
+  touch "$ALIVE"
+  requester=$(take_request)
+  if [ -n "$requester" ]; then
+    log "on-demand request from $requester"
+    run_backup "on demand by $requester"
+  else
+    # HH:MM → HHMM 숫자 비교(문자열 > 는 POSIX test 미보장). 실패 시 오늘자 덤프가 없어 다음 턴에 재시도.
+    now=$(TZ=$KST date +%H%M)
+    if ! has_dump_today && [ "$now" -ge "$(echo "$BACKUP_TIME" | tr -d ':')" ]; then
+      run_backup ""
+    fi
   fi
+  sleep "$TICK_SECONDS"
 done

@@ -9,12 +9,12 @@
 | 항목 | 값 |
 |------|-----|
 | 대상 | Postgres 전체(`pg_dump -Fc`, 압축 custom 포맷). 앱의 영속 상태는 전부 DB에 있고 backend 컨테이너에는 디스크 영속이 없으므로 DB 덤프 하나로 앱 상태 전부가 커버된다 |
-| 주기 | 매일 **04:00 KST** 이후 하루 1회 + 컨테이너 기동 직후 오늘자 덤프가 없으면 즉시 1회. 온디맨드(버튼) 백업은 없다 — 수동 덤프는 §3의 안전망 명령 |
+| 주기 | 매일 **04:00 KST** 이후 하루 1회 + 컨테이너 기동 직후 오늘자 덤프가 없으면 즉시 1회 + 관리 화면 **Back up now**(§2.5, 5초 안에 집는다). 서버에서 손으로 뜨는 덤프는 §3의 안전망 명령 |
 | 저장 위치 | 호스트 `${BACKUP_DIR}`(기본 `./backups`, 배포 폴더 기준) — 배포 동기화가 지우지 않는 두 항목 중 하나(`.env`와 함께). git 추적 제외(`.gitignore`). 배포 폴더 안의 다른 상대 경로는 배포 스크립트가 거절한다(동기화가 지운다) |
 | 파일명 | `sop-archivist_YYYYMMDD-HHMMSS.dump`(KST 기준) |
 | 보존 | `${BACKUP_RETENTION_DAYS}`(기본 14)일 초과분은 백업 성공 시마다 자동 삭제. `pre-restore-*.dump`처럼 접두가 다른 파일은 지우지 않는다 |
 | 무결성 | 덤프 직후 `pg_restore --list` 검증을 통과해야만 `.dump`로 확정한다. 실패하면 `.tmp`를 지우고 FAIL 로그를 남긴 뒤 60초 뒤 재시도한다(성공할 때까지) |
-| 권한 | 덤프에는 직원 디렉터리를 포함한 **모든 행**이 들어 있고, **SOP 원문 글자와 업로드한 원본 파일(DB에 바이트로 저장)도 들어 있어 덤프 자체가 대외비 자료다**. 사이드카가 `umask 077`로 디렉터리를 `0700`, 덤프를 `0600`으로 만든다. 사이드카는 root로 돌아 **호스트의 `backups/`는 root 소유 `0700`이다. 목록을 보거나 덤프를 복사·복원할 때 읽으려면 `sudo`가 필요하다** |
+| 권한 | 덤프에는 직원 디렉터리를 포함한 **모든 행**이 들어 있고, **SOP 원문 글자와 업로드한 원본 파일(DB에 바이트로 저장)도 들어 있어 덤프 자체가 대외비 자료다**. 사이드카(root)가 `umask 022`로 디렉터리를 `0755`, 덤프를 `0644`로 만든다 — 비root backend가 읽기 전용 마운트로 목록 · 받기를 내고, **서버 계정이면 sudo 없이 읽는다**(사용자 결정 2026-12-12: 백업은 서버 다운 때의 긴급 복구용이고 서버에 들어오는 사람이 곧 관리자다. 그전에는 root 전용 `0700` · `0600`이었고, 새 스크립트가 기동할 때 남은 `sop-archivist_*.dump`를 `0644`로 푼다). 서버 밖으로 옮긴 사본은 여전히 사적으로(§5). 사람이 `sudo`로 만든 `pre-restore-*.dump`는 `0600` 그대로다 |
 | 시간대 | alpine(musl)엔 zoneinfo가 없어 `TZ=KST-9`(POSIX 오프셋)를 쓴다. KST는 DST가 없어 안전하다 |
 
 **한계(현재 단계)**: 백업이 같은 서버 디스크에만 있다. 서버 디스크 장애·서버 유실 시 백업도 함께 잃는다. 오프서버 사본은 §5.
@@ -27,14 +27,24 @@
 cd <배포 폴더>
 docker compose ps db-backup              # Up
 docker compose logs --tail 5 db-backup   # "[db-backup] ... KST ok sop-archivist_....dump (크기)"
-sudo ls -lh backups/                     # 일자별 덤프 누적 (root 전용 디렉터리라 sudo)
+ls -lh backups/                          # 일자별 덤프 누적 + .alive(5초마다 갱신)
 ```
 
 FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POSTGRES_*` 값을 확인한다.
 
 앱에서도 확인한다 — **관리 > Batch jobs 탭**(`system.view` 권한): 작업별 최근 결과(`db_backup`의 성공·실패 시각과 파일 이름)가 보인다. 사이드카가 psql로 `batch_job_runs`에 기록하고 스키마는 `backend/app/models.py` `BatchJobRun`과 계약이다. 사이드카는 이 테이블을 직접 만들지 않고 backend 마이그레이션이 만들 때까지 최대 1분 기다린다(먼저 만들면 Alembic 0002가 깨진다).
 
-**첫 기동의 첫 덤프는 비어 있을 수 있다.** db가 healthy가 되면 사이드카가 바로 덤프를 뜨는데, 그 시각에 backend 마이그레이션이 아직 끝나지 않았을 수 있다(스키마가 없거나 일부뿐인 덤프). 오늘자 덤프가 있으면 사이드카는 다시 뜨지 않으므로 **의미 있는 첫 덤프는 다음 04:00 KST 이후다.** 서버를 쓰기 시작하기 전에 보험이 필요하면 §3 1)의 수동 덤프를 한 번 뜬다.
+**첫 기동의 첫 덤프는 비어 있을 수 있다.** db가 healthy가 되면 사이드카가 바로 덤프를 뜨는데, 그 시각에 backend 마이그레이션이 아직 끝나지 않았을 수 있다(스키마가 없거나 일부뿐인 덤프). 오늘자 덤프가 있으면 사이드카는 다시 뜨지 않으므로 **의미 있는 첫 덤프는 다음 04:00 KST 이후다.** 서버를 쓰기 시작하기 전에 보험이 필요하면 관리 화면 **Back up now**(§2.5)로 한 번 뜬다.
+
+## 2.5 앱에서 백업 · 받기 (관리 > Batch jobs, `backup.manage`)
+
+같은 탭의 **DB backups** 상자(권한 `backup.manage` — 권한 화면에서 준다, sysadmin은 늘 가진다):
+
+- **Back up now** — 즉시 백업 1회. backend가 `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓰고, 사이드카가 5초마다 그 줄을 지우며 집어 `pg_dump`를 한다(검증 · 기록 · 보존 정리는 하루 한 번과 같다, 성공 기록 끝에 `· on demand by <id>`). 두 번 눌러도 줄은 하나다. 같은 이름 꼴이라 **14일 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다(사용자 결정 2026-12-12).
+- **Download** — `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만 최신순으로 보이고 받을 수 있다(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖). 받기 전에 대외비 확인 창이 한 번 뜨고, 받은 요청은 사용 현황에 남는다. 받은 사본은 §5처럼 사적으로 다룬다.
+- **상태** — 사이드카가 5초마다 `backups/.alive`를 갱신한다. 2분 넘게 그대로면 상자가 "응답 없음"을 보이고 **Back up now**를 거절한다(`docker compose ps db-backup` · `logs`로 본다). 개발 스택(:4444)과 로컬에는 사이드카가 없어 "이 서버에는 백업이 없다"는 안내만 보인다.
+
+전제: backend가 같은 호스트 폴더를 `/backups`로 **읽기 전용** 마운트한다(compose `${BACKUP_DIR:-./backups}:/backups:ro` + env `APP_BACKUP_DIR=/backups`). 스크립트가 바뀐 배포는 `ci/deploy.sh`가 사이드카를 다시 만든다 — 버튼이 "응답 없음"에서 풀리지 않으면 `docker compose up -d --force-recreate db-backup`.
 
 ## 3. 복구 — 기존 스택에 덮어쓰기 복원
 
@@ -44,7 +54,7 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 ```bash
 cd <배포 폴더>
-DUMP=backups/sop-archivist_YYYYMMDD-HHMMSS.dump   # sudo ls backups/ 에서 고른다
+DUMP=backups/sop-archivist_YYYYMMDD-HHMMSS.dump   # ls backups/ 에서 고른다(관리 > Batch jobs의 DB backups 목록과 같다)
 docker compose stop backend frontend              # 쓰기 중단 (db는 유지, 그동안 앱은 502)
 
 # 1) 안전망 — 지금 DB를 먼저 덤프한다. 복원이 실패하면 이 파일로 되돌린다
@@ -76,7 +86,7 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "S
 새 서버에는 compose 파일이 든 배포 폴더가 먼저 있어야 한다. 순서:
 
 1. [`gitlab-runner.md`](gitlab-runner.md) 2–3절로 러너와 배포 폴더를 준비하고 `.env` 사본을 넣는다. 새 서버에도 `dbv-shared`가 있어야 한다([`setup-once.md`](setup-once.md) A2).
-2. 덤프를 배포 폴더의 `backups/`에 두고 디렉터리를 소유자 전용(`sudo chmod 700 backups`)으로 유지한다.
+2. 덤프를 배포 폴더의 `backups/`에 둔다(사이드카가 기동할 때 폴더 `0755` · 덤프 `0644`로 맞춘다).
 3. compose 파일을 깔고 db만 띄운다. 파이프라인 배포는 backend까지 띄워 빈 DB에 마이그레이션을 먼저 적용하므로, **둘 중 하나**를 고른다:
    - 파이프라인 ▶로 전체를 띄운 뒤 `docker compose stop backend frontend`하고 §3 절차로 덮어쓰기 복원한다. 이때 3)의 `pg_restore`에 `--no-acl`을 더한다(아래 이유).
    - 또는 아래처럼 db만 먼저 올려 빈 DB에 복원한다. 배포 폴더에 compose 파일이 아직 없으면 PC에서 `git archive --format=tar.gz -o sop-archivist.tar.gz vX.Y.Z`로 묶어 scp하고 배포 폴더에 푼다. 복원 뒤 나머지 기동은 파이프라인 ▶로 한다(`.deployed`가 생기고 이후 배포가 파이프라인 상태로 맞춰진다).
@@ -98,7 +108,7 @@ echo "exit=$?"                                                    # 0이 아니�
 
 현재 결정(2026-11-04): 1단계는 서버 디스크만. 오프서버 사본이 필요하면:
 
-- **수동 사본**: `backups/`가 root 전용이라 `sudo`로 읽어 다른 호스트에 넘긴다. 임시로 읽기 가능한 사본을 만들지 않는다:
+- **수동 사본**: 관리 > Batch jobs의 **Download**(§2.5)로 PC에 받거나, 서버에서 읽어 다른 호스트에 넘긴다. 받는 쪽은 소유자 전용으로 쓴다:
 
   ```bash
   sudo cat backups/sop-archivist_YYYYMMDD-HHMMSS.dump | ssh <계정>@<다른 호스트> 'umask 077; cat > <보관 경로>/sop-archivist_YYYYMMDD-HHMMSS.dump'

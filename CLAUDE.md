@@ -93,7 +93,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 | 옛 v1 DB에는 v2가 뜨지 않는다 | backend가 기동 때 DB의 표를 보고 v1 스키마면 `old v1 schema found …` 한 줄을 남기고 멈춘다(자료는 그대로). 이 문구가 아닌 Alembic 오류(코드보다 앞선 v2 리비전 — 이미지를 되돌린 경우)에는 DB를 비우지 않는다. 사람이 한 번 비운 뒤 다시 올린다 — `docs/deploy/v2-reset.md`. `ci/deploy.sh`는 DB를 비우지 않는다 |
 | Alembic, 단일 워커 | 기동 때 `upgrade head` — Dockerfile에 `--workers` 금지. 모델을 바꾸면 리비전 필수(v2는 `0001` 기준선에 더하기만) |
 | backend 메모리 2G | 업로드 파싱 자식이 최악 문서에서 ~660MiB를 더 쓴다. `memory: 2G`·`MALLOC_ARENA_MAX`·`SOP_PARSE_MEMORY_MB`(2048)를 낮추지 않는다(자식 `RLIMIT_AS`는 `MALLOC_ARENA_MAX=2`와 함께일 때만 충분). 동시 파싱 최대 2(`docs/qa/2026-11-sop-parse-dependencies.md`) |
-| 백업은 root 전용 `0700` | 덤프에 직원 전 행·SOP 원문(대외비). 목록·복사·복원은 `sudo`. 오프서버 사본도 사적으로. db-viewer는 `dbviewer_ro`로만 — SOP 원문 표까지 조회 공개(사용자 결정), `login_records` 제외·`document_files` 미리보기 금지(`docs/deploy/db-viewer-readonly.md`) |
+| 백업 폴더 `0755` · 덤프 `0644`(사용자 결정 2026-12-12 — 긴급 복구용, 서버 계정 = 관리자) | 덤프에 직원 전 행·SOP 원문(대외비). backend는 읽기 전용 마운트로 목록 · 받기만(관리 Batch jobs, `backup.manage`), **Back up now**는 `batch_job_runs` 요청 줄을 사이드카가 집는다(`docs/deploy/backup.md` §2.5). 오프서버 · 받은 사본도 사적으로. db-viewer는 `dbviewer_ro`로만 — SOP 원문 표까지 조회 공개(사용자 결정), `login_records` 제외·`document_files` 미리보기 금지(`docs/deploy/db-viewer-readonly.md`) |
 | 줄바꿈 | `.gitattributes` `* text=auto eol=lf`(ps1/bat/cmd만 CRLF) |
 | 로컬 검증 PC는 Windows·Docker 없음, 맥은 3000/8000을 db-viewer가 점유 | 로컬 명령은 bash·PowerShell 병기(문서), 로컬 DB는 sqlite, dev 포트 frontend **3777**·backend **8777** |
 | 공개 저장소 `Nocharm/sop-archivist` | 실서버 IP·사내 호스트명은 플레이스홀더(회사명·사설 대역은 유지, bpm과 같음), 시크릿·`.env`는 추적 금지. 시험·데모 문서는 합성(`SYNTHETIC_`)이든 가린 실사례든 된다 (사용자 결정 2026-12-04) |
