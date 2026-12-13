@@ -4,6 +4,7 @@
 실패해도 다른 모델로 넘기지 않는다(사용자 결정 2026-12-14) — 넘기는 것은 사람이 다시 하기에서 고를 때만.
 """
 
+import logging
 import statistics
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from app.sop.errors import raise_rule
 
 STATUS_FAILED_WINDOW = timedelta(hours=24)  # 상태의 "최근 실패 수" 범위
 STATUS_LATENCY_SAMPLES = 10  # 응답 시간 = 최근 성공 몇 건의 중간값
+logger = logging.getLogger(__name__)
+
 EMBED_FEATURE_PREFIX = "meaning_"  # 임베딩 사용량 행의 기능 이름 앞머리(app.sop.meaning) — 채팅 상태와 섞지 않는다
 
 StatusDot = Literal["ok", "down", "none"]
@@ -124,6 +127,18 @@ async def ensure_requested_model(session: AsyncSession, feature: str, requested:
         await resolve_feature_model(session, feature, requested)
     except (ModelUnavailable, ValueError):  # ValueError: AI_ENDPOINTS 설정 오류 — 그 모델은 지금 쓸 수 없다
         raise_rule(422, "ai_model_unavailable")
+
+
+async def pick_usable_model(session: AsyncSession, feature: str, requested: str | None) -> str | None:
+    """저절로 묻는 읽기(추천)가 실을 모델 — 꺼졌거나 env가 모르면 None(지정 모델로). 탭에 기억한 낡은 선택이 글자 후보까지 막지 않게(명세 5.5)."""
+    if requested is None:
+        return None
+    try:
+        await resolve_feature_model(session, feature, requested)
+    except (ModelUnavailable, ValueError):
+        logger.info("requested ai model is unavailable, using the assignment", extra={"feature": feature, "model": requested})
+        return None
+    return requested
 
 
 async def load_model_catalog(session: AsyncSession) -> ModelCatalog:

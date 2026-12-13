@@ -1238,6 +1238,32 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-ai-model")?.textContent).toContain("alt / qwen");
   });
 
+  it("while a remembered model waits for the model list the suggestions show as loading, not as empty", async () => {
+    aiApi.getUserAiModels.mockReturnValue(new Promise(() => {})); // 목록이 오지 않는다
+    sessionStorage.setItem("sopa.aiModel.section_rank", "alt::qwen");
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    expect(find("assign-recommend-empty")).toBeNull();
+    expect(find("assign-recommend-waiting")).not.toBeNull();
+    const asked = () => listToasts().filter((toast) => toast.text === "Pick a section in the To-be Tree first.").length;
+    const before = asked();
+    await press("Enter", "Enter");
+    expect(asked()).toBe(before); // 받는 중이라 말없이 둔다
+  });
+
+  it("with no remembered model the suggestions do not wait for the model list", async () => {
+    aiApi.getUserAiModels.mockReturnValue(new Promise(() => {}));
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    expect(api.getRecommendations).toHaveBeenCalled();
+    expect(find("assign-recommend-1")).not.toBeNull();
+  });
+
   it("while the AI ranks the picked paragraph the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing while nothing is picked in the tree, then the AI list comes (P4)", async () => {
     api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
@@ -1602,6 +1628,29 @@ describe("assign board - unchanged (N10)", () => {
     await flush();
     expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, true, undefined); // 지정 모델로 돌아오면 싣지 않고 기억도 지운다
     expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
+  });
+
+  it("a picked model switched off since the list came is forgotten on the 422, and the list is read again", async () => {
+    aiApi.getUserAiModels.mockResolvedValue({
+      enabled: true,
+      models: [
+        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "ok" },
+      ],
+      features: { section_rank: "main::glm", change_summary: "main::glm" },
+    });
+    sessionStorage.setItem("sopa.aiModel.change_summary", "alt::qwen");
+    serveCard({ state: "changed" });
+    api.requestSummary.mockRejectedValue(ruleError(422, "ai_model_unavailable"));
+    await mount();
+    const reads = aiApi.getUserAiModels.mock.calls.length;
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
+    expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
+    expect(aiApi.getUserAiModels.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it("E opens both texts at the Change summary, and Save sends only what changed", async () => {

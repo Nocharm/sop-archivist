@@ -10,6 +10,7 @@ import { EditTextsDialog, type EditStart } from "@/components/assign/edit-texts-
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import type { CardActions } from "@/components/assign/sent-card";
 import { showToast } from "@/components/ui/toast";
+import { ApiError } from "@/lib/api";
 import { getPickLists, type BundleJustification, type ParagraphState, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
@@ -111,7 +112,10 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   const summaryModel = useAiModelChoice("change_summary");
 
   function startAi(cardId: number, force: boolean) {
-    summaryAi.start(cardId, force, summaryModel.requestModel).catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
+    summaryAi.start(cardId, force, summaryModel.requestModel).catch((error: unknown) => {
+      if (error instanceof ApiError && error.rule?.code === "ai_model_unavailable") summaryModel.forget(); // 고른 모델이 그사이 꺼졌다 - 칩은 지정 모델로
+      showToast(humanizeApiError(error, t), "error");
+    });
   }
   const ai: PickAi | null = aiCard?.state !== "changed" ? null : { state: summaryAi.state, isStarting: summaryAi.isStarting, onStart: (force) => startAi(aiCard.id, force), model: summaryModel };
 

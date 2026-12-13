@@ -790,7 +790,7 @@ interface SummaryState {
   paragraph_ids: number[] /* As-is 문단 id, 0~100 */,
   tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */,
   focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */,
-  model?: string /* 사람이 고른 AI 순위 모델 선택자(7.7) — 이번에 쌓는 작업에만 싣는다. 꺼졌거나 env가 모르면 422 ai_model_unavailable(AI 순위가 꺼져 있으면 보지 않는다) */
+  model?: string /* 사람이 고른 AI 순위 모델 선택자(7.7) — 이번에 쌓는 작업에만 싣는다. 꺼졌거나 env가 모르면 거절하지 않고 지정 모델로 쌓는다 — 저절로 묻는 읽기라 탭에 기억한 낡은 선택이 글자 후보까지 막지 않게(AI 순위가 꺼져 있으면 보지 않는다) */
 }
 // 응답 200
 {

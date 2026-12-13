@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AiUsageEvent
+from app.models import AiModelSetting, AiUsageEvent
 from app.settings import settings
 from app.sop import examples, ingest, recommend
 from app.sop.ai.runner import run_jobs_until_idle
@@ -97,6 +97,11 @@ def _jobs() -> list[AiJob]:
 
 async def _scalars(session: AsyncSession, query) -> list:  # noqa: ANN001 — select 문
     return list(await session.scalars(query))
+
+
+async def _disable(session: AsyncSession, model: str) -> None:
+    session.add(AiModelSetting(model=model, is_enabled=False, updated_by="qa.lead"))
+    await session.commit()
 
 
 def _run_jobs() -> None:
@@ -397,3 +402,19 @@ def test_recommend_request_model_reaches_job_payload(desk: Desk, ai_on: FakeAi, 
     assert {body["model"] for body in ai_on.bodies} == {"rank-pick"}
     ranked = [item for item in after["items"] if item["candidates"] and "ai" in item["candidates"][0]["basis"]]
     assert ranked and {item["ai_model"] for item in ranked} == {"rank-pick"}  # 화면이 어느 모델의 순위인지 보인다
+
+
+def test_recommend_with_a_switched_off_pick_falls_back_to_the_assignment(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    # 탭에 기억한 모델이 그사이 꺼졌다 - 추천(글자 후보까지)을 막지 않고 지정 모델로 돈다(명세 5.5 "꺼진 선택은 조용히 지정으로")
+    assign_feature_model("section_rank", "rank-model")
+    run_in_session(lambda session: _disable(session, "rank-pick"))
+    body = {"paragraph_ids": [desk.paragraphs[key] for key in KEYS], "focus_paragraph_id": desk.paragraphs["7.1"], "model": "rank-pick"}
+
+    asked = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    payloads = run_in_session(lambda session: _scalars(session, select(AiJob.payload)))
+    _run_jobs()
+
+    assert asked.status_code == 200, asked.text
+    assert any(item["candidates"] for item in asked.json()["items"])
+    assert payloads and all("model" not in payload for payload in payloads)
+    assert {body["model"] for body in ai_on.bodies} == {"rank-model"}

@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_models import ensure_requested_model
+from app.ai_models import pick_usable_model
 from app.clock import now
 from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
 from app.sop.ai.jobs import PARAGRAPHS_PER_JOB, enqueue_paragraph_jobs, load_paragraph_job_state, promote_jobs
@@ -555,7 +555,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             axis_relaxed=ranked.relaxed,
             ai=AiStateOut(state="off"),
         )
-    await ensure_requested_model(session, AI_KIND_SECTION_RANK, body.model)  # 꺼졌거나 모르는 모델은 422 — 작업 종류 이름 = 기능 이름
+    # 꺼졌거나 모르는 모델은 지정 모델로 — 추천은 저절로 묻는 읽기라 탭에 기억한 낡은 선택이 글자 후보까지 막으면 안 된다(작업 종류 이름 = 기능 이름)
+    requested_model = await pick_usable_model(session, AI_KIND_SECTION_RANK, body.model)
     ranked = await _rank_paragraphs(session, bundle, body.paragraph_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
     inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
@@ -579,7 +580,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         merged.append((item.paragraph_id, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
-        model=body.model,
+        model=requested_model,
     )
     items = [
         RecommendItemOut(

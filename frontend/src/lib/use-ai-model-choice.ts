@@ -16,9 +16,11 @@ export interface AiModelChoice {
   selector: string;
   /** 요청에 실을 모델 - 기능의 모델 그대로면 undefined */
   requestModel: string | undefined;
-  /** 목록을 받았거나 받지 못했다 - 그전에 보낸 요청은 탭에 기억한 모델을 싣지 못한다(부르는 쪽이 기다린다) */
+  /** 실을 모델이 정해졌다 - 목록을 받았거나 받지 못했거나, 탭에 기억한 선택이 없다(그때는 기다릴 까닭이 없다). 부르는 쪽은 그전에 묻지 않는다 */
   isReady: boolean;
   setSelector: (selector: string) => void;
+  /** 고른 모델이 그사이 꺼졌다(422 ai_model_unavailable) - 기억을 지우고 목록을 다시 받는다 */
+  forget: () => void;
 }
 
 export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
@@ -33,11 +35,16 @@ export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
     models,
     selector,
     requestModel: models !== null && selector !== "" && selector !== assigned ? selector : undefined,
-    isReady: models !== null || loaded.error !== null,
+    isReady: models !== null || loaded.error !== null || choice === null,
     setSelector: (next) => {
       const value = next === assigned ? null : next; // 지정으로 돌아오면 기억을 지운다 - 지정이 바뀌면 따라가게
       setChoice(value);
       saveModelChoice(feature, value);
+    },
+    forget: () => {
+      setChoice(null);
+      saveModelChoice(feature, null);
+      loaded.reload();
     },
   };
 }

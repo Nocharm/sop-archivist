@@ -517,7 +517,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     model: rankModel.requestModel,
   });
   // 추천을 보이지 않는 문단(눌러야 받는 보낸 문단)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 To-be 문단은 그대로 보낸다
-  const suggestLoading = isSuggestOn && recommendations.isLoading;
+  // 탭에 기억한 모델이 목록을 기다리는 동안도 받는 중이다 - 빈 목록 · "고르세요" 알림이 먼저 뜨지 않게
+  const suggestLoading = isSuggestOn && (recommendations.isLoading || !rankModel.isReady);
   // 고른 문단의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
   // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 문단에서) 글 추천으로 떨어진다
   const aiWaitInput = {
