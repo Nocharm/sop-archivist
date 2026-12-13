@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.audit import add_audit_event
 from app.access.catalog import PERMISSIONS, is_known_permission
 from app.access.grant_ai import (
+    GRANT_AI_FEATURE,
     GrantAiIn,
     GrantAiOut,
     load_grant_ai_context,
@@ -29,6 +30,7 @@ from app.clock import KST, now
 from app.db import get_session
 from app.models import AccessAuditEvent, AccessGrant, Role, RolePermission
 from app.settings import settings
+from app.sop.ai.llm import resolve_call_model
 from app.sop.ai.runner import AiCallFailed
 
 # 같은 의존성 객체를 라우터와 엔드포인트(행위자 login_id가 필요한 곳)가 함께 써서 요청당 판정은 한 번만 돈다
@@ -444,11 +446,15 @@ async def read_grants_with_ai(
     if not settings.ai_enabled:
         raise HTTPException(status_code=503, detail="AI is disabled")
     prompt, roles = await load_grant_ai_context(session)
+    try:
+        call_model = await resolve_call_model(session, GRANT_AI_FEATURE)
+    except AiCallFailed as exc:
+        raise HTTPException(status_code=502, detail=f"AI call failed: {exc.code}") from exc
     # 권한 판정과 위 읽기가 잡은 연결을 느린 AI 호출 동안 돌려준다 — 아래 대상 맞추기는 새 연결로 다시 연다
     await session.close()
     try:
         reply, model = await read_grant_text(
-            login_id=actor, text=body.text, prompt=prompt, role_names=[role.name for role in roles]
+            login_id=actor, text=body.text, prompt=prompt, role_names=[role.name for role in roles], model=call_model
         )
     except AiCallFailed as exc:
         raise HTTPException(status_code=502, detail=f"AI call failed: {exc.code}") from exc

@@ -14,8 +14,10 @@ from typing import Annotated, TypeVar
 
 import httpx2
 from pydantic import BaseModel, BeforeValidator, StringConstraints, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_client import AiReasoning, get_default_selector
+from app.ai_models import ModelUnavailable, resolve_feature_model
 from app.ai_usage import call_ai_recorded
 from app.settings import settings
 from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
@@ -79,6 +81,14 @@ def _get_failure_code(exc: Exception) -> str:
     if isinstance(exc, httpx2.RequestError):
         return "connection"
     return "server_error"  # 본문이 깨진 응답 — 서버 쪽 문제로 본다
+
+
+async def resolve_call_model(session: AsyncSession, feature: str, requested: str | None = None) -> str:
+    """이 기능이 부를 모델(app.ai_models) — 고른 모델이 꺼졌거나 설정이 깨졌으면 config 실패(호출을 보내지 않는다). 세션이 있는 load에서 부른다."""
+    try:
+        return await resolve_feature_model(session, feature, requested)
+    except (ModelUnavailable, ValueError) as exc:
+        raise AiCallFailed("config") from exc
 
 
 def ensure_llm_enabled() -> None:

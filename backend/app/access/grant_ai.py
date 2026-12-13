@@ -86,12 +86,12 @@ async def load_grant_ai_context(session: AsyncSession) -> tuple[str, list[Role]]
 
 
 async def read_grant_text(
-    *, login_id: str, text: str, prompt: str, role_names: list[str]
+    *, login_id: str, text: str, prompt: str, role_names: list[str], model: str | None = None
 ) -> tuple[GrantAiReply | None, str]:
     """지시를 AI에 한 번 보낸다(세션 없이). 응답을 읽지 못하면 (None, 모델) — 호출 실패는 AiCallFailed로 올라간다."""
     payload = {"task": "grant", "text": text, "roles": role_names, "permissions": list(PERMISSIONS)}
     reply = await call_llm(
-        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([prompt], payload), reasoning="low"
+        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([prompt], payload), reasoning="low", model=model
     )
     return parse_reply(reply.content, GrantAiReply), reply.model
 

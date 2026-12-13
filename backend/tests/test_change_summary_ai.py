@@ -25,6 +25,7 @@ from app.sop.ai.summary_rules import (
 )
 from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, DocParagraph, Mapping
 from tests.access_helpers import run_in_session
+from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi, install_fake_ai
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
@@ -326,3 +327,17 @@ def test_numbers_missing_from_the_sources() -> None:
 def test_items_break_into_lines_only_when_numbered_from_one() -> None:
     assert break_items("1) A is added. 2) B (see 3) is removed.") == "1) A is added.\n2) B (see 3) is removed."
     assert break_items("Steps 2) and 3) are removed.") == "Steps 2) and 3) are removed."
+
+
+def test_the_summary_uses_the_assigned_model_and_names_it_on_the_suggestion(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("change_summary", "summary-model")
+
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    assert [body["model"] for body in ai.bodies] == ["summary-model"]
+    assert run_in_session(lambda session: _scalar_models(session)) == ["summary-model"]
+
+
+async def _scalar_models(session: AsyncSession) -> list[str]:
+    return list(await session.scalars(select(ChangeSummarySuggestion.model)))
