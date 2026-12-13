@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RecentAiJobs, RecentAiRequest } from "./api-ai";
 import {
+  listRetrySiblings,
   AI_ACTIVE_POLL_MS,
   AI_IDLE_POLL_MS,
   AI_RETRY_MAX_MS,
@@ -10,6 +11,7 @@ import {
   getRequestHref,
   getRequestOutcome,
   getRetryMs,
+  findNewRetryable,
   getTopError,
   groupRequestsByBundle,
   summarizeAiJobs,
@@ -23,10 +25,38 @@ function request(id: string, bundleId: number, jobs: Partial<typeof NONE>, finis
     request_id: id, bundle_id: bundleId, bundle_code: `BND-000${bundleId}`, bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1,
     total: Object.values(counts).reduce((sum, n) => sum + n, 0), paragraphs: 10, jobs: counts, error_counts: errors, background: false, ahead: null,
     requested_by_me: true, created_at: "2026-12-04T09:00:00+09:00", started_at: null, finished_at: finished ? "2026-12-04T09:01:00+09:00" : null,
+    model: "main::glm", retryable: false,
   };
 }
 
 const data = (...requests: RecentAiRequest[]): RecentAiJobs => ({ server_time: "2026-12-04T09:02:00+09:00", requests });
+
+describe("listRetrySiblings", () => {
+  const failed = (id: string, extra: Partial<RecentAiRequest> = {}): RecentAiRequest => ({ ...request(id, 1, { failed: 1 }, true, { timeout: 1 }), retryable: true, ...extra });
+
+  it("names every offered failure of the same feature on the same model, so one answer covers them all", () => {
+    const list = data(failed("a"), failed("b"), failed("other-model", { model: "alt::qwen" }), failed("other-kind", { kind: "change_summary" }), failed("not-mine", { requested_by_me: false }));
+    expect(listRetrySiblings(list, failed("a"))).toEqual(["a", "b"]);
+    expect(listRetrySiblings(null, failed("a"))).toEqual(["a"]);
+  });
+});
+
+describe("findNewRetryable", () => {
+  const failed = (id: string, extra: Partial<RecentAiRequest> = {}): RecentAiRequest => ({ ...request(id, 1, { failed: 1 }, true, { timeout: 1 }), retryable: true, ...extra });
+
+  it("offers the newest retryable failure of mine not seen in this tab", () => {
+    expect(findNewRetryable(data(failed("new"), failed("old")), new Set())?.request_id).toBe("new");
+    expect(findNewRetryable(data(failed("new"), failed("old")), new Set(["new"]))?.request_id).toBe("old");
+  });
+
+  it("skips what the server says is not retryable, someone else's, background-only and long-finished requests", () => {
+    expect(findNewRetryable(data(failed("x", { retryable: false })), new Set())).toBeNull();
+    expect(findNewRetryable(data(failed("x", { requested_by_me: false })), new Set())).toBeNull();
+    expect(findNewRetryable(data(failed("x", { background: true })), new Set())).toBeNull(); // 사람이 청하지 않은 미리 돌리기
+    expect(findNewRetryable(data(failed("x", { finished_at: "2026-12-04T08:40:00+09:00" })), new Set())).toBeNull(); // 22분 전 - 새로 연 탭에 옛 실패를 띄우지 않는다
+    expect(findNewRetryable(null, new Set())).toBeNull();
+  });
+});
 
 describe("ai jobs model", () => {
   it("names a request by what it most needs to tell", () => {

@@ -11,13 +11,17 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_models import ModelUnavailable, ensure_requested_model, resolve_feature_model
 from app.clock import now
 from app.sop.constants import AI_ACTIVE_STATUSES, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
+from app.sop.errors import raise_rule
 from app.sop.models import AiJob, Bundle, BundleMember, generate_request_id
 
 PARAGRAPHS_PER_JOB = 10  # 작업 하나의 As-is 문단 수(N12-R6) — 늘리면 프롬프트가 그만큼 길어진다
 RECENT_HOURS = 24  # 상단 바 목록이 보이는 끝난 작업의 범위(시간)
 MAX_RECENT_REQUESTS = 50  # 상단 바 목록의 요청 수 상한(최신 차례)
+# 다른 모델로 다시 해 볼 만한 실패 — 모델 · 서버 쪽 사정. client_error · invalid_reply · config는 같은 요청이 같은 결과를 받으니 넣지 않는다
+RETRYABLE_ERRORS = frozenset({"timeout", "server_error", "connection"})
 
 
 def iter_paragraph_chunks(paragraph_ids: Sequence[int], size: int = PARAGRAPHS_PER_JOB) -> Iterable[list[int]]:
@@ -165,6 +169,17 @@ class RecentRequest:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     ahead: int | None = None  # 그 요청의 첫 대기 작업보다 먼저 나갈 작업 수 — 대기 중인 것이 없으면 None
+    model: str = ""  # 그 요청이 부른 모델 — 작업에 실린 사람의 선택, 없으면 기능의 모델(지금 판정)
+    retried: bool = False  # 이 요청을 다시 한 요청이 있다(새 작업의 payload.retry_of) — 두 번 쌓지 않게
+
+    def is_retryable(self, login_id: str) -> bool:
+        """다시 하기를 보일까 — 내 요청이고, 도는 작업이 없고, 다른 모델로 해 볼 만한 실패가 있다(retry_request와 같은 판정)."""
+        return (
+            self.requested_by == login_id
+            and not self.retried
+            and not any(self.counts[status] for status in AI_ACTIVE_STATUSES)
+            and any(error in RETRYABLE_ERRORS for error in self.errors)
+        )
 
 
 async def list_recent_requests(session: AsyncSession, login_id: str) -> list[RecentRequest]:
@@ -227,6 +242,7 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
     for request in found:
         if any(request.counts[status] for status in AI_ACTIVE_STATUSES):
             request.finished_at = None
+    await _fill_models(session, found)
     if any(request.counts["queued"] for request in found):
         queued = await load_queued_jobs(session)
         first = {job.request_id: job for job in reversed(queued)}  # 요청마다 먼저 나갈 작업이 남는다
@@ -234,3 +250,65 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
             if request.request_id in first:
                 request.ahead = count_ahead(queued, first[request.request_id])
     return found
+
+
+async def _fill_models(session: AsyncSession, found: Sequence[RecentRequest]) -> None:
+    """요청마다 부른 모델 — 작업에 실린 선택(payload.model), 없으면 기능의 지금 모델. 설정이 깨졌으면 빈 값."""
+    picked = AiJob.payload["model"].as_string()
+    rows = (await session.execute(
+        select(AiJob.request_id, picked).where(AiJob.request_id.in_([request.request_id for request in found]), picked.is_not(None)).distinct()
+    )).all()
+    by_request = {request_id: model for request_id, model in rows}
+    retried = await _load_retried(session, [request.request_id for request in found])
+    defaults: dict[str, str] = {}
+    for request in found:
+        request.retried = request.request_id in retried
+        if request.request_id in by_request:
+            request.model = by_request[request.request_id]
+            continue
+        if request.kind not in defaults:
+            try:
+                defaults[request.kind] = await resolve_feature_model(session, request.kind, None)
+            except (ModelUnavailable, ValueError):  # ValueError: AI_ENDPOINTS 설정 오류
+                defaults[request.kind] = ""
+        request.model = defaults[request.kind]
+
+
+# --- 다시 하기 ---
+
+
+async def _load_retried(session: AsyncSession, request_ids: Sequence[str]) -> set[str]:
+    """이미 다시 한 요청 — 새 작업이 payload.retry_of로 가리킨다."""
+    retry_of = AiJob.payload["retry_of"].as_string()
+    return set(await session.scalars(select(retry_of).where(retry_of.in_(request_ids)).distinct()))
+
+
+async def retry_request(session: AsyncSession, request_id: str, *, login_id: str, model: str) -> str:
+    """실패한 요청의 다시 해 볼 만한 작업(RETRYABLE_ERRORS)을 사람이 고른 모델로 새 요청 하나에 쌓는다 — 새 request_id를 돌려준다.
+
+    구성원이 아닌 묶음의 요청은 없는 것과 같은 404, 남의 요청 403, 도는 작업이 있거나 다시 할 실패가 없으면 409, 모델이 꺼졌거나
+    env가 모르면 422. 작업마다 문단 · 묶음 · 내용(payload)은 그대로 두고 model만 바꾼다 — 사람 순위로 쌓아 미리 돌리기보다 먼저 나간다.
+    section_rank의 "최근 실패한 문단은 다시 쌓지 않음"은 추천이 저절로 쌓을 때의 거름이라 여기는 거치지 않는다. 커밋은 부른 쪽이 한다.
+    """
+    jobs = list(await session.scalars(select(AiJob).where(AiJob.request_id == request_id).order_by(AiJob.id)))
+    bundle_ids = {job.bundle_id for job in jobs}
+    members = set(await session.scalars(
+        select(BundleMember.bundle_id).where(BundleMember.login_id == login_id, BundleMember.bundle_id.in_(bundle_ids))
+    ))
+    if not jobs or members != bundle_ids:
+        raise_rule(404, "ai_request_not_found")
+    if jobs[0].requested_by != login_id:
+        raise_rule(403, "ai_retry_not_yours")
+    failed = [job for job in jobs if job.status == "failed" and job.error in RETRYABLE_ERRORS]
+    if not failed or any(job.status in AI_ACTIVE_STATUSES for job in jobs) or await _load_retried(session, [request_id]):
+        raise_rule(409, "ai_retry_nothing")
+    await ensure_requested_model(session, jobs[0].kind, model)  # 작업 종류 이름 = 기능 이름
+    new_id = generate_request_id()
+    session.add_all(
+        AiJob(
+            bundle_id=job.bundle_id, kind=job.kind, status="queued", paragraph_ids=list(job.paragraph_ids), payload={**job.payload, "model": model, "retry_of": request_id},
+            requested_by=login_id, request_id=new_id, priority=AI_PRIORITY_USER, background=False,
+        )
+        for job in failed
+    )
+    return new_id

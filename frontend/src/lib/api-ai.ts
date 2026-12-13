@@ -37,6 +37,10 @@ export interface RecentAiRequest {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** 부른 모델 선택자 - 작업에 실린 사람의 선택, 없으면 기능의 지금 모델 */
+  model: string;
+  /** 다른 모델로 다시 할 수 있다 - 내 요청 · 도는 작업 없음 · 아직 다시 하지 않음 · 시간 초과 · 서버 오류 · 연결 실패가 있다(서버 판정) */
+  retryable: boolean;
 }
 
 export interface RecentAiJobs {
@@ -54,6 +58,11 @@ export interface UserAiModels {
 
 export function getUserAiModels(signal?: AbortSignal): Promise<UserAiModels> {
   return apiFetch<UserAiModels>("/ai/models", { signal });
+}
+
+/** 실패한 내 요청을 고른 모델로 다시 쌓는다 - 새 request_id. 거절: ai_retry_not_yours · ai_retry_nothing · ai_model_unavailable */
+export function retryAiRequest(requestId: string, model: string): Promise<{ request_id: string }> {
+  return apiFetch<{ request_id: string }>(`/ai/jobs/${encodeURIComponent(requestId)}/retry`, { method: "POST", body: JSON.stringify({ model }) });
 }
 
 export function getRecentAiJobs(signal?: AbortSignal): Promise<RecentAiJobs> {

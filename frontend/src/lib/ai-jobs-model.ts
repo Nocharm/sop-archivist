@@ -129,3 +129,51 @@ export function getTopError(request: RecentAiRequest): string {
   }
   return top;
 }
+
+const RETRY_SEEN_KEY = "sopa.aiRetrySeen"; // 이 탭에서 다시 하기 창으로 이미 물은 요청 id(JSON 배열)
+const RETRY_SEEN_MAX = 50; // 남기는 id 수 - 상단 바 목록(최신 50 요청)보다 많을 까닭이 없다
+
+export function readRetrySeen(): ReadonlySet<string> {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(RETRY_SEEN_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : []);
+  } catch {
+    return new Set(); // storage가 막혔거나 깨졌다 - 이 화면에서만 기억한다
+  }
+}
+
+export function saveRetrySeen(seen: ReadonlySet<string>): void {
+  try {
+    sessionStorage.setItem(RETRY_SEEN_KEY, JSON.stringify([...seen].slice(-RETRY_SEEN_MAX)));
+  } catch {
+    // storage가 막혔다 - 이 화면에서만 기억한다
+  }
+}
+
+const RETRY_OFFER_MS = 10 * 60 * 1000; // 이만큼 안에 끝난 실패만 다시 하기 창으로 묻는다 - 새로 연 탭이 몇 시간 전 실패로 창을 띄우지 않게(목록 줄의 단추는 그대로)
+
+/** 이 탭에서 아직 묻지 않은 다시 하기 - 서버가 retryable이라 한(내 요청 · 도는 것 없음 · 다른 모델로 해 볼 만한 실패) 것 가운데 최신 하나.
+ *  사람이 청하지 않은 미리 돌리기(background)와 오래전에 끝난 것은 창으로 묻지 않는다 */
+export function findNewRetryable(data: RecentAiJobs | null, seen: ReadonlySet<string>): RecentAiRequest | null {
+  if (data === null) return null;
+  const serverNow = Date.parse(data.server_time);
+  return (
+    data.requests.find(
+      (request) =>
+        request.retryable &&
+        request.requested_by_me &&
+        !request.background &&
+        !seen.has(request.request_id) &&
+        request.finished_at !== null &&
+        serverNow - Date.parse(request.finished_at) <= RETRY_OFFER_MS,
+    ) ?? null
+  );
+}
+
+/** 한 번의 답으로 함께 닫을 실패 - 같은 기능 · 같은 모델의 다시 할 만한 내 실패(서버가 한동안 답하지 않으면 요청마다 창이 줄줄이 뜨지 않게). 그 요청 자신이 먼저 */
+export function listRetrySiblings(data: RecentAiJobs | null, request: RecentAiRequest): string[] {
+  const ids = (data?.requests ?? [])
+    .filter((item) => item.retryable && item.requested_by_me && !item.background && item.kind === request.kind && item.model === request.model)
+    .map((item) => item.request_id);
+  return ids.includes(request.request_id) ? ids : [request.request_id, ...ids];
+}

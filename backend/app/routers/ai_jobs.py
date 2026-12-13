@@ -18,9 +18,10 @@ from app.clock import now
 from app.db import get_session
 from app.routers.admin import KstDatetime
 from app.settings import settings
-from app.sop.ai.jobs import RecentRequest, list_recent_requests
+from app.sop.ai.jobs import RecentRequest, list_recent_requests, retry_request
 from app.sop.constants import AI_JOB_STATUSES
 from app.sop.membership import ensure_active_account
+from app.sop.schemas import AiModelSelector
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ class RecentAiRequestOut(BaseModel):
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
     ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
+    model: str  # 부른 모델 선택자 — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 빈 값)
+    retryable: bool  # 내 요청이고 도는 작업 없이 다른 모델로 해 볼 만한 실패(시간 초과 · 서버 오류 · 연결)가 있다
 
 
 class RecentAiJobsOut(BaseModel):
@@ -68,7 +71,7 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
-        ahead=request.ahead,
+        ahead=request.ahead, model=request.model, retryable=request.is_retryable(login_id),
     )
 
 
@@ -79,6 +82,28 @@ async def get_recent_ai_jobs(
     await ensure_active_account(session, login_id)
     requests = await list_recent_requests(session, login_id)
     return RecentAiJobsOut(server_time=now(), requests=[_build_request_out(request, login_id) for request in requests])
+
+
+# --- 다시 하기(POST /api/ai/jobs/{request_id}/retry, 설계 2026-12-14) ---
+
+
+class RetryIn(BaseModel):
+    model: AiModelSelector  # 다시 할 모델 — 사람이 확인 창에서 고른 것
+
+
+class RetryOut(BaseModel):
+    request_id: str  # 새로 쌓은 요청
+
+
+@router.post("/jobs/{request_id}/retry", response_model=RetryOut)
+async def retry_ai_request(
+    request_id: str, body: RetryIn, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RetryOut:
+    """실패한 내 요청을 고른 모델로 다시 쌓는다 — 작업만 쌓고 커밋한다(돌리기는 runner). 거절 사유는 retry_request."""
+    await ensure_active_account(session, login_id)
+    new_id = await retry_request(session, request_id[:64], login_id=login_id, model=body.model)
+    await session.commit()
+    return RetryOut(request_id=new_id)
 
 
 # --- 사람이 고를 모델(GET /api/ai/models, 설계 2026-12-14) ---

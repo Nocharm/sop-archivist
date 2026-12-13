@@ -2966,6 +2966,46 @@ export async function run() {
     );
   });
 
+  // 실패하면 다른 모델로 다시 할지 묻는다(AI 모델 고르기 스텝 3) - 가짜 AI를 FAKE_AI_FAIL_MODEL=fake-b로 띄우고 스모크에도 같은 값을 줄 때만.
+  // 고른 모델(fake-b)로 청해 503 → 확인 창 → 다른 모델로 다시 하기 → 그 모델의 제안. 저절로 넘기지 않는다
+  await runStep("assign:ai a failed request asks to retry on another model", {}, async ({ page, takeShot }) => {
+    const failModel = process.env.FAKE_AI_FAIL_MODEL ?? "";
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const models = await json(await callApi(page, "GET", "/ai/models"));
+        const failing = models.models?.find((item) => item.model === failModel);
+        if (failModel === "" || failing === undefined || models.models.length < 2) {
+          console.log("SKIP assign:ai retry - needs the fake AI with FAKE_AI_FAIL_MODEL=fake-b and the same value for the smoke");
+          return;
+        }
+        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        await openAssign(page, bundleId); // 이 탭의 sessionStorage에 고른 모델을 둔 뒤 다시 연다(칩이 처음부터 그 모델)
+        await page.evaluate((selector) => sessionStorage.setItem("sopa.aiModel.change_summary", selector), failing.selector);
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await page.locator('[data-testid="ai-retry"]').waitFor({ timeout: 6 * T });
+        check("the dialog names the model that failed", (await getText(page, "ai-retry-body")).includes(failModel), await getText(page, "ai-retry-body"));
+        await takeShot("assign-ai-retry.png");
+        await page.locator('[data-testid="ai-retry-confirm"]').click();
+        await page.locator('[data-testid="ai-retry"]').waitFor({ state: "detached" });
+        let state = null;
+        for (let tries = 0; tries < 40 && state?.state !== "done"; tries += 1) {
+          await page.waitForTimeout(500);
+          state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        }
+        check("the retry writes on another model", state?.state === "done" && state.suggestion?.model !== failing.selector, JSON.stringify({ state: state?.state, model: state?.suggestion?.model }));
+        check("the tab no longer remembers the failing model", (await page.evaluate(() => sessionStorage.getItem("sopa.aiModel.change_summary"))) !== failing.selector);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 실은 To-be 행의 AI 제안(새로 더함 설계 §11) - As-is 없이도 같은 글쇠로 청하고, 넣으면 저절로 들어간 To-be 글을 갈아 끼운다
   await runStep("assign:ai an added row asks the AI too", {}, async ({ page, takeShot }) => {
     await withAssignBundle(

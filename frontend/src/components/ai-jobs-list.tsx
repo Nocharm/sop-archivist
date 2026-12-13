@@ -1,12 +1,12 @@
 // 상단 바 AI 작업 목록(메뉴 안의 내용) - AI 작업 단추의 떠 있는 목록(ai-jobs-popover.tsx)과 좁은 창 ⋯ 메뉴의 하위 메뉴(top-bar-more.tsx)가 같이 쓴다. 내가 속한 Bundle의 대기 · 실행 중과 하루 안에 끝난 요청을 Bundle → 요청으로 묶어 보인다(N12-R10).
 // 여러 Bundle에 걸친 추천 점검 한 번은 "Bundle n개" 머리 아래 한 줄이다.
-// 요청 한 줄: 종류(Section ranking) · 진행 n/N · 묶음 수 · 상태와 실패 이유 · 때. 누르면 그 Bundle의 Assign으로 간다. 취소 · 다시 시도는 없다
-// (실패한 묶음은 추천을 다시 물을 때 서버가 몇 분 뒤 다시 쌓는다).
+// 요청 한 줄: 종류(Section ranking) · 진행 n/N · 묶음 수 · 상태와 실패 이유 · 때. 누르면 그 Bundle의 Assign으로 간다. 취소는 없다.
+// 다른 모델로 해 볼 만한 내 실패(서버 retryable)에는 줄 아래 "다른 모델로"가 다시 하기 창을 연다(onRetry가 있을 때 - 떠 있는 목록만).
 "use client";
 
-import { Ban, CircleAlert, CircleCheck, Clock3, Loader2 } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, Clock3, Loader2, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import type { RecentAiRequest } from "@/lib/api-ai";
 import { getRequestHref, getRequestOutcome, getTopError, groupRequestsByBundle, isRequestActive, type RequestOutcome } from "@/lib/ai-jobs-model";
@@ -27,9 +27,11 @@ interface AiJobsListProps {
   snapshot: AiJobsSnapshot;
   /** 요청 줄을 눌러 그 Bundle로 갈 때 - 목록을 품은 메뉴를 닫는다 */
   onClose: () => void;
+  /** 실패 줄의 "다른 모델로" - 없으면 단추를 두지 않는다 */
+  onRetry?: (request: RecentAiRequest) => void;
 }
 
-export function AiJobsList({ snapshot, onClose }: AiJobsListProps) {
+export function AiJobsList({ snapshot, onClose, onRetry }: AiJobsListProps) {
   const { t } = useI18n();
   const groups = groupRequestsByBundle(snapshot.data?.requests ?? []);
 
@@ -63,10 +65,20 @@ export function AiJobsList({ snapshot, onClose }: AiJobsListProps) {
         </span>
       </>
     );
-    return (
+    const row = (
       <Link key={request.request_id} href={href} role="menuitem" className="menu-item ai-jobs-row" data-testid={testId} data-outcome={outcome} onClick={onClose}>
         {body}
       </Link>
+    );
+    if (onRetry === undefined || !request.retryable) return row;
+    return (
+      <Fragment key={request.request_id}>
+        {row}
+        <button type="button" role="menuitem" className="menu-item ai-jobs-retry" data-testid={`${testId}-retry`} onClick={() => onRetry(request)}>
+          <RotateCcw size={14} strokeWidth={1.5} aria-hidden />
+          {t("aiJobs.retry")}
+        </button>
+      </Fragment>
     );
   }
 

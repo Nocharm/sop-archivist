@@ -12,6 +12,7 @@
 //   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
 //   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
 //   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
+// /v1/models는 fake · fake-b 둘을 낸다. FAKE_AI_FAIL_MODEL=fake-b면 그 모델로 온 채팅에 503 — 다시 하기 창(다른 모델로) 배선 확인용(스모크에도 같은 값을 준다).
 //   FAKE_AI_RANK_DELAY_MS(기본 1500)만큼 section_rank 답을 늦춘다 — 배정 화면이 AI 순위를 기다리는 동안의 점 넷 · 글쇠 쉼(P4)이 스모크에서 보이게. 0이면 바로 답한다.
 // change_summary(두 칸 AI 제안)는 쓰는 법 셋 · 두 언어로 답하고 FAKE_AI_SUMMARY_DELAY_MS(기본 1200)만큼 늦춘다 - 기다리는 점이 스모크에서 보이게.
 // GET /_requests는 받은 section_rank 요청의 data 구간을 최근 20개까지 돌려준다 — 다른 묶음의 확정이 예시로 들어갔는지 보는 용(N12-AC3, 로컬 전용).
@@ -21,6 +22,8 @@ import http from "node:http";
 
 const PORT = Number(process.env.PORT ?? 9999);
 const MODEL_ID = "fake";
+const MODEL_IDS = [MODEL_ID, "fake-b"]; // /v1/models가 내는 모델 - 관리 화면 모델 표 · 사람의 모델 칩 · 다시 하기 창이 둘을 고르게
+const FAIL_MODEL = process.env.FAKE_AI_FAIL_MODEL ?? ""; // 이 모델로 온 채팅에 503 - 다시 하기 창(server_error → 다른 모델로) 배선 확인용
 const REPLY_CONTENT = '{"ok": true}';
 const FAKE_REASON = "합성: 가짜 AI 서버의 고정 응답이다.";
 const FAKE_RULE_IDS = ["R01"]; // 규칙 문서에 있는 ID — 없는 ID는 backend가 경고로 남긴다
@@ -180,6 +183,10 @@ function buildReplyContent(data) {
 function handleChatCompletions(req, res) {
   readJsonBody(req, res, (request) => {
     const data = readDataBlock(request.messages);
+    if (FAIL_MODEL !== "" && request.model === FAIL_MODEL) {
+      sendJson(res, 503, { error: { message: `fake ai: ${FAIL_MODEL} is set to fail (FAKE_AI_FAIL_MODEL)` } });
+      return;
+    }
     const reply = () =>
       sendJson(res, 200, {
         id: "chatcmpl-fake",
@@ -229,7 +236,7 @@ const server = http.createServer((req, res) => {
   } else if (req.method === "GET" && path === "/_requests") {
     sendJson(res, 200, { section_rank: rankRequests });
   } else if (req.method === "GET" && path === "/v1/models") {
-    sendJson(res, 200, { object: "list", data: [{ id: MODEL_ID, object: "model" }] });
+    sendJson(res, 200, { object: "list", data: MODEL_IDS.map((id) => ({ id, object: "model" })) });
   } else {
     sendJson(res, 404, { error: { message: `no route for ${req.method} ${path}` } });
   }
