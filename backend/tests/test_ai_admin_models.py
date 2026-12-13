@@ -196,3 +196,25 @@ def test_status_reads_usage_rows(client: TestClient, monkeypatch: pytest.MonkeyP
     assert models["GPU::glm"]["dot"] == "ok" and isinstance(models["GPU::glm"]["latency_ms"], int)
     assert models["CPU::small"]["dot"] == "down" and models["CPU::small"]["failed_24h"] == 1
     assert models["GPU::org/qwen"]["dot"] == "none"
+
+
+# --- 사용자가 고를 모델 목록(GET /api/ai/models) ---
+
+USER_MODELS = "/api/ai/models"
+
+
+def test_user_models_list_only_enabled_and_no_urls(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(f"{MODELS}/GPU::org/qwen", json={"is_enabled": False}, headers=OPS).status_code == 200
+    assign_feature_model("change_summary", "CPU::small")
+
+    response = client.get(USER_MODELS, headers=LEAD)  # 관리 권한 없이 — 로그인만
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["enabled"] is True
+    assert [(item["selector"], item["endpoint"], item["model"], item["dot"]) for item in body["models"]] == [
+        ("GPU::glm", "GPU", "glm", "none"), ("CPU::small", "CPU", "small", "none"),
+    ]
+    assert body["features"] == {"section_rank": "GPU::glm", "change_summary": "CPU::small"}  # 사람이 고르지 않는 grant_ai는 빼고
+    assert "gpu.test" not in response.text and "secret" not in response.text

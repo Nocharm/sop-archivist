@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_models import ensure_requested_model
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.settings import settings
@@ -53,6 +54,7 @@ class SummarySuggestionOut(BaseModel):
     numbers: dict[str, dict[str, list[str]]]  # {style: {lang: [원문에 없는 숫자]}}
     examples: list[str]  # 본보기로 보인 이 묶음의 글
     created_at: KstDatetime
+    model: str  # 이 제안을 낸 모델 선택자(0027 앞 제안은 빈 값)
 
 
 class SummaryStateOut(BaseModel):
@@ -128,7 +130,7 @@ async def find_question(session: AsyncSession, bundle: Bundle, mapping_id: int) 
 def _build_suggestion_out(row: ChangeSummarySuggestion) -> SummarySuggestionOut:
     flagged = row.number_flags.get("justification", {})
     return SummarySuggestionOut(
-        texts=row.texts, kinds=row.kinds, numbers=row.number_flags.get("texts", {}), examples=row.examples, created_at=row.created_at,
+        texts=row.texts, kinds=row.kinds, numbers=row.number_flags.get("texts", {}), examples=row.examples, created_at=row.created_at, model=row.model,
         justification={
             lang: None if pick is None else JustificationPickOut(text=pick["text"], origin=pick["from"], numbers=flagged.get(lang, []))
             for lang, pick in row.justification_pick.items()
@@ -178,10 +180,16 @@ async def load_summary_state(session: AsyncSession, bundle: Bundle, mapping_id: 
     return await _read_state(session, bundle.id, await load_question(session, bundle, mapping_id))
 
 
-async def request_summary(session: AsyncSession, bundle: Bundle, mapping_id: int, *, force: bool, actor: str) -> SummaryStateOut:
-    """작업 하나를 쌓는다 — 같은 물음의 제안이 있으면(force가 아니면) 그것을, 대기 · 실행 중이면 그 작업을 돌려주고 겹쳐 쌓지 않는다."""
+async def request_summary(
+    session: AsyncSession, bundle: Bundle, mapping_id: int, *, force: bool, actor: str, model: str | None = None
+) -> SummaryStateOut:
+    """작업 하나를 쌓는다 — 같은 물음의 제안이 있으면(force가 아니면) 그것을, 대기 · 실행 중이면 그 작업을 돌려주고 겹쳐 쌓지 않는다.
+
+    model은 사람이 고른 모델 — 받을 때 판정하고(꺼졌거나 모르면 422) 작업에 실어, 돌 때 load가 다시 판정한다(그새 꺼지면 config 실패).
+    """
     if not settings.ai_enabled:
         raise_rule(503, "ai_off")
+    await ensure_requested_model(session, AI_KIND_CHANGE_SUMMARY, model)  # 작업 종류 이름 = 모델을 고르는 기능 이름(AI_MODEL_FEATURES)
     await lock_bundle(session, bundle)  # 동시에 누른 두 사람이 같은 물음을 두 번 쌓지 않게
     question = await load_question(session, bundle, mapping_id)
     if not question.is_changed:
@@ -191,7 +199,7 @@ async def request_summary(session: AsyncSession, bundle: Bundle, mapping_id: int
         return state
     session.add(AiJob(
         bundle_id=bundle.id, kind=AI_KIND_CHANGE_SUMMARY, status="queued", paragraph_ids=[question.paragraph_id], requested_by=actor,
-        payload={"mapping_id": mapping_id, "input_hash": question.input_hash, "force": force},
+        payload={"mapping_id": mapping_id, "input_hash": question.input_hash, "force": force, **({"model": model} if model else {})},
     ))
     await session.flush()
     return await _read_state(session, bundle.id, question)

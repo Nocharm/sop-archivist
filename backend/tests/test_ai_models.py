@@ -194,5 +194,11 @@ def test_status_reads_bounded_rows_not_the_whole_usage_table(monkeypatch: pytest
     assert statements and all("GROUP BY" in sql or "LIMIT" in sql for sql in statements), statements
 
 
+def test_every_ai_job_kind_is_a_model_feature() -> None:
+    from app.sop.constants import AI_JOB_KINDS
+
+    assert set(AI_JOB_KINDS) <= set(ai_models.AI_MODEL_FEATURES)  # 요청이 작업 종류 이름으로 모델을 판정한다(recommend · change_summary_ai)
+
+
 def test_module_names_every_feature_once() -> None:
     assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai")

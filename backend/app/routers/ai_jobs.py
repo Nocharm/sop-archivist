@@ -4,19 +4,25 @@
 실패 코드 수만 싣고, 원문 · 프롬프트 · 제안 내용은 싣지 않는다(G8 · G10). 퇴직 계정은 403(묶음 경로와 같다).
 """
 
+import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access.grant_ai import GRANT_AI_FEATURE
+from app.ai_models import load_model_catalog
 from app.auth import get_current_user
 from app.clock import now
 from app.db import get_session
 from app.routers.admin import KstDatetime
+from app.settings import settings
 from app.sop.ai.jobs import RecentRequest, list_recent_requests
 from app.sop.constants import AI_JOB_STATUSES
 from app.sop.membership import ensure_active_account
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -73,3 +79,43 @@ async def get_recent_ai_jobs(
     await ensure_active_account(session, login_id)
     requests = await list_recent_requests(session, login_id)
     return RecentAiJobsOut(server_time=now(), requests=[_build_request_out(request, login_id) for request in requests])
+
+
+# --- 사람이 고를 모델(GET /api/ai/models, 설계 2026-12-14) ---
+
+
+class UserAiModelOut(BaseModel):
+    selector: str  # 서버가 여럿이면 "서버::모델", 하나면 모델 이름 — 요청의 model에 그대로 싣는다
+    endpoint: str
+    model: str
+    dot: str  # 마지막 호출 성공 ok · 실패 down · 기록 없음 none
+
+
+class UserAiModelsOut(BaseModel):
+    enabled: bool
+    models: list[UserAiModelOut]  # 켜진 모델만
+    features: dict[str, str]  # 기능 → 지금 부르는 모델(관리자 지정 · 기본). 사람이 고르지 않는 grant_ai는 없다
+
+
+@router.get("/models", response_model=UserAiModelsOut)
+async def get_user_ai_models(
+    login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> UserAiModelsOut:
+    """보내기 전에 고를 모델 — 이름과 상태 점만 싣고 주소 · 토큰은 없다. AI가 꺼졌거나 설정이 깨졌으면 빈 목록(고를 것이 없다)."""
+    await ensure_active_account(session, login_id)
+    if not settings.ai_enabled:
+        return UserAiModelsOut(enabled=False, models=[], features={})
+    try:
+        catalog = await load_model_catalog(session)
+    except ValueError:  # AI_ENDPOINTS 설정 오류 — 관리 화면이 알린다, 사람에게는 고를 것이 없을 뿐
+        logger.warning("AI model list unavailable: AI_ENDPOINTS config error")
+        return UserAiModelsOut(enabled=False, models=[], features={})
+    return UserAiModelsOut(
+        enabled=True,
+        models=[
+            UserAiModelOut(selector=item.selector, endpoint=item.endpoint, model=item.model, dot=item.status.dot)
+            for item in catalog.models
+            if item.is_enabled
+        ],
+        features={feature.feature: feature.effective for feature in catalog.features if feature.feature != GRANT_AI_FEATURE},
+    )

@@ -2970,4 +2970,6 @@
   .ai-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
   .ai-dot[data-dot="ok"] { background: var(--st-ok-fill); }
   .ai-dot[data-dot="down"] { background: var(--danger-fill); }
+  /* 켜진 모델이 하나뿐일 때의 칩 - 고를 것이 없어 이름만 */
+  .ai-chip { display: inline-flex; align-items: center; max-width: 168px; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-1); color: var(--ink-3); font-size: var(--fs-cap); text-overflow: ellipsis; white-space: nowrap; }
 }

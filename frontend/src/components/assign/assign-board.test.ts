@@ -55,7 +55,7 @@ vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOri
 const tobeOnlyApi = vi.hoisted(() => ({ getToBeOnly: vi.fn(), getAsisCandidates: vi.fn() }));
 vi.mock("@/lib/api-tobe-only", () => tobeOnlyApi);
 // 상단 바 AI 작업 목록 - AI 순위 도착은 이 목록의 묶음 지문이 바뀌어 추천을 다시 묻는 것으로 온다(폴러를 켠 시험에서만 불린다)
-const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn() }));
+const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn(), getUserAiModels: vi.fn() }));
 vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-ai")>()), ...aiApi }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
 // 원본 그리기(그림자 뿌리 · 그리개)는 가짜로 - 화면이 어느 문서의 어느 줄을 따라가라고 넘기는지만 본다(그리기는 lib/use-original-render.test.ts · components/original/original-render.test.ts)
@@ -172,7 +172,7 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 문단마다 같은 후보 목록(To-be 문단 id 차례)을 주는 추천 응답 */
 const suggest = (targetIds: number[]): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false, ai_model: "" })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
@@ -185,7 +185,7 @@ const waitForAi = (targetIds: number[], waiting: number[]): Recommendations => (
 });
 /** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
 const rankedByAi = (): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
   axis_relaxed: false,
   ai: { state: "ready" },
 });
@@ -270,6 +270,8 @@ beforeEach(() => {
   api.getSummaryState.mockResolvedValue({ state: "none", ahead: null, error: "", suggestion: null });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
+  aiApi.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "glm", endpoint: "main", model: "glm", dot: "ok" }], features: { section_rank: "glm", change_summary: "glm" } }); // 기본은 모델 하나 - 칩은 이름만
+  sessionStorage.clear();
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
   putBundle(BUNDLE);
@@ -1212,6 +1214,56 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
   });
 
+  it("AI rank asks with the model picked earlier in this tab from the first request, and the SUGGESTED head shows the chip", async () => {
+    let answerModels: (value: unknown) => void = () => {};
+    aiApi.getUserAiModels.mockReturnValue(new Promise((resolve) => (answerModels = resolve))); // 목록이 문단 자료보다 늦게 온다
+    const models = {
+      enabled: true,
+      models: [
+        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "ok" },
+      ],
+      features: { section_rank: "main::glm", change_summary: "main::glm" },
+    };
+    sessionStorage.setItem("sopa.aiModel.section_rank", "alt::qwen");
+    api.getRecommendations.mockResolvedValue(rankedByAi());
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    await act(async () => answerModels(models));
+    await flush();
+
+    expect(api.getRecommendations.mock.calls.length).toBeGreaterThan(0);
+    for (const call of api.getRecommendations.mock.calls) expect(call[1]).toMatchObject({ model: "alt::qwen" }); // 목록을 받기 전에 묻지 않는다 - 첫 요청부터 고른 모델
+    expect(find("assign-recommend-ai-model")?.textContent).toContain("alt / qwen");
+  });
+
+  it("while a remembered model waits for the model list the suggestions show as loading, not as empty", async () => {
+    aiApi.getUserAiModels.mockReturnValue(new Promise(() => {})); // 목록이 오지 않는다
+    sessionStorage.setItem("sopa.aiModel.section_rank", "alt::qwen");
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    expect(find("assign-recommend-empty")).toBeNull();
+    expect(find("assign-recommend-waiting")).not.toBeNull();
+    const asked = () => listToasts().filter((toast) => toast.text === "Pick a section in the To-be Tree first.").length;
+    const before = asked();
+    await press("Enter", "Enter");
+    expect(asked()).toBe(before); // 받는 중이라 말없이 둔다
+  });
+
+  it("with no remembered model the suggestions do not wait for the model list", async () => {
+    aiApi.getUserAiModels.mockReturnValue(new Promise(() => {}));
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    expect(api.getRecommendations).toHaveBeenCalled();
+    expect(find("assign-recommend-1")).not.toBeNull();
+  });
+
   it("while the AI ranks the picked paragraph the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing while nothing is picked in the tree, then the AI list comes (P4)", async () => {
     api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
@@ -1537,13 +1589,68 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, false);
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, false, undefined); // 지정 모델 그대로면 model을 싣지 않는다
     expect(find("assign-fly-item-1")?.textContent).toContain("A step is added.");
     expect(find("assign-fly-item-1-numbers")?.textContent).toContain("12");
     await click("assign-fly-lang-ko");
     expect(find("assign-fly-item-1")?.textContent).toContain("단계가 더해짐.");
     await click("assign-fly-item-1");
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "ai", text: "단계가 더해짐.", style: "brief", lang: "ko" } }]);
+  });
+
+  it("Shift+C asks with the model picked earlier in this tab, and the chip lets a person switch before asking again", async () => {
+    aiApi.getUserAiModels.mockResolvedValue({
+      enabled: true,
+      models: [
+        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "none" },
+      ],
+      features: { section_rank: "main::glm", change_summary: "main::glm" },
+    });
+    sessionStorage.setItem("sopa.aiModel.change_summary", "alt::qwen");
+    serveCard({ state: "changed" });
+    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: {}, numbers: {}, examples: [], created_at: "", model: "alt::qwen" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
+    expect(find("assign-fly-ai-by")?.textContent).toContain("alt / qwen");
+    await click("assign-fly-ai-model");
+    await click("assign-fly-ai-model-option-main::glm");
+    await click("assign-fly-ai-again");
+    await flush();
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, true, undefined); // 지정 모델로 돌아오면 싣지 않고 기억도 지운다
+    expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
+  });
+
+  it("a picked model switched off since the list came is forgotten on the 422, and the list is read again", async () => {
+    aiApi.getUserAiModels.mockResolvedValue({
+      enabled: true,
+      models: [
+        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "ok" },
+      ],
+      features: { section_rank: "main::glm", change_summary: "main::glm" },
+    });
+    sessionStorage.setItem("sopa.aiModel.change_summary", "alt::qwen");
+    serveCard({ state: "changed" });
+    api.requestSummary.mockRejectedValue(ruleError(422, "ai_model_unavailable"));
+    await mount();
+    const reads = aiApi.getUserAiModels.mock.calls.length;
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
+    expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
+    expect(aiApi.getUserAiModels.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it("E opens both texts at the Change summary, and Save sends only what changed", async () => {
@@ -2457,7 +2564,7 @@ describe("the New tab (content only in the To-be)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false);
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false, undefined);
     await click("assign-fly-item-1");
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 91, change_summary: { source: "ai", text: "A weekly check is added.", style: "brief", lang: "en" } }]);
   });

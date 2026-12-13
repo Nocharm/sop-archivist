@@ -20,8 +20,8 @@ export interface SummaryAi {
   state: SummaryState | null;
   /** 청하는 요청이 나가 있다 */
   isStarting: boolean;
-  /** 제안을 청한다 - force면 새로 만든다. 거절되면 던진다(부르는 쪽이 알린다) */
-  start: (cardId: number, force: boolean) => Promise<void>;
+  /** 제안을 청한다 - force면 새로 만든다, model은 사람이 고른 모델(없으면 기능의 모델). 거절되면 던진다(부르는 쪽이 알린다) */
+  start: (cardId: number, force: boolean, model?: string) => Promise<void>;
 }
 
 /** cardId가 null이면 받지 않는다. revision - 매핑이 바뀌면 글이 달라졌을 수 있어 다시 읽는다 */
@@ -34,11 +34,11 @@ export function useSummaryAi(bundleId: number, cardId: number | null, revision: 
   const key = cardId === null ? null : `${cardId}@${revision}@${asked}@${signature}`;
   const loaded = useLoaded<CardState>(async (signal) => ({ cardId: cardId ?? 0, asked, state: await getSummaryState(bundleId, cardId ?? 0, signal) }), key);
 
-  async function start(target: number, force: boolean) {
+  async function start(target: number, force: boolean, model?: string) {
     if (starting !== null) return;
     setStarting(target);
     try {
-      const state = await requestSummary(bundleId, target, force);
+      const state = await requestSummary(bundleId, target, force, model);
       setPosted({ cardId: target, asked: asked + 1, state });
       setAsked(asked + 1);
       pokeAiJobs();
