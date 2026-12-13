@@ -4,8 +4,9 @@ import { ACTION_TOAST_MS, showToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { translateNow } from "@/lib/i18n";
 
-/** 폴링 경로 - 몇 초마다 다시 부르니 실패마다 알림을 띄우면 화면이 덮인다 */
-export const QUIET_ERROR_PATHS = ["/ai/jobs/recent"];
+/** 폴링 경로 - 몇 초마다 다시 부르니 실패마다 알림을 띄우면 화면이 덮인다.
+ *  AI 연결 테스트 - 상류 실패(502)가 곧 그 단추의 답이고 관리 AI 탭이 그 자리에 보인다(알림이 겹치면 서버 고장처럼 읽힌다) */
+export const QUIET_ERROR_PATHS = ["/ai/jobs/recent", "/admin/ai/ping", "/admin/ai/embed-ping"];
 
 // /api/me의 feedback_url - 세션이 me를 받을 때 넣는다(SessionProvider 한 곳)
 let feedbackUrl = "";

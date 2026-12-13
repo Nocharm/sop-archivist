@@ -36,6 +36,8 @@ from app.models import (  # noqa: E402
     AccessGrant,
     ActivityDaily,
     ActivityEvent,
+    AiFeatureModel,
+    AiModelSetting,
     AiUsageEvent,
     BatchJobRun,
     Department,
@@ -115,6 +117,25 @@ def _reset_ai_usage() -> None:
             await session.commit()
 
     asyncio.run(_run())
+
+
+def _reset_ai_models() -> None:
+    async def _run() -> None:
+        async with SessionLocal() as session:
+            await session.execute(delete(AiModelSetting))
+            await session.execute(delete(AiFeatureModel))
+            await session.execute(delete(AiUsageEvent))
+            await session.commit()
+
+    asyncio.run(_run())
+
+
+@pytest.fixture
+def clean_ai_models(client: TestClient) -> Iterator[None]:
+    """모델 켜짐 · 기능 지정 · 사용량을 비운 채로 시작하고 끝낸다 — 남으면 다른 시험의 기능이 다른 모델로 돈다."""
+    _reset_ai_models()
+    yield
+    _reset_ai_models()
 
 
 @pytest.fixture

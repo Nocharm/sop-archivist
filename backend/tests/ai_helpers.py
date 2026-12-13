@@ -1,5 +1,6 @@
 """AI 테스트 공유 헬퍼 — httpx2 전송 모의(MockTransport)·응답 빌더·설정 위장 (test_ai_client/test_ai_admin 공용)."""
 
+import asyncio
 import hashlib
 import json
 from collections import Counter
@@ -86,6 +87,19 @@ def enable_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ai_base_url", AI_TEST_BASE_URL)
     monkeypatch.setattr(settings, "ai_api_token", AI_TEST_TOKEN)
     monkeypatch.setattr(settings, "ai_model", "glm-test")
+
+
+def assign_feature_model(feature: str, model: str) -> None:
+    """기능 하나에 모델을 지정한다(관리 화면과 같은 행) — 비우기는 conftest의 clean_ai_models."""
+    from app.db import SessionLocal  # 앱 설정을 시험이 바꾼 뒤 읽게 늦게 들인다
+    from app.models import AiFeatureModel
+
+    async def _run() -> None:
+        async with SessionLocal() as session:
+            session.add(AiFeatureModel(feature=feature, model=model, updated_by="test"))
+            await session.commit()
+
+    asyncio.run(_run())
 
 
 def enable_embed(monkeypatch: pytest.MonkeyPatch) -> None:

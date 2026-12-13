@@ -13,6 +13,7 @@ from app.access.grant_ai import GRANT_AI_FEATURE, MAX_GRANT_AI_TEXT_CHARS
 from app.models import AccessGrant, AiUsageEvent, Employee
 from app.sop.ai.runner import AiCallFailed
 from tests.access_helpers import delete_row, get_role_id, run_in_session
+from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi
 
 pytestmark = pytest.mark.usefixtures("enforce", "clean_directory", "demo_access")
@@ -157,3 +158,14 @@ def test_ai_call_failure_is_502_with_the_code(
 
     assert response.status_code == 502
     assert response.json()["detail"] == "AI call failed: timeout"
+
+
+def test_reading_uses_the_assigned_model(client: TestClient, fake_ai: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("grant_ai", "grant-model")
+    fake_ai.chat = lambda data: _reply()
+
+    response = client.post(URL, json={"text": "qa.member Operations"}, headers=LEAD)
+
+    assert response.status_code == 200
+    assert [body["model"] for body in fake_ai.bodies] == ["grant-model"]
+    assert response.json()["model"] == "grant-model"

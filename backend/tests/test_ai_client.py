@@ -348,8 +348,8 @@ def test_list_models_prefers_env_list_and_discovers_the_rest(monkeypatch: pytest
 
     models = asyncio.run(ai_client.list_models())
 
-    # a는 .env 목록 그대로(조회 생략), b는 /models 자동 조회 — 다중 엔드포인트라 "이름::모델" id
-    assert models == ["a::m1", "a::m1-small", "b::remote-a", "b::remote-b"]
+    # a는 .env 목록 그대로(조회 생략), b는 env 기본 모델 + /models 자동 조회 — 다중 엔드포인트라 "이름::모델" id
+    assert models == ["a::m1", "a::m1-small", "b::m2", "b::remote-a", "b::remote-b"]
     assert urls == ["http://b.test/v1/models"]
 
 

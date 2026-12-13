@@ -13,6 +13,7 @@ from app.settings import settings
 logger = logging.getLogger(__name__)
 
 MODEL_SEP = "::"  # 다중 엔드포인트 모델 id 구분자 — "<엔드포인트명>::<모델id>"
+MODELS_DISCOVERY_TIMEOUT_SECONDS = 5  # /models 조회 상한(초) — 관리 화면이 기다린다. 죽은 서버 하나가 목록을 1분씩 붙들지 않게
 
 # 사고량 — SGLang GLM-5.3(glm-5.3-nvfp4, 2026-10-21)은 chat_template_kwargs.reasoning_effort(low/high/max,
 # 생략=max)로 정한다. 5.2의 enable_thinking은 없어져 사고를 완전히 끄는 값은 없다.
@@ -119,6 +120,45 @@ def resolve_endpoint(model: str | None) -> tuple[AiEndpoint, str]:
     return first, (model or first.model)
 
 
+def get_default_selector() -> str:
+    """첫 엔드포인트 기본 모델의 선택자 — 지정이 없는 기능이 쓰고, 사용량 행에 남는 값이다(빈 값을 남기지 않는다)."""
+    endpoints = get_ai_endpoints()
+    first = endpoints[0]
+    return _build_selector(first.name, first.model, is_multi=len(endpoints) > 1)
+
+
+def is_selector_in_env(selector: str) -> bool:
+    """선택자가 env가 아는 모델인지 — 서버가 여럿이면 "이름::모델"의 이름이 있어야 하고, env에 models를 적은 서버는 그 목록(또는 기본 모델)에 있어야 한다.
+
+    models를 적지 않은 서버는 /models가 정하므로 env로는 막지 않는다(호출 때 서버가 거절한다). 네트워크를 타지 않는다.
+    """
+    endpoints = get_ai_endpoints()
+    if len(endpoints) > 1:
+        name, sep, model = selector.partition(MODEL_SEP)
+        endpoint = next((item for item in endpoints if item.name == name), None)
+        if not sep or endpoint is None or not model:
+            return False
+    else:
+        endpoint, model = endpoints[0], selector
+        # 서버가 여럿일 때 남긴 "이름::모델"은 서버 하나에서 모르는 것 — 그대로 모델 이름으로 보내지 않고 기본 모델로
+        if not model or MODEL_SEP in model:
+            return False
+    return not endpoint.models or model in endpoint.models or model == endpoint.model
+
+
+def split_selector(selector: str) -> tuple[str, str]:
+    """선택자 → (서버 이름, 모델 이름) — 화면에 보일 이름만, 주소는 없다. 단일 서버면 첫 서버 이름."""
+    endpoints = get_ai_endpoints()
+    if len(endpoints) > 1:
+        name, _, model = selector.partition(MODEL_SEP)
+        return name, model
+    return endpoints[0].name, selector
+
+
+def _build_selector(endpoint_name: str, model: str, *, is_multi: bool) -> str:
+    return f"{endpoint_name}{MODEL_SEP}{model}" if is_multi else model
+
+
 def _build_auth_headers(token: str) -> dict[str, str]:
     """토큰이 비면 헤더를 아예 싣지 않는다 — 토큰을 요구하지 않는 사내 서버가 있고, 빈 "Bearer "는 httpx가 보내기 전에 거절한다."""
     return {"Authorization": f"Bearer {token}"} if token.strip() else {}
@@ -195,28 +235,44 @@ async def _discover_models(endpoint: AiEndpoint) -> list[str]:
     """엔드포인트의 /models 조회 — 실패 시 기본 모델로 폴백(개별 실패가 전체를 막지 않게)."""
     try:
         url = f"{endpoint.base_url.rstrip('/')}/models"
-        async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+        async with httpx2.AsyncClient(timeout=MODELS_DISCOVERY_TIMEOUT_SECONDS) as client:
             response = await client.get(url, headers=_build_auth_headers(endpoint.token))
             response.raise_for_status()
             data = response.json()
         return [model["id"] for model in data.get("data", [])]
     except Exception as exc:  # noqa: BLE001 -- 개별 엔드포인트 조회 실패는 기본 모델 폴백
-        logger.warning("AI models list failed for endpoint %s: %s", endpoint.name, exc)
+        # 예외 메시지에는 서버 주소가 들어 있다 — 클래스 이름만
+        logger.warning("AI models list failed for endpoint %s: %s", endpoint.name, type(exc).__name__)
         return [endpoint.model] if endpoint.model else []
 
 
-async def list_models() -> list[str]:
-    """전 엔드포인트 모델 합산 — .env의 models 목록 우선, 없으면 /models 자동 조회.
+@dataclass(frozen=True)
+class ModelEntry:
+    """채팅 모델 하나 — 선택자와 표시용 서버 이름 · 모델 이름. 주소 · 토큰은 싣지 않는다."""
 
-    다중 엔드포인트면 "이름::모델" id(프론트는 " / "로 표시), 단일이면 종전대로 모델명 그대로.
+    selector: str
+    endpoint: str
+    model: str
+
+
+async def list_model_entries() -> list[ModelEntry]:
+    """전 엔드포인트 모델 — 서버마다 기본 모델을 먼저, 그다음 env의 models 목록(없으면 /models 조회 — 실패하면 기본 모델 하나).
+
+    기본 모델은 env에 적힌 값이라 /models가 내지 않아도 싣는다(is_selector_in_env도 받는다). 서버 차례, 같은 선택자는 한 번.
     """
     endpoints = get_ai_endpoints()
-    multi = len(endpoints) > 1
-    result: list[str] = []
+    is_multi = len(endpoints) > 1
+    entries: dict[str, ModelEntry] = {}
     for endpoint in endpoints:
-        models = list(endpoint.models) or await _discover_models(endpoint)
-        if multi:
-            result += [f"{endpoint.name}{MODEL_SEP}{model}" for model in models]
-        else:
-            result += models
-    return result
+        listed = list(endpoint.models) or await _discover_models(endpoint)
+        for model in [endpoint.model, *listed]:
+            if not model:  # AI를 설정하지 않은 서버(기본 모델 빈 값) — 이름 없는 줄을 만들지 않는다
+                continue
+            selector = _build_selector(endpoint.name, model, is_multi=is_multi)
+            entries.setdefault(selector, ModelEntry(selector=selector, endpoint=endpoint.name, model=model))
+    return list(entries.values())
+
+
+async def list_models() -> list[str]:
+    """전 엔드포인트 모델 선택자 — 다중 엔드포인트면 "이름::모델", 단일이면 모델명 그대로."""
+    return [entry.selector for entry in await list_model_entries()]

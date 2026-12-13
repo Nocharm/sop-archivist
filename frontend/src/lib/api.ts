@@ -453,8 +453,61 @@ export function listBatchRuns(): Promise<BatchRun[]> {
   return apiFetch<BatchRun[]>("/admin/batch-runs");
 }
 
-export function pingAi(): Promise<AiPing> {
-  return apiFetch<AiPing>("/admin/ai/ping", { method: "POST" });
+/** model을 주면 그 모델로(꺼 둔 모델도 점검할 수 있다), 없으면 env 기본 모델로 */
+export function pingAi(model?: string): Promise<AiPing> {
+  return apiFetch<AiPing>("/admin/ai/ping", model === undefined ? { method: "POST" } : { method: "POST", body: JSON.stringify({ model }) });
+}
+
+/** 모델 상태 - 사용량 행에서 읽는다(주기 점검 없음). dot: 마지막 호출 성공 ok · 실패 down · 기록 없음 none, latency_ms는 최근 성공 10건의 중간값 */
+export interface AiModelStatus {
+  dot: "ok" | "down" | "none";
+  last_ok_at: string | null;
+  last_failed_at: string | null;
+  failed_24h: number;
+  latency_ms: number | null;
+}
+
+/** AI를 쓰는 기능 - 백엔드 AI_MODEL_FEATURES와 같은 차례 */
+export type AiFeatureKey = "section_rank" | "change_summary" | "grant_ai";
+
+/** 선택자(selector): 서버가 여럿이면 "서버::모델", 하나면 모델 이름 */
+export interface AiModel {
+  selector: string;
+  endpoint: string;
+  model: string;
+  is_enabled: boolean;
+  used_by: AiFeatureKey[];
+  status: AiModelStatus;
+}
+
+/** is_missing: 지정한 모델이 env에서 빠졌다 - effective는 기본 모델 */
+export interface AiFeature {
+  feature: AiFeatureKey;
+  assigned: string | null;
+  effective: string;
+  is_missing: boolean;
+}
+
+export interface AiModels {
+  enabled: boolean;
+  default: string;
+  models: AiModel[];
+  features: AiFeature[];
+  embed: { model: string; status: AiModelStatus } | null;
+}
+
+export function getAiModels(): Promise<AiModels> {
+  return apiFetch<AiModels>("/admin/ai/models");
+}
+
+/** 기능이 쓰는 모델을 끄면 409 ai_model_in_use. 선택자에 "/" · ":"가 있어 주소에 싣기 전에 감싼다 */
+export function setAiModelEnabled(selector: string, isEnabled: boolean): Promise<AiModels> {
+  return apiFetch<AiModels>(`/admin/ai/models/${encodeURIComponent(selector)}`, { method: "PUT", body: JSON.stringify({ is_enabled: isEnabled }) });
+}
+
+/** 서버가 저장 전에 그 모델로 한 번 ping 한다 - 답하지 않으면 422 ai_model_unreachable. null은 기본 모델로 */
+export function setAiFeatureModel(feature: AiFeatureKey, model: string | null): Promise<{ features: AiFeature[]; reply_ok: boolean }> {
+  return apiFetch<{ features: AiFeature[]; reply_ok: boolean }>(`/admin/ai/features/${feature}`, { method: "PUT", body: JSON.stringify({ model }) });
 }
 
 export interface EmbedPing {

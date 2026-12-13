@@ -929,6 +929,31 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 | `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
 
 
+## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 설계 2026-12-14)
+
+모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 상태)은 `app/ai_models.py` 한 곳.
+
+| 메서드 · 경로 | 본문 → 응답 |
+|---|---|
+| `GET /api/admin/ai/models` | → `AiModels` |
+| `PUT /api/admin/ai/models/{selector}` | `{is_enabled}` → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable` |
+| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음). 모르는 기능 404, AI가 꺼져 있으면 503 |
+| `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
+
+```ts
+type AiModelStatus = { dot: "ok" | "down" | "none"; last_ok_at: string | null; last_failed_at: string | null; failed_24h: number; latency_ms: number | null };
+// dot: 마지막 호출이 성공 ok · 실패 down · 기록 없음 none. latency_ms는 최근 성공 10건의 중간값. 사용량 행에서 읽고 주기 점검은 없다
+type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai"; assigned: string | null; effective: string; is_missing: boolean };
+// is_missing: 지정했는데 env에서 빠졌다 — effective는 기본 모델
+type AiModels = {
+  enabled: boolean;                    // AI_ENABLED — 꺼져 있어도 목록은 온다
+  default: string;                     // env 기본 모델 선택자
+  models: { selector: string; endpoint: string; model: string; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];
+  features: AiFeature[];               // section_rank · change_summary · grant_ai 차례
+  embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
+};
+```
+
 ## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.

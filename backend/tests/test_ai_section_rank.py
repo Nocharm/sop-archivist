@@ -26,6 +26,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AiJob, AiSuggestion, MappingExample
 from tests.access_helpers import add_grant, run_in_session
+from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_recommend_api import Desk
@@ -369,3 +370,14 @@ def test_partial_paragraphs_and_paragraphs_without_candidates_are_not_asked(desk
         is_unassigned=True,
     )
     assert not empty.should_ask  # 글자 겹침 후보가 없으면 고를 것이 없다
+
+
+def test_the_rank_uses_the_assigned_model_and_names_it_on_the_suggestion(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("section_rank", "rank-model")
+
+    _ask(desk, *KEYS, focus="7.1")
+    _run_jobs()
+
+    assert {body["model"] for body in ai_on.bodies} == {"rank-model"}
+    models = run_in_session(lambda session: _scalars(session, select(AiSuggestion.model)))
+    assert models and set(models) == {"rank-model"}

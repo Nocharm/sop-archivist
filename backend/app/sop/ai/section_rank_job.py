@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_call_model
 from app.sop.ai.rank_rules import (
     PROMPT_HEAD_TEXT,
     READING_NOTE,
@@ -41,6 +41,7 @@ class RankLoaded:
     hashes: Mapping[int, str]
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
+    model: str  # 부를 모델 선택자(app.ai_models) — 물을 것이 없으면 빈 값
 
 
 def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
@@ -88,7 +89,7 @@ async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInpu
 
 
 async def ask_section_rank(
-    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]]
+    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]], *, model: str | None = None
 ) -> dict[int, RankResult]:
     """사내 모델에 한 번 묻는다(세션 없음) — 응답을 읽지 못하면 invalid_reply로 실패한다(응답 원문은 남기지 않는다). 물을 묶음이 없으면 빈 답."""
     if not request:
@@ -96,6 +97,7 @@ async def ask_section_rank(
     ensure_llm_enabled()
     reply = await call_llm(
         login_id=login_id, feature=feature, messages=build_messages([SYSTEM_PROMPT, READING_NOTE], payload), reasoning="low",
+        model=model,
     )
     results = parse_rank_reply(reply.content, request)
     if results is None:
@@ -122,13 +124,15 @@ class SectionRankHandler:
             hashes={item.paragraph_id: item.input_hash for item in todo},
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
+            # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 config 실패
+            model=await resolve_call_model(session, SECTION_RANK_FEATURE, (job.payload or {}).get("model")) if paragraphs else "",
         )
 
     async def compute(self, job: AiJob, loaded: object) -> dict[int, RankResult]:
         """AI 한 번 — 응답을 읽지 못하면 작업 전체가 invalid_reply로 실패한다(응답 원문은 남기지 않는다)."""
         if not isinstance(loaded, RankLoaded):
             raise TypeError("section_rank compute expects RankLoaded")
-        return await ask_section_rank(loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request)
+        return await ask_section_rank(loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, model=loaded.model)
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
         """문단마다 제안 한 행(앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
@@ -153,7 +157,7 @@ class SectionRankHandler:
                 bundle_id=job.bundle_id, paragraph_id=paragraph_id, job_id=job.id,
                 ranking=list(computed.get(paragraph_id, NO_SUGGESTION).ranking),
                 deleted_likely=computed.get(paragraph_id, NO_SUGGESTION).deleted_likely,
-                input_hash=loaded.hashes[paragraph_id],
+                input_hash=loaded.hashes[paragraph_id], model=loaded.model,
             )
             for paragraph_id in fresh
         )
