@@ -2,9 +2,9 @@
 // 요청에는 관리자 지정과 다를 때만 model을 싣는다(지정을 따라가게 - 지정이 바뀌면 고르지 않은 사람은 새 지정으로).
 "use client";
 
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
-import { pickEffectiveModel, readModelChoice, saveModelChoice, type AiModelFeature } from "./ai-model-choice";
+import { pickEffectiveModel, readModelChoice, saveModelChoice, subscribeModelChoice, type AiModelFeature } from "./ai-model-choice";
 import { getUserAiModels, type UserAiModels } from "./api-ai";
 import { useLoaded } from "./use-loaded";
 
@@ -25,8 +25,8 @@ export interface AiModelChoice {
 
 export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
   const loaded = useLoaded((signal) => getUserAiModels(signal));
-  // 서버 그리기에서는 storage가 없어 null - 목록을 받기 전에는 칩을 그리지 않으니 첫 화면이 어긋나지 않는다
-  const [choice, setChoice] = useState<string | null>(() => readModelChoice(feature));
+  // 서버 그리기에서는 null - 목록을 받기 전에는 칩을 그리지 않으니 첫 화면이 어긋나지 않는다. 다시 하기 창이 고른 것도 바로 따른다
+  const choice = useSyncExternalStore(subscribeModelChoice, () => readModelChoice(feature), () => null);
   const models = loaded.data;
   const selector = models === null ? "" : pickEffectiveModel(feature, choice, models);
   const assigned = models?.features[feature] ?? "";
@@ -37,12 +37,9 @@ export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
     requestModel: models !== null && selector !== "" && selector !== assigned ? selector : undefined,
     isReady: models !== null || loaded.error !== null || choice === null,
     setSelector: (next) => {
-      const value = next === assigned ? null : next; // 지정으로 돌아오면 기억을 지운다 - 지정이 바뀌면 따라가게
-      setChoice(value);
-      saveModelChoice(feature, value);
+      saveModelChoice(feature, next === assigned ? null : next); // 지정으로 돌아오면 기억을 지운다 - 지정이 바뀌면 따라가게
     },
     forget: () => {
-      setChoice(null);
       saveModelChoice(feature, null);
       loaded.reload();
     },

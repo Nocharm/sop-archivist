@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — AI 모델 고르기 스텝 3: 실패하면 다른 모델로 다시 하기(v2.4.24, `feat/ai-models-3-retry`)
+
+- 사용자 결정 "실패 때 사람이 모델을 고르게, 대신 확인창으로 알림". `POST /api/ai/jobs/{id}/retry`가 실패한 작업만 고른 모델로 다시 쌓는다(내 요청 · 도는 것 없음 · 아직 다시 하지 않음 · 시간 초과 · 서버 오류 · 연결 실패만 — 잘못된 답(client_error)은 모델 탓이 아닐 수 있어 뺐다). 최근 목록이 `model` · `retryable`을 싣고, 판정은 서버 한 곳.
+- 화면: 이 탭에서 처음 본 다시 할 만한 실패에 확인 창이 저절로 뜬다(미리 돌리기 · 10분 지난 것은 묻지 않는다 — 새 탭이 옛 실패로 창을 띄우지 않게), 목록 줄의 "다른 모델로"로도 연다. 창은 body로 포털해 플라이아웃 위 층에 — 상단 바 안의 z-50 창이 열린 Write with AI 판(z 55) 아래에 깔려 스모크가 잡았다. 다시 한 모델은 탭 기억에 남고 칩이 `useSyncExternalStore`로 바로 따른다. 가짜 AI는 모델 둘 · `FAKE_AI_FAIL_MODEL`로 503.
 
 ## 2026-12-14 — AI 모델 고르기 스텝 2: 사람이 보내기 전에 고르기(v2.4.23, `feat/ai-models-2-user`)
 

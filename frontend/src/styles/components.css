@@ -1178,6 +1178,8 @@
   /* AI 작업 요청 줄은 두 줄(종류 · 진행 / 상태 · 때) - 메뉴 항목의 한 줄 높이를 풀어 준다(상단 AI 단추의 목록과 ⋯ 하위 메뉴가 같이 쓴다) */
   .menu-item.ai-jobs-row { height: auto; min-height: var(--ctl); align-items: flex-start; padding-block: 5px; }
   .menu-item.ai-jobs-row > svg { margin-top: 3px; }
+  /* 실패 줄 아래 "다른 모델로" - 줄의 글 칸에 맞춰 들여 쓴다(아이콘 14px + 사이 8px) */
+  .menu-item.ai-jobs-retry { padding-left: 30px; color: var(--accent); font-size: var(--fs-cap); }
   .tb-more-dot { width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
 }
 

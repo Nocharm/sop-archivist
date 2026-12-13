@@ -48,9 +48,11 @@ interface ModalProps {
   size?: ModalSize;
   /** 제목 옆에 붙는 한 줄(파일 이름 등) */
   subtitle?: ReactNode;
+  /** 떠 있는 판(플라이아웃 · 메뉴, z 55)과 같은 층 - 어느 화면에서든 저절로 뜨는 창(AI 다시 하기)이 열린 판 아래에 깔리지 않게. body로 포털해 나중에 열린 것이 위다 */
+  isOverPopovers?: boolean;
 }
 
-export function Modal({ title, onClose, testId, children, footer, isBusy = false, size = "md", subtitle }: ModalProps) {
+export function Modal({ title, onClose, testId, children, footer, isBusy = false, size = "md", subtitle, isOverPopovers = false }: ModalProps) {
   const { t } = useI18n();
   const layout = size === "sheet" ? "sheet" : "default";
   const titleId = useId();
@@ -110,7 +112,7 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
     // click이 아니라 mousedown 기준 - 모달 안에서 드래그를 시작해 바깥에서 손을 떼도 잘못 닫히지 않는다
     <div
       data-testid={`${testId}-backdrop`}
-      className={`fixed inset-0 z-50 flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
+      className={`fixed inset-0 ${isOverPopovers ? "z-[55]" : "z-50"} flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !isBusy) onClose();
       }}

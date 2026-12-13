@@ -6,8 +6,10 @@ import { Loader2, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { AiJobsPopover } from "@/components/ai-jobs-popover";
+import { AiRetryDialog } from "@/components/ai-retry-dialog";
 import { Tooltip } from "@/components/ui/tooltip";
-import { listFailedRequestIds, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import { findNewRetryable, listFailedRequestIds, readRetrySeen, saveRetrySeen, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import type { RecentAiRequest } from "@/lib/api-ai";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { markFailuresSeen, useAiJobsPolling, useAiJobsSnapshot, useSeenFailures } from "@/lib/use-ai-jobs";
@@ -23,8 +25,23 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
   const seen = useSeenFailures();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // 다시 하기 창 - 이 탭에서 처음 본 다시 할 만한 실패는 저절로 묻고(본 것은 sessionStorage), 목록 줄의 단추로도 연다
+  const [retrySeen, setRetrySeen] = useState<ReadonlySet<string>>(readRetrySeen);
+  const [listRetry, setListRetry] = useState<RecentAiRequest | null>(null);
+  const retryRequest = listRetry ?? (loginId === null ? null : findNewRetryable(snapshot.data, retrySeen));
   const summary = summarizeAiJobs(snapshot.data, snapshot.error, seen);
-  if (isFolded || loginId === null || (summary.state === "hidden" && !open)) return null;
+
+  function closeRetry() {
+    if (retryRequest === null) return;
+    const next = new Set([...retrySeen, retryRequest.request_id]);
+    setRetrySeen(next);
+    saveRetrySeen(next);
+    markFailuresSeen([retryRequest.request_id]); // 창으로 본 실패는 배지에서 뺀다
+    setListRetry(null);
+  }
+
+  const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} onClose={closeRetry} />;
+  if (isFolded || loginId === null || (summary.state === "hidden" && !open)) return retryDialog || null;
 
   const parts: string[] = [];
   if (summary.active > 0) parts.push(t("aiJobs.tipActive", { n: summary.active }));
@@ -57,7 +74,18 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
           )}
         </button>
       </Tooltip>
-      {open && <AiJobsPopover anchorRef={triggerRef} snapshot={snapshot} onClose={() => setOpen(false)} />}
+      {open && (
+        <AiJobsPopover
+          anchorRef={triggerRef}
+          snapshot={snapshot}
+          onClose={() => setOpen(false)}
+          onRetry={(request) => {
+            setOpen(false);
+            setListRetry(request);
+          }}
+        />
+      )}
+      {retryDialog}
     </>
   );
 }
