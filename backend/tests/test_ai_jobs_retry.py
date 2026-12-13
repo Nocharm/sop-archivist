@@ -1,11 +1,13 @@
 """다른 모델로 다시 하기(설계 2026-12-14 스텝 3) — 실패한 요청의 작업을 사람이 고른 모델로 다시 쌓는다. 남의 요청 · 다시 할 것 없음은 거절."""
 
+import warnings
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from app.clock import now
 from app.models import AiModelSetting
@@ -158,3 +160,50 @@ def test_recent_out_carries_model_and_retryable(desk: Desk, ai_on: FakeAi) -> No
 
     assert waiting["model"] == "rank-model" and waiting["retryable"] is False  # 아직 도는 요청은 다시 하지 않는다
     assert failed["model"] == "rank-model" and failed["retryable"] is True
+
+
+@pytest.fixture
+def statements() -> Iterator[list[str]]:
+    """앱이 ORM으로 낸 select마다 (SQL 글, FOR UPDATE 여부) — sqlite는 FOR UPDATE를 SQL에 쓰지 않아 문장에서 읽는다."""
+    seen: list[str] = []
+
+    def record(state: ORMExecuteState) -> None:
+        if state.is_select:
+            locked = state.statement._for_update_arg is not None  # noqa: SLF001 — 잠금 구문은 문장에만 남는다
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # 기본 키로 읽기(session.get)는 컴파일 때 값이 아직 없어 NULL 경고 - 실행과 무관
+                try:  # 값까지 글로 - JSON 열쇠("retry_of")가 매개변수로 빠지지 않게
+                    sql = str(state.statement.compile(compile_kwargs={"literal_binds": True}))
+                except Exception:  # noqa: BLE001 — 글로 못 쓰는 값이 있으면 매개변수 그대로
+                    sql = str(state.statement)
+            seen.append(("FOR UPDATE " if locked else "") + sql)
+
+    event.listen(Session, "do_orm_execute", record)
+    yield seen
+    event.remove(Session, "do_orm_execute", record)
+
+
+def test_retry_locks_the_request_jobs_before_checking(desk: Desk, ai_on: FakeAi, statements: list[str]) -> None:
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "timeout"))
+    (request,) = _recent(desk)
+    statements.clear()
+
+    answer = _retry(desk, request["request_id"], "rank-pick")
+
+    assert answer.status_code == 200, answer.text
+    # 두 탭이 같은 실패를 동시에 다시 하면 둘째는 첫째가 커밋할 때까지 기다렸다가 retry_of를 보고 409 - 두 번 쌓지 않는다(Postgres)
+    assert any(sql.startswith("FOR UPDATE ") and "FROM ai_jobs" in sql for sql in statements), statements
+
+
+def test_retried_lookup_reads_only_jobs_after_the_requests(desk: Desk, ai_on: FakeAi, statements: list[str]) -> None:
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "timeout"))
+    statements.clear()
+
+    _recent(desk)
+
+    lookups = [sql for sql in statements if "retry_of" in sql]
+    assert lookups, statements
+    # 다시 한 작업은 늘 원래 작업보다 뒤 id - 기본 키 범위로 읽어 3초마다 묻는 목록이 작업 표 전체를 훑지 않는다
+    assert all("ai_jobs.id >" in sql for sql in lookups), lookups
