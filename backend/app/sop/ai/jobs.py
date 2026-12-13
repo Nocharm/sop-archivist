@@ -259,7 +259,9 @@ async def _fill_models(session: AsyncSession, found: Sequence[RecentRequest]) ->
         select(AiJob.request_id, picked).where(AiJob.request_id.in_([request.request_id for request in found]), picked.is_not(None)).distinct()
     )).all()
     by_request = {request_id: model for request_id, model in rows}
-    retried = await _load_retried(session, [request.request_id for request in found])
+    request_ids = [request.request_id for request in found]
+    first_id = await session.scalar(select(func.min(AiJob.id)).where(AiJob.request_id.in_(request_ids)))
+    retried = await _load_retried(session, request_ids, after_id=first_id or 0)
     defaults: dict[str, str] = {}
     for request in found:
         request.retried = request.request_id in retried
@@ -277,10 +279,14 @@ async def _fill_models(session: AsyncSession, found: Sequence[RecentRequest]) ->
 # --- 다시 하기 ---
 
 
-async def _load_retried(session: AsyncSession, request_ids: Sequence[str]) -> set[str]:
-    """이미 다시 한 요청 — 새 작업이 payload.retry_of로 가리킨다."""
+async def _load_retried(session: AsyncSession, request_ids: Sequence[str], *, after_id: int) -> set[str]:
+    """이미 다시 한 요청 — 새 작업이 payload.retry_of로 가리킨다.
+
+    다시 한 작업은 늘 원래 작업보다 뒤에 쌓이니 after_id(그 요청들의 가장 앞 작업 id) 뒤만 읽는다 — JSON 값에는 색인이 없어,
+    범위가 없으면 3초마다 묻는 상단 바 목록이 쌓이기만 하는 작업 표 전체를 훑는다.
+    """
     retry_of = AiJob.payload["retry_of"].as_string()
-    return set(await session.scalars(select(retry_of).where(retry_of.in_(request_ids)).distinct()))
+    return set(await session.scalars(select(retry_of).where(AiJob.id > after_id, retry_of.in_(request_ids)).distinct()))
 
 
 async def retry_request(session: AsyncSession, request_id: str, *, login_id: str, model: str) -> str:
@@ -290,7 +296,8 @@ async def retry_request(session: AsyncSession, request_id: str, *, login_id: str
     env가 모르면 422. 작업마다 문단 · 묶음 · 내용(payload)은 그대로 두고 model만 바꾼다 — 사람 순위로 쌓아 미리 돌리기보다 먼저 나간다.
     section_rank의 "최근 실패한 문단은 다시 쌓지 않음"은 추천이 저절로 쌓을 때의 거름이라 여기는 거치지 않는다. 커밋은 부른 쪽이 한다.
     """
-    jobs = list(await session.scalars(select(AiJob).where(AiJob.request_id == request_id).order_by(AiJob.id)))
+    # 그 요청의 작업을 잠근다 — 두 탭이 같은 실패를 동시에 다시 하면 둘째는 첫째가 커밋할 때까지 기다렸다가 retry_of를 보고 409(Postgres. sqlite는 쓰기가 하나씩)
+    jobs = list(await session.scalars(select(AiJob).where(AiJob.request_id == request_id).order_by(AiJob.id).with_for_update()))
     bundle_ids = {job.bundle_id for job in jobs}
     members = set(await session.scalars(
         select(BundleMember.bundle_id).where(BundleMember.login_id == login_id, BundleMember.bundle_id.in_(bundle_ids))
@@ -300,7 +307,7 @@ async def retry_request(session: AsyncSession, request_id: str, *, login_id: str
     if jobs[0].requested_by != login_id:
         raise_rule(403, "ai_retry_not_yours")
     failed = [job for job in jobs if job.status == "failed" and job.error in RETRYABLE_ERRORS]
-    if not failed or any(job.status in AI_ACTIVE_STATUSES for job in jobs) or await _load_retried(session, [request_id]):
+    if not failed or any(job.status in AI_ACTIVE_STATUSES for job in jobs) or await _load_retried(session, [request_id], after_id=jobs[0].id):
         raise_rule(409, "ai_retry_nothing")
     await ensure_requested_model(session, jobs[0].kind, model)  # 작업 종류 이름 = 기능 이름
     new_id = generate_request_id()
