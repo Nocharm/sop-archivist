@@ -466,7 +466,7 @@ describe("planLineChunks (table boxes)", () => {
     const box = planTableBoxes([row], [tbl(0, { read_as: "rows" })])[0];
     expect(box.gridRows).toEqual([{ kind: "line", row: 0, lineId: 2 }]);
     expect(box.colWeights).toEqual([4, 19]);
-    expect(formatGridColumns(box)).toBe("minmax(0, 4fr) minmax(0, 19fr)");
+    expect(formatGridColumns(box)).toBe("minmax(7em, 4fr) minmax(7em, 19fr)");
   });
 
   it("leaves lines without a server box (skeleton tables, lines outside tables) as plain lines", () => {

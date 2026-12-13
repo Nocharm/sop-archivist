@@ -929,17 +929,41 @@ describe("AssignBoard", () => {
     expect(find("assign-para-102-fold")).not.toBeNull();
   });
 
-  it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {
+  it("a filter chip uses the same filtered view, and a find that hits only outside the filter says so with Clear filter", async () => {
     api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
     await mount();
 
     await click("assign-filter-unassigned");
     expect(find("assign-para-101")).toBeNull();
     expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
-    expect(find("assign-search-filter")?.textContent).toContain("Filter · Unassigned");
 
-    await click("assign-search-filter-clear");
-    expect(find("assign-search-filter")).toBeNull();
+    // "7.1"은 보낸 문단 하나뿐 - 찾기에는 걸렸는데 Unassigned 거름 밖이다
+    const input = find("assign-tree-search") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "7.1");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    expect(find("assign-asis-no-result")?.textContent).toContain("Matches outside this filter: 1.");
+    expect(find("assign-asis-no-result-clear")).not.toBeNull();
+
+    await click("assign-asis-no-result-clear-filter");
+    expect(find("assign-asis-no-result")).toBeNull();
+    expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("false");
+    expect(find("assign-para-101")).not.toBeNull();
+    expect(input.value).toBe("7.1");
+  });
+
+  it("a filter with nothing in it says so instead of empty document rows, and Show all clears it", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => sentTo(id, { kind: "paragraph", paragraph_id: 2 }))));
+    await mount();
+
+    await click("assign-filter-unassigned");
+    expect(find("assign-asis-filter-empty")?.textContent).toContain("No paragraphs in “Unassigned”");
+    expect(find("assign-asis-list")?.querySelector('[data-testid^="assign-doc-"]')).toBeNull();
+
+    await click("assign-asis-filter-empty-clear-filter");
+    expect(find("assign-asis-filter-empty")).toBeNull();
     expect(find("assign-para-101")).not.toBeNull();
   });
 

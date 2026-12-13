@@ -57,6 +57,21 @@ export function isSearchEmpty(query: SearchQuery | null, nMatches: number | null
   return query !== null && !isPending && nMatches === 0;
 }
 
+/** 빈 Tree의 까닭 - find: 찾기에 맞은 것이 없다 · filter: 상태 거름에 드는 문단이 없다 · outside: 찾기에는 걸렸는데 모두 거름 밖이다(nFound = 거름 없이 걸린 문단 수) */
+export type TreeEmptyCause = { kind: "find" } | { kind: "filter" } | { kind: "outside"; nFound: number };
+
+/**
+ * As-is Tree가 빈 까닭(사용자 2026-12-13 F4) - 빈 상태가 까닭을 말하고 그에 맞는 단추(Clear find · Clear filter · Show all)를 둔다. 비지 않았으면 null.
+ * nFoundUnfiltered - 거름 없이 찾기에만 걸린 문단 수(거름 · 찾기가 함께 걸려 맞은 것이 0일 때만 센다, 아니면 null). 찾기 글을 받는 중이면 isSearchEmpty처럼 기다린다
+ */
+export function readAsisEmptyCause(query: SearchQuery | null, nMatches: number | null | undefined, isFiltered: boolean, nFoundUnfiltered: number | null, isPending = false): TreeEmptyCause | null {
+  if (nMatches !== 0) return null;
+  if (query === null) return isFiltered ? { kind: "filter" } : null;
+  if (isPending) return null;
+  if (isFiltered && nFoundUnfiltered !== null && nFoundUnfiltered > 0) return { kind: "outside", nFound: nFoundUnfiltered };
+  return { kind: "find" };
+}
+
 /** 찾기에 쓰는 글 - 소문자, 연속 공백은 하나, 앞뒤 공백 없음 */
 export function normalizeSearchText(text: string): string {
   return text.toLowerCase().replace(/\s+/g, " ").trim();

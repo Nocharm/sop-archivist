@@ -4,7 +4,7 @@
 // 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
 
-import { ChevronDown, ChevronUp, Search, SearchX, X } from "lucide-react";
+import { ChevronDown, ChevronUp, FilterX, Search, SearchX } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,7 +12,7 @@ import { Menu, MenuRadio } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { SEARCH_SCOPES, SIMILAR_LEVELS, stepSearchScope, type SearchCounts, type SearchScope, type SimilarLevel } from "@/lib/tree-search";
+import { SEARCH_SCOPES, SIMILAR_LEVELS, stepSearchScope, type SearchCounts, type SearchScope, type SimilarLevel, type TreeEmptyCause } from "@/lib/tree-search";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
 import type { TreeSearch } from "@/lib/use-tree-search";
 
@@ -31,9 +31,6 @@ interface TreeSearchBarProps {
   /** 수준마다 걸릴 수 - 메뉴를 열 때 부른다 */
   countSimilarLevels: () => Record<SimilarLevel, number>;
   meaning: TreeSearch["meaning"];
-  /** As-is Tree 머리에서 건 상태 거름의 이름 - 없으면 null */
-  filterName: string | null;
-  onClearFilter: () => void;
   /** 다음(1) · 앞(-1) 결과 */
   onStep: (direction: 1 | -1) => void;
   /** 줄 끝의 화면 도구 */
@@ -45,34 +42,68 @@ function focusTree(scope: SearchScope) {
   document.querySelector<HTMLElement>(`[data-testid="${scope === "tobe" ? "assign-tobe-list" : "assign-asis-list"}"]`)?.focus();
 }
 
-/** 찾기 결과 없음 - 그 Tree 칸에 찾는 글과 함께 "맞는 결과가 없습니다" · Esc 안내 · Clear find(지우고 그 Tree로). 걸러진 문서 머리 대신 선다 */
-export function TreeSearchEmpty({ tree, text, onClear }: { tree: "asis" | "tobe"; text: string; onClear: () => void }) {
+/** 빈 Tree에 서는 것 - 까닭(tree-search readAsisEmptyCause)과 찾는 글 · 건 거름의 이름 */
+export interface TreeEmpty {
+  cause: TreeEmptyCause;
+  text: string;
+  filterName: string;
+}
+
+/**
+ * 빈 Tree의 빈 상태 - 걸러진 문서 머리 대신 그 Tree 칸에 선다. 까닭마다 글과 단추가 다르다(사용자 2026-12-13 F4):
+ * find - 찾는 글에 맞는 것이 없다 · Clear find, filter - 거름에 드는 문단이 없다 · Show all, outside - 찾기는 걸렸는데 모두 거름 밖이다 · Clear filter와 Clear find.
+ * 단추를 누르면 지우고 그 Tree로 간다
+ */
+export function TreeEmptyState({ tree, empty, onClearFind, onClearFilter }: { tree: "asis" | "tobe"; empty: TreeEmpty; onClearFind: () => void; onClearFilter?: () => void }) {
   const { t } = useI18n();
-  const shown = text.trim();
+  const shown = empty.text.trim();
   const q = shown.length > SHOWN_QUERY_MAX ? `${shown.slice(0, SHOWN_QUERY_MAX)}…` : shown;
-  const testId = `assign-${tree}-no-result`;
-  return (
-    <EmptyState
-      icon={SearchX}
-      compact
-      testId={testId}
-      title={t("assign.search.noResultTitle", { q })}
-      body={t("assign.search.noResultBody")}
-      action={
-        <button
-          type="button"
-          className={BUTTON_SECONDARY}
-          data-testid={`${testId}-clear`}
-          onClick={() => {
-            onClear();
-            focusTree(tree);
-          }}
-        >
-          {t("assign.search.clearFind")}
-        </button>
-      }
-    />
+  const { cause, filterName: name } = empty;
+  const testId = cause.kind === "filter" ? `assign-${tree}-filter-empty` : `assign-${tree}-no-result`;
+  const clearFind = (
+    <button
+      type="button"
+      className={BUTTON_SECONDARY}
+      data-testid={`${testId}-clear`}
+      onClick={() => {
+        onClearFind();
+        focusTree(tree);
+      }}
+    >
+      {t("assign.search.clearFind")}
+    </button>
   );
+  const clearFilter = (
+    <button
+      type="button"
+      className={BUTTON_SECONDARY}
+      data-testid={`${testId}-clear-filter`}
+      onClick={() => {
+        onClearFilter?.();
+        focusTree(tree);
+      }}
+    >
+      {t(cause.kind === "filter" ? "assign.filter.showAll" : "assign.filter.clear")}
+    </button>
+  );
+  if (cause.kind === "filter") return <EmptyState icon={FilterX} compact testId={testId} title={t("assign.filter.emptyTitle", { name })} body={t("assign.filter.emptyBody")} action={clearFilter} />;
+  if (cause.kind === "outside")
+    return (
+      <EmptyState
+        icon={SearchX}
+        compact
+        testId={testId}
+        title={t("assign.search.outsideTitle", { q, name })}
+        body={t("assign.search.outsideBody", { n: cause.nFound })}
+        action={
+          <span className="flex flex-wrap justify-center gap-2">
+            {clearFilter}
+            {clearFind}
+          </span>
+        }
+      />
+    );
+  return <EmptyState icon={SearchX} compact testId={testId} title={t("assign.search.noResultTitle", { q })} body={t("assign.search.noResultBody")} action={clearFind} />;
 }
 
 function focusSearch() {
@@ -173,7 +204,7 @@ function MeaningChip({ count, meaning }: { count: number | null; meaning: TreeSe
   );
 }
 
-export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, meaning, filterName, onClearFilter, onStep, tools }: TreeSearchBarProps) {
+export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, meaning, onStep, tools }: TreeSearchBarProps) {
   const { t } = useI18n();
   const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) + (counts.meaning ?? 0) > 0;
   return (
@@ -216,14 +247,6 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLev
         )}
         <kbd>{text === "" ? formatAssignKey("find") : "Esc"}</kbd>
       </label>
-      {filterName !== null && (
-        <span className="pill active asg-sfilter" data-testid="assign-search-filter">
-          {t("assign.search.filter", { name: filterName })}
-          <button type="button" aria-label={t("assign.search.filterClear")} data-testid="assign-search-filter-clear" onClick={onClearFilter}>
-            <X size={12} strokeWidth={1.5} aria-hidden />
-          </button>
-        </span>
-      )}
       {/* 찾을 곳 - 찾는 동안 Shift+/ 로 차례로 돈다(사용자 요청 2026-12-08), 올리면 그 글쇠를 알린다 */}
       <Tooltip label={t("assign.search.scopeKey", { key: SCOPE_KEY })}>
         <div className="asg-scope" role="group" aria-label={t("assign.search.scope")} data-testid="assign-search-scope">

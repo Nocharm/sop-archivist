@@ -75,7 +75,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     nMatches: null,
     resetKey: "",
     search: null,
-    noResultText: null,
+    empty: null,
     onClearSearch: noop,
     onOpenGap: noop,
     showHidden: false,

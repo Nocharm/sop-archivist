@@ -667,10 +667,14 @@ export async function run() {
     const gapsLeft = await readUntil(() => gaps.count(), (count) => count === 0);
     check("Esc clears the find bar and the Trees show every row again", (await input.inputValue()) === "" && gapsLeft === 0);
 
-    await page.locator('[data-testid="assign-filter-unassigned"]').click();
-    check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
-    await page.locator('[data-testid="assign-search-filter-clear"]').click();
-    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-unassigned"]').getAttribute("aria-pressed")) === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all");
+    // 걸린 거름은 칩에만 보인다(찾기 줄 알약은 뺐다 - 사용자 2026-12-13 F2), 걸린 칩을 다시 누르면 풀린다
+    const chip = page.locator('[data-testid="assign-filter-unassigned"]');
+    await chip.click();
+    const pressedOn = await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "true");
+    check("a filter chip is the only mark of the filter - no pill in the find bar", pressedOn === "true" && (await page.locator('[data-testid="assign-search-filter"]').count()) === 0, String(pressedOn));
+    await chip.click();
+    const pressedOff = await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "false");
+    check("the pressed chip clears the filter", pressedOff === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all", String(pressedOff));
   });
 
   // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다

@@ -36,7 +36,7 @@ import { ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/a
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
-import { TreeSearchBar } from "@/components/assign/tree-search-bar";
+import { TreeSearchBar, type TreeEmpty } from "@/components/assign/tree-search-bar";
 import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -128,7 +128,7 @@ import { useTobeLinks } from "@/lib/use-link-lines";
 import { hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { buildMarkCommands } from "@/lib/tobe-only-model";
-import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
+import { isSearchEmpty, readAsisEmptyCause, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
@@ -432,9 +432,18 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
   // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
   const pickedTargetId = readFoundPick(rawPickedTargetId, search.tobeHitIds, pickedView === search.viewKey);
-  // 찾기 결과 없음(tree-search.isSearchEmpty) - 그 Tree 칸에 찾는 글과 빈 상태(한쪽만 없으면 그쪽만)
-  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size, search.meaning.isPending) ? search.text : null;
-  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.meaning.isPending) ? search.text : null;
+  // 빈 Tree(tree-search readAsisEmptyCause · isSearchEmpty) - 그 Tree 칸에 까닭과 빈 상태(한쪽만 비면 그쪽만). To-be에는 상태 거름이 없어 찾기 없음뿐
+  const filterName = filter === "all" ? "" : t(`assign.filter.${filter}`);
+  const asisEmptyCause = readAsisEmptyCause(search.asisQuery, asisMatches?.size, filter !== "all", search.asisFoundUnfiltered, search.meaning.isPending);
+  // 두 Tree는 memo다 - 까닭이 같으면 같은 객체를 넘긴다
+  const asisEmptyKind = asisEmptyCause?.kind ?? null;
+  const nFoundOutside = asisEmptyCause?.kind === "outside" ? asisEmptyCause.nFound : 0;
+  const asisEmpty = useMemo(
+    (): TreeEmpty | null => (asisEmptyKind === null ? null : { cause: asisEmptyKind === "outside" ? { kind: "outside", nFound: nFoundOutside } : { kind: asisEmptyKind }, text: search.text, filterName }),
+    [asisEmptyKind, nFoundOutside, search.text, filterName],
+  );
+  const isTobeEmpty = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.meaning.isPending);
+  const tobeEmpty = useMemo((): TreeEmpty | null => (isTobeEmpty ? { cause: { kind: "find" }, text: search.text, filterName: "" } : null), [isTobeEmpty, search.text]);
   // 접힌 곳 안이어도 커서 문단은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 문단은 건너뛴다). 거를 때는 거름 보기의 보이는 문단 차례
   const asisPlan = useMemo(
     () => planParagraphRows(asis, asisIndex, { folds: asisFolds, keep: rawPick.cursor, showHidden, filter: asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits } }),
@@ -1334,6 +1343,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
   const handleClearSearch = useLatestCallback(() => search.setText(""));
+  const handleClearFilter = useLatestCallback(() => setFilter("all"));
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
@@ -1694,8 +1704,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onSimilarLevel={search.setSimilarLevel}
               countSimilarLevels={search.countSimilarLevels}
               meaning={search.meaning}
-              filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
-              onClearFilter={() => setFilter("all")}
               onStep={stepSearch}
               tools={
                 <SearchRowTools
@@ -1725,8 +1733,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               }
               resetKey={`${filter}|${search.viewKey}`}
               search={search.asisQuery}
-              noResultText={asisNoResult}
+              empty={asisEmpty}
               onClearSearch={handleClearSearch}
+              onClearFilter={handleClearFilter}
               onOpenGap={handleOpenAsisGap}
               showHidden={showHidden}
               canWrite={canWrite}
@@ -1765,7 +1774,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               nMatches={search.tobeCount?.matches ?? null}
               resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
               search={search.tobeQuery}
-              noResultText={tobeNoResult}
+              empty={tobeEmpty}
               onClearSearch={handleClearSearch}
               onOpenGap={handleOpenTobeGap}
               showHidden={showHidden}

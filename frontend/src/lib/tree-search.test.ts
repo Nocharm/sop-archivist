@@ -7,6 +7,7 @@ import {
   findSearchHits,
   isMarked,
   isSearchEmpty,
+  readAsisEmptyCause,
   listMeaningLines,
   markSearchFields,
   matchSearch,
@@ -35,6 +36,21 @@ describe("isSearchEmpty", () => {
     expect(isSearchEmpty(null, 0)).toBe(false);
     expect(isSearchEmpty(q("zzz"), null)).toBe(false);
     expect(isSearchEmpty(q("zzz"), 0, true)).toBe(false);
+  });
+});
+
+describe("readAsisEmptyCause", () => {
+  it("tells a filter with nothing in it, a find with no hit, and a find whose hits are all outside the filter apart", () => {
+    expect(readAsisEmptyCause(null, 0, true, null)).toEqual({ kind: "filter" });
+    expect(readAsisEmptyCause(q("zzz"), 0, false, null)).toEqual({ kind: "find" });
+    expect(readAsisEmptyCause(q("zzz"), 0, true, 0)).toEqual({ kind: "find" });
+    expect(readAsisEmptyCause(q("zzz"), 0, true, 120)).toEqual({ kind: "outside", nFound: 120 });
+  });
+
+  it("is null while anything shows, while nothing is filtered or found, and while the find text is still loading", () => {
+    expect(readAsisEmptyCause(q("zzz"), 3, true, null)).toBeNull();
+    expect(readAsisEmptyCause(null, null, false, null)).toBeNull();
+    expect(readAsisEmptyCause(q("zzz"), 0, true, 5, true)).toBeNull();
   });
 });
 
