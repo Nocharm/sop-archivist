@@ -255,12 +255,16 @@ class ModelEntry:
 
 
 async def list_model_entries() -> list[ModelEntry]:
-    """전 엔드포인트 모델 — env의 models 목록 우선, 없으면 /models 조회(실패하면 기본 모델 하나). 서버 차례, 같은 선택자는 한 번."""
+    """전 엔드포인트 모델 — 서버마다 기본 모델을 먼저, 그다음 env의 models 목록(없으면 /models 조회 — 실패하면 기본 모델 하나).
+
+    기본 모델은 env에 적힌 값이라 /models가 내지 않아도 싣는다(is_selector_in_env도 받는다). 서버 차례, 같은 선택자는 한 번.
+    """
     endpoints = get_ai_endpoints()
     is_multi = len(endpoints) > 1
     entries: dict[str, ModelEntry] = {}
     for endpoint in endpoints:
-        for model in list(endpoint.models) or await _discover_models(endpoint):
+        listed = list(endpoint.models) or await _discover_models(endpoint)
+        for model in [endpoint.model, *listed] if endpoint.model else listed:
             selector = _build_selector(endpoint.name, model, is_multi=is_multi)
             entries.setdefault(selector, ModelEntry(selector=selector, endpoint=endpoint.name, model=model))
     return list(entries.values())

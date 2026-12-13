@@ -120,6 +120,15 @@ def test_catalog_lists_env_models_and_discovered_ones(monkeypatch: pytest.Monkey
     assert [entry.selector for entry in entries] == ["GPU::glm", "GPU::qwen", "CPU::small", "CPU::tiny"]
 
 
+def test_catalog_keeps_each_server_default_when_discovery_leaves_it_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    install_ai_transport(monkeypatch, lambda request: httpx2.Response(200, json={"data": [{"id": "tiny"}]}))
+
+    entries = asyncio.run(list_model_entries())
+
+    assert [entry.selector for entry in entries] == ["GPU::glm", "GPU::qwen", "CPU::small", "CPU::tiny"]
+
+
 def test_catalog_keeps_default_when_models_discovery_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     enable_ai(monkeypatch)
     install_ai_transport(monkeypatch, lambda request: httpx2.Response(500))
