@@ -17,7 +17,7 @@ import { NewMark } from "@/components/assign/new-mark";
 import { ParagraphMenuItems, ReadTableDialog, SplitLineDialog, type ParagraphMenuPick } from "@/components/assign/paragraph-menu";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
-import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
+import { TreeEmptyState, type TreeEmpty } from "@/components/assign/tree-search-bar";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
@@ -106,9 +106,11 @@ export interface ParagraphTreeProps {
   resetKey: string;
   /** 이 쪽에 걸린 찾기 - 맞는 문단의 라벨 · 제목을 칠한다 */
   search: SearchQuery | null;
-  /** 찾기 결과 없음(tree-search isSearchEmpty)이면 찾는 글 - 빈 상태가 선다. 아니면 null */
-  noResultText: string | null;
+  /** 비었으면 그 까닭(찾기 없음 · 거름 없음 · 거름 밖) - 문서 머리 대신 빈 상태가 선다. 아니면 null */
+  empty: TreeEmpty | null;
   onClearSearch: () => void;
+  /** 빈 상태의 Clear filter · Show all - 상태 거름이 없는 To-be Tree는 넘기지 않는다 */
+  onClearFilter?: () => void;
   onOpenGap: (firstId: number) => void;
   showHidden: boolean;
   canWrite: boolean;
@@ -228,7 +230,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setMenu(null);
     setDialog(null);
   }
-  const items = props.noResultText === null ? plan.items : [];
+  const items = props.empty === null ? plan.items : [];
   const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
   const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
@@ -299,8 +301,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
         }}
       >
-        {props.noResultText !== null && <TreeSearchEmpty tree={side} text={props.noResultText} onClear={props.onClearSearch} />}
-        {items.length === 0 && props.noResultText === null && (
+        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
+        {items.length === 0 && props.empty === null && (
           <EmptyState
             icon={Search}
             compact
@@ -506,6 +508,7 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
   const menuId = `assign-menu-document-${document.id}`;
   // 문서 메뉴는 As-is 보내기뿐이다(문단 조작은 문단 · 줄에서)
   const canMenu = canWrite && asis !== undefined;
+  const number = document.doc_no || t("assign.asis.noNumber");
   return (
     <>
       {hasGap && <TreeGap />}
@@ -523,7 +526,12 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
           onMenu({ anchor, source, subject: null, id: menuId });
         }}
         toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
-        number={document.doc_no || t("assign.asis.noNumber")}
+        number={
+          // 긴 번호는 말줄임하고 잘렸을 때만 툴팁으로 전체(사용자 2026-12-13 F3, styles/tree-row.css .tree-no-text)
+          <span className="tree-no-text" data-tip={number} data-tip-clip="">
+            {number}
+          </span>
+        }
         title={document.title}
         right={
           <>

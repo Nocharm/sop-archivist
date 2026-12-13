@@ -14,7 +14,13 @@
   .asg-prog b { font-weight: 600; color: var(--ink); }
   .asg-prog-track { width: 64px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
   .asg-prog-track i { display: block; height: 100%; background: var(--accent); }
-  .asg-fpick { display: flex; flex: none; gap: 4px; }
+  /* 칩 줄은 남은 머리 폭만 쓰고 넘치면 옆으로 굴린다(F1, measureChipRow) - 가려진 끝은 흐리게. 위아래 2px은 초점 고리가 잘리지 않을 자리 */
+  .asg-fpick { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; margin: -2px 0; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .asg-fpick::-webkit-scrollbar { display: none; }
+  .asg-fpick > * { flex: none; }
+  .asg-fpick[data-clip="end"] { mask-image: linear-gradient(to right, black calc(100% - 16px), transparent); }
+  .asg-fpick[data-clip="start"] { mask-image: linear-gradient(to left, black calc(100% - 16px), transparent); }
+  .asg-fpick[data-clip="both"] { mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent); }
   .asg-fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; white-space: nowrap; }
   .asg-fchip b { font: 500 var(--fs-micro) / 18px var(--font-mono); }
   .asg-fmore { padding: 0 6px; }
@@ -82,9 +88,6 @@
   .asg-similar-item { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) 2.5em; align-items: baseline; gap: 8px; width: 100%; text-align: left; }
   .asg-similar-item small { color: var(--ink-3); font-size: 11px; }
   .asg-similar-item b { text-align: right; font-weight: 600; }
-  .asg-sfilter { flex: none; }
-  .asg-sfilter button { display: inline-grid; place-items: center; margin-right: -2px; border-radius: var(--r-1); cursor: pointer; }
-  .asg-sfilter button:hover { background: var(--accent-line); }
   .asg-scope { display: flex; flex: none; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); font-size: var(--fs-cap); }
   .asg-scope button { padding: 3px 8px; color: var(--ink-3); cursor: pointer; }
   .asg-scope button:hover { background: var(--hover); color: var(--ink); }
@@ -267,7 +270,7 @@
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 표 상자(설계 2026-12-10 T-range) - 같은 상자 표(서버 box_index)의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.
-     격자 표(서버 grid)는 칸마다 가는 테, 열 폭은 --tbl-cols(칸 글 길이 비례 - paragraph-model formatGridColumns), 가로 굴림 없이 칸 안에서 줄바꿈 */
+     격자 표(서버 grid)는 칸마다 가는 테, 열 폭은 --tbl-cols(칸 글 길이 비례, 열마다 최소 7em - paragraph-model formatGridColumns). 열이 많아 넘치면 상자 몸만 옆으로 굴린다(F5) */
   .asg-tbox { margin: 2px 0; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); }
   .asg-tbox-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 6px; font-size: var(--fs-micro); color: var(--ink-3); text-align: left; cursor: pointer; }
   .asg-tbox-head:hover { background: var(--row-hover); color: var(--ink-2); }
@@ -285,11 +288,14 @@
   /* 오브젝트 안 표 - 머리 없이 칸만(행이 이미 이름을 그린다) */
   .asg-tbox[data-bare] > .asg-tbox-body { padding-top: 4px; }
   .asg-tbox[data-folded] .asg-tbox-chev { transform: rotate(-90deg); }
-  .asg-tbox-body { display: grid; gap: 1px; padding: 0 4px 4px; }
+  .asg-tbox-body { display: grid; gap: 1px; padding: 0 4px 4px; overflow-x: auto; overscroll-behavior-x: contain; }
   .asg-tgrid { display: grid; grid-template-columns: var(--tbl-cols); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
   .asg-tcell, .asg-trow { min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .asg-trow { grid-column: 1 / -1; }
   .asg-tgrid .asg-line { border-radius: 0; }
+  /* 칸 안 줄 - 보낸 곳 칩이 글 오른쪽 칸을 차지하면 글 폭이 0이 된다(F5). 칩은 글 아래 줄로, ⋯만 오른쪽에 */
+  .asg-tcell .asg-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+  .asg-tcell .asg-line > .asg-chip { grid-row: 2; grid-column: 1; justify-self: start; }
   .asg-rowcells { display: grid; grid-template-columns: var(--tbl-cols); }
   .asg-rowcell { min-width: 0; padding-right: 6px; overflow-wrap: anywhere; }
   .asg-rowcell + .asg-rowcell { padding-left: 6px; border-left: 1px solid var(--line); }

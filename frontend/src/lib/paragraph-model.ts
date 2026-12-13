@@ -343,9 +343,11 @@ export function planTableBoxes(lines: readonly ParagraphLine[], tables: readonly
   return planLineChunks(lines, tables).flatMap((chunk) => (chunk.type === "box" ? [chunk.box] : []));
 }
 
-/** 격자 열 틀(grid-template-columns) - 칸 글 길이 비례, 가로 굴림 없이 Tree 폭 안에서 줄바꿈 */
+const GRID_COLUMN_MIN = "7em"; // 격자 표 한 열의 최소 폭 - 열이 많아 Tree 폭을 넘으면 표 상자 안에서만 옆으로 굴린다(사용자 2026-12-13 F5). 0이면 14열 표의 글이 한 줄에 한 자씩 내려간다
+
+/** 격자 열 틀(grid-template-columns) - 칸 글 길이 비례, 열마다 GRID_COLUMN_MIN은 지키고 넘치면 표 상자가 옆으로 굴린다(styles/assign.css .asg-tbox-body) */
 export function formatGridColumns(box: Pick<TableBox, "colWeights">): string {
-  return box.colWeights.map((weight) => `minmax(0, ${weight}fr)`).join(" ");
+  return box.colWeights.map((weight) => `minmax(${GRID_COLUMN_MIN}, ${weight}fr)`).join(" ");
 }
 
 /** 서버가 준 자리들(문장마다 나누기)에서 자른 조각 글 - 미리보기만 한다 */
