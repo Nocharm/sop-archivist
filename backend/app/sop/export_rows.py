@@ -668,7 +668,7 @@ def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: Expo
         ("Bundle", snapshot.code),
         ("Title", snapshot.title),
         ("Output language", snapshot.output_lang),
-        ("Bundle justification", snapshot.default_justification),
+        ("Bundle note", snapshot.default_justification),  # 화면 이름 "메모 · Note"(사용자 결정 2026-12-14) — 행의 Justification이 아니다
         ("Exported at (KST)", format_kst(stamp.exported_at)),
         ("Exported by", stamp.exported_by),
         ("App version", stamp.app_version),

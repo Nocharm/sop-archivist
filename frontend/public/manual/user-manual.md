@@ -56,23 +56,23 @@ Bundle은 한 번의 재구성 일입니다. As-is 문서 여럿과 To-be 문서
 
 **New bundle** 을 누르면 창이 열립니다. 이 단추는 Bundle을 만드는 권한(`bundle.create`)이 있는 사람에게만 보입니다.
 
-![New bundle 창 — 제목, 출력 언어, Bundle Justification](img/new-bundle.png)
+![New bundle 창 — 제목, 출력 언어, 메모](img/new-bundle.png)
 
 1. **Title** — 이 일을 알아볼 이름을 적습니다(200자까지).
 2. **Output language** — **Korean** 과 **English** 가운데 하나를 고릅니다. 기본값이 없어서 고르기 전에는 **Create** 가 꺼져 있습니다.
-3. **Bundle justification** — 이 재구성의 Justification을 참고용으로 적습니다(2,000자까지, 비워 둘 수 있습니다). 결과 Excel의 `Info` 시트에만 들어갑니다 — 행마다의 `Justification`은 Assign에서 씁니다(아래 "Justification").
+3. **Note**(메모) — 이 재구성에 대해 참고로 남길 말을 적습니다(2,000자까지, 비워 둘 수 있습니다). 결과 Excel의 `Info` 시트에 `Bundle note`로만 들어가고, 행의 `Justification`에는 들어가지 않습니다 — 행마다의 `Justification`은 Assign에서 씁니다(아래 "Justification").
 4. **Create** 를 누르면 Bundle이 만들어지고 바로 열립니다. 만든 사람이 **Owner** 가 됩니다.
 
 > [!WARNING]
 > **출력 언어는 만든 뒤에 바꿀 수 없습니다.** 다른 언어로 내려면 새 Bundle을 만듭니다.
 
-### 제목과 Justification 고치기 {#edit-bundle}
+### 제목과 메모 수정 {#edit-bundle}
 
-Bundle을 열면 맨 위 막대에 Bundle 제목 · 출력 언어 · **Members** · 연필 아이콘(**Edit bundle**)이 보입니다(세 단계 모두 같습니다). 제목을 누르면 작은 판이 열려 코드 · 출력 언어 · 내 역할 · 전체 제목 · Bundle Justification를 보이고, 판 아래에서도 **Members** · **Edit bundle** 을 엽니다 — 판 밖을 누르거나 `Esc`로 닫습니다. 창이 좁으면(1280px 아래) 제목에 자리를 주려고 막대의 **Members** · 연필 단추를 걷어 이 판에서만 열고, 오른쪽의 AI 작업 · 공지 · 설명서 · 피드백 단추는 `⋯` 단추(**More**) 하나로 모읍니다. 알림은 `⋯` 에 그대로 뜹니다 — 도는 AI 작업 수, 보지 않은 실패 수, 안 읽은 공지 점. **AI jobs** 에 올리거나 `→`를 누르면 작업 목록이 옆으로 열립니다(화면 끝에 자리가 없으면 반대쪽으로). **Owner** 는 **Edit bundle** 로 제목과 **Bundle justification** 을 고칩니다. 출력 언어는 그 창에 보이기만 합니다.
+Bundle을 열면 맨 위 막대에 Bundle 제목 · 출력 언어 · **Members** · 연필 아이콘(**Edit bundle**)이 보입니다(세 단계 모두 같습니다). 제목을 누르면 작은 판이 열려 코드 · 출력 언어 · 내 역할 · 전체 제목 · 메모를 보이고, 판 아래에서도 **Members** · **Edit bundle** 을 엽니다 — 판 밖을 누르거나 `Esc`로 닫습니다. 창이 좁으면(1280px 아래) 제목에 자리를 주려고 막대의 **Members** · 연필 단추를 걷어 이 판에서만 열고, 오른쪽의 AI 작업 · 공지 · 설명서 · 피드백 단추는 `⋯` 단추(**More**) 하나로 모읍니다. 알림은 `⋯` 에 그대로 뜹니다 — 도는 AI 작업 수, 보지 않은 실패 수, 안 읽은 공지 점. **AI jobs** 에 올리거나 `→`를 누르면 작업 목록이 옆으로 열립니다(화면 끝에 자리가 없으면 반대쪽으로). **Owner** 는 **Edit bundle** 로 제목과 **Note**(메모)를 고칩니다. 출력 언어는 그 창에 보이기만 합니다.
 
 ### Bundle 지우기 {#delete-bundle}
 
-**Owner** 와 `bundle.admin` 권한이 있는 사람은 **Edit bundle** 창 아래 **Delete bundle** 영역에서 Bundle을 지울 수 있습니다. 구성원이 아닌 `bundle.admin`에게는 제목 · Justification 칸이 잠긴 채 이 영역만 쓸 수 있습니다. 확인 창이 문서 수와 매핑 수 — 함께 사라지는 것 — 를 알려 주고, 결과가 아직 필요하면 먼저 Excel을 받도록 **Go to Export** 로 가는 길을 둡니다. Bundle 제목을 그대로 입력해야 **Delete** 가 켜집니다. 휴지통은 없고, 지우면 문서 · 매핑 · AI 제안 · 기록이 모두 사라져 되돌릴 수 없습니다. 지운 뒤에는 Bundle 목록으로 돌아갑니다. 그사이 다른 사람이 Bundle을 고쳤으면 지우지 않고 알립니다 — 다시 열어 확인한 뒤 지우세요.
+**Owner** 와 `bundle.admin` 권한이 있는 사람은 **Edit bundle** 창 아래 **Delete bundle** 영역에서 Bundle을 지울 수 있습니다. 구성원이 아닌 `bundle.admin`에게는 제목 · 메모 칸이 잠긴 채 이 영역만 쓸 수 있습니다. 확인 창이 문서 수와 매핑 수 — 함께 사라지는 것 — 를 알려 주고, 결과가 아직 필요하면 먼저 Excel을 받도록 **Go to Export** 로 가는 길을 둡니다. Bundle 제목을 그대로 입력해야 **Delete** 가 켜집니다. 휴지통은 없고, 지우면 문서 · 매핑 · AI 제안 · 기록이 모두 사라져 되돌릴 수 없습니다. 지운 뒤에는 Bundle 목록으로 돌아갑니다. 그사이 다른 사람이 Bundle을 고쳤으면 지우지 않고 알립니다 — 다시 열어 확인한 뒤 지우세요.
 
 다른 사람이 먼저 고친 뒤에 저장하면 저장되지 않고 알림이 뜹니다. 창을 닫았다 다시 열어 새 값을 보고 다시 고칩니다.
 
@@ -82,7 +82,7 @@ Bundle은 구성원만 볼 수 있습니다. 구성원이 아닌 사람에게는
 
 | 역할 | 할 수 있는 일 |
 |---|---|
-| **Owner** | Bundle 안의 모든 일 + 제목 · Justification 수정, 구성원 추가 · 빼기, Bundle 삭제 |
+| **Owner** | Bundle 안의 모든 일 + 제목 · 메모 수정, 구성원 추가 · 빼기, Bundle 삭제 |
 | **Editor** | Bundle 안의 일(문서 올리기 · 보내기 · Excel 받기) |
 
 맨 위 막대의 **Members**(사람 아이콘과 수 — 좁은 창에서는 아이콘과 수만)를 누르면 구성원 창이 열립니다. **Owner** 는 **Add member** 로 사람을 찾아 역할을 정해 **Add** 로 넣고, 줄의 **Role** 을 바꾸거나 **Remove** 로 뺍니다. 누를 때마다 바로 저장됩니다. **Editor** 는 명단을 보기만 합니다. 관리 권한 `bundle.admin`을 가진 사람도 구성원이 아니어도 구성원을 넣고 뺄 수 있습니다(**Owner** 가 퇴직해 고칠 사람이 없을 때).
@@ -282,7 +282,7 @@ As-is Tree 머리에는 진행 수(보낸 문단 / 문단, 예 `4 / 23`, 앞의 
 
 ### Change summary · Justification {#assign-justification}
 
-사람이 정하는 글은 둘입니다 — 무엇이 바뀌었나(`Change summary`)와 왜 바뀌었나(`Justification`). 둘 다 결과 Excel의 같은 이름 칸에 그대로 들어가고, 쓰지 않은 칸은 빈칸입니다. 앱이 저절로 채우지 않습니다. Bundle Justification는 참고용이라 `Info` 시트에만 들어갑니다.
+사람이 정하는 글은 둘입니다 — 무엇이 바뀌었나(`Change summary`)와 왜 바뀌었나(`Justification`). 둘 다 결과 Excel의 같은 이름 칸에 그대로 들어가고, 쓰지 않은 칸은 빈칸입니다. 앱이 저절로 채우지 않습니다. Bundle을 만들 때 적는 메모(**Note**)는 참고용이라 `Info` 시트에만 들어갑니다.
 
 보낸 문단이나 줄을 고르면 **Send** 탭의 **Sent to** 에 카드가 보입니다 — 카드 하나가 Excel 행 하나입니다. 줄 여럿이 한 행이면 카드에 "n lines together"가 붙고, 고친 글은 그 줄 모두에 들어갑니다. 카드의 두 칸은 읽는 글이고, 마우스를 올리면 **Pick list** 와 **Edit** 단추가 나옵니다(빈 칸은 "Not written yet"과 함께 늘 보입니다). 글이 길면 칸 안에서 굴립니다. 카드가 여럿이면 두 칸은 접혀 `Change summary` · `Justification` ▸ 한 줄로 보이고(빈 칸이 있으면 주황 점), 누르면 폅니다 — 글쇠나 단추로 그 카드의 **Pick list** 를 열면 저절로 펴져 그대로 남습니다.
 
@@ -515,7 +515,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 - 삭제한 문단은 To-be `Doc No.`와 `Step No.`에 `Deleted`입니다. 숨긴 문단(범위 밖)은 행이 없습니다. 아직 보내지 않은 문단도 To-be 칸이 빈 행으로 나옵니다.
 - **To-be에만 있는 내용**은 Assign의 **New** 탭에서 **Put in Excel** 로 정한 것만 한 행씩 나옵니다. As-is 네 칸은 `-`이고, 자리는 To-be 차례로 바로 앞 문단을 받은 As-is 문단의 행 다음입니다(앞이 없으면 시트 끝). 문단의 새 줄만 실은 행도 `Step No.`는 그 문단의 번호입니다.
 - `Change summary`는 Assign에서 사람이 넣은 글입니다. 같은 글인 행 · **Deleted** · Unassigned 행은 빈칸이고, 바뀐 행이어도 넣지 않았으면 빈칸입니다(남은 일의 "Changed rows with no Change summary"에 셉니다). **Compare** 에서 넣은 글은 빠진 글이 빨강 취소선, 더한 글이 초록이고 바뀐 곳 앞뒤 두 낱말만 남습니다. 손으로 고치면 색이 없는 글이 됩니다. 한 행에 여러 매핑이 걸치면 같은 글은 한 번만 줄을 바꿔 적습니다. 미리보기도 같은 색으로 보입니다.
-- `Justification`은 그 행의 Justification입니다 — 문단에 쓴 Justification은 그 줄들이 물려받고, 한 행에 여러 매핑이 걸치면(문단째 보낸 것과 줄 하나를 같은 곳으로 따로 보낸 것) 그 Justification들을 같은 글은 한 번만 줄을 바꿔 적습니다. Bundle Justification는 넣지 않습니다(`Info` 시트에만). Justification을 쓰지 않은 행은 빈칸입니다.
+- `Justification`은 그 행의 Justification입니다 — 문단에 쓴 Justification은 그 줄들이 물려받고, 한 행에 여러 매핑이 걸치면(문단째 보낸 것과 줄 하나를 같은 곳으로 따로 보낸 것) 그 Justification들을 같은 글은 한 번만 줄을 바꿔 적습니다. Bundle 메모는 넣지 않습니다(`Info` 시트에만). Justification을 쓰지 않은 행은 빈칸입니다.
 - 그림 · 캡션 줄은 Excel에 없습니다. 그림과 캡션만 든 문단은 행이 없습니다.
 - 미리보기의 `SOP No.` · `Doc No.` 칸은 좁은 창에서도 16자 폭을 지키고 한 줄로 둡니다 — 번호 대신 들어간 긴 파일 이름은 `…`로 끝나고 올리면 전체가 뜹니다. 받은 Excel은 칸 폭 · 줄바꿈이 그대로입니다.
 - 9열 시트는 칸마다 읽기 좋은 폭을 지킵니다. 창이 넓으면 남는 폭을 `Change summary` · `Justification` 이 받고, 좁으면 표가 옆으로 넘쳐 가로로 굴립니다 — 앞 세 칸(`SOP No.` · `Ver.` · `Step No.`)은 왼쪽에 붙어 있어 옮겨도 어느 줄인지 보입니다. 표 아무 데나 잡고 끌면 옮겨지고(글을 긁으려면 `Alt`를 누른 채 끕니다), 트랙패드 옆 밀기 · `Shift`+휠도 됩니다. 옮긴 가로 자리는 창을 닫았다 열어도 남습니다. 시트 위 오른쪽 **Fit to width** 를 켜면 예전처럼 모든 칸을 창 폭에 눌러 담습니다(다시 누르면 끔, 켬/끔도 기억합니다). 바닥 시트 **Result preview** 도 같습니다.
@@ -544,7 +544,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 | `directory.sync` | 직원 동기화를 실행한다(**Directory sync**) |
 | `ai.admin` | AI 연결을 시험하고 사용량을 본다(**AI**) |
 | `system.view` | 배치 작업 결과와 사용 현황을 본다(**Batch jobs** · **Usage**) |
-| `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 뜬다(**Batch jobs** 의 **DB backups**) |
+| `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 만든다(**Batch jobs** 의 **DB backups**) |
 | `notice.manage` | 공지를 쓰고 고치고 지운다(**Notices**) |
 | `bundle.create` | 새 Bundle을 만든다 |
 | `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
@@ -558,7 +558,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 좁은 창에서 **Roles** 표는 이름 열이 왼쪽에 붙은 채 나머지 열이 옆으로 밀리고, 오른쪽에 열이 더 있으면 표 끝에 그림자가 보입니다. **Grants** 에서 사람을 고르면 가진 권한은 출처와 함께 카드로, 없는 권한은 그 아래 한 줄(**Not held**: …)로 보입니다. **AI** 의 **Test connection** 옆에는 이 모델을 쓰는 기능이 적혀 있습니다. 목록이 비어 있으면 표 · 카드 보기 바꾸기 단추는 보이지 않습니다.
 
-**Batch jobs** 아래 **DB backups** 는 서버의 백업 사이드카가 남긴 DB 덤프 목록입니다(`backup.manage`). 매일 05:00 KST 이후 하나씩 뜨고 14일 뒤 지워집니다. 위험한 배포 전처럼 지금 하나가 필요하면 **Back up now** 를 누릅니다 — 덤프를 뜨는 동안 단추가 **Backing up…** 이고, 끝나면 목록 맨 위에 새 줄이 생깁니다. 이것도 14일 뒤 지워지니 오래 둘 것은 **Download** 로 받아 둡니다. 덤프에는 직원 전 행과 SOP 원문 · 파일이 들어 있어, 받기 전에 확인을 한 번 묻고 누가 받았는지 사용 현황에 남습니다. 받은 파일은 공용 폴더 · 메신저 · 메일로 옮기지 않습니다. 마지막 백업이 실패했으면 상자 위에 알림이 뜹니다. 개발 서버처럼 백업 사이드카가 없는 곳에서는 안내만 보입니다.
+**Batch jobs** 아래 **DB backups** 는 서버의 백업 사이드카가 남긴 DB 덤프 목록입니다(`backup.manage`). 매일 05:00 KST 이후 하나씩 만들어지고 14일 뒤 지워집니다. 위험한 배포 전처럼 지금 하나가 필요하면 **Back up now** 를 누릅니다 — 덤프를 만드는 동안 단추가 **Backing up…** 이고, 끝나면 목록 맨 위에 새 줄이 생깁니다. 이것도 14일 뒤 지워지니 오래 둘 것은 **Download** 로 받아 둡니다. 덤프에는 직원 전 행과 SOP 원문 · 파일이 들어 있어, 받기 전에 확인을 한 번 묻고 누가 받았는지 사용 현황에 남습니다. 받은 파일은 공용 폴더 · 메신저 · 메일로 옮기지 않습니다. 마지막 백업이 실패했으면 상자 위에 알림이 뜹니다. 개발 서버처럼 백업 사이드카가 없는 곳에서는 안내만 보입니다.
 
 ### 공지 {#notices}
 
