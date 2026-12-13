@@ -254,7 +254,7 @@ def test_documents_and_info_sheets() -> None:
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Paragraphs"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"]) == ("5", "3", "1", "1", "1")
     assert (info["Changed rows"], info["Changed rows without justification"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
-    assert info["Bundle justification"] == "Synthetic: per-instrument SOPs regrouped."  # 묶음 사유는 Info에만
+    assert info["Bundle note"] == "Synthetic: per-instrument SOPs regrouped."  # 묶음 사유는 Info에만
     assert info["Unnamed icons"] == "0"  # 이름 없는 아이콘 종류 수(N06) — 묶음을 읽을 때 셈한 값
 
 

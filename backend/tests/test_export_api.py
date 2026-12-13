@@ -174,7 +174,7 @@ def test_five_paragraphs_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
     assert cells[2][8] == EXTRA and cells[1][8] == ""  # 행의 사람 사유만 — 묶음 사유는 Info에만
     info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
-    assert info["Bundle justification"] == REASON
+    assert info["Bundle note"] == REASON
     # Step No. 꼴(AC3) — WI 단계 · 단계 없는 Chapter · SOP 조항
     assert [row[6] for row in cells[:5]] == ["Chapter 1, 1.1", "Chapter 1, 1.2", "Chapter 3", "Chapter 2, 2.1", "6.1.1"]
     assert [row["meta"]["paragraph_id"] for row in restructuring["rows"]] == [ac1.paragraphs[row[2]]["id"] for row in cells]
