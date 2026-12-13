@@ -35,6 +35,7 @@ QUIET=1 ONLY="bundles:" BASE_URL=http://localhost:3777 node scripts/pw-smoke-sop
 QUIET=1 ONLY_FAILED=1 BASE_URL=http://localhost:3777 node scripts/pw-smoke-sop.mjs   # 지난 실행에서 실패한 단계만(이름은 저장소 루트 .dev/smoke-failed.txt). DB를 시드로 되돌린 뒤(scripts/dev-worktree.sh reset)
 BASE_URL=http://localhost:3777 node scripts/pw-contrast-audit.mjs   # 글자 대비: v2 화면 8장면 × 라이트·다크, 4.5:1
 BASE_URL=http://localhost:3777 node scripts/pw-layout-audit.mjs     # 배치 감사(DB 불변): 가로 넘침 · 묶음 머리 줄. ONLY=항목 id·WIDTHS·LANGS·THEMES, 실패는 종료 코드 1과 ../.shots/layout-<id>-<width>.png (docs/lessons/browser-verification.md)
+BASE_URL=http://localhost:3777 node scripts/pw-worst-scan.mjs     # 극단 자료 전 화면 훑기(DB 불변, seed_v2_extremes 뒤 — docs/lessons/ui-review.md 1번): 옆 굴림 · 창 밖 단추 · 넘침 · 말없이 잘림 · 겹침 · 한 글자 열. ONLY=장면·WIDTHS·LANGS·THEMES·SHARD=i/n, 찾은 것은 종료 코드 1, 그림과 report.json은 ../.shots/worst/
 BASE_URL=http://localhost:3777 node scripts/pw-overlap-audit.mjs    # 겹침 감사(seed 직후, DB 불변): 모핑 단추 · 묶음 머리 줄이 옆 글자를 덮는지, 1280·1920 × EN·KO. 긴 글은 LONG=1, 다크는 THEMES=light,dark, 묶음은 BUNDLE(기본 1)
 MANUAL=app BASE_URL=http://localhost:3777 node scripts/pw-manual-shots.mjs   # 사용 설명서(/manual) 그림을 frontend/public/manual/img/에 — 1120x720(Documents · Assign · Export 장면은 1280 · 1440), 번호 표시 없음, DB를 바꾸지 않는다. 시드는 seed_v2_demo 뒤 seed_v2_showcase까지(시연 묶음을 제목으로 찾는다). 정식 업데이트 때 그림 줄을 넣는 장면만(ONLY=<장면,…>) — 그림 줄 없는 그림이 남으면 manual-content.test.ts가 실패한다
 
@@ -80,6 +81,7 @@ $env:QUIET="1"; $env:ONLY="bundles:"; node scripts\pw-smoke-sop.mjs   # seed_v2_
 node scripts\pw-contrast-audit.mjs
 node scripts\pw-overlap-audit.mjs   # 겹침 감사. 설명은 bash 쪽과 같다
 node scripts\pw-layout-audit.mjs    # 배치 감사. 설명은 bash 쪽과 같다
+node scripts\pw-worst-scan.mjs      # 극단 자료 전 화면 훑기. 설명은 bash 쪽과 같다
 $env:MANUAL="app"; node scripts\pw-manual-shots.mjs; Remove-Item Env:MANUAL   # 사용 설명서(/manual) 그림. 설명은 bash 쪽과 같다(변수를 지우지 않으면 다음 실행도 app 모드다)
 
 # 가짜 AI (저장소 루트에서)

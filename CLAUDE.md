@@ -26,7 +26,7 @@ AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvi
 npm install && npm run dev                  # :3777, /api는 BACKEND_URL(기본 :8777)로 프록시
 npm run build                               # 경고 0이어야 한다. next dev를 먼저 내린다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
-# 브라우저 검증(npm i --no-save playwright-core, 시스템 Chrome): scripts/pw-smoke-sop.mjs · pw-smoke-baseline.mjs · pw-layout-audit.mjs · pw-overlap-audit.mjs · pw-contrast-audit.mjs · pw-manual-shots.mjs
+# 브라우저 검증(npm i --no-save playwright-core, 시스템 Chrome): scripts/pw-smoke-sop.mjs · pw-smoke-baseline.mjs · pw-layout-audit.mjs · pw-overlap-audit.mjs · pw-contrast-audit.mjs · pw-manual-shots.mjs · pw-worst-scan.mjs(극단 자료 시드 위에서만)
 # 평소(변경마다)는 고친 화면의 스모크만: QUIET=1 ONLY="bundles:" node scripts/pw-smoke-sop.mjs  (전체 스모크는 FULL=1 — 감사 넷과 함께 dev→main 전, 또는 공용 부품·API 층을 고쳤을 때만, 사용자 결정 2026-11-16. ONLY도 FULL도 없으면 실행기가 멈춘다)
 # 스모크가 실패하면 고친 뒤 화면 전체가 아니라 실패한 단계만: scripts/dev-worktree.sh reset → QUIET=1 ONLY_FAILED=1 node scripts/pw-smoke-sop.mjs  (실패 단계 이름은 .dev/smoke-failed.txt)
 scripts/dev-worktree.sh new <branch>        # 맥: 워크트리 + node_modules + 시드 스냅숏. 워크트리 안에서 up [포트] · reset(스모크 전 DB를 시드로) · down
