@@ -145,6 +145,15 @@ def is_selector_in_env(selector: str) -> bool:
     return not endpoint.models or model in endpoint.models or model == endpoint.model
 
 
+def split_selector(selector: str) -> tuple[str, str]:
+    """선택자 → (서버 이름, 모델 이름) — 화면에 보일 이름만, 주소는 없다. 단일 서버면 첫 서버 이름."""
+    endpoints = get_ai_endpoints()
+    if len(endpoints) > 1:
+        name, _, model = selector.partition(MODEL_SEP)
+        return name, model
+    return endpoints[0].name, selector
+
+
 def _build_selector(endpoint_name: str, model: str, *, is_multi: bool) -> str:
     return f"{endpoint_name}{MODEL_SEP}{model}" if is_multi else model
 

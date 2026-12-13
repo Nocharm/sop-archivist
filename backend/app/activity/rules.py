@@ -44,6 +44,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("access.grant_ai", ("POST", "/api/access/grants/ai-read")),
     **_write("admin.hr_sync", ("POST", "/api/admin/hr-sync")),
     **_write("admin.ai_ping", ("POST", "/api/admin/ai/ping"), ("POST", "/api/admin/ai/embed-ping")),
+    **_write("admin.ai_models", ("PUT", "/api/admin/ai/models/{selector:path}"), ("PUT", "/api/admin/ai/features/{feature}")),
     **_write(
         "admin.reference",
         ("POST", "/api/admin/pick-lists"),
