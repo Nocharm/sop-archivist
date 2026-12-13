@@ -8,6 +8,12 @@ export type AiModelFeature = "section_rank" | "change_summary";
 const KEY_PREFIX = "sopa.aiModel.";
 const listeners = new Set<() => void>(); // 같은 탭의 다른 칩 · 다시 하기 창이 고른 것을 바로 따르게(sessionStorage는 같은 탭에 storage 이벤트를 주지 않는다)
 
+/** 다시 하기 창이 고르게 할 모델 - 켜진 모델에서 실패한 것을 뺀다. 목록을 받기 전 · AI 꺼짐 · 모델 하나뿐이면 비어 창이 저절로 뜨지 않는다 */
+export function listRetryModels(models: UserAiModels | null, failedSelector: string): UserAiModels["models"] {
+  if (models === null || !models.enabled) return [];
+  return models.models.filter((item) => item.selector !== failedSelector);
+}
+
 /** 고른 모델이 바뀌면 부른다 - useSyncExternalStore의 구독 */
 export function subscribeModelChoice(listener: () => void): () => void {
   listeners.add(listener);

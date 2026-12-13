@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { AiJobsPopover } from "@/components/ai-jobs-popover";
 import { AiRetryDialog } from "@/components/ai-retry-dialog";
 import { Tooltip } from "@/components/ui/tooltip";
-import { findNewRetryable, listFailedRequestIds, readRetrySeen, saveRetrySeen, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import { findNewRetryable, listFailedRequestIds, listRetrySiblings, readRetrySeen, saveRetrySeen, summarizeAiJobs } from "@/lib/ai-jobs-model";
 import type { RecentAiRequest } from "@/lib/api-ai";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
@@ -33,14 +33,16 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
 
   function closeRetry() {
     if (retryRequest === null) return;
-    const next = new Set([...retrySeen, retryRequest.request_id]);
+    // 같은 기능 · 같은 모델의 다른 실패도 이 답으로 닫는다 - 서버가 한동안 답하지 않을 때 요청마다 창이 줄줄이 뜨지 않게
+    const answered = listRetrySiblings(snapshot.data, retryRequest);
+    const next = new Set([...retrySeen, ...answered]);
     setRetrySeen(next);
     saveRetrySeen(next);
-    markFailuresSeen([retryRequest.request_id]); // 창으로 본 실패는 배지에서 뺀다
+    markFailuresSeen(answered); // 창으로 본 실패는 배지에서 뺀다
     setListRetry(null);
   }
 
-  const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} onClose={closeRetry} />;
+  const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} isAuto={listRetry === null} onClose={closeRetry} />;
   if (isFolded || loginId === null || (summary.state === "hidden" && !open)) return retryDialog || null;
 
   const parts: string[] = [];

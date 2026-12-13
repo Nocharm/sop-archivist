@@ -169,3 +169,11 @@ export function findNewRetryable(data: RecentAiJobs | null, seen: ReadonlySet<st
     ) ?? null
   );
 }
+
+/** 한 번의 답으로 함께 닫을 실패 - 같은 기능 · 같은 모델의 다시 할 만한 내 실패(서버가 한동안 답하지 않으면 요청마다 창이 줄줄이 뜨지 않게). 그 요청 자신이 먼저 */
+export function listRetrySiblings(data: RecentAiJobs | null, request: RecentAiRequest): string[] {
+  const ids = (data?.requests ?? [])
+    .filter((item) => item.retryable && item.requested_by_me && !item.background && item.kind === request.kind && item.model === request.model)
+    .map((item) => item.request_id);
+  return ids.includes(request.request_id) ? ids : [request.request_id, ...ids];
+}

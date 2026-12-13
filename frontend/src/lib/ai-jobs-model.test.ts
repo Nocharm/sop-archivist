@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RecentAiJobs, RecentAiRequest } from "./api-ai";
 import {
+  listRetrySiblings,
   AI_ACTIVE_POLL_MS,
   AI_IDLE_POLL_MS,
   AI_RETRY_MAX_MS,
@@ -29,6 +30,16 @@ function request(id: string, bundleId: number, jobs: Partial<typeof NONE>, finis
 }
 
 const data = (...requests: RecentAiRequest[]): RecentAiJobs => ({ server_time: "2026-12-04T09:02:00+09:00", requests });
+
+describe("listRetrySiblings", () => {
+  const failed = (id: string, extra: Partial<RecentAiRequest> = {}): RecentAiRequest => ({ ...request(id, 1, { failed: 1 }, true, { timeout: 1 }), retryable: true, ...extra });
+
+  it("names every offered failure of the same feature on the same model, so one answer covers them all", () => {
+    const list = data(failed("a"), failed("b"), failed("other-model", { model: "alt::qwen" }), failed("other-kind", { kind: "change_summary" }), failed("not-mine", { requested_by_me: false }));
+    expect(listRetrySiblings(list, failed("a"))).toEqual(["a", "b"]);
+    expect(listRetrySiblings(null, failed("a"))).toEqual(["a"]);
+  });
+});
 
 describe("findNewRetryable", () => {
   const failed = (id: string, extra: Partial<RecentAiRequest> = {}): RecentAiRequest => ({ ...request(id, 1, { failed: 1 }, true, { timeout: 1 }), retryable: true, ...extra });
