@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-14 — 극단 자료 시드(`chore/worst-case-review`)
+
+- 극단 자료 화면 검토(v2.4.11~21)에 쓴 로컬 시드 `scripts/seed_v2_extremes.py`(+ 문서 `scripts/extreme_docs.py`)를 넣었다 — 옛 v1 극단 자료가 없어져 다음 검토도 같은 자료에서 시작하게(사용자 2026-12-14). 극단 글은 API 경계가 받는 최댓값으로 두고 `tests/test_seed_v2_extremes.py`가 +1자 거절까지 대조해, 경계가 바뀌면 시드가 따라가게. 쓰는 법은 `docs/lessons/ui-review.md` 1번(워크트리 DB · 스모크 전 `reset`). 앱 동작은 그대로라 버전은 올리지 않는다.
+
 ## 2026-12-14 — AI 모델 고르기 스텝 1: 관리 화면(v2.4.22, `feat/ai-models-1-admin`)
 
 - 사용자 요청 "기능에 따라 관리자가 모델을 지정하는 화면 + 통신 상태"(설계 `docs/superpowers/specs/2026-12-14-ai-model-routing-design.md`). 서버 등록은 env(`AI_ENDPOINTS`)에만, 화면은 켜고 끄기 · 기능별 지정만, 임베딩은 상태만(사용자 결정). 리비전 0027은 더하기만(새 표 둘 · 사용량 `latency_ms` · 제안 행 `model`) — 지우거나 바꾸는 행 없음.
