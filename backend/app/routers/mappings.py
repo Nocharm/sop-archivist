@@ -45,6 +45,7 @@ from app.sop.pick_lists import (
     load_pick_lists,
     update_pick,
 )
+from app.sop.schemas import AiModelSelector
 from app.sop.tobe_only import ToBeOnlyOut, load_to_be_only
 
 router = APIRouter(prefix="/api", tags=["mappings"])
@@ -76,6 +77,7 @@ class SummaryRequestIn(BaseModel):
     model_config = {"extra": "forbid"}
 
     force: bool = False  # 다시 만들기 — 같은 글이어도 새로 묻는다
+    model: AiModelSelector | None = None  # 사람이 고른 모델 — 없으면 관리자 지정 · 기본 모델(쌓을 때만 쓴다, 같은 물음의 제안이 있으면 그것)
 
 
 @router.get("/bundles/{bundle_id}/mappings/{mapping_id}/change-summary", response_model=SummaryStateOut)
@@ -96,7 +98,7 @@ async def post_change_summary_suggest(
     session: AsyncSession = Depends(get_session),
 ) -> SummaryStateOut:
     """AI 제안을 만들어 달라고 한다 — 작업 행만 쌓는다. revision은 오르지 않는다(묶음 자료가 바뀌지 않는다)."""
-    out = await request_summary(session, ctx.bundle, mapping_id, force=body.force, actor=ctx.login_id)
+    out = await request_summary(session, ctx.bundle, mapping_id, force=body.force, actor=ctx.login_id, model=body.model)
     await session.commit()
     return out
 

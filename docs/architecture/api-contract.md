@@ -467,7 +467,7 @@ interface IconDismissed {
 | `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행이 든 카드(Excel 행)의 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `GET /bundles/{id}/mappings/{mapping_id}/change-summary` | owner · editor | — | `SummaryState` — 그 카드의 AI 제안 상태(아래 "AI 제안") |
-| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same` |
+| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?, model?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same`. `model`은 사람이 고른 모델 선택자(7.7) — 꺼졌거나 env가 모르면 422 `ai_model_unavailable`, 쌓은 뒤 꺼지면 작업이 `config`로 실패(다른 모델로 넘기지 않는다). 같은 물음의 제안이 있으면(force가 아니면) 모델과 상관없이 그 제안 |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다. 그 저장이 아직 되돌리지 않은 게이트 보내기 안의 것이면 409 `undo_conflict`(reason `object_send`) — 화면은 `POST /object-sends/undo`로 넘긴다 |
 | `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것(아래 "Batch") |
@@ -674,6 +674,7 @@ interface SummaryState {
     numbers: Record<string, Record<string, string[]>>;   // 글마다 As-is · To-be에 없는 숫자
     examples: string[];                // 본보기로 보인 이 묶음의 글
     created_at: string;
+    model: string;                     // 이 제안을 낸 모델 선택자(0027 앞 제안은 "")
   } | null;                            // 다시 만드는 동안에는 앞 제안
 }
 ```
@@ -788,7 +789,8 @@ interface SummaryState {
 {
   paragraph_ids: number[] /* As-is 문단 id, 0~100 */,
   tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */,
-  focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */
+  focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */,
+  model?: string /* 사람이 고른 AI 순위 모델 선택자(7.7) — 이번에 쌓는 작업에만 싣는다. 꺼졌거나 env가 모르면 422 ai_model_unavailable(AI 순위가 꺼져 있으면 보지 않는다) */
 }
 // 응답 200
 {
@@ -797,6 +799,7 @@ interface SummaryState {
     candidates: { paragraph_id: number; basis: ("text" | "prev" | "ai")[] }[];   // 후보 = To-be 문단
     deleted_hint: boolean;             // AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
     ai_pending: boolean;               // 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
+    ai_model: string;                  // 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없으면 ""
   }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
   ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
@@ -951,6 +954,16 @@ type AiModels = {
   models: { selector: string; endpoint: string; model: string; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];
   features: AiFeature[];               // section_rank · change_summary · grant_ai 차례
   embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
+};
+```
+
+**사람이 고를 모델 — `GET /api/ai/models`(로그인, 퇴직 계정 403)**: 보내기 전 모델 칩이 읽는다. 켜진 모델만, 이름과 상태 점만(주소 · 토큰 없음). AI가 꺼졌거나 `AI_ENDPOINTS`가 깨졌으면 `{enabled: false, models: [], features: {}}`.
+
+```ts
+type UserAiModels = {
+  enabled: boolean;
+  models: { selector: string; endpoint: string; model: string; dot: "ok" | "down" | "none" }[];
+  features: { section_rank?: string; change_summary?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본). grant_ai는 사람이 고르지 않아 없다
 };
 ```
 

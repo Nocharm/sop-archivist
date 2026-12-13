@@ -381,3 +381,19 @@ def test_the_rank_uses_the_assigned_model_and_names_it_on_the_suggestion(desk: D
     assert {body["model"] for body in ai_on.bodies} == {"rank-model"}
     models = run_in_session(lambda session: _scalars(session, select(AiSuggestion.model)))
     assert models and set(models) == {"rank-model"}
+
+
+def test_recommend_request_model_reaches_job_payload(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("section_rank", "rank-model")
+    body = {"paragraph_ids": [desk.paragraphs[key] for key in KEYS], "focus_paragraph_id": desk.paragraphs["7.1"], "model": "rank-pick"}
+
+    asked = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    payloads = run_in_session(lambda session: _scalars(session, select(AiJob.payload)))
+    _run_jobs()
+    after = _ask(desk, *KEYS)
+
+    assert asked.status_code == 200, asked.text
+    assert payloads and all(payload["model"] == "rank-pick" for payload in payloads)
+    assert {body["model"] for body in ai_on.bodies} == {"rank-pick"}
+    ranked = [item for item in after["items"] if item["candidates"] and "ai" in item["candidates"][0]["basis"]]
+    assert ranked and {item["ai_model"] for item in ranked} == {"rank-pick"}  # 화면이 어느 모델의 순위인지 보인다

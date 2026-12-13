@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, StringConstraints
 
 from app.sop.segment import has_unstorable_char
 
@@ -17,3 +17,5 @@ def _check_no_nul(value: str) -> str:
 # StringConstraints 뒤에 둔다 — 앞에 두면 pydantic이 길이를 공백을 걷기 전에 잰다
 NO_NUL = AfterValidator(_check_no_nul)
 NoNulStr = Annotated[str, NO_NUL]
+# 사람이 고른 AI 모델 선택자("서버::모델" 또는 모델 이름) — ai_models.ensure_requested_model이 받을 때 판정한다
+AiModelSelector = Annotated[str, StringConstraints(min_length=1, max_length=200), NO_NUL]

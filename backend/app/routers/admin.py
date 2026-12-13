@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
-from app.ai_client import get_default_selector, is_selector_in_env, list_model_entries, split_selector
+from app.ai_client import get_default_selector, is_selector_in_env
 from app.ai_models import (
     AI_MODEL_FEATURES,
     FeatureModel,
@@ -29,6 +29,7 @@ from app.ai_models import (
     find_models_in_use,
     load_disabled_models,
     load_feature_models,
+    load_model_catalog,
     load_model_statuses,
 )
 from app.ai_usage import call_ai_recorded
@@ -477,36 +478,27 @@ def _build_status_out(status: ModelStatus) -> AiModelStatusOut:
 
 
 async def _build_models_out(session: AsyncSession) -> AiModelsOut:
-    """모델 목록 · 기능 · 임베딩 상태. DB를 먼저 읽고 세션을 닫은 뒤 /models를 묻고(서버마다 상한 5초), 상태는 새 세션으로 읽는다."""
+    """모델 목록 · 기능 · 임베딩 상태 — 목록은 ai_models.load_model_catalog 한 곳(사람의 모델 고르기와 같다)."""
     try:
-        disabled = await load_disabled_models(session)
-        features = await load_feature_models(session)
-        default = get_default_selector()
-        await session.close()
-        entries = await list_model_entries()
+        catalog = await load_model_catalog(session)
     except ValueError as exc:  # AI_ENDPOINTS 설정 오류 — 문구는 클래스 이름만
         raise _build_ai_error(exc) from exc
-    selectors = [entry.selector for entry in entries]
-    # 기능이 쓰는데 /models가 내지 않은 모델(조회 실패 등)도 표에 — 끄기 거절 · 상태가 보이게
-    selectors += [feature.effective for feature in features if feature.effective not in selectors]
-    selectors = [selector for selector in dict.fromkeys(selectors) if selector]  # AI 미설정이면 기본 모델이 빈 값 — 이름 없는 줄 없이
-    names = {entry.selector: (entry.endpoint, entry.model) for entry in entries}
     embed_model = settings.embed_model if settings.embed_enabled and settings.embed_model else None
-    async with SessionLocal() as status_session:
-        statuses = await load_model_statuses(status_session, selectors)
-        embed_statuses = await load_model_statuses(status_session, [embed_model], is_embed=True) if embed_model else {}
-    models = []
-    for selector in selectors:
-        endpoint, model = names.get(selector) or split_selector(selector)
-        models.append(AiModelOut(
-            selector=selector, endpoint=endpoint, model=model, is_enabled=selector not in disabled,
-            used_by=[feature.feature for feature in features if feature.effective == selector],
-            status=_build_status_out(statuses[selector]),
-        ))
+    embed_status = None
+    if embed_model:
+        async with SessionLocal() as status_session:
+            embed_status = (await load_model_statuses(status_session, [embed_model], is_embed=True))[embed_model]
     return AiModelsOut(
-        enabled=settings.ai_enabled, default=default, models=models,
-        features=[AiFeatureOut.model_validate(feature) for feature in features],
-        embed=EmbedStatusOut(model=embed_model, status=_build_status_out(embed_statuses[embed_model])) if embed_model else None,
+        enabled=settings.ai_enabled, default=catalog.default,
+        models=[
+            AiModelOut(
+                selector=item.selector, endpoint=item.endpoint, model=item.model, is_enabled=item.is_enabled,
+                used_by=item.used_by, status=_build_status_out(item.status),
+            )
+            for item in catalog.models
+        ],
+        features=[AiFeatureOut.model_validate(feature) for feature in catalog.features],
+        embed=EmbedStatusOut(model=embed_model, status=_build_status_out(embed_status)) if embed_model and embed_status else None,
     )
 
 
