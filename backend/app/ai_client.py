@@ -140,7 +140,8 @@ def is_selector_in_env(selector: str) -> bool:
             return False
     else:
         endpoint, model = endpoints[0], selector
-        if not model:
+        # 서버가 여럿일 때 남긴 "이름::모델"은 서버 하나에서 모르는 것 — 그대로 모델 이름으로 보내지 않고 기본 모델로
+        if not model or MODEL_SEP in model:
             return False
     return not endpoint.models or model in endpoint.models or model == endpoint.model
 
@@ -264,7 +265,9 @@ async def list_model_entries() -> list[ModelEntry]:
     entries: dict[str, ModelEntry] = {}
     for endpoint in endpoints:
         listed = list(endpoint.models) or await _discover_models(endpoint)
-        for model in [endpoint.model, *listed] if endpoint.model else listed:
+        for model in [endpoint.model, *listed]:
+            if not model:  # AI를 설정하지 않은 서버(기본 모델 빈 값) — 이름 없는 줄을 만들지 않는다
+                continue
             selector = _build_selector(endpoint.name, model, is_multi=is_multi)
             entries.setdefault(selector, ModelEntry(selector=selector, endpoint=endpoint.name, model=model))
     return list(entries.values())

@@ -489,7 +489,7 @@ async def _build_models_out(session: AsyncSession) -> AiModelsOut:
     selectors = [entry.selector for entry in entries]
     # 기능이 쓰는데 /models가 내지 않은 모델(조회 실패 등)도 표에 — 끄기 거절 · 상태가 보이게
     selectors += [feature.effective for feature in features if feature.effective not in selectors]
-    selectors = list(dict.fromkeys(selectors))
+    selectors = [selector for selector in dict.fromkeys(selectors) if selector]  # AI 미설정이면 기본 모델이 빈 값 — 이름 없는 줄 없이
     names = {entry.selector: (entry.endpoint, entry.model) for entry in entries}
     embed_model = settings.embed_model if settings.embed_enabled and settings.embed_model else None
     async with SessionLocal() as status_session:

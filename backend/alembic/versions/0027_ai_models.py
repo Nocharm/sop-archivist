@@ -1,5 +1,5 @@
 """ai models — ai_model_settings (per-model enable, rows only for models an admin touched) and ai_feature_models (one chat
-model per AI feature), plus ai_usage_events.latency_ms and the producing model on ai_suggestions / change_summary_suggestions.
+model per AI feature), plus ai_usage_events.latency_ms with an index on (model, occurred_at) for per-model status, and the producing model on ai_suggestions / change_summary_suggestions.
 
 Only adds tables and nullable or defaulted columns; no existing row is changed or deleted, so no user approval is needed (root
 CLAUDE.md). The model list itself stays in env (AI_ENDPOINTS) — no URL or token goes into these tables. Downgrade drops them.
@@ -44,6 +44,7 @@ def upgrade() -> None:
 
     with op.batch_alter_table('ai_usage_events', schema=None) as batch_op:
         batch_op.add_column(sa.Column('latency_ms', sa.Integer(), nullable=True))
+        batch_op.create_index('ix_ai_usage_events_model_occurred_at', ['model', 'occurred_at'], unique=False)
 
     with op.batch_alter_table('change_summary_suggestions', schema=None) as batch_op:
         batch_op.add_column(sa.Column('model', sa.String(length=200), server_default='', nullable=False))
@@ -56,6 +57,7 @@ def downgrade() -> None:
         batch_op.drop_column('model')
 
     with op.batch_alter_table('ai_usage_events', schema=None) as batch_op:
+        batch_op.drop_index('ix_ai_usage_events_model_occurred_at')
         batch_op.drop_column('latency_ms')
 
     with op.batch_alter_table('ai_suggestions', schema=None) as batch_op:

@@ -56,7 +56,8 @@ function FeaturesTable({ data, onChanged }: { data: AiModels; onChanged: () => v
   const [note, setNote] = useState<FeatureNote | null>(null);
   const isMulti = isMultiEndpoint(data.models);
   const options = [
-    { value: USE_DEFAULT, label: t("ai.features.useDefault", { model: findLabel(data, data.default) }) },
+    // AI를 설정하지 않은 서버는 기본 모델이 빈 값
+    { value: USE_DEFAULT, label: data.default === "" ? t("ai.features.noDefault") : t("ai.features.useDefault", { model: findLabel(data, data.default) }) },
     ...data.models.filter((model) => model.is_enabled).map((model) => ({ value: model.selector, label: formatModelLabel(model, isMulti) })),
   ];
 

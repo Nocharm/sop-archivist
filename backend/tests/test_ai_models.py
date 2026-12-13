@@ -163,5 +163,36 @@ def test_status_dot_and_median_latency(monkeypatch: pytest.MonkeyPatch) -> None:
     assert statuses["unused"].dot == "none"
 
 
+def test_server_qualified_choice_is_missing_after_moving_to_one_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    enable_ai(monkeypatch)  # 서버 하나, models 목록 없음 — 여럿일 때 지정한 "alt::glm"이 남았다
+    _add(AiFeatureModel(feature="section_rank", model="alt::glm", updated_by="dev.admin"))
+
+    assert is_selector_in_env("alt::glm") is False
+    assert _resolve("section_rank") == "glm-test"  # 기본 모델로 — "alt::glm"을 모델 이름으로 보내지 않는다
+
+
+def test_status_reads_bounded_rows_not_the_whole_usage_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy import event
+
+    from app.db import engine
+
+    at = now()
+    _add(*[AiUsageEvent(login_id="a", feature="ping", model="m", ok=True, latency_ms=ms, occurred_at=at - timedelta(minutes=60 - ms)) for ms in range(1, 31)])
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany) -> None:  # noqa: ANN001, ARG001
+        if "ai_usage_events" in statement:
+            statements.append(" ".join(statement.split()).upper())
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _capture)
+    try:
+        status = run_in_session(lambda session: load_model_statuses(session, ["m"]))["m"]
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _capture)
+
+    assert status.latency_ms == 26  # 최근 성공 10건(21~30)의 중간값
+    assert statements and all("GROUP BY" in sql or "LIMIT" in sql for sql in statements), statements
+
+
 def test_module_names_every_feature_once() -> None:
     assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai")

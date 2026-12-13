@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_client import get_default_selector, is_selector_in_env
@@ -96,33 +96,45 @@ async def resolve_feature_model(session: AsyncSession, feature: str, requested: 
 
 
 async def load_model_statuses(session: AsyncSession, selectors: Sequence[str], *, is_embed: bool = False) -> dict[str, ModelStatus]:
-    """선택자마다 통신 상태 — 채팅이면 임베딩 행(meaning_*)을, 임베딩이면 그 밖을 뺀다."""
-    is_embed_row = AiUsageEvent.feature.startswith(EMBED_FEATURE_PREFIX)
-    rows = await session.execute(
-        select(AiUsageEvent.model, AiUsageEvent.ok, AiUsageEvent.occurred_at, AiUsageEvent.latency_ms)
-        .where(AiUsageEvent.model.in_(list(selectors)), is_embed_row if is_embed else ~is_embed_row)
-        .order_by(AiUsageEvent.occurred_at.desc(), AiUsageEvent.id.desc())
-    )
+    """선택자마다 통신 상태 — 채팅이면 임베딩 행(meaning_*)을, 임베딩이면 그 밖을 뺀다.
+
+    사용량 표는 지우지 않아 계속 자란다 — 모델마다 묶은 값(마지막 성공 · 실패, 24시간 실패 수) 한 번과 최근 행 몇 개씩만 읽는다.
+    """
+    usage = AiUsageEvent
+    is_embed_row = usage.feature.startswith(EMBED_FEATURE_PREFIX)
+    kind = is_embed_row if is_embed else ~is_embed_row
     since = now() - STATUS_FAILED_WINDOW
-    by_model: dict[str, list[tuple[bool, datetime, int | None]]] = {}
-    for model, ok, occurred_at, latency_ms in rows:
-        by_model.setdefault(model, []).append((ok, occurred_at, latency_ms))
+    grouped = await session.execute(
+        select(
+            usage.model,
+            func.max(case((usage.ok.is_(True), usage.occurred_at))),
+            func.max(case((usage.ok.is_(False), usage.occurred_at))),
+            func.count(case((and_(usage.ok.is_(False), usage.occurred_at >= since), 1))),
+        )
+        .where(usage.model.in_(list(selectors)), kind)
+        .group_by(usage.model)
+    )
+    summary = {model: (last_ok, last_failed, failed) for model, last_ok, last_failed, failed in grouped}
+    latest_first = (usage.occurred_at.desc(), usage.id.desc())
     statuses: dict[str, ModelStatus] = {}
     for selector in selectors:
-        events = by_model.get(selector, [])
-        oks = [event for event in events if event[0]]
-        fails = [event for event in events if not event[0]]
-        latencies = [event[2] for event in oks if event[2] is not None][:STATUS_LATENCY_SAMPLES]
+        if selector not in summary:
+            statuses[selector] = ModelStatus(last_ok_at=None, last_failed_at=None, failed_24h=0, latency_ms=None, dot="none")
+            continue
+        last_ok_at, last_failed_at, failed_24h = summary[selector]
+        is_last_ok = await session.scalar(select(usage.ok).where(usage.model == selector, kind).order_by(*latest_first).limit(1))
+        latencies = list(await session.scalars(
+            select(usage.latency_ms)
+            .where(usage.model == selector, kind, usage.ok.is_(True), usage.latency_ms.is_not(None))
+            .order_by(*latest_first)
+            .limit(STATUS_LATENCY_SAMPLES)
+        ))
         statuses[selector] = ModelStatus(
-            last_ok_at=oks[0][1] if oks else None,
-            last_failed_at=fails[0][1] if fails else None,
-            failed_24h=sum(1 for event in fails if _as_aware(event[1]) >= since),
+            last_ok_at=last_ok_at,
+            last_failed_at=last_failed_at,
+            failed_24h=failed_24h,
             latency_ms=round(statistics.median(latencies)) if latencies else None,
-            dot="none" if not events else ("ok" if events[0][0] else "down"),
+            dot="ok" if is_last_ok else "down",
         )
     return statuses
 
-
-def _as_aware(value: datetime) -> datetime:
-    """sqlite는 시간대를 떼고 돌려준다 — KST로 읽는다(app.clock 기준)."""
-    return value if value.tzinfo is not None else value.replace(tzinfo=now().tzinfo)

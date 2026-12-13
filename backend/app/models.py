@@ -228,6 +228,8 @@ class AiUsageEvent(Base):
     """AI 호출 1건의 계량 기록 — 질문·답변 원문 없이 누가·어떤 기능으로·몇 토큰을 썼는지만 남긴다."""
 
     __tablename__ = "ai_usage_events"
+    # 모델 상태(app.ai_models.load_model_statuses)가 모델마다 최근 행을 읽는다(0027)
+    __table_args__ = (Index("ix_ai_usage_events_model_occurred_at", "model", "occurred_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

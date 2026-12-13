@@ -64,6 +64,20 @@ def test_new_routes_require_ai_admin(client: TestClient, method: str, path: str)
     assert response.status_code == 403
 
 
+def test_models_list_has_no_nameless_row_when_ai_is_not_set_up(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_enabled", False)
+    monkeypatch.setattr(settings, "ai_endpoints", "")
+    monkeypatch.setattr(settings, "ai_base_url", "")
+    monkeypatch.setattr(settings, "ai_model", "")
+
+    response = client.get(MODELS, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["enabled"] is False and body["default"] == ""
+    assert [item["selector"] for item in body["models"]] == []  # 이름 없는 줄을 싣지 않는다
+
+
 def test_models_list_hides_urls_and_tokens(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _use_two_endpoints(monkeypatch)
 
