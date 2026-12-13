@@ -122,6 +122,41 @@ export type TreeItem =
   /** 거름 보기에서 이어서 빠진 문단 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
   | { type: "gap"; document: SideDocument; ids: number[]; depth: number };
 
+/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 누르면 그 덩이만 편다) */
+export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[] };
+
+// 이만큼 이어진 빈 문서부터 한 줄로 접는다 - 하나뿐이면 같은 높이의 줄을 바꿔 그리기만 해 접을 까닭이 없다
+const EMPTY_FOLD_MIN = 2;
+
+/**
+ * 거름 보기의 빈 문서 머리(isEmpty)가 이어진 덩이를 한 줄로 접는다(사용자 2026-12-14 F3 - 거름 화면이 빈 문서 이름으로 차지 않게).
+ * opened(덩이 첫 문서 id)에 든 덩이와 keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
+ */
+export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlySet<number>, keepDocumentId: number | null): readonly TreeDrawItem[] {
+  const out: TreeDrawItem[] = [];
+  let run: Extract<TreeItem, { type: "document" }>[] = [];
+  let hasFolded = false;
+  const closeRun = () => {
+    const isOpen = run.length < EMPTY_FOLD_MIN || opened.has(run[0].document.id) || run.some((item) => item.document.id === keepDocumentId);
+    if (isOpen) out.push(...run);
+    else {
+      out.push({ type: "empties", documents: run.map((item) => item.document) });
+      hasFolded = true;
+    }
+    run = [];
+  };
+  for (const item of items) {
+    if (item.type === "document" && item.isEmpty === true) {
+      run.push(item);
+      continue;
+    }
+    if (run.length > 0) closeRun();
+    out.push(item);
+  }
+  if (run.length > 0) closeRun();
+  return hasFolded ? out : items;
+}
+
 export interface TreeFolds {
   /** 아래 문단을 접은 문단 */
   paragraphs: ReadonlySet<number>;
