@@ -20,7 +20,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.ai_models import AI_MODEL_FEATURES
 from app.clock import now as _now_kst
 
 # 제약 이름을 규칙으로 고정한다 — SQLite 배치 마이그레이션(render_as_batch)은 이름 없는 제약을
@@ -243,6 +242,9 @@ class AiUsageEvent(Base):
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     # 호출 앞뒤로 잰 시간(0027 — 그 앞 행과 실패 행은 None). 모델 상태의 응답 시간
     latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
+
+
+AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai")  # 모델을 고르는 기능 — 차례가 관리 화면 차례, 바꾸면 리비전(CHECK)도
 
 
 class AiModelSetting(Base):

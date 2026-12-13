@@ -15,7 +15,7 @@ from typing import Annotated, TypeVar
 import httpx2
 from pydantic import BaseModel, BeforeValidator, StringConstraints, ValidationError
 
-from app.ai_client import AiReasoning, resolve_endpoint
+from app.ai_client import AiReasoning, get_default_selector
 from app.ai_usage import call_ai_recorded
 from app.settings import settings
 from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
@@ -91,7 +91,7 @@ def ensure_llm_enabled() -> None:
 
 
 async def call_llm(
-    *, login_id: str, feature: str, messages: list[dict], reasoning: AiReasoning | None
+    *, login_id: str, feature: str, messages: list[dict], reasoning: AiReasoning | None, model: str | None = None
 ) -> LlmReply:
     """채팅 호출 하나 — 시간 초과·5xx·연결 오류·깨진 응답 본문은 AI_RETRY_DELAYS만큼 쉬며 AI_CALL_ATTEMPTS번까지 다시 하고, 4xx는 바로 실패한다.
 
@@ -100,16 +100,18 @@ async def call_llm(
     """
     ensure_llm_enabled()
     try:
-        _, model_id = resolve_endpoint(None)
+        selector = model or get_default_selector()  # 기능의 모델은 부르는 쪽이 app.ai_models로 푼다 — 없으면 기본 모델
     except ValueError as exc:
         raise AiCallFailed("config") from exc
-    model = replace_unstorable_chars(model_id)[:MAX_MODEL_NAME_CHARS]
+    model_name = replace_unstorable_chars(selector)[:MAX_MODEL_NAME_CHARS]
 
     attempt = 0
     while True:
         attempt += 1
         try:
-            reply = await call_ai_recorded(login_id=login_id, feature=feature, messages=messages, reasoning=reasoning)
+            reply = await call_ai_recorded(
+                login_id=login_id, feature=feature, messages=messages, reasoning=reasoning, model=selector
+            )
             if not isinstance(reply.content, str):  # call_ai는 content의 형을 가리지 않는다 — 목록·숫자면 깨진 본문이다
                 raise TypeError("reply content is not a string")
         # 깨진 본문은 call_ai가 글자 해석·JSON 해석·choices·usage 접근에서 이 예외들로 낸다. 그 밖의 예외(기록 DB 오류 등)는 재시도하지 않고 올린다
@@ -125,7 +127,7 @@ async def call_llm(
                 raise AiCallFailed(code) from exc
             await sleep(AI_RETRY_DELAYS[attempt - 1])
         else:
-            return LlmReply(content=reply.content, model=model)
+            return LlmReply(content=reply.content, model=model_name)
 
 
 def _strip_code_fence(content: str) -> str:

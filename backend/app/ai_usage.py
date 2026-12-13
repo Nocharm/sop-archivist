@@ -1,8 +1,9 @@
 """AI 호출 계량 — call_ai를 감싸 호출 1건당 AiUsageEvent 1행(질문·답변 원문 없이)을 남긴다."""
 
 import logging
+import time
 
-from app.ai_client import AiReasoning, AiReply, EmbedReply, call_ai, call_embeddings
+from app.ai_client import AiReasoning, AiReply, EmbedReply, call_ai, call_embeddings, get_default_selector
 from app.db import SessionLocal
 from app.models import AiUsageEvent
 from app.settings import settings
@@ -18,6 +19,7 @@ async def record_ai_usage(
     prompt_tokens: int | None,
     completion_tokens: int | None,
     ok: bool,
+    latency_ms: int | None = None,
 ) -> None:
     """사용량 한 행을 자기 짧은 세션으로 남기고 커밋한다.
 
@@ -33,6 +35,7 @@ async def record_ai_usage(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 ok=ok,
+                latency_ms=latency_ms,
             )
         )
         await session.commit()
@@ -52,21 +55,32 @@ async def call_ai_recorded(
     DB 세션을 받지 않는다 — 호출 동안 연결을 잡지 않고, 기록은 `record_ai_usage`가 호출 뒤에 따로 연다.
     프롬프트와 답변은 저장하지 않는다.
     """
+    selector = model or _read_default_selector()  # 행에는 푼 선택자 — 모델 상태가 이 칸으로 센다
+    started = time.perf_counter()
     try:
         reply = await call_ai(messages, model, reasoning=reasoning, max_tokens=max_tokens)
     except Exception:
-        await _record_failure(login_id=login_id, feature=feature, model=model)
+        await _record_failure(login_id=login_id, feature=feature, model=selector)
         raise
     # 성공 쪽 기록 실패는 삼키지 않는다 — DB가 죽었는데 계량이 조용히 빠지면 안 된다
     await record_ai_usage(
         login_id=login_id,
         feature=feature,
-        model=model or "",
+        model=selector,
         prompt_tokens=reply.prompt_tokens,
         completion_tokens=reply.completion_tokens,
         ok=True,
+        latency_ms=round((time.perf_counter() - started) * 1000),
     )
     return reply
+
+
+def _read_default_selector() -> str:
+    """설정이 깨졌으면 빈 값 — 호출이 같은 ValueError로 실패하고 그 실패 행이 남는다."""
+    try:
+        return get_default_selector()
+    except ValueError:
+        return ""
 
 
 async def call_embeddings_recorded(

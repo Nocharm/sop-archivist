@@ -61,7 +61,8 @@ def test_success_records_one_row_with_tokens(monkeypatch: pytest.MonkeyPatch) ->
     [event] = _list_events()
     assert (event.login_id, event.feature, event.ok) == ("ops.member", "unit", True)
     assert (event.prompt_tokens, event.completion_tokens) == (12, 34)
-    assert event.model == ""  # 요청 선택자 — 서버 기본 모델이면 빈 값
+    assert event.model == "glm-test"  # 푼 선택자 — 기본 모델로 불러도 빈 값이 아니라 그 모델(모델 상태가 이 칸으로 센다)
+    assert isinstance(event.latency_ms, int)
     assert event.occurred_at is not None
 
 
@@ -77,7 +78,7 @@ def test_row_stores_the_requested_model_selector(monkeypatch: pytest.MonkeyPatch
 def test_row_has_no_content_columns(monkeypatch: pytest.MonkeyPatch) -> None:
     # 계량만 남긴다 — 프롬프트·답변 원문을 담을 수 있는 컬럼이 모델에 아예 없어야 한다
     assert set(AiUsageEvent.__table__.columns.keys()) == {
-        "id", "occurred_at", "login_id", "feature", "model", "prompt_tokens", "completion_tokens", "ok",
+        "id", "occurred_at", "login_id", "feature", "model", "prompt_tokens", "completion_tokens", "ok", "latency_ms",
     }
     enable_ai(monkeypatch)
     install_ai_transport(monkeypatch, reply_with("SECRET-REPLY-TEXT"))
@@ -122,6 +123,7 @@ def test_failure_records_a_failed_row_and_reraises(
     [event] = _list_events()
     assert (event.login_id, event.feature, event.ok) == ("ops.member", "boom", False)
     assert (event.prompt_tokens, event.completion_tokens) == (None, None)
+    assert event.model == "glm-test"  # 실패 행도 푼 선택자
 
 
 def test_config_error_is_recorded_as_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
