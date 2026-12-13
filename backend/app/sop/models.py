@@ -641,6 +641,7 @@ class AiSuggestion(Base):
     ranking: Mapped[list] = mapped_column(JSON, default=list)
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -694,6 +695,7 @@ class ChangeSummarySuggestion(Base):
     justification_pick: Mapped[dict] = mapped_column(JSON, default=dict)
     number_flags: Mapped[dict] = mapped_column(JSON, default=dict)
     examples: Mapped[list] = mapped_column(JSON, default=list)
+    model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 제안을 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

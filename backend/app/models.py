@@ -16,9 +16,11 @@ from sqlalchemy import (
     String,
     Text,
     and_,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.ai_models import AI_MODEL_FEATURES
 from app.clock import now as _now_kst
 
 # 제약 이름을 규칙으로 고정한다 — SQLite 배치 마이그레이션(render_as_batch)은 이름 없는 제약을
@@ -239,6 +241,33 @@ class AiUsageEvent(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 호출 앞뒤로 잰 시간(0027 — 그 앞 행과 실패 행은 None). 모델 상태의 응답 시간
+    latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
+
+
+class AiModelSetting(Base):
+    """채팅 모델 하나의 켜짐(0027) — 관리자가 건드린 모델만 행이 있고, 행이 없으면 켜짐. 목록 자체는 env에만 있다."""
+
+    __tablename__ = "ai_model_settings"
+
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)  # 모델 선택자(ai_client — 서버가 여럿이면 "이름::모델")
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AiFeatureModel(Base):
+    """기능 하나의 지정 모델(0027) — 행이 없으면 env 기본 모델. 판정은 app.ai_models 한 곳."""
+
+    __tablename__ = "ai_feature_models"
+    __table_args__ = (
+        CheckConstraint(f"feature IN ({', '.join(repr(value) for value in AI_MODEL_FEATURES)})", name="feature"),
+    )
+
+    feature: Mapped[str] = mapped_column(String(50), primary_key=True)
+    model: Mapped[str] = mapped_column(String(200))  # 모델 선택자
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class ActivityEvent(Base):

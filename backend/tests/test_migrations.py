@@ -216,8 +216,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     vectors = {"line_vectors"}  # 0022
     activity = {"activity_events", "activity_daily", "app_settings"}  # 0025
     notices = {"notices", "notice_reads"}  # 0026
+    ai_models = {"ai_model_settings", "ai_feature_models"}  # 0027
     assert tables == (
         baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity | notices
+        | ai_models
     )
 
 
@@ -1220,3 +1222,49 @@ def test_0024_merges_icon_names_into_one(tmp_path: pathlib.Path) -> None:
             ]
     finally:
         engine.dispose()
+
+
+def test_0027_adds_ai_model_tables_without_touching_rows(tmp_path: pathlib.Path) -> None:
+    # 0027은 더하기만(표 둘 + 칸 셋) — 있던 사용량 · 제안 행은 그대로, 새 칸은 비어 있다
+    db_path = tmp_path / "ai_models.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0026")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(text(
+                "INSERT INTO ai_usage_events (occurred_at, login_id, feature, model, ok) VALUES ('2026-12-14 09:00:00', 'a', 'ping', '', 1)"
+            ))
+            conn.execute(text(
+                "INSERT INTO change_summary_suggestions (bundle_id, input_hash, texts, kinds, justification_pick, number_flags, examples, created_at)"
+                " VALUES (1, 'h', '{}', '[]', '{}', '{}', '[]', '2026-12-14 09:00:00')"
+            ))
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0027")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT feature, latency_ms FROM ai_usage_events")).all() == [("ping", None)]
+            assert conn.execute(text("SELECT input_hash, model FROM change_summary_suggestions")).all() == [("h", "")]
+            conn.execute(text(
+                "INSERT INTO ai_model_settings (model, is_enabled, updated_by, updated_at) VALUES ('m', 0, 'a', '2026-12-14 09:00:00')"
+            ))
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO ai_feature_models (feature, model, updated_by, updated_at) VALUES ('other', 'm', 'a', '2026-12-14 09:00:00')"
+            ))
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0026")
+    engine = create_engine(_sync_url(db_path))
+    try:
+        tables = set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+    assert not tables & {"ai_model_settings", "ai_feature_models"}
