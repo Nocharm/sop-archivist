@@ -658,6 +658,16 @@ export async function run() {
 
     const firstGap = gaps.first();
     const gapId = await firstGap.getAttribute("data-testid");
+    // 틈에 머물면 숨은 문단(번호 · 제목)이 툴팁으로 뜬다 - 스치기만 해서는 뜨지 않는다(사용자 2026-12-14)
+    const nHidden = Number(await firstGap.getAttribute("data-count"));
+    const tip = page.locator('[data-testid="paper-tip"]');
+    await firstGap.hover();
+    await page.waitForTimeout(250);
+    check("a gap row's preview does not show on a pass", (await tip.count()) === 0);
+    const preview = await readUntil(async () => ((await tip.count()) === 1 ? await tip.innerText() : ""), (text) => text !== "");
+    // 보이는 줄에 붙은 끝만 - 두 줄 사이면 앞 · 뒤 2개씩, 문서 끝이면 그쪽 3개, 사이에 빠진 수는 "⋯ n more" 한 줄
+    const previewRows = preview.split("\n");
+    check("resting on a gap row shows only the hidden paragraphs next to the shown rows, one per line", previewRows.length <= 5 && previewRows.length >= Math.min(nHidden, 3) && (nHidden <= 3 || previewRows.some((row) => /^⋯ \d+ more$/.test(row))), JSON.stringify({ nHidden, preview }));
     await firstGap.click();
     await page.locator(`[data-testid="${gapId}"]`).waitFor({ state: "detached", timeout: T });
     check("a gap row opens only its place", (await page.locator('[data-tone="opened"]').count()) >= 1, String(gapId));

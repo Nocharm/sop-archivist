@@ -37,7 +37,7 @@ import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
-import { foldEmptyDocuments, type FilterTone, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
+import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -326,7 +326,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           item.type === "empties" ? (
             <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
           ) : item.type === "gap" ? (
-            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
@@ -490,6 +490,19 @@ function readRowAnchor(event: MouseEvent<HTMLElement>): HTMLElement | null {
 /** 찾기 · 거름에 맞는 것이 없는 문서의 머리(또는 그것들을 접은 한 줄)인가 - 이어진 것끼리 카드처럼 포개 자리를 덜 쓴다(styles/tree-row.css data-empty), 그래서 앞뒤에 문서 사이 띠가 없다 */
 function isEmptyDocument(item: TreeDrawItem): boolean {
   return item.type === "empties" || (item.type === "document" && item.isEmpty === true);
+}
+
+/** "⋯ n hidden"의 툴팁 - 보이는 줄에 붙은 끝의 숨은 문단(lib/tree-model listGapRows), 그 사이에 빠진 수는 가운데 한 줄 */
+function formatGapTip(document: SideDocument, ids: readonly number[], edge: GapEdge, t: TFunc): string {
+  const { head, tail, nMore } = listGapRows(document, ids, edge);
+  return [...head, ...(nMore > 0 ? [t("tree.skip.more", { n: nMore })] : []), ...tail].join("\n");
+}
+
+/** 틈의 앞 · 뒤가 보이는 문단 줄인가 - 문서 머리 · 빈 문서 · 끝이면 그쪽은 맥락이 아니다 */
+function readGapEdge(items: readonly TreeDrawItem[], index: number): GapEdge {
+  const hasBefore = items[index - 1]?.type === "paragraph";
+  const hasAfter = items[index + 1]?.type === "paragraph";
+  return hasBefore && hasAfter ? "both" : hasBefore ? "after" : "before";
 }
 
 /** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 누르면 그 덩이의 문서 머리가 다시 선다 */

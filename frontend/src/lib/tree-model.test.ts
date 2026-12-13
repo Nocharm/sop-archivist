@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
-import { findHiddenSeam, foldEmptyDocuments, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
+import { findHiddenSeam, foldEmptyDocuments, listGapRows, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
 // 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
 const DOCS = [
@@ -137,6 +137,22 @@ describe("foldEmptyDocuments", () => {
   it("returns the same items when nothing folds", () => {
     const unfiltered = planParagraphRows(docs, buildParagraphIndex(docs), view()).items;
     expect(foldEmptyDocuments(unfiltered, new Set(), null)).toBe(unfiltered);
+  });
+});
+
+describe("listGapRows", () => {
+  const document = makeDocument(9, "asis", "SOP-9", Array.from({ length: 10 }, (_, at) => ({ id: 100 + at, level: 1, label: at === 0 ? "" : `7.${at}`, title: at === 3 ? "x".repeat(200) : `Title ${at}` })));
+  const ids = document.paragraphs.map((paragraph) => paragraph.id);
+
+  it("shows only the rows next to the shown rows - two on each side between them, three on the one side at a document's edge", () => {
+    expect(listGapRows(document, ids, "both")).toEqual({ head: ["Title 0", "7.1  Title 1"], tail: ["7.8  Title 8", "7.9  Title 9"], nMore: 6 });
+    expect(listGapRows(document, ids, "after")).toMatchObject({ head: ["Title 0", "7.1  Title 1", "7.2  Title 2"], tail: [], nMore: 7 });
+    expect(listGapRows(document, ids, "before")).toMatchObject({ head: [], tail: ["7.7  Title 7", "7.8  Title 8", "7.9  Title 9"], nMore: 7 });
+  });
+
+  it("does not repeat a row in a short gap and cuts a very long title", () => {
+    expect(listGapRows(document, [101, 102, 103], "both")).toMatchObject({ head: ["7.1  Title 1", "7.2  Title 2"], tail: [expect.stringMatching(/^7\.3  x+…$/)], nMore: 0 });
+    expect(listGapRows(document, [103], "both").head[0]).toHaveLength(120);
   });
 });
 

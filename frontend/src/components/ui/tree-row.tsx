@@ -232,15 +232,17 @@ interface TreeSkipProps {
   count: number;
   /** 빠진 줄 가운데 호버로 짚힌 것이 있다(호버 연결 - 선 끝과 같은 자리) */
   isLinked?: boolean;
+  /** 숨은 줄 미리 보기(맡겨 두는 툴팁 data-tip, 머물 때만 뜬다) - 감싼 영역이 useDelegatedTip을 펼쳐 둘 때만 뜬다 */
+  tip?: string;
   testId: string;
   onOpen: () => void;
 }
 
 /** 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden", 누르면 그 자리만 펼친다 */
-export function TreeSkip({ depth, count, isLinked = false, testId, onOpen }: TreeSkipProps) {
+export function TreeSkip({ depth, count, isLinked = false, tip, testId, onOpen }: TreeSkipProps) {
   const { t } = useI18n();
   return (
-    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${t("tree.skip", { n: count })} · ${t("tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} onClick={onOpen}>
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${t("tree.skip", { n: count })} · ${t("tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} data-tip={tip} data-tip-delay={tip === undefined ? undefined : "slow"} data-tip-rows={tip === undefined ? undefined : ""} onClick={onOpen}>
       <span aria-hidden />
       <span>{t("tree.skip", { n: count })}</span>
     </button>
