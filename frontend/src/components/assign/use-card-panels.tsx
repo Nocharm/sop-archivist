@@ -33,6 +33,7 @@ import {
   readPickedBase,
 } from "@/lib/row-card-model";
 import { useLoaded } from "@/lib/use-loaded";
+import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useSummaryAi } from "@/lib/use-summary-ai";
 
 export const CARD_KEYS = ["compare", "ai_summary", "pick_summary", "pick_justification", "edit_summary", "edit_justification"] as const satisfies readonly AssignKeyId[];
@@ -107,11 +108,12 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다 - 새로 더한 카드는 늘 바뀐 카드라 같은 길이다(서버가 새 글로 묻는다)
   const aiCard = editing !== null ? editing.card : panel !== null && panel.kind !== "compare" ? panelCard : null;
   const summaryAi = useSummaryAi(bundleId, aiCard?.state === "changed" ? aiCard.id : null, revision);
+  const summaryModel = useAiModelChoice("change_summary");
 
   function startAi(cardId: number, force: boolean) {
-    summaryAi.start(cardId, force).catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
+    summaryAi.start(cardId, force, summaryModel.requestModel).catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
   }
-  const ai: PickAi | null = aiCard?.state !== "changed" ? null : { state: summaryAi.state, isStarting: summaryAi.isStarting, onStart: (force) => startAi(aiCard.id, force) };
+  const ai: PickAi | null = aiCard?.state !== "changed" ? null : { state: summaryAi.state, isStarting: summaryAi.isStarting, onStart: (force) => startAi(aiCard.id, force), model: summaryModel };
 
   function chooseLang(next: TextLang) {
     setLangChoice(next);

@@ -20,6 +20,7 @@ import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 const QUOTE_LINES = 20; // 문단 글 상자에 그리는 줄 수 - 긴 표 문단에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
 
@@ -73,6 +74,10 @@ interface PickPanelProps {
   aiPending: boolean;
   /** 고른 문단의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
+  /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null */
+  aiModelChoice: AiModelChoice | null;
+  /** 고른 문단의 AI 꼬리표를 낸 모델 */
+  aiModel: string;
   /** 다음에 보낼 것에 실을 사유 */
   extraDraft: string;
   rows: ReadonlyMap<number, MappingRow>;
@@ -214,6 +219,8 @@ export function PickPanel(props: PickPanelProps) {
           deletedHint={props.deletedHint}
           aiPending={props.aiPending}
           aiWaiting={props.aiWaiting}
+          aiModelChoice={props.aiModelChoice}
+          aiModel={props.aiModel}
           onPoint={props.onPointCandidate}
           onSend={props.onSendCandidate}
           onDeletedHint={props.onDeletedHint}

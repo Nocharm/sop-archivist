@@ -33,6 +33,8 @@ export interface Player {
 
 /** 연습 중에도 서버가 답하는 읽기 - 누구인지와 상단 막대의 AI 작업 목록 · 공지. 묶음 자료는 하나도 없다 */
 const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/ai/jobs/recent", "/notices"]);
+/** 고를 AI 모델 - 녹화는 AI 없이 했으니 연습은 늘 꺼진 것으로(모델 칩을 그리지 않는다). 서버로 보내지 않는다 */
+const NO_AI_MODELS = { enabled: false, models: [], features: {} };
 // 공지 읽음 - 연습 자료가 아니라 그 사람의 실제 읽음이라 서버로 보낸다(막히면 중요 공지가 다음에 또 저절로 열린다)
 const NOTICE_READ = /^\/notices\/\d+\/read$/;
 /** 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
@@ -91,6 +93,7 @@ export function createPlayer(recording: Recording): Player {
   return {
     answer: (path, method, body) => {
       if (method === "GET" && PASS_THROUGH.has(path)) return null;
+      if (method === "GET" && path === "/ai/models") return answerJson(NO_AI_MODELS);
       if (method === "POST" && NOTICE_READ.test(path)) return null;
       if (!writePaths.has(path)) return answerRead(method, path, body);
       const next = recording.writes[state];

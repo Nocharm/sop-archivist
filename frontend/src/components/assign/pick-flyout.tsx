@@ -6,6 +6,7 @@
 import { Info, ListChecks, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
+import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
 import { Flyout } from "@/components/ui/flyout";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WaitingDots } from "@/components/ui/waiting-dots";
@@ -13,6 +14,7 @@ import type { PickField, SummaryState, TextLang } from "@/lib/api-assign";
 import { formatShortKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { listPickItems, splitBlanks, type PickItem, type PickSection, type PickSources } from "@/lib/row-card-model";
+import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 const LANGS: readonly TextLang[] = ["en", "ko"];
 const MAX_NUMBERED = 9; // 글쇠 1~9 - 그 뒤 항목은 번호 없이
@@ -22,6 +24,8 @@ export interface PickAi {
   state: SummaryState | null;
   isStarting: boolean;
   onStart: (force: boolean) => void;
+  /** 보내기 전 모델 고르기 - 없으면 칩을 그리지 않는다 */
+  model?: AiModelChoice;
 }
 
 interface PickFlyoutProps {
@@ -115,8 +119,13 @@ export function PickFlyout({ anchor, field, sources, ai, lang, onLang, onPick, o
                     </button>
                   </Tooltip>
                 )}
+                {ai.model !== undefined && (
+                  <span className="ml-auto">
+                    <AiModelChip choice={ai.model} testId="assign-fly-ai-model" />
+                  </span>
+                )}
                 {suggestion !== null && !isWaiting && (
-                  <button type="button" className="btn ghost asg-mini ml-auto" data-testid="assign-fly-ai-again" onClick={() => ai.onStart(true)}>
+                  <button type="button" className={`btn ghost asg-mini ${ai.model === undefined ? "ml-auto" : ""}`} data-testid="assign-fly-ai-again" onClick={() => ai.onStart(true)}>
                     <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
                     {t("assign.fly.again")}
                   </button>
@@ -149,6 +158,11 @@ export function PickFlyout({ anchor, field, sources, ai, lang, onLang, onPick, o
                 </button>
               )}
               {suggestion !== null && !items.some((item) => item.section === "ai") && <p className="fly-none">{t("assign.fly.noAiText")}</p>}
+              {suggestion !== null && suggestion.model !== "" && (
+                <p className="fly-none" data-testid="assign-fly-ai-by">
+                  {t("ai.chip.by", { model: formatSelectorLabel(ai.model?.models ?? null, suggestion.model) })}
+                </p>
+              )}
               {renderItems("ai", skipRestore)}
             </section>
           )}

@@ -133,6 +133,7 @@ import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
+import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import {
@@ -507,9 +508,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   if (nextAsked !== suggestAsked) setSuggestAsked(nextAsked);
   const isSuggestOn = isSuggestShown(nextAsked, headParagraphId, isHeadAuto);
   const suggestRevision = isDwelling && advancePlan !== null ? advancePlan.revision : view.revision;
-  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked), tobeFilter, suggestRevision, {
+  const rankModel = useAiModelChoice("section_rank");
+  // 모델 목록이 오기 전에는 묻지 않는다 - 먼저 물으면 첫 덩이의 AI 작업이 탭에 기억한 모델을 싣지 못한다
+  const suggestPage = rankModel.isReady ? filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked) : [];
+  const recommendations = useRecommendations(bundleId, suggestPage, tobeFilter, suggestRevision, {
     focusParagraphId: headParagraphId,
     isSent,
+    model: rankModel.requestModel,
   });
   // 추천을 보이지 않는 문단(눌러야 받는 보낸 문단)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 To-be 문단은 그대로 보낸다
   const suggestLoading = isSuggestOn && recommendations.isLoading;
@@ -1901,6 +1906,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 deletedHint={isSuggestOn && headParagraphId !== null && recommendations.deletedHints.has(headParagraphId)}
                 aiPending={recommendations.aiState === "pending"}
                 aiWaiting={isAiWaiting}
+                aiModelChoice={recommendations.aiState === "off" ? null : rankModel}
+                aiModel={headParagraphId === null ? "" : (recommendations.aiModels.get(headParagraphId) ?? "")}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
                 extraDraft={extraDraft}
                 rows={view.rows}

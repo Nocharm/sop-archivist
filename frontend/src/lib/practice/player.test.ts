@@ -65,6 +65,15 @@ describe("practice player", () => {
     expect(logged).toHaveBeenCalledTimes(3);
   });
 
+  it("answers the AI model list itself with AI off, without the server", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    setApiStandIn(createPlayer(recording).answer);
+
+    await expect(apiFetch("/ai/models")).resolves.toEqual({ enabled: false, models: [], features: {} });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("lets the top bar's notices and the person's own reads through", async () => {
     // 상단 바는 연습 중에도 눌린다 - 공지 읽음은 연습 자료가 아니라 그 사람의 실제 읽음(빠지면 중요 공지가 다시 저절로 열린다)
     const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));

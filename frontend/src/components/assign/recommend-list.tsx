@@ -11,6 +11,7 @@
 import { Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WaitingDots } from "@/components/ui/waiting-dots";
@@ -19,6 +20,7 @@ import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 import { SUGGEST_LIMIT } from "@/lib/suggest-model";
+import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 interface RecommendListProps {
   /** 고른 문단의 후보(셋까지) - 추천이 없으면 빈 목록 */
@@ -52,16 +54,21 @@ interface RecommendListProps {
   onSend: (candidate: RecommendCandidate) => void;
   /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
   onDeletedHint: () => void;
+  /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null(칩 없음) */
+  aiModelChoice: AiModelChoice | null;
+  /** 이 문단의 AI 꼬리표 · Deleted?를 낸 모델 - AI가 보탠 것이 없으면 빈 값 */
+  aiModel: string;
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint, aiModelChoice, aiModel } = props;
   const { t } = useI18n();
+  const aiBy = aiModel === "" ? "" : t("ai.chip.by", { model: formatSelectorLabel(aiModelChoice?.models ?? null, aiModel) });
   const cards = candidates.slice(0, SUGGEST_LIMIT);
   const isWaiting = loading && cards.length === 0;
   const deletedChip = deletedHint && (
     <div className="flex items-center gap-2">
-      <Tooltip label={t("assign.recommend.deletedHintTip")} align="start">
+      <Tooltip label={aiBy === "" ? t("assign.recommend.deletedHintTip") : `${t("assign.recommend.deletedHintTip")} · ${aiBy}`} align="start">
         <button type="button" className="schip schip-btn" data-tone="danger" disabled={disabled || loading} data-testid="assign-recommend-deleted" onClick={onDeletedHint}>
           {t("assign.recommend.deletedHint")}
         </button>
@@ -127,11 +134,21 @@ export function RecommendList(props: RecommendListProps) {
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
                     <span className="asg-tcard-p">{formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)}</span>
                     <span className="asg-tcard-k">
-                      {candidate.basis.map((basis) => (
-                        <span key={basis} className="tag" data-testid={`assign-recommend-${index + 1}-${basis}`}>
-                          {t(`assign.recommend.basis.${basis}`)}
-                        </span>
-                      ))}
+                      {candidate.basis.map((basis) => {
+                        const tag = (
+                          <span key={basis} className="tag" data-testid={`assign-recommend-${index + 1}-${basis}`}>
+                            {t(`assign.recommend.basis.${basis}`)}
+                          </span>
+                        );
+                        // AI 꼬리표에는 낸 모델을 툴팁으로 - 같은 To-be 후보라도 모델마다 순위가 다를 수 있다
+                        return basis === "ai" && aiBy !== "" ? (
+                          <Tooltip key={basis} label={aiBy}>
+                            {tag}
+                          </Tooltip>
+                        ) : (
+                          tag
+                        );
+                      })}
                       {isPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
@@ -157,6 +174,11 @@ export function RecommendList(props: RecommendListProps) {
           </span>
         )}
         {cards.length > 0 && <span className="asg-ish-hint">{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
+        {aiModelChoice !== null && (
+          <span className="ml-auto">
+            <AiModelChip choice={aiModelChoice} testId="assign-recommend-ai-model" />
+          </span>
+        )}
       </h3>
       {body}
     </section>

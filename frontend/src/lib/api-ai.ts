@@ -44,6 +44,18 @@ export interface RecentAiJobs {
   requests: RecentAiRequest[];
 }
 
+/** 보내기 전에 고를 모델(GET /api/ai/models) - 켜진 모델만, 이름과 상태 점만 */
+export interface UserAiModels {
+  enabled: boolean;
+  models: { selector: string; endpoint: string; model: string; dot: "ok" | "down" | "none" }[];
+  /** 기능 → 지금 부르는 모델(관리자 지정 · 기본) */
+  features: { section_rank?: string; change_summary?: string };
+}
+
+export function getUserAiModels(signal?: AbortSignal): Promise<UserAiModels> {
+  return apiFetch<UserAiModels>("/ai/models", { signal });
+}
+
 export function getRecentAiJobs(signal?: AbortSignal): Promise<RecentAiJobs> {
   return apiFetch<RecentAiJobs>("/ai/jobs/recent", { signal });
 }
