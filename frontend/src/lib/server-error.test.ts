@@ -15,6 +15,12 @@ describe("shouldReportServerError", () => {
     // 503은 서버가 "꺼져 있음 · 설정 안 됨"을 알리는 답(AI · HR · 임베딩) - 화면이 이미 설명한다
     expect(shouldReportServerError(503, "/admin/ai/ping")).toBe(false);
   });
+
+  it("leaves AI connection tests to the panel that shows their answer", () => {
+    expect(shouldReportServerError(502, "/admin/ai/ping")).toBe(false);
+    expect(shouldReportServerError(502, "/admin/ai/embed-ping")).toBe(false);
+    expect(shouldReportServerError(502, "/admin/ai/models")).toBe(true);
+  });
 });
 
 describe("reportServerError", () => {

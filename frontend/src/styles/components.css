@@ -2964,4 +2964,10 @@
   .icon-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sunken); }
   .icon-tile[data-unnamed] { border-style: dashed; background: var(--surface); }
   .icon-tile img { width: 32px; height: 32px; object-fit: contain; }
+
+  /* AI 모델 상태 점 - 마지막 호출 성공 · 실패 · 기록 없음(관리 AI 탭 · 모델 칩) */
+  .ai-status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .ai-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
+  .ai-dot[data-dot="ok"] { background: var(--st-ok-fill); }
+  .ai-dot[data-dot="down"] { background: var(--danger-fill); }
 }
