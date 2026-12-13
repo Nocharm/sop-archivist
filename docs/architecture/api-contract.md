@@ -834,9 +834,13 @@ interface SummaryState {
     background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
+    model: string;                     // 부른 모델 선택자(7.7) — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 "")
+    retryable: boolean;                // 내 요청 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
 }
 ```
+
+**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다. 거절: 구성원이 아닌 묶음의 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없으면 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
 
 ## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
 
@@ -973,4 +977,4 @@ type UserAiModels = {
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록을 보는 화면은 Usage 쓰기 기록(7.3절)으로 옮겼다 — `GET /api/access/audit`는 부여 상세의 "최근 변경"을 위해 남는다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록을 보는 화면은 Usage 쓰기 기록(7.3절)으로 옮겼다 — `GET /api/access/audit`는 부여 상세의 "최근 변경"을 위해 남는다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 경로는 없다(다시 하기는 7.1절의 v2 경로).
