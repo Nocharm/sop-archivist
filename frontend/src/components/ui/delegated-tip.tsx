@@ -1,5 +1,5 @@
 // 맡겨 두는 툴팁 - 아이콘 표시처럼 수천 개가 될 수 있는 것에 `Tooltip`을 하나씩 두지 않고, 감싼 영역 하나가 `data-tip`을 가진 요소의 툴팁을 띄운다.
-// 모양·뜨는 시간·자리(위, 모자라면 아래)는 `Tooltip`과 같다(150ms, `.tip`). 포인터를 올리거나 키보드 포커스가 가면 뜬다.
+// 모양·뜨는 시간·자리(위, 모자라면 아래)는 `Tooltip`과 같다(150ms, `.tip` - data-tip-delay="slow"면 600ms). 포인터를 올리거나 키보드 포커스가 가면 뜬다.
 "use client";
 
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
@@ -9,6 +9,8 @@ import { placeAbove, placeBelow, placeBeside, type FloatingPos } from "@/compone
 import { isBoxDragActive } from "@/lib/box-drag";
 
 const SHOW_DELAY_MS = 150;
+// data-tip-delay="slow" - 목록을 훑다 스치기만 해도 뜨면 시끄러운 줄(Tree의 "⋯ n hidden")은 머물 때만
+const SLOW_DELAY_MS = 600;
 
 interface DelegatedTip {
   /** 툴팁을 맡을 영역에 펼쳐 넣는 핸들러 */
@@ -40,6 +42,8 @@ export function useDelegatedTip(): DelegatedTip {
   const tipRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
   const [label, setLabel] = useState<string | null>(null);
+  // data-tip-rows - 줄마다 한 줄로 말줄임하는 목록 툴팁(Tree "⋯ n hidden"의 숨은 문단)
+  const [isRows, setIsRows] = useState(false);
   const [pos, setPos] = useState<FloatingPos | null>(null);
 
   useEffect(() => {
@@ -81,7 +85,10 @@ export function useDelegatedTip(): DelegatedTip {
     if (!host) return;
     if (!isTipWanted(host)) return;
     hostRef.current = host;
-    timerRef.current = window.setTimeout(() => setLabel(host.dataset.tip ?? null), SHOW_DELAY_MS);
+    timerRef.current = window.setTimeout(() => {
+      setIsRows(host.hasAttribute("data-tip-rows"));
+      setLabel(host.dataset.tip ?? null);
+    }, host.dataset.tipDelay === "slow" ? SLOW_DELAY_MS : SHOW_DELAY_MS);
   }
 
   return {
@@ -98,7 +105,7 @@ export function useDelegatedTip(): DelegatedTip {
     node:
       label !== null &&
       createPortal(
-        <div ref={tipRef} role="tooltip" className="tip" data-testid="paper-tip" style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}>
+        <div ref={tipRef} role="tooltip" className="tip" data-rows={isRows ? "" : undefined} data-testid="paper-tip" style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}>
           {label}
         </div>,
         document.body,
