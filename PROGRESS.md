@@ -4,6 +4,10 @@
 
 
 
+## 2026-12-14 — 빈 문서 줄 한 줄로 접기(v2.4.20, `fix/assign-fold-empty-docs`)
+
+- 필터 · 찾기 화면에서 맞는 문단이 없는 문서 머리가 이어지면 Tree를 그 이름들이 채웠다(극단 자료 Deleted 필터에서 15개) — 둘 이상 이어지면 "⋯ n documents with no match" 한 줄로 접고 누르면 편다(사용자 2026-12-14, F3 답 "설정으로 숨기기" 대신 — 설정은 켠 걸 잊으면 문서가 사라진 것으로 읽힌다). 두 Tree 같게(`tree-model.foldEmptyDocuments`), 그리기만 바꿔 글쇠 차례와 무관, 찾기 · 필터가 바뀌면 다시 접힘.
+
 ## 2026-12-14 — 번들 사유를 메모로(v2.4.19, `fix/bundle-note`)
 
 - 사용자 지적 "번들 입력 때 있는 사유는 이제 큰 기능을 못 한다" — 2026-12-06 D11 결정 뒤로 행 Justification에도 AI 후보에도 쓰이지 않고 Info 시트에만 나가, 이름만 Justification이었다. 사용자 결정대로 라벨만 메모 · Note(Excel Info는 `Bundle note`)로 바꾸고 저장 칸 `default_justification` · testid는 그대로 둬 DB · API는 바뀌지 않는다. 연습 녹화의 Info 칸 이름도 같은 글로. v2.4.17에서 설명서에 남긴 백업 "뜨다" 세 곳도 "만들다"로.

@@ -678,7 +678,7 @@ export async function run() {
   });
 
   // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
-  await runStep("assign: documents without a match overlap like cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
+  await runStep("assign: documents without a match fold into one row, open into cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const documents = await readSide(page, enBundleId, "asis");
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -690,13 +690,28 @@ export async function run() {
       const name = el.querySelector(".tree-doc-title").getBoundingClientRect();
       return { isEmpty: el.hasAttribute("data-empty"), position: getComputedStyle(el).position, background: getComputedStyle(el).backgroundColor, top: el.getBoundingClientRect().top, nameBottom: name.bottom };
     }));
-    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === documents.length - 1);
+    // 둘 이상 이어진 빈 문서는 "⋯ n documents with no match" 한 줄로 접힌다(사용자 2026-12-14) - 누르면 그 문서 머리들이 선다
+    const nEmpty = documents.length - 1;
+    if (nEmpty >= 2) {
+      const fold = page.locator('[data-testid="assign-asis-list"] .asg-empties');
+      const folded = await readUntil(() => page.evaluate(() => ({ count: [...document.querySelectorAll('[data-testid="assign-asis-list"] .asg-empties')].map((el) => Number(el.dataset.count)), heads: document.querySelectorAll('[data-testid="assign-asis-list"] .tree-doc[data-empty]').length })), (value) => value.count.length === 1);
+      check("the documents without a match fold into one row that counts them", folded.count[0] === nEmpty && folded.heads === 0, JSON.stringify(folded));
+      await fold.click();
+    }
+    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === nEmpty);
     const empty = heads.filter((head) => head.isEmpty);
-    check("every document without a match keeps its name row", empty.length === documents.length - 1 && heads.length === documents.length, JSON.stringify(heads));
+    check("every document without a match keeps its name row once opened", empty.length === nEmpty && heads.length === documents.length, JSON.stringify(heads));
     check("those rows do not stick and are not see-through", empty.every((head) => head.position !== "sticky" && !/^(transparent|rgba\(.*, 0\))$/.test(head.background)), JSON.stringify(empty));
     check("neighbours overlap, but never over a name", empty.slice(1).every((head, at) => head.top - empty[at].top <= 20 && head.top >= empty[at].nameBottom - 1), JSON.stringify(empty));
     await input.press("Escape");
     check("clearing the find brings every head back", (await readUntil(read, (value) => value.every((head) => !head.isEmpty))).length === documents.length);
+    if (nEmpty >= 2) {
+      // 찾기를 지웠다 같은 글로 다시 찾아도 펼친 채 남지 않는다 - 찾기 · 거름이 바뀌면 다시 접힌다
+      await input.fill(title ?? "");
+      const again = await readUntil(() => page.locator('[data-testid="assign-asis-list"] .asg-empties').count(), (value) => value === 1);
+      check("finding the same text again folds them again", again === 1, String(again));
+      await input.press("Escape");
+    }
   });
 
   // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
