@@ -1,17 +1,29 @@
-// 관리 > AI의 모델 판 - 기능별 모델 고르기 · env에 등록된 모델 켜고 끄기 · 임베딩 상태. 목록은 서버 env에만 있고 여기서는 켜짐과 기능별 지정만 바꾼다.
-// 판정(쓸 모델 · 끄기 거절 · 상태)은 서버(app/ai_models.py) 한 곳 - 화면은 받은 값을 그리고 거절은 humanizeApiError 문구로 보인다.
+// 관리 > AI의 모델 판 - 기능별 모델 고르기 · env에 등록된 모델 켜고 끄기와 보일 이름 · 임베딩 상태. 목록은 서버 env에만 있고 여기서는 켜짐 · 이름 · 기능별 지정만 바꾼다.
+// 판정(쓸 모델 · 끄기 거절 · 이름 겹침 · 상태)은 서버(app/ai_models.py) 한 곳 - 화면은 받은 값을 그리고 거절은 humanizeApiError 문구로 보인다.
 "use client";
 
 import { Loader2, Zap } from "lucide-react";
 import { useState } from "react";
 
-import { formatModelLabel, ModelStatus } from "@/components/ai-model-status";
+import { formatModelId, formatModelLabel, ModelStatus } from "@/components/ai-model-status";
 import { InlineNotice } from "@/components/inline-notice";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataList, type DataColumn } from "@/components/ui/data-list";
+import { EditText } from "@/components/ui/edit-field";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
-import { pingAi, setAiFeatureModel, setAiModelEnabled, type AiFeature, type AiFeatureKey, type AiModel, type AiModels, type AiPing } from "@/lib/api";
+import {
+  AI_MODEL_NAME_MAX,
+  pingAi,
+  setAiFeatureModel,
+  setAiModelEnabled,
+  setAiModelName,
+  type AiFeature,
+  type AiFeatureKey,
+  type AiModel,
+  type AiModels,
+  type AiPing,
+} from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
@@ -137,11 +149,12 @@ function FeaturesTable({ data, onChanged }: { data: AiModels; onChanged: () => v
   );
 }
 
-/** env에 등록된 채팅 모델 - 켜고 끄기 · 하나씩 연결 테스트 */
+/** env에 등록된 채팅 모델 - 켜고 끄기 · 보일 이름 · 하나씩 연결 테스트 */
 function ModelsTable({ data, onChanged }: { data: AiModels; onChanged: () => void }) {
   const { t } = useI18n();
   const [busySelector, setBusySelector] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<unknown>(null);
+  const [nameError, setNameError] = useState<{ selector: string; error: unknown } | null>(null);
   const [pingingSelector, setPingingSelector] = useState<string | null>(null);
   const [ping, setPing] = useState<PingResult | null>(null);
   const isMulti = isMultiEndpoint(data.models);
@@ -157,6 +170,19 @@ function ModelsTable({ data, onChanged }: { data: AiModels; onChanged: () => voi
       setSwitchError(err);
     } finally {
       setBusySelector(null);
+    }
+  };
+
+  // 빈 칸으로 떠나면 이름을 지운다(서버 · 다른 화면이 "서버 / 모델"로 돌아간다). 거절되면 칸이 저장된 이름으로 돌아가고 그 줄 아래에 까닭
+  const handleName = async (model: AiModel, next: string): Promise<boolean> => {
+    setNameError(null);
+    try {
+      await setAiModelName(model.selector, next === "" ? null : next);
+      onChanged();
+      return true;
+    } catch (err) {
+      setNameError({ selector: model.selector, error: err });
+      return false;
     }
   };
 
@@ -197,13 +223,37 @@ function ModelsTable({ data, onChanged }: { data: AiModels; onChanged: () => voi
       key: "model",
       header: t("ai.models.col.model"),
       card: "title",
-      nowrap: true,
-      cell: (row) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="font-mono text-ink" data-testid={`ai-model-name-${row.selector}`}>{formatModelLabel(row, isMulti)}</span>
-          {row.selector === data.default && <span className="tag">{t("ai.models.default")}</span>}
-        </span>
-      ),
+      className: "align-middle", // 제목 칸(dl-title)은 위에 붙는데, 둘째 줄이 없는 줄에서도 켜짐 · 상태와 가운데를 맞춘다
+      // 이름 칸은 폭 단계마다 고정 폭(styles/admin.css .adm-model-name) - 긴 "서버 / 모델"이 표를 밀지 않고 둘째 줄에서 말줄임 + 툴팁
+      cell: (row) => {
+        const modelId = formatModelId(row, isMulti);
+        return (
+          <span className="flex min-w-0 flex-col gap-0.5" data-testid={`ai-model-name-${row.selector}`} data-named={row.display_name === null ? undefined : ""}>
+            <span className="flex min-w-0 items-center gap-2">
+              <EditText
+                value={row.display_name ?? ""}
+                testId={`ai-model-name-input-${row.selector}`}
+                className="adm-model-name"
+                placeholder={modelId}
+                ariaLabel={t("ai.models.nameLabel", { model: modelId })}
+                maxLength={AI_MODEL_NAME_MAX}
+                onCommit={(next) => handleName(row, next)}
+              />
+              {row.selector === data.default && <span className="tag">{t("ai.models.default")}</span>}
+            </span>
+            {row.display_name !== null && (
+              <Tooltip label={modelId} whenClipped>
+                <span className="adm-model-id" data-clip="" data-testid={`ai-model-id-${row.selector}`}>{modelId}</span>
+              </Tooltip>
+            )}
+            {nameError?.selector === row.selector && (
+              <p className="text-xs text-danger" data-testid={`ai-model-name-error-${row.selector}`} role="alert">
+                {humanizeApiError(nameError.error, t)}
+              </p>
+            )}
+          </span>
+        );
+      },
     },
     { key: "usedBy", header: t("ai.models.col.usedBy"), grow: true, cell: (row) => <span className="text-ink-2">{row.used_by.length > 0 ? featureNames(row.used_by) : "—"}</span> },
     { key: "status", header: t("ai.models.col.status"), nowrap: true, cell: (row) => <ModelStatus status={row.status} testId={`ai-model-status-${row.selector}`} /> },

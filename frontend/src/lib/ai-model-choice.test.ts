@@ -7,8 +7,8 @@ import type { UserAiModels } from "./api-ai";
 const MODELS: UserAiModels = {
   enabled: true,
   models: [
-    { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
-    { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "none" },
+    { selector: "main::glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" },
+    { selector: "alt::qwen", endpoint: "alt", model: "qwen", display_name: null, dot: "none" },
   ],
   features: { section_rank: "main::glm", change_summary: "main::glm" },
 };

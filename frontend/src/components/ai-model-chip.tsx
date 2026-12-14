@@ -1,8 +1,8 @@
 // 보내기 전 모델 칩 - 켜진 모델이 둘 이상이면 고르는 목록, 하나면 이름만(툴팁). AI가 꺼졌거나 목록을 받지 못했으면 그리지 않는다.
-// 고른 것은 이 탭에 남는다(lib/use-ai-model-choice.ts). 모델 이름 꼴은 관리 화면과 같은 formatModelLabel.
+// 고른 것은 이 탭에 남는다(lib/use-ai-model-choice.ts). 모델 이름 꼴은 관리 화면과 같은 formatModelLabel - 관리자가 이름을 준 모델은 툴팁에 실제 "서버 / 모델".
 "use client";
 
-import { describeLastCall, formatModelLabel, ModelDot } from "@/components/ai-model-status";
+import { describeLastCall, describeModelTip, formatModelLabel, ModelDot } from "@/components/ai-model-status";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { isChoosable, isMultiEndpoint } from "@/lib/ai-model-choice";
@@ -18,6 +18,12 @@ export function formatSelectorLabel(models: UserAiModels | null, selector: strin
   return found === undefined || models === null ? selector : formatModelLabel(found, isMultiEndpoint(models));
 }
 
+/** 선택자의 툴팁 글 - 이름을 준 모델은 실제 모델을 덧붙인다(describeModelTip). 목록에 없으면 선택자 그대로 */
+export function describeSelectorTip(models: UserAiModels | null, selector: string): string {
+  const found = models?.models.find((item) => item.selector === selector);
+  return found === undefined || models === null ? selector : describeModelTip(found, isMultiEndpoint(models));
+}
+
 export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId: string }) {
   const { t } = useI18n();
   const models = choice.models;
@@ -27,7 +33,7 @@ export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId:
   if (!isChoosable(models)) {
     const label = formatSelectorLabel(models, choice.selector);
     return (
-      <Tooltip label={t("ai.chip.only", { model: label })}>
+      <Tooltip label={t("ai.chip.only", { model: describeSelectorTip(models, choice.selector) })}>
         <span className="ai-chip" data-testid={testId} tabIndex={0}>
           {label}
         </span>
@@ -43,16 +49,20 @@ export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId:
       value={choice.selector}
       options={models.models.map((item) => {
         const name = formatModelLabel(item, isMulti);
-        const text = item.selector === assigned ? `${name} · ${t("ai.chip.default")}` : name;
+        const isAssigned = item.selector === assigned;
+        const text = isAssigned ? `${name} · ${t("ai.chip.default")}` : name;
+        // 이름을 준 모델은 닫힌 칩에도 툴팁 - 짧은 이름 뒤의 실제 모델을 볼 수 있게(이름이 없으면 잘릴 때만)
+        const tip = isAssigned ? `${describeModelTip(item, isMulti)} · ${t("ai.chip.default")}` : describeModelTip(item, isMulti);
         return {
           value: item.selector,
-          tip: text,
+          tip,
+          tipAlways: item.display_name !== null,
           triggerLabel: name,
           // 점은 관리 화면 AI 탭과 같은 글을 툴팁으로 - 이 목록은 서버가 점만 주어 때 · 실패 수 없이 마지막 호출의 성패만
           label: (
             <span className="ai-status">
               <ModelDot dot={item.dot} label={describeLastCall(item.dot, "", t)} testId={`${testId}-dot-${item.selector}`} />
-              <span>{text}</span>
+              {item.display_name === null ? <span>{text}</span> : <Tooltip label={tip}><span data-testid={`${testId}-name-${item.selector}`}>{text}</span></Tooltip>}
             </span>
           ),
         };

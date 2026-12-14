@@ -3042,6 +3042,35 @@ export async function run() {
     );
   });
 
+  // 관리자가 준 모델 이름(사용자 결정 2026-12-14) - 추천 머리 칩이 그 이름을 보이고, 요청 · 기억은 실제 선택자 그대로. 가짜 AI가 켜진 개발 스택에서만, 준 이름은 끝에 지운다
+  await runStep("assign:ai the model chip shows the admin's display name", {}, async ({ page }) => {
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { paragraph_ids: [], tobe_doc_ids: [] } })).json();
+    const models = await json(await callApi(page, "GET", "/ai/models"));
+    const selector = models.features?.section_rank ?? "";
+    if (probe.ai?.state === "off" || selector === "") {
+      console.log("SKIP assign:ai model chip name - the AI section rank is off (AI_ENABLED + AI_SECTION_RANK_ENABLED with the fake AI turn it on)");
+      return;
+    }
+    const path = `/admin/ai/models/${encodeURIComponent(selector)}`;
+    const named = await callApi(page, "PUT", path, { devUser: "dev.admin", data: { display_name: "Smoke chip" } });
+    check("the admin names the model", named.status() === 200, String(named.status()));
+    try {
+      await withAssignBundle(
+        page,
+        async ({ bundleId, groups }) => {
+          await openAssign(page, bundleId);
+          await clickAsis(page, groups["7.1"].id);
+          await wait(page, "assign-recommend-ai-model");
+          const chip = await getText(page, "assign-recommend-ai-model");
+          check("the chip shows the display name, without the server", chip.includes("Smoke chip") && !chip.includes(" / "), chip);
+        },
+        { asisFiles: RECOMMEND_FILES },
+      );
+    } finally {
+      await callApi(page, "PUT", path, { devUser: "dev.admin", data: { display_name: null } });
+    }
+  });
+
   // 관리 > Pick lists(사용자 결정 2026-12-10) - 갈래 둘, 넣기 · 고치기 · 끄기
   await runStep("assign: an admin manages the Pick lists", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
     const text = `SYNTHETIC list text ${Date.now()}`;

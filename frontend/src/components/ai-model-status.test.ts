@@ -1,7 +1,7 @@
 // 모델 상태 한 줄 · 모델 이름 꼴 - 관리 AI 탭 · 모델 칩 · 다시 보내기 창이 같은 글을 쓴다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { describeLastCall, describeModelStatus, formatModelLabel } from "@/components/ai-model-status";
+import { describeLastCall, describeModelStatus, describeModelTip, formatModelId, formatModelLabel } from "@/components/ai-model-status";
 import type { AiModelStatus } from "@/lib/api";
 import { interpolateMessage } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
@@ -16,12 +16,27 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("formatModelLabel", () => {
+  const plain = { endpoint: "main", model: "glm-4", display_name: null };
+  const named = { endpoint: "main", model: "glm-4", display_name: "Fast" };
+
   it("shows the bare model name when there is one server", () => {
-    expect(formatModelLabel({ endpoint: "main", model: "glm-4" }, false)).toBe("glm-4");
+    expect(formatModelLabel(plain, false)).toBe("glm-4");
   });
 
   it("puts the server name in front when there are several", () => {
-    expect(formatModelLabel({ endpoint: "main", model: "glm-4" }, true)).toBe("main / glm-4");
+    expect(formatModelLabel(plain, true)).toBe("main / glm-4");
+  });
+
+  it("shows the admin's display name alone, without the server, on one server or several", () => {
+    expect(formatModelLabel(named, false)).toBe("Fast");
+    expect(formatModelLabel(named, true)).toBe("Fast");
+  });
+
+  it("keeps the real model reachable as the id and in the tooltip", () => {
+    expect(formatModelId(named, true)).toBe("main / glm-4");
+    expect(formatModelId(named, false)).toBe("glm-4");
+    expect(describeModelTip(named, true)).toBe("Fast (main / glm-4)");
+    expect(describeModelTip(plain, true)).toBe("main / glm-4");
   });
 });
 

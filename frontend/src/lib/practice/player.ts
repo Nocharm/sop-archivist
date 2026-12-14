@@ -44,7 +44,7 @@ const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/notices"]);
  */
 export const PRACTICE_AI_MODELS: UserAiModels = {
   enabled: true,
-  models: [{ selector: "sample-model", endpoint: "sample-server", model: "sample-model", dot: "ok" }],
+  models: [{ selector: "sample-model", endpoint: "sample-server", model: "sample-model", display_name: null, dot: "ok" }],
   features: { section_rank: "sample-model", change_summary: "sample-model" },
 };
 /**

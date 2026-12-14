@@ -1,4 +1,4 @@
-// 모델 상태 한 줄(점 + "3 min ago OK · 0 failed in 24 h · 1.2 s")과 모델 이름 꼴 - 관리 AI 탭 · 모델 칩 · 다시 보내기 창이 같은 글을 쓴다.
+// 모델 상태 한 줄(점 + "3 min ago OK · 0 failed in 24 h · 1.2 s")과 모델 이름 꼴(관리자가 준 이름 > "서버 / 모델") - 관리 AI 탭 · 모델 칩 · 다시 보내기 창이 같은 글을 쓴다.
 // 상태는 서버가 사용량 행에서 센 값(`/admin/ai/models`)을 그리기만 한다 - 화면이 따로 묻거나 세지 않는다.
 "use client";
 
@@ -9,9 +9,26 @@ import { useI18n } from "@/lib/i18n";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-/** 서버가 하나면 모델 이름만, 여럿이면 "서버 / 모델" */
-export function formatModelLabel(model: { endpoint: string; model: string }, isMulti: boolean): string {
+/** 화면에 보일 모델 이름의 재료 - 관리 목록(AiModel)과 사람의 목록(UserAiModels)이 같은 칸을 준다 */
+type ModelName = { endpoint: string; model: string; display_name: string | null };
+
+/** 실제 모델 - 서버가 하나면 모델 이름만, 여럿이면 "서버 / 모델"(구분은 backend ai_models.LABEL_SEP와 같다). 이름을 준 모델의 툴팁 · 관리 표 둘째 줄 · 이름 칸의 흐린 글 */
+export function formatModelId(model: { endpoint: string; model: string }, isMulti: boolean): string {
   return isMulti ? `${model.endpoint} / ${model.model}` : model.model;
+}
+
+/**
+ * 모델 이름을 보이는 곳은 모두 이 함수(칩 · 다시 하기 창 · 관리 표 · AI 꼬리표 툴팁 · "낸 모델") - 관리자가 준 이름이 있으면 그것만(서버를 앞에 붙이지 않는다),
+ * 없으면 실제 모델(formatModelId). 이름은 화면에만 - 요청 · 기억에는 selector를 쓴다(사용자 결정 2026-12-14)
+ */
+export function formatModelLabel(model: ModelName, isMulti: boolean): string {
+  return model.display_name ?? formatModelId(model, isMulti);
+}
+
+/** 툴팁 글 - 이름을 준 모델은 이름 뒤에 실제 모델을 괄호로("Fast (GPU / glm-4)"), 이름이 없으면 보이는 글 그대로 */
+export function describeModelTip(model: ModelName, isMulti: boolean): string {
+  const id = formatModelId(model, isMulti);
+  return model.display_name === null ? id : `${model.display_name} (${id})`;
 }
 
 function formatAgo(iso: string | null, t: Translate): string {

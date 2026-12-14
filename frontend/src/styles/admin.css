@@ -210,6 +210,12 @@
   .adm-ai-name { display: inline-flex; align-items: center; gap: 4px; }
   .adm-ai-op { font-weight: 600; color: var(--accent); }
   .adm-ai-op[data-action="remove"] { color: var(--danger-ink); }
+  /* 관리 > AI 모델 표의 보일 이름 칸(components/admin/ai-models.tsx) - 폭 단계마다 고정 폭이라 긴 "서버 / 모델"이 표를 밀지 않는다(1080에서도 표가 틀 안에).
+     둘째 줄(이름을 준 모델의 실제 모델)도 같은 폭에서 말줄임 - 왼쪽 9px = 편집 칸 테두리 1 + 글 여백 8, 칸 글과 줄을 맞춘다 */
+  .adm-model-name { width: 13rem; }
+  .adm-model-id { display: block; max-width: 13rem; padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  @media (min-width: 1280px) { .adm-model-name { width: 15rem; } .adm-model-id { max-width: 15rem; } }
+  @media (width >= 2240px) { .adm-model-name { width: 18rem; } .adm-model-id { max-width: 18rem; } }
   .adm-ai-status { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--ink-3); }
   .adm-ai-status [data-status="new"] { color: var(--accent); }
   .adm-ai-status [data-status="remove"] { color: var(--danger-ink); }
