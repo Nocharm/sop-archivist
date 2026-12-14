@@ -170,7 +170,7 @@ const SCENES = [
     },
   },
   {
-    // Batch 탭 - 글자까지 같은 후보(시연 묶음 11)와 애매 수, 위쪽의 Same text | Justification 갈래 단추
+    // Batch 탭 - 섹션 하나 안에 글이 그대로 있는 후보(시연 묶음 11)와 애매 수, 위쪽의 Same text | Justification 갈래 단추
     name: "assign-batch", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.1"]),
     prep: async (page, s) => {

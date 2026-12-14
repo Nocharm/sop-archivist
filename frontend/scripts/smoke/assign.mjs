@@ -1922,7 +1922,7 @@ export async function run() {
     );
   });
 
-  // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 글이 WI 2.1 하나와 글자까지 같다(backend test_exact_match의 데모 대조와 같은 자료).
+  // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 줄이 모두 WI 2.1 하나 안에 같은 글로 있다(backend test_exact_match의 데모 대조와 같은 자료).
   // B로 탭을 열면 후보로 서고, 보내기 한 번이 사람 저장 하나(revision +1)라 칩이 바뀌고 결과 한 줄이 뜨며, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: the Batch tab lists the group whose text equals one section, sends it in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
     await withAssignBundle(

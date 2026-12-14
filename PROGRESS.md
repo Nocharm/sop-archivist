@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — Batch 1단계: 보내면 바뀌지 않음이 되는 곳이 하나인 문단(`feat/batch-unchanged-place`, v2.5.12)
+
+- 12-11에 보류한 Batch 고도화를 사용자가 다시 꺼냄(많이 오는 피드백 "To-be에 그대로 있는데 왜 못 잡냐"). 2차 검토 페이지(https://claude.ai/artifact/9w54871G8dnSv73QPtPqzZ)에서 까닭은 깊이가 아니라 문단 경계가 달라진 것(아래 A · B · 옆 섹션 · 합쳐짐 · SOP/WI로 나뉨)으로 보였고, 사용자 답: 1 · 2단계 모두 · 2단계 Excel은 To-be 문단마다 한 행 · 보내기는 지금처럼 한 번 누름.
+- 1단계: Batch만의 "글자까지 같음"을 걷고 판정을 `judge_unchanged` 하나로(`match_batch_paragraphs`) — 줄 차례 · To-be에 더 있는 줄 · 합쳐진 문단 · 긴 줄의 끊긴 자리를 가리지 않는다. As-is 제목 줄 빼기(1차 I)는 그대로 둬 제목만 바뀐 문단이 빠지지 않게 했다(보내면 제목 차이로 Changed일 수 있음 — 설명서에 적음). 그 결과 제목뿐인 As-is 문단도 같은 제목의 To-be 문단(아래 줄 있어도)과 맞는다. 시연 묶음 후보 5 → 7. 다음 스텝은 줄 단위로 나눠 보내는 2단계.
+
 ## 2026-12-14 — Send 탭 글 상자의 숨은 줄 다시 흐리게(`fix/inspector-dim-lines`, v2.5.11)
 
 - v2.5.10 작업 중 찾아 알린 범위 밖 오류를 사용자가 고치라고 함. v2.4.11에서 글 상자 줄을 더 보기(`ShowMore`) 몸 안에 넣으면서 `.asg-quote > p[data-dim]`(자식 선택자)이 줄에 닿지 않아 숨은 언어 줄 · 내용 아닌 줄이 보통 글로 보였다(운영 v2.4.27에도). 자손 선택자로 고침 — 같은 꼴의 다른 선택자(`.asg-new-body > p[data-new]`)는 직접 자식이라 그대로.

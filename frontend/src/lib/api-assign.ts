@@ -346,9 +346,9 @@ export function undoMappings(bundleId: number, revision: number): Promise<Mappin
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
-// --- Batch - 글자까지 같은 문단(5절 "Batch") ---
+// --- Batch - 보내면 바뀌지 않음이 되는 곳이 하나인 문단(5절 "Batch") ---
 
-/** 보내지 않은 As-is 문단 하나와 글자까지 같은 To-be 문단 하나 - 판정은 서버(exact_match)가 한다 */
+/** 보내지 않은 As-is 문단 하나와 보내면 바뀌지 않음이 되는 To-be 문단 하나 - 판정은 서버(exact_match)가 한다 */
 export interface ExactMatch {
   /** As-is 문단 */
   paragraph_id: number;
