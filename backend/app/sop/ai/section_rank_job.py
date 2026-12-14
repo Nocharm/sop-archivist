@@ -30,6 +30,7 @@ from app.sop.models import AiJob, AiSuggestion, Bundle, Document
 from app.sop.recommend import RankInput, load_rank_inputs
 
 SECTION_RANK_FEATURE = "section_rank"  # 사용량 표(ai_usage_events)의 기능 이름
+MAX_LINE_SUGGESTIONS = 20  # 문단 하나에 남기는 고른 줄 제안 수(최근 것부터) — 고를 때마다 줄 묶음이 달라 행이 쌓이지 않게. 줄이면 오래된 줄 고름은 다시 묻는다
 NO_SUGGESTION = RankResult(ranking=(), deleted_likely=False)
 
 
@@ -71,6 +72,23 @@ async def _load_suggestion_hashes(session: AsyncSession, paragraph_ids: Sequence
         .where(AiSuggestion.paragraph_id.in_(paragraph_ids), AiSuggestion.line_key == line_key)
     )
     return {row.paragraph_id: row.input_hash for row in rows}
+
+
+async def _prune_line_suggestions(session: AsyncSession, paragraph_ids: Sequence[int]) -> None:
+    """문단마다 고른 줄 제안을 최근 MAX_LINE_SUGGESTIONS개만 남긴다(문단 전체 행은 그대로)."""
+    rows = (await session.execute(
+        select(AiSuggestion.id, AiSuggestion.paragraph_id)
+        .where(AiSuggestion.paragraph_id.in_(paragraph_ids), AiSuggestion.line_key != "")
+        .order_by(AiSuggestion.paragraph_id, AiSuggestion.id.desc())
+    )).all()
+    seen: dict[int, int] = {}
+    old = []
+    for row in rows:
+        seen[row.paragraph_id] = seen.get(row.paragraph_id, 0) + 1
+        if seen[row.paragraph_id] > MAX_LINE_SUGGESTIONS:
+            old.append(row.id)
+    if old:
+        await session.execute(delete(AiSuggestion).where(AiSuggestion.id.in_(old)))
 
 
 async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInput]) -> list[PromptParagraph]:
@@ -175,4 +193,7 @@ class SectionRankHandler:
             )
             for paragraph_id in fresh
         )
+        if loaded.line_key:
+            await session.flush()
+            await _prune_line_suggestions(session, fresh)
         return "done"

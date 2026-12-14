@@ -29,7 +29,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_models import pick_usable_model
 from app.clock import now
 from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
-from app.sop.ai.jobs import PARAGRAPHS_PER_JOB, enqueue_paragraph_jobs, load_paragraph_job_state, promote_jobs
+from app.sop.ai.jobs import (
+    PARAGRAPHS_PER_JOB,
+    cancel_queued_line_jobs,
+    enqueue_paragraph_jobs,
+    load_paragraph_job_state,
+    promote_jobs,
+)
 from app.sop.ai.rank_rules import compute_input_hash, hash_section_text, merge_ai_candidates
 from app.sop.ai.runner import is_section_rank_on
 from app.sop.axis import filter_candidates_with_flag
@@ -641,6 +647,7 @@ async def _schedule_ai(
                 any_failed = True
                 continue
             if item.paragraph_id not in line_state.active:
+                await cancel_queued_line_jobs(session, bundle.id, AI_KIND_SECTION_RANK, login_id, keep_line_key=item.line_key)
                 enqueue_paragraph_jobs(
                     session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=[item.paragraph_id], rest=[],
                     payload={**base_payload, "line_ids": list(item.picked_line_ids or ()), "line_key": item.line_key},

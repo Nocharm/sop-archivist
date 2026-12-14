@@ -113,6 +113,20 @@ async def load_paragraph_job_state(
     return state
 
 
+async def cancel_queued_line_jobs(session: AsyncSession, bundle_id: int, kind: str, requested_by: str, *, keep_line_key: str) -> int:
+    """그 사람이 이 묶음에 쌓아 둔, 아직 돌지 않은 고른 줄 작업(payload의 line_key)을 거둔다 — keep_line_key의 것은 남긴다. 줄 고름은 지금
+    고른 것만 쓸모가 있어, 고름을 옮길 때마다 AI 작업이 쌓이지 않게 한 사람 · 한 묶음에 대기 하나로 둔다(거둔 줄은 다시 고르면 다시 쌓인다)."""
+    rows = (await session.execute(
+        select(AiJob.id, AiJob.payload).where(
+            AiJob.bundle_id == bundle_id, AiJob.kind == kind, AiJob.status == "queued", AiJob.requested_by == requested_by,
+        )
+    )).all()
+    ids = [row.id for row in rows if (row.payload or {}).get("line_key", "") not in ("", keep_line_key)]
+    if ids:
+        await session.execute(update(AiJob).where(AiJob.id.in_(ids), AiJob.status == "queued").values(status="cancelled", finished_at=now()))
+    return len(ids)
+
+
 async def promote_jobs(session: AsyncSession, job_ids: Collection[int]) -> int:
     """대기 중인 미리 돌리기 작업을 사람 순위로 올린다 — 사람이 그 묶음을 골랐다. 그사이 꺼내 간 작업은 그대로 둔다."""
     if not job_ids:
