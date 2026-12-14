@@ -12,6 +12,8 @@ export interface ChatTurn {
   answer: ManualAskAnswer | null;
   /** 요청 자체가 실패했다(망 · 422 등) - 보일 글 */
   error: string | null;
+  /** 사람이 기다리기를 그만뒀다(취소 · Esc) - 오류가 아니라 알림으로 그린다 */
+  isCancelled: boolean;
 }
 
 let turns: readonly ChatTurn[] = [];
@@ -40,20 +42,33 @@ export function useManualChatTurns(): readonly ChatTurn[] {
 
 /** 답을 기다리는 질문이 있다 - 한 번에 하나만 묻는다 */
 export function isWaiting(list: readonly ChatTurn[]): boolean {
-  return list.some((turn) => turn.answer === null && turn.error === null);
+  return list.some((turn) => turn.answer === null && turn.error === null && !turn.isCancelled);
 }
 
-/** 질문 한 줄을 더하고 그 id */
-export function addQuestion(question: string): number {
+// 기다리는 질문의 요청을 끊는 손잡이 - 창을 닫았다 열어도 같은 것을 끊게 창 밖에 둔다(창을 닫는 것은 끊지 않는다 - 온 답이 다음에 열 때 보인다)
+let asking: { id: number; controller: AbortController } | null = null;
+
+/** 질문 한 줄을 더하고 그 id와 요청에 실을 signal */
+export function addQuestion(question: string): { id: number; signal: AbortSignal } {
   const id = nextId++;
-  emit([...turns, { id, question, answer: null, error: null }]);
-  return id;
+  const controller = new AbortController();
+  asking = { id, controller };
+  emit([...turns, { id, question, answer: null, error: null, isCancelled: false }]);
+  return { id, signal: controller.signal };
 }
 
-export function settleTurn(id: number, result: { answer: ManualAskAnswer } | { error: string }): void {
+/** 기다리는 질문을 끊는다(취소 · Esc · 지우기, v2.5.x 검토 L6) - 그 질문의 요청이 AbortError로 끝나고 부른 쪽이 그 줄을 맺는다 */
+export function cancelAsking(): void {
+  asking?.controller.abort();
+  asking = null;
+}
+
+export function settleTurn(id: number, result: { answer: ManualAskAnswer } | { error: string } | { isCancelled: true }): void {
+  if (asking?.id === id) asking = null;
   emit(turns.map((turn) => (turn.id === id ? { ...turn, ...result } : turn)));
 }
 
 export function clearTurns(): void {
+  cancelAsking();
   emit([]);
 }

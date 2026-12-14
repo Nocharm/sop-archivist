@@ -13,11 +13,11 @@ import { askManual, type ManualAskAnswer } from "@/lib/api-manual";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MANUAL_PATH } from "@/lib/manual";
-import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, readChatRect, saveChatRect } from "@/lib/manual-chat-model";
+import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, MANUAL_CHAT_WAIT_SECONDS, readChatRect, saveChatRect } from "@/lib/manual-chat-model";
 import { moveFloatRect, resizeFloatRect, type FloatRect } from "@/lib/preview-model";
-import { BUTTON_ICON } from "@/lib/ui-classes";
+import { BUTTON_ICON, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
-import { addQuestion, clearTurns, isWaiting, settleTurn, useManualChatTurns } from "@/lib/use-manual-chat";
+import { addQuestion, cancelAsking, clearTurns, isWaiting, settleTurn, useManualChatTurns } from "@/lib/use-manual-chat";
 import { usePointerDrag } from "@/lib/use-pointer-drag";
 import { useWindowSize } from "@/lib/use-window-size";
 
@@ -79,17 +79,30 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   const ask = async () => {
     const question = text.trim();
     if (question === "" || isAsking) return;
-    const id = addQuestion(question);
+    const { id, signal } = addQuestion(question);
     setText("");
     try {
-      const answer = await askManual({ question, screen, model: model.requestModel });
+      const answer = await askManual({ question, screen, model: model.requestModel }, signal);
       if (answer.model !== null) model.checkAnswer([answer.model]);
       settleTurn(id, { answer });
     } catch (err) {
+      if (signal.aborted) {
+        settleTurn(id, { isCancelled: true });
+        inputRef.current?.focus();
+        return;
+      }
       if (err instanceof ApiError && err.rule?.code === "ai_model_unavailable") model.forget(); // 고른 모델이 그사이 꺼졌다 - 지정 모델로 돌아간다
       settleTurn(id, { error: humanizeApiError(err, t) });
     }
     inputRef.current?.focus(); // 창을 그사이 닫았으면 없다
+  };
+
+  // 기다리는 동안 창 안의 Esc는 묻기를 끊는다 - 창은 aria-modal이 아니라 기다리지 않을 때의 Esc는 그대로 뒤 화면으로 간다
+  const handleWindowKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || !isAsking || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelAsking();
   };
 
   const handleInputKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -101,14 +114,14 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   };
 
   return (
-    <section ref={boxRef} className="mchat" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} aria-label={t("manualChat.title")} data-testid="manual-chat">
+    <section ref={boxRef} className="mchat" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} aria-label={t("manualChat.title")} data-testid="manual-chat" onKeyDown={handleWindowKey}>
       <header className="mchat-bar" data-testid="manual-chat-bar" {...move}>
         <MessageCircleQuestion size={15} strokeWidth={1.5} className="flex-none text-ink-3" aria-hidden />
         <b className="flex-none">{t("manualChat.title")}</b>
         <span className="flex-1" />
         <AiModelChip choice={model} testId="manual-chat-model" />
         <Tooltip align="end" label={t("manualChat.clear")}>
-          <button type="button" className={BUTTON_ICON} aria-label={t("manualChat.clear")} data-testid="manual-chat-clear" disabled={turns.length === 0 || isAsking} onClick={clearTurns}>
+          <button type="button" className={BUTTON_ICON} aria-label={t("manualChat.clear")} data-testid="manual-chat-clear" disabled={turns.length === 0} onClick={clearTurns}>
             <Trash2 size={15} strokeWidth={1.5} aria-hidden />
           </button>
         </Tooltip>
@@ -127,10 +140,21 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
         {turns.map((turn) => (
           <div key={turn.id} ref={scrollToEnd} className="mchat-turn" data-testid="manual-chat-turn">
             <p className="mchat-q">{turn.question}</p>
-            {turn.answer === null && turn.error === null && (
-              <p ref={scrollToEnd} className="mchat-wait" data-testid="manual-chat-waiting">
-                <LoaderCircle size={14} strokeWidth={1.5} className="animate-spin" aria-hidden />
-                {t("manualChat.thinking")}
+            {turn.answer === null && turn.error === null && !turn.isCancelled && (
+              <div ref={scrollToEnd} className="mchat-waiting">
+                <p className="mchat-wait" data-testid="manual-chat-waiting">
+                  <LoaderCircle size={14} strokeWidth={1.5} className="animate-spin" aria-hidden />
+                  {t("manualChat.thinking")}
+                  <button type="button" className={`${BUTTON_SECONDARY} mchat-cancel`} data-testid="manual-chat-cancel" onClick={cancelAsking}>
+                    {t("manualChat.cancel")}
+                  </button>
+                </p>
+                <p className="mchat-note">{t("manualChat.waitLimit", { n: MANUAL_CHAT_WAIT_SECONDS })}</p>
+              </div>
+            )}
+            {turn.isCancelled && (
+              <p ref={scrollToEnd} className="mchat-note" data-testid="manual-chat-cancelled">
+                {t("manualChat.cancelled")}
               </p>
             )}
             {turn.error !== null && (

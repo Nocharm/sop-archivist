@@ -1,7 +1,9 @@
 """설명서 채팅(POST /api/manual/ask) — 절 나누기 · 고르기, 고른 절만 싣기, AI 꺼짐 · 실패 때 링크만, 질문을 남기지 않음."""
 
+import asyncio
 import json
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -148,9 +150,9 @@ def test_the_question_is_not_stored(client: TestClient, fake_ai: FakeAi) -> None
 
 
 def test_a_failed_call_still_returns_the_links(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[httpx2.Request] = []
     enable_ai(monkeypatch)
-    monkeypatch.setattr("app.sop.ai.llm.AI_CALL_ATTEMPTS", 1)
-    install_ai_transport(monkeypatch, lambda request: httpx2.Response(500, json={"error": "down"}))
+    install_ai_transport(monkeypatch, lambda request: sent.append(request) or httpx2.Response(500, json={"error": "down"}))
 
     response = client.post(URL, json={"question": "결과 Excel"}, headers=MEMBER)
 
@@ -158,6 +160,35 @@ def test_a_failed_call_still_returns_the_links(client: TestClient, monkeypatch: 
     body = response.json()
     assert body["ai"] == "failed" and body["failure"] == "server_error" and body["answer"] is None
     assert body["sections"][0]["id"] == "export"
+    assert len(sent) == 1  # 사람이 기다리는 대화라 다시 하지 않는다(v2.5.x 검토 L6)
+
+
+def test_a_model_that_does_not_answer_stops_at_the_limit_with_links(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange - 모델이 한도보다 오래 답하지 않는다
+    async def _slow(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(5)
+        return httpx2.Response(200, json=build_chat_body(_reply("늦은 답")))
+
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(manual_chat, "MANUAL_CHAT_TIMEOUT_SECONDS", 0.2)
+    install_ai_transport(monkeypatch, _slow)
+
+    # Act
+    before = _count(AiUsageEvent)
+    started = time.perf_counter()
+    body = client.post(URL, json={"question": "결과 Excel"}, headers=MEMBER).json()
+
+    # Assert - 한 번 · 한도에서 멈추고 절 링크만, 실패 사용량 한 행
+    assert time.perf_counter() - started < 3
+    assert body["ai"] == "failed" and body["failure"] == "timeout" and body["sections"][0]["id"] == "export"
+    assert _count(AiUsageEvent) == before + 1
+
+
+def test_no_matching_section_is_no_match_even_with_ai_off(client: TestClient) -> None:
+    # AI 꺼짐 문구는 "…도움이 될 수 있습니다:"로 끝나 링크가 없으면 빈다(v2.5.x 검토 N2)
+    body = client.post(URL, json={"question": "zzzz qqqq"}, headers=MEMBER).json()
+
+    assert body["ai"] == "no_match" and body["sections"] == []
 
 
 def test_no_matching_section_does_not_call_the_ai(client: TestClient, fake_ai: FakeAi) -> None:

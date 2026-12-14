@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ManualAskAnswer } from "./api-manual";
 import { CHAT_H, CHAT_W, isManualChatKey, listAnswerLinks, placeChatStart, readChatRect, readManualScreen, saveChatRect } from "./manual-chat-model";
-import { addQuestion, clearTurns, isWaiting, readTurns, settleTurn } from "./use-manual-chat";
+import { addQuestion, cancelAsking, clearTurns, isWaiting, readTurns, settleTurn } from "./use-manual-chat";
 
 function makeAnswer(patch: Partial<ManualAskAnswer>): ManualAskAnswer {
   return {
@@ -67,12 +67,12 @@ describe("manual chat", () => {
   });
 
   it("keeps the conversation in the tab and waits for one question at a time", () => {
-    const first = addQuestion("구성원은?");
+    const { id: first } = addQuestion("구성원은?");
     expect(isWaiting(readTurns())).toBe(true);
 
     settleTurn(first, { answer: makeAnswer({}) });
     expect(isWaiting(readTurns())).toBe(false);
-    const second = addQuestion("되돌리기는?");
+    const { id: second } = addQuestion("되돌리기는?");
     settleTurn(second, { error: "망 오류" });
 
     expect(readTurns().map((turn) => [turn.question, turn.answer?.ai ?? null, turn.error])).toEqual([
@@ -81,5 +81,28 @@ describe("manual chat", () => {
     ]);
     clearTurns();
     expect(readTurns()).toEqual([]);
+  });
+
+  it("aborts the waiting question's request on cancel and on clear (review L6)", () => {
+    const { signal } = addQuestion("오래 걸리는 질문");
+
+    cancelAsking();
+
+    expect(signal.aborted).toBe(true);
+    settleTurn(readTurns()[0].id, { isCancelled: true });
+    expect(isWaiting(readTurns())).toBe(false); // 그만둔 질문은 기다리지 않는다 - 다음 질문을 받는다
+    const { signal: next } = addQuestion("또 묻기");
+    clearTurns();
+    expect(next.aborted).toBe(true);
+  });
+
+  it("does not abort a question that already has its answer", () => {
+    const { id, signal } = addQuestion("구성원은?");
+    settleTurn(id, { answer: makeAnswer({}) });
+
+    cancelAsking();
+
+    expect(signal.aborted).toBe(false);
+    clearTurns();
   });
 });

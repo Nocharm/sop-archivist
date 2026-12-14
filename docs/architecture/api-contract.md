@@ -990,7 +990,7 @@ type UserAiModels = {
 
 ```ts
 type ManualAnswer = {
-  ai: "ok" | "off" | "failed" | "no_match";   // off: AI 꺼짐(링크만) · failed: 호출 실패나 읽을 수 없는 답(링크만) · no_match: 맞는 절이 없어 묻지 않았다(sections 빈 목록)
+  ai: "ok" | "off" | "failed" | "no_match";   // off: AI 꺼짐(링크만) · failed: 호출 실패 · 30초 넘김(timeout, 한 번만 묻는다)이나 읽을 수 없는 답(링크만) · no_match: 맞는 절이 없어 묻지 않았다(sections 빈 목록, AI가 꺼졌어도 이것이 먼저)
   answer: string | null;
   model: string | null;                        // 답한 모델(선택자)
   failure: string | null;                      // timeout · server_error · connection · client_error · config · bad_reply

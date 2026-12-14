@@ -75,7 +75,7 @@ class LlmReply:
 
 def _get_failure_code(exc: Exception) -> str:
     """AI 호출 예외 → 작업 행과 상태 응답에 쓰는 실패 코드."""
-    if isinstance(exc, httpx2.TimeoutException):
+    if isinstance(exc, (httpx2.TimeoutException, TimeoutError)):
         return "timeout"
     if isinstance(exc, httpx2.HTTPStatusError):
         return "server_error" if exc.response.status_code >= 500 else "client_error"
@@ -110,11 +110,19 @@ def ensure_llm_enabled() -> None:
 
 
 async def call_llm(
-    *, login_id: str, feature: str, messages: list[dict], reasoning: AiReasoning | None, model: str | None = None
+    *,
+    login_id: str,
+    feature: str,
+    messages: list[dict],
+    reasoning: AiReasoning | None,
+    model: str | None = None,
+    attempts: int = AI_CALL_ATTEMPTS,
+    timeout_seconds: float | None = None,
 ) -> LlmReply:
     """채팅 호출 하나 — 시간 초과·5xx·연결 오류·깨진 응답 본문은 AI_RETRY_DELAYS만큼 쉬며 AI_CALL_ATTEMPTS번까지 다시 하고, 4xx는 바로 실패한다.
 
     실패는 AiCallFailed(code)로 올린다. code는 timeout·server_error·connection·client_error·config.
+    사람이 기다리는 대화는 attempts=1 · 짧은 timeout_seconds(자리 기다림 포함)로 부른다 — 기본은 3번 × AI_TIMEOUT_SECONDS(설명서 채팅이 ~3분 막혔다, v2.5.x 검토 L6).
     시도마다 사용량 한 행이 남는다(`call_ai_recorded`). AI 꺼짐·설정 오류는 호출하기 전에 가려서 사용량 행도 남기지 않는다.
     """
     ensure_llm_enabled()
@@ -129,20 +137,20 @@ async def call_llm(
         attempt += 1
         try:
             reply = await call_ai_recorded(
-                login_id=login_id, feature=feature, messages=messages, reasoning=reasoning, model=selector
+                login_id=login_id, feature=feature, messages=messages, reasoning=reasoning, model=selector, timeout_seconds=timeout_seconds
             )
             if not isinstance(reply.content, str):  # call_ai는 content의 형을 가리지 않는다 — 목록·숫자면 깨진 본문이다
                 raise TypeError("reply content is not a string")
         # 깨진 본문은 call_ai가 글자 해석·JSON 해석·choices·usage 접근에서 이 예외들로 낸다. 그 밖의 예외(기록 DB 오류 등)는 재시도하지 않고 올린다
         except (
-            httpx2.HTTPError, UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError
+            httpx2.HTTPError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError
         ) as exc:
             code = _get_failure_code(exc)
             logger.warning(
                 "AI call failed: feature=%s attempt=%d/%d code=%s error=%s",
-                feature, attempt, AI_CALL_ATTEMPTS, code, type(exc).__name__,
+                feature, attempt, attempts, code, type(exc).__name__,
             )
-            if code == "client_error" or attempt == AI_CALL_ATTEMPTS:
+            if code == "client_error" or attempt >= attempts:
                 raise AiCallFailed(code) from exc
             await sleep(AI_RETRY_DELAYS[attempt - 1])
         else:
