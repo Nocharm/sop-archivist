@@ -1,10 +1,12 @@
 // 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 문단 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
 // 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - sent-card.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
 // → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
+// 문단 안 줄을 골랐으면 머리 · 글 상자도 그 줄의 것이다(사용자 결정 2026-12-14 안 A - 추천은 줄을 따르는데 위쪽이 문단 그대로라 엇갈렸다): 문단은 경로 줄로
+// 물러나고, 큰 제목은 고른 첫 줄 글(+ 외 n줄), 알약은 그 줄의 상태, 글 상자는 고른 줄만 + 문단의 다른 줄 수. 줄을 놓으면 문단 그대로.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
-import { Check, MousePointerClick, SquarePlus } from "lucide-react";
+import { Check, ChevronRight, CornerDownRight, MousePointerClick, SquarePlus } from "lucide-react";
 import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -14,9 +16,11 @@ import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { ShowMore } from "@/components/ui/show-more";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { TFunc } from "@/lib/api-errors";
 import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
+import { buildLineChip, formatFollowTip, type Chip } from "@/lib/assign-model";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
@@ -57,6 +61,8 @@ interface PickPanelProps {
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
+  /** 추천을 고른 줄 글로 받았다(assign-board linePick) - 추천 머리에 "고른 줄 기준" */
+  suggestByLines: boolean;
   /** 추천을 다시 받는 중 - 보이는 후보는 흐리게, 누를 수 없다 */
   recommendLoading: boolean;
   /** 저장된 대상이 있는 문단이라 추천을 저절로 받지 않았다 - 추천 자리에 Get suggestions 단추(suggest-model.isSuggestAuto) */
@@ -109,8 +115,9 @@ function ScanNext({ onScan, t }: { onScan: () => void; t: TFunc }) {
   );
 }
 
-/** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다 */
-function StatePill({ state, lineTargets, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; t: TFunc }) {
+/** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다.
+ *  그 줄이 문단 · 문서의 보낸 곳을 따르면(lineChip.inherited - Tree 줄 칩과 같은 판정) Tree 칩처럼 ↳ + 점선 테, 툴팁은 무엇을 따르는지 */
+function StatePill({ state, lineTargets, lineChip, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; lineChip: Chip | null; t: TFunc }) {
   const name = lineTargets !== null ? (lineTargets.length === 0 ? "unassigned" : "assigned") : (state?.state ?? "unassigned");
   if (name === "unassigned") return <span className="asg-pill" data-testid="assign-panel-state" data-state={name}>{t("assign.inspector.notSent")}</span>;
   if (name !== "assigned") return <span className="asg-pill" data-tone={name === "empty" ? undefined : "acc"} data-testid="assign-panel-state" data-state={name}>{t(`assign.chip.${name}`)}</span>;
@@ -119,7 +126,16 @@ function StatePill({ state, lineTargets, t }: { state: ParagraphState | undefine
   if (first !== undefined && first.kind === "deleted") {
     return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t("assign.chip.deleted")}</span>;
   }
-  return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{targets.length === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n: targets.length })}</span>;
+  const label = targets.length === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n: targets.length });
+  if (lineChip === null || lineChip.inherited === null) return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{label}</span>;
+  return (
+    <Tooltip label={formatFollowTip(lineChip, t)} align="start">
+      <span className="asg-pill" data-tone="acc" data-inherited={lineChip.inherited} data-testid="assign-panel-state" data-state={name} tabIndex={0}>
+        {label}
+        <CornerDownRight size={12} strokeWidth={1.75} aria-hidden />
+      </span>
+    </Tooltip>
+  );
 }
 
 export function PickPanel(props: PickPanelProps) {
@@ -142,26 +158,54 @@ export function PickPanel(props: PickPanelProps) {
   const nHidden = paragraph.counts.hidden_lines;
   // 글 없는 줄(그림 · 빈 줄)은 문단 글 상자에 넣지 않는다 - Tree에서 본다
   const textLines = lines.filter((line) => line.text !== "" || line.icon_tokens.length > 0);
-  const nMoreLines = textLines.length - QUOTE_LINES;
+  // 문단 하나 안에서 줄을 골랐다 - 머리 · 글 상자가 그 줄의 것(고른 줄에 글이 없으면 문단 그대로)
+  const picked = new Set(subject.lineIds);
+  const pickedLines = subject.nParagraphs === 1 ? textLines.filter((line) => picked.has(line.id)) : [];
+  const firstPicked = pickedLines[0];
+  const isLineHead = firstPicked !== undefined;
+  const quoteLines = isLineHead ? pickedLines : textLines;
+  const nMoreLines = quoteLines.length - QUOTE_LINES;
+  // 문단의 보이는 줄(서버 counts.lines) 가운데 고르지 않은 것
+  const nOther = Math.max(0, paragraph.counts.lines - subject.nLines);
+  const lineChip = isLineHead && subject.lineTargets !== null ? buildLineChip(subject.state, firstPicked.id, undefined, tobeIndex) : null;
   return (
     <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
       <header className="asg-ihd" data-testid="assign-panel-head">
         <div className="asg-icrumb">
-          <span className="asg-ellipsis">{document.doc_no || document.title}</span>
-          {document.doc_no !== "" && document.title !== "" && <span className="asg-ellipsis text-ink-4">{document.title}</span>}
+          <span className="asg-ellipsis asg-icrumb-doc">{document.doc_no || document.title}</span>
+          {!isLineHead && document.doc_no !== "" && document.title !== "" && <span className="asg-ellipsis text-ink-4">{document.title}</span>}
+          {isLineHead && (
+            <>
+              <ChevronRight size={12} strokeWidth={1.75} className="flex-none" aria-hidden />
+              <span className="asg-icrumb-para asg-ellipsis" data-testid="assign-panel-crumb-paragraph">
+                <b>{paragraph.label}</b>
+                <span className="asg-ellipsis">{paragraph.title}</span>
+              </span>
+            </>
+          )}
           <span className="flex-1" />
           <JustificationToggle shown={isNoteShown} onToggle={() => setIsNoteOpen(!isNoteShown)} />
         </div>
-        <div className="asg-ittl">
-          <span className="asg-ino">{paragraph.label}</span>
-          <span className="asg-clamp">{paragraph.title}</span>
-        </div>
+        {isLineHead ? (
+          <div className="asg-ittl" data-testid="assign-panel-line-title">
+            <span className="asg-clamp">
+              <IconText text={firstPicked.text} tokens={firstPicked.icon_tokens} documentId={document.id} />
+              {pickedLines.length > 1 && <span className="asg-ittl-more">{t("assign.inspector.andLines", { n: pickedLines.length - 1 })}</span>}
+            </span>
+          </div>
+        ) : (
+          <div className="asg-ittl">
+            <span className="asg-ino">{paragraph.label}</span>
+            <span className="asg-clamp">{paragraph.title}</span>
+          </div>
+        )}
         <div className="asg-imeta">
-          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} t={t} />}
+          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} lineChip={lineChip} t={t} />}
           <span className="asg-pill" data-testid="assign-panel-count">
             {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nParagraphs > 1 ? t("assign.panel.paragraphs", { n: subject.nParagraphs }) : t("assign.panel.lineCount", { n: paragraph.counts.lines })}
           </span>
-          {nHidden > 0 && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
+          {/* 숨은 줄 수는 문단의 것 - 줄을 고른 동안은 뺀다 */}
+          {nHidden > 0 && !isLineHead && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
         <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
       </header>
@@ -172,7 +216,7 @@ export function PickPanel(props: PickPanelProps) {
           <div className="asg-quote" data-testid="assign-panel-text">
             {/* 1080에서 글 상자가 칸을 차지해 보낸 곳 카드가 밀려나지 않게 네 줄 + 더 보기 - 펼치면 지금처럼 여덟 줄 높이에서 상자 안 굴림 */}
             <ShowMore key={paragraph.id} lines={4} testId="assign-panel-text-body">
-              {textLines.slice(0, QUOTE_LINES).map((line) => (
+              {quoteLines.slice(0, QUOTE_LINES).map((line) => (
                 <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
                   <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
                 </p>
@@ -183,6 +227,11 @@ export function PickPanel(props: PickPanelProps) {
                 </p>
               )}
             </ShowMore>
+            {isLineHead && nOther > 0 && (
+              <p data-other="" data-testid="assign-panel-text-other">
+                {t("assign.inspector.otherLines", { n: nOther })}
+              </p>
+            )}
           </div>
         )}
 
@@ -226,6 +275,7 @@ export function PickPanel(props: PickPanelProps) {
             onPoint={props.onPointCandidate}
             onSend={props.onSendCandidate}
             onDeletedHint={props.onDeletedHint}
+            byLines={props.suggestByLines}
           />
         )}
 

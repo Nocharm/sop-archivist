@@ -58,6 +58,8 @@ interface RecommendListProps {
   aiModelChoice: AiModelChoice | null;
   /** 이 문단의 AI 꼬리표 · Deleted?를 낸 모델 - AI가 보탠 것이 없으면 빈 값 */
   aiModel: string;
+  /** 고른 줄 글로 낸 추천 - 칸 머리에 "고른 줄 기준"(사용자 결정 2026-12-14) */
+  byLines: boolean;
 }
 
 export function RecommendList(props: RecommendListProps) {
@@ -167,6 +169,7 @@ export function RecommendList(props: RecommendListProps) {
       <h3 className="asg-ish">
         {t("assign.recommend.title")}
         {cards.length > 0 && <b>{cards.length}</b>}
+        {props.byLines && <span className="asg-ish-basis" data-testid="assign-recommend-by-lines">{t("assign.recommend.byLines")}</span>}
         {aiPending && !aiWaiting && (
           <span className="asg-ish-ai" data-testid="assign-recommend-ai-pending">
             <Sparkles size={12} strokeWidth={1.5} aria-hidden />

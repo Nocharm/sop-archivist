@@ -1953,6 +1953,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 candidates={candidates}
                 recommendFailed={headSuggest.failed}
                 recommendLoading={suggestLoading}
+                suggestByLines={linePick !== null}
                 askNeeded={canWrite && headParagraphId !== null && !isSuggestOn}
                 onAsk={() => setSuggestAsked(headParagraphId)}
                 pointed={shownPointer}

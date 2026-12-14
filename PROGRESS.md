@@ -1,10 +1,11 @@
 # Progress
 
-프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
+프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
 ## 2026-12-14 — 줄을 고르면 인스펙터 머리 · 글 상자도 그 줄로(`feat/line-pick-inspector`, v2.5.10)
 
+- 사용자 요청(v2.5.5 뒤 추천은 고른 줄을 따르는데 Send 탭 위쪽은 문단 그대로라 "차이가 없어 보인다"). 시안 지금 · A · B · C를 실제 화면으로 찍어 아티팩트로 보였고 사용자가 A를 골랐다: 문단은 경로 줄로, 큰 제목 = 고른 첫 줄 글(+ 외 n줄), 알약 = 그 줄의 서버 상태(물려받으면 Tree 줄 칩과 같은 판정으로 ↳ · 점선 · 툴팁), 글 상자 = 고른 줄만 + 문단의 다른 줄 수, 추천 머리 "고른 줄 기준"(`linePick`이 있을 때만). 연습 글은 그대로(가정).
 - 문서 정리(번호 그대로): CHANGELOG · PROGRESS가 dev에서 이미 크기 상한(40KB)을 넘어 `release-docs.test`가 실패 — CHANGELOG는 v2.3.98 항목을, PROGRESS는 v2.4.27 릴리스(배포 기록)까지의 항목을 `docs/history` 아카이브 맨 위로 옮겼다. v2.4.26은 v2.4.27과 함께 운영에 나가 루트 CLAUDE.md가 배포 메모로 가리키니 루트에 남긴다.
 
 ## 2026-12-14 — 문단 연타에 AI 큐가 쌓이지 않게(`fix/ai-queue-burst`, v2.5.9)
