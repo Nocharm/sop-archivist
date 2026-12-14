@@ -151,8 +151,8 @@
   .adm-matrix { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .adm-matrix th { padding: 8px 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); font-weight: 500; color: var(--ink-3); text-align: left; vertical-align: bottom; border-bottom: 1px solid var(--line); }
   .adm-matrix th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--ink-2); font-weight: 600; }
-  /* 권한 열 9개가 1280px 창에서 가로로 굴리지 않고 들어가는 폭(10번째가 생기면 다시 잰다 — pw-overlap-audit admin-roles) */
-  .adm-matrix th.perm { min-width: 66px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
+  /* 권한 열 9개가 1280px 창에서 가로로 굴리지 않고 들어가는 폭(10번째가 생기면 다시 잰다 — pw-overlap-audit admin-roles). 넓은 폭은 아래 2240 단계 */
+  .adm-matrix th.perm { min-width: 56px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
   .adm-matrix td { height: 52px; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   .adm-matrix th.name, .adm-matrix td.name { position: sticky; left: 0; z-index: 2; min-width: 200px; max-width: 320px; padding-left: 16px; background: var(--surface); }
   /* 이름 칸: 이름 · 설명, 좁은 모드에서는 그 오른쪽에 Edit · Delete(components/admin/access-roles.tsx hasActsInName) - 단추 자리(108px)만큼 이름 칸을 넓힌다 */
@@ -160,11 +160,13 @@
   .adm-name-row > .adm-two { flex: 1 1 auto; }
   .adm-matrix[data-acts="name"] :is(th.name, td.name) { min-width: 300px; max-width: 380px; }
   .adm-matrix td.cell { text-align: center; }
-  /* Granted to - 한 줄, 오른쪽 맞춤(사용자 요청 2026-12-12 "보기 이쁘게"). 1440 아래에서는 이름 칸 · 권한 열을 줄여 이 열이 고정 단추 열 밑에 가리지 않게(극단 자료 점검 M4) */
+  /* Granted to - 한 줄, 오른쪽 맞춤(사용자 요청 2026-12-12 "보기 이쁘게"). 이름 칸 · 권한 열을 줄여 이 열이 고정 단추 열 밑에 가리지 않게(극단 자료 점검 M4 - 1280에서 넘쳤다).
+     넓히는 것은 큰 단계(2240, lib/width-stage.ts)부터 - 예전 경계 1440은 폭 단계가 아니라 옮겼고, 1280 단계로 내리면 1280~1439에서 다시 넘친다 */
   .adm-matrix :is(th.holders, td.holders) { text-align: right; white-space: nowrap; }
-  @media (max-width: 1439px) {
-    .adm-matrix[data-acts="end"] :is(th.name, td.name) { min-width: 180px; max-width: 212px; }
-    .adm-matrix th.perm { min-width: 56px; }
+  .adm-matrix[data-acts="end"] :is(th.name, td.name) { min-width: 180px; max-width: 212px; }
+  @media (width >= 2240px) {
+    .adm-matrix[data-acts="end"] :is(th.name, td.name) { min-width: 200px; max-width: 320px; }
+    .adm-matrix th.perm { min-width: 66px; }
   }
   .adm-matrix td.act, .adm-matrix th.act { width: 90px; padding-right: 12px; }
   /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */
@@ -452,9 +454,4 @@
   .upd-card-topics li { position: relative; padding-left: 12px; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
   .upd-card-topics li::before { content: ""; position: absolute; left: 0; top: .7em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-4); }
   .upd-overview:fullscreen .upd-card-topics li { font-size: var(--fs-read); line-height: var(--lh-read); }
-
-  @media (max-width: 760px) {
-    .upd-heads { grid-template-columns: 1fr; }
-    .upd-hero { flex-direction: column; }
-  }
 }

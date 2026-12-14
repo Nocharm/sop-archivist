@@ -14,11 +14,13 @@ import {
   isExportRangeValid,
   isSameRecording,
   isWeekend,
+  keepPicked,
   listExportMonths,
   listLastDays,
   listOffItems,
   readWriteLabel,
   readRecordingDraft,
+  rememberPicked,
   scaleBars,
   setFeatureOn,
   setGroupOn,
@@ -183,5 +185,36 @@ describe("usage CSV months", () => {
   it("accepts one month and rejects a start after the end", () => {
     expect(isExportRangeValid("2026-03", "2026-03")).toBe(true);
     expect(isExportRangeValid("2026-04", "2026-03")).toBe(false);
+  });
+});
+
+describe("the picked bundle or person when a narrower answer drops it", () => {
+  const ALL = { value: "", label: "All bundles" };
+  const KEPT = { value: "7", label: "Line 3 restructuring" };
+
+  it("remembers the name while the item is listed", () => {
+    expect(rememberPicked([ALL, KEPT], "7", null)).toEqual(KEPT);
+  });
+
+  it("returns the same memory when nothing changed, so the panel does not set state again", () => {
+    const remembered = { ...KEPT };
+
+    expect(rememberPicked([ALL, KEPT], "7", remembered)).toBe(remembered);
+    expect(rememberPicked([ALL], "7", remembered)).toBe(remembered);
+  });
+
+  it("keeps the remembered name, not the bare id, when the item drops out of the list", () => {
+    const remembered = rememberPicked([ALL, KEPT], "7", null);
+
+    expect(keepPicked([ALL], "7", remembered, "Bundle #7")).toEqual([ALL, KEPT]);
+  });
+
+  it("falls back to the given label for an item never seen", () => {
+    expect(keepPicked([ALL], "9", KEPT, "Bundle #9")).toEqual([ALL, { value: "9", label: "Bundle #9" }]);
+  });
+
+  it("adds nothing for the all option or a listed item", () => {
+    expect(keepPicked([ALL, KEPT], "", null, "x")).toEqual([ALL, KEPT]);
+    expect(keepPicked([ALL, KEPT], "7", null, "x")).toEqual([ALL, KEPT]);
   });
 });

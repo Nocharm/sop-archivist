@@ -17,7 +17,10 @@ export interface BackupsState {
 export function useBackups(): BackupsState {
   const loaded = useLoaded(listBackups);
   const isPending = loaded.data?.pending != null;
-  const tick = useEffectEvent(() => loaded.reload());
+  // 받는 중이면 이번 바퀴는 건너뛴다 - reload는 진행 중 요청을 끊으니, 매 바퀴 부르면 3초보다 느린 응답은 끝내 닿지 않는다(Backing up…이 풀리지 않는다)
+  const tick = useEffectEvent(() => {
+    if (!loaded.isLoading) loaded.reload();
+  });
 
   // 받기가 한 번 실패해도 다음 바퀴가 다시 받는다(응답마다 거는 타이머는 실패 때 data가 그대로라 멈춘다)
   useEffect(() => {
