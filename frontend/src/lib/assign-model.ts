@@ -533,6 +533,8 @@ export function formatFollowTip(chip: Chip, t: TFunc): string {
 export interface PendingPick {
   mode: "set" | "add" | "clear";
   targets: readonly TargetInput[];
+  /** Batch 줄 단위 보내기(split_target_ids) - 줄마다 다른 곳으로 가니 칩은 대상 목록이 아니라 Split이다(답이 온 뒤의 모양, v2.5.x 검토 N7) */
+  isSplit?: boolean;
 }
 
 /**
@@ -560,6 +562,7 @@ function readInherited(targets: readonly ResolvedTarget[], own: "paragraph" | "l
 function buildPendingChip(pending: PendingPick, known: readonly ResolvedTarget[], own: "paragraph" | "line", index: ParagraphIndex): Chip {
   // 지우기는 무엇을 물려받을지 서버만 안다 - 지금 칩을 흐리게 둔 채 응답을 기다린다
   if (pending.mode === "clear") return { ...NO_CHIP, ...describeTargets(known, index), inherited: readInherited(known, own), isPending: true };
+  if (pending.isSplit === true) return { ...NO_CHIP, tone: "split", isPending: true };
   // 또 보내기는 이 대상 자신의 행 뒤에 붙는다 - 물려받은 것 위에 더하면 자기 행이 새로 생긴다
   const ownTargets = pending.mode === "add" ? known.filter((target) => target.via === own) : [];
   return { ...NO_CHIP, ...describeTargets([...ownTargets, ...pending.targets], index), isPending: true };
@@ -832,8 +835,9 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
   for (const command of commands) {
     if (command.type === "exact_send") {
       for (const item of command.items) {
-        const targetIds = item.split_target_ids.length > 0 ? item.split_target_ids : [item.target_paragraph_id];
-        pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: targetIds.map((id) => ({ kind: "paragraph" as const, id })) });
+        const isSplit = item.split_target_ids.length > 0;
+        const targetIds = isSplit ? item.split_target_ids : [item.target_paragraph_id];
+        pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: targetIds.map((id) => ({ kind: "paragraph" as const, id })), ...(isSplit ? { isSplit } : {}) });
       }
       continue;
     }

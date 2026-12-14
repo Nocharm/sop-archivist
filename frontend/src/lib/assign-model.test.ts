@@ -702,6 +702,9 @@ describe("commands", () => {
     expect(pending.get("paragraph:202")?.targets).toEqual([{ kind: "paragraph", id: 8 }]);
     expect(pending.get("paragraph:203")?.targets).toEqual([{ kind: "paragraph", id: 9 }, { kind: "paragraph", id: 10 }]);  // 줄 단위 - 갈 곳 모두
     expect([...listPendingParagraphIds([command])]).toEqual([201, 202, 203]);
+    // 줄 단위는 답을 기다리는 동안에도 Split - 갈 곳 목록(→ 9 +1)으로 보이면 문단째 여러 곳에 보낸 것처럼 읽힌다(v2.5.x 검토 N7)
+    expect(buildParagraphChip(undefined, pending.get("paragraph:203"), INDEX)).toMatchObject({ tone: "split", isPending: true });
+    expect(buildParagraphChip(undefined, pending.get("paragraph:201"), INDEX).tone).not.toBe("split");
   });
 });
 
