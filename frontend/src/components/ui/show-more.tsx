@@ -30,7 +30,9 @@ function swallowNextDoubleClick(toggledAt: number) {
   window.addEventListener("dblclick", swallow, { capture: true, once: true });
 }
 
-// 줄 · 표 행이 누르기 · 두 번 누르기(Preview) · 끌기 · 글쇠를 듣는 자리에 놓여도 단추만 반응한다
+// 줄 · 표 행이 누르기 · 두 번 누르기(Preview) · 끌기를 듣는 자리에 놓여도 단추만 반응한다.
+// 글쇠는 막지 않는다 - React의 stopPropagation은 창의 글쇠 처리(use-key-handler)까지 막아, 마우스로 누른 뒤 포커스가 남은 단추가 배정 글쇠를 먹었다.
+// 마우스 포커스의 Enter · Space는 배정 화면이 포커스를 떼고 제 것으로 쓰고, Tab으로 간 단추의 Enter · Space는 단추를 편다(assign-keys hasKeyboardFocus)
 const stopRowEvent = (event: SyntheticEvent) => event.stopPropagation();
 
 export function ShowMore({ lines, openMaxHeight, children, className = "", testId }: ShowMoreProps) {
@@ -71,7 +73,6 @@ export function ShowMore({ lines, openMaxHeight, children, className = "", testI
         onPointerDown={stopRowEvent}
         onMouseDown={stopRowEvent}
         onDoubleClick={stopRowEvent}
-        onKeyDown={stopRowEvent}
         onClick={(event) => {
           event.stopPropagation();
           swallowNextDoubleClick(event.timeStamp);
