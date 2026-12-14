@@ -2533,7 +2533,7 @@ const ko: Record<MessageKey, string> = {
   "assign.para.readTableConfirm": "읽기",
   "assign.para.breakTip": "번호가 앞 번호에 이어지지 않습니다({from} → {to}) — 원본의 문단 차례를 확인하세요",
   "assign.para.keptTip": "섹션 제목으로 남김: 영어 글은 아래 문단에 있습니다 ({labels})",
-  "assign.para.keptTipPlain": "섹션 제목으로 남김: 영어 글은 아래 문단에 있습니다",
+  "assign.para.keptTipPlain": "섹션 제목으로 남김: 영어 글은 아래에 있습니다",
   "assign.para.fold": "아래 문단 접기",
   "assign.para.unfold": "아래 문단 펼치기",
   "assign.para.foldDocument": "이 문서의 문단 접기",

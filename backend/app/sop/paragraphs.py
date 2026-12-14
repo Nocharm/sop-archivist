@@ -1113,11 +1113,14 @@ class ShownLangLine(Protocol):
     def lang(self) -> str: ...
     @property
     def hidden(self) -> bool: ...
+    @property
+    def is_head(self) -> bool: ...
 
 
 @dataclass(frozen=True)
 class KeptTitle:
-    """아래 문단 때문에 남은 제목 — 출력 언어 줄이 보이는 아래 문단 번호(앞에서 KEPT_TITLE_MAX_LABELS개, 번호 없는 문단은 뺀다)."""
+    """아래 때문에 남은 제목 — 출력 언어 줄이 보이는 아래 문단 번호(앞에서 KEPT_TITLE_MAX_LABELS개, 번호 없는 문단은 뺀다). 출력 언어 글이 같은
+    문단 안(제목 줄 아래 번호 없는 줄)에 있으면 번호가 없다."""
 
     labels: tuple[str, ...]
     has_more: bool
@@ -1126,20 +1129,29 @@ class KeptTitle:
 def find_kept_titles(
     paragraphs: Sequence[LeveledParagraph], lines: Sequence[ShownLangLine], output_lang: str,
 ) -> dict[int, KeptTitle]:
-    """문단 id → 아래 문단 때문에 남은 다른 언어 제목(_mark_language_hidden의 "아래 문단에 출력 언어 줄이 있으면 여는 줄만 보인다").
-    보이는 줄에 출력 언어가 없고 다른 언어가 있는데, 아래 문단(level이 더 깊은 바로 뒤 문단들)에 출력 언어 줄이 보이는 문단이다. 업로드 때 정한
+    """문단 id → 아래 때문에 남은 다른 언어 제목(_mark_language_hidden의 "다른 언어 줄은 숨되 문단을 연 줄은 보인다"). 둘 중 하나다:
+    보이는 줄에 출력 언어가 없고 다른 언어가 있는데 아래 문단(level이 더 깊은 바로 뒤 문단들)에 출력 언어 줄이 보이는 문단, 또는 출력 언어 줄이
+    보이고 보이는 다른 언어 줄은 대표 줄(제목) 하나뿐인 문단(제목 아래 번호 없는 본문이 같은 문단에 든 꼴 — "2 용액 조제" + 영어 본문). 업로드 때 정한
     숨김을 다시 셈하지 않고 지금 보이는 줄로 본다 — 사람이 Hide/Show로 바꾸면 따라간다(저장하지 않는다). 아래에도 출력 언어가 없어 다른 언어를
     대신 보이는 문단(1차 D6)은 까닭이 달라 짚지 않는다. 출력 언어가 KEPT_TITLE_LANGS 밖이면 빈 값."""
     if output_lang not in KEPT_TITLE_LANGS:
         return {}
     shown: dict[int, set[str]] = {}
+    others: dict[int, list[ShownLangLine]] = {}
     for line in lines:
         if not line.hidden:
             shown.setdefault(line.paragraph_id, set()).add(line.lang)
+            if line.lang not in (output_lang, NEUTRAL):
+                others.setdefault(line.paragraph_id, []).append(line)
     kept: dict[int, KeptTitle] = {}
     for index, paragraph in enumerate(paragraphs):
         langs = shown.get(paragraph.id, set())
-        if output_lang in langs or not langs - {NEUTRAL}:
+        if output_lang in langs:
+            own_others = others.get(paragraph.id, [])
+            if len(own_others) == 1 and own_others[0].is_head:
+                kept[paragraph.id] = KeptTitle(labels=(), has_more=False)
+            continue
+        if not langs - {NEUTRAL}:
             continue
         has_below = False
         labels: list[str] = []
