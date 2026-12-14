@@ -377,19 +377,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const help = useHelpPrefs("assign");
   // 숨은 줄 보기 하나(사용자 요청 2026-12-08) - 띠의 눈 단추 · H 누르고 있기가 두 Tree를 함께. 숨은 줄 · 문단은 이미 받아 두었다(서버가 모두 보낸다)
   const [withHidden, setWithHidden] = useState(false);
-  // 숨은 줄 보기를 끄면 줄이 줄어 고른 줄이 화면 밖으로 밀릴 수 있다 - 두 Tree의 고른 줄을 화면 안으로 굴린다(사용자 요청 2026-12-10)
-  const revealPickedRows = useLatestCallback(() => {
-    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-    for (const row of document.querySelectorAll(".asg-board .tree-row:is([data-cursor], [data-picked])")) row.scrollIntoView({ block: "nearest", behavior });
-  });
-  const hiddenView = useHiddenView({ withHidden, setWithHidden, onHidden: revealPickedRows });
+  // 호버 연결 · 숨은 줄 보기의 눈높이 고정이 듣는 판(.asg-board)
+  const [board, setBoard] = useState<HTMLDivElement | null>(null);
+  // 켜고 끌 때 두 Tree의 고른 줄은 제자리(lib/tree-pin.ts) - 끈 뒤 고른 줄로 굴리던 것(2026-12-10)을 대신한다
+  const hiddenView = useHiddenView({ withHidden, setWithHidden, root: board });
   // 알림(공장 미지정 · 이름 없는 아이콘)은 단계 띠 Export의 배지 - Export 남은 일에 같은 항목이 Go와 함께 선다(사용자 결정 2026-12-11 Q1, 수는 서버 값)
   usePutStageBadge(buildExportNoticeBadge(bundleId, data.axisUndecidedAsis, data.unnamedIcons, t));
   // 아이콘 이름 창(단계 띠 Export 메뉴)에서 이름을 저장하면 줄 칩 이름이 바뀌니 다시 읽는다
   useOnIconNamesSaved(bundleId, () => void reload());
   const showHidden = hiddenView.isShown;
-  // 호버 연결이 듣는 판(.asg-board)
-  const [board, setBoard] = useState<HTMLDivElement | null>(null);
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
   const foldMotion = useTreeFoldMotion(board);
   const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justKey}`);
@@ -1739,8 +1735,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       data-testid="assign-board"
       // 보낸 뒤 넘어가기(styles/assign.css) - dwell: 확정 표시가 머무는 시간(--asg-dwell) 동안, arrive: 막 넘어와 커서 줄 · 오른쪽 칸이 바뀌는 동안
       data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
-      // 숨은 줄이 흐려지며 빠지는 동안(lib/use-hidden-view.ts)
-      data-hidden-leaving={hiddenView.isLeaving ? "" : undefined}
       style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
         // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Mark Deleted · Unassign …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
