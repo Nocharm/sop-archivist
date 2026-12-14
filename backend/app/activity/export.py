@@ -42,7 +42,7 @@ BATCH_ROWS = 1000  # DB에서 한 번에 당겨 오는 줄 수 — 키우면 메
 CSV_BOM = "\ufeff"  # Excel이 UTF-8로 읽게(없으면 한글 이름이 깨진다)
 # 이 글자로 시작하는 칸은 Excel이 수식으로 읽는다 — 앞에 '를 붙여 글로 둔다(CSV injection)
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
-# 권한 변경 활동 줄(access.*) — 날별 · 요청 CSV는 permission.manage가 있을 때만 싣는다(쓰기 목록 · 설계 장면 7과 같은 규칙).
+# 권한 변경 활동 줄(access.*) — 날별 · 요청 CSV는 permission.manage가 있을 때만 싣는다(쓰기 목록과 같은 규칙 — lists.can_see_access_rows).
 # 사람별 합계는 요청 수에 섞여 누가 언제 무엇을 했는지 드러나지 않아 그대로 센다.
 ACCESS_ACTIVITY_PREFIX = "access."
 

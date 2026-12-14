@@ -900,7 +900,7 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
-## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 설계 2026-12-12)
+## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 결정은 제품 명세 §2.3)
 
 db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `/backups` 읽기 전용)를 읽고, 지금 백업 요청은 `batch_job_runs` 줄로 남긴다.
 
@@ -912,7 +912,7 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 
 `GET /api/admin/batch-runs`(`system.view`)는 `requested` · `running` 줄을 내보내지 않는다.
 
-## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 설계 2026-12-12)
+## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 결정은 제품 명세 §2.3)
 
 게시 중 = `starts_at <= now` 그리고 (`ends_at` 없음 또는 `ends_at >= now`). 날짜는 KST — 시작 00:00:00, 끝 23:59:59. 판정 · 쓰기는 `app/notices.py` 하나.
 
@@ -936,7 +936,7 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 | `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
 
 
-## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 설계 2026-12-14)
+## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 결정은 제품 명세 §2.3)
 
 모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 상태)은 `app/ai_models.py` 한 곳.
 

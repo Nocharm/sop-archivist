@@ -122,7 +122,7 @@ def build_activity_write_query(*, login_id: str | None, bundle_id: int | None, f
 
 
 async def can_see_access_rows(session: AsyncSession, viewer: str) -> bool:
-    """권한 변경 줄은 permission.manage가 있을 때만 — system.view만으로 권한 기록이 새로 보이지 않게(설계 장면 7)."""
+    """권한 변경 줄은 permission.manage가 있을 때만 — system.view만으로 권한 기록이 새로 보이지 않게(제품 명세 §2.3 사용 현황 U6)."""
     return PERMISSION_MANAGE in (await get_effective_access(session, viewer)).permissions
 
 

@@ -405,7 +405,7 @@ def test_recommend_request_model_reaches_job_payload(desk: Desk, ai_on: FakeAi, 
 
 
 def test_recommend_with_a_switched_off_pick_falls_back_to_the_assignment(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
-    # 탭에 기억한 모델이 그사이 꺼졌다 - 추천(글자 후보까지)을 막지 않고 지정 모델로 돈다(명세 5.5 "꺼진 선택은 조용히 지정으로")
+    # 탭에 기억한 모델이 그사이 꺼졌다 - 추천(글자 후보까지)을 막지 않고 지정 모델로 돈다(ai_models.pick_usable_model — 저절로 묻는 읽기는 꺼진 선택을 조용히 지정으로)
     assign_feature_model("section_rank", "rank-model")
     run_in_session(lambda session: _disable(session, "rank-pick"))
     body = {"paragraph_ids": [desk.paragraphs[key] for key in KEYS], "focus_paragraph_id": desk.paragraphs["7.1"], "model": "rank-pick"}

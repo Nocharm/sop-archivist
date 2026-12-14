@@ -405,7 +405,7 @@ class ObjectContext:
 def build_object_context(
     lines: Sequence[JoinLineRef], tables: MappingType[int, TableRef], paragraphs: Sequence[ObjectParagraphRef],
 ) -> ObjectContext:
-    """뼈대 표(설계 2026-12-11 §3.1)를 매기고 표마다 상자를 고른다. 표의 가족 줄(안쪽 표 · 표 자리 줄 · 숨은 줄 포함)이 ① WI 틀 표이거나
+    """뼈대 표(docs/architecture/backend.md 5.6 "상자 · 뼈대 표")를 매기고 표마다 상자를 고른다. 표의 가족 줄(안쪽 표 · 표 자리 줄 · 숨은 줄 포함)이 ① WI 틀 표이거나
     ② 문단 둘 이상에 있거나 ③ 어떤 문단의 여는 줄을 품으면 뼈대 — 상자 없이 안이 지나간다. 상자는 바깥부터 뼈대를 벗기고 남은 첫 표라,
     늘 한 문단 안이고 여는 줄을 품지 않는다. 오브젝트 문단은 ③을 보지 않는다(통째로 빠진 표는 제 문단을 열어도 내용이다) — ②는 본다:
     그림만 빠져나간 표는 문단을 넘는 표다."""

@@ -65,7 +65,7 @@ def _delete(desk: Desk, headers: dict[str, str] = OWNER):  # noqa: ANN201 — ht
     return desk.client.delete(f"/api/bundles/{desk.bundle_id}", params={"revision": revision}, headers=headers)
 
 
-# 묶음을 지워도 남기는 표 — 요청 기록은 묶음에 FK가 없고 Usage 집계에 "지움"으로 남는다(사용 현황 설계 §5.1)
+# 묶음을 지워도 남기는 표 — 요청 기록은 묶음에 FK가 없고 Usage 집계에 "지움"으로 남는다(docs/architecture/backend.md 11절 표)
 KEPT_AFTER_DELETE = frozenset({"activity_events"})
 
 

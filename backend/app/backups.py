@@ -2,7 +2,7 @@
 
 사이드카(scripts/db-backup.sh)와 계약: 덤프 이름 꼴(PREFIX), 바퀴마다 갱신하는 .alive, ('db_backup', 'requested') 줄 —
 사이드카가 집으며 'running'으로 바꾸고 덤프가 끝나면 지운다.
-backend는 폴더를 읽기 전용으로 붙인다(compose) — 덤프를 지우거나 고치는 길을 두지 않는다. 설계: docs/superpowers/specs/2026-12-12-backup-admin-design.md
+backend는 폴더를 읽기 전용으로 붙인다(compose) — 덤프를 지우거나 고치는 길을 두지 않는다. 운영 절차: docs/deploy/backup.md §2.5, 결정: 제품 명세 §2.3
 """
 
 import re
