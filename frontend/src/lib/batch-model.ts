@@ -1,5 +1,5 @@
 // Batch 탭(사용자 결정 2026-12-06)의 화면 셈 - 서버가 판정해 보낸 후보 목록(GET /exact-matches)을 As-is 문서로 세고 거르고, 체크한 것을 고른다.
-// 무엇이 글자까지 같은지는 서버(exact_match.match_exact_paragraphs) 한 곳이 정한다 - 여기는 받은 목록을 나누고 세기만 한다(판정 사본 아님).
+// 무엇이 후보인지는 서버(exact_match.match_batch_paragraphs) 한 곳이 정한다 - 여기는 받은 목록을 나누고 세기만 한다(판정 사본 아님).
 import type { ExactMatch, MappingWrite } from "./api-assign";
 
 export interface DocumentCount {

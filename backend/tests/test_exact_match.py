@@ -1,5 +1,5 @@
-"""Batch 보내기 — 글자까지 같은 문단 판정(match_exact_paragraphs)과 GET · POST /bundles/{id}/exact-matches(사용자 결정 2026-12-06,
-한 문단 모델 §7 — 단위는 문단).
+"""Batch 보내기 — 보내면 바뀌지 않음이 되는 곳이 하나인 문단 판정(match_batch_paragraphs, 넓힘 2026-12-14)과 GET · POST
+/bundles/{id}/exact-matches(사용자 결정 2026-12-06, 한 문단 모델 §7 — 단위는 문단).
 
 합성 As-is(S_AC1)의 문단 7.4.1은 줄 둘, 7.4.1.1은 줄 하나다. To-be WI는 코드로 짓는다 — 1.1 단계의 B 줄을 7.4.1.1과 같게, 한 글자 다르게. 글자 문단
 A · B는 단계 아래의 보통 문단이다(To-be도 문단 하나가 한 줄 묶음).
@@ -13,7 +13,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop import ingest
-from app.sop.exact_match import ParagraphText, build_match_text, list_body_lines, match_exact_paragraphs
+from app.sop.exact_match import ParagraphLines, list_body_lines, match_batch_paragraphs
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import DocLine, DocParagraph
@@ -39,58 +39,56 @@ class _L:
         self.id, self.kind, self.text, self.hidden, self.lang, self.number_hidden_len = _L._next, kind, text, False, "ko", 0
 
 
-def _text(*lines: str) -> str:
-    return build_match_text(make_compare_line(None, "ko", line) for line in lines)
+def _p(paragraph_id: int, *lines: str, lang: str = "ko") -> ParagraphLines:
+    return ParagraphLines(paragraph_id, tuple(make_compare_line(None, lang, line) for line in lines))
 
 
-def test_the_match_text_drops_numbers_bullets_and_closing_periods_but_keeps_every_letter() -> None:
-    assert _text("7.4.1 합성 노즐을 점검한다.", "• 점검 결과를 적는다") == _text("합성 노즐을 점검한다", "점검 결과를 적는다.")
-    assert _text("합성 노즐을 점검한다.") != _text("합성 노즐을 점검했다.")
-    # 줄은 빈칸 하나로 잇는다 — 마침표 없는 두 줄은 그 둘을 이은 한 줄과 같고, 글 가운데 마침표는 글자다
-    assert _text("합성 노즐을 점검하고", "결과를 적는다") == _text("합성 노즐을 점검하고 결과를 적는다")
-    assert _text("합성 노즐을 점검한다.", "결과를 적는다.") != _text("합성 노즐을 점검한다. 결과를 적는다.")
+def _match(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict[int, int], frozenset[int]]:
+    found = match_batch_paragraphs(asis, tobe)
+    return found.matches, found.ambiguous
 
 
-def test_one_paragraph_with_the_same_text_is_a_candidate() -> None:
-    text = _text(FIRST, SECOND)
-
-    found = match_exact_paragraphs([ParagraphText(1, "ko", text)], [ParagraphText(10, "ko", text), ParagraphText(11, "ko", _text(FIRST))])
-
-    assert (found.matches, found.ambiguous) == ({1: 10}, frozenset())
+OTHER = "합성 다른 줄이다."
+LONG = "합성 노즐 덮개를 열고 안쪽 고무 패킹의 상태를 점검한다"
 
 
-def test_a_different_letter_or_order_is_not_a_candidate() -> None:
-    tobe = [ParagraphText(10, "ko", _text(FIRST, SECOND))]
-
-    found = match_exact_paragraphs(
-        [ParagraphText(1, "ko", _text(FIRST, "점검 결과를 기록지에 남긴다.")), ParagraphText(2, "ko", _text(SECOND, FIRST))], tobe
-    )
-
-    assert (found.matches, found.ambiguous) == ({}, frozenset())
+def test_one_paragraph_holding_every_line_is_a_candidate() -> None:
+    # 번호 · 글머리 · 끝 마침표만 다른 줄은 같은 글이다(normalize_identity)
+    assert _match([_p(1, "7.4.1 " + FIRST, "• " + SECOND)], [_p(10, FIRST, SECOND), _p(11, FIRST)]) == ({1: 10}, frozenset())
 
 
-def test_two_paragraphs_with_the_same_text_are_ambiguous() -> None:
-    text = _text(FIRST, SECOND)
+def test_line_order_extra_tobe_lines_and_a_merged_paragraph_still_count() -> None:
+    # 2026-12-14 넓힘 — 바뀌지 않음과 같은 판정이라 줄 차례 · To-be에 더 있는 줄 · 다른 문단과 합쳐진 것은 가리지 않는다
+    tobe = [_p(10, FIRST, SECOND, OTHER), _p(20, "합성 앞 문단 줄이다.", THIRD)]
 
-    found = match_exact_paragraphs([ParagraphText(1, "ko", text)], [ParagraphText(10, "ko", text), ParagraphText(20, "ko", text)])
-
-    assert (found.matches, found.ambiguous) == ({}, frozenset({1}))
-
-
-def test_languages_are_compared_only_with_their_own_set() -> None:
-    text = _text(FIRST, SECOND)
-
-    found = match_exact_paragraphs([ParagraphText(1, "en", text)], [ParagraphText(10, "ko", text)])
-
-    assert found.matches == {}
+    assert _match([_p(1, SECOND, FIRST), _p(2, THIRD)], tobe) == ({1: 10, 2: 20}, frozenset())
 
 
-def test_a_weak_text_is_neither_a_candidate_nor_ambiguous() -> None:
-    weak = _text("N/A")
+def test_a_long_line_cut_at_other_places_still_counts() -> None:
+    # 경계 관대 맞추기(CONTAINED_MIN_CHARS 이상) — To-be가 문장을 이어 붙였어도 낱말 경계로 통째로 들어 있으면 같다
+    assert _match([_p(1, LONG)], [_p(10, f"{LONG} 이어서 점검 결과를 기록지에 적는다.")]) == ({1: 10}, frozenset())
+    assert _match([_p(1, LONG)], [_p(10, f"{LONG}했다")]) == ({}, frozenset())  # 낱말 가운데서 끊기면 아니다
 
-    found = match_exact_paragraphs([ParagraphText(1, "ko", weak)], [ParagraphText(10, "ko", weak), ParagraphText(11, "ko", weak)])
 
-    assert (found.matches, found.ambiguous) == ({}, frozenset())
+def test_a_different_letter_is_not_a_candidate() -> None:
+    assert _match([_p(1, FIRST, "점검 결과를 기록지에 남긴다.")], [_p(10, FIRST, SECOND)]) == ({}, frozenset())
+
+
+def test_lines_spread_over_two_paragraphs_are_not_a_candidate() -> None:
+    # 줄이 To-be 문단 둘로 갈라졌으면 어느 한 문단으로 보내도 바뀜이다
+    assert _match([_p(1, FIRST, SECOND)], [_p(10, FIRST), _p(11, SECOND)]) == ({}, frozenset())
+
+
+def test_two_paragraphs_holding_every_line_are_ambiguous() -> None:
+    assert _match([_p(1, FIRST, SECOND)], [_p(10, FIRST, SECOND), _p(20, OTHER, SECOND, FIRST)]) == ({}, frozenset({1}))
+
+
+def test_languages_are_compared_only_with_their_own_lines() -> None:
+    assert _match([_p(1, FIRST, SECOND, lang="en")], [_p(10, FIRST, SECOND)]) == ({}, frozenset())
+
+
+def test_weak_lines_alone_are_neither_a_candidate_nor_ambiguous() -> None:
+    assert _match([_p(1, "N/A")], [_p(10, "N/A"), _p(11, "N/A")]) == ({}, frozenset())
 
 
 def test_a_title_paragraph_drops_only_its_title_head_line() -> None:
@@ -126,12 +124,10 @@ def test_a_content_paragraph_keeps_its_head_line() -> None:
 
 
 def test_title_only_paragraphs_follow_the_same_unique_and_ambiguous_rules() -> None:
-    title = _text("합성 세척 준비")
+    title = "합성 세척 준비"
 
-    unique = match_exact_paragraphs([ParagraphText(1, "ko", title)], [ParagraphText(10, "ko", title)])
-    twice = match_exact_paragraphs([ParagraphText(1, "ko", title)], [ParagraphText(10, "ko", title), ParagraphText(11, "ko", title)])
-
-    assert (unique.matches, twice.matches, twice.ambiguous) == ({1: 10}, {}, frozenset({1}))
+    assert _match([_p(1, title)], [_p(10, title)]) == ({1: 10}, frozenset())
+    assert _match([_p(1, title)], [_p(10, title), _p(11, title)]) == ({}, frozenset({1}))
 
 
 # --- API ---
@@ -150,16 +146,16 @@ def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
 
 
-def _build_wi(doc_no: str, lines: tuple[str, str, str], step_name: str = "합성 새 단계 이름") -> bytes:
-    """1.1 단계의 줄이 lines(설명 행 · A · B)인 WI — 단계 이름은 As-is에 없는 글이다."""
+def _build_wi(doc_no: str, lines: tuple[str, str, str], step_name: str = "합성 새 단계 이름", chapter_title: str = "합성 첫 장") -> bytes:
+    """1.1 단계의 줄이 lines(설명 행 · A · B)인 WI — 단계 · 장 이름은 기본으로 As-is에 없는 글이다(As-is 제목뿐인 문단 7.4 · 7.5와 맞지 않게)."""
     note, a, b = lines
     step = WiStep(step_name, "Synthetic new step", note, "Check the synthetic nozzle.", (WiLine("A", a, "Write the result."), WiLine("B", b, "Open the cap.")))
     chapter = WiChapter(
-        number=1, title_ko="합성 세척 준비", title_en="Synthetic cleaning preparation", key_point_ko="합성 핵심이다.",
+        number=1, title_ko=chapter_title, title_en="Synthetic cleaning preparation", key_point_ko="합성 핵심이다.",
         key_point_en="Synthetic key point.", steps=(step,),
     )
     other = WiChapter(
-        number=2, title_ko="합성 마무리", title_en="Synthetic finish", key_point_ko="합성 마무리 핵심.", key_point_en="Finish.",
+        number=2, title_ko="합성 둘째 장", title_en="Synthetic finish", key_point_ko="합성 마무리 핵심.", key_point_en="Finish.",
         lines=(WiLine("A", "합성 다른 줄이다.", "Another line."),),
     )
     return build_wi(replace(TOBE_WI_SPEC, doc_no=doc_no, chapters=(chapter, other), has_icons=False))
@@ -208,8 +204,8 @@ class Desk:
         assert response.status_code == 201, response.text
         return response.json()["document"]
 
-    def add_wi(self, doc_no: str, lines: tuple[str, str, str]) -> dict[str, int]:
-        document = self.upload(_build_wi(doc_no, lines), f"SYNTHETIC_{doc_no}.docx", "tobe")
+    def add_wi(self, doc_no: str, lines: tuple[str, str, str], **names: str) -> dict[str, int]:
+        document = self.upload(_build_wi(doc_no, lines, **names), f"SYNTHETIC_{doc_no}.docx", "tobe")
         tobe = next(item for item in self.read_side("tobe") if item["id"] == document["id"])
         return {"document_id": document["id"], **_list_paths(tobe)}
 
@@ -435,8 +431,9 @@ def test_a_heading_only_paragraph_lists_against_a_title_only_paragraph(client: T
     assert desk.listed() == [{"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"]}]
 
 
-def test_a_heading_only_paragraph_is_not_listed_against_a_paragraph_with_lines(client: TestClient) -> None:
+def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_and_lines(client: TestClient) -> None:
+    # 넓힘 2026-12-14 — 제목 아래 줄이 있는 To-be 문단으로 보내도 바뀌지 않음이라 후보다(전에는 제목만 있는 문단끼리만)
     desk = Desk(client)
-    desk.add_wi("WI-QA-0301", SAME)  # 1.1 단계에는 설명 줄이 있다
+    wi = desk.add_wi("WI-QA-0301", SAME, chapter_title="합성 세척 준비")  # As-is 7.4의 제목, Chapter 1에는 핵심 줄이 있다
 
-    assert desk.paragraphs["7.4"]["id"] not in {item["paragraph_id"] for item in desk.listed()}
+    assert {"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"]} in desk.listed()

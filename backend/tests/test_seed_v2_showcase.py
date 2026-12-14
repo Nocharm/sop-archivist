@@ -30,8 +30,12 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
     assert detail["output_lang"] == "ko" and detail["title"].startswith("SYNTHETIC")
     assert [(member["login_id"], member["role"]) for member in detail["members"]] == [(SEED_OWNER, "owner"), (SEED_EDITOR, "editor")]
     assert (report.n_asis, report.n_tobe) == (5, 4)
-    # Batch — 대표 줄을 두 쪽 같게 빼고 견준다: 공통 SOP로 옮겨 간 1003의 조항 다섯이 후보, 애매는 없다
-    assert len(report.candidates) == 5 and {doc_no for doc_no, _ in report.candidates} == {"SOP-QA-1003"}
+    # Batch — 보내면 바뀌지 않음이 되는 곳이 하나: 공통 SOP로 옮겨 간 1003의 조항 다섯, 앞 조항(6.3.2)에 합쳐진 6.3.3, WI 문단 안에 든 1004 3.1
+    # (2026-12-14 넓힘 — 전에는 글자까지 같은 다섯뿐), 애매는 없다
+    assert report.candidates == [
+        ("SOP-QA-1003", "4.1"), ("SOP-QA-1003", "4.2"), ("SOP-QA-1003", "6.1.2.1"), ("SOP-QA-1003", "6.1.2.1.1"), ("SOP-QA-1003", "6.3.1"),
+        ("SOP-QA-1003", "6.3.3"), ("SOP-QA-1004", "3.1"),
+    ]
     assert report.ambiguous == []
     # 한 글자만 달라 후보가 아닌 문단 3
     assert report.near_miss == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1004", "3.3")]
