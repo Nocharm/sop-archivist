@@ -1268,3 +1268,40 @@ def test_0027_adds_ai_model_tables_without_touching_rows(tmp_path: pathlib.Path)
     finally:
         engine.dispose()
     assert not tables & {"ai_model_settings", "ai_feature_models"}
+
+
+def test_0028_adds_ai_model_display_names_without_touching_rows(tmp_path: pathlib.Path) -> None:
+    # 0028은 더하기만(빈 칸 하나) — 있던 켜짐 행은 그대로, 새 칸은 NULL(화면은 "서버 / 모델")
+    db_path = tmp_path / "ai_model_names.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0027")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO ai_model_settings (model, is_enabled, updated_by, updated_at) VALUES ('m', 0, 'a', '2026-12-14 09:00:00')"
+            ))
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0028")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT model, is_enabled, display_name FROM ai_model_settings")).all() == [("m", 0, None)]
+            conn.execute(text("UPDATE ai_model_settings SET display_name = 'Short' WHERE model = 'm'"))
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0027")
+    engine = create_engine(_sync_url(db_path))
+    try:
+        columns = {column["name"] for column in inspect(engine).get_columns("ai_model_settings")}
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT model, is_enabled FROM ai_model_settings")).all()
+    finally:
+        engine.dispose()
+    assert "display_name" not in columns
+    assert rows == [("m", 0)]

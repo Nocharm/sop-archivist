@@ -15,7 +15,7 @@ from typing import Annotated
 import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,8 +24,10 @@ from app.access.deps import require_permission
 from app.ai_client import get_default_selector, is_selector_in_env
 from app.ai_models import (
     AI_MODEL_FEATURES,
+    DISPLAY_NAME_MAX,
     FeatureModel,
     ModelStatus,
+    ensure_display_name_free,
     find_models_in_use,
     load_disabled_models,
     load_feature_models,
@@ -52,6 +54,7 @@ from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent, BatchJobRun
 from app.settings import settings
 from app.sop.errors import raise_rule
 from app.sop.meaning import EmbedServerDown, check_embed_server, is_meaning_on
+from app.sop.schemas import NO_NUL
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +191,7 @@ class AiModelOut(BaseModel):
     selector: str
     endpoint: str
     model: str
+    display_name: str | None  # 관리자가 준 보일 이름 — 없으면 화면은 "서버 / 모델"(화면에만, 선택자는 그대로)
     is_enabled: bool
     used_by: list[str]
     status: AiModelStatusOut
@@ -215,10 +219,23 @@ class AiModelsOut(BaseModel):
     embed: EmbedStatusOut | None  # 임베딩이 꺼져 있으면 null
 
 
-class AiModelSwitchIn(BaseModel):
+# 앞뒤 공백을 걷은 뒤 길이를 잰다 — 빈 글은 이름 없음(NULL)으로 받는다
+AiModelDisplayName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX), NO_NUL]
+
+
+class AiModelUpdateIn(BaseModel):
+    """켜짐 · 보일 이름 — 둘 중 보낸 것만 바꾼다. display_name이 null이거나 빈 글이면 이름을 지운다(행은 남는다)."""
+
     model_config = ConfigDict(extra="forbid")
 
-    is_enabled: bool
+    is_enabled: bool | None = None
+    display_name: AiModelDisplayName | None = None
+
+    @model_validator(mode="after")
+    def check_something_to_change(self) -> "AiModelUpdateIn":
+        if self.is_enabled is None and "display_name" not in self.model_fields_set:
+            raise ValueError("is_enabled or display_name is required")
+        return self
 
 
 class AiFeatureModelIn(BaseModel):
@@ -492,7 +509,7 @@ async def _build_models_out(session: AsyncSession) -> AiModelsOut:
         enabled=settings.ai_enabled, default=catalog.default,
         models=[
             AiModelOut(
-                selector=item.selector, endpoint=item.endpoint, model=item.model, is_enabled=item.is_enabled,
+                selector=item.selector, endpoint=item.endpoint, model=item.model, display_name=item.display_name, is_enabled=item.is_enabled,
                 used_by=item.used_by, status=_build_status_out(item.status),
             )
             for item in catalog.models
@@ -509,22 +526,33 @@ async def list_ai_models(session: AsyncSession = Depends(get_session)) -> AiMode
 
 
 @router.put("/ai/models/{selector:path}", response_model=AiModelsOut)
-async def switch_ai_model(
-    selector: str, body: AiModelSwitchIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
+async def update_ai_model(
+    selector: str, body: AiModelUpdateIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
 ) -> AiModelsOut:
-    """모델 켜기 · 끄기 — 지금 어느 기능이든 쓰는 모델(지정 없는 기능의 기본 모델 포함)은 끌 수 없다(먼저 기능의 모델을 바꾼다)."""
+    """모델 켜기 · 끄기와 보일 이름 — 보낸 것만 바꾼다. 지금 어느 기능이든 쓰는 모델(지정 없는 기능의 기본 모델 포함)은 끌 수 없다(먼저 기능의 모델을 바꾼다).
+
+    이름은 화면에만 보인다 — 다른 모델의 이름 · 기본 이름과 겹치면 rule.ai_model_name_taken(판정 ai_models.find_name_clash). 이름만 바꾸는 저장은 켜짐을 건드리지 않는다.
+    """
+    is_naming = "display_name" in body.model_fields_set
+    name = body.display_name or None  # 빈 글 = 이름 없음
     try:
         if not is_selector_in_env(selector):
             raise_rule(422, "ai_model_unavailable")
-        if not body.is_enabled and selector in find_models_in_use(await load_feature_models(session)):
+        if body.is_enabled is False and selector in find_models_in_use(await load_feature_models(session)):
             raise_rule(409, "ai_model_in_use")
+        if is_naming and name is not None:
+            await ensure_display_name_free(session, selector, name)
     except ValueError as exc:
         raise _build_ai_error(exc) from exc
     row = await session.get(AiModelSetting, selector)
     if row is None:
-        session.add(AiModelSetting(model=selector, is_enabled=body.is_enabled, updated_by=login_id))
-    else:
-        row.is_enabled, row.updated_by, row.updated_at = body.is_enabled, login_id, now()
+        row = AiModelSetting(model=selector, is_enabled=True, updated_by=login_id)  # 이름만 담는 행도 켜짐으로 시작한다
+        session.add(row)
+    if body.is_enabled is not None:
+        row.is_enabled = body.is_enabled
+    if is_naming:
+        row.display_name = name  # 지워도 행은 남긴다 — 켜짐이 함께 들어 있을 수 있다
+    row.updated_by, row.updated_at = login_id, now()
     await session.commit()
     return await _build_models_out(session)
 

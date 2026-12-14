@@ -1,7 +1,8 @@
-"""AI 모델 고르기 — 기능마다 쓸 채팅 모델의 판정 한 곳(G15). 목록은 env(AI_ENDPOINTS)에만, 켜짐 · 지정은 DB에(0027).
+"""AI 모델 고르기 — 기능마다 쓸 채팅 모델의 판정 한 곳(G15). 목록은 env(AI_ENDPOINTS)에만, 켜짐 · 지정은 DB에(0027), 보일 이름도 DB에(0028).
 
 쓸 모델: 사람이 고른 모델(켜져 있고 env가 아는 것만) → 관리자 지정(env에서 빠졌으면 무시) → env 기본 모델.
 실패해도 다른 모델로 넘기지 않는다(사용자 결정 2026-12-14) — 넘기는 것은 사람이 다시 하기에서 고를 때만.
+보일 이름(display_name)은 화면에만 — 선택자 · 호출 · 해시 · 사용량 행에는 늘 실제 선택자가 든다(사용자 결정 2026-12-14).
 """
 
 import logging
@@ -24,9 +25,14 @@ STATUS_FAILED_WINDOW = timedelta(hours=24)  # 상태의 "최근 실패 수" 범�
 STATUS_LATENCY_SAMPLES = 10  # 응답 시간 = 최근 성공 몇 건의 중간값
 logger = logging.getLogger(__name__)
 
+DISPLAY_NAME_MAX = 40  # 보일 이름 최대 글자 수(앞뒤 공백을 걷은 뒤) — 칩 · 표 칸에 한 줄로 들게. 바꾸면 0028의 String(40)도
+LABEL_SEP = " / "  # 서버가 여럿일 때 기본 이름 "서버 / 모델"의 구분 — 화면 formatModelLabel(components/ai-model-status.tsx)과 같아야 한다
 EMBED_FEATURE_PREFIX = "meaning_"  # 임베딩 사용량 행의 기능 이름 앞머리(app.sop.meaning) — 채팅 상태와 섞지 않는다
 
 StatusDot = Literal["ok", "down", "none"]
+
+
+NameClash = Literal["display_name", "default_label"]
 
 
 class ModelUnavailable(Exception):
@@ -61,9 +67,20 @@ class CatalogModel:
     selector: str
     endpoint: str
     model: str
+    display_name: str | None  # 관리자가 준 보일 이름(없으면 화면은 "서버 / 모델")
     is_enabled: bool
     used_by: list[str]  # 지금 이 모델을 부르는 기능
     status: ModelStatus
+
+
+@dataclass(frozen=True)
+class NamedModel:
+    """이름 겹침 판정의 재료 — 목록의 모델 하나와 그 보일 이름."""
+
+    selector: str
+    endpoint: str
+    model: str
+    display_name: str | None
 
 
 @dataclass(frozen=True)
@@ -98,6 +115,54 @@ async def load_assigned_models(session: AsyncSession) -> dict[str, str | None]:
 
 async def load_disabled_models(session: AsyncSession) -> set[str]:
     return set(await session.scalars(select(AiModelSetting.model).where(AiModelSetting.is_enabled.is_(False))))
+
+
+async def load_display_names(session: AsyncSession) -> dict[str, str]:
+    rows = await session.execute(select(AiModelSetting.model, AiModelSetting.display_name).where(AiModelSetting.display_name.is_not(None)))
+    return {selector: name for selector, name in rows}
+
+
+def _fold_name(name: str) -> str:
+    return name.strip().casefold()
+
+
+def list_default_labels(endpoint: str, model: str) -> tuple[str, str]:
+    """이름이 없을 때 화면이 보이는 글 둘 — 서버가 여럿이면 "서버 / 모델", 하나면 모델 이름(화면 formatModelLabel).
+
+    화면은 보이는 목록의 서버 수로 꼴을 고르니(켜진 모델만 받는 칩은 서버 하나로 볼 수 있다) 겹침 판정은 두 꼴을 다 본다.
+    """
+    return f"{endpoint}{LABEL_SEP}{model}", model
+
+
+def find_name_clash(selector: str, name: str, models: Sequence[NamedModel]) -> NameClash | None:
+    """보일 이름이 다른 모델과 겹치나 — 다른 모델의 보일 이름(display_name)이나 기본 이름(default_label)과 같으면 그 까닭, 아니면 None.
+
+    앞뒤 공백을 걷고 대소문자 없이 견준다. 자기 기본 이름과 같은 것은 받는다(그 모델로만 보인다).
+    """
+    key = _fold_name(name)
+    for other in models:
+        if other.selector == selector:
+            continue
+        if other.display_name is not None and _fold_name(other.display_name) == key:
+            return "display_name"
+        if key in {_fold_name(label) for label in list_default_labels(other.endpoint, other.model)}:
+            return "default_label"
+    return None
+
+
+async def ensure_display_name_free(session: AsyncSession, selector: str, name: str) -> None:
+    """보일 이름을 저장하기 전에 — 지금 목록(env · /models)의 다른 모델과 겹치면 rule.ai_model_name_taken(409, reason · name).
+
+    목록에서 빠진 모델의 이름은 견주지 않는다(고칠 길이 없는 이름이 새 이름을 막지 않게). DB를 먼저 읽고 세션을 닫은 뒤 /models를 묻는다 —
+    부른 쪽은 같은 세션으로 다시 쓴다(새 연결을 잡는다). env 설정 오류(AI_ENDPOINTS)는 ValueError로 올린다.
+    """
+    names = await load_display_names(session)
+    await session.close()
+    entries = await list_model_entries()
+    models = [NamedModel(entry.selector, entry.endpoint, entry.model, names.get(entry.selector)) for entry in entries]
+    clash = find_name_clash(selector, name, models)
+    if clash is not None:
+        raise_rule(409, "ai_model_name_taken", reason=clash, name=name)
 
 
 async def load_feature_models(session: AsyncSession) -> list[FeatureModel]:
@@ -147,6 +212,7 @@ async def load_model_catalog(session: AsyncSession) -> ModelCatalog:
     env 설정 오류(AI_ENDPOINTS)는 ValueError로 올린다.
     """
     disabled = await load_disabled_models(session)
+    display_names = await load_display_names(session)
     features = await load_feature_models(session)
     default = get_default_selector()
     await session.close()
@@ -159,7 +225,8 @@ async def load_model_catalog(session: AsyncSession) -> ModelCatalog:
     models = [
         CatalogModel(
             selector=selector, endpoint=names[selector][0] if selector in names else split_selector(selector)[0],
-            model=names[selector][1] if selector in names else split_selector(selector)[1], is_enabled=selector not in disabled,
+            model=names[selector][1] if selector in names else split_selector(selector)[1], display_name=display_names.get(selector),
+            is_enabled=selector not in disabled,
             used_by=[feature.feature for feature in features if feature.effective == selector], status=statuses[selector],
         )
         for selector in selectors

@@ -939,12 +939,12 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 
 ## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 결정은 제품 명세 §2.3)
 
-모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 상태)은 `app/ai_models.py` 한 곳.
+모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 보일 이름 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 이름 겹침 · 상태)은 `app/ai_models.py` 한 곳. **보일 이름**(`display_name`, 0028, 사용자 결정 2026-12-14)은 화면에만 — 선택자 · 요청의 `model` · 결과와 사용량 행의 모델은 늘 실제 선택자다. 화면은 이름이 있으면 그것만, 없으면 `"서버 / 모델"`(서버가 하나면 모델 이름)을 보인다(`formatModelLabel`).
 
 | 메서드 · 경로 | 본문 → 응답 |
 |---|---|
 | `GET /api/admin/ai/models` | → `AiModels` |
-| `PUT /api/admin/ai/models/{selector}` | `{is_enabled}` → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable` |
+| `PUT /api/admin/ai/models/{selector}` | `{is_enabled?, display_name?}`(둘 중 하나 이상, 보낸 것만 바꾼다) → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable`. `display_name`: 앞뒤 공백을 걷어 40자까지(넘거나 NUL이면 422), `null` · 빈 글은 이름 지우기(행은 남는다). 지금 목록의 다른 모델의 이름이나 기본 이름(`"서버 / 모델"` · 모델 이름)과 대소문자 없이 같으면 409 `ai_model_name_taken`(`reason`: `display_name` · `default_label`, `name`). 이름만 보낸 저장은 켜짐을 바꾸지 않는다(끈 모델에도 이름을 줄 수 있다) |
 | `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있으면 422 `ai_model_unavailable`. 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
 | `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
 
@@ -956,7 +956,7 @@ type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai"; assi
 type AiModels = {
   enabled: boolean;                    // AI_ENABLED — 꺼져 있어도 목록은 온다
   default: string;                     // env 기본 모델 선택자
-  models: { selector: string; endpoint: string; model: string; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];
+  models: { selector: string; endpoint: string; model: string; display_name: string | null; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];   // display_name: 관리자가 준 보일 이름(없으면 null)
   features: AiFeature[];               // section_rank · change_summary · grant_ai 차례
   embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
 };
@@ -967,7 +967,7 @@ type AiModels = {
 ```ts
 type UserAiModels = {
   enabled: boolean;
-  models: { selector: string; endpoint: string; model: string; dot: "ok" | "down" | "none" }[];
+  models: { selector: string; endpoint: string; model: string; display_name: string | null; dot: "ok" | "down" | "none" }[];   // 요청에는 selector를 싣는다
   features: { section_rank?: string; change_summary?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본). grant_ai는 사람이 고르지 않아 없다
 };
 ```
