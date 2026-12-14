@@ -8,14 +8,21 @@ import { useRef, useState } from "react";
 import { AiJobsPopover } from "@/components/ai-jobs-popover";
 import { AiRetryDialog } from "@/components/ai-retry-dialog";
 import { Tooltip } from "@/components/ui/tooltip";
-import { findNewRetryable, listFailedRequestIds, listRetrySiblings, readRetrySeen, saveRetrySeen, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import { addRetryAnswer, findNewRetryable, listFailedRequestIds, listRetrySiblings, readRetryAnswers, readRetrySeen, saveRetryAnswers, saveRetrySeen, summarizeAiJobs, type RetryAnswer } from "@/lib/ai-jobs-model";
 import type { RecentAiRequest } from "@/lib/api-ai";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { markFailuresSeen, useAiJobsPolling, useAiJobsSnapshot, useSeenFailures } from "@/lib/use-ai-jobs";
 
-/** isFolded - 좁은 창의 묶음 안에서는 단추를 ⋯ 메뉴(top-bar-more.tsx)로 접는다. 폴러는 여기서 켜 두므로 그때도 그린다(아무것도 보이지 않는다) */
-export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
+interface AiJobsIndicatorProps {
+  /** 좁은 창의 묶음 안에서는 단추를 ⋯ 메뉴(top-bar-more.tsx)로 접는다. 폴러 · 다시 하기 창은 여기서 켜 두므로 그때도 그린다 */
+  isFolded?: boolean;
+  /** 목록 줄의 Try another model로 연 요청 - 떠 있는 목록과 ⋯ 메뉴의 목록이 함께 쓰도록 상단 바(top-bar.tsx)가 쥐고, 창은 여기 하나가 그린다 */
+  listRetry: RecentAiRequest | null;
+  onListRetry: (request: RecentAiRequest | null) => void;
+}
+
+export function AiJobsIndicator({ isFolded = false, listRetry, onListRetry }: AiJobsIndicatorProps) {
   const { t } = useI18n();
   const { me } = useSession();
   // 직원 행이 없는 첫 로그인(/api/me의 name이 빈 글)은 묶음이 없고 목록이 늘 403이다 - 폴러를 켜지 않는다
@@ -25,10 +32,10 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
   const seen = useSeenFailures();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  // 다시 하기 창 - 이 탭에서 처음 본 다시 할 만한 실패는 저절로 묻고(본 것은 sessionStorage), 목록 줄의 단추로도 연다
+  // 다시 하기 창 - 이 탭에서 처음 본 다시 할 만한 실패는 저절로 묻고(본 것 · 답한 기능과 모델은 sessionStorage), 목록 줄의 단추로도 연다
   const [retrySeen, setRetrySeen] = useState<ReadonlySet<string>>(readRetrySeen);
-  const [listRetry, setListRetry] = useState<RecentAiRequest | null>(null);
-  const retryRequest = listRetry ?? (loginId === null ? null : findNewRetryable(snapshot.data, retrySeen));
+  const [retryAnswers, setRetryAnswers] = useState<readonly RetryAnswer[]>(readRetryAnswers);
+  const retryRequest = listRetry ?? (loginId === null ? null : findNewRetryable(snapshot.data, retrySeen, retryAnswers));
   const summary = summarizeAiJobs(snapshot.data, snapshot.error, seen);
 
   function closeRetry() {
@@ -38,8 +45,12 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
     const next = new Set([...retrySeen, ...answered]);
     setRetrySeen(next);
     saveRetrySeen(next);
+    // 답한 기능 · 모델은 한동안 저절로 묻지 않는다 - 그 모델이 계속 답하지 않으면 새 요청마다 id가 새로 생겨 창이 다시 떴다
+    const answers = addRetryAnswer(retryAnswers, retryRequest, Date.parse(snapshot.data?.server_time ?? ""));
+    setRetryAnswers(answers);
+    saveRetryAnswers(answers);
     markFailuresSeen(answered); // 창으로 본 실패는 배지에서 뺀다
-    setListRetry(null);
+    onListRetry(null);
   }
 
   const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} isAuto={listRetry === null} onClose={closeRetry} />;
@@ -83,7 +94,7 @@ export function AiJobsIndicator({ isFolded = false }: { isFolded?: boolean }) {
           onClose={() => setOpen(false)}
           onRetry={(request) => {
             setOpen(false);
-            setListRetry(request);
+            onListRetry(request);
           }}
         />
       )}

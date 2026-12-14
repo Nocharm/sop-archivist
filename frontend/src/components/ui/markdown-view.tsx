@@ -23,11 +23,12 @@ function escapeAttr(text: string): string {
   return text.replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 }
 
-// 링크는 http(s)·상대·앵커·mailto만 - javascript:·data:와 공백·따옴표가 든 주소는 막는다
+// 링크는 http(s)·앱 안 경로·앵커·mailto만 - javascript:·data:와 공백·따옴표가 든 주소는 막는다.
+// `//host` · `/\host`는 브라우저가 바깥 사이트로 읽는다(스킴 생략 주소) - 앱 안 경로가 아니니 다른 막는 스킴처럼 버린다
 function getSafeHref(url: string): string {
   const trimmed = url.trim();
   if (/[\s"'<>`]/.test(trimmed)) return "#";
-  return /^(https?:\/\/|\/|#|mailto:)/i.test(trimmed) ? trimmed : "#";
+  return /^(https?:\/\/|\/(?![/\\])|#|mailto:)/i.test(trimmed) ? trimmed : "#";
 }
 
 // 줄 안 서식 - escape한 뒤에 바꾸므로 원문의 태그가 살아나지 않는다.

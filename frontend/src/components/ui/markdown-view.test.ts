@@ -35,6 +35,14 @@ describe("convertMarkdownToHtml", () => {
     expect(convertMarkdownToHtml("[m](/manual#notices)")).toBe('<p><a href="/manual#notices">m</a></p>');
   });
 
+  it("refuses scheme-relative links instead of treating them as app paths", () => {
+    for (const url of ["//evil.example/x", "/\\evil.example/x"]) {
+      expect(convertMarkdownToHtml(`[x](${url})`)).toBe('<p><a href="#">x</a></p>');
+      expect(convertMarkdownToHtml(`[x](${url})`, { openAppLinksInNewTab: true })).toContain('href="#"');
+    }
+    expect(convertMarkdownToHtml("[m](/manual#notices)")).toBe('<p><a href="/manual#notices">m</a></p>');
+  });
+
   it("keeps escaping and script-link refusal with app links in new tabs", () => {
     const html = convertMarkdownToHtml("[x](javascript:alert(1)) <b>y</b>", { openAppLinksInNewTab: true });
     expect(html).toContain('href="#"');

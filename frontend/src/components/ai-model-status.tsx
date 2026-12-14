@@ -20,11 +20,17 @@ function formatAgo(iso: string | null, t: Translate): string {
   return ago.unit === "now" ? t("ai.status.ago.now") : t(`ai.status.ago.${ago.unit}`, { n: ago.n });
 }
 
+/** 점의 뜻 - 마지막 호출이 성공 · 실패 · 기록 없음. ago가 빈 글이면 때 없이(모델 칩의 목록은 서버가 점만 준다) */
+export function describeLastCall(dot: AiModelStatus["dot"], ago: string, t: Translate): string {
+  if (dot === "none") return t("ai.status.never");
+  return t(dot === "ok" ? "ai.status.lastOk" : "ai.status.lastFailed", { ago }).trim();
+}
+
 /** 마지막 성공(또는 실패) · 24시간 실패 수 · 중간 응답 시간(1초 아래는 ms, 넘으면 초 소수 한 자리) */
 export function describeModelStatus(status: AiModelStatus, t: Translate): string {
-  if (status.dot === "none") return t("ai.status.never");
+  if (status.dot === "none") return describeLastCall("none", "", t);
   const parts = [
-    status.dot === "ok" ? t("ai.status.lastOk", { ago: formatAgo(status.last_ok_at, t) }) : t("ai.status.lastFailed", { ago: formatAgo(status.last_failed_at, t) }),
+    describeLastCall(status.dot, formatAgo(status.dot === "ok" ? status.last_ok_at : status.last_failed_at, t), t),
     t("ai.status.failed24h", { n: status.failed_24h }),
   ];
   if (status.latency_ms !== null) {
@@ -40,19 +46,22 @@ interface ModelStatusProps {
   compact?: boolean;
 }
 
+/** 점만 그리고 글은 툴팁 · 읽기 글로 - 좁은 칩 · 모델 칩의 목록 */
+export function ModelDot({ dot, label, testId }: { dot: AiModelStatus["dot"]; label: string; testId?: string }) {
+  return (
+    <Tooltip label={label}>
+      <span className="ai-status" data-testid={testId} data-dot={dot} role="img" aria-label={label}>
+        <span className="ai-dot" data-dot={dot} aria-hidden />
+      </span>
+    </Tooltip>
+  );
+}
+
 export function ModelStatus({ status, testId, compact = false }: ModelStatusProps) {
   const { t } = useI18n();
   const text = describeModelStatus(status, t);
+  if (compact) return <ModelDot dot={status.dot} label={text} testId={testId} />;
   const dot = <span className="ai-dot" data-dot={status.dot} aria-hidden />;
-  if (compact) {
-    return (
-      <Tooltip label={text}>
-        <span className="ai-status" data-testid={testId} data-dot={status.dot} role="img" aria-label={text}>
-          {dot}
-        </span>
-      </Tooltip>
-    );
-  }
   return (
     <span className="ai-status" data-testid={testId} data-dot={status.dot}>
       {dot}

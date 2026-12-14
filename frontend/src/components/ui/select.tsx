@@ -3,7 +3,7 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -34,6 +34,8 @@ interface SelectProps<V extends string> {
   width?: number;
   /** 폭 같은 배치만 - 모양은 .select-trigger가 정한다 */
   className?: string;
+  /** 마우스로 고르면 닫힌 뒤 트리거에 포커스를 남기지 않는다 - 화면 글쇠(배정의 ↑ · ↓ 추천 옮기기)를 쓰는 자리의 칩. 글쇠로 고르면 그대로 트리거로 돌아온다 */
+  releaseFocusOnMousePick?: boolean;
 }
 
 export function getOptionTestId(testId: string, value: string): string {
@@ -52,16 +54,29 @@ export function Select<V extends string>({
   mono = false,
   width,
   className = "",
+  releaseFocusOnMousePick = false,
 }: SelectProps<V>) {
   const [open, setOpen] = useState(false);
   const [isClipped, setIsClipped] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // 목록이 닫히며 트리거로 돌려준 포커스(Menu)를 한 번 놓는다 - 마우스로 고른 때만
+  const isReleasingFocus = useRef(false);
   const listId = useId();
   const selected = options.find((option) => option.value === value);
 
-  function choose(next: V) {
+  function choose(next: V, isMouse: boolean) {
+    isReleasingFocus.current = releaseFocusOnMousePick && isMouse;
     setOpen(false);
     if (next !== value) onChange(next);
+  }
+
+  function handleTriggerFocus(event: FocusEvent<HTMLButtonElement>) {
+    if (isReleasingFocus.current) {
+      isReleasingFocus.current = false;
+      event.currentTarget.blur();
+      return;
+    }
+    if (width !== undefined) checkClipped();
   }
 
   // 닫힌 트리거에서도 위·아래로 열린다(기본 select와 같은 손버릇)
@@ -98,10 +113,13 @@ export function Select<V extends string>({
         style={width === undefined ? undefined : { width }}
         disabled={disabled}
         className={classes}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          isReleasingFocus.current = false;
+          setOpen((current) => !current);
+        }}
         onKeyDown={handleTriggerKeyDown}
         onPointerEnter={width === undefined ? undefined : checkClipped}
-        onFocus={width === undefined ? undefined : checkClipped}
+        onFocus={handleTriggerFocus}
       >
         <span className="select-value">{selected?.triggerLabel ?? selected?.label ?? value}</span>
         <ChevronDown size={14} strokeWidth={1.5} className="select-chevron" aria-hidden />
@@ -124,7 +142,8 @@ export function Select<V extends string>({
                 disabled={option.disabled}
                 data-testid={getOptionTestId(testId, option.value)}
                 className={`menu-item opt${mono ? " font-mono" : ""}`}
-                onClick={() => choose(option.value)}
+                // detail - 마우스 누르기는 1 이상, Enter · Space로 누른 것은 0
+                onClick={(event) => choose(option.value, event.detail > 0)}
               >
                 <span className="min-w-0 flex-1">{option.label}</span>
                 {isSelected && <Check size={14} strokeWidth={1.5} className="check" aria-hidden />}

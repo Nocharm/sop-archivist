@@ -1,7 +1,7 @@
 // 상단 바 AI 작업 목록(메뉴 안의 내용) - AI 작업 단추의 떠 있는 목록(ai-jobs-popover.tsx)과 좁은 창 ⋯ 메뉴의 하위 메뉴(top-bar-more.tsx)가 같이 쓴다. 내가 속한 Bundle의 대기 · 실행 중과 하루 안에 끝난 요청을 Bundle → 요청으로 묶어 보인다(N12-R10).
 // 여러 Bundle에 걸친 추천 점검 한 번은 "Bundle n개" 머리 아래 한 줄이다.
 // 요청 한 줄: 종류(Section ranking) · 진행 n/N · 묶음 수 · 상태와 실패 이유 · 때. 누르면 그 Bundle의 Assign으로 간다. 취소는 없다.
-// 다른 모델로 해 볼 만한 내 실패(서버 retryable)에는 줄 아래 "다른 모델로"가 다시 하기 창을 연다(onRetry가 있을 때 - 떠 있는 목록만).
+// 다른 모델로 해 볼 만한 내 실패(서버 retryable)에는 줄 아래 "다른 모델로"가 다시 하기 창을 연다(onRetry - 떠 있는 목록과 ⋯ 메뉴의 목록 모두).
 "use client";
 
 import { Ban, CircleAlert, CircleCheck, Clock3, Loader2, RotateCcw } from "lucide-react";

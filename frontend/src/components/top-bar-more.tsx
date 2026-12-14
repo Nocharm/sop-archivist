@@ -12,6 +12,7 @@ import { AiJobsList } from "@/components/ai-jobs-list";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { listFailedRequestIds, summarizeAiJobs } from "@/lib/ai-jobs-model";
+import type { RecentAiRequest } from "@/lib/api-ai";
 import type { NoticeFeed } from "@/lib/api-notices";
 import { pickFlyoutSide } from "@/lib/flyout";
 import { useI18n } from "@/lib/i18n";
@@ -25,9 +26,11 @@ const AI_FLYOUT_WIDTH = 340; // px - .tb-more-ai 폭과 같은 값(요청 줄의
 interface TopBarMoreProps {
   noticeFeed: NoticeFeed | null;
   onOpenNotices: () => void;
+  /** 실패 줄의 Try another model - 다시 하기 창을 연다(창은 상단 바의 AiJobsIndicator 하나가 그린다) */
+  onRetryAi: (request: RecentAiRequest) => void;
 }
 
-export function TopBarMore({ noticeFeed, onOpenNotices }: TopBarMoreProps) {
+export function TopBarMore({ noticeFeed, onOpenNotices, onRetryAi }: TopBarMoreProps) {
   const { t } = useI18n();
   const { me } = useSession();
   const pathname = usePathname();
@@ -154,7 +157,14 @@ export function TopBarMore({ noticeFeed, onOpenNotices }: TopBarMoreProps) {
                   data-testid="top-bar-more-ai-flyout"
                 >
                   <div className="tb-more-ai-list">
-                    <AiJobsList snapshot={snapshot} onClose={closeAll} />
+                    <AiJobsList
+                      snapshot={snapshot}
+                      onClose={closeAll}
+                      onRetry={(request) => {
+                        closeAll();
+                        onRetryAi(request);
+                      }}
+                    />
                   </div>
                 </div>
               )}

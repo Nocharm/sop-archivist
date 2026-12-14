@@ -1,8 +1,10 @@
 // 모델 상태 한 줄 · 모델 이름 꼴 - 관리 AI 탭 · 모델 칩 · 다시 보내기 창이 같은 글을 쓴다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { describeModelStatus, formatModelLabel } from "@/components/ai-model-status";
+import { describeLastCall, describeModelStatus, formatModelLabel } from "@/components/ai-model-status";
 import type { AiModelStatus } from "@/lib/api";
+import { interpolateMessage } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 
 const t = (key: string, vars?: Record<string, string | number>) => (vars ? `${key}(${Object.entries(vars).map(([k, v]) => `${k}=${v}`).join(",")})` : key);
 const base: AiModelStatus = { dot: "none", last_ok_at: null, last_failed_at: null, failed_24h: 0, latency_ms: null };
@@ -20,6 +22,19 @@ describe("formatModelLabel", () => {
 
   it("puts the server name in front when there are several", () => {
     expect(formatModelLabel({ endpoint: "main", model: "glm-4" }, true)).toBe("main / glm-4");
+  });
+});
+
+describe("describeLastCall", () => {
+  it("says what the dot means without a time when only the dot is known (model chip list)", () => {
+    for (const lang of ["en", "ko"] as const) {
+      const real = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES[lang][key], vars);
+      expect(describeLastCall("ok", "", real)).toBe(real("ai.status.lastOk", { ago: "" }).trim());
+      expect(describeLastCall("down", "", real)).toBe(real("ai.status.lastFailed", { ago: "" }).trim());
+      expect(describeLastCall("none", "", real)).toBe(MESSAGES[lang]["ai.status.never"]);
+    }
+    expect(describeLastCall("ok", "", (key, vars) => interpolateMessage(MESSAGES.en[key], vars))).toBe("OK");
+    expect(describeLastCall("down", "", (key, vars) => interpolateMessage(MESSAGES.ko[key], vars))).toBe("실패");
   });
 });
 

@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RecentAiJobs, RecentAiRequest } from "./api-ai";
 import {
+  addRetryAnswer,
+  isRetryAnswered,
   listRetrySiblings,
+  readRetryAnswers,
+  RETRY_ANSWERED_MS,
+  saveRetryAnswers,
   AI_ACTIVE_POLL_MS,
   AI_IDLE_POLL_MS,
   AI_RETRY_MAX_MS,
@@ -55,6 +60,58 @@ describe("findNewRetryable", () => {
     expect(findNewRetryable(data(failed("x", { background: true })), new Set())).toBeNull(); // 사람이 청하지 않은 미리 돌리기
     expect(findNewRetryable(data(failed("x", { finished_at: "2026-12-04T08:40:00+09:00" })), new Set())).toBeNull(); // 22분 전 - 새로 연 탭에 옛 실패를 띄우지 않는다
     expect(findNewRetryable(null, new Set())).toBeNull();
+  });
+
+  it("does not ask again for a feature and model answered in this tab until the quiet time passes", () => {
+    const now = Date.parse("2026-12-04T09:02:00+09:00");
+    const answers = addRetryAnswer([], failed("old"), now - 60_000); // 1분 전에 Cancel
+    expect(findNewRetryable(data(failed("new")), new Set(), answers)).toBeNull(); // 같은 기능 · 같은 모델의 새 실패 - 새 id여도 묻지 않는다
+    expect(findNewRetryable(data(failed("new", { model: "alt::qwen" })), new Set(), answers)?.request_id).toBe("new"); // 다른 모델
+    expect(findNewRetryable(data(failed("new", { kind: "change_summary" })), new Set(), answers)?.request_id).toBe("new"); // 다른 기능
+    const longAgo = addRetryAnswer([], failed("old"), now - RETRY_ANSWERED_MS);
+    expect(findNewRetryable(data(failed("new")), new Set(), longAgo)?.request_id).toBe("new"); // 10분이 지났다
+  });
+});
+
+describe("retry answers", () => {
+  const pair = { kind: "section_rank" as const, model: "main::glm" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("keeps one answer per feature and model, renews it, and drops expired ones", () => {
+    const first = addRetryAnswer([], pair, 1000);
+    const renewed = addRetryAnswer(first, pair, 5000);
+    expect(renewed).toEqual([{ ...pair, at: 5000 }]);
+    const later = addRetryAnswer(renewed, { kind: "change_summary", model: "main::glm" }, 5000 + RETRY_ANSWERED_MS);
+    expect(later).toEqual([{ kind: "change_summary", model: "main::glm", at: 5000 + RETRY_ANSWERED_MS }]);
+    expect(addRetryAnswer(first, pair, Number.NaN)).toEqual(first); // 서버 시각을 모르면 더하지 않는다
+  });
+
+  it("is answered only for the same feature and model within the quiet time", () => {
+    const answers = addRetryAnswer([], pair, 1000);
+    expect(isRetryAnswered(answers, pair, 1000 + RETRY_ANSWERED_MS - 1)).toBe(true);
+    expect(isRetryAnswered(answers, pair, 1000 + RETRY_ANSWERED_MS)).toBe(false);
+    expect(isRetryAnswered(answers, { ...pair, model: "alt::qwen" }, 1000)).toBe(false);
+  });
+
+  it("round-trips through session storage and survives blocked or broken storage", () => {
+    saveRetryAnswers([{ ...pair, at: 1000 }]);
+    expect(readRetryAnswers()).toEqual([{ ...pair, at: 1000 }]);
+    sessionStorage.setItem("sopa.aiRetryAnswered", '[{"kind":1},{"kind":"k","model":"m","at":2},"x"]');
+    expect(readRetryAnswers()).toEqual([{ kind: "k", model: "m", at: 2 }]);
+    sessionStorage.setItem("sopa.aiRetryAnswered", "{broken");
+    expect(readRetryAnswers()).toEqual([]);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(readRetryAnswers()).toEqual([]);
+    expect(() => saveRetryAnswers([{ ...pair, at: 1000 }])).not.toThrow();
   });
 });
 
