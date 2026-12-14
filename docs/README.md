@@ -21,6 +21,7 @@
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | **v1 기준(기록)** 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계). 코드는 태그 `v1-final` |
 | [superpowers/handoff/2026-11-19-paragraph-split-requests.md](superpowers/handoff/2026-11-19-paragraph-split-requests.md) | 문서 문단 분리 · 문단 엑셀 개선 요청(사용자, 2026-11-19, 사진에서 옮김) 16항목 + 공통 요구(제로베이스 통일 설계)와 시안 1 · 2 결정. 작은 것 · 시안 1(v1.2.11) · 시안 2(v1.2.12~v1.3.2) 됨 — 남은 것은 끝 "다음 순서"의 4번 2차(매핑 · 비교 엑셀) |
 | [qa/2026-12-10-structure-edits-count.sql](qa/2026-12-10-structure-edits-count.sql) | 실사례 문단 고친 수 db-viewer 조회문 — 문서마다 문단 조작 종류(op)별 `structure_edits` 건수 · 쪽/종류별 합계 · 고치지 않은 문서 수(한 문단 모델 설계 §5.3, 다음 규칙 조정의 근거) |
+| [qa/2026-12-15-v2.5-review.md](qa/2026-12-15-v2.5-review.md) | v2.5.x 검토(v2.4.27..v2.5.13, 정식 업데이트 전) — 발견 17(중간 2 · 낮음 8 · 사소 7) · 시험 빈틈 8 · 체크리스트 대조. 고른 항목을 고친 뒤 `/release` 때 지운다 |
 | [qa/2026-12-11-table-box-baseline.md](qa/2026-12-11-table-box-baseline.md) | 표 상자(보이는 상자 = 빠지는 단위, v2.3.93) 실사례 기준 값 — 구현 전 파서로 잰 4묶음 여덟 쪽의 바깥 표 상자 · 뼈대 · 그림 수. **구현 뒤 다시 재지 못했다(남은 일)** — 실사례 docx가 있는 곳에서 다시 재어 견준다 |
 | [qa/feature-map.md](qa/feature-map.md) | 기능 맵(에이전트용, v2) — 화면마다 도달 주소·조작 요점(testid)·알려진 함정·스모크 `ONLY` 머리·설명서 자리. 앱이 원본, 맵은 색인(화면을 바꾸면 같은 커밋에서 고친다) |
 | [../frontend/docs/design/2026-11-07-frontend-design-foundations.md](../frontend/docs/design/2026-11-07-frontend-design-foundations.md) | 프런트 디자인 기초 — 토큰(색 값의 단일 소스는 `frontend/src/styles/tokens.css`)·글꼴·화면 구조·상태 표현·동작 규칙·언어. 화면 코드 주석이 "디자인 문서 N절"로 절 번호를 참조한다 |
