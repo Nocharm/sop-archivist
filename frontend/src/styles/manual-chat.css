@@ -12,6 +12,9 @@
   .mchat-a { display: flex; flex-direction: column; gap: 8px; }
   .mchat-text { color: var(--ink); font-size: var(--fs-body); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mchat-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-cap); }
+  .mchat-waiting { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  /* 기다리는 줄 끝의 작은 취소 - 줄 높이를 늘리지 않게 낮게 */
+  .mchat-cancel { height: 24px; padding: 0 8px; font-size: var(--fs-cap); margin-left: 4px; }
   .mchat-note { color: var(--ink-2); font-size: var(--fs-cap); line-height: 1.5; }
   .mchat-note[data-tone="warn"] { color: var(--warn-ink); }
   .mchat-note[data-tone="error"] { color: var(--danger-ink); }

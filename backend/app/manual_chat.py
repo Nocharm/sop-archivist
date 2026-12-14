@@ -30,6 +30,7 @@ PICKED_PIECES = 5  # 질문에 맞춰 싣는 조각 수(지금 화면의 절은 
 PIECE_CHARS = 2000  # 조각 하나의 글자 수 상한 — 줄 단위로 끊는다. 늘리면 프롬프트가 길어지고, 줄이면 답에 필요한 글이 여러 조각으로 흩어진다
 SECTION_EMBED_CHARS = 800  # 조각 벡터에 쓰는 앞부분 글자 수 — 입력 토큰 상한이 짧은 임베딩 모델(512 토큰 등)도 받게. 늘리면 뜻 고르기가 조각 뒷부분까지 보지만 거절될 수 있다
 MAX_QUESTION_CHARS = 500  # 질문 상한(API 경계)
+MANUAL_CHAT_TIMEOUT_SECONDS = 30  # 질문 하나를 기다리는 상한(초, AI 자리 기다림 포함) — 한 번만 묻는다. 넘으면 timeout으로 절 링크만. 화면 안내 "30초"와 같게
 _HEADING = re.compile(r"^(#{2,3})\s+(.+?)\s*\{#([a-z0-9][a-z0-9-]*)\}\s*$")
 _IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\([^)]*\)\s*$")
 
@@ -223,7 +224,15 @@ async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str,
         "question": question,
         "sections": [{"id": section.id, "title": section.title, "text": _join_section_pieces(pieces, section.id)} for section in sections],
     }
-    reply = await call_llm(login_id=login_id, feature=MANUAL_CHAT_FEATURE, messages=build_messages([prompt], payload), reasoning="low", model=model)
+    reply = await call_llm(
+        login_id=login_id,
+        feature=MANUAL_CHAT_FEATURE,
+        messages=build_messages([prompt], payload),
+        reasoning="low",
+        model=model,
+        attempts=1,
+        timeout_seconds=MANUAL_CHAT_TIMEOUT_SECONDS,
+    )
     parsed = parse_reply(reply.content, ManualReply)
     if parsed is None or not parsed.answer:
         return None

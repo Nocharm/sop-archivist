@@ -4,6 +4,7 @@ import { getManualHref, MANUAL_PATH } from "./manual";
 import { clampFloatRect, formatFloatRect, parseFloatRect, type FloatRect, type ViewSize } from "./preview-model";
 
 export const MANUAL_CHAT_MAX_CHARS = 500; // 질문 상한 - 서버 MAX_QUESTION_CHARS와 같은 값
+export const MANUAL_CHAT_WAIT_SECONDS = 30; // 기다리는 줄의 안내 - 서버 MANUAL_CHAT_TIMEOUT_SECONDS와 같은 값(넘으면 서버가 멈추고 절 링크만)
 export const CHAT_W = 400; // px - 처음 폭. 답 몇 줄과 링크 줄이 한 줄씩 드는 폭
 export const CHAT_H = 520; // px - 처음 높이(창이 낮으면 창 높이까지)
 const CHAT_GAP = 16; // px - 처음 자리의 창 끝 여백

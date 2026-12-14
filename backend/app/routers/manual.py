@@ -69,12 +69,13 @@ async def post_manual_ask(
         raise HTTPException(status_code=503, detail="user manual not found") from exc
     sections = list_picked_sections(pieces)
     links = [ManualSectionOut(id=section.id, title=section.title) for section in sections]
+    # 맞는 절이 없으면 AI가 꺼졌어도 no_match — off · failed 문구는 "이 절이 도움이 될 수 있습니다:"로 끝나 링크 없이 비었다(v2.5.x 검토 N2)
+    if not sections:
+        return ManualAnswerOut(ai="no_match", answer=None, model=None, sections=[])
     if not settings.ai_enabled:
         return ManualAnswerOut(ai="off", answer=None, model=None, sections=links)
     if failure is not None or call_model is None:
         return ManualAnswerOut(ai="failed", answer=None, model=None, failure=failure or "config", sections=links)
-    if not sections:
-        return ManualAnswerOut(ai="no_match", answer=None, model=None, sections=[])
     try:
         reply = await ask_manual(body.question, pieces, login_id=login_id, model=call_model)
     except AiCallFailed as exc:
