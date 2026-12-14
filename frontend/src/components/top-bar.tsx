@@ -4,6 +4,7 @@
 import { BookOpen, LogOut, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AiJobsIndicator } from "@/components/ai-jobs-indicator";
@@ -17,6 +18,7 @@ import { NoticeWindow } from "@/components/notices/notice-window";
 import { TopBarMore } from "@/components/top-bar-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
+import type { RecentAiRequest } from "@/lib/api-ai";
 import { isBundleUnavailable } from "@/lib/api-errors";
 import { useBundle } from "@/lib/bundle-store";
 import { parseBundlePath } from "@/lib/stages";
@@ -43,6 +45,8 @@ export function TopBar() {
   // 좁은 창(1280 아래)의 묶음 안은 막대가 모자라다 - AI 작업 · 공지 · 설명서 · 피드백을 ⋯ 하나로 접어 묶음 제목에 자리를 준다(사용자 요청 2026-12-12)
   const widthStage = useWidthStage();
   const isFolded = isBundleOpen && widthStage === "narrow";
+  // 목록 줄의 Try another model로 연 AI 요청 - AI 단추의 목록과 ⋯ 메뉴의 목록이 함께 열고, 창은 AiJobsIndicator 하나가 그린다
+  const [listRetry, setListRetry] = useState<RecentAiRequest | null>(null);
 
   return (
     <header className="tb" data-testid="top-bar">
@@ -70,8 +74,8 @@ export function TopBar() {
         </>
       )}
       <span className="flex-1" />
-      <AiJobsIndicator isFolded={isFolded} />
-      {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} />}
+      <AiJobsIndicator isFolded={isFolded} listRetry={listRetry} onListRetry={setListRetry} />
+      {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} onRetryAi={setListRetry} />}
       {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}
       {me && !isFolded && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
       {/* 창은 body로 - 막대(.tb) 안에 그리면 막대의 단추 · 포커스 색을 물려받고(라이트에서 닫기 ×가 거의 안 보였다) 다른 창 밑에 깔린다 */}
