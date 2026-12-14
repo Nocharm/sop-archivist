@@ -109,9 +109,8 @@ def get_ai_endpoints() -> list[AiEndpoint]:
                 models=tuple(m for m in models if m.strip()),
             )
         )
-    # 서버가 여럿이면 기본 모델은 첫 서버의 model — 비면 기본 선택자가 "이름::"이 되어 지정 없는 기능이 아무것도 부를 수 없다
-    if len(endpoints) > 1 and not endpoints[0].model.strip():
-        raise ValueError("AI_ENDPOINTS first entry requires model when there are several endpoints")
+    # 서버가 여럿인데 첫 서버에 model이 없으면 기본 선택자가 "이름::"이 된다(지정 없는 기능은 부를 모델이 없다) — 여기서 막지는 않는다:
+    # 기능마다 모델을 지정해 쓰던 서버가 배포 뒤 AI 전체를 잃지 않게(.env.example · docs/deploy/setup-once.md가 첫 항목의 model을 적으라고 한다)
     return endpoints
 
 

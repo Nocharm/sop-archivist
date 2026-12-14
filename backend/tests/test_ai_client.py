@@ -77,10 +77,6 @@ def test_endpoints_json_parses_and_rejects_bad_config(monkeypatch: pytest.Monkey
         (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": None}]), "models must be a list"),
         (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": "a,b"}]), "models must be a list"),
         (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": ["m1", 2]}]), "models must be a list"),
-        (
-            json.dumps([{"name": "a", "base_url": "http://a.test/v1"}, {"name": "b", "base_url": "http://b.test/v1", "model": "m2"}]),
-            "first entry requires model",
-        ),
     ],
 )
 def test_endpoints_wrong_shape_is_a_value_error(monkeypatch: pytest.MonkeyPatch, raw: str, message: str) -> None:

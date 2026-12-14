@@ -219,16 +219,39 @@ def test_noqa_pattern_needs_text_after_the_codes() -> None:
     assert not BARE_NOQA.search("x = 1  # noqa: F401 -- fixture found by name")
 
 
+def _list_refusal_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, int]]:
+    """The (code, line) pairs a `read_*_refusal` function returns as `return <status>, "<code>"` - they reach raise_rule as `*refusal`."""
+    found: list[tuple[str, int]] = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 2:
+            code = node.value.elts[1]
+            if isinstance(code, ast.Constant) and isinstance(code.value, str):
+                found.append((code.value, node.lineno))
+    return found
+
+
 def _list_rule_codes() -> dict[str, str]:
-    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it."""
+    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it.
+
+    A verdict function named `read_*_refusal` hands its code to `raise_rule(*refusal)`, so its returned codes count too.
+    """
     codes: dict[str, str] = {}
     for path in sorted(APP.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("read_") and node.name.endswith("_refusal"):
+                for code, line in _list_refusal_returns(node):
+                    codes.setdefault(code, f"{_rel(path)}:{line}")
+                continue
             if not (isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "raise_rule"):
                 continue
             if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
                 codes.setdefault(node.args[1].value, f"{_rel(path)}:{node.lineno}")
     return codes
+
+
+def test_refusal_verdict_codes_are_collected() -> None:
+    """The retry verdict returns its codes instead of raising them - the message check below must still see them."""
+    assert {"ai_request_not_found", "ai_retry_not_yours", "ai_retry_nothing"} <= set(_list_rule_codes())
 
 
 def _read_message_keys(source: str, name: str) -> set[str]:
