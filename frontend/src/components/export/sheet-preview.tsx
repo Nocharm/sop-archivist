@@ -7,7 +7,7 @@
 "use client";
 
 import { FoldHorizontal } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { useCallback, type CSSProperties, type ReactNode } from "react";
 
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
@@ -94,14 +94,20 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const idColumns = sheet.column_keys?.map((key) => ID_COLUMN_KEYS.has(key)) ?? [];
   const bandTones = listBandTones(sheet.bands, columnCount);
   const tip = useDelegatedTip(); // 말줄임된 문서 번호 · To-be 열기 단추의 설명
+  // 지난 가로 자리로 - 표가 이미 그려진 뒤라 넘치는 만큼만 먹는다(다 들면 0). 붙을 때와 표 모양(폭에 맞추기 켬/끔 - 표 폭이 바뀐다)이 바뀔 때만.
+  // 렌더마다 새 함수면 React가 매번 다시 붙이며 scrollLeft를 써 배치를 강제한다(배정 화면은 호버마다 다시 그린다)
+  const panLayout = isWide ? (isFit ? "fit" : "readable") : null;
+  const restoreLeft = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element !== null && panLayout !== null) element.scrollLeft = readSheetLeft(testId);
+    },
+    [panLayout, testId],
+  );
   return (
     <div className="sv" {...tip.handlers}>
       {tip.node}
       <div
-        // 지난 가로 자리로 - 표가 이미 그려진 뒤라 넘치는 만큼만 먹는다(다 들면 0)
-        ref={(element) => {
-          if (element !== null && isWide) element.scrollLeft = readSheetLeft(testId);
-        }}
+        ref={restoreLeft}
         className="sv-frame"
         role="region"
         aria-label={sheet.name}
