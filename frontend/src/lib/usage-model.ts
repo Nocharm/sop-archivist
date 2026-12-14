@@ -136,3 +136,23 @@ export function listExportMonths(thisMonth: string, count: number): string[] {
 export function isExportRangeValid(from: string, to: string): boolean {
   return from <= to;
 }
+
+/** 거름 고르기(Bundle · 사람)의 한 칸 */
+export interface PickedOption {
+  value: string;
+  label: string;
+}
+
+/** 고른 칸의 이름을 기억한다 - 이번 목록에 있으면 그 이름, 없으면(기간을 좁혀 목록에서 빠짐) 지난 기억 그대로. 같으면 remembered 자체를 돌려준다(렌더 중 setState 가드) */
+export function rememberPicked(options: readonly PickedOption[], value: string, remembered: PickedOption | null): PickedOption | null {
+  const found = value === "" ? undefined : options.find((option) => option.value === value);
+  if (found === undefined) return remembered;
+  if (remembered !== null && remembered.value === found.value && remembered.label === found.label) return remembered;
+  return { value: found.value, label: found.label };
+}
+
+/** 고른 값이 응답 목록에 없어도 고른 칸은 남긴다 - 이름은 기억한 것, 본 적이 없으면 fallback(맨 id를 보이지 않는다) */
+export function keepPicked(options: PickedOption[], value: string, remembered: PickedOption | null, fallback: string): PickedOption[] {
+  if (value === "" || options.some((option) => option.value === value)) return options;
+  return [...options, { value, label: remembered?.value === value ? remembered.label : fallback }];
+}

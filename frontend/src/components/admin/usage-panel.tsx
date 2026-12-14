@@ -12,7 +12,7 @@ import { UsageExportModal } from "@/components/admin/usage-export-modal";
 import { UsageLogs } from "@/components/admin/usage-logs";
 import { UsageRecordingModal } from "@/components/admin/usage-recording-modal";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
-import { Select, type SelectOption } from "@/components/ui/select";
+import { Select } from "@/components/ui/select";
 import { hasPermission } from "@/lib/access";
 import { formatCount, translateOrRaw } from "@/lib/admin-format";
 import { getRecording, getUsageSummary, type UsageDays, type UsageKpi, type UsageSummary } from "@/lib/api-usage";
@@ -22,7 +22,7 @@ import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useLoaded } from "@/lib/use-loaded";
-import { countOffItems, formatDelta, getOffItemLabelKey, listOffItems } from "@/lib/usage-model";
+import { countOffItems, formatDelta, getOffItemLabelKey, keepPicked, listOffItems, rememberPicked, type PickedOption } from "@/lib/usage-model";
 
 const PERIODS: readonly UsageDays[] = [7, 30, 90];
 const DEFAULT_DAYS: UsageDays = 7; // 서버 기본값과 같다
@@ -37,12 +37,6 @@ const KPI_ICONS: Record<UsageKpi["key"], LucideIcon> = {
   slow: Timer,
 };
 
-/** 고른 값이 응답 목록에 없어도(그 사람 · 묶음으로 좁혀 다른 쪽 목록이 줄었을 때) 고른 칸은 남긴다 */
-function keepSelected(options: SelectOption<string>[], value: string): SelectOption<string>[] {
-  if (value === "" || options.some((option) => option.value === value)) return options;
-  return [...options, { value, label: value }];
-}
-
 export function UsagePanel() {
   const { t } = useI18n();
   const me = useMe();
@@ -50,6 +44,8 @@ export function UsagePanel() {
   const [days, setDays] = useState<UsageDays>(DEFAULT_DAYS);
   const [bundleId, setBundleId] = useState("");
   const [loginId, setLoginId] = useState("");
+  const [bundleSeen, setBundleSeen] = useState<PickedOption | null>(null);
+  const [personSeen, setPersonSeen] = useState<PickedOption | null>(null);
   const [isRecordingOpen, setIsRecordingOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isFeaturesAll, setIsFeaturesAll] = useState(false);
@@ -65,22 +61,24 @@ export function UsagePanel() {
   const offCount = recording.data ? countOffItems(recording.data) : 0;
   const describeOffItem = (key: string) => translateOrRaw(t, getOffItemLabelKey(key), key);
 
-  const bundleOptions = keepSelected(
-    [
-      { value: "", label: t("usage.bundle.all") },
-      ...(data?.bundles ?? []).map((bundle) => ({
-        value: String(bundle.bundle_id),
-        label: bundle.is_deleted
-          ? t("usage.bundle.deletedOption", { id: bundle.bundle_id })
-          : (bundle.title ?? t("usage.bundle.hiddenOption", { id: bundle.bundle_id })),
-      })),
-    ],
-    bundleId,
-  );
-  const personOptions = keepSelected(
-    [{ value: "", label: t("usage.person.all") }, ...(data?.people ?? []).map((person) => ({ value: person.login_id, label: person.name || person.login_id }))],
-    loginId,
-  );
+  const bundleList: PickedOption[] = [
+    { value: "", label: t("usage.bundle.all") },
+    ...(data?.bundles ?? []).map((bundle) => ({
+      value: String(bundle.bundle_id),
+      label: bundle.is_deleted
+        ? t("usage.bundle.deletedOption", { id: bundle.bundle_id })
+        : (bundle.title ?? t("usage.bundle.hiddenOption", { id: bundle.bundle_id })),
+    })),
+  ];
+  const personList: PickedOption[] = [{ value: "", label: t("usage.person.all") }, ...(data?.people ?? []).map((person) => ({ value: person.login_id, label: person.name || person.login_id }))];
+  // 고른 칸의 이름을 기억한다 - 기간을 좁혀 그 Bundle · 사람이 목록에서 빠져도 맨 id 대신 이름이 남게(렌더 중 맞춤, 같으면 같은 값이라 다시 그리지 않는다)
+  const bundleMemory = rememberPicked(bundleList, bundleId, bundleSeen);
+  if (bundleMemory !== bundleSeen) setBundleSeen(bundleMemory);
+  const personMemory = rememberPicked(personList, loginId, personSeen);
+  if (personMemory !== personSeen) setPersonSeen(personMemory);
+  // 본 적 없는 값(목록에 없던 사람을 기록에서 "이 사람만")의 이름 - 사람은 목록과 같이 로그인 ID, Bundle은 번호에 이름표를 붙인다
+  const bundleOptions = keepPicked(bundleList, bundleId, bundleMemory, `${t("usage.bundle")} #${bundleId}`);
+  const personOptions = keepPicked(personList, loginId, personMemory, loginId);
 
   const filter = { bundleId: bundleId === "" ? undefined : Number(bundleId), loginId: loginId === "" ? undefined : loginId };
   return (
