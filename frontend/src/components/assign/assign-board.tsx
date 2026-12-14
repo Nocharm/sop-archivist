@@ -44,10 +44,10 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
-import { listBundleJustifications, type MappingOrigin, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
+import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
-import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
 import {
@@ -118,6 +118,7 @@ import { isReducedMotion, useAdvanceMotion } from "@/lib/use-advance-motion";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue, type ObjectsCommand, type ParagraphCommand } from "@/lib/use-assign-queue";
+import { planFollow, type WriteVia } from "@/lib/redo-model";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { flashSeam } from "@/lib/seam-flash";
 import { useKeyHandler } from "@/lib/use-key-handler";
@@ -219,6 +220,8 @@ interface PendingConfirm {
   count: number;
   /** 줄을 따라 남는 매핑 수(서버 mappings_following) - 0이 아니면 창에 한 줄 */
   following: number;
+  /** 다시 하기(Ctrl+Y)가 물은 확인 - 확인해 보내도 다시 하기 차례가 남는다 */
+  asRedo: boolean;
 }
 
 /** 이미 있으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
@@ -392,10 +395,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   const queue = useAssignQueue(bundleId, {
     readRevision,
-    onParagraph: (result, command) => handleParagraphResult(result, command),
+    onParagraph: (result, command, via) => handleParagraphResult(result, command, via),
     onObjects: (result, command) => handleObjectsResult(result, command),
-    onWrite(write, command) {
+    onWrite(write, command, via) {
       applyWrite(write);
+      if (via !== "do") followUndoRedo(write, via);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
       noteMarkWritten(command);
@@ -715,21 +719,23 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
    * CSS 애니메이션(data-flash, styles/assign.css)을 누르기 처리 안에서 다시 걸고 끝나면 뗀다 - 이펙트 · 타이머가 없다
    */
   function flashArmedLine(paragraphId: number, lineId: number) {
-    for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-para-${paragraphId}"]`]) {
-      const element = document.querySelector<HTMLElement>(selector);
-      if (element === null) continue;
+    for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-para-${paragraphId}"]`]) flashRow(document.querySelector<HTMLElement>(selector));
+  }
+
+  /** 줄 하나를 한 번 반짝인다(data-flash) - 없는 줄(접힌 곳)이면 아무것도 */
+  function flashRow(element: HTMLElement | null) {
+    if (element === null) return;
+    element.removeAttribute("data-flash");
+    void element.offsetWidth; // 다시 걸기 - 지운 뒤 한 번 재야 같은 애니메이션이 처음부터 돈다
+    element.setAttribute("data-flash", "");
+    // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
+    const handleEnd = (event: AnimationEvent) => {
+      // 숨은 줄은 나타나는 움직임(asg-hidden-in)이 먼저 끝난다 - 반짝임의 끝만
+      if (event.target !== element || !event.animationName.startsWith("asg-flash")) return;
       element.removeAttribute("data-flash");
-      void element.offsetWidth; // 다시 걸기 - 지운 뒤 한 번 재야 같은 애니메이션이 처음부터 돈다
-      element.setAttribute("data-flash", "");
-      // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
-      const handleEnd = (event: AnimationEvent) => {
-        // 숨은 줄은 나타나는 움직임(asg-hidden-in)이 먼저 끝난다 - 반짝임의 끝만
-        if (event.target !== element || !event.animationName.startsWith("asg-flash")) return;
-        element.removeAttribute("data-flash");
-        element.removeEventListener("animationend", handleEnd);
-      };
-      element.addEventListener("animationend", handleEnd);
-    }
+      element.removeEventListener("animationend", handleEnd);
+    };
+    element.addEventListener("animationend", handleEnd);
   }
 
   // As-is를 눌렀다 - 글쇠(→ · ← · Shift+J/K · N · Shift+H · F2)의 대상은 마지막으로 누른 Tree다. As-is 고름이 그대로여도(같은 문단 다시 누르기 · 그 문단 줄의
@@ -952,8 +958,30 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (n > 0) showToast(t("assign.new.marksRemoved", { n, key: formatAssignKey("undo") }), "info");
   }
 
-  function enqueue(command: AssignCommand) {
-    if (canWrite && !gateAsking.current) queue.enqueue(command);
+  function enqueue(command: AssignCommand, options?: { asRedo?: boolean }) {
+    if (canWrite && !gateAsking.current) queue.enqueue(command, options);
+  }
+
+  /** Ctrl+Y · Redo - Ctrl+Z로 되돌린 것을 그 차례로 다시 보낸다(사용자 결정 2026-12-14). 다시 할 것이 없으면 알림만 */
+  function redo() {
+    if (!canWrite || gateAsking.current) return;
+    if (!queue.redo()) showToast(t("assign.redo.none"), "info");
+  }
+
+  /**
+   * 되돌리기 · 다시 하기가 받아들여졌다 - 닿은 As-is 문단이 하나면 커서를 그리로 옮겨 보이게 굴리고 한 번 반짝인다(보내면 커서가 다음 문단으로 넘어가 있어
+   * 되돌린 곳이 화면 밖이면 아무 일도 없던 것처럼 보였다 - 사용자 결정 2026-12-14). 여럿이면(Batch · 일괄 바꾸기 · 문서째) 커서는 두고 수만 알린다. 판정은 redo-model.planFollow
+   */
+  function followUndoRedo(write: MappingWrite, via: "undo" | "redo") {
+    const plan = planFollow(write.paragraphs.map((state) => state.id));
+    if (plan === null) return;
+    if (plan.kind === "count") {
+      showToast(t(via === "undo" ? "assign.undo.many" : "assign.redo.many", { n: plan.n }), "info");
+      return;
+    }
+    if (!asisIndex.has(plan.paragraphId)) return;
+    moveTo(plan.paragraphId);
+    flashRow(document.querySelector<HTMLElement>(`[data-testid="assign-para-${plan.paragraphId}"]`));
   }
 
   // 두 Tree의 고름을 모두 푼다 - Esc(찾는 글이 없을 때) · Tree 빈 곳 · 두 Tree 사이 선 띠의 빈 곳(사용자 요청 2026-12-10)
@@ -1044,7 +1072,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   });
 
   /** 문단 조작 · 되돌리기의 응답 - 받아들여졌으면 그 쪽의 문단과 매핑을 다시 읽고(줄이 기다린다, 추천은 새 revision으로 다시 묻는다), 지울 매핑이 있어 멈췄으면 확인 창 */
-  async function handleParagraphResult(result: ParagraphEditResult, command: ParagraphCommand) {
+  async function handleParagraphResult(result: ParagraphEditResult, command: ParagraphCommand, via: WriteVia) {
     if (result.applied) {
       // 조작이 지운 문단에 있던 커서 · 고른 곳은 그 줄을 받은 문단으로(맨 위로 튀지 않게) - 받은 문단은 조작 전후 모두 있어 다시 읽기 전에 옮긴다.
       // 판정은 조작 전 차례로(paragraph-model planCursorAfterEdit)
@@ -1074,7 +1102,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       return;
     }
     const count = readConfirmCount(result);
-    if (command.type === "paragraph_edit" && count !== null) setConfirm({ side: command.side, input: command.input, count, following: result.mappings_following ?? 0 });
+    if (command.type === "paragraph_edit" && count !== null) setConfirm({ side: command.side, input: command.input, count, following: result.mappings_following ?? 0, asRedo: via === "redo" });
   }
 
   /** 다음 미배정 문단으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다. 옮겼으면 새 고름, 없으면 null */
@@ -1443,7 +1471,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // New 탭이 보이는 동안 - ↑ · ↓는 남은 것의 커서, As-is를 보내는 글쇠는 듣지 않는다. X는 그 목록에서만
     if ((hit.id === "new_drop" || hit.id === "new_find") && !newTab.isListShown) return;
     // "맞는 As-is"가 열린 동안 - 싣기 · 빼기는 쉰다(고르다 다른 일이 되지 않게)
-    if (newTab.findFor !== null && isWriteKey(hit.id) && hit.id !== "undo") return;
+    if (newTab.findFor !== null && isWriteKey(hit.id) && !isUndoKey(hit.id)) return;
     if (isNewShown && isSendKeyOnNewTab(hit.id)) return;
     if (isNewShown && (hit.id === "point_next" || hit.id === "point_prev")) {
       if (!newTab.isListShown) return;
@@ -1481,7 +1509,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       return;
     }
     // 플라이아웃이 열린 동안 보내는 글쇠는 쉰다 - 글을 고르다 다른 곳으로 보내지 않게(되돌리기는 듣는다)
-    if (cardPanels.isPanelOpen && isWriteKey(hit.id) && hit.id !== "undo") return;
+    if (cardPanels.isPanelOpen && isWriteKey(hit.id) && !isUndoKey(hit.id)) return;
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
     // 보낸 뒤 머무는 동안 - 보내는 글쇠는 바로 넘어가기만 하고 버린다(두 번 보내기 방지), 커서를 옮기는 글쇠 · 되돌리기는 넘어가기를 버리고 그대로 듣는다
@@ -1567,6 +1595,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         break;
       case "undo":
         enqueue({ type: "undo" });
+        break;
+      case "redo":
+        redo();
         break;
       case "new_paragraph":
         runKeyEdit(["new_paragraph", "make_object"]);
@@ -1719,6 +1750,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                   nSending={unsettled.length}
                   isHalted={queueState.halted !== null}
                   onUndo={() => enqueue({ type: "undo" })}
+                  canRedo={queue.canRedo}
+                  onRedo={redo}
                   hidden={hiddenView}
                   onRetry={queue.retry}
                   onDrop={queue.drop}
@@ -1997,7 +2030,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           danger
           testId="assign-para-confirm"
           onConfirm={() => {
-            enqueue({ type: "paragraph_edit", side: confirm.side, input: { ...confirm.input, confirm: true } });
+            enqueue({ type: "paragraph_edit", side: confirm.side, input: { ...confirm.input, confirm: true } }, { asRedo: confirm.asRedo });
             setConfirm(null);
           }}
           onClose={() => setConfirm(null)}

@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.0 — 2026-12-14: **Redo** on the Assign screen (users asked for it) — `Ctrl+Y` or `Ctrl+Shift+Z` (`⌘` on a Mac), or the new **Redo** button next to **Undo** at the end of the find row, sends again what `Ctrl+Z` undid, newest first. It goes out like the first time, so the server judges it again: a mapping lands on top of anyone else's change, a paragraph edit that would now remove mappings opens the confirm window again, one that no longer fits is refused with its reason. Sending or editing something new empties the redo list (the button dims), and so does leaving or reloading the screen. After an undo or a redo of a send, the cursor goes back to that paragraph and it flashes once — before, the cursor had already moved on and an undo off-screen looked like nothing happened; when several paragraphs were touched (Batch · Justification replace) the cursor stays and a toast gives the count. Paragraph edits and table/figure sends keep their old cursor behaviour. Frontend only — no server or DB change.
+
 ## v2.4.27 — 2026-12-14
 
 - **범위**: v2.4.26(태그만 달고 운영에는 올리지 않았다)에 모델 보일 이름과 한국어 **추천** 머리 고침을 얹은 번호 — 운영은 v2.1.3에서 이 번호로 한 번에 간다. 아래 `## v2.4.26`의 범위 · 배포 메모 · 검증이 그대로 함께 적용된다.
