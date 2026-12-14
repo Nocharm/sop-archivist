@@ -60,6 +60,16 @@ def test_split_paragraph_gets_its_place_as_the_first_suggestion() -> None:
     assert _suggestions(recording, "asis_buried", made)[0] == recording["targets"]["wi_3_3"]
 
 
+def test_hidden_paragraph_looks_missing_then_goes_to_its_first_suggestion() -> None:
+    # Scene "hidden": As-is 2 starts hidden (the numbers skip from 1 to 3), is shown again and sent with Enter — the first suggestion must be SOP 2
+    recording = _load()
+    (document,) = _read(recording, 0, "GET {b}/paragraphs?side=asis")["documents"]
+    hidden = {paragraph["label"] for paragraph in document["paragraphs"] if paragraph["hidden"]}
+    assert "2" in hidden and not {"1", "3"} & hidden
+    shown = next(at for at, write in enumerate(recording["writes"]) if write["body"].get("op") == "show") + 1
+    assert _suggestions(recording, "asis_2", shown)[0] == recording["targets"]["sop_2"]
+
+
 def test_one_line_leaves_its_paragraph_split_not_half_sent() -> None:
     # Scene "line" sends the last line of 5.6 elsewhere — the rest keeps 5.6's place, so the New tab can still open later
     recording = _load()

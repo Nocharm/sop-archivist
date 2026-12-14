@@ -1,4 +1,4 @@
-// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the fifteen scenes with the real keys and clicks,
+// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the sixteen scenes with the real keys and clicks,
 // skipping through every scene, and what the guide holds back (the AI model chip is only shown, and the model chosen in the tab stays). The
 // practice answers from frontend/src/lib/practice/recording.json, so the steps also check that nothing but the allowed reads reaches the
 // server. Run through ../pw-smoke-sop.mjs (ONLY="practice:"). Changes nothing.
@@ -49,6 +49,23 @@ async function lookAtFilter(page) {
 async function clearFilter(page) {
   await at(page, "assign-filter-unassigned").click();
   await page.locator('[data-testid="assign-filter-unassigned"][aria-pressed="false"]').waitFor({ timeout: T });
+}
+
+/** 숨은 문단 - 미리 숨긴 2는 Tree에 없다가(1 → 3) 눈 단추를 켜면 흐리게 나타나고, 보이게 한 뒤 눈을 꺼도 남는다 */
+const asisRow = (page, name) => page.locator(`[data-testid="assign-para-${targets[name]}"]`);
+async function showHiddenLines(page) {
+  check("practice: the hidden paragraph 2 is not in the Tree at first", (await asisRow(page, "asis_2").count()) === 0 && (await asisRow(page, "asis_3").count()) === 1);
+  await at(page, "assign-hidden").click();
+  await page.locator(`[data-testid="assign-para-${targets.asis_2}"][data-hidden]`).waitFor({ timeout: T });
+}
+async function openHiddenMenu(page) {
+  await asisRow(page, "asis_2").hover();
+  await at(page, `assign-para-${targets.asis_2}-menu`).click({ timeout: T });
+}
+async function putHiddenAway(page) {
+  await at(page, "assign-hidden").click();
+  await page.locator('[data-testid="assign-hidden"][aria-pressed="false"]').waitFor({ timeout: T });
+  check("practice: 2 stays in the Tree once shown", (await page.locator(`[data-testid="assign-para-${targets.asis_2}"]:not([data-hidden])`).count()) === 1);
 }
 
 /** Batch의 Justification - 글자 글쇠도 글 칸에 들어가야 한다(연습이 배정 글쇠를 막지만 밝힌 글 칸은 넘긴다). 새 글은 아무것이나 된다 */
@@ -115,6 +132,14 @@ const WALK = {
       await clickNext(page);
     },
   ],
+  hidden: [
+    showHiddenLines,
+    openHiddenMenu,
+    (page) => at(page, `assign-menu-paragraph-${targets.asis_2}-para-show`).click(),
+    putHiddenAway,
+    clickPara("asis_2"),
+    press("Enter"),
+  ],
   texts: [clickPara("asis_5_2"), press("i"), press("1"), press("Shift+I"), press("1")],
   justification: [
     press("b"),
@@ -145,6 +170,7 @@ const CLICK_WALK = {
   ],
   figure: [...WALK.figure.slice(0, 4), sendObject((page) => at(page, "assign-do-assign").click())],
   merged: [...WALK.merged.slice(0, 4), clickOn("assign-do-assign"), clickNext],
+  hidden: [...WALK.hidden.slice(0, 5), clickOn("assign-do-assign")],
   deleted: [clickPara("asis_5_5"), clickOn("assign-do-deleted"), clickOn("assign-undo"), clickOn("assign-do-deleted")],
   texts: [clickPara("asis_5_2"), clickPickList("change_summary"), clickOn("assign-fly-item-1"), clickPickList("justification"), clickOn("assign-fly-item-1")],
   justification: [
@@ -179,7 +205,7 @@ function watchRequests(page) {
 
 export async function run() {
 
-await runStep("practice: invite and all fifteen scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
+await runStep("practice: invite and all sixteen scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/bundles/${koBundleId}/assign`);
   await wait(page, "practice-invite");
   // 이 탭에 고른 AI 모델 - 연습은 지어낸 모델 둘을 보이지만 이 기억은 건드리지 않는다(sessionStorage라 같은 탭의 이동에도 남는다)
@@ -193,7 +219,7 @@ await runStep("practice: invite and all fifteen scenes", { showPracticeInvite: t
     for (const [step, act] of steps.entries()) {
       await waitStep(page, scene, step);
       await waitSpot(page);
-      if (["suggestion", "filter", "line", "figure", "cut", "merged", "justification"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
+      if (["suggestion", "filter", "line", "figure", "cut", "merged", "hidden", "justification"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
       await act(page);
     }
   }
@@ -208,7 +234,7 @@ await runStep("practice: invite and all fifteen scenes", { showPracticeInvite: t
   check("practice: Help starts it again", (await getText(page, "practice-count")).startsWith("1 /"));
 });
 
-await runStep("practice: all fifteen scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
+await runStep("practice: all sixteen scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
   // 접어 둔 오른쪽 칸은 연습 동안만 펴진다 - 저장한 값은 그대로다
   await page.addInitScript(() => localStorage.setItem("sopa.assign.rightFolded", "1"));
   await page.goto(`${BASE}/practice?from=${koBundleId}`);

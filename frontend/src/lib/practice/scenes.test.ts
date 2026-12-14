@@ -1,4 +1,4 @@
-/** The fifteen scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
+/** The sixteen scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
 
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ const recording: Recording = recorded;
 
 describe("practice scenes", () => {
   it("run from the first recorded state to the last without a gap", () => {
-    expect(SCENES).toHaveLength(15);
+    expect(SCENES).toHaveLength(16);
     expect(SCENES[0].start).toBe(0);
     for (const [at, scene] of SCENES.entries()) expect(scene.start).toBe(at === 0 ? 0 : SCENES[at - 1].end);
     expect(SCENES[SCENES.length - 1].end).toBe(recording.reads.length - 1);
@@ -42,9 +42,14 @@ describe("practice scenes", () => {
   it("starts every scene that sends by choosing the As-is paragraph, so that sending with the button is no dead end", () => {
     // 단추로 보내면 커서가 넘어가지 않는다(글쇠는 넘어간다) - 앞 장면이 남긴 커서에 기대면 다음 쓰기가 거절된다.
     // filter는 보내지 않고, justification은 As-is 커서와 상관없는 Batch 쓰기다
-    for (const scene of SCENES.filter(({ id }) => !["tour", "suggestion", "filter", "justification", "added", "result"].includes(id))) {
+    for (const scene of SCENES.filter(({ id }) => !["tour", "suggestion", "filter", "justification", "added", "result", "hidden"].includes(id))) {
       expect(scene.steps[0].focus[0], scene.id).toMatch(/assign-para-\{asis_/);
     }
+    // hidden은 눈 단추 · ⋯ 메뉴로 시작한다 - 다시 보인 2를 보내기 바로 앞 스텝에서 고른다(같은 까닭을 그 자리에서 본다)
+    const { steps } = SCENES.find(({ id }) => id === "hidden") ?? { steps: [] };
+    const send = steps.findIndex((step) => step.keys.includes("assign"));
+    expect(send).toBeGreaterThan(0);
+    expect(steps[send - 1].focus[0]).toMatch(/assign-para-\{asis_/);
   });
 
   it("leaves the state filter off when the filter scene ends", () => {

@@ -46,11 +46,14 @@ JUSTIFICATION_NEW = "기록의 누락과 오기를 줄이기 위해서다."
 
 # As-is paragraphs already sent before the practice starts — the New tab (scene "added") opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
-    ("1", TOBE_SOP_DOC_NO, "1"), ("2", TOBE_SOP_DOC_NO, "2"), ("3", TOBE_SOP_DOC_NO, "3"),
+    ("1", TOBE_SOP_DOC_NO, "1"), ("3", TOBE_SOP_DOC_NO, "3"),
     ("4", TOBE_WI_DOC_NO, "Chapter 1"), ("5", TOBE_WI_DOC_NO, "Chapter 2"),
     ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"), ("5.6", TOBE_SOP_DOC_NO, "4.2"),
     ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
 )
+# The As-is paragraph hidden beforehand — the numbers skip from 1 to 3, and scene "hidden" finds it with the hidden lines on, shows it again
+# and sends it (as a paragraph somebody hid, or one read as the other language, looks missing — user request 2026-12-14)
+HIDDEN_BEFOREHAND = "2"
 # Justifications written beforehand — 5.6's row carries the text that scene "texts" picks for 5.2, so that scene "justification" finds it on two rows
 PRE_JUSTIFIED: dict[str, str] = {"5.6": JUSTIFICATION_PICK}
 # To-be paragraphs that only point to the other document — left out beforehand, so that scene "added" starts with a short list
@@ -218,11 +221,12 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")} | {
+    labels = ("1", HIDDEN_BEFOREHAND, "3", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")
+    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in labels} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
-        "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")],
+        "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")], "sop_2": tobe[(TOBE_SOP_DOC_NO, "2")],
     }
     ops = [
         {"op": "set", "sources": [_paragraph(asis[label])], "targets": [_paragraph(tobe[(doc_no, target)])]}
@@ -234,6 +238,16 @@ def _seed(rec: Recorder) -> None:
         rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [op]})
     marks = {"op": "mark", "mark": "no_row", "paragraph_ids": [tobe[key] for key in LEFT_OUT]}
     rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [marks]})
+    (document,) = rec.get("/paragraphs?side=asis")["documents"]
+    rec.call("POST", f"/bundles/{rec.bundle_id}/paragraph-edits", {
+        "base_revision": rec.get("")["revision"], "op": "hide", "document_id": document["id"],
+        "line_ids": _list_paragraph_lines(document, asis[HIDDEN_BEFOREHAND]),
+    })
+
+
+def _list_paragraph_lines(document: dict[str, Any], paragraph_id: int) -> list[int]:
+    """Every line of the paragraph in document order — what the ⋯ menu of a paragraph row sends to hide or show it (paragraph-model buildEditInput)."""
+    return [line["id"] for line in document["lines"] if line["paragraph_id"] == paragraph_id]
 
 
 # --- scenes (the order is the order of the practice) ---
@@ -324,6 +338,17 @@ def _record_new_paragraph(rec: Recorder) -> None:
     rec.save({"op": "set", "sources": [_paragraph(rec.targets["asis_buried"])], "targets": [_paragraph(rec.targets["wi_3_3"])]})
 
 
+def _record_hidden(rec: Recorder) -> None:
+    """2 was hidden beforehand, so the numbers skip from 1 to 3: with the hidden lines on, ⋯ → Show paragraph on its row, then send it to SOP 2."""
+    (document,) = rec.get("/paragraphs?side=asis")["documents"]
+    paragraph_id = rec.targets["asis_2"]
+    if not next(paragraph for paragraph in document["paragraphs"] if paragraph["id"] == paragraph_id)["hidden"]:
+        raise RuntimeError("As-is 2 is not hidden — scene 'hidden' needs a paragraph that looks missing")
+    line_ids = _list_paragraph_lines(document, paragraph_id)
+    rec.write("/paragraph-edits", {"op": "show", "document_id": document["id"], "line_ids": line_ids}, revision_key="base_revision")
+    rec.save({"op": "set", "sources": [_paragraph(paragraph_id)], "targets": [_paragraph(rec.targets["sop_2"])]})
+
+
 def _record_deleted_and_undo(rec: Recorder) -> None:
     deleted = {"op": "set", "sources": [_paragraph(rec.targets["asis_5_5"])], "targets": [{"kind": "deleted"}]}
     rec.save(deleted)
@@ -350,7 +375,7 @@ def _record_new_content(rec: Recorder) -> None:
 
 SCENES = (
     _record_suggestion, _record_own_choice, _record_two_places, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
-    _record_attach, _record_new_paragraph, _record_two_texts, _record_justification_everywhere, _record_new_content,
+    _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
 )
 
 
