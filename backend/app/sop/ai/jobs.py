@@ -127,6 +127,31 @@ async def cancel_queued_line_jobs(session: AsyncSession, bundle_id: int, kind: s
     return len(ids)
 
 
+async def demote_other_focus_jobs(session: AsyncSession, bundle_id: int, kind: str, requested_by: str, *, focus_paragraph_id: int) -> int:
+    """그 사람이 이 묶음에 사람 순위로 쌓아 둔 문단 전체 대기 작업 가운데 지금 고른 문단이 없는 것을 미리 돌리기 순위로 내린다 — 사람 순위는
+    지금 보는 문단의 것 하나만(사용자 결정 2026-12-14). 문단을 훑으며 지나갈 때마다 올린 작업이 지금 보는 문단 앞을 막지 않게 한다(내린 작업은
+    거두지 않고 미리 돌리기로 돈다). 고른 줄 작업(line_key — cancel_queued_line_jobs가 맡는다)과 다시 하기(retry_of — 사람이 청했다)는 그대로."""
+    rows = (await session.execute(
+        select(AiJob.id, AiJob.paragraph_ids, AiJob.payload).where(
+            AiJob.bundle_id == bundle_id, AiJob.kind == kind, AiJob.status == "queued", AiJob.requested_by == requested_by,
+            AiJob.priority == AI_PRIORITY_USER,
+        )
+    )).all()
+    ids = [
+        row.id for row in rows
+        if focus_paragraph_id not in (row.paragraph_ids or ())
+        and not (row.payload or {}).get("line_key") and "retry_of" not in (row.payload or {})
+    ]
+    if ids:
+        await session.execute(
+            update(AiJob)
+            .where(AiJob.id.in_(ids), AiJob.status == "queued")
+            .values(priority=AI_PRIORITY_BACKGROUND)
+            .execution_options(synchronize_session=False)
+        )
+    return len(ids)
+
+
 async def promote_jobs(session: AsyncSession, job_ids: Collection[int]) -> int:
     """대기 중인 미리 돌리기 작업을 사람 순위로 올린다 — 사람이 그 묶음을 골랐다. 그사이 꺼내 간 작업은 그대로 둔다."""
     if not job_ids:

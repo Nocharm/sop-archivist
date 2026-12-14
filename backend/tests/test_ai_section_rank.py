@@ -208,7 +208,36 @@ def test_a_focus_paragraph_waiting_in_the_background_is_promoted(desk: Desk, ai_
 
     _ask(desk, "(front)", focus="(front)")
 
-    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_USER]
+    # 사람 순위는 지금 고른 문단의 작업 하나 — 앞서 고른 7.1의 작업은 미리 돌리기로 내려가 새로 고른 문단 앞을 막지 않는다
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER]
+
+    _ask(desk, "7.3", focus="7.3")  # 다시 돌아오면 그 작업이 다시 올라간다
+
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_BACKGROUND]
+
+
+def test_a_new_focus_leaves_line_retry_and_other_people_jobs_alone(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.1", focus="7.1")
+
+    async def add_kept(session: AsyncSession) -> None:
+        # 그대로 남을 사람 순위 셋 — 다른 사람의 고름 · 내 고른 줄 작업 · 내 다시 하기
+        kept = (("qa.lead", "7.2", {}), ("qa.member", "7.4", {"line_ids": [1], "line_key": "k"}), ("qa.member", "7.4", {"retry_of": "old"}))
+        session.add_all([
+            AiJob(
+                bundle_id=desk.bundle_id, kind="section_rank", status="queued", paragraph_ids=[desk.paragraphs[key]], payload=payload,
+                requested_by=login_id, request_id=f"kept-{index}", priority=AI_PRIORITY_USER, background=False,
+            )
+            for index, (login_id, key, payload) in enumerate(kept)
+        ])
+        await session.commit()
+
+    run_in_session(add_kept)
+    _ask(desk, "7.5", focus="7.5")
+
+    priorities = {job.request_id if job.request_id.startswith("kept-") else job.paragraph_ids[0]: job.priority for job in _jobs()}
+    assert priorities[desk.paragraphs["7.1"]] == AI_PRIORITY_BACKGROUND  # 내 앞선 고름만 내려간다
+    assert priorities[desk.paragraphs["7.5"]] == AI_PRIORITY_USER
+    assert [priorities[f"kept-{index}"] for index in range(3)] == [AI_PRIORITY_USER] * 3
 
 
 # --- N12-AC2 ---

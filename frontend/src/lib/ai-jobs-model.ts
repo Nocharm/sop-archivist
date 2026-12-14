@@ -97,7 +97,8 @@ export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): Bun
   return [...groups.values()];
 }
 
-/** 한 묶음에서 그 갈래 작업의 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다. Change summary는 줄 선 자리(ahead)도 싣는다 -
+/** 한 묶음에서 그 갈래 작업의 상태 지문 - 바뀌면 그 묶음 화면이 AI 결과를 다시 묻는다. 추천(section_rank)은 끝난 수만 싣는다 - 새 답은 작업이 끝날 때만
+ * 생기니, 쌓이거나 돌기 시작할 때마다 100문단 덩이를 다시 묻지 않게(사용자 결정 2026-12-14). Change summary는 대기 · 실행 수와 줄 선 자리(ahead)도 싣는다 -
  * 앞사람의 작업이 끝나면 "앞에 n개"가 줄어든다. 마지막에 끝난 때도 싣는다 - 최근 목록은 50개까지라, 다 찬 뒤에는 하나가 쌓이고 끝나도 수가 처음과 같다 */
 export function getBundleSignature(data: RecentAiJobs | null, bundleId: number, kind: AiJobKind): string {
   const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
@@ -109,7 +110,8 @@ export function getBundleSignature(data: RecentAiJobs | null, bundleId: number, 
     if (kind === "change_summary" && request.finished_at !== null && request.finished_at > lastFinished) lastFinished = request.finished_at;
     for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
   }
-  return [`${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`, ...ahead, ...(lastFinished === "" ? [] : [lastFinished])].join("|");
+  const finished = `${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
+  return [kind === "section_rank" ? finished : `${sum.queued}:${sum.running}:${finished}`, ...ahead, ...(lastFinished === "" ? [] : [lastFinished])].join("|");
 }
 
 /** 목록 한 줄이 여는 곳 - 그 묶음의 배정 화면 */
