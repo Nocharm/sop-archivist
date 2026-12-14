@@ -27,7 +27,7 @@
 cd <배포 폴더>
 docker compose ps db-backup              # Up
 docker compose logs --tail 5 db-backup   # "[db-backup] ... KST ok sop-archivist_....dump (크기)"
-ls -lh backups/                          # 일자별 덤프 누적 + .alive(5초마다 갱신)
+ls -lh backups/                          # 일자별 덤프 누적 + .alive(5초마다 갱신, 덤프 중에도)
 ```
 
 FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POSTGRES_*` 값을 확인한다.
@@ -42,7 +42,7 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 - **Back up now** — 즉시 백업 1회. backend가 `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓰고, 사이드카가 5초마다 그 줄을 `running`으로 바꾸며 집어 `pg_dump`를 하고 끝나면 지운다(그동안 단추는 **Backing up…**)(검증 · 기록 · 보존 정리는 하루 한 번과 같다, 성공 기록 끝에 `· on demand by <id>`). 두 번 눌러도 줄은 하나다. 마지막 결과가 실패면 상자에 실패 안내가 뜬다(`docker compose logs db-backup`). 같은 이름 꼴이라 **14일 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다(사용자 결정 2026-12-12).
 - **Download** — `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만 최신순으로 보이고 받을 수 있다(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖). 받기 전에 대외비 확인 창이 한 번 뜨고, 받은 요청은 사용 현황에 남는다. 받은 사본은 §5처럼 사적으로 다룬다.
-- **상태** — 사이드카가 5초마다 `backups/.alive`를 갱신한다. 2분 넘게 그대로면 상자가 "응답 없음"을 보이고 **Back up now**를 거절한다(`docker compose ps db-backup` · `logs`로 본다). 개발 스택(:4444)과 로컬에는 사이드카가 없어 "이 서버에는 백업이 없다"는 안내만 보인다 — 개발 스택은 헤더 인증이라 `.env`의 `BACKUP_DIR`을 `./backups` 밖으로 두면 배포 스크립트가 거절한다(운영 덤프를 내주지 않게).
+- **상태** — 사이드카가 5초마다 `backups/.alive`를 갱신한다 — 덤프 · 검증을 뜨는 동안과 실패 뒤 60초 쉬는 동안에도 곁가지(`with_heartbeat`)가 갱신해, 덤프가 2분을 넘어도 "응답 없음"이 되지 않는다(그동안 누른 **Back up now**는 지금 백업이 뜨는 중이면 그 덤프로 합쳐지고, 하루 한 번 덤프 중이면 줄로 남아 끝난 뒤 집힌다). 2분(backend `STALE_AFTER_SECONDS` 120초) 넘게 그대로면 상자가 "응답 없음"을 보이고 **Back up now**를 거절한다(`docker compose ps db-backup` · `logs`로 본다). 개발 스택(:4444)과 로컬에는 사이드카가 없어 "이 서버에는 백업이 없다"는 안내만 보인다 — 개발 스택은 헤더 인증이라 `.env`의 `BACKUP_DIR`을 `./backups` 밖으로 두면 배포 스크립트가 거절한다(운영 덤프를 내주지 않게).
 
 전제: backend가 같은 호스트 폴더를 `/backups`로 **읽기 전용** 마운트한다(compose `${BACKUP_DIR:-./backups}:/backups:ro` + env `APP_BACKUP_DIR=/backups`). 스크립트가 바뀐 배포는 `ci/deploy.sh`가 사이드카를 다시 만든다 — 버튼이 "응답 없음"에서 풀리지 않으면 `docker compose up -d --force-recreate db-backup`.
 
