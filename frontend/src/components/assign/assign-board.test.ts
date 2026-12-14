@@ -389,6 +389,35 @@ describe("AssignBoard", () => {
     expect([chip(101).isPending, chip(102).isPending, chip(101).tone]).toEqual([false, false, "node"]);
   });
 
+  it("with the Unassigned filter on, Enter sends the paragraph and the cursor moves to the next unassigned one after it, not back to an earlier one (v2.5.2)", async () => {
+    // 101은 이미 보냈고 거름이 켜져 있다 - 104를 보내면 거름에서 빠지는 줄이 커서였다(from이 거름 차례에 없다)
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 4 }), ...PARA_IDS.slice(1).map(unassigned)]));
+    await mount();
+    await click("assign-filter-unassigned");
+    expect(find("assign-para-101")).toBeNull();
+    await click("assign-para-104");
+    await click("assign-para-2");
+
+    await press("Enter", "Enter");
+    await waitAdvance();
+    await flush();
+
+    // 앞쪽의 미배정(102 · 103)이 아니라 보낸 문단 다음의 105로 간다
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 104 }], targets: [{ kind: "paragraph", id: 2 }] });
+    expect(find("assign-para-104")).toBeNull(); // 답이 오자 거름에서 빠졌다
+    expect(cursor()).toBe(105);
+    expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
+
+    // 거름 끝의 106을 보내면 뒤에 남은 것이 없다 - 102 · 103으로 되돌아가지 않고 알린다
+    await click("assign-para-106");
+    await click("assign-para-2");
+    await press("Enter", "Enter");
+    await waitAdvance();
+    await flush();
+    expect(cursor()).not.toBe(102);
+    expect(listToasts()[0]?.text).toBe("No unassigned paragraph after this one.");
+  });
+
   it("Enter marks the sent paragraph and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
     // Arrange - 머묾은 넉넉히(전체 시험이 붐빌 때 40ms는 단언 전에 지나 버렸다)
     dwell.ms = 600;
@@ -1400,6 +1429,49 @@ describe("AssignBoard", () => {
       await press("Digit1", "1");
       await press("Digit1", "1");
       expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the AI rank wait of a picked line runs 20 seconds per line pick: another line pick waits again, and the old pick's timeout does not carry over", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // 고른 줄의 항목만 AI 순위를 기다린다 - 문단 그대로일 때는 곧바로 글 후보
+      api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
+        body.line_pick === undefined
+          ? suggest([4, 2])
+          : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: true, ai_model: "" }], axis_relaxed: false, ai: { state: "pending" as const } },
+      );
+      await mount();
+      await click("assign-para-101");
+      await flush();
+      expect(find("assign-recommend-ai-wait")).toBeNull();
+      await click("assign-line-1011");
+      await click("assign-line-1011");
+      await flush();
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(AI_RANK_WAIT_MS);
+      });
+      expect(find("assign-recommend-ai-wait")).toBeNull(); // 20초가 지나 글 후보로 떨어졌다
+
+      // 다른 줄을 고르면 그 줄의 기다림이 새로 시작한다 - 앞 줄에서 지나간 20초는 이어지지 않는다
+      await click("assign-para-102");
+      await click("assign-line-1021");
+      await click("assign-line-1021");
+      await flush();
+      expect(api.getRecommendations.mock.calls.at(-1)?.[1]).toMatchObject({ line_pick: { paragraph_id: 102, line_ids: [1021] } });
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(AI_RANK_WAIT_MS - 1);
+      });
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(find("assign-recommend-ai-wait")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
