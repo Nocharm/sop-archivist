@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch, ApiError, setApiStandIn } from "../api";
-import { createPlayer, isSameWrite, type Recording } from "./player";
+import { pickEffectiveModel, readModelChoice } from "../ai-model-choice";
+import { createPlayer, isSameWrite, PRACTICE_AI_MODELS, type Recording } from "./player";
 import recorded from "./recording.json";
 
 const recording: Recording = recorded;
@@ -20,6 +21,7 @@ function buildExpected(state: number): unknown {
 
 afterEach(() => {
   setApiStandIn(null);
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -65,13 +67,26 @@ describe("practice player", () => {
     expect(logged).toHaveBeenCalledTimes(3);
   });
 
-  it("answers the AI model list itself with AI off, without the server", async () => {
+  it("answers the AI model list itself with two models, without the server", async () => {
     const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
     setApiStandIn(createPlayer(recording).answer);
 
-    await expect(apiFetch("/ai/models")).resolves.toEqual({ enabled: false, models: [], features: {} });
+    const models = await apiFetch<typeof PRACTICE_AI_MODELS>("/ai/models");
+
+    expect(models).toEqual(PRACTICE_AI_MODELS);
+    expect(models.enabled && models.models.length).toBeGreaterThan(1);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the practice models without touching the model the person chose in this tab", () => {
+    // 칩은 고른 모델이 목록에 없으면 기능의 모델로 보일 뿐 기억을 지우지 않는다 - 연습에 들어갔다 나와도 그 사람의 선택은 그대로다
+    sessionStorage.setItem("sopa.aiModel.section_rank", "their-own-model");
+
+    const shown = pickEffectiveModel("section_rank", readModelChoice("section_rank"), PRACTICE_AI_MODELS);
+
+    expect(shown).toBe(PRACTICE_AI_MODELS.features.section_rank);
+    expect(sessionStorage.getItem("sopa.aiModel.section_rank")).toBe("their-own-model");
   });
 
   it("lets the top bar's notices and the person's own reads through", async () => {
@@ -93,6 +108,35 @@ describe("practice player", () => {
     expect(answer.items).toMatchObject([{ paragraph_id: asked }]);
   });
 
+  it("marks the suggestions as AI-ranked so that the model chip shows, without adding an AI verdict", async () => {
+    // 칩은 AI가 켜진 추천에서만 그린다 - 후보 · Deleted? · 낸 모델은 녹화(AI 없음) 그대로다
+    setApiStandIn(createPlayer(recording).answer);
+    const asked = recording.targets.asis_5_1;
+
+    const answer = await post(`${base}/recommendations`, { paragraph_ids: [asked], tobe_doc_ids: [] });
+
+    expect(answer.ai).toEqual({ state: "ready" });
+    expect(answer.items).toMatchObject([{ paragraph_id: asked, deleted_hint: false, ai_pending: false, ai_model: "" }]);
+    const candidates = (answer.items as { candidates: { basis: string[] }[] }[])[0].candidates;
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every((candidate) => !candidate.basis.includes("ai"))).toBe(true);
+  });
+
+  it("takes any typed text in a field the person writes, but not an empty one", async () => {
+    // Batch의 새 Justification - 녹화의 그 쓰기만 to를 비우지 않으면 받는다(다른 쓰기의 같은 이름 칸은 그대로 맞춰 본다)
+    const player = createPlayer(recording);
+    setApiStandIn(player.answer);
+    const state = recording.writes.findIndex((write) => write.free?.includes("to"));
+    expect(state).toBeGreaterThan(0);
+    player.jumpTo(state);
+    const { path, body } = recording.writes[state];
+
+    await expect(post(path, { ...body, to: "  ", revision: recording.revisions[state] })).rejects.toMatchObject({ status: 422 });
+    expect(player.readState()).toBe(state);
+    await post(path, { ...body, to: "내가 고친 글", revision: recording.revisions[state] });
+    expect(player.readState()).toBe(state + 1);
+  });
+
   it("reads from the state it jumped to", async () => {
     const player = createPlayer(recording);
     setApiStandIn(player.answer);
@@ -104,6 +148,13 @@ describe("practice player", () => {
 });
 
 describe("isSameWrite", () => {
+  it("frees a typed field only where the write names it", () => {
+    expect(isSameWrite({ from: "a", to: "b" }, { from: "a", to: "c" }, new Set(["to"]))).toBe(true);
+    expect(isSameWrite({ from: "a", to: "b" }, { from: "a", to: "" }, new Set(["to"]))).toBe(false);
+    expect(isSameWrite({ from: "a", to: "b" }, { from: "a", to: "c" })).toBe(false);
+    expect(isSameWrite({ from: "a", to: "b" }, { from: "x", to: "c" }, new Set(["to"]))).toBe(false);
+  });
+
   it.each([
     ["a table name the person changed", { objects: [{ side: "asis", name: "표 1" }] }, { objects: [{ side: "asis", name: "온도 표" }] }, true],
     ["how it was sent", { op: "set" }, { op: "set", origin: "recommend", revision: 9 }, true],

@@ -36,6 +36,11 @@ def test_practice_recording_is_current() -> None:
     )
 
 
+def _state_after(recording: dict[str, Any], path: str) -> int:
+    """The state the first write to this path leads to."""
+    return next(at for at, write in enumerate(recording["writes"]) if write["path"].endswith(path)) + 1
+
+
 def test_scene_two_sends_to_the_first_suggestion() -> None:
     recording = _load()
     assert _suggestions(recording, "asis_5_1")[0] == recording["targets"]["wi_1_1"]
@@ -55,7 +60,32 @@ def test_split_paragraph_gets_its_place_as_the_first_suggestion() -> None:
     assert _suggestions(recording, "asis_buried", made)[0] == recording["targets"]["wi_3_3"]
 
 
-def test_new_tab_opens_before_scene_eleven() -> None:
+def test_one_line_leaves_its_paragraph_split_not_half_sent() -> None:
+    # Scene "line" sends the last line of 5.6 elsewhere — the rest keeps 5.6's place, so the New tab can still open later
+    recording = _load()
+    line = {"kind": "line", "id": recording["targets"]["moved_line"]}
+    sent = next(
+        at for at, write in enumerate(recording["writes"]) if any(line in op.get("sources", []) for op in write["body"].get("ops", []))
+    )
+    states = {state["id"]: state["state"] for state in _read(recording, sent, "GET {b}/mappings")["paragraphs"]}
+    assert states[recording["targets"]["asis_5_6"]] == "assigned"
+    states = {state["id"]: state["state"] for state in _read(recording, sent + 1, "GET {b}/mappings")["paragraphs"]}
+    assert states[recording["targets"]["asis_5_6"]] == "split"
+
+
+def test_batch_scene_text_is_the_first_and_on_two_rows() -> None:
+    # Scene "justification" clicks the first text of the Batch Justification view (assign-batch-just-edit-0) and teaches that it changes
+    # every row with that text — it must be the text scene "texts" picked, on two rows
+    recording = _load()
+    replaced = _state_after(recording, "/justifications/replace")
+    write = recording["writes"][replaced - 1]
+    assert write["free"] == ["to"]
+    items = _read(recording, replaced - 1, "GET {b}/justifications")["items"]
+    assert items[0]["text"] == write["body"]["from"]
+    assert items[0]["rows"] >= 2
+
+
+def test_new_tab_opens_before_scene_added() -> None:
     recording = _load()
     to_be_only = _read(recording, len(recording["reads"]) - 2, "GET {b}/to-be-only")
     assert to_be_only["undecided_asis"] == 0
