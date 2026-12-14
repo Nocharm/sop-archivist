@@ -254,3 +254,185 @@ def test_user_models_list_only_enabled_and_no_urls(client: TestClient, monkeypat
     ]
     assert body["features"] == {"section_rank": "GPU::glm", "change_summary": "CPU::small"}  # 사람이 고르지 않는 grant_ai는 빼고
     assert "gpu.test" not in response.text and "secret" not in response.text
+
+
+# --- 보일 이름(display_name, 0028) — 화면에만, 선택자 · 호출은 그대로 ---
+
+
+def _name_rows() -> list[tuple[str, bool, str | None]]:
+    return [(row.model, row.is_enabled, row.display_name) for row in _rows(AiModelSetting)]
+
+
+def test_display_name_alone_keeps_the_model_on_and_both_lists_carry_it(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/GPU::org/qwen", json={"display_name": "  Qwen big  "}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    models = response.json()["models"]
+    assert [(item["selector"], item["display_name"], item["is_enabled"]) for item in models] == [
+        ("GPU::glm", None, True), ("GPU::org/qwen", "Qwen big", True), ("CPU::small", None, True),
+    ]
+    assert _name_rows() == [("GPU::org/qwen", True, "Qwen big")]
+    user = client.get("/api/ai/models", headers=LEAD).json()
+    assert [(item["selector"], item["model"], item["display_name"]) for item in user["models"]] == [
+        ("GPU::glm", "glm", None), ("GPU::org/qwen", "org/qwen", "Qwen big"), ("CPU::small", "small", None),
+    ]
+    assert client.get(MODELS, headers=OPS).json()["models"][1]["display_name"] == "Qwen big"
+
+
+def test_display_name_on_a_switched_off_model_keeps_it_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": False}, headers=OPS).status_code == 200
+
+    response = client.put(MODELS + "/GPU::org/qwen", json={"display_name": "Qwen"}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    assert _name_rows() == [("GPU::org/qwen", False, "Qwen")]
+
+
+def test_switching_alone_keeps_the_display_name(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/GPU::org/qwen", json={"display_name": "Qwen"}, headers=OPS).status_code == 200
+
+    response = client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": False}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    assert _name_rows() == [("GPU::org/qwen", False, "Qwen")]
+
+
+@pytest.mark.parametrize("cleared", ["", "   ", None])
+def test_clearing_the_display_name_keeps_the_row(client: TestClient, monkeypatch: pytest.MonkeyPatch, cleared: str | None) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/CPU::small", json={"display_name": "Small"}, headers=OPS).status_code == 200
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": cleared}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["models"][2]["display_name"] is None
+    assert _name_rows() == [("CPU::small", True, None)]
+
+
+def test_display_name_length_counts_after_trimming(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    fits = client.put(MODELS + "/CPU::small", json={"display_name": "  " + "a" * 40 + "  "}, headers=OPS)
+    too_long = client.put(MODELS + "/CPU::small", json={"display_name": "b" * 41}, headers=OPS)
+
+    assert fits.status_code == 200, fits.text
+    assert too_long.status_code == 422
+    assert _name_rows() == [("CPU::small", True, "a" * 40)]
+
+
+def test_display_name_with_nul_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": "Sm\x00all"}, headers=OPS)
+
+    assert response.status_code == 422
+    assert _rows(AiModelSetting) == []
+
+
+def test_empty_body_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={}, headers=OPS)
+
+    assert response.status_code == 422
+    assert _rows(AiModelSetting) == []
+
+
+def test_display_name_on_an_unknown_model_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/TPU::big", json={"display_name": "Big"}, headers=OPS)
+
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unavailable"
+    assert _rows(AiModelSetting) == []
+
+
+def test_display_name_taken_by_another_model_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/GPU::glm", json={"display_name": "Fast"}, headers=OPS).status_code == 200
+
+    taken = client.put(MODELS + "/CPU::small", json={"display_name": " fast "}, headers=OPS)
+    again = client.put(MODELS + "/GPU::glm", json={"display_name": "FAST"}, headers=OPS)  # 제 이름을 고쳐 쓰기는 받는다
+
+    assert taken.status_code == 409, taken.text
+    assert taken.json()["detail"] == {"code": "ai_model_name_taken", "reason": "display_name", "name": "fast"}
+    assert again.status_code == 200, again.text
+    assert _name_rows() == [("GPU::glm", True, "FAST")]
+
+
+@pytest.mark.parametrize("name", ["gpu / GLM", "org/qwen"])
+def test_display_name_equal_to_another_default_label_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": name}, headers=OPS)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "ai_model_name_taken" and response.json()["detail"]["reason"] == "default_label"
+    assert _rows(AiModelSetting) == []
+
+
+def test_display_name_never_reaches_the_call(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    bodies = _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/CPU::small", json={"display_name": "Little"}, headers=OPS).status_code == 200
+
+    response = client.put(FEATURES + "/section_rank", json={"model": "CPU::small"}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["features"][0]["effective"] == "CPU::small"
+    assert [body["model"] for body in bodies] == ["small"]
+    assert [(event.feature, event.model) for event in _rows(AiUsageEvent)] == [("ping", "CPU::small")]
+
+
+def test_display_name_needs_ai_admin(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": "Little"}, headers=LEAD)
+
+    assert response.status_code == 403
+    assert _rows(AiModelSetting) == []
+
+
+@pytest.mark.parametrize("name", ["\u200b", " \u200b ", "Sm\nall", "Sm\tall", "Sm\u2028all"])
+def test_display_name_without_a_visible_character_or_with_a_control_character_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": name}, headers=OPS)
+
+    assert response.status_code == 422, response.text
+    assert _rows(AiModelSetting) == []
+
+
+def test_display_name_equal_to_another_selector_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": "gpu::glm"}, headers=OPS)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "ai_model_name_taken"
+
+
+def test_display_name_clash_sees_the_models_the_list_shows(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 서버 하나 · env에 models 없음 — /models가 503이면 목록은 기본 모델 + 기능이 부르는 모델이다. 그 둘이 같은 이름을 갖지 못한다
+    enable_ai(monkeypatch)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/models"):
+            return httpx2.Response(503)
+        return httpx2.Response(200, json=build_chat_body('{"ok": true}'))
+
+    install_ai_transport(monkeypatch, handler)
+    assign_feature_model("section_rank", "qwen")
+    assert client.put(MODELS + "/qwen", json={"display_name": "Fast"}, headers=OPS).status_code == 200
+
+    response = client.put(MODELS + "/glm-test", json={"display_name": "fast"}, headers=OPS)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["reason"] == "display_name"
+    shown = client.get(MODELS, headers=OPS).json()["models"]
+    assert [(item["selector"], item["display_name"]) for item in shown] == [("glm-test", None), ("qwen", "Fast")]

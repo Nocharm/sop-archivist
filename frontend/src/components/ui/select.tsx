@@ -16,6 +16,8 @@ export interface SelectOption<V extends string> {
   tip?: string;
   /** 닫혀 있을 때 트리거에 보일 짧은 글(목록 항목은 긴 label 그대로) */
   triggerLabel?: ReactNode;
+  /** 잘리지 않아도 고정 폭 트리거에 tip을 띄운다 - 짧은 이름 뒤의 실제 값을 알릴 때(AI 모델 칩: 관리자가 준 이름 뒤의 "서버 / 모델") */
+  tipAlways?: boolean;
 }
 
 interface SelectProps<V extends string> {
@@ -128,7 +130,7 @@ export function Select<V extends string>({
 
   return (
     <>
-      {width === undefined ? trigger : <Tooltip label={tipText} suppressed={open || !isClipped || tipText === ""}>{trigger}</Tooltip>}
+      {width === undefined ? trigger : <Tooltip label={tipText} suppressed={open || tipText === "" || (!isClipped && selected?.tipAlways !== true)}>{trigger}</Tooltip>}
       {open && (
         <Menu anchorRef={triggerRef} onClose={() => setOpen(false)} testId={`${testId}-list`} role="listbox" matchAnchorWidth id={listId}>
           {options.map((option) => {

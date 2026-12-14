@@ -475,6 +475,8 @@ export interface AiModel {
   selector: string;
   endpoint: string;
   model: string;
+  /** 관리자가 준 보일 이름(없으면 null - "서버 / 모델"). 화면에만, 요청에는 selector */
+  display_name: string | null;
   is_enabled: boolean;
   used_by: AiFeatureKey[];
   status: AiModelStatus;
@@ -503,6 +505,14 @@ export function getAiModels(): Promise<AiModels> {
 /** 기능이 쓰는 모델을 끄면 409 ai_model_in_use. 선택자에 "/" · ":"가 있어 주소에 싣기 전에 감싼다 */
 export function setAiModelEnabled(selector: string, isEnabled: boolean): Promise<AiModels> {
   return apiFetch<AiModels>(`/admin/ai/models/${encodeURIComponent(selector)}`, { method: "PUT", body: JSON.stringify({ is_enabled: isEnabled }) });
+}
+
+/** 보일 이름 최대 글자 수 - 백엔드 ai_models.DISPLAY_NAME_MAX와 같다 */
+export const AI_MODEL_NAME_MAX = 40;
+
+/** 보일 이름 - null(또는 빈 글)이면 지워 "서버 / 모델"로. 다른 모델의 이름 · 기본 이름과 겹치면 409 ai_model_name_taken. 켜짐은 그대로 */
+export function setAiModelName(selector: string, name: string | null): Promise<AiModels> {
+  return apiFetch<AiModels>(`/admin/ai/models/${encodeURIComponent(selector)}`, { method: "PUT", body: JSON.stringify({ display_name: name }) });
 }
 
 /** 서버가 저장 전에 그 모델로 한 번 ping 한다 - 답하지 않으면 422 ai_model_unreachable. null은 기본 모델로 */

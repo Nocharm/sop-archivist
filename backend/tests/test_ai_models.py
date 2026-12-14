@@ -202,3 +202,47 @@ def test_every_ai_job_kind_is_a_model_feature() -> None:
 
 def test_module_names_every_feature_once() -> None:
     assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai")
+
+
+# --- 보일 이름 겹침(find_name_clash) — 판정 한 곳, API는 이 함수만 부른다 ---
+
+NAMED = [
+    ai_models.NamedModel("GPU::glm", "GPU", "glm", "Fast"),
+    ai_models.NamedModel("GPU::qwen", "GPU", "qwen", None),
+    ai_models.NamedModel("CPU::small", "CPU", "small", None),
+]
+
+
+@pytest.mark.parametrize(
+    ("selector", "name", "clash"),
+    [
+        ("CPU::small", "fast", "display_name"),  # 대소문자 없이
+        ("CPU::small", "  FAST ", "display_name"),  # 앞뒤 공백 없이
+        ("CPU::small", "gpu / GLM", "default_label"),  # 서버가 여럿일 때 화면 이름
+        ("CPU::small", "qwen", "default_label"),  # 서버 하나로 보일 때 화면 이름
+        ("CPU::small", "gpu::QWEN", "default_label"),  # 목록에 없을 때 화면이 보이는 선택자 꼴
+        ("CPU::small", "Fa\u200bst", "display_name"),  # 폭 없는 공백을 끼워도 같은 이름
+        ("GPU::glm", "fast", None),  # 제 이름을 다시
+        ("CPU::small", "small", None),  # 제 기본 이름
+        ("CPU::small", "CPU / small", None),
+        ("CPU::small", "Small model", None),
+    ],
+)
+def test_find_name_clash(selector: str, name: str, clash: str | None) -> None:
+    assert ai_models.find_name_clash(selector, name, NAMED) == clash
+
+
+def test_default_labels_match_the_screen_format() -> None:
+    # 화면 formatModelLabel(components/ai-model-status.tsx): 여럿이면 "서버 / 모델", 하나면 모델 이름
+    assert ai_models.list_default_labels("GPU::org/qwen", "GPU", "org/qwen") == ("GPU / org/qwen", "org/qwen", "GPU::org/qwen")
+
+
+@pytest.mark.parametrize("name", ["Fast", "", "  Fast model  ", "빠른 모델"])
+def test_display_name_chars_accept_plain_names(name: str) -> None:
+    assert ai_models.check_display_name_chars(name) == name
+
+
+@pytest.mark.parametrize("name", ["\u200b", "\u200b\u200b", "Fa\nst", "Fa\tst", "Fa\u2028st", "Fa\x7fst"])
+def test_display_name_chars_refuse_invisible_or_breaking_names(name: str) -> None:
+    with pytest.raises(ValueError):
+        ai_models.check_display_name_chars(name)
