@@ -120,6 +120,11 @@ class EmbedTextsRejected(Exception):
     """서버는 답했지만 보낸 글을 받지 않았다(한 번에 너무 많거나 너무 길다) — 서버 상태는 그대로 둔다."""
 
 
+def can_try_embedding() -> bool:
+    """임베딩 서버에 지금 물어도 되나 — 실패한 뒤 RETRY_SECONDS 동안은 묻지 않는다(설명서 채팅처럼 답을 기다리는 호출이 매번 시간 초과를 겪지 않게)."""
+    return is_meaning_on() and _memory.health.can_try
+
+
 def is_meaning_on() -> bool:
     """임베딩 서버가 설정돼 있나 — 답하는지는 따로 본다(EmbedHealth)."""
     return settings.embed_enabled and bool(settings.embed_base_url.strip()) and bool(settings.embed_model.strip())

@@ -246,7 +246,7 @@ class AiUsageEvent(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
-AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai")  # 모델을 고르는 기능 — 차례가 관리 화면 차례, 바꾸면 리비전(CHECK)도
+AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai", "manual_chat")  # 모델을 고르는 기능 — 차례가 관리 화면 차례, 바꾸면 리비전(CHECK)도
 
 
 class AiModelSetting(Base):

@@ -885,6 +885,43 @@ await runStep("manual", {}, async ({ page, takeShot }) => {
   check("the help link on the Bundle list points at the Bundle piece", (await page.locator('[data-testid="top-bar-manual"]').getAttribute("href")) === "/manual#bundles");
 });
 
+// 설명서에 묻기(사용자 결정 2026-12-14) - 상단 바 단추 · Ctrl+/로 여닫고, 답(AI가 꺼진 스택은 링크만)에 맞는 절 링크가 새 탭으로 달린다. 대화는 탭에 남는다
+await runStep("manual chat", { devUser: "qa.member" }, async ({ page, takeShot }) => {
+  await page.goto(`${BASE}/`);
+  await wait(page, "top-bar-manual-chat");
+  await page.locator('[data-testid="top-bar-manual-chat"]').click();
+  await wait(page, "manual-chat-hint");
+  check("the chat opens with its hint and the input focused", await page.locator('[data-testid="manual-chat-input"]').evaluate((node) => node === document.activeElement));
+
+  await page.locator('[data-testid="manual-chat-input"]').fill("구성원은 어떻게 더해?");
+  await page.keyboard.press("Enter");
+  await wait(page, "manual-chat-answer");
+  const ai = await page.locator('[data-testid="manual-chat-answer"]').getAttribute("data-ai");
+  check("an answer comes back (AI on: ok, AI off: links only)", ai === "ok" || ai === "off", ai ?? "");
+  const link = page.locator('[data-testid="manual-chat-link-members"]');
+  check("the Members section is linked in a new tab", (await link.count()) === 1 && (await link.getAttribute("href")) === "/manual#members" && (await link.getAttribute("target")) === "_blank");
+  await takeShot("baseline-manual-chat.png");
+
+  const bar = await page.locator('[data-testid="manual-chat-bar"]').boundingBox();
+  await page.mouse.move(bar.x + 120, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + 420, bar.y + bar.height / 2 - 150, { steps: 5 });
+  await page.mouse.up();
+  const moved = await page.locator('[data-testid="manual-chat"]').boundingBox();
+  check("dragging the bar moves the window", Math.abs(moved.x - (bar.x + 300)) <= 1 && Math.abs(moved.y - (bar.y - 150)) <= 1, `${moved.x},${moved.y}`);
+
+  await page.keyboard.press("Control+/");
+  await page.locator('[data-testid="manual-chat"]').waitFor({ state: "detached", timeout: T });
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-answer");
+  const again = await page.locator('[data-testid="manual-chat"]').boundingBox();
+  check("Ctrl+/ closes and reopens it where it was, with the conversation kept", Math.round(again.x) === Math.round(moved.x) && (await page.locator('[data-testid="manual-chat-turn"]').count()) === 1);
+  await page.locator('[data-testid="manual-chat-clear"]').click();
+  await wait(page, "manual-chat-hint");
+  await page.locator('[data-testid="manual-chat-close"]').click();
+  check("× closes it", (await page.locator('[data-testid="manual-chat"]').count()) === 0);
+});
+
 await browser.close();
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} check(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

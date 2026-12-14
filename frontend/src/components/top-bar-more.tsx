@@ -4,7 +4,7 @@
 // 항목과 하위 메뉴 사이 틈은 하위 메뉴의 투명 다리(.tb-more-ai::before)가 메워 포인터가 건너는 동안 닫히지 않는다(기다리는 타이머 없이).
 "use client";
 
-import { BookOpen, ChevronRight, Ellipsis, Loader2, Megaphone, MessageSquare, Sparkles } from "lucide-react";
+import { BookOpen, ChevronRight, Ellipsis, Loader2, Megaphone, MessageCircleQuestion, MessageSquare, Sparkles } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type KeyboardEvent } from "react";
 
@@ -28,9 +28,11 @@ interface TopBarMoreProps {
   onOpenNotices: () => void;
   /** 실패 줄의 Try another model - 다시 하기 창을 연다(창은 상단 바의 AiJobsIndicator 하나가 그린다) */
   onRetryAi: (request: RecentAiRequest) => void;
+  /** 설명서에 묻기 창을 연다(창은 상단 바가 그린다) */
+  onOpenChat: () => void;
 }
 
-export function TopBarMore({ noticeFeed, onOpenNotices, onRetryAi }: TopBarMoreProps) {
+export function TopBarMore({ noticeFeed, onOpenNotices, onRetryAi, onOpenChat }: TopBarMoreProps) {
   const { t } = useI18n();
   const { me } = useSession();
   const pathname = usePathname();
@@ -184,6 +186,19 @@ export function TopBarMore({ noticeFeed, onOpenNotices, onRetryAi }: TopBarMoreP
             <Megaphone size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
             {t("notices.title")}
             {isUnread && <span className="tb-more-dot" aria-label={t("notices.buttonUnread")} role="img" />}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            data-testid="top-bar-more-manual-chat"
+            onClick={() => {
+              closeAll();
+              onOpenChat();
+            }}
+          >
+            <MessageCircleQuestion size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+            {t("manualChat.title")}
           </button>
           {hasManual && (
             <a href={getManualHref(pathname)} target="_blank" rel="noreferrer" role="menuitem" className="menu-item" data-testid="top-bar-more-manual" onClick={closeAll}>

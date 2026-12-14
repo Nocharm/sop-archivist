@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
-from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent
+from app.models import AI_MODEL_FEATURES, AiFeatureModel, AiModelSetting, AiUsageEvent
 from app.settings import settings
 from tests.access_helpers import run_in_session
 from tests.ai_helpers import AI_TEST_TOKEN, assign_feature_model, build_chat_body, enable_ai, install_ai_transport, read_payload
@@ -89,9 +89,9 @@ def test_models_list_hides_urls_and_tokens(client: TestClient, monkeypatch: pyte
         ("GPU::glm", "GPU", "glm"), ("GPU::org/qwen", "GPU", "org/qwen"), ("CPU::small", "CPU", "small"),
     ]
     assert body["enabled"] is True and body["default"] == "GPU::glm"
-    assert body["models"][0]["used_by"] == ["section_rank", "change_summary", "grant_ai"]
+    assert body["models"][0]["used_by"] == ["section_rank", "change_summary", "grant_ai", "manual_chat"]
     assert body["models"][0]["status"]["dot"] == "none"
-    assert [item["effective"] for item in body["features"]] == ["GPU::glm"] * 3
+    assert [item["effective"] for item in body["features"]] == ["GPU::glm"] * len(AI_MODEL_FEATURES)
     for secret in ("gpu.test", "cpu.test", "tok-gpu-secret", "tok-cpu-secret", AI_TEST_TOKEN):
         assert secret not in response.text
 
@@ -162,9 +162,9 @@ def test_clearing_a_feature_goes_back_to_default_without_a_ping(client: TestClie
 
 
 def test_clearing_a_feature_is_refused_while_the_default_is_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """기능 셋이 모두 다른 모델이면 기본 모델을 끌 수 있다 — 그때 기본으로 돌리면 꺼진 모델을 부르게 되니 받지 않는다."""
+    """기능이 모두 다른 모델이면 기본 모델을 끌 수 있다 — 그때 기본으로 돌리면 꺼진 모델을 부르게 되니 받지 않는다."""
     _use_two_endpoints(monkeypatch)
-    for feature in ("section_rank", "change_summary", "grant_ai"):
+    for feature in AI_MODEL_FEATURES:
         assign_feature_model(feature, "CPU::small")
     assert client.put(MODELS + "/GPU::glm", json={"is_enabled": False}, headers=OPS).status_code == 200
 
@@ -172,7 +172,7 @@ def test_clearing_a_feature_is_refused_while_the_default_is_off(client: TestClie
 
     assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unavailable"
     assert sorted((row.feature, row.model) for row in _rows(AiFeatureModel)) == [
-        ("change_summary", "CPU::small"), ("grant_ai", "CPU::small"), ("section_rank", "CPU::small"),
+        ("change_summary", "CPU::small"), ("grant_ai", "CPU::small"), ("manual_chat", "CPU::small"), ("section_rank", "CPU::small"),
     ]
 
 
@@ -252,7 +252,7 @@ def test_user_models_list_only_enabled_and_no_urls(client: TestClient, monkeypat
     assert [(item["selector"], item["endpoint"], item["model"], item["dot"]) for item in body["models"]] == [
         ("GPU::glm", "GPU", "glm", "none"), ("CPU::small", "CPU", "small", "none"),
     ]
-    assert body["features"] == {"section_rank": "GPU::glm", "change_summary": "CPU::small"}  # 사람이 고르지 않는 grant_ai는 빼고
+    assert body["features"] == {"section_rank": "GPU::glm", "change_summary": "CPU::small", "manual_chat": "GPU::glm"}  # 사람이 고르지 않는 grant_ai는 빼고
     assert "gpu.test" not in response.text and "secret" not in response.text
 
 

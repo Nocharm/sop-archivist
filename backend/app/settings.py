@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     app_notice_dir: str = ""
     # 관리 > Updates가 읽는 CHANGELOG 폴더 — compose는 /changelog(저장소 CHANGELOG.md · docs/history 읽기 전용), 비면 저장소 루트
     app_changelog_dir: str = ""
+    # 설명서 채팅이 읽는 사용 설명서 폴더 — compose는 /manual(저장소 frontend/public/manual/user-manual.md 읽기 전용), 비면 저장소의 그 폴더
+    app_manual_dir: str = ""
     # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
     mail_domain: str = ""
 

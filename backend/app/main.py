@@ -25,6 +25,7 @@ from app.routers import directory as directory_router
 from app.routers import documents as documents_router
 from app.routers import export as export_router
 from app.routers import icons as icons_router
+from app.routers import manual as manual_router
 from app.routers import mappings as mappings_router
 from app.routers import meaning as meaning_router
 from app.routers import paragraphs as paragraphs_router
@@ -107,6 +108,7 @@ app.include_router(axis_router.router)
 app.include_router(templates_router.router)
 app.include_router(icons_router.router)
 app.include_router(ai_jobs_router.router)
+app.include_router(manual_router.router)
 app.include_router(usage_router.router)
 app.include_router(notices_router.router)
 app.include_router(notices_router.admin_router)

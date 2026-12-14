@@ -115,6 +115,16 @@ describe("practice player", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("lets the top bar's manual chat through — it carries no Bundle data", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    setApiStandIn(createPlayer(recording).answer);
+    await apiFetch("/manual/ask", { method: "POST", body: JSON.stringify({ question: "구성원은?" }) });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(apiFetch("/manual/ask")).rejects.toMatchObject({ status: 404 }); // 묻기만 - 다른 꼴은 녹화로
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("answers suggestions only for the paragraphs asked about", async () => {
     setApiStandIn(createPlayer(recording).answer);
     const asked = recording.targets.asis_5_2;
