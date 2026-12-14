@@ -24,7 +24,7 @@ from app.sop.section_rank import SectionEntry, SectionIndex, build_section_index
 logger = logging.getLogger(__name__)
 
 MANUAL_CHAT_FEATURE = "manual_chat"  # 모델 고르기 · 사용량 표의 기능 이름(AI_MODEL_FEATURES)
-MANUAL_EMBED_FEATURE = "manual_chat_embed"  # 임베딩 사용량 행의 기능 이름
+MANUAL_EMBED_FEATURE = "meaning_manual_chat"  # 임베딩 사용량 행의 기능 이름 — 앞머리 meaning_(ai_models.EMBED_FEATURE_PREFIX)라야 관리 AI의 임베딩 상태에 든다(v2.5.x 검토 L5, 전 이름 manual_chat_embed)
 MANUAL_FILE = "user-manual.md"
 PICKED_PIECES = 5  # 질문에 맞춰 싣는 조각 수(지금 화면의 절은 따로 한 조각 더) — 늘리면 프롬프트가 길어진다
 PIECE_CHARS = 2000  # 조각 하나의 글자 수 상한 — 줄 단위로 끊는다. 늘리면 프롬프트가 길어지고, 줄이면 답에 필요한 글이 여러 조각으로 흩어진다

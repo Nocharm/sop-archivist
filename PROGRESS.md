@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 설명서 채팅 임베딩 상태(`fix/manual-embed-status`, v2.5.18)
+
+- v2.5.x 검토 L5. 관리 AI의 임베딩 상태는 기능 이름 앞머리 `meaning_`으로 가르는데 설명서 채팅 임베딩은 `manual_chat_embed`라 채팅 행으로 세어졌다. 두 길(이름 바꾸기 · 명시 집합) 가운데 이름을 `meaning_manual_chat`으로(권한 안) — 판정은 앞머리 한 곳 그대로, 시험이 이름이 앞머리를 지키는지 본다. 옛 이름 행은 개발 스택에만 있다(운영은 v2.4.27이라 이 기능이 없다).
+
 ## 2026-12-15 — AI 큐의 Retry · 줄 고름 순위(`fix/ai-queue-retry-focus`, v2.5.17)
 
 - v2.5.x 검토 L2 · L3. 새 줄 고름의 거두기(`cancel_queued_line_jobs`)가 payload의 `retry_of`를 보지 않아 사람이 누른 Retry를 말없이 거뒀다 — 내리기(`demote_other_focus_jobs`)처럼 남긴다. 줄을 고른 동안에는 0.5초 머문 문단 알림을 보내지 않는다(`suggest-model.shouldTellFocus`로 판정을 빼고 `isLinePicked`) — 덩이 요청의 `focus_paragraph_id`는 그대로라 덩이 차례는 바뀌지 않는다.
