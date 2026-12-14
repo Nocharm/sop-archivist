@@ -1,8 +1,8 @@
-// 상단 바 공지 판정 - 안 읽음 점 · 저절로 열기(첫 불러오기만, 로그인 · 설명서 제외) · 읽음을 화면에 먼저
+// 상단 바 공지 판정 - 안 읽음 점 · 저절로 열기(첫 불러오기만, 로그인 · 설명서 제외) · 읽음을 화면에 먼저 · 첫 받기 실패 뒤 다시 묻기
 import { describe, expect, it } from "vitest";
 
 import type { FeedNotice, NoticeFeed } from "./api-notices";
-import { hasUnread, markReadLocally, readAutoOpenId } from "./notices-model";
+import { FIRST_LOAD_RETRY_MS, hasUnread, markReadLocally, readAutoOpenId, readFeedRetryMs, type FeedFailure } from "./notices-model";
 
 function notice(id: number, isRead: boolean): FeedNotice {
   return { id, title: `공지 ${id}`, body_md: "", importance: "important", starts_at: "2026-12-12T00:00:00+09:00", ends_at: null, is_read: isRead };
@@ -46,5 +46,30 @@ describe("markReadLocally", () => {
     expect(next.notices.map((item) => item.is_read)).toEqual([true, true]);
     expect(FEED.notices[0].is_read).toBe(false);
     expect(next.auto_open_id).toBe(FEED.auto_open_id);
+  });
+});
+
+describe("readFeedRetryMs", () => {
+  const unreached = (failedCount: number): FeedFailure => ({ hasAnswer: false, failedCount, status: 0, requestId: null });
+
+  it("waits longer after each failure that did not reach the server, then stops", () => {
+    const delays = Array.from({ length: FIRST_LOAD_RETRY_MS.length + 1 }, (_, at) => readFeedRetryMs(unreached(at + 1)));
+
+    expect(delays).toEqual([...FIRST_LOAD_RETRY_MS, null]);
+    expect([...FIRST_LOAD_RETRY_MS].sort((a, b) => a - b)).toEqual([...FIRST_LOAD_RETRY_MS]);
+  });
+
+  it("retries a 5xx a proxy answered while the backend restarts", () => {
+    expect(readFeedRetryMs({ hasAnswer: false, failedCount: 1, status: 502, requestId: null })).toBe(FIRST_LOAD_RETRY_MS[0]);
+  });
+
+  it("does not retry what the backend itself answered or a client error", () => {
+    expect(readFeedRetryMs({ hasAnswer: false, failedCount: 1, status: 500, requestId: "req-1" })).toBeNull();
+    expect(readFeedRetryMs({ hasAnswer: false, failedCount: 1, status: 401, requestId: null })).toBeNull();
+    expect(readFeedRetryMs({ hasAnswer: false, failedCount: 1, status: null, requestId: null })).toBeNull();
+  });
+
+  it("keeps the feed it has when a later refresh fails", () => {
+    expect(readFeedRetryMs({ hasAnswer: true, failedCount: 1, status: 0, requestId: null })).toBeNull();
   });
 });

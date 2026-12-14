@@ -1,11 +1,13 @@
 // 상단 바 공지 - 로그인한 사람의 게시 중 공지를 한 번 받고, 탭이 다시 보일 때 REFRESH_AFTER_MS가 지났으면 다시 받는다.
+// 첫 받기가 서버에 닿지 못하면(배포 중 재시작) 몇 번 늘어나는 간격으로 다시 묻는다(notices-model readFeedRetryMs) - 그 전에는 확성기가 꺼져 있다.
 // 첫 응답에 서버가 고른 중요 공지(auto_open_id)가 있으면 창을 연다(notices-model readAutoOpenId). 고르거나 저절로 연 공지는 읽음으로 보낸다.
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { ApiError } from "./api";
 import { fetchNoticeFeed, markNoticeRead, type NoticeFeed } from "./api-notices";
-import { markReadLocally, readAutoOpenId, REFRESH_AFTER_MS } from "./notices-model";
+import { markReadLocally, readAutoOpenId, readFeedRetryMs, REFRESH_AFTER_MS } from "./notices-model";
 import { useSession } from "./session";
 
 export interface NoticesState {
@@ -50,17 +52,29 @@ export function useNotices(pathname: string): NoticesState {
     if (loginId === null) return;
     let controller = new AbortController();
     let loadedAt = 0;
+    let hasAnswer = false;
+    let failedCount = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const load = () => {
+      clearTimeout(retryTimer);
       controller.abort();
       controller = new AbortController();
       const { signal } = controller;
       loadedAt = Date.now();
       fetchNoticeFeed(signal).then(
         (next) => {
-          if (!signal.aborted) receive(next, loginId);
+          if (signal.aborted) return;
+          hasAnswer = true;
+          receive(next, loginId);
         },
-        // 받기 실패는 확성기만 비운 채 둔다(다음 탭 복귀에 다시) - 공지가 없어도 앱은 돈다
-        () => undefined,
+        // 받기 실패는 확성기만 비운 채 둔다 - 공지가 없어도 앱은 돈다. 첫 받기가 닿지 못했으면 몇 번 더 묻고, 그 뒤는 탭 복귀에 다시
+        (error: unknown) => {
+          if (signal.aborted) return;
+          failedCount += 1;
+          const isApiError = error instanceof ApiError;
+          const delay = readFeedRetryMs({ hasAnswer, failedCount, status: isApiError ? error.status : null, requestId: isApiError ? error.requestId : null });
+          if (delay !== null) retryTimer = setTimeout(load, delay);
+        },
       );
     };
     const handleVisible = () => {
@@ -69,6 +83,7 @@ export function useNotices(pathname: string): NoticesState {
     load();
     document.addEventListener("visibilitychange", handleVisible);
     return () => {
+      clearTimeout(retryTimer);
       controller.abort();
       document.removeEventListener("visibilitychange", handleVisible);
     };
