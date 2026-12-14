@@ -6,6 +6,9 @@ AI 보조 순위(N12)가 켜져 있으면(ai.runner.is_section_rank_on) 문단�
 합치고(ai.rank_rules.merge_ai_candidates), 맞는 제안이 없는 미배정 문단은 AI 작업으로 쌓는다(N12-R6) — 이 요청이 쓰는 것은 작업
 행뿐이다. 작업이 읽는 입력(load_rank_inputs)과 추천이 견주는 해시가 같은 함수에서 나온다.
 
+사람이 문단 안에서 줄을 골랐으면(line_pick, 사용자 결정 2026-12-14) 그 줄 글로만 낸 항목 하나를 더한다 — 글자 겹침 후보도, AI 순위도 그
+줄로 묻고 제안은 (문단, 줄 열쇠) 한 행이다(make_line_key). 고른 줄이 그 문단의 내용 줄 전부면 문단 전체와 같은 열쇠 · 같은 제안이다.
+
 순위의 계산은 section_rank(순수)가 하고 여기는 읽기와 거름만 한다. 색인 짓기와 순위는 세션 없이 스레드에서 돈다(CPU 일 —
 이벤트 루프를 오래 막지 않게). 단일 워커라 공유 캐시가 필요 없다(루트 CLAUDE.md). 점수는 응답과 로그에 싣지 않는다(G8).
 """
@@ -15,7 +18,7 @@ import hashlib
 import weakref
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
@@ -55,6 +58,7 @@ from app.sop.tobe_marks import is_asis_row
 READY_STATUS = "ready"
 MAX_PARAGRAPHS = 100  # 한 요청의 As-is 문단 수 — 화면은 보이는 문단만 이만큼씩 묻는다(N8-R6)
 MAX_TOBE_FILTER = 200  # 사람이 고른 To-be 문서 수의 상한(최악 묶음은 40)
+MAX_PICKED_LINES = 2000  # 한 줄 고름의 줄 수 상한 — 문단 하나의 줄 수(최악 문서 문단은 수백 줄)보다 넉넉히
 # 색인을 남기는 수(묶음 · 쪽마다 하나) — 가장 오래 쓰지 않은 것부터 버린다. As-is 쪽은 New 탭의 맞는 As-is가 써서, 두 쪽을 다 쓰는 묶음이
 # 둘이면 서로 밀어내고 그때마다 다시 짓는다(최악 약 0.4초). 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
 # 셋이면 약 250MB다 — backend 한도 2G 안에서 파싱 자식(최악 약 660MiB) 둘 곁에 남는 몫. 늘리면 메모리 한도를 먼저 본다
@@ -68,6 +72,15 @@ AiState = Literal["off", "pending", "ready", "failed"]
 # --- 요청 · 응답 ---
 
 
+class LinePickIn(BaseModel):
+    """문단 안에서 고른 줄 — 그 문단의 줄이 아닌 id는 버린다(남는 것이 없으면 항목이 없다)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    paragraph_id: Id
+    line_ids: Annotated[list[Id], Field(min_length=1, max_length=MAX_PICKED_LINES)]
+
+
 class RecommendIn(BaseModel):
     model_config = ConfigDict(extra="forbid")  # 모르는 칸은 422 — 오타가 조용히 무시되지 않게
 
@@ -77,6 +90,8 @@ class RecommendIn(BaseModel):
     focus_paragraph_id: Id | None = None
     # 사람이 고른 AI 순위 모델 — 이번에 쌓는 작업에만 싣는다(맞는 제안이 이미 있는 문단은 다시 묻지 않는다 — 입력 해시에 모델은 없다)
     model: AiModelSelector | None = None
+    # 사람이 문단 안에서 고른 줄(사용자 결정 2026-12-14) — 그 줄 글로만 후보 · AI 순위를 낸 항목 하나를 더한다(line_ids가 찬 항목). AI 작업은 사람 순위
+    line_pick: LinePickIn | None = None
 
 
 class CandidateOut(BaseModel):
@@ -88,6 +103,8 @@ class CandidateOut(BaseModel):
 
 class RecommendItemOut(BaseModel):
     paragraph_id: int  # As-is 문단
+    # 고른 줄로 낸 항목이면 그 줄(요청 line_pick 가운데 그 문단의 줄, 문서 차례) — 문단 전체로 낸 항목은 빈 목록
+    line_ids: list[int] = []
     candidates: list[CandidateOut]
     deleted_hint: bool = False  # AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만 보이고 사람이 눌러야 삭제된다
     # 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함) — 화면은 답이 올 때까지 글 추천 대신 기다림을 보인다(사용자 요청 2026-12-05 P4).
@@ -356,11 +373,38 @@ async def _load_paragraph_lines(session: AsyncSession, paragraph_ids: Collection
 
 
 @dataclass(frozen=True)
+class RankSubject:
+    """추천 · AI 순위의 대상 하나 — As-is 문단 전체(line_ids 없음) 또는 그 안에서 고른 줄들."""
+
+    paragraph_id: int
+    line_ids: tuple[int, ...] | None = None
+
+
+WHOLE_PARAGRAPH = ""  # 문단 전체의 줄 열쇠(ai_suggestions.line_key · 작업 payload의 line_key)
+
+
+def make_line_key(line_ids: Collection[int]) -> str:
+    """고른 줄 묶음의 열쇠 — 줄 id를 작은 차례로 이은 글의 sha256(고른 차례와 상관없이 같은 줄이면 같은 열쇠, 길이는 늘 64)."""
+    return hashlib.sha256(",".join(str(line_id) for line_id in sorted(line_ids)).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
 class _ParagraphJob:
     paragraph_id: int
     text: str
     allowed: set[int]
     prev_target: int | None
+    # 고른 줄(문서 차례) — 문단 전체면 None. 고른 줄이 문단의 내용 줄을 모두 덮으면 문단 전체로 읽되(line_key 빈 값) 응답에는 고른 줄을 돌려준다
+    picked_line_ids: tuple[int, ...] | None = None
+    line_key: str = WHOLE_PARAGRAPH
+
+
+def _read_job_lines(job: _ParagraphJob, lines: Sequence[Any]) -> list[Any]:
+    """작업이 읽는 줄 — 문단 전체면 그 문단 줄 전부, 고른 줄 묶음이면 그 줄만(문서 차례)."""
+    if job.line_key == WHOLE_PARAGRAPH:
+        return list(lines)
+    picked = set(job.picked_line_ids or ())
+    return [line for line in lines if line.id in picked]
 
 
 def _rank_jobs(jobs: Sequence[_ParagraphJob], index: SectionIndex, limit: int) -> list[list[tuple[int, tuple[str, ...]]]]:
@@ -380,27 +424,50 @@ class _Ranked:
     cached: _CachedIndex
 
 
+def _plan_line_pick(subject: RankSubject, lines: Sequence[Any], object_paragraph: bool) -> tuple[tuple[int, ...], str] | None:
+    """고른 줄 가운데 그 문단의 줄(문서 차례)과 줄 열쇠 — 그 문단의 줄이 하나도 없으면 None. 내용 줄을 모두 덮으면 문단 전체 열쇠다."""
+    wanted = set(subject.line_ids or ())
+    picked = tuple(line.id for line in lines if line.id in wanted)
+    if not picked:
+        return None
+    content = {line.id for line in lines if is_content_line(line, object_paragraph=object_paragraph)}
+    return picked, (WHOLE_PARAGRAPH if content <= set(picked) else make_line_key(picked))
+
+
 async def _rank_paragraphs(
-    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int], tobe_doc_ids: Collection[int], limit: int
+    session: AsyncSession, bundle: Bundle, subjects: Sequence[RankSubject], tobe_doc_ids: Collection[int], limit: int
 ) -> _Ranked:
+    """대상마다 글자 겹침 순위 — 문단 전체 대상은 문서 차례 → 문단 차례로, 고른 줄 대상은 그 뒤에(요청 차례). 이 묶음의 읽힌 As-is
+    문단이 아닌 대상과 그 문단의 줄을 하나도 고르지 않은 대상은 빠진다."""
     cached = await _load_cached_index(session, bundle.id, TOBE_SIDE)
-    picked, by_document = await _load_paragraphs(session, bundle.id, set(paragraph_ids))
+    picked, by_document = await _load_paragraphs(session, bundle.id, {subject.paragraph_id for subject in subjects})
     lines_of = await _load_paragraph_lines(session, [paragraph.id for paragraph in picked])
     rows_by_source, line_paragraph = await _load_mapping_rows(session, bundle.id)
     asis_axis, tobe_axis = await _load_axis_docs(session, bundle.id)
     # 이 묶음의 읽은 To-be 문서만 거름으로 — 후보 문단이 없는 문서를 골랐으면 그대로 두어 후보가 없다
     chosen = set(tobe_doc_ids) & {doc.id for doc in tobe_axis}
     relaxed_any = False
+    whole = {subject.paragraph_id for subject in subjects if subject.line_ids is None}
+    paragraph_of = {paragraph.id: paragraph for paragraph in picked}
+    planned: list[tuple[Any, tuple[int, ...] | None, str]] = [(paragraph, None, WHOLE_PARAGRAPH) for paragraph in picked if paragraph.id in whole]
+    for subject in subjects:
+        paragraph = paragraph_of.get(subject.paragraph_id)
+        if subject.line_ids is None or paragraph is None:
+            continue
+        plan = _plan_line_pick(subject, lines_of.get(paragraph.id, []), is_object_kind(paragraph.label_kind))
+        if plan is not None:
+            planned.append((paragraph, *plan))
     jobs = []
-    for paragraph in picked:
+    for paragraph, picked_line_ids, line_key in planned:
         allowed, relaxed = pick_allowed_docs(asis_axis[paragraph.document_id], tobe_axis, chosen)
         relaxed_any = relaxed_any or relaxed
-        jobs.append(_ParagraphJob(
-            paragraph_id=paragraph.id,
-            text=build_paragraph_score_text(lines_of.get(paragraph.id, []), object_paragraph=is_object_kind(paragraph.label_kind)),
-            allowed=allowed,
+        job = _ParagraphJob(
+            paragraph_id=paragraph.id, text="", allowed=allowed,
             prev_target=find_prev_target(paragraph.id, by_document.get(paragraph.document_id, []), rows_by_source, line_paragraph),
-        ))
+            picked_line_ids=picked_line_ids, line_key=line_key,
+        )
+        lines = _read_job_lines(job, lines_of.get(paragraph.id, []))
+        jobs.append(replace(job, text=build_paragraph_score_text(lines, object_paragraph=is_object_kind(paragraph.label_kind))))
     found = await asyncio.to_thread(_rank_jobs, jobs, cached.index, limit)
     return _Ranked(
         jobs=jobs, found=found, relaxed=relaxed_any, document_of={paragraph.id: paragraph.document_id for paragraph in picked},
@@ -424,6 +491,13 @@ class RankInput:
     examples: list[Example]
     input_hash: str
     is_unassigned: bool  # 문단 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 문단(배정 · Split · Partial)은 AI에 묻지 않는다
+    line_key: str = WHOLE_PARAGRAPH  # 고른 줄 묶음의 열쇠(make_line_key) — 문단 전체면 빈 값
+    picked_line_ids: tuple[int, ...] | None = None  # 고른 줄(문서 차례) — 문단 전체 대상이면 None
+
+    @property
+    def key(self) -> tuple[int, str]:
+        """제안 · 작업 상태의 열쇠 — (As-is 문단, 줄 열쇠)."""
+        return self.paragraph_id, self.line_key
 
     @property
     def should_ask(self) -> bool:
@@ -436,6 +510,13 @@ def _is_unassigned(paragraph_id: int, document_id: int, lines: Sequence[Any], ro
     if resolve_targets(SourceRef(line_id=None, paragraph_id=paragraph_id, document_id=document_id), rows_by_source):
         return False
     return not any(rows_by_source.get((SOURCE_LINE, line.id)) for line in lines)
+
+
+def _are_lines_unassigned(paragraph_id: int, document_id: int, lines: Sequence[Any], rows_by_source: dict[SourceKey, list[MappingRow]]) -> bool:
+    """고른 줄 어느 것도 (자기 행 · 물려받은 문단 · 문서 행으로) 대상이 없다 — 이미 보낸 줄을 고른 것이면 AI에 묻지 않는다(문단과 같은 규칙)."""
+    return not any(
+        resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), rows_by_source) for line in lines
+    )
 
 
 async def _build_rank_inputs(
@@ -452,7 +533,7 @@ async def _build_rank_inputs_checked(
     index, examples_stale = await load_example_index_checked(session, wait=wait_for_examples)
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
-        lines = ranked.lines_of.get(job.paragraph_id, [])
+        lines = _read_job_lines(job, ranked.lines_of.get(job.paragraph_id, []))
         content = [line for line in lines if is_content_line(line, object_paragraph=is_object_kind(line.label_kind))]
         lang = read_shown_lang(content, bundle.output_lang)
         examples = find_examples(index, job.text, lang, exclude_paragraph_id=job.paragraph_id)
@@ -463,28 +544,38 @@ async def _build_rank_inputs_checked(
             prompt_text=" ".join(line.text for line in content),
             text_found=found, examples=examples,
             input_hash=compute_input_hash(job.text, candidates, [example.content for example in examples]),
-            is_unassigned=_is_unassigned(job.paragraph_id, document_id, lines, ranked.rows_by_source),
+            is_unassigned=(
+                _is_unassigned(job.paragraph_id, document_id, lines, ranked.rows_by_source) if job.line_key == WHOLE_PARAGRAPH
+                else _are_lines_unassigned(job.paragraph_id, document_id, content, ranked.rows_by_source)
+            ),
+            line_key=job.line_key, picked_line_ids=job.picked_line_ids,
         ))
     return inputs, examples_stale
 
 
 async def load_rank_inputs(
-    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int], tobe_doc_ids: Collection[int]
+    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int], tobe_doc_ids: Collection[int],
+    *, line_ids: Collection[int] | None = None,
 ) -> list[RankInput]:
-    """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 문단 · 같은 거름이면 같은 해시).
+    """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 대상 · 같은 거름이면 같은 해시). line_ids가 있으면
+    문단마다 그 가운데 그 문단의 줄만 대상이다(고른 줄 작업 — 문단은 하나다).
     작업은 뒤에서 도니 예시 색인이 낡았으면 다시 지을 때까지 기다린다(추천 요청은 기다리지 않는다)."""
-    ranked = await _rank_paragraphs(session, bundle, paragraph_ids, tobe_doc_ids, AI_CANDIDATE_LIMIT)
+    picked = None if line_ids is None else tuple(line_ids)
+    subjects = [RankSubject(paragraph_id, picked) for paragraph_id in paragraph_ids]
+    ranked = await _rank_paragraphs(session, bundle, subjects, tobe_doc_ids, AI_CANDIDATE_LIMIT)
     return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True)
 
 
 # --- 추천 (N8-R6 · N12-R6 · R7) ---
 
 
-async def _load_suggestions(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, AiSuggestion]:
-    if not paragraph_ids:
+async def _load_suggestions(session: AsyncSession, keys: Collection[tuple[int, str]]) -> dict[tuple[int, str], AiSuggestion]:
+    """(As-is 문단, 줄 열쇠)마다 제안 — 그 문단들의 행을 읽어 열쇠로 가린다."""
+    wanted = set(keys)
+    if not wanted:
         return {}
-    found = await session.scalars(select(AiSuggestion).where(AiSuggestion.paragraph_id.in_(list(paragraph_ids))))
-    return {suggestion.paragraph_id: suggestion for suggestion in found}
+    found = await session.scalars(select(AiSuggestion).where(AiSuggestion.paragraph_id.in_({paragraph_id for paragraph_id, _ in wanted})))
+    return {key: suggestion for suggestion in found if (key := (suggestion.paragraph_id, suggestion.line_key)) in wanted}
 
 
 _SCHEDULE_LOCKS: "weakref.WeakValueDictionary[int, asyncio.Lock]" = weakref.WeakValueDictionary()
@@ -499,41 +590,74 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 
 
 async def _schedule_ai(
-    session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
+    session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[tuple[int, str]], *,
     login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int], model: str | None,
-) -> tuple[AiState, frozenset[int]]:
-    """맞는 제안이 없는 미배정 문단(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 문단(이번에 쌓았거나
-    대기 · 실행 중 — 최근에 실패한 문단은 기다리지 않는다)을 정한다(N12-R6 · P4).
+) -> tuple[AiState, frozenset[tuple[int, str]]]:
+    """맞는 제안이 없는 미배정 대상(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 대상(이번에 쌓았거나
+    대기 · 실행 중 — 최근에 실패한 대상은 기다리지 않는다)을 정한다(N12-R6 · P4). 대상의 열쇠는 (As-is 문단, 줄 열쇠)다.
 
-    대기 · 실행 중인 문단은 다시 쌓지 않고, 마지막 작업이 실패한 문단은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 사람이 고른
-    문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다.
+    대기 · 실행 중인 대상은 다시 쌓지 않고, 마지막 작업이 실패한 대상은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 문단 전체 대상은 사람이
+    고른 문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다. 고른 줄
+    대상은 그 줄만 든 작업 하나를 사람 순위로 쌓는다(payload의 line_ids · line_key — 사람이 줄을 고를 때만 생긴다).
     """
-    wanted = [item for item in inputs if item.paragraph_id not in ready and item.should_ask]
+    wanted = list({item.key: item for item in inputs if item.key not in ready and item.should_ask}.values())
     if not wanted:
         return "ready", frozenset()
+    failed_since = now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS)
+    base_payload: dict[str, object] = {"tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {})}
     # 읽기(대기 · 실행 중인 작업)부터 커밋까지 묶음마다 하나씩 — 같은 묶음의 요청 둘이 "작업 없음"을 함께 읽고 둘 다 쌓지 않게(단일 워커라 프로세스 안 잠금이면 된다)
     async with _get_schedule_lock(bundle.id):
-        job_state = await load_paragraph_job_state(
-            session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id for item in wanted],
-            failed_since=now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS),
-        )
-        failed = job_state.recently_failed
-        to_queue = [item.paragraph_id for item in wanted if item.paragraph_id not in job_state.active and item.paragraph_id not in failed]
-        if focus_paragraph_id is not None and focus_paragraph_id in job_state.queued_background:
-            await promote_jobs(session, [job_state.queued_background[focus_paragraph_id]])
-        if to_queue:
-            at = to_queue.index(focus_paragraph_id) if focus_paragraph_id in to_queue else None
-            first = to_queue[at:at + PARAGRAPHS_PER_JOB] if at is not None else []
-            rest = [paragraph_id for paragraph_id in to_queue if paragraph_id not in first]
-            enqueue_paragraph_jobs(
-                session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest,
-                payload={"tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {})},
+        waiting: set[tuple[int, str]] = set()
+        any_failed = False
+        whole = [item for item in wanted if item.line_key == WHOLE_PARAGRAPH]
+        if whole:
+            job_state = await load_paragraph_job_state(
+                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id for item in whole], failed_since=failed_since,
             )
+            any_failed = bool(job_state.recently_failed)
+            to_queue = [item.paragraph_id for item in whole if item.paragraph_id not in job_state.active and item.paragraph_id not in job_state.recently_failed]
+            # 내용 줄을 모두 고른 줄 고름은 문단 전체 열쇠라 여기로 온다 — 사람이 고른 것이니 focus가 없으면 그 문단이 focus다(사람 순위)
+            focus = focus_paragraph_id if focus_paragraph_id is not None else next(
+                (item.paragraph_id for item in whole if item.picked_line_ids is not None), None,
+            )
+            if focus is not None and focus in job_state.queued_background:
+                await promote_jobs(session, [job_state.queued_background[focus]])
+            if to_queue:
+                at = to_queue.index(focus) if focus in to_queue else None
+                first = to_queue[at:at + PARAGRAPHS_PER_JOB] if at is not None else []
+                rest = [paragraph_id for paragraph_id in to_queue if paragraph_id not in first]
+                enqueue_paragraph_jobs(
+                    session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest, payload=base_payload,
+                )
+            waiting |= {(paragraph_id, WHOLE_PARAGRAPH) for paragraph_id in to_queue}
+            waiting |= {item.key for item in whole if item.paragraph_id in job_state.active}
+        for item in wanted:
+            if item.line_key == WHOLE_PARAGRAPH:
+                continue
+            line_state = await load_paragraph_job_state(
+                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id], failed_since=failed_since, line_key=item.line_key,
+            )
+            if item.paragraph_id in line_state.recently_failed:
+                any_failed = True
+                continue
+            if item.paragraph_id not in line_state.active:
+                enqueue_paragraph_jobs(
+                    session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=[item.paragraph_id], rest=[],
+                    payload={**base_payload, "line_ids": list(item.picked_line_ids or ()), "line_key": item.line_key},
+                )
+            waiting.add(item.key)
         await session.commit()  # 잠금 안에서 커밋해야 다음 요청이 쌓인 작업을 본다(쓴 것은 작업 행뿐 — 라우터의 커밋은 빈 커밋이 된다)
-        waiting = frozenset(to_queue) | frozenset(item.paragraph_id for item in wanted if item.paragraph_id in job_state.active)
         if waiting:
-            return "pending", waiting
-        return ("failed" if failed else "ready"), frozenset()
+            return "pending", frozenset(waiting)
+        return ("failed" if any_failed else "ready"), frozenset()
+
+
+def _list_subjects(body: RecommendIn) -> list[RankSubject]:
+    """요청의 대상 — 문단 전체 대상들과, 있으면 고른 줄 대상 하나."""
+    subjects = [RankSubject(paragraph_id) for paragraph_id in body.paragraph_ids]
+    if body.line_pick is not None:
+        subjects.append(RankSubject(body.line_pick.paragraph_id, tuple(body.line_pick.line_ids)))
+    return subjects
 
 
 async def recommend_sections(session: AsyncSession, bundle: Bundle, body: RecommendIn, *, login_id: str) -> RecommendationsOut:
@@ -542,12 +666,13 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     사람이 고른 To-be 문서(tobe_doc_ids) 가운데 이 묶음 것만 거름으로 쓴다 — 비면 거르지 않는다. AI가 켜져 있으면 맞는 제안을 합치고
     없는 문단은 작업으로 쌓는다(쓰기는 작업 행뿐 — 쌓을 때는 묶음 잠금 안에서 커밋한다). AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
     """
+    subjects = _list_subjects(body)
     if not is_section_rank_on():
-        ranked = await _rank_paragraphs(session, bundle, body.paragraph_ids, body.tobe_doc_ids, RECOMMEND_LIMIT)
+        ranked = await _rank_paragraphs(session, bundle, subjects, body.tobe_doc_ids, RECOMMEND_LIMIT)
         return RecommendationsOut(
             items=[
                 RecommendItemOut(
-                    paragraph_id=job.paragraph_id,
+                    paragraph_id=job.paragraph_id, line_ids=list(job.picked_line_ids or ()),
                     candidates=[CandidateOut(paragraph_id=paragraph_id, basis=list(basis)) for paragraph_id, basis in found],
                 )
                 for job, found in zip(ranked.jobs, ranked.found, strict=True)
@@ -557,7 +682,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         )
     # 꺼졌거나 모르는 모델은 지정 모델로 — 추천은 저절로 묻는 읽기라 탭에 기억한 낡은 선택이 글자 후보까지 막으면 안 된다(작업 종류 이름 = 기능 이름)
     requested_model = await pick_usable_model(session, AI_KIND_SECTION_RANK, body.model)
-    ranked = await _rank_paragraphs(session, bundle, body.paragraph_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
+    ranked = await _rank_paragraphs(session, bundle, subjects, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
     inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
     if examples_stale and any(item.should_ask for item in inputs):
@@ -566,30 +691,30 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         # 다시 짓기가 실패했으면 색인이 그대로 낡아, 낡은 해시로라도 쌓는다(멈추지 않는다)
         await wait_for_rebuild()
         inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
-    suggestions = await _load_suggestions(session, [item.paragraph_id for item in inputs])
+    suggestions = await _load_suggestions(session, [item.key for item in inputs])
     merged = []
-    ready: set[int] = set()
+    ready: set[tuple[int, str]] = set()
     for item in inputs:
-        suggestion = suggestions.get(item.paragraph_id)
+        suggestion = suggestions.get(item.key)
         matched = suggestion is not None and suggestion.input_hash == item.input_hash
         if matched:
-            ready.add(item.paragraph_id)
+            ready.add(item.key)
         found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
-        merged.append((item.paragraph_id, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
+        merged.append((item, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
         model=requested_model,
     )
     items = [
         RecommendItemOut(
-            paragraph_id=paragraph_id,
+            paragraph_id=item.paragraph_id, line_ids=list(item.picked_line_ids or ()),
             candidates=[CandidateOut(paragraph_id=paragraph_id, basis=list(basis)) for paragraph_id, basis in found],
             deleted_hint=deleted_hint,
-            ai_pending=paragraph_id in waiting,
+            ai_pending=item.key in waiting,
             ai_model=ai_model,
         )
-        for paragraph_id, found, deleted_hint, ai_model in merged
+        for item, found, deleted_hint, ai_model in merged
     ]
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))

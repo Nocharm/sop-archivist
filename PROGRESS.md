@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — 고른 줄로 추천 · AI 순위(`feat/line-suggest`, v2.5.5)
+
+- 사용자 보고(두 번 눌러 고른 하위 문장에도 AI 제안이 위 묶음 기준이라 오른쪽과 As-is가 엇갈린다). 결정 페이지 답 A: 글 추천과 AI 순위 모두 고른 줄로, AI 제안 저장을 문단 + 고른 줄 묶음으로 넓힌다(0029, 더하기만), 줄을 새로 고를 때마다 AI 작업 하나(사람 순위).
+- 서버는 대상을 `RankSubject`(문단 전체 · 고른 줄)로 일반화 — 열쇠 (문단, `line_key` = 줄 id sha256, 내용 줄 전부면 빈 값)가 제안 행 · 작업 상태(`load_paragraph_job_state(line_key=)`) · 응답 `ai_pending`을 가른다. 이미 대상이 있는 줄(물려받기 포함)은 AI에 묻지 않는다. 화면은 `use-line-recommendations`로 보낼 줄만 따로 묻고 `headSuggest` 하나로 후보 · 기다림 · Deleted? · 모델 칩을 그린다. 연습은 녹화가 문단 단위라 고른 줄 요청에 그 문단의 후보를 돌려준다.
+
 ## 2026-12-14 — 전체 Bundle 읽기만 권한 `bundle.view`(`feat/bundle-view`, v2.5.4)
 
 - 사용자 요청(관리자가 구성원이 아니어도 내용을 보게, 권한 목록에 더하고 조회만). 결정 페이지 답 A · A: Documents · Assign · Export 모두 읽기만(추천은 AI 작업을 쌓아 빼고, 위에 View only), `bundle.admin`과 따로 둔다 — `bundle.admin`만으로는 지금처럼 개요 · 문서 목록 · 구성원 · 지우기, 내용은 열지 않는다.

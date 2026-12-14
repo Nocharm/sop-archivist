@@ -76,9 +76,10 @@ class ParagraphJobState:
 
 
 async def load_paragraph_job_state(
-    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, failed_since: datetime
+    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, failed_since: datetime, line_key: str = "",
 ) -> ParagraphJobState:
     """그 문단들의 작업 상태 — paragraph_ids는 JSON 칸이라 읽은 뒤 가린다(대기 · 실행 중과 하루 안에 끝난 작업만 읽는다).
+    line_key가 같은 작업만 본다 — 빈 값은 문단 전체 작업, 아니면 그 문단에서 고른 줄 묶음의 작업(payload의 line_key, 사용자 결정 2026-12-14).
     시각 견주기는 DB에서 한다(sqlite는 시간대 없는 값을 돌려준다)."""
     wanted = set(paragraph_ids)
     state = ParagraphJobState()
@@ -86,7 +87,9 @@ async def load_paragraph_job_state(
         return state
     since = now() - timedelta(hours=RECENT_HOURS)
     rows = (await session.execute(
-        select(AiJob.id, AiJob.status, AiJob.paragraph_ids, AiJob.priority, (AiJob.finished_at >= failed_since).label("is_recent"))
+        select(
+            AiJob.id, AiJob.status, AiJob.paragraph_ids, AiJob.priority, AiJob.payload, (AiJob.finished_at >= failed_since).label("is_recent"),
+        )
         .where(
             AiJob.bundle_id == bundle_id, AiJob.kind == kind,
             or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
@@ -95,6 +98,8 @@ async def load_paragraph_job_state(
     )).all()
     last_finished: dict[int, bool] = {}  # 문단 → 마지막으로 끝난 작업이 최근에 실패했나
     for row in rows:
+        if (row.payload or {}).get("line_key", "") != line_key:
+            continue
         mine = wanted.intersection(row.paragraph_ids or ())
         if row.status in AI_ACTIVE_STATUSES:
             state.active |= mine

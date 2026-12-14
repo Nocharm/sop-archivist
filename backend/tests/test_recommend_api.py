@@ -269,7 +269,8 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
     assert body["axis_relaxed"] is False and body["ai"] == {"state": "off"}
     assert [item["paragraph_id"] for item in body["items"]] == [desk.paragraphs["7.1"], desk.paragraphs["7.2"]]
     for item in body["items"]:
-        assert set(item) == {"paragraph_id", "candidates", "deleted_hint", "ai_pending", "ai_model"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert set(item) == {"paragraph_id", "line_ids", "candidates", "deleted_hint", "ai_pending", "ai_model"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert item["line_ids"] == []  # 문단 전체로 낸 항목 — 고른 줄 항목만 줄을 싣는다
         assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
@@ -340,3 +341,56 @@ def test_index_hash_changes_after_structure_edit(desk: Desk, monkeypatch: pytest
     run_in_session(insert_edit)  # 조작이 하나 더 — 되돌려 지워지는 것도 id 목록이 바뀌는 것이라 같다
     desk.candidates("7.1")
     assert len(builds) == 3
+
+
+# --- 고른 줄(사용자 결정 2026-12-14) ---
+
+
+def _line_id(desk: Desk, text: str) -> int:
+    return next(line["id"] for line in desk.asis_lines if line["text"] == text)
+
+
+def _ask_lines(desk: Desk, key: str, line_ids: list[int], *, with_paragraph: bool = True) -> list[dict]:
+    body = {
+        "paragraph_ids": [desk.paragraphs[key]] if with_paragraph else [],
+        "line_pick": {"paragraph_id": desk.paragraphs[key], "line_ids": line_ids},
+    }
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+def test_a_line_pick_ranks_only_the_picked_lines(desk: Desk) -> None:
+    line = _line_id(desk, "Write the displayed value on the record sheet.")
+
+    whole, picked = _ask_lines(desk, "7.3", [line])
+
+    assert whole["paragraph_id"] == picked["paragraph_id"] == desk.paragraphs["7.3"]
+    assert whole["line_ids"] == [] and picked["line_ids"] == [line]
+    # 문단 전체는 제목(시료 무게 재기)이 이끌지만, 고른 줄은 그 줄 글과 같은 단계가 첫 후보다
+    assert whole["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 2/2.1")
+    assert picked["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 2/2.1/A")
+
+
+def test_lines_of_another_paragraph_are_dropped(desk: Desk) -> None:
+    mine = _line_id(desk, "Write the displayed value on the record sheet.")
+    other = _line_id(desk, "Wait until the display is stable.")
+
+    assert _ask_lines(desk, "7.3", [other, mine], with_paragraph=False)[0]["line_ids"] == [mine]
+    assert _ask_lines(desk, "7.3", [other], with_paragraph=False) == []
+
+
+def test_picking_every_line_of_a_paragraph_ranks_like_the_paragraph(desk: Desk) -> None:
+    lines = [line["id"] for line in desk.asis_lines if line["paragraph_id"] == desk.paragraphs["7.3"]]
+
+    whole, picked = _ask_lines(desk, "7.3", lines)
+
+    assert picked["line_ids"] == lines and picked["candidates"] == whole["candidates"]
+
+
+def test_a_line_pick_without_lines_is_refused(desk: Desk) -> None:
+    body = {"paragraph_ids": [], "line_pick": {"paragraph_id": desk.paragraphs["7.3"], "line_ids": []}}
+
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+
+    assert response.status_code == 422
