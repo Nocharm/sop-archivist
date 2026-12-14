@@ -242,6 +242,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
   - As-is를 다 정한 뒤에 훑는다. 한 To-be로 온 As-is는 합쳐서 견주고, 무엇이 새것인지는 저장하지 않고 읽을 때 계산한다(`tobe_coverage.py`).
   - 저장하는 것은 사람이 정한 표시뿐이다(`mappings.source_kind` `added` · `no_row`). 실으면 To-be 글이 `Change summary`로 들어가고, As-is가 그 문단으로 오면 같은 저장에서 표시가 지워지며 되돌리기 한 번에 함께 돌아온다.
   - Excel에서는 As-is 네 칸이 `-`인 행으로, To-be 차례로 바로 앞 문단을 받은 As-is 묶음 다음에 선다.
+- **남은 제목 표시**(사용자 결정 2026-12-14, v2.5.3, Alembic 없음): 영어 Bundle에서 아래 문단의 영어 때문에 남은 한국어 섹션 제목에 줄 끝 언어 아이콘 + 툴팁(까닭과 영어가 있는 아래 번호 앞 셋)을 단다 — 시안 A(아이콘), 두 쪽 같다. 한국어 Bundle은 짚지 않는다(한국어 문서도 제목을 영어로 쓰는 일이 흔해 잡음이다). 아래에도 출력 언어가 없어 한국어를 대신 보이는 문단은 이번에 넣지 않았다. 판정은 서버 `paragraphs.find_kept_titles` 하나, 지금 보이는 줄로 읽을 때 셈한다.
 
 **운영 관리 화면 — 사용 현황 · 백업 · 공지 · AI 모델 고르기(사용자 결정 2026-12-11 ~ 14, v2.4.0 ~ v2.4.25)** — 끝난 설계 넷(`2026-12-11-usage-log-design.md` · `2026-12-12-backup-admin-design.md` · `2026-12-12-notices-design.md` · `2026-12-14-ai-model-routing-design.md`, v2.4.26에서 지움 — `git show 851ca57a:docs/superpowers/specs/<파일>`)에서 결정만 옮겼다. 구조는 `docs/architecture/backend.md` 4 · 7 · 11절, 계약은 `docs/architecture/api-contract.md` 7.1 · 7.3 ~ 7.7, 운영 절차는 `docs/deploy/backup.md` · `docs/notices/README.md`.
 

@@ -255,6 +255,7 @@ interface Paragraph {
   hidden: boolean;           // 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
   order_break: boolean;      // 번호 튐 ⚠(툴팁만)
   order_break_from: string;  // 번호 튐이면 바로 앞에 나온 번호(툴팁 "2.2 → 1.4"), 아니면 ""
+  kept_by_below: { labels: string[]; more: boolean } | null;  // 아래 문단 때문에 남은 다른 언어 제목(영어 묶음의 한국어 제목만 — paragraphs.find_kept_titles): 출력 언어 줄이 보이는 아래 문단 번호 앞 셋 · 더 있음. 툴팁만, 아니면 null
   counts: { lines: number; hidden_lines: number };   // 보이는 줄(대표 줄 포함) · 숨은 줄 수
   can_attach_up: boolean;    // 문단 행 메뉴(문단의 줄 전부로 보내는 조작 — 문단 통째로 위 · 아래)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수를 그 범위로)
   can_send_down: boolean;

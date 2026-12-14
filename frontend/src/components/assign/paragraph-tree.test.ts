@@ -1,5 +1,5 @@
 // 두 기둥 공용 문단 나무(components/assign/paragraph-tree.tsx) - To-be 흐림 · 따라온 번호 · 추천 차례(D11), 줄 글로 찾은 문단의 줄(사용자 요청 2026-12-06),
-// 두 쪽 같은 문단 메뉴(한 문단 모델 §6 - 켜짐은 서버 can_*), 숨은 문단은 숨은 줄 보기에서만 흐리게, 번호 튐 ⚠는 툴팁만.
+// 두 쪽 같은 문단 메뉴(한 문단 모델 §6 - 켜짐은 서버 can_*), 숨은 문단은 숨은 줄 보기에서만 흐리게, 번호 튐 ⚠ · 남은 제목 표시는 툴팁만.
 import { act, createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,10 +27,10 @@ const TOBE: SideDocument = (() => {
   const texts: Record<number, string> = { 201: "Tare the balance.", 202: "Close the door.", 203: "Tare it again after cleaning." };
   return { ...doc, lines: doc.lines.map((line) => (texts[line.id] === undefined ? line : { ...line, text: texts[line.id] })) };
 })();
-// As-is - 7.1(줄 셋, 둘째 줄은 위 문단에 붙일 수 있다) · 숨은 7.2 · 번호가 튄 7.3
+// As-is - 7.1(줄 셋, 둘째 줄은 위 문단에 붙일 수 있다, 아래 영어 때문에 남은 제목) · 숨은 7.2 · 번호가 튄 7.3
 const ASIS: SideDocument = (() => {
   const doc = makeDocument(10, "asis", "SOP-QA-0101", [
-    { id: 71, level: 1, label: "7.1", lines: [710, 711, 712], extra: { can_attach_up: true } },
+    { id: 71, level: 1, label: "7.1", lines: [710, 711, 712], extra: { can_attach_up: true, kept_by_below: { labels: ["7.1.1", "7.1.2", "7.1.3"], more: true } } },
     { id: 72, level: 1, label: "7.2", extra: { hidden: true } },
     { id: 73, level: 1, label: "7.3", extra: { order_break: true, order_break_from: "8.1" } },
   ]);
@@ -302,6 +302,15 @@ describe("hidden paragraphs and order breaks", () => {
     expect(mark?.dataset.tip).toContain("8.1 → 7.3"); // 서버가 견준 앞 번호 → 이 번호
     expect(mark?.tagName).toBe("SPAN");
     expect(find("assign-para-71-break")).toBeNull();
+  });
+
+  it("marks a title kept by the English below with the server's labels in the tooltip only", async () => {
+    await render("asis");
+    const mark = find("assign-para-71-kept");
+
+    expect(mark?.dataset.tip).toContain("(7.1.1, 7.1.2, 7.1.3 …)"); // 서버가 보낸 앞 셋 + 더 있음
+    expect(mark?.tagName).toBe("SPAN");
+    expect(find("assign-para-73-kept")).toBeNull();
   });
 });
 

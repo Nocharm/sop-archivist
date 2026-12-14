@@ -273,6 +273,8 @@
   .asg-name-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 80자 이름도 16em에서 … (flex 안 글 노드는 말줄임이 안 걸린다) */
   .asg-name-input { width: 12em; height: 22px; padding: 0 4px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--accent); border-radius: 3px; }
   .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
+  /* 아래 문단 때문에 남은 제목 - 알림이 아니라 까닭 표시라 흐린 글자색(번호 튐 ⚠와 같은 자리 · 크기) */
+  .asg-kept { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--ink-3); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 표 상자(설계 2026-12-10 T-range) - 같은 상자 표(서버 box_index)의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.
      격자 표(서버 grid)는 칸마다 가는 테, 열 폭은 --tbl-cols(칸 글 길이 비례, 열마다 최소 7em - paragraph-model formatGridColumns). 열이 많아 넘치면 상자 몸만 옆으로 굴린다(F5) */

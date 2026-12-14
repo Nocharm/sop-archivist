@@ -1087,3 +1087,70 @@ def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> dict[int, str]:
         last = value
         last_label = paragraph.label
     return breaks
+
+
+KEPT_TITLE_LANGS = frozenset({"en"})  # 남은 제목을 짚는 출력 언어 — 한국어 문서는 제목을 영어로 쓰는 일이 흔해 한국어 묶음에서는 짚으면 잡음이다(사용자 결정 2026-12-14). 넓히면 그 묶음의 남은 제목에도 표시가 붙는다
+KEPT_TITLE_MAX_LABELS = 3  # 툴팁에 싣는 아래 번호 수 — 넘으면 has_more(화면 "…")
+
+
+class LeveledParagraph(Protocol):
+    """find_kept_titles가 읽는 문단 칸 — paragraph_store.ParagraphView가 맞춘다."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def level(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+
+
+class ShownLangLine(Protocol):
+    """find_kept_titles가 읽는 줄 칸 — paragraph_store.LineView가 맞춘다."""
+
+    @property
+    def paragraph_id(self) -> int: ...
+    @property
+    def lang(self) -> str: ...
+    @property
+    def hidden(self) -> bool: ...
+
+
+@dataclass(frozen=True)
+class KeptTitle:
+    """아래 문단 때문에 남은 제목 — 출력 언어 줄이 보이는 아래 문단 번호(앞에서 KEPT_TITLE_MAX_LABELS개, 번호 없는 문단은 뺀다)."""
+
+    labels: tuple[str, ...]
+    has_more: bool
+
+
+def find_kept_titles(
+    paragraphs: Sequence[LeveledParagraph], lines: Sequence[ShownLangLine], output_lang: str,
+) -> dict[int, KeptTitle]:
+    """문단 id → 아래 문단 때문에 남은 다른 언어 제목(_mark_language_hidden의 "아래 문단에 출력 언어 줄이 있으면 여는 줄만 보인다").
+    보이는 줄에 출력 언어가 없고 다른 언어가 있는데, 아래 문단(level이 더 깊은 바로 뒤 문단들)에 출력 언어 줄이 보이는 문단이다. 업로드 때 정한
+    숨김을 다시 셈하지 않고 지금 보이는 줄로 본다 — 사람이 Hide/Show로 바꾸면 따라간다(저장하지 않는다). 아래에도 출력 언어가 없어 다른 언어를
+    대신 보이는 문단(1차 D6)은 까닭이 달라 짚지 않는다. 출력 언어가 KEPT_TITLE_LANGS 밖이면 빈 값."""
+    if output_lang not in KEPT_TITLE_LANGS:
+        return {}
+    shown: dict[int, set[str]] = {}
+    for line in lines:
+        if not line.hidden:
+            shown.setdefault(line.paragraph_id, set()).add(line.lang)
+    kept: dict[int, KeptTitle] = {}
+    for index, paragraph in enumerate(paragraphs):
+        langs = shown.get(paragraph.id, set())
+        if output_lang in langs or not langs - {NEUTRAL}:
+            continue
+        has_below = False
+        labels: list[str] = []
+        # 아래 문단만 걷는다 — 걷는 길이의 합은 문단 수 × 깊이라 긴 문서에서도 작다
+        for below in paragraphs[index + 1:]:
+            if below.level <= paragraph.level or len(labels) > KEPT_TITLE_MAX_LABELS:
+                break
+            if output_lang in shown.get(below.id, ()):
+                has_below = True
+                if below.label:
+                    labels.append(below.label)
+        if has_below:
+            kept[paragraph.id] = KeptTitle(labels=tuple(labels[:KEPT_TITLE_MAX_LABELS]), has_more=len(labels) > KEPT_TITLE_MAX_LABELS)
+    return kept

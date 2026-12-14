@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — 아래 영어 때문에 남은 한국어 제목 표시(`feat/lang-kept-heading`, v2.5.3)
+
+- 사용자 요청: 영어 Bundle에서 하위에 영어가 있어 살아 있는 한국어 섹션에 까닭을 보이자. 시안 페이지(지금 / A 아이콘 · B 칩 · C 흐린 기울임)에서 A, 대신 보이는 문단(아래에도 영어 없음)은 이번에 빼고, 한국어 Bundle은 짚지 않기로(사용자 2026-12-14 — 한국어 문서는 제목을 영어로 쓰는 일이 흔해 잡음). 결정은 제품 명세 §2.3.
+- 판정은 `paragraphs.find_kept_titles` 하나 — 업로드 때 정한 숨김(`_mark_language_hidden`)을 다시 하지 않고 지금 보이는 줄로 셈해 Hide/Show를 따라간다(저장 없음, Alembic 없음). 문단 응답 `kept_by_below`(아래 번호 앞 셋 · 더 있음), 화면은 번호 튐 ⚠ 자리에 흐린 `Languages` 아이콘 + `data-tip`. 연습 녹화는 문단마다 `kept_by_below: null`만 늘어 다시 뽑았다.
+
 ## 2026-12-14 — Unassigned 거름에서 보낸 뒤 맨 위로 튀는 커서(`fix/assign-unassigned-scroll`, v2.5.2)
 
 - 사용자 보고(Unassigned 거름에서 연결하면 스크롤이 위로 올라온다). 재현: 거름을 켜고 아래 문단을 Enter로 보내면 커서가 문서 맨 위 미배정으로 갔다 — 저장 응답이 머묾(0.4초)보다 먼저 오면 보낸 문단이 거른 차례에서 빠져 `findNextUnassigned`의 `indexOf(from)`이 -1, 처음부터 찾았다. 거른 차례에 from이 없으면 전체 As-is 차례로 자리를 잡아 그 뒤부터 찾는다(거름 없을 때와 같은 동작, 응답 속도에 따라 갈리던 경합).

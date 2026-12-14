@@ -30,6 +30,8 @@ export interface Paragraph {
   order_break: boolean;
   /** 번호 튐이면 바로 앞에 나온 번호(서버가 견준 것 - ⚠ 툴팁 "2.2 → 1.4"), 아니면 "" */
   order_break_from: string;
+  /** 아래 문단 때문에 남은 다른 언어 제목(영어 묶음의 한국어 제목만 - 서버 paragraphs.find_kept_titles) - 줄 끝 표시 · 툴팁만. 오지 않거나 null이면 아님 */
+  kept_by_below?: { labels: string[]; more: boolean } | null;
   /** 보이는 줄(대표 줄 포함) · 숨은 줄 수 */
   counts: { lines: number; hidden_lines: number };
   /** 문단 행 메뉴(L = 대표 줄)의 켜짐 - 서버 판정(paragraph_edit.can_attach_up · can_send_down · can_start_paragraph) */
