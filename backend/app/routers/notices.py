@@ -30,6 +30,7 @@ from app.notices import (
     update_notice,
 )
 from app.routers.admin import KstDatetime
+from app.sop.schemas import NO_NUL
 
 _require_notice_manage = require_permission("notice.manage")
 
@@ -50,8 +51,10 @@ def _strip_title(value: str) -> str:
     return stripped
 
 
-Title = Annotated[str, AfterValidator(_strip_title)]
-Body = Annotated[str, Field(max_length=BODY_MAX)]
+# DB까지 가는 글자 칸은 NO_NUL(다른 입력 칸과 같다 — Postgres text가 NUL을 담지 못해 500이 된다)
+Title = Annotated[str, AfterValidator(_strip_title), NO_NUL]
+Body = Annotated[str, Field(max_length=BODY_MAX), NO_NUL]
+DraftFile = Annotated[str, Field(max_length=200), NO_NUL]
 Importance = Literal["important", "normal"]
 
 
@@ -99,7 +102,7 @@ class NoticeIn(BaseModel):
     importance: Importance = "normal"
     start_date: date
     end_date: date | None = None
-    draft_file: str | None = Field(default=None, max_length=200)
+    draft_file: DraftFile | None = None
 
 
 class NoticePatch(BaseModel):
@@ -110,7 +113,7 @@ class NoticePatch(BaseModel):
     importance: Importance | None = None
     start_date: date | None = None
     end_date: date | None = None
-    draft_file: str | None = Field(default=None, max_length=200)
+    draft_file: DraftFile | None = None
 
     @model_validator(mode="after")
     def _reject_null_required(self) -> "NoticePatch":

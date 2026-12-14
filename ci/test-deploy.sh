@@ -49,12 +49,17 @@ case "$1" in
     if [ "$1" = "-p" ]; then shift 2; fi
     case "$1" in
       version) echo "2.99.0-fake"; exit 0 ;;
-      config | restart) exit 0 ;;
+      config)
+        if [ -f "$CTL/compose-broken" ]; then echo "yaml: line 3: mapping values are not allowed here" >&2; exit 15; fi
+        exit 0 ;;
+      restart) exit 0 ;;
       up)
         if [ -f "$CTL/up-fail" ]; then echo "build failed" >&2; exit 1; fi
         if [ -f "$CTL/new-backend" ]; then echo new-backend > "$CTL/backend-id"; fi
         exit 0 ;;
       ps)
+        # a broken compose file fails every compose command, ps included
+        if [ -f "$CTL/compose-broken" ]; then echo "yaml: line 3: mapping values are not allowed here" >&2; exit 15; fi
         # ps -q backend: container id, changed by up when the case says the backend image is new
         if [ "$2" = "-q" ]; then cat "$CTL/backend-id" 2>/dev/null || echo old-backend; exit 0; fi
         echo "NAME STATUS (fake ps)"; exit 0 ;;
@@ -363,6 +368,12 @@ setup_case
 touch "$CTL/up-fail"
 run_deploy
 check "compose up failure fails the job with logs" sh -c "[ $rc != 0 ] && grep -qF 'fake backend logs' '$OUT'"
+
+setup_case
+touch "$CTL/compose-broken"
+run_deploy
+check "broken compose file fails with the config message" sh -c "[ $rc != 0 ] && grep -qF 'docker compose config rejected' '$OUT'"
+check "broken compose file never reaches up" did_not_deploy
 
 # --- production refuses the dev stack's .env ----------------------------------
 setup_case

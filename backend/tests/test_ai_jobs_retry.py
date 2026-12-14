@@ -5,22 +5,22 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, update
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session
 
 from app.clock import now
-from app.models import AiModelSetting
+from app.models import AiFeatureModel, AiModelSetting
 from app.settings import settings
 from app.sop import examples, ingest, recommend
-from app.sop.constants import AI_PRIORITY_USER
+from app.sop.constants import AI_KIND_CHANGE_SUMMARY, AI_PRIORITY_USER
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import AiJob
+from app.sop.models import AiJob, BundleMember
 from tests.access_helpers import add_grant, run_in_session
 from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi
-from tests.sop_helpers import EDITOR, OUTSIDER, OWNER, add_member
+from tests.sop_helpers import EDITOR, OUTSIDER, OWNER, add_member, create_bundle
 from tests.test_ai_section_rank import KEYS, _reverse, _run_jobs
 from tests.test_recommend_api import Desk
 
@@ -160,6 +160,96 @@ def test_recent_out_carries_model_and_retryable(desk: Desk, ai_on: FakeAi) -> No
 
     assert waiting["model"] == "rank-model" and waiting["retryable"] is False  # 아직 도는 요청은 다시 하지 않는다
     assert failed["model"] == "rank-model" and failed["retryable"] is True
+
+
+@pytest.mark.parametrize("switch", ["ai_enabled", "ai_section_rank_enabled"])
+def test_retry_is_503_while_that_ai_is_off(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch, switch: str) -> None:
+    """AI가 꺼졌으면(AI_ENABLED — 워커가 없다, AI_SECTION_RANK_ENABLED — 추천 AI만 꺼졌다) 처음 요청처럼 다시 하기도 쌓지 않는다."""
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "timeout"))
+    monkeypatch.setattr(settings, switch, False)
+    (request,) = _recent(desk)
+    before = len(run_in_session(_load_jobs))
+
+    answer = _retry(desk, request["request_id"], "rank-pick")
+
+    assert request["retryable"] is False
+    assert answer.status_code == 503 and answer.json()["detail"]["code"] == "ai_off"
+    assert len(run_in_session(_load_jobs)) == before
+
+
+def _add_summary_job(bundle_id: int, *, status: str, request_id: str, error: str = "") -> None:
+    async def _run(session: AsyncSession) -> None:
+        session.add(AiJob(
+            bundle_id=bundle_id, kind=AI_KIND_CHANGE_SUMMARY, status=status, error=error, paragraph_ids=[1], requested_by="qa.member",
+            request_id=request_id, payload={"mapping_id": 1, "input_hash": "same-question"}, finished_at=now() if status == "failed" else None,
+        ))
+        await session.commit()
+
+    run_in_session(_run)
+
+
+def test_retry_summary_is_409_when_the_card_asked_again(desk: Desk, ai_on: FakeAi) -> None:
+    """Change summary가 실패한 뒤 카드에서 다시 물어 같은 물음이 대기 중이면 — 다시 하기가 같은 물음을 두 번째로 쌓지 않는다."""
+    _add_summary_job(desk.bundle_id, status="failed", error="timeout", request_id="summary-failed")
+    (alone,) = _recent(desk)
+    _add_summary_job(desk.bundle_id, status="queued", request_id="summary-again")
+    before = len(run_in_session(_load_jobs))
+
+    listed = {item["request_id"]: item["retryable"] for item in _recent(desk)}
+    answer = _retry(desk, "summary-failed", "rank-pick")
+
+    assert alone["retryable"] is True  # 다시 물은 것이 없으면 다시 할 수 있다
+    assert listed["summary-failed"] is False
+    assert answer.status_code == 409 and answer.json()["detail"]["code"] == "ai_retry_nothing"
+    assert len(run_in_session(_load_jobs)) == before
+
+
+def test_retry_list_and_post_agree_after_leaving_one_bundle(desk: Desk, ai_on: FakeAi) -> None:
+    """여러 묶음에 걸친 요청에서 한 묶음을 나왔다 — 목록도 POST(404)와 같이 다시 할 수 없다고 말한다(판정 한 곳)."""
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "timeout"))
+    (request,) = _recent(desk)
+    other_id = create_bundle(desk.client)["id"]
+
+    async def _span_and_leave(session: AsyncSession) -> None:
+        session.add(AiJob(
+            bundle_id=other_id, kind="section_rank", status="failed", error="timeout", paragraph_ids=[1], requested_by="qa.member",
+            request_id=request["request_id"], payload={}, finished_at=now(),
+        ))
+        await session.execute(delete(BundleMember).where(BundleMember.bundle_id == other_id))
+        await session.commit()
+
+    run_in_session(_span_and_leave)
+
+    (listed,) = _recent(desk)
+    answer = _retry(desk, request["request_id"], "rank-pick")
+
+    assert listed["retryable"] is False
+    assert answer.status_code == 404 and answer.json()["detail"]["code"] == "ai_request_not_found"
+
+
+def test_recent_names_the_model_the_job_ran_on(desk: Desk, ai_on: FakeAi) -> None:
+    """실패한 작업이 부른 모델 — 그 뒤 관리자가 기능의 모델을 바꿔도 목록 · 다시 하기 창은 실제로 부른 모델을 보인다."""
+    assign_feature_model("section_rank", "rank-model")
+    _ask(desk)
+    _run_jobs()
+
+    async def _reassign_and_fail(session: AsyncSession) -> None:
+        await session.execute(update(AiFeatureModel).where(AiFeatureModel.feature == "section_rank").values(model="rank-new"))
+        await session.execute(update(AiJob).values(status="failed", error="timeout", finished_at=now()))
+        await session.commit()
+
+    run_in_session(_reassign_and_fail)
+    jobs = run_in_session(_load_jobs)
+    (request,) = _recent(desk)
+
+    assert {job.payload["called_model"] for job in jobs} == {"rank-model"}
+    assert request["model"] == "rank-model"
+    answer = _retry(desk, request["request_id"], "rank-pick")
+    queued = [job for job in run_in_session(_load_jobs) if job.status == "queued"]
+    assert answer.status_code == 200, answer.text
+    assert queued and all("called_model" not in job.payload for job in queued)  # 다시 쌓은 작업은 앞 작업이 부른 모델을 베끼지 않는다
 
 
 @pytest.fixture

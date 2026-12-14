@@ -533,7 +533,7 @@ async def switch_ai_model(
 async def set_ai_feature_model(
     feature: str, body: AiFeatureModelIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
 ) -> AiFeatureModelsOut:
-    """기능 하나의 모델 — 저장 전에 그 모델로 ping 한 번, 연결이 안 되면 저장하지 않는다(rule.ai_model_unreachable). null은 기본 모델로."""
+    """기능 하나의 모델 — 저장 전에 그 모델로 ping 한 번, 연결이 안 되면 저장하지 않는다(rule.ai_model_unreachable). null은 기본 모델로(기본 모델이 꺼져 있으면 rule.ai_model_unavailable)."""
     if feature not in AI_MODEL_FEATURES:
         raise HTTPException(status_code=404, detail="unknown AI feature")
     reply_ok = True
@@ -556,6 +556,14 @@ async def set_ai_feature_model(
             raise_rule(422, "ai_model_unreachable")
         reply_ok = _is_ping_reply_ok(content)
     async with SessionLocal() as write_session:
+        # 저장 직전에 다시 — ping을 기다리는 동안 다른 관리자가 그 모델을 끌 수 있다(끄기는 쓰는 기능이 없을 때만 받으니 지정이 아직 없다).
+        # 기본 모델로 돌리기(null)도 기본 모델이 꺼져 있으면 받지 않는다 — 꺼진 모델을 부르게 된다
+        try:
+            target = body.model if body.model is not None else get_default_selector()
+        except ValueError as exc:
+            raise _build_ai_error(exc) from exc
+        if target in await load_disabled_models(write_session):
+            raise_rule(422, "ai_model_unavailable")
         row = await write_session.get(AiFeatureModel, feature)
         if body.model is None:
             if row is not None:

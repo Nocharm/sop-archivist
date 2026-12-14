@@ -92,6 +92,14 @@ def test_off_since_keeps_the_first_time_of_an_unbroken_off_run(client: TestClien
     assert second["off_since"]["feature:original.view"] == second["history"][-1]["at"]
 
 
+def test_backup_download_is_not_a_switch(client: TestClient) -> None:
+    """늘 남기는 기능은 기록 설정 화면의 스위치 목록에 없고, 끄는 저장은 모르는 이름처럼 422."""
+    body = client.get(URL, headers=ADMIN).json()
+
+    assert "admin.backup_download" not in {item["key"] for item in body["features"]}
+    assert put_recording(client, features=["admin.backup_download"]).status_code == 422
+
+
 def test_unknown_feature_key_is_rejected(client: TestClient) -> None:
     assert put_recording(client, features=["no.such"]).status_code == 422
     assert put_recording(client, groups=["everything"]).status_code == 422

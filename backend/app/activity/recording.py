@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.activity.rules import FEATURES, GROUPS, RecordingSetting
+from app.activity.rules import FEATURES, GROUPS, RecordingSetting, is_switchable
 from app.clock import now
 from app.db import SessionLocal
 from app.models import AppSetting
@@ -37,9 +37,10 @@ def get_cached_recording() -> RecordingSetting:
 
 
 def _to_setting(raw: dict) -> RecordingSetting:
+    # 늘 남기는 기능(rules.ALWAYS_RECORDED)을 끈 옛 저장값은 읽을 때 버린다 — 화면이 그 이름을 되보내 저장이 422가 되지 않게
     return RecordingSetting(
         disabled_groups=frozenset(raw.get("disabled_groups", [])),
-        disabled_features=frozenset(raw.get("disabled_features", [])),
+        disabled_features=frozenset(key for key in raw.get("disabled_features", []) if is_switchable(key)),
     )
 
 
@@ -64,7 +65,8 @@ async def load_recording(session: AsyncSession) -> RecordingState:
 
 def _check_keys(setting: RecordingSetting) -> None:
     unknown_groups = sorted(setting.disabled_groups - set(GROUPS))
-    unknown_features = sorted(setting.disabled_features - {feature.key for feature in FEATURES.values()})
+    # 늘 남기는 기능은 끌 수 있는 기능이 아니다 — 모르는 이름과 같이 거절한다
+    unknown_features = sorted(setting.disabled_features - {feature.key for feature in FEATURES.values() if is_switchable(feature.key)})
     if unknown_groups or unknown_features:
         raise HTTPException(
             status_code=422, detail={"unknown_groups": unknown_groups, "unknown_features": unknown_features}

@@ -335,8 +335,10 @@ main() {
   log "synced commit ${CI_COMMIT_SHA:-unknown} (version $(read_app_version))"
 
   cd "$DEPLOY_DIR"
-  backend_before="$(run_compose ps -q backend)"
+  # config first: under set -e a broken compose file would otherwise end the script inside the ps substitution,
+  # without the message below.
   run_compose config --quiet || fail "docker compose config rejected the deploy folder (output hidden: it expands secrets)."
+  backend_before="$(run_compose ps -q backend)"
   if [ "$DEPLOY_ENV" = "production" ]; then
     run_compose up -d --build || show_failure_and_exit "docker compose up failed."
   else

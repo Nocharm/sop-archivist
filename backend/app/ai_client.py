@@ -90,18 +90,28 @@ def get_ai_endpoints() -> list[AiEndpoint]:
     if not isinstance(items, list) or not items:
         raise ValueError("AI_ENDPOINTS must be a non-empty JSON array")
     endpoints: list[AiEndpoint] = []
-    for item in items:
+    # 꼴이 틀린 값(객체가 아닌 항목 · 목록이 아닌 models)은 AttributeError · TypeError가 아니라 ValueError로 — 호출부는 ValueError만 설정 오류로 다룬다.
+    # 문구에는 몇 번째 항목인지만 — 주소 · 토큰을 싣지 않는다
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ValueError(f"AI_ENDPOINTS entry {index} must be a JSON object")
         if not item.get("name") or not item.get("base_url"):
             raise ValueError("AI_ENDPOINTS entries require name and base_url")
+        models = item.get("models", [])
+        if not isinstance(models, list) or not all(isinstance(m, str) for m in models):
+            raise ValueError(f"AI_ENDPOINTS entry {index} models must be a list of strings")
         endpoints.append(
             AiEndpoint(
                 name=str(item["name"]),
                 base_url=str(item["base_url"]),
                 token=str(item.get("token", "")),
                 model=str(item.get("model", "")),
-                models=tuple(str(m) for m in item.get("models", []) if str(m).strip()),
+                models=tuple(m for m in models if m.strip()),
             )
         )
+    # 서버가 여럿이면 기본 모델은 첫 서버의 model — 비면 기본 선택자가 "이름::"이 되어 지정 없는 기능이 아무것도 부를 수 없다
+    if len(endpoints) > 1 and not endpoints[0].model.strip():
+        raise ValueError("AI_ENDPOINTS first entry requires model when there are several endpoints")
     return endpoints
 
 

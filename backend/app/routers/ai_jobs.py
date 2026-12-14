@@ -54,8 +54,8 @@ class RecentAiRequestOut(BaseModel):
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
     ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
-    model: str  # 부른 모델 선택자 — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 빈 값)
-    retryable: bool  # 내 요청이고 도는 작업 없이 다른 모델로 해 볼 만한 실패(시간 초과 · 서버 오류 · 연결)가 있다
+    model: str  # 부른 모델 선택자 — 실행 때 푼 모델, 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 빈 값)
+    retryable: bool  # POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 내 요청, 그 종류의 AI가 켜짐, 도는 작업 · 다시 쌓인 같은 물음 없이 다른 모델로 해 볼 만한 실패가 있다
 
 
 class RecentAiJobsOut(BaseModel):
@@ -71,7 +71,7 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
-        ahead=request.ahead, model=request.model, retryable=request.is_retryable(login_id),
+        ahead=request.ahead, model=request.model, retryable=request.is_retryable,
     )
 
 

@@ -835,13 +835,13 @@ interface SummaryState {
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
     ahead: number | null;              // 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
-    model: string;                     // 부른 모델 선택자(7.7) — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 "")
-    retryable: boolean;                // 내 요청 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
+    model: string;                     // 부른 모델 선택자(7.7) — 실행 때 푼 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 "")
+    retryable: boolean;                // 아래 POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 든 묶음 모두의 구성원 ∧ 내 요청 ∧ 그 종류의 AI가 켜짐 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 같은 물음이 다시 쌓이지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
 }
 ```
 
-**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다. 거절: 구성원이 아닌 묶음의 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없으면 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
+**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다(옛 작업이 실행 때 푼 `payload.called_model`은 베끼지 않는다). 거절(목록의 `retryable`과 같은 판정): 구성원이 아닌 묶음이 든 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 그 종류의 AI가 꺼졌으면 503 `ai_off`(처음 요청과 같은 문 — Change summary는 `AI_ENABLED`, 섹션 순위는 `AI_ENABLED` ∧ `AI_SECTION_RANK_ENABLED`), 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없거나 Change summary의 같은 물음(묶음 · `input_hash`)이 다른 요청으로 대기 · 실행 중이면(카드에서 다시 물었다) 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
 
 ## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
 
@@ -861,7 +861,7 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 
 ## 7.3 사용 현황 — `/api/admin/usage/*`(`system.view`)
 
-`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다.
+`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다. 늘 남기는 기능(`rules.ALWAYS_RECORDED` — 지금은 덤프 받기 `admin.backup_download`)은 `features`에 없고(스위치가 아니다) 갈래 · 기능 스위치와 상관없이 남는다 — `disabled_features`에 보내면 모르는 키처럼 422.
 
 ```json
 // PUT 본문
@@ -890,7 +890,7 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 `GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
 
-`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
+`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`(ASCII 숫자 — 전각 숫자는 아니다)이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
 
 - `daily` — `day, login_id, name, department, feature, requests, errors, slow`(날 · 사람 · 기능 순). 접힌 날(`activity_daily`, `ACTIVITY_KEEP_DAYS`보다 오래된 날)과 원본 날을 함께 — 한 문장으로 읽어 겹쳐 세지 않는다. 사람 없음(401 등)은 `login_id` 빈칸, 기능 없음은 `other`. 오류 = 5xx, 느림 = `ACTIVITY_SLOW_MS` 이상(요약과 같다).
 - `people` — `login_id, name, korean_name, department, active_days, requests, mapping_saves, uploads, excel_downloads, errors, slow, last_active`(활동 날 많은 순, 같으면 `login_id`). 사람 없는 줄은 뺀다. `mapping_saves` · `uploads` · `excel_downloads`는 KPI와 같은 `mapping.save` · `document.upload` · `export.download`의 400 미만 — **접힌 날은 400 미만 수가 남지 않아 `requests - errors`(4xx도 성공으로 센다, 근사)**. `last_active`는 범위 안 원본 줄이 있으면 마지막 요청 시각, 모두 접힌 날이면 날짜(`YYYY-MM-DD`)만.
@@ -922,7 +922,7 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 | `GET /api/notices` | `{notices: [{id, title, body_md, importance, starts_at, ends_at, is_read}], auto_open_id}` — 게시 중만, `starts_at` 최신 먼저. `auto_open_id`: 안 읽은 게시 중 `important` 가운데 가장 최근 것(없으면 null). 사용 현황에 기록하지 않는다 |
 | `POST /api/notices/{id}/read` | 204(두 번 와도 줄 하나). 게시 중이 아니거나 없으면 404 `notice not live` |
 | `GET /api/admin/notices` | 전부, 최신 먼저: `[{id, title, body_md, importance, status, start_date, end_date, draft_file, read_count, visitor_count, updated_by, updated_at}]`. `status`: `scheduled` · `live` · `ended`. `visitor_count` = 게시 기간 날짜(KST)에 `login_records`가 있는 사람 ∪ 읽은 사람 |
-| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` |
+| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` — 글 칸(PATCH도)에 NUL · 짝 없는 서로게이트가 있으면 422 |
 | `PATCH /api/admin/notices/{id}` | 보낸 칸만 고친다(`end_date: null` = 끝 없음). 끝 < 시작이면 422 `end_before_start`, 없으면 404. 읽음은 그대로 |
 | `DELETE /api/admin/notices/{id}` | 204, 읽음도 지워진다(CASCADE). 없으면 404 |
 | `GET /api/admin/notices/drafts` | `[{file, title, posted}]` — 초안 폴더(env `APP_NOTICE_DIR`, 비면 저장소 `docs/notices`)의 `YYYY-MM-DD-<이름>.md`만, 이름 내림차순. `posted`: 그 파일을 `draft_file`로 가진 공지가 있음. 폴더가 없으면 `[]` |
@@ -945,7 +945,7 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 |---|---|
 | `GET /api/admin/ai/models` | → `AiModels` |
 | `PUT /api/admin/ai/models/{selector}` | `{is_enabled}` → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable` |
-| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음). 모르는 기능 404, AI가 꺼져 있으면 503 |
+| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있으면 422 `ai_model_unavailable`. 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
 | `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
 
 ```ts

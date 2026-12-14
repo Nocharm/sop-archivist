@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_call_model
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
 from app.sop.ai.runner import AiCallFailed
 from app.sop.ai.summary_rules import ADDED_PROMPTS, PROMPTS, SummaryResult, build_summary_payload, parse_summary_reply
 from app.sop.change_summary_ai import SummaryQuestion, find_question
@@ -36,7 +36,7 @@ class ChangeSummaryHandler:
         question = await self._load_question(session, job)
         if question is None:
             return None
-        model = await resolve_call_model(session, CHANGE_SUMMARY_FEATURE, (job.payload or {}).get("model"))
+        model = await resolve_job_model(session, job, CHANGE_SUMMARY_FEATURE)
         return SummaryLoaded(login_id=job.requested_by, question=question, model=model)
 
     async def compute(self, job: AiJob, loaded: object) -> SummaryResult:
