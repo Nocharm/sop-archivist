@@ -2,7 +2,7 @@
 // 고른 것은 이 탭에 남는다(lib/use-ai-model-choice.ts). 모델 이름 꼴은 관리 화면과 같은 formatModelLabel.
 "use client";
 
-import { formatModelLabel } from "@/components/ai-model-status";
+import { describeLastCall, formatModelLabel, ModelDot } from "@/components/ai-model-status";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { isChoosable, isMultiEndpoint } from "@/lib/ai-model-choice";
@@ -48,9 +48,10 @@ export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId:
           value: item.selector,
           tip: text,
           triggerLabel: name,
+          // 점은 관리 화면 AI 탭과 같은 글을 툴팁으로 - 이 목록은 서버가 점만 주어 때 · 실패 수 없이 마지막 호출의 성패만
           label: (
             <span className="ai-status">
-              <span className="ai-dot" data-dot={item.dot} aria-hidden />
+              <ModelDot dot={item.dot} label={describeLastCall(item.dot, "", t)} testId={`${testId}-dot-${item.selector}`} />
               <span>{text}</span>
             </span>
           ),
