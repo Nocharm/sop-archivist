@@ -197,6 +197,19 @@ def test_create_and_patch_period(client: TestClient) -> None:
     assert client.post(ADMIN, json={**payload, "body_md": "x" * 20001}, headers=WRITER).status_code == 422
 
 
+@pytest.mark.parametrize("field", ["title", "body_md", "draft_file"])
+def test_nul_in_text_is_422(client: TestClient, field: str) -> None:
+    # Postgres text는 NUL을 담지 못한다 — 경계에서 막지 않으면 서버에서만 500(sqlite는 받아 준다)
+    payload = {"title": "공지", "body_md": "본문", "start_date": "2026-12-20", field: "a\x00b"}
+    notice_id = _add_notice("공지")
+
+    created = client.post(ADMIN, json=payload, headers=WRITER)
+    patched = client.patch(f"{ADMIN}/{notice_id}", json={field: "a\x00b"}, headers=WRITER)
+
+    assert created.status_code == 422
+    assert patched.status_code == 422
+
+
 @pytest.mark.parametrize("field", ["title", "body_md", "importance", "start_date"])
 def test_patch_rejects_null_for_required_fields(client: TestClient, field: str) -> None:
     notice_id = _add_notice("공지")

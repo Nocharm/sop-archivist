@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.activity.export import MONTH_PATTERN, ExportKind, build_month_range, make_filename, stream_usage_csv
 from app.activity.recording import RecordingState, load_recording, read_off_since, save_recording
-from app.activity.rules import FEATURES, RecordingSetting
+from app.activity.rules import FEATURES, RecordingSetting, is_switchable
 from app.activity.person_card import UsagePersonCardOut, load_person_card
 from app.activity.lists import RequestRowOut, WriteRowOut, list_requests, list_writes
 from app.activity.summary import UsageSummaryOut, build_summary
@@ -64,8 +64,11 @@ class RecordingIn(BaseModel):
 
 
 def _list_features() -> list[FeatureOut]:
+    """기록 설정 화면이 스위치로 그릴 기능 — 늘 남기는 기능(rules.ALWAYS_RECORDED)은 끌 수 없어 싣지 않는다."""
     seen: dict[str, FeatureOut] = {}
     for feature in FEATURES.values():
+        if not is_switchable(feature.key):
+            continue
         seen.setdefault(feature.key, FeatureOut(key=feature.key, group="write" if feature.is_write else "read"))
     return list(seen.values())
 

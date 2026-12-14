@@ -36,7 +36,7 @@ from app.sop.models import Bundle
 ExportKind = Literal["daily", "people", "requests", "writes"]
 Cells = tuple[Any, ...]
 
-MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"  # YYYY-MM — 라우터 질의 검사와 parse_month가 같은 꼴
+MONTH_PATTERN = r"^[0-9]{4}-(0[1-9]|1[0-2])$"  # YYYY-MM, ASCII 숫자만(\d는 전각 숫자도 받아 Content-Disposition까지 간다) — 라우터 질의 검사와 parse_month가 같은 꼴
 MAX_MONTHS = 24  # 한 번에 받는 달 수 상한 — 넘으면 422(원본 줄은 ACTIVITY_KEEP_DAYS만 남아 더 길게 받아도 접힌 합계뿐)
 BATCH_ROWS = 1000  # DB에서 한 번에 당겨 오는 줄 수 — 키우면 메모리, 줄이면 왕복이 는다
 CSV_BOM = "\ufeff"  # Excel이 UTF-8로 읽게(없으면 한글 이름이 깨진다)

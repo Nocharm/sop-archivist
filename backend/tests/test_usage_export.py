@@ -219,6 +219,7 @@ def test_writes_follow_the_write_list_rules(client: TestClient) -> None:
         {"kind": "daily", "from": "2026-11", "to": "2026-10"},
         {"kind": "daily", "from": "2024-11", "to": "2026-11"},  # 25달
         {"kind": "all", "from": "2026-10", "to": "2026-11"},
+        {"kind": "daily", "from": "\uff12\uff10\uff12\uff16-12", "to": "2026-12"},  # 전각 숫자 — \d였으면 받아 파일 이름까지 갔다(500)
     ],
 )
 def test_bad_ranges_are_422(client: TestClient, params: dict[str, str]) -> None:

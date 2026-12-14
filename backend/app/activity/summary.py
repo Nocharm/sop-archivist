@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resolve import get_effective_access
 from app.activity.recording import get_cached_recording
-from app.activity.rules import ERROR_STATUS, FEATURES, list_write_feature_keys, read_group
+from app.activity.rules import ERROR_STATUS, FEATURES, is_feature_off, list_write_feature_keys
 from app.clock import KST
 from app.models import ActivityEvent, Employee
 from app.routers.admin import KstDatetime
@@ -118,10 +118,10 @@ async def _count_kpis(session: AsyncSession, scope: ColumnElement, lo: datetime,
 
 def _is_feature_off(key: str) -> bool:
     setting = get_cached_recording()
-    if key in setting.disabled_features:
-        return True
-    route = next((route for route, feature in FEATURES.items() if feature.key == key), None)
-    return route is not None and read_group(*route) in setting.disabled_groups
+    feature = next((feature for feature in FEATURES.values() if feature.key == key), None)
+    if feature is None:  # 표에서 빠진 옛 기능 이름 — 끈 목록에 남아 있으면 꺼짐
+        return key in setting.disabled_features
+    return is_feature_off(feature, setting)
 
 
 async def _list_features(session: AsyncSession, scope: ColumnElement, lo: datetime, hi: datetime) -> list[UsageFeatureOut]:
@@ -133,9 +133,9 @@ async def _list_features(session: AsyncSession, scope: ColumnElement, lo: dateti
     setting = get_cached_recording()
     for key in setting.disabled_features:
         counts.setdefault(key, 0)
-    # 갈래를 통째로 끈 경우도 같다 — 그 갈래의 기능을 모두 싣는다
-    for route, feature in FEATURES.items():
-        if read_group(*route) in setting.disabled_groups:
+    # 갈래를 통째로 끈 경우도 같다 — 그 갈래의 기능을 모두 싣는다(늘 남기는 기능은 꺼지지 않으니 빼고)
+    for feature in FEATURES.values():
+        if is_feature_off(feature, setting):
             counts.setdefault(feature.key, 0)
     out = [UsageFeatureOut(key=key, count=count, is_off=_is_feature_off(key)) for key, count in counts.items()]
     return sorted(out, key=lambda item: (-item.count, item.key))

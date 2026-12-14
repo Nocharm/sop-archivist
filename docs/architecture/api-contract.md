@@ -860,7 +860,7 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 
 ## 7.3 사용 현황 — `/api/admin/usage/*`(`system.view`)
 
-`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다.
+`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다. 늘 남기는 기능(`rules.ALWAYS_RECORDED` — 지금은 덤프 받기 `admin.backup_download`)은 `features`에 없고(스위치가 아니다) 갈래 · 기능 스위치와 상관없이 남는다 — `disabled_features`에 보내면 모르는 키처럼 422.
 
 ```json
 // PUT 본문
@@ -889,7 +889,7 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 `GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
 
-`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
+`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`(ASCII 숫자 — 전각 숫자는 아니다)이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
 
 - `daily` — `day, login_id, name, department, feature, requests, errors, slow`(날 · 사람 · 기능 순). 접힌 날(`activity_daily`, `ACTIVITY_KEEP_DAYS`보다 오래된 날)과 원본 날을 함께 — 한 문장으로 읽어 겹쳐 세지 않는다. 사람 없음(401 등)은 `login_id` 빈칸, 기능 없음은 `other`. 오류 = 5xx, 느림 = `ACTIVITY_SLOW_MS` 이상(요약과 같다).
 - `people` — `login_id, name, korean_name, department, active_days, requests, mapping_saves, uploads, excel_downloads, errors, slow, last_active`(활동 날 많은 순, 같으면 `login_id`). 사람 없는 줄은 뺀다. `mapping_saves` · `uploads` · `excel_downloads`는 KPI와 같은 `mapping.save` · `document.upload` · `export.download`의 400 미만 — **접힌 날은 400 미만 수가 남지 않아 `requests - errors`(4xx도 성공으로 센다, 근사)**. `last_active`는 범위 안 원본 줄이 있으면 마지막 요청 시각, 모두 접힌 날이면 날짜(`YYYY-MM-DD`)만.
@@ -921,7 +921,7 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 | `GET /api/notices` | `{notices: [{id, title, body_md, importance, starts_at, ends_at, is_read}], auto_open_id}` — 게시 중만, `starts_at` 최신 먼저. `auto_open_id`: 안 읽은 게시 중 `important` 가운데 가장 최근 것(없으면 null). 사용 현황에 기록하지 않는다 |
 | `POST /api/notices/{id}/read` | 204(두 번 와도 줄 하나). 게시 중이 아니거나 없으면 404 `notice not live` |
 | `GET /api/admin/notices` | 전부, 최신 먼저: `[{id, title, body_md, importance, status, start_date, end_date, draft_file, read_count, visitor_count, updated_by, updated_at}]`. `status`: `scheduled` · `live` · `ended`. `visitor_count` = 게시 기간 날짜(KST)에 `login_records`가 있는 사람 ∪ 읽은 사람 |
-| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` |
+| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` — 글 칸(PATCH도)에 NUL · 짝 없는 서로게이트가 있으면 422 |
 | `PATCH /api/admin/notices/{id}` | 보낸 칸만 고친다(`end_date: null` = 끝 없음). 끝 < 시작이면 422 `end_before_start`, 없으면 404. 읽음은 그대로 |
 | `DELETE /api/admin/notices/{id}` | 204, 읽음도 지워진다(CASCADE). 없으면 404 |
 | `GET /api/admin/notices/drafts` | `[{file, title, posted}]` — 초안 폴더(env `APP_NOTICE_DIR`, 비면 저장소 `docs/notices`)의 `YYYY-MM-DD-<이름>.md`만, 이름 내림차순. `posted`: 그 파일을 `draft_file`로 가진 공지가 있음. 폴더가 없으면 `[]` |

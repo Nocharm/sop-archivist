@@ -107,6 +107,10 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("notice.read", ("POST", "/api/notices/{notice_id}/read")),
 }
 
+# 스위치와 상관없이 늘 남기는 기능 — 덤프(대외비) 받기는 누가 받았는지 남긴다고 약속했다(docs/deploy/backup.md §2.5).
+# 기록 설정 화면에 스위치로 나오지 않고(routers/usage), 저장에서 끌 수 없다(recording._check_keys)
+ALWAYS_RECORDED: frozenset[str] = frozenset({"admin.backup_download"})
+
 # 남기지 않는 라우트 — 헬스 체크와 화면을 열 때마다(또는 몇 초마다) 불려 기록을 덮는 것
 EXCLUDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -147,16 +151,28 @@ def is_problem(status: int, duration_ms: int) -> bool:
     return status >= ERROR_STATUS or duration_ms >= settings.activity_slow_ms
 
 
+def is_switchable(key: str) -> bool:
+    """기록 설정에서 끌 수 있는 기능인가 — ALWAYS_RECORDED가 아니면."""
+    return key not in ALWAYS_RECORDED
+
+
+def is_feature_off(feature: Feature, setting: RecordingSetting) -> bool:
+    """그 기능의 요청을 스위치가 막는가 — 갈래나 기능이 꺼졌다(늘 남기는 기능은 아니다). should_record · 사용 현황의 "꺼짐"이 같이 부른다."""
+    if not is_switchable(feature.key):
+        return False
+    return ("write" if feature.is_write else "read") in setting.disabled_groups or feature.key in setting.disabled_features
+
+
 def should_record(method: str, route: str, status: int, duration_ms: int, setting: RecordingSetting) -> bool:
-    """이 요청을 한 줄 남길지 — 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남는다(설계 §5.2)."""
+    """이 요청을 한 줄 남길지 — 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남는다(설계 §5.2). 늘 남기는 기능은 스위치를 보지 않는다."""
     if (method, route) in EXCLUDED_ROUTES:
         return False
     if "problems" not in setting.disabled_groups and is_problem(status, duration_ms):
         return True
-    if read_group(method, route) in setting.disabled_groups:
-        return False
     feature = find_feature(method, route)
-    return feature is None or feature.key not in setting.disabled_features
+    if feature is None:
+        return read_group(method, route) not in setting.disabled_groups
+    return not is_feature_off(feature, setting)
 
 
 def list_write_feature_keys() -> list[str]:

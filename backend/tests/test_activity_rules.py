@@ -40,3 +40,11 @@ def test_read_posts_count_as_reads() -> None:
     assert read_group("POST", "/api/bundles/{bundle_id}/recommendations") == "read"
     assert read_group("POST", "/api/bundles/{bundle_id}/mappings/save") == "write"
     assert read_group("DELETE", "<unmatched>") == "write"
+
+
+def test_backup_download_is_recorded_whatever_the_switches() -> None:
+    """덤프 받기는 누가 받았는지 늘 남긴다(docs/deploy/backup.md §2.5) — 읽기 갈래나 그 기능을 꺼도."""
+    off = RecordingSetting(disabled_groups=frozenset({"read", "problems"}), disabled_features=frozenset({"admin.backup_download"}))
+
+    assert should_record("GET", "/api/admin/backups/{name}", 200, 10, off)
+    assert not should_record("GET", PARAGRAPHS, 200, 10, off)
