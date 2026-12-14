@@ -324,8 +324,7 @@
   .asg-got { font: 500 10.5px / 16px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
   /* 펼친 묶음의 머리 글은 2L/1L로 줄이지 않는다 - 머리 글 줄이 줄 목록에서 빠져 이 행이 그 글을 다 보인다(1차 T1) */
   .asg-para[data-head-whole] .tree-tx { -webkit-line-clamp: none; }
-  /* 숨은 줄이 나타나고 사라질 때(사용자 요청 2026-12-08) - 나타날 때는 옅게 들어오고, 끌 때는 판의 data-hidden-leaving 동안 흐려진 뒤 빠진다(HIDDEN_FADE_MS와 같은 160ms) */
-  :is(.asg-line, .asg-para)[data-hidden] { animation: asg-hidden-in 180ms ease-out; }
+  /* 숨은 줄이 나타나고 사라지는 움직임은 lib/use-hidden-view.ts가 판에 보이는 줄에만 건다 - 숨은 줄마다 CSS 애니메이션을 두면 큰 묶음에서 켜고 끌 때 수십 초 멈춘다(2026-12-15) */
   /* 숨은 것을 보일 때 - 메뉴의 꺼진 항목(.menu-item[aria-disabled], components.css)과 같은 흐림: ink-4 글색 + 투명도 0.45. 호버로는 진해지지 않고, 커서 · 고름만 조금 올려 어디를 골랐는지 보이게(사용자 요청 2026-12-10 - 숨김이 눈에 안 띄었다) */
   :is(.asg-line, .asg-para)[data-hidden] { opacity: 0.45; transition: opacity var(--dur-base) var(--ease-enter, ease-out); }
   .asg-line[data-hidden], .asg-para[data-hidden] :is(.tree-no, .tree-tx) { color: var(--ink-4); }
@@ -333,9 +332,8 @@
   /* 원본 종이의 Show로 온 숨은 줄 - 나타나며 반짝인다(flashArmedLine). 나타남을 함께 적어 둔다 - 반짝임을 뗄 때 나타남이 다시 돌지 않게 */
   .asg-line[data-hidden][data-flash] { opacity: 1; animation: asg-hidden-in 180ms ease-out, asg-flash 900ms var(--ease-move) both; }
   .asg-para[data-hidden][data-flash] { animation: asg-hidden-in 180ms ease-out, asg-flash-row 900ms var(--ease-move) both; }
-  .asg-board[data-hidden-leaving] :is(.asg-line, .asg-para)[data-hidden] { animation: asg-hidden-out 160ms ease-in forwards; }
   @media (prefers-reduced-motion: reduce) {
-    :is(.asg-line, .asg-para)[data-hidden], :is(.asg-line, .asg-para)[data-hidden][data-flash], .asg-board[data-hidden-leaving] :is(.asg-line, .asg-para)[data-hidden] { animation: none; }
+    :is(.asg-line, .asg-para)[data-hidden][data-flash] { animation: none; }
     .asg-hidden-btn[data-filling] { animation: none; background-size: 100% 100%; }
   }
   /* To-be 마디와 커서 묶음(D11, 시안 층 2 To-be 상태): 상관없는 마디는 38%(마우스 · 키보드 포커스면 밝게 - 숨은 줄의 흐린 글 + 태그와 다른 표시),
@@ -741,7 +739,6 @@
 /* 숨은 줄 단추가 차오른다 · 숨은 줄이 들고 난다(lib/use-hidden-view.ts) */
 @keyframes asg-hold-fill { to { background-size: 100% 100%; } }
 @keyframes asg-hidden-in { from { opacity: 0; transform: translateY(-2px); } }
-@keyframes asg-hidden-out { to { opacity: 0; transform: translateY(-2px); } }
 
 /* New 탭 훑기 - 띠는 위에서 아래로, 수는 0부터(@property는 층 안에 둘 수 없다) */
 @property --asg-new-n { syntax: "<integer>"; inherits: true; initial-value: 0; }
