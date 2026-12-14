@@ -25,7 +25,7 @@ function show(document: SopDocument, canWrite: boolean, handlers: { onOriginal?:
         LangProvider,
         null,
         createElement(DocumentRow, {
-          document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite, axisValues: null, canManageAxis: false, onSave: async () => true,
+          document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite, canRead: canWrite, axisValues: null, canManageAxis: false, onSave: async () => true,
           onDelete: () => undefined, onOriginal: handlers.onOriginal ?? vi.fn(), onReread: handlers.onReread ?? vi.fn(), onParagraphExcel: handlers.onParagraphExcel ?? vi.fn(),
         }),
       ),

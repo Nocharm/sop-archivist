@@ -36,12 +36,11 @@ from app.sop.side_question import answer_side_question
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
-_require_bundle_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
+_require_bundle_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True, view=True)
 _require_bundle_writer = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
-_require_reader = require_document_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
 _require_writer = require_document_role(OWNER_ROLE, EDITOR_ROLE)
-# 그림 · 원본 파일은 구성원만(N2-R6) — 원문이라 묶음을 고치지 않는 관리자에게는 열지 않는다
-_require_member = require_document_role(OWNER_ROLE, EDITOR_ROLE)
+# 그림 · 원본 파일은 구성원과 `bundle.view`만(N2-R6) — 원문이라 묶음을 고치지 않는 관리자(`bundle.admin`)에게는 열지 않는다
+_require_content_reader = require_document_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 
 Revision = Annotated[int, Field(ge=1)]
 DocNo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100), NO_NUL]
@@ -195,7 +194,7 @@ async def remove_document(
 @router.get("/documents/{document_id}/images/{md5}")
 async def get_document_image(
     md5: Md5Path,
-    ctx: DocumentContext = Depends(_require_member),
+    ctx: DocumentContext = Depends(_require_content_reader),
     session: AsyncSession = Depends(get_session),
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
@@ -210,7 +209,7 @@ async def get_document_image(
 
 @router.get("/documents/{document_id}/file")
 async def get_document_file(
-    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: DocumentContext = Depends(_require_content_reader), session: AsyncSession = Depends(get_session)
 ) -> Response:
     """올린 원본 파일 그대로(원본 보기가 화면에서 종이 모양으로 그린다) — 원문이라 캐시에 남기지 않는다."""
     content = await load_original_file(session, ctx.document)
@@ -224,7 +223,7 @@ async def get_document_file(
 
 @router.get("/documents/{document_id}/drawings")
 async def list_document_drawings(
-    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: DocumentContext = Depends(_require_content_reader), session: AsyncSession = Depends(get_session)
 ) -> list[DrawingOut]:
     """Preview가 도형 흐름도 자리를 찾는 목록 — 그림 블록 seq(key) · 문단 자리 · 그 문단 안 차례 · 크기."""
     return await list_drawings(session, ctx.document)
@@ -233,7 +232,7 @@ async def list_document_drawings(
 @router.get("/documents/{document_id}/drawings/{key}.png")
 async def get_document_drawing(
     key: Annotated[int, Path(ge=0)],
-    ctx: DocumentContext = Depends(_require_member),
+    ctx: DocumentContext = Depends(_require_content_reader),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     """도형 흐름도를 간이 PNG로 그려 보낸다 — 저장 · 캐시 없이 그릴 때마다, 원문이라 브라우저에도 남기지 않는다."""

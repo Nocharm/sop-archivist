@@ -25,7 +25,7 @@ export interface BundleListItem {
   code: string;
   title: string;
   output_lang: OutputLang;
-  /** 구성원이 아닌 채 보는 묶음(bundle.admin)이면 null */
+  /** 구성원이 아닌 채 보는 묶음(bundle.admin · bundle.view)이면 null */
   my_role: MemberRole | null;
   n_asis_docs: number;
   n_tobe_docs: number;
@@ -58,6 +58,8 @@ export interface Bundle extends BundleListItem {
   can_manage_members: boolean;
   /** 삭제 라우트와 같은 판정(owner · bundle.admin) - 묶음 지우기를 연다 */
   can_delete: boolean;
+  /** 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 - 구성원이거나 bundle.view(서버의 읽기 라우트와 같은 판정). 거짓이면 Assign · Export 대신 까닭을 보인다 */
+  can_read: boolean;
   /** 지울 때 함께 사라지는 문서 · 매핑 수(서버가 센다) */
   n_documents: number;
   n_mappings: number;

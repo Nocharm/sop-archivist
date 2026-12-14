@@ -16,16 +16,16 @@
 
 ## 1. 묶음 — `/api/bundles`
 
-묶음 경로(`/api/bundles/{id}…`)는 **구성원이거나 `bundle.admin`일 때만** 열린다. 아니면 있는 묶음도 없는 묶음과 같은 404 `bundle_not_found`다(있는지도 알리지 않는다). 판정 차례는 계정 활성(403 `inactive_account`) → 구성원(404) → 역할(403 `role_required`, `roles`에 필요한 역할).
+묶음 경로(`/api/bundles/{id}…`)는 **구성원이거나 `bundle.admin` · `bundle.view`일 때만** 열린다 — `bundle.view`(읽기만)는 묶음 아래 모든 `GET`과 뜻으로 찾기(`POST …/meaning-search`)에만, `bundle.admin`은 개요 · 구성원 · 문서 목록 · 지우기에만 열린다(사용자 결정 2026-12-14). 아니면 있는 묶음도 없는 묶음과 같은 404 `bundle_not_found`다(있는지도 알리지 않는다). 판정 차례는 계정 활성(403 `inactive_account`) → 구성원(404) → 역할(403 `role_required`, `roles`에 필요한 역할).
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
-| `GET /bundles` | 로그인(활성 계정) | — | `BundleListItem[]` — 내가 구성원인 묶음, `bundle.admin`이면 전부. 최근에 고친 것부터 |
+| `GET /bundles` | 로그인(활성 계정) | — | `BundleListItem[]` — 내가 구성원인 묶음, `bundle.admin` · `bundle.view`면 전부. 최근에 고친 것부터 |
 | `POST /bundles` | `bundle.create` | `{title, output_lang, default_justification?}` | 201 `Bundle` — 만든 사람이 `owner` |
-| `GET /bundles/{id}` | 구성원 · `bundle.admin` | — | `Bundle` |
+| `GET /bundles/{id}` | 구성원 · `bundle.admin` · `bundle.view` | — | `Bundle` |
 | `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` (값이 모두 같으면 revision · 기록 그대로) |
 | `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
-| `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
+| `GET /bundles/{id}/members` | 구성원 · `bundle.admin` · `bundle.view` | — | `Member[]` |
 | `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
 | `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner · `bundle.admin` | — | `Bundle` |
 
@@ -43,7 +43,7 @@ interface BundleListItem {
   code: string;              // "BND-0012" — id에서 만든 순차 코드, 유일
   title: string;
   output_lang: "ko" | "en";
-  my_role: "owner" | "editor" | null;   // 구성원이 아닌 채 보는 묶음(bundle.admin)이면 null
+  my_role: "owner" | "editor" | null;   // 구성원이 아닌 채 보는 묶음(bundle.admin · bundle.view)이면 null
   n_asis_docs: number;       // 올린 As-is 문서 수
   n_tobe_docs: number;       // 올린 To-be 문서 수
   progress: { paragraphs: number; assigned: number };   // 진행 수에 드는 As-is 문단 수와 그 가운데 To-be가 정해진 수
@@ -57,6 +57,7 @@ interface Bundle extends BundleListItem {
   revision: number;
   can_manage_members: boolean; // owner이거나 bundle.admin(구성원 넣고 빼기)
   can_delete: boolean;         // 삭제 라우트와 같은 판정(owner · bundle.admin) — 화면은 이 값으로 묶음 지우기를 연다
+  can_read: boolean;           // 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 — 구성원이거나 bundle.view. 거짓이면 화면은 Assign · Export 대신 까닭을 보인다
   n_documents: number;         // 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지)
   n_mappings: number;          // 지울 때 함께 사라지는 매핑 행 수
 }
@@ -77,7 +78,7 @@ interface Member {
 | 상태 | `code` | 언제 | 문맥 |
 |---|---|---|---|
 | 403 | `inactive_account` | 직원 목록에 없거나 퇴직한 계정 | — |
-| 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin`을 받지 않는 길에서는 관리자도 같다) | — |
+| 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` · `bundle.view`를 받지 않는 길에서는 그 권한이 있어도 같다) | — |
 | 403 | `role_required` | 구성원이지만 역할이 모자람 | `roles` |
 | 409 | `revision_conflict` | 요청의 `revision`이 지금과 다름 | `conflicts[{entity: "bundle", id, current_revision}]` |
 | 409 | `last_owner` | 묶음을 열 수 있는 마지막 owner를 빼거나 editor로 내리려 함(퇴직했거나 직원 목록에 없는 owner는 세지 않는다) | — |
@@ -94,7 +95,7 @@ interface Member {
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
-| `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` | — | `{documents: Document[], bundle_revision, max_file_bytes}` — As-is 먼저, 그 안에서 올린 차례. `max_file_bytes`는 업로드 상한(Settings `SOP_MAX_FILE_MB`) — 화면은 넘는 파일을 읽지도 보내지도 않고 그 줄에서 거절한다 |
+| `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` · `bundle.view` | — | `{documents: Document[], bundle_revision, max_file_bytes}` — As-is 먼저, 그 안에서 올린 차례. `max_file_bytes`는 업로드 상한(Settings `SOP_MAX_FILE_MB`) — 화면은 넘는 파일을 읽지도 보내지도 않고 그 줄에서 거절한다 |
 | `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?, axis_plants?: id[], axis_instruments?: id[]}` (하나는 있어야 한다, 모르는 칸은 422). 공장 · 기기(N07)는 값 목록의 id이고 빈 목록은 "공통"(거르지 않음) — 없는 값 · 종류가 다른 값 · 꺼진 새 값은 422 `axis_value_unknown`, 저장하면 `axis.source`가 `human`이 되고 날값이 비워진다 | `{document, bundle_revision}` |
 | `POST /documents/{id}/side-answer` | owner · editor | `{revision, answer: "keep" \| "move"}` | `{document, bundle_revision}` — 옛 꼴 물음의 답(N5-R6, 아래). 읽은 To-be가 아니면 409 `document_not_tobe` |
@@ -102,8 +103,8 @@ interface Member {
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n, edits: n}` — 지우기 · 다시 읽기 · 쪽 바꾸기로 함께 지워지는 매핑 수와 구조 조작 기록 수(조작 기록은 다시 읽기만 지운다) |
 | `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · 줄 · 문단 · 표 읽기 · 조작 기록, 그 문서를 가리키는 매핑까지(CASCADE). To-be 문서면 함께 지운 매핑의 As-is 대상이 기록에 남아 그 묶음에 Target removed(5절)가 보인다 |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
-| `GET /documents/{id}/file` | 구성원 | — | 올린 원본 파일 바이트 그대로(docx, `Content-Disposition: attachment` — 올린 파일 이름, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). 원본 보기(Assign의 **Original** · Documents 행의 **Original**)가 화면에서 종이 모양으로 그린다 — 칠할 자리는 따로 묻지 않고 As-is 줄 응답의 `xml_path`를 쓴다(3절). 원문이라 `bundle.admin`에게는 열지 않고(404 `document_not_found`), 받지 않았거나 읽지 못한 문서는 바이트가 없어 404 `file_not_found` |
-| `GET /documents/{id}/drawings` | 구성원 | — | `[{key, xml_path, index, w, h}]` — 문서 마지막 추출의 도형 흐름도 그림(캔버스 · 묶음) 목록, `key`는 그 그림 블록의 `seq`(문서 안에서 하나), `index`는 같은 `xml_path` 문단 안 차례(0부터), `w` · `h`는 EMU. 도형 그림이 없으면 `[]`. `bundle.admin`에게는 열지 않는다(404 `document_not_found`) |
+| `GET /documents/{id}/file` | 구성원 · `bundle.view` | — | 올린 원본 파일 바이트 그대로(docx, `Content-Disposition: attachment` — 올린 파일 이름, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). 원본 보기(Assign의 **Original** · Documents 행의 **Original**)가 화면에서 종이 모양으로 그린다 — 칠할 자리는 따로 묻지 않고 As-is 줄 응답의 `xml_path`를 쓴다(3절). 원문이라 `bundle.admin`만으로는 열지 않고(404 `document_not_found`), 받지 않았거나 읽지 못한 문서는 바이트가 없어 404 `file_not_found` |
+| `GET /documents/{id}/drawings` | 구성원 · `bundle.view` | — | `[{key, xml_path, index, w, h}]` — 문서 마지막 추출의 도형 흐름도 그림(캔버스 · 묶음) 목록, `key`는 그 그림 블록의 `seq`(문서 안에서 하나), `index`는 같은 `xml_path` 문단 안 차례(0부터), `w` · `h`는 EMU. 도형 그림이 없으면 `[]`. `bundle.admin`만으로는 열지 않는다(404 `document_not_found`) |
 | `GET /documents/{id}/drawings/{key}.png` | 구성원 | — | 그 도형 흐름도를 서버가 간이 흑백 PNG로 그려 보낸다(`image/png`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, 저장 · 캐시 없음). 목록에 없거나 그릴 수 없으면 404 `drawing_not_found`. Preview의 **Simplified** 그림이 쓴다 |
 
 `Document.axis`(N07, 읽은 문서만 — rejected · failed는 `null`): `{plants: [{id, name}], instruments: [{id, name}], source: "template"|"title"|"both"|"human"|null, raw: string|null, needs_review: boolean}`. 업로드가 끝나면 To-be는 표(WI 문서 정보 표의 `Building` 칸 오른쪽 값 · SOP 범위 표의 `Building` 열 · `Manufacturer` · `Model Name` 열)와 제목 · 파일 이름에서, As-is는 제목에서만 값 목록(`axis_values`)의 이름 · 별칭을 낱말 경계로 맞춰 채운다(`axis.compute_tobe_axis` · `compute_asis_axis`). `raw`는 표에 값이 있는데 목록에 없는 To-be의 날값(100자 상한, 로그에 남기지 않는다), `needs_review`는 As-is의 제목 짐작이 아직 사람이 저장하기 전인 것. 사람이 저장한 문서(`human`)는 목록이 바뀌어도 다시 읽지 않는다.
@@ -212,7 +213,7 @@ interface Template {
 
 ### 2.2 문단 (두 쪽) — `GET /api/bundles/{id}/paragraphs?side=asis|tobe` · `GET /api/bundles/{id}/lines/{line_id}/sentence-cuts`
 
-한 문단 모델(설계 2026-12-10, 0016): As-is · To-be가 같은 파서 · 같은 표(`doc_lines` · `doc_paragraphs`)라 읽기도 한 꼴이다. 문단은 문서 안에서 이어진 줄 구간이고 비지 않는다. 대표 줄(보이는 첫 줄, 모두 숨었으면 글 있는 첫 줄) · 제목(대표 줄 글에서 번호를 뺀 것) · 문단 숨김(줄이 모두 숨음) · 번호 튐은 저장하지 않고 읽을 때 센다(`paragraph_store.build_document_view`). 구성원(owner · editor)만 — `bundle.admin`에게도 열지 않는다(404). 아래 3 · 4절의 옛 `/asis` · `/tobe` 읽기는 0016 뒤로 빈 목록이고 스텝 3.5 · 5에서 걷힌다.
+한 문단 모델(설계 2026-12-10, 0016): As-is · To-be가 같은 파서 · 같은 표(`doc_lines` · `doc_paragraphs`)라 읽기도 한 꼴이다. 문단은 문서 안에서 이어진 줄 구간이고 비지 않는다. 대표 줄(보이는 첫 줄, 모두 숨었으면 글 있는 첫 줄) · 제목(대표 줄 글에서 번호를 뺀 것) · 문단 숨김(줄이 모두 숨음) · 번호 튐은 저장하지 않고 읽을 때 센다(`paragraph_store.build_document_view`). 구성원(owner · editor)만 — 읽기(`GET`)는 `bundle.view`도, `bundle.admin`만으로는 404. 아래 3 · 4절의 옛 `/asis` · `/tobe` 읽기는 0016 뒤로 빈 목록이고 스텝 3.5 · 5에서 걷힌다.
 
 | 경로 | 요청 | 응답 |
 |---|---|---|
@@ -388,7 +389,7 @@ interface IconToken {
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
-| `GET /bundles/{id}/icons` | 구성원(owner · editor) — 원문 자리를 보이므로 `bundle.admin`에게도 열지 않는다 | — | `BundleIcons` |
+| `GET /bundles/{id}/icons` | 구성원(owner · editor) · `bundle.view` — 원문 자리를 보이므로 `bundle.admin`만으로는 열지 않는다 | — | `BundleIcons` |
 | `PUT /bundles/{id}/icons/{md5}` | 구성원 | `{revision, name?}`(100자, 앞뒤 빈칸은 뗀다) | `BundleIcons` — 묶음 쓰기(409 `revision_conflict`, `bundle_events` `icons.name` 한 줄 `{md5, cleared}` — 이름 글은 싣지 않는다, revision +1). 이름이 비면 묶음 이름을 지운다. 묶음에 나오지 않는 MD5는 404 `icon_not_found`. 같은 그림의 토큰은 모두 다시 읽을 때 새 이름이다 |
 | `GET /admin/icons` | `reference.manage` | — | `{dictionary: IconDictionaryEntry[], candidates: IconCandidate[], dismissed: IconDismissed[]}` |
 | `POST /admin/icons` | `reference.manage` | `{md5, name}` | 201 `IconDictionaryEntry` — 후보를 사전에 올린다(Add to dictionary). 묶음 이름은 그대로 둔다(묶음 이름이 이긴다). 이름이 비면 422 `icon_name_required`, 이미 사전이면 409 `icon_exists`, 템플릿 씨앗 · 뺀 후보 · 묶음 이름 어디에도 없으면 404 `icon_not_found` |
@@ -461,7 +462,7 @@ interface IconDismissed {
 
 ## 5. 매핑 — `/api/bundles/{id}/mappings` · `/api/pick-lists`
 
-사람이 확정한 "As-is 대상 → To-be 대상"이다(한 문단 모델, 0016). As-is 대상은 **문서 · 문단 · 줄** 셋이고 아래 것이 이긴다(줄 > 문단 > 문서): 자기 행이 없는 줄은 그 문단의 행을, 그것도 없으면 그 문서의 행을 물려받는다. To-be 대상은 **문단(어느 level이든) · `deleted`(삭제) · `na`(범위 밖)** 셋이다(`target_paragraph_id` — 문단이 지워지면 그 행도 함께, FK CASCADE). 한 As-is 대상이 여러 문단으로 갈 수 있다(1:다). **물려받기와 문단 상태는 서버가 풀어 보낸다**(backend `mapping_rules.resolve_targets` · `read_paragraph_state`) — 화면은 그 값을 그리고 다시 풀지 않는다. 매핑은 구성원(owner · editor)만 읽고 쓴다(`bundle.admin`은 404).
+사람이 확정한 "As-is 대상 → To-be 대상"이다(한 문단 모델, 0016). As-is 대상은 **문서 · 문단 · 줄** 셋이고 아래 것이 이긴다(줄 > 문단 > 문서): 자기 행이 없는 줄은 그 문단의 행을, 그것도 없으면 그 문서의 행을 물려받는다. To-be 대상은 **문단(어느 level이든) · `deleted`(삭제) · `na`(범위 밖)** 셋이다(`target_paragraph_id` — 문단이 지워지면 그 행도 함께, FK CASCADE). 한 As-is 대상이 여러 문단으로 갈 수 있다(1:다). **물려받기와 문단 상태는 서버가 풀어 보낸다**(backend `mapping_rules.resolve_targets` · `read_paragraph_state`) — 화면은 그 값을 그리고 다시 풀지 않는다. 매핑은 구성원(owner · editor)이 읽고 쓰고, `bundle.view`는 읽기(`GET`)만 한다(`bundle.admin`만으로는 404).
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
@@ -731,7 +732,7 @@ interface SummaryState {
 
 ## 6. 결과 Excel — `/api/bundles/{id}/export/preview` · `/api/bundles/{id}/export.xlsx`
 
-구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
+구성원(owner · editor)과 `bundle.view`만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin`만으로는 열지 않는다, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
 - **한 행 = As-is 문단 하나의 구간 하나 × 대상 문단 하나**: 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 제외, 그림 · 캡션 · 표 자리 줄은 오브젝트 문단에서만 내용)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
 - **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10). **줄 대상**은 같은 To-be 문단의 줄끼리 한 행(첫 등장 차례, 줄은 문서 차례 — 다른 문단의 줄 · 문단 대상은 따로 행)이고 `export_rows.format_line_step_no`로 번호 있는 줄의 표지를 쉼표로 이은 뒤 문단의 자리를 쉼표 꼴로 괄호에(`1), 2) (B, Chapter 2, 2.1)`, 표지가 없으면 문단의 Step No. — 사용자 결정 2026-12-10). 다른 To-be 줄로 간 As-is 줄은 다른 구간이다 · `Deleted` · `Change summary` **사람이 넣은 글**(사용자 결정 2026-12-11 — 저절로 채우지 않는다): 그 행을 덮는 매핑 행들의 다른 글을 줄바꿈으로 잇는다(카드의 `change_summary`와 같다). 비교에서 넣고 고치지 않은 글만 서식이 있다(빠진 글 빨강 취소선 · 더한 글 초록). 바뀐 행인데 넣은 글이 없으면 빈칸이고 남은 일 `changedNoSummary`로 센다. 넣는 비교 글은 `change_summary.build_change_segments`(바뀐 문단만, 문단마다 바뀐 곳 앞뒤 두 낱말만 남기고 `…`, 범위 밖 To-be 줄은 싣지 않는다). 같음 · Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
@@ -783,7 +784,7 @@ interface SummaryState {
 
 ## 7. 문단 추천 — `POST /api/bundles/{id}/recommendations`
 
-구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 매핑에는 쓰지 않는다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin`을 실어 보낸다: 근거에 `ai`가 있으면 `"ai"`, 글자 겹침 · 앞 문단뿐이면 `"recommended"`, 나무에서 고른 것은 `"human"`(N12-R8). 후보는 보이는 To-be 문단 전부다(한 문단 모델 §7 — 단계 · 글자 행 · 조항 모두, 줄이 모두 숨은 문단은 빠진다).
+구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` · `bundle.view` 포함 — 묻는 것이 AI 작업을 쌓는다). 매핑에는 쓰지 않는다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin`을 실어 보낸다: 근거에 `ai`가 있으면 `"ai"`, 글자 겹침 · 앞 문단뿐이면 `"recommended"`, 나무에서 고른 것은 `"human"`(N12-R8). 후보는 보이는 To-be 문단 전부다(한 문단 모델 §7 — 단계 · 글자 행 · 조항 모두, 줄이 모두 숨은 문단은 빠진다).
 
 ```ts
 // 요청 — 화면은 보이는 As-is 문단(과 고른 문단)만 100개씩 묻는다
@@ -885,7 +886,7 @@ POST meaning-search  { text }                             // 1~500자 — 원문
  "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "is_hidden": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
 ```
 
-KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
+KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin` · `bundle.view`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
 
 `GET /api/admin/usage/requests?kind=error|slow&before=<id>&limit=50`(최대 200, 그 밖 422) — 오류(5xx) · 느린(`ACTIVITY_SLOW_MS` 이상) 요청, 최신순. `[{id, at, method, route, feature, status, duration_ms, login_id, name, request_id}]`. `before`는 앞 쪽 마지막 줄의 `id`(없는 id는 404). `request_id`로 서버 로그(`request_id=…`)를 찾는다.
 

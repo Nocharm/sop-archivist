@@ -42,6 +42,13 @@ export function BundleBar({ bundle }: { bundle: Bundle }) {
       <span data-testid="top-bar-output-lang" className="tag shrink-0 whitespace-nowrap">
         {t(`bundles.lang.${bundle.output_lang}`)}
       </span>
+      {bundle.my_role === null && bundle.can_read && (
+        <Tooltip label={t("bundles.viewOnly.hint")}>
+          <span data-testid="top-bar-view-only" className="tag shrink-0 whitespace-nowrap" tabIndex={0}>
+            {t("bundles.viewOnly")}
+          </span>
+        </Tooltip>
+      )}
       {!isFolded && (
         <Tooltip whenClipped label={`${t("members.title")} ${bundle.members.length}`}>
           <button type="button" className="btn ghost tb-members" aria-label={`${t("members.title")} ${bundle.members.length}`} data-testid="bundle-members" onClick={() => setOpen("members")}>

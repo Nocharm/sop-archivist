@@ -171,9 +171,7 @@ def test_mappings_open_to_members_only(client: TestClient, desk: Desk) -> None:
     url = f"/api/bundles/{desk.bundle_id}/mappings"
 
     assert client.get(url, headers=EDITOR).status_code == 200
-    # 구성원이 아니면 묶음이 없는 것과 같다 — 원문과 함께 보는 값이라 bundle.admin에게도 열지 않는다
-    assert client.get(url, headers=OUTSIDER).status_code == 404
-    assert client.get(url, headers=ADMIN).status_code == 404
+    # 쓰기는 구성원만 — 아니면 묶음이 없는 것과 같다. 구성원이 아닌 사람의 읽기(bundle.view · bundle.admin)는 판정을 켠 tests/test_bundle_view.py가 본다 — 판정을 끈 dev 모드는 모두가 전권이다
     assert desk.post([_set([desk.source("7.4")], [desk.target("Chapter 3")])], headers=OUTSIDER).status_code == 404
     assert desk.undo(headers=ADMIN).status_code == 404
 

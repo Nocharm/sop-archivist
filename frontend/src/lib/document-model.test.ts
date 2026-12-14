@@ -49,6 +49,9 @@ describe("listRowActions", () => {
 
   it("keeps the file and the writes to members, and only delete for a file that was not read", () => {
     expect(listRowActions({ status: "ready" }, false)).toEqual(["open-assign"]);
+    // 읽기만 하는 사람(구성원이 아닌 bundle.view)은 원본 · 문단 Excel까지 - 다시 읽기 · 지우기는 없다
+    expect(listRowActions({ status: "ready" }, false, true)).toEqual(["open-assign", "original", "paragraph-excel"]);
+    expect(listRowActions({ status: "failed" }, false, true)).toEqual(["open-assign"]);
     expect(listRowActions({ status: "failed" }, true)).toEqual(["open-assign", "delete"]);
     expect(listRowActions({ status: "rejected" }, false)).toEqual(["open-assign"]);
   });

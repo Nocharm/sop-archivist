@@ -35,7 +35,7 @@ Bundle을 만들 때 출력 언어를 **Korean** 과 **English** 가운데 하�
 
 ## Bundle {#bundles}
 
-Bundle은 한 번의 재구성 일입니다. As-is 문서 여럿과 To-be 문서 여럿을 담습니다. 로그인하면 처음 보이는 **Bundles** 화면에 내가 구성원인 Bundle이 최근에 고친 순서로 나옵니다.
+Bundle은 한 번의 재구성 일입니다. As-is 문서 여럿과 To-be 문서 여럿을 담습니다. 로그인하면 처음 보이는 **Bundles** 화면에 내가 구성원인 Bundle이 최근에 고친 순서로 나옵니다(`bundle.admin` · `bundle.view` 권한이 있으면 모든 Bundle).
 
 ### 목록 읽기 {#bundle-list}
 
@@ -79,6 +79,8 @@ Bundle을 열면 맨 위 막대에 Bundle 제목 · 출력 언어 · **Members**
 ### 구성원 {#members}
 
 Bundle은 구성원만 볼 수 있습니다. 구성원이 아닌 사람에게는 그 Bundle이 목록에 없고, 주소로 들어가도 열리지 않습니다.
+
+예외는 권한 둘입니다. `bundle.view` 가 있으면 구성원이 아니어도 모든 Bundle을 **읽기만** 합니다 — Documents(원본 보기 포함) · Assign(두 Tree · 보낸 곳 카드 · 결과 미리보기 · 찾기) · Export(미리보기 · Excel 받기). 맨 위 막대의 출력 언어 옆에 **View only** 가 붙고, Assign에는 보내기 · 문단 손질 · Batch · New · 되돌리기 · 추천이 없습니다. `bundle.admin` 은 모든 Bundle의 개요 · 문서 목록을 보고 구성원을 고치고 지우지만, 내용(원본 · 매핑 · 결과)은 `bundle.view` 가 함께 있어야 봅니다 — 없으면 Assign · Export 자리에 까닭만 보입니다.
 
 | 역할 | 할 수 있는 일 |
 |---|---|
@@ -554,7 +556,8 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 | `backup.manage` | DB 백업 목록을 보고, 덤프를 받고, 지금 백업을 만든다(**Batch jobs** 의 **DB backups**) |
 | `notice.manage` | 공지를 쓰고 고치고 지운다(**Notices**) |
 | `bundle.create` | 새 Bundle을 만든다 |
-| `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
+| `bundle.admin` | 구성원이 아니어도 모든 Bundle의 개요 · 문서 목록을 보고, 구성원을 고치고, 지운다 |
+| `bundle.view` | 구성원이 아니어도 모든 Bundle의 문서 · 매핑 · 결과를 읽기만 한다(**View only**) |
 | `reference.manage` | 참조 자료를 관리한다 — 고르는 문구(**Pick lists**) · Plant · Instrument(**Plants & instruments**) · 공식 Template(**Templates**) · 아이콘 사전(**Icons**) |
 
 ### Admin {#admin-screen}

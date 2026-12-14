@@ -204,27 +204,30 @@ export function PickPanel(props: PickPanelProps) {
           </p>
         )}
 
-        <RecommendList
-          key={paragraph.id}
-          candidates={props.candidates}
-          failed={props.recommendFailed}
-          loading={props.recommendLoading}
-          askNeeded={props.askNeeded}
-          onAsk={props.onAsk}
-          pointed={props.pointed}
-          armed={props.armed}
-          revealMs={props.revealMs}
-          tobeIndex={tobeIndex}
-          disabled={!canWrite}
-          deletedHint={props.deletedHint}
-          aiPending={props.aiPending}
-          aiWaiting={props.aiWaiting}
-          aiModelChoice={props.aiModelChoice}
-          aiModel={props.aiModel}
-          onPoint={props.onPointCandidate}
-          onSend={props.onSendCandidate}
-          onDeletedHint={props.onDeletedHint}
-        />
+        {/* 읽기만 하는 사람에게는 추천 칸이 없다 - 추천은 구성원만 묻는다 */}
+        {canWrite && (
+          <RecommendList
+            key={paragraph.id}
+            candidates={props.candidates}
+            failed={props.recommendFailed}
+            loading={props.recommendLoading}
+            askNeeded={props.askNeeded}
+            onAsk={props.onAsk}
+            pointed={props.pointed}
+            armed={props.armed}
+            revealMs={props.revealMs}
+            tobeIndex={tobeIndex}
+            disabled={!canWrite}
+            deletedHint={props.deletedHint}
+            aiPending={props.aiPending}
+            aiWaiting={props.aiWaiting}
+            aiModelChoice={props.aiModelChoice}
+            aiModel={props.aiModel}
+            onPoint={props.onPointCandidate}
+            onSend={props.onSendCandidate}
+            onDeletedHint={props.onDeletedHint}
+          />
+        )}
 
         <div className="asg-ifoot">
           <p className="asg-picked" data-testid="assign-picked-node" data-empty={pickedTargetId === null ? "" : undefined}>
