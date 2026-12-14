@@ -91,11 +91,16 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env   # 시크릿이 �
 | `AI_ENABLED` | `true` |
 | `AI_BASE_URL` / `AI_MODEL` / `AI_API_TOKEN` | `https://<ai-host>/v1` / 사내 모델 이름 / 발급받은 토큰 |
 | `AI_TIMEOUT_SECONDS` / `AI_MAX_TOKENS` | `120`~`180` / `8000` (사고 토큰 포함 상한, 작으면 빈 응답) |
+| `AI_ENDPOINTS` | 비움(기본 — 위 단일 `AI_BASE_URL` · `AI_MODEL` · `AI_API_TOKEN`을 쓴다). 서버 · 모델을 여럿 두려면 JSON 배열 한 줄: `[{"name":"GPU","base_url":"http://<ai-host>:8000/v1","token":"...","model":"<model>","models":["<model>"]}]` — 설정하면 단일 값 대신 쓰고, 관리 › AI의 **Models** 목록이 여기서 나온다. **서버마다 `models`를 적는다**: 고를 수 있는 모델이 닫힌 목록이 되고, 화면이 목록을 그릴 때마다 AI 서버에 `/models`를 묻지 않는다(비우면 자동 조회). `token`은 시크릿 |
+| `AI_SECTION_RANK_ENABLED` | `false`(기본). `AI_ENABLED=true`와 함께 `true`일 때만 AI 보조 순위가 돈다 — 꺼져 있어도 추천은 글자 겹침으로 그대로 나온다(아래 주의) |
 | `EMBED_ENABLED` | 임베딩 서버가 준비되면 `true`, 아니면 `false`로 둔다(아래 주의) |
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_API_TOKEN` | `http://<embed-host>:8000/v1` / 사내 임베딩 모델 이름(한국어 · 영어 다국어 모델 — 배정 화면의 뜻으로 찾기) / 발급받은 토큰(서버가 요구하지 않으면 비움) |
 | `N8N_HR_URL` / `N8N_HR_TOKEN` | `http://<n8n-host>:5678/webhook/hr-dept` / 웹훅 토큰(`X-API-Key`) |
 | `HR_SYNC_INTERVAL_HOURS` | **처음엔 `0`**. 첫 수동 동기화(A8)를 확인한 뒤 `24` |
 | `HR_SYNC_DELETE_CAP_PCT` | `20` |
+| `ACTIVITY_SLOW_MS` / `ACTIVITY_KEEP_DAYS` | `5000` / `180` (기본값 — 관리 › Usage. 이 ms 이상 걸린 요청을 "느림"으로 세고, 요청 기록 원본은 이 날 수만 두고 지난 날은 매일 04:30 KST에 날 · 사람 · 기능 합계로 접는다) |
+| `FEEDBACK_URL` | 허브 사이트의 이 서비스 피드백 쪽 주소(`http://` 또는 `https://`로 시작). 사용자 메뉴 **Send feedback** 과 서버 오류 알림이 연다 — 비우면 링크가 숨는다 |
+| `MAIL_DOMAIN` | 사내 메일 도메인(예: `example.com`). 관리 › Usage 사람 창의 **Write mail** 이 `<로그인 ID>@<이 도메인>`으로 연다 — 비우면 단추가 숨는다 |
 | `SOP_MAX_FILE_MB` / `SOP_MAX_DOCX_UNZIPPED_MB` | `25` / `200` (파일 하나·DOCX 압축 해제 합계, MiB. 파일 상한은 nginx `client_max_body_size`(50m)보다 크게 올리지 않는다) |
 | `SOP_MAX_DOC_CHARS` | `2000000` (넘는 파일은 문서 목록에 "거절"과 사유로 남는다) |
 | `SOP_PARSE_TIMEOUT_SECONDS` | `60` (파싱 한 번 시간 한도, 메인 추출과 보조 변환이 각자 이만큼 쓴다) |

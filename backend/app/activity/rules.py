@@ -1,4 +1,4 @@
-"""What an API request records — the feature table, the excluded routes and the one should_record verdict (design §5.2)."""
+"""What an API request records — the feature table, the excluded routes and the one should_record verdict (docs/architecture/backend.md §11)."""
 
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
@@ -148,7 +148,7 @@ def is_problem(status: int, duration_ms: int) -> bool:
 
 
 def should_record(method: str, route: str, status: int, duration_ms: int, setting: RecordingSetting) -> bool:
-    """이 요청을 한 줄 남길지 — 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남는다(설계 §5.2)."""
+    """이 요청을 한 줄 남길지 — 오류 · 느림 갈래가 켜져 있으면 다른 스위치가 꺼져도 남는다(docs/architecture/backend.md 11절)."""
     if (method, route) in EXCLUDED_ROUTES:
         return False
     if "problems" not in setting.disabled_groups and is_problem(status, duration_ms):

@@ -185,7 +185,7 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env
 
 - `.env`는 git·CI 변수에 넣지 않는다. 배포 Job은 읽기만 하고 값을 출력하지 않는다(가드는 키 이름과 판정만 쓴다).
 - 배포 Job은 컨테이너 root로 돌아 **복사된 파일은 root 소유가 된다**(정상). `.env`는 건드리지 않아 내 소유 그대로다.
-- `backups/`는 사이드카가 root `0700`으로 만든다([`backup.md`](backup.md)).
+- `backups/`는 사이드카(root)가 폴더 `0755` · 덤프 `0644`로 만든다 — 서버 계정이면 sudo 없이 읽는다(사용자 결정 2026-12-12, [`backup.md`](backup.md) §1).
 - 배포 폴더에 `.git`은 없다. 무엇이 배포됐는지는 `cat /data/home_<계정>/deployments/sop-archivist/.deployed`(커밋·파이프라인·Job·버전·시각, 비밀 없음).
 
 배포 스크립트가 거절하는 운영 `.env` 값: `AUTH_MODE`가 `keycloak`이 아님(없음 포함), `APP_PORT`가 비어 있지도 7777도 아님, `DBV_DB_ALIAS`가 비어 있지도 `sop-archivist-db`도 아님(개발 스택 `.env`를 잘못 넣은 경우), `BACKUP_DIR`이 `./backups`가 아닌 배포 폴더 안 경로(동기화가 지운다). `BACKUP_DIR`은 비우거나 `./backups`, 또는 배포 폴더 밖 절대 경로(NAS 등)만 된다.

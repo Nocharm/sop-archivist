@@ -3361,7 +3361,7 @@ export async function run() {
     });
   });
 
-  // 뼈대 표(설계 2026-12-11 table-skeleton-boxes) - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
+  // 뼈대 표(제품 명세 §2.3 "보이는 상자 = 빠지는 단위") - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
   // 그림째(칸 안 캡션과 함께) 오브젝트가 된다
   await runStep("assign: a figure inside a step table becomes a figure object with its in-cell caption, and only the tables inside keep a box", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId }) => {

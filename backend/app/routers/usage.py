@@ -21,7 +21,7 @@ from app.models import Employee
 from app.routers.admin import KstDatetime
 
 _require_system_view = require_permission("system.view")
-# 기록을 끄면 추적이 멈춘다 — 보기만 하는 system.view로는 끌 수 없게(설계 D1)
+# 기록을 끄면 추적이 멈춘다 — 보기만 하는 system.view로는 끌 수 없게(사용자 결정 2026-12-11 — 제품 명세 §2.3 사용 현황 U2)
 _require_permission_manage = require_permission("permission.manage")
 
 router = APIRouter(prefix="/api/admin/usage", tags=["usage"])
@@ -145,7 +145,7 @@ async def get_writes(
     viewer: str = Depends(_require_system_view),
     session: AsyncSession = Depends(get_session),
 ) -> list[WriteRowOut]:
-    # 권한 변경 줄은 permission.manage가 있을 때만 섞는다 — system.view만으로 권한 기록이 새로 보이지 않게(설계 장면 7)
+    # 권한 변경 줄은 permission.manage가 있을 때만 섞는다 — system.view만으로 권한 기록이 새로 보이지 않게(제품 명세 §2.3 사용 현황 U6)
     return await list_writes(
         session, viewer=viewer, login_id=login_id, bundle_id=bundle_id, feature=feature, before=before, limit=limit
     )

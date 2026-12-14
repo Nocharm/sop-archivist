@@ -1,4 +1,4 @@
-"""앱 안 공지 — 게시 중 판정 · 사람마다 읽음 · 관리 목록(읽은 사람 수) · 쓰기와 docs/notices 초안 읽기(설계 docs/superpowers/specs/2026-12-12-notices-design.md).
+"""앱 안 공지 — 게시 중 판정 · 사람마다 읽음 · 관리 목록(읽은 사람 수) · 쓰기와 docs/notices 초안 읽기(결정은 제품 명세 §2.3, 계약 docs/architecture/api-contract.md 7.5).
 
 게시 중 판정은 read_notice_status(파이썬)와 is_live(SQL) 둘뿐이고 시험 하나가 둘을 맞춘다 — 화면은 서버가 보낸 status · is_read ·
 auto_open_id를 그린다(G15).

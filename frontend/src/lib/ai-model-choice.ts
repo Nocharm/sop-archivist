@@ -1,4 +1,4 @@
-// 보내기 전 AI 모델 고르기(설계 2026-12-14) - 고른 모델은 이 탭에만 기억하고(sessionStorage `sopa.aiModel.<기능>`), 목록에서 빠졌으면 기능의 모델(관리자 지정 · 기본)로 돌아간다.
+// 보내기 전 AI 모델 고르기(제품 명세 §2.3 AI 모델 고르기 D3) - 고른 모델은 이 탭에만 기억하고(sessionStorage `sopa.aiModel.<기능>`), 목록에서 빠졌으면 기능의 모델(관리자 지정 · 기본)로 돌아간다.
 // 쓸 모델의 판정은 서버(app/ai_models.py) 한 곳 - 여기는 무엇을 보이고 요청에 실을지만 정한다. storage가 막힌 브라우저(평문 HTTP의 사파리 개인 창 등)에서는 기억 없이 돈다.
 import type { UserAiModels } from "./api-ai";
 

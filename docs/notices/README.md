@@ -1,6 +1,6 @@
 # 공지 초안
 
-앱 안 공지(관리 › **Notices**)에 올릴 글의 초안을 둔다. 운영 서버에서는 compose가 이 폴더를 backend의 `/notices`에 읽기 전용으로 붙이고(`APP_NOTICE_DIR`), 쓰기 창의 **Load from file** 이 목록으로 보인다. 설계: `docs/superpowers/specs/2026-12-12-notices-design.md`.
+앱 안 공지(관리 › **Notices**)에 올릴 글의 초안을 둔다. 운영 서버에서는 compose가 이 폴더를 backend의 `/notices`에 읽기 전용으로 붙이고(`APP_NOTICE_DIR`), 쓰기 창의 **Load from file** 이 목록으로 보인다. 설계 `2026-12-12-notices-design.md`(v2.4.26에서 지움) — 결정은 제품 명세 `docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md` §2.3 "앱 안 공지".
 
 ## 이름과 꼴
 
@@ -15,4 +15,4 @@
 2. 손볼 곳을 고치고, 모두가 한 번 봐야 하면 **Important** 를 켠다(들어온 사람마다 처음 한 번 저절로 열린다).
 3. **Post**. 정식 업데이트 공지면 CHANGELOG 그 항목에 "공지 게시 <날짜>"를 적는다(`docs/deploy/release.md` "배포 기록").
 
-올린 뒤에도 파일은 지우지 않는다 — 목록의 **Posted** 표시와 다음 초안의 "어디까지 알렸나"를 이 파일로 판단한다.
+올린 뒤에도 파일은 지우지 않는다 — 목록의 **Posted** 표시와 다음 초안의 "어디까지 알렸나"를 이 파일로 판단한다. 초안이 너무 쌓이면 어떻게 할지는 나중에 따로 정한다(설계 때 미뤄 둔 결정, 2026-12-12).

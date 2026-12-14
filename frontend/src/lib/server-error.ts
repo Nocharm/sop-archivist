@@ -1,5 +1,5 @@
 // 서버 오류(5xx) 알림 - 요청 번호(X-Request-Id)를 보여 주고 행동 하나: 피드백 주소가 있으면 번호를 복사해 피드백 쪽을 열고, 없으면 번호만 복사한다.
-// 설계: docs/superpowers/specs/2026-12-11-usage-log-design.md 5.8 - 운영자는 이 번호로 서버 로그와 Usage 오류 목록을 찾는다.
+// 계약: docs/architecture/api-contract.md 공통(X-Request-Id), 결정은 제품 명세 §2.3 사용 현황 U7 - 운영자는 이 번호로 서버 로그와 Usage 오류 목록을 찾는다.
 import { ACTION_TOAST_MS, showToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { translateNow } from "@/lib/i18n";

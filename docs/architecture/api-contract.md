@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천(AI 보조 순위 포함) · AI 작업 목록 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서(공식 템플릿 · 두 쪽 문단 · 문단 조작) · 아이콘 · 문단 Excel · 매핑(공장 · 기기 값) · 결과 Excel · 문단 추천(AI 보조 순위 포함) · AI 작업 목록과 다시 하기(7.1) · 뜻으로 찾기(7.2) · 사용 현황(7.3) · DB 백업(7.4) · 공지(7.5) · 업데이트 기록(7.6) · AI 모델(7.7) 절이 있다 — 3 · 4절(As-is 줄 · To-be 섹션 나무)은 한 문단 모델로 없어졌다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -826,7 +826,7 @@ interface SummaryState {
   requests: {
     request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;   // bundle_* — 요청이 처음 쌓은 묶음(대표)
     bundles: number;                   // 든 묶음 수 — 여러 묶음에 걸친 요청도 요청 하나다. 2 이상이면 화면은 대표 묶음 밑이 아니라 "Bundle n개" 머리 아래 한 줄로 둔다
-    kind: "section_rank";              // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위". 목록 한 줄은 그 묶음 배정 화면으로 간다
+    kind: "section_rank" | "change_summary";   // 화면 이름 i18n ai.kind.<kind> — section_rank "AI rank" · "AI 순위", change_summary "Change summary"(ko도 같다). 목록 한 줄은 그 묶음 배정 화면으로 간다
     total: number;                     // 작업 수
     paragraphs: number;                // 대상 As-is 문단 수
     jobs: { queued: number; running: number; done: number; failed: number; stale: number; cancelled: number };
@@ -834,6 +834,7 @@ interface SummaryState {
     background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
+    ahead: number | null;              // 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
     model: string;                     // 부른 모델 선택자(7.7) — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 "")
     retryable: boolean;                // 내 요청 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
@@ -900,7 +901,7 @@ KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.sav
 
 갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
 
-## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 설계 2026-12-12)
+## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 결정은 제품 명세 §2.3)
 
 db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `/backups` 읽기 전용)를 읽고, 지금 백업 요청은 `batch_job_runs` 줄로 남긴다.
 
@@ -912,7 +913,7 @@ db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `
 
 `GET /api/admin/batch-runs`(`system.view`)는 `requested` · `running` 줄을 내보내지 않는다.
 
-## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 설계 2026-12-12)
+## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 결정은 제품 명세 §2.3)
 
 게시 중 = `starts_at <= now` 그리고 (`ends_at` 없음 또는 `ends_at >= now`). 날짜는 KST — 시작 00:00:00, 끝 23:59:59. 판정 · 쓰기는 `app/notices.py` 하나.
 
@@ -936,7 +937,7 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 | `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
 
 
-## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 설계 2026-12-14)
+## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 결정은 제품 명세 §2.3)
 
 모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 상태)은 `app/ai_models.py` 한 곳.
 
@@ -973,7 +974,7 @@ type UserAiModels = {
 
 ## 8. 그대로인 API
 
-인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다(`/api/me`에는 `feedback_url` — env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""` — 이 더해졌다). 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
+인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 아래 셋 말고는 v1과 같다. 관리 API에 7.2 ~ 7.7절의 라우트(임베딩 점검 · 사용 현황 · DB 백업 · 공지 · 업데이트 기록 · AI 모델)가 더해졌고, `POST /api/admin/ai/ping`은 본문 `{model}`을 받는다(7.7). 공식 템플릿 · 아이콘 · 공장/기기 값의 관리 라우트는 2.1 · 3.1 · 5.1절에 있다. `/api/me`에는 `feedback_url`(env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""`)이 더해졌다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
 ## 9. 없어진 API
 

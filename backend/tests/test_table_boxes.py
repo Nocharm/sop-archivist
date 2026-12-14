@@ -1,4 +1,4 @@
-"""표 상자(설계 2026-12-11 table-skeleton-boxes) — 뼈대 표를 벗긴 상자 · 뼈대 안 그림 오브젝트 · 칸 안 캡션(순수), 읽기 응답 · 조작 · Excel(API)."""
+"""표 상자(제품 명세 §2.3 "보이는 상자 = 빠지는 단위", docs/architecture/backend.md 5.6) — 뼈대 표를 벗긴 상자 · 뼈대 안 그림 오브젝트 · 칸 안 캡션(순수), 읽기 응답 · 조작 · Excel(API)."""
 
 from typing import Any
 

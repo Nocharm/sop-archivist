@@ -441,7 +441,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ### 문단 고치기 {#paragraph-fix}
 
-![To-be Tree에서 문단 줄의 ⋯ 메뉴를 연 모습 — Paragraph 묶음의 New paragraph here · Attach to paragraph above · Send to next paragraph · Hide paragraph와 Split here… · Join with next](img/assign-paragraph-fix.png)
+![To-be Tree에서 문단 줄의 ⋯ 메뉴를 연 모습 — Paragraph 묶음의 New paragraph here · Attach to paragraph above · Send to next paragraph · Hide paragraph와 Split here… · Join with next line](img/assign-paragraph-fix.png)
 
 문서가 흐트러져 문단이 잘못 끊겼으면 원본을 고쳐 다시 올리지 않고 Tree에서 바로잡습니다(증상으로 찾으려면 [잘못 읽혔을 때](#misread)). 두 Tree의 메뉴는 같습니다 — 문단 줄 끝의 ⋯(마우스를 잠깐 올려 두거나 포커스가 가면 칩이 왼쪽으로 비키며 끝에 뜹니다), 펼친 줄 끝의 흐린 ⋯ 또는 오른쪽 클릭으로 엽니다. As-is에서는 보내기 항목 아래에, To-be에서는 메뉴에 **Paragraph** 묶음이 있습니다. 흐린 항목은 지금 할 수 없는 것이라 눌러도 아무 일이 없습니다 — 무엇이 되는지는 서버가 정해 보냅니다(**Split here…** · **Join with next line** 도 — 붙일 같은 언어의 다음 줄이 같은 문단 · 같은 칸에 없으면 흐립니다). 글쇠는 `Shift+N`(**New paragraph here**) · `Shift+H`(숨기기 · 보이기)이고 메뉴 항목 끝에 적혀 있습니다 — 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단에 씁니다.
 
@@ -578,7 +578,7 @@ As-is와 To-be 문서는 올릴 때 줄로 쪼개져 문단으로 묶입니다. 
 
 ### 업데이트 기록 {#updates}
 
-**Admin** › **Updates** 는 정식 업데이트 때마다 이미 쓰는 변경 기록(CHANGELOG)을 그대로 읽어 그립니다(`system.view`). 따로 적을 것은 없습니다. 오른쪽 위 상단 바의 버전 글자(예: `v2.4.9`)를 눌러도 열립니다.
+**Admin** › **Updates** 는 정식 업데이트 때마다 이미 쓰는 변경 기록(CHANGELOG)을 그대로 읽어 그립니다(`system.view`). 따로 적을 것은 없습니다. 상단 바 왼쪽, 서비스 이름 옆의 버전 글자(예: `v2.4.9`)를 눌러도 열립니다.
 
 - **Timeline**(흐름): 맨 위 얇은 세 칸이 지금 **운영** 번호와 배포한 날, **마지막 정식 업데이트**(아직 운영에 안 올렸으면 *Waiting to deploy*), **개발** 번호입니다. 아래에는 정식 업데이트가 최신 것부터 한 줄씩 놓입니다 — 번호 · 날짜 · 상태 · 바뀐 것의 주제 · 개발 빌드 수. 줄을 누르면 그 업데이트에 든 개발 빌드가 날짜별로 펼쳐지고(주제도 다 보입니다), 빌드 줄을 누르면 자세한 글이 보입니다. 줄의 점 색이 상태입니다 — 채운 파랑은 운영에 올렸던 번호(큰 점이 지금 운영), 파랑 테두리는 따로 올리지 않고 다음 운영 번호와 함께 나간 것, 주황은 배포 대기, 점선은 아직 개발 중, 회색은 운영에 올리지 않은 것입니다. 잇달아 나온 급한 수정은 한 줄로, 첫 주의 기반 번호(v0)는 맨 아래 *Early builds* 한 줄에 접혀 있습니다.
 - **Overview**(소개): 보고나 소개 때 띄우는 한 장입니다. 며칠 동안 몇 번 업데이트하고 운영에 몇 번 올렸는지, 날짜 축 위의 이정표, 이정표마다 카드(번호 · 날짜 · 주요 주제)가 보입니다. 이정표는 손으로 고르지 않고 첫 기록 · 운영에 올린 번호 · 배포 대기 · 개발 중에서 저절로 뽑습니다. **Full screen** 을 누르면 화면 가득 커지고, <kbd>Esc</kbd>로 돌아옵니다.

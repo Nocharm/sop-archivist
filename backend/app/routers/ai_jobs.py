@@ -84,7 +84,7 @@ async def get_recent_ai_jobs(
     return RecentAiJobsOut(server_time=now(), requests=[_build_request_out(request, login_id) for request in requests])
 
 
-# --- 다시 하기(POST /api/ai/jobs/{request_id}/retry, 설계 2026-12-14) ---
+# --- 다시 하기(POST /api/ai/jobs/{request_id}/retry, api-contract.md 7.1) ---
 
 
 class RetryIn(BaseModel):
@@ -106,7 +106,7 @@ async def retry_ai_request(
     return RetryOut(request_id=new_id)
 
 
-# --- 사람이 고를 모델(GET /api/ai/models, 설계 2026-12-14) ---
+# --- 사람이 고를 모델(GET /api/ai/models, api-contract.md 7.7) ---
 
 
 class UserAiModelOut(BaseModel):
