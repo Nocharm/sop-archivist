@@ -4,6 +4,7 @@
 import { BookOpen, LogOut, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { createPortal } from "react-dom";
 
 import { AiJobsIndicator } from "@/components/ai-jobs-indicator";
 import { BundleBar } from "@/components/bundles/bundle-bar";
@@ -73,7 +74,10 @@ export function TopBar() {
       {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} />}
       {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}
       {me && !isFolded && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
-      {notices.isOpen && notices.feed !== null && <NoticeWindow feed={notices.feed} selectedId={notices.selectedId} onSelect={notices.select} onClose={notices.close} />}
+      {/* 창은 body로 - 막대(.tb) 안에 그리면 막대의 단추 · 포커스 색을 물려받고(라이트에서 닫기 ×가 거의 안 보였다) 다른 창 밑에 깔린다 */}
+      {notices.isOpen &&
+        notices.feed !== null &&
+        createPortal(<NoticeWindow feed={notices.feed} selectedId={notices.selectedId} onSelect={notices.select} onClose={notices.close} />, document.body)}
       {/* 지금 화면을 설명하는 조각에서 열린다. 하던 일을 덮지 않게 새 탭으로 */}
       {pathname !== MANUAL_PATH && !isFolded && (
         <Tooltip label={t("nav.manual")}>
