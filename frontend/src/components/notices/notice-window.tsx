@@ -9,6 +9,7 @@ import { MarkdownView } from "@/components/ui/markdown-view";
 import type { NoticeFeed } from "@/lib/api-notices";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
+import { getNoticeLang } from "@/lib/notices-model";
 
 interface NoticeWindowProps {
   feed: NoticeFeed;
@@ -52,7 +53,7 @@ export function NoticeWindow({ feed, selectedId, onSelect, onClose }: NoticeWind
               <>
                 <h3 className="text-base font-semibold text-ink">{selected.title}</h3>
                 <p className="mb-3 text-xs tabular-nums text-ink-3">{formatKst(selected.starts_at).slice(0, 10)}</p>
-                <MarkdownView source={selected.body_md} className="md-notice" openAppLinksInNewTab lang="ko" testId="notice-body-text" />
+                <MarkdownView source={selected.body_md} className="md-notice" openAppLinksInNewTab lang={getNoticeLang(selected.body_md)} testId="notice-body-text" />
               </>
             )}
           </article>

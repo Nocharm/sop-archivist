@@ -16,6 +16,7 @@ import { createNotice, fetchNoticeDraft, listNoticeDrafts, updateNotice, type Ma
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { NOTICE_BODY_MAX, NOTICE_TITLE_MAX, shouldConfirmDraftOverwrite, validateNoticeForm } from "@/lib/notices-admin-model";
+import { getNoticeLang } from "@/lib/notices-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, INPUT_FIELD } from "@/lib/ui-classes";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -133,7 +134,7 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
           </div>
           {isPreview ? (
             <div className="max-h-80 min-h-40 overflow-auto rounded-md border border-line px-3 py-2">
-              <MarkdownView source={form.body_md} className="md-notice" openAppLinksInNewTab lang="ko" testId="notice-preview-body" />
+              <MarkdownView source={form.body_md} className="md-notice" openAppLinksInNewTab lang={getNoticeLang(form.body_md)} testId="notice-preview-body" />
             </div>
           ) : (
             <textarea

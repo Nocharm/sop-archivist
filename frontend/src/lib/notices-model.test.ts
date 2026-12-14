@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FeedNotice, NoticeFeed } from "./api-notices";
-import { hasUnread, markReadLocally, readAutoOpenId } from "./notices-model";
+import { getNoticeLang, hasUnread, markReadLocally, readAutoOpenId } from "./notices-model";
 
 function notice(id: number, isRead: boolean): FeedNotice {
   return { id, title: `공지 ${id}`, body_md: "", importance: "important", starts_at: "2026-12-12T00:00:00+09:00", ends_at: null, is_read: isRead };
@@ -46,5 +46,14 @@ describe("markReadLocally", () => {
     expect(next.notices.map((item) => item.is_read)).toEqual([true, true]);
     expect(FEED.notices[0].is_read).toBe(false);
     expect(next.auto_open_id).toBe(FEED.auto_open_id);
+  });
+});
+
+describe("getNoticeLang", () => {
+  it("reads Korean when the body has Hangul and English otherwise", () => {
+    expect(getNoticeLang("## v2.4.25 업데이트\n\n- **Retry** 창이 바뀌었습니다")).toBe("ko");
+    expect(getNoticeLang("ㅎ")).toBe("ko"); // 호환 자모만 있어도
+    expect(getNoticeLang("## v2.4.25 update\n\n- The **Retry** window changed")).toBe("en");
+    expect(getNoticeLang("")).toBe("en");
   });
 });
