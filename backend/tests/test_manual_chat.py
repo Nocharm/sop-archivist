@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import manual_chat
-from app.models import AiModelSetting, AiUsageEvent
+from app.models import AiModelSetting, AiUsageEvent, Employee
 from app.settings import settings
 from app.sop import meaning
 from tests.access_helpers import run_in_session
@@ -322,3 +322,21 @@ def test_the_screen_section_adds_one_piece_when_none_of_it_matches(client: TestC
     assert body["sections"][0]["id"] == "members" and body["sections"][-1]["id"] == "assign"
     assign = sent["sections"][-1]
     assert assign["id"] == "assign" and assign["text"].startswith("2단계 Assign") and len(assign["text"]) <= manual_chat.PIECE_CHARS
+
+
+def test_an_inactive_account_is_403(client: TestClient, fake_ai: FakeAi) -> None:
+    # 설명서는 모두의 것이라 권한은 로그인만이지만, 퇴직자는 다른 화면처럼 막는다(v2.5.x 검토 T8)
+    async def _set_active(session: AsyncSession, active: bool) -> None:
+        employee = await session.get(Employee, "qa.member")
+        assert employee is not None
+        employee.active = active
+        await session.commit()
+
+    run_in_session(lambda session: _set_active(session, False))
+    try:
+        response = client.post(URL, json={"question": "구성원"}, headers=MEMBER)
+    finally:
+        run_in_session(lambda session: _set_active(session, True))
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (403, "inactive_account")
+    assert fake_ai.requests == []

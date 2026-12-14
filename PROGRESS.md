@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — v2.5.x 시험 빈틈(`test/v25-gaps`, 시험만)
+
+- 검토 T2 · T3 · T4 · T6 · T7 · T8의 남은 것. T6은 라우트 표 전체를 돌아 `view=True` 의존성이 GET이 아닌 라우트에 붙으면 실패하는 불변식(허용은 뜻으로 찾기 POST 하나) — 쓰기 라우트에 일부러 달아 실패하는 것을 봤다. T7 0029 · 0030 내리기, T8 퇴직자 403(4,000자 자르기는 M2의 조각 나누기로 없어져 그 시험이 대신한다). 프런트 T2 · T3 · T4는 sonnet 하위 에이전트, 20초 기다림 열쇠는 훅이 아니라 보드(`useDelayedFlag`)라 보드 시험으로.
+
 ## 2026-12-15 — 보기만 문구 · Split 단서 · 색인 결정(`docs/view-only-wording`, 문서만)
 
 - v2.5.x 검토 N3 · L4 · L7. 설명서 · CHANGELOG v2.5.4 · 명세가 "Assign에 Batch · New 없음"이라 했지만 탭은 보이고 체크 · 보내기만 꺼진다 — 화면에 맞췄다(탭을 숨기는 코드 변경은 하지 않음). frontend.md의 testid · Original 문구 고침. L4는 재현 안 됨이라 CHANGELOG v2.5.13 · 설명서에 v2.5.12와 같은 단서만. L7(bundle.view의 뜻으로 찾기가 색인을 그 사람 이름으로 시작)은 받아들여 명세에 한 줄 — 권한 차례의 "L7 결정"(가정). 검토 문서에 처리 표.
