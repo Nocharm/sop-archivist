@@ -421,6 +421,14 @@
   /* 묶음 글 - 흰 상자 + 왼쪽 막대(막대 쪽 모서리는 직각). 긴 묶음은 여덟 줄 높이에서 상자 안에서 굴린다. 숨은 언어 줄 · 내용 아닌 줄은 흐리게 */
   .asg-quote { max-height: calc(var(--lh-ui) * 8 + 12px); overflow-y: auto; padding: 6px 10px; border-left: 3px solid var(--line-2); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--surface); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); overflow-wrap: anywhere; }
   .asg-quote > p[data-dim] { color: var(--ink-4); }
+  /* 줄을 고른 동안의 머리(사용자 결정 2026-12-14 안 A) - 경로 줄의 문단은 문서 이름보다 늦게 줄어들고, 제목 뒤 "외 n줄", 글 상자 끝 "문단의 다른 줄 n개" */
+  .asg-icrumb > .asg-icrumb-doc { flex: 0 100 auto; min-width: 2.5em; } /* 줄어드는 몫 100:1 - 좁으면 문서 이름부터 줄인다 */
+  .asg-icrumb > .asg-icrumb-para { flex: none; max-width: 70%; display: inline-flex; align-items: baseline; gap: 6px; font-family: var(--font-ui); font-size: 12px; color: var(--ink-2); }
+  .asg-icrumb-para > b { flex: none; font: 600 11.5px var(--font-mono); color: var(--accent); }
+  .asg-ittl-more { margin-left: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+  .asg-pill[data-inherited] { border-style: dashed; } /* Tree의 물려받은 칩(.asg-chip[data-inherited])과 같은 뜻 */
+  .asg-quote > p[data-other] { margin-top: 2px; font-size: 12px; color: var(--ink-4); }
+  .asg-ish-basis { font: 500 11px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--accent); }
   .asg-isec { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   /* 머리 글은 줄바꿈하지 않는다 - 맨 글자 노드가 flex로 줄어들면 한국어는 글자마다 끊겨 "추/천"처럼 세로로 선다(모델 칩이 들어와 좁아진 뒤, 사용자 2026-12-14). 좁으면 힌트(.asg-ish-hint)가 말줄임으로 줄어든다 */
   .asg-ish { display: flex; align-items: center; gap: 8px; min-width: 0; font: 700 11px / 16px var(--font-ui); letter-spacing: 0.07em; text-transform: uppercase; white-space: nowrap; color: var(--ink-3); }

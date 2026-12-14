@@ -1639,8 +1639,18 @@ export async function run() {
       await wait(page, `assign-para-${other.id}-lines`);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
+      check("a group pick keeps the paragraph head", (await page.locator('[data-testid="assign-panel-line-title"]').count()) === 0);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
+      // 줄을 고르면 머리도 그 줄 - 큰 제목은 그 줄 글, 문단은 경로 줄로, 글 상자는 고른 줄 + 문단의 다른 줄 수(사용자 결정 2026-12-14 안 A)
+      check(
+        "the panel head turns to the picked line",
+        (await getText(page, "assign-panel-line-title")).trim() === pair[0].text.trim() &&
+          (await getText(page, "assign-panel-crumb-paragraph")).includes(other.label) &&
+          (await page.locator('[data-testid="assign-panel-text-body"] p').count()) === 1 &&
+          (await page.locator('[data-testid="assign-panel-text-other"]').count()) === 1,
+        `${await getText(page, "assign-panel-line-title")} | ${await getText(page, "assign-panel-crumb-paragraph")}`,
+      );
       await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).click();
       check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
