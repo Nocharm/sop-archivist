@@ -22,7 +22,7 @@
 
 ## 3. 권한 — `app/access/`(권한 판정 단일 소스)
 
-- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의, 8개): `permission.manage` · `directory.sync` · `ai.admin` · `system.view` · `backup.manage` · `bundle.create` · `bundle.admin` · `reference.manage`. 프런트 `lib/access.ts`와 같은 값 · 같은 차례. 카탈로그에서 뺀 키는 저장된 역할 · 부여에서 조용히 버려진다.
+- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의, 9개): `permission.manage` · `directory.sync` · `ai.admin` · `system.view` · `backup.manage` · `notice.manage` · `bundle.create` · `bundle.admin` · `reference.manage`. 프런트 `lib/access.ts`와 같은 값 · 같은 차례. 카탈로그에서 뺀 키는 저장된 역할 · 부여에서 조용히 버려진다.
 - `resolve.py` `get_effective_access`(개인 부여 ∪ 소속 부서 체인 부여, 역할은 권한으로 펼침, 퇴직자 무권한, `APP_SYSADMINS`는 전권, dev 모드는 `DEV_ENFORCE_PERMISSIONS`가 꺼져 있으면 모두 전권).
 - `deps.py` `require_permission("<key>")`(라우터 의존성, 모르는 키는 import 때 `ValueError`).
 - `sources.py`(권한 출처 응답 `SourceOut`·대상 이름 조회 — `/api/me`의 `sources`와 유효 권한 조회가 공유).
@@ -36,7 +36,7 @@
 
 - `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler` — 매일 05:30 KST 고정, 마지막 회차가 하루를 넘겼으면 기동 5분 뒤 한 번 따라잡음. 밤 작업은 bpm 03:30 · 04:00과 30분씩 비켜 04:30 접기 → 05:00 백업 → 05:30 HR, 시각 계산은 `clock.get_seconds_until_kst`)·회차 기록(`history`).
 - `app/orgchart.py`: 부서 체인 해석.
-- `app/backups.py`(결정은 제품 명세 §2.3, 운영 `docs/deploy/backup.md`): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 지우며 집는다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
+- `app/backups.py`(결정은 제품 명세 §2.3, 운영 `docs/deploy/backup.md`): DB 백업 상자 — 사이드카 폴더(`APP_BACKUP_DIR`, 읽기 전용)의 상태 `read_backup_state`(`.alive` mtime, 120초) · 목록 `list_backup_files` · 받기 `find_backup_file`(이름 꼴 `BACKUP_NAME_RE`만 — 사이드카 `PREFIX`와 계약), 지금 백업 `request_backup`(`batch_job_runs` `('db_backup','requested')` 줄을 사이드카가 `running`으로 바꾸며 집고 덤프가 끝나면 지운다). 라우트는 `routers/admin.py` `/api/admin/backups*`(`backup.manage`).
 - `app/notices.py`(결정은 제품 명세 §2.3): 앱 안 공지 — 게시 중 판정은 `read_notice_status`(파이썬) · `is_live`(SQL) 둘뿐이고 시험 하나가 맞춘다. 보기 `read_notice_feed`(게시 중 · `is_read` · 저절로 열 `auto_open_id`) · 읽음 `mark_notice_read`(`notice_reads` 사람마다 한 줄, login_id는 FK 아님), 관리 `list_managed_notices`(읽은 사람 수 · 들어온 사람 수 — `login_records` ∪ 읽은 사람) · 쓰기, 초안 `list_drafts` · `read_draft`(`DRAFT_NAME_RE`만, 폴더 `APP_NOTICE_DIR` — compose `./docs/notices:/notices:ro`). 라우터 `routers/notices.py`의 `router`(`/api/notices`) · `admin_router`(`/api/admin/notices`, `notice.manage`).
 - `app/changelog.py`(2026-12-12): 관리 > Updates의 업데이트 기록 — CHANGELOG 두 파일을 읽을 때 나눠 정식 업데이트 · 급한 수정 · 접은 개발 줄 · 아직 dev로 세우고, 운영 자리(`status`)를 정한다(`parse_changelog` 하나, 새로 쓰는 것 없음). 빌드는 번호가 그보다 크거나 같은 가장 가까운 정식 업데이트에 든다. 폴더 `APP_CHANGELOG_DIR` — compose가 `./CHANGELOG.md` · `./docs/history`를 `/changelog` 아래 읽기 전용으로 붙인다(배포가 폴더를 지우고 다시 풀어 `ci/deploy.sh`가 `up`이 그대로 둔 backend를 다시 띄운다). 기록 없는 옛 번호는 같은 MAJOR에서 그 위로 가장 가까운 운영 번호와 함께 나간 것(`shipped_with`). 라우터 `routers/updates.py`(`/api/admin/updates`, `system.view`).
 
