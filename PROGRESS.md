@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — Updates 빌드 설명이 세로로 길게(`fix/updates-build-text`, v2.5.6)
+
+- 사용자 보고(업데이트 아래 메뉴를 펼치면 세로로 길어 읽기 힘듦). 까닭: 빌드 `<details>`를 grid로 두고 summary를 `display: contents`로 풀어, 펼친 설명이 `::details-content` 한 칸으로 첫 열(64px)에 들어갔다(`grid-column: 2`는 그 안이라 안 먹음). details는 블록, 줄은 summary가 grid, 설명은 둘째 열만큼 들여쓰기로.
+
 ## 2026-12-14 — 고른 줄로 추천 · AI 순위(`feat/line-suggest`, v2.5.5)
 
 - 사용자 보고(두 번 눌러 고른 하위 문장에도 AI 제안이 위 묶음 기준이라 오른쪽과 As-is가 엇갈린다). 결정 페이지 답 A: 글 추천과 AI 순위 모두 고른 줄로, AI 제안 저장을 문단 + 고른 줄 묶음으로 넓힌다(0029, 더하기만), 줄을 새로 고를 때마다 AI 작업 하나(사람 순위).
