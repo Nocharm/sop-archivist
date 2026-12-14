@@ -6,6 +6,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.sop.membership import can_read_bundle
 from tests.access_helpers import add_grant
 from tests.docx_factory import build_docx, p
 from tests.sop_helpers import OWNER, create_bundle, get_bundle
@@ -109,3 +110,10 @@ def test_a_member_still_reads_as_before(client: TestClient) -> None:
     assert (opened["my_role"], opened["can_read"]) == ("owner", True)
     for path in _read_paths(bundle_id, document_id):
         assert client.get(path, headers=OWNER).status_code == 200, path
+
+
+def test_reading_a_bundle_is_one_verdict_for_members_and_bundle_view() -> None:
+    # 묶음 응답의 can_read와 읽기 경로(view=True)가 같은 함수를 쓴다(v2.5.x 검토 N4)
+    assert can_read_bundle("member", ()) is True
+    assert can_read_bundle(None, ("bundle.view",)) is True
+    assert can_read_bundle(None, ("bundle.admin",)) is False  # bundle.admin만으로는 내용을 열지 않는다
