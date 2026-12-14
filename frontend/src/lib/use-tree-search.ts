@@ -64,6 +64,8 @@ export interface TreeSearch {
   asisHits: ReadonlyMap<number, MatchKind>;
   /** 거름을 지난 문단 차례 - 다음 미배정이 이 차례에서 찾는다(접힌 곳 안도) */
   asisMatchOrder: readonly number[];
+  /** 거름과 찾기를 함께 지난 것이 없을 때 거름 없이 찾기에만 걸린 As-is 문단 수(빈 상태의 "거름 밖에 n개", tree-search readAsisEmptyCause) - 그 밖에는 null */
+  asisFoundUnfiltered: number | null;
   /** To-be 거름 보기에서 맞은 문단 수와 보낼 수 있는 문단 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
   tobeCount: { matches: number; total: number } | null;
   /** 찾기 줄의 Exact · In order · Similar · Meaning 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
@@ -108,6 +110,11 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
     [tobe, showHidden, tobeDocumentIds],
   );
   const asisFound = useMemo(() => findAsisMatches(asisShown, states, filter, asisQuery), [asisShown, states, filter, asisQuery]);
+  // 다 걸러졌을 때만 다시 센다 - 글자를 칠 때마다 두 번 훑지 않게
+  const asisFoundUnfiltered = useMemo(
+    () => (filter === "all" || asisQuery === null || asisFound.matches?.size !== 0 ? null : findAsisMatches(asisShown, states, "all", asisQuery).order.length),
+    [filter, asisQuery, asisFound.matches, asisShown, states],
+  );
   const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findParagraphHits(tobeShown, tobeQuery)), [tobeShown, tobeQuery]);
   const tobeHitIds = useMemo(() => (tobeQuery === null ? null : new Set(tobeHits.keys())), [tobeQuery, tobeHits]);
   // To-be Tree는 memo다 - 같은 수면 같은 객체를 넘겨 커서를 옮길 때 다시 그리지 않게 한다
@@ -131,6 +138,7 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
     asisMatches: asisFound.matches,
     asisHits: asisFound.hits,
     asisMatchOrder: asisFound.order,
+    asisFoundUnfiltered,
     tobeCount,
     counts,
     similarLevel,

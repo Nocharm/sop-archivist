@@ -8,7 +8,7 @@
 "use client";
 
 import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
-import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
@@ -17,12 +17,13 @@ import { NewMark } from "@/components/assign/new-mark";
 import { ParagraphMenuItems, ReadTableDialog, SplitLineDialog, type ParagraphMenuPick } from "@/components/assign/paragraph-menu";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
-import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
+import { TreeEmptyState, type TreeEmpty } from "@/components/assign/tree-search-bar";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
+import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
@@ -36,7 +37,7 @@ import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
-import type { FilterTone, TreeItem, TreePlan } from "@/lib/tree-model";
+import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -46,6 +47,7 @@ const NO_TODOS: readonly TodoTone[] = [];
 const NO_LINES: readonly number[] = [];
 const NO_LINE_SET: ReadonlySet<number> = new Set();
 const NO_IDS: ReadonlySet<number> = new Set();
+const NO_ITEMS: readonly TreeDrawItem[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
 const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
 const PAGE_SIZE = 120; // 처음 그리는 줄 수 - 나머지는 굴리는 만큼 붙인다(최악 문단 1,300개)
@@ -105,9 +107,11 @@ export interface ParagraphTreeProps {
   resetKey: string;
   /** 이 쪽에 걸린 찾기 - 맞는 문단의 라벨 · 제목을 칠한다 */
   search: SearchQuery | null;
-  /** 찾기 결과 없음(tree-search isSearchEmpty)이면 찾는 글 - 빈 상태가 선다. 아니면 null */
-  noResultText: string | null;
+  /** 비었으면 그 까닭(찾기 없음 · 거름 없음 · 거름 밖) - 문서 머리 대신 빈 상태가 선다. 아니면 null */
+  empty: TreeEmpty | null;
   onClearSearch: () => void;
+  /** 빈 상태의 Clear filter · Show all - 상태 거름이 없는 To-be Tree는 넘기지 않는다 */
+  onClearFilter?: () => void;
   onOpenGap: (firstId: number) => void;
   showHidden: boolean;
   canWrite: boolean;
@@ -227,7 +231,17 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setMenu(null);
     setDialog(null);
   }
-  const items = props.noResultText === null ? plan.items : [];
+  // 편 빈 문서 덩이(첫 문서 id) - 화면만의 보기 상태, 찾기 · 거름이 바뀌면(resetKey) 다시 모두 접힌다
+  // 열쇠가 같은지만 보면 거름을 바꿨다 돌아왔을 때 옛 펼침이 되살아난다 - 바뀌는 순간 그리는 중에 비운다
+  const [openedEmptyIds, setOpenedEmptyIds] = useState<ReadonlySet<number>>(NO_IDS);
+  const [seenResetKey, setSeenResetKey] = useState(props.resetKey);
+  if (seenResetKey !== props.resetKey) {
+    setSeenResetKey(props.resetKey);
+    setOpenedEmptyIds(NO_IDS);
+  }
+  const openEmpties = (firstId: number) => setOpenedEmptyIds((prev) => new Set([...prev, firstId]));
+  const focusDocumentId = props.focusDocumentId ?? null;
+  const items = useMemo(() => (props.empty === null ? foldEmptyDocuments(plan.items, openedEmptyIds, focusDocumentId) : NO_ITEMS), [props.empty, plan.items, openedEmptyIds, focusDocumentId]);
   const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
   const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
@@ -298,8 +312,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
         }}
       >
-        {props.noResultText !== null && <TreeSearchEmpty tree={side} text={props.noResultText} onClear={props.onClearSearch} />}
-        {items.length === 0 && props.noResultText === null && (
+        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
+        {items.length === 0 && props.empty === null && (
           <EmptyState
             icon={Search}
             compact
@@ -309,8 +323,10 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           />
         )}
         {list.visible.map((item, index) =>
-          item.type === "gap" ? (
-            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+          item.type === "empties" ? (
+            <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
+          ) : item.type === "gap" ? (
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
@@ -471,9 +487,33 @@ function readRowAnchor(event: MouseEvent<HTMLElement>): HTMLElement | null {
   return event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
 }
 
-/** 찾기 · 거름에 맞는 것이 없는 문서의 머리인가 - 이어진 것끼리 카드처럼 포개 자리를 덜 쓴다(styles/tree-row.css data-empty), 그래서 앞뒤에 문서 사이 띠가 없다 */
-function isEmptyDocument(item: TreeItem): boolean {
-  return item.type === "document" && item.isEmpty === true;
+/** 찾기 · 거름에 맞는 것이 없는 문서의 머리(또는 그것들을 접은 한 줄)인가 - 이어진 것끼리 카드처럼 포개 자리를 덜 쓴다(styles/tree-row.css data-empty), 그래서 앞뒤에 문서 사이 띠가 없다 */
+function isEmptyDocument(item: TreeDrawItem): boolean {
+  return item.type === "empties" || (item.type === "document" && item.isEmpty === true);
+}
+
+/** "⋯ n hidden"의 툴팁 - 보이는 줄에 붙은 끝의 숨은 문단(lib/tree-model listGapRows), 그 사이에 빠진 수는 가운데 한 줄 */
+function formatGapTip(document: SideDocument, ids: readonly number[], edge: GapEdge, t: TFunc): string {
+  const { head, tail, nMore } = listGapRows(document, ids, edge);
+  return [...head, ...(nMore > 0 ? [t("tree.skip.more", { n: nMore })] : []), ...tail].join("\n");
+}
+
+/** 틈의 앞 · 뒤가 보이는 문단 줄인가 - 문서 머리 · 빈 문서 · 끝이면 그쪽은 맥락이 아니다 */
+function readGapEdge(items: readonly TreeDrawItem[], index: number): GapEdge {
+  const hasBefore = items[index - 1]?.type === "paragraph";
+  const hasAfter = items[index + 1]?.type === "paragraph";
+  return hasBefore && hasAfter ? "both" : hasBefore ? "after" : "before";
+}
+
+/** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 누르면 그 덩이의 문서 머리가 다시 선다 */
+function TreeEmptyDocs({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+  const { t } = useI18n();
+  const label = t("tree.empties", { n: count });
+  return (
+    <button type="button" className="asg-empties" aria-label={`${label} · ${t("tree.empties.open")}`} data-tip={t("tree.empties.open")} data-testid={testId} data-count={count} onClick={onOpen}>
+      {label}
+    </button>
+  );
 }
 
 interface DocumentRowProps {
@@ -505,6 +545,7 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
   const menuId = `assign-menu-document-${document.id}`;
   // 문서 메뉴는 As-is 보내기뿐이다(문단 조작은 문단 · 줄에서)
   const canMenu = canWrite && asis !== undefined;
+  const number = document.doc_no || t("assign.asis.noNumber");
   return (
     <>
       {hasGap && <TreeGap />}
@@ -522,7 +563,12 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
           onMenu({ anchor, source, subject: null, id: menuId });
         }}
         toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
-        number={document.doc_no || t("assign.asis.noNumber")}
+        number={
+          // 긴 번호는 말줄임하고 잘렸을 때만 툴팁으로 전체(사용자 2026-12-13 F3, styles/tree-row.css .tree-no-text)
+          <span className="tree-no-text" data-tip={number} data-tip-clip="">
+            {number}
+          </span>
+        }
         title={document.title}
         right={
           <>
@@ -1113,6 +1159,8 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
     );
   // 격자 표의 행 줄은 칸을 상자의 열 틀에 놓는다 - 앞 표지는 첫 칸 안에(칸 밖에 두면 한 줄을 따로 차지해 칸이 아랫줄로 밀린다)
   const isGridRow = line.cells != null && line.cells.length > 0 && readGridTable(info, line);
+  // 펼친 문단의 긴 줄은 여섯 줄 + 더 보기 - 한 줄이 화면을 다 덮지 않게(극단 자료 2,000px). 단추는 줄 고르기 · Preview로 가지 않는다
+  const isLong = !isGridRow && line.text.length > LONG_TEXT_CHARS;
   return (
     <div
       className="asg-line"
@@ -1144,9 +1192,14 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       }}
     >
       <span className="asg-line-text">
-        {!isGridRow && lead}
+        {!isGridRow && !isLong && lead}
         {isGridRow ? (
           <RowCells line={line} lead={lead} />
+        ) : isLong ? (
+          <ShowMore lines={6}>
+            {lead}
+            {renderLineText(line, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)}
+          </ShowMore>
         ) : (
           renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)
         )}

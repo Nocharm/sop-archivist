@@ -34,6 +34,10 @@ from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
     AccessAuditEvent,
     AccessGrant,
+    ActivityDaily,
+    ActivityEvent,
+    AiFeatureModel,
+    AiModelSetting,
     AiUsageEvent,
     BatchJobRun,
     Department,
@@ -115,12 +119,49 @@ def _reset_ai_usage() -> None:
     asyncio.run(_run())
 
 
+def _reset_ai_models() -> None:
+    async def _run() -> None:
+        async with SessionLocal() as session:
+            await session.execute(delete(AiModelSetting))
+            await session.execute(delete(AiFeatureModel))
+            await session.execute(delete(AiUsageEvent))
+            await session.commit()
+
+    asyncio.run(_run())
+
+
+@pytest.fixture
+def clean_ai_models(client: TestClient) -> Iterator[None]:
+    """모델 켜짐 · 기능 지정 · 사용량을 비운 채로 시작하고 끝낸다 — 남으면 다른 시험의 기능이 다른 모델로 돈다."""
+    _reset_ai_models()
+    yield
+    _reset_ai_models()
+
+
 @pytest.fixture
 def clean_ai_usage(client: TestClient) -> Iterator[None]:
     """AI 사용량 기록을 비운 채로 시작하고 끝낸다 — 세션이 DB 하나를 공유해 다른 테스트의 호출 기록이 집계에 새지 않게."""
     _reset_ai_usage()
     yield
     _reset_ai_usage()
+
+
+def _reset_activity() -> None:
+    async def _run() -> None:
+        async with SessionLocal() as session:
+            await session.execute(delete(ActivityEvent))
+            await session.execute(delete(ActivityDaily))
+            await session.commit()
+
+    asyncio.run(_run())
+
+
+@pytest.fixture
+def clean_activity(client: TestClient) -> Iterator[None]:
+    """요청 기록을 비운 채로 시작하고 끝낸다 — 모든 요청이 한 줄을 남기므로 다른 시험의 줄이 새지 않게."""
+    _reset_activity()
+    yield
+    _reset_activity()
 
 
 def _reset_bundles() -> None:

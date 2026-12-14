@@ -19,9 +19,9 @@
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |
 | [deploy/v3-0016.md](deploy/v3-0016.md) | v3(리비전 0016)를 올리기 전에 — 기동 때 자동으로 문서 · 매핑 · 씨앗 묶음을 지운다(지우는 것 · 남기는 것 표), 운영 배포 전 수 확인 · 사용자 확인 · 덤프, 배포 뒤 확인, 되돌리기 |
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | **v1 기준(기록)** 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계). 코드는 태그 `v1-final` |
-| [superpowers/specs/2026-12-11-table-skeleton-boxes-design.md](superpowers/specs/2026-12-11-table-skeleton-boxes-design.md) | **표 상자 · 표 안 그림 설계**(2026-12-11, 사용자 결정, v2.3.93): 문단을 넘거나 여는 뼈대 표는 상자 없이 줄로, 상자는 뼈대를 벗긴 내용 표만(`tables[].box_index`), 뼈대 안 그림은 칸 안 캡션과 함께 그림째 오브젝트 · 막다른 길 점검 표 · 실사례 기준 값 |
 | [superpowers/handoff/2026-11-19-paragraph-split-requests.md](superpowers/handoff/2026-11-19-paragraph-split-requests.md) | 문서 문단 분리 · 문단 엑셀 개선 요청(사용자, 2026-11-19, 사진에서 옮김) 16항목 + 공통 요구(제로베이스 통일 설계)와 시안 1 · 2 결정. 작은 것 · 시안 1(v1.2.11) · 시안 2(v1.2.12~v1.3.2) 됨 — 남은 것은 끝 "다음 순서"의 4번 2차(매핑 · 비교 엑셀) |
 | [qa/2026-12-10-structure-edits-count.sql](qa/2026-12-10-structure-edits-count.sql) | 실사례 문단 고친 수 db-viewer 조회문 — 문서마다 문단 조작 종류(op)별 `structure_edits` 건수 · 쪽/종류별 합계 · 고치지 않은 문서 수(한 문단 모델 설계 §5.3, 다음 규칙 조정의 근거) |
+| [qa/2026-12-11-table-box-baseline.md](qa/2026-12-11-table-box-baseline.md) | 표 상자(보이는 상자 = 빠지는 단위, v2.3.93) 실사례 기준 값 — 구현 전 파서로 잰 4묶음 여덟 쪽의 바깥 표 상자 · 뼈대 · 그림 수. **구현 뒤 다시 재지 못했다(남은 일)** — 실사례 docx가 있는 곳에서 다시 재어 견준다 |
 | [qa/feature-map.md](qa/feature-map.md) | 기능 맵(에이전트용, v2) — 화면마다 도달 주소·조작 요점(testid)·알려진 함정·스모크 `ONLY` 머리·설명서 자리. 앱이 원본, 맵은 색인(화면을 바꾸면 같은 커밋에서 고친다) |
 | [../frontend/docs/design/2026-11-07-frontend-design-foundations.md](../frontend/docs/design/2026-11-07-frontend-design-foundations.md) | 프런트 디자인 기초 — 토큰(색 값의 단일 소스는 `frontend/src/styles/tokens.css`)·글꼴·화면 구조·상태 표현·동작 규칙·언어. 화면 코드 주석이 "디자인 문서 N절"로 절 번호를 참조한다 |
 | [domain/restructuring-rules.md](domain/restructuring-rules.md) | (v1 기준) SOP 재구성 판단 기준(R01–R13, SOP 일곱 칸, WI Instruction/Why, 고쳐 쓰기 원칙) — AI 지침의 원문·테스트 정답의 근거 |
@@ -31,6 +31,7 @@
 | [deploy/setup-once.md](deploy/setup-once.md) | 서버 최초 1회 셋업 — GitLab·러너·배포 폴더, `.env`, Keycloak 클라이언트, 첫 파이프라인·`FORWARDED_ALLOW_IPS`, 첫 HR 동기화, `permission.manage` 위임, 절대 하지 말 것 |
 | [deploy/gitlab-runner.md](deploy/gitlab-runner.md) | GitLab Runner 배포 파이프라인 — 프로젝트 설정, 러너 두 개 등록, 배포 폴더, 평소 흐름, `.env`만 바꿀 때, 가드 메시지별 트러블슈팅, 되돌리기, 비상 수동 경로 |
 | [deploy/deploy.md](deploy/deploy.md) | 매 배포 런북 — GitLab 파이프라인 ▶, 베이스 이미지 tar 반입, 헬스체크, 트러블슈팅, 롤백 |
+| [notices/README.md](notices/README.md) | 앱 안 공지 초안 — 이름 · 꼴(첫 `# ` = 제목, `<!-- -->` = 게시 메모), 게시 절차. 정식 업데이트 준비 커밋이 `<날짜>-vX.Y.Z.md`를 남기고 운영 배포 뒤 관리 › **Notices** 에서 올린다 |
 | [deploy/release.md](deploy/release.md) | 정식 업데이트(dev→main) · 태그 · 배포 기록 · 운영 급한 수정 · MAJOR · 설명서 그림과 버전 · 문서 정리 절차(`/release`가 읽는다). 평소 dev 푸시마다의 버전 규칙은 `rules/common/git.md` |
 | [deploy/backup.md](deploy/backup.md) | 일간 DB 백업 정책(덤프에 SOP 원문·원본 파일이 들어 있어 대외비), 기존 스택 복구·신규 서버 복구, 오프서버 사본 |
 | [deploy/db-viewer-readonly.md](deploy/db-viewer-readonly.md) | db-viewer 읽기 전용 연결(`dbviewer_ro`, 별칭 `sop-archivist-db`) |

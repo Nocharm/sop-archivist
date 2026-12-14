@@ -1,4 +1,4 @@
-/** The twelve scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
+/** The fifteen scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
 
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ const recording: Recording = recorded;
 
 describe("practice scenes", () => {
   it("run from the first recorded state to the last without a gap", () => {
-    expect(SCENES).toHaveLength(12);
+    expect(SCENES).toHaveLength(15);
     expect(SCENES[0].start).toBe(0);
     for (const [at, scene] of SCENES.entries()) expect(scene.start).toBe(at === 0 ? 0 : SCENES[at - 1].end);
     expect(SCENES[SCENES.length - 1].end).toBe(recording.reads.length - 1);
@@ -40,10 +40,27 @@ describe("practice scenes", () => {
   });
 
   it("starts every scene that sends by choosing the As-is paragraph, so that sending with the button is no dead end", () => {
-    // 단추로 보내면 커서가 넘어가지 않는다(글쇠는 넘어간다) - 앞 장면이 남긴 커서에 기대면 다음 쓰기가 거절된다
-    for (const scene of SCENES.filter(({ id }) => !["tour", "suggestion", "added", "result"].includes(id))) {
+    // 단추로 보내면 커서가 넘어가지 않는다(글쇠는 넘어간다) - 앞 장면이 남긴 커서에 기대면 다음 쓰기가 거절된다.
+    // filter는 보내지 않고, justification은 As-is 커서와 상관없는 Batch 쓰기다
+    for (const scene of SCENES.filter(({ id }) => !["tour", "suggestion", "filter", "justification", "added", "result"].includes(id))) {
       expect(scene.steps[0].focus[0], scene.id).toMatch(/assign-para-\{asis_/);
     }
+  });
+
+  it("leaves the state filter off when the filter scene ends", () => {
+    // 뒤 장면이 가리키는 문단(이미 보낸 5.3 등)이 필터에 숨지 않게 - 켠 칩을 마지막 스텝이 다시 눌러 끈다(건너뛰면 화면을 다시 붙여 풀린다)
+    const { steps } = SCENES.find(({ id }) => id === "filter") ?? { steps: [] };
+    const chip = '[data-testid="assign-filter-unassigned"]';
+    expect(steps.filter((step) => step.focus.includes(chip) && step.until === "act")).toHaveLength(2);
+    expect(steps[steps.length - 1]).toMatchObject({ focus: [chip], until: "act" });
+  });
+
+  it("lights the AI model chip as a shown spot only, never one to press", () => {
+    // 열 목록이 없는 것(모델 하나 - 글쇠로도 못 연다)은 player.test.ts가 본다. 여기서는 누를 자리로 밝히지 않는 것만
+    const chip = '[data-testid="assign-recommend-ai-model"]';
+    const steps = SCENES.flatMap((scene) => scene.steps);
+    expect(steps.some((step) => step.show?.includes(chip))).toBe(true);
+    expect(steps.some((step) => step.focus.some((selector) => selector.includes("ai-model")))).toBe(false);
   });
 
   it("knows the sample bundle by its recorded id", () => {

@@ -52,8 +52,13 @@
   .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; min-width: 4em; }
   .md th { background: var(--sunken); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
   .md td code { white-space: nowrap; }
+  /* 공지 본문(창 · 편집 미리보기) - 칸이 한 글자씩 접히지 않게 최소 9글자 폭 · 낱말 가운데서 끊지 않고, 넘치면 표만 옆으로 굴린다(극단 자료 점검 L2) */
+  .md-notice table { display: block; max-width: 100%; overflow-x: auto; }
 
   /* 읽는 자리 - 호버한 덩어리를 옅게 칠해 긴 글에서 눈이 길을 잃지 않게 */
   .md p, .md li, .md blockquote, .md tr { transition: background-color var(--dur-fast); }
   .md p:hover, .md li:hover, .md tbody tr:hover { background: var(--hover); }
 }
+
+/* 공지 표 칸 - 층 밖에 둔다: 층 밖 :lang(ko)(base.css, 아무 데서나 끊기)가 층 안 규칙을 이겨 "Equipme / nt"처럼 낱말 가운데서 끊겼다 */
+.md-notice :is(th, td) { min-width: 9ch; word-break: keep-all; overflow-wrap: break-word; }

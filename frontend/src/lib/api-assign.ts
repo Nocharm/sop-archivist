@@ -283,6 +283,8 @@ export interface SummarySuggestion {
   /** 본보기로 보인 이 묶음의 글 */
   examples: string[];
   created_at: string;
+  /** 이 제안을 낸 모델 선택자(0027 앞 제안은 빈 값) */
+  model: string;
 }
 
 export interface SummaryState {
@@ -308,16 +310,16 @@ export interface RecommendCandidate {
 
 export interface Recommendations {
   /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다) */
-  items: { paragraph_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean }[];
+  items: { paragraph_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
   ai: { state: "off" | "pending" | "ready" | "failed" };
 }
 
-/** 문단 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_paragraph_id는 사람이 고른 문단(AI 작업 순위).
- *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
-export function getRecommendations(bundleId: number, body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number }, signal?: AbortSignal): Promise<Recommendations> {
+/** 문단 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_paragraph_id는 사람이 고른 문단(AI 작업 순위),
+ *  model은 사람이 고른 AI 순위 모델(이번에 쌓는 작업에만). 매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
+export function getRecommendations(bundleId: number, body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string }, signal?: AbortSignal): Promise<Recommendations> {
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
@@ -403,9 +405,12 @@ export function getSummaryState(bundleId: number, mappingId: number, signal?: Ab
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
 }
 
-/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다 */
-export function requestSummary(bundleId: number, mappingId: number, force: boolean): Promise<SummaryState> {
-  return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, { method: "POST", body: JSON.stringify({ force }) });
+/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 422 ai_model_unavailable) */
+export function requestSummary(bundleId: number, mappingId: number, force: boolean, model?: string): Promise<SummaryState> {
+  return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, {
+    method: "POST",
+    body: JSON.stringify(model === undefined ? { force } : { force, model }),
+  });
 }
 
 export function getPickLists(signal?: AbortSignal): Promise<PickLists> {

@@ -19,14 +19,15 @@ function findFocusable(root: HTMLElement): HTMLElement[] {
 }
 
 /** 창 폭 - 내용이 들어가는 가장 좁은 것을 고른다(시선이 좌우로 덜 움직인다) */
-export type ModalSize = "sm" | "md" | "lg" | "xl" | "board" | "sheet";
+export type ModalSize = "sm" | "md" | "lg" | "xl" | "wide" | "board" | "sheet";
 
-// 폭은 여기 한 곳에서만 정한다 - 384·448·512·768·1152px
+// 폭은 여기 한 곳에서만 정한다 - 384·448·512·768·1024·1152px
 const PANEL_WIDTH: Record<ModalSize, string> = {
   sm: "max-w-sm", // 확인 창 - 두세 줄 글과 단추 둘
   md: "max-w-md", // 입력 칸·짧은 목록
   lg: "max-w-lg", // 이어 읽는 글(문서 미리 보기)
   xl: "max-w-3xl", // 칸이 여럿 나란한 표(업로드 결과 행)
+  wide: "max-w-5xl", // 목록 옆에서 긴 글을 읽는 창(공지) - 목록 칸을 빼고도 본문이 표 · 긴 줄을 담는다
   board: "max-w-6xl", // 그림 한 장이 폭을 다 쓰는 창(Assign 키보드 그림) - 1120px 창에서는 바탕 여백 16px씩 안쪽 전체
   sheet: "max-w-none flex flex-col", // Excel 미리보기 - 뷰포트 가장자리에서 24px 안쪽 거의 전체(시트 보기가 남은 높이를 다 쓴다)
 };
@@ -48,9 +49,11 @@ interface ModalProps {
   size?: ModalSize;
   /** 제목 옆에 붙는 한 줄(파일 이름 등) */
   subtitle?: ReactNode;
+  /** 떠 있는 판(플라이아웃 · 메뉴, z 55)과 같은 층 - 어느 화면에서든 저절로 뜨는 창(AI 다시 하기)이 열린 판 아래에 깔리지 않게. body로 포털해 나중에 열린 것이 위다 */
+  isOverPopovers?: boolean;
 }
 
-export function Modal({ title, onClose, testId, children, footer, isBusy = false, size = "md", subtitle }: ModalProps) {
+export function Modal({ title, onClose, testId, children, footer, isBusy = false, size = "md", subtitle, isOverPopovers = false }: ModalProps) {
   const { t } = useI18n();
   const layout = size === "sheet" ? "sheet" : "default";
   const titleId = useId();
@@ -110,7 +113,7 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
     // click이 아니라 mousedown 기준 - 모달 안에서 드래그를 시작해 바깥에서 손을 떼도 잘못 닫히지 않는다
     <div
       data-testid={`${testId}-backdrop`}
-      className={`fixed inset-0 z-50 flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
+      className={`fixed inset-0 ${isOverPopovers ? "z-[55]" : "z-50"} flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !isBusy) onClose();
       }}

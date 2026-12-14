@@ -62,7 +62,7 @@ GitLab **Build → Pipelines**에서 `main` 파이프라인의 test 3개가 통�
 2. 사전 점검 — 데몬·compose 버전, 공유 네트워크(`DBV_NETWORK`), 베이스 이미지.
 3. 동기화 — 배포 폴더에서 `.env`·`backups/`를 뺀 전부를 지우고 checkout(`.git` 제외)을 깐다. 배포한 커밋·버전은 `.deployed`.
 4. `docker compose config --quiet` → `docker compose up -d --build`(빈 환경에서 — CI 변수가 `.env`를 덮지 못한다).
-5. `docker compose restart proxy`(늘), `scripts/db-backup.sh`가 바뀌었거나 첫 배포면 `docker compose up -d --force-recreate db-backup`.
+5. backend를 `up`이 그대로 두었으면(이미지가 같아 컨테이너 id가 그대로) `docker compose restart backend` — 동기화가 폴더를 지우고 다시 풀어 `CHANGELOG.md` · `docs/history` · `docs/notices` 붙임이 옛 것을 가리키기 때문이다(새로 만든 backend는 첫 기동의 Alembic을 끊지 않게 그대로 둔다). 그다음 `docker compose restart proxy`(늘), `scripts/db-backup.sh`가 바뀌었거나 첫 배포면 `docker compose up -d --force-recreate db-backup`.
 6. 헬스체크 — proxy 안에서 `/api/health` ok, `/api/auth/mode`가 keycloak, `/` 200(재시도하며 최대 5분, 첫 기동 마이그레이션 몫) → `docker compose ps`. 실패하면 `ps`와 backend·proxy 로그 80줄을 보이고 Job이 실패한다. 자동 롤백은 없다(§7).
 
 손으로 치는 배포 명령은 러너를 고칠 수 없을 때의 **비상 수동 경로**뿐이다 → [`gitlab-runner.md`](gitlab-runner.md) 8절.
@@ -146,7 +146,7 @@ curl -s http://localhost:7777/api/auth/mode; echo  # issuer·clientId가 채워�
 - 토큰은 서명·issuer뿐 아니라 `azp == KEYCLOAK_CLIENT_ID`까지 검사한다. 같은 realm의 다른 앱이 받은 토큰은 401이다. `KEYCLOAK_CLIENT_ID`가 비면 전부 거부한다(fail closed).
 - 관리 API(`/api/admin/*`, `/api/access/*`)는 권한(`directory.sync`·`system.view`·`ai.admin`·`permission.manage`)으로 서버에서 막는다. 화면에서 메뉴를 숨기는 것에 의존하지 않는다.
 - **PKCE는 선택이다.** Keycloak 클라이언트에서 PKCE를 필수로 걸지 않는다. 앱이 보안 컨텍스트(HTTPS·localhost)에서는 PKCE를 켜고 평문 HTTP(`<server-ip>:7777`)에서는 `crypto.subtle`이 없어 끈다. 평문 HTTP에서는 인가 코드 가로채기 방어가 약해지는 트레이드오프를 사내망 한정으로 받아들인 것이다. HTTPS 도메인으로 옮기면 자동으로 PKCE가 켜진다(앱·Keycloak 둘 다 HTTPS여야 discovery 혼합 콘텐츠를 피한다).
-- 백업 덤프에는 직원 디렉터리를 포함한 모든 행이 들어 있다. 덤프 디렉터리는 소유자 전용(0700)이고 사본도 사적으로만 다룬다 → [`backup.md`](backup.md).
+- 백업 덤프에는 직원 디렉터리를 포함한 모든 행이 들어 있다. 덤프 폴더는 `0755` · 덤프는 `0644`라 서버 계정이면 sudo 없이 읽는다(사용자 결정 2026-12-12 — 긴급 복구용이고 서버에 들어오는 사람이 곧 관리자다). 서버 밖으로 옮긴 사본과 앱에서 받은 사본은 사적으로만 다룬다 → [`backup.md`](backup.md).
 
 ## 6. 프런트 — insecure context · 빌드 반영 확인
 

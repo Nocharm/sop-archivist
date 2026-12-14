@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AiUsageEvent
+from app.models import AiModelSetting, AiUsageEvent
 from app.settings import settings
 from app.sop import examples, ingest, recommend
 from app.sop.ai.runner import run_jobs_until_idle
@@ -26,6 +26,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AiJob, AiSuggestion, MappingExample
 from tests.access_helpers import add_grant, run_in_session
+from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_recommend_api import Desk
@@ -96,6 +97,11 @@ def _jobs() -> list[AiJob]:
 
 async def _scalars(session: AsyncSession, query) -> list:  # noqa: ANN001 — select 문
     return list(await session.scalars(query))
+
+
+async def _disable(session: AsyncSession, model: str) -> None:
+    session.add(AiModelSetting(model=model, is_enabled=False, updated_by="qa.lead"))
+    await session.commit()
 
 
 def _run_jobs() -> None:
@@ -369,3 +375,46 @@ def test_partial_paragraphs_and_paragraphs_without_candidates_are_not_asked(desk
         is_unassigned=True,
     )
     assert not empty.should_ask  # 글자 겹침 후보가 없으면 고를 것이 없다
+
+
+def test_the_rank_uses_the_assigned_model_and_names_it_on_the_suggestion(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("section_rank", "rank-model")
+
+    _ask(desk, *KEYS, focus="7.1")
+    _run_jobs()
+
+    assert {body["model"] for body in ai_on.bodies} == {"rank-model"}
+    models = run_in_session(lambda session: _scalars(session, select(AiSuggestion.model)))
+    assert models and set(models) == {"rank-model"}
+
+
+def test_recommend_request_model_reaches_job_payload(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("section_rank", "rank-model")
+    body = {"paragraph_ids": [desk.paragraphs[key] for key in KEYS], "focus_paragraph_id": desk.paragraphs["7.1"], "model": "rank-pick"}
+
+    asked = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    payloads = run_in_session(lambda session: _scalars(session, select(AiJob.payload)))
+    _run_jobs()
+    after = _ask(desk, *KEYS)
+
+    assert asked.status_code == 200, asked.text
+    assert payloads and all(payload["model"] == "rank-pick" for payload in payloads)
+    assert {body["model"] for body in ai_on.bodies} == {"rank-pick"}
+    ranked = [item for item in after["items"] if item["candidates"] and "ai" in item["candidates"][0]["basis"]]
+    assert ranked and {item["ai_model"] for item in ranked} == {"rank-pick"}  # 화면이 어느 모델의 순위인지 보인다
+
+
+def test_recommend_with_a_switched_off_pick_falls_back_to_the_assignment(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    # 탭에 기억한 모델이 그사이 꺼졌다 - 추천(글자 후보까지)을 막지 않고 지정 모델로 돈다(ai_models.pick_usable_model — 저절로 묻는 읽기는 꺼진 선택을 조용히 지정으로)
+    assign_feature_model("section_rank", "rank-model")
+    run_in_session(lambda session: _disable(session, "rank-pick"))
+    body = {"paragraph_ids": [desk.paragraphs[key] for key in KEYS], "focus_paragraph_id": desk.paragraphs["7.1"], "model": "rank-pick"}
+
+    asked = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    payloads = run_in_session(lambda session: _scalars(session, select(AiJob.payload)))
+    _run_jobs()
+
+    assert asked.status_code == 200, asked.text
+    assert any(item["candidates"] for item in asked.json()["items"])
+    assert payloads and all("model" not in payload for payload in payloads)
+    assert {body["model"] for body in ai_on.bodies} == {"rank-model"}

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
-import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
+import { findHiddenSeam, foldEmptyDocuments, listGapRows, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
 // 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
 const DOCS = [
@@ -116,6 +116,43 @@ describe("planParagraphRows with a filtered view", () => {
 
   it("keeps a folded document folded", () => {
     expect(show(planParagraphRows(DOCS, INDEX, view({ folds: folds([], [1]), filter: filter([4, 9]) })))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
+  });
+});
+
+describe("foldEmptyDocuments", () => {
+  // 문서 1 · 3 · 4 · 6은 맞는 것 없음, 2 · 5는 맞음 - 빈 문서가 둘 이상 이어진 3-4만 접힌다
+  const docs = [1, 2, 3, 4, 5, 6].map((id) => makeDocument(id, "asis", `SOP-${id}`, [{ id: id * 10, level: 1, label: "1" }]));
+  const plan = planParagraphRows(docs, buildParagraphIndex(docs), view({ filter: { matches: new Set([20, 50]), openedGaps: new Set() } }));
+  const show = (items: ReturnType<typeof foldEmptyDocuments>) => items.map((item) => (item.type === "empties" ? `e${item.documents.map((document) => document.id).join("-")}` : item.type === "paragraph" ? item.info.paragraph.id : `${item.type[0]}${item.document.id}`));
+
+  it("folds a run of two or more empty document heads into one row and leaves a lone one as it is", () => {
+    expect(show(foldEmptyDocuments(plan.items, new Set(), null))).toEqual(["d1", "d2", 20, "e3-4", "d5", 50, "d6"]);
+  });
+
+  it("leaves an opened run and the run holding the document to scroll to unfolded", () => {
+    expect(show(foldEmptyDocuments(plan.items, new Set([3]), null))).toEqual(["d1", "d2", 20, "d3", "d4", "d5", 50, "d6"]);
+    expect(show(foldEmptyDocuments(plan.items, new Set(), 4))).toEqual(["d1", "d2", 20, "d3", "d4", "d5", 50, "d6"]);
+  });
+
+  it("returns the same items when nothing folds", () => {
+    const unfiltered = planParagraphRows(docs, buildParagraphIndex(docs), view()).items;
+    expect(foldEmptyDocuments(unfiltered, new Set(), null)).toBe(unfiltered);
+  });
+});
+
+describe("listGapRows", () => {
+  const document = makeDocument(9, "asis", "SOP-9", Array.from({ length: 10 }, (_, at) => ({ id: 100 + at, level: 1, label: at === 0 ? "" : `7.${at}`, title: at === 3 ? "x".repeat(200) : `Title ${at}` })));
+  const ids = document.paragraphs.map((paragraph) => paragraph.id);
+
+  it("shows only the rows next to the shown rows - two on each side between them, three on the one side at a document's edge", () => {
+    expect(listGapRows(document, ids, "both")).toEqual({ head: ["Title 0", "7.1  Title 1"], tail: ["7.8  Title 8", "7.9  Title 9"], nMore: 6 });
+    expect(listGapRows(document, ids, "after")).toMatchObject({ head: ["Title 0", "7.1  Title 1", "7.2  Title 2"], tail: [], nMore: 7 });
+    expect(listGapRows(document, ids, "before")).toMatchObject({ head: [], tail: ["7.7  Title 7", "7.8  Title 8", "7.9  Title 9"], nMore: 7 });
+  });
+
+  it("does not repeat a row in a short gap and cuts a very long title", () => {
+    expect(listGapRows(document, [101, 102, 103], "both")).toMatchObject({ head: ["7.1  Title 1", "7.2  Title 2"], tail: [expect.stringMatching(/^7\.3  x+…$/)], nMore: 0 });
+    expect(listGapRows(document, [103], "both").head[0]).toHaveLength(120);
   });
 });
 

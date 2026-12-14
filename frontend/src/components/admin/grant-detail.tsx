@@ -8,7 +8,8 @@ import { AddRolesPopover } from "@/components/admin/add-roles-popover";
 import { EffectivePermissions } from "@/components/admin/effective-permissions";
 import { InlineNotice } from "@/components/inline-notice";
 import { MorphButton } from "@/components/ui/morph-button";
-import { buildAuditSummary, translateOrRaw } from "@/lib/admin-format";
+import { Truncate } from "@/components/ui/motion";
+import { buildAuditSummary, formatPathTail, translateOrRaw } from "@/lib/admin-format";
 import { getEffective, type AuditEvent, type EffectiveAccess, type Grant, type Role } from "@/lib/api";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
 import { formatKst } from "@/lib/datetime";
@@ -161,8 +162,12 @@ export function GrantDetail(props: GrantDetailProps) {
             {[...inherited.values()].map((item) => (
               <li key={`${item.code}/${item.what}`} className="adm-grant inherit" data-testid={`grant-inherited-${item.code}`}>
                 <span className="adm-two">
-                  <span className="adm-t1">{item.what}</span>
-                  <span className="adm-t2">{t("grants.detail.fromDept", { name: item.name })}</span>
+                  <span className="adm-t1">
+                    <Truncate text={item.what} />
+                  </span>
+                  <span className="adm-t2">
+                    <Truncate text={t("grants.detail.fromDept", { name: item.name })} shown={describeShortDept(item.name, t)} />
+                  </span>
                 </span>
                 <button type="button" className="adm-link" data-testid={`grant-goto-${item.code}`} onClick={() => onJump(`dept:${item.code}`)}>
                   {t("grants.detail.viewDept")}
@@ -225,4 +230,10 @@ export function GrantDetail(props: GrantDetailProps) {
       </section>
     </div>
   );
+}
+
+/** "Through the department …" 출처 줄 - 부서 경로가 길면 끝 두 단계로(전체는 툴팁) */
+function describeShortDept(name: string, t: TFunc): string | undefined {
+  const tail = formatPathTail(name);
+  return tail === undefined ? undefined : t("grants.detail.fromDept", { name: tail });
 }

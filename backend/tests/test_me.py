@@ -100,7 +100,7 @@ def test_me_unknown_employee(client: TestClient) -> None:
     # HR 동기화 전에 처음 로그인한 사람 — 200, 빈 신원, 권한 없음
     assert _get_me(client, "ghost") == {
         "login_id": "ghost", "name": "", "korean_name": "", "department": "", "dept_path": "",
-        "is_sysadmin": False, "permissions": [], "sources": {}, "auth_mode": "dev", "ai_enabled": False, "last_login_at": None,
+        "is_sysadmin": False, "permissions": [], "sources": {}, "auth_mode": "dev", "ai_enabled": False, "last_login_at": None, "feedback_url": "",
     }
     assert _count_records("ghost") == 1
 
@@ -162,3 +162,20 @@ def test_me_syncs_one_employee_only_with_real_auth(client: TestClient, monkeypat
     assert response.status_code == 200, response.text
     assert calls == ["qa.member"]
     assert response.json()["auth_mode"] == "keycloak"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://hub.example.invalid/feedback/sop ", "https://hub.example.invalid/feedback/sop"),
+        ("", ""),
+        ("javascript:alert(1)", ""),  # 잘못 넣은 값으로 엉뚱한 링크가 생기지 않게
+    ],
+)
+def test_me_carries_feedback_url(client: TestClient, monkeypatch: pytest.MonkeyPatch, raw: str, expected: str) -> None:
+    monkeypatch.setattr(settings, "feedback_url", raw)
+
+    response = client.get("/api/me", headers={"X-Dev-User": "qa.member"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["feedback_url"] == expected

@@ -4,8 +4,8 @@
 // 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 판정은 모두 서버 값이다(G15).
 "use client";
 
-import { Check, Columns2, Sparkles, TriangleAlert, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight, Columns2, Sparkles, TriangleAlert, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
@@ -92,6 +92,7 @@ export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, 
           card={card}
           target={readCardTarget(card, tobeIndex, t)}
           from={cards.length < 2 ? null : describeCardLines(card, source)}
+          isFoldable={cards.length > 1}
           removable={listRemovableIds(card, rows, lineIds)}
           isConfirmed={confirmedTargetId !== null && card.target_paragraph_id === confirmedTargetId}
           canWrite={canWrite}
@@ -115,6 +116,8 @@ interface SentCardProps {
   tag?: ReactNode;
   /** 카드를 눌렀다(누를 때마다), 또는 글쇠로 다른 카드에서 왔다 - 글쇠가 이 카드로 오는 것과 별개로 할 일 */
   onTouch?: () => void;
+  /** 카드가 여럿인 Send 칸 - Change summary · Justification 두 칸을 접어 두고 볼 때만 편다(극단 자료 점검 2026-12-12, 1080에서 카드 1장 → 3장) */
+  isFoldable?: boolean;
   card: RowCard;
   target: CardTarget;
   from: { text: string; more: number } | null;
@@ -124,13 +127,21 @@ interface SentCardProps {
   actions: CardActions;
 }
 
-export function SentCard({ card, target, from, removable, isConfirmed, canWrite, actions, pick, tag, onTouch }: SentCardProps) {
+export function SentCard({ card, target, from, removable, isConfirmed, canWrite, actions, pick, tag, onTouch, isFoldable = false }: SentCardProps) {
   const { t } = useI18n();
   const testId = `assign-target-${card.id}`;
   const chip = describeCardState(card);
   const hasKeys = actions.activeCardId === card.id;
   const isCompareOpen = actions.panel?.card === card.id && actions.panel.kind === "compare";
   const summary = card.change_summary;
+  const [isUnfolded, setIsUnfolded] = useState(false);
+  // 이 카드의 두 칸 플라이아웃이 열리면(글쇠로도 연다 - 붙을 자리가 있어야 한다) 편 채로 둔다 - 고른 글이 닫힌 뒤에도 보이게. 요약이 낡았다는 알림이 있으면 접지 않는다
+  const isFieldPanelOpen = actions.panel?.card === card.id && actions.panel.kind !== "compare";
+  if (isFieldPanelOpen && !isUnfolded) setIsUnfolded(true);
+  const isForcedOpen = isFieldPanelOpen || summary?.stale === true;
+  const isFolded = isFoldable && !isUnfolded && !isForcedOpen;
+  const foldLabel = card.state === "changed" ? `${t("assign.card.summary")} · ${t("assign.extra.title")}` : t("assign.extra.title");
+  const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
   return (
     <li
       className="asg-tcard hover-row"
@@ -211,7 +222,14 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
             )}
           </div>
         )}
-        {card.state === "changed" && (
+        {isFoldable && !isForcedOpen && (
+          <button type="button" className="asg-tcard-fold" aria-expanded={!isFolded} data-testid={`${testId}-fold`} onClick={() => setIsUnfolded((prev) => !prev)}>
+            {isFolded ? <ChevronRight size={13} strokeWidth={1.75} aria-hidden /> : <ChevronDown size={13} strokeWidth={1.75} aria-hidden />}
+            <span className="asg-ellipsis">{foldLabel}</span>
+            {isFolded && hasEmptyField && <span className="asg-tcard-fold-todo" role="img" aria-label={t("assign.card.notWritten")} data-testid={`${testId}-fold-todo`} />}
+          </button>
+        )}
+        {!isFolded && card.state === "changed" && (
           <TextBlock
             card={card.id}
             field="change_summary"
@@ -251,20 +269,22 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
             {summary === null ? null : summary.segments === null ? summary.text : <Segments segments={summary.segments} />}
           </TextBlock>
         )}
-        <TextBlock
-          card={card.id}
-          field="justification"
-          label={t("assign.extra.title")}
-          emptyText={t("assign.card.notWritten")}
-          canWrite={canWrite}
-          hasKeys={hasKeys}
-          panel={actions.panel}
-          onPick={() => actions.onPanel(card.id, "justification")}
-          onEdit={() => actions.onEdit(card.id, "justification")}
-          testId={`${testId}-justification`}
-        >
-          {card.justification === "" ? null : card.justification}
-        </TextBlock>
+        {!isFolded && (
+          <TextBlock
+            card={card.id}
+            field="justification"
+            label={t("assign.extra.title")}
+            emptyText={t("assign.card.notWritten")}
+            canWrite={canWrite}
+            hasKeys={hasKeys}
+            panel={actions.panel}
+            onPick={() => actions.onPanel(card.id, "justification")}
+            onEdit={() => actions.onEdit(card.id, "justification")}
+            testId={`${testId}-justification`}
+          >
+            {card.justification === "" ? null : card.justification}
+          </TextBlock>
+        )}
       </div>
     </li>
   );

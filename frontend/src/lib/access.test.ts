@@ -16,6 +16,7 @@ const BASE_ME: Me = {
   auth_mode: "dev",
   ai_enabled: false,
   last_login_at: null,
+  feedback_url: "",
 };
 
 describe("access", () => {
@@ -57,6 +58,8 @@ describe("access", () => {
       "directory.sync",
       "ai.admin",
       "system.view",
+      "backup.manage",
+      "notice.manage",
       "bundle.create",
       "bundle.admin",
       "reference.manage",

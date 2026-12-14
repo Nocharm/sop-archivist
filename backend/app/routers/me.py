@@ -36,6 +36,8 @@ class MeOut(BaseModel):
     ai_enabled: bool
     # 오늘 이전 마지막 접속일의 첫 접속 시각(접속 기록이 KST 하루 1행이라 하루 단위다). 처음 쓰는 날은 None
     last_login_at: KstDatetime | None
+    # FEEDBACK_URL(http(s)만, 아니면 "") — 사용자 메뉴 링크와 서버 오류 알림의 행동
+    feedback_url: str
 
 
 @router.get("/api/me", response_model=MeOut)
@@ -75,4 +77,5 @@ async def get_me(
         auth_mode=settings.resolved_auth_mode(),
         ai_enabled=settings.ai_enabled,
         last_login_at=last_login_at,
+        feedback_url=settings.resolved_feedback_url(),
     )

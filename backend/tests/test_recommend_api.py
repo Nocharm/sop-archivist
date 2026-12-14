@@ -269,7 +269,8 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
     assert body["axis_relaxed"] is False and body["ai"] == {"state": "off"}
     assert [item["paragraph_id"] for item in body["items"]] == [desk.paragraphs["7.1"], desk.paragraphs["7.2"]]
     for item in body["items"]:
-        assert set(item) == {"paragraph_id", "candidates", "deleted_hint", "ai_pending"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert set(item) == {"paragraph_id", "candidates", "deleted_hint", "ai_pending", "ai_model"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
             assert set(candidate) == {"paragraph_id", "basis"}

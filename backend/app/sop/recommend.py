@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_models import pick_usable_model
 from app.clock import now
 from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
 from app.sop.ai.jobs import PARAGRAPHS_PER_JOB, enqueue_paragraph_jobs, load_paragraph_job_state, promote_jobs
@@ -35,6 +36,7 @@ from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, 
 from app.sop.models import AiSuggestion, Bundle, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
 from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
+from app.sop.schemas import AiModelSelector
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
     ASIS_TEXT_MAX_CHARS,
@@ -73,6 +75,8 @@ class RecommendIn(BaseModel):
     tobe_doc_ids: Annotated[list[Id], Field(max_length=MAX_TOBE_FILTER)] = []
     # 사람이 고른 문단 — AI 작업을 쌓을 때 이 문단이 든 덩이를 앞 순위로 둔다(N12-R6). 후보 셋에는 영향이 없다
     focus_paragraph_id: Id | None = None
+    # 사람이 고른 AI 순위 모델 — 이번에 쌓는 작업에만 싣는다(맞는 제안이 이미 있는 문단은 다시 묻지 않는다 — 입력 해시에 모델은 없다)
+    model: AiModelSelector | None = None
 
 
 class CandidateOut(BaseModel):
@@ -89,6 +93,7 @@ class RecommendItemOut(BaseModel):
     # 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함) — 화면은 답이 올 때까지 글 추천 대신 기다림을 보인다(사용자 요청 2026-12-05 P4).
     # ai.state는 요청한 덩이 전체의 것이라 문단 하나가 기다리는지는 이 칸이 말한다
     ai_pending: bool = False
+    ai_model: str = ""  # 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없거나 0027 앞 제안이면 빈 값
 
 
 class AiStateOut(BaseModel):
@@ -495,7 +500,7 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
-    login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int],
+    login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int], model: str | None,
 ) -> tuple[AiState, frozenset[int]]:
     """맞는 제안이 없는 미배정 문단(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 문단(이번에 쌓았거나
     대기 · 실행 중 — 최근에 실패한 문단은 기다리지 않는다)을 정한다(N12-R6 · P4).
@@ -522,7 +527,7 @@ async def _schedule_ai(
             rest = [paragraph_id for paragraph_id in to_queue if paragraph_id not in first]
             enqueue_paragraph_jobs(
                 session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest,
-                payload={"tobe_doc_ids": sorted(tobe_doc_ids)},
+                payload={"tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {})},
             )
         await session.commit()  # 잠금 안에서 커밋해야 다음 요청이 쌓인 작업을 본다(쓴 것은 작업 행뿐 — 라우터의 커밋은 빈 커밋이 된다)
         waiting = frozenset(to_queue) | frozenset(item.paragraph_id for item in wanted if item.paragraph_id in job_state.active)
@@ -550,6 +555,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             axis_relaxed=ranked.relaxed,
             ai=AiStateOut(state="off"),
         )
+    # 꺼졌거나 모르는 모델은 지정 모델로 — 추천은 저절로 묻는 읽기라 탭에 기억한 낡은 선택이 글자 후보까지 막으면 안 된다(작업 종류 이름 = 기능 이름)
+    requested_model = await pick_usable_model(session, AI_KIND_SECTION_RANK, body.model)
     ranked = await _rank_paragraphs(session, bundle, body.paragraph_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
     inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
@@ -568,9 +575,12 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         if matched:
             ready.add(item.paragraph_id)
         found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
-        merged.append((item.paragraph_id, found, bool(matched and suggestion.deleted_likely)))
+        # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
+        has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
+        merged.append((item.paragraph_id, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
+        model=requested_model,
     )
     items = [
         RecommendItemOut(
@@ -578,7 +588,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             candidates=[CandidateOut(paragraph_id=paragraph_id, basis=list(basis)) for paragraph_id, basis in found],
             deleted_hint=deleted_hint,
             ai_pending=paragraph_id in waiting,
+            ai_model=ai_model,
         )
-        for paragraph_id, found, deleted_hint in merged
+        for paragraph_id, found, deleted_hint, ai_model in merged
     ]
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))

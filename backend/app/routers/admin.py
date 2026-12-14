@@ -1,9 +1,10 @@
-"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, 사내 AI 연결 점검(ping)·일별 사용량.
+"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, DB 백업 목록·받기·지금 백업, 사내 AI 연결 점검(ping)·일별 사용량.
 
 엔드포인트마다 필요한 권한이 달라 라우터 단 게이트를 두지 않는다. 새 엔드포인트는 자기 권한을
 의존성으로 직접 걸어야 하고, 빠뜨리면 test_admin_ops의 라우트 순회 테스트가 잡는다.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -13,19 +14,43 @@ from typing import Annotated
 
 import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from fastapi.responses import FileResponse
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
-from app.ai_client import resolve_endpoint
+from app.ai_client import get_default_selector, is_selector_in_env
+from app.ai_models import (
+    AI_MODEL_FEATURES,
+    FeatureModel,
+    ModelStatus,
+    find_models_in_use,
+    load_disabled_models,
+    load_feature_models,
+    load_model_catalog,
+    load_model_statuses,
+)
 from app.ai_usage import call_ai_recorded
+from app.backups import (
+    PENDING_OUTCOMES,
+    BackupState,
+    PendingStage,
+    find_backup_file,
+    list_backup_files,
+    read_age_seconds,
+    read_backup_state,
+    read_last_failure,
+    read_pending_request,
+    request_backup,
+)
 from app.clock import KST, now
-from app.db import get_session
+from app.db import SessionLocal, get_session
 from app.hr.service import SyncTooSoon, build_sync_preview, get_upstream_status, run_full_sync
-from app.models import AiUsageEvent, BatchJobRun, HrSyncRun
+from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent, BatchJobRun, HrSyncRun
 from app.settings import settings
+from app.sop.errors import raise_rule
 from app.sop.meaning import EmbedServerDown, check_embed_server, is_meaning_on
 
 logger = logging.getLogger(__name__)
@@ -33,6 +58,7 @@ logger = logging.getLogger(__name__)
 _require_directory_sync = require_permission("directory.sync")
 _require_system_view = require_permission("system.view")
 _require_ai_admin = require_permission("ai.admin")
+_require_backup_manage = require_permission("backup.manage")
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -138,6 +164,74 @@ class AiPingOut(BaseModel):
     reply_ok: bool
 
 
+class AiPingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None  # 없으면 기본 모델
+
+
+class AiModelStatusOut(BaseModel):
+    """모델 하나의 통신 상태 — 사용량 행에서 읽는다(app.ai_models.ModelStatus)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    dot: str
+    last_ok_at: KstDatetime | None
+    last_failed_at: KstDatetime | None
+    failed_24h: int
+    latency_ms: int | None
+
+
+class AiModelOut(BaseModel):
+    """채팅 모델 하나 — 선택자 · 표시 이름 · 켜짐 · 쓰는 기능 · 상태. 서버 주소 · 토큰은 싣지 않는다."""
+
+    selector: str
+    endpoint: str
+    model: str
+    is_enabled: bool
+    used_by: list[str]
+    status: AiModelStatusOut
+
+
+class AiFeatureOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    feature: str
+    assigned: str | None
+    effective: str
+    is_missing: bool
+
+
+class EmbedStatusOut(BaseModel):
+    model: str
+    status: AiModelStatusOut
+
+
+class AiModelsOut(BaseModel):
+    enabled: bool  # AI_ENABLED — 꺼져 있어도 목록은 보인다(켜기 전에 정해 둘 수 있게)
+    default: str  # env 기본 모델 선택자
+    models: list[AiModelOut]
+    features: list[AiFeatureOut]
+    embed: EmbedStatusOut | None  # 임베딩이 꺼져 있으면 null
+
+
+class AiModelSwitchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_enabled: bool
+
+
+class AiFeatureModelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None  # null이면 기본 모델로
+
+
+class AiFeatureModelsOut(BaseModel):
+    features: list[AiFeatureOut]
+    reply_ok: bool  # 지정 전 ping에 모델이 {"ok": true}로 답했는지 — 거짓이면 화면이 경고만(연결은 됐다)
+
+
 class EmbedPingOut(BaseModel):
     """임베딩 서버 연결 점검 결과 — 답한 모델 이름과 걸린 시간."""
 
@@ -210,8 +304,87 @@ async def list_hr_sync_runs(
 
 @router.get("/batch-runs", response_model=list[BatchRunOut], dependencies=[Depends(_require_system_view)])
 async def list_batch_runs(session: AsyncSession = Depends(get_session)) -> list[BatchJobRun]:
-    rows = await session.scalars(select(BatchJobRun).order_by(BatchJobRun.job, BatchJobRun.outcome))
+    # 지금 백업 요청 · 뜨는 중 줄은 실행 결과가 아니다 — DB backups 상자가 따로 읽는다
+    rows = await session.scalars(
+        select(BatchJobRun)
+        .where(BatchJobRun.outcome.notin_(PENDING_OUTCOMES))
+        .order_by(BatchJobRun.job, BatchJobRun.outcome)
+    )
     return list(rows)
+
+
+class BackupFileOut(BaseModel):
+    """덤프 파일 하나 — 이름 꼴은 backups.BACKUP_NAME_RE."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    size: int
+    modified_at: KstDatetime
+
+
+class BackupPendingOut(BaseModel):
+    """지금 백업 요청 — waiting: 사이드카가 집기 전, running: 뜨는 중. age_seconds는 서버 시계로 잰 요청 뒤 초."""
+
+    stage: PendingStage
+    since: KstDatetime
+    age_seconds: int
+
+
+class BackupFailedOut(BaseModel):
+    at: KstDatetime
+    detail: str | None
+
+
+class BackupListOut(BaseModel):
+    """DB backups 상자 — state가 ready일 때만 Back up now를 받는다. failed: 가장 최근 결과가 실패일 때만."""
+
+    state: BackupState
+    files: list[BackupFileOut]
+    pending: BackupPendingOut | None
+    failed: BackupFailedOut | None
+
+
+class BackupRunOut(BaseModel):
+    requested_at: KstDatetime
+
+
+@router.get("/backups", response_model=BackupListOut, dependencies=[Depends(_require_backup_manage)])
+async def list_backups(session: AsyncSession = Depends(get_session)) -> BackupListOut:
+    folder = settings.app_backup_dir
+    state = await asyncio.to_thread(read_backup_state, folder, time.time())
+    files = await asyncio.to_thread(list_backup_files, folder)
+    pending = await read_pending_request(session)
+    failure = await read_last_failure(session)
+    return BackupListOut(
+        state=state,
+        files=[BackupFileOut.model_validate(item) for item in files],
+        pending=None
+        if pending is None
+        else BackupPendingOut(stage=pending.stage, since=pending.since, age_seconds=read_age_seconds(pending.since, now())),
+        failed=None if failure is None else BackupFailedOut(at=failure.at, detail=failure.detail),
+    )
+
+
+@router.post(
+    "/backups/run", status_code=202, response_model=BackupRunOut,
+)
+async def run_backup_now(
+    login_id: str = Depends(_require_backup_manage), session: AsyncSession = Depends(get_session)
+) -> BackupRunOut:
+    # 사이드카가 없거나 멈췄으면 아무도 집지 않을 줄을 쌓지 않는다 — 화면은 같은 state로 단추를 이미 끈다
+    state = await asyncio.to_thread(read_backup_state, settings.app_backup_dir, time.time())
+    if state != "ready":
+        raise HTTPException(status_code=409, detail="backup_unavailable")
+    return BackupRunOut(requested_at=await request_backup(session, login_id))
+
+
+@router.get("/backups/{name}", dependencies=[Depends(_require_backup_manage)])
+async def download_backup(name: str) -> FileResponse:
+    path = await asyncio.to_thread(find_backup_file, settings.app_backup_dir, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="unknown backup file")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
 
 
 def _build_ai_error(exc: Exception) -> HTTPException:
@@ -259,33 +432,149 @@ async def _require_ai_enabled(login_id: str = Depends(_require_ai_admin)) -> str
     return login_id
 
 
+async def _send_ping(login_id: str, model: str | None) -> tuple[str, int]:
+    """고정 문구 한 번 — (답 글, 걸린 ms). 세션을 받지 않는다(부르는 쪽이 먼저 닫는다). 실패는 예외 그대로."""
+    started = time.perf_counter()
+    reply = await call_ai_recorded(
+        login_id=login_id,
+        feature=AI_PING_FEATURE,
+        messages=[
+            {"role": "system", "content": AI_PING_SYSTEM_PROMPT},
+            {"role": "user", "content": AI_PING_USER_MESSAGE},
+        ],
+        model=model,
+        reasoning="low",
+        max_tokens=AI_PING_MAX_TOKENS,
+    )
+    # 사용량 기록 커밋 시간이 포함된다(수 ms) — 연결 점검 용도라 분리하지 않는다
+    return reply.content, round((time.perf_counter() - started) * 1000)
+
+
 @router.post("/ai/ping", response_model=AiPingOut)
 async def ping_ai(
-    login_id: str = Depends(_require_ai_enabled), session: AsyncSession = Depends(get_session)
+    body: AiPingIn | None = None,
+    login_id: str = Depends(_require_ai_enabled),
+    session: AsyncSession = Depends(get_session),
 ) -> AiPingOut:
-    """사내 AI에 고정 문구 한 번을 보내 연결을 점검한다 — 성공·실패 모두 사용량 행이 남는다."""
+    """사내 AI에 고정 문구 한 번을 보내 연결을 점검한다(본문의 model, 없으면 기본 모델) — 성공·실패 모두 사용량 행이 남는다."""
     # 권한 판정이 이 요청 세션으로 연결을 잡았다 — 느린 AI 호출 동안 풀 연결을 붙들지 않게 먼저 돌려준다(이후 DB는 쓰지 않는다)
     await session.close()
-    started = time.perf_counter()
     try:
-        reply = await call_ai_recorded(
-            login_id=login_id,
-            feature=AI_PING_FEATURE,
-            messages=[
-                {"role": "system", "content": AI_PING_SYSTEM_PROMPT},
-                {"role": "user", "content": AI_PING_USER_MESSAGE},
-            ],
-            reasoning="low",
-            max_tokens=AI_PING_MAX_TOKENS,
-        )
-    except SQLAlchemyError:
-        raise  # 사용량 저장 실패는 AI 오류가 아니다 — 502로 둔갑시키지 않고 500으로 드러낸다
+        requested = body.model if body is not None else None
+        if requested and not is_selector_in_env(requested):
+            raise_rule(422, "ai_model_unavailable")  # 끈 모델은 점검할 수 있다(켜기 전에 본다) — env가 모르는 것만 거절
+        # 기본 모델은 호출이 푼다 — 설정이 깨졌어도 실패 행이 남는다(call_ai_recorded)
+        content, latency_ms = await _send_ping(login_id, requested)
+        model = requested or get_default_selector()
+    except (HTTPException, SQLAlchemyError):
+        raise  # 거절은 그대로, 사용량 저장 실패는 AI 오류가 아니다 — 502로 둔갑시키지 않고 500으로 드러낸다
     except Exception as exc:  # noqa: BLE001 -- HTTP·설정·응답 형식 오류 모두 "AI 연결 문제"로 502 변환
         raise _build_ai_error(exc) from exc
-    # 사용량 기록 커밋 시간이 포함된다(수 ms) — 연결 점검 용도라 분리하지 않는다
-    latency_ms = round((time.perf_counter() - started) * 1000)
-    _endpoint, model_id = resolve_endpoint(None)
-    return AiPingOut(ok=True, model=model_id, latency_ms=latency_ms, reply_ok=_is_ping_reply_ok(reply.content))
+    return AiPingOut(ok=True, model=model, latency_ms=latency_ms, reply_ok=_is_ping_reply_ok(content))
+
+
+def _build_status_out(status: ModelStatus) -> AiModelStatusOut:
+    return AiModelStatusOut.model_validate(status)
+
+
+async def _build_models_out(session: AsyncSession) -> AiModelsOut:
+    """모델 목록 · 기능 · 임베딩 상태 — 목록은 ai_models.load_model_catalog 한 곳(사람의 모델 고르기와 같다)."""
+    try:
+        catalog = await load_model_catalog(session)
+    except ValueError as exc:  # AI_ENDPOINTS 설정 오류 — 문구는 클래스 이름만
+        raise _build_ai_error(exc) from exc
+    embed_model = settings.embed_model if settings.embed_enabled and settings.embed_model else None
+    embed_status = None
+    if embed_model:
+        async with SessionLocal() as status_session:
+            embed_status = (await load_model_statuses(status_session, [embed_model], is_embed=True))[embed_model]
+    return AiModelsOut(
+        enabled=settings.ai_enabled, default=catalog.default,
+        models=[
+            AiModelOut(
+                selector=item.selector, endpoint=item.endpoint, model=item.model, is_enabled=item.is_enabled,
+                used_by=item.used_by, status=_build_status_out(item.status),
+            )
+            for item in catalog.models
+        ],
+        features=[AiFeatureOut.model_validate(feature) for feature in catalog.features],
+        embed=EmbedStatusOut(model=embed_model, status=_build_status_out(embed_status)) if embed_model and embed_status else None,
+    )
+
+
+@router.get("/ai/models", response_model=AiModelsOut, dependencies=[Depends(_require_ai_admin)])
+async def list_ai_models(session: AsyncSession = Depends(get_session)) -> AiModelsOut:
+    """env에 등록된 채팅 모델 · 켜짐 · 기능별 모델 · 통신 상태(사용량 행). 주소 · 토큰은 싣지 않는다."""
+    return await _build_models_out(session)
+
+
+@router.put("/ai/models/{selector:path}", response_model=AiModelsOut)
+async def switch_ai_model(
+    selector: str, body: AiModelSwitchIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
+) -> AiModelsOut:
+    """모델 켜기 · 끄기 — 지금 어느 기능이든 쓰는 모델(지정 없는 기능의 기본 모델 포함)은 끌 수 없다(먼저 기능의 모델을 바꾼다)."""
+    try:
+        if not is_selector_in_env(selector):
+            raise_rule(422, "ai_model_unavailable")
+        if not body.is_enabled and selector in find_models_in_use(await load_feature_models(session)):
+            raise_rule(409, "ai_model_in_use")
+    except ValueError as exc:
+        raise _build_ai_error(exc) from exc
+    row = await session.get(AiModelSetting, selector)
+    if row is None:
+        session.add(AiModelSetting(model=selector, is_enabled=body.is_enabled, updated_by=login_id))
+    else:
+        row.is_enabled, row.updated_by, row.updated_at = body.is_enabled, login_id, now()
+    await session.commit()
+    return await _build_models_out(session)
+
+
+@router.put("/ai/features/{feature}", response_model=AiFeatureModelsOut)
+async def set_ai_feature_model(
+    feature: str, body: AiFeatureModelIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
+) -> AiFeatureModelsOut:
+    """기능 하나의 모델 — 저장 전에 그 모델로 ping 한 번, 연결이 안 되면 저장하지 않는다(rule.ai_model_unreachable). null은 기본 모델로(기본 모델이 꺼져 있으면 rule.ai_model_unavailable)."""
+    if feature not in AI_MODEL_FEATURES:
+        raise HTTPException(status_code=404, detail="unknown AI feature")
+    reply_ok = True
+    if body.model is not None:
+        if not settings.ai_enabled:
+            raise HTTPException(status_code=503, detail="AI is disabled")
+        try:
+            is_known = is_selector_in_env(body.model)
+        except ValueError as exc:
+            raise _build_ai_error(exc) from exc
+        if not is_known or body.model in await load_disabled_models(session):
+            raise_rule(422, "ai_model_unavailable")
+        await session.close()  # ping 동안 연결을 잡지 않는다
+        try:
+            content, _ = await _send_ping(login_id, body.model)
+        except SQLAlchemyError:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- 어떤 실패든 "연결이 안 된다" — 문구에 주소를 싣지 않는다
+            logger.warning("AI feature model ping failed: feature=%s error=%s", feature, type(exc).__name__)
+            raise_rule(422, "ai_model_unreachable")
+        reply_ok = _is_ping_reply_ok(content)
+    async with SessionLocal() as write_session:
+        # 저장 직전에 다시 — ping을 기다리는 동안 다른 관리자가 그 모델을 끌 수 있다(끄기는 쓰는 기능이 없을 때만 받으니 지정이 아직 없다).
+        # 기본 모델로 돌리기(null)도 기본 모델이 꺼져 있으면 받지 않는다 — 꺼진 모델을 부르게 된다
+        try:
+            target = body.model if body.model is not None else get_default_selector()
+        except ValueError as exc:
+            raise _build_ai_error(exc) from exc
+        if target in await load_disabled_models(write_session):
+            raise_rule(422, "ai_model_unavailable")
+        row = await write_session.get(AiFeatureModel, feature)
+        if body.model is None:
+            if row is not None:
+                await write_session.delete(row)
+        elif row is None:
+            write_session.add(AiFeatureModel(feature=feature, model=body.model, updated_by=login_id))
+        else:
+            row.model, row.updated_by, row.updated_at = body.model, login_id, now()
+        await write_session.commit()
+        features: list[FeatureModel] = await load_feature_models(write_session)
+    return AiFeatureModelsOut(features=[AiFeatureOut.model_validate(item) for item in features], reply_ok=reply_ok)
 
 
 @router.post("/ai/embed-ping", response_model=EmbedPingOut)

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
 import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
-  readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths } from "./export-model";
+  readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths, buildReadableColumns, listFrozenOffsets, splitBandsAt } from "./export-model";
 
 const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?paragraph=${count}`, notice: false, paragraphs: [], paragraphs_truncated: false, ...extra });
 const grp = (id: number, position: number): UnresolvedParagraph => ({ paragraph_id: id, position, label: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
@@ -115,6 +115,27 @@ describe("column layout", () => {
       "max(115px, var(--sv-w) * 0.25)",
       "calc((var(--sv-w) - max(115px, var(--sv-w) * 0.25)) * 1)",
     ]);
+  });
+  it("keeps a readable width per column and gives the spare room only to the grow columns (H1)", () => {
+    const layout = buildReadableColumns(["sop_no", "change", "justification"], { sop_no: 100, change: 200, justification: 300 }, ["change", "justification"]);
+
+    expect(layout?.total).toBe(600);
+    expect(layout?.widths).toEqual(["100px", "calc(200px + (var(--sv-w) - 600px) / 2)", "calc(300px + (var(--sv-w) - 600px) / 2)"]);
+    expect(buildReadableColumns(["sop_no", "kind"], { sop_no: 100 }, ["change"])).toBeNull();
+    expect(buildReadableColumns(null, { sop_no: 100 }, [])).toBeNull();
+  });
+  it("pins the leading number columns and splits the first band over them (H1)", () => {
+    expect(listFrozenOffsets(["sop_no", "version", "step_no", "description"], { sop_no: 115, version: 40, step_no: 76 }, ["sop_no", "version", "step_no"])).toEqual([0, 115, 155]);
+    expect(listFrozenOffsets(["side", "doc_no"], { sop_no: 115 }, ["sop_no"])).toEqual([]);
+    expect(listFrozenOffsets(null, {}, ["sop_no"])).toEqual([]);
+
+    const bands = [{ label: "As-is", span: 4, tone: "asis" as const }, { label: "To-be", span: 5, tone: "tobe" as const }];
+    expect(splitBandsAt(bands, 3)).toEqual([
+      { label: "As-is", span: 3, tone: "asis", isFrozen: true },
+      { label: "", span: 1, tone: "asis", isFrozen: false },
+      { label: "To-be", span: 5, tone: "tobe", isFrozen: false },
+    ]);
+    expect(splitBandsAt(bands, 0).map((band) => band.isFrozen)).toEqual([false, false]);
   });
   it("spreads band tones over their columns", () => {
     expect(listBandTones([{ label: "As-is", span: 2, tone: "asis" }, { label: "To-be", span: 1, tone: "tobe" }], 4)).toEqual(["asis", "asis", "tobe", null]);

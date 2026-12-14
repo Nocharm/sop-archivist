@@ -13,12 +13,14 @@ import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { ShowMore } from "@/components/ui/show-more";
 import type { TFunc } from "@/lib/api-errors";
 import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 const QUOTE_LINES = 20; // 문단 글 상자에 그리는 줄 수 - 긴 표 문단에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
 
@@ -72,6 +74,10 @@ interface PickPanelProps {
   aiPending: boolean;
   /** 고른 문단의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
+  /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null */
+  aiModelChoice: AiModelChoice | null;
+  /** 고른 문단의 AI 꼬리표를 낸 모델 */
+  aiModel: string;
   /** 다음에 보낼 것에 실을 사유 */
   extraDraft: string;
   rows: ReadonlyMap<number, MappingRow>;
@@ -164,16 +170,19 @@ export function PickPanel(props: PickPanelProps) {
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
-            {textLines.slice(0, QUOTE_LINES).map((line) => (
-              <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
-                <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
-              </p>
-            ))}
-            {nMoreLines > 0 && (
-              <p data-dim="" data-testid="assign-panel-text-more">
-                {t("assign.inspector.moreLines", { n: nMoreLines })}
-              </p>
-            )}
+            {/* 1080에서 글 상자가 칸을 차지해 보낸 곳 카드가 밀려나지 않게 네 줄 + 더 보기 - 펼치면 지금처럼 여덟 줄 높이에서 상자 안 굴림 */}
+            <ShowMore key={paragraph.id} lines={4} testId="assign-panel-text-body">
+              {textLines.slice(0, QUOTE_LINES).map((line) => (
+                <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
+                  <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
+                </p>
+              ))}
+              {nMoreLines > 0 && (
+                <p data-dim="" data-testid="assign-panel-text-more">
+                  {t("assign.inspector.moreLines", { n: nMoreLines })}
+                </p>
+              )}
+            </ShowMore>
           </div>
         )}
 
@@ -210,6 +219,8 @@ export function PickPanel(props: PickPanelProps) {
           deletedHint={props.deletedHint}
           aiPending={props.aiPending}
           aiWaiting={props.aiWaiting}
+          aiModelChoice={props.aiModelChoice}
+          aiModel={props.aiModel}
           onPoint={props.onPointCandidate}
           onSend={props.onSendCandidate}
           onDeletedHint={props.onDeletedHint}

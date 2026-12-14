@@ -2,7 +2,7 @@
 // 레이아웃 하위 메뉴는 호버나 →로 열리고, 화면 오른쪽에 자리가 없으면 왼쪽으로 뒤집혀 열린다(pickFlyoutSide).
 "use client";
 
-import { BookOpen, ChevronDown, ChevronRight, Clock3, LogOut, Moon, PanelLeft, PanelTop, Shield, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Clock3, LogOut, MessageSquare, Moon, PanelLeft, PanelTop, Shield, Sun, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -178,6 +178,12 @@ export function UserMenu() {
             <BookOpen size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
             {t("nav.manual")}
           </a>
+          {me?.feedback_url && (
+            <a href={me.feedback_url} target="_blank" rel="noreferrer" role="menuitem" className="menu-item" data-testid="user-menu-feedback" onClick={closeAll}>
+              <MessageSquare size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+              {t("nav.feedback")}
+            </a>
+          )}
           <div className="menu-sep" role="separator" />
           <button type="button" role="menuitem" className="menu-item danger" data-testid="user-menu-signout" onClick={() => { closeAll(); signOut(); }}>
             <LogOut size={15} strokeWidth={1.5} aria-hidden />

@@ -91,11 +91,16 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env   # 시크릿이 �
 | `AI_ENABLED` | `true` |
 | `AI_BASE_URL` / `AI_MODEL` / `AI_API_TOKEN` | `https://<ai-host>/v1` / 사내 모델 이름 / 발급받은 토큰 |
 | `AI_TIMEOUT_SECONDS` / `AI_MAX_TOKENS` | `120`~`180` / `8000` (사고 토큰 포함 상한, 작으면 빈 응답) |
+| `AI_ENDPOINTS` | 비움(기본 — 위 단일 `AI_BASE_URL` · `AI_MODEL` · `AI_API_TOKEN`을 쓴다). 서버 · 모델을 여럿 두려면 JSON 배열 한 줄: `[{"name":"GPU","base_url":"http://<ai-host>:8000/v1","token":"...","model":"<model>","models":["<model>"]}]` — 설정하면 단일 값 대신 쓰고, 관리 › AI의 **Models** 목록이 여기서 나온다. **서버마다 `models`를 적는다**: 고를 수 있는 모델이 닫힌 목록이 되고, 화면이 목록을 그릴 때마다 AI 서버에 `/models`를 묻지 않는다(비우면 자동 조회). 서버가 여럿이면 **첫 항목의 `model`** 이 서비스 기본 모델이라 꼭 적는다(비면 모델을 지정하지 않은 기능은 부를 모델이 없다). `token`은 시크릿 |
+| `AI_SECTION_RANK_ENABLED` | `false`(기본). `AI_ENABLED=true`와 함께 `true`일 때만 AI 보조 순위가 돈다 — 꺼져 있어도 추천은 글자 겹침으로 그대로 나온다(아래 주의) |
 | `EMBED_ENABLED` | 임베딩 서버가 준비되면 `true`, 아니면 `false`로 둔다(아래 주의) |
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_API_TOKEN` | `http://<embed-host>:8000/v1` / 사내 임베딩 모델 이름(한국어 · 영어 다국어 모델 — 배정 화면의 뜻으로 찾기) / 발급받은 토큰(서버가 요구하지 않으면 비움) |
 | `N8N_HR_URL` / `N8N_HR_TOKEN` | `http://<n8n-host>:5678/webhook/hr-dept` / 웹훅 토큰(`X-API-Key`) |
 | `HR_SYNC_INTERVAL_HOURS` | **처음엔 `0`**. 첫 수동 동기화(A8)를 확인한 뒤 `24` |
 | `HR_SYNC_DELETE_CAP_PCT` | `20` |
+| `ACTIVITY_SLOW_MS` / `ACTIVITY_KEEP_DAYS` | `5000` / `180` (기본값 — 관리 › Usage. 이 ms 이상 걸린 요청을 "느림"으로 세고, 요청 기록 원본은 이 날 수만 두고 지난 날은 매일 04:30 KST에 날 · 사람 · 기능 합계로 접는다) |
+| `FEEDBACK_URL` | 허브 사이트의 이 서비스 피드백 쪽 주소(`http://` 또는 `https://`로 시작). 사용자 메뉴 **Send feedback** 과 서버 오류 알림이 연다 — 비우면 링크가 숨는다 |
+| `MAIL_DOMAIN` | 사내 메일 도메인(예: `example.com`). 관리 › Usage 사람 창의 **Write mail** 이 `<로그인 ID>@<이 도메인>`으로 연다 — 비우면 단추가 숨는다 |
 | `SOP_MAX_FILE_MB` / `SOP_MAX_DOCX_UNZIPPED_MB` | `25` / `200` (파일 하나·DOCX 압축 해제 합계, MiB. 파일 상한은 nginx `client_max_body_size`(50m)보다 크게 올리지 않는다) |
 | `SOP_MAX_DOC_CHARS` | `2000000` (넘는 파일은 문서 목록에 "거절"과 사유로 남는다) |
 | `SOP_PARSE_TIMEOUT_SECONDS` | `60` (파싱 한 번 시간 한도, 메인 추출과 보조 변환이 각자 이만큼 쓴다) |
@@ -184,7 +189,7 @@ FORWARDED_ALLOW_IPS=<위에서 확인한 서브넷>
    - 처음이므로 "Would remove"(삭제 예정)와 "Login IDs that differ only in letter case"는 비어 있어야 한다(둘 다 DB에 이미 있는 행과 비교하는 값이다). 이후 동기화를 실행하기 전에도 미리보기에서 이 두 항목이 비어 있는지 본다 — 대소문자만 다른 loginId가 보이면 **중단**한다. 실 동기화가 새 행을 만들고 옛 행을 지워 그 사람의 권한 부여가 고아가 된다.
 2. **Run sync now.** 결과 카드에서 "Nothing was changed"(중단) 문구가 없고, "Removed"가 미리보기의 "Would remove"와 같은지 본다. 안전장치가 있다: 행 수가 피드 헤더와 맞지 않거나, 빈 피드이거나, 삭제가 `HR_SYNC_DELETE_CAP_PCT`(%)를 넘으면 DB를 전혀 건드리지 않고 중단한다. 같은 동기화는 5분 안에 다시 실행되지 않는다("Directory sync just ran...").
 3. 아래 "Recent runs"에 기록이 남았는지 보고, `/account`(상단 바 이름 링크)를 새로고침해 **내 이름·부서가 채워졌는지** 본다. 비어 있으면 Keycloak `preferred_username`이 HR의 loginId와 대소문자까지 같지 않은 것이다(A5 Mappers).
-4. 문제가 없으면 배포 폴더 `.env`의 `HR_SYNC_INTERVAL_HOURS=24`로 올리고 파이프라인을 다시 돌린다(Run pipeline → ▶, [`gitlab-runner.md`](gitlab-runner.md) 5절). 이후 스케줄러가 마지막 회차 기준으로 24시간마다 돈다. 로그인할 때마다 본인 한 명은 하루 1회 HR에서 다시 가져온다(전체 동기화 없이 점진 충전).
+4. 문제가 없으면 배포 폴더 `.env`의 `HR_SYNC_INTERVAL_HOURS=24`로 올리고 파이프라인을 다시 돌린다(Run pipeline → ▶, [`gitlab-runner.md`](gitlab-runner.md) 5절). 이후 스케줄러가 매일 05:30 KST에 돈다(서버가 그 시각에 꺼져 하루를 넘겼으면 기동 5분 뒤 한 번 따라잡는다). 로그인할 때마다 본인 한 명은 하루 1회 HR에서 다시 가져온다(전체 동기화 없이 점진 충전).
 
 HR 연결이 안 되면 "HR sync is not set up on this server."(503, URL·토큰 중 비어 있음) 또는 "Could not reach the HR source."(502)가 뜬다 → [`deploy.md`](deploy.md) §4.
 

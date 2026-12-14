@@ -2,6 +2,7 @@
 // 경로는 `/api` 뒤만 적는다(`apiFetch("/me")` → `/api/me`). 개발 서버는 next.config rewrites, 운영은 nginx가 backend로 넘긴다.
 
 import { getStoredDevUser } from "./dev-auth";
+import { reportServerError, shouldReportServerError } from "./server-error";
 
 // 인증 토큰 — Providers가 Keycloak 로그인 후 주입한다. dev 모드면 null로 두고 X-Dev-User를 쓴다.
 let authToken: string | null = null;
@@ -26,6 +27,8 @@ export function setApiStandIn(standIn: ApiStandIn | null): void {
 export class ApiError extends Error {
   /** SOP API의 업무 규칙 거절 - detail이 {code, ...문맥} 모양일 때만 있다(backend app/sop/errors.raise_rule) */
   rule: ApiRule | null = null;
+  /** 서버가 붙인 요청 번호(X-Request-Id) - 서버 로그 · Usage 오류 목록에서 이 요청을 찾는다. 서버에 닿지 못했으면 null */
+  requestId: string | null = null;
 
   constructor(
     readonly status: number,
@@ -157,6 +160,9 @@ async function sendRequest(path: string, init?: RequestInit): Promise<Response> 
       `API ${method} ${path} failed: ${response.status}${detail ? ` - ${detail}` : ""}`,
     );
     error.rule = rule;
+    error.requestId = response.headers.get("X-Request-Id");
+    // 5xx는 화면마다의 문구와 따로 번호를 알린다 - 번호가 없으면(프록시가 대신 답함) 찾을 길이 없어 띄우지 않는다
+    if (error.requestId && shouldReportServerError(response.status, path)) reportServerError(error.requestId);
     throw error;
   }
   return response;
@@ -177,6 +183,8 @@ export interface Me {
   ai_enabled: boolean;
   /** 오늘 이전 마지막 접속일의 첫 접속 시각(KST 하루 단위). 처음 쓰는 날은 null */
   last_login_at: string | null;
+  /** FEEDBACK_URL(http(s)만) - 비면 사용자 메뉴의 Send feedback을 숨긴다 */
+  feedback_url: string;
 }
 
 export function getMe(): Promise<Me> {
@@ -445,8 +453,61 @@ export function listBatchRuns(): Promise<BatchRun[]> {
   return apiFetch<BatchRun[]>("/admin/batch-runs");
 }
 
-export function pingAi(): Promise<AiPing> {
-  return apiFetch<AiPing>("/admin/ai/ping", { method: "POST" });
+/** model을 주면 그 모델로(꺼 둔 모델도 점검할 수 있다), 없으면 env 기본 모델로 */
+export function pingAi(model?: string): Promise<AiPing> {
+  return apiFetch<AiPing>("/admin/ai/ping", model === undefined ? { method: "POST" } : { method: "POST", body: JSON.stringify({ model }) });
+}
+
+/** 모델 상태 - 사용량 행에서 읽는다(주기 점검 없음). dot: 마지막 호출 성공 ok · 실패 down · 기록 없음 none, latency_ms는 최근 성공 10건의 중간값 */
+export interface AiModelStatus {
+  dot: "ok" | "down" | "none";
+  last_ok_at: string | null;
+  last_failed_at: string | null;
+  failed_24h: number;
+  latency_ms: number | null;
+}
+
+/** AI를 쓰는 기능 - 백엔드 AI_MODEL_FEATURES와 같은 차례 */
+export type AiFeatureKey = "section_rank" | "change_summary" | "grant_ai";
+
+/** 선택자(selector): 서버가 여럿이면 "서버::모델", 하나면 모델 이름 */
+export interface AiModel {
+  selector: string;
+  endpoint: string;
+  model: string;
+  is_enabled: boolean;
+  used_by: AiFeatureKey[];
+  status: AiModelStatus;
+}
+
+/** is_missing: 지정한 모델이 env에서 빠졌다 - effective는 기본 모델 */
+export interface AiFeature {
+  feature: AiFeatureKey;
+  assigned: string | null;
+  effective: string;
+  is_missing: boolean;
+}
+
+export interface AiModels {
+  enabled: boolean;
+  default: string;
+  models: AiModel[];
+  features: AiFeature[];
+  embed: { model: string; status: AiModelStatus } | null;
+}
+
+export function getAiModels(): Promise<AiModels> {
+  return apiFetch<AiModels>("/admin/ai/models");
+}
+
+/** 기능이 쓰는 모델을 끄면 409 ai_model_in_use. 선택자에 "/" · ":"가 있어 주소에 싣기 전에 감싼다 */
+export function setAiModelEnabled(selector: string, isEnabled: boolean): Promise<AiModels> {
+  return apiFetch<AiModels>(`/admin/ai/models/${encodeURIComponent(selector)}`, { method: "PUT", body: JSON.stringify({ is_enabled: isEnabled }) });
+}
+
+/** 서버가 저장 전에 그 모델로 한 번 ping 한다 - 답하지 않으면 422 ai_model_unreachable. null은 기본 모델로 */
+export function setAiFeatureModel(feature: AiFeatureKey, model: string | null): Promise<{ features: AiFeature[]; reply_ok: boolean }> {
+  return apiFetch<{ features: AiFeature[]; reply_ok: boolean }>(`/admin/ai/features/${feature}`, { method: "PUT", body: JSON.stringify({ model }) });
 }
 
 export interface EmbedPing {

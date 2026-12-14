@@ -161,7 +161,9 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                       {t(`permissionGroup.${group}`)}
                     </th>
                   ))}
-                  <th rowSpan={2}>{t("roles.matrix.holders")}</th>
+                  <th rowSpan={2} className="holders">
+                    {t("roles.matrix.holders")}
+                  </th>
                   {!hasActsInName && (
                     <th rowSpan={2} className="act">
                       <span className="sr-only">{t("common.edit")}</span>
@@ -222,7 +224,7 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                           </td>
                         );
                       })}
-                      <td>
+                      <td className="holders">
                         <RoleHolders role={role} holders={(grants.data ?? []).filter((grant) => grant.role_id === role.id)} names={directory.names} onOpenGrants={() => onOpenGrants(role.id)} />
                       </td>
                       {!hasActsInName && (

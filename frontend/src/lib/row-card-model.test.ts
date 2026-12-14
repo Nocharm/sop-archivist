@@ -89,7 +89,7 @@ describe("compare lines", () => {
 
 describe("the Pick list", () => {
   const suggestion: SummarySuggestion = {
-    texts: { brief: { en: "Print is removed.", ko: "출력이 빠짐." }, standard: { en: "Wording is changed." } }, kinds: [], numbers: { brief: { en: ["30"] } }, examples: [], created_at: "",
+    texts: { brief: { en: "Print is removed.", ko: "출력이 빠짐." }, standard: { en: "Wording is changed." } }, kinds: [], numbers: { brief: { en: ["30"] } }, examples: [], created_at: "", model: "",
     justification: { en: { text: "Split by task.", origin: "bundle_other", numbers: [] }, ko: null },
   };
   const sources: PickSources = {

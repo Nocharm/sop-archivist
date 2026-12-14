@@ -136,6 +136,20 @@ def test_no_seed_routes() -> None:
     assert found == [], f"Seed and recommendation-check routes were removed (user decision 2026-12-10); drop these routes: {found}"
 
 
+def test_every_write_route_has_a_feature() -> None:
+    # 쓰기 라우트를 더하고 기능 표를 잊으면 Usage의 기능별 숫자 · 스위치에서 조용히 빠진다
+    from fastapi.routing import APIRoute
+
+    from app.activity.rules import EXCLUDED_ROUTES, FEATURES
+    from app.main import app
+
+    routes = {(method, route.path) for route in app.routes if isinstance(route, APIRoute) for method in route.methods}
+    missing = sorted(key for key in routes if key[0] != "GET" and key not in FEATURES and key not in EXCLUDED_ROUTES)
+    stale = sorted(key for key in FEATURES if key not in routes)
+    assert missing == [], f"add (method, route) to FEATURES or EXCLUDED_ROUTES in app/activity/rules.py: {missing}"
+    assert stale == [], f"stale FEATURES key — the route was renamed or removed; fix app/activity/rules.py: {stale}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [
@@ -205,16 +219,39 @@ def test_noqa_pattern_needs_text_after_the_codes() -> None:
     assert not BARE_NOQA.search("x = 1  # noqa: F401 -- fixture found by name")
 
 
+def _list_refusal_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[str, int]]:
+    """The (code, line) pairs a `read_*_refusal` function returns as `return <status>, "<code>"` - they reach raise_rule as `*refusal`."""
+    found: list[tuple[str, int]] = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 2:
+            code = node.value.elts[1]
+            if isinstance(code, ast.Constant) and isinstance(code.value, str):
+                found.append((code.value, node.lineno))
+    return found
+
+
 def _list_rule_codes() -> dict[str, str]:
-    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it."""
+    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it.
+
+    A verdict function named `read_*_refusal` hands its code to `raise_rule(*refusal)`, so its returned codes count too.
+    """
     codes: dict[str, str] = {}
     for path in sorted(APP.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("read_") and node.name.endswith("_refusal"):
+                for code, line in _list_refusal_returns(node):
+                    codes.setdefault(code, f"{_rel(path)}:{line}")
+                continue
             if not (isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "raise_rule"):
                 continue
             if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
                 codes.setdefault(node.args[1].value, f"{_rel(path)}:{node.lineno}")
     return codes
+
+
+def test_refusal_verdict_codes_are_collected() -> None:
+    """The retry verdict returns its codes instead of raising them - the message check below must still see them."""
+    assert {"ai_request_not_found", "ai_retry_not_yours", "ai_retry_nothing"} <= set(_list_rule_codes())
 
 
 def _read_message_keys(source: str, name: str) -> set[str]:
@@ -240,6 +277,22 @@ def test_every_rule_code_has_a_message_in_both_languages() -> None:
     ]
 
     assert codes, "no raise_rule call found under app/ — the collector no longer matches how rejections are raised"
+    assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
+
+
+def test_every_usage_feature_has_a_label_in_both_languages() -> None:
+    """Admin > Usage names a feature by usage.feature.<key>; a missing label shows the raw key in the chart and switches.
+
+    How to fix: add `"usage.feature.<key>": "<short name>"` to both `en` and `ko` in frontend/src/lib/i18n-messages.ts in the
+    same commit as the FEATURES entry in app/activity/rules.py.
+    """
+    from app.activity.rules import FEATURES
+
+    source = (APP.parents[1] / "frontend" / "src" / "lib" / "i18n-messages.ts").read_text(encoding="utf-8")
+    keys = sorted({feature.key for feature in FEATURES.values()})
+    missing = [f"{lang} usage.feature.{key}" for lang in ("en", "ko") for key in keys if f"usage.feature.{key}" not in _read_message_keys(source, lang)]
+
+    assert keys, "FEATURES is empty — the collector no longer matches app/activity/rules.py"
     assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
 
 

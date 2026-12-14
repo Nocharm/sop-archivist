@@ -1,12 +1,12 @@
 // Assign 위쪽 도구(사용자 결정 2026-12-11 Q1 안 C "제자리로 흩음" · Q3) - 옛 진행 띠를 걷고 도구를 쓰는 자리로 옮겼다:
 // 진행 막대와 상태 거름은 As-is Tree 머리(거름은 As-is에만 걸린다), 숨은 줄 · 되돌리기 · 보내는 중/멈춤은 찾기 줄 끝, 알림은 단계 띠 Export의 배지(assign-board).
 // Export · 다음 미배정 단추는 없다(단계 띠 · G).
-// 거름은 자주 쓰는 Unassigned 칩 하나 + 나머지 ▾ 목록(수 함께, 올리면 그 거름이 무엇을 보이는지). 걸린 거름의 이름은 찾기 줄의 알약에도 보인다.
+// 거름은 자주 쓰는 Unassigned 칩 하나 + 나머지 ▾ 목록(수 함께, 올리면 그 거름이 무엇을 보이는지). 걸린 거름은 이 칩에만 보인다(찾기 줄 알약은 뺐다 - 사용자 2026-12-13 F2).
 // 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 빈 칸 - 서버가 보낸 상태를 센 값)은 진행 수에 올리거나 초점을 주면 뜨고 화면 낭독기에도 읽힌다(hv8).
 "use client";
 
 import { ChevronDown, Eye, EyeOff, Loader2, RotateCcw, TriangleAlert, Undo2, X } from "lucide-react";
-import { useRef, useState, type CSSProperties } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 
 import { Menu, MenuRadio } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -64,6 +64,46 @@ interface StateFilterPickerProps {
   onFilter: (filter: StateFilter) => void;
 }
 
+const CHIP_ROW_PAD = 4; // px - 칩 줄 안쪽 여백(styles/assign.css .asg-fpick padding 2px)을 넘겨 굴려야 끝 흐림이 칩에 걸리지 않는다
+
+/**
+ * 칩 줄이 남은 머리 폭보다 길면(1080에서 긴 거름 이름) 줄 안에서 옆으로 굴린다(사용자 2026-12-13 F1) - 이름을 자르지 않고 To-be 머리를 덮지 않는다.
+ * 가려진 쪽 끝을 흐리게(data-clip start · end), 세로 휠도 옆으로 돌린다. 크기가 바뀔 때마다 다시 잰다(이펙트 없이 ref 정리로).
+ * 거름이 바뀌면(ref가 다시 붙는다) 걸린 칩이 다 보이게 굴린다 - 고른 이름이 가려진 채 남지 않게. All이면 처음으로
+ */
+function measureChipRow(row: HTMLDivElement | null, filter: StateFilter) {
+  if (row === null) return;
+  const pressed = filter === "all" ? null : row.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (pressed === null) row.scrollLeft = 0;
+  else {
+    const rowBox = row.getBoundingClientRect();
+    const chipBox = pressed.getBoundingClientRect();
+    row.scrollLeft += chipBox.right > rowBox.right ? Math.min(chipBox.right - rowBox.right + CHIP_ROW_PAD, chipBox.left - rowBox.left) : chipBox.left < rowBox.left ? chipBox.left - rowBox.left : 0;
+  }
+  const update = () => {
+    const hasStart = row.scrollLeft > 1;
+    const hasEnd = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    row.dataset.clip = hasStart && hasEnd ? "both" : hasStart ? "start" : hasEnd ? "end" : "";
+  };
+  const onWheel = (event: WheelEvent) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    row.scrollLeft += event.deltaY;
+    event.preventDefault();
+  };
+  // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다) - 그때는 굴릴 때만 다시 잰다
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+  observer?.observe(row);
+  for (const child of row.children) observer?.observe(child);
+  row.addEventListener("scroll", update, { passive: true });
+  row.addEventListener("wheel", onWheel, { passive: false });
+  update();
+  return () => {
+    observer?.disconnect();
+    row.removeEventListener("scroll", update);
+    row.removeEventListener("wheel", onWheel);
+  };
+}
+
 /** Unassigned 칩 하나 + 나머지 ▾(Q3). ▾는 걸린 거름이 목록 쪽이면 그 이름 · 수를 보이고, 번호 튐이 있으면 ⚠를 단다 */
 export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPickerProps) {
   const { t } = useI18n();
@@ -72,8 +112,11 @@ export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPicke
   // 번호 튐은 서버가 짚은 문단이 있을 때만(걸려 있는 동안에는 0이어도 둔다 - 풀 자리가 남게)
   const others = STATE_FILTERS.filter((key) => key !== "unassigned" && (!HIDDEN_WHEN_EMPTY.has(key) || counts[key] > 0 || filter === key));
   const isOther = filter !== "all" && filter !== "unassigned";
+  // 거름이 바뀔 때만 다시 붙는다 - 걸린 칩으로 굴리기(measureChipRow)
+  const chipRowRef = useCallback((row: HTMLDivElement | null) => measureChipRow(row, filter), [filter]);
+  const moreLabel = isOther ? `${t("assign.filter.more")}: ${t(`assign.filter.${filter}`)}` : t("assign.filter.more");
   return (
-    <div className="asg-fpick" role="group" aria-label={t("assign.filter.label")}>
+    <div className="asg-fpick" role="group" aria-label={t("assign.filter.label")} ref={chipRowRef} data-testid="assign-filter-row">
       <Tooltip label={t("assign.filter.tip.unassigned", { n: counts.unassigned })}>
         <button
           type="button"
@@ -87,7 +130,7 @@ export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPicke
           <b className="tabular-nums">{counts.unassigned}</b>
         </button>
       </Tooltip>
-      <Tooltip label={t("assign.filter.more")} suppressed={isOpen}>
+      <Tooltip label={moreLabel} suppressed={isOpen}>
         <button
           ref={anchorRef}
           type="button"
@@ -95,7 +138,7 @@ export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPicke
           aria-pressed={isOther}
           aria-haspopup="menu"
           aria-expanded={isOpen}
-          aria-label={isOther ? `${t("assign.filter.more")}: ${t(`assign.filter.${filter}`)}` : t("assign.filter.more")}
+          aria-label={moreLabel}
           data-filter={filter}
           data-testid="assign-filter-more"
           onClick={() => setIsOpen(!isOpen)}

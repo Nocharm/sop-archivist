@@ -14,12 +14,15 @@ from typing import Annotated, TypeVar
 
 import httpx2
 from pydantic import BaseModel, BeforeValidator, StringConstraints, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_client import AiReasoning, resolve_endpoint
+from app.ai_client import AiReasoning, get_default_selector
+from app.ai_models import ModelUnavailable, resolve_feature_model
 from app.ai_usage import call_ai_recorded
 from app.settings import settings
-from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
+from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, CALLED_MODEL_KEY, MAX_AI_TEXT_CHARS
 from app.sop.ai.runner import AiCallFailed
+from app.sop.models import AiJob
 from app.sop.segment import replace_unstorable_chars
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,22 @@ def _get_failure_code(exc: Exception) -> str:
     return "server_error"  # 본문이 깨진 응답 — 서버 쪽 문제로 본다
 
 
+async def resolve_call_model(session: AsyncSession, feature: str, requested: str | None = None) -> str:
+    """이 기능이 부를 모델(app.ai_models) — 고른 모델이 꺼졌거나 설정이 깨졌으면 config 실패(호출을 보내지 않는다). 세션이 있는 load에서 부른다."""
+    try:
+        return await resolve_feature_model(session, feature, requested)
+    except (ModelUnavailable, ValueError) as exc:
+        raise AiCallFailed("config") from exc
+
+
+async def resolve_job_model(session: AsyncSession, job: AiJob, feature: str) -> str:
+    """작업이 부를 모델(사람의 선택 payload.model도 다시 판정) — 푼 모델을 payload.called_model에 남긴다. 상단 바 목록 · 다시 하기 창이
+    실패한 작업의 모델을 지금 지정이 아니라 이 값으로 읽는다(그사이 관리자가 지정을 바꿔도). 커밋은 실행기가 load 뒤에 한다."""
+    model = await resolve_call_model(session, feature, (job.payload or {}).get("model"))
+    job.payload = {**(job.payload or {}), CALLED_MODEL_KEY: model}  # JSON 칸은 새 값으로 바꿔야 쓰기로 잡힌다
+    return model
+
+
 def ensure_llm_enabled() -> None:
     """AI가 꺼져 있으면 config로 끝낸다 — 요청은 503으로 막아도 큐에 든 작업은 워커가 돌릴 수 있다.
 
@@ -91,7 +110,7 @@ def ensure_llm_enabled() -> None:
 
 
 async def call_llm(
-    *, login_id: str, feature: str, messages: list[dict], reasoning: AiReasoning | None
+    *, login_id: str, feature: str, messages: list[dict], reasoning: AiReasoning | None, model: str | None = None
 ) -> LlmReply:
     """채팅 호출 하나 — 시간 초과·5xx·연결 오류·깨진 응답 본문은 AI_RETRY_DELAYS만큼 쉬며 AI_CALL_ATTEMPTS번까지 다시 하고, 4xx는 바로 실패한다.
 
@@ -100,16 +119,18 @@ async def call_llm(
     """
     ensure_llm_enabled()
     try:
-        _, model_id = resolve_endpoint(None)
+        selector = model or get_default_selector()  # 기능의 모델은 부르는 쪽이 app.ai_models로 푼다 — 없으면 기본 모델
     except ValueError as exc:
         raise AiCallFailed("config") from exc
-    model = replace_unstorable_chars(model_id)[:MAX_MODEL_NAME_CHARS]
+    model_name = replace_unstorable_chars(selector)[:MAX_MODEL_NAME_CHARS]
 
     attempt = 0
     while True:
         attempt += 1
         try:
-            reply = await call_ai_recorded(login_id=login_id, feature=feature, messages=messages, reasoning=reasoning)
+            reply = await call_ai_recorded(
+                login_id=login_id, feature=feature, messages=messages, reasoning=reasoning, model=selector
+            )
             if not isinstance(reply.content, str):  # call_ai는 content의 형을 가리지 않는다 — 목록·숫자면 깨진 본문이다
                 raise TypeError("reply content is not a string")
         # 깨진 본문은 call_ai가 글자 해석·JSON 해석·choices·usage 접근에서 이 예외들로 낸다. 그 밖의 예외(기록 DB 오류 등)는 재시도하지 않고 올린다
@@ -125,7 +146,7 @@ async def call_llm(
                 raise AiCallFailed(code) from exc
             await sleep(AI_RETRY_DELAYS[attempt - 1])
         else:
-            return LlmReply(content=reply.content, model=model)
+            return LlmReply(content=reply.content, model=model_name)
 
 
 def _strip_code_fence(content: str) -> str:

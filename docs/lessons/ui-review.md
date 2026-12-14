@@ -5,6 +5,7 @@
 ## 검토하는 법
 
 1. **보통 자료만 보면 표가 무너지는 것을 못 본다.** 높음 13건 중 7건(To-Be · Split · 결과물 A · 관리 표 셋 · AI 지침)이 시드 자료에서는 멀쩡했다. 극단 자료에 꼭 넣을 것: 공백 없는 300자 토큰, 한 문장 1,800자 문단, 14열 표, 100자 코드, 200자 제목, 빈 제목, 1,990자 사유, 255자 파일 이름, 문서 없는 Bundle, 멤버가 아닌 사용자.
+   - **지금 극단 자료는 `backend/scripts/seed_v2_extremes.py`로 만든다**(2026-12-14). 워크트리 DB에 데모 시드가 든 채로(`scripts/dev-worktree.sh reset` 뒤) backend/에서 `DATABASE_URL="sqlite+aiosqlite:///<워크트리>/.dev/work.db" AUTH_MODE=dev .venv/bin/python -m scripts.seed_v2_extremes`(워크트리에 `.venv`가 없으면 본 저장소의 `backend/.venv/bin/python`). 주 묶음은 `EXT UI`(데모 시드 위면 id 3, 문서 30), 다른 극단 값은 이름이 `EXT`로 시작한다. 전 화면을 한 번에 훑는 것은 frontend/에서 `BASE_URL=http://localhost:<포트> node scripts/pw-worst-scan.mjs`(찾은 것과 그림이 `.shots/worst/`에 — 찾은 것은 그림으로 다시 본다, 3번). 스모크는 데모 시드만 전제하니 화면을 본 뒤 **스모크 전에 `reset`**.
 2. **처방은 적기 전에 실행 중인 화면에 주입해 잰다.** `page.addStyleTag`로 CSS를 넣고 전·후 폭과 줄 높이를 쟀더니 처음 처방 20건 중 5건이 틀렸다.
    - Documents 제목 열을 누르는 것은 경고 열이 아니라 본문 상한 1280px였다.
    - 넓은 표에 `width: max-content`를 주면 3,384px가 된다. `width: auto; min-width: 100%`에 칸 `min-width: 16ch`가 맞았다.

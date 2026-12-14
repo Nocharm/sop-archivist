@@ -80,7 +80,7 @@
   .tree-row > .tree-rt:not(:empty)::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 6px; background: inherit; }
   .tree-row > .tree-more {
     position: absolute; top: calc((var(--row) - 18px) / 2); right: 6px; padding-left: 6px; background: inherit;
-    opacity: 0; transform: translateX(8px); pointer-events: none;
+    opacity: 0; transform: translateX(6px); pointer-events: none; /* 6px = right 여백까지만 - 더 밀면 숨은 ⋯가 Tree 칸을 옆으로 굴린다 */
     transition: opacity var(--dur-slow) var(--ease-move), transform var(--dur-slow) var(--ease-move), pointer-events 0s; transition-behavior: allow-discrete;
   }
   .tree-row:has(> .tree-more):hover > .tree-rt { transform: translateX(calc(-1 * var(--menu-slot))); transition-delay: var(--menu-reveal-delay); }
@@ -114,6 +114,8 @@
   .tree-doc[data-hit] { grid-template-columns: minmax(0, 1fr) auto; padding-left: 0; }
   .tree-doc-hit { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto; align-items: center; align-self: stretch; column-gap: 8px; min-width: 0; padding-left: 8px; text-align: left; cursor: pointer; }
   :is(.tree-doc, .tree-doc-hit) > .tree-no { font: 600 var(--fs-cap) / 18px var(--font-mono); color: var(--ink); }
+  /* 끊김 없는 긴 문서 번호가 머리를 뚫고 Tree 칸 전체를 옆으로 굴리지 않게(사용자 2026-12-13 F3) - 전체는 잘렸을 때만 툴팁(data-tip-clip) */
+  .tree-no-text { display: block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tree-doc-title { min-width: 0; overflow: hidden; font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -158,7 +160,8 @@
   .tree-row[data-cursor][data-ancestor-of-selected] .tree-no { color: var(--ink); }
   /* 빠진 줄 "⋯ n hidden" - 더 낮은 톤의 얇은 한 줄(20px), 누르면 그 자리만 펼친다 */
   .tree-skip { display: grid; grid-template-columns: calc(var(--d, 0) * var(--ind) + 30px) minmax(0, 1fr); align-items: center; width: 100%; height: 20px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--sunken); font: 500 11px / 16px var(--font-mono); color: var(--ink-4); text-align: left; opacity: 0.75; cursor: pointer; }
-  .tree-skip:hover { opacity: 1; color: var(--ink-3); }
+  /* 올리면 누를 수 있는 줄로 읽히게 바탕까지 - 툴팁(숨은 줄 미리 보기)은 머물 때만 뜬다 */
+  .tree-skip:hover { opacity: 1; background: var(--row-hover); color: var(--ink-2); }
   /* 저절로 연 줄 내용의 끝 "+ n more · show all"(P3) - 글 덩이 안의 흐린 한 줄, 누르면 모두 */
   .tree-lines-more { justify-self: start; padding: 0 4px; border-radius: var(--r-1); font: 500 11px / 18px var(--font-mono); color: var(--ink-3); cursor: pointer; }
   .tree-lines-more:hover { background: var(--hover); color: var(--ink); }

@@ -1,19 +1,22 @@
 """SQLAlchemy declarative base and shared column helpers (each model change needs an Alembic revision)."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
     ColumnElement,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     String,
     Text,
     and_,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -225,6 +228,8 @@ class AiUsageEvent(Base):
     """AI 호출 1건의 계량 기록 — 질문·답변 원문 없이 누가·어떤 기능으로·몇 토큰을 썼는지만 남긴다."""
 
     __tablename__ = "ai_usage_events"
+    # 모델 상태(app.ai_models.load_model_statuses)가 모델마다 최근 행을 읽는다(0027)
+    __table_args__ = (Index("ix_ai_usage_events_model_occurred_at", "model", "occurred_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
@@ -237,3 +242,113 @@ class AiUsageEvent(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 호출 앞뒤로 잰 시간(0027 — 그 앞 행과 실패 행은 None). 모델 상태의 응답 시간
+    latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
+
+
+AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai")  # 모델을 고르는 기능 — 차례가 관리 화면 차례, 바꾸면 리비전(CHECK)도
+
+
+class AiModelSetting(Base):
+    """채팅 모델 하나의 켜짐(0027) — 관리자가 건드린 모델만 행이 있고, 행이 없으면 켜짐. 목록 자체는 env에만 있다."""
+
+    __tablename__ = "ai_model_settings"
+
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)  # 모델 선택자(ai_client — 서버가 여럿이면 "이름::모델")
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AiFeatureModel(Base):
+    """기능 하나의 지정 모델(0027) — 행이 없으면 env 기본 모델. 판정은 app.ai_models 한 곳."""
+
+    __tablename__ = "ai_feature_models"
+    __table_args__ = (
+        CheckConstraint(f"feature IN ({', '.join(repr(value) for value in AI_MODEL_FEATURES)})", name="feature"),
+    )
+
+    feature: Mapped[str] = mapped_column(String(50), primary_key=True)
+    model: Mapped[str] = mapped_column(String(200))  # 모델 선택자
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ActivityEvent(Base):
+    """API 요청 1건의 기록 — 경로 꼴 · 상태 · 걸린 시간만, 본문 · 질의 문자열 · 원문은 남기지 않는다."""
+
+    __tablename__ = "activity_events"
+    __table_args__ = (
+        Index("ix_activity_events_login_id_at", "login_id", "at"),
+        Index("ix_activity_events_feature_at", "feature", "at"),
+        Index("ix_activity_events_bundle_id_at", "bundle_id", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    # 인증 전에 끝난 요청(401 등)은 사람이 없다
+    login_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    method: Mapped[str] = mapped_column(String(10))
+    # 라우트 꼴(/api/bundles/{bundle_id}) — 실제 값이 든 경로는 남기지 않는다
+    route: Mapped[str] = mapped_column(String(200))
+    feature: Mapped[str | None] = mapped_column(String(50), default=None)
+    status: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    # FK를 걸지 않는다 — 묶음을 지워도 그 묶음의 기록은 집계에 남아야 한다
+    bundle_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    request_id: Mapped[str] = mapped_column(String(16))
+
+
+class ActivityDaily(Base):
+    """오래된 activity_events를 날 · 사람 · 기능으로 접은 합계 — 원본을 지운 뒤에도 추세가 남는다."""
+
+    __tablename__ = "activity_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # PK에 null을 둘 수 없어 사람 없음은 "", 기능 없음은 "other"
+    login_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    feature: Mapped[str] = mapped_column(String(50), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    slow: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AppSetting(Base):
+    """서비스 전체 설정 한 칸(키 → JSON) — 관리 화면에서 바꾸는 값을 env 없이 둔다."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class Notice(Base):
+    """앱 안 공지 — 관리자(notice.manage)가 쓰고 모두가 상단 바 확성기로 본다. 게시 중 판정은 app/notices.py 하나."""
+
+    __tablename__ = "notices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body_md: Mapped[str] = mapped_column(Text, default="")
+    # important: 처음 들어올 때 한 번 저절로 열린다 · normal: 점만
+    importance: Mapped[str] = mapped_column(String(10), default="normal")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # null이면 끝 없음
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # 불러온 초안 파일 이름(docs/notices) — 초안 목록의 "게시됨" 표시 재료
+    draft_file: Mapped[str | None] = mapped_column(String(200), default=None)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class NoticeRead(Base):
+    """공지 읽음 — 사람마다 한 줄(어느 PC든 한 번). login_id는 FK가 아니다(직원 행이 사라져도 남는다)."""
+
+    __tablename__ = "notice_reads"
+
+    notice_id: Mapped[int] = mapped_column(ForeignKey("notices.id", ondelete="CASCADE"), primary_key=True)
+    login_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

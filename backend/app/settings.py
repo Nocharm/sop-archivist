@@ -1,8 +1,14 @@
 """Application settings loaded from environment / .env."""
 
+import re
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# MAIL_DOMAIN 꼴 - 마디는 글자 · 숫자 · 하이픈, 점으로 잇고 마지막은 글자 둘 이상
+_MAIL_LOCAL = re.compile(r"[A-Za-z0-9._-]+")  # 메일 앞부분으로 받는 아이디 꼴
+_MAIL_DOMAIN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 class Settings(BaseSettings):
@@ -53,7 +59,7 @@ class Settings(BaseSettings):
     # 사내 n8n HR 웹훅 — 사용자·조직도 단일 소스. 둘 다 비우면 비활성.
     n8n_hr_url: str = ""  # 예: http://<n8n-host>:5678/webhook/hr-dept
     n8n_hr_token: str = ""  # X-API-Key 시크릿 (.env만)
-    hr_sync_interval_hours: int = 24  # 내장 스케줄러 주기(시간). 0 = off
+    hr_sync_interval_hours: int = 24  # 0 = 자동 동기화 off, 0이 아니면 매일 05:30 KST(hr/scheduler.py — 값은 켜짐만 본다, 서버 .env를 그대로 두려고 이름 유지)
     hr_sync_delete_cap_pct: int = 20  # 전체 동기화 삭제 상한(% of 배치 관리 행). 0 = 가드 off
 
     # SOP 문서 업로드·파싱 상한(Tuning) — 부하 검증 전 추천값(설계 §7.1). 넘는 파일은 사유를 남기고 거절한다.
@@ -73,6 +79,34 @@ class Settings(BaseSettings):
     # As-is 묶음 깊이 — 번호 앞 이만큼의 마디가 같으면 한 묶음(`7.4.1.2` → `7.4.1`). 실사례 정답표가 세 마디로 가장 잘 맞았다
     # (인계 01-evidence §1). 바꾸면 모든 묶음 열쇠가 바뀐다 — 비즈니스 상수, env 미노출 (rules/backend/config.md).
     sop_group_depth: int = 3
+
+    # 활동 기록(app/activity) — 느린 요청 기준(ms, 이상이면 느림)과 원본 보관 날 수(지나면 activity_daily로 접는다)
+    activity_slow_ms: int = 5000
+    activity_keep_days: int = 180
+    # 사용자 메뉴 "Send feedback"과 서버 오류 알림이 여는 주소(허브의 이 서비스 피드백 쪽). 비면 둘 다 숨는다
+    feedback_url: str = ""
+    # 백업 사이드카 폴더(컨테이너 안 경로) — 관리 Batch jobs의 DB backups. compose가 /backups로 넣는다. 비면 기능 꺼짐(로컬 기본)
+    # 이름에 APP_를 붙인다 — .env의 BACKUP_DIR은 compose가 쓰는 호스트 경로다
+    app_backup_dir: str = ""
+    # 공지 초안 폴더(컨테이너 안 경로) — 관리 Notices의 Load from file. compose가 /notices(./docs/notices 읽기 전용)를 넣는다.
+    # 비면 저장소의 docs/notices(로컬), 그것도 없으면 초안 목록이 빈다
+    app_notice_dir: str = ""
+    # 관리 > Updates가 읽는 CHANGELOG 폴더 — compose는 /changelog(저장소 CHANGELOG.md · docs/history 읽기 전용), 비면 저장소 루트
+    app_changelog_dir: str = ""
+    # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
+    mail_domain: str = ""
+
+    def resolved_feedback_url(self) -> str:
+        """http(s) 주소만 — 그 밖의 꼴(javascript: 등 잘못 넣은 값)은 빈 값으로 내 링크를 만들지 않는다."""
+        raw = self.feedback_url.strip()
+        return raw if raw.lower().startswith(("http://", "https://")) else ""
+
+    def resolved_mail_address(self, login_id: str) -> str | None:
+        """도메인 꼴일 때, 아이디가 메일 앞부분 꼴(글자 · 숫자 · . _ -)일 때만 주소를 만든다 - ? & 가 든 아이디로 mailto에 머리(cc 등)를 끼우지 못하게."""
+        domain = self.mail_domain.strip().lstrip("@")
+        if not _MAIL_DOMAIN.fullmatch(domain) or not _MAIL_LOCAL.fullmatch(login_id):
+            return None
+        return f"{login_id}@{domain}"
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""

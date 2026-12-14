@@ -7,13 +7,14 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { setApiStandIn } from "./api";
-import { findAssignKey } from "./assign-keys";
+import { findAssignKey, isTypingTarget } from "./assign-keys";
 import { overrideRightFolded } from "./assign-layout";
 import { placeCoach, type Box } from "./practice/place-coach";
 import { createPlayer, type Recording } from "./practice/player";
 import { fillTargets, SCENES, type PracticeScene, type PracticeStep } from "./practice/scenes";
 import { markPracticeSeen } from "./practice-prefs";
 import { overridePreviewDock } from "./preview-layout";
+import { pokeAiJobs } from "./use-ai-jobs";
 
 export interface PracticePlace {
   scene: number;
@@ -161,6 +162,8 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
         return;
       }
     } else if (!isBoardTarget(target)) return;
+    // 밝힌 글 칸(Batch의 새 Justification)에 치는 글 - 글자가 배정 글쇠와 같아도 칸의 것이다. Esc도 칸의 것(고치기를 접으면 여는 스텝으로 돌아간다)
+    if (target instanceof Element && isTypingTarget(target) && canPress(target)) return;
     if (event.key === "Escape") {
       block();
       onAskQuit();
@@ -180,6 +183,7 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
 
   useLayoutEffect(() => {
     setApiStandIn(player.answer);
+    pokeAiJobs(); // 상단 막대의 AI 작업 목록을 지금 연습의 빈 목록으로 - 들어오기 전 받은 실패로 다시 하기 창이 연습 위에 뜨지 않게
     markPracticeSeen(); // 주소로 바로 들어와도 Assign이 다시 권하지 않게
     // 안내는 오른쪽 칸과 한 화면의 Preview를 전제한다 - 사람이 정해 둔 배치는 저장한 채 덮기만 한다
     overrideRightFolded(false);

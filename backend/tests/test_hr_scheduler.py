@@ -69,19 +69,19 @@ def test_sync_loop_skips_a_round_that_overlaps_a_manual_sync(client: TestClient,
     assert calls["n"] == 2
 
 
-def test_first_run_continues_from_the_last_recorded_run() -> None:
-    """기동마다 한 주기를 새로 기다리면 배포가 잦을 때 자동 동기화가 돌지 않는다."""
+def test_first_run_waits_for_0530_kst_unless_a_day_was_missed() -> None:
+    """bpm 밤 작업 · n8n과 겹치지 않게 늘 05:30 KST — 서버가 그 시각에 꺼져 하루를 넘겼으면 기동 뒤 한 번 따라잡는다."""
     assert scheduler.HR_SYNC_STARTUP_GRACE_SECONDS == 300
     now = datetime(2026, 10, 20, 9, 0, tzinfo=KST)
-    day = 24 * 3600
-    assert scheduler.get_first_hr_sync_delay(None, now, day) == day  # 첫 설치 — 수동 절차 뒤 한 주기
-    assert scheduler.get_first_hr_sync_delay(now - timedelta(hours=20), now, day) == 4 * 3600
-    assert (
-        scheduler.get_first_hr_sync_delay(now - timedelta(days=3), now, day)
-        == scheduler.HR_SYNC_STARTUP_GRACE_SECONDS
-    )
-    # sqlite는 시간대 없는 KST 벽시계로 돌려준다
-    assert scheduler.get_first_hr_sync_delay(datetime(2026, 10, 19, 21, 0), now, day) == 12 * 3600
+    until_tomorrow = 20.5 * 3600  # 09:00 → 다음 날 05:30
+    assert scheduler.get_first_hr_sync_delay(None, now) == until_tomorrow  # 첫 설치 — 수동 절차 뒤 다음 05:30
+    assert scheduler.get_first_hr_sync_delay(now - timedelta(hours=3, minutes=30), now) == until_tomorrow  # 오늘 05:30에 돌았다
+    assert scheduler.get_first_hr_sync_delay(now - timedelta(days=3), now) == scheduler.HR_SYNC_STARTUP_GRACE_SECONDS
+    # 05:28에 기동했고 어제 05:20에 돌았다 — 따라잡기보다 2분 뒤 정시가 먼저
+    early = datetime(2026, 10, 20, 5, 28, tzinfo=KST)
+    assert scheduler.get_first_hr_sync_delay(early - timedelta(hours=24, minutes=8), early) == 120
+    # sqlite는 시간대 없는 KST 벽시계로 돌려준다 — 어제 21:00은 하루가 안 지났다
+    assert scheduler.get_first_hr_sync_delay(datetime(2026, 10, 19, 21, 0), now) == until_tomorrow
 
 
 def _run_lifespan_and_report_scheduler(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:

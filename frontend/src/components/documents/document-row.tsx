@@ -75,16 +75,19 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
         </span>
         {isReady ? (
           <>
-            <CommitInput
-              value={document.doc_no}
-              testId={`documents-row-${id}-number`}
-              className={`${FIELD} doc-no flex-none font-mono`}
-              placeholder={t("documents.col.number")}
-              ariaLabel={t("documents.col.number")}
-              maxLength={DOC_NO_MAX}
-              disabled={!canWrite}
-              onCommit={(doc_no) => onSave({ doc_no })}
-            />
+            {/* 번호가 없으면 쉬는 줄에서 번호 자리에 "—" - 제목이 번호 칸 폭만큼 들여 써져 다른 줄과 어긋나 보이지 않게(극단 자료 점검 L4) */}
+            <span className="doc-no-slot" data-empty={document.doc_no === "" ? "" : undefined}>
+              <CommitInput
+                value={document.doc_no}
+                testId={`documents-row-${id}-number`}
+                className={`${FIELD} doc-no flex-none font-mono`}
+                placeholder={t("documents.col.number")}
+                ariaLabel={t("documents.col.number")}
+                maxLength={DOC_NO_MAX}
+                disabled={!canWrite}
+                onCommit={(doc_no) => onSave({ doc_no })}
+              />
+            </span>
             <Tooltip label={document.title} shrinks whenClipped>
               <CommitInput
                 value={document.title}

@@ -658,6 +658,16 @@ export async function run() {
 
     const firstGap = gaps.first();
     const gapId = await firstGap.getAttribute("data-testid");
+    // 틈에 머물면 숨은 문단(번호 · 제목)이 툴팁으로 뜬다 - 스치기만 해서는 뜨지 않는다(사용자 2026-12-14)
+    const nHidden = Number(await firstGap.getAttribute("data-count"));
+    const tip = page.locator('[data-testid="paper-tip"]');
+    await firstGap.hover();
+    await page.waitForTimeout(250);
+    check("a gap row's preview does not show on a pass", (await tip.count()) === 0);
+    const preview = await readUntil(async () => ((await tip.count()) === 1 ? await tip.innerText() : ""), (text) => text !== "");
+    // 보이는 줄에 붙은 끝만 - 두 줄 사이면 앞 · 뒤 2개씩, 문서 끝이면 그쪽 3개, 사이에 빠진 수는 "⋯ n more" 한 줄
+    const previewRows = preview.split("\n");
+    check("resting on a gap row shows only the hidden paragraphs next to the shown rows, one per line", previewRows.length <= 5 && previewRows.length >= Math.min(nHidden, 3) && (nHidden <= 3 || previewRows.some((row) => /^⋯ \d+ more$/.test(row))), JSON.stringify({ nHidden, preview }));
     await firstGap.click();
     await page.locator(`[data-testid="${gapId}"]`).waitFor({ state: "detached", timeout: T });
     check("a gap row opens only its place", (await page.locator('[data-tone="opened"]').count()) >= 1, String(gapId));
@@ -667,14 +677,18 @@ export async function run() {
     const gapsLeft = await readUntil(() => gaps.count(), (count) => count === 0);
     check("Esc clears the find bar and the Trees show every row again", (await input.inputValue()) === "" && gapsLeft === 0);
 
-    await page.locator('[data-testid="assign-filter-unassigned"]').click();
-    check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
-    await page.locator('[data-testid="assign-search-filter-clear"]').click();
-    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-unassigned"]').getAttribute("aria-pressed")) === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all");
+    // 걸린 거름은 칩에만 보인다(찾기 줄 알약은 뺐다 - 사용자 2026-12-13 F2), 걸린 칩을 다시 누르면 풀린다
+    const chip = page.locator('[data-testid="assign-filter-unassigned"]');
+    await chip.click();
+    const pressedOn = await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "true");
+    check("a filter chip is the only mark of the filter - no pill in the find bar", pressedOn === "true" && (await page.locator('[data-testid="assign-search-filter"]').count()) === 0, String(pressedOn));
+    await chip.click();
+    const pressedOff = await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "false");
+    check("the pressed chip clears the filter", pressedOff === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all", String(pressedOff));
   });
 
   // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다
-  await runStep("assign: documents without a match overlap like cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
+  await runStep("assign: documents without a match fold into one row, open into cards with every name readable, and scroll away instead of piling up under the head", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const documents = await readSide(page, enBundleId, "asis");
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -686,13 +700,28 @@ export async function run() {
       const name = el.querySelector(".tree-doc-title").getBoundingClientRect();
       return { isEmpty: el.hasAttribute("data-empty"), position: getComputedStyle(el).position, background: getComputedStyle(el).backgroundColor, top: el.getBoundingClientRect().top, nameBottom: name.bottom };
     }));
-    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === documents.length - 1);
+    // 둘 이상 이어진 빈 문서는 "⋯ n documents with no match" 한 줄로 접힌다(사용자 2026-12-14) - 누르면 그 문서 머리들이 선다
+    const nEmpty = documents.length - 1;
+    if (nEmpty >= 2) {
+      const fold = page.locator('[data-testid="assign-asis-list"] .asg-empties');
+      const folded = await readUntil(() => page.evaluate(() => ({ count: [...document.querySelectorAll('[data-testid="assign-asis-list"] .asg-empties')].map((el) => Number(el.dataset.count)), heads: document.querySelectorAll('[data-testid="assign-asis-list"] .tree-doc[data-empty]').length })), (value) => value.count.length === 1);
+      check("the documents without a match fold into one row that counts them", folded.count[0] === nEmpty && folded.heads === 0, JSON.stringify(folded));
+      await fold.click();
+    }
+    const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === nEmpty);
     const empty = heads.filter((head) => head.isEmpty);
-    check("every document without a match keeps its name row", empty.length === documents.length - 1 && heads.length === documents.length, JSON.stringify(heads));
+    check("every document without a match keeps its name row once opened", empty.length === nEmpty && heads.length === documents.length, JSON.stringify(heads));
     check("those rows do not stick and are not see-through", empty.every((head) => head.position !== "sticky" && !/^(transparent|rgba\(.*, 0\))$/.test(head.background)), JSON.stringify(empty));
     check("neighbours overlap, but never over a name", empty.slice(1).every((head, at) => head.top - empty[at].top <= 20 && head.top >= empty[at].nameBottom - 1), JSON.stringify(empty));
     await input.press("Escape");
     check("clearing the find brings every head back", (await readUntil(read, (value) => value.every((head) => !head.isEmpty))).length === documents.length);
+    if (nEmpty >= 2) {
+      // 찾기를 지웠다 같은 글로 다시 찾아도 펼친 채 남지 않는다 - 찾기 · 거름이 바뀌면 다시 접힌다
+      await input.fill(title ?? "");
+      const again = await readUntil(() => page.locator('[data-testid="assign-asis-list"] .asg-empties').count(), (value) => value === 1);
+      check("finding the same text again folds them again", again === 1, String(again));
+      await input.press("Escape");
+    }
   });
 
   // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
@@ -2680,11 +2709,15 @@ export async function run() {
         const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
         check("a pick on the AI suggestion is saved as ai", rows.length === 1 && rows[0].origin === "ai" && rows[0].target_paragraph_id === firstNode, JSON.stringify(rows));
 
-        // 상단 바 AI 작업 - Section ranking 요청이 그 묶음 아래에 보인다
-        await wait(page, "top-bar-ai");
-        await page.locator('[data-testid="top-bar-ai"]').click();
+        // 상단 바 AI 작업 - AI rank 요청이 그 묶음 아래에 보인다. 스모크 폭 1248은 좁은 창이라 ⋯ 메뉴의 하위 메뉴로 연다(top-bar-more.tsx)
+        await wait(page, "top-bar-more");
+        await page.locator('[data-testid="top-bar-more"]').click();
+        await wait(page, "top-bar-more-ai");
+        await page.locator('[data-testid="top-bar-more-ai"]').press("ArrowRight");
         await wait(page, `ai-jobs-bundle-${bundleId}`);
-        check("the top bar lists the Section ranking job", (await page.locator(`[data-testid="ai-jobs-bundle-${bundleId}"]`).innerText()).includes("Section ranking"));
+        check("the AI jobs flyout takes the focus", await page.locator('[data-testid="top-bar-more-ai-flyout"]').evaluate((el) => el.contains(document.activeElement)));
+        check("the top bar lists the AI rank job", (await page.locator(`[data-testid="ai-jobs-bundle-${bundleId}"]`).innerText()).includes("AI rank"));
+        await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
 
         // 가짜 AI가 받은 요청 - 후보는 이 묶음의 섹션, 예시는 다른 묶음 · 이 묶음의 확정(시드 영어 묶음의 데모 매핑)
@@ -2928,6 +2961,46 @@ export async function run() {
         await wait(page, `assign-target-${id}-summary-ai`);
         const [card] = await readCards(page, bundleId, groups["7.2"].id);
         check("the text is saved as AI text in its style", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 실패하면 다른 모델로 다시 할지 묻는다(AI 모델 고르기 스텝 3) - 가짜 AI를 FAKE_AI_FAIL_MODEL=fake-b로 띄우고 스모크에도 같은 값을 줄 때만.
+  // 고른 모델(fake-b)로 청해 503 → 확인 창 → 다른 모델로 다시 하기 → 그 모델의 제안. 저절로 넘기지 않는다
+  await runStep("assign:ai a failed request asks to retry on another model", {}, async ({ page, takeShot }) => {
+    const failModel = process.env.FAKE_AI_FAIL_MODEL ?? "";
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const models = await json(await callApi(page, "GET", "/ai/models"));
+        const failing = models.models?.find((item) => item.model === failModel);
+        if (failModel === "" || failing === undefined || models.models.length < 2) {
+          console.log("SKIP assign:ai retry - needs the fake AI with FAKE_AI_FAIL_MODEL=fake-b and the same value for the smoke");
+          return;
+        }
+        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+        await openAssign(page, bundleId); // 이 탭의 sessionStorage에 고른 모델을 둔 뒤 다시 연다(칩이 처음부터 그 모델)
+        await page.evaluate((selector) => sessionStorage.setItem("sopa.aiModel.change_summary", selector), failing.selector);
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await wait(page, `assign-target-${id}-summary`);
+        await page.keyboard.press("Shift+C");
+        await page.locator('[data-testid="ai-retry"]').waitFor({ timeout: 6 * T });
+        check("the dialog names the model that failed", (await getText(page, "ai-retry-body")).includes(failModel), await getText(page, "ai-retry-body"));
+        await takeShot("assign-ai-retry.png");
+        await page.locator('[data-testid="ai-retry-confirm"]').click();
+        await page.locator('[data-testid="ai-retry"]').waitFor({ state: "detached" });
+        let state = null;
+        for (let tries = 0; tries < 40 && state?.state !== "done"; tries += 1) {
+          await page.waitForTimeout(500);
+          state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+        }
+        check("the retry writes on another model", state?.state === "done" && state.suggestion?.model !== failing.selector, JSON.stringify({ state: state?.state, model: state?.suggestion?.model }));
+        check("the tab no longer remembers the failing model", (await page.evaluate(() => sessionStorage.getItem("sopa.aiModel.change_summary"))) !== failing.selector);
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -3288,7 +3361,7 @@ export async function run() {
     });
   });
 
-  // 뼈대 표(설계 2026-12-11 table-skeleton-boxes) - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
+  // 뼈대 표(제품 명세 §2.3 "보이는 상자 = 빠지는 단위") - 단계를 행으로 쓴 큰 표는 상자 없이 줄로, 그 안의 내용 표만 상자로. 칸 안 그림은 표 밖 그림처럼
   // 그림째(칸 안 캡션과 함께) 오브젝트가 된다
   await runStep("assign: a figure inside a step table becomes a figure object with its in-cell caption, and only the tables inside keep a box", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId }) => {

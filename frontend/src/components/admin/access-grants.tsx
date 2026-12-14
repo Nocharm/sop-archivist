@@ -12,8 +12,9 @@ import { InlineNotice } from "@/components/inline-notice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
-import { useFlip } from "@/components/ui/motion";
+import { Truncate, useFlip } from "@/components/ui/motion";
 import { batchGrants, listAudit, listGrants, listRoles, removeGrant, type Grant, type GrantInput, type SubjectType } from "@/lib/api";
+import { formatPathTail } from "@/lib/admin-format";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
 import { getSubjectKey, listGrantedSubjects, listSubjects, type GrantSubject, type SubjectFilter } from "@/lib/grants-model";
 import { useI18n } from "@/lib/i18n";
@@ -252,7 +253,7 @@ export function AccessGrants({ initialRole }: { initialRole: string }) {
                   <span className="adm-two">
                     <span className="adm-t1">
                       {row.type === "dept" && <Building2 size={13} strokeWidth={1.5} className="adm-dicon" aria-hidden />}
-                      {row.group === "raw" ? t("picker.lookupLoginId", { id: row.id }) : row.name}
+                      <Truncate text={row.group === "raw" ? t("picker.lookupLoginId", { id: row.id }) : row.name} />
                       {row.isMissing && (
                         <span className="inline-flex text-warn" aria-hidden>
                           <TriangleAlert size={13} strokeWidth={1.5} />
@@ -260,15 +261,21 @@ export function AccessGrants({ initialRole }: { initialRole: string }) {
                       )}
                     </span>
                     {row.group !== "raw" && (
-                      <span className="adm-t2">
-                        <span className="adm-key">{row.id}</span>
+                      <span className="adm-t2 adm-t2-line">
+                        {/* 아이디 · 부서도 한 줄씩 말줄임 + 툴팁 - 긴 부서 경로가 줄을 몇 줄로 늘리지 않게(극단 자료에서 한 화면 1명 → 7명), 경로는 끝 두 단계 */}
+                        <Truncate className="adm-key" text={row.id} />
                         {row.isMissing ? (
-                          <span className="text-warn" data-testid={`grant-missing-${row.key}`}>
+                          <span className="shrink-0 text-warn" data-testid={`grant-missing-${row.key}`}>
                             {" · "}
                             {t(`grants.missing.${row.type}`)}
                           </span>
                         ) : (
-                          (row.dept || row.type === "dept") && <> · {row.dept || t("grants.subject.dept")}</>
+                          (row.dept || row.type === "dept") && (
+                            <>
+                              <span className="shrink-0">&nbsp;·&nbsp;</span>
+                              <Truncate className="adm-t2-dept" text={row.dept || t("grants.subject.dept")} shown={formatPathTail(row.dept)} />
+                            </>
+                          )
                         )}
                       </span>
                     )}

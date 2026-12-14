@@ -6,6 +6,7 @@ import {
   batchGrants,
   createRole,
   deleteRole,
+  getAiModels,
   getAiUsage,
   getEffective,
   getHrSyncPreview,
@@ -18,6 +19,8 @@ import {
   pingAi,
   removeGrant,
   runHrSync,
+  setAiFeatureModel,
+  setAiModelEnabled,
   listDirectoryAll,
   setAuthToken,
   updateRole,
@@ -159,5 +162,31 @@ describe("ops helpers", () => {
     const sevenDays = stubFetch();
     await getAiUsage(7);
     expect(getLastCall(sevenDays)[0]).toBe("/api/admin/ai/usage?days=7");
+  });
+
+  it("pings one chosen model with it in the body", async () => {
+    const ping = stubFetch(200, {});
+    await pingAi("main::glm-4");
+    expect(getLastCall(ping)).toEqual(["/api/admin/ai/ping", "POST", { model: "main::glm-4" }]);
+  });
+
+  it("reads the model list and switches a model by its encoded selector", async () => {
+    const list = stubFetch(200, {});
+    await getAiModels();
+    expect(getLastCall(list)).toEqual(["/api/admin/ai/models", "GET", undefined]);
+
+    const toggle = stubFetch(200, {});
+    await setAiModelEnabled("main::org/glm 4", false);
+    expect(getLastCall(toggle)).toEqual(["/api/admin/ai/models/main%3A%3Aorg%2Fglm%204", "PUT", { is_enabled: false }]);
+  });
+
+  it("assigns a model to a feature and clears it back to the default with null", async () => {
+    const assign = stubFetch(200, {});
+    await setAiFeatureModel("section_rank", "main::glm-4");
+    expect(getLastCall(assign)).toEqual(["/api/admin/ai/features/section_rank", "PUT", { model: "main::glm-4" }]);
+
+    const clear = stubFetch(200, {});
+    await setAiFeatureModel("grant_ai", null);
+    expect(getLastCall(clear)).toEqual(["/api/admin/ai/features/grant_ai", "PUT", { model: null }]);
   });
 });

@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 import { getMe, type Me } from "@/lib/api";
 import type { AuthMode } from "@/lib/auth-mode";
+import { setFeedbackUrl } from "@/lib/server-error";
 
 interface SessionValue {
   mode: AuthMode;
@@ -41,7 +42,10 @@ export function SessionProvider({
     // 사용자를 빠르게 바꾸면 응답이 뒤바뀔 수 있어, 최신 요청 것만 반영한다
     getMe().then(
       (me) => {
-        if (alive) setState({ me, error: null });
+        if (!alive) return;
+        // 서버 오류 알림(훅 밖)이 쓰는 피드백 주소 - me를 받는 곳이 여기 하나다
+        setFeedbackUrl(me.feedback_url);
+        setState({ me, error: null });
       },
       (error: unknown) => {
         if (alive) setState({ me: null, error });

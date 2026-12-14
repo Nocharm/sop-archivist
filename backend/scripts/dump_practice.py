@@ -24,7 +24,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.practice_docs import BURIED_TITLE, MISCUT_LINE, PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO
+from scripts.practice_docs import (
+    BURIED_TITLE, MISCUT_LINE, MOVED_LINE, PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO,
+)
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "practice" / "recording.json"
 # Far above any real bundle id — the screen caches bundles by id, so the sample must never share one with a real bundle
@@ -37,19 +39,24 @@ FIXED_MINUTE = "2026-01-01 09:00"
 _FILE_STAMP_RE = re.compile(r"_\d{8}-\d{4}\.xlsx$")  # the Excel file name carries the minute it was asked for
 FIXED_FILE_STAMP = "_20260101-0900.xlsx"
 
-# As-is paragraphs already sent before the practice starts — the New tab (scene 11) opens only when every As-is paragraph is decided
+SUMMARY_PICK = "종이 기록지 대신 시스템에 입력하도록 바꿨다."
+JUSTIFICATION_PICK = "종이 기록의 누락과 오기를 줄이기 위해서다."
+# What the "justification" scene suggests typing over JUSTIFICATION_PICK — the person may type anything (the write's `free`), the screen then shows this
+JUSTIFICATION_NEW = "기록의 누락과 오기를 줄이기 위해서다."
+
+# As-is paragraphs already sent before the practice starts — the New tab (scene "added") opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
     ("1", TOBE_SOP_DOC_NO, "1"), ("2", TOBE_SOP_DOC_NO, "2"), ("3", TOBE_SOP_DOC_NO, "3"),
     ("4", TOBE_WI_DOC_NO, "Chapter 1"), ("5", TOBE_WI_DOC_NO, "Chapter 2"),
-    ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"),
+    ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"), ("5.6", TOBE_SOP_DOC_NO, "4.2"),
     ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
 )
-# To-be paragraphs that only point to the other document — left out beforehand, so that scene 11 starts with a short list
+# Justifications written beforehand — 5.6's row carries the text that scene "texts" picks for 5.2, so that scene "justification" finds it on two rows
+PRE_JUSTIFIED: dict[str, str] = {"5.6": JUSTIFICATION_PICK}
+# To-be paragraphs that only point to the other document — left out beforehand, so that scene "added" starts with a short list
 LEFT_OUT: tuple[tuple[str, str], ...] = ((TOBE_SOP_DOC_NO, "4"),)
 # To-be paragraphs with a clause or chapter label stay; the cover, flow chart, appendix and relationship tables are hidden beforehand
 KEPT_LABEL_RE = re.compile(r"^(Chapter \d+|\d+(\.\d+)*)$")
-SUMMARY_PICK = "종이 기록지 대신 시스템에 입력하도록 바꿨다."
-JUSTIFICATION_PICK = "종이 기록의 누락과 오기를 줄이기 위해서다."
 
 
 def _set_environment(directory: str) -> None:
@@ -133,11 +140,12 @@ class Recorder:
         self.reads[-1][f"POST {full}"] = self.seat(answer)
         return answer
 
-    def write(self, path: str, body: dict[str, Any], *, revision_key: str = "revision") -> Any:
-        """One write of the practice: the next state. `body` (without the revision) is what the screen must send to move on."""
+    def write(self, path: str, body: dict[str, Any], *, revision_key: str = "revision", free: tuple[str, ...] = ()) -> Any:
+        """One write of the practice: the next state. `body` (without the revision) is what the screen must send to move on. `free` names the
+        fields of `body` the person types: any text that is not empty passes (frontend/src/lib/practice/player.ts isSameWrite)."""
         full = f"/bundles/{self.bundle_id}{path}"
         answer = self.call("POST", full, {**body, revision_key: self.get("/mappings")["revision"]})
-        self.writes.append({"path": full, "body": body, "response": self.seat(answer)})
+        self.writes.append({"path": full, "body": body, "response": self.seat(answer), **({"free": list(free)} if free else {})})
         self.read_state()
         return answer
 
@@ -210,13 +218,15 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5", "6.1", "6.2", "6.3")} | {
+    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
+        "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
         "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")],
     }
     ops = [
         {"op": "set", "sources": [_paragraph(asis[label])], "targets": [_paragraph(tobe[(doc_no, target)])]}
+        | ({"justification_extra": PRE_JUSTIFIED[label]} if label in PRE_JUSTIFIED else {})
         for label, doc_no, target in PRE_SENT
     ]
     save = f"/bundles/{rec.bundle_id}/mappings/save"
@@ -239,6 +249,16 @@ def _record_own_choice(rec: Recorder) -> None:
 
 def _record_two_places(rec: Recorder) -> None:
     rec.save({"op": "add", "sources": [_paragraph(rec.targets["asis_5_3"])], "targets": [_paragraph(rec.targets["sop_4_2"])]})
+
+
+def _record_one_line(rec: Recorder) -> None:
+    """5.6 went to SOP 4.2 beforehand, but its last line went to WI 2.3: that line alone gets a place of its own (the rest keeps 4.2, so the
+    paragraph is never left half sent — scene "added" needs every As-is paragraph decided)."""
+    line = _find_asis_line(rec, MOVED_LINE)
+    if line["paragraph_id"] != rec.targets["asis_5_6"]:
+        raise RuntimeError(f"{MOVED_LINE!r} is not a line of 5.6 — scene 'line' needs it there")
+    rec.targets["moved_line"] = line["id"]
+    rec.save({"op": "set", "sources": [{"kind": "line", "id": line["id"]}], "targets": [_paragraph(rec.targets["wi_2_3"])]})
 
 
 def _record_table(rec: Recorder) -> None:
@@ -288,7 +308,7 @@ def _record_attach(rec: Recorder) -> None:
     """A sentence broken over two lines: its second half starts with a number and was read as a paragraph of its own."""
     line = _find_asis_line(rec, MISCUT_LINE)
     if line["paragraph_id"] == rec.targets["asis_6_2"]:
-        raise RuntimeError(f"{MISCUT_LINE!r} no longer opens a paragraph — scene 8 needs a line that is cut wrongly")
+        raise RuntimeError(f"{MISCUT_LINE!r} no longer opens a paragraph — scene 'cut' needs a line that is cut wrongly")
     rec.targets["asis_miscut"] = line["paragraph_id"]
     rec.edit("attach_up", line)
 
@@ -297,7 +317,7 @@ def _record_new_paragraph(rec: Recorder) -> None:
     """A title without a number sits inside the paragraph before it: start a new paragraph there, then send it."""
     line = _find_asis_line(rec, BURIED_TITLE)
     if line["paragraph_id"] != rec.targets["asis_6_3"]:
-        raise RuntimeError(f"{BURIED_TITLE!r} is not inside 6.3 — scene 9 needs a title that was swallowed")
+        raise RuntimeError(f"{BURIED_TITLE!r} is not inside 6.3 — scene 'merged' needs a title that was swallowed")
     rec.targets["buried_line"] = line["id"]
     rec.edit("new_paragraph", line)
     rec.targets["asis_buried"] = _find_asis_line(rec, BURIED_TITLE)["paragraph_id"]
@@ -319,13 +339,18 @@ def _record_two_texts(rec: Recorder) -> None:
     rec.save({"op": "edit_row", "mapping_id": card_id, "justification_extra": JUSTIFICATION_PICK})
 
 
+def _record_justification_everywhere(rec: Recorder) -> None:
+    """Batch tab, Justification view: the text picked in scene "texts" sits on two rows now and is reworded on both in one save."""
+    rec.write("/justifications/replace", {"from": JUSTIFICATION_PICK, "to": JUSTIFICATION_NEW}, free=("to",))
+
+
 def _record_new_content(rec: Recorder) -> None:
     rec.save({"op": "mark", "mark": "added", "paragraph_ids": [rec.targets["wi_2_4"]]})
 
 
 SCENES = (
-    _record_suggestion, _record_own_choice, _record_two_places, _record_table, _record_figure, _record_deleted_and_undo, _record_attach,
-    _record_new_paragraph, _record_two_texts, _record_new_content,
+    _record_suggestion, _record_own_choice, _record_two_places, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
+    _record_attach, _record_new_paragraph, _record_two_texts, _record_justification_everywhere, _record_new_content,
 )
 
 

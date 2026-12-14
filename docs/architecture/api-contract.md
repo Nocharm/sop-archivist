@@ -1,11 +1,12 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천(AI 보조 순위 포함) · AI 작업 목록 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서(공식 템플릿 · 두 쪽 문단 · 문단 조작) · 아이콘 · 문단 Excel · 매핑(공장 · 기기 값) · 결과 Excel · 문단 추천(AI 보조 순위 포함) · AI 작업 목록과 다시 하기(7.1) · 뜻으로 찾기(7.2) · 사용 현황(7.3) · DB 백업(7.4) · 공지(7.5) · 업데이트 기록(7.6) · AI 모델(7.7) 절이 있다 — 3 · 4절(As-is 줄 · To-be 섹션 나무)은 한 문단 모델로 없어졌다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
 - 경로 앞은 모두 `/api`다(nginx와 Next rewrites가 backend로 넘긴다). 본문은 JSON, 시각은 KST(`+09:00`) ISO 문자열.
 - 인증: Keycloak Bearer 토큰, 로컬 dev 모드는 `X-Dev-User: <login_id>` 헤더.
+- 모든 `/api/*` 응답에 `X-Request-Id`(8자 hex) 머리가 붙는다 — 서버 로그 · 요청 기록과 같은 값이라 오류를 알릴 때 이 번호로 찾는다. 처리되지 않은 서버 오류는 `500 {"detail": "internal error"}`이다.
 - 업무 규칙 거절은 `detail = {"code": "<code>", ...문맥}` 한 가지 모양이다(backend `app/sop/errors.raise_rule`). 화면은 `rule.<code>` 문구(en · ko)로 보인다. 입력 형식 오류는 FastAPI 기본 422(`detail = [{type, loc, msg}]`)다.
 - **쓰기는 읽은 `revision`을 싣는다.** 묶음 아래의 쓰기는 모두 `bundles.revision`을 하나 올리고, 요청이 든 값이 지금과 다르면 409 `revision_conflict`다 — 화면은 묶음을 다시 읽고 알린다. 겹치는 대상만 가리는 더 정교한 장치는 두지 않는다(착수 결정 K1).
 
@@ -466,7 +467,7 @@ interface IconDismissed {
 | `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행이 든 카드(Excel 행)의 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `GET /bundles/{id}/mappings/{mapping_id}/change-summary` | owner · editor | — | `SummaryState` — 그 카드의 AI 제안 상태(아래 "AI 제안") |
-| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same` |
+| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?, model?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same`. `model`은 사람이 고른 모델 선택자(7.7) — 꺼졌거나 env가 모르면 422 `ai_model_unavailable`, 쌓은 뒤 꺼지면 작업이 `config`로 실패(다른 모델로 넘기지 않는다). 같은 물음의 제안이 있으면(force가 아니면) 모델과 상관없이 그 제안 |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다. 그 저장이 아직 되돌리지 않은 게이트 보내기 안의 것이면 409 `undo_conflict`(reason `object_send`) — 화면은 `POST /object-sends/undo`로 넘긴다 |
 | `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것(아래 "Batch") |
@@ -673,6 +674,7 @@ interface SummaryState {
     numbers: Record<string, Record<string, string[]>>;   // 글마다 As-is · To-be에 없는 숫자
     examples: string[];                // 본보기로 보인 이 묶음의 글
     created_at: string;
+    model: string;                     // 이 제안을 낸 모델 선택자(0027 앞 제안은 "")
   } | null;                            // 다시 만드는 동안에는 앞 제안
 }
 ```
@@ -775,7 +777,7 @@ interface SummaryState {
 
 - 시트마다 머리 한 줄(굵게), 첫 행 고정(`A2`), `Restructuring` · `Documents`는 머리 줄에 자동 거름. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글), Change summary 칸은 `write_rich_cell`(openpyxl `CellRichText` — 조각마다 글꼴, 같은 규칙).
 - `Documents`: `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
-- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` 행 수 · `To-be only rows`(As-is 네 칸이 `-`인 행) · `Changed rows`(바뀐 Restructuring 행 — To-be에만 있는 행도 든다) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
+- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · `Bundle note`(묶음 메모 — `default_justification`) · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` 행 수 · `To-be only rows`(As-is 네 칸이 `-`인 행) · `Changed rows`(바뀐 Restructuring 행 — To-be에만 있는 행도 든다) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
 ## 7. 문단 추천 — `POST /api/bundles/{id}/recommendations`
@@ -787,7 +789,8 @@ interface SummaryState {
 {
   paragraph_ids: number[] /* As-is 문단 id, 0~100 */,
   tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */,
-  focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */
+  focus_paragraph_id?: number /* 사람이 고른 문단 — AI 작업을 쌓을 때 그 문단이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */,
+  model?: string /* 사람이 고른 AI 순위 모델 선택자(7.7) — 이번에 쌓는 작업에만 싣는다. 꺼졌거나 env가 모르면 거절하지 않고 지정 모델로 쌓는다 — 저절로 묻는 읽기라 탭에 기억한 낡은 선택이 글자 후보까지 막지 않게(AI 순위가 꺼져 있으면 보지 않는다) */
 }
 // 응답 200
 {
@@ -796,6 +799,7 @@ interface SummaryState {
     candidates: { paragraph_id: number; basis: ("text" | "prev" | "ai")[] }[];   // 후보 = To-be 문단
     deleted_hint: boolean;             // AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
     ai_pending: boolean;               // 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
+    ai_model: string;                  // 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없으면 ""
   }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
   ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
@@ -822,7 +826,7 @@ interface SummaryState {
   requests: {
     request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;   // bundle_* — 요청이 처음 쌓은 묶음(대표)
     bundles: number;                   // 든 묶음 수 — 여러 묶음에 걸친 요청도 요청 하나다. 2 이상이면 화면은 대표 묶음 밑이 아니라 "Bundle n개" 머리 아래 한 줄로 둔다
-    kind: "section_rank";              // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위". 목록 한 줄은 그 묶음 배정 화면으로 간다
+    kind: "section_rank" | "change_summary";   // 화면 이름 i18n ai.kind.<kind> — section_rank "AI rank" · "AI 순위", change_summary "Change summary"(ko도 같다). 목록 한 줄은 그 묶음 배정 화면으로 간다
     total: number;                     // 작업 수
     paragraphs: number;                // 대상 As-is 문단 수
     jobs: { queued: number; running: number; done: number; failed: number; stale: number; cancelled: number };
@@ -830,9 +834,14 @@ interface SummaryState {
     background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
+    ahead: number | null;              // 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
+    model: string;                     // 부른 모델 선택자(7.7) — 실행 때 푼 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 "")
+    retryable: boolean;                // 아래 POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 든 묶음 모두의 구성원 ∧ 내 요청 ∧ 그 종류의 AI가 켜짐 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 같은 물음이 다시 쌓이지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
 }
 ```
+
+**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다(옛 작업이 실행 때 푼 `payload.called_model`은 베끼지 않는다). 거절(목록의 `retryable`과 같은 판정): 구성원이 아닌 묶음이 든 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 그 종류의 AI가 꺼졌으면 503 `ai_off`(처음 요청과 같은 문 — Change summary는 `AI_ENABLED`, 섹션 순위는 `AI_ENABLED` ∧ `AI_SECTION_RANK_ENABLED`), 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없거나 Change summary의 같은 물음(묶음 · `input_hash`)이 다른 요청으로 대기 · 실행 중이면(카드에서 다시 물었다) 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
 
 ## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
 
@@ -850,10 +859,123 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 
 `hits`는 가까운 글부터, `level`은 걸리는 가장 좁은 수준(넓은 수준은 좁은 수준을 품는다). **점수는 싣지 않는다.** 숨은 줄도 오고 화면이 보이는 줄만 쓴다. `embed-ping`(`ai.admin`)은 `{ model, latency_ms }`, 설정이 없으면 503 · 답하지 않으면 502(주소 없이).
 
+## 7.3 사용 현황 — `/api/admin/usage/*`(`system.view`)
+
+`GET /api/admin/usage/recording` · `PUT /api/admin/usage/recording` — 요청 기록 켜고 끄기. 바꾸기는 `permission.manage`도 있어야 한다(없으면 403). 바꾸면 다음 요청부터 바로 적용된다. 늘 남기는 기능(`rules.ALWAYS_RECORDED` — 지금은 덤프 받기 `admin.backup_download`)은 `features`에 없고(스위치가 아니다) 갈래 · 기능 스위치와 상관없이 남는다 — `disabled_features`에 보내면 모르는 키처럼 422.
+
+```json
+// PUT 본문
+{"disabled_groups": ["read"], "disabled_features": ["original.view"]}
+// 응답(GET도 같다)
+{"features": [{"key": "mapping.save", "group": "write"}, {"key": "suggest", "group": "read"}],
+ "disabled_groups": ["read"], "disabled_features": ["original.view"],
+ "off_since": {"group:read": "2026-12-12T10:00:00+09:00", "feature:original.view": "2026-12-12T10:05:00+09:00"},
+ "history": [{"at": "2026-12-12T10:05:00+09:00", "by": "dev.admin", "name": "…", "disabled_groups": ["read"], "disabled_features": ["original.view"]}]}
+```
+
+`GET /api/admin/usage/summary?days=7|30|90&bundle_id=&login_id=` — Usage 탭 한 번에 그릴 재료(그 밖의 `days`는 422). `bundle_id` · `login_id`는 모든 칸을 그 묶음 · 사람으로 좁힌다.
+
+```json
+{"days": 7,
+ "kpis": [{"key": "active_users", "value": 12, "previous": 9}, {"key": "mapping_saves", "value": 340, "previous": 280}, …],
+ "daily": [{"day": "2026-12-06", "active_users": 0}, …],
+ "features": [{"key": "mapping.save", "count": 340, "is_off": false}, {"key": "other", "count": 50, "is_off": false}],
+ "people": [{"login_id": "…", "name": "…", "department": "…", "active_days": 5, "saves": 120, "last_14": [0, 3, …], "last_at": "…+09:00"}],
+ "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "is_hidden": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
+```
+
+KPI 여섯: 활동 사용자(서로 다른 사람) · 매핑 저장(`mapping.save`) · 문서 올림(`document.upload`) · Excel 받기(`export.download`) — 셋은 400 미만만 — · 오류(5xx) · 느림(`ACTIVITY_SLOW_MS` 이상). `previous`는 바로 앞 같은 길이 기간. `daily`는 기간의 모든 날(0 포함), `features`는 많은 순(기능 표에 없는 라우트는 `other`, 꺼진 기능은 0이어도 `is_off: true`로 싣는다), `people`은 사람 없는(401) 줄을 빼고 `last_14`는 오늘까지 14칸, `bundles`는 지운 묶음도 `title: null` · `is_deleted: true` · `progress: null`로 남고, 보는 사람이 구성원도 `bundle.admin`도 아닌 묶음은 수만 싣고 `title: null` · `is_hidden: true` · `progress: null`이다(묶음은 구성원에게만 열린다).
+
+`GET /api/admin/usage/requests?kind=error|slow&before=<id>&limit=50`(최대 200, 그 밖 422) — 오류(5xx) · 느린(`ACTIVITY_SLOW_MS` 이상) 요청, 최신순. `[{id, at, method, route, feature, status, duration_ms, login_id, name, request_id}]`. `before`는 앞 쪽 마지막 줄의 `id`(없는 id는 404). `request_id`로 서버 로그(`request_id=…`)를 찾는다.
+
+`GET /api/admin/usage/writes?login_id=&bundle_id=&feature=&before=<key>&limit=50` — 쓰기 기록, 최신순. 줄은 `{key, at, kind: "activity"|"access", login_id, name, feature, route, bundle_id, bundle_title, status, action, detail}`: 활동 줄은 쓰기 기능 · 400 미만(권한 변경 `access.*` 활동 줄은 빼고), 권한 줄(`access` — `action` · `detail`은 옛 권한 기록 그대로)은 보는 사람이 `permission.manage`일 때만, `bundle_id` 거름이 없고 `feature`가 비었거나 `"access"`일 때만 섞인다. `before`는 앞 쪽 마지막 줄의 `key`(`"<시각 ISO>~<kind>~<id>"`, 잘못된 꼴은 422). `bundle_title`은 보는 사람이 열 수 있는 묶음만.
+
+`GET /api/admin/usage/export?kind=daily|people|requests|writes&from=YYYY-MM&to=YYYY-MM` — 달 범위 CSV 받기(`text/csv; charset=utf-8`, UTF-8 BOM — Excel이 한글을 바로 읽는다, `Content-Disposition: attachment; filename="usage-<kind>-<from>_<to>.csv"`). 범위는 KST `[from 1일, to 다음 달 1일)`. `from` · `to`가 `YYYY-MM`(ASCII 숫자 — 전각 숫자는 아니다)이 아니거나, `from > to`, 24달 초과, `to`가 이번 달(KST) 뒤면 422. 머리 줄은 영어 snake_case, 시각은 KST `YYYY-MM-DD HH:MM:SS`, 없는 값은 빈칸. `= + - @` · 탭 · CR로 시작하는 글 칸은 앞에 `'`를 붙인다(Excel 수식 막기). 줄 차례는 kind마다 아래와 같다.
+
+- `daily` — `day, login_id, name, department, feature, requests, errors, slow`(날 · 사람 · 기능 순). 접힌 날(`activity_daily`, `ACTIVITY_KEEP_DAYS`보다 오래된 날)과 원본 날을 함께 — 한 문장으로 읽어 겹쳐 세지 않는다. 사람 없음(401 등)은 `login_id` 빈칸, 기능 없음은 `other`. 오류 = 5xx, 느림 = `ACTIVITY_SLOW_MS` 이상(요약과 같다).
+- `people` — `login_id, name, korean_name, department, active_days, requests, mapping_saves, uploads, excel_downloads, errors, slow, last_active`(활동 날 많은 순, 같으면 `login_id`). 사람 없는 줄은 뺀다. `mapping_saves` · `uploads` · `excel_downloads`는 KPI와 같은 `mapping.save` · `document.upload` · `export.download`의 400 미만 — **접힌 날은 400 미만 수가 남지 않아 `requests - errors`(4xx도 성공으로 센다, 근사)**. `last_active`는 범위 안 원본 줄이 있으면 마지막 요청 시각, 모두 접힌 날이면 날짜(`YYYY-MM-DD`)만.
+- `requests` — `at, login_id, name, method, route, feature, status, duration_ms, request_id`(시각 · id 순). 원본 줄만 — `ACTIVITY_KEEP_DAYS`보다 오래된 날은 접혀 요청 줄이 없다. `daily` · `requests`의 권한 변경 줄(기능 `access.*`)은 보는 사람이 `permission.manage`일 때만 — `/writes`와 같은 규칙(사람별 `requests` 합계에는 섞여 센다).
+- `writes` — `at, login_id, name, kind, feature, action, bundle_id, bundle_title, status`(시각순). `/writes` 목록과 같은 줄 · 같은 규칙: 권한 줄(`kind = access`)은 보는 사람이 `permission.manage`일 때만, `bundle_title`은 보는 사람이 열 수 있는 묶음만(아니면 빈칸).
+
+`GET /api/admin/usage/people/{login_id}` — 사람 창. `{login_id, is_known, name, korean_name, department, korean_dept, dept_path: [루트 → 말단], is_active, mail}`. 직원 표에 없는 아이디는 `is_known=false`에 빈 이름 · 경로(404가 아니다 — 기록에는 남아 있는 사람). `mail`은 env `MAIL_DOMAIN`이 도메인 꼴일 때만 `<login_id>@<domain>`, 아니면 null.
+
+갈래는 `problems`(5xx · 느린 요청 — 켜져 있으면 다른 항목을 꺼도 남는다) · `write` · `read`, 기능 키는 `features`의 것. 모르는 키는 422. `off_since`는 지금 꺼진 항목마다 끊김 없이 꺼져 온 첫 시각, `history`는 오래된 것부터(최대 200줄).
+
+## 7.4 DB 백업 — `/api/admin/backups*`(`backup.manage`, 결정은 제품 명세 §2.3)
+
+db-backup 사이드카가 쓰는 폴더(env `APP_BACKUP_DIR`, 컨테이너 안 `/backups` 읽기 전용)를 읽고, 지금 백업 요청은 `batch_job_runs` 줄로 남긴다.
+
+| 경로 | 응답 |
+|---|---|
+| `GET /api/admin/backups` | `{state, files: [{name, size, modified_at}], pending, failed}`. `state`: `off`(설정 없음 — 로컬) · `no_sidecar`(`.alive` 없음 — 개발 스택) · `stale`(`.alive`가 120초보다 오래됨) · `ready`. `files`는 이름 `sop-archivist_YYYYMMDD-HHMMSS.dump` 꼴만, 최신 먼저(설정이 있으면 state와 상관없이 보인다). 폴더를 못 읽으면 `stale` · 빈 목록. `pending`: `{stage, since, age_seconds}` — `waiting`(사이드카가 집기 전) · `running`(뜨는 중, 끝나면 null), `age_seconds`는 서버 시계로 잰 요청 뒤 초. `failed`: 가장 최근 `db_backup` 결과가 실패면 `{at, detail}`, 아니면 null |
+| `POST /api/admin/backups/run` | 202 `{requested_at}` — `('db_backup', 'requested', 요청자)` 한 줄. 이미 기다리거나 뜨는 중이면 쓰지 않고 그 시각(두 번 눌러도 덤프 하나). `state`가 `ready`가 아니면 409 `{"detail": "backup_unavailable"}`(줄을 쓰지 않는다) |
+| `GET /api/admin/backups/{name}` | 덤프 바이트(`application/octet-stream`, attachment). 이름이 꼴 밖이거나 없으면 404 `unknown backup file` |
+
+`GET /api/admin/batch-runs`(`system.view`)는 `requested` · `running` 줄을 내보내지 않는다.
+
+## 7.5 공지 — `/api/notices`(로그인한 누구나) · `/api/admin/notices*`(`notice.manage`, 결정은 제품 명세 §2.3)
+
+게시 중 = `starts_at <= now` 그리고 (`ends_at` 없음 또는 `ends_at >= now`). 날짜는 KST — 시작 00:00:00, 끝 23:59:59. 판정 · 쓰기는 `app/notices.py` 하나.
+
+| 경로 | 응답 |
+|---|---|
+| `GET /api/notices` | `{notices: [{id, title, body_md, importance, starts_at, ends_at, is_read}], auto_open_id}` — 게시 중만, `starts_at` 최신 먼저. `auto_open_id`: 안 읽은 게시 중 `important` 가운데 가장 최근 것(없으면 null). 사용 현황에 기록하지 않는다 |
+| `POST /api/notices/{id}/read` | 204(두 번 와도 줄 하나). 게시 중이 아니거나 없으면 404 `notice not live` |
+| `GET /api/admin/notices` | 전부, 최신 먼저: `[{id, title, body_md, importance, status, start_date, end_date, draft_file, read_count, visitor_count, updated_by, updated_at}]`. `status`: `scheduled` · `live` · `ended`. `visitor_count` = 게시 기간 날짜(KST)에 `login_records`가 있는 사람 ∪ 읽은 사람 |
+| `POST /api/admin/notices` | 201, 위 꼴 하나. 입력 `{title(1~200자, 앞뒤 공백 뗌), body_md(~20,000자), importance, start_date, end_date \| null, draft_file \| null}` — 글 칸(PATCH도)에 NUL · 짝 없는 서로게이트가 있으면 422 |
+| `PATCH /api/admin/notices/{id}` | 보낸 칸만 고친다(`end_date: null` = 끝 없음). 끝 < 시작이면 422 `end_before_start`, 없으면 404. 읽음은 그대로 |
+| `DELETE /api/admin/notices/{id}` | 204, 읽음도 지워진다(CASCADE). 없으면 404 |
+| `GET /api/admin/notices/drafts` | `[{file, title, posted}]` — 초안 폴더(env `APP_NOTICE_DIR`, 비면 저장소 `docs/notices`)의 `YYYY-MM-DD-<이름>.md`만, 이름 내림차순. `posted`: 그 파일을 `draft_file`로 가진 공지가 있음. 폴더가 없으면 `[]` |
+| `GET /api/admin/notices/drafts/{file}` | `{file, title, body_md}` — 첫 `# ` 줄이 제목(본문에서 빠짐), `<!-- -->`는 빠짐. 꼴 밖 · 없음은 404 |
+
+## 7.6 업데이트 기록 — `/api/admin/updates`(`system.view`, 2026-12-12)
+
+CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_CHANGELOG_DIR` — 비면 저장소 루트)를 읽을 때 나눈다. 새로 적는 것은 없다 — `/release`가 쓰는 `## vX.Y.Z — 날짜` · `- vX.Y.Z — 날짜: …` · `운영 배포 YYYY-MM-DD` · `**범위**` 줄만 읽는다. 판정은 `app/changelog.py` 하나.
+
+| 메서드 · 경로 | 응답 |
+|---|---|
+| `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
+
+
+## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 결정은 제품 명세 §2.3)
+
+모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 상태)은 `app/ai_models.py` 한 곳.
+
+| 메서드 · 경로 | 본문 → 응답 |
+|---|---|
+| `GET /api/admin/ai/models` | → `AiModels` |
+| `PUT /api/admin/ai/models/{selector}` | `{is_enabled}` → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable` |
+| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있으면 422 `ai_model_unavailable`. 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
+| `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
+
+```ts
+type AiModelStatus = { dot: "ok" | "down" | "none"; last_ok_at: string | null; last_failed_at: string | null; failed_24h: number; latency_ms: number | null };
+// dot: 마지막 호출이 성공 ok · 실패 down · 기록 없음 none. latency_ms는 최근 성공 10건의 중간값. 사용량 행에서 읽고 주기 점검은 없다
+type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai"; assigned: string | null; effective: string; is_missing: boolean };
+// is_missing: 지정했는데 env에서 빠졌다 — effective는 기본 모델
+type AiModels = {
+  enabled: boolean;                    // AI_ENABLED — 꺼져 있어도 목록은 온다
+  default: string;                     // env 기본 모델 선택자
+  models: { selector: string; endpoint: string; model: string; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];
+  features: AiFeature[];               // section_rank · change_summary · grant_ai 차례
+  embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
+};
+```
+
+**사람이 고를 모델 — `GET /api/ai/models`(로그인, 퇴직 계정 403)**: 보내기 전 모델 칩이 읽는다. 켜진 모델만, 이름과 상태 점만(주소 · 토큰 없음). AI가 꺼졌거나 `AI_ENDPOINTS`가 깨졌으면 `{enabled: false, models: [], features: {}}`.
+
+```ts
+type UserAiModels = {
+  enabled: boolean;
+  models: { selector: string; endpoint: string; model: string; dot: "ok" | "down" | "none" }[];
+  features: { section_rank?: string; change_summary?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본). grant_ai는 사람이 고르지 않아 없다
+};
+```
+
 ## 8. 그대로인 API
 
-인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
+인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 아래 셋 말고는 v1과 같다. 관리 API에 7.2 ~ 7.7절의 라우트(임베딩 점검 · 사용 현황 · DB 백업 · 공지 · 업데이트 기록 · AI 모델)가 더해졌고, `POST /api/admin/ai/ping`은 본문 `{model}`을 받는다(7.7). 공식 템플릿 · 아이콘 · 공장/기기 값의 관리 라우트는 2.1 · 3.1 · 5.1절에 있다. `/api/me`에는 `feedback_url`(env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""`)이 더해졌다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). 권한 변경 기록을 보는 화면은 Usage 쓰기 기록(7.3절)으로 옮겼다 — `GET /api/access/audit`는 부여 상세의 "최근 변경"을 위해 남는다. `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 경로는 없다(다시 하기는 7.1절의 v2 경로).

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
 from app.sop.ai.runner import AiCallFailed
 from app.sop.ai.summary_rules import ADDED_PROMPTS, PROMPTS, SummaryResult, build_summary_payload, parse_summary_reply
 from app.sop.change_summary_ai import SummaryQuestion, find_question
@@ -20,6 +20,7 @@ CHANGE_SUMMARY_FEATURE = "change_summary"  # 사용량 표(ai_usage_events)의 �
 class SummaryLoaded:
     login_id: str
     question: SummaryQuestion
+    model: str  # 부를 모델 선택자(app.ai_models)
 
 
 class ChangeSummaryHandler:
@@ -33,7 +34,10 @@ class ChangeSummaryHandler:
 
     async def load(self, session: AsyncSession, job: AiJob) -> SummaryLoaded | None:
         question = await self._load_question(session, job)
-        return None if question is None else SummaryLoaded(login_id=job.requested_by, question=question)
+        if question is None:
+            return None
+        model = await resolve_job_model(session, job, CHANGE_SUMMARY_FEATURE)
+        return SummaryLoaded(login_id=job.requested_by, question=question, model=model)
 
     async def compute(self, job: AiJob, loaded: object) -> SummaryResult:
         if not isinstance(loaded, SummaryLoaded):
@@ -45,7 +49,7 @@ class ChangeSummaryHandler:
         )
         reply = await call_llm(
             login_id=loaded.login_id, feature=CHANGE_SUMMARY_FEATURE, messages=build_messages(ADDED_PROMPTS if question.is_added else PROMPTS, payload),
-            reasoning="low",
+            reasoning="low", model=loaded.model,
         )
         result = parse_summary_reply(reply.content, question.candidates, [question.asis, question.tobe, question.section])
         if result is None:
@@ -65,5 +69,6 @@ class ChangeSummaryHandler:
         session.add(ChangeSummarySuggestion(
             bundle_id=job.bundle_id, input_hash=input_hash, job_id=job.id, texts=computed.texts, kinds=computed.kinds,
             justification_pick=computed.justification, number_flags=computed.number_flags, examples=list(loaded.question.examples),
+            model=loaded.model,
         ))
         return "done"

@@ -70,6 +70,25 @@ def test_endpoints_json_parses_and_rejects_bad_config(monkeypatch: pytest.Monkey
             ai_client.get_ai_endpoints()
 
 
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (json.dumps(["http://x"]), "entry 0 must be a JSON object"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": None}]), "models must be a list"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": "a,b"}]), "models must be a list"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": ["m1", 2]}]), "models must be a list"),
+    ],
+)
+def test_endpoints_wrong_shape_is_a_value_error(monkeypatch: pytest.MonkeyPatch, raw: str, message: str) -> None:
+    """JSON은 맞는데 꼴이 틀린 설정 — 호출부가 ValueError만 잡으니 AttributeError · TypeError(→ 500)가 아니라 ValueError로, 주소는 싣지 않는다."""
+    monkeypatch.setattr(settings, "ai_endpoints", raw)
+
+    with pytest.raises(ValueError, match=message) as caught:
+        ai_client.get_ai_endpoints()
+
+    assert "http://" not in str(caught.value)
+
+
 def test_resolve_endpoint_by_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ai_endpoints", TWO_ENDPOINTS)
 
@@ -348,8 +367,8 @@ def test_list_models_prefers_env_list_and_discovers_the_rest(monkeypatch: pytest
 
     models = asyncio.run(ai_client.list_models())
 
-    # a는 .env 목록 그대로(조회 생략), b는 /models 자동 조회 — 다중 엔드포인트라 "이름::모델" id
-    assert models == ["a::m1", "a::m1-small", "b::remote-a", "b::remote-b"]
+    # a는 .env 목록 그대로(조회 생략), b는 env 기본 모델 + /models 자동 조회 — 다중 엔드포인트라 "이름::모델" id
+    assert models == ["a::m1", "a::m1-small", "b::m2", "b::remote-a", "b::remote-b"]
     assert urls == ["http://b.test/v1/models"]
 
 

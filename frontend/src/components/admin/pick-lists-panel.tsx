@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataList, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
+import { ShowMore } from "@/components/ui/show-more";
 import { showToast } from "@/components/ui/toast";
 import { createAdminPick, listAdminPicks, PICK_FIELDS, updateAdminPick, type AdminPick, type PickField, type TextLang } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -57,10 +58,13 @@ export function PickListsPanel() {
     card: "title",
     grow: true,
     minWidth: 280,
+    // 문구는 관리자가 읽고 고르는 글 - 세 줄 + 더 보기
     cell: (item) => (
-      <span className="whitespace-pre-line" data-testid={`picklists-row-${item.id}-text`}>
-        <PickText text={item.text} />
-      </span>
+      <ShowMore lines={3}>
+        <span className="whitespace-pre-line" data-testid={`picklists-row-${item.id}-text`}>
+          <PickText text={item.text} />
+        </span>
+      </ShowMore>
     ),
   };
   const langColumn: DataColumn<AdminPick> = { key: "lang", header: t("admin.picklists.colLang"), nowrap: true, cell: (item) => t(`bundles.lang.${item.lang}`) };

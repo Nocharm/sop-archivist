@@ -23,8 +23,10 @@ from app.sop.ai.summary_rules import (
     find_unknown_numbers,
     parse_summary_reply,
 )
+from app.models import AiModelSetting
 from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, DocParagraph, Mapping
 from tests.access_helpers import run_in_session
+from tests.ai_helpers import assign_feature_model
 from tests.fake_ai import FakeAi, install_fake_ai
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
@@ -326,3 +328,55 @@ def test_numbers_missing_from_the_sources() -> None:
 def test_items_break_into_lines_only_when_numbered_from_one() -> None:
     assert break_items("1) A is added. 2) B (see 3) is removed.") == "1) A is added.\n2) B (see 3) is removed."
     assert break_items("Steps 2) and 3) are removed.") == "Steps 2) and 3) are removed."
+
+
+def test_the_summary_uses_the_assigned_model_and_names_it_on_the_suggestion(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("change_summary", "summary-model")
+
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    assert [body["model"] for body in ai.bodies] == ["summary-model"]
+    assert run_in_session(lambda session: _scalar_models(session)) == ["summary-model"]
+
+
+async def _scalar_models(session: AsyncSession) -> list[str]:
+    return list(await session.scalars(select(ChangeSummarySuggestion.model)))
+
+
+def test_summary_request_with_model_runs_on_that_model(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    assign_feature_model("change_summary", "summary-model")
+
+    asked = desk.client.post(f"{_url(desk)}/suggest", json={"force": False, "model": "picked-model"}, headers=OWNER)
+    asyncio.run(run_jobs_until_idle())
+
+    assert asked.status_code == 200, asked.text
+    assert [body["model"] for body in ai.bodies] == ["picked-model"]  # 사람이 고른 것이 지정보다 먼저
+    assert _state(desk)["suggestion"]["model"] == "picked-model"
+
+
+def test_request_with_unavailable_model_is_422(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    run_in_session(lambda session: _add_setting(session, "off-model", is_enabled=False))
+
+    asked = desk.client.post(f"{_url(desk)}/suggest", json={"force": False, "model": "off-model"}, headers=OWNER)
+
+    assert asked.status_code == 422, asked.text
+    assert asked.json()["detail"]["code"] == "ai_model_unavailable"
+    assert _count_jobs() == 0
+
+
+def test_requested_model_disabled_before_run_fails_as_config(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    asked = desk.client.post(f"{_url(desk)}/suggest", json={"force": False, "model": "picked-model"}, headers=OWNER)
+    assert asked.status_code == 200 and asked.json()["state"] == "queued", asked.text
+    run_in_session(lambda session: _add_setting(session, "picked-model", is_enabled=False))  # 쌓은 뒤 관리자가 껐다
+
+    asyncio.run(run_jobs_until_idle())
+
+    state = _state(desk)
+    assert state["state"] == "failed" and state["error"] == "config"
+    assert ai.bodies == []  # 다른 모델로 넘기지 않는다
+
+
+async def _add_setting(session: AsyncSession, model: str, *, is_enabled: bool) -> None:
+    session.add(AiModelSetting(model=model, is_enabled=is_enabled, updated_by="ops.member"))
+    await session.commit()

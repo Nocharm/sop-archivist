@@ -122,6 +122,68 @@ export type TreeItem =
   /** 거름 보기에서 이어서 빠진 문단 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
   | { type: "gap"; document: SideDocument; ids: number[]; depth: number };
 
+/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 누르면 그 덩이만 편다) */
+export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[] };
+
+// 이만큼 이어진 빈 문서부터 한 줄로 접는다 - 하나뿐이면 같은 높이의 줄을 바꿔 그리기만 해 접을 까닭이 없다
+const EMPTY_FOLD_MIN = 2;
+
+/**
+ * 거름 보기의 빈 문서 머리(isEmpty)가 이어진 덩이를 한 줄로 접는다(사용자 2026-12-14 F3 - 거름 화면이 빈 문서 이름으로 차지 않게).
+ * opened(덩이 첫 문서 id)에 든 덩이와 keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
+ */
+export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlySet<number>, keepDocumentId: number | null): readonly TreeDrawItem[] {
+  const out: TreeDrawItem[] = [];
+  let run: Extract<TreeItem, { type: "document" }>[] = [];
+  let hasFolded = false;
+  const closeRun = () => {
+    const isOpen = run.length < EMPTY_FOLD_MIN || opened.has(run[0].document.id) || run.some((item) => item.document.id === keepDocumentId);
+    if (isOpen) out.push(...run);
+    else {
+      out.push({ type: "empties", documents: run.map((item) => item.document) });
+      hasFolded = true;
+    }
+    run = [];
+  };
+  for (const item of items) {
+    if (item.type === "document" && item.isEmpty === true) {
+      run.push(item);
+      continue;
+    }
+    if (run.length > 0) closeRun();
+    out.push(item);
+  }
+  if (run.length > 0) closeRun();
+  return hasFolded ? out : items;
+}
+
+// 틈 툴팁에 보일 문단 수 - 보이는 줄에 붙은 쪽만(한쪽만 붙었으면 그쪽 3개, 두 쪽이면 앞 · 뒤 2개씩). 전부 싣으면 목록을 덮을 만큼 길었다(사용자 2026-12-14)
+const GAP_TIP_ONE_SIDE = 3;
+const GAP_TIP_TWO_SIDES = 2;
+// 한 줄에 싣는 글자 수 - 보이는 끝은 툴팁이 줄마다 말줄임한다(.tip[data-rows]), 이것은 긴 제목을 통째로 싣지 않게만
+const GAP_TIP_CHARS = 120;
+
+/** 틈이 어느 쪽에서 보이는 줄에 붙었나 - before: 다음 줄 앞(문서 맨 앞 틈), after: 앞 줄 뒤(문서 맨 끝 틈), both: 두 줄 사이 */
+export type GapEdge = "before" | "after" | "both";
+
+/**
+ * 거름 보기의 틈 "⋯ n hidden" 툴팁에 보일 숨은 문단(사용자 2026-12-14 - 맞은 문단 바로 앞뒤 맥락을 펼치지 않고 본다).
+ * 보이는 줄에 붙은 끝의 문단만 번호 · 제목 한 줄씩, head는 틈의 앞쪽(앞 줄 바로 뒤) · tail은 뒤쪽(다음 줄 바로 앞), nMore는 그 사이에 빠진 수
+ */
+export function listGapRows(document: SideDocument, ids: readonly number[], edge: GapEdge): { head: string[]; tail: string[]; nMore: number } {
+  const nHead = edge === "before" ? 0 : edge === "after" ? GAP_TIP_ONE_SIDE : GAP_TIP_TWO_SIDES;
+  const nTail = edge === "after" ? 0 : edge === "before" ? GAP_TIP_ONE_SIDE : GAP_TIP_TWO_SIDES;
+  const headIds = ids.slice(0, Math.min(nHead, ids.length));
+  const tailIds = ids.slice(Math.max(headIds.length, ids.length - nTail));
+  const byId = new Map(document.paragraphs.filter((paragraph) => headIds.includes(paragraph.id) || tailIds.includes(paragraph.id)).map((paragraph) => [paragraph.id, paragraph]));
+  const format = (id: number) => {
+    const paragraph = byId.get(id);
+    const text = paragraph === undefined ? "" : [paragraph.label, paragraph.title].filter((part) => part !== "").join("  ");
+    return text.length > GAP_TIP_CHARS ? `${text.slice(0, GAP_TIP_CHARS - 1)}…` : text;
+  };
+  return { head: headIds.map(format), tail: tailIds.map(format), nMore: ids.length - headIds.length - tailIds.length };
+}
+
 export interface TreeFolds {
   /** 아래 문단을 접은 문단 */
   paragraphs: ReadonlySet<number>;

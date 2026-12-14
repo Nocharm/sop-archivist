@@ -478,8 +478,9 @@ export function BusyLabel({ busy, label, busyLabel, icon }: { busy: boolean; lab
 
 const TIP_DELAY_MS = 150;
 
-/** 한 줄 말줄임. 실제로 잘렸을 때만 호버(150ms)로 전체 글을 띄운다 - 네이티브 title은 쓰지 않는다 */
-export function Truncate({ text, className = "", lang, testId, revealOnFocus = false }: { text: string; className?: string; lang?: string; testId?: string; revealOnFocus?: boolean }) {
+/** 한 줄 말줄임. 실제로 잘렸을 때만 호버(150ms)로 전체 글을 띄운다 - 네이티브 title은 쓰지 않는다.
+ *  shown - 보이는 글을 text에서 줄였을 때(부서 경로의 끝 두 단계 등) 그 글. 줄였으니 잘리지 않아도 전체 글을 띄운다 */
+export function Truncate({ text, shown, className = "", lang, testId, revealOnFocus = false }: { text: string; shown?: string; className?: string; lang?: string; testId?: string; revealOnFocus?: boolean }) {
   const hostRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
@@ -521,7 +522,7 @@ export function Truncate({ text, className = "", lang, testId, revealOnFocus = f
   function show() {
     const host = hostRef.current;
     // 한 줄 말줄임(가로)과 카드 제목의 두 줄 자르기(세로) 둘 다 잘렸을 때만 띄운다
-    if (!host || (host.scrollWidth <= host.clientWidth && host.scrollHeight <= host.clientHeight)) return;
+    if (!host || (shown === undefined && host.scrollWidth <= host.clientWidth && host.scrollHeight <= host.clientHeight)) return;
     // 상자를 끄는 동안은 띄우지 않는다(끌어다 놓기 G10 - Tooltip과 같다)
     if (isBoxDragActive()) return;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
@@ -537,7 +538,7 @@ export function Truncate({ text, className = "", lang, testId, revealOnFocus = f
 
   return (
     <span ref={hostRef} className={`block min-w-0 truncate ${className}`} lang={lang} data-testid={testId} onPointerEnter={show} onPointerLeave={hide}>
-      {text}
+      {shown ?? text}
       {open &&
         createPortal(
           <div

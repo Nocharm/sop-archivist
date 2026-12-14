@@ -124,3 +124,9 @@ export function buildAuditSummary(event: AuditEvent, t: TFunc): string {
       return "";
   }
 }
+
+/** "A › B › C › D" 꼴 경로는 끝 두 단계만 "… › C › D"로 - 줄이 좁아도 어느 부서인지가 보이게(전체는 툴팁). 줄일 것이 없으면 undefined */
+export function formatPathTail(path: string, keep = 2): string | undefined {
+  const parts = path.split("›").map((part) => part.trim());
+  return parts.length > keep + 1 ? `… › ${parts.slice(-keep).join(" › ")}` : undefined;
+}

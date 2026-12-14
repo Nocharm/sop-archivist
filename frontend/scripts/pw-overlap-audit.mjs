@@ -94,8 +94,13 @@ async function auditHover(page, selector, report) {
 }
 
 const mbtnScenes = [
-  { name: "members-modal", user: "qa.member", url: `/bundles/${BUNDLE}`, ready: '[data-testid="bundle-members"]', prepare: async (page) => {
-    await page.locator('[data-testid="bundle-members"]').click();
+  { name: "members-modal", user: "qa.member", url: `/bundles/${BUNDLE}`, ready: '[data-testid="top-bar-bundle-title"]', prepare: async (page) => {
+    // 좁은 창(1280 아래)은 막대의 Members를 걷고 제목 판에서 연다
+    if ((await page.locator('[data-testid="bundle-members"]').count()) > 0) await page.locator('[data-testid="bundle-members"]').click();
+    else {
+      await page.locator('[data-testid="top-bar-bundle-title"]').click();
+      await page.locator('[data-testid="bundle-info-members"]').click();
+    }
     await page.locator('[data-testid^="members-remove-"]').first().waitFor({ timeout: T });
   }, buttons: '[data-testid^="members-remove-"]', long: async (page) => {
     await page.locator('[data-testid^="members-row-"] .truncate').evaluateAll((els) => els.forEach((el) => { el.textContent = "Extremely Long Employee Display Name Example (QA Team Department Of Quality)"; }));
@@ -136,8 +141,10 @@ const bundleHeadScene = {
     await page.locator('[data-testid="top-bar-bundle-title"]').waitFor({ timeout: T });
     if (LONG) await page.locator('[data-testid="top-bar-bundle-title"] .truncate').evaluate((el) => { el.textContent = "SYNTHETIC extremely long bundle title that goes on and on to see how the top bar behaves when it runs out of room"; });
     await page.waitForTimeout(300);
-    for (const testId of ["bundle-members", "bundle-edit", "top-bar-output-lang", "top-bar-user"]) {
+    // 좁은 창(1280 아래)에는 Members · Edit bundle 대신 ⋯ 단추가 선다 - 있는 것만 잰다
+    for (const testId of ["bundle-members", "bundle-edit", "top-bar-more", "top-bar-output-lang", "top-bar-user"]) {
       const target = page.locator(`[data-testid="${testId}"]`);
+      if ((await target.count()) === 0) continue;
       const spill = await findSpill(target, ".tb-members-label");
       if (spill.length > 0) report(testId, spill.join(", "));
       const { hits } = await findCovered(target);

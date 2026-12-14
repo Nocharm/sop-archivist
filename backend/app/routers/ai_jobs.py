@@ -4,19 +4,26 @@
 실패 코드 수만 싣고, 원문 · 프롬프트 · 제안 내용은 싣지 않는다(G8 · G10). 퇴직 계정은 403(묶음 경로와 같다).
 """
 
+import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access.grant_ai import GRANT_AI_FEATURE
+from app.ai_models import load_model_catalog
 from app.auth import get_current_user
 from app.clock import now
 from app.db import get_session
 from app.routers.admin import KstDatetime
-from app.sop.ai.jobs import RecentRequest, list_recent_requests
+from app.settings import settings
+from app.sop.ai.jobs import RecentRequest, list_recent_requests, retry_request
 from app.sop.constants import AI_JOB_STATUSES
 from app.sop.membership import ensure_active_account
+from app.sop.schemas import AiModelSelector
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -47,6 +54,8 @@ class RecentAiRequestOut(BaseModel):
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
     ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
+    model: str  # 부른 모델 선택자 — 실행 때 푼 모델, 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 빈 값)
+    retryable: bool  # POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 내 요청, 그 종류의 AI가 켜짐, 도는 작업 · 다시 쌓인 같은 물음 없이 다른 모델로 해 볼 만한 실패가 있다
 
 
 class RecentAiJobsOut(BaseModel):
@@ -62,7 +71,7 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
-        ahead=request.ahead,
+        ahead=request.ahead, model=request.model, retryable=request.is_retryable,
     )
 
 
@@ -73,3 +82,65 @@ async def get_recent_ai_jobs(
     await ensure_active_account(session, login_id)
     requests = await list_recent_requests(session, login_id)
     return RecentAiJobsOut(server_time=now(), requests=[_build_request_out(request, login_id) for request in requests])
+
+
+# --- 다시 하기(POST /api/ai/jobs/{request_id}/retry, api-contract.md 7.1) ---
+
+
+class RetryIn(BaseModel):
+    model: AiModelSelector  # 다시 할 모델 — 사람이 확인 창에서 고른 것
+
+
+class RetryOut(BaseModel):
+    request_id: str  # 새로 쌓은 요청
+
+
+@router.post("/jobs/{request_id}/retry", response_model=RetryOut)
+async def retry_ai_request(
+    request_id: str, body: RetryIn, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RetryOut:
+    """실패한 내 요청을 고른 모델로 다시 쌓는다 — 작업만 쌓고 커밋한다(돌리기는 runner). 거절 사유는 retry_request."""
+    await ensure_active_account(session, login_id)
+    new_id = await retry_request(session, request_id[:64], login_id=login_id, model=body.model)
+    await session.commit()
+    return RetryOut(request_id=new_id)
+
+
+# --- 사람이 고를 모델(GET /api/ai/models, api-contract.md 7.7) ---
+
+
+class UserAiModelOut(BaseModel):
+    selector: str  # 서버가 여럿이면 "서버::모델", 하나면 모델 이름 — 요청의 model에 그대로 싣는다
+    endpoint: str
+    model: str
+    dot: str  # 마지막 호출 성공 ok · 실패 down · 기록 없음 none
+
+
+class UserAiModelsOut(BaseModel):
+    enabled: bool
+    models: list[UserAiModelOut]  # 켜진 모델만
+    features: dict[str, str]  # 기능 → 지금 부르는 모델(관리자 지정 · 기본). 사람이 고르지 않는 grant_ai는 없다
+
+
+@router.get("/models", response_model=UserAiModelsOut)
+async def get_user_ai_models(
+    login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> UserAiModelsOut:
+    """보내기 전에 고를 모델 — 이름과 상태 점만 싣고 주소 · 토큰은 없다. AI가 꺼졌거나 설정이 깨졌으면 빈 목록(고를 것이 없다)."""
+    await ensure_active_account(session, login_id)
+    if not settings.ai_enabled:
+        return UserAiModelsOut(enabled=False, models=[], features={})
+    try:
+        catalog = await load_model_catalog(session)
+    except ValueError:  # AI_ENDPOINTS 설정 오류 — 관리 화면이 알린다, 사람에게는 고를 것이 없을 뿐
+        logger.warning("AI model list unavailable: AI_ENDPOINTS config error")
+        return UserAiModelsOut(enabled=False, models=[], features={})
+    return UserAiModelsOut(
+        enabled=True,
+        models=[
+            UserAiModelOut(selector=item.selector, endpoint=item.endpoint, model=item.model, dot=item.status.dot)
+            for item in catalog.models
+            if item.is_enabled
+        ],
+        features={feature.feature: feature.effective for feature in catalog.features if feature.feature != GRANT_AI_FEATURE},
+    )

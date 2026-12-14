@@ -53,6 +53,11 @@ export function summarizeAiJobs(data: RecentAiJobs | null, error: unknown, seen:
   return { state, active, failedUnseen };
 }
 
+/** 끝났는데 실패가 든 요청 - 목록을 열어 보면 배지에서 뺀다(상단 AI 단추 · 좁은 창 ⋯ 메뉴) */
+export function listFailedRequestIds(data: RecentAiJobs | null): string[] {
+  return (data?.requests ?? []).filter((request) => !isRequestActive(request) && request.jobs.failed > 0).map((request) => request.request_id);
+}
+
 export function getNextPollMs(data: RecentAiJobs | null): number {
   return (data?.requests ?? []).some(isRequestActive) ? AI_ACTIVE_POLL_MS : AI_IDLE_POLL_MS;
 }
@@ -123,4 +128,98 @@ export function getTopError(request: RecentAiRequest): string {
     }
   }
   return top;
+}
+
+const RETRY_SEEN_KEY = "sopa.aiRetrySeen"; // 이 탭에서 다시 하기 창으로 이미 물은 요청 id(JSON 배열)
+const RETRY_SEEN_MAX = 50; // 남기는 id 수 - 상단 바 목록(최신 50 요청)보다 많을 까닭이 없다
+
+export function readRetrySeen(): ReadonlySet<string> {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(RETRY_SEEN_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : []);
+  } catch {
+    return new Set(); // storage가 막혔거나 깨졌다 - 이 화면에서만 기억한다
+  }
+}
+
+export function saveRetrySeen(seen: ReadonlySet<string>): void {
+  try {
+    sessionStorage.setItem(RETRY_SEEN_KEY, JSON.stringify([...seen].slice(-RETRY_SEEN_MAX)));
+  } catch {
+    // storage가 막혔다 - 이 화면에서만 기억한다
+  }
+}
+
+const RETRY_OFFER_MS = 10 * 60 * 1000; // 이만큼 안에 끝난 실패만 다시 하기 창으로 묻는다 - 새로 연 탭이 몇 시간 전 실패로 창을 띄우지 않게(목록 줄의 단추는 그대로)
+
+const RETRY_ANSWERED_KEY = "sopa.aiRetryAnswered"; // 이 탭에서 다시 하기 창에 답한 기능 · 모델과 그때(JSON 배열)
+/** 답한 기능 · 모델의 새 실패를 저절로 묻지 않는 시간(ms) - 모델이 한동안 답하지 않을 때 Cancel 뒤에도 실패마다 창이 다시 뜨지 않게(목록 줄의 단추는 그대로 연다) */
+export const RETRY_ANSWERED_MS = 10 * 60 * 1000;
+
+/** 다시 하기 창에 답한 것 - at은 그때 받은 목록의 서버 시각(ms, server_time). 탭 시계 대신 서버 시각끼리 견준다 */
+export interface RetryAnswer {
+  kind: string;
+  model: string;
+  at: number;
+}
+
+function isRetryAnswer(item: unknown): item is RetryAnswer {
+  if (typeof item !== "object" || item === null || !("kind" in item) || !("model" in item) || !("at" in item)) return false;
+  return typeof item.kind === "string" && typeof item.model === "string" && typeof item.at === "number" && Number.isFinite(item.at);
+}
+
+export function readRetryAnswers(): RetryAnswer[] {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(RETRY_ANSWERED_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter(isRetryAnswer) : [];
+  } catch {
+    return []; // storage가 막혔거나 깨졌다 - 이 화면에서만 기억한다
+  }
+}
+
+export function saveRetryAnswers(answers: readonly RetryAnswer[]): void {
+  try {
+    sessionStorage.setItem(RETRY_ANSWERED_KEY, JSON.stringify(answers));
+  } catch {
+    // storage가 막혔다 - 이 화면에서만 기억한다
+  }
+}
+
+/** 답을 하나 더한다 - 같은 기능 · 모델의 앞선 답은 새 때로 바꾸고, 시간이 지난 답은 버린다. 서버 시각을 모르면(NaN) 그대로 */
+export function addRetryAnswer(answers: readonly RetryAnswer[], request: Pick<RecentAiRequest, "kind" | "model">, at: number): RetryAnswer[] {
+  if (!Number.isFinite(at)) return [...answers];
+  const kept = answers.filter((item) => at - item.at < RETRY_ANSWERED_MS && !(item.kind === request.kind && item.model === request.model));
+  return [...kept, { kind: request.kind, model: request.model, at }];
+}
+
+/** 이 기능 · 모델에 RETRY_ANSWERED_MS 안에 답했는가 - now는 목록의 서버 시각(ms) */
+export function isRetryAnswered(answers: readonly RetryAnswer[], request: Pick<RecentAiRequest, "kind" | "model">, now: number): boolean {
+  return answers.some((item) => item.kind === request.kind && item.model === request.model && now - item.at < RETRY_ANSWERED_MS);
+}
+
+/** 이 탭에서 아직 묻지 않은 다시 하기 - 서버가 retryable이라 한(내 요청 · 도는 것 없음 · 다른 모델로 해 볼 만한 실패) 것 가운데 최신 하나.
+ *  사람이 청하지 않은 미리 돌리기(background), 오래전에 끝난 것, 이 탭에서 방금 답한 기능 · 모델의 실패(answers)는 창으로 묻지 않는다 */
+export function findNewRetryable(data: RecentAiJobs | null, seen: ReadonlySet<string>, answers: readonly RetryAnswer[] = []): RecentAiRequest | null {
+  if (data === null) return null;
+  const serverNow = Date.parse(data.server_time);
+  return (
+    data.requests.find(
+      (request) =>
+        request.retryable &&
+        request.requested_by_me &&
+        !request.background &&
+        !seen.has(request.request_id) &&
+        request.finished_at !== null &&
+        serverNow - Date.parse(request.finished_at) <= RETRY_OFFER_MS &&
+        !isRetryAnswered(answers, request, serverNow),
+    ) ?? null
+  );
+}
+
+/** 한 번의 답으로 함께 닫을 실패 - 같은 기능 · 같은 모델의 다시 할 만한 내 실패(서버가 한동안 답하지 않으면 요청마다 창이 줄줄이 뜨지 않게). 그 요청 자신이 먼저 */
+export function listRetrySiblings(data: RecentAiJobs | null, request: RecentAiRequest): string[] {
+  const ids = (data?.requests ?? [])
+    .filter((item) => item.retryable && item.requested_by_me && !item.background && item.kind === request.kind && item.model === request.model)
+    .map((item) => item.request_id);
+  return ids.includes(request.request_id) ? ids : [request.request_id, ...ids];
 }

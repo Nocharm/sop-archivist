@@ -49,9 +49,20 @@ case "$1" in
     if [ "$1" = "-p" ]; then shift 2; fi
     case "$1" in
       version) echo "2.99.0-fake"; exit 0 ;;
-      config | restart) exit 0 ;;
-      up) if [ -f "$CTL/up-fail" ]; then echo "build failed" >&2; exit 1; fi; exit 0 ;;
-      ps) echo "NAME STATUS (fake ps)"; exit 0 ;;
+      config)
+        if [ -f "$CTL/compose-broken" ]; then echo "yaml: line 3: mapping values are not allowed here" >&2; exit 15; fi
+        exit 0 ;;
+      restart) exit 0 ;;
+      up)
+        if [ -f "$CTL/up-fail" ]; then echo "build failed" >&2; exit 1; fi
+        if [ -f "$CTL/new-backend" ]; then echo new-backend > "$CTL/backend-id"; fi
+        exit 0 ;;
+      ps)
+        # a broken compose file fails every compose command, ps included
+        if [ -f "$CTL/compose-broken" ]; then echo "yaml: line 3: mapping values are not allowed here" >&2; exit 15; fi
+        # ps -q backend: container id, changed by up when the case says the backend image is new
+        if [ "$2" = "-q" ]; then cat "$CTL/backend-id" 2>/dev/null || echo old-backend; exit 0; fi
+        echo "NAME STATUS (fake ps)"; exit 0 ;;
       logs) echo "fake backend logs"; exit 0 ;;
       exec)
         count=0
@@ -211,7 +222,14 @@ check "marker records commit" grep -qx "commit=abc123" "$DEPLOY/.deployed"
 check "probe file cleaned up" test -z "$(find "$DEPLOY" -name '.deploy-probe.*')"
 check "compose up --build ran" has_call "compose -p sop-archivist up -d --build"
 check "proxy restarted" has_call "compose -p sop-archivist restart proxy"
-check "db-backup not recreated when unchanged" sh -c "! grep -qF -- '--force-recreate' '$CTL/calls.log'"
+check "db-backup not recreated when unchanged" sh -c "! grep -qF -- '--force-recreate db-backup' '$CTL/calls.log'"
+# backend의 파일 붙임(CHANGELOG · docs/notices)은 sync가 지우고 다시 푼 뒤 옛 것을 가리킨다 — up이 그대로 둔 backend만 다시 띄운다
+check "backend kept by up is restarted" has_call "compose -p sop-archivist restart backend"
+
+setup_case
+touch "$CTL/new-backend"
+run_deploy
+check "backend made by up is not restarted (first boot runs Alembic)" sh -c "[ $rc = 0 ] && ! grep -qF 'restart backend' '$CTL/calls.log'"
 expected_images="$(printf '%s\n' "image inspect nginx:1.27-alpine" "image inspect node:24.22.1-alpine" \
   "image inspect postgres:16-alpine" "image inspect python:3.11-slim")"
 check "base images read from Dockerfiles and compose" \
@@ -351,6 +369,12 @@ touch "$CTL/up-fail"
 run_deploy
 check "compose up failure fails the job with logs" sh -c "[ $rc != 0 ] && grep -qF 'fake backend logs' '$OUT'"
 
+setup_case
+touch "$CTL/compose-broken"
+run_deploy
+check "broken compose file fails with the config message" sh -c "[ $rc != 0 ] && grep -qF 'docker compose config rejected' '$OUT'"
+check "broken compose file never reaches up" did_not_deploy
+
 # --- production refuses the dev stack's .env ----------------------------------
 setup_case
 write_env "AUTH_MODE=keycloak" "BACKUP_DIR=./backups" "DBV_NETWORK=dbv-test" "APP_PORT=4444"
@@ -397,6 +421,11 @@ expect_guard_failure "dev without DEV_ENFORCE_PERMISSIONS" "needs DEV_ENFORCE_PE
 setup_case
 write_dev_env "AUTH_MODE=ldap"
 expect_guard_failure "dev with an unknown auth mode" "must be 'dev' or 'keycloak'" \
+  SOP_DEPLOY_ENV=dev SOP_DEV_DEPLOY_DIR="$DEPLOY"
+
+setup_case
+write_env "AUTH_MODE=dev" "DEV_ENFORCE_PERMISSIONS=true" "BACKUP_DIR=$CASE/srv/prod-backups" "DBV_NETWORK=dbv-test" "APP_PORT=4444" "DBV_DB_ALIAS=sop-archivist-dev-db"
+expect_guard_failure "dev with an absolute BACKUP_DIR (production dumps)" "BACKUP_DIR must stay ./backups on the dev stack" \
   SOP_DEPLOY_ENV=dev SOP_DEV_DEPLOY_DIR="$DEPLOY"
 
 setup_case

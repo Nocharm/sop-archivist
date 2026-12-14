@@ -21,9 +21,11 @@ interface ConfirmModalProps {
   testId: string;
   onConfirm: () => void;
   onClose: () => void;
+  /** 떠 있는 판 위 층(Modal isOverPopovers) */
+  isOverPopovers?: boolean;
 }
 
-export function ConfirmModal({ title, target, summary, confirmLabel, danger = false, confirmIcon: ConfirmIcon, busy = false, confirmDisabled = false, testId, onConfirm, onClose }: ConfirmModalProps) {
+export function ConfirmModal({ title, target, summary, confirmLabel, danger = false, confirmIcon: ConfirmIcon, busy = false, confirmDisabled = false, testId, onConfirm, onClose, isOverPopovers = false }: ConfirmModalProps) {
   const { t } = useI18n();
   return (
     <Modal
@@ -32,6 +34,7 @@ export function ConfirmModal({ title, target, summary, confirmLabel, danger = fa
       testId={testId}
       isBusy={busy}
       size="sm"
+      isOverPopovers={isOverPopovers}
       footer={
         <>
           <button type="button" className="btn" data-testid={`${testId}-cancel`} onClick={onClose}>
