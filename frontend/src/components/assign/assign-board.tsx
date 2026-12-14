@@ -1109,8 +1109,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = [], smooth = false): PickState | null {
     const skip = listPendingParagraphIds(unsettled);
     for (const source of justSent) if (source.kind === "paragraph") skip.add(source.id);
-    // 거름만 지난 차례에서 찾는다 - 접힌 문단 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다)
-    const next = findNextUnassigned(filteredOrder, view.paragraphs, from, skip);
+    // 거름만 지난 차례에서 찾는다 - 접힌 문단 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다). 방금 보내 거름을 벗어난 from은 전체 차례로 자리를 잡는다
+    const next = findNextUnassigned(filteredOrder, view.paragraphs, from, skip, asisInfos.map((info) => info.paragraph.id));
     if (next !== null) return moveTo(next, smooth);
     showToast(t("assign.noUnassigned"), "info");
     return null;
