@@ -44,6 +44,17 @@ export function pickEffectiveModel(feature: AiModelFeature, choice: string | nul
   return models.features[feature] ?? "";
 }
 
+/**
+ * 모델 목록(/ai/models)을 다시 받을 까닭이 있나 - 고른 모델(sent)을 실어 받은 답에 다른 모델이 낸 AI 순위가 있다. 관리자가 그 모델을 그사이 껐으면
+ * 서버는 조용히 관리자 모델로 묻는다(pick_usable_model) - 다시 받은 목록에 고른 것이 없으면 칩이 관리자 모델로 따라간다(pickEffectiveModel).
+ * 이미 있던 제안은 서버가 낸 모델 그대로 주어 다른 이름이 남을 수 있다 - 같은 고름에는 한 번만(checked), 되풀이하지 않는다
+ */
+export function shouldRecheckModels(sent: string | undefined, answered: Iterable<string>, checked: ReadonlySet<string>): boolean {
+  if (sent === undefined || checked.has(sent)) return false;
+  for (const model of answered) if (model !== "" && model !== sent) return true;
+  return false;
+}
+
 /** 고를 것이 있나 - AI가 꺼졌거나 켜진 모델이 하나면 칩을 펼치지 않는다 */
 export function isChoosable(models: UserAiModels): boolean {
   return models.enabled && models.models.length > 1;

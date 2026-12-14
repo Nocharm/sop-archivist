@@ -516,6 +516,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     isSent,
     model: rankModel.requestModel,
   });
+  // 고른 모델을 실어 받은 답이 다른 모델의 순위를 말하면 모델 목록을 한 번 다시 받는다 - 관리자가 그 모델을 껐으면 칩이 관리자 모델로 따라간다
+  if (!recommendations.isLoading) rankModel.checkAnswer(recommendations.aiModels.values());
   // 추천을 보이지 않는 문단(눌러야 받는 보낸 문단)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 To-be 문단은 그대로 보낸다
   // 탭에 기억한 모델이 목록을 기다리는 동안도 받는 중이다 - 빈 목록 · "고르세요" 알림이 먼저 뜨지 않게
   const suggestLoading = isSuggestOn && (recommendations.isLoading || !rankModel.isReady);

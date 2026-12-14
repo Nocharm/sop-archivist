@@ -1,7 +1,7 @@
 // 보내기 전 모델 고르기 - 탭(sessionStorage) 기억 · 목록에서 빠진 선택은 지정으로 · storage가 없어도 조용히.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isChoosable, listRetryModels, pickEffectiveModel, readModelChoice, saveModelChoice } from "./ai-model-choice";
+import { isChoosable, listRetryModels, pickEffectiveModel, readModelChoice, saveModelChoice, shouldRecheckModels } from "./ai-model-choice";
 import type { UserAiModels } from "./api-ai";
 
 const MODELS: UserAiModels = {
@@ -75,5 +75,19 @@ describe("listRetryModels", () => {
     expect(listRetryModels({ ...MODELS, models: MODELS.models.slice(0, 1) }, MODELS.models[0].selector)).toEqual([]);
     expect(listRetryModels({ ...MODELS, enabled: false }, "main::glm")).toEqual([]);
     expect(listRetryModels(null, "main::glm")).toEqual([]);
+  });
+});
+
+describe("shouldRecheckModels", () => {
+  it("rechecks once when an answer sent with a picked model names another model", () => {
+    expect(shouldRecheckModels("alt::qwen", ["main::glm"], new Set())).toBe(true); // 관리자가 고른 모델을 껐다 - 서버가 관리자 모델로 물었다
+    expect(shouldRecheckModels("alt::qwen", ["", "alt::qwen", "main::glm"], new Set())).toBe(true);
+    expect(shouldRecheckModels("alt::qwen", ["main::glm"], new Set(["alt::qwen"]))).toBe(false); // 이 고름으로 이미 다시 받았다 - 되풀이 없음
+  });
+
+  it("does not recheck without a picked model or without another model in the answer", () => {
+    expect(shouldRecheckModels(undefined, ["main::glm"], new Set())).toBe(false); // 관리자 모델을 따른다
+    expect(shouldRecheckModels("alt::qwen", ["alt::qwen", ""], new Set())).toBe(false);
+    expect(shouldRecheckModels("alt::qwen", [], new Set())).toBe(false);
   });
 });
