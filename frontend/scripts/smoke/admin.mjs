@@ -1,7 +1,7 @@
-// Smoke steps for the admin Updates tab (timeline heads, builds by day, overview cards, the top-bar version link; plain version without system.view), the admin Notices tab (write · Load from file with the repo draft and its overwrite prompt · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
-// Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads, except the notices step, which writes one notice and deletes it again - the seed stays as it was.
+// Smoke steps for the admin AI tab's model display names (set → the table shows it with the real model under it → a name another model already shows is refused → cleared back to the default; only with the fake AI, which lists models), the admin Updates tab (timeline heads, builds by day, overview cards, the top-bar version link; plain version without system.view), the admin Notices tab (write · Load from file with the repo draft and its overwrite prompt · edit · delete; hidden without notice.manage), the Batch jobs backups box (local: no sidecar notice; hidden without backup.manage) and the Usage tab: six counts, the two charts, the four tabs of the bottom pane and the Recording settings window (opened and closed, nothing saved), the one-page frame at 1440x900, the person window (opened from a chip, Show only this person) and the CSV export (month range, file name).
+// Run through ../pw-smoke-sop.mjs (ONLY="admin:"). dev.admin is the sysadmin (system.view + permission.manage). Only reads, except the notices step, which writes one notice and deletes it again, and the AI names step, which clears the name it gave - the seed stays as it was.
 
-import { BASE, check, runStep, wait } from "./common.mjs";
+import { BASE, callApi, check, runStep, wait } from "./common.mjs";
 
 const KPI_KEYS = ["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"];
 
@@ -98,6 +98,79 @@ export async function run() {
     await page.goto(`${BASE}/admin?tab=batch`);
     await wait(page, "batch-runs-panel");
     check("no backups box for system.view only", (await page.locator('[data-testid="backups-panel"]').count()) === 0);
+  });
+
+  // 모델 보일 이름(사용자 결정 2026-12-14) - 가짜 AI가 켜진 개발 스택에서만(모델 목록이 있어야 한다). 준 이름은 끝에 지운다.
+  // 목록은 이 묶음 맨 앞에서 한 번 읽는다(브라우저 없이) - 단계는 하나라 ONLY_FAILED로 다시 돌아도 같은 판정을 거친다
+  const SKIP_NAMES = "SKIP admin: AI model display names - no chat model is listed (start the fake AI and point AI_BASE_URL at it)";
+  const listed = await fetch(`${BASE}/api/admin/ai/models`, { headers: { "X-Dev-User": "dev.admin" } }).then(
+    async (response) => (response.status === 200 ? ((await response.json()).models ?? []) : []),
+    () => [],
+  );
+  // 다른 모델이 이미 보이는 이름은 서버가 409로 거절한다 - 단계가 그 거절을 만들 때(모델이 둘 이상)만 그 한 번을 콘솔 오류에서 뺀다
+  const takenName = listed.length > 1 ? [{ method: "PUT", path: /^\/api\/admin\/ai\/models\//, status: 409, count: 1 }] : [];
+  await runStep("admin: AI model display names", { devUser: "dev.admin", expectedFailedRequests: takenName }, async ({ page }) => {
+    const models = listed;
+    if (models.length === 0) {
+      console.log(SKIP_NAMES);
+      return;
+    }
+    const target = models[models.length - 1];
+    const isMulti = new Set(models.map((model) => model.endpoint)).size > 1;
+    const realId = isMulti ? `${target.endpoint} / ${target.model}` : target.model;
+    const name = "Smoke short";
+    const cell = `[data-testid="ai-model-name-${target.selector}"]`;
+    const input = page.locator(`[data-testid="ai-model-name-input-${target.selector}"]`);
+    const idText = page.locator(`[data-testid="ai-model-id-${target.selector}"]`);
+    try {
+      await page.goto(`${BASE}/admin?tab=ai`);
+      await wait(page, "ai-models-table");
+      // 이름 없는 줄은 예전처럼 실제 모델을 읽을 수 있는 글로 보인다(흐린 자리표시가 아니다) - 이름 칸은 연필로 연다
+      check(
+        "an unnamed model shows its real name as plain text",
+        (await idText.innerText()) === realId && (await idText.getAttribute("data-main")) === "" && (await input.count()) === 0,
+        `${await idText.innerText()} / ${realId}`,
+      );
+
+      await page.locator(cell).hover();
+      await page.locator(`[data-testid="ai-model-rename-${target.selector}"]`).click();
+      await input.waitFor();
+      check("the pencil opens the name field with the focus in it", await input.evaluate((el) => el === document.activeElement));
+      await input.fill(`  ${name}  `);
+      await input.press("Enter");
+      await page.locator(`${cell}[data-named]`).waitFor({ timeout: 15000 });
+      check("the table shows the display name", (await input.inputValue()) === name, await input.inputValue());
+      check("the real model stays visible under the name", (await idText.innerText()) === realId && (await idText.getAttribute("data-main")) === null);
+      const user = await (await callApi(page, "GET", "/ai/models")).json();
+      const seen = user.models?.find((model) => model.selector === target.selector);
+      check("the people's list carries the name and the same selector", seen === undefined || seen.display_name === name, JSON.stringify(seen));
+
+      // 다른 모델이 이름 없이 보이는 글과 같은 이름은 받지 않는다 - 칸은 저장된 이름으로 돌아가고 그 줄 아래 까닭, 그 칸을 다시 고치면 걷힌다
+      if (models.length > 1) {
+        const other = models[0];
+        await input.click();
+        await input.fill(isMulti ? `${other.endpoint} / ${other.model}` : other.model);
+        await input.press("Enter");
+        await wait(page, `ai-model-name-error-${target.selector}`);
+        const refusal = await page.locator(`[data-testid="ai-model-name-error-${target.selector}"]`).innerText();
+        check("a name another model already shows is refused in plain words", refusal.includes("Another model already shows as") && !refusal.includes("409"), refusal);
+        check("the field goes back to the saved name", (await input.inputValue()) === name, await input.inputValue());
+        await input.click();
+        await input.press("End");
+        await input.press("Space");
+        await page.locator(`[data-testid="ai-model-name-error-${target.selector}"]`).waitFor({ state: "detached" });
+        check("editing the field again takes the refusal away", true);
+        await input.press("Escape");
+      }
+
+      await input.click();
+      await input.fill("");
+      await input.press("Enter");
+      await page.locator(`${cell}:not([data-named])`).waitFor({ timeout: 15000 });
+      check("clearing the name goes back to the real name", (await input.count()) === 0 && (await idText.innerText()) === realId && (await idText.getAttribute("data-main")) === "");
+    } finally {
+      await callApi(page, "PUT", `/admin/ai/models/${encodeURIComponent(target.selector)}`, { devUser: "dev.admin", data: { display_name: null } });
+    }
   });
 
   await runStep("admin: usage tab", { devUser: "dev.admin" }, async ({ page }) => {

@@ -270,7 +270,7 @@ beforeEach(() => {
   api.getSummaryState.mockResolvedValue({ state: "none", ahead: null, error: "", suggestion: null });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
-  aiApi.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "glm", endpoint: "main", model: "glm", dot: "ok" }], features: { section_rank: "glm", change_summary: "glm" } }); // 기본은 모델 하나 - 칩은 이름만
+  aiApi.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" }], features: { section_rank: "glm", change_summary: "glm" } }); // 기본은 모델 하나 - 칩은 이름만
   sessionStorage.clear();
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
@@ -1220,8 +1220,8 @@ describe("AssignBoard", () => {
     const models = {
       enabled: true,
       models: [
-        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
-        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "ok" },
+        { selector: "main::glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", display_name: null, dot: "ok" },
       ],
       features: { section_rank: "main::glm", change_summary: "main::glm" },
     };
@@ -1236,6 +1236,25 @@ describe("AssignBoard", () => {
     expect(api.getRecommendations.mock.calls.length).toBeGreaterThan(0);
     for (const call of api.getRecommendations.mock.calls) expect(call[1]).toMatchObject({ model: "alt::qwen" }); // 목록을 받기 전에 묻지 않는다 - 첫 요청부터 고른 모델
     expect(find("assign-recommend-ai-model")?.textContent).toContain("alt / qwen");
+  });
+
+  it("the chip shows the admin's display name while the request still carries the selector", async () => {
+    aiApi.getUserAiModels.mockResolvedValue({
+      enabled: true,
+      models: [
+        { selector: "main::glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", display_name: "Quick", dot: "ok" },
+      ],
+      features: { section_rank: "main::glm", change_summary: "main::glm" },
+    });
+    sessionStorage.setItem("sopa.aiModel.section_rank", "alt::qwen");
+    api.getRecommendations.mockResolvedValue(rankedByAi());
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    expect(find("assign-recommend-ai-model")?.textContent).toBe("Quick");
+    for (const call of api.getRecommendations.mock.calls) expect(call[1]).toMatchObject({ model: "alt::qwen" });
   });
 
   it("while a remembered model waits for the model list the suggestions show as loading, not as empty", async () => {
@@ -1602,8 +1621,8 @@ describe("assign board - unchanged (N10)", () => {
     aiApi.getUserAiModels.mockResolvedValue({
       enabled: true,
       models: [
-        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
-        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "none" },
+        { selector: "main::glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", display_name: null, dot: "none" },
       ],
       features: { section_rank: "main::glm", change_summary: "main::glm" },
     });
@@ -1634,8 +1653,8 @@ describe("assign board - unchanged (N10)", () => {
     aiApi.getUserAiModels.mockResolvedValue({
       enabled: true,
       models: [
-        { selector: "main::glm", endpoint: "main", model: "glm", dot: "ok" },
-        { selector: "alt::qwen", endpoint: "alt", model: "qwen", dot: "ok" },
+        { selector: "main::glm", endpoint: "main", model: "glm", display_name: null, dot: "ok" },
+        { selector: "alt::qwen", endpoint: "alt", model: "qwen", display_name: null, dot: "ok" },
       ],
       features: { section_rank: "main::glm", change_summary: "main::glm" },
     });

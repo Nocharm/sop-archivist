@@ -113,6 +113,7 @@ class UserAiModelOut(BaseModel):
     selector: str  # 서버가 여럿이면 "서버::모델", 하나면 모델 이름 — 요청의 model에 그대로 싣는다
     endpoint: str
     model: str
+    display_name: str | None  # 관리자가 준 보일 이름 — 없으면 화면은 "서버 / 모델". 요청에는 selector만 싣는다
     dot: str  # 마지막 호출 성공 ok · 실패 down · 기록 없음 none
 
 
@@ -138,7 +139,7 @@ async def get_user_ai_models(
     return UserAiModelsOut(
         enabled=True,
         models=[
-            UserAiModelOut(selector=item.selector, endpoint=item.endpoint, model=item.model, dot=item.status.dot)
+            UserAiModelOut(selector=item.selector, endpoint=item.endpoint, model=item.model, display_name=item.display_name, dot=item.status.dot)
             for item in catalog.models
             if item.is_enabled
         ],

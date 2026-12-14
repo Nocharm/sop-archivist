@@ -250,12 +250,14 @@ AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai")  # 모델을 
 
 
 class AiModelSetting(Base):
-    """채팅 모델 하나의 켜짐(0027) — 관리자가 건드린 모델만 행이 있고, 행이 없으면 켜짐. 목록 자체는 env에만 있다."""
+    """채팅 모델 하나의 켜짐(0027) · 보일 이름(0028) — 관리자가 건드린 모델만 행이 있고, 행이 없으면 켜짐 · 이름 없음. 목록 자체는 env에만 있다."""
 
     __tablename__ = "ai_model_settings"
 
     model: Mapped[str] = mapped_column(String(200), primary_key=True)  # 모델 선택자(ai_client — 서버가 여럿이면 "이름::모델")
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # 화면에만 보일 짧은 이름(앞뒤 공백을 걷어 1~40자, 없으면 NULL — 화면은 "서버 / 모델"). 선택자 · 호출 · 해시 · 사용량에는 들지 않는다
+    display_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
     updated_by: Mapped[str] = mapped_column(String(100))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
