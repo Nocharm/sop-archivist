@@ -412,6 +412,17 @@ describe("findNextUnassigned", () => {
 
     expect(findNextUnassigned(ORDER, hidden, null, new Set())).toBe(102);
   });
+
+  it("goes on after a paragraph that just left a filtered order instead of starting over at the top", () => {
+    // Unassigned 거름에서 102를 보냈고 응답이 먼저 와 거른 차례에서 102가 빠졌다 - 맨 위 101로 돌아가지 않고 102 뒤의 103으로(사용자 보고 2026-12-14)
+    const filtered = [101, 103, 201];
+    const open = states(state(101, "unassigned"), state(102, "assigned"), state(103, "unassigned"), state(201, "unassigned"));
+
+    expect(findNextUnassigned(filtered, open, 102, new Set(), ORDER)).toBe(103);
+    expect(findNextUnassigned([101], open, 102, new Set(), ORDER)).toBeNull();
+    // 전체 차례에도 없는 문단(조작으로 지워짐)은 처음부터
+    expect(findNextUnassigned(filtered, open, 999, new Set(), ORDER)).toBe(101);
+  });
 });
 
 describe("paragraph labels", () => {

@@ -371,16 +371,35 @@ export function keepVisiblePick(pick: PickState, order: readonly number[]): Pick
 
 /**
  * 다음 미배정 문단(N9-R11) - 목록 차례로 from 다음부터(같은 문서 안, 끝이면 다음 문서), 끝에서 돌아오지 않는다.
- * 마지막으로 받은 상태로 고르고, 방금 보낸 것(skip - 응답이 아직 오지 않았다)은 건너뛴다
+ * 마지막으로 받은 상태로 고르고, 방금 보낸 것(skip - 응답이 아직 오지 않았다)은 건너뛴다.
+ * order가 거른 차례면 from이 그 안에 없을 수 있다(Unassigned 거름에서 보낸 문단은 응답이 오면 거름을 벗어난다) - 그때는 전체 차례 allOrder에서 from 뒤에 오는
+ * 첫 문단부터 찾는다. 맨 위부터 다시 찾으면 커서와 화면이 문서 위로 되돌아간다(사용자 보고 2026-12-14)
  */
-export function findNextUnassigned(order: readonly number[], states: ReadonlyMap<number, ParagraphState>, from: number | null, skip: ReadonlySet<number>): number | null {
-  const start = from === null ? 0 : order.indexOf(from) + 1;
-  for (let index = start; index < order.length; index += 1) {
+export function findNextUnassigned(
+  order: readonly number[],
+  states: ReadonlyMap<number, ParagraphState>,
+  from: number | null,
+  skip: ReadonlySet<number>,
+  allOrder: readonly number[] = order,
+): number | null {
+  for (let index = findStartAfter(order, from, allOrder); index < order.length; index += 1) {
     const id = order[index];
     const state = states.get(id);
     if (!skip.has(id) && state?.state === "unassigned" && !state.hidden) return id;
   }
   return null;
+}
+
+/** order에서 from 다음 자리 - from이 order에 없으면 allOrder 차례로 from보다 뒤인 첫 자리(없으면 order 끝), allOrder에도 없으면(지워진 문단) 처음 */
+function findStartAfter(order: readonly number[], from: number | null, allOrder: readonly number[]): number {
+  if (from === null) return 0;
+  const at = order.indexOf(from);
+  if (at !== -1) return at + 1;
+  const place = new Map(allOrder.map((id, index) => [id, index]));
+  const fromPlace = place.get(from);
+  if (fromPlace === undefined) return 0;
+  const after = order.findIndex((id) => (place.get(id) ?? -1) > fromPlace);
+  return after === -1 ? order.length : after;
 }
 
 // --- 칩 ---

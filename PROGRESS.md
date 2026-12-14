@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — Unassigned 거름에서 보낸 뒤 맨 위로 튀는 커서(`fix/assign-unassigned-scroll`, v2.5.2)
+
+- 사용자 보고(Unassigned 거름에서 연결하면 스크롤이 위로 올라온다). 재현: 거름을 켜고 아래 문단을 Enter로 보내면 커서가 문서 맨 위 미배정으로 갔다 — 저장 응답이 머묾(0.4초)보다 먼저 오면 보낸 문단이 거른 차례에서 빠져 `findNextUnassigned`의 `indexOf(from)`이 -1, 처음부터 찾았다. 거른 차례에 from이 없으면 전체 As-is 차례로 자리를 잡아 그 뒤부터 찾는다(거름 없을 때와 같은 동작, 응답 속도에 따라 갈리던 경합).
+
 ## 2026-12-14 — Assign 연습에 숨은 문단 장면(`feat/practice-hidden`, v2.5.1)
 
 - 사용자 요청: 숨은 문단을 빠진 문단으로 알 수 있으니 온보딩(Assign 연습)에 숨김 → 보이기를 넣자. 연습 As-is의 2를 미리 숨겨(미리 보내던 2 → SOP 2를 빼고) 번호가 1 → 3으로 건너뛰게 하고, `merged` 뒤 장면 `hidden`에서 눈 단추 → ⋯ **Show paragraph** → 눈 끄기 → 2 고르기 → Enter(1번 추천 SOP 2 — 녹화 시험이 본다). 보이게 한 문단을 보내 둬야 `added` 장면의 New 탭이 열린다.
