@@ -290,7 +290,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   };
 
   return (
-    <section className="asg-col" data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
+    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
       {props.isScanning && <i className="asg-scan-band" aria-hidden />}
       <header className="asg-col-head">
         <TreePanelHead
