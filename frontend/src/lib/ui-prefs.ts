@@ -13,6 +13,8 @@ export const UI_PREFS = {
   similarLevel: { key: "sopa.similarLevel", attr: "data-similar-level", values: ["wide", "normal", "narrow"], fallback: "normal" },
   // 찾기의 Meaning(뜻으로 찾기)을 켤지 - 서버가 되는지와 따로 사람이 끈다. CSS는 쓰지 않고 값만 기억한다
   meaningFind: { key: "sopa.meaningFind", attr: "data-meaning-find", values: ["on", "off"], fallback: "on" },
+  // 공지 창 왼쪽 목록을 접었나 - 본문을 넓게 읽으려고 접는다(사용자 요청 2026-12-14). CSS는 쓰지 않고 값만 기억한다
+  noticeList: { key: "sopa.noticeList", attr: "data-notice-list", values: ["open", "folded"], fallback: "open" },
   sourceFontEn: {
     key: "sopa.sourceFontEn",
     attr: "data-src-en",

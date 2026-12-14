@@ -41,12 +41,29 @@ export async function run() {
     }
   });
 
-  await runStep("notices: button opens the window", { devUser: "qa.member" }, async ({ page }) => {
+  await runStep("notices: button opens the window", { devUser: "qa.member" }, async ({ page, takeShot }) => {
     await page.goto(`${BASE}/`);
     await page.locator('[data-testid="notice-button"]:not([disabled])').waitFor();
     check("the seed notice is not opened by itself", (await page.locator('[data-testid="notice-window"]').count()) === 0);
     await page.locator('[data-testid="notice-button"]').click();
     await wait(page, "notice-window");
     check("the seed notice shows", (await page.locator('[data-testid="notice-body"]').innerText()).includes(SEED_NOTICE_TITLE));
+
+    // 목록 접기 - 본문만 남고, 다시 열어도 접힌 채다(이 브라우저에 남는다). 끝에 펴 둔다
+    const bodyWidth = () => page.locator('[data-testid="notice-body"]').evaluate((node) => node.getBoundingClientRect().width);
+    const openWidth = await bodyWidth();
+    await takeShot("notice-window.png");
+    await page.locator('[data-testid="notice-list-fold"]').click();
+    await page.locator('[data-testid="notice-panes"][data-list="folded"]').waitFor();
+    await takeShot("notice-window-folded.png");
+    check("folding the list hides it and widens the text", (await page.locator('[data-testid^="notice-item-"]').count()) === 0 && (await bodyWidth()) > openWidth + 100, `${openWidth} → ${await bodyWidth()}`);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="notice-window"]').waitFor({ state: "detached" });
+    await page.locator('[data-testid="notice-button"]').click();
+    await wait(page, "notice-window");
+    check("the list stays folded when the window opens again", (await page.locator('[data-testid="notice-panes"]').getAttribute("data-list")) === "folded");
+    await page.locator('[data-testid="notice-list-fold"]').click();
+    await page.locator('[data-testid="notice-panes"][data-list="open"]').waitFor();
+    check("unfolding brings the list back", (await page.locator('[data-testid^="notice-item-"]').count()) > 0);
   });
 }
