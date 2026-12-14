@@ -982,7 +982,7 @@ type UserAiModels = {
 
 ## 7.8 설명서에 묻기 — `POST /api/manual/ask`(로그인한 누구나, 퇴직 계정 403, 결정은 제품 명세 §2.3)
 
-사용 설명서(`frontend/public/manual/user-manual.md`, compose는 `APP_MANUAL_DIR=/manual`에 읽기 전용으로 붙인다)를 `{#id}`가 달린 `##` · `###` 제목마다 절로 나눠, 질문에 맞는 절 5개(임베딩이 켜져 있고 답하면 뜻으로, 아니면 글자 3-gram TF-IDF)와 지금 화면의 절(`screen`) 하나를 사내 모델에 싣는다(절마다 4,000자까지). **질문 · 답은 어디에도 남기지 않는다** — AI 사용량 행(기능 `manual_chat` · 임베딩 `manual_chat_embed`, 글 없음)과 API 기록(경로만, 기능 `manual.ask` · 묻기만)뿐. 판정은 `app/manual_chat.py` 한 곳, 프롬프트 `app/prompt.manual_chat.md`.
+사용 설명서(`frontend/public/manual/user-manual.md`, compose는 `APP_MANUAL_DIR=/manual`에 읽기 전용으로 붙인다)를 `{#id}`가 달린 `##` · `###` 제목마다 절로 나눠, 긴 절은 줄 단위로 2,000자 안의 조각으로 다시 나눠, 질문에 맞는 조각 5개(임베딩이 켜져 있고 답하면 뜻으로, 아니면 글자 3-gram TF-IDF)와 지금 화면 절(`screen`)의 가장 맞는 조각 하나를 사내 모델에 싣는다(같은 절의 조각은 절 하나로 묶어 절 안의 차례로, 건너뛴 자리는 "…"). `sections` · `cited`는 조각이 아니라 절이다. **질문 · 답은 어디에도 남기지 않는다** — AI 사용량 행(기능 `manual_chat` · 임베딩 `manual_chat_embed`, 글 없음)과 API 기록(경로만, 기능 `manual.ask` · 묻기만)뿐. 판정은 `app/manual_chat.py` 한 곳, 프롬프트 `app/prompt.manual_chat.md`.
 
 | 본문 → 응답 |
 |---|

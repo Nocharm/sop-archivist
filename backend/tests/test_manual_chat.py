@@ -122,7 +122,7 @@ def test_the_ai_gets_only_the_picked_sections_and_answers(client: TestClient, fa
     assert sent["question"] == "되돌리기 글쇠가 뭐야?"
     assert sent["sections"][0]["id"] == "assign-undo"
     assert [section["id"] for section in sent["sections"]] == [section["id"] for section in body["sections"]]
-    assert len(sent["sections"]) <= manual_chat.PICKED_SECTIONS + 1
+    assert len(sent["sections"]) <= manual_chat.PICKED_PIECES + 1
 
 
 def test_an_unreadable_reply_is_a_failure_with_links(client: TestClient, fake_ai: FakeAi) -> None:
@@ -240,3 +240,54 @@ def test_sections_the_embedding_server_rejects_are_not_sent_again(client: TestCl
 
     assert first["sections"][0]["id"] == second["sections"][0]["id"] == "members"  # 글자로 골랐다
     assert sent == [5]  # 절 묶음은 한 번만 보냈다 — 거절을 기억한다
+
+
+def _long_section(marker: str) -> str:
+    """PIECE_CHARS를 몇 번 넘는 Assign 절 — 끝 가까이에만 marker가 있다."""
+    filler = "\n".join(f"{n}번째 줄은 화면의 다른 단추를 설명한다." for n in range(400))
+    return f"{filler}\n{marker}\n"
+
+
+def test_a_long_section_splits_into_pieces_under_the_limit() -> None:
+    section = manual_chat.ManualSection(id="assign", title="2단계 Assign", text="2단계 Assign\n" + _long_section("끝"))
+
+    pieces = manual_chat.split_pieces(section)
+
+    assert len(pieces) > 2
+    assert all(len(piece.body) <= manual_chat.PIECE_CHARS for piece in pieces)
+    assert "\n".join(piece.body for piece in pieces).split() == section.text.split()  # 글을 잃지 않는다
+    assert pieces[1].text.startswith("2단계 Assign\n")  # 둘째 조각부터 제목을 붙여 고른다
+
+
+def test_a_question_about_the_end_of_a_long_section_gets_that_part(client: TestClient, synthetic_manual: Path, fake_ai: FakeAi) -> None:
+    # Arrange - Assign 절 뒤쪽에만 있는 글쇠(앞 4,000자만 싣던 때는 모델에 가지 않았다 — 검토 M2)
+    synthetic_manual.write_text(MANUAL.replace("As-is 문단을 To-be 섹션으로 보낸다.", _long_section("다음 Unassigned 문단은 G 글쇠로 간다.")), encoding="utf-8")
+    manual_chat.clear_manual_cache()
+    fake_ai.chat = lambda data: _reply("G를 누릅니다.", "assign")
+
+    # Act
+    body = client.post(URL, json={"question": "다음 Unassigned 문단으로 가는 글쇠?", "screen": "assign"}, headers=MEMBER).json()
+
+    # Assert - 그 조각이 실렸고, 절은 한 번 · 링크는 절 id
+    (sent,) = fake_ai.requests
+    assign = [section for section in sent["sections"] if section["id"] == "assign"]
+    assert len(assign) == 1 and "G 글쇠" in assign[0]["text"]
+    assert len(assign[0]["text"]) < len(_long_section("x"))  # 절 전체가 아니라 고른 조각만
+    assert [section["id"] for section in body["sections"]].count("assign") == 1
+    assert body["ai"] == "ok" and body["cited"] == ["assign"]
+
+
+def test_the_screen_section_adds_one_piece_when_none_of_it_matches(client: TestClient, synthetic_manual: Path, fake_ai: FakeAi) -> None:
+    # Arrange - 질문은 구성원 절에만 맞고, 긴 Assign 절은 지금 화면이다
+    synthetic_manual.write_text(MANUAL.replace("As-is 문단을 To-be 섹션으로 보낸다.", _long_section("끝")), encoding="utf-8")
+    manual_chat.clear_manual_cache()
+    fake_ai.chat = lambda data: _reply("답")
+
+    # Act
+    body = client.post(URL, json={"question": "owner만 구성원을 바꾼다", "screen": "assign"}, headers=MEMBER).json()
+
+    # Assert - 화면 절은 끝에 한 조각(첫 조각)만
+    (sent,) = fake_ai.requests
+    assert body["sections"][0]["id"] == "members" and body["sections"][-1]["id"] == "assign"
+    assign = sent["sections"][-1]
+    assert assign["id"] == "assign" and assign["text"].startswith("2단계 Assign") and len(assign["text"]) <= manual_chat.PIECE_CHARS
