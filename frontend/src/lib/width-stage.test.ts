@@ -25,7 +25,7 @@ describe("getWidthStage", () => {
 describe("the CSS width stages", () => {
   // CSS는 변수로 @media 조건을 쓸 수 없어 같은 수를 적는다 - 한쪽만 고치면 여기서 걸린다. 고칠 때는 lib/width-stage.ts의 상수와 아래 파일의 @media (width …)를 함께
   const read = (name: string) => readFileSync(join(process.cwd(), "src", "styles", name), "utf8");
-  const FILES = ["tokens.css", "components.css", "assign.css"];
+  const FILES = ["tokens.css", "components.css", "assign.css", "admin.css"];
   const listBounds = (css: string, op: "<" | ">=") => Array.from(css.matchAll(/@media \(width (<|>=) (\d+)px\)/g)).filter((match) => match[1] === op).map((match) => Number(match[2]));
 
   it("go narrow under the same width as getWidthStage", () => {
