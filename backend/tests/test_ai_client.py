@@ -70,6 +70,29 @@ def test_endpoints_json_parses_and_rejects_bad_config(monkeypatch: pytest.Monkey
             ai_client.get_ai_endpoints()
 
 
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (json.dumps(["http://x"]), "entry 0 must be a JSON object"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": None}]), "models must be a list"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": "a,b"}]), "models must be a list"),
+        (json.dumps([{"name": "a", "base_url": "http://a.test/v1", "models": ["m1", 2]}]), "models must be a list"),
+        (
+            json.dumps([{"name": "a", "base_url": "http://a.test/v1"}, {"name": "b", "base_url": "http://b.test/v1", "model": "m2"}]),
+            "first entry requires model",
+        ),
+    ],
+)
+def test_endpoints_wrong_shape_is_a_value_error(monkeypatch: pytest.MonkeyPatch, raw: str, message: str) -> None:
+    """JSON은 맞는데 꼴이 틀린 설정 — 호출부가 ValueError만 잡으니 AttributeError · TypeError(→ 500)가 아니라 ValueError로, 주소는 싣지 않는다."""
+    monkeypatch.setattr(settings, "ai_endpoints", raw)
+
+    with pytest.raises(ValueError, match=message) as caught:
+        ai_client.get_ai_endpoints()
+
+    assert "http://" not in str(caught.value)
+
+
 def test_resolve_endpoint_by_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ai_endpoints", TWO_ENDPOINTS)
 

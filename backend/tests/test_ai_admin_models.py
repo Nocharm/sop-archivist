@@ -161,6 +161,42 @@ def test_clearing_a_feature_goes_back_to_default_without_a_ping(client: TestClie
     assert _rows(AiFeatureModel) == [] and bodies == []
 
 
+def test_clearing_a_feature_is_refused_while_the_default_is_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """기능 셋이 모두 다른 모델이면 기본 모델을 끌 수 있다 — 그때 기본으로 돌리면 꺼진 모델을 부르게 되니 받지 않는다."""
+    _use_two_endpoints(monkeypatch)
+    for feature in ("section_rank", "change_summary", "grant_ai"):
+        assign_feature_model(feature, "CPU::small")
+    assert client.put(MODELS + "/GPU::glm", json={"is_enabled": False}, headers=OPS).status_code == 200
+
+    response = client.put(FEATURES + "/section_rank", json={"model": None}, headers=OPS)
+
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unavailable"
+    assert sorted((row.feature, row.model) for row in _rows(AiFeatureModel)) == [
+        ("change_summary", "CPU::small"), ("grant_ai", "CPU::small"), ("section_rank", "CPU::small"),
+    ]
+
+
+def test_assign_refused_when_the_model_is_switched_off_during_the_ping(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ping을 기다리는 동안 다른 관리자가 그 모델을 껐다(그때는 쓰는 기능이 없어 끄기가 받아진다) — 저장 직전에 다시 보고 거절한다."""
+    from app.db import SessionLocal
+    from app.routers import admin
+
+    _use_two_endpoints(monkeypatch)
+
+    async def _ping_while_switched_off(login_id: str, model: str | None) -> tuple[str, int]:
+        async with SessionLocal() as session:
+            session.add(AiModelSetting(model="CPU::small", is_enabled=False, updated_by="other.admin"))
+            await session.commit()
+        return '{"ok": true}', 1
+
+    monkeypatch.setattr(admin, "_send_ping", _ping_while_switched_off)
+
+    response = client.put(FEATURES + "/section_rank", json={"model": "CPU::small"}, headers=OPS)
+
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unavailable"
+    assert _rows(AiFeatureModel) == []
+
+
 def test_unknown_feature_is_404(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _use_two_endpoints(monkeypatch)
 

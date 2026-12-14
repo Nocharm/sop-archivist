@@ -113,10 +113,9 @@ async def resolve_feature_model(session: AsyncSession, feature: str, requested: 
         if not is_selector_in_env(requested) or requested in await load_disabled_models(session):
             raise ModelUnavailable(requested)
         return requested
-    model = (await load_assigned_models(session)).get(feature)
-    if model is not None and is_selector_in_env(model):
-        return model
-    return get_default_selector()
+    # 지정 → 기본의 판정은 read_feature_models 하나 — 관리 화면이 보이는 "실제 모델"과 호출이 부르는 모델이 갈리지 않게
+    effective = {item.feature: item.effective for item in await load_feature_models(session)}
+    return effective.get(feature) or get_default_selector()
 
 
 async def ensure_requested_model(session: AsyncSession, feature: str, requested: str | None) -> None:
