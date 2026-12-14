@@ -8,7 +8,7 @@ import { useRouteBundleId } from "@/lib/use-route-bundle-id";
 export default function BundleExportPage() {
   const bundleId = useRouteBundleId();
   return (
-    <BundleStage testId="export">
+    <BundleStage testId="export" readsContent>
       <ExportBoard bundleId={bundleId} />
     </BundleStage>
   );

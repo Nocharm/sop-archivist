@@ -15,7 +15,7 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.drawing import MAX_ITEMS, SIGNAL_DRAWING
 from app.sop.extract.types import ExtractResult
 from tests.docx_factory import build_docx, make_canvas_run, make_flow_shape_xml, p
-from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
+from tests.sop_helpers import OWNER, create_bundle
 from tests.test_documents_api import DOCX_TYPE
 from tests.test_sop_docx_reader import LIMITS
 
@@ -122,9 +122,7 @@ def test_drawings_list_and_png_serve_members_only(client: TestClient) -> None:
     assert png.headers["cache-control"] == "no-store" and png.headers["x-content-type-options"] == "nosniff"
     missing = client.get(f"{base}/9999.png", headers=OWNER)
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "drawing_not_found")
-    for headers in (OUTSIDER, ADMIN):  # 구성원이 아니면 관리자도 404
-        assert client.get(base, headers=headers).status_code == 404
-        assert client.get(f"{base}/{rows[0]['key']}.png", headers=headers).status_code == 404
+    # 구성원이 아닌 사람의 읽기(bundle.view · bundle.admin)는 판정을 켠 tests/test_bundle_view.py가 본다 — 판정을 끈 dev 모드는 모두가 전권이다
 
 
 @pytest.mark.usefixtures("inline_extract")

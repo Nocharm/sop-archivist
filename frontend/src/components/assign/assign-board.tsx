@@ -510,11 +510,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const isHeadAuto = headParagraphId !== null && isAutoSuggest(headParagraphId);
   const nextAsked = readSuggestAsked(suggestAsked, headParagraphId, isHeadAuto);
   if (nextAsked !== suggestAsked) setSuggestAsked(nextAsked);
-  const isSuggestOn = isSuggestShown(nextAsked, headParagraphId, isHeadAuto);
+  // 읽기만 하는 사람(구성원이 아닌 bundle.view)은 추천을 묻지 않는다 - 묻는 것이 AI 작업을 쌓고 서버도 구성원에게만 연다(사용자 결정 2026-12-14)
+  const isSuggestOn = canWrite && isSuggestShown(nextAsked, headParagraphId, isHeadAuto);
   const suggestRevision = isDwelling && advancePlan !== null ? advancePlan.revision : view.revision;
   const rankModel = useAiModelChoice("section_rank");
   // 모델 목록이 오기 전에는 묻지 않는다 - 먼저 물으면 첫 덩이의 AI 작업이 탭에 기억한 모델을 싣지 못한다
-  const suggestPage = rankModel.isReady ? filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked) : [];
+  const suggestPage = canWrite && rankModel.isReady ? filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked) : [];
   const recommendations = useRecommendations(bundleId, suggestPage, tobeFilter, suggestRevision, {
     focusParagraphId: headParagraphId,
     isSent,
@@ -1933,7 +1934,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 candidates={candidates}
                 recommendFailed={recommendations.failed}
                 recommendLoading={suggestLoading}
-                askNeeded={headParagraphId !== null && !isSuggestOn}
+                askNeeded={canWrite && headParagraphId !== null && !isSuggestOn}
                 onAsk={() => setSuggestAsked(headParagraphId)}
                 pointed={shownPointer}
                 armed={armedIndex}

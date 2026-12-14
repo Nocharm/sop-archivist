@@ -62,6 +62,7 @@ describe("access", () => {
       "notice.manage",
       "bundle.create",
       "bundle.admin",
+      "bundle.view",
       "reference.manage",
     ]);
   });

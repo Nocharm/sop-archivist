@@ -356,8 +356,7 @@ def test_picture_download_serves_the_bytes_to_members_only(client: TestClient) -
     assert (served.status_code, served.content, served.headers["content-type"]) == (200, TINY_PNG, "image/png")
     assert served.headers["etag"] == f'"{md5}"' and served.headers["cache-control"].startswith("private")
     assert cached.status_code == 304
-    assert client.get(path, headers=OUTSIDER).json()["detail"]["code"] == "document_not_found"
-    assert client.get(path, headers=ADMIN).status_code == 404  # 그림은 구성원만
+    # 구성원이 아닌 사람의 읽기(bundle.view · bundle.admin)는 판정을 켠 tests/test_bundle_view.py가 본다 — 판정을 끈 dev 모드는 모두가 전권이다
     assert client.get(f"/api/documents/{document['id']}/images/{'0' * 32}", headers=OWNER).json()["detail"]["code"] == (
         "image_not_found"
     )
@@ -382,12 +381,9 @@ def test_original_file_serves_the_uploaded_bytes_to_members_only(client: TestCli
     assert served.headers["cache-control"] == "no-store" and served.headers["x-content-type-options"] == "nosniff"
     assert "filename*=UTF-8''SYNTHETIC_SOP-QA-0101%20%EC%A0%80%EC%9A%B8%20v2.0.docx" in served.headers["content-disposition"]
     assert client.get(path, headers=EDITOR).content == KO_DOCX
-    # 구성원이 아니면 있는 문서도 없는 문서와 같은 404 — 묶음을 고치지 않는 관리자(bundle.admin)에게도 열지 않는다
     missing = client.get("/api/documents/999999/file", headers=OWNER)
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "document_not_found")
-    for headers in (OUTSIDER, ADMIN):
-        refused = client.get(path, headers=headers)
-        assert (refused.status_code, refused.json()) == (404, missing.json())
+    # 구성원이 아닌 사람의 읽기(bundle.view · bundle.admin)는 판정을 켠 tests/test_bundle_view.py가 본다 — 판정을 끈 dev 모드는 모두가 전권이다
 
 
 def test_content_disposition_never_carries_a_quote_or_a_line_break() -> None:

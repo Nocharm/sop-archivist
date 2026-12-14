@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — 전체 Bundle 읽기만 권한 `bundle.view`(`feat/bundle-view`, v2.5.4)
+
+- 사용자 요청(관리자가 구성원이 아니어도 내용을 보게, 권한 목록에 더하고 조회만). 결정 페이지 답 A · A: Documents · Assign · Export 모두 읽기만(추천은 AI 작업을 쌓아 빼고, 위에 View only), `bundle.admin`과 따로 둔다 — `bundle.admin`만으로는 지금처럼 개요 · 문서 목록 · 구성원 · 지우기, 내용은 열지 않는다.
+- 서버는 `require_bundle_role(..., view=True)`를 묶음 아래 GET · 뜻으로 찾기에만 달고(라우터마다 `_require_reader`), 쓰기 · 추천 · impact는 구성원만. 목록 · 사용 현황은 `sees_every_bundle` 하나. 화면은 응답 `can_read`로 Assign · Export를 그리거나 까닭(`stage-no-content`), 읽기 전용 배정은 기존 `canWrite` 거름에 추천 묻기만 더 막았다. dev 모드는 판정을 끄면 모두가 전권이라 구성원이 아닌 사람의 읽기는 판정을 켠 `tests/test_bundle_view.py`로 옮기고 옛 시험의 그 단언을 걷었다. 연습 녹화는 `can_read` 하나로 다시 뽑음.
+
 ## 2026-12-14 — 아래 영어 때문에 남은 한국어 제목 표시(`feat/lang-kept-heading`, v2.5.3)
 
 - 사용자 요청: 영어 Bundle에서 하위에 영어가 있어 살아 있는 한국어 섹션에 까닭을 보이자. 시안 페이지(지금 / A 아이콘 · B 칩 · C 흐린 기울임)에서 A, 대신 보이는 문단(아래에도 영어 없음)은 이번에 빼고, 한국어 Bundle은 짚지 않기로(사용자 2026-12-14 — 한국어 문서는 제목을 영어로 쓰는 일이 흔해 잡음). 결정은 제품 명세 §2.3.

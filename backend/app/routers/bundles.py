@@ -1,4 +1,4 @@
-"""묶음 API — 내 묶음 목록 · 만들기 · 개요 · 고치기 · 삭제 · 구성원. 묶음 경로는 구성원이거나 `bundle.admin`일 때만 열린다(아니면 404)."""
+"""묶음 API — 내 묶음 목록 · 만들기 · 개요 · 고치기 · 삭제 · 구성원. 묶음 경로는 구성원이거나 `bundle.admin` · `bundle.view`(읽기만)일 때만 열린다(아니면 404)."""
 
 from typing import Annotated, Literal, Self
 
@@ -29,7 +29,7 @@ from app.sop.schemas import NO_NUL
 router = APIRouter(prefix="/api/bundles", tags=["bundles"])
 
 _require_bundle_create = require_permission("bundle.create")
-_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
+_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True, view=True)
 _require_owner = require_bundle_role(OWNER_ROLE)
 _require_owner_or_admin = require_bundle_role(OWNER_ROLE, admin=True)
 

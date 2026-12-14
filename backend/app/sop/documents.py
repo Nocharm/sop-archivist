@@ -116,12 +116,12 @@ class DocumentContext:
     document: Document
     bundle: Bundle
     login_id: str
-    role: str | None  # None = 구성원이 아닌 `bundle.admin`이 연 것
+    role: str | None  # None = 구성원이 아닌 `bundle.admin` · `bundle.view`가 연 것
 
 
-def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awaitable[DocumentContext]]:
+def require_document_role(*roles: str, admin: bool = False, view: bool = False) -> Callable[..., Awaitable[DocumentContext]]:
     """경로 변수 document_id의 문서가 든 묶음에서 역할을 본다 — 순서는 계정 활성(403) → 문서 · 구성원(404 document_not_found)
-    → 역할(403). 구성원이 아니면 있는 문서도 없는 문서와 같은 404다."""
+    → 역할(403). 구성원이 아니면 있는 문서도 없는 문서와 같은 404다. admin · view는 require_bundle_role과 같다."""
     ensure_known_roles(roles)
 
     async def check_document_role(
@@ -134,7 +134,7 @@ def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awa
         if document is None:
             raise_rule(404, "document_not_found")
         ctx = await resolve_bundle_role(
-            session, document.bundle_id, login_id, roles, admin=admin, not_found_code="document_not_found"
+            session, document.bundle_id, login_id, roles, admin=admin, view=view, not_found_code="document_not_found"
         )
         return DocumentContext(document=document, bundle=ctx.bundle, login_id=login_id, role=ctx.role)
 

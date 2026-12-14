@@ -1,6 +1,6 @@
 """아이콘 API(N06) — 묶음 아이콘 판(구성원: 읽기 · 이름 쓰기)과 사전 관리(`reference.manage`, `/api/admin/*`는 엔드포인트마다 권한 의존성).
 
-묶음 판은 원문 자리(문서 번호 · 묶음 열쇠)를 보이므로 구성원만 연다(`bundle.admin`도 아니면 404). 관리 화면은 구성원이 아니어도 후보
+묶음 판은 원문 자리(문서 번호 · 묶음 열쇠)를 보이므로 구성원만 연다(`bundle.view`는 읽기만, `bundle.admin`만으로는 404). 관리 화면은 구성원이 아니어도 후보
 그림만은 본다(N6-R6 [D]) — 그림 바이트뿐이고 문서 글은 싣지 않는다.
 """
 
@@ -33,6 +33,8 @@ from app.sop.schemas import NO_NUL
 router = APIRouter(prefix="/api", tags=["icons"])
 
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+# 읽기(GET)는 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 쓰기는 구성원만
+_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 _require_reference_manage = require_permission("reference.manage")
 Md5Path = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 IconName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=ICON_NAME_MAX), NO_NUL]
@@ -67,7 +69,7 @@ class IconDictionaryUpdateIn(BaseModel):
 
 @router.get("/bundles/{bundle_id}/icons", response_model=BundleIconsOut)
 async def get_bundle_icons(
-    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> BundleIconsOut:
     return await load_bundle_icons(session, ctx.bundle)
 

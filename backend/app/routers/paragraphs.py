@@ -1,5 +1,5 @@
 """문단 API — 묶음 한 쪽(As-is · To-be)의 문단과 줄 전부, 줄의 문장마다 나누기 자리, 문단 조작 · 줄 손질(§6), 문단 Excel 내려받기와 앱 안
-문단 시트(한 문단 모델 §7). 두 쪽 같은 꼴이다. 원문 글이라 묶음 구성원(owner · editor)만 연다 — 아니면 있는 묶음 · 줄도 404다."""
+문단 시트(한 문단 모델 §7). 두 쪽 같은 꼴이다. 원문 글이라 묶음 구성원(owner · editor)만 연다 — 읽기(GET)는 `bundle.view`도, 아니면 있는 묶음 · 줄도 404다."""
 
 from typing import Annotated, Literal
 
@@ -24,6 +24,8 @@ from app.sop.sheet_model import PreviewSheetOut
 router = APIRouter(prefix="/api/bundles", tags=["paragraphs"])
 
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+# 읽기(GET)는 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 쓰기는 구성원만
+_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 Side = Annotated[Literal["asis", "tobe"], Query()]
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DocumentIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
@@ -32,7 +34,7 @@ LineIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
 
 @router.get("/{bundle_id}/paragraphs", response_model=ParagraphsOut)
 async def get_bundle_paragraphs(
-    side: Side, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    side: Side, ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> ParagraphsOut:
     out = await load_bundle_paragraphs(session, ctx.bundle, side)
     fill_menu_verdicts(out)
@@ -41,7 +43,7 @@ async def get_bundle_paragraphs(
 
 @router.get("/{bundle_id}/paragraphs/object-preview", response_model=ObjectPreviewOut)
 async def get_object_preview(
-    line_id: LineIdQuery, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    line_id: LineIdQuery, ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> ObjectPreviewOut:
     """표 · 그림 오브젝트 이름 창을 열 때 — 이름 미리 채움 · 범위 줄 수 · 물려받지 않게 되는 줄 수. 못 만들면 422 object_not_allowed."""
     return await load_object_preview(session, ctx.bundle, line_id)
@@ -105,7 +107,7 @@ class SentenceCutsOut(BaseModel):
 @router.get("/{bundle_id}/lines/{line_id}/sentence-cuts", response_model=SentenceCutsOut)
 async def get_sentence_cuts(
     line_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> SentenceCutsOut:
     """문장마다 나누기의 자리 — 나누기 창을 열 때만 읽는다(두 쪽 같다)."""
@@ -116,7 +118,7 @@ async def get_sentence_cuts(
 async def get_paragraph_excel(
     side: Side,
     document_id: DocumentIdQuery | None = None,
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     """문단 Excel — 문서 하나(document_id) 또는 그 쪽의 읽은 문서 전부(문서마다 시트 하나). 두 쪽 같다."""
@@ -131,7 +133,7 @@ async def get_paragraph_sheet(
     side: Side,
     document_id: DocumentIdQuery,
     around_paragraph_id: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> PreviewSheetOut:
     """배정 바닥 시트 문단 탭 — 문서 하나의 문단 시트(Export 미리보기 꼴, 칸 Paragraph · Section No. · Text · Lang, 숨은 줄 없음). 읽기만."""

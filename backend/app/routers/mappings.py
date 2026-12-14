@@ -1,7 +1,7 @@
 """매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, To-be에만 있는 내용 훑기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 묶음의 Justification 고유값 · 일괄 바꾸기,
 두 칸의 Pick list(고르는 목록 · 관리).
 
-매핑은 구성원(owner · editor)만 읽고 쓴다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
+매핑은 구성원(owner · editor)이 읽고 쓰고, `bundle.view`는 읽기(GET)만 한다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
 Pick list는 전사 공용이라 로그인한 활성 계정이면 읽고, 고치고 끄는 것은 `reference.manage`다.
 """
 
@@ -51,6 +51,8 @@ from app.sop.tobe_only import ToBeOnlyOut, load_to_be_only
 router = APIRouter(prefix="/api", tags=["mappings"])
 
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+# 읽기(GET)는 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 쓰기는 구성원만
+_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 _require_reference_manage = require_permission("reference.manage")
 PickIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 MappingIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -58,7 +60,7 @@ MappingIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 @router.get("/bundles/{bundle_id}/mappings", response_model=MappingsOut)
 async def get_bundle_mappings(
-    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> MappingsOut:
     return await load_bundle_mappings(session, ctx.bundle)
 
@@ -66,7 +68,7 @@ async def get_bundle_mappings(
 @router.get("/bundles/{bundle_id}/mappings/{mapping_id}/compare", response_model=CompareOut)
 async def get_mapping_compare(
     mapping_id: MappingIdPath,
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> CompareOut:
     """그 매핑 행이 든 Excel 행의 비교 보기(N10-R5) — 맺은 문단마다 한 줄과 갈래별 수."""
@@ -83,7 +85,7 @@ class SummaryRequestIn(BaseModel):
 @router.get("/bundles/{bundle_id}/mappings/{mapping_id}/change-summary", response_model=SummaryStateOut)
 async def get_change_summary_state(
     mapping_id: MappingIdPath,
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> SummaryStateOut:
     """그 Excel 행의 AI 제안 상태 — 읽기만 한다(AI를 부르지 않는다)."""
@@ -127,7 +129,7 @@ async def post_mappings_undo(
 
 @router.get("/bundles/{bundle_id}/to-be-only", response_model=ToBeOnlyOut)
 async def get_to_be_only(
-    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> ToBeOnlyOut:
     """New 탭 — To-be에만 있는 내용 가운데 남은 것 · Excel에 실을 것 · 뺀 것(사용자 결정 2026-12-11). 읽기만 한다."""
     return await load_to_be_only(session, ctx.bundle)
@@ -135,7 +137,7 @@ async def get_to_be_only(
 
 @router.get("/bundles/{bundle_id}/to-be-only/{paragraph_id}/asis", response_model=AsisCandidatesOut)
 async def get_asis_candidates(
-    paragraph_id: int, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    paragraph_id: int, ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> AsisCandidatesOut:
     """New 탭의 남은 것 하나에 맞는 As-is 다섯 — 읽기만 한다. 임베딩 서버를 부르지 않는다(저장된 벡터만)."""
     return await load_asis_candidates(session, ctx.bundle, paragraph_id)
@@ -143,7 +145,7 @@ async def get_asis_candidates(
 
 @router.get("/bundles/{bundle_id}/exact-matches", response_model=ExactMatchesOut)
 async def get_exact_matches(
-    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> ExactMatchesOut:
     """Batch 탭(사용자 결정 2026-12-06) — 보내지 않은 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것."""
     return await load_exact_matches(session, ctx.bundle)
@@ -163,7 +165,7 @@ async def post_exact_matches_send(
 
 @router.get("/bundles/{bundle_id}/justifications", response_model=JustificationListOut)
 async def get_bundle_justifications(
-    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
 ) -> JustificationListOut:
     """이 묶음 행들의 Justification 고유값 — 값 · 행 수 · 묶음 수(사용자 결정 2026-12-06, Batch 탭 "사유" 갈래)."""
     return await list_justifications(session, ctx.bundle)
