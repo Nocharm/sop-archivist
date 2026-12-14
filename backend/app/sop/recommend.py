@@ -32,6 +32,7 @@ from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
 from app.sop.ai.jobs import (
     PARAGRAPHS_PER_JOB,
     cancel_queued_line_jobs,
+    demote_other_focus_jobs,
     enqueue_paragraph_jobs,
     load_paragraph_job_state,
     promote_jobs,
@@ -603,7 +604,8 @@ async def _schedule_ai(
     대기 · 실행 중 — 최근에 실패한 대상은 기다리지 않는다)을 정한다(N12-R6 · P4). 대상의 열쇠는 (As-is 문단, 줄 열쇠)다.
 
     대기 · 실행 중인 대상은 다시 쌓지 않고, 마지막 작업이 실패한 대상은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 문단 전체 대상은 사람이
-    고른 문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다. 고른 줄
+    고른 문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다 — 그 사람이
+    앞서 고른 문단 때문에 사람 순위에 선 다른 대기 작업은 미리 돌리기로 내린다(사람 순위는 지금 보는 문단 하나). 고른 줄
     대상은 그 줄만 든 작업 하나를 사람 순위로 쌓는다(payload의 line_ids · line_key — 사람이 줄을 고를 때만 생긴다).
     """
     wanted = list({item.key: item for item in inputs if item.key not in ready and item.should_ask}.values())
@@ -626,6 +628,8 @@ async def _schedule_ai(
             focus = focus_paragraph_id if focus_paragraph_id is not None else next(
                 (item.paragraph_id for item in whole if item.picked_line_ids is not None), None,
             )
+            if focus is not None:
+                await demote_other_focus_jobs(session, bundle.id, AI_KIND_SECTION_RANK, login_id, focus_paragraph_id=focus)
             if focus is not None and focus in job_state.queued_background:
                 await promote_jobs(session, [job_state.queued_background[focus]])
             if to_queue:

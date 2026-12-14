@@ -20,6 +20,7 @@ import type { RecentAiJobs } from "@/lib/api-ai";
 import { makeCard, makeDocument, makeLine, type ParagraphSpec } from "@/lib/paragraph-test-data";
 import { AI_RANK_WAIT_MS } from "@/lib/suggest-model";
 import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
+import { FOCUS_TELL_DELAY_MS } from "@/lib/use-recommendations";
 
 // 보낸 뒤 넘어가기(사용자 요청 2026-12-06)의 머묾 - 시험에서는 짧게 두고 waitAdvance로 지나 보낸다(시간 · 글쇠 판정 자체는 lib/advance-motion.test.ts)
 const dwell = vi.hoisted(() => ({ ms: 1 }));
@@ -1189,22 +1190,34 @@ describe("AssignBoard", () => {
     expect([cursor(), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([101, null, true]); // 다른 묶음에 갔다 오면 다시 단추
   });
 
-  it("moving within the chunk does not reload the list but tells the server the picked paragraph for the AI job (N12-R6)", async () => {
-    api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
-    await mount();
-    await click("assign-para-101");
-    await flush();
-    expect(api.getRecommendations).toHaveBeenCalledTimes(1);
+  it("moving within the chunk does not reload the list but tells the server the paragraph the cursor stays on for the AI job (N12-R6)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
+      await mount();
+      await click("assign-para-101");
+      await flush();
+      expect(api.getRecommendations).toHaveBeenCalledTimes(1);
 
-    await press("KeyJ", "j");
-    await flush();
+      await press("KeyJ", "j");
+      await flush();
+      await press("KeyJ", "j"); // 머물지 않고 지나간 102는 알리지 않는다 - 훑기에 요청 · 순위 올리기가 쌓이지 않게
+      await flush();
+      expect(api.getRecommendations).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        vi.advanceTimersByTime(FOCUS_TELL_DELAY_MS);
+      });
+      await flush();
 
-    expect(cursor()).toBe(102);
-    expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
-      { paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 },
-      { paragraph_ids: [102], tobe_doc_ids: [], focus_paragraph_id: 102 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
-    ]);
-    expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+      expect(cursor()).toBe(103);
+      expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
+        { paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 },
+        { paragraph_ids: [103], tobe_doc_ids: [], focus_paragraph_id: 103 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
+      ]);
+      expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("while suggestions reload after a save the list is dimmed and only a tree pick is sent", async () => {
