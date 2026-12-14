@@ -20,7 +20,7 @@ from app.sop.constants import ASIS_SIDE, OWNER_ROLE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import count_progress
-from app.sop.membership import BUNDLE_ADMIN, BUNDLE_VIEW, lock_bundle, sees_every_bundle
+from app.sop.membership import BUNDLE_ADMIN, can_read_bundle, lock_bundle, sees_every_bundle
 from app.sop.models import Bundle, BundleMember, Document, Mapping
 
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
@@ -188,7 +188,7 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
             bundle, my_role, counts, [MemberNameOut(login_id=m.login_id, name=m.name, korean_name=m.korean_name) for m in members]
         ).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
-        can_manage_members=is_manager, can_delete=is_manager, can_read=my_role is not None or BUNDLE_VIEW in permissions,
+        can_manage_members=is_manager, can_delete=is_manager, can_read=can_read_bundle(my_role, permissions),
         n_documents=n_documents, n_mappings=n_mappings,
     )
 

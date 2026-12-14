@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 서버 정리 셋(`refactor/bundle-read-verdict`, v2.5.20)
+
+- v2.5.x 검토 N4 · N5 · N6. 묶음 내용 읽기 판정을 `membership.can_read_bundle` 하나로(묶음 응답 can_read · 읽기 경로 view=True), 부르는 곳 없던 `has_bundle_admin` · `has_bundle_view` 지움. `exact_match` 독스트링을 코드에 맞춤(약한 줄은 늘 앞 줄을 따른다). 남은 제목 찾기 고리는 자르기 대신 차례 번호로. 동작은 같다 — 계획대로 번호는 올렸다.
+
 ## 2026-12-15 — Batch 줄 단위 보내기의 낙관 칩(`fix/split-pending-chip`, v2.5.19)
 
 - v2.5.x 검토 N7. 낙관 칩이 `split_target_ids`를 갈 곳 목록으로 그려 답 전에는 1:N으로 보였다. 어느 줄이 어디로 가는지는 서버만 알아(화면은 갈 곳 목록만 실어 같음 대조에 쓴다) 줄마다 칩은 그리지 않고 답 뒤 모양(Split)을 흐리게 먼저 보인다(시안 A3 모양).

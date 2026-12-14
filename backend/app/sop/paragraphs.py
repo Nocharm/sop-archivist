@@ -1155,8 +1155,9 @@ def find_kept_titles(
             continue
         has_below = False
         labels: list[str] = []
-        # 아래 문단만 걷는다 — 걷는 길이의 합은 문단 수 × 깊이라 긴 문서에서도 작다
-        for below in paragraphs[index + 1:]:
+        # 아래 문단만 걷는다 — 걷는 길이의 합은 문단 수 × 깊이라 긴 문서에서도 작다. 자르기(paragraphs[index + 1:])는 문단마다 남은 목록을 베껴 쓰지 않는다
+        for at in range(index + 1, len(paragraphs)):
+            below = paragraphs[at]
             if below.level <= paragraph.level or len(labels) > KEPT_TITLE_MAX_LABELS:
                 break
             if output_lang in shown.get(below.id, ()):

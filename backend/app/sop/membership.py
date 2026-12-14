@@ -36,14 +36,10 @@ async def ensure_active_account(session: AsyncSession, login_id: str) -> None:
         raise_rule(403, "inactive_account")
 
 
-async def has_bundle_admin(session: AsyncSession, login_id: str) -> bool:
-    """`bundle.admin`을 가졌는가 — 권한 판정은 access 한 곳(get_effective_access)을 부른다."""
-    return BUNDLE_ADMIN in (await get_effective_access(session, login_id)).permissions
-
-
-async def has_bundle_view(session: AsyncSession, login_id: str) -> bool:
-    """`bundle.view`를 가졌는가 — 구성원이 아니어도 묶음의 내용을 읽는다(화면은 묶음 응답의 can_read로 안다)."""
-    return BUNDLE_VIEW in (await get_effective_access(session, login_id)).permissions
+def can_read_bundle(role: str | None, permissions: Collection[str]) -> bool:
+    """묶음의 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 — 구성원이거나 `bundle.view`. 묶음 응답의 can_read와 읽기 경로(view=True)의
+    판정은 이 함수 하나다(v2.5.x 검토 N4 — 두 곳에 같은 식이 있었다). 권한은 access 한 곳(get_effective_access)이 푼 것을 받는다."""
+    return role is not None or BUNDLE_VIEW in permissions
 
 
 def sees_every_bundle(permissions: Collection[str]) -> bool:
@@ -88,7 +84,8 @@ async def resolve_bundle_role(
     is_granted = False
     if (admin or view) and role not in roles:
         permissions = (await get_effective_access(session, login_id)).permissions
-        is_granted = (admin and BUNDLE_ADMIN in permissions) or (view and BUNDLE_VIEW in permissions)
+        # 역할이 모자란 구성원도 view로는 bundle.view가 있어야 지난다 — 구성원이 아닌 사람으로 판정한다
+        is_granted = (admin and BUNDLE_ADMIN in permissions) or (view and can_read_bundle(None, permissions))
     bundle = await session.get(Bundle, bundle_id) if member is not None or is_granted else None
     if bundle is None:
         raise_rule(404, not_found_code)
