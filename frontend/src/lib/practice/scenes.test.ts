@@ -55,7 +55,8 @@ describe("practice scenes", () => {
     expect(steps[steps.length - 1]).toMatchObject({ focus: [chip], until: "act" });
   });
 
-  it("only shows the AI model chip, so the person's choice cannot change in the practice", () => {
+  it("lights the AI model chip as a shown spot only, never one to press", () => {
+    // 열 목록이 없는 것(모델 하나 - 글쇠로도 못 연다)은 player.test.ts가 본다. 여기서는 누를 자리로 밝히지 않는 것만
     const chip = '[data-testid="assign-recommend-ai-model"]';
     const steps = SCENES.flatMap((scene) => scene.steps);
     expect(steps.some((step) => step.show?.includes(chip))).toBe(true);

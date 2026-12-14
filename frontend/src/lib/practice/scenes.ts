@@ -60,7 +60,7 @@ export const SCENES: readonly PracticeScene[] = [
     end: 1,
     cursor: "asis_5_1",
     steps: [
-      // 보기만 - 고르지 못하게 show로 둔다. 모델 목록은 연습이 정한 것이고(player.ts PRACTICE_AI_MODELS) 그 사람이 이 탭에 고른 모델은 건드리지 않는다
+      // 보기만 - show로 둔다. 연습의 모델 목록은 하나라(player.ts PRACTICE_AI_MODELS) 칩은 열 것이 없는 글자이고, 그 사람이 이 탭에 고른 모델은 건드리지 않는다
       { textKey: "practice.suggestion.model", focus: [], show: [testId("assign-recommend-ai-model")], keys: [], until: "next" },
       { textKey: "practice.suggestion.send", focus: [testId("assign-do-assign")], show: [testId("assign-recommend-1"), para("asis_5_1")], keys: ["assign"], until: "write" },
     ],

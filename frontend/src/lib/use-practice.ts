@@ -14,6 +14,7 @@ import { createPlayer, type Recording } from "./practice/player";
 import { fillTargets, SCENES, type PracticeScene, type PracticeStep } from "./practice/scenes";
 import { markPracticeSeen } from "./practice-prefs";
 import { overridePreviewDock } from "./preview-layout";
+import { pokeAiJobs } from "./use-ai-jobs";
 
 export interface PracticePlace {
   scene: number;
@@ -182,6 +183,7 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
 
   useLayoutEffect(() => {
     setApiStandIn(player.answer);
+    pokeAiJobs(); // 상단 막대의 AI 작업 목록을 지금 연습의 빈 목록으로 - 들어오기 전 받은 실패로 다시 하기 창이 연습 위에 뜨지 않게
     markPracticeSeen(); // 주소로 바로 들어와도 Assign이 다시 권하지 않게
     // 안내는 오른쪽 칸과 한 화면의 Preview를 전제한다 - 사람이 정해 둔 배치는 저장한 채 덮기만 한다
     overrideRightFolded(false);

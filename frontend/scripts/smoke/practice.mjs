@@ -8,7 +8,9 @@ import { readFileSync } from "node:fs";
 import { BASE, T, check, getText, koBundleId, runStep, wait } from "./common.mjs";
 
 const { targets } = JSON.parse(readFileSync(new URL("../../src/lib/practice/recording.json", import.meta.url), "utf8"));
-const ALLOWED = new Set(["GET /api/me", "GET /api/ai/jobs/recent", "GET /api/auth/mode", "GET /api/notices"]);
+const ALLOWED = new Set(["GET /api/me", "GET /api/auth/mode", "GET /api/notices"]);
+// 상단 막대의 AI 작업 목록 - 연습이 붙기 전(안내가 뜨기 전)에만 서버로 간다. 붙은 뒤에는 연습이 빈 목록으로 답한다(player.ts NO_AI_JOBS)
+const AI_JOBS = "GET /api/ai/jobs/recent";
 // 공지 읽음은 그 사람의 실제 읽음이라 연습 중에도 서버로 간다(lib/practice/player.ts NOTICE_READ)
 const NOTICE_READ = /^POST \/api\/notices\/\d+\/read$/;
 
@@ -24,11 +26,15 @@ const clickOn = (testId) => (page) => at(page, testId).click();
 const OWN_MODEL = "smoke-own-model";
 const MODEL_KEY = "sopa.aiModel.section_rank";
 
-/** 모델 칩은 보이기만 한다 - 눌러도 목록이 열리지 않는다 */
+/** 모델 칩은 보이기만 한다 - 연습의 모델은 하나라 칩은 글자이고, 누르기로도 글쇠로도 목록이 열리지 않는다 */
 async function lookAtModelChip(page) {
   const chip = at(page, "assign-recommend-ai-model");
   await chip.waitFor({ timeout: T });
+  check("practice: the AI model chip has nothing to choose", (await chip.getAttribute("role")) !== "combobox");
   await chip.click({ force: true });
+  await chip.focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("ArrowDown");
   check("practice: the AI model chip does not open in the practice", (await page.locator('[data-testid="assign-recommend-ai-model-list"]').count()) === 0);
   await clickNext(page);
 }
@@ -56,6 +62,12 @@ const editJustification = (submit) => async (page) => {
   await submit(page);
 };
 
+/** 줄 하나만 보냈다 - 나머지는 4.2에 남아 5.6은 두 곳(Split)이 된다(반쯤 보낸 partial이 아니다) */
+const sendLine = (send) => async (page) => {
+  await send(page);
+  await page.locator(`[data-testid="assign-para-${targets.asis_5_6}"][data-state="split"]`).waitFor({ timeout: T });
+};
+
 /** 이름 창을 거치는 보내기 */
 const sendObject = (send) => async (page) => {
   await send(page);
@@ -69,7 +81,7 @@ const WALK = {
   own: [clickPara("asis_5_2"), clickPara("wi_2_2"), press("Enter")],
   filter: [clickOn("assign-filter-unassigned"), lookAtFilter, clearFilter],
   two: [clickPara("asis_5_3"), clickPara("sop_4_2"), press("Control+Enter")],
-  line: [clickPara("asis_5_6"), clickMovedLine, clickMovedLine, clickPara("wi_2_3"), press("Enter")],
+  line: [clickPara("asis_5_6"), clickMovedLine, clickMovedLine, clickPara("wi_2_3"), sendLine(press("Enter"))],
   table: [
     clickPara("asis_5_4"),
     (page) => page.locator(`[data-testid^="assign-table-box-${targets.asis_5_4}-"][data-testid$="-head"]`).click(),
@@ -126,7 +138,7 @@ const CLICK_WALK = {
   suggestion: [lookAtModelChip, clickOn("assign-do-assign")],
   own: [clickPara("asis_5_2"), clickPara("wi_2_2"), clickOn("assign-do-assign")],
   two: [clickPara("asis_5_3"), clickPara("sop_4_2"), clickOn("assign-do-also")],
-  line: [...WALK.line.slice(0, 4), clickOn("assign-do-assign")],
+  line: [...WALK.line.slice(0, 4), sendLine(clickOn("assign-do-assign"))],
   table: [
     ...WALK.table.slice(0, 3),
     sendObject((page) => at(page, "assign-do-assign").click()),
@@ -149,14 +161,20 @@ const waitStep = (page, scene, step) => page.locator(`[data-testid="practice-coa
 /** 안내한 자리가 화면에 나타날 때까지 - 보낸 뒤 커서가 넘어가는 움직임과 플라이아웃이 열리는 동안 앞서 누르지 않게 */
 const waitSpot = (page) => page.locator(".prac-ring").first().waitFor({ state: "attached", timeout: T });
 
-/** 연습이 떠 있는 동안 서버로 나간 요청 - 나온 뒤의 요청(목록 · Assign)은 세지 않는다 */
+/** 연습이 떠 있는 동안 서버로 나간 요청 - 나온 뒤의 요청(목록 · Assign)은 세지 않는다. AI 작업 목록은 markGuiding(안내가 뜬 뒤)부터 센다 */
 function watchRequests(page) {
   const sent = [];
+  let isGuiding = false;
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/") && new URL(page.url()).pathname === "/practice") sent.push(`${request.method()} ${pathname}`);
+    if (pathname.startsWith("/api/") && new URL(page.url()).pathname === "/practice") sent.push({ line: `${request.method()} ${pathname}`, isGuiding });
   });
-  return () => [...new Set(sent)].filter((line) => !ALLOWED.has(line) && !NOTICE_READ.test(line));
+  const listLeaks = () =>
+    [...new Set(sent.filter(({ line, isGuiding: guiding }) => !ALLOWED.has(line) && !NOTICE_READ.test(line) && (line !== AI_JOBS || guiding)).map(({ line }) => line))];
+  listLeaks.markGuiding = () => {
+    isGuiding = true;
+  };
+  return listLeaks;
 }
 
 export async function run() {
@@ -170,6 +188,7 @@ await runStep("practice: invite and all fifteen scenes", { showPracticeInvite: t
   await at(page, "practice-invite-start").click();
   await wait(page, "practice-coach");
   const listLeaks = watchRequests(page);
+  listLeaks.markGuiding();
   for (const [scene, steps] of Object.entries(WALK)) {
     for (const [step, act] of steps.entries()) {
       await waitStep(page, scene, step);
@@ -213,6 +232,9 @@ await runStep("practice: all fifteen scenes with the buttons", { showPracticeInv
 await runStep("practice: skip every scene", {}, async ({ page }) => {
   const listLeaks = watchRequests(page);
   await page.goto(`${BASE}/practice`);
+  // 안내가 뜨면 연습이 붙어 있다 - 그 뒤의 AI 작업 목록 요청은 새어 나간 것이다
+  await waitStep(page, "tour", 0);
+  listLeaks.markGuiding();
   for (const scene of Object.keys(WALK).slice(0, -1)) {
     await waitStep(page, scene, 0);
     await waitSpot(page);

@@ -73,7 +73,7 @@ def test_one_line_leaves_its_paragraph_split_not_half_sent() -> None:
     assert states[recording["targets"]["asis_5_6"]] == "split"
 
 
-def test_batch_scene_text_is_the_first_and_on_two_rows() -> None:
+def test_batch_scene_has_one_text_on_two_rows() -> None:
     # Scene "justification" clicks the first text of the Batch Justification view (assign-batch-just-edit-0) and teaches that it changes
     # every row with that text — it must be the text scene "texts" picked, on two rows
     recording = _load()
@@ -81,8 +81,9 @@ def test_batch_scene_text_is_the_first_and_on_two_rows() -> None:
     write = recording["writes"][replaced - 1]
     assert write["free"] == ["to"]
     items = _read(recording, replaced - 1, "GET {b}/justifications")["items"]
-    assert items[0]["text"] == write["body"]["from"]
-    assert items[0]["rows"] >= 2
+    assert [(item["text"], item["rows"]) for item in items] == [(write["body"]["from"], 2)], (
+        "The scene clicks the only text of the list and its coach text says 2 rows (practice.justification.done)"
+    )
 
 
 def test_new_tab_opens_before_scene_added() -> None:

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch, ApiError, setApiStandIn } from "../api";
-import { pickEffectiveModel, readModelChoice } from "../ai-model-choice";
+import { isChoosable, pickEffectiveModel, readModelChoice } from "../ai-model-choice";
 import { createPlayer, isSameWrite, PRACTICE_AI_MODELS, type Recording } from "./player";
 import recorded from "./recording.json";
 
@@ -58,16 +58,16 @@ describe("practice player", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     setApiStandIn(createPlayer(recording).answer);
     await apiFetch("/me");
-    await apiFetch("/ai/jobs/recent");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await expect(post("/bundles/1/mappings/save", { revision: 1, ops: [] })).rejects.toMatchObject({ status: 404 });
     await expect(apiFetch("/me", { method: "DELETE" })).rejects.toMatchObject({ status: 404 });
     await expect(apiFetch(`${base}/not-recorded`)).rejects.toMatchObject({ status: 404 });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(logged).toHaveBeenCalledTimes(3);
   });
 
-  it("answers the AI model list itself with two models, without the server", async () => {
+  it("answers the AI model list itself with one model to show and nothing to choose, without the server", async () => {
+    // 하나면 칩은 글자다 - 누르기로도 글쇠(Alt+↓)로도 열 목록이 없어 그 사람이 이 탭에 고른 모델을 덮지 못한다
     const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
     setApiStandIn(createPlayer(recording).answer);
@@ -75,7 +75,21 @@ describe("practice player", () => {
     const models = await apiFetch<typeof PRACTICE_AI_MODELS>("/ai/models");
 
     expect(models).toEqual(PRACTICE_AI_MODELS);
-    expect(models.enabled && models.models.length).toBeGreaterThan(1);
+    expect(models.enabled).toBe(true);
+    expect(isChoosable(models)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("answers the top bar's AI job list with nothing, without the server", async () => {
+    // 실제 요청이 실패해도 다시 하기 창(연습의 모델 목록을 읽는다)이 연습 위에 뜨지 않게 - 실패는 나간 뒤 묻는다
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    setApiStandIn(createPlayer(recording).answer);
+
+    const jobs = await apiFetch<{ server_time: string; requests: unknown[] }>("/ai/jobs/recent");
+
+    expect(jobs.requests).toEqual([]);
+    expect(Number.isNaN(Date.parse(jobs.server_time))).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
