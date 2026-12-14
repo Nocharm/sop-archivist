@@ -7,7 +7,7 @@ import { countByDocument, listCheckedMatches, listShownMatches, readBatchFocus, 
 function match(paragraphId: number, documentId: number): ExactMatch {
   return {
     paragraph_id: paragraphId, label: `7.${paragraphId}`, title: "", document_id: documentId,
-    target_paragraph_id: 100 + paragraphId, target_document_id: 9, target_label: "1.1", target_title: "", n_lines: 2,
+    target_paragraph_id: 100 + paragraphId, target_document_id: 9, target_label: "1.1", target_title: "", n_lines: 2, split: [],
   };
 }
 

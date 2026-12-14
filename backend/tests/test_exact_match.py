@@ -1,5 +1,5 @@
-"""Batch 보내기 — 보내면 바뀌지 않음이 되는 곳이 하나인 문단 판정(match_batch_paragraphs, 넓힘 2026-12-14)과 GET · POST
-/bundles/{id}/exact-matches(사용자 결정 2026-12-06, 한 문단 모델 §7 — 단위는 문단).
+"""Batch 보내기 — 보내면 바뀌지 않음이 되는 곳이 하나인 문단 판정(match_batch_paragraphs, 넓힘 2026-12-14)과 줄마다 제자리가 하나인 문단의
+줄 단위 나누기(2단계), GET · POST /bundles/{id}/exact-matches(사용자 결정 2026-12-06, 한 문단 모델 §7).
 
 합성 As-is(S_AC1)의 문단 7.4.1은 줄 둘, 7.4.1.1은 줄 하나다. To-be WI는 코드로 짓는다 — 1.1 단계의 B 줄을 7.4.1.1과 같게, 한 글자 다르게. 글자 문단
 A · B는 단계 아래의 보통 문단이다(To-be도 문단 하나가 한 줄 묶음).
@@ -48,6 +48,20 @@ def _match(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict
     return found.matches, found.ambiguous
 
 
+def _pl(paragraph_id: int, *lines: str, title: str | None = None) -> ParagraphLines:
+    """줄 id가 있는 As-is 문단 — 줄 id는 문단 id × 10 + 차례(제목 줄은 × 10 + 0)."""
+    return ParagraphLines(
+        paragraph_id, tuple(make_compare_line(paragraph_id * 10 + at, "ko", line) for at, line in enumerate(lines, start=1)),
+        title=make_compare_line(paragraph_id * 10, "ko", title) if title is not None else None,
+    )
+
+
+def _split(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict[int, tuple[tuple[int, int], ...]], frozenset[int]]:
+    found = match_batch_paragraphs(asis, tobe)
+    assert found.matches == {}
+    return found.splits, found.ambiguous
+
+
 OTHER = "합성 다른 줄이다."
 LONG = "합성 노즐 덮개를 열고 안쪽 고무 패킹의 상태를 점검한다"
 
@@ -74,9 +88,43 @@ def test_a_different_letter_is_not_a_candidate() -> None:
     assert _match([_p(1, FIRST, "점검 결과를 기록지에 남긴다.")], [_p(10, FIRST, SECOND)]) == ({}, frozenset())
 
 
-def test_lines_spread_over_two_paragraphs_are_not_a_candidate() -> None:
-    # 줄이 To-be 문단 둘로 갈라졌으면 어느 한 문단으로 보내도 바뀜이다
-    assert _match([_p(1, FIRST, SECOND)], [_p(10, FIRST), _p(11, SECOND)]) == ({}, frozenset())
+def test_lines_spread_over_two_paragraphs_are_split_line_by_line() -> None:
+    # 줄이 To-be 문단 둘로 갈라졌으면 문단째로는 어디로 보내도 바뀜이라, 줄마다 제자리로 나눠 보낸다(2단계)
+    assert _split([_pl(1, FIRST, SECOND)], [_p(10, FIRST), _p(11, SECOND)]) == ({1: ((11, 10), (12, 11))}, frozenset())
+
+
+def test_a_line_without_a_home_stops_the_split() -> None:
+    assert _split([_pl(1, FIRST, SECOND, "합성 어디에도 없는 줄이다.")], [_p(10, FIRST), _p(11, SECOND)]) == ({}, frozenset())
+
+
+def test_a_line_with_two_homes_makes_the_split_ambiguous() -> None:
+    assert _split([_pl(1, FIRST, SECOND)], [_p(10, FIRST), _p(11, SECOND), _p(12, OTHER, SECOND)]) == ({}, frozenset({1}))
+
+
+def test_lines_with_one_home_that_is_not_unchanged_as_a_whole_are_not_split() -> None:
+    # 같은 줄 둘이 한 To-be 줄로 줄었다 — 줄마다는 그 문단이 제자리지만 한 곳뿐이라 나눌 까닭이 없고, 문단째로 보내면 바뀜이다
+    assert _split([_pl(1, LONG, LONG)], [_p(10, LONG), _p(11, OTHER)]) == ({}, frozenset())
+
+
+def test_lines_gathered_in_one_section_must_stay_unchanged_together() -> None:
+    # 같은 긴 줄 둘이 한 섹션의 한 줄로 줄었다 — 줄마다는 제자리가 있어도 그 섹션으로 모인 행은 바뀜이라 나누지 않는다
+    assert _split([_pl(1, LONG, SECOND, LONG)], [_p(10, LONG), _p(11, SECOND)]) == ({}, frozenset())
+    assert _split([_pl(1, LONG, SECOND, LONG)], [_p(10, LONG, OTHER, LONG), _p(11, SECOND)])[0] == {1: ((11, 10), (12, 11), (13, 10))}
+
+
+def test_weak_lines_follow_the_line_before_or_the_first_line() -> None:
+    tobe = [_p(10, FIRST), _p(11, SECOND)]
+
+    assert _split([_pl(1, FIRST, "N/A", SECOND)], tobe)[0] == {1: ((11, 10), (12, 10), (13, 11))}
+    assert _split([_pl(1, "N/A", FIRST, SECOND)], tobe)[0] == {1: ((11, 10), (12, 10), (13, 11))}
+
+
+def test_the_title_line_goes_where_it_is_unchanged_or_with_the_first_line() -> None:
+    # As-is가 견줄 줄에서 뺀 제목 줄도 보낸다(보이는 내용 줄이라 남기면 Partial) — 고른 제자리 가운데 바뀌지 않음이 되는 곳이 하나면 거기
+    title = "합성 세척 준비"
+
+    assert _split([_pl(1, FIRST, SECOND, title=title)], [_p(10, FIRST), _p(11, title, SECOND)])[0] == {1: ((10, 11), (11, 10), (12, 11))}
+    assert _split([_pl(1, FIRST, SECOND, title=title)], [_p(10, FIRST), _p(11, SECOND)])[0] == {1: ((10, 10), (11, 10), (12, 11))}
 
 
 def test_two_paragraphs_holding_every_line_are_ambiguous() -> None:
@@ -226,10 +274,15 @@ class Desk:
             json={"revision": revision or self.revision(), "items": items},
         )
 
-    def listed(self) -> list[dict]:
+    def listed(self, label: str | None = None) -> list[dict]:
+        """목록의 보내기 항목(화면이 보내는 꼴) — label을 주면 그 As-is 문단만."""
+        wanted = None if label is None else self.paragraphs[label]["id"]
         return [
-            {"paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"]}
-            for item in self.matches().json()["items"]
+            {
+                "paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"],
+                "split_target_ids": [split["target_paragraph_id"] for split in item["split"]],
+            }
+            for item in self.matches().json()["items"] if wanted is None or item["paragraph_id"] == wanted
         ]
 
     def rows(self) -> list[dict]:
@@ -237,6 +290,7 @@ class Desk:
 
 
 def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
+    # 7.4.1의 두 줄(WI 1.1 설명 행 · A)은 두 WI에 다 있어 줄 단위로도 애매다
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME)
     desk.add_wi("WI-QA-0302", ONE_LETTER)
@@ -247,9 +301,9 @@ def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
     assert out["items"] == [{
         "paragraph_id": paragraph["id"], "label": "7.4.1.1", "title": paragraph["title"], "document_id": desk.asis_id,
         "target_paragraph_id": wi["Chapter 1/1.1/B"], "target_document_id": wi["document_id"],
-        "target_label": "B (Chapter 1, 1.1)", "target_title": out["items"][0]["target_title"], "n_lines": 1,
+        "target_label": "B (Chapter 1, 1.1)", "target_title": out["items"][0]["target_title"], "n_lines": 1, "split": [],
     }]
-    assert out["counts"] == {"candidates": 1, "ambiguous": 0}
+    assert out["counts"] == {"candidates": 1, "ambiguous": 1}
     assert out["revision"] == desk.revision()
 
 
@@ -266,23 +320,26 @@ def test_a_title_head_line_is_dropped_before_comparing(client: TestClient) -> No
 
 
 def test_a_sentence_head_line_stays_in_the_compare_text(client: TestClient) -> None:
-    # 7.4.1의 대표 줄은 번호 문장(FIRST)이라 내용이다 — 둘째 줄(SECOND)만 같은 WI A 줄과 맞지 않는다
+    # 7.4.1의 대표 줄은 번호 문장(FIRST)이라 내용이다 — 둘째 줄(SECOND)만 같은 WI A 줄과 문단째로 맞지 않고, 대표 줄은 제자리(1.1 설명 행)로
+    # 나눠 간다
     desk = Desk(client)
-    desk.add_wi("WI-QA-0301", (FIRST, SECOND, "합성 다른 줄이다."))
+    wi = desk.add_wi("WI-QA-0301", (FIRST, SECOND, "합성 다른 줄이다."))
 
     out = desk.matches().json()
 
-    assert desk.paragraphs["7.4.1"]["id"] not in {item["paragraph_id"] for item in out["items"]}
-    assert out["counts"]["ambiguous"] == 0
+    [item] = out["items"]
+    assert item["paragraph_id"] == desk.paragraphs["7.4.1"]["id"]
+    assert [(split["target_paragraph_id"], split["n_lines"]) for split in item["split"]] == [(wi["Chapter 1/1.1"], 1), (wi["Chapter 1/1.1/A"], 1)]
+    assert (item["target_paragraph_id"], item["target_label"], item["n_lines"]) == (wi["Chapter 1/1.1"], "Chapter 1, 1.1", 2)
+    assert out["counts"] == {"candidates": 1, "ambiguous": 0}
 
 
 def test_one_letter_off_is_not_listed(client: TestClient) -> None:
     desk = Desk(client)
     desk.add_wi("WI-QA-0301", ONE_LETTER)
 
-    out = desk.matches().json()
-
-    assert (out["items"], out["counts"]) == ([], {"candidates": 0, "ambiguous": 0})
+    assert desk.listed("7.4.1.1") == []
+    assert desk.matches().json()["counts"]["ambiguous"] == 0
 
 
 def test_two_paragraphs_with_the_same_text_are_only_counted(client: TestClient) -> None:
@@ -292,7 +349,7 @@ def test_two_paragraphs_with_the_same_text_are_only_counted(client: TestClient) 
 
     out = desk.matches().json()
 
-    assert (out["items"], out["counts"]) == ([], {"candidates": 0, "ambiguous": 1})
+    assert (out["items"], out["counts"]) == ([], {"candidates": 0, "ambiguous": 2})  # 7.4.1.1(문단째) · 7.4.1(줄 단위)
 
 
 def test_a_sent_or_inherited_paragraph_is_not_listed(client: TestClient) -> None:
@@ -303,10 +360,10 @@ def test_a_sent_or_inherited_paragraph_is_not_listed(client: TestClient) -> None
     desk.save({"op": "set", "sources": [{"kind": "document", "id": desk.asis_id}], "targets": [{"kind": "paragraph", "id": wi["Chapter 2"]}]})
     assert desk.listed() == []  # 문서째 보낸 대상을 물려받는다
     desk.save({"op": "clear", "sources": [{"kind": "document", "id": desk.asis_id}]})
-    assert [item["paragraph_id"] for item in desk.listed()] == [paragraph["id"]]
+    assert [item["paragraph_id"] for item in desk.listed("7.4.1.1")] == [paragraph["id"]]
 
     desk.save({"op": "set", "sources": [{"kind": "line", "id": desk.lines["7.4.1.1"][0]["id"]}], "targets": [{"kind": "deleted"}]})
-    assert desk.listed() == []  # 줄 하나를 보냈으면 보낸 문단이다(Partial)
+    assert desk.listed("7.4.1.1") == []  # 줄 하나를 보냈으면 보낸 문단이다(Partial)
 
 
 def test_hidden_paragraph_not_a_candidate(client: TestClient) -> None:
@@ -322,7 +379,7 @@ def test_the_hidden_state_of_the_tobe_lines_is_what_is_compared(client: TestClie
     # 한글 묶음에서 To-be WI B 문단은 보이고(한글 줄), 사람이 그 줄을 숨기면(구조 조작이 아직 없어 줄 행을 바로 고친다) 후보에서 빠진다
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME)
-    assert [item["target_paragraph_id"] for item in desk.listed()] == [wi["Chapter 1/1.1/B"]]
+    assert [item["target_paragraph_id"] for item in desk.listed("7.4.1.1")] == [wi["Chapter 1/1.1/B"]]
 
     async def hide(session: AsyncSession) -> None:
         await session.execute(update(DocLine).where(DocLine.paragraph_id == wi["Chapter 1/1.1/B"]).values(hidden=True))
@@ -330,14 +387,14 @@ def test_the_hidden_state_of_the_tobe_lines_is_what_is_compared(client: TestClie
 
     run_in_session(hide)
 
-    assert desk.listed() == []
+    assert desk.listed("7.4.1.1") == []
 
 
 def test_send_saves_them_in_one_write_that_one_undo_takes_back(client: TestClient) -> None:
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME)
     before = desk.revision()
-    items = desk.listed()
+    items = desk.listed("7.4.1.1")
 
     response = desk.send(items)
 
@@ -347,17 +404,17 @@ def test_send_saves_them_in_one_write_that_one_undo_takes_back(client: TestClien
     [row] = desk.rows()
     assert (row["source_kind"], row["target_paragraph_id"], row["origin"]) == ("paragraph", wi["Chapter 1/1.1/B"], "human")
     assert row["unchanged"]["state"] == "same"  # 같은 글(N10)
-    assert desk.listed() == []
+    assert desk.listed("7.4.1.1") == []
 
     undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", headers=OWNER, json={"revision": desk.revision()})
     assert undone.status_code == 200, undone.text
-    assert desk.rows() == [] and len(desk.listed()) == 1
+    assert desk.rows() == [] and len(desk.listed("7.4.1.1")) == 1
 
 
 def test_send_skips_a_paragraph_sent_in_between(client: TestClient) -> None:
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME)
-    items = desk.listed()
+    items = desk.listed("7.4.1.1")
     desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1.1"]["id"]}], "targets": [{"kind": "paragraph", "id": wi["Chapter 2"]}]})
     revision = desk.revision()
 
@@ -375,6 +432,47 @@ def test_send_checks_the_revision(client: TestClient) -> None:
     response = desk.send(items, revision=desk.revision() + 5)
 
     assert response.status_code == 409 and response.json()["detail"]["code"] == "revision_conflict"
+
+
+def test_a_split_sends_each_line_to_its_home_in_the_same_one_write(client: TestClient) -> None:
+    # 7.4.1(FIRST · SECOND)은 WI 1.1 설명 행 · A로 갈라졌다 — 줄 행 둘, 문단은 Split, 행마다 바뀌지 않음, 되돌리기 한 번(2단계)
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", (FIRST, SECOND, "합성 다른 줄이다."))
+    items = desk.listed("7.4.1")
+    before = desk.revision()
+
+    out = desk.send(items).json()
+
+    assert (out["sent"], out["skipped"], out["changed"], out["revision"]) == (1, 0, True, before + 1)
+    lines = [line["id"] for line in desk.lines["7.4.1"]]
+    rows = sorted(desk.rows(), key=lambda row: row["source_id"])
+    assert [(row["source_kind"], row["source_id"], row["target_paragraph_id"], row["origin"]) for row in rows] == [
+        ("line", lines[0], wi["Chapter 1/1.1"], "human"), ("line", lines[1], wi["Chapter 1/1.1/A"], "human"),
+    ]
+    assert all(row["unchanged"]["state"] == "same" for row in rows)
+    paragraphs = client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OWNER).json()["paragraphs"]
+    state = next(item for item in paragraphs if item["id"] == desk.paragraphs["7.4.1"]["id"])
+    assert (state["state"], len(state["cards"])) == ("split", 2)  # Excel 행은 To-be 문단마다
+    assert desk.listed("7.4.1") == []
+
+    undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", headers=OWNER, json={"revision": desk.revision()})
+    assert undone.status_code == 200, undone.text
+    assert desk.rows() == [] and desk.listed("7.4.1") == items
+
+
+def test_send_skips_a_split_whose_homes_changed(client: TestClient) -> None:
+    # 목록을 본 뒤 갈 곳이 달라졌거나(그새 같은 글의 WI가 더 올라와 애매) 화면이 보낸 갈 곳이 다르면 건너뛴다
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", (FIRST, SECOND, "합성 다른 줄이다."))
+    [item] = desk.listed("7.4.1")
+
+    stale = desk.send([{**item, "split_target_ids": item["split_target_ids"][::-1]}]).json()
+    whole = desk.send([{**item, "split_target_ids": []}]).json()
+
+    assert (stale["sent"], stale["skipped"], whole["sent"], whole["skipped"]) == (0, 1, 0, 1)
+    assert item["split_target_ids"] == [wi["Chapter 1/1.1"], wi["Chapter 1/1.1/A"]]
+    desk.add_wi("WI-QA-0302", (FIRST, SECOND, "합성 다른 줄이다."))
+    assert (desk.send([item]).json()["skipped"], desk.rows()) == (1, [])
 
 
 def test_only_members_read_the_list(client: TestClient) -> None:
@@ -398,7 +496,11 @@ def test_the_balance_check_demo_has_7_3_same_as_wi_2_1_once_the_letter_row_joins
     documents = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": "tobe"}, headers=OWNER).json()["documents"]
     wi = _list_paths(next(item for item in documents if item["doc_no"] == "WI-QA-0201"))
     url = f"/api/bundles/{bundle_id}/exact-matches"
-    assert client.get(url, headers=OWNER).json()["items"] == []
+    before = client.get(url, headers=OWNER).json()["items"]
+    # 붙이기 전에도 줄 단위로 나온다(2단계) — 7.1은 1.1 · A, 7.3은 2.1 · A
+    assert [(item["label"], [split["target_paragraph_id"] for split in item["split"]]) for item in before] == [
+        ("7.1", [wi["Chapter 1/1.1"], wi["Chapter 1/1.1/A"]]), ("7.3", [wi["Chapter 2/2.1"], wi["Chapter 2/2.1/A"]]),
+    ]
 
     async def attach_up(session: AsyncSession) -> None:
         await session.execute(update(DocLine).where(DocLine.paragraph_id == wi["Chapter 2/2.1/A"]).values(paragraph_id=wi["Chapter 2/2.1"]))
@@ -408,7 +510,9 @@ def test_the_balance_check_demo_has_7_3_same_as_wi_2_1_once_the_letter_row_joins
     run_in_session(attach_up)
 
     out = client.get(url, headers=OWNER).json()
-    assert [(item["label"], item["target_paragraph_id"]) for item in out["items"]] == [("7.3", wi["Chapter 2/2.1"])]
+    assert [(item["label"], item["target_paragraph_id"], len(item["split"])) for item in out["items"]] == [
+        ("7.1", wi["Chapter 1/1.1"], 2), ("7.3", wi["Chapter 2/2.1"], 0),
+    ]
 
 
 # --- 제목으로 견주기 (1차 I, Q08-4 (c)) ---
@@ -428,7 +532,7 @@ def test_a_heading_only_paragraph_lists_against_a_title_only_paragraph(client: T
     document = desk.upload(_build_title_only_wi(), "SYNTHETIC_WI-QA-0311.docx", "tobe")
     wi = _list_paths(next(item for item in desk.read_side("tobe") if item["id"] == document["id"]))
 
-    assert desk.listed() == [{"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"]}]
+    assert desk.listed() == [{"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"], "split_target_ids": []}]
 
 
 def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_and_lines(client: TestClient) -> None:
@@ -436,4 +540,4 @@ def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME, chapter_title="합성 세척 준비")  # As-is 7.4의 제목, Chapter 1에는 핵심 줄이 있다
 
-    assert {"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"]} in desk.listed()
+    assert {"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"], "split_target_ids": []} in desk.listed()

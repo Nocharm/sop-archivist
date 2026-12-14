@@ -454,6 +454,9 @@
   .asg-bat-from { color: var(--ink); }
   .asg-bat-to { color: var(--accent); }
   .asg-bat-key { flex: none; font: 600 12px / 17px var(--font-mono); color: var(--accent); }
+  .asg-bat-tos { display: grid; gap: 2px; min-width: 0; }
+  .asg-bat-split { flex: none; }
+  .asg-bat-more { justify-self: start; padding-left: 18px; font-size: var(--fs-micro); color: var(--ink-3); }
   .asg-bat-n { flex: none; font-size: var(--fs-micro); color: var(--ink-3); white-space: nowrap; }
   .asg-bat-foot { display: grid; gap: 6px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
   .asg-bat-result { font-size: var(--fs-cap); color: var(--ink-2); }

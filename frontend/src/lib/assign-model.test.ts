@@ -681,16 +681,27 @@ describe("commands", () => {
   });
 
   it("shows a queued Batch send as each paragraph's own To-be paragraph and skips those paragraphs too", () => {
+    const split = (id: number) => ({ target_paragraph_id: id, target_document_id: 1, target_label: "", target_title: "", n_lines: 1 });
     const command = buildExactSendCommand([
-      { paragraph_id: 201, target_paragraph_id: 7 },
-      { paragraph_id: 202, target_paragraph_id: 8 },
+      { paragraph_id: 201, target_paragraph_id: 7, split: [] },
+      { paragraph_id: 202, target_paragraph_id: 8, split: [] },
+      { paragraph_id: 203, target_paragraph_id: 9, split: [split(9), split(10)] },
     ]);
 
     const pending = listPendingPicks([command]);
 
+    expect(command).toEqual({
+      type: "exact_send",
+      items: [
+        { paragraph_id: 201, target_paragraph_id: 7, split_target_ids: [] },
+        { paragraph_id: 202, target_paragraph_id: 8, split_target_ids: [] },
+        { paragraph_id: 203, target_paragraph_id: 9, split_target_ids: [9, 10] },
+      ],
+    });
     expect(pending.get("paragraph:201")).toEqual({ mode: "set", targets: [{ kind: "paragraph", id: 7 }] });
     expect(pending.get("paragraph:202")?.targets).toEqual([{ kind: "paragraph", id: 8 }]);
-    expect([...listPendingParagraphIds([command])]).toEqual([201, 202]);
+    expect(pending.get("paragraph:203")?.targets).toEqual([{ kind: "paragraph", id: 9 }, { kind: "paragraph", id: 10 }]);  // 줄 단위 - 갈 곳 모두
+    expect([...listPendingParagraphIds([command])]).toEqual([201, 202, 203]);
   });
 });
 
