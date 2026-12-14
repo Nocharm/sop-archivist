@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_models import ensure_requested_model
 from app.auth import get_current_user
 from app.db import get_session
-from app.manual_chat import MANUAL_CHAT_FEATURE, MAX_QUESTION_CHARS, ask_manual, pick_sections
+from app.manual_chat import MANUAL_CHAT_FEATURE, MAX_QUESTION_CHARS, ask_manual, list_picked_sections, pick_pieces
 from app.settings import settings
 from app.sop.ai.llm import resolve_call_model
 from app.sop.ai.runner import AiCallFailed
@@ -63,10 +63,11 @@ async def post_manual_ask(
     await session.close()  # 아래 임베딩 · AI 호출 동안 연결을 잡지 않는다
 
     try:
-        sections = await pick_sections(body.question, body.screen, login_id)
+        pieces = await pick_pieces(body.question, body.screen, login_id)
     except FileNotFoundError as exc:
         logger.error("manual chat: user manual not found (APP_MANUAL_DIR)")
         raise HTTPException(status_code=503, detail="user manual not found") from exc
+    sections = list_picked_sections(pieces)
     links = [ManualSectionOut(id=section.id, title=section.title) for section in sections]
     if not settings.ai_enabled:
         return ManualAnswerOut(ai="off", answer=None, model=None, sections=links)
@@ -75,7 +76,7 @@ async def post_manual_ask(
     if not sections:
         return ManualAnswerOut(ai="no_match", answer=None, model=None, sections=[])
     try:
-        reply = await ask_manual(body.question, sections, login_id=login_id, model=call_model)
+        reply = await ask_manual(body.question, pieces, login_id=login_id, model=call_model)
     except AiCallFailed as exc:
         return ManualAnswerOut(ai="failed", answer=None, model=call_model, failure=exc.code, sections=links)
     if reply is None:
