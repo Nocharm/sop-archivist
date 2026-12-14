@@ -413,6 +413,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     onStaleUndo() {
       showToast(t("assign.hide.undoStale"), "info");
     },
+    onNothingToRedo() {
+      showToast(t("assign.redo.none"), "info");
+    },
     async onRefused(error, command) {
       showToast(humanizeApiError(error, t), "error");
       noteMarkRefused(command);
@@ -1771,6 +1774,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                   isHalted={queueState.halted !== null}
                   onUndo={() => enqueue({ type: "undo" })}
                   canRedo={queue.canRedo}
+                  isRedoWaiting={queue.isRedoWaiting}
                   onRedo={redo}
                   hidden={hiddenView}
                   onRetry={queue.retry}
@@ -2054,7 +2058,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             enqueue({ type: "paragraph_edit", side: confirm.side, input: { ...confirm.input, confirm: true } }, { asRedo: confirm.asRedo });
             setConfirm(null);
           }}
-          onClose={() => setConfirm(null)}
+          onClose={() => {
+            // 다시 하기가 연 확인 창을 취소하면 그 다시 하기를 차례로 돌려 둔다 - 꺼낸 채 버리면 다시 할 수 없다(검토 L8)
+            if (confirm.asRedo) queue.restoreRedo({ type: "paragraph_edit", side: confirm.side, input: confirm.input });
+            setConfirm(null);
+          }}
         />
       )}
       {leaveHref !== null && (

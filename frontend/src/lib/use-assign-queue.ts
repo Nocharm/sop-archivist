@@ -10,8 +10,9 @@
 // 받아들여진 쓰기를 되돌린다: 그것이 문단 조작이면 그 문서의 마지막 조작(POST /paragraph-edits/undo), 아니면 매핑 저장(lib/paragraph-model.ts의 차례 기억).
 // 문단이 지워져 매핑이 지워지는 조작은 서버가 쓰지 않고(applied: false) 지울 수를 보낸다 - 화면이 확인 창을 띄우고, 확인하면 confirm을 실어 다시 줄에 세운다.
 // 표 · 그림 게이트 보내기(object_send)는 오브젝트 만들기 + 매핑 저장이 서버 쓰기 하나라 차례 기억도 한 칸(object_send)이고 Ctrl+Z 한 번이 POST /object-sends/undo다.
-// 다시 하기(Ctrl+Y, 사용자 결정 2026-12-14): 차례 칸마다 그 쓰기를 낸 명령을 기억해 두고, 되돌리면 그 명령을 다시 하기 차례에 쌓는다. Ctrl+Y는 그 명령을 이 줄에
-// 한 번 더 세운다(lib/redo-model.ts buildRedoCommand) - 서버가 처음처럼 다시 판정한다. 새로 한 쓰기가 받아들여지면 다시 하기 차례는 빈다.
+// 다시 하기(Ctrl+Y, 사용자 결정 2026-12-14): 차례 칸마다 그 쓰기를 낸 명령을 기억해 두고, 되돌리면 그 명령을 다시 하기 차례에 쌓는다. Ctrl+Y는 이 줄에 자리
+// ({type:"redo"})를 세우고, 그 자리가 나갈 차례에 다시 하기 차례의 맨 위 명령을 보낸다(lib/redo-model.ts buildRedoCommand) - 서버가 처음처럼 다시 판정한다.
+// 누를 때 고르면 아직 답이 오지 않은 되돌리기 · 새 쓰기를 건너뛰어 차례가 틀어진다(검토 M1). 새로 한 쓰기가 받아들여지면 다시 하기 차례는 빈다.
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -40,6 +41,8 @@ export interface AssignQueueHandlers {
   onRefused: (error: unknown, command: AssignCommand) => void | Promise<void>;
   /** 정해 둔 쓰기를 되돌리려 했는데(undo.expect) 그 뒤에 다른 쓰기가 받아들여졌다 - 보내지 않았다, 알린다 */
   onStaleUndo: () => void;
+  /** 다시 하기 자리가 나갈 차례에 다시 할 것이 없다(그새 새 쓰기가 받아들여져 차례가 비었다) - 알린다 */
+  onNothingToRedo: () => void;
 }
 
 /** 응답을 넘길 때의 문단 명령 - Ctrl+Z가 고른 문단 되돌리기도 어느 쪽 · 어느 문서였는지 함께 */
@@ -60,10 +63,14 @@ export interface AssignQueue {
   drop: () => void;
   /** 지금 Ctrl+Z가 되돌릴 차례 칸 - 알림의 Undo가 그 쓰기만 되돌리도록 undo.expect에 싣는다(같은 칸인지는 객체로 견준다) */
   peekUndoEntry: () => UndoEntry;
-  /** Ctrl+Y - 마지막으로 되돌린 명령을 다시 줄에 세운다. 다시 할 것이 없으면 false */
+  /** Ctrl+Y - 다시 하기 자리를 줄에 세운다(무엇을 다시 할지는 앞의 쓰기가 끝난 뒤에 고른다). 줄이 비었고 다시 할 것도 없으면 false */
   redo: () => boolean;
-  /** 다시 할 것이 있나 - Redo 단추를 흐리게 */
+  /** 다시 하기에서 뜬 확인 창을 취소했다 - 그 명령을 다시 하기 차례로 돌려 둔다(검토 L8) */
+  restoreRedo: (command: AssignCommand) => void;
+  /** 지금 누르면 바로 다시 한다 - 줄이 비었고 다시 할 것이 있다 */
   canRedo: boolean;
+  /** 앞의 쓰기를 기다린다 - 되돌리기 · 다시 하기가 줄에 있거나 다시 할 것이 있는데 쓰기가 남았다. Redo 단추는 흐린 채 기다린다고 알린다(누르면 줄에 선다) */
+  isRedoWaiting: boolean;
 }
 
 function readFailure(error: unknown): { status: number | null; code: string | null } {
@@ -101,10 +108,9 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     | { kind: "paragraph"; result: ParagraphEditResult; command: ParagraphCommand }
     | { kind: "objects"; result: ObjectSendResult; command: ObjectsCommand };
 
-  async function send(command: QueuedCommand<AssignCommand>): Promise<Outcome> {
+  async function send(payload: Exclude<AssignCommand, { type: "redo" }>): Promise<Outcome> {
     const revision = latest.current.readRevision();
     if (revision === null) throw new Error("mappings are not loaded");
-    const payload = command.payload;
     if (payload.type === "save") return { kind: "mapping", write: await saveMappings(bundleId, { revision, ops: payload.ops }) };
     // Batch 보내기도 매핑 저장 한 번이다 - 받아들여지면 차례 기억에 매핑 저장으로 적혀 Ctrl+Z 한 번이 모두 되돌린다
     if (payload.type === "exact_send") return { kind: "mapping", write: await sendExactMatches(bundleId, { revision, items: [...payload.items] }) };
@@ -156,10 +162,25 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     return payload.type === "paragraph_edit" || payload.type === "object_send" || (payload.type === "undo" && book.peekUndo().kind !== "mapping");
   }
 
+  /** 줄의 명령이 실제로 보낼 것 - 다시 하기 자리는 지금 다시 하기 차례의 맨 위(없으면 null) */
+  function resolvePayload(command: QueuedCommand<AssignCommand>): Exclude<AssignCommand, { type: "redo" }> | null {
+    const payload = command.payload;
+    if (payload.type !== "redo") return payload;
+    const top = book.peekRedo();
+    return top === null || top.type === "redo" ? null : top;
+  }
+
   async function pump(): Promise<void> {
     const command = queue.take();
     if (command === null) return;
-    const payload = command.payload;
+    const isRedoSlot = command.payload.type === "redo";
+    const payload = resolvePayload(command);
+    if (payload === null) {
+      latest.current.onNothingToRedo();
+      queue.settle(command.id);
+      void pump();
+      return;
+    }
     if (payload.type === "undo" && payload.expect !== undefined && book.peekUndo() !== payload.expect) {
       latest.current.onStaleUndo();
       queue.settle(command.id);
@@ -167,11 +188,12 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       return;
     }
     try {
-      const outcome = await send(command);
-      remember(command.payload, outcome);
+      const outcome = await send(payload);
+      if (isRedoSlot) book.popRedo();
+      remember(payload, outcome);
       const via: WriteVia = payload.type === "undo" ? "undo" : book.isRedo(payload) ? "redo" : "do";
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
-      if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload, via);
+      if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, payload, via);
       else if (outcome.kind === "objects") await latest.current.onObjects(outcome.result, outcome.command, via);
       else await latest.current.onParagraph(outcome.result, outcome.command, via);
       conflictRuns.current.delete(command.id);
@@ -189,7 +211,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
         void pump();
         return;
       }
-      const isParagraph = isParagraphWrite(command.payload);
+      const isParagraph = isParagraphWrite(payload);
       const failure = isParagraph && status === 409 ? "refused" : classifyFailure(status, code);
       const runs = failure === "conflict" ? (conflictRuns.current.get(command.id) ?? 0) + 1 : 0;
       if (shouldHalt(failure, runs)) {
@@ -205,17 +227,23 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       } else {
         // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다).
         // 문단 되돌리기가 revision 어긋남으로 막혔으면 남긴다 - 다시 읽은 뒤에는 아직 내 조작이라 되돌릴 수 있다
-        if (command.payload.type === "undo" && (!isParagraph || UNDO_GONE_CODES.has(code))) book.dropUndo();
-        await latest.current.onRefused(error, command.payload);
+        if (payload.type === "undo" && (!isParagraph || UNDO_GONE_CODES.has(code))) book.dropUndo();
+        // 거절된 다시 하기는 차례에서 뺀다 - 다음 Ctrl+Y는 그 앞의 것으로
+        if (isRedoSlot) {
+          book.popRedo();
+          setRedoCount(book.countRedo());
+        }
+        await latest.current.onRefused(error, payload);
         queue.settle(command.id);
       }
     }
     void pump();
   }
 
+  const pending = listUnsettled(state);
   return {
     state,
-    unsettled: listUnsettled(state).map((command) => command.payload),
+    unsettled: pending.map((command) => command.payload),
     enqueue(command, options) {
       if (options?.asRedo === true) book.markRedo(command);
       queue.push({ id: genId(), kind: command.type, payload: command });
@@ -230,13 +258,16 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     },
     peekUndoEntry: book.peekUndo,
     redo() {
-      const command = book.takeRedo();
-      setRedoCount(book.countRedo());
-      if (command === null) return false;
-      queue.push({ id: genId(), kind: command.type, payload: command });
+      if (listUnsettled(queue.getState()).length === 0 && book.countRedo() === 0) return false;
+      queue.push({ id: genId(), kind: "redo", payload: { type: "redo" } });
       void pump();
       return true;
     },
-    canRedo: redoCount > 0,
+    restoreRedo(command) {
+      book.restoreRedo(command);
+      setRedoCount(book.countRedo());
+    },
+    canRedo: pending.length === 0 && redoCount > 0,
+    isRedoWaiting: pending.length > 0 && (redoCount > 0 || pending.some((command) => command.payload.type === "undo" || command.payload.type === "redo")),
   };
 }

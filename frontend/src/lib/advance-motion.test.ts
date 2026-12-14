@@ -31,8 +31,8 @@ describe("readDwellKey", () => {
     for (const id of ["assign", "also", "pick_1", "pick_2", "pick_3", "deleted"] as const) expect(readDwellKey(id)).toBe("finish");
   });
 
-  it("cancels the move for a key that moves the cursor, and for undo", () => {
-    for (const id of ["move_next", "move_prev", "extend_next", "extend_prev", "next_unassigned", "undo"] as const) expect(readDwellKey(id)).toBe("cancel");
+  it("cancels the move for a key that moves the cursor, and for undo and redo (their answer moves the cursor)", () => {
+    for (const id of ["move_next", "move_prev", "extend_next", "extend_prev", "next_unassigned", "undo", "redo"] as const) expect(readDwellKey(id)).toBe("cancel");
   });
 
   it("lets the other keys through without touching the move", () => {

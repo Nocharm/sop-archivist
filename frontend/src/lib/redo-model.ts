@@ -57,8 +57,12 @@ export interface UndoBook {
   takeUndone: (outcome: WriteOutcomeKind | null) => void;
   /** 되돌리기가 거절됐다 - 칸만 뺀다(다음 Ctrl+Z는 그 앞의 쓰기로) */
   dropUndo: () => void;
-  /** Ctrl+Y - 마지막으로 되돌린 명령을 다시 보낼 꼴로 꺼낸다(buildRedoCommand). 없으면 null */
-  takeRedo: () => AssignCommand | null;
+  /** 다시 하기가 보낼 명령 - 마지막으로 되돌린 명령의 다시 보낼 꼴(buildRedoCommand). 없으면 null. 쓰기 줄이 보낼 때 읽는다(누를 때가 아니라 - 검토 M1) */
+  peekRedo: () => AssignCommand | null;
+  /** 다시 하기가 받아들여지거나 거절됐다 - 맨 위를 뺀다(어긋남 · 끊김이면 빼지 않고 다시 보낸다) */
+  popRedo: () => void;
+  /** 다시 하기에서 뜬 확인 창을 취소했다 - 그 명령을 다시 하기 차례 맨 위로 돌려 둔다(검토 L8) */
+  restoreRedo: (command: AssignCommand) => void;
   /** 다시 하기에서 뜬 확인 창을 확인해 보내는 명령 - 다시 하기로 친다 */
   markRedo: (command: AssignCommand) => void;
   isRedo: (command: AssignCommand) => boolean;
@@ -83,18 +87,21 @@ export function createUndoBook(): UndoBook {
       const entry = peekUndo(undo);
       undo = popUndo(undo);
       const command = commands.get(entry);
-      if (command !== undefined && (outcome === null || isUndoneAs(entry, outcome))) redo = pushRedo(redo, command);
+      if (command === undefined || (outcome !== null && !isUndoneAs(entry, outcome))) return;
+      const resend = buildRedoCommand(command);
+      redoing.add(resend);
+      redo = pushRedo(redo, resend);
     },
     dropUndo() {
       undo = popUndo(undo);
     },
-    takeRedo() {
-      const command = redo.at(-1);
-      if (command === undefined) return null;
+    peekRedo: () => redo.at(-1) ?? null,
+    popRedo() {
       redo = redo.slice(0, -1);
-      const resend = buildRedoCommand(command);
-      redoing.add(resend);
-      return resend;
+    },
+    restoreRedo(command) {
+      redoing.add(command);
+      redo = pushRedo(redo, command);
     },
     markRedo(command) {
       redoing.add(command);

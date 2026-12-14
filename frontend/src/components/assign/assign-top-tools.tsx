@@ -192,6 +192,8 @@ interface SearchRowToolsProps {
   onUndo: () => void;
   /** 다시 할 것이 있나 - 없으면 Redo 단추가 흐리다 */
   canRedo: boolean;
+  /** 앞의 쓰기를 기다리는 중 - 흐린 채 기다린다고 알리고, 누르면 줄에 선다(검토 M1) */
+  isRedoWaiting: boolean;
   onRedo: () => void;
   onRetry: () => void;
   onDrop: () => void;
@@ -200,7 +202,7 @@ interface SearchRowToolsProps {
 }
 
 /** 찾기 줄 끝 - 보내는 중(멈추면 까닭과 다시 시도 · 버리기) · 숨은 줄 · 되돌리기. 아이콘만이라 이름은 툴팁으로 */
-export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, canRedo, onRedo, onRetry, onDrop, hidden }: SearchRowToolsProps) {
+export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, canRedo, isRedoWaiting, onRedo, onRetry, onDrop, hidden }: SearchRowToolsProps) {
   const { t } = useI18n();
   const isFilling = useFilling(hidden.fill);
   return (
@@ -251,9 +253,9 @@ export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, canRedo, 
           </button>
         </Tooltip>
       )}
-      {/* 다시 하기(사용자 결정 2026-12-14) - 할 것이 없으면 흐리게. 툴팁이 들리게 disabled 대신 aria-disabled */}
+      {/* 다시 하기(사용자 결정 2026-12-14) - 할 것이 없거나 앞의 쓰기를 기다리면 흐리게. 툴팁이 들리게 disabled 대신 aria-disabled */}
       {canWrite && (
-        <Tooltip label={`${t("assign.redo")} · ${formatAssignKey("redo")}`} align="end">
+        <Tooltip label={`${t(isRedoWaiting ? "assign.redo.waiting" : "assign.redo")} · ${formatAssignKey("redo")}`} align="end">
           <button
             type="button"
             className="asg-tool"
@@ -261,7 +263,7 @@ export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, canRedo, 
             aria-disabled={!canRedo}
             data-testid="assign-redo"
             onClick={() => {
-              if (canRedo) onRedo();
+              if (canRedo || isRedoWaiting) onRedo();
             }}
           >
             <Redo2 size={14} strokeWidth={1.5} aria-hidden />
