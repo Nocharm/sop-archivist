@@ -20,8 +20,9 @@ from app.ai_client import AiReasoning, get_default_selector
 from app.ai_models import ModelUnavailable, resolve_feature_model
 from app.ai_usage import call_ai_recorded
 from app.settings import settings
-from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
+from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, CALLED_MODEL_KEY, MAX_AI_TEXT_CHARS
 from app.sop.ai.runner import AiCallFailed
+from app.sop.models import AiJob
 from app.sop.segment import replace_unstorable_chars
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,14 @@ async def resolve_call_model(session: AsyncSession, feature: str, requested: str
         return await resolve_feature_model(session, feature, requested)
     except (ModelUnavailable, ValueError) as exc:
         raise AiCallFailed("config") from exc
+
+
+async def resolve_job_model(session: AsyncSession, job: AiJob, feature: str) -> str:
+    """작업이 부를 모델(사람의 선택 payload.model도 다시 판정) — 푼 모델을 payload.called_model에 남긴다. 상단 바 목록 · 다시 하기 창이
+    실패한 작업의 모델을 지금 지정이 아니라 이 값으로 읽는다(그사이 관리자가 지정을 바꿔도). 커밋은 실행기가 load 뒤에 한다."""
+    model = await resolve_call_model(session, feature, (job.payload or {}).get("model"))
+    job.payload = {**(job.payload or {}), CALLED_MODEL_KEY: model}  # JSON 칸은 새 값으로 바꿔야 쓰기로 잡힌다
+    return model
 
 
 def ensure_llm_enabled() -> None:

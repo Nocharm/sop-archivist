@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_call_model
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
 from app.sop.ai.rank_rules import (
     PROMPT_HEAD_TEXT,
     READING_NOTE,
@@ -125,7 +125,7 @@ class SectionRankHandler:
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
             # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 config 실패
-            model=await resolve_call_model(session, SECTION_RANK_FEATURE, (job.payload or {}).get("model")) if paragraphs else "",
+            model=await resolve_job_model(session, job, SECTION_RANK_FEATURE) if paragraphs else "",
         )
 
     async def compute(self, job: AiJob, loaded: object) -> dict[int, RankResult]:

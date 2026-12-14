@@ -834,13 +834,13 @@ interface SummaryState {
     background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
-    model: string;                     // 부른 모델 선택자(7.7) — 작업에 실린 사람의 선택, 없으면 기능의 지금 모델(설정이 깨졌으면 "")
-    retryable: boolean;                // 내 요청 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
+    model: string;                     // 부른 모델 선택자(7.7) — 실행 때 푼 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 "")
+    retryable: boolean;                // 아래 POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 든 묶음 모두의 구성원 ∧ 내 요청 ∧ 그 종류의 AI가 켜짐 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 같은 물음이 다시 쌓이지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
 }
 ```
 
-**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다. 거절: 구성원이 아닌 묶음의 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없으면 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
+**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다(옛 작업이 실행 때 푼 `payload.called_model`은 베끼지 않는다). 거절(목록의 `retryable`과 같은 판정): 구성원이 아닌 묶음이 든 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 그 종류의 AI가 꺼졌으면 503 `ai_off`(처음 요청과 같은 문 — Change summary는 `AI_ENABLED`, 섹션 순위는 `AI_ENABLED` ∧ `AI_SECTION_RANK_ENABLED`), 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없거나 Change summary의 같은 물음(묶음 · `input_hash`)이 다른 요청으로 대기 · 실행 중이면(카드에서 다시 물었다) 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
 
 ## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
 
