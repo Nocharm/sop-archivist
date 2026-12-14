@@ -13,7 +13,7 @@ BACKUP_DIR=/backups
 BACKUP_TIME="${BACKUP_TIME:-05:00}"            # KST HH:MM — 이 시각 이후 하루 1회. 같은 서버 bpm의 04:00 덤프와 30분 비켜 선다(사용자 결정 2026-12-12)
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"  # 보존 일수 — 초과분은 백업 성공 시마다 삭제
 PREFIX="sop-archivist_"                        # 파일 이름 접두 — 같은 서버의 다른 스택 덤프와 구별. backend app/backups.py BACKUP_NAME_RE와 계약
-ALIVE="$BACKUP_DIR/.alive"                     # 바퀴마다 갱신 — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)
+ALIVE="$BACKUP_DIR/.alive"                     # 바퀴마다 · 덤프 중에도 5초마다 갱신(with_heartbeat) — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)
 TICK_SECONDS=5                                 # 바퀴 간격(초) — "Back up now"가 집히기까지 걸리는 최대 시간
 # alpine(musl)엔 zoneinfo가 없어 TZ=Asia/Seoul이 조용히 UTC로 폴백 → POSIX 오프셋 표기 사용(KST는 DST 없음)
 KST="KST-9"
@@ -90,6 +90,27 @@ run_backup() {
   fi
 }
 
+# 명령("$@" — run_backup)이 도는 동안 곁에서 .alive를 TICK_SECONDS마다 갱신하고 명령의 종료 코드를 그대로 돌려준다 —
+# 덤프 · 검증이 2분(backend STALE_AFTER_SECONDS)을 넘거나 실패 뒤 60초 쉬는 동안 "응답 없음"이 되어 Back up now가 막히지 않게.
+# 곁가지는 명령이 끝나면 TERM을 받아 제 sleep까지 거두고 나간다. 본 셸($$)이 죽으면 다음 바퀴에 스스로 멈춘다 — 컨테이너에서는
+# 본 셸이 PID 1이라 함께 사라지지만, 표지가 덤프보다 오래 살지 않게. touch 실패(읽기 전용 · 꽉 참)는 오류 한 줄일 뿐 덤프를 막지 않는다(set -e 없음).
+with_heartbeat() {
+  (
+    trap 'kill "$!" 2>/dev/null; exit 0' TERM  # $!: 지금 자는 sleep — wait는 잡힌 신호에 곧바로 풀린다(POSIX)
+    while kill -0 "$$" 2>/dev/null; do
+      touch "$ALIVE"
+      sleep "$TICK_SECONDS" &
+      wait "$!"
+    done
+  ) &
+  heartbeat=$!
+  "$@"
+  status=$?
+  kill "$heartbeat" 2>/dev/null
+  wait "$heartbeat"
+  return "$status"
+}
+
 # "Back up now" 요청 집기 — backend(app/backups.py request_backup)가 쓴 requested 줄을 running으로 바꾸며 요청자를 읽는다
 # (화면은 running인 동안 "백업 중"을 두고, 덤프가 끝나 줄이 사라지면 새 목록을 받는다). 앞 바퀴가 못 지운 running은 먼저 지운다.
 # 요청자는 글자 · 숫자 · . _ - 만 남기고(기록 SQL 문자열에 그대로 들어간다) 비면 '-' — 집은 요청은 늘 덤프로 이어진다.
@@ -115,20 +136,20 @@ chmod 755 "$BACKUP_DIR"
 find "$BACKUP_DIR" -maxdepth 1 -name "${PREFIX}*.dump" -exec chmod 644 {} +
 log "started (daily at $BACKUP_TIME KST, retention ${RETENTION_DAYS}d, on-demand checks every ${TICK_SECONDS}s)"
 touch "$ALIVE"
-has_dump_today || run_backup ""
+has_dump_today || with_heartbeat run_backup ""
 
 while :; do
   touch "$ALIVE"
   requester=$(take_request)
   if [ -n "$requester" ]; then
     log "on-demand request from $requester"
-    run_backup "on demand by $requester" || :
+    with_heartbeat run_backup "on demand by $requester" || :
     finish_request
   else
     # HH:MM → HHMM 숫자 비교(문자열 > 는 POSIX test 미보장). 실패 시 오늘자 덤프가 없어 다음 턴에 재시도.
     now=$(TZ=$KST date +%H%M)
     if ! has_dump_today && [ "$now" -ge "$(echo "$BACKUP_TIME" | tr -d ':')" ]; then
-      run_backup ""
+      with_heartbeat run_backup ""
     fi
   fi
   sleep "$TICK_SECONDS"
