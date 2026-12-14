@@ -1,8 +1,11 @@
 """/api/admin/backups* — 백업 목록 · 받기 · 지금 백업 요청. 권한 · 상태 판정 · 이름 거르기 · 요청 줄 계약을 본다."""
 
+import errno
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -133,15 +136,26 @@ def test_failed_only_when_latest_result_failed(client: TestClient, backup_dir: P
         assert failed["detail"] == "pg_dump or verify failed"
 
 
-def test_unreadable_folder_is_stale_not_500(client: TestClient, backup_dir: Path) -> None:
+def _refuse_inside(folder: Path, real: Callable[..., Any]) -> Callable[..., Any]:
+    """`real`(Path.stat · Path.iterdir)을 감싸 folder와 그 안에서는 EACCES를 낸다 — 못 읽는 폴더를 권한 비트 없이 흉내 낸다."""
+
+    def call(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == folder or folder in self.parents:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    return call
+
+
+def test_unreadable_folder_is_stale_not_500(client: TestClient, backup_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # chmod 000으로 만들지 않는다 — CI 컨테이너는 root라 권한 비트를 무시하고 읽어 버린다(사내 파이프라인에서 이 시험만 실패했다, 2026-12-14)
     _write_alive(backup_dir)
     _write_dump(backup_dir, NEW_DUMP, 1)
-    backup_dir.chmod(0o000)
-    try:
-        response = client.get(BACKUPS, headers=KEEPER)
-        download = client.get(f"{BACKUPS}/{NEW_DUMP}", headers=KEEPER)
-    finally:
-        backup_dir.chmod(0o755)
+    monkeypatch.setattr(Path, "stat", _refuse_inside(backup_dir, Path.stat))
+    monkeypatch.setattr(Path, "iterdir", _refuse_inside(backup_dir, Path.iterdir))
+
+    response = client.get(BACKUPS, headers=KEEPER)
+    download = client.get(f"{BACKUPS}/{NEW_DUMP}", headers=KEEPER)
 
     assert response.status_code == 200
     assert response.json()["state"] == "stale" and response.json()["files"] == []
