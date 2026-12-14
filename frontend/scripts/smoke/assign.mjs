@@ -1465,6 +1465,25 @@ export async function run() {
       await page.keyboard.press("Control+z");
       await waitChip(page, groups["7.1"].id, "unassigned");
       check("Ctrl+Z puts it back to Unassigned", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
+      // 되돌린 문단으로 커서가 돌아오고, Ctrl+Y · Ctrl+Shift+Z가 같은 보내기를 다시 한다(사용자 결정 2026-12-14)
+      await waitCursor(page, groups["7.1"].id);
+      check("Ctrl+Z brings the cursor back to the group it undid", (await cursorId(page)) === groups["7.1"].id, String(await cursorId(page)));
+      const redoButton = page.locator('[data-testid="assign-redo"]');
+      check("Redo lights up once something was undone", (await redoButton.getAttribute("aria-disabled")) === "false");
+      await page.keyboard.press("Control+y");
+      await waitChip(page, groups["7.1"].id, "node");
+      const redoneText = await nodeChipText(page, groups["7.1"].id);
+      await page.mouse.move(0, 0);
+      check("Ctrl+Y sends it to the same section again", redoneText.includes("Chapter 1 › 1.1") && (await count(page, "assigned")) === 1, redoneText);
+      check("nothing is left to redo after it", (await redoButton.getAttribute("aria-disabled")) === "true");
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.1"].id, "unassigned");
+      await page.keyboard.press("Control+Shift+z");
+      await waitChip(page, groups["7.1"].id, "node");
+      check("Ctrl+Shift+Z redoes too", (await count(page, "assigned")) === 1);
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.1"].id, "unassigned");
+      check("undoing the redo leaves it Unassigned again", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
 
       // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다. 다른 묶음으로 옮겼다 오면 나무에서 고른 섹션이 풀려 있어 다시 고른다(사용자 요청 2026-12-07)
       await clickAsis(page, groups["7.1"].id);

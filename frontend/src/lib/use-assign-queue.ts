@@ -10,6 +10,8 @@
 // 받아들여진 쓰기를 되돌린다: 그것이 문단 조작이면 그 문서의 마지막 조작(POST /paragraph-edits/undo), 아니면 매핑 저장(lib/paragraph-model.ts의 차례 기억).
 // 문단이 지워져 매핑이 지워지는 조작은 서버가 쓰지 않고(applied: false) 지울 수를 보낸다 - 화면이 확인 창을 띄우고, 확인하면 confirm을 실어 다시 줄에 세운다.
 // 표 · 그림 게이트 보내기(object_send)는 오브젝트 만들기 + 매핑 저장이 서버 쓰기 하나라 차례 기억도 한 칸(object_send)이고 Ctrl+Z 한 번이 POST /object-sends/undo다.
+// 다시 하기(Ctrl+Y, 사용자 결정 2026-12-14): 차례 칸마다 그 쓰기를 낸 명령을 기억해 두고, 되돌리면 그 명령을 다시 하기 차례에 쌓는다. Ctrl+Y는 그 명령을 이 줄에
+// 한 번 더 세운다(lib/redo-model.ts buildRedoCommand) - 서버가 처음처럼 다시 판정한다. 새로 한 쓰기가 받아들여지면 다시 하기 차례는 빈다.
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -20,17 +22,18 @@ import { postObjectSend, postParagraphEdit, undoObjectSend, undoParagraphEdit, t
 import type { AssignCommand } from "./assign-model";
 import { classifyFailure, createCommandQueue, listUnsettled, shouldHalt, type QueueState, type QueuedCommand } from "./command-queue";
 import { genId } from "./id";
-import { peekUndo, popUndo, pushUndo, type UndoEntry } from "./paragraph-model";
+import type { UndoEntry } from "./paragraph-model";
+import { createUndoBook, type WriteVia } from "./redo-model";
 
 export interface AssignQueueHandlers {
   /** 화면이 보고 있는 매핑의 revision - 보낼 때 읽는다(묶음 캐시의 값이 아니다) */
   readRevision: () => number | null;
-  /** 받아들여진 쓰기의 응답 */
-  onWrite: (write: MappingWrite, command: AssignCommand) => void;
+  /** 받아들여진 쓰기의 응답 - via는 새로 한 것 · 되돌리기 · 다시 하기 */
+  onWrite: (write: MappingWrite, command: AssignCommand, via: WriteVia) => void;
   /** 문단 조작 · 문단 되돌리기의 응답 - applied면 화면이 그 쪽의 문단과 매핑을 다시 읽고, 아니면(확인을 기다린다) 확인 창을 띄운다. 약속을 돌려주면 줄이 기다린다 */
-  onParagraph: (result: ParagraphEditResult, command: ParagraphCommand) => void | Promise<void>;
+  onParagraph: (result: ParagraphEditResult, command: ParagraphCommand, via: WriteVia) => void | Promise<void>;
   /** 게이트 보내기 · 그 되돌리기의 응답 - 화면이 result.objects의 쪽(들) 문단과 매핑을 다시 읽는다. 약속을 돌려주면 줄이 기다린다 */
-  onObjects: (result: ObjectSendResult, command: ObjectsCommand) => void | Promise<void>;
+  onObjects: (result: ObjectSendResult, command: ObjectsCommand, via: WriteVia) => void | Promise<void>;
   /** 다른 사람이 먼저 고쳤다 - 다시 읽고(끝날 때까지 기다린다) 알린다 */
   onConflict: () => Promise<void>;
   /** 서버가 거절했다 - 알린다(칩은 명령이 줄에서 빠지며 되돌아간다). 되돌리기 거절처럼 화면이 낡았을 수 있으면 다시 읽고, 그 약속을 돌려주면 줄이 기다린다 */
@@ -49,13 +52,18 @@ export interface AssignQueue {
   state: QueueState<AssignCommand>;
   /** 아직 끝나지 않은 명령(나간 것 · 멈춘 것 · 기다리는 것) - 낙관 표시의 재료 */
   unsettled: readonly AssignCommand[];
-  enqueue: (command: AssignCommand) => void;
+  /** asRedo - 다시 하기가 이어 보내는 명령(다시 하기에서 뜬 확인 창의 확인) - 다시 하기 차례를 비우지 않는다 */
+  enqueue: (command: AssignCommand, options?: { asRedo?: boolean }) => void;
   /** 멈춘 명령을 다시 보낸다 */
   retry: () => void;
   /** 멈춘 것과 기다리는 것을 버린다 */
   drop: () => void;
   /** 지금 Ctrl+Z가 되돌릴 차례 칸 - 알림의 Undo가 그 쓰기만 되돌리도록 undo.expect에 싣는다(같은 칸인지는 객체로 견준다) */
   peekUndoEntry: () => UndoEntry;
+  /** Ctrl+Y - 마지막으로 되돌린 명령을 다시 줄에 세운다. 다시 할 것이 없으면 false */
+  redo: () => boolean;
+  /** 다시 할 것이 있나 - Redo 단추를 흐리게 */
+  canRedo: boolean;
 }
 
 function readFailure(error: unknown): { status: number | null; code: string | null } {
@@ -81,8 +89,10 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   });
   // 한 명령이 잇달아 어긋난 횟수 - 끝없이 다시 읽지 않게
   const conflictRuns = useRef(new Map<string, number>());
-  // 이 화면에서 받아들여진 쓰기의 차례 - Ctrl+Z가 마지막 것을 되돌린다
-  const undoStack = useRef<UndoEntry[]>([]);
+  // 이 화면에서 받아들여진 쓰기의 차례와 되돌린 것의 차례 - Ctrl+Z가 마지막 쓰기를 되돌리고 Ctrl+Y가 마지막으로 되돌린 것을 다시 보낸다(lib/redo-model.ts).
+  // 다시 할 것의 수는 Redo 단추가 그리므로 상태로도 둔다
+  const [book] = useState(createUndoBook);
+  const [redoCount, setRedoCount] = useState(0);
   // 보냈지만 답을 받지 못한 명령(끊김 · 5xx로 멈춤) - 서버에서는 이미 됐을 수 있다. 그 되돌리기를 다시 보내 409면 된 것으로 본다(검토 F7 - 두 번 되돌리지 않게)
   const unanswered = useRef(new Set<string>());
 
@@ -103,7 +113,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     if (payload.type === "paragraph_edit") return { kind: "paragraph", result: await postParagraphEdit(bundleId, { ...payload.input, base_revision: revision }), command: payload };
     // 게이트 보내기 - 오브젝트 만들기 + 매핑 저장이 서버 쓰기 하나라 Ctrl+Z도 한 번(object_send 칸)
     if (payload.type === "object_send") return { kind: "objects", result: await postObjectSend(bundleId, { revision, objects: payload.objects, ops: payload.save.ops }), command: payload };
-    const target = peekUndo(undoStack.current);
+    const target = book.peekUndo();
     if (target.kind === "mapping") {
       try {
         return { kind: "mapping", write: await undoMappings(bundleId, revision) };
@@ -120,36 +130,37 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   /** 받아들여진 쓰기를 차례 기억에 적는다 - 바뀐 것이 없는 쓰기 · 확인을 기다리는 조작은 되돌릴 것도 없다 */
   function remember(payload: AssignCommand, outcome: Outcome): void {
     if (payload.type === "undo") {
-      if (outcome.kind !== "paragraph" || outcome.result.applied) undoStack.current = popUndo(undoStack.current);
-      return;
+      if (outcome.kind !== "paragraph" || outcome.result.applied) book.takeUndone(outcome.kind);
+    } else if (isWritten(outcome)) {
+      book.recordWrite(listUndoEntries(payload, outcome), payload);
     }
-    if (outcome.kind === "objects") {
-      undoStack.current = pushUndo(undoStack.current, { kind: "object_send", sides: outcome.result.objects.map((item) => item.side) });
-      return;
-    }
-    if (outcome.kind === "mapping") {
-      if (outcome.write.changed) undoStack.current = pushUndo(undoStack.current, { kind: "mapping" });
-      return;
-    }
-    // 쓴 기록이 없는 조작(바뀐 것 없음 - 같은 줄을 빠르게 두 번 숨김)은 쌓지 않는다 - 다음 Ctrl+Z가 그 문서의 앞선 조작을 되돌리지 않게(검토 F1)
-    if (payload.type === "paragraph_edit" && outcome.result.applied && outcome.result.edit_id !== null) {
-      // 기록마다 한 칸 - 제목 대체는 둘이라 Ctrl+Z 한 번이 나누기만 남긴다
-      for (let n = 0; n < Math.max(1, outcome.result.edits); n += 1) {
-        undoStack.current = pushUndo(undoStack.current, { kind: "paragraph", documentId: payload.input.document_id, side: payload.side });
-      }
-    }
+    setRedoCount(book.countRedo());
+  }
+
+  /** 받아들여진 쓰기의 차례 칸 - 문단 조작은 기록마다 한 칸(제목 대체는 둘이라 Ctrl+Z 한 번이 나누기만 남긴다) */
+  function listUndoEntries(payload: AssignCommand, outcome: Outcome): UndoEntry[] {
+    if (outcome.kind === "objects") return [{ kind: "object_send", sides: outcome.result.objects.map((item) => item.side) }];
+    if (outcome.kind === "mapping" || payload.type !== "paragraph_edit") return [{ kind: "mapping" }];
+    return Array.from({ length: Math.max(1, outcome.result.edits) }, () => ({ kind: "paragraph", documentId: payload.input.document_id, side: payload.side }));
+  }
+
+  /** 서버에 무엇을 썼나 - 바뀐 것이 없는 저장 · 확인을 기다리는 조작 · 쓴 기록이 없는 조작(같은 줄을 빠르게 두 번 숨김, 검토 F1)은 되돌릴 것도 없다 */
+  function isWritten(outcome: Outcome): boolean {
+    if (outcome.kind === "objects") return true;
+    if (outcome.kind === "mapping") return outcome.write.changed;
+    return outcome.result.applied && outcome.result.edit_id !== null;
   }
 
   /** 다시 보내지 않을 어긋남인가 - 문단 조작 · 게이트 보내기와 그 되돌리기의 409(B3 - 구조가 바뀌는 쓰기는 사람이 보지 못한 남의 조작 위에 앉지 않게) */
   function isParagraphWrite(payload: AssignCommand): boolean {
-    return payload.type === "paragraph_edit" || payload.type === "object_send" || (payload.type === "undo" && peekUndo(undoStack.current).kind !== "mapping");
+    return payload.type === "paragraph_edit" || payload.type === "object_send" || (payload.type === "undo" && book.peekUndo().kind !== "mapping");
   }
 
   async function pump(): Promise<void> {
     const command = queue.take();
     if (command === null) return;
     const payload = command.payload;
-    if (payload.type === "undo" && payload.expect !== undefined && peekUndo(undoStack.current) !== payload.expect) {
+    if (payload.type === "undo" && payload.expect !== undefined && book.peekUndo() !== payload.expect) {
       latest.current.onStaleUndo();
       queue.settle(command.id);
       void pump();
@@ -158,10 +169,11 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     try {
       const outcome = await send(command);
       remember(command.payload, outcome);
+      const via: WriteVia = payload.type === "undo" ? "undo" : book.isRedo(payload) ? "redo" : "do";
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
-      if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload);
-      else if (outcome.kind === "objects") await latest.current.onObjects(outcome.result, outcome.command);
-      else await latest.current.onParagraph(outcome.result, outcome.command);
+      if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload, via);
+      else if (outcome.kind === "objects") await latest.current.onObjects(outcome.result, outcome.command, via);
+      else await latest.current.onParagraph(outcome.result, outcome.command, via);
       conflictRuns.current.delete(command.id);
       unanswered.current.delete(command.id);
       queue.settle(command.id);
@@ -170,7 +182,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       if (payload.type === "undo" && status === 409 && unanswered.current.has(command.id)) {
         // 답을 못 받은 되돌리기를 다시 보냈더니 어긋남 - 처음 것이 이미 됐다. 차례에서 빼고 다시 읽는다(또 보내면 그 앞의 쓰기까지 되돌린다)
         unanswered.current.delete(command.id);
-        undoStack.current = popUndo(undoStack.current);
+        book.takeUndone(null);
+        setRedoCount(book.countRedo());
         await latest.current.onConflict();
         queue.settle(command.id);
         void pump();
@@ -192,7 +205,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       } else {
         // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다).
         // 문단 되돌리기가 revision 어긋남으로 막혔으면 남긴다 - 다시 읽은 뒤에는 아직 내 조작이라 되돌릴 수 있다
-        if (command.payload.type === "undo" && (!isParagraph || UNDO_GONE_CODES.has(code))) undoStack.current = popUndo(undoStack.current);
+        if (command.payload.type === "undo" && (!isParagraph || UNDO_GONE_CODES.has(code))) book.dropUndo();
         await latest.current.onRefused(error, command.payload);
         queue.settle(command.id);
       }
@@ -203,7 +216,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   return {
     state,
     unsettled: listUnsettled(state).map((command) => command.payload),
-    enqueue(command) {
+    enqueue(command, options) {
+      if (options?.asRedo === true) book.markRedo(command);
       queue.push({ id: genId(), kind: command.type, payload: command });
       void pump();
     },
@@ -214,6 +228,15 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     drop() {
       queue.drop();
     },
-    peekUndoEntry: () => peekUndo(undoStack.current),
+    peekUndoEntry: book.peekUndo,
+    redo() {
+      const command = book.takeRedo();
+      setRedoCount(book.countRedo());
+      if (command === null) return false;
+      queue.push({ id: genId(), kind: command.type, payload: command });
+      void pump();
+      return true;
+    },
+    canRedo: redoCount > 0,
   };
 }
