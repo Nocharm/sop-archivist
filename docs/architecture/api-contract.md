@@ -956,13 +956,13 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 ```ts
 type AiModelStatus = { dot: "ok" | "down" | "none"; last_ok_at: string | null; last_failed_at: string | null; failed_24h: number; latency_ms: number | null };
 // dot: 마지막 호출이 성공 ok · 실패 down · 기록 없음 none. latency_ms는 최근 성공 10건의 중간값. 사용량 행에서 읽고 주기 점검은 없다
-type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai"; assigned: string | null; effective: string; is_missing: boolean };
+type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai" | "manual_chat"; assigned: string | null; effective: string; is_missing: boolean };
 // is_missing: 지정했는데 env에서 빠졌다 — effective는 기본 모델
 type AiModels = {
   enabled: boolean;                    // AI_ENABLED — 꺼져 있어도 목록은 온다
   default: string;                     // env 기본 모델 선택자
   models: { selector: string; endpoint: string; model: string; display_name: string | null; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];   // display_name: 관리자가 준 보일 이름(없으면 null)
-  features: AiFeature[];               // section_rank · change_summary · grant_ai 차례
+  features: AiFeature[];               // section_rank · change_summary · grant_ai · manual_chat 차례
   embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
 };
 ```
@@ -974,6 +974,26 @@ type UserAiModels = {
   enabled: boolean;
   models: { selector: string; endpoint: string; model: string; display_name: string | null; dot: "ok" | "down" | "none" }[];   // 요청에는 selector를 싣는다
   features: { section_rank?: string; change_summary?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본). grant_ai는 사람이 고르지 않아 없다
+};
+```
+
+
+## 7.8 설명서에 묻기 — `POST /api/manual/ask`(로그인한 누구나, 퇴직 계정 403, 결정은 제품 명세 §2.3)
+
+사용 설명서(`frontend/public/manual/user-manual.md`, compose는 `APP_MANUAL_DIR=/manual`에 읽기 전용으로 붙인다)를 `{#id}`가 달린 `##` · `###` 제목마다 절로 나눠, 질문에 맞는 절 5개(임베딩이 켜져 있고 답하면 뜻으로, 아니면 글자 3-gram TF-IDF)와 지금 화면의 절(`screen`) 하나를 사내 모델에 싣는다(절마다 4,000자까지). **질문 · 답은 어디에도 남기지 않는다** — AI 사용량 행(기능 `manual_chat` · 임베딩 `manual_chat_embed`, 글 없음)과 API 기록(경로만, 기능 `manual.ask` · 묻기만)뿐. 판정은 `app/manual_chat.py` 한 곳, 프롬프트 `app/prompt.manual_chat.md`.
+
+| 본문 → 응답 |
+|---|
+| `{question: 1~500자(앞뒤 공백 걷음), screen?: 절 id([a-z0-9-] 64자까지), model?: 선택자}` → `ManualAnswer`. 고른 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`(AI가 꺼져 있으면 `model`은 보지 않는다), 설명서 파일이 없으면 503 |
+
+```ts
+type ManualAnswer = {
+  ai: "ok" | "off" | "failed" | "no_match";   // off: AI 꺼짐(링크만) · failed: 호출 실패나 읽을 수 없는 답(링크만) · no_match: 맞는 절이 없어 묻지 않았다(sections 빈 목록)
+  answer: string | null;
+  model: string | null;                        // 답한 모델(선택자)
+  failure: string | null;                      // timeout · server_error · connection · client_error · config · bad_reply
+  sections: { id: string; title: string }[];   // 실은 절 — 질문에 맞는 차례, 지금 화면의 절은 끝에. 화면은 /manual#id로 잇는다
+  cited: string[];                             // sections 가운데 답이 기댄 절(모델이 말한 차례, 실은 절 밖의 id는 버린다) — 비면 화면은 sections를 "관련 절"로
 };
 ```
 

@@ -102,6 +102,7 @@ def test_read_feature_models_flags_missing_assignment() -> None:
         FeatureModel(feature="section_rank", assigned="TPU::big", effective="GPU::glm", is_missing=True),
         FeatureModel(feature="change_summary", assigned=None, effective="GPU::glm", is_missing=False),
         FeatureModel(feature="grant_ai", assigned="GPU::qwen", effective="GPU::qwen", is_missing=False),
+        FeatureModel(feature="manual_chat", assigned=None, effective="GPU::glm", is_missing=False),
     ]
 
 
@@ -201,7 +202,7 @@ def test_every_ai_job_kind_is_a_model_feature() -> None:
 
 
 def test_module_names_every_feature_once() -> None:
-    assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai")
+    assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai", "manual_chat")
 
 
 # --- 보일 이름 겹침(find_name_clash) — 판정 한 곳, API는 이 함수만 부른다 ---

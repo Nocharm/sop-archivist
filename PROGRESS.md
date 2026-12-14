@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — 설명서에 묻기(`feat/manual-chat`, v2.5.7)
+
+- 사용자 요청(설명서 기반으로 기능을 빠르게 묻는 떠 있는 채팅, 모델은 고르기). 결정 페이지 답 A: 서버가 설명서 절 3 ~ 5개 + 지금 화면의 절만 사내 모델에 싣고 답 + 절 링크, AI 꺼짐이면 링크만 · 상단 바 ? 단추 + 글쇠, 끄는 창 · 자리 기억, 좁은 창은 ⋯ · 질문은 저장하지 않음(사용량 행만).
+- 서버 `app/manual_chat.py`(절 나누기 · 뜻 또는 글자로 고르기 · `prompt.manual_chat.md` JSON 답) · `routers/manual.py`, 기능 `manual_chat`을 모델 고르기에 더해(0030 CHECK만) 관리 AI 화면 · 사람 칩이 그대로 받는다. 설명서는 compose가 저장소 파일을 `/manual`에 읽기 전용으로 붙인다(배포가 다시 풀면 backend를 다시 띄우는 기존 길). 글쇠는 배정의 `/` · `?`와 겹치지 않게 `Ctrl+/`. 화면은 이펙트 · 타이머 금지 규칙대로 대화를 탭 메모리 저장소(`use-manual-chat.ts`)에 두고 창은 닫으면 없앤다 — 묻는 중에 닫아도 답이 남는다.
 ## 2026-12-14 — Updates 빌드 설명이 세로로 길게(`fix/updates-build-text`, v2.5.6)
 
 - 사용자 보고(업데이트 아래 메뉴를 펼치면 세로로 길어 읽기 힘듦). 까닭: 빌드 `<details>`를 grid로 두고 summary를 `display: contents`로 풀어, 펼친 설명이 `::details-content` 한 칸으로 첫 열(64px)에 들어갔다(`grid-column: 2`는 그 안이라 안 먹음). details는 블록, 줄은 summary가 grid, 설명은 둘째 열만큼 들여쓰기로.

@@ -3,7 +3,7 @@
 import type { UserAiModels } from "./api-ai";
 
 /** 사람이 모델을 고르는 기능 - 사내 AI로 등록(grant_ai)은 관리자 지정만 따른다 */
-export type AiModelFeature = "section_rank" | "change_summary";
+export type AiModelFeature = "section_rank" | "change_summary" | "manual_chat";
 
 const KEY_PREFIX = "sopa.aiModel.";
 const listeners = new Set<() => void>(); // 같은 탭의 다른 칩 · 다시 하기 창이 고른 것을 바로 따르게(sessionStorage는 같은 탭에 storage 이벤트를 주지 않는다)

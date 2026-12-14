@@ -100,6 +100,8 @@ services:
       APP_NOTICE_DIR: /notices
       # 관리 Updates가 읽는 CHANGELOG(아래 volumes와 짝) — 저장소 그대로라 새로 쓸 것 없음
       APP_CHANGELOG_DIR: /changelog
+      # 설명서 채팅이 고르는 사용 설명서(아래 volumes와 짝) — 저장소 그대로라 새로 쓸 것 없음
+      APP_MANUAL_DIR: /manual
       # uvicorn이 X-Forwarded-For를 믿을 프록시 대역 — compose 네트워크 실제 서브넷(첫 기동 뒤
       # docker network inspect sop-archivist_default)과 같아야 backend 접속 로그의 클라이언트 주소가 nginx 주소로 찍히지 않는다.
       # backend는 호스트에 포트를 열지 않아 그 대역 밖에서는 직접 닿지 않는다.
@@ -114,6 +116,8 @@ services:
       # 관리 Updates가 읽는 업데이트 기록. 배포가 폴더를 지우고 다시 풀어 붙임이 옛 것을 가리키므로 ci/deploy.sh가 up이 그대로 둔 backend를 다시 띄운다
       - ./CHANGELOG.md:/changelog/CHANGELOG.md:ro
       - ./docs/history:/changelog/docs/history:ro
+      # 설명서 채팅이 읽는 사용 설명서 — 위 CHANGELOG처럼 배포가 다시 풀면 ci/deploy.sh가 backend를 다시 띄운다
+      - ./frontend/public/manual/user-manual.md:/manual/user-manual.md:ro
     depends_on:
       db:
         condition: service_healthy
