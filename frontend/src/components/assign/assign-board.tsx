@@ -520,14 +520,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const rankModel = useAiModelChoice("section_rank");
   // 모델 목록이 오기 전에는 묻지 않는다 - 먼저 물으면 첫 덩이의 AI 작업이 탭에 기억한 모델을 싣지 못한다
   const suggestPage = canWrite && rankModel.isReady ? filterSuggestPage(pickRecommendPage(order, headParagraphId), isAutoSuggest, nextAsked) : [];
+  // 문단 안 줄을 골랐으면 추천은 그 줄로(사용자 결정 2026-12-14) - 글 후보 · AI 순위 · Deleted? · 기다림 모두 고른 내용 줄(보낼 줄)의 항목을 본다.
+  // 그림 · 캡션 줄만 골랐으면 보낼 줄이 없어 문단 추천 그대로다
+  const linePick: LinePick | null = isSuggestOn && rankModel.isReady && headParagraphId !== null && pick.cursor === headParagraphId && sentLineIds.length > 0 ? { paragraphId: headParagraphId, lineIds: sentLineIds } : null;
   const recommendations = useRecommendations(bundleId, suggestPage, tobeFilter, suggestRevision, {
     focusParagraphId: headParagraphId,
     isSent,
     model: rankModel.requestModel,
+    isLinePicked: linePick !== null,
   });
-  // 문단 안 줄을 골랐으면 추천은 그 줄로(사용자 결정 2026-12-14) - 글 후보 · AI 순위 · Deleted? · 기다림 모두 고른 내용 줄(보낼 줄)의 항목을 본다.
-  // 그림 · 캡션 줄만 골랐으면 보낼 줄이 없어 문단 추천 그대로다
-  const linePick: LinePick | null = isSuggestOn && rankModel.isReady && headParagraphId !== null && pick.cursor === headParagraphId && sentLineIds.length > 0 ? { paragraphId: headParagraphId, lineIds: sentLineIds } : null;
   const lineRecommendations = useLineRecommendations(bundleId, linePick, tobeFilter, suggestRevision, rankModel.requestModel);
   // 고른 모델을 실어 받은 답이 다른 모델의 순위를 말하면 모델 목록을 한 번 다시 받는다 - 관리자가 그 모델을 껐으면 칩이 관리자 모델로 따라간다
   if (!recommendations.isLoading) rankModel.checkAnswer(recommendations.aiModels.values());

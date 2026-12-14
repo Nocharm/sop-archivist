@@ -525,6 +525,28 @@ def test_a_new_line_pick_takes_back_the_earlier_queued_one(desk: Desk, ai_on: Fa
     assert [job.status for job in _jobs()] == ["cancelled", "cancelled", "queued"]
 
 
+def test_a_new_line_pick_leaves_a_retried_line_job_queued(desk: Desk, ai_on: FakeAi) -> None:
+    # Arrange - 줄 작업 하나를 AI 작업 목록의 Retry로 다시 쌓은 것처럼(payload의 retry_of)
+    first = next(line["id"] for line in desk.asis_lines if line["text"] == "Place the sample container on the center of the pan.")
+    second = _picked_line(desk)
+    _ask_line(desk, "7.3", [first])
+    (retried,) = _jobs()
+
+    async def _mark_retry(session: AsyncSession) -> None:
+        job = await session.get(AiJob, retried.id)
+        assert job is not None
+        job.payload = {**job.payload, "retry_of": "earlier-request"}
+        await session.commit()
+
+    run_in_session(_mark_retry)
+
+    # Act - 다른 줄을 고른다
+    _ask_line(desk, "7.3", [second])
+
+    # Assert - 사람이 청한 Retry는 거두지 않는다(v2.5.x 검토 L2)
+    assert [(job.status, job.payload["line_ids"]) for job in _jobs()] == [("queued", [first]), ("queued", [second])]
+
+
 def test_only_the_latest_line_suggestions_are_kept(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.sop.ai.section_rank_job.MAX_LINE_SUGGESTIONS", 1)
     first = next(line["id"] for line in desk.asis_lines if line["text"] == "Place the sample container on the center of the pan.")
