@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { getRecommendations, type RecommendCandidate, type Recommendations } from "./api-assign";
 import { keepShownCandidates } from "./assign-model";
+import { shouldTellFocus } from "./suggest-model";
 import { pokeAiJobs, useAiBundleSignature } from "./use-ai-jobs";
 import { useDelayedFlag } from "./use-delayed-flag";
 import { useLoaded } from "./use-loaded";
@@ -45,6 +46,8 @@ export interface RecommendOptions {
   isSent: (paragraphId: number) => boolean;
   /** 사람이 고른 AI 순위 모델 - 이번에 쌓는 작업에만 싣는다. 열쇠에 넣어 바꾸면 덩이를 다시 묻는다(이미 제안이 있는 문단은 서버가 그 제안을 그대로 준다) */
   model?: string;
+  /** 고른 문단 안 줄을 골랐다 - 문단 작업의 순위를 올리지 않는다(suggest-model.shouldTellFocus) */
+  isLinePicked?: boolean;
 }
 
 const NO_CANDIDATES: ReadonlyMap<number, readonly RecommendCandidate[]> = new Map();
@@ -66,7 +69,7 @@ export function useRecommendations(
   paragraphIds: readonly number[],
   tobeDocIds: readonly string[],
   revision: number,
-  { focusParagraphId, isSent, model }: RecommendOptions,
+  { focusParagraphId, isSent, model, isLinePicked = false }: RecommendOptions,
 ): RecommendationsState {
   const signature = useAiBundleSignature(bundleId, "section_rank");
   // 고른 문단을 서버에 이미 알렸나 - 덩이를 물을 때 실은 문단, 따로 물은 문단
@@ -95,10 +98,14 @@ export function useRecommendations(
     const incoming = data === null ? NO_CANDIDATES : new Map(data.items.map((item) => [item.paragraph_id, item.candidates]));
     setShown({ data, byParagraph: keepShownCandidates(shown.byParagraph, incoming, isSent) });
   }
-  const focusCandidates = focusParagraphId === null ? undefined : shown.byParagraph.get(focusParagraphId);
-  const shouldTellFocus =
-    focusParagraphId !== null && data !== null && data.ai.state !== "off" && focusCandidates !== undefined && !focusCandidates.some((candidate) => candidate.basis.includes("ai")) && !isSent(focusParagraphId);
-  const isFocusSettled = useDelayedFlag(shouldTellFocus, FOCUS_TELL_DELAY_MS, String(focusParagraphId));
+  const isTelling = shouldTellFocus({
+    focusParagraphId,
+    aiState: data === null ? null : data.ai.state,
+    candidates: focusParagraphId === null ? undefined : shown.byParagraph.get(focusParagraphId),
+    isSent: focusParagraphId !== null && isSent(focusParagraphId),
+    isLinePicked,
+  });
+  const isFocusSettled = useDelayedFlag(isTelling, FOCUS_TELL_DELAY_MS, String(focusParagraphId));
   const tobeKey = tobeDocIds.join(",");
   useEffect(() => {
     if (!isFocusSettled || focusParagraphId === null || toldFocus.current === focusParagraphId) return;

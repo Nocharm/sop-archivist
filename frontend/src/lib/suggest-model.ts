@@ -134,3 +134,21 @@ export function isSuggestShown(asked: number | null, headParagraphId: number | n
 export function filterSuggestPage(page: readonly number[], isAuto: (paragraphId: number) => boolean, asked: number | null): number[] {
   return page.filter((paragraphId) => paragraphId === asked || isAuto(paragraphId));
 }
+
+export interface FocusTellInput {
+  focusParagraphId: number | null;
+  aiState: Recommendations["ai"]["state"] | null;
+  candidates: readonly RecommendCandidate[] | undefined;
+  isSent: boolean;
+  /** 그 문단 안 줄을 골랐다 - 보이는 추천은 줄의 것이다 */
+  isLinePicked: boolean;
+}
+
+/**
+ * 머문 문단을 서버에 알려 그 문단의 AI 작업을 사람 순위로 올릴까 - AI가 켜졌고 후보가 왔는데 AI가 보탠 것이 없고 보내지 않은 문단만.
+ * 줄을 골랐으면 알리지 않는다 - 보이는 것은 줄의 추천이라 문단 작업이 줄 작업과 사람 순위를 다툰다(v2.5.x 검토 L3)
+ */
+export function shouldTellFocus({ focusParagraphId, aiState, candidates, isSent, isLinePicked }: FocusTellInput): boolean {
+  if (focusParagraphId === null || isLinePicked || isSent || aiState === null || aiState === "off" || candidates === undefined) return false;
+  return !candidates.some((candidate) => candidate.basis.includes("ai"));
+}

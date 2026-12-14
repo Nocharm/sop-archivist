@@ -10,6 +10,7 @@ import {
   isAiRankWaiting,
   isSuggestAuto,
   isSuggestShown,
+  shouldTellFocus,
   pressSuggestion,
   readPointedTargetId,
   readRevealDelay,
@@ -145,5 +146,25 @@ describe("a paragraph with a saved target asks for suggestions on Get suggestion
     expect(filterSuggestPage([1, 2, 3, 4], isAuto, null)).toEqual([1, 3]);
     expect(filterSuggestPage([1, 2, 3, 4], isAuto, 4)).toEqual([1, 3, 4]);
     expect(filterSuggestPage([2, 4], isAuto, null)).toEqual([]);
+  });
+});
+
+describe("shouldTellFocus", () => {
+  const textOnly = [{ basis: ["text"] }] as unknown as RecommendCandidate[];
+  const base = { focusParagraphId: 7, aiState: "pending" as const, candidates: textOnly, isSent: false, isLinePicked: false };
+
+  it("tells the server about a paragraph whose candidates have no AI rank yet", () => {
+    expect(shouldTellFocus(base)).toBe(true);
+  });
+
+  it("does not raise the paragraph's job while lines inside it are picked (review L3)", () => {
+    expect(shouldTellFocus({ ...base, isLinePicked: true })).toBe(false);
+  });
+
+  it("does not tell for AI off, a sent paragraph, no answer yet, or an AI rank already there", () => {
+    expect(shouldTellFocus({ ...base, aiState: "off" })).toBe(false);
+    expect(shouldTellFocus({ ...base, isSent: true })).toBe(false);
+    expect(shouldTellFocus({ ...base, candidates: undefined })).toBe(false);
+    expect(shouldTellFocus({ ...base, candidates: [{ basis: ["text", "ai"] }] as unknown as RecommendCandidate[] })).toBe(false);
   });
 });

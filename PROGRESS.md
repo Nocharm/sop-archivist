@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — AI 큐의 Retry · 줄 고름 순위(`fix/ai-queue-retry-focus`, v2.5.17)
+
+- v2.5.x 검토 L2 · L3. 새 줄 고름의 거두기(`cancel_queued_line_jobs`)가 payload의 `retry_of`를 보지 않아 사람이 누른 Retry를 말없이 거뒀다 — 내리기(`demote_other_focus_jobs`)처럼 남긴다. 줄을 고른 동안에는 0.5초 머문 문단 알림을 보내지 않는다(`suggest-model.shouldTellFocus`로 판정을 빼고 `isLinePicked`) — 덩이 요청의 `focus_paragraph_id`는 그대로라 덩이 차례는 바뀌지 않는다.
+
 ## 2026-12-15 — 설명서에 묻기의 기다림 · 빈 링크(`fix/manual-chat-wait`, v2.5.16)
 
 - v2.5.x 검토 L6 · N2. 채팅은 `call_llm` 기본(3번 × 60초 + 쉼)을 그대로 써 ~3분 막혔다 — `call_llm`에 `attempts` · `timeout_seconds`를 더해 설명서 채팅만 한 번 · 30초(`call_ai`가 `asyncio.timeout`으로 AI 자리 기다림까지 합쳐 끊는다, 실패 사용량 행은 그대로). 다른 AI 기능은 기본 그대로. 화면은 기다리는 줄에 취소(Esc) · 30초 안내(시안 G6), 휴지통도 끊는다. 맞는 절이 없으면 AI 꺼짐 · 실패보다 먼저 no_match.

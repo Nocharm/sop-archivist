@@ -115,13 +115,17 @@ async def load_paragraph_job_state(
 
 async def cancel_queued_line_jobs(session: AsyncSession, bundle_id: int, kind: str, requested_by: str, *, keep_line_key: str) -> int:
     """그 사람이 이 묶음에 쌓아 둔, 아직 돌지 않은 고른 줄 작업(payload의 line_key)을 거둔다 — keep_line_key의 것은 남긴다. 줄 고름은 지금
-    고른 것만 쓸모가 있어, 고름을 옮길 때마다 AI 작업이 쌓이지 않게 한 사람 · 한 묶음에 대기 하나로 둔다(거둔 줄은 다시 고르면 다시 쌓인다)."""
+    고른 것만 쓸모가 있어, 고름을 옮길 때마다 AI 작업이 쌓이지 않게 한 사람 · 한 묶음에 대기 하나로 둔다(거둔 줄은 다시 고르면 다시 쌓인다).
+    다시 하기(retry_of — 사람이 AI 작업 목록에서 청했다)는 그대로 — 새 줄 고름이 말없이 거두면 Retry가 사라진다(v2.5.x 검토 L2)."""
     rows = (await session.execute(
         select(AiJob.id, AiJob.payload).where(
             AiJob.bundle_id == bundle_id, AiJob.kind == kind, AiJob.status == "queued", AiJob.requested_by == requested_by,
         )
     )).all()
-    ids = [row.id for row in rows if (row.payload or {}).get("line_key", "") not in ("", keep_line_key)]
+    ids = [
+        row.id for row in rows
+        if (row.payload or {}).get("line_key", "") not in ("", keep_line_key) and "retry_of" not in (row.payload or {})
+    ]
     if ids:
         await session.execute(update(AiJob).where(AiJob.id.in_(ids), AiJob.status == "queued").values(status="cancelled", finished_at=now()))
     return len(ids)
