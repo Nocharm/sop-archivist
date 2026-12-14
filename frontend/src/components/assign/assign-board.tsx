@@ -135,6 +135,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
+import { useLineRecommendations, type LinePick } from "@/lib/use-line-recommendations";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import {
@@ -521,22 +522,40 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     isSent,
     model: rankModel.requestModel,
   });
+  // 문단 안 줄을 골랐으면 추천은 그 줄로(사용자 결정 2026-12-14) - 글 후보 · AI 순위 · Deleted? · 기다림 모두 고른 내용 줄(보낼 줄)의 항목을 본다.
+  // 그림 · 캡션 줄만 골랐으면 보낼 줄이 없어 문단 추천 그대로다
+  const linePick: LinePick | null = isSuggestOn && rankModel.isReady && headParagraphId !== null && pick.cursor === headParagraphId && sentLineIds.length > 0 ? { paragraphId: headParagraphId, lineIds: sentLineIds } : null;
+  const lineRecommendations = useLineRecommendations(bundleId, linePick, tobeFilter, suggestRevision, rankModel.requestModel);
   // 고른 모델을 실어 받은 답이 다른 모델의 순위를 말하면 모델 목록을 한 번 다시 받는다 - 관리자가 그 모델을 껐으면 칩이 관리자 모델로 따라간다
   if (!recommendations.isLoading) rankModel.checkAnswer(recommendations.aiModels.values());
+  if (linePick !== null && !lineRecommendations.isLoading && lineRecommendations.aiModel !== "") rankModel.checkAnswer([lineRecommendations.aiModel]);
+  // 지금 보이는 추천 - 고른 줄이 있으면 그 줄의 것, 아니면 머리 문단의 것
+  const headSuggest =
+    linePick !== null
+      ? lineRecommendations
+      : {
+          candidates: headParagraphId === null ? undefined : recommendations.byParagraph.get(headParagraphId),
+          deletedHint: headParagraphId !== null && recommendations.deletedHints.has(headParagraphId),
+          aiPending: headParagraphId !== null && recommendations.aiPendingParagraphs.has(headParagraphId),
+          aiModel: headParagraphId === null ? "" : (recommendations.aiModels.get(headParagraphId) ?? ""),
+          aiState: recommendations.aiState,
+          failed: recommendations.failed,
+          isLoading: recommendations.isLoading,
+        };
   // 추천을 보이지 않는 문단(눌러야 받는 보낸 문단)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 To-be 문단은 그대로 보낸다
   // 탭에 기억한 모델이 목록을 기다리는 동안도 받는 중이다 - 빈 목록 · "고르세요" 알림이 먼저 뜨지 않게
-  const suggestLoading = isSuggestOn && (recommendations.isLoading || !rankModel.isReady);
+  const suggestLoading = isSuggestOn && (headSuggest.isLoading || !rankModel.isReady);
   // 고른 문단의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
   // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 문단에서) 글 추천으로 떨어진다
   const aiWaitInput = {
-    aiState: recommendations.aiState,
-    isParagraphPending: headParagraphId !== null && recommendations.aiPendingParagraphs.has(headParagraphId),
+    aiState: headSuggest.aiState,
+    isParagraphPending: headSuggest.aiPending,
     isSent: headParagraphId !== null && isSent(headParagraphId),
-    failed: recommendations.failed,
+    failed: headSuggest.failed,
   };
-  const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, String(headParagraphId));
+  const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, linePick === null ? String(headParagraphId) : `${headParagraphId}:${linePick.lineIds.join(",")}`);
   const isAiWaiting = isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
-  const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn ? undefined : recommendations.byParagraph.get(headParagraphId)) ?? NO_CANDIDATES;
+  const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn ? undefined : headSuggest.candidates) ?? NO_CANDIDATES;
   // 나무에서 고른 To-be 문단이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 문단이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(문단 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
@@ -1932,7 +1951,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 tobeFilter={tobeFilter}
                 pickedTargetId={pickedTargetId}
                 candidates={candidates}
-                recommendFailed={recommendations.failed}
+                recommendFailed={headSuggest.failed}
                 recommendLoading={suggestLoading}
                 askNeeded={canWrite && headParagraphId !== null && !isSuggestOn}
                 onAsk={() => setSuggestAsked(headParagraphId)}
@@ -1940,11 +1959,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 armed={armedIndex}
                 // 눌러서 받은 목록은 짧게 - 긴 늦춤은 보낸 곳을 먼저 읽게 하려는 것인데 사람이 이미 추천을 청했다
                 revealMs={readRevealDelay(headParagraphId !== null && isSent(headParagraphId) && isHeadAuto)}
-                deletedHint={isSuggestOn && headParagraphId !== null && recommendations.deletedHints.has(headParagraphId)}
-                aiPending={recommendations.aiState === "pending"}
+                deletedHint={isSuggestOn && headSuggest.deletedHint}
+                aiPending={headSuggest.aiState === "pending"}
                 aiWaiting={isAiWaiting}
-                aiModelChoice={recommendations.aiState === "off" ? null : rankModel}
-                aiModel={headParagraphId === null ? "" : (recommendations.aiModels.get(headParagraphId) ?? "")}
+                aiModelChoice={headSuggest.aiState === "off" ? null : rankModel}
+                aiModel={headSuggest.aiModel}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
                 extraDraft={extraDraft}
                 rows={view.rows}

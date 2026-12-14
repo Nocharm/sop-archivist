@@ -172,7 +172,7 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 문단마다 같은 후보 목록(To-be 문단 id 차례)을 주는 추천 응답 */
 const suggest = (targetIds: number[]): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false, ai_model: "" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "" })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
@@ -185,7 +185,7 @@ const waitForAi = (targetIds: number[], waiting: number[]): Recommendations => (
 });
 /** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
 const rankedByAi = (): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
   axis_relaxed: false,
   ai: { state: "ready" },
 });
@@ -1089,6 +1089,30 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter");
 
     expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }, { kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" }]);
+  });
+
+  it("a picked line asks for suggestions of that line and Enter sends the line to the line's first one (사용자 결정 2026-12-14)", async () => {
+    // 문단은 4를, 고른 줄 1011은 2를 첫 후보로 받는다 - 줄을 고르면 추천이 그 줄을 따른다
+    api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
+      body.line_pick === undefined
+        ? suggest([4])
+        : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: false, ai_model: "" }], axis_relaxed: false, ai: { state: "off" as const } },
+    );
+    await mount();
+    await click("assign-para-101");
+    await press("ArrowRight", "ArrowRight");
+    await flush();
+    expect(find("assign-recommend-1")?.textContent).toContain("Chapter 3");
+
+    await click("assign-line-1011");
+    await click("assign-line-1011");
+    await flush();
+
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1]).toEqual({ paragraph_ids: [], tobe_doc_ids: [], line_pick: { paragraph_id: 101, line_ids: [1011] } });
+    expect(find("assign-recommend-1")?.textContent).toContain("2.1");
+    await press("Enter", "Enter");
+    await flush();
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "line", id: 1011 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" });
   });
 
   it("without a tree pick Enter and 2 twice send to the suggestions as recommended", async () => {

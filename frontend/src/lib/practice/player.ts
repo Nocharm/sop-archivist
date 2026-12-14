@@ -95,7 +95,12 @@ function pickAsked(answer: unknown, asked: unknown): unknown {
   if (!isRecord(answer) || !Array.isArray(answer.items)) return answer;
   if (!isRecord(asked) || !Array.isArray(asked.paragraph_ids)) return { ...answer, ai: PRACTICE_AI_STATE };
   const ids: ReadonlySet<unknown> = new Set(asked.paragraph_ids);
-  return { ...answer, items: answer.items.filter((item) => isRecord(item) && ids.has(item.paragraph_id)), ai: PRACTICE_AI_STATE };
+  const items: unknown[] = answer.items.filter((item) => isRecord(item) && ids.has(item.paragraph_id));
+  // 고른 줄의 추천(line_pick) - 녹화는 문단 단위라 그 문단의 후보를 고른 줄 항목으로 돌려준다(연습은 줄 글로 다시 매기지 않는다)
+  const linePick = isRecord(asked.line_pick) ? asked.line_pick : null;
+  const paragraphItem = linePick === null ? undefined : answer.items.find((item) => isRecord(item) && item.paragraph_id === linePick.paragraph_id);
+  if (linePick !== null && isRecord(paragraphItem)) items.push({ ...paragraphItem, line_ids: linePick.line_ids });
+  return { ...answer, items, ai: PRACTICE_AI_STATE };
 }
 
 export function createPlayer(recording: Recording): Player {

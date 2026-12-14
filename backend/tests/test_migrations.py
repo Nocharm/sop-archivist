@@ -583,6 +583,10 @@ _INSERT_AI_SUGGESTION = text(
     "INSERT INTO ai_suggestions (bundle_id, paragraph_id, job_id, ranking, input_hash, created_at)"
     " VALUES (1, :paragraph_id, :job_id, '[]', 'h', '2026-12-04 09:00:00')"
 )
+_INSERT_LINE_SUGGESTION = text(  # 고른 줄 묶음의 제안(0029) — 같은 문단에 줄 열쇠마다 한 행
+    "INSERT INTO ai_suggestions (bundle_id, paragraph_id, line_key, job_id, ranking, input_hash, created_at)"
+    " VALUES (1, :paragraph_id, :line_key, NULL, '[]', 'h', '2026-12-14 09:00:00')"
+)
 _INSERT_EXAMPLE = text(
     "INSERT INTO mapping_examples (source, bundle_id, paragraph_id, lang, asis_text, target_kind, tobe_kind, tobe_label,"
     " tobe_title, tobe_head, created_at) VALUES (:source, 1, 1, :lang, 'x', :target, :tobe_kind, '', '', '',"
@@ -610,6 +614,8 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
                 ), {"order": order, "label": label})
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
             conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": 1})
+            conn.execute(_INSERT_LINE_SUGGESTION, {"paragraph_id": 1, "line_key": "k1"})
+            assert conn.execute(text("SELECT line_key FROM ai_suggestions WHERE job_id = 1")).scalar() == ""  # 빈 값 = 문단 전체
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "WI"})
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "deleted", "tobe_kind": None})
             assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
@@ -619,7 +625,8 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
             (_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"}),  # 추천 점검 작업은 걷었다(3.5)
             (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
-            (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 하나에 한 행
+            (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 전체는 문단 하나에 한 행
+            (_INSERT_LINE_SUGGESTION, {"paragraph_id": 1, "line_key": "k1"}),  # 줄 묶음도 열쇠마다 한 행
             (_INSERT_AI_SUGGESTION, {"paragraph_id": 99, "job_id": None}),  # 없는 문단
             (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "seed", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),  # 씨앗 예시는 걷었다(3.5)

@@ -1,5 +1,6 @@
 """작업 종류 section_rank(N12-R3) — As-is 문단 10개까지의 N08 후보 위 8을, 비슷한 확정 매핑(예시)을 본보기로 사내 모델이 다시
-매긴다. load(세션) → compute(세션 없음, AI 호출) → apply(제안 행만 쓴다).
+매긴다. load(세션) → compute(세션 없음, AI 호출) → apply(제안 행만 쓴다). payload에 line_ids가 있으면 그 문단 하나에서 사람이 고른 줄만
+묻는 작업이고 제안은 (문단, line_key) 행이다(사용자 결정 2026-12-14).
 
 매핑(mappings)에는 쓰지 않는다 — 제안은 ai_suggestions에만 남고 사람이 눌러야 저장된다(G9, 검사 test_invariants). 프롬프트 ·
 응답 원문은 로그에 남기지 않는다(G10). 입력은 추천 요청과 같은 함수(recommend.load_rank_inputs)로 읽어 해시가 맞는다.
@@ -29,6 +30,7 @@ from app.sop.models import AiJob, AiSuggestion, Bundle, Document
 from app.sop.recommend import RankInput, load_rank_inputs
 
 SECTION_RANK_FEATURE = "section_rank"  # 사용량 표(ai_usage_events)의 기능 이름
+MAX_LINE_SUGGESTIONS = 20  # 문단 하나에 남기는 고른 줄 제안 수(최근 것부터) — 고를 때마다 줄 묶음이 달라 행이 쌓이지 않게. 줄이면 오래된 줄 고름은 다시 묻는다
 NO_SUGGESTION = RankResult(ranking=(), deleted_likely=False)
 
 
@@ -38,6 +40,8 @@ class RankLoaded:
 
     login_id: str
     tobe_doc_ids: tuple[int, ...]
+    line_ids: tuple[int, ...] | None  # 고른 줄 작업이면 그 줄(payload) — 문단 전체 작업은 None
+    line_key: str  # 제안 행의 줄 열쇠 — 문단 전체 작업은 빈 값
     hashes: Mapping[int, str]
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
@@ -60,11 +64,31 @@ def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
     return examples
 
 
-async def _load_suggestion_hashes(session: AsyncSession, paragraph_ids: Sequence[int]) -> dict[int, str]:
+async def _load_suggestion_hashes(session: AsyncSession, paragraph_ids: Sequence[int], line_key: str) -> dict[int, str]:
     if not paragraph_ids:
         return {}
-    rows = await session.execute(select(AiSuggestion.paragraph_id, AiSuggestion.input_hash).where(AiSuggestion.paragraph_id.in_(paragraph_ids)))
+    rows = await session.execute(
+        select(AiSuggestion.paragraph_id, AiSuggestion.input_hash)
+        .where(AiSuggestion.paragraph_id.in_(paragraph_ids), AiSuggestion.line_key == line_key)
+    )
     return {row.paragraph_id: row.input_hash for row in rows}
+
+
+async def _prune_line_suggestions(session: AsyncSession, paragraph_ids: Sequence[int]) -> None:
+    """문단마다 고른 줄 제안을 최근 MAX_LINE_SUGGESTIONS개만 남긴다(문단 전체 행은 그대로)."""
+    rows = (await session.execute(
+        select(AiSuggestion.id, AiSuggestion.paragraph_id)
+        .where(AiSuggestion.paragraph_id.in_(paragraph_ids), AiSuggestion.line_key != "")
+        .order_by(AiSuggestion.paragraph_id, AiSuggestion.id.desc())
+    )).all()
+    seen: dict[int, int] = {}
+    old = []
+    for row in rows:
+        seen[row.paragraph_id] = seen.get(row.paragraph_id, 0) + 1
+        if seen[row.paragraph_id] > MAX_LINE_SUGGESTIONS:
+            old.append(row.id)
+    if old:
+        await session.execute(delete(AiSuggestion).where(AiSuggestion.id.in_(old)))
 
 
 async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInput]) -> list[PromptParagraph]:
@@ -114,13 +138,20 @@ class SectionRankHandler:
         bundle = await session.get(Bundle, job.bundle_id)
         if bundle is None:
             return None
-        tobe_doc_ids = tuple(int(doc_id) for doc_id in (job.payload or {}).get("tobe_doc_ids", ()))
-        inputs = await load_rank_inputs(session, bundle, list(job.paragraph_ids), tobe_doc_ids)
-        done = await _load_suggestion_hashes(session, [item.paragraph_id for item in inputs])
+        payload = job.payload or {}
+        tobe_doc_ids = tuple(int(doc_id) for doc_id in payload.get("tobe_doc_ids", ()))
+        line_ids = tuple(int(line_id) for line_id in payload["line_ids"]) if payload.get("line_ids") else None
+        line_key = str(payload.get("line_key", ""))
+        # 고른 줄 작업은 쌓을 때의 열쇠 그대로인 대상만 — 그사이 그 문단 줄이 바뀌어 열쇠가 달라졌으면 물을 것이 없다
+        inputs = [
+            item for item in await load_rank_inputs(session, bundle, list(job.paragraph_ids), tobe_doc_ids, line_ids=line_ids)
+            if item.line_key == line_key
+        ]
+        done = await _load_suggestion_hashes(session, [item.paragraph_id for item in inputs], line_key)
         todo = [item for item in inputs if item.should_ask and done.get(item.paragraph_id) != item.input_hash]
         paragraphs = await load_prompt_paragraphs(session, todo)
         return RankLoaded(
-            login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids,
+            login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids, line_ids=line_ids, line_key=line_key,
             hashes={item.paragraph_id: item.input_hash for item in todo},
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
@@ -135,7 +166,7 @@ class SectionRankHandler:
         return await ask_section_rank(loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, model=loaded.model)
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
-        """문단마다 제안 한 행(앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
+        """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
         답이 없거나 비어 있는 문단도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
         if not isinstance(loaded, RankLoaded) or not isinstance(computed, dict):
             raise TypeError("section_rank apply expects RankLoaded and a result dict")
@@ -146,19 +177,23 @@ class SectionRankHandler:
             return "stale"
         current = {
             item.paragraph_id: item.input_hash
-            for item in await load_rank_inputs(session, bundle, list(loaded.hashes), loaded.tobe_doc_ids)
+            for item in await load_rank_inputs(session, bundle, list(loaded.hashes), loaded.tobe_doc_ids, line_ids=loaded.line_ids)
+            if item.line_key == loaded.line_key
         }
         fresh = [paragraph_id for paragraph_id, expected in loaded.hashes.items() if current.get(paragraph_id) == expected]
         if not fresh:
             return "stale"
-        await session.execute(delete(AiSuggestion).where(AiSuggestion.paragraph_id.in_(fresh)))
+        await session.execute(delete(AiSuggestion).where(AiSuggestion.paragraph_id.in_(fresh), AiSuggestion.line_key == loaded.line_key))
         session.add_all(
             AiSuggestion(
-                bundle_id=job.bundle_id, paragraph_id=paragraph_id, job_id=job.id,
+                bundle_id=job.bundle_id, paragraph_id=paragraph_id, line_key=loaded.line_key, job_id=job.id,
                 ranking=list(computed.get(paragraph_id, NO_SUGGESTION).ranking),
                 deleted_likely=computed.get(paragraph_id, NO_SUGGESTION).deleted_likely,
                 input_hash=loaded.hashes[paragraph_id], model=loaded.model,
             )
             for paragraph_id in fresh
         )
+        if loaded.line_key:
+            await session.flush()
+            await _prune_line_suggestions(session, fresh)
         return "done"

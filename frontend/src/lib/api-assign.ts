@@ -309,8 +309,9 @@ export interface RecommendCandidate {
 }
 
 export interface Recommendations {
-  /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다) */
-  items: { paragraph_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
+  /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다).
+   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록 */
+  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
@@ -318,8 +319,13 @@ export interface Recommendations {
 }
 
 /** 문단 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_paragraph_id는 사람이 고른 문단(AI 작업 순위),
- *  model은 사람이 고른 AI 순위 모델(이번에 쌓는 작업에만). 매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
-export function getRecommendations(bundleId: number, body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string }, signal?: AbortSignal): Promise<Recommendations> {
+ *  model은 사람이 고른 AI 순위 모델(이번에 쌓는 작업에만), line_pick은 문단 안에서 고른 줄(그 줄로만 낸 항목 하나가 더해진다 - 사용자 결정 2026-12-14).
+ *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
+export function getRecommendations(
+  bundleId: number,
+  body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string; line_pick?: { paragraph_id: number; line_ids: number[] } },
+  signal?: AbortSignal,
+): Promise<Recommendations> {
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
