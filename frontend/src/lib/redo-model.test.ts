@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AssignCommand } from "./assign-model";
 import type { UndoEntry } from "./paragraph-model";
-import { buildRedoCommand, createUndoBook, isUndoneAs, MAX_REDO_ENTRIES, planFollow, pushRedo } from "./redo-model";
+import { buildRedoCommand, createUndoBook, isUndoneAs, MAX_REDO_ENTRIES, planFollow, pushRedo, type UndoBook } from "./redo-model";
 
 function makeSave(id: number): AssignCommand {
   return { type: "save", ops: [{ op: "set", sources: [{ kind: "paragraph", id }], targets: [{ kind: "paragraph", id: 900 + id }] }], sources: [{ kind: "paragraph", id }], pick: null };
@@ -11,6 +11,13 @@ function makeSave(id: number): AssignCommand {
 
 function makeEdit(op: "hide" | "attach_up", confirm?: boolean): AssignCommand {
   return { type: "paragraph_edit", side: "asis", input: { op, document_id: 7, line_ids: [70], ...(confirm === undefined ? {} : { confirm }) } };
+}
+
+/** 쓰기 줄이 하듯 맨 위를 읽고 뺀다(받아들여진 다시 하기) */
+function takeRedo(book: UndoBook): AssignCommand | null {
+  const command = book.peekRedo();
+  book.popRedo();
+  return command;
 }
 
 const MAPPING: () => UndoEntry = () => ({ kind: "mapping" });
@@ -66,9 +73,9 @@ describe("createUndoBook", () => {
     book.takeUndone("mapping");
 
     expect(book.countRedo()).toBe(2);
-    expect(book.takeRedo()).toBe(first);
-    expect(book.takeRedo()).toBe(second);
-    expect(book.takeRedo()).toBeNull();
+    expect(takeRedo(book)).toBe(first);
+    expect(takeRedo(book)).toBe(second);
+    expect(takeRedo(book)).toBeNull();
   });
 
   it("lets a redone write be undone and redone again", () => {
@@ -76,13 +83,13 @@ describe("createUndoBook", () => {
     const save = makeSave(1);
     book.recordWrite([MAPPING()], save);
     book.takeUndone("mapping");
-    const redo = book.takeRedo();
+    const redo = takeRedo(book);
     if (redo === null) throw new Error("expected a command to redo");
 
     book.recordWrite([MAPPING()], redo);
     book.takeUndone("mapping");
 
-    expect(book.takeRedo()).toBe(save);
+    expect(takeRedo(book)).toBe(save);
   });
 
   it("empties the redo list when a new write is accepted, but not for a redone one", () => {
@@ -91,7 +98,7 @@ describe("createUndoBook", () => {
     book.recordWrite([MAPPING()], makeSave(2));
     book.takeUndone("mapping");
     book.takeUndone("mapping");
-    const redo = book.takeRedo();
+    const redo = takeRedo(book);
     if (redo === null) throw new Error("expected a command to redo");
 
     book.recordWrite([MAPPING()], redo);
@@ -107,8 +114,8 @@ describe("createUndoBook", () => {
     book.recordWrite([EDIT()], makeEdit("attach_up", true));
     book.takeUndone("paragraph");
     book.takeUndone("mapping");
-    book.takeRedo(); // 저장 - 다시 보냄
-    const asked = book.takeRedo(); // 확인을 뺀 조작 - 서버가 다시 묻는다
+    takeRedo(book); // 저장 - 다시 보냄
+    const asked = takeRedo(book); // 확인을 뺀 조작 - 서버가 다시 묻는다
     if (asked === null || asked.type !== "paragraph_edit") throw new Error("expected the edit to redo");
     const confirmed: AssignCommand = { ...asked, input: { ...asked.input, confirm: true } };
 
@@ -126,7 +133,7 @@ describe("createUndoBook", () => {
     expect(book.countRedo()).toBe(0);
 
     book.takeUndone("paragraph");
-    expect(book.takeRedo()).toBe(edit);
+    expect(takeRedo(book)).toBe(edit);
   });
 
   it("has nothing to redo for an undo the server found on its own (empty list after reload)", () => {
@@ -153,7 +160,32 @@ describe("createUndoBook", () => {
 
     book.takeUndone(null);
 
-    expect(book.takeRedo()).toBe(save);
+    expect(takeRedo(book)).toBe(save);
+  });
+
+  it("leaves the redo where it is until the queue sends it - reading does not take it (review M1)", () => {
+    const book = createUndoBook();
+    const save = makeSave(1);
+    book.recordWrite([MAPPING()], save);
+    book.takeUndone("mapping");
+
+    expect(book.peekRedo()).toBe(save);
+    expect(book.peekRedo()).toBe(save);
+    expect(book.countRedo()).toBe(1);
+  });
+
+  it("puts a redo back when its confirm window is cancelled, still counted as a redo (review L8)", () => {
+    const book = createUndoBook();
+    book.recordWrite([EDIT()], makeEdit("attach_up", true));
+    book.takeUndone("paragraph");
+    const asked = takeRedo(book);
+    if (asked === null) throw new Error("expected the edit to redo");
+
+    book.restoreRedo(asked);
+
+    expect(book.countRedo()).toBe(1);
+    expect(book.peekRedo()).toBe(asked);
+    expect(book.isRedo(asked)).toBe(true);
   });
 
   it("drops a refused undo without anything to redo", () => {
