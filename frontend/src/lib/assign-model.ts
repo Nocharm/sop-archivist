@@ -11,6 +11,7 @@ import type {
   MappingProgress,
   MappingRow,
   Mappings,
+  ExactMatch,
   MappingWrite,
   ParagraphState,
   RecommendCandidate,
@@ -781,10 +782,11 @@ export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save:
   return { type: "object_send", objects, save, picked };
 }
 
-/** Batch 후보 하나 - As-is 문단 → To-be 문단 */
+/** Batch 후보 하나 - As-is 문단 → To-be 문단(줄 단위 후보면 split_target_ids가 목록의 갈 곳 차례 - 서버가 다시 판정한 것과 다르면 건너뛴다) */
 export interface ExactSendItem {
   paragraph_id: number;
   target_paragraph_id: number;
+  split_target_ids: readonly number[];
 }
 
 export interface SendInput {
@@ -809,9 +811,12 @@ export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand 
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
 
-/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단으로) */
-export function buildExactSendCommand(items: readonly ExactSendItem[]): AssignCommand {
-  return { type: "exact_send", items: items.map((item) => ({ paragraph_id: item.paragraph_id, target_paragraph_id: item.target_paragraph_id })) };
+/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단으로, 줄 단위 후보는 줄마다 제자리로 - 서버가 나눈다) */
+export function buildExactSendCommand(items: readonly Pick<ExactMatch, "paragraph_id" | "target_paragraph_id" | "split">[]): AssignCommand {
+  return {
+    type: "exact_send",
+    items: items.map((item) => ({ paragraph_id: item.paragraph_id, target_paragraph_id: item.target_paragraph_id, split_target_ids: item.split.map((split) => split.target_paragraph_id) })),
+  };
 }
 
 /** Batch 사유 갈래에서 고친 글 → 같은 글 행 전부를 바꾸는 명령 하나(to가 비면 지우기). 친 글 그대로 - 앞뒤 공백 · 같은 글은 서버가 본다(G15) */
@@ -824,7 +829,10 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
   const pending = new Map<string, PendingPick>();
   for (const command of commands) {
     if (command.type === "exact_send") {
-      for (const item of command.items) pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: [{ kind: "paragraph", id: item.target_paragraph_id }] });
+      for (const item of command.items) {
+        const targetIds = item.split_target_ids.length > 0 ? item.split_target_ids : [item.target_paragraph_id];
+        pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: targetIds.map((id) => ({ kind: "paragraph" as const, id })) });
+      }
       continue;
     }
     const save = command.type === "object_send" ? command.save : command;

@@ -225,6 +225,7 @@ class ShowcaseReport:
     n_asis: int
     n_tobe: int
     candidates: list[tuple[str, str]] = field(default_factory=list)  # (As-is 문서 번호, 번호 글)
+    splits: list[tuple[str, str]] = field(default_factory=list)  # 줄 단위로 나눠 보낼 후보(2단계)
     ambiguous: list[tuple[str, str]] = field(default_factory=list)
     near_miss: list[tuple[str, str]] = field(default_factory=list)  # 후보도 애매도 아닌 것만
     words: list[WordHits] = field(default_factory=list)
@@ -294,10 +295,11 @@ async def collect_showcase_report(session: AsyncSession, bundle_id: int) -> Show
     )
     found, info, _ = await find_bundle_exact_matches(session, bundle)
     report.candidates = [(doc_nos[info[paragraph_id].document_id], info[paragraph_id].label) for paragraph_id in found.matches]
+    report.splits = [(doc_nos[info[paragraph_id].document_id], info[paragraph_id].label) for paragraph_id in found.splits]
     report.ambiguous = sorted((doc_nos[info[paragraph_id].document_id], info[paragraph_id].label) for paragraph_id in found.ambiguous)
     for file_name, label in NEAR_MISS_PARAGRAPHS:
         paragraph_id = await _find_paragraph(session, bundle, "asis", label, file_name=file_name)
-        if paragraph_id not in found.matches and paragraph_id not in found.ambiguous:
+        if paragraph_id not in found.matches and paragraph_id not in found.splits and paragraph_id not in found.ambiguous:
             report.near_miss.append((doc_no_of[file_name], label))
     asis, tobe = await load_side(session, bundle_id, "asis"), await load_side(session, bundle_id, "tobe")
     report.words = _count_words(asis, tobe)
@@ -328,8 +330,9 @@ def format_report(outcome: SeedOutcome, report: ShowcaseReport) -> list[str]:
         f"seeded  bundle={report.bundle_id} code={report.bundle_code} title={SHOWCASE_BUNDLE.title!r} owner={SEED_OWNER} "
         f"editor={SEED_EDITOR} new: templates={outcome.templates} documents={outcome.documents} mappings={outcome.mappings} edits={outcome.edits}",
         f"docs    asis={report.n_asis} tobe={report.n_tobe}",
-        f"a batch candidates={len(report.candidates)} ambiguous={len(report.ambiguous)} near_miss={len(report.near_miss)}",
+        f"a batch candidates={len(report.candidates)} splits={len(report.splits)} ambiguous={len(report.ambiguous)} near_miss={len(report.near_miss)}",
         f"        candidates: {join(report.candidates)}",
+        f"        splits (line by line): {join(report.splits)}",
         f"        ambiguous: {join(report.ambiguous)} | near-miss (one char off): {join(report.near_miss)}",
     ]
     lines += [

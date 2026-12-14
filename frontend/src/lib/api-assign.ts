@@ -348,7 +348,17 @@ export function undoMappings(bundleId: number, revision: number): Promise<Mappin
 
 // --- Batch - 보내면 바뀌지 않음이 되는 곳이 하나인 문단(5절 "Batch") ---
 
-/** 보내지 않은 As-is 문단 하나와 보내면 바뀌지 않음이 되는 To-be 문단 하나 - 판정은 서버(exact_match)가 한다 */
+/** 줄 단위 후보(2단계)가 나눠 갈 To-be 문단 하나 */
+export interface ExactSplit {
+  target_paragraph_id: number;
+  target_document_id: number;
+  target_label: string;
+  target_title: string;
+  /** 그 문단으로 가는 As-is 줄 수 */
+  n_lines: number;
+}
+
+/** 보내지 않은 As-is 문단 하나와 보내면 바뀌지 않음이 되는 To-be 문단 하나(줄 단위 후보면 줄마다 제자리) - 판정은 서버(exact_match)가 한다 */
 export interface ExactMatch {
   /** As-is 문단 */
   paragraph_id: number;
@@ -362,14 +372,16 @@ export interface ExactMatch {
   /** To-be 문단 라벨 - 화면은 나무의 라벨(formatParagraphLabelWithDoc)을 먼저 쓴다 */
   target_label: string;
   target_title: string;
-  /** 견준 As-is 줄 수(대표 줄 뺌) */
+  /** 견준 As-is 줄 수(대표 줄 뺌) - 줄 단위 후보면 보낼 줄 수(대표 줄 포함) */
   n_lines: number;
+  /** 줄 단위로 나눠 보낼 곳(줄이 처음 가는 차례, 맨 앞이 target_*) - 문단째로 보내면 빈 목록 */
+  split: ExactSplit[];
 }
 
 export interface ExactMatches {
   revision: number;
   items: ExactMatch[];
-  /** ambiguous - 같은 글의 To-be 문단이 둘 이상이라 목록에 싣지 않은 As-is 문단 수 */
+  /** ambiguous - 바뀌지 않음이 되는 To-be 문단(줄 단위면 어느 줄의 제자리)이 둘 이상이라 목록에 싣지 않은 As-is 문단 수 */
   counts: { candidates: number; ambiguous: number };
 }
 
@@ -384,7 +396,7 @@ export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise
 }
 
 /** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
-export function sendExactMatches(bundleId: number, body: { revision: number; items: { paragraph_id: number; target_paragraph_id: number }[] }): Promise<ExactSendResult> {
+export function sendExactMatches(bundleId: number, body: { revision: number; items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[] }[] }): Promise<ExactSendResult> {
   return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
 }
 

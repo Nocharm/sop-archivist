@@ -1,6 +1,7 @@
 // 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06) - 보내지 않은 As-is 문단 가운데 보내면 바뀌지 않음이 되는 To-be 문단이 하나인 것을 훑어보고 한 번에 보낸다.
 // 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_batch_paragraphs)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
 // 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 줄 수 - 기본 모두 체크,
+// 줄 단위 후보(2단계 - 줄마다 제자리로 나눠 보내 Split이 된다)는 Split 표와 갈 곳 여럿(앞 셋 + 외 n곳),
 // 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
 "use client";
@@ -12,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
 import { LoadError } from "@/components/ui/load-error";
+import { Tooltip } from "@/components/ui/tooltip";
 import { getExactMatches, type ExactMatch } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
@@ -31,6 +33,19 @@ import { formatParagraphLabelWithDoc, type ParagraphIndex } from "@/lib/paragrap
 import { useLoaded } from "@/lib/use-loaded";
 
 const NO_IDS: ReadonlySet<number> = new Set();
+const SHOWN_SPLIT_TARGETS = 3; // 줄 단위 후보 한 줄에 보이는 갈 곳 수 - 넘는 것은 "외 n곳"(툴팁에 나머지의 Excel Step No.), 목록이 한 후보로 길어지지 않게
+
+interface BatchTarget {
+  id: number;
+  label: string;
+  title: string;
+}
+
+/** 후보가 갈 곳 - 문단째는 하나, 줄 단위는 split 차례 그대로(갈 곳마다의 줄 수는 그리지 않는다 - 오른쪽 총 줄 수와 겹치고 섹션 제목을 줄인다) */
+function listBatchTargets(item: ExactMatch): BatchTarget[] {
+  if (item.split.length === 0) return [{ id: item.target_paragraph_id, label: item.target_label, title: item.target_title }];
+  return item.split.map((split) => ({ id: split.target_paragraph_id, label: split.target_label, title: split.target_title }));
+}
 
 interface BatchPanelProps {
   bundleId: number;
@@ -135,7 +150,8 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
             </div>
             <ul className="asg-bat-list" data-testid="assign-batch-list">
               {shown.map((item) => {
-                const target = tobeIndex.get(item.target_paragraph_id)?.paragraph;
+                const targets = listBatchTargets(item);
+                const rest = targets.slice(SHOWN_SPLIT_TARGETS);
                 return (
                   <li key={item.paragraph_id} className="asg-bat-row" data-cursor={item.paragraph_id === cursorParagraphId ? "" : undefined} data-testid={`assign-batch-item-${item.paragraph_id}`}>
                     <Checkbox
@@ -152,13 +168,33 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
                       <span className="asg-bat-from">
                         <span className="asg-bat-key">{item.label}</span>
                         <span className="asg-ellipsis">{item.title}</span>
+                        {item.split.length > 0 && (
+                          <Tooltip label={t("assign.batch.splitTip")}>
+                            <span className="tag asg-bat-split" data-testid={`assign-batch-split-${item.paragraph_id}`}>
+                              {t("assign.batch.splitTag", { n: item.split.length })}
+                            </span>
+                          </Tooltip>
+                        )}
                       </span>
-                      <span className="asg-bat-to" data-testid={`assign-batch-to-${item.paragraph_id}`}>
-                        <ArrowRight size={12} strokeWidth={1.75} aria-hidden className="flex-none" />
-                        <span className="asg-ellipsis">
-                          {target === undefined ? item.target_label : formatParagraphLabelWithDoc(item.target_paragraph_id, tobeIndex)}
-                          {target === undefined ? item.target_title !== "" && <span className="text-ink-3"> {item.target_title}</span> : target.title !== "" && <span className="text-ink-3"> {target.title}</span>}
-                        </span>
+                      <span className="asg-bat-tos" data-testid={`assign-batch-to-${item.paragraph_id}`}>
+                        {targets.slice(0, SHOWN_SPLIT_TARGETS).map((target, index) => {
+                          const known = tobeIndex.get(target.id)?.paragraph;
+                          const title = known === undefined ? target.title : known.title;
+                          return (
+                            <span key={target.id} className="asg-bat-to" data-testid={`assign-batch-to-${item.paragraph_id}-${index}`}>
+                              <ArrowRight size={12} strokeWidth={1.75} aria-hidden className="flex-none" />
+                              <span className="asg-ellipsis">
+                                {known === undefined ? target.label : formatParagraphLabelWithDoc(target.id, tobeIndex)}
+                                {title !== "" && <span className="text-ink-3"> {title}</span>}
+                              </span>
+                            </span>
+                          );
+                        })}
+                        {rest.length > 0 && (
+                          <Tooltip label={rest.map((target) => target.label).join(" · ")}>
+                            <span className="asg-bat-more" data-testid={`assign-batch-more-${item.paragraph_id}`}>{t("assign.batch.moreTargets", { n: rest.length })}</span>
+                          </Tooltip>
+                        )}
                       </span>
                     </button>
                     <span className="asg-bat-n">{t("assign.panel.lineCount", { n: item.n_lines })}</span>

@@ -1924,23 +1924,28 @@ export async function run() {
 
   // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 줄이 모두 WI 2.1 하나 안에 같은 글로 있다(backend test_exact_match의 데모 대조와 같은 자료).
   // B로 탭을 열면 후보로 서고, 보내기 한 번이 사람 저장 하나(revision +1)라 칩이 바뀌고 결과 한 줄이 뜨며, Ctrl+Z 한 번이 되돌린다
-  await runStep("assign: the Batch tab lists the group whose text equals one section, sends it in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+  await runStep("assign: the Batch tab lists paragraphs unchanged in one section or line by line, sends them in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
-        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행)
+        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행).
+        // 7.1은 그대로 WI 1.1 · A로 갈라져 있어 줄 단위 후보다(2단계, 사용자 결정 2026-12-14)
         await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
         await openAssign(page, bundleId);
         const [groupId, nodeId] = [groups["7.3"]?.id, nodes["ch2/2.1"]];
-        check("the balance check As-is has 7.3 and the WI has 2.1", groupId !== undefined && nodeId !== undefined, Object.keys(groups).join(","));
+        const [splitId, splitNodes] = [groups["7.1"]?.id, [nodes["ch1/1.1"], nodes["ch1/1.1/A"]]];
+        check("the balance check As-is has 7.1 · 7.3 and the WI has 1.1 · 1.1/A · 2.1", groupId !== undefined && nodeId !== undefined && splitId !== undefined && splitNodes.every((id) => id !== undefined), Object.keys(groups).join(","));
         await clickAsis(page, groups["7.1"].id);
         await page.keyboard.press("b");
         await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
         const item = page.locator(`[data-testid="assign-batch-item-${groupId}"]`);
+        const splitItem = page.locator(`[data-testid="assign-batch-item-${splitId}"]`);
         await item.waitFor({ timeout: T });
-        check("B opens the Batch tab with 7.3 as the only candidate", (await page.locator('[data-testid^="assign-batch-item-"]').count()) === 1);
-        check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1"), await getText(page, `assign-batch-to-${groupId}`));
-        check("the summary counts one candidate", (await getText(page, "assign-batch-candidates")).includes("1"), await getText(page, "assign-batch-candidates"));
+        check("B opens the Batch tab with 7.3 (one section) and 7.1 (line by line) as the only candidates", (await page.locator('[data-testid^="assign-batch-item-"]').count()) === 2 && (await splitItem.count()) === 1);
+        check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1") && (await page.locator(`[data-testid="assign-batch-split-${groupId}"]`).count()) === 0, await getText(page, `assign-batch-to-${groupId}`));
+        const splitTargets = [await getText(page, `assign-batch-to-${splitId}-0`), await getText(page, `assign-batch-to-${splitId}-1`)];
+        check("7.1 carries the Split tag and goes to 1.1 and to A below it", (await page.locator(`[data-testid="assign-batch-split-${splitId}"]`).count()) === 1 && splitTargets[0].includes("1.1") && splitTargets[1].includes("A"), JSON.stringify(splitTargets));
+        check("the summary counts two candidates", (await getText(page, "assign-batch-candidates")).includes("2"), await getText(page, "assign-batch-candidates"));
 
         // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다. To-be Tree는 그 후보가 갈 섹션을 펼쳐 글을 열고 굴러 간다 - 고르지는 않는다(사용자 요청 2026-12-06)
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
@@ -1956,26 +1961,38 @@ export async function run() {
         check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
         check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
 
+        await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;
         await page.locator('[data-testid="assign-batch-send"]').click();
         await waitChip(page, groupId, "node");
+        await waitChip(page, splitId, "split");
         await wait(page, "assign-batch-result");
         const after = await readMappings(page, bundleId);
         const sent = after.rows.filter((row) => row.source_id === groupId);
-        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].source_kind === "paragraph" && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        const splitLineIds = new Set(groups["7.1"].lines.map((line) => line.id));
+        const splitRows = after.rows.filter((row) => row.source_kind === "line" && splitLineIds.has(row.source_id));
+        check(
+          "the same save sent 7.1 line by line to 1.1 and A, every row unchanged",
+          splitRows.length >= 2 && splitRows.every((row) => row.origin === "human" && row.unchanged?.state === "same") && splitNodes.every((id) => splitRows.some((row) => row.target_paragraph_id === id)) && after.rows.every((row) => row.source_id !== splitId),
+          JSON.stringify(splitRows),
+        );
         // Change summary는 매핑 행에 저장하지 않고 결과 Excel이 읽을 때 셈한다(스텝 3) - 미리보기 첫 시트에서 그 묶음 행의 칸(7)을 본다
         const summaryRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${groupId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === groupId);
         check("the change summary stays empty for the same text", summaryRows.length === 1 && summaryRows[0].cells[7] === "" && summaryRows[0].segments?.["7"] === undefined, JSON.stringify(summaryRows));
-        check("the result line reads Sent 1 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 1 · skipped 0"), await getText(page, "assign-batch-result"));
+        const splitSheetRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${splitId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === splitId);
+        check("the Excel has one row per section for the split paragraph", splitSheetRows.length === 2 && splitSheetRows.every((row) => row.cells[7] === ""), JSON.stringify(splitSheetRows.map((row) => row.cells)));
+        check("the result line reads Sent 2 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 2 · skipped 0"), await getText(page, "assign-batch-result"));
         await wait(page, "assign-batch-empty");
-        check("the sent group left the list", (await item.count()) === 0);
-        await takeShot("assign-batch.png");
+        check("the sent paragraphs left the list", (await item.count()) === 0 && (await splitItem.count()) === 0);
 
         await page.keyboard.press("Control+z");
         await waitChip(page, groupId, "unassigned");
-        check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId));
+        await waitChip(page, splitId, "unassigned");
+        check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId && !(row.source_kind === "line" && splitLineIds.has(row.source_id))));
         await item.waitFor({ timeout: T });
-        check("the group is a candidate again", (await item.count()) === 1);
+        await splitItem.waitFor({ timeout: T });
+        check("both are candidates again", (await item.count()) === 1 && (await splitItem.count()) === 1);
       },
       { asisFiles: RECOMMEND_FILES },
     );
