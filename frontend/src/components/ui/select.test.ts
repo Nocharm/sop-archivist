@@ -106,6 +106,36 @@ describe("Select", () => {
     expect(document.activeElement).toBe(byTestId("s"));
   });
 
+  it("returns focus to the trigger after a pick by default", async () => {
+    render(createElement(Select<string>, { value: "apple", options: OPTIONS, onChange: vi.fn(), testId: "s" }));
+    act(() => byTestId("s")?.click());
+    await flushFrame();
+    act(() => {
+      byTestId("s-option-cherry")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    expect(document.activeElement).toBe(byTestId("s"));
+  });
+
+  it("lets go of focus after a mouse pick when asked, but keeps it after a keyboard pick", async () => {
+    const props = { value: "apple", options: OPTIONS, onChange: vi.fn(), testId: "s", releaseFocusOnMousePick: true };
+    render(createElement(Select<string>, props));
+    act(() => byTestId("s")?.click());
+    await flushFrame();
+    act(() => {
+      byTestId("s-option-cherry")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    expect(byTestId("s-list")).toBeNull();
+    expect(document.activeElement).not.toBe(byTestId("s")); // 화면 글쇠(↑ · ↓)가 칩 목록을 다시 열지 않는다
+
+    act(() => byTestId("s")?.click());
+    await flushFrame();
+    act(() => {
+      byTestId("s-option-cherry")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); // Enter · Space로 누른 것
+    });
+    expect(byTestId("s-list")).toBeNull();
+    expect(document.activeElement).toBe(byTestId("s"));
+  });
+
   it("does not open while disabled", () => {
     render(createElement(Select<string>, { value: "apple", options: OPTIONS, onChange: vi.fn(), testId: "s", disabled: true }));
     act(() => byTestId("s")?.click());

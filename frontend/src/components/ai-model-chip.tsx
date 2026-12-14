@@ -57,6 +57,8 @@ export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId:
         };
       })}
       onChange={choice.setSelector}
+      // 마우스로 고른 뒤 포커스가 칩에 남으면 배정의 ↑ · ↓가 칩 목록을 다시 연다 - 글쇠로 열어 고른 사람은 칩으로 돌아온다
+      releaseFocusOnMousePick
     />
   );
 }
