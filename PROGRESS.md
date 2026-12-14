@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.98(2026-12-11)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-14 — Assign 연습에 숨은 문단 장면(`feat/practice-hidden`, v2.5.1)
+
+- 사용자 요청: 숨은 문단을 빠진 문단으로 알 수 있으니 온보딩(Assign 연습)에 숨김 → 보이기를 넣자. 연습 As-is의 2를 미리 숨겨(미리 보내던 2 → SOP 2를 빼고) 번호가 1 → 3으로 건너뛰게 하고, `merged` 뒤 장면 `hidden`에서 눈 단추 → ⋯ **Show paragraph** → 눈 끄기 → 2 고르기 → Enter(1번 추천 SOP 2 — 녹화 시험이 본다). 보이게 한 문단을 보내 둬야 `added` 장면의 New 탭이 열린다.
+- 이 장면은 H 대신 눈 단추만 — 연습은 keydown에서 다음 스텝으로 가는데 숨은 줄 보기는 keyup에 켜지고, 누르고 있으면 잠깐 보기라 다음 자리가 사라진다. 설명서 증상표에 "문단 번호가 건너뛴다" 줄도 더했다.
+
 ## 2026-12-14 — Assign 다시 하기 Ctrl+Y(`feat/redo`, v2.5.0)
 
 - 사용자 요청(Ctrl+Z만 있고 Ctrl+Y가 없다) — 검토 · 결정 페이지에서 셋 다 A(사용자 2026-12-14): 되돌리기 · 다시 하기 뒤 커서를 그 문단으로 · 되돌린 명령을 같은 쓰기 줄로 다시 보내기(서버가 다시 판정, 새 API · DB 없음) · 찾기 줄 끝 Undo 옆 Redo 단추. 차례 기억을 `lib/redo-model.ts` `createUndoBook`(순수)으로 빼 시험하고, 문단 조작은 `confirm`을 빼고 다시 보내 지워질 매핑이 있으면 확인 창이 다시 뜬다(숨기기는 그대로). 새 쓰기가 받아들여지면 다시 하기가 빈다.
