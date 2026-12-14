@@ -274,6 +274,7 @@ class _KeptLine:
     paragraph_id: int
     lang: str
     hidden: bool = False
+    is_head: bool = False
 
 
 _KEPT_PARAGRAPHS = [_KeptParagraph(1, 1, "5"), _KeptParagraph(2, 2, "5.1"), _KeptParagraph(3, 2, ""), _KeptParagraph(4, 1, "6")]
@@ -286,6 +287,22 @@ def test_kept_titles_follow_the_lines_shown_now() -> None:
     assert find_kept_titles(_KEPT_PARAGRAPHS, lines, "en") == {1: KeptTitle(labels=("5.1",), has_more=False)}
     hidden_below = [replace(line, hidden=True) if line.lang == "en" else line for line in lines]
     assert find_kept_titles(_KEPT_PARAGRAPHS, hidden_below, "en") == {}
+
+
+def test_kept_titles_include_a_title_over_its_own_body() -> None:
+    # 제목 아래 번호 없는 영어 본문은 같은 문단에 든다("2 용액 조제 (C grade)" + 영어 문장) — 그 한국어 제목도 아래 영어 때문에 남은 것이다(사용자 보고
+    # 2026-12-14: 아래 번호 문단에 영어가 있으면 뜨고 같은 문단에 있으면 안 떴다). 다른 언어 줄이 제목 말고도 보이면(두 언어 문단) 짚지 않는다
+    doc = _parse_body(h("2 용액 조제 (C grade)") + p("Prepare the solution with C grade water.") + h("2.1 Mixing", 2) + p("Mix it."), "en")
+    paragraphs = [_KeptParagraph(item.order_index, item.level, item.label) for item in doc.paragraphs]
+    head: dict[int, int] = {}
+    for line in doc.lines:
+        head.setdefault(line.paragraph_index, line.order_index)
+    lines = [_KeptLine(line.paragraph_index, line.lang, line.hidden, head[line.paragraph_index] == line.order_index) for line in doc.lines]
+    assert [(line.text, line.hidden) for line in doc.lines][:2] == [("2 용액 조제 (C grade)", False), ("Prepare the solution with C grade water.", False)]
+    assert find_kept_titles(paragraphs, lines, "en") == {0: KeptTitle(labels=(), has_more=False)}
+
+    bilingual = [_KeptLine(1, "ko", is_head=True), _KeptLine(1, "en"), _KeptLine(1, "ko")]
+    assert find_kept_titles([_KeptParagraph(1, 1, "2")], bilingual, "en") == {}
 
 
 def test_kept_titles_skip_neutral_titles_and_korean_bundles() -> None:
