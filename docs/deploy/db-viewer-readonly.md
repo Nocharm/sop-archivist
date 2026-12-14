@@ -85,7 +85,7 @@ unset RO_PW
 이 앱의 테이블(36개와 `alembic_version`)은 전부 `public` 스키마라 다른 스키마 GRANT는 필요 없다. db-viewer의 허용 목록은 **스키마 단위**(`public` 통째)라 테이블 단위 차단은 이 REVOKE로만 걸린다.
 
 - **조회 범위 — SOP 원문 표까지 공개하고 `login_records`만 뺀다(사용자 결정, 2026-11-10).** 원문과 고쳐 쓴 문장이 담긴 표(`source_blocks`·`units`·`target_sentences`·`target_text_history`·`ai_suggestions`·`embedding_cache`), 원본 파일(`document_files`), 직원 디렉터리(`employees`·`departments`), 권한 변경 기록(`access_audit_events`), AI 사용량(`ai_usage_events`)이 모두 열린다. db-viewer에서 이 소스의 미리보기를 여는 사람은 SOP 원문(대외비)을 본다는 뜻이다. 범위를 좁히려면 같은 방식으로 `REVOKE SELECT ON <테이블> FROM dbviewer_ro`를 더한다.
-- **v2.4.26 배포(리비전 `0025` ~ `0027`)의 새 표 일곱은 열어 둔다(사용자 결정, 2026-12-14).** 요청 기록 `activity_events`(요청마다 login_id · 시각 · 경로 꼴 — 원문 · 본문 없음)와 접은 합계 `activity_daily`, 설정 `app_settings`, 공지 `notices`와 읽음 `notice_reads`, AI 모델 `ai_model_settings` · `ai_feature_models`를 `dbviewer_ro`가 읽는다 — REVOKE를 더하지 않는다. 제외는 전과 같이 `login_records` 하나다.
+- **v2.4.27 배포(새 표는 리비전 `0025` ~ `0027` — `0028`은 칸 하나만 더한다)의 새 표 일곱은 열어 둔다(사용자 결정, 2026-12-14).** 요청 기록 `activity_events`(요청마다 login_id · 시각 · 경로 꼴 — 원문 · 본문 없음)와 접은 합계 `activity_daily`, 설정 `app_settings`, 공지 `notices`와 읽음 `notice_reads`, AI 모델 `ai_model_settings` · `ai_feature_models`를 `dbviewer_ro`가 읽는다 — REVOKE를 더하지 않는다. 제외는 전과 같이 `login_records` 하나다.
 - **새 테이블을 만드는 마이그레이션을 배포할 때마다 민감 여부를 본다.** `ALTER DEFAULT PRIVILEGES`가 새 테이블에 SELECT를 자동으로 주므로, 막아야 할 테이블이면 배포 직후 REVOKE를 더한다.
 - 비밀번호를 바꿀 때는 같은 히어독 방식으로 `ALTER ROLE dbviewer_ro PASSWORD :'ro_pw';`를 실행한 뒤 db-viewer의 소스 비밀번호를 갱신한다.
 
