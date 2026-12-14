@@ -394,3 +394,45 @@ def test_display_name_needs_ai_admin(client: TestClient, monkeypatch: pytest.Mon
 
     assert response.status_code == 403
     assert _rows(AiModelSetting) == []
+
+
+@pytest.mark.parametrize("name", ["\u200b", " \u200b ", "Sm\nall", "Sm\tall", "Sm\u2028all"])
+def test_display_name_without_a_visible_character_or_with_a_control_character_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": name}, headers=OPS)
+
+    assert response.status_code == 422, response.text
+    assert _rows(AiModelSetting) == []
+
+
+def test_display_name_equal_to_another_selector_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/CPU::small", json={"display_name": "gpu::glm"}, headers=OPS)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "ai_model_name_taken"
+
+
+def test_display_name_clash_sees_the_models_the_list_shows(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 서버 하나 · env에 models 없음 — /models가 503이면 목록은 기본 모델 + 기능이 부르는 모델이다. 그 둘이 같은 이름을 갖지 못한다
+    enable_ai(monkeypatch)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/models"):
+            return httpx2.Response(503)
+        return httpx2.Response(200, json=build_chat_body('{"ok": true}'))
+
+    install_ai_transport(monkeypatch, handler)
+    assign_feature_model("section_rank", "qwen")
+    assert client.put(MODELS + "/qwen", json={"display_name": "Fast"}, headers=OPS).status_code == 200
+
+    response = client.put(MODELS + "/glm-test", json={"display_name": "fast"}, headers=OPS)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["reason"] == "display_name"
+    shown = client.get(MODELS, headers=OPS).json()["models"]
+    assert [(item["selector"], item["display_name"]) for item in shown] == [("glm-test", None), ("qwen", "Fast")]

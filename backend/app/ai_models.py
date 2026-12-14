@@ -7,6 +7,7 @@
 
 import logging
 import statistics
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -15,11 +16,12 @@ from typing import Literal
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_client import get_default_selector, is_selector_in_env, list_model_entries, split_selector
+from app.ai_client import ModelEntry, get_default_selector, is_selector_in_env, list_model_entries, split_selector
 from app.clock import now
 from app.db import SessionLocal
 from app.models import AI_MODEL_FEATURES, AiFeatureModel, AiModelSetting, AiUsageEvent
 from app.sop.errors import raise_rule
+from app.sop.segment import INVISIBLE_CHARS, has_visible_char
 
 STATUS_FAILED_WINDOW = timedelta(hours=24)  # 상태의 "최근 실패 수" 범위
 STATUS_LATENCY_SAMPLES = 10  # 응답 시간 = 최근 성공 몇 건의 중간값
@@ -122,22 +124,54 @@ async def load_display_names(session: AsyncSession) -> dict[str, str]:
     return {selector: name for selector, name in rows}
 
 
+# 이름 안에 두면 줄을 끊거나 보이지 않는 글자 범주 — 제어 글자(\n · \t …), 줄 · 문단 구분자
+_NAME_BREAK_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
+
+
+def check_display_name_chars(name: str) -> str:
+    """보일 이름의 글자 규칙(API 경계에서 422) — 빈 글은 이름 지우기라 받고, 아니면 보이는 글자가 있어야 하고(폭 없는 공백뿐 금지) 제어 글자 · 줄 구분자가 없어야 한다."""
+    if name == "":
+        return name
+    if not has_visible_char(name):
+        raise ValueError("display_name must have a visible character")
+    if any(unicodedata.category(char) in _NAME_BREAK_CATEGORIES for char in name):
+        raise ValueError("display_name must not contain control characters or line breaks")
+    return name
+
+
 def _fold_name(name: str) -> str:
-    return name.strip().casefold()
+    # 보이지 않는 글자(폭 없는 공백 등)를 끼워 같은 이름을 피하지 못하게 — 빈 글자 판정은 segment 한 곳
+    return "".join(char for char in name if char not in INVISIBLE_CHARS).strip().casefold()
 
 
-def list_default_labels(endpoint: str, model: str) -> tuple[str, str]:
-    """이름이 없을 때 화면이 보이는 글 둘 — 서버가 여럿이면 "서버 / 모델", 하나면 모델 이름(화면 formatModelLabel).
+def list_default_labels(selector: str, endpoint: str, model: str) -> tuple[str, ...]:
+    """이름이 없는 모델을 화면이 부르는 글 — 서버가 여럿이면 "서버 / 모델", 하나면 모델 이름(화면 formatModelLabel), 목록에 없을 때의 선택자 그대로.
 
-    화면은 보이는 목록의 서버 수로 꼴을 고르니(켜진 모델만 받는 칩은 서버 하나로 볼 수 있다) 겹침 판정은 두 꼴을 다 본다.
+    화면은 보이는 목록의 서버 수로 꼴을 고르니(켜진 모델만 받는 칩은 서버 하나로 볼 수 있다) 겹침 판정은 꼴을 다 본다.
     """
-    return f"{endpoint}{LABEL_SEP}{model}", model
+    return f"{endpoint}{LABEL_SEP}{model}", model, selector
+
+
+def list_shown_models(
+    entries: Sequence[ModelEntry], features: Sequence[FeatureModel], display_names: Mapping[str, str]
+) -> list[NamedModel]:
+    """관리 · 사람 목록에 서는 모델 — env · /models의 모델 + 기능이 부르는데 /models가 내지 않은 모델(조회 실패 등), 차례 그대로.
+
+    목록(load_model_catalog)과 이름 겹침 판정(ensure_display_name_free)이 같은 함수를 써서 보이는 모델과 견주는 모델이 갈리지 않는다.
+    AI 미설정이면 기본 모델이 빈 값이라 뺀다.
+    """
+    names = {entry.selector: (entry.endpoint, entry.model) for entry in entries}
+    selectors = [selector for selector in dict.fromkeys([*names, *(feature.effective for feature in features)]) if selector]
+    return [
+        NamedModel(selector, *(names[selector] if selector in names else split_selector(selector)), display_names.get(selector))
+        for selector in selectors
+    ]
 
 
 def find_name_clash(selector: str, name: str, models: Sequence[NamedModel]) -> NameClash | None:
-    """보일 이름이 다른 모델과 겹치나 — 다른 모델의 보일 이름(display_name)이나 기본 이름(default_label)과 같으면 그 까닭, 아니면 None.
+    """보일 이름이 다른 모델과 겹치나 — 다른 모델의 보일 이름(display_name)이나 기본 이름 · 선택자(default_label)와 같으면 그 까닭, 아니면 None.
 
-    앞뒤 공백을 걷고 대소문자 없이 견준다. 자기 기본 이름과 같은 것은 받는다(그 모델로만 보인다).
+    앞뒤 공백 · 보이지 않는 글자를 걷고 대소문자 없이 견준다. 자기 기본 이름과 같은 것은 받는다(그 모델로만 보인다).
     """
     key = _fold_name(name)
     for other in models:
@@ -145,21 +179,21 @@ def find_name_clash(selector: str, name: str, models: Sequence[NamedModel]) -> N
             continue
         if other.display_name is not None and _fold_name(other.display_name) == key:
             return "display_name"
-        if key in {_fold_name(label) for label in list_default_labels(other.endpoint, other.model)}:
+        if key in {_fold_name(label) for label in list_default_labels(other.selector, other.endpoint, other.model)}:
             return "default_label"
     return None
 
 
 async def ensure_display_name_free(session: AsyncSession, selector: str, name: str) -> None:
-    """보일 이름을 저장하기 전에 — 지금 목록(env · /models)의 다른 모델과 겹치면 rule.ai_model_name_taken(409, reason · name).
+    """보일 이름을 저장하기 전에 — 지금 목록(list_shown_models — 화면 목록과 같은 모델)의 다른 모델과 겹치면 rule.ai_model_name_taken(409, reason · name).
 
     목록에서 빠진 모델의 이름은 견주지 않는다(고칠 길이 없는 이름이 새 이름을 막지 않게). DB를 먼저 읽고 세션을 닫은 뒤 /models를 묻는다 —
     부른 쪽은 같은 세션으로 다시 쓴다(새 연결을 잡는다). env 설정 오류(AI_ENDPOINTS)는 ValueError로 올린다.
     """
     names = await load_display_names(session)
+    features = await load_feature_models(session)
     await session.close()
-    entries = await list_model_entries()
-    models = [NamedModel(entry.selector, entry.endpoint, entry.model, names.get(entry.selector)) for entry in entries]
+    models = list_shown_models(await list_model_entries(), features, names)
     clash = find_name_clash(selector, name, models)
     if clash is not None:
         raise_rule(409, "ai_model_name_taken", reason=clash, name=name)
@@ -216,20 +250,17 @@ async def load_model_catalog(session: AsyncSession) -> ModelCatalog:
     features = await load_feature_models(session)
     default = get_default_selector()
     await session.close()
-    entries = await list_model_entries()
-    names = {entry.selector: (entry.endpoint, entry.model) for entry in entries}
-    # 기능이 부르는데 /models가 내지 않은 모델(조회 실패 등)도 — 끄기 거절 · 상태가 보이게. AI 미설정이면 기본 모델이 빈 값이라 뺀다
-    selectors = [selector for selector in dict.fromkeys([*names, *(feature.effective for feature in features)]) if selector]
+    # 기능이 부르는데 /models가 내지 않은 모델(조회 실패 등)도 — 끄기 거절 · 상태가 보이게
+    shown = list_shown_models(await list_model_entries(), features, display_names)
     async with SessionLocal() as status_session:
-        statuses = await load_model_statuses(status_session, selectors)
+        statuses = await load_model_statuses(status_session, [item.selector for item in shown])
     models = [
         CatalogModel(
-            selector=selector, endpoint=names[selector][0] if selector in names else split_selector(selector)[0],
-            model=names[selector][1] if selector in names else split_selector(selector)[1], display_name=display_names.get(selector),
-            is_enabled=selector not in disabled,
-            used_by=[feature.feature for feature in features if feature.effective == selector], status=statuses[selector],
+            selector=item.selector, endpoint=item.endpoint, model=item.model, display_name=item.display_name,
+            is_enabled=item.selector not in disabled,
+            used_by=[feature.feature for feature in features if feature.effective == item.selector], status=statuses[item.selector],
         )
-        for selector in selectors
+        for item in shown
     ]
     return ModelCatalog(default=default, models=models, features=features)
 

@@ -21,6 +21,8 @@ interface EditTextProps {
   className?: string;
   /** 떠났는데 비어 있다 - 비어 있으면 안 되는 칸(CommitInput onEmpty, 없으면 빈 값도 저장) */
   onEmpty?: () => void;
+  /** 그려질 때 바로 고친다 - 단추로 연 칸(관리 AI 모델 표의 이름 없는 줄). 없으면 누르거나 Tab으로 들어올 때 */
+  autoFocus?: boolean;
 }
 
 /** from 다음의 편집 칸으로 포커스를 옮긴다 - 쓸 수 있는 칸이 없으면 false */
@@ -37,7 +39,7 @@ export function moveToNextEditField(from: HTMLElement): boolean {
   return false;
 }
 
-export function EditText({ value, onCommit, testId, placeholder, ariaLabel, maxLength, disabled = false, className = "", onEmpty }: EditTextProps) {
+export function EditText({ value, onCommit, testId, placeholder, ariaLabel, maxLength, disabled = false, className = "", onEmpty, autoFocus = false }: EditTextProps) {
   function handleKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
     // 입력 칸의 처리기가 먼저 저장(blur)한 뒤 여기로 올라온다
     if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) moveToNextEditField(event.currentTarget);
@@ -45,7 +47,7 @@ export function EditText({ value, onCommit, testId, placeholder, ariaLabel, maxL
 
   return (
     <span className={`ef ${className}`} data-edit-field="" data-disabled={disabled ? "" : undefined} onKeyDown={handleKeyDown}>
-      <CommitInput value={value} testId={testId} className="ef-input" placeholder={placeholder} ariaLabel={ariaLabel} maxLength={maxLength} disabled={disabled} onCommit={onCommit} onEmpty={onEmpty} />
+      <CommitInput value={value} testId={testId} className="ef-input" placeholder={placeholder} ariaLabel={ariaLabel} maxLength={maxLength} disabled={disabled} autoFocus={autoFocus} onCommit={onCommit} onEmpty={onEmpty} />
       {!disabled && <Pencil size={13} strokeWidth={1.5} className="ef-caret" aria-hidden />}
     </span>
   );

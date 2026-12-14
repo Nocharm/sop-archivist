@@ -944,7 +944,7 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 | 메서드 · 경로 | 본문 → 응답 |
 |---|---|
 | `GET /api/admin/ai/models` | → `AiModels` |
-| `PUT /api/admin/ai/models/{selector}` | `{is_enabled?, display_name?}`(둘 중 하나 이상, 보낸 것만 바꾼다) → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable`. `display_name`: 앞뒤 공백을 걷어 40자까지(넘거나 NUL이면 422), `null` · 빈 글은 이름 지우기(행은 남는다). 지금 목록의 다른 모델의 이름이나 기본 이름(`"서버 / 모델"` · 모델 이름)과 대소문자 없이 같으면 409 `ai_model_name_taken`(`reason`: `display_name` · `default_label`, `name`). 이름만 보낸 저장은 켜짐을 바꾸지 않는다(끈 모델에도 이름을 줄 수 있다) |
+| `PUT /api/admin/ai/models/{selector}` | `{is_enabled?, display_name?}`(둘 중 하나 이상, 보낸 것만 바꾼다) → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable`. `display_name`: 앞뒤 공백을 걷어 40자까지(넘거나 NUL · 제어 글자(줄바꿈 · 탭 …) · 줄 구분자가 있거나 보이는 글자가 없으면(폭 없는 공백뿐) 422), `null` · 빈 글은 이름 지우기(행은 남는다). 지금 목록(GET과 같은 모델 — 기능이 부르는데 /models가 내지 않은 모델 포함)의 다른 모델의 이름이나 기본 이름(`"서버 / 모델"` · 모델 이름 · 선택자 `서버::모델`)과 대소문자 · 폭 없는 공백 없이 같으면 409 `ai_model_name_taken`(`reason`: `display_name` · `default_label`, `name`). 이름만 보낸 저장은 켜짐을 바꾸지 않는다(끈 모델에도 이름을 줄 수 있다) |
 | `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있으면 422 `ai_model_unavailable`. 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
 | `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
 

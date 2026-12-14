@@ -27,6 +27,7 @@ from app.ai_models import (
     DISPLAY_NAME_MAX,
     FeatureModel,
     ModelStatus,
+    check_display_name_chars,
     ensure_display_name_free,
     find_models_in_use,
     load_disabled_models,
@@ -219,8 +220,10 @@ class AiModelsOut(BaseModel):
     embed: EmbedStatusOut | None  # 임베딩이 꺼져 있으면 null
 
 
-# 앞뒤 공백을 걷은 뒤 길이를 잰다 — 빈 글은 이름 없음(NULL)으로 받는다
-AiModelDisplayName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX), NO_NUL]
+# 앞뒤 공백을 걷은 뒤 길이를 잰다 — 빈 글은 이름 없음(NULL)으로 받는다. 보이는 글자 · 제어 글자 규칙은 ai_models 한 곳
+AiModelDisplayName = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=DISPLAY_NAME_MAX), NO_NUL, AfterValidator(check_display_name_chars)
+]
 
 
 class AiModelUpdateIn(BaseModel):
