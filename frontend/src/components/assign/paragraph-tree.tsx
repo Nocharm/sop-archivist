@@ -4,10 +4,10 @@
 // 메뉴는 두 쪽 같은 문단 메뉴(components/assign/paragraph-menu.tsx) - As-is만 앞에 보내기 항목(Assign · Also · Mark Deleted · Unassign)이 붙는다.
 // 두 쪽이 다른 것은 고름의 뜻뿐이다: As-is는 커서 · 범위 고름(보낼 것)이고 줄을 따로 고를 수 있다, To-be는 보낼 곳 하나(고른 문단)와 가리킨 추천.
 // 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8), To-be 행 끝에는 받은 수 · 따라온 번호 · 추천 차례.
-// 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
+// 번호 튐 ⚠ · 아래 문단 때문에 남은 제목(kept_by_below)은 서버 값을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, Languages, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -27,7 +27,7 @@ import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
-import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
+import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
@@ -183,6 +183,13 @@ type Dialog = { kind: "split"; subject: MenuSubject; text: string; cuts: readonl
 
 function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
+}
+
+/** 남은 제목 툴팁 - 서버가 보낸 아래 번호(앞에서 셋)를 잇고 더 있으면 "…", 번호가 없으면 까닭만. 남은 제목이 아니면 "" */
+function formatKeptTip(kept: Paragraph["kept_by_below"], t: TFunc): string {
+  if (kept === undefined || kept === null) return "";
+  if (kept.labels.length === 0) return t("assign.para.keptTipPlain");
+  return t("assign.para.keptTip", { labels: kept.labels.join(", ") + (kept.more ? " …" : "") });
 }
 
 /** 보낸 곳 칩의 짚기와 온 경로(hv3) - 보내는 중(응답 전)이면 서버 풀이가 아직 아니라 두지 않는다 */
@@ -743,6 +750,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
+  const keptTip = formatKeptTip(paragraph.kept_by_below, t);
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
   const renderLine = (line: ParagraphLine) => (
     <LineRow
@@ -894,6 +902,12 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
               // 번호 튐은 툴팁만(창 · 끄기 없음, 한 문단 모델 §5.2) - 판정은 서버(find_order_breaks)
               <span className="asg-break" role="img" aria-label={breakTip} data-tip={breakTip} data-testid={`assign-para-${paragraph.id}-break`}>
                 <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+              </span>
+            )}
+            {keptTip !== "" && (
+              // 아래 문단 때문에 남은 다른 언어 제목 - 판정은 서버(find_kept_titles, 영어 묶음만), 화면은 까닭과 아래 번호를 툴팁으로만
+              <span className="asg-kept" role="img" aria-label={keptTip} data-tip={keptTip} data-testid={`assign-para-${paragraph.id}-kept`}>
+                <Languages size={13} strokeWidth={1.5} aria-hidden />
               </span>
             )}
             {isAsis && tobeIndex !== undefined && (
