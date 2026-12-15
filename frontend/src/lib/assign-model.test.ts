@@ -925,13 +925,13 @@ describe("unchanged chip and counts", () => {
       // 문서째 보낸 카드 - 이 문단에서는 고칠 수 없어 거름에 걸리지 않는다
       state(105, "assigned", [target(2, "document")], null, 1, [makeCard(10, { editable: false })]),
     );
-    const ids = (filter: "changed" | "changedNoSummary" | "changedNoJustification") => findAsisMatches(infos, sent, filter, null).order;
+    const ids = (filter: "changed" | "textsToWrite") => findAsisMatches(infos, sent, filter, null).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
-    expect(ids("changedNoSummary")).toEqual([101, 102]);
-    expect(ids("changedNoJustification")).toEqual([101, 104]);
+    // 빈 글은 Change summary나 Justification 가운데 하나라도 빈 바뀐 카드(칩 안 주황 점과 같은 기준) - 102는 요약만, 104는 사유만 비었다
+    expect(ids("textsToWrite")).toEqual([101, 102, 104]);
     // 칩 옆의 수는 그 거름이 보이는 문단 수다
-    expect(countStateFilters(infos, sent)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoSummary: 2, changedNoJustification: 2 });
+    expect(countStateFilters(infos, sent)).toMatchObject({ all: 5, split: 1, changed: 3, textsToWrite: 3 });
   });
 
   it("counts for each filter chip the paragraphs that filter shows, leaving out paragraphs with no content", () => {
@@ -948,7 +948,7 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(infos, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, textsToWrite: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(infos, mixed, filter, null).order.length);
     }

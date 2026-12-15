@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { STATE_FILTERS } from "./assign-model";
 import { MESSAGES } from "./i18n-messages";
 
 describe("MESSAGES", () => {
@@ -59,12 +60,21 @@ describe("MESSAGES", () => {
     // 2026-12-13 - "New bundle" · "Write the texts →" 같은 문장이 ko 화면에 영어로 남았다. 칩(assign.chip.*) · 탭 · 단계 · 도메인 용어 · 숫자 꼴만 같아도 된다.
     // 새 문구가 걸리면 ko를 번역하고, 정말 영어로 둘 말(화면 이름 · 상태 이름)이면 이 목록에 키를 더한다
     const sameAllowed = new Set([
-      "account.ai", "admin.tab.ai", "ai.kind.change_summary", "aiJobs.progress", "stage.documents", "stage.assign", "assign.newView.template", "role.owner", "role.editor", "stage.export", "assign.search.exact", "assign.search.inOrder", "assign.search.similar", "assign.search.meaning", "assign.search.scope.both", "assign.search.scope.asis", "assign.search.scope.tobe", "assign.filter.unassigned", "assign.filter.split", "assign.filter.deleted", "assign.gate.side.asis", "assign.gate.side.tobe", "assign.gate.send", "assign.assign", "assign.deleted", "assign.clear", "tree.asis.title", "tree.tobe.title", "tree.meta.filteredShort", "tree.similar", "tree.meaning", "assign.recommend.basis.ai", "assign.recommend.deletedHint", "assign.panel.title", "assign.tab.send", "assign.tab.preview", "assign.tab.batch", "assign.tab.new", "assign.batch.send", "assign.batch.mode.justification", "assign.preview.label", "assign.preview.asis", "assign.preview.tobe", "assign.inspector.notSent", "assign.compare.open", "assign.card.summary", "assign.card.pickList", "assign.extra.title", "assign.progress.assigned", "assign.progress.split", "assign.progress.partial", "assign.progress.unassigned", "assign.sheet.tabResult", "assign.sheet.tabMatch", "assign.sheet.matchAsis", "admin.tab.picklists", "export.remaining.assign", "export.card.unassignedParagraphs", "export.card.partialParagraphs", "export.card.orderBreaks", "export.kind.unassignedParagraphs", "export.kind.partialParagraphs", "bundles.docCounts", "bundles.colAssigned", "documents.side.asis", "documents.side.tobe", "documents.template.label", "documents.axis.plant", "documents.axis.instrument", "documents.axis.addPlant", "documents.axis.addInstrument", "documents.axis.commonShort", "assign.edit.readName.paragraphs", "assign.edit.readName.rows", "assign.edit.readName.heading", "admin.icons.origin.template", "admin.tab.templates", "admin.templates.kind.SOP", "admin.templates.kind.WI", "documents.kind.SOP", "documents.kind.WI", "original.pageChip", "usage.bundle", "usage.bundles.column.bundle", "usage.bundles.column.progress", "usage.bundles.progress", "usage.bundles.progressTip", "usage.logs.column.bundle", "usage.logs.bundleHidden",
+      "account.ai", "admin.tab.ai", "ai.kind.change_summary", "aiJobs.progress", "stage.documents", "stage.assign", "assign.newView.template", "role.owner", "role.editor", "stage.export", "assign.search.exact", "assign.search.inOrder", "assign.search.similar", "assign.search.meaning", "assign.search.scope.both", "assign.search.scope.asis", "assign.search.scope.tobe", "assign.gate.side.asis", "assign.gate.side.tobe", "assign.gate.send", "assign.assign", "assign.deleted", "assign.clear", "tree.asis.title", "tree.tobe.title", "tree.meta.filteredShort", "tree.similar", "tree.meaning", "assign.recommend.basis.ai", "assign.recommend.deletedHint", "assign.panel.title", "assign.tab.send", "assign.tab.preview", "assign.tab.batch", "assign.tab.new", "assign.batch.send", "assign.batch.mode.justification", "assign.preview.label", "assign.preview.asis", "assign.preview.tobe", "assign.inspector.notSent", "assign.compare.open", "assign.card.summary", "assign.card.pickList", "assign.extra.title", "assign.progress.assigned", "assign.progress.split", "assign.progress.partial", "assign.progress.unassigned", "assign.sheet.tabResult", "assign.sheet.tabMatch", "assign.sheet.matchAsis", "admin.tab.picklists", "export.remaining.assign", "export.card.unassignedParagraphs", "export.card.partialParagraphs", "export.card.orderBreaks", "export.kind.unassignedParagraphs", "export.kind.partialParagraphs", "bundles.docCounts", "bundles.colAssigned", "documents.side.asis", "documents.side.tobe", "documents.template.label", "documents.axis.plant", "documents.axis.instrument", "documents.axis.addPlant", "documents.axis.addInstrument", "documents.axis.commonShort", "assign.edit.readName.paragraphs", "assign.edit.readName.rows", "assign.edit.readName.heading", "admin.icons.origin.template", "admin.tab.templates", "admin.templates.kind.SOP", "admin.templates.kind.WI", "documents.kind.SOP", "documents.kind.WI", "original.pageChip", "usage.bundle", "usage.bundles.column.bundle", "usage.bundles.column.progress", "usage.bundles.progress", "usage.bundles.progressTip", "usage.logs.column.bundle", "usage.logs.bundleHidden",
     ]);
     const untranslated = Object.keys(MESSAGES.en).filter(
-      (key) => !key.startsWith("assign.chip.") && !sameAllowed.has(key) && MESSAGES.ko[key] === MESSAGES.en[key],
+      (key) => !key.startsWith("assign.chip.") && !key.startsWith("assign.filter.") && !sameAllowed.has(key) && MESSAGES.ko[key] === MESSAGES.en[key],
     );
     expect(untranslated).toEqual([]);
+  });
+
+  it("keeps the state filter labels English in ko too", () => {
+    // 사용자 결정 2026-12-15 - Assign 상태 거름 이름은 화면 언어와 상관없이 영어(전부 · 바뀜 · 번호 건너뜀이 영어 이름과 섞여 있었다). 풀이 툴팁(assign.filter.tip.*)만 번역한다
+    for (const filter of STATE_FILTERS) {
+      const key = `assign.filter.${filter}`;
+      expect(MESSAGES.en[key], key).toBeTruthy();
+      expect(MESSAGES.ko[key], `ko ${key}: en과 같은 영어로`).toBe(MESSAGES.en[key]);
+    }
   });
 
   it("labels every permission under permission.<key>", () => {

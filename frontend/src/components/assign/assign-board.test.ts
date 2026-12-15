@@ -1920,7 +1920,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-filter-all")).toBeNull(); // 나머지는 ▾를 열어야 보인다
     await click("assign-filter-more");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
-    expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No Justification0");
+    expect(find("assign-filter-textsToWrite")?.textContent).toBe("Texts to write0");
     await click("assign-filter-more");
 
     await click("assign-filter-unassigned");

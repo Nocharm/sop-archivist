@@ -30,7 +30,8 @@ import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- 거름 ---
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary", "changedNoJustification", "breaks"] as const;
+// 이름은 화면 언어와 상관없이 영어(i18n-messages.test "state filter labels"). 빈 글은 Change summary · Justification을 한 거름으로 - 칩 안 주황 점과 같은 기준(사용자 결정 2026-12-15)
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
@@ -44,12 +45,11 @@ function hasDeleted(state: ParagraphState): boolean {
 /** 카드 거름 - 문서째 보내 물려받은 카드(editable = false)는 뺀다. 그 문단을 골라도 고칠 수 없다(문서 전체가 바뀐다) */
 const CARD_FILTERS: Partial<Record<StateFilter, (card: RowCard) => boolean>> = {
   changed: (card) => card.state === "changed",
-  changedNoSummary: (card) => card.no_change_summary,
-  changedNoJustification: (card) => card.no_justification,
+  textsToWrite: (card) => card.no_change_summary || card.no_justification,
 };
 
 /**
- * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음 · 사유 없음은 그런
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 빈 글(요약이나 사유가 빔)은 그런
  * 보낸 곳 카드가 있는 문단이다(판정은 서버 - RowCard.state · no_change_summary · no_justification). 내용 줄이 없는 문단 · 숨은 문단은 전부에서만 보인다
  */
 export function matchesStateFilter(state: ParagraphState | undefined, filter: StateFilter): boolean {
@@ -146,7 +146,7 @@ export function findAsisMatches(
  * 내용 줄이 없는 문단(empty) · 숨은 문단은 상태 거름의 수에 들지 않는다 - All은 진행 수의 문단 수와 같다. 번호 튐은 서버가 짚은 문단 전부
  */
 export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
   for (const info of infos) {
     if (info.paragraph.order_break) counts.breaks += 1;
     const state = states.get(info.paragraph.id);
