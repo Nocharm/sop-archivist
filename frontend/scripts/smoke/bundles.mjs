@@ -79,12 +79,15 @@ export async function run() {
     }
   });
 
-  // 막대의 Members · Edit bundle은 1280부터(좁은 창은 제목 판으로 옮긴다 - 아래 "a narrow window" 단계). 스모크 기본 폭 1248은 좁은 창이다
+  // 막대의 Members는 1280부터, 오른쪽 무리 앞(좁은 창은 제목 메뉴에서만 - 아래 "a narrow window" 단계). Edit bundle은 제목 메뉴에만(사용자 결정 2026-12-15). 스모크 기본 폭 1248은 좁은 창이다
   await runStep("bundles: the owner sees Members and Edit bundle", {}, async ({ page, takeShot }) => {
     await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "bundle-members");
     check("the member count is on the button", (await getText(page, "bundle-members")).includes("2"), await getText(page, "bundle-members"));
+    const membersX = (await page.locator('[data-testid="bundle-members"]').boundingBox())?.x ?? 0;
+    check("Members sits on the right side of the bar", membersX > 720, String(membersX));
+    check("no pencil button in the bar", (await page.locator('[data-testid="bundle-edit"]').count()) === 0);
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");
     const rows = await page.locator('[data-testid^="members-row-"]').evaluateAll((els) => els.map((el) => el.dataset.testid.replace("members-row-", "")));
@@ -94,11 +97,17 @@ export async function run() {
     await page.locator('[data-testid="members-close"]').click();
     await page.locator('[data-testid="members"]').waitFor({ state: "detached", timeout: T });
 
-    await page.locator('[data-testid="bundle-edit"]').click();
+    await page.locator('[data-testid="top-bar-bundle-title"]').click();
+    await wait(page, "bundle-info");
+    check("the owner's title menu has Members, Edit bundle and Delete bundle", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-delete"]').count()) === 1);
+    await takeShot("bundle-title-menu.png");
+    await page.locator('[data-testid="bundle-info-edit"]').click();
     await wait(page, "bundle-edit-window");
     check("the title is ready to edit", (await page.locator('[data-testid="bundle-edit-title"]').inputValue()) === SEED_KO_TITLE);
     const lang = await getText(page, "bundle-edit-lang");
-    check("the output language is shown but fixed", lang.includes("Korean") && lang.includes("Cannot be changed"), lang);
+    check("the code and output language are shown as fixed", lang.includes("BND-") && lang.includes("Korean") && lang.includes("fixed at creation"), lang);
+    check("the edit window has no delete area", (await page.locator('[data-testid="bundle-delete-zone"]').count()) === 0);
+    check("the note shows its length", /^\d+ \/ 2000$/.test((await getText(page, "bundle-edit-justification-count")).trim()), await getText(page, "bundle-edit-justification-count"));
     check("Save is off until something changes", await page.locator('[data-testid="bundle-edit-save"]').isDisabled());
     await page.locator('[data-testid="bundle-edit-cancel"]').click();
     await page.locator('[data-testid="bundle-edit-window"]').waitFor({ state: "detached", timeout: T });
@@ -112,10 +121,10 @@ export async function run() {
     try {
       await page.setViewportSize({ width: 1440, height: 720 });
       await page.goto(`${BASE}/bundles/${createdId}`);
-      await wait(page, "bundle-edit");
-      await page.locator('[data-testid="bundle-edit"]').click();
-      await wait(page, "bundle-delete-zone");
-      await page.locator('[data-testid="bundle-delete"]').click();
+      await wait(page, "top-bar-bundle-title");
+      await page.locator('[data-testid="top-bar-bundle-title"]').click();
+      await wait(page, "bundle-info-delete");
+      await page.locator('[data-testid="bundle-info-delete"]').click();
       await wait(page, "bundle-delete-window");
       const summary = await getText(page, "bundle-delete-summary");
       check("the window says what goes with the bundle", summary.includes("0 documents") && summary.includes("0 mappings"), summary);
@@ -149,20 +158,20 @@ export async function run() {
     await page.locator('[data-testid="top-bar-bundle-title"]').click();
     await wait(page, "bundle-info");
     check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
-    check("the title panel has Members but no Edit bundle for an editor", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 0);
+    check("the title menu has Members but no Edit bundle for an editor", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 0);
+    check("no Delete bundle for an editor", (await page.locator('[data-testid="bundle-info-delete"]').count()) === 0);
     await page.keyboard.press("Escape");
-    check("no Edit bundle for an editor", (await page.locator('[data-testid="bundle-edit"]').count()) === 0);
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");
     check("the list is read only", (await page.locator('[data-testid="members-add"]').count()) === 0 && (await page.locator('[data-testid^="members-remove-"]').count()) === 0);
     check("roles are plain text", (await getText(page, "members-role-qa.member")).trim() === "Owner", await getText(page, "members-role-qa.member"));
   });
 
-  // 좁은 창(1280 아래)은 묶음 제목에 자리를 준다 - Members · Edit bundle은 제목 판으로, AI 작업 · 공지 · 설명서 · 피드백은 ⋯ 하나로(사용자 요청 2026-12-12)
+  // 좁은 창(1280 아래)은 묶음 제목에 자리를 준다 - Members는 제목 메뉴에서만, AI 작업 · 공지 · 설명서 · 피드백은 ⋯ 하나로(사용자 요청 2026-12-12)
   await runStep("bundles: a narrow window folds the bar into the title panel and More", {}, async ({ page, takeShot }) => {
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "top-bar-more");
-    for (const testId of ["bundle-members", "bundle-edit", "notice-button", "top-bar-manual", "top-bar-ai"]) {
+    for (const testId of ["bundle-members", "notice-button", "top-bar-manual", "top-bar-ai"]) {
       check(`${testId} is folded away`, (await page.locator(`[data-testid="${testId}"]`).count()) === 0);
     }
     const bar = await page.locator('[data-testid="top-bar"]').evaluate((el) => el.scrollWidth - el.clientWidth);
