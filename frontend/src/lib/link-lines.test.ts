@@ -223,6 +223,18 @@ describe("planTobeLinks", () => {
     expect(nextOf(enter({ pickedTargetId: null, isLoading: true }))).toEqual([]);
   });
 
+  it("a clicked Batch row draws its places (bat) instead of the Send tab suggestions, lights them, and ends on their lines (user report 2026-12-15)", () => {
+    const view = plan({ state: state(7, "unassigned"), candidates: cands(6, 2), batchTargets: [{ paragraphId: 3, lineIds: [] }, { paragraphId: 10, lineIds: [31, 32] }] });
+
+    expect(view.ends.map((end) => [end.kind, end.anchor.id, end.tobeLine ?? null])).toEqual([["bat", 3, null], ["bat", 10, 31], ["bat", 10, 32]]);
+    expect([...(view.bright ?? [])].sort((a, b) => a - b)).toEqual([3, 10]);
+    expect(view.suggestRank.size).toBe(0);
+    // 이미 보낸 곳은 저장 선 하나, 나무에서 고른 곳은 Enter 선 그대로
+    expect(plan({ state: state(7, "assigned", [target(3)]), batchTargets: [{ paragraphId: 3, lineIds: [] }, { paragraphId: 6, lineIds: [] }], enterTargetId: 11 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["next", 11], ["bat", 6]]);
+    expect(readLinkTone("bat")).toBe("low");
+    expect(isLinkFlowing("bat")).toBe(false);
+  });
+
   it("keeps the To-be target paragraph each end goes to, also when the end moved to a folded parent row", () => {
     const folded = shownOf({ folded: [1] });
 

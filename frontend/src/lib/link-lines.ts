@@ -16,9 +16,9 @@ export const STICKY_HEAD_PX = 32;
 
 /**
  * 선의 종류 - 커서 문단 → 저장된 곳(to, 실선) · → Enter를 누르면 보낼 곳(next, 흐르는 점선 - 사용자 요청 2026-12-06) · → 추천(sug, 옅은 점선),
- * 호버한 문단 → 그 곳(hov, 회색 점선)
+ * 호버한 문단 → 그 곳(hov, 회색 점선), Batch 행을 누른 문단 → 그 행이 갈 곳(bat, 멈춘 파란 점선 - 사용자 요청 2026-12-15, Enter로 보내는 곳이 아니라 흐르지 않는다)
  */
-export type LinkKind = "to" | "next" | "sug" | "hov";
+export type LinkKind = "to" | "next" | "sug" | "hov" | "bat";
 
 /** 선의 톤(P2, 사용자 요청 2026-12-05) - strong 확정(저장된 곳)은 또렷하고, low 가이드(추천 · Enter 선 · 호버)는 ↑ · ↓에서 한 단계 낮다 */
 export type LinkTone = "strong" | "low";
@@ -26,7 +26,7 @@ export type LinkTone = "strong" | "low";
 /** 끝 줄의 깊이(P5) - top 맨 위 절 · Chapter, sub 그 아래 하위 항목(다른 톤의 선). 틈 · 문서 머리는 top */
 export type LinkDepth = "top" | "sub";
 
-const LINK_TONE: Readonly<Record<LinkKind, LinkTone>> = { to: "strong", next: "low", sug: "low", hov: "low" };
+const LINK_TONE: Readonly<Record<LinkKind, LinkTone>> = { to: "strong", next: "low", sug: "low", hov: "low", bat: "low" };
 
 export function readLinkTone(kind: LinkKind): LinkTone {
   return LINK_TONE[kind];
@@ -285,7 +285,17 @@ export interface TobeLinkInput {
   openParagraphs?: ReadonlySet<number>;
   /** Enter가 보낼 To-be 줄(그 문단에서 고른 To-be 줄 - 줄 대상) - Enter 선이 그 줄들에 닿는다 */
   enterTobeLines?: readonly number[];
+  /** Batch 탭에서 누른 행이 갈 곳(커서 문단의 것일 때만) - 있으면 추천 대신 이 곳들에 선(bat)을 긋고 밝힌다. 줄로 좁혔거나 근거 줄이 있으면 선은 그 줄에 닿는다 */
+  batchTargets?: readonly BatchLinkTarget[];
 }
+
+/** Batch 행이 갈 곳 하나 - To-be 문단과 그 안에서 짚을 줄(좁혀 보낼 줄 · 근거 줄, 없으면 빈 목록) */
+export interface BatchLinkTarget {
+  paragraphId: number;
+  lineIds: readonly number[];
+}
+
+const NO_BATCH_TARGETS: readonly BatchLinkTarget[] = [];
 
 const NO_OPEN_PARAGRAPHS: ReadonlySet<number> = new Set();
 const NO_LINES: readonly number[] = [];
@@ -311,11 +321,14 @@ export function planTobeLinks({
   isMultiPick = false,
   openParagraphs = NO_OPEN_PARAGRAPHS,
   enterTobeLines = NO_LINES,
+  batchTargets = NO_BATCH_TARGETS,
 }: TobeLinkInput): TobeLinkView {
   if (cursorParagraphId === null) return NO_LINKS;
   const sentIds = listSentTargetIds(state);
-  const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.paragraph_id);
-  const suggestRank = new Map(suggested.map((targetId, at) => [targetId, at + 1]));
+  // Batch 행을 눌렀으면 Send 탭 추천은 긋지도 밝히지도 않는다 - 펼쳐 보인 곳과 선이 다른 곳을 가리켰다(사용자 보고 2026-12-15)
+  const isBatch = batchTargets.length > 0;
+  const suggested = isBatch ? batchTargets.map((target) => target.paragraphId) : candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.paragraph_id);
+  const suggestRank = isBatch ? new Map<number, number>() : new Map(suggested.map((targetId, at) => [targetId, at + 1]));
   let bright: Set<number> | null = null;
   if (!isSearching && !isMultiPick && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
     bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
@@ -327,7 +340,7 @@ export function planTobeLinks({
   addSentEnds(ends, reached, "to", cursorParagraphId, listSentOrigins(state, openParagraphs.has(cursorParagraphId)), index, shown);
   // Enter 선 · 추천은 문단 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳 · Enter가 갈 곳)에는 긋지 않는다
   const head: AsisAnchor = { kind: "paragraph", id: cursorParagraphId };
-  const addHeadEnd = (kind: "next" | "sug", targetId: number) => {
+  const addHeadEnd = (kind: "next" | "sug" | "bat", targetId: number) => {
     if (sentIds.includes(targetId)) return;
     const anchor = findTobeAnchor(targetId, index, shown);
     if (anchor === null || reached.has(getAnchorKey(anchor))) return;
@@ -344,7 +357,14 @@ export function planTobeLinks({
       for (const origin of origins) ends.push({ kind: "next", paragraphId: cursorParagraphId, origin, targetId: enterTargetId, anchor, depth: readAnchorDepth(anchor, index) });
     }
   }
-  for (const targetId of suggested) addHeadEnd("sug", targetId);
+  if (!isBatch) for (const targetId of suggested) addHeadEnd("sug", targetId);
+  for (const target of batchTargets) {
+    const at = ends.length;
+    addHeadEnd("bat", target.paragraphId);
+    // 짚을 줄이 있으면 그 줄마다 - 줄이 접혀 있으면 planLinkPaint가 문단 줄로 옮긴다
+    const end = ends[at];
+    if (end !== undefined && target.lineIds.length > 0) ends.splice(at, 1, ...target.lineIds.map((tobeLine) => ({ ...end, tobeLine })));
+  }
   // 고른 To-be 줄로 보낼 Enter 선은 그 줄마다 - 줄이 접혀 있으면 planLinkPaint가 문단 줄로 옮긴다
   if (enterTobeLines.length > 0) {
     const split = ends.flatMap((end) => (end.kind === "next" && end.targetId === enterTargetId ? enterTobeLines.map((tobeLine) => ({ ...end, tobeLine })) : [end]));
@@ -428,8 +448,8 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, fo
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null, originSpan: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
-  const keep = (side: "up" | "down", kind: "to" | "sug" | "next", y: number, key: string) => {
-    if (kind === "next") kind = "sug"; // Enter 선도 ↑ · ↓에서는 추천이다(아직 저장 전 - 앞의 가리킨 추천 pt와 같은 자리)
+  const keep = (side: "up" | "down", kind: "to" | "sug" | "next" | "bat", y: number, key: string) => {
+    if (kind === "next" || kind === "bat") kind = "sug"; // Enter 선 · Batch 선도 ↑ · ↓에서는 추천이다(아직 저장 전 - 앞의 가리킨 추천 pt와 같은 자리)
     const held = nearest[side][kind];
     if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
   };

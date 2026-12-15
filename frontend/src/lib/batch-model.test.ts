@@ -36,8 +36,17 @@ describe("clicking a Batch row", () => {
   it("focuses the As-is paragraph and the To-be target paragraph it would go to - no target paragraph when the tree no longer has it", () => {
     const tree = new Map<number, unknown>([[101, {}]]);
 
-    expect(readBatchFocus(match(1, 10), tree)).toEqual({ paragraphId: 1, targetId: 101 });
-    expect(readBatchFocus(match(2, 10), tree)).toEqual({ paragraphId: 2, targetId: null });
+    expect(readBatchFocus(match(1, 10), tree)).toEqual({ paragraphId: 1, targets: [{ paragraphId: 101, lineIds: [] }] });
+    expect(readBatchFocus(match(2, 10), tree)).toEqual({ paragraphId: 2, targets: [] });
+  });
+
+  it("lists every place, with the narrowed lines or else the reason lines, and drops places the tree no longer has", () => {
+    const tree = new Map<number, unknown>([[101, {}], [102, {}]]);
+    const place = (id: number, lineIds: number[], reasonIds: number[]) => ({ target_paragraph_id: id, target_document_id: 9, target_label: "", target_title: "", n_lines: 1, line_ids: lineIds, reason_line_ids: reasonIds });
+    const item = { ...match(1, 10), places: [place(101, [7, 8], []), place(103, [], []), place(102, [], [5])] };
+
+    expect(readBatchFocus(item, tree).targets).toEqual([{ paragraphId: 101, lineIds: [7, 8] }, { paragraphId: 102, lineIds: [5] }]);
+    expect(readBatchFocus({ ...match(1, 10), split: [place(102, [], [])], places: [place(101, [], [])] }, tree).targets).toEqual([{ paragraphId: 102, lineIds: [] }]);
   });
 });
 
