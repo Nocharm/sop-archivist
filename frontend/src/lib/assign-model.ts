@@ -11,6 +11,8 @@ import type {
   MappingProgress,
   MappingRow,
   Mappings,
+  BatchParams,
+  ExactMatch,
   MappingWrite,
   ParagraphState,
   RecommendCandidate,
@@ -29,7 +31,8 @@ import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- 거름 ---
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary", "changedNoJustification", "breaks"] as const;
+// 이름은 화면 언어와 상관없이 영어(i18n-messages.test "state filter labels"). 빈 글은 Change summary · Justification을 한 거름으로 - 칩 안 주황 점과 같은 기준(사용자 결정 2026-12-15)
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
@@ -43,12 +46,11 @@ function hasDeleted(state: ParagraphState): boolean {
 /** 카드 거름 - 문서째 보내 물려받은 카드(editable = false)는 뺀다. 그 문단을 골라도 고칠 수 없다(문서 전체가 바뀐다) */
 const CARD_FILTERS: Partial<Record<StateFilter, (card: RowCard) => boolean>> = {
   changed: (card) => card.state === "changed",
-  changedNoSummary: (card) => card.no_change_summary,
-  changedNoJustification: (card) => card.no_justification,
+  textsToWrite: (card) => card.no_change_summary || card.no_justification,
 };
 
 /**
- * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음 · 사유 없음은 그런
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 빈 글(요약이나 사유가 빔)은 그런
  * 보낸 곳 카드가 있는 문단이다(판정은 서버 - RowCard.state · no_change_summary · no_justification). 내용 줄이 없는 문단 · 숨은 문단은 전부에서만 보인다
  */
 export function matchesStateFilter(state: ParagraphState | undefined, filter: StateFilter): boolean {
@@ -145,7 +147,7 @@ export function findAsisMatches(
  * 내용 줄이 없는 문단(empty) · 숨은 문단은 상태 거름의 수에 들지 않는다 - All은 진행 수의 문단 수와 같다. 번호 튐은 서버가 짚은 문단 전부
  */
 export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
   for (const info of infos) {
     if (info.paragraph.order_break) counts.breaks += 1;
     const state = states.get(info.paragraph.id);
@@ -371,16 +373,35 @@ export function keepVisiblePick(pick: PickState, order: readonly number[]): Pick
 
 /**
  * 다음 미배정 문단(N9-R11) - 목록 차례로 from 다음부터(같은 문서 안, 끝이면 다음 문서), 끝에서 돌아오지 않는다.
- * 마지막으로 받은 상태로 고르고, 방금 보낸 것(skip - 응답이 아직 오지 않았다)은 건너뛴다
+ * 마지막으로 받은 상태로 고르고, 방금 보낸 것(skip - 응답이 아직 오지 않았다)은 건너뛴다.
+ * order가 거른 차례면 from이 그 안에 없을 수 있다(Unassigned 거름에서 보낸 문단은 응답이 오면 거름을 벗어난다) - 그때는 전체 차례 allOrder에서 from 뒤에 오는
+ * 첫 문단부터 찾는다. 맨 위부터 다시 찾으면 커서와 화면이 문서 위로 되돌아간다(사용자 보고 2026-12-14)
  */
-export function findNextUnassigned(order: readonly number[], states: ReadonlyMap<number, ParagraphState>, from: number | null, skip: ReadonlySet<number>): number | null {
-  const start = from === null ? 0 : order.indexOf(from) + 1;
-  for (let index = start; index < order.length; index += 1) {
+export function findNextUnassigned(
+  order: readonly number[],
+  states: ReadonlyMap<number, ParagraphState>,
+  from: number | null,
+  skip: ReadonlySet<number>,
+  allOrder: readonly number[] = order,
+): number | null {
+  for (let index = findStartAfter(order, from, allOrder); index < order.length; index += 1) {
     const id = order[index];
     const state = states.get(id);
     if (!skip.has(id) && state?.state === "unassigned" && !state.hidden) return id;
   }
   return null;
+}
+
+/** order에서 from 다음 자리 - from이 order에 없으면 allOrder 차례로 from보다 뒤인 첫 자리(없으면 order 끝), allOrder에도 없으면(지워진 문단) 처음 */
+function findStartAfter(order: readonly number[], from: number | null, allOrder: readonly number[]): number {
+  if (from === null) return 0;
+  const at = order.indexOf(from);
+  if (at !== -1) return at + 1;
+  const place = new Map(allOrder.map((id, index) => [id, index]));
+  const fromPlace = place.get(from);
+  if (fromPlace === undefined) return 0;
+  const after = order.findIndex((id) => (place.get(id) ?? -1) > fromPlace);
+  return after === -1 ? order.length : after;
 }
 
 // --- 칩 ---
@@ -513,6 +534,8 @@ export function formatFollowTip(chip: Chip, t: TFunc): string {
 export interface PendingPick {
   mode: "set" | "add" | "clear";
   targets: readonly TargetInput[];
+  /** Batch 줄 단위 보내기(split_target_ids) - 줄마다 다른 곳으로 가니 칩은 대상 목록이 아니라 Split이다(답이 온 뒤의 모양, v2.5.x 검토 N7) */
+  isSplit?: boolean;
 }
 
 /**
@@ -540,6 +563,7 @@ function readInherited(targets: readonly ResolvedTarget[], own: "paragraph" | "l
 function buildPendingChip(pending: PendingPick, known: readonly ResolvedTarget[], own: "paragraph" | "line", index: ParagraphIndex): Chip {
   // 지우기는 무엇을 물려받을지 서버만 안다 - 지금 칩을 흐리게 둔 채 응답을 기다린다
   if (pending.mode === "clear") return { ...NO_CHIP, ...describeTargets(known, index), inherited: readInherited(known, own), isPending: true };
+  if (pending.isSplit === true) return { ...NO_CHIP, tone: "split", isPending: true };
   // 또 보내기는 이 대상 자신의 행 뒤에 붙는다 - 물려받은 것 위에 더하면 자기 행이 새로 생긴다
   const ownTargets = pending.mode === "add" ? known.filter((target) => target.via === own) : [];
   return { ...NO_CHIP, ...describeTargets([...ownTargets, ...pending.targets], index), isPending: true };
@@ -732,10 +756,12 @@ export type AssignCommand =
   | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
   /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo) */
   | { type: "undo"; expect?: UndoEntry }
+  /** Ctrl+Y의 자리 - 무엇을 다시 할지는 보낼 때 다시 하기 차례에서 고른다. 앞의 되돌리기 · 새 쓰기의 답이 그 차례를 바꾼 뒤에(검토 M1, 되돌리기와 같은 방식) */
+  | { type: "redo" }
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */
   | { type: "paragraph_edit"; side: Side; input: ParagraphEditInput }
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
-  | { type: "exact_send"; items: readonly ExactSendItem[] }
+  | { type: "exact_send"; items: readonly ExactSendItem[]; params: BatchParams }
   /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
   | { type: "justification_replace"; from: string; to: string }
   /** 표 · 그림 게이트 보내기(POST /object-sends) - 이름 창 뒤 오브젝트 만들기 + save의 매핑을 한 쓰기로. 칩의 낙관 표시는 save 그대로 읽는다. Ctrl+Z 한 번 */
@@ -762,10 +788,14 @@ export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save:
   return { type: "object_send", objects, save, picked };
 }
 
-/** Batch 후보 하나 - As-is 문단 → To-be 문단 */
+/** Batch 후보 하나 - As-is 문단 → To-be 문단(줄 단위 후보면 split_target_ids가 목록의 갈 곳 차례, 여러 곳이면 place_ids가 모두 - 서버가 다시 판정한 것과 다르면 건너뛴다) */
 export interface ExactSendItem {
   paragraph_id: number;
   target_paragraph_id: number;
+  split_target_ids: readonly number[];
+  place_ids: readonly number[];
+  /** 줄로 좁힌 To-be 줄 모두(목록 갈 곳 차례의 line_ids를 이은 것) - 서버가 다시 판정한 줄과 다르면 건너뛴다 */
+  line_target_ids: readonly number[];
 }
 
 export interface SendInput {
@@ -786,13 +816,36 @@ export function buildSendCommand({ sources, targets, mode, justificationExtra, j
   return { type: "save", ops: [op], sources, pick: { mode, targets } };
 }
 
+/** 차례대로 짝지어 보내기(op pairs) - 짝 여럿을 저장 한 번에, Ctrl+Z도 한 번. 칩의 낙관 표시는 짝마다(listPendingPicks가 op에서 읽는다) */
+export function buildPairSendCommand({ items, mode, justificationExtra, justificationBase, origin }: { items: readonly { sources: readonly SourceRef[]; targets: readonly TargetInput[] }[]; mode: "set" | "add"; justificationExtra: string; justificationBase?: string; origin: MappingOrigin }): AssignCommand {
+  const extra = justificationExtra.trim();
+  const op: MappingOp = {
+    op: "pairs",
+    mode,
+    items: items.map((item) => ({ sources: [...item.sources], targets: [...item.targets] })),
+    origin,
+    ...(extra === "" ? {} : { justification_extra: extra, ...(justificationBase === undefined ? {} : { justification_base: justificationBase }) }),
+  };
+  return { type: "save", ops: [op], sources: items.flatMap((item) => item.sources), pick: null };
+}
+
 export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand {
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
 
-/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단으로) */
-export function buildExactSendCommand(items: readonly ExactSendItem[]): AssignCommand {
-  return { type: "exact_send", items: items.map((item) => ({ paragraph_id: item.paragraph_id, target_paragraph_id: item.target_paragraph_id })) };
+/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단들로, 줄 단위 후보는 줄마다 제자리로 - 서버가 나눈다). params는 목록을 받은 조절값(서버가 같은 값으로 다시 판정한다) */
+export function buildExactSendCommand(items: readonly Pick<ExactMatch, "paragraph_id" | "target_paragraph_id" | "split" | "places">[], params: BatchParams): AssignCommand {
+  return {
+    type: "exact_send",
+    params,
+    items: items.map((item) => ({
+      paragraph_id: item.paragraph_id,
+      target_paragraph_id: item.target_paragraph_id,
+      split_target_ids: item.split.map((split) => split.target_paragraph_id),
+      place_ids: item.places.map((place) => place.target_paragraph_id),
+      line_target_ids: (item.split.length > 0 ? item.split : item.places).flatMap((destination) => destination.line_ids),
+    })),
+  };
 }
 
 /** Batch 사유 갈래에서 고친 글 → 같은 글 행 전부를 바꾸는 명령 하나(to가 비면 지우기). 친 글 그대로 - 앞뒤 공백 · 같은 글은 서버가 본다(G15) */
@@ -805,11 +858,20 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
   const pending = new Map<string, PendingPick>();
   for (const command of commands) {
     if (command.type === "exact_send") {
-      for (const item of command.items) pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: [{ kind: "paragraph", id: item.target_paragraph_id }] });
+      for (const item of command.items) {
+        const isSplit = item.split_target_ids.length > 0;
+        const targetIds = isSplit ? item.split_target_ids : item.place_ids.length > 0 ? item.place_ids : [item.target_paragraph_id];
+        pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: targetIds.map((id) => ({ kind: "paragraph" as const, id })), ...(isSplit ? { isSplit } : {}) });
+      }
       continue;
     }
     const save = command.type === "object_send" ? command.save : command;
-    if (save.type !== "save" || save.pick === null) continue;
+    if (save.type !== "save") continue;
+    for (const op of save.ops) {
+      if (op.op !== "pairs") continue;
+      for (const item of op.items) for (const source of item.sources) pending.set(getSourceKey(source), { mode: op.mode, targets: item.targets });
+    }
+    if (save.pick === null) continue;
     for (const source of save.sources) pending.set(getSourceKey(source), save.pick);
   }
   return pending;

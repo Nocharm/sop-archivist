@@ -14,8 +14,8 @@ from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, h
 from tests.paragraph_edit_helpers import Desk
 from tests.paragraph_edit_cases import CASES as EDIT_CASES
 from tests.golden.asis_cases import CASES
-from scripts.synthetic_asis import build_interleaved_sop, build_order_jump_sop
-from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
+from scripts.synthetic_asis import build_interleaved_sop, build_kept_title_sop, build_order_jump_sop
+from tests.sop_helpers import OUTSIDER, OWNER, create_bundle
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SENTENCES = "7.2.1 Clean the synthetic nozzle. Dry the synthetic nozzle. Record the synthetic lot."
@@ -100,9 +100,7 @@ def test_paragraphs_open_to_members_only_and_take_one_side(client: TestClient) -
     _upload(client, bundle_id, CASES["S_AC1"](), "SYNTHETIC_SOP-QA-0101 AC1.docx", "asis")
 
     assert _read(client, bundle_id, "tobe").json()["documents"] == []  # To-be 문서가 없으면 빈 목록
-    # 원문 글이라 구성원이 아니면 묶음이 없는 것과 같다 — bundle.admin에게도 열지 않는다
-    assert _read(client, bundle_id, "asis", OUTSIDER).status_code == 404
-    assert _read(client, bundle_id, "asis", ADMIN).status_code == 404
+    # 구성원이 아닌 사람의 읽기(bundle.view · bundle.admin)는 판정을 켠 tests/test_bundle_view.py가 본다 — 판정을 끈 dev 모드는 모두가 전권이다
     assert _read(client, bundle_id, "both").status_code == 422
     assert client.get(f"/api/bundles/{bundle_id}/paragraphs", headers=OWNER).status_code == 422  # 쪽은 꼭 고른다
 
@@ -144,6 +142,32 @@ def test_order_breaks_mark_the_numbers_that_go_back(client: TestClient) -> None:
     # ⚠ 툴팁이 말할 튐 — 바로 앞에 나온 번호(서버가 견준 것)
     assert [(p["order_break_from"], p["label"]) for p in paragraphs if p["order_break"]] == [("2.2", "1.4"), ("3", "2.5")]
     assert all(p["order_break_from"] == "" for p in paragraphs if not p["order_break"])
+
+
+def test_kept_titles_mark_korean_headings_kept_by_english_below(client: TestClient) -> None:
+    # 영어 묶음 — 아래 문단의 영어 때문에 남은 한국어 제목만 짚는다(앞 셋 + 더 있음), 대신 보이는 7 폐기 · 짝이 있는 1 목적은 아니다
+    bundle_id = create_bundle(client, output_lang="en")["id"]
+    _upload(client, bundle_id, build_kept_title_sop(), "SYNTHETIC_asis_kept_titles.docx", "asis")
+
+    paragraphs = _read(client, bundle_id, "asis").json()["documents"][0]["paragraphs"]
+
+    kept = {p["label"]: p["kept_by_below"] for p in paragraphs if p["kept_by_below"] is not None}
+    assert kept == {
+        "5": {"labels": ["5.1", "5.1.1", "5.1.2"], "more": True},
+        "5.2": {"labels": ["5.2.1", "5.2.2"], "more": False},
+        "6": {"labels": ["6.1"], "more": False},
+    }
+    assert {p["label"] for p in paragraphs} >= {"1", "7", "7.1"}
+
+
+def test_kept_titles_are_not_marked_in_a_korean_bundle(client: TestClient) -> None:
+    # 한국어 묶음 — 한국어 문서도 제목을 영어로 쓰는 일이 흔해 짚지 않는다(사용자 결정 2026-12-14)
+    bundle_id = create_bundle(client, output_lang="ko")["id"]
+    _upload(client, bundle_id, build_kept_title_sop(), "SYNTHETIC_asis_kept_titles.docx", "asis")
+
+    paragraphs = _read(client, bundle_id, "asis").json()["documents"][0]["paragraphs"]
+
+    assert all(p["kept_by_below"] is None for p in paragraphs)
 
 
 def _line_id(client: TestClient, bundle_id: int, side: str, start: str) -> int:

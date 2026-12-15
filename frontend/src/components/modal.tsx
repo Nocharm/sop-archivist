@@ -113,6 +113,8 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
     // click이 아니라 mousedown 기준 - 모달 안에서 드래그를 시작해 바깥에서 손을 떼도 잘못 닫히지 않는다
     <div
       data-testid={`${testId}-backdrop`}
+      // 떠 있는 판 위 창 - 아래 플라이아웃이 이 창 안의 누르기를 바깥 누르기로 치지 않게 표시한다(lib/use-flyout.ts)
+      data-over-popovers={isOverPopovers ? "" : undefined}
       className={`fixed inset-0 ${isOverPopovers ? "z-[55]" : "z-50"} flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !isBusy) onClose();

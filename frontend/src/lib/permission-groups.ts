@@ -12,6 +12,7 @@ const GROUP_BY_KEY: Record<PermissionKey, PermissionGroup> = {
   "notice.manage": "ops",
   "bundle.create": "work",
   "bundle.admin": "work",
+  "bundle.view": "work",
   "reference.manage": "reference",
 };
 

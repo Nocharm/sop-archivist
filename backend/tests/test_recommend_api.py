@@ -13,6 +13,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import DocLine, Document, StructureEdit
 from app.sop.recommend import AxisDoc, pick_allowed_docs
+from app.sop.section_rank import SectionEntry, build_section_index, normalize_score_text
 from scripts.synthetic_asis import RECOMMEND_DEMO_DOCUMENT
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -137,14 +138,111 @@ def either_desk(client: TestClient, request: pytest.FixtureRequest) -> Desk:
 
 
 @pytest.mark.parametrize(
-    ("key", "path"),
-    [("7.1", "Chapter 1/1.1"), ("7.2", "Chapter 1/1.2"), ("7.3", "Chapter 2/2.1"), ("7.4", "Chapter 3/A")],  # 7.4는 글자 행 A와 같은 글로 시작한다
+    ("key", "path", "heading"),
+    [
+        # As-is 조항은 단계 제목 + 본문 한 줄 + 글자 행 글이라 단계와 그 아래 글자 행이 둘 다 가깝다 — 작은 단위(글자 행)가 먼저, 단계는 뒤
+        # (사용자 결정 2026-12-15). 7.2의 마지막 줄은 A · B 글을 이은 것이라 더 많이 겹치는 B가 먼저다
+        ("7.1", "Chapter 1/1.1/A", "Chapter 1/1.1"), ("7.2", "Chapter 1/1.2/B", "Chapter 1/1.2"),
+        ("7.3", "Chapter 2/2.1/A", "Chapter 2/2.1"), ("7.4", "Chapter 3/A", "Chapter 3"),  # 7.4는 글자 행 A와 같은 글로 시작한다
+    ],
 )
-def test_the_paragraph_with_the_same_text_is_first(either_desk: Desk, key: str, path: str) -> None:
+def test_the_smallest_paragraph_with_the_text_comes_before_its_heading(either_desk: Desk, key: str, path: str, heading: str) -> None:
     found = either_desk.candidates(key)
 
-    assert found[0] == {"paragraph_id": either_desk.tobe(path), "basis": ["text"]}
+    assert (found[0]["paragraph_id"], found[0]["basis"]) == (either_desk.tobe(path), ["text"])
+    assert either_desk.tobe(heading) in [candidate["paragraph_id"] for candidate in found[1:]]
     assert 1 <= len(found) <= 3
+
+
+def test_each_candidate_carries_its_reason_lines(desk: Desk) -> None:
+    # 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1): 후보 To-be 문단 본문 가운데 As-is 본문과 가장 겹친 줄 — 그 문단의 줄이고 대표 줄은 아니다.
+    # 7.1의 본문 "Look at the level indicator …"는 단계 1.1의 본문 줄이다. 1위 글자 행 A는 대표 줄이 곧 맞은 글이라 근거를 따로 내지 않는다
+    tobe = {line["id"]: line for document in desk.read_side("tobe") for line in document["lines"]}
+    heads = {paragraph["head_line_id"] for document in desk.read_side("tobe") for paragraph in document["paragraphs"]}
+
+    found = {candidate["paragraph_id"]: candidate["reason_line_ids"] for candidate in desk.candidates("7.1")}
+
+    assert found[desk.tobe("Chapter 1/1.1/A")] == []
+    assert [tobe[line]["text"] for line in found[desk.tobe("Chapter 1/1.1")]] == ["Look at the level indicator of Instrument X."]
+    for paragraph_id, lines in found.items():
+        assert all(tobe[line]["paragraph_id"] == paragraph_id and line not in heads for line in lines)
+
+
+def test_a_heading_only_paragraph_has_no_reason_lines(desk: Desk) -> None:
+    # 본문이 없는 As-is 문단(제목뿐)은 견줄 본문이 없어 근거 줄이 없다 — 화면은 첫 줄을 그대로 보인다
+    titled = [paragraph for paragraph in desk.read_side("asis")[0]["paragraphs"] if paragraph["counts"]["lines"] == 1 and paragraph["label"]]
+    if not titled:
+        pytest.skip("demo As-is has no heading-only paragraph")
+    response = desk.client.post(
+        f"/api/bundles/{desk.bundle_id}/recommendations", json={"paragraph_ids": [titled[0]["id"]]}, headers=OWNER,
+    )
+    assert response.status_code == 200, response.text
+    assert all(candidate["reason_line_ids"] == [] for item in response.json()["items"] for candidate in item["candidates"])
+
+
+def test_short_sections_offer_no_line_slot(desk: Desk) -> None:
+    # 데모 WI의 문단은 본문이 짧다 — 근거 줄이 있어도 줄 칸(can_send_lines)은 내지 않는다(사용자 결정 2026-12-15 줄 추천 Q3 B)
+    found = [candidate for key in ("7.1", "7.2", "7.3") for candidate in desk.candidates(key)]
+
+    assert any(candidate["reason_line_ids"] for candidate in found)
+    assert not any(candidate["can_send_lines"] for candidate in found)
+
+
+def _reason_source(*body: str, is_object: bool = False) -> recommend._ReasonLines:
+    texts = [normalize_score_text(text) for text in ("Decontamination", *body)]
+    return recommend._ReasonLines([(10 + at, text) for at, text in enumerate(texts)], is_object)
+
+
+LONG_INDEX = build_section_index([SectionEntry(1, 1, normalize_score_text("decontamination wipe the case remove the scrapped unit from the list"))])
+LONG_BODY = ("Wipe the case with ethanol.", "Let it dry for 30 minutes.", "Remove the scrapped unit number from the equipment list.", "Close the lid.")
+
+
+def test_a_long_text_section_offers_its_reason_lines() -> None:
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    reason = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {})
+
+    assert reason == recommend._Reason((13,), True)
+
+
+def test_a_short_section_or_a_table_keeps_the_whole_section() -> None:
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    short = recommend._pick_reason(query, _reason_source(*LONG_BODY[1:]), LONG_INDEX, {})
+    table = recommend._pick_reason(query, _reason_source(*LONG_BODY, is_object=True), LONG_INDEX, {})
+
+    assert short.line_ids and not short.can_send_lines  # 본문 3줄 — 근거 줄만 짚는다
+    assert table.line_ids and not table.can_send_lines  # 표 · 그림 문단은 줄로 보내지 않는다
+
+
+def test_lines_the_ai_picked_replace_the_reason_lines() -> None:
+    # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI가 고른 본문 줄이 근거 줄 · 줄 칸을 대신한다(줄 칸은 can_send_ai_lines — 반 규칙 없음)
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    picked = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (14, 11))
+    three = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13))
+    every = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13, 14))
+    gone = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (10, 99))
+    table = recommend._pick_reason(query, _reason_source(*LONG_BODY, is_object=True), LONG_INDEX, {}, (11,))
+    no_query = recommend._pick_reason("", _reason_source(*LONG_BODY), LONG_INDEX, {}, (12,))
+
+    assert picked == recommend._Reason((11, 14), True, by_ai=True)  # 문서 차례
+    assert three == recommend._Reason((11, 12, 13), True, by_ai=True)  # 반을 넘어도 AI가 일부라 답했으면 줄 칸(재점검)
+    assert every == recommend._Reason((11, 12, 13, 14), False, by_ai=True)  # 본문 전부 — 문단째로
+    assert gone == recommend._Reason((13,), True)  # 대표 줄 · 없는 줄뿐이면 서버 근거 줄
+    assert table == recommend._Reason((11,), False, by_ai=True)
+    assert no_query == recommend._Reason()  # 제목뿐인 As-is 문단은 AI가 골랐어도 근거 줄 · 줄 칸이 없다(Q1)
+
+
+def test_an_ai_answer_of_no_lines_keeps_the_reason_line_but_not_the_slot() -> None:
+    # AI가 줄을 보고 빈 목록("맞는 줄 없음 · 대부분")으로 답했으면 서버 근거 줄은 보이되 줄 칸은 끈다(재점검 2026-12-15)
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    said_none = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, ())
+    not_asked = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, None)
+
+    assert said_none == recommend._Reason((13,), False)
+    assert not_asked == recommend._Reason((13,), True)
 
 
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
@@ -164,7 +262,7 @@ def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
 
 def test_hidden_paragraph_not_a_candidate(desk: Desk) -> None:
     first = desk.candidates("7.1")[0]["paragraph_id"]
-    assert first == desk.tobe("Chapter 1/1.1")
+    assert first == desk.tobe("Chapter 1/1.1/A")
 
     desk.hide_paragraphs(desk.wi, [first])  # 그 문단의 줄이 모두 숨는다 — 다음 요청이 색인을 다시 짓는다
     after = desk.candidates("7.1")
@@ -205,7 +303,7 @@ def test_a_chosen_document_keeps_its_paragraphs_only(client: TestClient) -> None
     unfiltered = desk.candidates("7.1")
 
     assert found and {desk.doc_of[candidate["paragraph_id"]] for candidate in found} == {desk.sop}
-    assert unfiltered[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert unfiltered[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
     # 이 묶음 것이 아닌 문서 id는 거름에 쓰지 않는다 — 남는 것이 없으면 거르지 않는다
     assert desk.candidates("7.1", tobe_doc_ids=[999_999]) == unfiltered
 
@@ -249,7 +347,7 @@ def test_plant_a_asis_gets_no_plant_b_paragraphs_unless_the_human_picks_that_doc
 
     _set_plants({desk.asis: [PLANT_C]})
     relaxed = desk.ask("7.1").json()
-    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
 
 
 def test_a_chosen_document_without_visible_paragraphs_gives_no_candidates(client: TestClient) -> None:
@@ -258,7 +356,7 @@ def test_a_chosen_document_without_visible_paragraphs_gives_no_candidates(client
     desk.hide_paragraphs(desk.sop)  # SOP의 줄이 모두 숨는다
 
     assert desk.candidates("7.1", tobe_doc_ids=[desk.sop]) == []  # 거름을 버리고 WI를 추천하지 않는다
-    assert desk.candidates("7.1")[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert desk.candidates("7.1")[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
 
 
 def test_the_response_carries_no_score(desk: Desk) -> None:
@@ -269,11 +367,12 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
     assert body["axis_relaxed"] is False and body["ai"] == {"state": "off"}
     assert [item["paragraph_id"] for item in body["items"]] == [desk.paragraphs["7.1"], desk.paragraphs["7.2"]]
     for item in body["items"]:
-        assert set(item) == {"paragraph_id", "candidates", "deleted_hint", "ai_pending", "ai_model"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert set(item) == {"paragraph_id", "line_ids", "candidates", "deleted_hint", "ai_pending", "ai_model"} and item["deleted_hint"] is False  # N12-R7 Deleted? 칩
+        assert item["line_ids"] == []  # 문단 전체로 낸 항목 — 고른 줄 항목만 줄을 싣는다
         assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
-            assert set(candidate) == {"paragraph_id", "basis"}
+            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines", "reason_by_ai"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
 
 
 def test_unknown_paragraphs_are_left_out_and_the_request_is_capped(desk: Desk) -> None:
@@ -299,9 +398,9 @@ def test_the_index_is_built_again_when_a_tobe_document_is_added(desk: Desk, monk
     builds: list[int] = []
     real = recommend._build_index
 
-    def spy(*args: object) -> object:
+    def spy(*args: object, **kwargs: object) -> object:
         builds.append(1)
-        return real(*args)  # type: ignore[arg-type]
+        return real(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(recommend, "_build_index", spy)
     desk.candidates("7.1")
@@ -320,9 +419,9 @@ def test_index_hash_changes_after_structure_edit(desk: Desk, monkeypatch: pytest
     builds: list[int] = []
     real = recommend._build_index
 
-    def spy(*args: object) -> object:
+    def spy(*args: object, **kwargs: object) -> object:
         builds.append(1)
-        return real(*args)  # type: ignore[arg-type]
+        return real(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(recommend, "_build_index", spy)
     desk.candidates("7.1")
@@ -340,3 +439,58 @@ def test_index_hash_changes_after_structure_edit(desk: Desk, monkeypatch: pytest
     run_in_session(insert_edit)  # 조작이 하나 더 — 되돌려 지워지는 것도 id 목록이 바뀌는 것이라 같다
     desk.candidates("7.1")
     assert len(builds) == 3
+
+
+# --- 고른 줄(사용자 결정 2026-12-14) ---
+
+
+def _line_id(desk: Desk, text: str) -> int:
+    return next(line["id"] for line in desk.asis_lines if line["text"] == text)
+
+
+def _ask_lines(desk: Desk, key: str, line_ids: list[int], *, with_paragraph: bool = True) -> list[dict]:
+    body = {
+        "paragraph_ids": [desk.paragraphs[key]] if with_paragraph else [],
+        "line_pick": {"paragraph_id": desk.paragraphs[key], "line_ids": line_ids},
+    }
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+def test_a_line_pick_ranks_only_the_picked_lines(desk: Desk) -> None:
+    line = _line_id(desk, "Write the displayed value on the record sheet.")
+
+    whole, picked = _ask_lines(desk, "7.3", [line])
+
+    assert whole["paragraph_id"] == picked["paragraph_id"] == desk.paragraphs["7.3"]
+    assert whole["line_ids"] == [] and picked["line_ids"] == [line]
+    # 문단 전체는 제목(시료 무게 재기)까지 견주어 단계 2.1이 글자 행 A 다음 후보지만, 고른 줄은 그 줄 글만 견주어 단계 제목이 후보에 없다
+    whole_ids = [candidate["paragraph_id"] for candidate in whole["candidates"]]
+    picked_ids = [candidate["paragraph_id"] for candidate in picked["candidates"]]
+    assert whole_ids[:2] == [desk.tobe("Chapter 2/2.1/A"), desk.tobe("Chapter 2/2.1")]
+    assert picked_ids[0] == desk.tobe("Chapter 2/2.1/A") and desk.tobe("Chapter 2/2.1") not in picked_ids
+
+
+def test_lines_of_another_paragraph_are_dropped(desk: Desk) -> None:
+    mine = _line_id(desk, "Write the displayed value on the record sheet.")
+    other = _line_id(desk, "Wait until the display is stable.")
+
+    assert _ask_lines(desk, "7.3", [other, mine], with_paragraph=False)[0]["line_ids"] == [mine]
+    assert _ask_lines(desk, "7.3", [other], with_paragraph=False) == []
+
+
+def test_picking_every_line_of_a_paragraph_ranks_like_the_paragraph(desk: Desk) -> None:
+    lines = [line["id"] for line in desk.asis_lines if line["paragraph_id"] == desk.paragraphs["7.3"]]
+
+    whole, picked = _ask_lines(desk, "7.3", lines)
+
+    assert picked["line_ids"] == lines and picked["candidates"] == whole["candidates"]
+
+
+def test_a_line_pick_without_lines_is_refused(desk: Desk) -> None:
+    body = {"paragraph_ids": [], "line_pick": {"paragraph_id": desk.paragraphs["7.3"], "line_ids": []}}
+
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+
+    assert response.status_code == 422

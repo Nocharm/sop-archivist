@@ -40,7 +40,7 @@ class ParagraphRules:
     wi_front_tables: bool = True  # WI 앞쪽 표(문서 정보 · 관계 문서 · 흐름도)는 보이는 문단을 연다
     appendix_title: bool = True  # 부록 제목은 연다
     line_front_numbers: bool = True  # 섹션 바로 아래 줄 앞 1. · 1.1 · ①은 한 단계 아래 문단을 연다
-    max_depth: int = 5  # 이보다 마디가 많은 조항 번호는 문단을 열지 않는다 — 5는 scripts.score_paragraphs가 고른 값(3이면 6.1.2.1 제목이 앞 절 줄이 된다)
+    max_depth: int = 8  # 이보다 마디가 많은 조항 번호는 문단을 열지 않는다 — 화면 단계의 끝(numbering.MAX_ROW_LEVEL)과 같다(사용자 요청 2026-12-15: 6~8수준 제목). 채점 정답에는 6마디 이상이 없어 5~8은 같은 점수, 3이면 6.1.2.1 제목이 앞 절 줄이 된다
     translation_pair: bool = True  # 열린 문단과 같은 번호 · 다른 언어 줄은 새 문단을 열지 않는다(한영 번갈이)
     order_guard: bool = True  # 1장 앞에서 본문 첫 번호보다 큰 번호(가짜 6.5.1)는 열지 않는다
     front_hidden: bool = True  # 1장 앞은 숨김으로 시작
@@ -1087,3 +1087,83 @@ def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> dict[int, str]:
         last = value
         last_label = paragraph.label
     return breaks
+
+
+KEPT_TITLE_LANGS = frozenset({"en"})  # 남은 제목을 짚는 출력 언어 — 한국어 문서는 제목을 영어로 쓰는 일이 흔해 한국어 묶음에서는 짚으면 잡음이다(사용자 결정 2026-12-14). 넓히면 그 묶음의 남은 제목에도 표시가 붙는다
+KEPT_TITLE_MAX_LABELS = 3  # 툴팁에 싣는 아래 번호 수 — 넘으면 has_more(화면 "…")
+
+
+class LeveledParagraph(Protocol):
+    """find_kept_titles가 읽는 문단 칸 — paragraph_store.ParagraphView가 맞춘다."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def level(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+
+
+class ShownLangLine(Protocol):
+    """find_kept_titles가 읽는 줄 칸 — paragraph_store.LineView가 맞춘다."""
+
+    @property
+    def paragraph_id(self) -> int: ...
+    @property
+    def lang(self) -> str: ...
+    @property
+    def hidden(self) -> bool: ...
+    @property
+    def is_head(self) -> bool: ...
+
+
+@dataclass(frozen=True)
+class KeptTitle:
+    """아래 때문에 남은 제목 — 출력 언어 줄이 보이는 아래 문단 번호(앞에서 KEPT_TITLE_MAX_LABELS개, 번호 없는 문단은 뺀다). 출력 언어 글이 같은
+    문단 안(제목 줄 아래 번호 없는 줄)에 있으면 번호가 없다."""
+
+    labels: tuple[str, ...]
+    has_more: bool
+
+
+def find_kept_titles(
+    paragraphs: Sequence[LeveledParagraph], lines: Sequence[ShownLangLine], output_lang: str,
+) -> dict[int, KeptTitle]:
+    """문단 id → 아래 때문에 남은 다른 언어 제목(_mark_language_hidden의 "다른 언어 줄은 숨되 문단을 연 줄은 보인다"). 둘 중 하나다:
+    보이는 줄에 출력 언어가 없고 다른 언어가 있는데 아래 문단(level이 더 깊은 바로 뒤 문단들)에 출력 언어 줄이 보이는 문단, 또는 출력 언어 줄이
+    보이고 보이는 다른 언어 줄은 대표 줄(제목) 하나뿐인 문단(제목 아래 번호 없는 본문이 같은 문단에 든 꼴 — "2 용액 조제" + 영어 본문). 업로드 때 정한
+    숨김을 다시 셈하지 않고 지금 보이는 줄로 본다 — 사람이 Hide/Show로 바꾸면 따라간다(저장하지 않는다). 아래에도 출력 언어가 없어 다른 언어를
+    대신 보이는 문단(1차 D6)은 까닭이 달라 짚지 않는다. 출력 언어가 KEPT_TITLE_LANGS 밖이면 빈 값."""
+    if output_lang not in KEPT_TITLE_LANGS:
+        return {}
+    shown: dict[int, set[str]] = {}
+    others: dict[int, list[ShownLangLine]] = {}
+    for line in lines:
+        if not line.hidden:
+            shown.setdefault(line.paragraph_id, set()).add(line.lang)
+            if line.lang not in (output_lang, NEUTRAL):
+                others.setdefault(line.paragraph_id, []).append(line)
+    kept: dict[int, KeptTitle] = {}
+    for index, paragraph in enumerate(paragraphs):
+        langs = shown.get(paragraph.id, set())
+        if output_lang in langs:
+            own_others = others.get(paragraph.id, [])
+            if len(own_others) == 1 and own_others[0].is_head:
+                kept[paragraph.id] = KeptTitle(labels=(), has_more=False)
+            continue
+        if not langs - {NEUTRAL}:
+            continue
+        has_below = False
+        labels: list[str] = []
+        # 아래 문단만 걷는다 — 걷는 길이의 합은 문단 수 × 깊이라 긴 문서에서도 작다. 자르기(paragraphs[index + 1:])는 문단마다 남은 목록을 베껴 쓰지 않는다
+        for at in range(index + 1, len(paragraphs)):
+            below = paragraphs[at]
+            if below.level <= paragraph.level or len(labels) > KEPT_TITLE_MAX_LABELS:
+                break
+            if output_lang in shown.get(below.id, ()):
+                has_below = True
+                if below.label:
+                    labels.append(below.label)
+        if has_below:
+            kept[paragraph.id] = KeptTitle(labels=tuple(labels[:KEPT_TITLE_MAX_LABELS]), has_more=len(labels) > KEPT_TITLE_MAX_LABELS)
+    return kept

@@ -5,7 +5,7 @@
 // 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 빈 칸 - 서버가 보낸 상태를 센 값)은 진행 수에 올리거나 초점을 주면 뜨고 화면 낭독기에도 읽힌다(hv8).
 "use client";
 
-import { ChevronDown, Eye, EyeOff, Loader2, RotateCcw, TriangleAlert, Undo2, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Loader2, Redo2, RotateCcw, TriangleAlert, Undo2, X } from "lucide-react";
 import { useCallback, useRef, useState, type CSSProperties } from "react";
 
 import { Menu, MenuRadio } from "@/components/ui/menu";
@@ -190,6 +190,11 @@ interface SearchRowToolsProps {
   /** 보내지 못해 멈췄다 */
   isHalted: boolean;
   onUndo: () => void;
+  /** 다시 할 것이 있나 - 없으면 Redo 단추가 흐리다 */
+  canRedo: boolean;
+  /** 앞의 쓰기를 기다리는 중 - 흐린 채 기다린다고 알리고, 누르면 줄에 선다(검토 M1) */
+  isRedoWaiting: boolean;
+  onRedo: () => void;
   onRetry: () => void;
   onDrop: () => void;
   /** 두 Tree의 숨은 줄 보기(lib/use-hidden-view.ts) */
@@ -197,7 +202,7 @@ interface SearchRowToolsProps {
 }
 
 /** 찾기 줄 끝 - 보내는 중(멈추면 까닭과 다시 시도 · 버리기) · 숨은 줄 · 되돌리기. 아이콘만이라 이름은 툴팁으로 */
-export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, onRetry, onDrop, hidden }: SearchRowToolsProps) {
+export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, canRedo, isRedoWaiting, onRedo, onRetry, onDrop, hidden }: SearchRowToolsProps) {
   const { t } = useI18n();
   const isFilling = useFilling(hidden.fill);
   return (
@@ -245,6 +250,23 @@ export function SearchRowTools({ canWrite, nSending, isHalted, onUndo, onRetry, 
         <Tooltip label={`${t("assign.undo")} · ${formatAssignKey("undo")}`} align="end">
           <button type="button" className="asg-tool" aria-label={t("assign.undo")} data-testid="assign-undo" onClick={onUndo}>
             <Undo2 size={14} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
+      )}
+      {/* 다시 하기(사용자 결정 2026-12-14) - 할 것이 없거나 앞의 쓰기를 기다리면 흐리게. 툴팁이 들리게 disabled 대신 aria-disabled */}
+      {canWrite && (
+        <Tooltip label={`${t(isRedoWaiting ? "assign.redo.waiting" : "assign.redo")} · ${formatAssignKey("redo")}`} align="end">
+          <button
+            type="button"
+            className="asg-tool"
+            aria-label={t("assign.redo")}
+            aria-disabled={!canRedo}
+            data-testid="assign-redo"
+            onClick={() => {
+              if (canRedo || isRedoWaiting) onRedo();
+            }}
+          >
+            <Redo2 size={14} strokeWidth={1.5} aria-hidden />
           </button>
         </Tooltip>
       )}

@@ -738,7 +738,7 @@ await runStep("admin leftovers as qa.lead", { devUser: "qa.lead" }, async ({ pag
   await findById(page, "grants-search").fill("dev.admin");
   await findById(page, "grants-subject-user:dev.admin").click();
   await wait(page, "effective-sysadmin");
-  check("a system administrator is explained and holds all nine permissions", (await findByPrefix(page, "effective-perm-").count()) === 9);
+  check("a system administrator is explained and holds all ten permissions", (await findByPrefix(page, "effective-perm-").count()) === 10);
   check("a known, active sysadmin gets no directory note", (await countById(page, "effective-sysadmin-note")) === 0);
 
   // 디렉터리에 아직 없는 부트스트랩 sysadmin(APP_SYSADMINS) - 백엔드는 known=false여도 권한 전부를 돌려준다. dev.admin은 실제 응답을 쓰려고 로그인 ID를 따로 잡는다.
@@ -883,6 +883,63 @@ await runStep("manual", {}, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/`);
   await wait(page, "top-bar-manual");
   check("the help link on the Bundle list points at the Bundle piece", (await page.locator('[data-testid="top-bar-manual"]').getAttribute("href")) === "/manual#bundles");
+});
+
+// 설명서에 묻기(사용자 결정 2026-12-14) - 상단 바 단추 · Ctrl+/로 여닫고, 답(AI가 꺼진 스택은 링크만)에 맞는 절 링크가 새 탭으로 달린다. 대화는 탭에 남는다
+await runStep("manual chat", { devUser: "qa.member" }, async ({ page, takeShot }) => {
+  await page.goto(`${BASE}/`);
+  await wait(page, "top-bar-manual-chat");
+  await page.locator('[data-testid="top-bar-manual-chat"]').click();
+  await wait(page, "manual-chat-hint");
+  check("the chat opens with its hint and the input focused", await page.locator('[data-testid="manual-chat-input"]').evaluate((node) => node === document.activeElement));
+
+  await page.locator('[data-testid="manual-chat-input"]').fill("구성원은 어떻게 더해?");
+  await page.keyboard.press("Enter");
+  await wait(page, "manual-chat-answer");
+  const ai = await page.locator('[data-testid="manual-chat-answer"]').getAttribute("data-ai");
+  check("an answer comes back (AI on: ok, AI off: links only)", ai === "ok" || ai === "off", ai ?? "");
+  const link = page.locator('[data-testid="manual-chat-link-members"]');
+  check("the Members section is linked in a new tab", (await link.count()) === 1 && (await link.getAttribute("href")) === "/manual#members" && (await link.getAttribute("target")) === "_blank");
+  await takeShot("baseline-manual-chat.png");
+
+  const bar = await page.locator('[data-testid="manual-chat-bar"]').boundingBox();
+  await page.mouse.move(bar.x + 120, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + 420, bar.y + bar.height / 2 - 150, { steps: 5 });
+  await page.mouse.up();
+  const moved = await page.locator('[data-testid="manual-chat"]').boundingBox();
+  check("dragging the bar moves the window", Math.abs(moved.x - (bar.x + 300)) <= 1 && Math.abs(moved.y - (bar.y - 150)) <= 1, `${moved.x},${moved.y}`);
+
+  await page.keyboard.press("Control+/");
+  await page.locator('[data-testid="manual-chat"]').waitFor({ state: "detached", timeout: T });
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-answer");
+  const again = await page.locator('[data-testid="manual-chat"]').boundingBox();
+  check("Ctrl+/ closes and reopens it where it was, with the conversation kept", Math.round(again.x) === Math.round(moved.x) && (await page.locator('[data-testid="manual-chat-turn"]').count()) === 1);
+  await page.locator('[data-testid="manual-chat-clear"]').click();
+  await wait(page, "manual-chat-hint");
+  await page.locator('[data-testid="manual-chat-close"]').click();
+  check("× closes it", (await page.locator('[data-testid="manual-chat"]').count()) === 0);
+
+  // 지금 화면 함께 보내기 - 목록에는 줄이 없고, Documents에서는 줄 · 질문 제안이 서고, 끈 것은 새로 고쳐도 남는다
+  await page.goto(`${BASE}/bundles/1`);
+  await wait(page, "top-bar-manual-chat");
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-situation");
+  await page.locator('[data-testid="manual-chat-situation-toggle"]').click();
+  check("opening the row shows what is sent", (await getText(page, "manual-chat-situation-lines")).includes("Documents"));
+  const asked = page.waitForRequest((request) => request.url().endsWith("/api/manual/ask"));
+  await page.locator('[data-testid="manual-chat-question-0"]').click();
+  const body = (await asked).postDataJSON();
+  check("a suggested question is asked at once with the situation", body.situation?.codes.includes("documents") === true, JSON.stringify(body.situation ?? null));
+  await wait(page, "manual-chat-answer");
+  check("the question says what went with it", (await getText(page, "manual-chat-sent-with")).includes("Documents"));
+  await page.locator('label:has([data-testid="manual-chat-situation-on"])').click();
+  await page.reload();
+  await wait(page, "top-bar-manual-chat");
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-situation");
+  check("turning it off is remembered and hides the suggestions", !(await page.locator('[data-testid="manual-chat-situation-on"]').isChecked()) && (await page.locator('[data-testid="manual-chat-questions"]').count()) === 0);
 });
 
 await browser.close();

@@ -1,4 +1,4 @@
-"""결과 Excel API — 미리보기(남은 일 목록 + 시트 셋)와 .xlsx 받기(N11-R6 · R8). 원문 글이 실리므로 묶음 구성원만 연다(아니면 404)."""
+"""결과 Excel API — 미리보기(남은 일 목록 + 시트 셋)와 .xlsx 받기(N11-R6 · R8). 원문 글이 실리므로 묶음 구성원과 `bundle.view`만 연다(아니면 404)."""
 
 from typing import Annotated
 
@@ -13,7 +13,8 @@ from app.sop.membership import BundleContext, require_bundle_role
 
 router = APIRouter(prefix="/api/bundles", tags=["export"])
 
-_require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+# 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 읽기만 하는 경로다
+_require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # 화면 빌드의 앱 버전(상단 바와 같은 값) — Info 시트에 적는다. backend는 앱 버전을 모르므로 화면이 싣는다
 AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
@@ -25,7 +26,7 @@ AroundParagraph = Annotated[int | None, Query(ge=1)]
 async def get_export_preview(
     app_version: AppVersion = "",
     around_paragraph: AroundParagraph = None,
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> ExportPreviewOut:
     return await load_export_preview(session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_paragraph_id=around_paragraph)
@@ -34,7 +35,7 @@ async def get_export_preview(
 @router.get("/{bundle_id}/export.xlsx")
 async def get_export_file(
     app_version: AppVersion = "",
-    ctx: BundleContext = Depends(_require_member),
+    ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     file_name, data = await create_export_file(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)

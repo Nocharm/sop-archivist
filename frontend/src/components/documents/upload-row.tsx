@@ -14,7 +14,7 @@ export function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: ()
   const message = item.state === "sendError" ? humanizeApiError(item.error, t) : t(`documents.state.${item.state}`);
 
   return (
-    <li className="doc-row" data-testid={`documents-upload-${item.id}`} data-state={item.state}>
+    <li className="doc-row doc-up" data-testid={`documents-upload-${item.id}`} data-state={item.state}>
       <div className="flex min-w-0 items-center gap-2 px-1.5">
         {!isError && <Loader2 size={14} strokeWidth={1.5} className="flex-none animate-spin text-ink-3" aria-hidden />}
         <span className="min-w-0 truncate text-[13px] text-ink">{item.name}</span>

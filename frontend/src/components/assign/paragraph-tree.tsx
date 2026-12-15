@@ -4,10 +4,10 @@
 // 메뉴는 두 쪽 같은 문단 메뉴(components/assign/paragraph-menu.tsx) - As-is만 앞에 보내기 항목(Assign · Also · Mark Deleted · Unassign)이 붙는다.
 // 두 쪽이 다른 것은 고름의 뜻뿐이다: As-is는 커서 · 범위 고름(보낼 것)이고 줄을 따로 고를 수 있다, To-be는 보낼 곳 하나(고른 문단)와 가리킨 추천.
 // 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8), To-be 행 끝에는 받은 수 · 따라온 번호 · 추천 차례.
-// 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
+// 번호 튐 ⚠ · 아래 문단 때문에 남은 제목(kept_by_below)은 서버 값을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, Languages, MessageCircleQuestion, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -27,19 +27,21 @@ import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
-import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
+import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
-import { planShownLines, readLineLimit } from "@/lib/lines-open";
+import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
+import { readReasonReach } from "@/lib/suggest-model";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
+import { formatCount } from "@/lib/admin-format";
 
 /** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
 const NO_TODOS: readonly TodoTone[] = [];
@@ -78,6 +80,12 @@ export interface TobeDecor {
   links: TobeLinkView;
   /** 가리킨 추천(D20) - 고른 문단과 다른 칠 */
   pointedId: number | null;
+  /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 그 줄을 가리킨 문단과 같은 옅은 칠로, 펼친 줄 수가 모자라면 그 줄까지 그린다 */
+  pointedLines: readonly number[];
+  /** pointedLines를 칠할 문단 - 가리킨 추천 카드 문단(pointedId) 말고 더(누른 Batch 행이 갈 곳 모두, 사용자 보고 2026-12-15) */
+  reasonParagraphs: ReadonlySet<number>;
+  /** 가리킨 카드의 근거 줄에 올렸거나 줄 보내기를 가리켰을 때의 꼬리표 글(`Suggested · Line 3`, 시안 2) - 근거 줄에 테두리와 첫 줄 끝 꼬리표. 아니면 null */
+  reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
   coverage: CoverageView;
 }
@@ -154,6 +162,8 @@ export interface ParagraphTreeProps {
   onEdit: (side: Side, input: ParagraphEditInput) => void;
   /** 오브젝트 이름 창(만들기 · 바꾸기) - 창 · 미리보기 · 보내기는 화면이 한다(Shift+N도 같은 창) */
   onOpenObject?: (side: Side, subject: MenuSubject, mode: "create" | "rename") => void;
+  /** 설명서에 묻기를 이 문단의 상황으로 연다 - row는 창이 비켜 설 줄 */
+  onAsk: (side: Side, subject: MenuSubject, row: Element) => void;
   /** 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name - 번호 자리 누르기 · F2). 화면이 들고 있어 F2도 연다 */
   namingId?: number | null;
   /** 이름 넣기를 열고(문단 id) 닫는다(null) - 없으면 번호 자리는 이름을 보이기만 한다 */
@@ -165,6 +175,8 @@ export interface ParagraphTreeProps {
 interface SelEdge {
   isFirst: boolean;
   isLast: boolean;
+  /** 덩어리의 줄 수 - 첫 줄만 센다(나머지는 0), 수 뱃지에 쓴다 */
+  count: number;
 }
 
 type DrawnItem = { type: string; info?: { paragraph: { id: number } } };
@@ -175,7 +187,10 @@ function isPickedItem(item: DrawnItem | undefined, selected: ReadonlySet<number>
 
 function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>): SelEdge | null {
   if (selected.size < 2 || !isPickedItem(items[index], selected)) return null;
-  return { isFirst: !isPickedItem(items[index - 1], selected), isLast: !isPickedItem(items[index + 1], selected) };
+  const isFirst = !isPickedItem(items[index - 1], selected);
+  let count = 0;
+  if (isFirst) while (isPickedItem(items[index + count], selected)) count += 1;
+  return { isFirst, isLast: !isPickedItem(items[index + 1], selected), count };
 }
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
@@ -183,6 +198,13 @@ type Dialog = { kind: "split"; subject: MenuSubject; text: string; cuts: readonl
 
 function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
+}
+
+/** 남은 제목 툴팁 - 서버가 보낸 아래 번호(앞에서 셋)를 잇고 더 있으면 "…", 번호가 없으면 까닭만. 남은 제목이 아니면 "" */
+function formatKeptTip(kept: Paragraph["kept_by_below"], t: TFunc): string {
+  if (kept === undefined || kept === null) return "";
+  if (kept.labels.length === 0) return t("assign.para.keptTipPlain");
+  return t("assign.para.keptTip", { labels: kept.labels.join(", ") + (kept.more ? " …" : "") });
 }
 
 /** 보낸 곳 칩의 짚기와 온 경로(hv3) - 보내는 중(응답 전)이면 서버 풀이가 아직 아니라 두지 않는다 */
@@ -244,6 +266,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const items = useMemo(() => (props.empty === null ? foldEmptyDocuments(plan.items, openedEmptyIds, focusDocumentId) : NO_ITEMS), [props.empty, plan.items, openedEmptyIds, focusDocumentId]);
   const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
+  const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
+  const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
   const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
   const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
   const linkedIds = props.linkedIds ?? NO_IDS;
@@ -283,7 +307,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   };
 
   return (
-    <section className="asg-col" data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
+    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
       {props.isScanning && <i className="asg-scan-band" aria-hidden />}
       <header className="asg-col-head">
         <TreePanelHead
@@ -362,7 +386,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
-              lineLimit={readLineLimit(props.fullLines, item.info.paragraph.id)}
+              lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
               pickedLines={linePickId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
               armedLineId={linePickId === item.info.paragraph.id ? props.armedLineId : null}
               menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
@@ -376,7 +400,9 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
               from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
               mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
-              isPointed={props.tobe !== undefined && props.tobe.pointedId === item.info.paragraph.id}
+              isPointed={isPointedRow(item.info.paragraph.id)}
+              reasonLines={isReasonRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
+              reasonTag={isPointedRow(item.info.paragraph.id) ? (props.tobe?.reasonTag ?? null) : null}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
               // 커서 문단이 줄로 보낸 To-be 줄 - 그 줄이 든 문단만 그 집합을 받는다(나머지 행은 늘 같은 빈 집합이라 다시 그려지지 않는다)
@@ -411,9 +437,14 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           menu={menu}
           subject={menuSubject}
           asis={props.asis}
+          canWrite={canWrite}
           t={t}
           onClose={closeMenu}
           onPick={pickMenu}
+          onAsk={(subject) => {
+            closeMenu();
+            props.onAsk(side, subject, menu.anchor.closest(".asg-para, .asg-line") ?? menu.anchor);
+          }}
         />
       )}
       {dialog?.kind === "split" && <SplitLineDialog text={dialog.text} cuts={dialog.cuts} onSubmit={submitDialog} onClose={() => setDialog(null)} />}
@@ -428,11 +459,20 @@ function readCanClear(source: SourceRef, subject: MenuSubject | null, asis: Asis
   return canClearSource(source, asis.states.get(paragraphId), source.kind === "document" ? asis.documentTargets.get(source.id) : undefined, asis.pending.get(`${source.kind}:${source.id}`));
 }
 
-/** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
-function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
+/** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 맨 끝은 설명서에 묻기(읽기 전용에서는 그것만). 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
+function TreeMenu({ menu, subject, asis, canWrite, t, onClose, onPick, onAsk }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; canWrite: boolean; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void; onAsk: (subject: MenuSubject) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
-  const paragraphItems = subject === null ? null : <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />;
-  if (menu.source !== null && asis !== undefined) {
+  const paragraphItems = subject === null ? null : (
+    <>
+      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />}
+      {canWrite && <div className="menu-sep" role="separator" />}
+      <button type="button" role="menuitem" className="menu-item" data-testid={`${menu.id}-ask`} onClick={() => onAsk(subject)}>
+        <MessageCircleQuestion size={14} strokeWidth={1.5} aria-hidden />
+        <span className="flex-1">{t("manualChat.askParagraph")}</span>
+      </button>
+    </>
+  );
+  if (canWrite && menu.source !== null && asis !== undefined) {
     return (
       <SourceMenu
         anchor={menu.anchor}
@@ -633,6 +673,10 @@ interface ParagraphRowProps {
   /** To-be에만 있는 문단을 어떻게 정했나 - 꼬리표 "새로 더함" · "뺌" */
   mark: ToBeOnlyMark | null;
   isPointed: boolean;
+  /** 가리킨 추천의 근거 줄 - 가리킨 문단만 받는다(나머지 행은 늘 같은 빈 목록) */
+  reasonLines: readonly number[];
+  /** 근거 줄에 올린 동안의 꼬리표(TobeDecor.reasonTag) - 가리킨 문단만 */
+  reasonTag: string | null;
   isOff: boolean;
   followKey: string | null;
   /** 커서 문단이 줄 대상으로 보낸 To-be 줄 - 그 줄 행 끝에 `← 7.1`(줄 단위 매핑 설계 §5.7) */
@@ -743,7 +787,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
+  const keptTip = formatKeptTip(paragraph.kept_by_below, t);
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
+  // 여럿 고른 줄의 수 뱃지 - 문단 안 줄 차례로 첫 고른 줄에 하나(사이가 떨어져도 모두 센 수)
+  const firstPickedLineId = props.pickedLines.length < 2 ? null : (info.lines.find((line) => props.pickedLines.includes(line.id))?.id ?? null);
   const renderLine = (line: ParagraphLine) => (
     <LineRow
       key={line.id}
@@ -754,7 +801,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       pending={props.linePending.get(`line:${line.id}`)}
       tobeIndex={tobeIndex}
       isSelected={props.pickedLines.includes(line.id)}
+      selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
+      isReason={props.reasonLines.includes(line.id)}
+      reasonTag={props.reasonTag !== null && props.reasonLines.includes(line.id) ? (line.id === props.reasonLines[0] ? props.reasonTag : "") : null}
       followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
       search={lineSearch}
@@ -817,6 +867,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-sel-block={props.selEdge === null ? undefined : ""}
         data-sel-first={props.selEdge?.isFirst ? "" : undefined}
         data-sel-last={props.selEdge?.isLast ? "" : undefined}
+        badge={props.selEdge !== null && props.selEdge.count >= 2 ? t(isAsis ? "assign.multi.badge.paragraphs" : "assign.multi.badge.sections", { n: formatCount(props.selEdge.count) }) : undefined}
         data-linked={props.isLinked ? "" : undefined}
         data-hidden={paragraph.hidden ? "" : undefined}
         data-dim={paragraph.hidden || decided !== undefined ? "" : undefined}
@@ -829,7 +880,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         onMouseDown={preventModifierSelect}
         onClick={(event) => props.onParagraphClick(paragraph.id, readMods(event))}
         onContextMenu={(event) => {
-          const anchor = props.canWrite ? readRowAnchor(event) : null;
+          const anchor = readRowAnchor(event);
           if (anchor === null) return;
           event.preventDefault();
           openRowMenu(anchor);
@@ -896,6 +947,12 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
               </span>
             )}
+            {keptTip !== "" && (
+              // 아래 문단 때문에 남은 다른 언어 제목 - 판정은 서버(find_kept_titles, 영어 묶음만), 화면은 까닭과 아래 번호를 툴팁으로만
+              <span className="asg-kept" role="img" aria-label={keptTip} data-tip={keptTip} data-testid={`assign-para-${paragraph.id}-kept`}>
+                <Languages size={13} strokeWidth={1.5} aria-hidden />
+              </span>
+            )}
             {isAsis && tobeIndex !== undefined && (
               <StatusChips chips={chips} testId={`assign-para-${paragraph.id}-chip`} t={t} nodeHover={buildTargetHover(listSentTargetIds(props.asisState), props.asisPending, tobeIndex, t)} />
             )}
@@ -923,7 +980,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
             )}
           </>
         }
-        more={props.canWrite && <MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
+        more={<MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
       />
       {(isOpen || shown.isHitView) && (
         <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
@@ -1118,7 +1175,13 @@ interface LineRowProps {
   pending: PendingPick | undefined;
   tobeIndex: ParagraphIndex | undefined;
   isSelected: boolean;
+  /** 여럿 고른 줄의 첫 줄에만 - 수 뱃지 */
+  selBadge?: string;
   isArmed: boolean;
+  /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
+  isReason: boolean;
+  /** 근거 줄에 올린 동안(시안 2) - null이면 평소, 빈 글이면 테두리만, 글이면 테두리 + 끝 꼬리표(첫 근거 줄) */
+  reasonTag: string | null;
   /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
   followKey: string | null;
   pickedLines: readonly number[];
@@ -1135,7 +1198,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1175,7 +1238,11 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-inherited={chip?.inherited ?? undefined}
       data-struck={chip?.tone === "deleted" ? "" : undefined}
       data-selected={isSelected ? "" : undefined}
+      data-sel-badge={selBadge === undefined ? undefined : ""}
       data-armed={isArmed ? "" : undefined}
+      data-reason={isReason ? "" : undefined}
+      data-reason-hot={reasonTag !== null ? "" : undefined}
+      data-reason-tag={reasonTag || undefined}
       data-jump={jump === null ? undefined : ""}
       data-search-hit={hit}
       data-search-miss={search !== null && hit === undefined && isContent ? "" : undefined}
@@ -1191,6 +1258,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
         open(event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]") ?? event.currentTarget);
       }}
     >
+      {selBadge !== undefined && <span className="tree-sel-badge">{selBadge}</span>}
       <span className="asg-line-text">
         {!isGridRow && !isLong && lead}
         {isGridRow ? (

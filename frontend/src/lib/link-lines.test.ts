@@ -180,6 +180,12 @@ describe("planTobeLinks", () => {
     expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), isSearching: true }).bright).toBeNull();
   });
 
+  it("rests while several are picked - the cursor's sent section must not dim the others (user request 2026-12-15)", () => {
+    const view = plan({ state: state(7, "assigned", [target(3)]), isMultiPick: true });
+    expect(view.bright).toBeNull();
+    expect(view.sent.has(3)).toBe(true);
+  });
+
   it("draws solid lines to the sent target paragraphs, faint ones to the other suggestions, one line per row, and follows the first sent target paragraph", () => {
     const view = plan({ state: state(7, "assigned", [target(3), target(10)]), candidates: cands(6, 3, 2) });
     expect(view.ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["to", 10], ["sug", 6], ["sug", 2]]);
@@ -215,6 +221,18 @@ describe("planTobeLinks", () => {
     expect(nextOf(enter({ isAiWaiting: true, pickedTargetId: null }))).toEqual([]);
     expect(nextOf(enter({ isAiWaiting: true, pickedForSubject: false }))).toEqual([]);
     expect(nextOf(enter({ pickedTargetId: null, isLoading: true }))).toEqual([]);
+  });
+
+  it("a clicked Batch row draws its places (bat) instead of the Send tab suggestions, lights them, and ends on their lines (user report 2026-12-15)", () => {
+    const view = plan({ state: state(7, "unassigned"), candidates: cands(6, 2), batchTargets: [{ paragraphId: 3, lineIds: [] }, { paragraphId: 10, lineIds: [31, 32] }] });
+
+    expect(view.ends.map((end) => [end.kind, end.anchor.id, end.tobeLine ?? null])).toEqual([["bat", 3, null], ["bat", 10, 31], ["bat", 10, 32]]);
+    expect([...(view.bright ?? [])].sort((a, b) => a - b)).toEqual([3, 10]);
+    expect(view.suggestRank.size).toBe(0);
+    // 이미 보낸 곳은 저장 선 하나, 나무에서 고른 곳은 Enter 선 그대로
+    expect(plan({ state: state(7, "assigned", [target(3)]), batchTargets: [{ paragraphId: 3, lineIds: [] }, { paragraphId: 6, lineIds: [] }], enterTargetId: 11 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["next", 11], ["bat", 6]]);
+    expect(readLinkTone("bat")).toBe("low");
+    expect(isLinkFlowing("bat")).toBe(false);
   });
 
   it("keeps the To-be target paragraph each end goes to, also when the end moved to a folded parent row", () => {
@@ -464,6 +482,17 @@ describe("planRevealScroll", () => {
     expect(planRevealScroll({ top: 900, bottom: 928 }, 2000, view, 0, MAX)).toBe(900 - 100 - 32);
     // 이미 판 안 위쪽이어도 긴 내용이면 위 여백 자리로
     expect(planRevealScroll({ top: 300, bottom: 328 }, 1400, view, 1000, MAX)).toBe(1000 + 200 - 32);
+  });
+  it("centres the reason lines (the pointed suggestion's focus band) in the pane instead of placing the head", () => {
+    // 판 가운데는 y 400 - 근거 줄 y 1500~1520의 가운데(1510)를 거기로
+    expect(planRevealScroll({ top: 900, bottom: 928 }, 2000, view, 0, MAX, { top: 1500, bottom: 1520 })).toBe(1510 - 400);
+    // 이미 보여도 가운데로 - 낮은 판에서 아래쪽(63%)에 걸리던 것(시안 q2)
+    expect(planRevealScroll({ top: 300, bottom: 328 }, 700, view, 500, MAX, { top: 560, bottom: 620 })).toBe(500 + 590 - 400);
+    // 떨어진 줄의 띠가 판보다 길면 띠 위 끝을 붙는 문서 머리 밑에
+    expect(planRevealScroll({ top: 300, bottom: 328 }, 2000, view, 500, MAX, { top: 600, bottom: 1300 })).toBe(500 + 600 - 132);
+    // 이미 가운데면 굴리지 않고, 문서 맨 위라 더 못 올리면 0에서 멈춘다
+    expect(planRevealScroll({ top: 300, bottom: 328 }, 700, view, 500, MAX, { top: 390, bottom: 410 })).toBeNull();
+    expect(planRevealScroll({ top: 150, bottom: 178 }, 400, view, 0, MAX, { top: 200, bottom: 220 })).toBeNull();
   });
   it("leaves a target paragraph that is already in the upper band with its lines inside the pane", () => {
     // 머리 y 250(판의 25%), 내용 끝 600

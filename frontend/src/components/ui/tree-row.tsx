@@ -25,12 +25,15 @@ interface TreeRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "children">,
   right?: ReactNode;
   /** ⋯ - 칸 없이 오른쪽 끝에 뜨는 단추(.tree-menu), 올려 잠깐 머물거나 포커스일 때만 - 그때 칩이 왼쪽으로 미끄러져 비킨다 */
   more?: ReactNode;
+  /** 여럿 고름 덩어리의 첫 줄에만 - 테두리 왼쪽 위에 얹는 수 뱃지("5 paragraphs", 칸을 차지하지 않는다) */
+  badge?: string;
 }
 
-export function TreeRow({ depth, toggle, number, text, fullText, right, more, className, style, ...rest }: TreeRowProps) {
+export function TreeRow({ depth, toggle, number, text, fullText, right, more, badge, className, style, ...rest }: TreeRowProps) {
   return (
     <div {...rest} className={className ? `tree-row ${className}` : "tree-row"} style={{ ...style, "--d": depth } as CSSProperties}>
       <span aria-hidden />
+      {badge ? <span className="tree-sel-badge">{badge}</span> : null}
       <span className="tree-tog">{toggle}</span>
       <span className="tree-no">{number}</span>
       <span className="tree-tx" data-tip={fullText || undefined} data-tip-clip={fullText ? "" : undefined}>

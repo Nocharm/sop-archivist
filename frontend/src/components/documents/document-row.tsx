@@ -31,6 +31,8 @@ interface DocumentRowProps {
   /** 이 문서를 연 Assign 주소(`?doc=`) - 읽은 문서에서만 간다 */
   assignHref: string;
   canWrite: boolean;
+  /** 원본 · 문단 Excel을 여는가 - 구성원이거나 bundle.view(묶음의 can_read) */
+  canRead: boolean;
   /** 공장 · 기기 고르는 목록 - 아직 읽지 못했으면 null */
   axisValues: readonly AxisValue[] | null;
   /** `reference.manage` - 목록에 없는 날값을 목록에 더하러 갈 수 있다 */
@@ -55,12 +57,12 @@ function RowAction(props: { icon: LucideIcon; label: string; testId: string; ton
   );
 }
 
-export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
+export function DocumentRow({ document, assignHref, canWrite, canRead, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
   const reasonKey = getReasonKey(document);
-  const actions = new Set(listRowActions(document, canWrite));
+  const actions = new Set(listRowActions(document, canWrite, canRead));
   const chips = document.warnings.flatMap((warning, index) => {
     const chip = getWarningChip(warning, t);
     return chip ? [{ ...chip, key: `${warning.kind}-${index}`, kind: warning.kind }] : [];

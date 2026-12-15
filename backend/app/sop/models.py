@@ -625,23 +625,30 @@ class AiJob(Base):
 
 
 class AiSuggestion(Base):
-    """AI 순위 제안 — As-is 문단 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
+    """AI 순위 제안 — As-is 문단 하나(또는 그 안에서 고른 줄 묶음 하나)에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고
+    사람이 눌러야 저장된다.
 
-    input_hash는 작업이 읽은 입력(문단 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
-    ranking은 그 문단 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    line_key는 고른 줄 묶음의 열쇠(recommend.make_line_key — 줄 id 차례 목록의 sha256), 문단 전체면 빈 값(0029 앞 행은 모두 빈 값이다).
+    input_hash는 작업이 읽은 입력(문단 · 고른 줄의 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때
+    같은 값일 때만 쓴다. ranking은 그 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
     """
 
     __tablename__ = "ai_suggestions"
+    # 문단 하나에 문단 전체 한 행 + 고른 줄 묶음마다 한 행(사용자 결정 2026-12-14 — 줄을 고르면 그 줄로 AI 순위를 묻는다)
+    __table_args__ = (UniqueConstraint("paragraph_id", "line_key"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), unique=True)
+    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id", ondelete="CASCADE"))
+    line_key: Mapped[str] = mapped_column(String(64), default="", server_default="")
     # 작업 행을 지워도 제안은 남는다(작업 목록은 기록일 뿐)
     job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), index=True, default=None)
     ranking: Mapped[list] = mapped_column(JSON, default=list)
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
+    # 줄까지 고르기(0031, 사용자 결정 2026-12-15 줄 추천 Q6 B) — 후보 To-be 문단 id(글자) → AI가 고른 그 문단의 줄 id. 줄을 묻지 않은 행은 None
+    line_picks: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

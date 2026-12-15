@@ -28,7 +28,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_usage import call_embeddings_recorded
 from app.db import SessionLocal
 from app.settings import settings
-from app.sop.meaning_rules import MeaningLevel, build_meaning_text, find_close_rows, normalize_vectors, pack_vector, unpack_vectors
+from app.sop.meaning_rules import (
+    LEVEL_STRICTNESS,
+    MeaningLevel,
+    build_meaning_text,
+    find_close_rows,
+    normalize_vectors,
+    pack_vector,
+    read_spread_level,
+    unpack_vectors,
+)
 from app.sop.models import DocLine, Document, LineVector
 from app.sop.schemas import NO_NUL
 
@@ -118,6 +127,11 @@ class EmbedServerDown(Exception):
 
 class EmbedTextsRejected(Exception):
     """서버는 답했지만 보낸 글을 받지 않았다(한 번에 너무 많거나 너무 길다) — 서버 상태는 그대로 둔다."""
+
+
+def can_try_embedding() -> bool:
+    """임베딩 서버에 지금 물어도 되나 — 실패한 뒤 RETRY_SECONDS 동안은 묻지 않는다(설명서 채팅처럼 답을 기다리는 호출이 매번 시간 초과를 겪지 않게)."""
+    return is_meaning_on() and _memory.health.can_try
 
 
 def is_meaning_on() -> bool:
@@ -363,6 +377,60 @@ async def rank_by_stored_vectors(
         return _rank_paragraphs(matrix, asked, ((paragraph_id, _read_text(text, number_len)[0]) for paragraph_id, text, number_len in targets))
 
     return await asyncio.to_thread(rank)
+
+
+@dataclass(frozen=True)
+class ParagraphCloseness:
+    """To-be 문단마다 As-is 줄 묶음과의 뜻 가까움 — Batch 비슷함 갈래의 뜻 거름(사용자 결정 2026-12-15). 저장된 벡터만 쓰고 서버를 부르지
+    않는다. 가까움은 문단 추천(_rank_paragraphs)과 같은 셈(묻는 줄마다 문단의 가장 가까운 줄, 그 평균)이고, 가르기는 모든 To-be 문단의 가까움
+    가운데 얼마나 튀는지(read_spread_level)다."""
+
+    rows: np.ndarray  # 묶음 벡터 행렬
+    row_of: dict[str, int]  # 글 해시 → 행
+    tobe_rows: np.ndarray  # To-be 줄 벡터(문단 id 차례)
+    starts: np.ndarray  # 문단마다 tobe_rows의 첫 자리
+    at_of: dict[int, int]  # To-be 문단 id → 문단 자리
+
+    def is_close(self, queries: Sequence[tuple[str, int]], target_id: int, level: MeaningLevel) -> bool:
+        """묻는 줄들(글, 번호 길이)이 그 To-be 문단과 level 이상으로 가까운가 — 벡터가 없어 잴 수 없으면 거르지 않는다(참)."""
+        asked = [self.row_of[key] for key in (_read_text(text, number_len)[0] for text, number_len in queries) if key in self.row_of]
+        at = self.at_of.get(target_id)
+        if not asked or at is None:
+            return True
+        closeness = self.rows[asked] @ self.tobe_rows.T
+        scores = np.maximum.reduceat(closeness, self.starts, axis=1).mean(axis=0)
+        found = read_spread_level(scores, at)
+        return found is not None and LEVEL_STRICTNESS[found] >= LEVEL_STRICTNESS[level]
+
+
+async def load_paragraph_closeness(
+    session: AsyncSession, bundle_id: int, targets: Sequence[tuple[int, str, int]],
+) -> ParagraphCloseness | None:
+    """To-be 문단들(문단 id, 글, 번호 길이)의 뜻 가까움 재료 — 설정이 없거나 벡터가 없으면 None(부르는 쪽은 뜻으로 거르지 않는다)."""
+    if not is_meaning_on():
+        return None
+    try:
+        matrix = await _load_matrix(session, bundle_id)
+    except ValueError:  # 모델이 바뀌어 길이가 섞였다 — 지우고 다시 만드는 것은 뜻으로 찾기가 한다
+        return None
+    if matrix is None:
+        return None
+
+    def build() -> ParagraphCloseness | None:
+        row_of = {key: at for at, key in enumerate(matrix.hashes)}
+        pairs = sorted(
+            (paragraph_id, row_of[key]) for paragraph_id, text, number_len in targets
+            if (key := _read_text(text, number_len)[0]) in row_of
+        )
+        if not pairs:
+            return None
+        ids, starts = np.unique(np.asarray([paragraph_id for paragraph_id, _ in pairs]), return_index=True)
+        return ParagraphCloseness(
+            rows=matrix.rows, row_of=row_of, tobe_rows=matrix.rows[[at for _, at in pairs]], starts=starts,
+            at_of={int(paragraph_id): at for at, paragraph_id in enumerate(ids)},
+        )
+
+    return await asyncio.to_thread(build)
 
 
 async def _clear_vectors(bundle_id: int) -> None:

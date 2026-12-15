@@ -62,8 +62,6 @@ from app.sop.unchanged_rules import (
 
 NO_ASIS_TEXT = "-"  # To-be에만 있는 행의 As-is 네 칸(사용자 결정 2026-12-11)
 DELETED_TEXT = "Deleted"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
-MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
-ELLIPSIS = "…"
 
 SHEET_DOCUMENTS, SHEET_INFO = "Documents", "Info"
 D_HEADERS = ("Side", "Doc No.", "Ver.", "Title", "Kind", "Template score", "Warnings", "Plants", "Instruments")
@@ -356,12 +354,13 @@ def resolve_paragraphs(snapshot: BundleSnapshot) -> list[ResolvedParagraph]:
 
 
 def build_simple_description(line: SnapLine, names: Mapping[str, str] | None = None) -> str:
-    """구간 첫 줄의 글 — 번호를 떼고, 글 속 그림 자리에 `[이름]`(묶음 > 사전 이름, 없으면 `[icon]`), 앞뒤 빈 글자를 빼고
-    MAX_DESCRIPTION_CHARS에서 "…"."""
+    """구간 첫 줄의 글 — 번호를 떼고, 글 속 그림 자리에 `[이름]`(묶음 > 사전 이름, 없으면 `[icon]`), 앞뒤 빈 글자를 뺀다. 줄이지 않는다
+    (사용자 결정 2026-12-15 — 원문이 끝까지 Excel에 가야 한다, 화면은 접어 보이고 Show more로 편다). Excel 칸 한계를 넘는 글은 make_row가
+    한계에서 자르고 칸에 over_limit을 단다."""
     text = insert_icon_marks(line.text, line.icon_tokens, names or {}, start=get_content_start(line.text, line.number_hidden_len))
     kept = trim_blank_range(text, 0, len(text))
     text = text[kept[0]:kept[1]] if kept is not None else ""
-    return text[:MAX_DESCRIPTION_CHARS] + ELLIPSIS if len(text) > MAX_DESCRIPTION_CHARS else text
+    return text
 
 
 def build_object_description(paragraph: SnapParagraph, output_lang: str, names: Mapping[str, str] | None = None) -> str:

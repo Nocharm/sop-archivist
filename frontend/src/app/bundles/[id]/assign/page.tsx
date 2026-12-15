@@ -20,7 +20,7 @@ function AssignFromAddress({ bundleId }: { bundleId: number }) {
 export default function BundleAssignPage() {
   const bundleId = useRouteBundleId();
   return (
-    <BundleStage testId="assign" fill>
+    <BundleStage testId="assign" fill readsContent>
       {/* 주소의 ?paragraph= · ?doc= · ?tobe= · ?tab=을 읽는다(useSearchParams) - 미리 그리는 틀이 그 읽기를 기다리게 */}
       <Suspense fallback={null}>
         <AssignFromAddress bundleId={bundleId} />

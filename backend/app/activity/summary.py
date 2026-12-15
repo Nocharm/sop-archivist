@@ -16,7 +16,7 @@ from app.models import ActivityEvent, Employee
 from app.routers.admin import KstDatetime
 from app.settings import settings
 from app.sop.mappings import ProgressOut, count_progress
-from app.sop.membership import BUNDLE_ADMIN
+from app.sop.membership import sees_every_bundle
 from app.sop.models import Bundle, BundleMember
 
 KpiKey = Literal["active_users", "mapping_saves", "uploads", "exports", "errors", "slow"]
@@ -60,7 +60,7 @@ class UsageBundleOut(BaseModel):
     bundle_id: int
     title: str | None  # 지운 묶음 · 보는 사람이 못 여는 묶음은 None
     is_deleted: bool
-    # 보는 사람이 구성원도 bundle.admin도 아닌 묶음 — 수만 보이고 제목 · 진행은 싣지 않는다(묶음은 구성원에게만 열린다)
+    # 보는 사람이 구성원도 bundle.admin · bundle.view도 아닌 묶음 — 수만 보이고 제목 · 진행은 싣지 않는다(묶음은 구성원에게만 열린다)
     is_hidden: bool
     people: int
     writes: int
@@ -178,8 +178,8 @@ async def _list_people(
 
 
 async def list_openable_bundles(session: AsyncSession, viewer: str, bundle_ids: list[int]) -> set[int]:
-    """보는 사람이 열 수 있는 묶음 — 묶음 목록과 같은 규칙(구성원, bundle.admin이면 전부)."""
-    if BUNDLE_ADMIN in (await get_effective_access(session, viewer)).permissions:
+    """보는 사람이 열 수 있는 묶음 — 묶음 목록과 같은 규칙(구성원, bundle.admin · bundle.view면 전부 — sees_every_bundle)."""
+    if sees_every_bundle((await get_effective_access(session, viewer)).permissions):
         return set(bundle_ids)
     rows = await session.scalars(
         select(BundleMember.bundle_id).where(BundleMember.login_id == viewer, BundleMember.bundle_id.in_(bundle_ids))

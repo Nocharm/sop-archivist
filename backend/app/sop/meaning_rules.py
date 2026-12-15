@@ -19,6 +19,7 @@ LEVEL_SPREADS: tuple[tuple[MeaningLevel, float], ...] = (("narrow", 4.5), ("norm
 MAD_TO_SIGMA = 1.4826  # 중앙값 절대편차를 표준편차 눈금으로 — 정규분포에서 같아지는 상수
 MEANING_TEXT_MAX = 1000  # 임베딩할 글의 글자 수 상한 — 넘는 줄은 앞부분만(모델의 토큰 상한을 넘으면 서버가 요청째 거절한다)
 MEANING_HITS_MAX = 40  # 한 번 찾기에 낼 글의 수 — 짧고 흔한 찾는 글이 묶음을 뒤덮지 않게 가까운 것부터
+LEVEL_STRICTNESS: dict[MeaningLevel, int] = {"wide": 0, "normal": 1, "narrow": 2}  # 좁은 수준에 걸린 것은 넓은 수준에도 걸린다
 
 
 def build_meaning_text(text: str, number_len: int = 0) -> str:
@@ -58,9 +59,20 @@ def find_close_rows(matrix: np.ndarray, query: np.ndarray) -> list[tuple[int, Me
         return []
     found: list[tuple[int, MeaningLevel]] = []
     for row in np.argsort(-closeness, kind="stable")[:MEANING_HITS_MAX]:
-        distance = (float(closeness[row]) - middle) / spread
-        level = next((name for name, least in LEVEL_SPREADS if distance >= least), None)
+        level = _read_level((float(closeness[row]) - middle) / spread)
         if level is None:
             break
         found.append((int(row), level))
     return found
+
+
+def _read_level(distance: float) -> MeaningLevel | None:
+    return next((name for name, least in LEVEL_SPREADS if distance >= least), None)
+
+
+def read_spread_level(scores: np.ndarray, at: int) -> MeaningLevel | None:
+    """scores 가운데 at의 자리가 걸리는 가장 좁은 수준 — find_close_rows와 같은 눈금(가운데 값에서 중앙값 절대편차의 몇 배 튀는지)이라
+    코사인 값 그대로에 기준을 두지 않는다. Batch 비슷함 갈래의 뜻 거름(사용자 결정 2026-12-15)이 To-be 문단마다의 가까움에 쓴다."""
+    middle = float(np.median(scores))
+    spread = float(np.median(np.abs(scores - middle))) * MAD_TO_SIGMA
+    return None if spread <= 0 else _read_level((float(scores[at]) - middle) / spread)

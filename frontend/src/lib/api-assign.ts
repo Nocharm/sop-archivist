@@ -209,6 +209,8 @@ export interface MappingWrite {
 export type MappingOp =
   | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
   | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
+  /** 차례대로 짝지어 보내기 - 짝마다 set · add(서버가 펼친다, 제품 명세 §2.3 "여럿:여럿 짝 보내기") */
+  | { op: "pairs"; mode: "set" | "add"; items: { sources: SourceRef[]; targets: TargetInput[] }[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }
@@ -306,11 +308,20 @@ export type RecommendBasis = (typeof RECOMMEND_BASES)[number];
 export interface RecommendCandidate {
   paragraph_id: number;
   basis: RecommendBasis[];
+  /** 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1 · Q5) - 그 To-be 문단 본문에서 As-is 본문과 가장 겹친 줄(붙은 비슷한 줄까지, 문서 차례). 제목만 맞았거나
+   *  약하게 겹치면 빈 목록 - 화면은 첫 줄을 그대로 보인다. 서버는 늘 싣고, 시험의 짧은 후보가 빼도 되게 선택 칸이다 */
+  reason_line_ids?: number[];
+  /** 근거 줄로 보낼 수 있나(사용자 결정 2026-12-15 줄 추천 Q3 B) - 서버가 긴 문단(본문 4줄 이상, 근거 줄이 그 반 이하)이라 정한 글 문단만 참.
+   *  화면은 카드 밑에 줄 칸을 내고, 그 칸으로 보내면 근거 줄이 줄 대상이 된다. 판정의 사본은 두지 않는다 */
+  can_send_lines?: boolean;
+  /** 근거 줄을 AI가 골랐나(줄까지 고르기, 재점검 2026-12-15) - 거짓이면 서버의 글자 겹침 줄. 화면은 줄 꼬리표의 툴팁만 바꾼다 */
+  reason_by_ai?: boolean;
 }
 
 export interface Recommendations {
-  /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다) */
-  items: { paragraph_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
+  /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다).
+   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록 */
+  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
@@ -318,8 +329,13 @@ export interface Recommendations {
 }
 
 /** 문단 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_paragraph_id는 사람이 고른 문단(AI 작업 순위),
- *  model은 사람이 고른 AI 순위 모델(이번에 쌓는 작업에만). 매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
-export function getRecommendations(bundleId: number, body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string }, signal?: AbortSignal): Promise<Recommendations> {
+ *  model은 사람이 고른 AI 순위 모델(이번에 쌓는 작업에만), line_pick은 문단 안에서 고른 줄(그 줄로만 낸 항목 하나가 더해진다 - 사용자 결정 2026-12-14).
+ *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
+export function getRecommendations(
+  bundleId: number,
+  body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string; line_pick?: { paragraph_id: number; line_ids: number[] } },
+  signal?: AbortSignal,
+): Promise<Recommendations> {
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
@@ -340,12 +356,49 @@ export function undoMappings(bundleId: number, revision: number): Promise<Mappin
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
-// --- Batch - 글자까지 같은 문단(5절 "Batch") ---
+// --- Batch - 보내면 바뀌지 않음이 되는 곳이 하나인 문단(5절 "Batch") ---
 
-/** 보내지 않은 As-is 문단 하나와 글자까지 같은 To-be 문단 하나 - 판정은 서버(exact_match)가 한다 */
+/** 줄 단위 후보(2단계)가 나눠 갈 To-be 문단 하나 */
+export interface ExactSplit {
+  target_paragraph_id: number;
+  target_document_id: number;
+  target_label: string;
+  target_title: string;
+  /** 그 문단으로 가는 As-is 줄 수 */
+  n_lines: number;
+  /** 줄로 좁혀 보낼 To-be 줄(Same text의 긴 섹션, 사용자 결정 2026-12-15 줄 추천 Q7 A) - 비면 섹션째로 간다. 판정은 서버(exact_match.pick_line_targets) */
+  line_ids: number[];
+  /** 근거 줄(Similar, Q8 A - 추천 카드와 같은 줄) - 보여 주기만 하고 보내는 곳은 섹션 그대로 */
+  reason_line_ids: number[];
+}
+
+export type BatchKind = "same" | "similar";
+/** title_changed - 제목만 다름, short_line - 글자 하한을 기본보다 낮춰서 맞음, check - 부정어 · 숫자가 다름(반대 뜻일 수 있다) */
+export type BatchFlag = "title_changed" | "short_line" | "check";
+export type BatchMeaning = "off" | "wide" | "normal" | "narrow";
+
+/** Batch 조절값 셋(사용자 결정 2026-12-15) - 낱말 적중률(%) · 글자 하한 · 뜻 거름. 목록을 받을 때와 보낼 때(서버가 다시 판정) 같은 값을 싣는다 */
+export interface BatchParams {
+  hit: number;
+  min_chars: number;
+  meaning: BatchMeaning;
+}
+
+/** 보내지 않은 As-is 문단 하나와 갈 To-be 문단(줄 단위 후보면 줄마다 제자리) - 판정 · 차례 · 처음 체크는 서버(exact_match)가 정한다 */
 export interface ExactMatch {
   /** As-is 문단 */
   paragraph_id: number;
+  /** same - 보내면 바뀌지 않음(Same text), similar - 제목만 다르거나 낱말이 적중률 이상 든 곳 */
+  kind: BatchKind;
+  /** 낱말 적중률(%) - Same text는 100 */
+  score: number;
+  flags: BatchFlag[];
+  /** 같은 것이 가는 곳의 수 - 둘 이상이면 모든 곳으로 간다(줄 단위는 한 줄이 가는 곳 수의 가장 큰 것) */
+  n_places: number;
+  /** 처음 체크해 둘 것 - 한 곳인 Same text이고 꼬리표가 없다 */
+  is_preselected: boolean;
+  /** 문단째로 보낼 곳 모두(맨 앞이 target_*) - 줄 단위면 빈 목록 */
+  places: ExactSplit[];
   label: string;
   /** 대표 줄 글에서 번호를 뺀 것 */
   title: string;
@@ -356,15 +409,20 @@ export interface ExactMatch {
   /** To-be 문단 라벨 - 화면은 나무의 라벨(formatParagraphLabelWithDoc)을 먼저 쓴다 */
   target_label: string;
   target_title: string;
-  /** 견준 As-is 줄 수(대표 줄 뺌) */
+  /** 견준 As-is 줄 수(대표 줄 뺌) - 줄 단위 후보면 보낼 줄 수(대표 줄 포함) */
   n_lines: number;
+  /** 줄 단위로 나눠 보낼 곳(줄이 처음 가는 차례, 맨 앞이 target_*) - 문단째로 보내면 빈 목록 */
+  split: ExactSplit[];
 }
 
 export interface ExactMatches {
   revision: number;
+  /** 적중률 높은 차례(같으면 Same text 먼저) - 서버 차례 그대로 그린다 */
   items: ExactMatch[];
-  /** ambiguous - 같은 글의 To-be 문단이 둘 이상이라 목록에 싣지 않은 As-is 문단 수 */
+  /** ambiguous - 갈 곳이 너무 많아(20곳 넘음) 목록에 싣지 않은 As-is 문단 수 */
   counts: { candidates: number; ambiguous: number };
+  /** off - 임베딩을 쓸 수 없어 뜻으로 거르지 못한다(화면은 뜻 조절을 흐리게) */
+  meaning: "on" | "off";
 }
 
 /** 저장 응답에 보낸 수 · 건너뛴 수(보내는 순간 다시 판정해 더는 후보가 아닌 것 - 그새 배정됨) */
@@ -373,12 +431,18 @@ export interface ExactSendResult extends MappingWrite {
   skipped: number;
 }
 
-export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise<ExactMatches> {
-  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches`, { signal });
+export function getExactMatches(bundleId: number, params: BatchParams, signal?: AbortSignal): Promise<ExactMatches> {
+  const query = new URLSearchParams({ hit: String(params.hit), min_chars: String(params.min_chars), meaning: params.meaning });
+  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches?${query}`, { signal });
+}
+
+export interface ExactSendBody extends BatchParams {
+  revision: number;
+  items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[]; place_ids: readonly number[]; line_target_ids: readonly number[] }[];
 }
 
 /** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
-export function sendExactMatches(bundleId: number, body: { revision: number; items: { paragraph_id: number; target_paragraph_id: number }[] }): Promise<ExactSendResult> {
+export function sendExactMatches(bundleId: number, body: ExactSendBody): Promise<ExactSendResult> {
   return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
 }
 

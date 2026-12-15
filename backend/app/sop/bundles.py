@@ -20,7 +20,7 @@ from app.sop.constants import ASIS_SIDE, OWNER_ROLE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import count_progress
-from app.sop.membership import BUNDLE_ADMIN, has_bundle_admin, lock_bundle
+from app.sop.membership import BUNDLE_ADMIN, can_read_bundle, lock_bundle, sees_every_bundle
 from app.sop.models import Bundle, BundleMember, Document, Mapping
 
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
@@ -55,7 +55,7 @@ class BundleListItem(BaseModel):
     code: str
     title: str
     output_lang: str
-    # 구성원이 아닌 `bundle.admin`이 보는 묶음이면 None
+    # 구성원이 아닌 `bundle.admin` · `bundle.view`가 보는 묶음이면 None
     my_role: str | None
     n_asis_docs: int
     n_tobe_docs: int
@@ -70,6 +70,8 @@ class BundleOut(BundleListItem):
     revision: int
     can_manage_members: bool  # owner이거나 `bundle.admin` — 화면은 이 값으로 구성원 고치기를 연다(사용자 결정 2026-12-04)
     can_delete: bool  # 삭제 라우트(owner · `bundle.admin`)와 같은 판정 — 화면은 이 값으로 묶음 지우기를 연다
+    # 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 — 구성원이거나 `bundle.view`(읽기 라우트와 같은 판정). 거짓이면 화면은 Assign · Export 대신 까닭을 보인다
+    can_read: bool
     n_documents: int  # 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지) — 확인 창이 알린다
     n_mappings: int  # 지울 때 함께 사라지는 매핑 행 수
 
@@ -132,19 +134,19 @@ def _build_list_item(
 
 
 def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[tuple[Bundle, str | None]]:
-    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부). 최근에 고친 것부터."""
+    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin` · `bundle.view`면 전부 — sees_every_bundle). 최근에 고친 것부터."""
     query = (
         select(Bundle, BundleMember.role)
         .outerjoin(BundleMember, and_(BundleMember.bundle_id == Bundle.id, BundleMember.login_id == login_id))
         .order_by(Bundle.updated_at.desc(), Bundle.id.desc())
     )
-    if BUNDLE_ADMIN not in permissions:
+    if not sees_every_bundle(permissions):
         query = query.where(BundleMember.login_id.is_not(None))
     return query
 
 
 async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
-    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터."""
+    """내가 구성원인 묶음(`bundle.admin` · `bundle.view`면 전부), 최근에 고친 것부터."""
     permissions = (await get_effective_access(session, login_id)).permissions
     rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
@@ -177,7 +179,8 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
     members = await load_members(session, bundle.id)
     my_role = next((member.role for member in members if member.login_id == login_id), None)
     counts = (await load_bundle_counts(session, [bundle.id]))[bundle.id]
-    is_manager = my_role == OWNER_ROLE or await has_bundle_admin(session, login_id)
+    permissions = (await get_effective_access(session, login_id)).permissions
+    is_manager = my_role == OWNER_ROLE or BUNDLE_ADMIN in permissions
     n_documents = await session.scalar(select(func.count()).select_from(Document).where(Document.bundle_id == bundle.id)) or 0
     n_mappings = await session.scalar(select(func.count()).select_from(Mapping).where(Mapping.bundle_id == bundle.id)) or 0
     return BundleOut(
@@ -185,7 +188,8 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
             bundle, my_role, counts, [MemberNameOut(login_id=m.login_id, name=m.name, korean_name=m.korean_name) for m in members]
         ).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
-        can_manage_members=is_manager, can_delete=is_manager, n_documents=n_documents, n_mappings=n_mappings,
+        can_manage_members=is_manager, can_delete=is_manager, can_read=can_read_bundle(my_role, permissions),
+        n_documents=n_documents, n_mappings=n_mappings,
     )
 
 

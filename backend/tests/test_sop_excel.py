@@ -6,7 +6,7 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 
 from app.clock import KST
-from app.sop.excel_export import build_export_file_name, build_workbook, split_cell_text, write_text_cell
+from app.sop.excel_export import CELL_TEXT_LIMIT, OVER_LIMIT_COLOR, build_export_file_name, build_workbook, split_cell_text, write_text_cell
 from app.sop.sheet_model import (
     R_BANDS,
     R_COLUMN_KEYS,
@@ -16,6 +16,7 @@ from app.sop.sheet_model import (
     SHEET_RESTRUCTURING,
     RowMeta,
     WorkbookModel,
+    build_preview_sheet,
     limit_preview,
     limit_window,
     make_row,
@@ -89,6 +90,25 @@ def test_make_row_marks_only_header_cells_with_text() -> None:
 
     assert [cell.head for cell in row.cells] == [True, False]
     assert not make_row("plain", ["x"]).wrap and make_row("in_group", ["x"]).wrap
+
+
+def test_a_cell_longer_than_excel_holds_is_cut_at_the_limit_and_marked() -> None:
+    # 줄임표 없이 한계 앞까지 싣고 칸에 표시 — xlsx는 경고 바탕, 미리보기는 칸 자리(사용자 결정 2026-12-15). 한계 안의 긴 글은 그대로
+    long = "가" * (CELL_TEXT_LIMIT + 10)
+    row = make_row("group_start", ["SOP-QA-0101", "1", "7.1", long, "", "", "", "", "a" * 5000])
+    plain = make_row("group_start", ["SOP-QA-0101", "1", "7.2", "Short.", "", "", "", "", ""])
+    sheet = make_sheet(SHEET_RESTRUCTURING, R_COLUMN_WIDTHS, [make_row("header", R_HEADERS), row, plain])
+
+    data = build_workbook(WorkbookModel(file_name="SYNTHETIC.xlsx", sheets=[sheet]))
+    preview = build_preview_sheet(sheet, max_rows=10, around_paragraph_id=None)
+
+    assert row.cells[3].text == "가" * CELL_TEXT_LIMIT and row.cells[3].over_limit
+    assert row.cells[8].text == "a" * 5000 and not row.cells[8].over_limit
+    written = load_workbook(BytesIO(data))[SHEET_RESTRUCTURING]
+    assert written.cell(2, 4).value == "가" * CELL_TEXT_LIMIT
+    assert written.cell(2, 4).fill.fgColor.rgb == OVER_LIMIT_COLOR and written.cell(2, 9).fill.fill_type is None
+    assert preview.rows[0].over_limit == [3]
+    assert "over_limit" not in preview.rows[1].model_dump()  # 잘린 칸이 없는 행은 응답에서 키째 뺀다
 
 
 def test_preview_limits_keep_the_total() -> None:

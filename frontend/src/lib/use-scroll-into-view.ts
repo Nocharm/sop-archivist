@@ -18,6 +18,10 @@ export interface ScrollTarget {
   content?: string;
   /** reveal에서 내용을 아직 받는 중인 자리표시의 선택자 - 이것이 사라질 때까지 높이가 바뀌니 맞추기를 이어 간다 */
   pending?: string;
+  /** reveal에서 판 가운데에 둘 줄(가리킨 추천의 근거 줄 첫 줄, 사용자 결정 2026-12-15 줄 추천 Q2 · 시안 q2) - 머리 대신 이 줄부터 focusEnd까지의 띠를 가운데에 */
+  focus?: string;
+  /** focus 띠의 끝 줄(근거 줄 끝 줄) - 없으면 focus 한 줄 */
+  focusEnd?: string;
   /** 부드럽게 굴려도 되나(보낸 뒤 넘어가기) - 칸 높이의 두 배보다 멀면 그래도 바로 간다 */
   smooth?: boolean;
 }
@@ -60,12 +64,15 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
     const rowBox = row.getBoundingClientRect();
     const content = target.content === undefined ? null : pane.querySelector(target.content);
     const viewTop = pane.getBoundingClientRect().top + pane.clientTop;
+    const focus = target.focus === undefined ? null : pane.querySelector(target.focus)?.getBoundingClientRect();
+    const focusEnd = target.focusEnd === undefined ? null : pane.querySelector(target.focusEnd)?.getBoundingClientRect();
     const next = planRevealScroll(
       { top: rowBox.top, bottom: rowBox.bottom },
       content === null ? rowBox.bottom : content.getBoundingClientRect().bottom,
       { top: viewTop, bottom: viewTop + pane.clientHeight },
       pane.scrollTop,
       pane.scrollHeight - pane.clientHeight,
+      focus == null ? undefined : { top: focus.top, bottom: Math.max(focus.bottom, focusEnd?.bottom ?? focus.bottom) },
     );
     // 부드럽게 옮긴다(사용자 요청 2026-12-06) - 자리는 지금 scrollTop과 줄 자리로 매번 새로 재니, 받아 온 내용으로 다시 맞출 때 부르는 scrollTo가 굴림의 목표를 새 자리로 바꾼다.
     // 움직임 줄이기 설정이면 바로(아코디언도 없어 한 번에 끝난다)

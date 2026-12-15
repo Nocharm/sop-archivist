@@ -150,6 +150,40 @@ def test_every_write_route_has_a_feature() -> None:
     assert stale == [], f"stale FEATURES key — the route was renamed or removed; fix app/activity/rules.py: {stale}"
 
 
+# 구성원이 아닌 `bundle.view`에게 열려도 되는, GET이 아닌 읽기 — 뜻으로 찾기는 질문을 본문으로 보내 POST다(쌓는 것은 임베딩뿐)
+VIEW_READ_POSTS = frozenset({("POST", "/api/bundles/{bundle_id}/meaning-search")})
+
+
+def _opens_to_bundle_view(call: object) -> bool:
+    """require_bundle_role · require_document_role(view=True)가 만든 의존성인가 — 닫힌 변수 view를 읽는다."""
+    code = getattr(call, "__code__", None)
+    closure = getattr(call, "__closure__", None)
+    if code is None or closure is None or "view" not in code.co_freevars:
+        return False
+    return dict(zip(code.co_freevars, (cell.cell_contents for cell in closure), strict=True))["view"] is True
+
+
+def test_bundle_view_opens_only_read_routes() -> None:
+    # `bundle.view`는 읽기만(사용자 결정 2026-12-14) — 쓰기 라우트에 view=True를 달면 구성원이 아닌 사람이 쓴다(v2.5.x 검토 T6).
+    # 라우트마다 시험을 두는 대신 라우트 표 전체를 돈다
+    from fastapi.routing import APIRoute
+    from fastapi.dependencies.models import Dependant
+
+    from app.main import app
+
+    def walk(dependant: Dependant) -> list[object]:
+        return [dependant.call, *(call for sub in dependant.dependencies for call in walk(sub))]
+
+    opened = {
+        (method, route.path)
+        for route in app.routes if isinstance(route, APIRoute) and any(_opens_to_bundle_view(call) for call in walk(route.dependant))
+        for method in route.methods
+    }
+    assert len(opened) > 10, "no view=True route found — _opens_to_bundle_view no longer reads require_bundle_role's closure; fix the probe"
+    writes = sorted(key for key in opened if key[0] != "GET" and key not in VIEW_READ_POSTS)
+    assert writes == [], f"bundle.view is read-only: drop view=True from these routes' role dependency, or add a real read to VIEW_READ_POSTS: {writes}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [
@@ -317,7 +351,8 @@ def test_suggestion_reads_carry_no_score() -> None:
     ]
 
     assert leaked == []
-    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis"}
+    # 근거 줄은 줄 id만, 줄 칸은 참거짓 판정만(사용자 결정 2026-12-15) — 겹침 값은 싣지 않는다
+    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines", "reason_by_ai"}
 
 
 # --- 저장된 문단 불변식(설계 2026-12-10 §4.1) ---

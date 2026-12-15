@@ -4,17 +4,24 @@
 // 바뀌면 풀리고(부르는 쪽이 버린다), 보내고 나면 풀리고(다음 첫 누르기는 다시 가리킴), 목록이 바뀌어(AI 순위 도착) 그 To-be 문단이 빠지면 처음 모양(1을 가리킴)으로 돌아간다. 차례가 바뀌면 To-be 문단을 따라간다(같은 번호여도
 // 다른 To-be 문단이면 처음 누른 것) - 사람이 보는 사이 바뀐 카드가 한 번에 보내지지 않게.
 import type { ParagraphStateName, RecommendCandidate, Recommendations } from "./api-assign";
+import { listBodyLines, type ParagraphInfo } from "./paragraph-model";
 
 /** 카드 수 - 숫자 글쇠 1 · 2 · 3과 같다(서버도 셋까지 보낸다) */
 export const SUGGEST_LIMIT = 3;
 
-/** 사람이 가리킨 카드 - 그때 고른 대상의 열쇠(문단 · 줄 source 열쇠를 이은 글)와 그 To-be 문단 */
+/** 사람이 가리킨 카드 - 그때 고른 대상의 열쇠(문단 · 줄 source 열쇠를 이은 글)와 그 To-be 문단. lines면 카드 근거 줄의 줄 보내기 단추를 가리킨다(사용자 결정 2026-12-15 줄 추천 Q4 A,
+ *  단추는 근거 줄에 올렸을 때만 뜬다 - 시안 2 · L 글쇠 없음) - Enter가 근거 줄로 보낸다. 서버가 줄 보내기를 낸 카드(can_send_lines)에서만 켜진다 */
 export interface SuggestPointer {
   subject: string;
   targetId: number;
+  lines?: boolean;
 }
 
-export type SuggestPress = { action: "none" } | { action: "point"; pointer: SuggestPointer } | { action: "send"; candidate: RecommendCandidate };
+/** 카드의 어디를 눌렀나 - 카드 · 근거 줄의 줄 보내기 단추 · 숫자 글쇠(가리킨 그대로 보낸다) */
+export type SuggestPart = "card" | "lines" | "key";
+
+/** send의 lineIds - 줄 칸으로 보내면 그 근거 줄(줄 대상), 문단째면 null */
+export type SuggestPress = { action: "none" } | { action: "point"; pointer: SuggestPointer } | { action: "send"; candidate: RecommendCandidate; lineIds: readonly number[] | null };
 
 /** 사람이 가리킨 카드의 차례 - 그 문단에서 가리킨 To-be 문단이 지금 카드(셋까지)에 있을 때만, 아니면 null */
 export function findPointedIndex(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[]): number | null {
@@ -39,12 +46,32 @@ export function readPointedTargetId(pointer: SuggestPointer | null, subject: str
   return shown === null ? null : candidates[shown].paragraph_id;
 }
 
-/** 카드 누르기 · 숫자 글쇠 - 가리킨 그 카드면 보내고, 아니면 가리킨다. 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다 */
-export function pressSuggestion(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean): SuggestPress {
+/** 그 카드가 줄 칸을 내나 - 서버가 긴 문단이라 정했고(can_send_lines, 판정은 서버 section_rank.can_send_reason_lines 하나) 근거 줄이 있다 */
+export function hasLineSlot(candidate: RecommendCandidate): boolean {
+  return candidate.can_send_lines === true && (candidate.reason_line_ids?.length ?? 0) > 0;
+}
+
+/** 사람이 가리킨 줄 칸의 근거 줄 - Enter · 숫자 글쇠 · Also가 그 줄로 보낸다(줄 대상). 줄 칸을 가리키지 않았으면 null(문단째) */
+export function readPointedLines(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[]): readonly number[] | null {
+  const index = findPointedIndex(pointer, subject, candidates);
+  if (index === null || pointer?.lines !== true || !hasLineSlot(candidates[index])) return null;
+  return candidates[index].reason_line_ids ?? null;
+}
+
+/**
+ * 카드 누르기 · 줄 칸 누르기 · 숫자 글쇠 - 가리킨 그대로를 한 번 더 누르면 보내고, 아니면 가리킨다. 숫자 글쇠(key)는 가리킨 카드면 가리킨 그대로(줄 칸이면 줄로) 보낸다.
+ * 줄 칸을 가리킨 카드의 카드를 누르면 문단째로 바꿔 가리키고, 그 반대도 같다(보내지 않는다). 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다
+ */
+export function pressSuggestion(
+  pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean, part: SuggestPart = "key",
+): SuggestPress {
   const candidate = index < SUGGEST_LIMIT ? candidates[index] : undefined;
   if (isLoading || subject === null || candidate === undefined) return { action: "none" };
-  if (findPointedIndex(pointer, subject, candidates) === index) return { action: "send", candidate };
-  return { action: "point", pointer: { subject, targetId: candidate.paragraph_id } };
+  if (part === "lines" && !hasLineSlot(candidate)) return { action: "none" };
+  const isPointed = findPointedIndex(pointer, subject, candidates) === index;
+  const pointedLines = isPointed ? readPointedLines(pointer, subject, candidates) : null;
+  if (isPointed && (part === "key" || (part === "lines") === (pointedLines !== null))) return { action: "send", candidate, lineIds: pointedLines };
+  return { action: "point", pointer: part === "lines" ? { subject, targetId: candidate.paragraph_id, lines: true } : { subject, targetId: candidate.paragraph_id } };
 }
 
 /** ↑ · ↓ - 보이는 가리킴에서 한 칸(끝에서 멈춘다). 가리킨 카드가 없으면 ↓는 첫 카드, ↑는 끝 카드부터. 옮길 카드가 없거나 다시 받는 중이면 null */
@@ -133,4 +160,61 @@ export function isSuggestShown(asked: number | null, headParagraphId: number | n
 /** 추천을 물을 문단 - 덩이(assign-model.pickRecommendPage)에서 저절로 받지 않는 문단을 뺀다(Get suggestions를 누른 문단은 남긴다). 차례는 그대로 */
 export function filterSuggestPage(page: readonly number[], isAuto: (paragraphId: number) => boolean, asked: number | null): number[] {
   return page.filter((paragraphId) => paragraphId === asked || isAuto(paragraphId));
+}
+
+export interface FocusTellInput {
+  focusParagraphId: number | null;
+  aiState: Recommendations["ai"]["state"] | null;
+  candidates: readonly RecommendCandidate[] | undefined;
+  isSent: boolean;
+  /** 그 문단 안 줄을 골랐다 - 보이는 추천은 줄의 것이다 */
+  isLinePicked: boolean;
+}
+
+/**
+ * 머문 문단을 서버에 알려 그 문단의 AI 작업을 사람 순위로 올릴까 - AI가 켜졌고 후보가 왔는데 AI가 보탠 것이 없고 보내지 않은 문단만.
+ * 줄을 골랐으면 알리지 않는다 - 보이는 것은 줄의 추천이라 문단 작업이 줄 작업과 사람 순위를 다툰다(v2.5.x 검토 L3)
+ */
+export function shouldTellFocus({ focusParagraphId, aiState, candidates, isSent, isLinePicked }: FocusTellInput): boolean {
+  if (focusParagraphId === null || isLinePicked || isSent || aiState === null || aiState === "off" || candidates === undefined) return false;
+  return !candidates.some((candidate) => candidate.basis.includes("ai"));
+}
+
+/** 카드 둘째 줄의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1) - 서버가 고른 줄(reason_line_ids) 가운데 첫 줄의 글과, Tree가 펼쳐 보이는 본문 줄(숨은 줄 뺌)에서의
+ *  자리(1부터 - from · to는 첫 · 끝 줄, span은 실제로 든 줄 "4–5" · "2, 7" - Batch 좁히기 · AI 줄은 떨어져 있을 수 있어 범위만 보이면 사이 줄까지
+ *  보내는 것처럼 읽힌다). 근거 줄이 없거나 그 문단의 보이는 본문 줄에 없으면 null - 카드는 첫 본문 줄을 그대로 보인다 */
+export interface ReasonLine {
+  text: string;
+  from: number;
+  to: number;
+  span: string;
+}
+
+/** 줄 자리(1부터, 오름차순)를 이어진 묶음마다 "a–b"로, 묶음 사이는 ", " - [2, 3, 7] → "2–3, 7" */
+export function formatLineSpan(places: readonly number[]): string {
+  const groups: [number, number][] = [];
+  for (const place of places) {
+    const last = groups.at(-1);
+    if (last !== undefined && place === last[1] + 1) last[1] = place;
+    else groups.push([place, place]);
+  }
+  return groups.map(([from, to]) => (from === to ? String(from) : `${from}–${to}`)).join(", ");
+}
+
+/** 근거 줄까지 그리려면 펼친 줄이 몇 줄 있어야 하나 - 숨은 줄까지 센 본문 줄 차례의 마지막 근거 줄 자리(1부터, 숨은 줄 보기에서도 모자라지 않게). 없으면 0 */
+export function readReasonReach(info: Pick<ParagraphInfo, "lines" | "paragraph">, reasonIds: readonly number[]): number {
+  if (reasonIds.length === 0) return 0;
+  const wanted = new Set(reasonIds);
+  const body = listBodyLines(info, true);
+  for (let at = body.length - 1; at >= 0; at -= 1) if (wanted.has(body[at].id)) return at + 1;
+  return 0;
+}
+
+export function readReasonLine(info: Pick<ParagraphInfo, "lines" | "paragraph"> | undefined, reasonIds: readonly number[] | undefined): ReasonLine | null {
+  if (info === undefined || reasonIds === undefined || reasonIds.length === 0) return null;
+  const body = listBodyLines(info, false);
+  const wanted = new Set(reasonIds);
+  const places = body.flatMap((line, at) => (wanted.has(line.id) ? [at] : []));
+  if (places.length === 0) return null;
+  return { text: body[places[0]].text, from: places[0] + 1, to: places[places.length - 1] + 1, span: formatLineSpan(places.map((at) => at + 1)) };
 }

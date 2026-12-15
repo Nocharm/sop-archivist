@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AiUsageEvent
 from app.settings import settings
+from app.manual_chat import MANUAL_CHAT_PROMPT_FILE
 from app.access.grant_ai import GRANT_AI_PROMPT_FILE
 from app.sop.ai import llm
 from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
@@ -129,7 +130,7 @@ def test_prompt_files_name_the_markers_that_wrap_data_emits() -> None:
     open_template = re.sub(r"[0-9a-f]{16}", "{nonce}", lines[1])
     close_template = re.sub(r"[0-9a-f]{16}", "{nonce}", lines[3])
 
-    for prompt in (GRANT_AI_PROMPT_FILE,):  # 프롬프트 파일을 더하면 여기에도 더한다
+    for prompt in (GRANT_AI_PROMPT_FILE, MANUAL_CHAT_PROMPT_FILE):  # 프롬프트 파일을 더하면 여기에도 더한다
         text = prompt.read_text(encoding="utf-8")
         # 프롬프트가 모델에게 알려 주는 표지와 코드가 내보내는 표지가 갈라지면 모델이 표지를 못 찾는다
         assert "<<<DATA " in text and "<<<END DATA " in text, prompt.name

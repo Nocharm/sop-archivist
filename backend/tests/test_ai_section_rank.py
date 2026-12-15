@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AiModelSetting, AiUsageEvent
 from app.settings import settings
-from app.sop import examples, ingest, recommend
+from app.sop import examples, ingest, recommend, section_rank
+from app.sop.ai.rank_rules import AI_LINE_CANDIDATES
 from app.sop.ai.runner import run_jobs_until_idle
 from app.sop.ai.section_rank_job import SectionRankHandler
 from app.sop.examples import load_example_index
@@ -115,7 +116,8 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     before = _ask(desk, "(front)", *KEYS, focus="7.1")
 
     assert before["ai"] == {"state": "pending"}
-    assert _candidates(before, desk, "7.1")[0] == {"paragraph_id": desk.tobe("Chapter 1/1.1"), "basis": ["text"]}
+    first = _candidates(before, desk, "7.1")[0]
+    assert (first["paragraph_id"], first["basis"]) == (desk.tobe("Chapter 1/1.1/A"), ["text"])  # 작은 단위 먼저
     # 작업을 기다리는 문단마다 ai_pending — 화면은 그 문단에서 글 추천 대신 기다림을 보인다(P4)
     assert {item["paragraph_id"] for item in before["items"] if item["ai_pending"]} == {desk.paragraphs[key] for key in ("(front)", *KEYS)}
     jobs = _jobs()
@@ -208,7 +210,36 @@ def test_a_focus_paragraph_waiting_in_the_background_is_promoted(desk: Desk, ai_
 
     _ask(desk, "(front)", focus="(front)")
 
-    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_USER]
+    # 사람 순위는 지금 고른 문단의 작업 하나 — 앞서 고른 7.1의 작업은 미리 돌리기로 내려가 새로 고른 문단 앞을 막지 않는다
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER]
+
+    _ask(desk, "7.3", focus="7.3")  # 다시 돌아오면 그 작업이 다시 올라간다
+
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_BACKGROUND]
+
+
+def test_a_new_focus_leaves_line_retry_and_other_people_jobs_alone(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.1", focus="7.1")
+
+    async def add_kept(session: AsyncSession) -> None:
+        # 그대로 남을 사람 순위 셋 — 다른 사람의 고름 · 내 고른 줄 작업 · 내 다시 하기
+        kept = (("qa.lead", "7.2", {}), ("qa.member", "7.4", {"line_ids": [1], "line_key": "k"}), ("qa.member", "7.4", {"retry_of": "old"}))
+        session.add_all([
+            AiJob(
+                bundle_id=desk.bundle_id, kind="section_rank", status="queued", paragraph_ids=[desk.paragraphs[key]], payload=payload,
+                requested_by=login_id, request_id=f"kept-{index}", priority=AI_PRIORITY_USER, background=False,
+            )
+            for index, (login_id, key, payload) in enumerate(kept)
+        ])
+        await session.commit()
+
+    run_in_session(add_kept)
+    _ask(desk, "7.5", focus="7.5")
+
+    priorities = {job.request_id if job.request_id.startswith("kept-") else job.paragraph_ids[0]: job.priority for job in _jobs()}
+    assert priorities[desk.paragraphs["7.1"]] == AI_PRIORITY_BACKGROUND  # 내 앞선 고름만 내려간다
+    assert priorities[desk.paragraphs["7.5"]] == AI_PRIORITY_USER
+    assert [priorities[f"kept-{index}"] for index in range(3)] == [AI_PRIORITY_USER] * 3
 
 
 # --- N12-AC2 ---
@@ -418,3 +449,168 @@ def test_recommend_with_a_switched_off_pick_falls_back_to_the_assignment(desk: D
     assert any(item["candidates"] for item in asked.json()["items"])
     assert payloads and all("model" not in payload for payload in payloads)
     assert {body["model"] for body in ai_on.bodies} == {"rank-model"}
+
+
+# --- 고른 줄의 AI 순위(사용자 결정 2026-12-14) ---
+
+
+def _ask_line(desk: Desk, key: str, line_ids: list[int]) -> dict:
+    body = {"paragraph_ids": [], "line_pick": {"paragraph_id": desk.paragraphs[key], "line_ids": line_ids}}
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _picked_line(desk: Desk) -> int:
+    return next(line["id"] for line in desk.asis_lines if line["text"] == "Write the displayed value on the record sheet.")
+
+
+def _suggestion_keys() -> list[tuple[int, str]]:
+    rows = run_in_session(lambda session: _scalars(session, select(AiSuggestion).order_by(AiSuggestion.id)))
+    return [(row.paragraph_id, row.line_key) for row in rows]
+
+
+def test_a_line_pick_gets_its_own_ai_rank_beside_the_paragraphs(desk: Desk, ai_on: FakeAi) -> None:
+    line = _picked_line(desk)
+    _ask(desk, "7.3", focus="7.3")
+
+    before = _ask_line(desk, "7.3", [line])
+
+    assert before["ai"] == {"state": "pending"} and before["items"][0]["ai_pending"] is True
+    paragraph_job, line_job = _jobs()
+    assert paragraph_job.paragraph_ids == line_job.paragraph_ids == [desk.paragraphs["7.3"]]
+    assert "line_ids" not in paragraph_job.payload
+    assert line_job.payload["line_ids"] == [line] and line_job.payload["line_key"] == recommend.make_line_key([line])
+    assert line_job.priority == AI_PRIORITY_USER
+    assert _ask_line(desk, "7.3", [line])["ai"] == {"state": "pending"} and len(_jobs()) == 2  # 줄 선 줄 묶음은 다시 쌓지 않는다
+
+    _run_jobs()
+
+    asked = [paragraph for request in ai_on.requests for paragraph in request["paragraphs"]]
+    assert [paragraph["id"] for paragraph in asked] == [desk.paragraphs["7.3"]] * 2
+    assert asked[1]["text"] == "Write the displayed value on the record sheet."  # 고른 줄 글만 실었다
+    assert _suggestion_keys() == [(desk.paragraphs["7.3"], ""), (desk.paragraphs["7.3"], recommend.make_line_key([line]))]
+    after = _ask_line(desk, "7.3", [line])
+    assert after["ai"] == {"state": "ready"} and after["items"][0]["candidates"][0]["basis"][0] == "ai"
+    assert _ask(desk, "7.3")["ai"] == {"state": "ready"} and len(_jobs()) == 2  # 문단 전체 제안은 줄 제안과 따로 남았다
+
+
+def test_picking_lines_already_sent_does_not_ask_the_ai(desk: Desk, ai_on: FakeAi) -> None:
+    desk.save("7.3", "Chapter 3")
+
+    answer = _ask_line(desk, "7.3", [_picked_line(desk)])
+
+    assert answer["ai"] == {"state": "ready"} and answer["items"][0]["candidates"]
+    assert _jobs() == []
+
+
+def test_picking_every_line_queues_the_paragraph_job_at_user_priority(desk: Desk, ai_on: FakeAi) -> None:
+    lines = [line["id"] for line in desk.asis_lines if line["paragraph_id"] == desk.paragraphs["7.3"]]
+
+    answer = _ask_line(desk, "7.3", lines)
+
+    assert answer["ai"] == {"state": "pending"} and answer["items"][0]["line_ids"] == lines
+    (job,) = _jobs()
+    assert job.priority == AI_PRIORITY_USER and "line_ids" not in job.payload  # 문단 전체와 같은 작업 · 같은 제안
+
+
+def test_a_new_line_pick_takes_back_the_earlier_queued_one(desk: Desk, ai_on: FakeAi) -> None:
+    first = next(line["id"] for line in desk.asis_lines if line["text"] == "Place the sample container on the center of the pan.")
+    second = _picked_line(desk)
+    _ask_line(desk, "7.3", [first])
+
+    _ask_line(desk, "7.3", [second])
+
+    # 한 사람 · 한 묶음에 기다리는 줄 작업은 하나 — 고름을 옮길 때마다 AI 작업이 쌓이지 않는다
+    assert [(job.status, job.payload["line_ids"]) for job in _jobs()] == [("cancelled", [first]), ("queued", [second])]
+    assert _ask_line(desk, "7.3", [first])["items"][0]["ai_pending"] is True  # 돌아오면 다시 쌓는다
+    assert [job.status for job in _jobs()] == ["cancelled", "cancelled", "queued"]
+
+
+def test_a_new_line_pick_leaves_a_retried_line_job_queued(desk: Desk, ai_on: FakeAi) -> None:
+    # Arrange - 줄 작업 하나를 AI 작업 목록의 Retry로 다시 쌓은 것처럼(payload의 retry_of)
+    first = next(line["id"] for line in desk.asis_lines if line["text"] == "Place the sample container on the center of the pan.")
+    second = _picked_line(desk)
+    _ask_line(desk, "7.3", [first])
+    (retried,) = _jobs()
+
+    async def _mark_retry(session: AsyncSession) -> None:
+        job = await session.get(AiJob, retried.id)
+        assert job is not None
+        job.payload = {**job.payload, "retry_of": "earlier-request"}
+        await session.commit()
+
+    run_in_session(_mark_retry)
+
+    # Act - 다른 줄을 고른다
+    _ask_line(desk, "7.3", [second])
+
+    # Assert - 사람이 청한 Retry는 거두지 않는다(v2.5.x 검토 L2)
+    assert [(job.status, job.payload["line_ids"]) for job in _jobs()] == [("queued", [first]), ("queued", [second])]
+
+
+def test_only_the_latest_line_suggestions_are_kept(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.sop.ai.section_rank_job.MAX_LINE_SUGGESTIONS", 1)
+    first = next(line["id"] for line in desk.asis_lines if line["text"] == "Place the sample container on the center of the pan.")
+    second = _picked_line(desk)
+    _ask_line(desk, "7.3", [first])
+    _run_jobs()
+
+    _ask_line(desk, "7.3", [second])
+    _run_jobs()
+
+    assert _suggestion_keys() == [(desk.paragraphs["7.3"], recommend.make_line_key([second]))]
+
+
+# --- 줄까지 고르기 (사용자 결정 2026-12-15 줄 추천 Q6 B) ---
+
+
+def _reverse_with_last_line(data: dict) -> str:
+    """가짜 AI — 줄을 실은 후보를 거꾸로 셋까지 고르고, 그 후보마다 마지막 줄."""
+    items = []
+    for paragraph in data["paragraphs"]:
+        ranking = [candidate["id"] for candidate in paragraph["candidates"] if candidate.get("lines")][::-1][:3]
+        picks = [
+            {"id": candidate["id"], "lines": [len(candidate["lines"])]}
+            for candidate in paragraph["candidates"] if candidate["id"] in ranking and candidate.get("lines")
+        ]
+        items.append({"paragraph_id": paragraph["id"], "ranking": ranking, "deleted_likely": False, "line_picks": picks})
+    return json.dumps({"items": items})
+
+
+def _suggestion_line_picks(paragraph_id: int) -> dict | None:
+    rows = run_in_session(lambda session: _scalars(session, select(AiSuggestion).where(AiSuggestion.paragraph_id == paragraph_id)))
+    return rows[0].line_picks
+
+
+def test_the_ai_picks_lines_that_replace_the_reason_lines(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_section_rank_lines_enabled", True)
+    monkeypatch.setattr(section_rank, "LINE_SEND_MIN_BODY", 1)  # 데모 WI 문단은 본문이 짧다 — 본문 한 줄부터 긴 문단으로 쳐서 줄을 싣는다
+    ai_on.chat = _reverse_with_last_line
+    _ask(desk, "7.1", focus="7.1")
+
+    _run_jobs()
+
+    (request,) = ai_on.requests
+    shown = [candidate for candidate in request["paragraphs"][0]["candidates"] if "lines" in candidate]
+    assert 0 < len(shown) <= AI_LINE_CANDIDATES
+    assert any("line_picks" in message["content"] for message in ai_on.messages[0] if message["role"] == "system")  # 읽는 법에 줄 답 꼴
+    picks = _suggestion_line_picks(desk.paragraphs["7.1"])
+    assert picks and all(len(line_ids) == 1 for line_ids in picks.values())
+    after = _candidates(_ask(desk, "7.1", focus="7.1"), desk, "7.1")
+    replaced = [candidate for candidate in after if str(candidate["paragraph_id"]) in picks]
+    assert replaced and all(candidate["reason_line_ids"] == picks[str(candidate["paragraph_id"])] for candidate in replaced)
+    body_lines = {candidate["id"]: len(candidate["lines"]) for candidate in shown}
+    for candidate in replaced:  # 줄 칸은 같은 can_send_reason_lines — 한 줄을 골랐으니 본문 둘 이상이면 연다
+        assert candidate["can_send_lines"] == (body_lines[candidate["paragraph_id"]] >= 2)
+
+
+def test_turning_lines_on_asks_the_ranked_paragraph_again(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(section_rank, "LINE_SEND_MIN_BODY", 1)
+    _ask(desk, "7.1", focus="7.1")
+    _run_jobs()
+
+    assert _ask(desk, "7.1", focus="7.1")["ai"] == {"state": "ready"}
+    assert "lines" not in json.dumps(ai_on.requests[0]["paragraphs"]) and _suggestion_line_picks(desk.paragraphs["7.1"]) is None
+    monkeypatch.setattr(settings, "ai_section_rank_lines_enabled", True)
+    assert _ask(desk, "7.1", focus="7.1")["ai"] == {"state": "pending"}  # 해시가 바뀌었다(결정 페이지에서 받아들임)

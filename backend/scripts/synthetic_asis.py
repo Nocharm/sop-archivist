@@ -174,6 +174,27 @@ def build_order_jump_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_kept_title_sop() -> bytes:
+    """한/영 번갈아 쓴 SOP인데 몇 섹션 제목만 한국어로 적은 꼴 — 영어 묶음에서 5 절차 · 5.2 점검 · 6 기록은 아래 문단의 영어 때문에 남은
+    제목이다(paragraphs.find_kept_titles). 7 폐기는 아래에도 영어가 없어 한국어를 대신 보이는 문단이라 짚지 않는다. 1 목적은 영어 짝이 있다."""
+    document = synthetic_docx.new_docx("SOP-QA-0190", "Balance check")
+    add = synthetic_docx.add_paragraphs
+    add(document, "1 목적", "1 Purpose", style="Heading 1")
+    add(document, "이 절차서는 합성 저울 점검을 정한다.", "This procedure defines the synthetic balance check.")
+    add(document, "5 절차", style="Heading 1")
+    add(document, "5.1 준비", "5.1 Preparation", style="Heading 2")
+    add(document, "5.1.1 저울의 수평을 맞춘다.", "5.1.1 Level the balance.")
+    add(document, "5.1.2 저울을 30분 예열한다.", "5.1.2 Warm up the balance for 30 minutes.")
+    add(document, "5.2 점검", style="Heading 2")
+    add(document, "5.2.1 점검 추를 올린다.", "5.2.1 Place the check weight.")
+    add(document, "5.2.2 값을 읽는다.", "5.2.2 Read the value.")
+    add(document, "6 기록", style="Heading 1")
+    add(document, "6.1 Record the value in the log.", "6.1 값을 기록지에 적는다.")
+    add(document, "7 폐기", style="Heading 1")
+    add(document, "7.1 쓴 장갑은 일반 폐기물로 버린다.")
+    return synthetic_docx.save_docx(document)
+
+
 def build_step_table_sop() -> bytes:
     """표형 옛 SOP의 꼴 — 절 제목은 띠 표(번호 | 빈 칸 | 제목), 단계는 큰 표의 행. 단계 칸 안에 글머리 글 · 캡션 · 그림, 7.2.2에는 값 표도."""
     document = synthetic_docx.new_docx("SOP-QA-0117", "Filter installation")

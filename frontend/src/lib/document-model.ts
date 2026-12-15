@@ -35,12 +35,13 @@ export type RowAction = "open-assign" | "original" | "paragraph-excel" | "reread
 
 /**
  * 문서 줄 끝에 둘 단추 - As-is · To-be가 같은 목록이다(한 문단 모델 §7: 두 쪽 같은 파서 · 같은 조작이라 문서 단추도 쪽으로 가르지 않는다 -
- * side를 읽지 않는다). 원본 · 문단 Excel은 원문이 실려 구성원(canWrite)에게만, 다시 읽기 · 지우기는 쓰기라 구성원에게만.
- * 읽지 못한 문서는 Assign에서 열기(꺼진 채)와 지우기만
+ * side를 읽지 않는다). 원본 · 문단 Excel은 원문이 실려 내용을 읽는 사람(canRead - 구성원이거나 bundle.view)에게만, 다시 읽기 · 지우기는 쓰기라
+ * 구성원(canWrite)에게만. 읽지 못한 문서는 Assign에서 열기(꺼진 채)와 지우기만
  */
-export function listRowActions(document: Pick<SopDocument, "status">, canWrite: boolean): RowAction[] {
-  if (document.status !== "ready") return canWrite ? ["open-assign", "delete"] : ["open-assign"];
-  return canWrite ? ["open-assign", "original", "paragraph-excel", "reread", "delete"] : ["open-assign"];
+export function listRowActions(document: Pick<SopDocument, "status">, canWrite: boolean, canRead: boolean = canWrite): RowAction[] {
+  const writes: RowAction[] = canWrite ? ["reread", "delete"] : [];
+  if (document.status !== "ready") return ["open-assign", ...writes.filter((action) => action === "delete")];
+  return ["open-assign", ...(canRead || canWrite ? (["original", "paragraph-excel"] as const) : []), ...writes];
 }
 
 /** 받지 않았거나 실패한 까닭의 문구 키 - 거절은 rule.<code>(서버 거절 코드와 같은 이름), 실패는 documents.failed.<code>. ready면 null */

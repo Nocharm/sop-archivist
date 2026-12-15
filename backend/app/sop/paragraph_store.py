@@ -23,8 +23,8 @@ from app.sop.models import (
     Block, Bundle, DocImage, DocLine, DocParagraph, DocTable, Document, Extraction, LineTable, StructureEdit,
 )
 from app.sop.paragraphs import (
-    CONTENT_KINDS, HeadLine, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
-    is_content_line, is_object_kind, pick_row_head_line, read_line_marker,
+    CONTENT_KINDS, HeadLine, KeptTitle, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title,
+    find_kept_titles, find_label_breaks, is_content_line, is_object_kind, pick_row_head_line, read_line_marker,
 )
 from app.sop.numbering import NUMBER_AUTO
 from app.sop.segment import build_unit_text
@@ -449,6 +449,13 @@ class ParagraphCountsOut(BaseModel):
     hidden_lines: int
 
 
+class KeptByBelowOut(BaseModel):
+    """아래 문단 때문에 남은 다른 언어 제목 — 판정은 paragraphs.find_kept_titles 하나, 화면은 줄 끝 표시 · 툴팁만 그린다."""
+
+    labels: list[str]  # 출력 언어 줄이 보이는 아래 문단 번호(앞에서 셋, 번호 없는 문단은 뺀다)
+    more: bool  # 셋보다 많다 — 툴팁 끝 "…"
+
+
 class ParagraphOut(BaseModel):
     id: int
     order_index: int
@@ -461,6 +468,7 @@ class ParagraphOut(BaseModel):
     hidden: bool  # 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
     order_break: bool  # 번호 튐 ⚠
     order_break_from: str = ""  # 번호 튐이면 바로 앞에 나온 번호(⚠ 툴팁 "2.2 → 1.4"), 아니면 ""
+    kept_by_below: KeptByBelowOut | None = None  # 아래 문단 때문에 남은 제목(영어 묶음의 한국어 제목만 — find_kept_titles), 아니면 null
     counts: ParagraphCountsOut
     # 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
     can_attach_up: bool = False
@@ -505,11 +513,12 @@ class ParagraphsOut(BaseModel):
     documents: list[SideDocumentOut]  # 그 쪽의 읽은 문서, 올린 차례
 
 
-def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
+def _build_paragraph_out(view: ParagraphView, kept: KeptTitle | None) -> ParagraphOut:
     return ParagraphOut(
         id=view.id, order_index=view.order_index, level=view.level, label=view.label, label_kind=view.label_kind, name=view.name,
         title=view.title, head_line_id=view.head_line_id, hidden=view.hidden, order_break=view.order_break,
         order_break_from=view.order_break_from, counts=ParagraphCountsOut(lines=view.n_lines, hidden_lines=view.n_hidden),
+        kept_by_below=None if kept is None else KeptByBelowOut(labels=list(kept.labels), more=kept.has_more),
     )
 
 
@@ -638,12 +647,13 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
     # 아이콘 이름은 읽을 때마다 붙인다 — 아이콘 판에서 이름을 바꾸면 다음 읽기가 새 이름을 싣는다(저장된 줄은 날 토큰 그대로)
     has_tokens = any(line.icon_tokens for view in views for line in view.lines)
     names = await load_icon_names(session, bundle.id) if has_tokens else {}
+    kept_of = {view.document_id: find_kept_titles(view.paragraphs, view.lines, bundle.output_lang) for view in views}
     return ParagraphsOut(
         revision=bundle.revision,
         documents=[
             SideDocumentOut(
                 id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
-                title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
+                title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item, kept_of[view.document_id].get(item.id)) for item in view.paragraphs],
                 lines=[
                     LineOut(**{
                         **asdict(line), "icon_tokens": name_tokens(line.icon_tokens, names), "cells": cells_of.get(line.id),

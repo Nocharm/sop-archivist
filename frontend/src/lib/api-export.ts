@@ -53,6 +53,8 @@ export interface PreviewRow {
   segments?: Record<string, ChangeSegment[]>;
   /** 칸 안 들여쓰기 단계(문단 시트의 Text 칸) - 0이 아닌 칸만, 칸 자리는 JSON 열쇠라 글 */
   indents?: Record<string, number>;
+  /** Excel 칸 한계(32,767자)에서 잘린 칸의 자리(cells 0부터) - 없으면 키가 없다. 칸 바탕으로 알린다 */
+  over_limit?: number[];
 }
 
 export interface PreviewBand {

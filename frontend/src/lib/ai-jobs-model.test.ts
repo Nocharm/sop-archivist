@@ -146,8 +146,8 @@ describe("ai jobs model", () => {
       ["bundle-2", ["run"]],
       ["bundle-1", ["two", "old"]],
     ]);
-    expect(getBundleSignature(data(...list), 1, "section_rank")).toBe("1:0:1:0:0:0");
-    expect(getBundleSignature(null, 1, "section_rank")).toBe("0:0:0:0:0:0");
+    expect(getBundleSignature(data(...list), 1, "section_rank")).toBe("1:0:0:0");
+    expect(getBundleSignature(null, 1, "section_rank")).toBe("0:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
   });
 
@@ -155,9 +155,18 @@ describe("ai jobs model", () => {
     const writing: RecentAiRequest = { ...request("w", 1, { queued: 1 }, false), kind: "change_summary", ahead: 2 };
     const ranked = request("r", 1, { done: 1 }, true);
 
-    expect(getBundleSignature(data(writing, ranked), 1, "section_rank")).toBe("0:0:1:0:0:0");
+    expect(getBundleSignature(data(writing, ranked), 1, "section_rank")).toBe("1:0:0:0");
     expect(getBundleSignature(data(writing, ranked), 1, "change_summary")).toBe("1:0:0:0:0:0|2");
     expect(getBundleSignature(data({ ...writing, ahead: 1 }), 1, "change_summary")).toBe("1:0:0:0:0:0|1");
+  });
+
+  it("signs the suggestions only when a job finishes: queuing and starting do not ask the 100-paragraph page again", () => {
+    const queued = getBundleSignature(data(request("a", 1, { queued: 2 }, false)), 1, "section_rank");
+    const started = getBundleSignature(data(request("a", 1, { queued: 1, running: 1 }, false)), 1, "section_rank");
+    const finished = getBundleSignature(data(request("a", 1, { running: 1, done: 1 }, false)), 1, "section_rank");
+
+    expect(started).toBe(queued);
+    expect(finished).not.toBe(started);
   });
 
   it("changes when one more Change summary finishes even if the capped list keeps the same counts", () => {

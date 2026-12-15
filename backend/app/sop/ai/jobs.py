@@ -76,9 +76,10 @@ class ParagraphJobState:
 
 
 async def load_paragraph_job_state(
-    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, failed_since: datetime
+    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, failed_since: datetime, line_key: str = "",
 ) -> ParagraphJobState:
     """그 문단들의 작업 상태 — paragraph_ids는 JSON 칸이라 읽은 뒤 가린다(대기 · 실행 중과 하루 안에 끝난 작업만 읽는다).
+    line_key가 같은 작업만 본다 — 빈 값은 문단 전체 작업, 아니면 그 문단에서 고른 줄 묶음의 작업(payload의 line_key, 사용자 결정 2026-12-14).
     시각 견주기는 DB에서 한다(sqlite는 시간대 없는 값을 돌려준다)."""
     wanted = set(paragraph_ids)
     state = ParagraphJobState()
@@ -86,7 +87,9 @@ async def load_paragraph_job_state(
         return state
     since = now() - timedelta(hours=RECENT_HOURS)
     rows = (await session.execute(
-        select(AiJob.id, AiJob.status, AiJob.paragraph_ids, AiJob.priority, (AiJob.finished_at >= failed_since).label("is_recent"))
+        select(
+            AiJob.id, AiJob.status, AiJob.paragraph_ids, AiJob.priority, AiJob.payload, (AiJob.finished_at >= failed_since).label("is_recent"),
+        )
         .where(
             AiJob.bundle_id == bundle_id, AiJob.kind == kind,
             or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
@@ -95,6 +98,8 @@ async def load_paragraph_job_state(
     )).all()
     last_finished: dict[int, bool] = {}  # 문단 → 마지막으로 끝난 작업이 최근에 실패했나
     for row in rows:
+        if (row.payload or {}).get("line_key", "") != line_key:
+            continue
         mine = wanted.intersection(row.paragraph_ids or ())
         if row.status in AI_ACTIVE_STATUSES:
             state.active |= mine
@@ -106,6 +111,49 @@ async def load_paragraph_job_state(
                 last_finished[paragraph_id] = row.status == "failed" and bool(row.is_recent)  # id 차례라 마지막 것이 남는다
     state.recently_failed = {paragraph_id for paragraph_id, failed in last_finished.items() if failed and paragraph_id not in state.active}
     return state
+
+
+async def cancel_queued_line_jobs(session: AsyncSession, bundle_id: int, kind: str, requested_by: str, *, keep_line_key: str) -> int:
+    """그 사람이 이 묶음에 쌓아 둔, 아직 돌지 않은 고른 줄 작업(payload의 line_key)을 거둔다 — keep_line_key의 것은 남긴다. 줄 고름은 지금
+    고른 것만 쓸모가 있어, 고름을 옮길 때마다 AI 작업이 쌓이지 않게 한 사람 · 한 묶음에 대기 하나로 둔다(거둔 줄은 다시 고르면 다시 쌓인다).
+    다시 하기(retry_of — 사람이 AI 작업 목록에서 청했다)는 그대로 — 새 줄 고름이 말없이 거두면 Retry가 사라진다(v2.5.x 검토 L2)."""
+    rows = (await session.execute(
+        select(AiJob.id, AiJob.payload).where(
+            AiJob.bundle_id == bundle_id, AiJob.kind == kind, AiJob.status == "queued", AiJob.requested_by == requested_by,
+        )
+    )).all()
+    ids = [
+        row.id for row in rows
+        if (row.payload or {}).get("line_key", "") not in ("", keep_line_key) and "retry_of" not in (row.payload or {})
+    ]
+    if ids:
+        await session.execute(update(AiJob).where(AiJob.id.in_(ids), AiJob.status == "queued").values(status="cancelled", finished_at=now()))
+    return len(ids)
+
+
+async def demote_other_focus_jobs(session: AsyncSession, bundle_id: int, kind: str, requested_by: str, *, focus_paragraph_id: int) -> int:
+    """그 사람이 이 묶음에 사람 순위로 쌓아 둔 문단 전체 대기 작업 가운데 지금 고른 문단이 없는 것을 미리 돌리기 순위로 내린다 — 사람 순위는
+    지금 보는 문단의 것 하나만(사용자 결정 2026-12-14). 문단을 훑으며 지나갈 때마다 올린 작업이 지금 보는 문단 앞을 막지 않게 한다(내린 작업은
+    거두지 않고 미리 돌리기로 돈다). 고른 줄 작업(line_key — cancel_queued_line_jobs가 맡는다)과 다시 하기(retry_of — 사람이 청했다)는 그대로."""
+    rows = (await session.execute(
+        select(AiJob.id, AiJob.paragraph_ids, AiJob.payload).where(
+            AiJob.bundle_id == bundle_id, AiJob.kind == kind, AiJob.status == "queued", AiJob.requested_by == requested_by,
+            AiJob.priority == AI_PRIORITY_USER,
+        )
+    )).all()
+    ids = [
+        row.id for row in rows
+        if focus_paragraph_id not in (row.paragraph_ids or ())
+        and not (row.payload or {}).get("line_key") and "retry_of" not in (row.payload or {})
+    ]
+    if ids:
+        await session.execute(
+            update(AiJob)
+            .where(AiJob.id.in_(ids), AiJob.status == "queued")
+            .values(priority=AI_PRIORITY_BACKGROUND)
+            .execution_options(synchronize_session=False)
+        )
+    return len(ids)
 
 
 async def promote_jobs(session: AsyncSession, job_ids: Collection[int]) -> int:

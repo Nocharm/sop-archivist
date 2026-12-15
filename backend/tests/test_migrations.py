@@ -583,6 +583,10 @@ _INSERT_AI_SUGGESTION = text(
     "INSERT INTO ai_suggestions (bundle_id, paragraph_id, job_id, ranking, input_hash, created_at)"
     " VALUES (1, :paragraph_id, :job_id, '[]', 'h', '2026-12-04 09:00:00')"
 )
+_INSERT_LINE_SUGGESTION = text(  # 고른 줄 묶음의 제안(0029) — 같은 문단에 줄 열쇠마다 한 행
+    "INSERT INTO ai_suggestions (bundle_id, paragraph_id, line_key, job_id, ranking, input_hash, created_at)"
+    " VALUES (1, :paragraph_id, :line_key, NULL, '[]', 'h', '2026-12-14 09:00:00')"
+)
 _INSERT_EXAMPLE = text(
     "INSERT INTO mapping_examples (source, bundle_id, paragraph_id, lang, asis_text, target_kind, tobe_kind, tobe_label,"
     " tobe_title, tobe_head, created_at) VALUES (:source, 1, 1, :lang, 'x', :target, :tobe_kind, '', '', '',"
@@ -610,6 +614,8 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
                 ), {"order": order, "label": label})
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
             conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": 1})
+            conn.execute(_INSERT_LINE_SUGGESTION, {"paragraph_id": 1, "line_key": "k1"})
+            assert conn.execute(text("SELECT line_key FROM ai_suggestions WHERE job_id = 1")).scalar() == ""  # 빈 값 = 문단 전체
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "WI"})
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "deleted", "tobe_kind": None})
             assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
@@ -619,7 +625,8 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
             (_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"}),  # 추천 점검 작업은 걷었다(3.5)
             (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
-            (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 하나에 한 행
+            (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 전체는 문단 하나에 한 행
+            (_INSERT_LINE_SUGGESTION, {"paragraph_id": 1, "line_key": "k1"}),  # 줄 묶음도 열쇠마다 한 행
             (_INSERT_AI_SUGGESTION, {"paragraph_id": 99, "job_id": None}),  # 없는 문단
             (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "seed", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),  # 씨앗 예시는 걷었다(3.5)
@@ -1305,3 +1312,47 @@ def test_0028_adds_ai_model_display_names_without_touching_rows(tmp_path: pathli
         engine.dispose()
     assert "display_name" not in columns
     assert rows == [("m", 0)]
+
+
+def test_0029_and_0030_downgrade_drops_only_what_the_older_code_cannot_hold(tmp_path: pathlib.Path) -> None:
+    # 0029 내리기는 줄 묶음 제안만 지우고 문단 하나에 한 행으로, 0030 내리기는 manual_chat 지정만 지우고 CHECK를 좁힌다(v2.5.x 검토 T7)
+    db_path = tmp_path / "down_0029.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0030")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(text(
+                "INSERT INTO doc_paragraphs (document_id, order_index, level, label, label_kind) VALUES (1, 0, 2, '7.1', 'clause')"
+            ))
+            conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None})
+            conn.execute(_INSERT_LINE_SUGGESTION, {"paragraph_id": 1, "line_key": "k1"})
+            conn.execute(text(
+                "INSERT INTO ai_model_settings (model, is_enabled, updated_by, updated_at) VALUES ('m', 1, 'a', '2026-12-14 09:00:00')"
+            ))
+            for feature in ("section_rank", "manual_chat"):
+                conn.execute(text(
+                    "INSERT INTO ai_feature_models (feature, model, updated_by, updated_at) VALUES (:feature, 'm', 'a', '2026-12-14 09:00:00')"
+                ), {"feature": feature})
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0028")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT paragraph_id FROM ai_suggestions")).scalars().all() == [1]  # 문단 전체 제안은 남는다
+            assert conn.execute(text("SELECT feature FROM ai_feature_models")).scalars().all() == ["section_rank"]
+        with pytest.raises(IntegrityError), engine.begin() as conn:  # 옛 유일 키 — 문단 하나에 한 행
+            conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None})
+        with pytest.raises(IntegrityError), engine.begin() as conn:  # 옛 CHECK — manual_chat을 받지 않는다
+            conn.execute(text(
+                "INSERT INTO ai_feature_models (feature, model, updated_by, updated_at) VALUES ('manual_chat', 'm', 'a', '2026-12-14 09:00:00')"
+            ))
+    finally:
+        engine.dispose()

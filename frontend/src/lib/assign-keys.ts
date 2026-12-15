@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "redo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -27,10 +27,14 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "pick_3", key: "3", shift: false, labelKey: "assign.key.pick" },
   { id: "point_prev", key: "arrowup", shift: false, labelKey: "assign.key.point" },
   { id: "point_next", key: "arrowdown", shift: false, labelKey: "assign.key.point" },
+  // L - 가리킨 추천 카드의 줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A - 긴 문단에서만 서는 칸)을 가리키고 · 문단째로 되돌린다. 비어 있던 글자에서 Line의 첫 글자
   { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
   // Delete - 지우기 글쇠가 Deleted 표시다(사용자 요청 2026-12-07, 전에는 D). 맥 자판의 delete는 Backspace라 fn+delete
   { id: "deleted", key: "delete", shift: false, labelKey: "assign.key.deleted" },
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
+  // 다시 하기(사용자 요청 2026-12-14) - Ctrl+Y(오피스)와 Ctrl+Shift+Z(많은 앱 · 맥) 둘 다. Ctrl+Z로 되돌린 것을 그 차례로 다시 보낸다(lib/use-assign-queue.ts)
+  { id: "redo", key: "ctrl+y", shift: false, labelKey: "assign.key.redo" },
+  { id: "redo", key: "ctrl+z", shift: true, labelKey: "assign.key.redo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
   // F - 고른 줄(마지막으로 고른 Tree)의 글을 찾기 칸에 넣고 찾는다. 수정 키 없는 f만 - Ctrl+F는 브라우저 찾기에 남긴다
@@ -111,10 +115,15 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "new_drop", "new_paragraph", "hide_toggle", "name", "clear"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "redo", "new_drop", "new_paragraph", "hide_toggle", "name", "clear"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);
+}
+
+/** 되돌리기 · 다시 하기 - 카드 플라이아웃 · "맞는 As-is"가 열려 보내는 글쇠가 쉬는 동안에도 듣는 쓰기 글쇠 */
+export function isUndoKey(id: AssignKeyId): boolean {
+  return id === "undo" || id === "redo";
 }
 
 /** 고른 묶음의 AI 순위를 기다리는 동안(suggest-model.isAiRankWaiting) 듣지 않는 글쇠 - 추천 차례로 보내는 1 · 2 · 3(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있으면 듣는다(assign-model.pickEnterTarget, 사용자 요청 2026-12-06) */

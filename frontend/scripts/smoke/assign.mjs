@@ -931,7 +931,8 @@ export async function run() {
         await openAssign(page, bundleId);
         const paths = page.locator('[data-testid="assign-links"] path');
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
+        // 작은 단위 먼저(사용자 결정 2026-12-15) - 7.1의 첫 추천은 단계 1.1 아래 글자 행 A, 1.1은 그 뒤
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1/A"]}"]`).waitFor({ timeout: T });
         await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
         // 찾기 전 커서 묶음의 선이 가는 섹션(Enter 선 · 추천 선)
         const before = await paths.evaluateAll((list) => list.map((path) => path.getAttribute("data-to")));
@@ -1465,6 +1466,25 @@ export async function run() {
       await page.keyboard.press("Control+z");
       await waitChip(page, groups["7.1"].id, "unassigned");
       check("Ctrl+Z puts it back to Unassigned", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
+      // 되돌린 문단으로 커서가 돌아오고, Ctrl+Y · Ctrl+Shift+Z가 같은 보내기를 다시 한다(사용자 결정 2026-12-14)
+      await waitCursor(page, groups["7.1"].id);
+      check("Ctrl+Z brings the cursor back to the group it undid", (await cursorId(page)) === groups["7.1"].id, String(await cursorId(page)));
+      const redoButton = page.locator('[data-testid="assign-redo"]');
+      check("Redo lights up once something was undone", (await redoButton.getAttribute("aria-disabled")) === "false");
+      await page.keyboard.press("Control+y");
+      await waitChip(page, groups["7.1"].id, "node");
+      const redoneText = await nodeChipText(page, groups["7.1"].id);
+      await page.mouse.move(0, 0);
+      check("Ctrl+Y sends it to the same section again", redoneText.includes("Chapter 1 › 1.1") && (await count(page, "assigned")) === 1, redoneText);
+      check("nothing is left to redo after it", (await redoButton.getAttribute("aria-disabled")) === "true");
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.1"].id, "unassigned");
+      await page.keyboard.press("Control+Shift+z");
+      await waitChip(page, groups["7.1"].id, "node");
+      check("Ctrl+Shift+Z redoes too", (await count(page, "assigned")) === 1);
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.1"].id, "unassigned");
+      check("undoing the redo leaves it Unassigned again", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
 
       // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다. 다른 묶음으로 옮겼다 오면 나무에서 고른 섹션이 풀려 있어 다시 고른다(사용자 요청 2026-12-07)
       await clickAsis(page, groups["7.1"].id);
@@ -1503,7 +1523,7 @@ export async function run() {
       const five = order.slice(from, from + 5);
       await clickAsis(page, five[0]);
       for (let step = 0; step < 4; step += 1) await page.keyboard.press("Shift+J");
-      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-para-"][data-selected]').count()) === 5 && /^(Groups|Paragraphs) picked: 5$/.test((await getText(page, "assign-panel-count")).trim()), await getText(page, "assign-panel-count"));
+      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-para-"][data-selected]').count()) === 5 && (await getText(page, "assign-multi-asis-count")).trim() === "5", await getText(page, "assign-multi-asis-count"));
       const before = (await readMappings(page, bundleId)).revision;
       await page.keyboard.press("Delete");
       for (const id of five) await waitChip(page, id, "deleted");
@@ -1523,6 +1543,78 @@ export async function run() {
       check("a letter paragraph (A) is sent like any other paragraph", sentRows.length === 1 && sentRows[0].target_paragraph_id === letterParagraph, JSON.stringify(sentRows.map((row) => row.target_paragraph_id)));
       await page.keyboard.press("Control+z");
       await waitChip(page, groups["7.4"].id, "unassigned");
+    });
+  });
+
+  // 차례대로 짝지어 보내기(설계 2026-12-15 pair-send, P1) - 두 쪽 다 셋을 고르고 Enter면 창이 뜨고(기본 Pair in order), 한 번 더 Enter면 Tree 차례로 1:1.
+  // 저장은 op pairs 한 번이라 revision이 하나 오르고, Ctrl+Z 한 번에 셋 모두 돌아온다
+  await runStep("assign: three As-is and three To-be open the pair dialog - Enter twice pairs them in Tree order in one save, one Ctrl+Z undoes all", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      await clickAsis(page, groups["7.2"].id);
+      for (let step = 0; step < 2; step += 1) await page.keyboard.press("Shift+J");
+      const asisIds = await page.evaluate(() => [...document.querySelectorAll('[data-testid="assign-asis"] [data-testid^="assign-para-"][data-selected]')].map((row) => Number(row.dataset.testid.replace("assign-para-", ""))));
+      check("three As-is picked", asisIds.length === 3, JSON.stringify(asisIds));
+      const tobePicked = [nodes["ch1/1.1"], nodes["ch2/2.1"], nodes["ch3"]];
+      await clickTobe(page, tobePicked[0]);
+      for (const id of tobePicked.slice(1)) await page.locator(`[data-testid="assign-para-${id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+      const tobeIds = await page.evaluate((ids) => [...document.querySelectorAll('[data-testid="assign-tobe"] [data-testid^="assign-para-"]')].map((row) => Number(row.dataset.testid.replace("assign-para-", ""))).filter((id) => ids.includes(id)), tobePicked);
+      check("the band reads 3 → 3", (await getText(page, "assign-multi-count")).replace(/\s+/g, "") === "3→3", await getText(page, "assign-multi-count"));
+      const before = (await readMappings(page, bundleId)).revision;
+      await page.keyboard.press("Enter");
+      await wait(page, "assign-pair");
+      check("Pair in order is the default", (await page.locator('[data-testid="assign-pair-way-pairs"]').getAttribute("aria-checked")) === "true");
+      check("the dialog lists three rows", (await page.locator('[data-testid^="assign-pair-row-"]').count()) === 3);
+      check("the send button says three pairs", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"), await page.locator('[data-testid="assign-pair-send"]').innerText());
+      await takeShot("assign-pair-dialog.png");
+      // As-is는 Tree 차례 그대로(P12) - 셋째 행에서 [ 는 To-be를 위 행에 얹고(1:2), 둘째 행에서 Shift+[ 는 떼어 되돌린다
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("[");
+      await page.locator('[data-testid="assign-pair-stack-cell-1"]').waitFor({ timeout: T });
+      const asisInRow2 = await page.locator('[data-testid="assign-pair-row-2"] [data-testid^="assign-pair-asis-"]').count();
+      await takeShot("assign-pair-stacked.png");
+      check("[ puts a To-be on the row above while the As-is rows stay", asisInRow2 === 1 && (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("2 pairs"), await page.locator('[data-testid="assign-pair-send"]').innerText());
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Shift+[");
+      await page.locator('[data-testid="assign-pair-stack-cell-1"]').waitFor({ state: "detached", timeout: T });
+      check("Shift+[ takes it off again", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      // 밀어 둔 To-be는 아래 행의 ↑(빈 위 행으로 올리기)로 되돌린다 - 위 칸이 비어도 단추가 선다
+      await page.locator('[data-testid="assign-pair-row-1"]').hover();
+      await page.locator('[data-testid="assign-pair-push-1"]').click();
+      await page.locator('[data-testid="assign-pair-row-2"]').hover();
+      const upButton = page.locator('[data-testid="assign-pair-stack-2"]');
+      await upButton.waitFor({ timeout: T });
+      check("a pushed To-be shows the up button into the empty row", (await upButton.getAttribute("aria-label")) === "Move up into the empty row above", await upButton.getAttribute("aria-label"));
+      await upButton.click();
+      await page.locator('[data-testid="assign-pair-row-3"]').waitFor({ state: "detached", timeout: T });
+      check("↑ fills the empty row again", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      // 민 바로 그 행(짝 없음)에서 Shift+] 는 빈 칸을 닫는다 - 창 안의 Ctrl+Z · Ctrl+Y는 표만 되돌리고 다시 한다
+      const rowThree = page.locator('[data-testid="assign-pair-row-3"]');
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("]");
+      await rowThree.waitFor({ timeout: T });
+      await page.locator('[data-testid="assign-pair-pull-1"]').waitFor({ timeout: T });
+      await page.waitForTimeout(700);
+      await takeShot("assign-pair-gap.png");
+      await page.keyboard.press("Shift+]");
+      await rowThree.waitFor({ state: "detached", timeout: T });
+      check("Shift+] on the empty row a push left closes it", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      await page.keyboard.press("ControlOrMeta+z");
+      await rowThree.waitFor({ timeout: T });
+      await page.keyboard.press("ControlOrMeta+y");
+      await rowThree.waitFor({ state: "detached", timeout: T });
+      check("Ctrl+Z and Ctrl+Y step through the table inside the window", (await page.locator('[data-testid="assign-pair"]').count()) === 1);
+      await page.keyboard.press("Enter");
+      await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
+      for (const id of asisIds) await waitChip(page, id, "node");
+      const mappings = await readMappings(page, bundleId);
+      const sent = asisIds.map((id) => mappings.rows.filter((row) => row.source_kind === "paragraph" && row.source_id === id).map((row) => row.target_paragraph_id));
+      check("each As-is went to its partner in Tree order", JSON.stringify(sent) === JSON.stringify(tobeIds.map((id) => [id])), JSON.stringify({ sent, tobeIds }));
+      check("three pairs went in one save", mappings.revision === before + 1, String(mappings.revision - before));
+      await page.keyboard.press("Control+z");
+      for (const id of asisIds) await waitChip(page, id, "unassigned");
+      check("one Ctrl+Z brought all three back", (await readMappings(page, bundleId)).rows.every((row) => !asisIds.includes(row.source_id)));
     });
   });
 
@@ -1620,8 +1712,18 @@ export async function run() {
       await wait(page, `assign-para-${other.id}-lines`);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
+      check("a group pick keeps the paragraph head", (await page.locator('[data-testid="assign-panel-line-title"]').count()) === 0);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
+      // 줄을 고르면 머리도 그 줄 - 큰 제목은 그 줄 글, 문단은 경로 줄로, 글 상자는 고른 줄 + 문단의 다른 줄 수(사용자 결정 2026-12-14 안 A)
+      check(
+        "the panel head turns to the picked line",
+        (await getText(page, "assign-panel-line-title")).trim() === pair[0].text.trim() &&
+          (await getText(page, "assign-panel-crumb-paragraph")).includes(other.label) &&
+          (await page.locator('[data-testid="assign-panel-text-body"] p').count()) === 1 &&
+          (await page.locator('[data-testid="assign-panel-text-other"]').count()) === 1,
+        `${await getText(page, "assign-panel-line-title")} | ${await getText(page, "assign-panel-crumb-paragraph")}`,
+      );
       await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).click();
       check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
       await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
@@ -1722,15 +1824,16 @@ export async function run() {
   await runStep("assign: pointing a suggestion card opens that section's lines in the To-be Tree", {}, async ({ page }) => {
     await withAssignBundle(
       page,
-      async ({ bundleId, groups }) => {
+      async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
         await clickAsis(page, groups["7.1"].id);
-        const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
+        // 내용 줄이 있는 섹션의 카드를 가리킨다 - 첫 추천은 글자 행 A(제 줄 하나뿐, 펼칠 내용이 없다 - 작은 단위 먼저, 사용자 결정 2026-12-15)라 그 윗 단계 1.1
+        const nodeId = String(nodes["ch1/1.1"]);
+        const card = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"]`);
         await card.waitFor({ timeout: T });
-        const nodeId = await card.getAttribute("data-node");
         check("no section lines are open before pointing", (await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).count()) === 0);
         await card.click();
-        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"][data-armed]`).waitFor({ timeout: T });
         await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).waitFor({ timeout: T });
         check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-pointed]`).count()) === 1);
         // 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아코디언이 보이지 않았다). 아코디언 · 내용 받기가 끝날 때까지 기다린다
@@ -1757,9 +1860,9 @@ export async function run() {
         await openAssign(page, bundleId);
         const first = (nodeId) => page.locator(`[data-testid="assign-recommend-1"][data-node="${nodeId}"]`);
 
-        // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1)
+        // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1) - 작은 단위 먼저(사용자 결정 2026-12-15)라 단계 1.1 아래 글자 행 A
         await clickAsis(page, groups["7.1"].id);
-        await first(nodes["ch1/1.1"]).waitFor({ timeout: T });
+        await first(nodes["ch1/1.1/A"]).waitFor({ timeout: T });
         check("the section with the same text is first, with the Text tag", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1 && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3);
         check("Enter goes to the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
         await takeShot("assign-recommend.png");
@@ -1769,7 +1872,7 @@ export async function run() {
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         check("the first 1 only points at the first suggestion", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0, String(await cursorId(page)));
         // 가리킨 추천은 Enter가 갈 곳 - 그 선이 흐르는 Enter 선(next)이다(사용자 요청 2026-12-06, 전에는 가리킨 추천 실선 pt)
-        await page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodes["ch1/1.1"]}"]`).first().waitFor({ state: "attached", timeout: T });
+        await page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodes["ch1/1.1/A"]}"]`).first().waitFor({ state: "attached", timeout: T });
         check("the pointed suggestion carries the Enter line", (await page.locator('[data-testid="assign-links"] path[data-kind="next"]').count()) === 1);
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
@@ -1799,6 +1902,75 @@ export async function run() {
     );
   });
 
+  // 줄 칸(사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A) - 데모 WI에는 긴 섹션이 없어 서버 판정(can_send_lines)은 늘 거짓이다. 추천 응답에서
+  // 근거 줄이 있는 후보만 긴 섹션으로 바꿔(판정은 backend tests/test_recommend_api.py가 본다) 호버 단추 · 꼬리표 · 선 · Enter · 줄 대상 저장 · Ctrl+Z를 본다.
+  // 줄 보내기 단추는 근거 줄에 올렸을 때만 뜨고 L 글쇠는 없다(사용자 결정 2026-12-15 줄 추천 시안 2)
+  await runStep("assign: a long section's card shows a line-send button on its reason line - hover tags the To-be line, Enter sends to its reason lines, Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const reasons = new Map();
+        await page.route(`**/api/bundles/${bundleId}/recommendations`, async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          for (const item of body.items ?? []) for (const candidate of item.candidates) {
+            candidate.can_send_lines = candidate.reason_line_ids.length > 0;
+            if (candidate.can_send_lines) reasons.set(candidate.paragraph_id, candidate.reason_line_ids);
+          }
+          await route.fulfill({ response, json: body });
+        });
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.1"].id);
+        // 7.1의 단계 1.1 카드는 본문 줄 "Look at the level indicator …"가 근거 줄이다(backend test_each_candidate_carries_its_reason_lines), 1위 글자 행 A는 근거가 없다
+        const nodeId = nodes["ch1/1.1"];
+        const card = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"]`);
+        await card.waitFor({ timeout: T });
+        const rank = (await card.getAttribute("data-testid")).replace("assign-recommend-", "");
+        const slot = page.getByTestId(`assign-recommend-${rank}-lines`);
+        check("only the card with reason lines has a line-send button", (await page.locator('[data-testid^="assign-recommend-"][data-testid$="-lines"]').count()) === 1 && (await slot.count()) === 1);
+        check("the line-send button hides until the reason line is hovered", (await slot.getAttribute("data-shown")) === null && (await slot.evaluate((el) => getComputedStyle(el).opacity)) === "0");
+
+        await card.click();
+        await page.locator(`[data-testid="assign-recommend-${rank}"][data-armed]`).waitFor({ timeout: T });
+        const lineIds = reasons.get(nodeId) ?? [];
+        const reasonLine = page.locator(`[data-testid="assign-line-${lineIds[0]}"]`);
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"][data-reason]`).waitFor({ timeout: T });
+        check("pointing the card alone leaves the To-be reason line untagged", (await reasonLine.getAttribute("data-reason-hot")) === null);
+        // 근거 줄에 올리면 단추가 뜨고, To-be 근거 줄에 꼬리표 · 테두리, Enter 선이 그 줄로 간다(Enter 표시는 아직 카드 - 섹션째)
+        await page.getByTestId(`assign-recommend-${rank}-reason`).hover();
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][data-shown]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"][data-reason-hot][data-reason-tag]`).waitFor({ timeout: T });
+        check("hovering the reason line keeps Enter on the card", (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+        await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
+        await takeShot("assign-recommend-line-slot.png");
+        // 카드 번호 칸으로 옮기면(근거 줄 밖) 단추 · 꼬리표가 걷힌다
+        await card.locator(".asg-tcard-n").hover();
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"]:not([data-reason-hot])`).waitFor({ timeout: T });
+        check("leaving the reason line hides the button again", (await slot.getAttribute("data-shown")) === null);
+
+        // 단추를 누르면 가리키고(보내지 않는다 - 떠 있는 채 Enter 표시가 단추로), Enter가 근거 줄로 보낸다 - 줄 대상 행
+        await page.getByTestId(`assign-recommend-${rank}-reason`).hover();
+        await slot.click();
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="true"]`).waitFor({ timeout: T });
+        check("a click on the button only points", (await readMappings(page, bundleId)).rows.length === 0 && (await slot.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+        await page.mouse.move(0, 0);
+        check("a pointed line send stays shown and tagged without the mouse", (await slot.getAttribute("data-on")) === "" && (await reasonLine.getAttribute("data-reason-hot")) === "");
+        await page.keyboard.press("Enter");
+        await waitCursor(page, groups["7.2"].id);
+        const rows = (await readMappings(page, bundleId)).rows;
+        check(
+          "Enter saved line targets on the reason lines",
+          rows.length === lineIds.length && rows.every((row) => row.source_id === groups["7.1"].id && row.target_kind === "line" && lineIds.includes(row.target_line_id) && row.origin === "recommended"),
+          JSON.stringify({ rows: rows.map((row) => [row.target_kind, row.target_line_id, row.origin]), lineIds }),
+        );
+        await page.keyboard.press("Control+z");
+        for (const until = Date.now() + T; (await readMappings(page, bundleId)).rows.length > 0 && Date.now() < until; ) await page.waitForTimeout(100);
+        check("Ctrl+Z takes the line send back", (await readMappings(page, bundleId)).rows.length === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 선 띠 · To-be 흐림(D11 · D13, 사용자 결정 2026-12-05) - 저울 점검 As-is(추천 1순위가 정해져 있다)를 제 묶음에 올려 쓰고 지운다.
   // 보내기는 나무에서 고른 섹션 + Enter로 한다(추천 숫자 글쇠의 동작은 D20에서 바뀐다 - 이 단계는 그와 상관없이 선 · 흐림만 본다)
   await runStep("assign: link lines join the cursor group to its sections, the To-be Tree dims and follows", {}, async ({ page, takeShot }) => {
@@ -1814,13 +1986,14 @@ export async function run() {
 
         // 안 보낸 묶음 - 추천으로 옅은 점선, 추천만 밝고 나머지 마디는 흐림, 추천 마디에 차례
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        const sug1 = nodes["ch1/1.1/A"];  // 7.1의 첫 추천 - 단계 1.1 아래 글자 행 A(작은 단위 먼저, 사용자 결정 2026-12-15)
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${sug1}"]`).waitFor({ timeout: T });
         // 첫 추천에는 Enter 선(next)이 선다(사용자 요청 2026-12-06) - 추천 선 + Enter 선이 추천 수다
         await waitLine("next");
         check("an unsent group draws guide lines to its suggestions and no saved line", (await lines("to").count()) === 0 && (await lines("sug").count()) + (await lines("next").count()) >= 1);
         check(
           "the first suggestion is bright with its rank, sections unrelated to the cursor group are dimmed",
-          (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-para-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
+          (await nodeRow(sug1).getAttribute("data-off")) === null && (await getText(page, `assign-para-${sug1}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
         );
 
         // 보낸 묶음 - 실선, 보낸 마디에 하늘색 막대와 ← 7.1, 그 윗마디도 밝다
@@ -1893,25 +2066,30 @@ export async function run() {
     );
   });
 
-  // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 글이 WI 2.1 하나와 글자까지 같다(backend test_exact_match의 데모 대조와 같은 자료).
+  // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 줄이 모두 WI 2.1 하나 안에 같은 글로 있다(backend test_exact_match의 데모 대조와 같은 자료).
   // B로 탭을 열면 후보로 서고, 보내기 한 번이 사람 저장 하나(revision +1)라 칩이 바뀌고 결과 한 줄이 뜨며, Ctrl+Z 한 번이 되돌린다
-  await runStep("assign: the Batch tab lists the group whose text equals one section, sends it in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+  await runStep("assign: the Batch tab lists paragraphs unchanged in one section or line by line, sends them in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
-        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행)
+        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행).
+        // 7.1은 그대로 WI 1.1 · A로 갈라져 있어 줄 단위 후보다(2단계, 사용자 결정 2026-12-14)
         await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
         await openAssign(page, bundleId);
         const [groupId, nodeId] = [groups["7.3"]?.id, nodes["ch2/2.1"]];
-        check("the balance check As-is has 7.3 and the WI has 2.1", groupId !== undefined && nodeId !== undefined, Object.keys(groups).join(","));
+        const [splitId, splitNodes] = [groups["7.1"]?.id, [nodes["ch1/1.1"], nodes["ch1/1.1/A"]]];
+        check("the balance check As-is has 7.1 · 7.3 and the WI has 1.1 · 1.1/A · 2.1", groupId !== undefined && nodeId !== undefined && splitId !== undefined && splitNodes.every((id) => id !== undefined), Object.keys(groups).join(","));
         await clickAsis(page, groups["7.1"].id);
         await page.keyboard.press("b");
         await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
         const item = page.locator(`[data-testid="assign-batch-item-${groupId}"]`);
+        const splitItem = page.locator(`[data-testid="assign-batch-item-${splitId}"]`);
         await item.waitFor({ timeout: T });
-        check("B opens the Batch tab with 7.3 as the only candidate", (await page.locator('[data-testid^="assign-batch-item-"]').count()) === 1);
-        check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1"), await getText(page, `assign-batch-to-${groupId}`));
-        check("the summary counts one candidate", (await getText(page, "assign-batch-candidates")).includes("1"), await getText(page, "assign-batch-candidates"));
+        check("B opens the Batch tab with 7.3 (one section) and 7.1 (line by line) as the only candidates", (await page.locator('[data-testid^="assign-batch-item-"]').count()) === 2 && (await splitItem.count()) === 1);
+        check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1") && (await page.locator(`[data-testid="assign-batch-split-${groupId}"]`).count()) === 0, await getText(page, `assign-batch-to-${groupId}`));
+        const splitTargets = [await getText(page, `assign-batch-to-${splitId}-0`), await getText(page, `assign-batch-to-${splitId}-1`)];
+        check("7.1 carries the Split tag and goes to 1.1 and to A below it", (await page.locator(`[data-testid="assign-batch-split-${splitId}"]`).count()) === 1 && splitTargets[0].includes("1.1") && splitTargets[1].includes("A"), JSON.stringify(splitTargets));
+        check("the summary counts two candidates", (await getText(page, "assign-batch-candidates")).includes("2"), await getText(page, "assign-batch-candidates"));
 
         // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다. To-be Tree는 그 후보가 갈 섹션을 펼쳐 글을 열고 굴러 간다 - 고르지는 않는다(사용자 요청 2026-12-06)
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
@@ -1926,27 +2104,56 @@ export async function run() {
         });
         check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
         check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
+        // 선은 그 행이 갈 곳으로(bat) - Send 탭 추천 · Enter 선은 긋지 않고, 갈 곳은 흐리지 않는다(사용자 보고 2026-12-15 - 펼쳐 보인 곳과 선이 달랐다)
+        await page.locator('[data-testid="assign-links"] path[data-kind="bat"]').first().waitFor({ timeout: T });
+        const batchPaths = await page.locator('[data-testid="assign-links"] path').evaluateAll((paths) => paths.map((path) => `${path.dataset.kind}:${path.dataset.to}`));
+        check("the row draws its line to 2.1 only - no Send tab suggestion or Enter line", batchPaths.length > 0 && batchPaths.every((path) => path.startsWith("bat:")) && batchPaths.some((path) => path === `bat:n${nodeId}` || path.startsWith("bat:t")), JSON.stringify(batchPaths));
+        check("2.1 is not dimmed", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-off]`).count()) === 0);
 
+        await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;
         await page.locator('[data-testid="assign-batch-send"]').click();
         await waitChip(page, groupId, "node");
+        await waitChip(page, splitId, "split");
         await wait(page, "assign-batch-result");
         const after = await readMappings(page, bundleId);
         const sent = after.rows.filter((row) => row.source_id === groupId);
-        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].source_kind === "paragraph" && sent[0].target_paragraph_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        const splitLineIds = new Set(groups["7.1"].lines.map((line) => line.id));
+        const splitRows = after.rows.filter((row) => row.source_kind === "line" && splitLineIds.has(row.source_id));
+        check(
+          "the same save sent 7.1 line by line to 1.1 and A, every row unchanged",
+          splitRows.length >= 2 && splitRows.every((row) => row.origin === "human" && row.unchanged?.state === "same") && splitNodes.every((id) => splitRows.some((row) => row.target_paragraph_id === id)) && after.rows.every((row) => row.source_id !== splitId),
+          JSON.stringify(splitRows),
+        );
         // Change summary는 매핑 행에 저장하지 않고 결과 Excel이 읽을 때 셈한다(스텝 3) - 미리보기 첫 시트에서 그 묶음 행의 칸(7)을 본다
         const summaryRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${groupId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === groupId);
         check("the change summary stays empty for the same text", summaryRows.length === 1 && summaryRows[0].cells[7] === "" && summaryRows[0].segments?.["7"] === undefined, JSON.stringify(summaryRows));
-        check("the result line reads Sent 1 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 1 · skipped 0"), await getText(page, "assign-batch-result"));
+        const splitSheetRows = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview?around_paragraph=${splitId}`))).sheets[0].rows.filter((row) => row.meta !== null && rowParagraphId(row) === splitId);
+        check("the Excel has one row per section for the split paragraph", splitSheetRows.length === 2 && splitSheetRows.every((row) => row.cells[7] === ""), JSON.stringify(splitSheetRows.map((row) => row.cells)));
+        check("the result line reads Sent 2 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 2 · skipped 0"), await getText(page, "assign-batch-result"));
         await wait(page, "assign-batch-empty");
-        check("the sent group left the list", (await item.count()) === 0);
-        await takeShot("assign-batch.png");
+        check("the sent paragraphs left the list", (await item.count()) === 0 && (await splitItem.count()) === 0);
 
         await page.keyboard.press("Control+z");
         await waitChip(page, groupId, "unassigned");
-        check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId));
+        await waitChip(page, splitId, "unassigned");
+        check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId && !(row.source_kind === "line" && splitLineIds.has(row.source_id))));
         await item.waitFor({ timeout: T });
-        check("the group is a candidate again", (await item.count()) === 1);
+        await splitItem.waitFor({ timeout: T });
+        check("both are candidates again", (await item.count()) === 1 && (await splitItem.count()) === 1);
+
+        // 다른 사람이 7.3을 보냈다(이 화면 밖의 저장) - 목록은 그대로이고, ↻가 매핑을 다시 읽어 7.3을 뺀다(사용자 결정 2026-12-15 시안 q3)
+        const { revision: outside } = await readMappings(page, bundleId);
+        const elsewhere = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision: outside, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groupId }], targets: [{ kind: "paragraph", id: nodeId }] }] } });
+        check("a save from outside this screen went through", elsewhere.ok(), String(elsewhere.status()));
+        await page.waitForTimeout(500);
+        check("the list does not know about it yet", (await item.count()) === 1);
+        await page.getByTestId("assign-batch-refresh").click();
+        await item.waitFor({ state: "detached", timeout: T });
+        await page.locator('[data-testid="assign-batch-refresh"]:not([data-busy])').waitFor({ timeout: T });
+        check("the refresh button re-read the mappings and dropped 7.3", (await splitItem.count()) === 1);
+        await waitChip(page, groupId, "node");
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -2094,6 +2301,56 @@ export async function run() {
     );
   });
 
+  // 줄 추천 Q7 A · Q8 A(사용자 결정 2026-12-15) - 긴 섹션으로 가는 Same text는 섹션 뒤에 줄 자리(그 줄로 보낸다), Similar는 갈 곳 밑에 근거 줄.
+  // 합성 WI에는 긴 섹션이 없어 판정(exact_match.pick_line_targets)은 늘 비고, 목록 응답을 바꿔 그림을 본다. 보내기는 그 줄을 싣는지, 서버가 다시
+  // 판정해 자기가 고르지 않은 줄은 건너뛰는지를 본다(긴 섹션으로 정말 보내는 저장은 backend tests/test_exact_match.py)
+  await runStep("assign: a Batch row to a long section shows its matched lines, a Similar row its reason line, and the send carries the lines", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
+        const [groupId, splitId, nodeId, splitNode] = [groups["7.3"]?.id, groups["7.1"]?.id, nodes["ch2/2.1"], nodes["ch1/1.1"]];
+        const tobe = await readSide(page, bundleId, "tobe");
+        const bodyOf = (paragraphId) => tobe.flatMap((document) => document.lines).filter((line) => line.paragraph_id === paragraphId && !line.hidden && line.text.trim() !== "").slice(1);
+        const [narrowed, reason] = [bodyOf(nodeId).slice(0, 2).map((line) => line.id), bodyOf(splitNode).slice(0, 1)];
+        check("2.1 and 1.1 have body lines to point at", narrowed.length > 0 && reason.length === 1, JSON.stringify({ narrowed, reason: reason.length }));
+        await page.route(`**/api/bundles/${bundleId}/exact-matches?**`, async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          for (const item of body.items ?? []) {
+            if (item.paragraph_id === groupId) item.places[0].line_ids = narrowed;
+            if (item.paragraph_id === splitId) item.split[0].reason_line_ids = [reason[0].id];
+          }
+          await route.fulfill({ response, json: body });
+        });
+        let sentBody = null;
+        await page.route(`**/api/bundles/${bundleId}/exact-matches/send`, async (route) => {
+          sentBody = route.request().postDataJSON();
+          await route.continue();
+        });
+        await openAssign(page, bundleId);
+        await clickAsis(page, groupId);
+        await page.keyboard.press("b");
+        await wait(page, `assign-batch-lines-${groupId}-0`);
+        check("the long section's destination carries its line place", /\d/.test(await getText(page, `assign-batch-lines-${groupId}-0`)), await getText(page, `assign-batch-lines-${groupId}-0`));
+        const why = await getText(page, `assign-batch-reason-${splitId}-0`);
+        check("a reason line stands under its destination with the line's text", why.includes(reason[0].text.trim().slice(-8)), why);
+        check("a destination without lines has neither", (await page.locator(`[data-testid="assign-batch-lines-${splitId}-0"], [data-testid="assign-batch-reason-${groupId}-0"]`).count()) === 0);
+        await takeShot("assign-batch-lines.png");
+
+        await page.locator('[data-testid="assign-batch-send"]').click();
+        await wait(page, "assign-batch-result");
+        const item = sentBody?.items?.find((entry) => entry.paragraph_id === groupId);
+        check("the send carries the lines the list showed", JSON.stringify(item?.line_target_ids) === JSON.stringify(narrowed), JSON.stringify(sentBody));
+        const after = await readMappings(page, bundleId);
+        // 7.1(줄 단위, 처음 체크)은 그대로 보내지고 7.3만 건너뛴다
+        check("the server re-judges the lines and skips ones it did not pick - 7.3 is not saved", !after.rows.some((row) => row.source_id === groupId) && after.rows.length > 0, JSON.stringify(after.rows.length));
+        check("the result line counts one skipped", /skipped 1\b/.test(await getText(page, "assign-batch-result")), await getText(page, "assign-batch-result"));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // Batch 탭 사유 갈래(사용자 결정 2026-12-06) - 같은 사유를 가진 묶음 둘과 다른 사유 하나를 저장해 두고, 갈래를 바꿔 고유값(행 수 · 묶음 수)과 정렬 · 거름을 본 뒤
   // 한 값을 고치면 확인 한 줄(Rows to change: 2)과 함께 같은 글의 행 둘이 한 저장(revision +1)으로 바뀌고, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: the Batch justification view replaces every row with the same text, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
@@ -2192,7 +2449,7 @@ export async function run() {
 
         // 안 보낸 묶음 - 추천 선과 Enter 선, 추천 선은 모두 낮은 톤이고 흐르는 것은 Enter 선뿐이다
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1/A"]}"]`).waitFor({ timeout: T });  // 첫 추천은 글자 행 A(작은 단위 먼저)
         // 첫 추천에는 Enter 선이 서니(추천이 하나뿐이면 추천 선은 없다) Enter 선을 기다리고, 추천 선 + Enter 선의 수가 예전 추천 선의 수다
         await waitLine("next");
         const sugTones = await lines("sug").evaluateAll((paths) => paths.map((path) => path.getAttribute("data-tone")));
@@ -2251,7 +2508,7 @@ export async function run() {
         await openAssign(page, bundleId);
         const nextLines = page.locator('[data-testid="assign-links"] path[data-kind="next"]');
         const nextTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodeId}"]`);
-        const [first, picked] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+        const [first, picked] = [nodes["ch1/1.1/A"], nodes["ch2/2.1"]];  // 7.1의 첫 추천은 글자 행 A(작은 단위 먼저)
 
         // 안 보낸 묶음 - 아무것도 가리키지 않아도 Enter가 갈 첫 추천에 흐르는 선
         await clickAsis(page, groups["7.1"].id);
@@ -2286,9 +2543,9 @@ export async function run() {
         await openAssign(page, bundleId);
         const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
         const ask = page.locator('[data-testid="assign-recommend-ask"]');
-        const [step, sentTo] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+        const [step, sentTo] = [nodes["ch1/1.1/A"], nodes["ch2/2.1"]];
 
-        // 안 보낸 7.1은 저절로 받는다 - 1.1이 첫 추천. 나무에서 2.1을 골라 보낸다
+        // 안 보낸 7.1은 저절로 받는다 - 1.1의 글자 행 A가 첫 추천(작은 단위 먼저). 나무에서 2.1을 골라 보낸다
         await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
         check("an unsent group gets its suggestions without a click", (await ask.count()) === 0);
@@ -3000,6 +3257,9 @@ export async function run() {
           state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
         }
         check("the retry writes on another model", state?.state === "done" && state.suggestion?.model !== failing.selector, JSON.stringify({ state: state?.state, model: state?.suggestion?.model }));
+        // 다시 하기 창은 카드 창 위에 뜬다 - 그 창을 누른 것이 바깥 누르기로 쳐져 카드 창이 닫히면 새 글을 볼 곳이 없었다(재점검 2026-12-15)
+        const shown = await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => (await page.locator('[data-testid="assign-fly-ai"]').count()) === 0 ? "closed" : "not done");
+        check("the card window stays open and shows the new text", shown === "done", shown);
         check("the tab no longer remembers the failing model", (await page.evaluate(() => sessionStorage.getItem("sopa.aiModel.change_summary"))) !== failing.selector);
       },
       { asisFiles: RECOMMEND_FILES },
@@ -3185,6 +3445,44 @@ export async function run() {
       const tobeItems = await readItems(tobeParagraph);
       check("an As-is line menu lists the paragraph items", asisItems.includes("new_paragraph") && asisItems.includes("attach_up") && asisItems.includes("split_line"), JSON.stringify(asisItems));
       check("the To-be line menu lists the same paragraph items in the same order", JSON.stringify(asisItems) === JSON.stringify(tobeItems), JSON.stringify({ asisItems, tobeItems }));
+    });
+  });
+
+  // 설명서에 묻기를 문단 메뉴 · 막힘 알림에서(사용자 결정 2026-12-16 S2) - 그 문단의 상황으로, 문단을 덮지 않게, 고름을 바꾸면 풀린다
+  await runStep("assign: Ask about this paragraph opens the manual chat with that paragraph, and a notice's Ask sends the notice", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, tobe, order }) => {
+      await openAssign(page, bundleId);
+      const summary = page.locator('[data-testid="manual-chat-situation-summary"]');
+      // To-be 줄에서 묻는다 - As-is 고름은 그대로다
+      const target = tobe.flatMap((document) => document.paragraphs).find((paragraph) => !paragraph.hidden && paragraph.label !== "");
+      const row = page.locator(`[data-testid="assign-para-${target.id}"]`);
+      await row.hover();
+      await page.locator(`[data-testid="assign-para-${target.id}-menu"]`).click();
+      await page.locator('[role="menuitem"][data-testid$="-ask"]').click();
+      await summary.waitFor({ timeout: T });
+      check("the chat opens with that To-be paragraph", (await summary.textContent()).includes(`To-be ${target.label}`), await summary.textContent());
+      check("its input has the focus", await page.locator('[data-testid="manual-chat-input"]').evaluate((node) => node === document.activeElement));
+      const [chat, asked] = [await page.locator('[data-testid="manual-chat"]').boundingBox(), await row.boundingBox()];
+      check("the window does not cover the row", chat.x >= asked.x + asked.width || chat.x + chat.width <= asked.x || chat.y >= asked.y + asked.height || chat.y + chat.height <= asked.y, JSON.stringify({ chat, asked }));
+      await takeShot("assign-ask-paragraph.png");
+      // As-is Tree는 창에 덮였을 수 있어 To-be 줄을 고른다 - 물은 문단을 고르는 것도 고름이 바뀐 것이다
+      await clickTobe(page, target.id);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector('[data-testid="manual-chat-situation-summary"]')?.textContent.includes("nothing picked"), null, { timeout: T });
+      check("picking something else lets that paragraph go for good, even with nothing picked again", !(await summary.textContent()).includes("To-be"), await summary.textContent());
+      await page.keyboard.press("Control+/");
+      await page.locator('[data-testid="manual-chat"]').waitFor({ state: "detached", timeout: T });
+      await clickAsis(page, order[1]);
+
+      // 번호 문단의 F2는 이름을 못 넣는다는 알림 - 그 글이 질문 제안과 상황에 든다
+      await page.keyboard.press("F2");
+      await page.locator('[data-testid="toast-info"] .toast-action').click();
+      await page.locator('[data-testid="manual-chat-question-0"]').filter({ hasText: "Why did this notice come up?" }).waitFor({ timeout: T });
+      const sent = page.waitForRequest((request) => request.url().endsWith("/api/manual/ask"));
+      await page.locator('[data-testid="manual-chat-question-0"]').click();
+      const body = (await sent).postDataJSON();
+      check("the notice goes with the question", body.situation?.codes[0] === "notice" && body.situation.lines.some((line) => line.label === "Notice"), JSON.stringify(body.situation ?? null));
+      await page.locator('[data-testid="manual-chat-link-assign-notices"]').waitFor({ timeout: T });
     });
   });
 

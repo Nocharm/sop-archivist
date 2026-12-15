@@ -179,8 +179,11 @@ async def call_ai(
     *,
     reasoning: AiReasoning | None = None,
     max_tokens: int | None = None,
+    timeout_seconds: float | None = None,
 ) -> AiReply:
     """OpenAI 호환 /chat/completions 호출 → 첫 choice의 message.content + usage 반환.
+
+    timeout_seconds를 안 주면 AI_TIMEOUT_SECONDS — 사람이 기다리는 대화(설명서 채팅)는 짧게 주고, 그때는 자리를 기다린 시간까지 합쳐 끊는다(TimeoutError).
 
     model 선택자로 엔드포인트 라우팅("이름::모델"), 없으면 첫 엔드포인트의 기본 모델.
     reasoning은 SGLang chat_template_kwargs로 전달(None=최대 사고). max_tokens는 사고 토큰
@@ -200,8 +203,8 @@ async def call_ai(
         # clear_thinking(생략=false)은 이전 턴의 사고 내용을 프롬프트에서 지운다 — 사내 공지가 채팅 용도에 true 권장.
         # 최대 사고(None)는 종전대로 파라미터를 통째로 생략한다
         payload["chat_template_kwargs"] = {"reasoning_effort": reasoning, "clear_thinking": True}
-    async with _get_semaphore(_semaphores):
-        async with httpx2.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+    async with asyncio.timeout(timeout_seconds), _get_semaphore(_semaphores):
+        async with httpx2.AsyncClient(timeout=timeout_seconds or settings.ai_timeout_seconds) as client:
             response = await client.post(url, json=payload, headers=_build_auth_headers(endpoint.token))
             response.raise_for_status()
             data = response.json()

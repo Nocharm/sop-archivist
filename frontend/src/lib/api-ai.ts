@@ -54,7 +54,7 @@ export interface UserAiModels {
   /** display_name: 관리자가 준 보일 이름(없으면 null - "서버 / 모델"). 요청에는 selector를 싣는다 */
   models: { selector: string; endpoint: string; model: string; display_name: string | null; dot: "ok" | "down" | "none" }[];
   /** 기능 → 지금 부르는 모델(관리자 지정 · 기본) */
-  features: { section_rank?: string; change_summary?: string };
+  features: { section_rank?: string; change_summary?: string; manual_chat?: string };
 }
 
 export function getUserAiModels(signal?: AbortSignal): Promise<UserAiModels> {

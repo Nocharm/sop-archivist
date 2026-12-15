@@ -19,7 +19,7 @@ from tests.paragraph_cases import CaseInput, load_case_input, parse_input
 
 ANSWER_DIR = Path(__file__).resolve().parent.parent / "tests" / "paragraph_answers"
 PREFIX_CHARS = 30  # 정답의 줄 앞글 길이 — 늘리면 정답 파일을 다시 써야 한다
-MAX_DEPTHS = (3, 4, 5)
+MAX_DEPTHS = (3, 4, 5, 8)  # 8 = 기본값(화면 단계 끝) — 6 · 7은 8과 같은 점수라 빼 채점 시간을 아낀다
 AUTO_NUMBER_MIN_PARTS = (1, 2)
 
 Case = tuple[CaseInput, Mapping[str, object]]
@@ -80,7 +80,7 @@ def pick_best_rules(cases: Sequence[Case], grid: Iterable[ParagraphRules]) -> tu
 
 
 def build_grid(base: ParagraphRules) -> list[ParagraphRules]:
-    """base 둘레의 조합 — max_depth 3/4/5 × auto_number_min_parts 1/2마다 그대로 하나와 켜고 끄는 스위치를 하나씩 뒤집은 것.
+    """base 둘레의 조합 — max_depth 3/4/5/8 × auto_number_min_parts 1/2마다 그대로 하나와 켜고 끄는 스위치를 하나씩 뒤집은 것.
     스위치 15개의 모든 조합(3만여 × 6)은 너무 많아, 고른 조합 둘레에서 다시 돌려(main) 더 나아지지 않을 때까지 한 칸씩 간다."""
     switches = [field.name for field in fields(ParagraphRules) if isinstance(getattr(base, field.name), bool)]
     grid: list[ParagraphRules] = [base]

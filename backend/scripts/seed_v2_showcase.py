@@ -29,7 +29,7 @@ from app.models import AccessGrant, Employee
 from app.settings import settings
 from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
-from app.sop.exact_match import find_bundle_exact_matches
+from app.sop.exact_match import KIND_SAME, find_bundle_exact_matches
 from app.sop.mappings import MappingSaveIn, load_bundle_mappings, save_mappings
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping, StructureEdit
 from app.sop.paragraph_edit import EditRequest, apply_edit
@@ -68,7 +68,7 @@ class _MapOp:
 
 
 SHOWCASE_MAPPINGS: tuple[_MapOp, ...] = (
-    # 같은 글(바뀌지 않음) — To-be 문단에 줄이 더 있어 Batch 후보(글자까지 같음)는 아니다. 대표 줄은 두 쪽 모두 번호를 뗀 제목으로 견준다
+    # 같은 글(바뀌지 않음) — To-be 문단에 줄이 더 있다(보내지 않았으면 Batch 후보). 대표 줄은 두 쪽 모두 번호를 뗀 제목으로 견준다
     _MapOp(ASIS_EQUIPMENT_FILE, "6.1.2", ((FIX_DOC_NO, "6.1.2"),)),
     _MapOp(ASIS_EQUIPMENT_FILE, "6.3.2", ((FIX_DOC_NO, "6.3.2"),)),
     _MapOp(ASIS_BALANCE_FILE, "7.7", (("WI-QA-2101", "3.3"),)),  # 바뀐 글
@@ -225,8 +225,10 @@ class ShowcaseReport:
     n_asis: int
     n_tobe: int
     candidates: list[tuple[str, str]] = field(default_factory=list)  # (As-is 문서 번호, 번호 글)
-    ambiguous: list[tuple[str, str]] = field(default_factory=list)
-    near_miss: list[tuple[str, str]] = field(default_factory=list)  # 후보도 애매도 아닌 것만
+    splits: list[tuple[str, str]] = field(default_factory=list)  # 줄 단위로 나눠 보낼 후보(2단계)
+    ambiguous: list[tuple[str, str]] = field(default_factory=list)  # Same text가 두 곳 이상(places, 2026-12-15 전에는 애매)이거나 갈 곳이 너무 많은 것
+    similar: list[tuple[str, str]] = field(default_factory=list)  # Similar 갈래(제목만 다름 · 낱말 적중률, 2026-12-15)
+    near_miss: list[tuple[str, str]] = field(default_factory=list)  # Same text가 아닌 것만(Similar로는 뜰 수 있다)
     words: list[WordHits] = field(default_factory=list)
     tobe_depth: dict[str, tuple[int, str]] = field(default_factory=dict)  # 문서 종류 → (문단 수준, "문서 번호 글")
     asis_depth: tuple[int, str] = (0, "")
@@ -292,12 +294,23 @@ async def collect_showcase_report(session: AsyncSession, bundle_id: int) -> Show
         bundle_id=bundle_id, bundle_code=bundle.code, n_asis=sum(row.side == "asis" for row in documents),
         n_tobe=sum(row.side == "tobe" for row in documents),
     )
-    found, info, _ = await find_bundle_exact_matches(session, bundle)
-    report.candidates = [(doc_nos[info[paragraph_id].document_id], info[paragraph_id].label) for paragraph_id in found.matches]
-    report.ambiguous = sorted((doc_nos[info[paragraph_id].document_id], info[paragraph_id].label) for paragraph_id in found.ambiguous)
+    bundle_found = await find_bundle_exact_matches(session, bundle)
+    info, matches = bundle_found.info, bundle_found.found.found
+
+    def name(paragraph_id: int) -> tuple[str, str]:
+        return doc_nos[info[paragraph_id].document_id], info[paragraph_id].label
+
+    same = {paragraph_id: match for paragraph_id, match in matches.items() if match.kind == KIND_SAME}
+    report.candidates = [name(paragraph_id) for paragraph_id, match in same.items() if match.split is None and match.n_places == 1]
+    report.splits = [name(paragraph_id) for paragraph_id, match in same.items() if match.split is not None]
+    report.ambiguous = sorted(
+        [name(paragraph_id) for paragraph_id, match in same.items() if match.split is None and match.n_places > 1]
+        + [name(paragraph_id) for paragraph_id in bundle_found.found.ambiguous]
+    )
+    report.similar = [name(paragraph_id) for paragraph_id, match in matches.items() if match.kind != KIND_SAME]
     for file_name, label in NEAR_MISS_PARAGRAPHS:
         paragraph_id = await _find_paragraph(session, bundle, "asis", label, file_name=file_name)
-        if paragraph_id not in found.matches and paragraph_id not in found.ambiguous:
+        if paragraph_id not in same and paragraph_id not in bundle_found.found.ambiguous:
             report.near_miss.append((doc_no_of[file_name], label))
     asis, tobe = await load_side(session, bundle_id, "asis"), await load_side(session, bundle_id, "tobe")
     report.words = _count_words(asis, tobe)
@@ -328,9 +341,10 @@ def format_report(outcome: SeedOutcome, report: ShowcaseReport) -> list[str]:
         f"seeded  bundle={report.bundle_id} code={report.bundle_code} title={SHOWCASE_BUNDLE.title!r} owner={SEED_OWNER} "
         f"editor={SEED_EDITOR} new: templates={outcome.templates} documents={outcome.documents} mappings={outcome.mappings} edits={outcome.edits}",
         f"docs    asis={report.n_asis} tobe={report.n_tobe}",
-        f"a batch candidates={len(report.candidates)} ambiguous={len(report.ambiguous)} near_miss={len(report.near_miss)}",
+        f"a batch candidates={len(report.candidates)} splits={len(report.splits)} places={len(report.ambiguous)} similar={len(report.similar)} near_miss={len(report.near_miss)}",
         f"        candidates: {join(report.candidates)}",
-        f"        ambiguous: {join(report.ambiguous)} | near-miss (one char off): {join(report.near_miss)}",
+        f"        splits (line by line): {join(report.splits)}",
+        f"        places: {join(report.ambiguous)} | similar: {join(report.similar)} | near-miss (one char off): {join(report.near_miss)}",
     ]
     lines += [
         f"b find  {hit.word!r}: asis_line_hits={hit.asis_line_hits} (paragraphs {hit.asis_paragraphs}) tobe_line_hits={hit.tobe_line_hits} "

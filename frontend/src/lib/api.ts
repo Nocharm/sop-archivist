@@ -468,7 +468,7 @@ export interface AiModelStatus {
 }
 
 /** AI를 쓰는 기능 - 백엔드 AI_MODEL_FEATURES와 같은 차례 */
-export type AiFeatureKey = "section_rank" | "change_summary" | "grant_ai";
+export type AiFeatureKey = "section_rank" | "change_summary" | "grant_ai" | "manual_chat";
 
 /** 선택자(selector): 서버가 여럿이면 "서버::모델", 하나면 모델 이름 */
 export interface AiModel {

@@ -20,6 +20,7 @@ import type { RecentAiJobs } from "@/lib/api-ai";
 import { makeCard, makeDocument, makeLine, type ParagraphSpec } from "@/lib/paragraph-test-data";
 import { AI_RANK_WAIT_MS } from "@/lib/suggest-model";
 import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
+import { FOCUS_TELL_DELAY_MS } from "@/lib/use-recommendations";
 
 // 보낸 뒤 넘어가기(사용자 요청 2026-12-06)의 머묾 - 시험에서는 짧게 두고 waitAdvance로 지나 보낸다(시간 · 글쇠 판정 자체는 lib/advance-motion.test.ts)
 const dwell = vi.hoisted(() => ({ ms: 1 }));
@@ -82,7 +83,7 @@ vi.mock("@/components/original/original-view", () => ({
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {
   id: BUNDLE_ID, code: "BND-0007", title: "SYNTHETIC", output_lang: "en", my_role: "owner", n_asis_docs: 1, n_tobe_docs: 1, member_names: [],
-  progress: { paragraphs: 6, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "Restructured into WI by task.", members: [], revision: 5, can_manage_members: true, can_delete: true, n_documents: 0, n_mappings: 0,
+  progress: { paragraphs: 6, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "Restructured into WI by task.", members: [], revision: 5, can_manage_members: true, can_delete: true, can_read: true, n_documents: 0, n_mappings: 0,
 };
 
 /** 문서의 줄 글 · 번호 · 자리를 정한다 - makeDocument는 줄 글이 모두 같은 꼴이라, 찾기 · 원본 시험이 읽는 글은 여기서 박는다 */
@@ -172,7 +173,7 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 문단마다 같은 후보 목록(To-be 문단 id 차례)을 주는 추천 응답 */
 const suggest = (targetIds: number[]): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false, ai_model: "" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "" })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
@@ -185,7 +186,7 @@ const waitForAi = (targetIds: number[], waiting: number[]): Recommendations => (
 });
 /** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
 const rankedByAi = (): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
   axis_relaxed: false,
   ai: { state: "ready" },
 });
@@ -388,6 +389,35 @@ describe("AssignBoard", () => {
     expect([chip(101).isPending, chip(102).isPending, chip(101).tone]).toEqual([false, false, "node"]);
   });
 
+  it("with the Unassigned filter on, Enter sends the paragraph and the cursor moves to the next unassigned one after it, not back to an earlier one (v2.5.2)", async () => {
+    // 101은 이미 보냈고 거름이 켜져 있다 - 104를 보내면 거름에서 빠지는 줄이 커서였다(from이 거름 차례에 없다)
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 4 }), ...PARA_IDS.slice(1).map(unassigned)]));
+    await mount();
+    await click("assign-filter-unassigned");
+    expect(find("assign-para-101")).toBeNull();
+    await click("assign-para-104");
+    await click("assign-para-2");
+
+    await press("Enter", "Enter");
+    await waitAdvance();
+    await flush();
+
+    // 앞쪽의 미배정(102 · 103)이 아니라 보낸 문단 다음의 105로 간다
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "paragraph", id: 104 }], targets: [{ kind: "paragraph", id: 2 }] });
+    expect(find("assign-para-104")).toBeNull(); // 답이 오자 거름에서 빠졌다
+    expect(cursor()).toBe(105);
+    expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
+
+    // 거름 끝의 106을 보내면 뒤에 남은 것이 없다 - 102 · 103으로 되돌아가지 않고 알린다
+    await click("assign-para-106");
+    await click("assign-para-2");
+    await press("Enter", "Enter");
+    await waitAdvance();
+    await flush();
+    expect(cursor()).not.toBe(102);
+    expect(listToasts()[0]?.text).toBe("No unassigned paragraph after this one.");
+  });
+
   it("Enter marks the sent paragraph and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
     // Arrange - 머묾은 넉넉히(전체 시험이 붐빌 때 40ms는 단언 전에 지나 버렸다)
     dwell.ms = 600;
@@ -544,8 +574,10 @@ describe("AssignBoard", () => {
     await click("assign-para-101");
     for (let step = 0; step < 4; step += 1) await press("KeyJ", "J", { shiftKey: true });
     expect(host.querySelectorAll("[data-selected]")).toHaveLength(5);
-    expect(find("assign-panel-count")?.textContent).toBe("Paragraphs picked: 5");
-    expect(find("assign-panel-head")?.textContent).toContain("7.1"); // 머리는 고른 것 가운데 첫 묶음
+    // 여럿 고름은 진한 띠(사용자 결정 2026-12-15) - 큰 수와 As-is 목록, To-be를 고르지 않았으니 0
+    expect(find("assign-multi-count")?.textContent).toBe("5 → 0");
+    expect(find("assign-multi-asis-count")?.textContent).toBe("5");
+    expect(find("assign-multi-head")?.textContent).toContain("7.1"); // 목록 첫 줄은 고른 것 가운데 첫 묶음
 
     await press("Delete", "Delete");
     await flush();
@@ -783,13 +815,16 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toEqual([]);
   });
 
-  it("with several paragraphs picked the note stands alone, not under the Sent to head", async () => {
+  it("with several paragraphs picked the band replaces the head and suggestions, sent cards and Selected section rest", async () => {
     await mount();
     await click("assign-para-101");
     await press("KeyJ", "J", { shiftKey: true });
-    expect(find("assign-targets-many")).not.toBeNull();
-    expect(find("assign-targets-many")?.closest(".asg-isec")).toBeNull();
+    expect(find("assign-multi-head")?.dataset.shape).toBe("many_none");
+    expect(find("assign-panel-head")).toBeNull();
+    expect(find("assign-multi-empty")).not.toBeNull();
     expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
+    expect(find("assign-picked-node")).toBeNull();
+    expect(host.querySelector(".tree-sel-badge")?.textContent).toBe("2 paragraphs");
   });
 
   it("the paragraph text box draws the first 20 lines of a long paragraph and counts the rest", async () => {
@@ -1091,6 +1126,30 @@ describe("AssignBoard", () => {
     expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }, { kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "human" }]);
   });
 
+  it("a picked line asks for suggestions of that line and Enter sends the line to the line's first one (사용자 결정 2026-12-14)", async () => {
+    // 문단은 4를, 고른 줄 1011은 2를 첫 후보로 받는다 - 줄을 고르면 추천이 그 줄을 따른다
+    api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
+      body.line_pick === undefined
+        ? suggest([4])
+        : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: false, ai_model: "" }], axis_relaxed: false, ai: { state: "off" as const } },
+    );
+    await mount();
+    await click("assign-para-101");
+    await press("ArrowRight", "ArrowRight");
+    await flush();
+    expect(find("assign-recommend-1")?.textContent).toContain("Chapter 3");
+
+    await click("assign-line-1011");
+    await click("assign-line-1011");
+    await flush();
+
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1]).toEqual({ paragraph_ids: [], tobe_doc_ids: [], line_pick: { paragraph_id: 101, line_ids: [1011] } });
+    expect(find("assign-recommend-1")?.textContent).toContain("2.1");
+    await press("Enter", "Enter");
+    await flush();
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "line", id: 1011 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" });
+  });
+
   it("without a tree pick Enter and 2 twice send to the suggestions as recommended", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
@@ -1165,22 +1224,34 @@ describe("AssignBoard", () => {
     expect([cursor(), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([101, null, true]); // 다른 묶음에 갔다 오면 다시 단추
   });
 
-  it("moving within the chunk does not reload the list but tells the server the picked paragraph for the AI job (N12-R6)", async () => {
-    api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
-    await mount();
-    await click("assign-para-101");
-    await flush();
-    expect(api.getRecommendations).toHaveBeenCalledTimes(1);
+  it("moving within the chunk does not reload the list but tells the server the paragraph the cursor stays on for the AI job (N12-R6)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
+      await mount();
+      await click("assign-para-101");
+      await flush();
+      expect(api.getRecommendations).toHaveBeenCalledTimes(1);
 
-    await press("KeyJ", "j");
-    await flush();
+      await press("KeyJ", "j");
+      await flush();
+      await press("KeyJ", "j"); // 머물지 않고 지나간 102는 알리지 않는다 - 훑기에 요청 · 순위 올리기가 쌓이지 않게
+      await flush();
+      expect(api.getRecommendations).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        vi.advanceTimersByTime(FOCUS_TELL_DELAY_MS);
+      });
+      await flush();
 
-    expect(cursor()).toBe(102);
-    expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
-      { paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 },
-      { paragraph_ids: [102], tobe_doc_ids: [], focus_paragraph_id: 102 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
-    ]);
-    expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+      expect(cursor()).toBe(103);
+      expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
+        { paragraph_ids: PARA_IDS, tobe_doc_ids: [], focus_paragraph_id: 101 },
+        { paragraph_ids: [103], tobe_doc_ids: [], focus_paragraph_id: 103 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
+      ]);
+      expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("while suggestions reload after a save the list is dimmed and only a tree pick is sent", async () => {
@@ -1363,6 +1434,49 @@ describe("AssignBoard", () => {
       await press("Digit1", "1");
       await press("Digit1", "1");
       expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the AI rank wait of a picked line runs 20 seconds per line pick: another line pick waits again, and the old pick's timeout does not carry over", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // 고른 줄의 항목만 AI 순위를 기다린다 - 문단 그대로일 때는 곧바로 글 후보
+      api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
+        body.line_pick === undefined
+          ? suggest([4, 2])
+          : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: true, ai_model: "" }], axis_relaxed: false, ai: { state: "pending" as const } },
+      );
+      await mount();
+      await click("assign-para-101");
+      await flush();
+      expect(find("assign-recommend-ai-wait")).toBeNull();
+      await click("assign-line-1011");
+      await click("assign-line-1011");
+      await flush();
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(AI_RANK_WAIT_MS);
+      });
+      expect(find("assign-recommend-ai-wait")).toBeNull(); // 20초가 지나 글 후보로 떨어졌다
+
+      // 다른 줄을 고르면 그 줄의 기다림이 새로 시작한다 - 앞 줄에서 지나간 20초는 이어지지 않는다
+      await click("assign-para-102");
+      await click("assign-line-1021");
+      await click("assign-line-1021");
+      await flush();
+      expect(api.getRecommendations.mock.calls.at(-1)?.[1]).toMatchObject({ line_pick: { paragraph_id: 102, line_ids: [1021] } });
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(AI_RANK_WAIT_MS - 1);
+      });
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(find("assign-recommend-ai-wait")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -1811,7 +1925,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-filter-all")).toBeNull(); // 나머지는 ▾를 열어야 보인다
     await click("assign-filter-more");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
-    expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No Justification0");
+    expect(find("assign-filter-textsToWrite")?.textContent).toBe("Texts to write0");
     await click("assign-filter-more");
 
     await click("assign-filter-unassigned");

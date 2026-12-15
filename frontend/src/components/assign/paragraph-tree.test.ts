@@ -1,5 +1,5 @@
 // 두 기둥 공용 문단 나무(components/assign/paragraph-tree.tsx) - To-be 흐림 · 따라온 번호 · 추천 차례(D11), 줄 글로 찾은 문단의 줄(사용자 요청 2026-12-06),
-// 두 쪽 같은 문단 메뉴(한 문단 모델 §6 - 켜짐은 서버 can_*), 숨은 문단은 숨은 줄 보기에서만 흐리게, 번호 튐 ⚠는 툴팁만.
+// 두 쪽 같은 문단 메뉴(한 문단 모델 §6 - 켜짐은 서버 can_*), 숨은 문단은 숨은 줄 보기에서만 흐리게, 번호 튐 ⚠ · 남은 제목 표시는 툴팁만.
 import { act, createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,10 +27,10 @@ const TOBE: SideDocument = (() => {
   const texts: Record<number, string> = { 201: "Tare the balance.", 202: "Close the door.", 203: "Tare it again after cleaning." };
   return { ...doc, lines: doc.lines.map((line) => (texts[line.id] === undefined ? line : { ...line, text: texts[line.id] })) };
 })();
-// As-is - 7.1(줄 셋, 둘째 줄은 위 문단에 붙일 수 있다) · 숨은 7.2 · 번호가 튄 7.3
+// As-is - 7.1(줄 셋, 둘째 줄은 위 문단에 붙일 수 있다, 아래 영어 때문에 남은 제목) · 숨은 7.2 · 번호가 튄 7.3
 const ASIS: SideDocument = (() => {
   const doc = makeDocument(10, "asis", "SOP-QA-0101", [
-    { id: 71, level: 1, label: "7.1", lines: [710, 711, 712], extra: { can_attach_up: true } },
+    { id: 71, level: 1, label: "7.1", lines: [710, 711, 712], extra: { can_attach_up: true, kept_by_below: { labels: ["7.1.1", "7.1.2", "7.1.3"], more: true } } },
     { id: 72, level: 1, label: "7.2", extra: { hidden: true } },
     { id: 73, level: 1, label: "7.3", extra: { order_break: true, order_break_from: "8.1" } },
   ]);
@@ -95,6 +95,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     onOpenPreview: noop,
     onJump: noop,
     onEdit: noop,
+    onAsk: noop,
     ...extra,
   };
 }
@@ -108,7 +109,7 @@ async function render(side: Side, extra: Partial<ParagraphTreeProps> = {}) {
 }
 
 async function renderTobe(links: TobeLinkView, extra: Partial<ParagraphTreeProps> = {}) {
-  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null, coverage: NO_COVERAGE }, ...extra });
+  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE }, ...extra });
 }
 
 /** 줄의 ⋯을 눌러 연 메뉴의 문단 항목 - [op, 켜짐] */
@@ -187,7 +188,7 @@ describe("find by paragraph lines (사용자 요청 2026-12-06)", () => {
 
 describe("one paragraph menu for both columns", () => {
   it("gives an As-is line and a To-be line the same paragraph items, turned on only by the server's can_*", async () => {
-    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE } });
+    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE } });
     const tobeItems = await readLineMenu(201);
     // 다른 기둥은 새 뿌리에 - 앞 메뉴 상태가 이어지지 않게
     await act(async () => root.unmount());
@@ -203,7 +204,7 @@ describe("one paragraph menu for both columns", () => {
   });
 
   it("disables New paragraph here on a paragraph row and reads Attach up from the paragraph's can_attach_up", async () => {
-    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE } });
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE } });
     await act(async () => find("assign-para-2-menu")?.click());
 
     expect(find("assign-menu-paragraph-2-para-new_paragraph")?.hasAttribute("disabled")).toBe(true);
@@ -225,7 +226,7 @@ describe("one paragraph menu for both columns", () => {
 describe("To-be-only marks", () => {
   it("tags a paragraph put in Excel or left out, and counts the received paragraphs on the document row", async () => {
     const coverage: CoverageView = { documents: new Map([[50, { received: 1, total: 3 }]]), marks: new Map([[2, "added" as const]]) };
-    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, coverage } });
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage } });
 
     expect(find("assign-para-2-mark")?.dataset.mark).toBe("added");
     expect(find("assign-doc-50-received")?.textContent).toBe("1 / 3 received");
@@ -234,7 +235,7 @@ describe("To-be-only marks", () => {
 
 describe("render cost and stale menus (step-5 review)", () => {
   it("does not draw a row again when the cursor moves between two other rows", async () => {
-    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null, coverage: NO_COVERAGE };
+    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE };
     // 언어 제공자는 화면처럼 한 번만 그린다(다시 그리면 t가 새 함수라 모든 행이 바뀐 것으로 보인다) - 나무만 새 props로
     let setTreeProps: (props: ParagraphTreeProps) => void = noop;
     const first = buildProps("tobe", { tobe: decor, cursorId: 2, selected: new Set([2]) });
@@ -302,6 +303,15 @@ describe("hidden paragraphs and order breaks", () => {
     expect(mark?.dataset.tip).toContain("8.1 → 7.3"); // 서버가 견준 앞 번호 → 이 번호
     expect(mark?.tagName).toBe("SPAN");
     expect(find("assign-para-71-break")).toBeNull();
+  });
+
+  it("marks a title kept by the English below with the server's labels in the tooltip only", async () => {
+    await render("asis");
+    const mark = find("assign-para-71-kept");
+
+    expect(mark?.dataset.tip).toContain("(7.1.1, 7.1.2, 7.1.3 …)"); // 서버가 보낸 앞 셋 + 더 있음
+    expect(mark?.tagName).toBe("SPAN");
+    expect(find("assign-para-73-kept")).toBeNull();
   });
 });
 
@@ -464,5 +474,17 @@ describe("table box head (object start)", () => {
     expect(item?.textContent).toContain("New paragraph here");
     await act(async () => item?.click());
     expect(onOpenObject).toHaveBeenCalledWith("asis", expect.objectContaining({ kind: "line", line: expect.objectContaining({ id: 711 }) }), "create");
+  });
+
+  it("offers only Ask about this paragraph to someone who can only read", async () => {
+    const asked: unknown[] = [];
+    await render("asis", { canWrite: false, onAsk: (side, subject, row) => asked.push([side, subject.info.paragraph.id, row.getAttribute("data-testid")]) });
+
+    await act(async () => find("assign-para-71-menu")?.click());
+
+    expect([...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Ask about this paragraph…"]);
+    await act(async () => document.querySelector<HTMLElement>("[role=menuitem]")?.click());
+    expect(asked).toEqual([["asis", 71, "assign-para-71"]]);
+    expect(document.querySelector("[role=menu]")).toBeNull();
   });
 });

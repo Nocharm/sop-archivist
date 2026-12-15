@@ -62,6 +62,11 @@ export function readLineLimit(manual: ReadonlySet<number>, id: number): number |
   return manual.has(id) ? null : AUTO_OPEN_LINES;
 }
 
+/** 저절로 연 줄의 수를 needed 줄까지 늘린다 - 가리킨 추천의 근거 줄이 앞 줄(AUTO_OPEN_LINES) 밖이어도 보이게(사용자 결정 2026-12-15 줄 추천 Q2). 모두(null)는 그대로 */
+export function stretchLineLimit(limit: number | null, needed: number): number | null {
+  return limit === null ? null : Math.max(limit, needed);
+}
+
 /** 그릴 때 열린 줄 - 사람이 연 것만이면 그 집합 그대로(행이 다시 그려지지 않게) */
 export function listOpenLines(state: LinesOpen): ReadonlySet<number> {
   const extra = [state.auto, state.closing].filter((id): id is number => id !== null && !state.manual.has(id));

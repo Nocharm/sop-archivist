@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # AI 보조 순위(N12) — 섹션 추천 후보의 순위를 사내 모델이 다시 매긴다. AI_ENABLED와 함께 참일 때만 작업을 쌓고 실행기를 띄운다.
     # 첫 운영 배포는 끈 채로 올리고 추천 점검 숫자를 본 뒤 켠다(D13)
     ai_section_rank_enabled: bool = False
+    # AI 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI 보조 순위가 긴 후보 문단의 본문 줄도 골라 추천 카드의 근거 줄 · 줄 칸을 대신한다.
+    # AI_SECTION_RANK_ENABLED와 함께 참일 때만. 켜고 끄면 입력 해시가 바뀌어 받아 둔 순위를 다시 묻는다. 로컬 Claude 중계로 잰 숫자를 보고 켠다
+    ai_section_rank_lines_enabled: bool = False
 
     # 임베딩 서버(OpenAI 호환 /embeddings) — 채팅 서버와 주소·모델이 달라 AI_*와 따로 둔다. 로컬 기본 비활성
     embed_enabled: bool = False
@@ -93,6 +96,8 @@ class Settings(BaseSettings):
     app_notice_dir: str = ""
     # 관리 > Updates가 읽는 CHANGELOG 폴더 — compose는 /changelog(저장소 CHANGELOG.md · docs/history 읽기 전용), 비면 저장소 루트
     app_changelog_dir: str = ""
+    # 설명서 채팅이 읽는 사용 설명서 폴더 — compose는 /manual(저장소 frontend/public/manual/user-manual.md 읽기 전용), 비면 저장소의 그 폴더
+    app_manual_dir: str = ""
     # 관리 > Usage 사람 창의 메일 쓰기 단추 - 받는 주소는 <로그인 ID>@<이 도메인>(직원 표에 메일 칸이 없다). 비면 단추가 숨는다
     mail_domain: str = ""
 

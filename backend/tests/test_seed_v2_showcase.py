@@ -30,11 +30,23 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
     assert detail["output_lang"] == "ko" and detail["title"].startswith("SYNTHETIC")
     assert [(member["login_id"], member["role"]) for member in detail["members"]] == [(SEED_OWNER, "owner"), (SEED_EDITOR, "editor")]
     assert (report.n_asis, report.n_tobe) == (5, 4)
-    # Batch — 대표 줄을 두 쪽 같게 빼고 견준다: 공통 SOP로 옮겨 간 1003의 조항 다섯이 후보, 애매는 없다
-    assert len(report.candidates) == 5 and {doc_no for doc_no, _ in report.candidates} == {"SOP-QA-1003"}
+    # Batch — 보내면 바뀌지 않음이 되는 곳이 하나: 공통 SOP로 옮겨 간 1003의 조항 다섯, 앞 조항(6.3.2)에 합쳐진 6.3.3, WI 문단 안에 든 1004 3.1
+    # (2026-12-14 넓힘 — 전에는 글자까지 같은 다섯뿐), 애매는 없다
+    assert report.candidates == [
+        ("SOP-QA-1003", "4.1"), ("SOP-QA-1003", "4.2"), ("SOP-QA-1003", "6.1.2.1"), ("SOP-QA-1003", "6.1.2.1.1"), ("SOP-QA-1003", "6.3.1"),
+        ("SOP-QA-1003", "6.3.3"), ("SOP-QA-1004", "3.1"),
+    ]
+    # 줄 단위(2단계) — SOP 조항 한 문단이 WI 단계 + 아래 A · B로 갈라졌다. SOP-QA-1004 3.2는 줄 하나가 두 곳에 있어 그 줄은 두 곳 모두로
+    # (2026-12-15 Q2 — 전에는 애매)
+    assert report.splits == [
+        ("SOP-QA-1001", "7.1"), ("SOP-QA-1001", "7.2"), ("SOP-QA-1001", "7.3"), ("SOP-QA-1001", "7.4"), ("SOP-QA-1001", "7.6"),
+        ("SOP-QA-1002", "7.1"), ("SOP-QA-1002", "7.2"), ("SOP-QA-1002", "7.3"), ("SOP-QA-1002", "7.6"), ("SOP-QA-1003", "6.1.1"),
+        ("SOP-QA-1004", "3.2"), ("SOP-QA-1004", "3.4"),
+    ]
     assert report.ambiguous == []
-    # 한 글자만 달라 후보가 아닌 문단 3
+    # 한 글자만 달라 Same text가 아닌 문단 3 — 2026-12-15부터 Similar(줄 단위 낱말 적중률)로 뜬다, 1003 6.1은 제목만 달라 Similar
     assert report.near_miss == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1004", "3.3")]
+    assert report.similar == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1003", "6.1"), ("SOP-QA-1004", "3.3")]
     # 찾기 낱말은 As-is 여러 문단 · To-be 여러 문단의 줄에만 있다(문단 제목에는 없다)
     assert [hit.word for hit in report.words] == ["진동이나 바람", "건조 캐비닛", "교정 성적서"]
     assert all(hit.asis_paragraphs >= 2 and hit.tobe_paragraphs >= 2 and hit.heading_hits == 0 for hit in report.words), report.words

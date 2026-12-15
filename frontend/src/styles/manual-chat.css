@@ -1,0 +1,60 @@
+/* 설명서에 묻기 떠 있는 창(components/manual-chat/manual-chat-window.tsx) - Preview 떠 있는 창(.asg-pvf)과 같은 틀: 끄는 머리 막대 · 오른쪽 아래 크기 손잡이 */
+@layer components {
+  .mchat { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--surface); box-shadow: var(--shadow-2); }
+  .mchat-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 4px 0 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); color: var(--ink); cursor: move; touch-action: none; user-select: none; }
+  .mchat-bar[data-dragging] { cursor: grabbing; }
+  .mchat-bar > :is(button, span, select, div):not(.flex-1) { cursor: default; }
+  .mchat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+  .mchat-hint { color: var(--ink-3); font-size: var(--fs-cap); line-height: 1.6; }
+  .mchat-turn { display: flex; flex-direction: column; gap: 8px; }
+  /* 질문 - 오른쪽 중립 타일(파스텔 채움 없이) */
+  .mchat-more-sugs { padding-top: 10px; border-top: 1px solid var(--line); }
+  .mchat-q { align-self: flex-end; max-width: 85%; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); color: var(--ink); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mchat-a { display: flex; flex-direction: column; gap: 8px; }
+  .mchat-text { color: var(--ink); font-size: var(--fs-body); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mchat-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-cap); }
+  .mchat-waiting { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  /* 기다리는 줄 끝의 작은 취소 - 줄 높이를 늘리지 않게 낮게 */
+  .mchat-cancel { height: 24px; padding: 0 8px; font-size: var(--fs-cap); margin-left: 4px; }
+  .mchat-note { color: var(--ink-2); font-size: var(--fs-cap); line-height: 1.5; }
+  .mchat-note[data-tone="warn"] { color: var(--warn-ink); }
+  .mchat-note[data-tone="error"] { color: var(--danger-ink); }
+  .mchat-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .mchat-links-label { color: var(--ink-3); font-size: 11px; }
+  .mchat-link { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--accent); font-size: var(--fs-cap); text-decoration: none; overflow-wrap: anywhere; }
+  .mchat-link:hover { text-decoration: underline; }
+  .mchat-link > svg { flex: none; }
+  .mchat-model { color: var(--ink-3); font-size: 11px; }
+  /* 질문 밑의 "7.3 수평 · Partial 함께 보냄" */
+  .mchat-with { align-self: flex-end; max-width: 85%; margin-top: -4px; color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; }
+  /* 질문 제안 - 누르면 바로 묻는 중립 단추 줄 */
+  .mchat-sugs { display: flex; flex-direction: column; gap: 6px; }
+  .mchat-sugs > span { color: var(--ink-3); font-size: 11px; }
+  .mchat-sug { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-body); line-height: 1.45; text-align: left; }
+  .mchat-sug:hover { background: var(--sunken); }
+  .mchat-sug:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .mchat-sug > svg { flex: none; color: var(--ink-3); }
+  /* 지금 화면 함께 보내기 - 접은 한 줄, 펼치면 갈 글 그대로(길면 줄들만 이 안에서 구른다 - 입력 칸을 밀어내지 않고 아래 안내는 늘 보이게) */
+  .mchat-sit { flex: none; margin: 0 12px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); color: var(--ink-2); font-size: var(--fs-cap); }
+  .mchat-sit-head { display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 10px; }
+  .mchat-sit-check { flex: 1 1 auto; min-width: 0; }
+  .mchat-sit-check .cbx-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mchat-sit-check b { color: var(--ink); font-weight: 600; }
+  .mchat-sit[data-off] .mchat-sit-check b { color: var(--ink-2); }
+  .mchat-sit-more { flex: none; width: 28px; height: 28px; }
+  .mchat-sit-body { margin: 0 10px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.45; }
+  .mchat-sit-body dl { display: grid; gap: 4px; max-height: 132px; overflow-y: auto; margin: 0; }
+  .mchat-sit-body dl > div { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 8px; }
+  .mchat-sit-body dt { color: var(--ink-3); }
+  .mchat-sit-body dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .mchat-sit-body p { display: flex; gap: 6px; align-items: center; margin-top: 6px; color: var(--ink-3); font-size: 11px; }
+  .mchat-sit-body p > svg { flex: none; }
+  .mchat-sit[data-off] .mchat-sit-body { opacity: 0.6; }
+  .mchat-sit + .mchat-input { border-top: 0; }
+  .mchat-input { flex: none; display: flex; align-items: flex-end; gap: 4px; padding: 8px 8px 4px 12px; border-top: 1px solid var(--line); }
+  .mchat-input textarea { flex: 1 1 auto; min-width: 0; max-height: 120px; resize: none; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-body); line-height: 1.5; }
+  .mchat-input textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .mchat-foot { flex: none; padding: 0 12px 8px; color: var(--ink-3); font-size: 11px; }
+  .tb .btn.ghost[aria-pressed="true"] { background: var(--chrome-hover); color: var(--chrome-ink); } /* 상단 바 단추 - 창이 열려 있다 */
+  .mchat-grip { position: absolute; right: 0; bottom: 0; z-index: 1; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; }
+}

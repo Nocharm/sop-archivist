@@ -13,6 +13,10 @@ export const UI_PREFS = {
   similarLevel: { key: "sopa.similarLevel", attr: "data-similar-level", values: ["wide", "normal", "narrow"], fallback: "normal" },
   // 찾기의 Meaning(뜻으로 찾기)을 켤지 - 서버가 되는지와 따로 사람이 끈다. CSS는 쓰지 않고 값만 기억한다
   meaningFind: { key: "sopa.meaningFind", attr: "data-meaning-find", values: ["on", "off"], fallback: "on" },
+  // Batch 조절값 셋(사용자 결정 2026-12-15 Q1 · d1 · d2) - 낱말 적중률(%) · 글자 하한 · 뜻 거름(lib/batch-model.ts BATCH_HIT · BATCH_MIN_CHARS). CSS는 쓰지 않고 값만 기억한다
+  batchHit: { key: "sopa.batchHit", attr: "data-batch-hit", values: ["50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"], fallback: "80" },
+  batchMinChars: { key: "sopa.batchMinChars", attr: "data-batch-min-chars", values: ["5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40"], fallback: "15" },
+  batchMeaning: { key: "sopa.batchMeaning", attr: "data-batch-meaning", values: ["off", "wide", "normal", "narrow"], fallback: "normal" },
   // 공지 창 왼쪽 목록을 접었나 - 본문을 넓게 읽으려고 접는다(사용자 요청 2026-12-14). CSS는 쓰지 않고 값만 기억한다
   noticeList: { key: "sopa.noticeList", attr: "data-notice-list", values: ["open", "folded"], fallback: "open" },
   sourceFontEn: {

@@ -64,6 +64,8 @@ interface CardPanelsInput {
   onCommand: (command: AssignCommand) => void;
   /** 플라이아웃이나 창을 연다 - 보낸 뒤 다음 문단으로 넘어가기를 버린다(연 카드가 사라지거나 누른 번호가 다음 문단의 추천으로 가지 않게) */
   onOpen: () => void;
+  /** 글쇠를 눌렀는데 할 수 없다 - 까닭 알림(설명서에 묻는 단추가 달린다) */
+  onStuck: (text: string) => void;
 }
 
 interface Editing {
@@ -162,19 +164,19 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
 
   function runKey(id: CardKeyId) {
     if (activeCard === null) {
-      showToast(t("assign.card.needCard"), "info");
+      input.onStuck(t("assign.card.needCard"));
       return;
     }
     if (id === "compare") {
-      if (!hasAsisLines(activeCard)) showToast(t("assign.card.noAsis"), "info");
-      else if (activeCard.state === null) showToast(t("assign.card.noCompare"), "info");
+      if (!hasAsisLines(activeCard)) input.onStuck(t("assign.card.noAsis"));
+      else if (activeCard.state === null) input.onStuck(t("assign.card.noCompare"));
       else togglePanel(activeCard.id, "compare");
       return;
     }
     if (!canWrite) return;
     const isSummary = id === "ai_summary" || id === "pick_summary" || id === "edit_summary";
     if (isSummary && activeCard.state !== "changed") {
-      showToast(t("assign.card.sameNoSummary"), "info");
+      input.onStuck(t("assign.card.sameNoSummary"));
       return;
     }
     const field: PickField = isSummary ? "change_summary" : "justification";

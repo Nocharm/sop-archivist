@@ -347,7 +347,7 @@ main() {
   fi
 
   # The sync deletes and re-extracts the folder, so a backend that up kept running still has its file mounts
-  # (CHANGELOG.md, docs/history, docs/notices) on the deleted copies; a restart mounts the new ones. A backend
+  # (CHANGELOG.md, docs/history, docs/notices, the user manual) on the deleted copies; a restart mounts the new ones. A backend
   # that up just made already has them, and restarting it would cut its first boot (Alembic) short.
   if [ "$(run_compose ps -q backend)" = "$backend_before" ]; then
     log "backend kept by up: restarting it so its file mounts follow the sync"

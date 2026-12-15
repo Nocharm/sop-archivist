@@ -91,14 +91,14 @@ export function AxisCell({ document, values, canWrite, canManage, onSave }: Axis
         )}
         {axis.needs_review && (
           <Tooltip label={t("documents.axis.reviewTip")}>
-            <span className="inline-flex items-center gap-1 text-xs text-ink-3" tabIndex={0} data-testid={`documents-row-${id}-axis-review`}>
+            <span className="doc-axis-review inline-flex items-center gap-1 text-xs text-ink-3" tabIndex={0} data-testid={`documents-row-${id}-axis-review`}>
               <Info size={12} strokeWidth={1.5} aria-hidden />
               {t("documents.axis.review")}
             </span>
           </Tooltip>
         )}
         {hasUnlistedRaw(document, axis) && (
-          <span className="inline-flex min-w-0 items-center gap-1" data-testid={`documents-row-${id}-axis-raw`}>
+          <span className="doc-axis-raw inline-flex min-w-0 items-center gap-1" data-testid={`documents-row-${id}-axis-raw`}>
             <span className="inline-flex min-w-0 items-center gap-1 text-xs text-ink-3">
               <Info size={12} strokeWidth={1.5} aria-hidden />
               {/* 원문은 한 글자로 줄지 않게 최소 6em, 잘리면 툴팁(WI-QA-8003의 "N…") */}

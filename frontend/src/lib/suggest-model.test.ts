@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecommendCandidate } from "./api-assign";
+import { buildParagraphIndex } from "./paragraph-model";
+import { makeDocument } from "./paragraph-test-data";
 import {
   AI_RANK_WAIT_MS,
   SUGGEST_REVEAL_MS,
@@ -10,8 +12,13 @@ import {
   isAiRankWaiting,
   isSuggestAuto,
   isSuggestShown,
+  shouldTellFocus,
   pressSuggestion,
+  readPointedLines,
   readPointedTargetId,
+  readReasonLine,
+  formatLineSpan,
+  readReasonReach,
   readRevealDelay,
   readShownPointer,
   readSuggestAsked,
@@ -46,7 +53,7 @@ describe("pointing at a suggestion (D20)", () => {
     expect(first).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4 } });
 
     const second = pressSuggestion({ subject: "g101", targetId: 4 }, "g101", cards(4, 2), 0, false);
-    expect(second).toEqual({ action: "send", candidate: { paragraph_id: 4, basis: ["text"] } });
+    expect(second).toEqual({ action: "send", candidate: { paragraph_id: 4, basis: ["text"] }, lineIds: null });
   });
 
   it("moves the pointer when another card is pressed, and follows the target paragraph if the list is reordered", () => {
@@ -69,6 +76,41 @@ describe("pointing at a suggestion (D20)", () => {
     expect(stepSuggestion(null, "g101", cards(4, 2, 3), -1, true, false)).toEqual({ subject: "g101", targetId: 3 });
     expect(stepSuggestion(null, "g101", [], 1, false, false)).toBeNull();
     expect(stepSuggestion(null, "g101", cards(4, 2), 1, false, true)).toBeNull();
+  });
+});
+
+describe("the line slot under a long section's card (2026-12-15 line suggestion Q3 B · Q4 A)", () => {
+  // 4는 서버가 긴 문단이라 줄 칸을 낸 카드(근거 줄 41 · 42), 2는 근거 줄은 있지만 짧은 문단, 3은 근거 줄이 없다
+  const slotCards: RecommendCandidate[] = [
+    { paragraph_id: 4, basis: ["text"], reason_line_ids: [41, 42], can_send_lines: true },
+    { paragraph_id: 2, basis: ["text"], reason_line_ids: [21], can_send_lines: false },
+    { paragraph_id: 3, basis: ["text"], reason_line_ids: [], can_send_lines: true },
+  ];
+
+  it("points at the slot on its first press and sends to the reason lines on the second", () => {
+    const first = pressSuggestion(null, "g101", slotCards, 0, false, "lines");
+    expect(first).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4, lines: true } });
+    if (first.action !== "point") throw new Error("expected a point");
+
+    expect(readPointedLines(first.pointer, "g101", slotCards)).toEqual([41, 42]);
+    expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "lines")).toEqual({ action: "send", candidate: slotCards[0], lineIds: [41, 42] });
+    // 숫자 글쇠는 가리킨 그대로(줄 칸) 보낸다
+    expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "key")).toEqual({ action: "send", candidate: slotCards[0], lineIds: [41, 42] });
+  });
+
+  it("switches between the card and its slot without sending", () => {
+    const onSlot = { subject: "g101", targetId: 4, lines: true };
+    expect(pressSuggestion(onSlot, "g101", slotCards, 0, false, "card")).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4 } });
+    expect(pressSuggestion({ subject: "g101", targetId: 4 }, "g101", slotCards, 0, false, "lines")).toEqual({ action: "point", pointer: onSlot });
+    expect(pressSuggestion({ subject: "g101", targetId: 4 }, "g101", slotCards, 0, false, "card")).toEqual({ action: "send", candidate: slotCards[0], lineIds: null });
+  });
+
+  it("has no slot where the server did not offer one or there is no reason line", () => {
+    expect(pressSuggestion(null, "g101", slotCards, 1, false, "lines")).toEqual({ action: "none" });
+    expect(pressSuggestion(null, "g101", slotCards, 2, false, "lines")).toEqual({ action: "none" });
+    // 줄 칸이 없는 카드를 가리킨 lines는 문단째로 읽는다
+    expect(readPointedLines({ subject: "g101", targetId: 2, lines: true }, "g101", slotCards)).toBeNull();
+    expect(readPointedLines({ subject: "g102", targetId: 4, lines: true }, "g101", slotCards)).toBeNull();
   });
 });
 
@@ -145,5 +187,53 @@ describe("a paragraph with a saved target asks for suggestions on Get suggestion
     expect(filterSuggestPage([1, 2, 3, 4], isAuto, null)).toEqual([1, 3]);
     expect(filterSuggestPage([1, 2, 3, 4], isAuto, 4)).toEqual([1, 3, 4]);
     expect(filterSuggestPage([2, 4], isAuto, null)).toEqual([]);
+  });
+});
+
+describe("shouldTellFocus", () => {
+  const textOnly = [{ basis: ["text"] }] as unknown as RecommendCandidate[];
+  const base = { focusParagraphId: 7, aiState: "pending" as const, candidates: textOnly, isSent: false, isLinePicked: false };
+
+  it("tells the server about a paragraph whose candidates have no AI rank yet", () => {
+    expect(shouldTellFocus(base)).toBe(true);
+  });
+
+  it("does not raise the paragraph's job while lines inside it are picked (review L3)", () => {
+    expect(shouldTellFocus({ ...base, isLinePicked: true })).toBe(false);
+  });
+
+  it("does not tell for AI off, a sent paragraph, no answer yet, or an AI rank already there", () => {
+    expect(shouldTellFocus({ ...base, aiState: "off" })).toBe(false);
+    expect(shouldTellFocus({ ...base, isSent: true })).toBe(false);
+    expect(shouldTellFocus({ ...base, candidates: undefined })).toBe(false);
+    expect(shouldTellFocus({ ...base, candidates: [{ basis: ["text", "ai"] }] as unknown as RecommendCandidate[] })).toBe(false);
+  });
+});
+
+describe("readReasonLine", () => {
+  // 문단 1: 대표 줄 10 · 본문 11 · 12(숨음) · 13 · 14
+  const base = makeDocument(50, "tobe", "WI-QA-0201", [{ id: 1, level: 1, label: "1.1", lines: [10, 11, 12, 13, 14] }]);
+  const info = buildParagraphIndex([{ ...base, lines: base.lines.map((line) => (line.id === 12 ? { ...line, hidden: true } : line)) }]).get(1);
+
+  it("shows the first reason line with its place among the shown body lines (hidden lines not counted)", () => {
+    expect(readReasonLine(info, [13])).toEqual({ text: "Synthetic line 13.", from: 2, to: 2, span: "2" });
+    expect(readReasonLine(info, [13, 14])).toEqual({ text: "Synthetic line 13.", from: 2, to: 3, span: "2–3" });
+  });
+
+  it("names lines that are apart one by one, so a range never claims the lines between (Batch narrowing · AI picks)", () => {
+    expect(readReasonLine(info, [11, 14])).toEqual({ text: "Synthetic line 11.", from: 1, to: 3, span: "1, 3" });
+    expect(formatLineSpan([1, 2, 3, 7, 9, 10])).toBe("1–3, 7, 9–10");
+  });
+
+  it("falls back (null) when there is no reason or it is not a shown body line", () => {
+    expect(readReasonLine(info, [])).toBeNull();
+    expect(readReasonLine(info, undefined)).toBeNull();
+    expect(readReasonLine(info, [10])).toBeNull();
+    expect(readReasonLine(undefined, [13])).toBeNull();
+  });
+
+  it("asks the Tree to draw lines up to the last reason line, hidden lines counted", () => {
+    expect(readReasonReach(info!, [14])).toBe(4);
+    expect(readReasonReach(info!, [])).toBe(0);
   });
 });

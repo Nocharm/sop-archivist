@@ -46,15 +46,15 @@ JUSTIFICATION_NEW = "기록의 누락과 오기를 줄이기 위해서다."
 
 # As-is paragraphs already sent before the practice starts — the New tab (scene "added") opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
-    ("1", TOBE_SOP_DOC_NO, "1"), ("2", TOBE_SOP_DOC_NO, "2"), ("3", TOBE_SOP_DOC_NO, "3"),
-    ("4", TOBE_WI_DOC_NO, "Chapter 1"), ("5", TOBE_WI_DOC_NO, "Chapter 2"),
+    ("1", TOBE_SOP_DOC_NO, "1"), ("3", TOBE_SOP_DOC_NO, "3"),
     ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"), ("5.6", TOBE_SOP_DOC_NO, "4.2"),
     ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
 )
+# The As-is paragraph hidden beforehand — the numbers skip from 1 to 3, and scene "hidden" finds it with the hidden lines on, shows it again
+# and sends it (as a paragraph somebody hid, or one read as the other language, looks missing — user request 2026-12-14)
+HIDDEN_BEFOREHAND = "2"
 # Justifications written beforehand — 5.6's row carries the text that scene "texts" picks for 5.2, so that scene "justification" finds it on two rows
 PRE_JUSTIFIED: dict[str, str] = {"5.6": JUSTIFICATION_PICK}
-# To-be paragraphs that only point to the other document — left out beforehand, so that scene "added" starts with a short list
-LEFT_OUT: tuple[tuple[str, str], ...] = ((TOBE_SOP_DOC_NO, "4"),)
 # To-be paragraphs with a clause or chapter label stay; the cover, flow chart, appendix and relationship tables are hidden beforehand
 KEPT_LABEL_RE = re.compile(r"^(Chapter \d+|\d+(\.\d+)*)$")
 
@@ -218,11 +218,14 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in ("5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")} | {
+    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "6.1", "6.2", "6.3", "6.4", "6.5")
+    rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in labels} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
-        "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")],
+        "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")], "sop_2": tobe[(TOBE_SOP_DOC_NO, "2")],
+        "sop_4_4": tobe[(TOBE_SOP_DOC_NO, "4.4")], "wi_3_4": tobe[(TOBE_WI_DOC_NO, "3.4")], "wi_3_5": tobe[(TOBE_WI_DOC_NO, "3.5")],
+        "sop_4": tobe[(TOBE_SOP_DOC_NO, "4")], "wi_ch_1": tobe[(TOBE_WI_DOC_NO, "Chapter 1")], "wi_ch_2": tobe[(TOBE_WI_DOC_NO, "Chapter 2")],
     }
     ops = [
         {"op": "set", "sources": [_paragraph(asis[label])], "targets": [_paragraph(tobe[(doc_no, target)])]}
@@ -232,8 +235,16 @@ def _seed(rec: Recorder) -> None:
     save = f"/bundles/{rec.bundle_id}/mappings/save"
     for op in ops:  # one save each: a save takes at most ten ops
         rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [op]})
-    marks = {"op": "mark", "mark": "no_row", "paragraph_ids": [tobe[key] for key in LEFT_OUT]}
-    rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [marks]})
+    (document,) = rec.get("/paragraphs?side=asis")["documents"]
+    rec.call("POST", f"/bundles/{rec.bundle_id}/paragraph-edits", {
+        "base_revision": rec.get("")["revision"], "op": "hide", "document_id": document["id"],
+        "line_ids": _list_paragraph_lines(document, asis[HIDDEN_BEFOREHAND]),
+    })
+
+
+def _list_paragraph_lines(document: dict[str, Any], paragraph_id: int) -> list[int]:
+    """Every line of the paragraph in document order — what the ⋯ menu of a paragraph row sends to hide or show it (paragraph-model buildEditInput)."""
+    return [line["id"] for line in document["lines"] if line["paragraph_id"] == paragraph_id]
 
 
 # --- scenes (the order is the order of the practice) ---
@@ -251,6 +262,37 @@ def _record_two_places(rec: Recorder) -> None:
     rec.save({"op": "add", "sources": [_paragraph(rec.targets["asis_5_3"])], "targets": [_paragraph(rec.targets["sop_4_2"])]})
 
 
+def _record_pairs(rec: Recorder) -> None:
+    """4 and 5 picked with SOP 4, WI Chapter 1 and Chapter 2 open the pair window in Tree order (4 → SOP 4, 5 → Chapter 1, Chapter 2 left
+    over). As-is stays put: S swaps the first two To-be and [ on the last row puts Chapter 2 on the row above — one save of op pairs."""
+    paragraph = {name: _paragraph(rec.targets[name]) for name in ("asis_4", "asis_5", "sop_4", "wi_ch_1", "wi_ch_2")}
+    rec.save({"op": "pairs", "mode": "set", "items": [
+        {"sources": [paragraph["asis_4"]], "targets": [paragraph["wi_ch_1"]]},
+        {"sources": [paragraph["asis_5"]], "targets": [paragraph["sop_4"], paragraph["wi_ch_2"]]},
+    ]})
+
+
+def _record_batch(rec: Recorder) -> None:
+    """Batch tab, Same · Similar view: 6.4 and 6.5 stand word for word in WI 3.4 · 3.5 (Same text, checked beforehand) and go in one save.
+    5.7 is only Similar (most of its words are in SOP 4.4), is left unchecked and waits for scene "lineSuggestion". The knobs are left out:
+    the server judges with its defaults, and the player lets the person's own knob values through (frontend/src/lib/practice/player.ts FREE_FIELDS)."""
+    listed = rec.get("/exact-matches")["items"]
+    shown = [(item["paragraph_id"], item["kind"], item["is_preselected"]) for item in listed]
+    wanted = [(rec.targets["asis_6_4"], "same", True), (rec.targets["asis_6_5"], "same", True), (rec.targets["asis_5_7"], "similar", False)]
+    if shown != wanted:
+        raise RuntimeError(f"the Batch list is not 6.4 · 6.5 as Same text and 5.7 as Similar: {shown} — scene 'batch' reads out exactly that")
+    # What batch-panel sends for the checked rows (frontend/src/lib/assign-model.ts buildExactSendCommand)
+    rec.write("/exact-matches/send", {"items": [
+        {
+            "paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"],
+            "split_target_ids": [split["target_paragraph_id"] for split in item["split"]],
+            "place_ids": [place["target_paragraph_id"] for place in item["places"]],
+            "line_target_ids": [line_id for place in item["split"] or item["places"] for line_id in place["line_ids"]],
+        }
+        for item in listed if item["is_preselected"]
+    ]})
+
+
 def _record_one_line(rec: Recorder) -> None:
     """5.6 went to SOP 4.2 beforehand, but its last line went to WI 2.3: that line alone gets a place of its own (the rest keeps 4.2, so the
     paragraph is never left half sent — scene "added" needs every As-is paragraph decided)."""
@@ -259,6 +301,26 @@ def _record_one_line(rec: Recorder) -> None:
         raise RuntimeError(f"{MOVED_LINE!r} is not a line of 5.6 — scene 'line' needs it there")
     rec.targets["moved_line"] = line["id"]
     rec.save({"op": "set", "sources": [{"kind": "line", "id": line["id"]}], "targets": [_paragraph(rec.targets["wi_2_3"])]})
+
+
+def _record_suggested_lines(rec: Recorder) -> None:
+    """5.7 went into two lines of the long SOP 4.4: its first suggestion names those lines (reason lines) and offers to send to them alone
+    (can_send_lines — section_rank.can_send_reason_lines), so the save carries line targets instead of the section. Compare (C) on the
+    sent card ends the scene."""
+    asked = rec.bodies[rec.reads[-1][f"POST /bundles/{rec.bundle_id}/recommendations"]]
+    first = next(item for item in asked["items"] if item["paragraph_id"] == rec.targets["asis_5_7"])["candidates"][0]
+    if first["paragraph_id"] != rec.targets["sop_4_4"] or not first["can_send_lines"] or len(first["reason_line_ids"]) != 2:
+        raise RuntimeError(f"the first suggestion of 5.7 is not SOP 4.4 with two lines to send to: {first} — scene 'lineSuggestion' needs that card")
+    rec.save({
+        "op": "set", "sources": [_paragraph(rec.targets["asis_5_7"])],
+        "targets": [{"kind": "line", "id": line_id} for line_id in first["reason_line_ids"]],
+    })
+    # The scene then opens Compare on the card: one line the same, one with words changed (the title is not in those two lines)
+    state = next(item for item in rec.get("/mappings")["paragraphs"] if item["id"] == rec.targets["asis_5_7"])
+    rec.targets["card_5_7"] = state["cards"][0]["id"]
+    counts = rec.get(f"/mappings/{rec.targets['card_5_7']}/compare")["counts"]
+    if (counts["same"], counts["changed"]) != (1, 1):
+        raise RuntimeError(f"Compare of 5.7 is not one line the same and one changed: {counts} — the scene reads out struck-through and green words")
 
 
 def _record_table(rec: Recorder) -> None:
@@ -324,7 +386,19 @@ def _record_new_paragraph(rec: Recorder) -> None:
     rec.save({"op": "set", "sources": [_paragraph(rec.targets["asis_buried"])], "targets": [_paragraph(rec.targets["wi_3_3"])]})
 
 
-def _record_deleted_and_undo(rec: Recorder) -> None:
+def _record_hidden(rec: Recorder) -> None:
+    """2 was hidden beforehand, so the numbers skip from 1 to 3: with the hidden lines on, ⋯ → Show paragraph on its row, then send it to SOP 2."""
+    (document,) = rec.get("/paragraphs?side=asis")["documents"]
+    paragraph_id = rec.targets["asis_2"]
+    if not next(paragraph for paragraph in document["paragraphs"] if paragraph["id"] == paragraph_id)["hidden"]:
+        raise RuntimeError("As-is 2 is not hidden — scene 'hidden' needs a paragraph that looks missing")
+    line_ids = _list_paragraph_lines(document, paragraph_id)
+    rec.write("/paragraph-edits", {"op": "show", "document_id": document["id"], "line_ids": line_ids}, revision_key="base_revision")
+    rec.save({"op": "set", "sources": [_paragraph(paragraph_id)], "targets": [_paragraph(rec.targets["sop_2"])]})
+
+
+def _record_deleted_undo_redo(rec: Recorder) -> None:
+    """Delete, Ctrl+Z, Ctrl+Y: redo sends the undone save once more (frontend/src/lib/redo-model.ts), so the third write is the first again."""
     deleted = {"op": "set", "sources": [_paragraph(rec.targets["asis_5_5"])], "targets": [{"kind": "deleted"}]}
     rec.save(deleted)
     rec.write("/mappings/undo", {})
@@ -349,8 +423,8 @@ def _record_new_content(rec: Recorder) -> None:
 
 
 SCENES = (
-    _record_suggestion, _record_own_choice, _record_two_places, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
-    _record_attach, _record_new_paragraph, _record_two_texts, _record_justification_everywhere, _record_new_content,
+    _record_suggestion, _record_own_choice, _record_two_places, _record_pairs, _record_batch, _record_one_line, _record_suggested_lines,
+    _record_table, _record_figure, _record_deleted_undo_redo, _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
 )
 
 

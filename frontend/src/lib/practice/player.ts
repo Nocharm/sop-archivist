@@ -1,6 +1,6 @@
 // 연습(/practice)의 녹화 재생 - backend가 낸 응답(recording.json)을 상태마다 그대로 돌려준다. 아무것도 계산하지 않는다(판정은 서버 한 곳, 제품 명세 §3 G15).
 // 상태는 한 줄로 늘어서고 쓰기 하나가 다음 상태 하나다: 지금 기다리는 쓰기와 같으면 그 응답을 주고 다음으로, 다르면 거절(rule practice_only)하고 그대로.
-// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기와 그 사람의 공지 읽음(NOTICE_READ)뿐이라, 연습 중의 쓰기가 묶음 자료에 닿는 길은 없다.
+// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기와 그 사람의 공지 읽음(NOTICE_READ), 설명서에 묻기(MANUAL_ASK - 묶음 자료 없이 묻기만)뿐이라, 연습 중의 쓰기가 묶음 자료에 닿는 길은 없다.
 // 녹화 밖에서 정한 것은 셋이다 - 모델 칩을 보이려는 AI 모델 목록(PRACTICE_AI_MODELS)과 추천 응답의 AI 상태(PRACTICE_AI_STATE), 그리고 빈 AI 작업 목록(NO_AI_JOBS).
 import type { ApiStandIn } from "../api";
 import type { RecentAiJobs, UserAiModels } from "../api-ai";
@@ -37,6 +37,8 @@ export interface Player {
 
 /** 연습 중에도 서버가 답하는 읽기 - 누구인지와 상단 막대의 공지. 묶음 자료는 하나도 없다 */
 const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/notices"]);
+/** 연습 중에도 상단 바의 설명서에 묻기는 서버가 답한다 - 묶음 자료를 싣지도 쓰지도 않는다 */
+const MANUAL_ASK = "/manual/ask";
 /**
  * 고를 AI 모델 - 연습이 정한 목록이다(서버로 묻지 않는다). 모델 칩을 보이는 스텝이 있어 켠 것으로 두되 하나만 둔다: 하나면 칩은 고를 것이 없는
  * 글자다(ai-model-chip.tsx isChoosable) - 글쇠(Alt+↓)로도 목록을 열 수 없어 그 사람이 이 탭에 고른 모델(sessionStorage)을 덮을 길이 없다.
@@ -59,8 +61,11 @@ const NO_AI_JOBS: RecentAiJobs = { server_time: "2026-01-01T09:00:00+09:00", req
 const PRACTICE_AI_STATE = { state: "ready" } as const;
 // 공지 읽음 - 연습 자료가 아니라 그 사람의 실제 읽음이라 서버로 보낸다(막히면 중요 공지가 다음에 또 저절로 열린다)
 const NOTICE_READ = /^\/notices\/\d+\/read$/;
-/** 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
-const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name"]);
+/**
+ * 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) ·
+ * hit · min_chars · meaning(Batch의 조절값 - 사람마다 브라우저에 기억한 값이라 녹화의 기본값과 다를 수 있다. 목록과 응답은 녹화 그대로다)
+ */
+const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name", "hit", "min_chars", "meaning"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -95,7 +100,12 @@ function pickAsked(answer: unknown, asked: unknown): unknown {
   if (!isRecord(answer) || !Array.isArray(answer.items)) return answer;
   if (!isRecord(asked) || !Array.isArray(asked.paragraph_ids)) return { ...answer, ai: PRACTICE_AI_STATE };
   const ids: ReadonlySet<unknown> = new Set(asked.paragraph_ids);
-  return { ...answer, items: answer.items.filter((item) => isRecord(item) && ids.has(item.paragraph_id)), ai: PRACTICE_AI_STATE };
+  const items: unknown[] = answer.items.filter((item) => isRecord(item) && ids.has(item.paragraph_id));
+  // 고른 줄의 추천(line_pick) - 녹화는 문단 단위라 그 문단의 후보를 고른 줄 항목으로 돌려준다(연습은 줄 글로 다시 매기지 않는다)
+  const linePick = isRecord(asked.line_pick) ? asked.line_pick : null;
+  const paragraphItem = linePick === null ? undefined : answer.items.find((item) => isRecord(item) && item.paragraph_id === linePick.paragraph_id);
+  if (linePick !== null && isRecord(paragraphItem)) items.push({ ...paragraphItem, line_ids: linePick.line_ids });
+  return { ...answer, items, ai: PRACTICE_AI_STATE };
 }
 
 export function createPlayer(recording: Recording): Player {
@@ -122,6 +132,7 @@ export function createPlayer(recording: Recording): Player {
       if (method === "GET" && path === "/ai/models") return answerJson(PRACTICE_AI_MODELS);
       if (method === "GET" && path === "/ai/jobs/recent") return answerJson(NO_AI_JOBS);
       if (method === "POST" && NOTICE_READ.test(path)) return null;
+      if (method === "POST" && path === MANUAL_ASK) return null;
       if (!writePaths.has(path)) return answerRead(method, path, body);
       const next = recording.writes[state];
       if (next === undefined || next.path !== path || !isSameWrite(next.body, body, new Set(next.free))) {

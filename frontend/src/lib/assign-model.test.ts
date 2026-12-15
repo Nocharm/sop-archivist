@@ -412,6 +412,17 @@ describe("findNextUnassigned", () => {
 
     expect(findNextUnassigned(ORDER, hidden, null, new Set())).toBe(102);
   });
+
+  it("goes on after a paragraph that just left a filtered order instead of starting over at the top", () => {
+    // Unassigned 거름에서 102를 보냈고 응답이 먼저 와 거른 차례에서 102가 빠졌다 - 맨 위 101로 돌아가지 않고 102 뒤의 103으로(사용자 보고 2026-12-14)
+    const filtered = [101, 103, 201];
+    const open = states(state(101, "unassigned"), state(102, "assigned"), state(103, "unassigned"), state(201, "unassigned"));
+
+    expect(findNextUnassigned(filtered, open, 102, new Set(), ORDER)).toBe(103);
+    expect(findNextUnassigned([101], open, 102, new Set(), ORDER)).toBeNull();
+    // 전체 차례에도 없는 문단(조작으로 지워짐)은 처음부터
+    expect(findNextUnassigned(filtered, open, 999, new Set(), ORDER)).toBe(101);
+  });
 });
 
 describe("paragraph labels", () => {
@@ -670,16 +681,33 @@ describe("commands", () => {
   });
 
   it("shows a queued Batch send as each paragraph's own To-be paragraph and skips those paragraphs too", () => {
+    const split = (id: number, lineIds: number[] = []) => ({ target_paragraph_id: id, target_document_id: 1, target_label: "", target_title: "", n_lines: 1, line_ids: lineIds, reason_line_ids: [] });
+    const params = { hit: 80, min_chars: 15, meaning: "normal" as const };
     const command = buildExactSendCommand([
-      { paragraph_id: 201, target_paragraph_id: 7 },
-      { paragraph_id: 202, target_paragraph_id: 8 },
-    ]);
+      { paragraph_id: 201, target_paragraph_id: 7, split: [], places: [split(7)] },
+      { paragraph_id: 202, target_paragraph_id: 8, split: [], places: [split(8, [81, 82]), split(11)] },
+      { paragraph_id: 203, target_paragraph_id: 9, split: [split(9), split(10, [101])], places: [] },
+    ], params);
 
     const pending = listPendingPicks([command]);
 
+    expect(command).toEqual({
+      type: "exact_send",
+      params,
+      items: [
+        { paragraph_id: 201, target_paragraph_id: 7, split_target_ids: [], place_ids: [7], line_target_ids: [] },
+        // 긴 섹션으로 좁힌 줄은 갈 곳 차례로 이어 싣는다(줄 추천 Q7 A - 서버가 다시 판정한 줄과 대조)
+        { paragraph_id: 202, target_paragraph_id: 8, split_target_ids: [], place_ids: [8, 11], line_target_ids: [81, 82] },
+        { paragraph_id: 203, target_paragraph_id: 9, split_target_ids: [9, 10], place_ids: [], line_target_ids: [101] },
+      ],
+    });
     expect(pending.get("paragraph:201")).toEqual({ mode: "set", targets: [{ kind: "paragraph", id: 7 }] });
-    expect(pending.get("paragraph:202")?.targets).toEqual([{ kind: "paragraph", id: 8 }]);
-    expect([...listPendingParagraphIds([command])]).toEqual([201, 202]);
+    expect(pending.get("paragraph:202")?.targets).toEqual([{ kind: "paragraph", id: 8 }, { kind: "paragraph", id: 11 }]);  // 여러 곳 - 모든 곳
+    expect(pending.get("paragraph:203")?.targets).toEqual([{ kind: "paragraph", id: 9 }, { kind: "paragraph", id: 10 }]);  // 줄 단위 - 갈 곳 모두
+    expect([...listPendingParagraphIds([command])]).toEqual([201, 202, 203]);
+    // 줄 단위는 답을 기다리는 동안에도 Split - 갈 곳 목록(→ 9 +1)으로 보이면 문단째 여러 곳에 보낸 것처럼 읽힌다(v2.5.x 검토 N7)
+    expect(buildParagraphChip(undefined, pending.get("paragraph:203"), INDEX)).toMatchObject({ tone: "split", isPending: true });
+    expect(buildParagraphChip(undefined, pending.get("paragraph:201"), INDEX).tone).not.toBe("split");
   });
 });
 
@@ -900,13 +928,13 @@ describe("unchanged chip and counts", () => {
       // 문서째 보낸 카드 - 이 문단에서는 고칠 수 없어 거름에 걸리지 않는다
       state(105, "assigned", [target(2, "document")], null, 1, [makeCard(10, { editable: false })]),
     );
-    const ids = (filter: "changed" | "changedNoSummary" | "changedNoJustification") => findAsisMatches(infos, sent, filter, null).order;
+    const ids = (filter: "changed" | "textsToWrite") => findAsisMatches(infos, sent, filter, null).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
-    expect(ids("changedNoSummary")).toEqual([101, 102]);
-    expect(ids("changedNoJustification")).toEqual([101, 104]);
+    // 빈 글은 Change summary나 Justification 가운데 하나라도 빈 바뀐 카드(칩 안 주황 점과 같은 기준) - 102는 요약만, 104는 사유만 비었다
+    expect(ids("textsToWrite")).toEqual([101, 102, 104]);
     // 칩 옆의 수는 그 거름이 보이는 문단 수다
-    expect(countStateFilters(infos, sent)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoSummary: 2, changedNoJustification: 2 });
+    expect(countStateFilters(infos, sent)).toMatchObject({ all: 5, split: 1, changed: 3, textsToWrite: 3 });
   });
 
   it("counts for each filter chip the paragraphs that filter shows, leaving out paragraphs with no content", () => {
@@ -923,7 +951,7 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(infos, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, textsToWrite: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(infos, mixed, filter, null).order.length);
     }

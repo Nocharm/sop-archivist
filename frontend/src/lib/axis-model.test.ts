@@ -9,7 +9,7 @@ const values: AxisValue[] = [
   { id: 2, kind: "plant", name: "Plant B", aliases: [], active: false },
   { id: 3, kind: "instrument", name: "Instrument X", aliases: [], active: true },
 ];
-const empty: DocumentAxis = { plants: [], instruments: [], source: null, raw: null, needs_review: false };
+const empty: DocumentAxis = { plants: [], instruments: [], source: null, raw: null, needs_review: false, plant_undecided: false };
 
 describe("buildAxisOptions", () => {
   it("lists the active values of the kind in list order", () => {

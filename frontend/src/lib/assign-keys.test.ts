@@ -35,6 +35,9 @@ describe("findAssignKey", () => {
     expect(press("KeyN", "N", { shiftKey: true })).toBe("new_paragraph");
     expect(press("KeyU", "u")).toBe("clear");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
+    expect(press("KeyY", "y", { ctrlKey: true })).toBe("redo");
+    expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBe("redo");
+    expect(press("KeyY", "y", { metaKey: true })).toBe("redo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
     expect(press("KeyF", "f")).toBe("find_row");
@@ -76,7 +79,8 @@ describe("findAssignKey", () => {
     expect(press("KeyJ", "j", { ctrlKey: true })).toBeNull();
     expect(press("KeyN", "N", { ctrlKey: true, shiftKey: true })).toBeNull();
     expect(press("KeyZ", "z")).toBeNull();
-    expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBeNull(); // 다시 하기는 없다
+    expect(press("KeyY", "y", { ctrlKey: true, shiftKey: true })).toBeNull();
+    expect(press("KeyY", "y")).toBeNull();
     expect(press("Digit4", "4")).toBeNull();
     expect(press("Tab", "Tab")).toBeNull();
     expect(press("KeyS", "s", { ctrlKey: true })).toBeNull(); // 저장은 브라우저의 것
@@ -99,6 +103,7 @@ describe("key labels", () => {
     expect(formatAssignKey("deleted")).toBe("Del");
     expect([formatAssignKey("clear_find"), formatAssignKey("preview_mode"), formatAssignKey("sheet_paragraphs")]).toEqual(["Esc", "Shift+O", "A"]);
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
+    expect(formatAssignKey("redo")).toBe("Ctrl+Y");
     expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("tab_batch"), formatAssignKey("fold_right")]).toEqual(["S", "O", "B", "]"]);
     expect([formatAssignKey("sheet_result"), formatAssignKey("sheet_match")]).toEqual(["Space", "M"]);
   });
@@ -108,6 +113,7 @@ describe("key labels", () => {
 
     expect(rows.find((row) => row.labelKey === "assign.key.pick")?.presses).toBe("1 · 2 · 3");
     expect(rows.find((row) => row.labelKey === "assign.key.point")?.presses).toBe("↑ · ↓");
+    expect(rows.find((row) => row.labelKey === "assign.key.redo")?.presses).toBe("Ctrl+Y · Ctrl+Shift+Z");
     expect(rows.map((row) => row.presses).slice(0, 5)).toEqual(["J", "K", "Shift+J", "Shift+K", "→ · ←"]);
     expect(rows).toHaveLength(new Set(ASSIGN_KEYS.map((entry) => entry.labelKey)).size);
   });

@@ -15,6 +15,7 @@ import { fillTargets, SCENES, type PracticeScene, type PracticeStep } from "./pr
 import { markPracticeSeen } from "./practice-prefs";
 import { overridePreviewDock } from "./preview-layout";
 import { pokeAiJobs } from "./use-ai-jobs";
+import { closeManualChat } from "./use-manual-chat";
 
 export interface PracticePlace {
   scene: number;
@@ -50,8 +51,8 @@ export interface Practice {
 const MOUSE_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick", "contextmenu"] as const;
 /** 배정 화면이 body로 띄우는 층 - 화면 밖에 그려져도 배정 화면의 것으로 본다 */
 const FLYOUT_SELECTOR = ".fly";
-/** 두 Tree의 ⋯ 메뉴 - body에 그려진다. 누르기만 막고 글쇠(↑↓ · Esc로 닫기)는 메뉴의 것으로 둔다 */
-const TREE_MENU_SELECTOR = '.menu[data-testid^="assign-menu-"]';
+/** 두 Tree의 ⋯ 메뉴와 상태 필터 ▾ 메뉴 - body에 그려진다. 누르기만 막고 글쇠(↑↓ · Esc로 닫기)는 메뉴의 것으로 둔다 */
+const MENU_SELECTOR = '.menu[data-testid^="assign-menu-"], .menu[data-testid="assign-filter-menu"]';
 
 /** 누를 자리가 이만큼(프레임) 사라져 있으면 닫힌 것으로 보고 여는 스텝으로 돌아간다 - 다시 그리는 한두 프레임은 넘긴다 */
 const GONE_FRAMES = 12;
@@ -106,6 +107,8 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
   const step = scene.steps[place.step];
 
   const move = (next: PracticePlace | null) => {
+    // 설명서에 묻기 창은 배정 화면 밖(상단 바)에 그려져 다음 장면까지 남는다 - 그 창을 보인 스텝을 떠날 때 닫는다
+    if (step.closesManualChat === true) closeManualChat();
     if (next === null) onFinish();
     else setPlace(next);
   };
@@ -138,9 +141,11 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     const { target } = event;
     if (isModalOpen()) return;
     if (!(target instanceof Element) || target === document.body) return;
-    if (!isBoardTarget(target) && target.closest(TREE_MENU_SELECTOR) === null) return;
+    if (!isBoardTarget(target) && target.closest(MENU_SELECTOR) === null) return;
     const isPlain = !event.shiftKey && !event.ctrlKey && !event.metaKey && event.button === 0;
-    if (isPlain && event.type !== "dblclick" && event.type !== "contextmenu" && canPress(target)) {
+    // 더 고르는 스텝은 Shift · Ctrl(⌘) 누르기만 - 그냥 누르면 앞서 고른 것이 풀린다
+    const isAddPick = (event.shiftKey || event.ctrlKey || event.metaKey) && !event.altKey && event.button === 0;
+    if ((step.isAddPick === true ? isAddPick : isPlain) && event.type !== "dblclick" && event.type !== "contextmenu" && canPress(target)) {
       if (event.type === "click" && step.until === "act") goNext();
       return;
     }
@@ -164,7 +169,8 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     } else if (!isBoardTarget(target)) return;
     // 밝힌 글 칸(Batch의 새 Justification)에 치는 글 - 글자가 배정 글쇠와 같아도 칸의 것이다. Esc도 칸의 것(고치기를 접으면 여는 스텝으로 돌아간다)
     if (target instanceof Element && isTypingTarget(target) && canPress(target)) return;
-    if (event.key === "Escape") {
+    // Esc는 그만두기를 묻는다 - 찾는 글을 지우는 스텝(clear_find)에서만 배정 화면의 것이다
+    if (event.key === "Escape" && !step.keys.includes("clear_find")) {
       block();
       onAskQuit();
       return;
@@ -233,7 +239,7 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
         const box = clipBox(element.getBoundingClientRect(), view);
         return box === null ? [] : [box];
       });
-      const isOverMenu = focus.some((selector) => document.querySelector(selector)?.closest(`${FLYOUT_SELECTOR}, ${TREE_MENU_SELECTOR}`) != null);
+      const isOverMenu = focus.some((selector) => document.querySelector(selector)?.closest(`${FLYOUT_SELECTOR}, ${MENU_SELECTOR}`) != null);
       const next = { stepKey, holes, isOverMenu, coach: placeCoach(holes, { width: coach.offsetWidth, height: coach.offsetHeight }, view) };
       setSpots((previous) => (isSameSpots(previous, next) ? previous : next));
     };

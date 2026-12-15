@@ -1,13 +1,14 @@
 """문단 파서(app.sop.paragraphs) — 줄은 v1 줄과 같고, 문단 시작 · 숨김 처음 값이 두 쪽 같은 규칙으로 나온다."""
 
 import inspect
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 
 import pytest
 
 from app.sop.asis_lines import build_asis_lines
 from app.sop.paragraphs import (
-    DEFAULT_RULES, HeadContext, ParsedDocument, build_head_context, parse_document, read_line_front_number, read_paragraph_head,
+    DEFAULT_RULES, HeadContext, KeptTitle, ParsedDocument, build_head_context, find_kept_titles, parse_document, read_line_front_number,
+    read_paragraph_head,
 )
 from scripts.synthetic_tobe import WiChapter, WiLine, WiSpec, WiStep, build_wi
 from tests.docx_factory import build_docx, p
@@ -66,6 +67,15 @@ def test_clause_opens_by_number_depth() -> None:
     assert [paragraph.label for paragraph in doc.paragraphs] == ["6", "6.1", "6.1.2"]
     assert [paragraph.level for paragraph in doc.paragraphs] == [1, 2, 3]
     assert _lines_of(doc, "6.1.2") == ["6.1.2 점검", "6.1.2.1 세부"]
+
+
+def test_clause_opens_down_to_eight_parts() -> None:
+    # 기본값은 8마디까지 연다(화면 단계의 끝) — 아홉 마디는 앞 문단의 줄이다
+    deep = ["6.1.2.1", "6.1.2.1.1", "6.1.2.1.1.1", "6.1.2.1.1.1.1", "6.1.2.1.1.1.1.1"]
+    doc = _parse_body(h("6 절차") + h("6.1 준비", 2) + h("6.1.2 점검", 3) + "".join(h(f"{label} 세부", 3) for label in deep) + h("6.1.2.1.1.1.1.1.1 끝", 3))
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["6", "6.1", "6.1.2", *deep]
+    assert [paragraph.level for paragraph in doc.paragraphs] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert _lines_of(doc, deep[-1]) == ["6.1.2.1.1.1.1.1 세부", "6.1.2.1.1.1.1.1.1 끝"]
 
 
 def test_fake_front_number_does_not_open() -> None:
@@ -259,3 +269,55 @@ def test_content_line_in_object() -> None:
     ]
     for item, plain, inside in cases:
         assert (is_content_line(item, object_paragraph=False), is_content_line(item, object_paragraph=True)) == (plain, inside), item
+
+
+@dataclass(frozen=True)
+class _KeptParagraph:
+    id: int
+    level: int
+    label: str
+
+
+@dataclass(frozen=True)
+class _KeptLine:
+    paragraph_id: int
+    lang: str
+    hidden: bool = False
+    is_head: bool = False
+
+
+_KEPT_PARAGRAPHS = [_KeptParagraph(1, 1, "5"), _KeptParagraph(2, 2, "5.1"), _KeptParagraph(3, 2, ""), _KeptParagraph(4, 1, "6")]
+
+
+def test_kept_titles_follow_the_lines_shown_now() -> None:
+    # 판정은 저장된 처음 숨김이 아니라 지금 보이는 줄로 — 사람이 아래 영어 줄을 숨기면 표시가 빠지고, 번호 없는 아래 문단은 번호 목록에서만 빠진다
+    lines = [_KeptLine(1, "ko"), _KeptLine(2, "ko", hidden=True), _KeptLine(2, "en"), _KeptLine(3, "en"), _KeptLine(4, "ko")]
+
+    assert find_kept_titles(_KEPT_PARAGRAPHS, lines, "en") == {1: KeptTitle(labels=("5.1",), has_more=False)}
+    hidden_below = [replace(line, hidden=True) if line.lang == "en" else line for line in lines]
+    assert find_kept_titles(_KEPT_PARAGRAPHS, hidden_below, "en") == {}
+
+
+def test_kept_titles_include_a_title_over_its_own_body() -> None:
+    # 제목 아래 번호 없는 영어 본문은 같은 문단에 든다("2 용액 조제 (C grade)" + 영어 문장) — 그 한국어 제목도 아래 영어 때문에 남은 것이다(사용자 보고
+    # 2026-12-14: 아래 번호 문단에 영어가 있으면 뜨고 같은 문단에 있으면 안 떴다). 다른 언어 줄이 제목 말고도 보이면(두 언어 문단) 짚지 않는다
+    doc = _parse_body(h("2 용액 조제 (C grade)") + p("Prepare the solution with C grade water.") + h("2.1 Mixing", 2) + p("Mix it."), "en")
+    paragraphs = [_KeptParagraph(item.order_index, item.level, item.label) for item in doc.paragraphs]
+    head: dict[int, int] = {}
+    for line in doc.lines:
+        head.setdefault(line.paragraph_index, line.order_index)
+    lines = [_KeptLine(line.paragraph_index, line.lang, line.hidden, head[line.paragraph_index] == line.order_index) for line in doc.lines]
+    assert [(line.text, line.hidden) for line in doc.lines][:2] == [("2 용액 조제 (C grade)", False), ("Prepare the solution with C grade water.", False)]
+    assert find_kept_titles(paragraphs, lines, "en") == {0: KeptTitle(labels=(), has_more=False)}
+
+    bilingual = [_KeptLine(1, "ko", is_head=True), _KeptLine(1, "en"), _KeptLine(1, "ko")]
+    assert find_kept_titles([_KeptParagraph(1, 1, "2")], bilingual, "en") == {}
+
+
+def test_kept_titles_skip_neutral_titles_and_korean_bundles() -> None:
+    # 숫자 · 기호뿐인 제목(neutral)은 다른 언어 제목이 아니고, 한국어 묶음은 짚지 않는다(사용자 결정 2026-12-14)
+    lines = [_KeptLine(1, "neutral"), _KeptLine(2, "en"), _KeptLine(4, "en")]
+    assert find_kept_titles(_KEPT_PARAGRAPHS, lines, "en") == {}
+
+    mirrored = [_KeptLine(1, "en"), _KeptLine(2, "ko"), _KeptLine(4, "ko")]
+    assert find_kept_titles(_KEPT_PARAGRAPHS, mirrored, "ko") == {}

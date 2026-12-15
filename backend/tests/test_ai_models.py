@@ -7,9 +7,10 @@ import httpx2
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import ai_models
+from app import ai_models, manual_chat
 from app.ai_client import get_default_selector, is_selector_in_env, list_model_entries
 from app.ai_models import (
+    EMBED_FEATURE_PREFIX,
     FeatureModel,
     ModelUnavailable,
     find_models_in_use,
@@ -102,6 +103,7 @@ def test_read_feature_models_flags_missing_assignment() -> None:
         FeatureModel(feature="section_rank", assigned="TPU::big", effective="GPU::glm", is_missing=True),
         FeatureModel(feature="change_summary", assigned=None, effective="GPU::glm", is_missing=False),
         FeatureModel(feature="grant_ai", assigned="GPU::qwen", effective="GPU::qwen", is_missing=False),
+        FeatureModel(feature="manual_chat", assigned=None, effective="GPU::glm", is_missing=False),
     ]
 
 
@@ -163,6 +165,21 @@ def test_status_dot_and_median_latency(monkeypatch: pytest.MonkeyPatch) -> None:
     assert statuses["unused"].dot == "none"
 
 
+def test_the_manual_chat_embedding_counts_as_an_embedding_row() -> None:
+    # 설명서 채팅의 임베딩 실패가 채팅 상태로 세어지고 임베딩 상태에는 안 보였다(v2.5.x 검토 L5)
+    at = now()
+    _add(AiUsageEvent(login_id="a", feature=manual_chat.MANUAL_EMBED_FEATURE, model="embed-m", ok=False, occurred_at=at))
+
+    async def _run(session: AsyncSession) -> tuple[dict, dict]:
+        return await load_model_statuses(session, ["embed-m"]), await load_model_statuses(session, ["embed-m"], is_embed=True)
+
+    chat, embed = run_in_session(_run)
+
+    assert manual_chat.MANUAL_EMBED_FEATURE.startswith(EMBED_FEATURE_PREFIX)
+    assert chat["embed-m"].dot == "none"
+    assert embed["embed-m"].dot == "down" and embed["embed-m"].failed_24h == 1
+
+
 def test_server_qualified_choice_is_missing_after_moving_to_one_server(monkeypatch: pytest.MonkeyPatch) -> None:
     enable_ai(monkeypatch)  # 서버 하나, models 목록 없음 — 여럿일 때 지정한 "alt::glm"이 남았다
     _add(AiFeatureModel(feature="section_rank", model="alt::glm", updated_by="dev.admin"))
@@ -201,7 +218,7 @@ def test_every_ai_job_kind_is_a_model_feature() -> None:
 
 
 def test_module_names_every_feature_once() -> None:
-    assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai")
+    assert ai_models.AI_MODEL_FEATURES == ("section_rank", "change_summary", "grant_ai", "manual_chat")
 
 
 # --- 보일 이름 겹침(find_name_clash) — 판정 한 곳, API는 이 함수만 부른다 ---
