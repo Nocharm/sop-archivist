@@ -2,7 +2,7 @@
 
 판정(연속 몇 번 · 누가 끈 모델을 켤 수 있나)과 켜짐 쓰기는 app.ai_models 한 곳이고, 여기는 호출 · 연속 수 세기 · 루프만 한다. 연속 수와 마지막
 점검 결과는 메모리에 둔다(단일 워커 — 재시작하면 0부터 다시 센다). 점검 호출은 사용량 표(ai_usage_events)에 남기지 않는다 — 사용 현황의 호출 수 ·
-토큰과 모델 상태 점이 사람이 쓴 호출만 세게. /models가 아니라 채팅으로 본다(목록은 답하고 채팅은 죽은 서버가 있다).
+토큰과 모델 상태 점이 사람이 쓴 호출만 세게. 쉬는 모델만 점검한다 — 지금 호출에 답하는 중이거나 방금(점검 간격 안에) 답한 모델에는 호출을 끼워 넣지 않는다. /models가 아니라 채팅으로 본다(목록은 답하고 채팅은 죽은 서버가 있다).
 """
 
 import asyncio
@@ -24,7 +24,7 @@ from app.ai_models import (
     note_model_switch,
     set_model_state,
 )
-from app.ai_usage import call_ai_recorded
+from app.ai_usage import call_ai_recorded, is_model_busy
 from app.clock import now
 from app.db import SessionLocal
 from app.models import AiUsageEvent
@@ -125,6 +125,9 @@ async def _check_and_move(selector: str, answered: set[str]) -> bool:
     async with SessionLocal() as session:
         state = (await load_model_states(session)).get(selector, ModelState())
     if state.off_by == "admin":
+        return False
+    if is_model_busy(selector):
+        # 지금 사람의 호출에 답하는 중이다 — 점검을 끼워 넣지 않는다(쉬는 모델만 점검한다, 사용자 결정 2026-12-16). 그 호출의 성패는 다음 바퀴가 본다
         return False
     memo = note_check(selector, is_ok=True) if state.is_enabled and selector in answered else await check_model(selector)
     move = decide_health_move(
