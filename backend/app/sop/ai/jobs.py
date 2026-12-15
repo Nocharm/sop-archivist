@@ -8,13 +8,13 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_models import ModelUnavailable, ensure_requested_model, resolve_feature_model
+from app.ai_models import ModelUnavailable, has_usable_model, resolve_feature_model
 from app.clock import now
 from app.settings import settings
-from app.sop.ai.constants import CALLED_MODEL_KEY
+from app.sop.ai.constants import AI_FALLOVER_CODES, CALLED_MODEL_KEY, SWITCHED_FROM_KEY, TRIED_MODELS_KEY
 from app.sop.ai.runner import is_section_rank_on
 from app.sop.constants import (
     AI_ACTIVE_STATUSES,
@@ -29,8 +29,9 @@ from app.sop.models import AiJob, Bundle, BundleMember, generate_request_id
 PARAGRAPHS_PER_JOB = 10  # 작업 하나의 As-is 문단 수(N12-R6) — 늘리면 프롬프트가 그만큼 길어진다
 RECENT_HOURS = 24  # 상단 바 목록이 보이는 끝난 작업의 범위(시간)
 MAX_RECENT_REQUESTS = 50  # 상단 바 목록의 요청 수 상한(최신 차례)
-# 다른 모델로 다시 해 볼 만한 실패 — 모델 · 서버 쪽 사정. client_error · invalid_reply · config는 같은 요청이 같은 결과를 받으니 넣지 않는다
-RETRYABLE_ERRORS = frozenset({"timeout", "server_error", "connection"})
+# 다시 해 볼 만한 실패 — 모델 · 서버 쪽 사정(켜진 모델을 차례로 다 불러 본 뒤다). client_error · invalid_reply · config · no_model은 같은 요청이
+# 같은 결과를 받으니 넣지 않는다
+RETRYABLE_ERRORS = AI_FALLOVER_CODES
 
 
 def iter_paragraph_chunks(paragraph_ids: Sequence[int], size: int = PARAGRAPHS_PER_JOB) -> Iterable[list[int]]:
@@ -226,7 +227,9 @@ class RecentRequest:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     ahead: int | None = None  # 그 요청의 첫 대기 작업보다 먼저 나갈 작업 수 — 대기 중인 것이 없으면 None
-    model: str = ""  # 그 요청이 부른 모델 — 실행 때 푼 모델(payload.called_model) > 사람의 선택(payload.model) > 기능의 지금 모델(옛 행)
+    model: str = ""  # 그 요청이 부른 모델 — 실제로 답한(실패했으면 처음 부른) 모델(payload.called_model) > 사람의 선택(payload.model) > 기능의 지금 모델(옛 행)
+    switched_from: str = ""  # 답하지 못해(또는 꺼져 있어) 넘긴 모델 — 넘기지 않았으면 빈 값
+    tried_models: list[str] = field(default_factory=list)  # 실패한 요청이 차례로 불러 본 모델(마지막 작업의 것)
     is_retryable: bool = False  # 다시 하기를 보일까 — read_retry_refusal이 None(retry_request와 같은 판정)
 
 
@@ -304,24 +307,33 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
 
 
 async def _fill_models(session: AsyncSession, found: Sequence[RecentRequest]) -> None:
-    """요청마다 부른 모델 — 실행 때 푼 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택(payload.model), 둘 다 없으면(옛 행 ·
-    대기 중인 지정 모델 작업) 기능의 지금 모델. 설정이 깨졌으면 빈 값. 한 요청의 작업이 다른 모델로 돌았으면 마지막 작업의 것."""
+    """요청마다 부른 모델 — 그 요청의 마지막 작업 한 행에서 함께 읽는다: 실제로 답한(실패했으면 처음 부른) 모델(payload.called_model), 아직 돌지
+    않았으면 사람의 선택(payload.model), 넘긴 모델(payload.switched_from). 불러 본 모델(payload.tried_models)은 마지막 실패 작업의 것.
+    모델이 든 작업이 없으면(옛 행 · 대기 중인 지정 모델 작업) 기능의 지금 모델, 켜진 모델이 없거나 설정이 깨졌으면 빈 값.
+    답한 모델과 넘긴 모델을 다른 작업에서 읽지 않는다 — 작업마다 다른 모델이 답했을 때 "A → A"가 되지 않게."""
     picked = func.coalesce(AiJob.payload[CALLED_MODEL_KEY].as_string(), AiJob.payload["model"].as_string())
-    rows = (await session.execute(
-        select(AiJob.request_id, picked)
+    last_rows = (await session.execute(
+        select(AiJob.request_id, func.max(AiJob.id), func.max(case((AiJob.status == "failed", AiJob.id))))
         .where(AiJob.request_id.in_([request.request_id for request in found]), picked.is_not(None))
-        .order_by(AiJob.id)
+        .group_by(AiJob.request_id)
     )).all()
-    by_request = {request_id: model for request_id, model in rows}  # id 차례라 마지막 작업의 것이 남는다
+    job_ids = [job_id for _, last_id, failed_id in last_rows for job_id in (last_id, failed_id) if job_id is not None]
+    payloads: dict[int, dict] = {}
+    if job_ids:
+        payloads = {job_id: payload or {} for job_id, payload in await session.execute(select(AiJob.id, AiJob.payload).where(AiJob.id.in_(job_ids)))}
+    by_request = {request_id: (payloads.get(last_id, {}), payloads.get(failed_id, {}) if failed_id is not None else {}) for request_id, last_id, failed_id in last_rows}
     defaults: dict[str, str] = {}
     for request in found:
         if request.request_id in by_request:
-            request.model = by_request[request.request_id]
+            last, failed = by_request[request.request_id]
+            request.model = str(last.get(CALLED_MODEL_KEY) or last.get("model") or "")
+            request.switched_from = str(last.get(SWITCHED_FROM_KEY) or "")
+            request.tried_models = [str(item) for item in failed.get(TRIED_MODELS_KEY) or ()]
             continue
         if request.kind not in defaults:
             try:
-                defaults[request.kind] = await resolve_feature_model(session, request.kind, None)
-            except (ModelUnavailable, ValueError):  # ValueError: AI_ENDPOINTS 설정 오류
+                defaults[request.kind] = await resolve_feature_model(session, request.kind)
+            except (ModelUnavailable, ValueError):  # 켜진 모델 없음 · AI_ENDPOINTS 설정 오류
                 defaults[request.kind] = ""
         request.model = defaults[request.kind]
 
@@ -340,6 +352,7 @@ class RetryFacts:
     has_retryable_failure: bool = False  # 다른 모델로 해 볼 만한 실패(RETRYABLE_ERRORS)가 있다
     is_retried: bool = False  # 이 요청을 다시 한 요청이 있다(새 작업의 payload.retry_of)
     is_asked_again: bool = False  # 같은 물음이 다른 요청으로 대기 · 실행 중이다(change_summary — 카드에서 다시 물었다)
+    has_model: bool = True  # 그 기능이 부를 켜진 모델이 있다(없으면 쌓아도 no_model로 실패한다)
 
 
 def is_kind_on(kind: str) -> bool:
@@ -355,6 +368,8 @@ def read_retry_refusal(facts: RetryFacts | None, login_id: str) -> tuple[int, st
         return 403, "ai_retry_not_yours"
     if not is_kind_on(facts.kind):
         return 503, "ai_off"  # 쌓아도 돌리지 않는다(워커가 없거나 추천 AI가 꺼졌다)
+    if not facts.has_model:
+        return 503, "ai_no_model"  # 켜진 모델이 하나도 없다 — AI가 꺼진 것처럼 돈다
     if facts.has_active or facts.is_retried or facts.is_asked_again or not facts.has_retryable_failure:
         return 409, "ai_retry_nothing"
     return None
@@ -383,6 +398,9 @@ async def load_retry_facts(session: AsyncSession, request_ids: Sequence[str], *,
         facts[request_id].is_retried = True
     for request_id in await _load_asked_again(session, [request_id for request_id, item in facts.items() if item.kind == AI_KIND_CHANGE_SUMMARY]):
         facts[request_id].is_asked_again = True
+    usable = {kind: await has_usable_model(session, kind) for kind in {item.kind for item in facts.values()}}  # 작업 종류 이름 = 기능 이름
+    for item in facts.values():
+        item.has_model = usable[item.kind]
     return facts
 
 
@@ -415,12 +433,14 @@ async def _load_asked_again(session: AsyncSession, request_ids: Sequence[str]) -
     return {request_id for request_id, bundle_id, question in asked if (bundle_id, question) in active}
 
 
-async def retry_request(session: AsyncSession, request_id: str, *, login_id: str, model: str) -> str:
-    """실패한 요청의 다시 해 볼 만한 작업(RETRYABLE_ERRORS)을 사람이 고른 모델로 새 요청 하나에 쌓는다 — 새 request_id를 돌려준다.
+async def retry_request(session: AsyncSession, request_id: str, *, login_id: str, model: str | None = None) -> str:
+    """실패한 요청의 다시 해 볼 만한 작업(RETRYABLE_ERRORS)을 새 요청 하나에 쌓는다 — 새 request_id를 돌려준다. model을 주면 그 모델부터,
+    안 주면 처음 요청의 차례 그대로 부른다(답하지 않으면 어느 쪽이든 다음 모델로 넘어간다).
 
     거절은 read_retry_refusal(목록의 retryable과 같은 판정): 구성원이 아닌 묶음이 든 요청은 없는 것과 같은 404, 남의 요청 403, 그 종류의
-    AI가 꺼졌으면 503 ai_off, 도는 작업이 있거나 · 이미 다시 했거나 · 같은 물음이 다시 쌓였거나 · 다시 할 실패가 없으면 409. 모델이 꺼졌거나
-    env가 모르면 422. 작업마다 문단 · 묶음 · 내용(payload)은 그대로 두고 model만 바꾼다(실행 때 푼 모델 called_model은 베끼지 않는다) —
+    AI가 꺼졌으면 503 ai_off, 켜진 모델이 하나도 없으면 503 ai_no_model, 도는 작업이 있거나 · 이미 다시 했거나 · 같은 물음이 다시 쌓였거나 · 다시 할 실패가 없으면 409. 꺼졌거나 env가
+    모르는 모델은 거절하지 않는다 — 돌 때 건너뛴다. 작업마다 문단 · 묶음 · 내용(payload)은 그대로 두고 model만 바꾼다(실행 때 적은 called_model ·
+    switched_from · tried_models는 베끼지 않는다) —
     사람 순위로 쌓아 미리 돌리기보다 먼저 나간다. section_rank의 "최근 실패한 문단은 다시 쌓지 않음"은 추천이 저절로 쌓을 때의 거름이라
     여기는 거치지 않는다. 커밋은 부른 쪽이 한다.
     """
@@ -430,12 +450,15 @@ async def retry_request(session: AsyncSession, request_id: str, *, login_id: str
     refusal = read_retry_refusal((await load_retry_facts(session, [request_id], login_id=login_id)).get(request_id), login_id)
     if refusal is not None:
         raise_rule(*refusal)
-    await ensure_requested_model(session, jobs[0].kind, model)  # 작업 종류 이름 = 기능 이름
     new_id = generate_request_id()
+    run_notes = {CALLED_MODEL_KEY, SWITCHED_FROM_KEY, TRIED_MODELS_KEY}
     session.add_all(
         AiJob(
             bundle_id=job.bundle_id, kind=job.kind, status="queued", paragraph_ids=list(job.paragraph_ids),
-            payload={**{key: value for key, value in job.payload.items() if key != CALLED_MODEL_KEY}, "model": model, "retry_of": request_id},
+            payload={
+                **{key: value for key, value in job.payload.items() if key not in run_notes}, **({"model": model} if model else {}),
+                "retry_of": request_id,
+            },
             requested_by=login_id, request_id=new_id, priority=AI_PRIORITY_USER, background=False,
         )
         for job in jobs

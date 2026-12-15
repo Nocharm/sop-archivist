@@ -217,6 +217,14 @@
   .adm-model-id { display: block; max-width: 12rem; padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
   .adm-model-id[data-main] { font-size: inherit; line-height: inherit; color: var(--ink); }
   /* 이름 없는 줄의 연필 - 줄에 올리거나 초점이 올 때만(표의 줄 끝 단추와 같은 꼴) */
+  /* 모델 줄의 둘째 줄(까닭 · 때 · 마지막 점검)과 "대신 답함" 알림, 켜짐 기록 */
+  .adm-model-sub { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .adm-switch-note { display: flex; align-items: center; gap: 4px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--warn-ink); }
+  .adm-switch-note > svg { flex: none; }
+  .adm-events { border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
+  .adm-events > li { display: grid; grid-template-columns: 5.5rem minmax(0, 12rem) auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 7px 12px; font-size: var(--fs-ui); }
+  .adm-events > li + li { border-top: 1px solid var(--line); }
+  @media (max-width: 1279px) { .adm-events > li { grid-template-columns: 5.5rem minmax(0, 1fr) auto; } .adm-events > li > :last-child { grid-column: 2 / -1; } }
   .adm-model-rename { width: 24px; height: 24px; opacity: 0; transition: opacity var(--dur-fast); }
   .adm-scope .dl-table tr:is(:hover, :focus-within) .adm-model-rename, .adm-model-rename:focus-visible { opacity: 1; }
   @media (min-width: 1280px) { .adm-model-name { width: 15rem; } .adm-model-id { max-width: 15rem; } }

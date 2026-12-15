@@ -2983,4 +2983,13 @@
   .ai-dot[data-dot="down"] { background: var(--danger-fill); }
   /* 켜진 모델이 하나뿐일 때의 칩 - 고를 것이 없어 이름만 */
   .ai-chip { display: inline-flex; align-items: center; max-width: 168px; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-1); color: var(--ink-3); font-size: var(--fs-cap); text-overflow: ellipsis; white-space: nowrap; }
+  .ai-chip[data-none] { gap: 4px; color: var(--warn-ink); }
+  .ai-chip[data-none] > svg { flex: none; }
+  /* 전환 표시 - 다른 모델이 대신 답했다(글은 툴팁) */
+  .ai-switch { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: var(--r-1); color: var(--warn-ink); }
+  .ai-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* 다시 하기 창의 줄 - 아이콘 + 한 줄 */
+  .ai-retry-rows { display: grid; gap: 6px; text-align: left; }
+  .ai-retry-rows > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; }
+  .ai-retry-rows > li > svg { margin-top: 3px; color: var(--ink-3); }
 }

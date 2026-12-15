@@ -287,6 +287,8 @@ export interface SummarySuggestion {
   created_at: string;
   /** 이 제안을 낸 모델 선택자(0027 앞 제안은 빈 값) */
   model: string;
+  /** 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 썼다 - 넘기지 않았으면 빈 글 */
+  switched_from: string;
 }
 
 export interface SummaryState {
@@ -321,7 +323,7 @@ export interface RecommendCandidate {
 export interface Recommendations {
   /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다).
    *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록 */
-  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string }[];
+  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string; ai_switched_from: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
@@ -469,7 +471,7 @@ export function getSummaryState(bundleId: number, mappingId: number, signal?: Ab
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
 }
 
-/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 422 ai_model_unavailable) */
+/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 다음 모델이 쓰고 제안의 switched_from에 남는다). 켜진 모델이 없으면 503 ai_no_model */
 export function requestSummary(bundleId: number, mappingId: number, force: boolean, model?: string): Promise<SummaryState> {
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, {
     method: "POST",

@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import httpx2
+
 from app.models import AiModelSetting, AiUsageEvent
 from app.settings import settings
 from app.sop import examples, ingest, recommend, section_rank
@@ -27,7 +29,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AiJob, AiSuggestion, MappingExample
 from tests.access_helpers import add_grant, run_in_session
-from tests.ai_helpers import assign_feature_model
+from tests.ai_helpers import assign_feature_model, install_ai_transport, read_payload
 from tests.fake_ai import FakeAi
 from tests.sop_helpers import OUTSIDER, OWNER
 from tests.test_recommend_api import Desk
@@ -198,7 +200,7 @@ def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
     async def apply(session: AsyncSession) -> str:
         return await handler.apply(session, job, loaded, computed)
 
-    assert computed[desk.paragraphs["7.2"]].ranking
+    assert computed.results[desk.paragraphs["7.2"]].ranking
     assert run_in_session(apply) == "stale"
     assert run_in_session(lambda session: _scalars(session, select(AiSuggestion))) == []
 
@@ -614,3 +616,88 @@ def test_turning_lines_on_asks_the_ranked_paragraph_again(desk: Desk, ai_on: Fak
     assert "lines" not in json.dumps(ai_on.requests[0]["paragraphs"]) and _suggestion_line_picks(desk.paragraphs["7.1"]) is None
     monkeypatch.setattr(settings, "ai_section_rank_lines_enabled", True)
     assert _ask(desk, "7.1", focus="7.1")["ai"] == {"state": "pending"}  # 해시가 바뀌었다(결정 페이지에서 받아들임)
+
+
+# --- 다른 모델로 넘기기(사용자 결정 2026-12-16) ---
+
+
+def _fail_models(monkeypatch: pytest.MonkeyPatch, ai: FakeAi, *failing: str) -> list[str]:
+    """failing 모델로 온 요청은 503, 나머지는 가짜 AI가 답한다 — 돌려받은 리스트에 부른 모델이 차례로 쌓인다."""
+    called: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/models"):
+            return httpx2.Response(200, json={"data": [{"id": "glm-test"}, {"id": "second-model"}]})
+        model = read_payload(request)["model"]
+        called.append(model)
+        return httpx2.Response(503) if model in failing else ai.handle(request)
+
+    install_ai_transport(monkeypatch, handler)
+    monkeypatch.setattr("app.sop.ai.llm.sleep", _no_sleep)
+    desk_models = asyncio.run(_list_models())
+    assert desk_models == ["glm-test", "second-model"]  # 모델 표 차례 — 기본 다음이 second-model
+    return called
+
+
+async def _no_sleep(_: float) -> None:
+    return None
+
+
+async def _list_models() -> list[str]:
+    from app.ai_client import list_models
+
+    return await list_models()
+
+
+def test_the_next_model_ranks_when_the_assigned_one_fails(desk: Desk, ai_on: FakeAi, clean_ai_usage: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 지정 모델이 5xx — 그 자리에서 다음 모델이 순위를 매기고, 제안 · 추천 응답 · 작업 목록 · 사용량에 실제로 답한 모델이 남는다
+    called = _fail_models(monkeypatch, ai_on, "glm-test")
+    _ask(desk, "7.1", focus="7.1")
+
+    _run_jobs()
+
+    assert called == ["glm-test"] * 3 + ["second-model"]
+    (suggestion,) = run_in_session(lambda session: _scalars(session, select(AiSuggestion)))
+    assert (suggestion.model, suggestion.switched_from) == ("second-model", "glm-test")
+    (item,) = _ask(desk, "7.1", focus="7.1")["items"]
+    assert (item["ai_model"], item["ai_switched_from"]) == ("second-model", "glm-test")
+    (recent,) = desk.client.get("/api/ai/jobs/recent", headers=OWNER).json()["requests"]
+    assert (recent["jobs"]["done"], recent["model"], recent["switched_from"], recent["tried_models"]) == (1, "second-model", "glm-test", [])
+    usage = run_in_session(lambda session: _scalars(session, select(AiUsageEvent).order_by(AiUsageEvent.id)))
+    assert [(row.model, row.ok) for row in usage] == [("glm-test", False)] * 3 + [("second-model", True)]
+
+
+def test_every_model_failing_fails_the_job_once_and_lists_what_was_tried(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    called = _fail_models(monkeypatch, ai_on, "glm-test", "second-model")
+    _ask(desk, "7.1", focus="7.1")
+
+    _run_jobs()
+
+    assert called == ["glm-test"] * 3 + ["second-model"]
+    (recent,) = desk.client.get("/api/ai/jobs/recent", headers=OWNER).json()["requests"]
+    assert recent["error_counts"] == {"server_error": 1} and recent["tried_models"] == ["glm-test", "second-model"]
+    assert recent["retryable"] is True and recent["model"] == "glm-test"  # 처음 부른 모델
+    assert run_in_session(lambda session: _scalars(session, select(AiSuggestion))) == []
+
+
+def test_a_model_switched_off_while_the_job_waited_is_not_called(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch, clean_ai_models: None) -> None:
+    # 큐에 쌓인 뒤 지정 모델이 꺼졌다(관리자든 주기 점검이든) — 돌 때 다시 판정해 꺼진 모델은 부르지 않는다
+    called = _fail_models(monkeypatch, ai_on)
+    _ask(desk, "7.1", focus="7.1")
+    run_in_session(lambda session: _disable(session, "glm-test"))
+
+    _run_jobs()
+
+    assert called == ["second-model"]
+    (suggestion,) = run_in_session(lambda session: _scalars(session, select(AiSuggestion)))
+    assert (suggestion.model, suggestion.switched_from) == ("second-model", "")  # 사람이 고른 모델이 아니라 넘겼다고 알리지 않는다
+
+
+def test_no_model_switched_on_ranks_by_text_only_and_queues_nothing(desk: Desk, ai_on: FakeAi, clean_ai_models: None) -> None:
+    # 모두 꺼짐 — AI가 꺼진 것과 같다: 글자 겹침 후보만 내고 작업을 쌓지 않는다(매핑 화면은 그대로 돈다)
+    run_in_session(lambda session: _disable(session, "glm-test"))
+
+    body = _ask(desk, "7.1", focus="7.1")
+
+    assert body["ai"] == {"state": "off"} and _candidates(body, desk, "7.1")
+    assert _jobs() == []

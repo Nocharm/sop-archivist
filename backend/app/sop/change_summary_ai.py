@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_models import ensure_requested_model
+from app.ai_models import has_usable_model
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.settings import settings
@@ -55,6 +55,7 @@ class SummarySuggestionOut(BaseModel):
     examples: list[str]  # 본보기로 보인 이 묶음의 글
     created_at: KstDatetime
     model: str  # 이 제안을 낸 모델 선택자(0027 앞 제안은 빈 값)
+    switched_from: str = ""  # 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 답했다 — 넘기지 않았으면 빈 값
 
 
 class SummaryStateOut(BaseModel):
@@ -131,6 +132,7 @@ def _build_suggestion_out(row: ChangeSummarySuggestion) -> SummarySuggestionOut:
     flagged = row.number_flags.get("justification", {})
     return SummarySuggestionOut(
         texts=row.texts, kinds=row.kinds, numbers=row.number_flags.get("texts", {}), examples=row.examples, created_at=row.created_at, model=row.model,
+        switched_from=row.switched_from,
         justification={
             lang: None if pick is None else JustificationPickOut(text=pick["text"], origin=pick["from"], numbers=flagged.get(lang, []))
             for lang, pick in row.justification_pick.items()
@@ -165,7 +167,8 @@ async def _read_state(session: AsyncSession, bundle_id: int, question: SummaryQu
         return SummaryStateOut(state=STATE_SAME, ahead=None, error="", suggestion=None)
     row = await _find_suggestion(session, bundle_id, question.input_hash)
     suggestion = _build_suggestion_out(row) if row is not None else None
-    if not settings.ai_enabled:
+    # 켜진 모델이 하나도 없으면(모두 꺼짐) AI가 꺼진 것과 같다 — 받아 둔 제안은 그대로 보이고 새로 청하는 단추만 없다
+    if not settings.ai_enabled or not await has_usable_model(session, AI_KIND_CHANGE_SUMMARY):
         return SummaryStateOut(state=STATE_DONE if suggestion is not None else STATE_OFF, ahead=None, error="", suggestion=suggestion)
     job = await _find_last_job(session, bundle_id, question.input_hash)
     if job is not None and job.status in AI_ACTIVE_STATUSES:
@@ -185,15 +188,17 @@ async def request_summary(
 ) -> SummaryStateOut:
     """작업 하나를 쌓는다 — 같은 물음의 제안이 있으면(force가 아니면) 그것을, 대기 · 실행 중이면 그 작업을 돌려주고 겹쳐 쌓지 않는다.
 
-    model은 사람이 고른 모델 — 받을 때 판정하고(꺼졌거나 모르면 422) 작업에 실어, 돌 때 load가 다시 판정한다(그새 꺼지면 config 실패).
+    model은 사람이 고른 모델 — 작업에 실어 두고 돌 때 load가 판정한다(꺼졌거나 모르면 차례의 다음 모델이 답하고 제안에 남는다).
+    켜진 모델이 하나도 없으면 rule.ai_no_model(503).
     """
     if not settings.ai_enabled:
         raise_rule(503, "ai_off")
-    await ensure_requested_model(session, AI_KIND_CHANGE_SUMMARY, model)  # 작업 종류 이름 = 모델을 고르는 기능 이름(AI_MODEL_FEATURES)
     await lock_bundle(session, bundle)  # 동시에 누른 두 사람이 같은 물음을 두 번 쌓지 않게
     question = await load_question(session, bundle, mapping_id)
     if not question.is_changed:
         raise_rule(422, "change_summary_same")
+    if not await has_usable_model(session, AI_KIND_CHANGE_SUMMARY):  # 작업 종류 이름 = 모델을 고르는 기능 이름(AI_MODEL_FEATURES)
+        raise_rule(503, "ai_no_model")
     state = await _read_state(session, bundle.id, question)
     if state.state in AI_ACTIVE_STATUSES or (state.state == STATE_DONE and not force):
         return state

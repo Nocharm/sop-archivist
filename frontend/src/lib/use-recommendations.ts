@@ -31,6 +31,8 @@ export interface RecommendationsState {
   aiPendingParagraphs: ReadonlySet<number>;
   /** 문단 id → AI 순위 · Deleted?를 낸 모델(items[].ai_model) - AI가 보탠 것이 없는 문단은 없다 */
   aiModels: ReadonlyMap<number, string>;
+  /** 문단 id → 먼저 불렀지만 답하지 못해 넘긴 모델(items[].ai_switched_from) - 넘기지 않은 문단은 없다 */
+  aiSwitched: ReadonlyMap<number, string>;
   /** AI 보조 순위의 상태 - 꺼져 있거나 아직 받지 못했으면 off */
   aiState: AiRankState;
   /** 받기가 실패했다(이전 후보는 남는다) */
@@ -126,11 +128,15 @@ export function useRecommendations(
   const hints = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.deleted_hint).map((item) => item.paragraph_id));
   const aiPendingParagraphs = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.ai_pending).map((item) => item.paragraph_id));
   const aiModels: ReadonlyMap<number, string> = new Map(data === null ? [] : data.items.filter((item) => item.ai_model !== "").map((item) => [item.paragraph_id, item.ai_model]));
+  const aiSwitched: ReadonlyMap<number, string> = new Map(
+    data === null ? [] : data.items.filter((item) => item.ai_model !== "" && item.ai_switched_from !== "").map((item) => [item.paragraph_id, item.ai_switched_from]),
+  );
   return {
     byParagraph: shown.data === data ? shown.byParagraph : NO_CANDIDATES,
     deletedHints: hints,
     aiPendingParagraphs,
     aiModels,
+    aiSwitched,
     aiState: data?.ai.state ?? "off",
     failed: loaded.error !== null,
     isLoading: loaded.isLoading,

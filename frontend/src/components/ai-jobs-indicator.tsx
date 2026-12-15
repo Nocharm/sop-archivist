@@ -17,7 +17,7 @@ import { markFailuresSeen, useAiJobsPolling, useAiJobsSnapshot, useSeenFailures 
 interface AiJobsIndicatorProps {
   /** 좁은 창의 묶음 안에서는 단추를 ⋯ 메뉴(top-bar-more.tsx)로 접는다. 폴러 · 다시 하기 창은 여기서 켜 두므로 그때도 그린다 */
   isFolded?: boolean;
-  /** 목록 줄의 Try another model로 연 요청 - 떠 있는 목록과 ⋯ 메뉴의 목록이 함께 쓰도록 상단 바(top-bar.tsx)가 쥐고, 창은 여기 하나가 그린다 */
+  /** 목록 줄의 Retry로 연 요청 - 떠 있는 목록과 ⋯ 메뉴의 목록이 함께 쓰도록 상단 바(top-bar.tsx)가 쥐고, 창은 여기 하나가 그린다 */
   listRetry: RecentAiRequest | null;
   onListRetry: (request: RecentAiRequest | null) => void;
 }
@@ -53,7 +53,7 @@ export function AiJobsIndicator({ isFolded = false, listRetry, onListRetry }: Ai
     onListRetry(null);
   }
 
-  const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} isAuto={listRetry === null} onClose={closeRetry} />;
+  const retryDialog = retryRequest !== null && <AiRetryDialog key={retryRequest.request_id} request={retryRequest} onClose={closeRetry} />;
   if (isFolded || loginId === null || (summary.state === "hidden" && !open)) return retryDialog || null;
 
   const parts: string[] = [];

@@ -173,6 +173,50 @@ export async function run() {
     }
   });
 
+  // 쓰는 모델도 바로 끈다(사용자 결정 2026-12-16) - 끄기 전에 대신 답할 모델을 보이고, 끄면 "관리자가 끔" · 기능별 표의 대신 답함 · 기록 한 줄.
+  // 모델이 둘 이상일 때만(가짜 AI의 fake · fake-b). 끝에 다시 켠다
+  await runStep("admin: AI model switched off while in use", { devUser: "dev.admin" }, async ({ page }) => {
+    const models = listed;
+    if (models.length < 2) {
+      console.log("SKIP admin: AI model switch - needs two chat models (the fake AI lists fake and fake-b)");
+      return;
+    }
+    const target = models[0]; // 기본 모델 - 지정 없는 기능이 모두 쓴다
+    const box = page.locator(`[data-testid="ai-model-enabled-${target.selector}"]`);
+    const state = page.locator(`[data-testid="ai-model-state-${target.selector}"]`);
+    const restore = async () => {
+      for (const model of models) await callApi(page, "PUT", `/admin/ai/models/${encodeURIComponent(model.selector)}`, { devUser: "dev.admin", data: { is_enabled: true } });
+    };
+    try {
+      await restore(); // 앞 단계 · 주기 점검이 꺼 둔 모델이 있어도 둘 다 켠 채로 시작한다
+      await page.goto(`${BASE}/admin?tab=ai`);
+      await wait(page, "ai-models-table");
+      check("the model in use can be switched (the box is not locked)", await box.isEnabled());
+      await box.click({ force: true });
+      await wait(page, "ai-model-off");
+      const standIn = await page.locator('[data-testid="ai-model-off-stand-in"]').innerText();
+      check("the question names the model that answers instead", standIn.includes(models[1].model), standIn);
+      await page.locator('[data-testid="ai-model-off-confirm"]').click();
+      await page.locator(`[data-testid="ai-model-state-${target.selector}"][data-state="admin"]`).waitFor({ timeout: 15000 });
+      // 상태 칩은 대문자로 그려진다(.schip) - 글자만 견준다
+      check("the row says an admin switched it off", (await state.innerText()).toLowerCase().includes("off - by an admin"), await state.innerText());
+      await wait(page, "ai-feature-switched-section_rank");
+      const note = await page.locator('[data-testid="ai-feature-switched-section_rank"]').innerText();
+      check("the feature keeps its choice and names the stand-in", note.includes(target.model) && note.includes(models[1].model), note);
+      const first = page.locator('[data-testid="ai-event"]').first();
+      check("the history gains a line", (await first.innerText()).includes(target.model) && (await first.getAttribute("data-on")) === null, await first.innerText());
+      const mine = await (await callApi(page, "GET", "/ai/models")).json();
+      check("people no longer see the model, and features point at the stand-in", !mine.models.some((model) => model.selector === target.selector) && mine.features.section_rank === models[1].selector, JSON.stringify(mine.features));
+
+      await box.click({ force: true }); // 다시 켜기는 묻지 않는다
+      await page.locator(`[data-testid="ai-model-state-${target.selector}"][data-state="on"]`).waitFor({ timeout: 15000 });
+      check("switching it back on needs no question", (await page.locator('[data-testid="ai-model-off"]').count()) === 0);
+      check("the feature goes back to its own model", (await page.locator('[data-testid="ai-feature-switched-section_rank"]').count()) === 0);
+    } finally {
+      await restore();
+    }
+  });
+
   await runStep("admin: usage tab", { devUser: "dev.admin" }, async ({ page }) => {
     await page.goto(`${BASE}/admin?tab=usage`);
     await wait(page, "usage-kpis");

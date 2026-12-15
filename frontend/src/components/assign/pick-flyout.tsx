@@ -3,7 +3,7 @@
 // AI 글의 숫자 확인 · 사유의 출처는 서버 판정이다(원문에 없는 숫자는 한 줄로 알린다). 카드와 글 고치기 창이 같은 것을 쓴다.
 "use client";
 
-import { Info, ListChecks, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, Info, ListChecks, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
@@ -161,6 +161,12 @@ export function PickFlyout({ anchor, field, sources, ai, lang, onLang, onPick, o
               {suggestion !== null && suggestion.model !== "" && (
                 <p className="fly-none" data-testid="assign-fly-ai-by">
                   {t("ai.chip.by", { model: formatSelectorLabel(ai.model?.models ?? null, suggestion.model) })}
+                </p>
+              )}
+              {suggestion !== null && suggestion.model !== "" && suggestion.switched_from !== "" && (
+                <p className="fly-warn fly-switched" data-testid="assign-fly-ai-switched">
+                  <ArrowLeftRight size={12} strokeWidth={1.75} aria-hidden />
+                  {t("ai.switched.summary", { from: formatSelectorLabel(ai.model?.models ?? null, suggestion.switched_from) })}
                 </p>
               )}
               {renderItems("ai", skipRestore)}

@@ -173,7 +173,7 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 문단마다 같은 후보 목록(To-be 문단 id 차례)을 주는 추천 응답 */
 const suggest = (targetIds: number[]): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: targetIds.map((id) => ({ paragraph_id: id, basis: ["text" as const] })), line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "", ai_switched_from: "" })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
@@ -186,7 +186,7 @@ const waitForAi = (targetIds: number[], waiting: number[]): Recommendations => (
 });
 /** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
 const rankedByAi = (): Recommendations => ({
-  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "main::glm" })),
+  items: PARA_IDS.map((paragraph_id) => ({ paragraph_id, candidates: [{ paragraph_id: 2, basis: ["ai", "text"] }, { paragraph_id: 4, basis: ["text"] }], line_ids: [], deleted_hint: false, ai_pending: false, ai_model: "main::glm", ai_switched_from: "" })),
   axis_relaxed: false,
   ai: { state: "ready" },
 });
@@ -197,7 +197,7 @@ const aiJobs = ({ queued, done }: { queued: number; done: number }): RecentAiJob
     {
       request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, paragraphs: 1,
       jobs: { queued, running: 0, done, failed: 0, stale: 0, cancelled: 0 }, error_counts: {}, background: false, ahead: null, requested_by_me: true,
-      created_at: "2026-12-05T09:00:00+09:00", started_at: null, finished_at: done > 0 ? "2026-12-05T09:00:05+09:00" : null, model: "glm", retryable: false,
+      created_at: "2026-12-05T09:00:00+09:00", started_at: null, finished_at: done > 0 ? "2026-12-05T09:00:05+09:00" : null, model: "glm", switched_from: "", tried_models: [], retryable: false,
     },
   ],
 });
@@ -815,6 +815,38 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toEqual([]);
   });
 
+  it("with the Preview tab open a double-click goes back to Send - a line of either Tree only once it is picked", async () => {
+    const doubleClick = async (testId: string) => {
+      await click(testId, { detail: 1 });
+      await click(testId, { detail: 2 });
+      await act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      await flush();
+    };
+    const isSelected = (tab: string) => find(`assign-tab-${tab}`)?.getAttribute("aria-selected") === "true";
+    await mount();
+
+    for (const [paragraph, line] of [["assign-para-101", "assign-line-1011"], ["assign-para-4", "assign-line-41"]]) {
+      await doubleClick(paragraph);
+      expect(isSelected("preview")).toBe(true);
+      await click(paragraph, { detail: 1 }); // 한 번 누르기는 Preview에 머문다
+      await click(paragraph, { detail: 1 });
+      expect(isSelected("preview")).toBe(true);
+
+      await doubleClick(line); // 고르지 않은 줄 - 고르기만
+      expect(find(line)?.dataset.selected).toBe("");
+      expect(isSelected("preview")).toBe(true);
+      await doubleClick(line); // 골라 둔 줄
+      expect(isSelected("send")).toBe(true);
+      expect(find(line)?.dataset.selected).toBe("");
+
+      await press("KeyO", "o"); // 글쇠로 연 Preview(위아래)에서도 같다
+      expect(isSelected("preview")).toBe(true);
+      await doubleClick(paragraph);
+      expect(isSelected("send")).toBe(true);
+    }
+    expect(saveCalls()).toEqual([]);
+  });
+
   it("with several paragraphs picked the band replaces the head and suggestions, sent cards and Selected section rest", async () => {
     await mount();
     await click("assign-para-101");
@@ -1131,7 +1163,7 @@ describe("AssignBoard", () => {
     api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
       body.line_pick === undefined
         ? suggest([4])
-        : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: false, ai_model: "" }], axis_relaxed: false, ai: { state: "off" as const } },
+        : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: false, ai_model: "", ai_switched_from: "" }], axis_relaxed: false, ai: { state: "off" as const } },
     );
     await mount();
     await click("assign-para-101");
@@ -1446,7 +1478,7 @@ describe("AssignBoard", () => {
       api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
         body.line_pick === undefined
           ? suggest([4, 2])
-          : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: true, ai_model: "" }], axis_relaxed: false, ai: { state: "pending" as const } },
+          : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: true, ai_model: "", ai_switched_from: "" }], axis_relaxed: false, ai: { state: "pending" as const } },
       );
       await mount();
       await click("assign-para-101");

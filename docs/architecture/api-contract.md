@@ -469,7 +469,7 @@ interface IconDismissed {
 | `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행이 든 카드(Excel 행)의 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `GET /bundles/{id}/mappings/{mapping_id}/change-summary` | owner · editor | — | `SummaryState` — 그 카드의 AI 제안 상태(아래 "AI 제안") |
-| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?, model?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same`. `model`은 사람이 고른 모델 선택자(7.7) — 꺼졌거나 env가 모르면 422 `ai_model_unavailable`, 쌓은 뒤 꺼지면 작업이 `config`로 실패(다른 모델로 넘기지 않는다). 같은 물음의 제안이 있으면(force가 아니면) 모델과 상관없이 그 제안 |
+| `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?, model?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same`. 켜진 모델이 하나도 없으면 503 `ai_no_model`(그때 상태 읽기는 `off`). `model`은 사람이 고른 모델 선택자(7.7) — 꺼졌거나 env가 몰라도 거절하지 않는다: 돌 때 차례의 다음 모델이 쓰고 제안의 `switched_from`에 남는다(쌓은 뒤 꺼져도 같다). 같은 물음의 제안이 있으면(force가 아니면) 모델과 상관없이 그 제안 |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다. 그 저장이 아직 되돌리지 않은 게이트 보내기 안의 것이면 409 `undo_conflict`(reason `object_send`) — 화면은 `POST /object-sends/undo`로 넘긴다 |
 | `GET /bundles/{id}/exact-matches?hit=&min_chars=&meaning=` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 Same text · Similar인 것, 조절값 셋(`hit` 50~100 기본 80, `min_chars` 5~40 기본 15, `meaning` `off` · `wide` · `normal` · `narrow` 기본 `normal`, 아래 "Batch") |
@@ -692,6 +692,7 @@ interface SummaryState {
     examples: string[];                // 본보기로 보인 이 묶음의 글
     created_at: string;
     model: string;                     // 이 제안을 낸 모델 선택자(0027 앞 제안은 "")
+    switched_from: string;             // 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 썼다(7.7 자동 전환) — 넘기지 않았으면 ""
   } | null;                            // 다시 만드는 동안에는 앞 제안
 }
 ```
@@ -819,9 +820,10 @@ interface SummaryState {
     deleted_hint: boolean;             // AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
     ai_pending: boolean;               // 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
     ai_model: string;                  // 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없으면 ""
+    ai_switched_from: string;          // 먼저 불렀지만 답하지 못해 ai_model이 대신 순위를 매겼다(7.7 자동 전환) — 넘기지 않았으면 ""
   }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
-  ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
+  ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6) — 켜진 모델이 하나도 없으면 off(작업을 쌓지 않는다)
 }
 ```
 
@@ -858,13 +860,15 @@ interface SummaryState {
     requested_by_me: boolean;
     created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
     ahead: number | null;              // 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
-    model: string;                     // 부른 모델 선택자(7.7) — 실행 때 푼 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 "")
+    model: string;                     // 부른 모델 선택자(7.7) — 그 요청의 마지막 작업에서: 실제로 답한(실패했으면 처음 부른) 모델(payload.called_model), 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(없으면 "")
+    switched_from: string;             // 답하지 못해(또는 고른 모델이 꺼져 있어) 넘긴 모델(model과 같은 작업에서 읽는다) — 넘기지 않았으면 ""
+    tried_models: string[];            // 마지막 실패 작업이 차례로 불러 본 모델 — 없으면 []
     retryable: boolean;                // 아래 POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 든 묶음 모두의 구성원 ∧ 내 요청 ∧ 그 종류의 AI가 켜짐 ∧ 도는 작업 없음 ∧ 아직 다시 하지 않음 ∧ 같은 물음이 다시 쌓이지 않음 ∧ 실패 중 timeout · server_error · connection이 있다
   }[];
 }
 ```
 
-**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection)만 사람이 고른 모델로 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.model`과 `payload.retry_of`(옛 요청)만 더한다(옛 작업이 실행 때 푼 `payload.called_model`은 베끼지 않는다). 거절(목록의 `retryable`과 같은 판정): 구성원이 아닌 묶음이 든 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 그 종류의 AI가 꺼졌으면 503 `ai_off`(처음 요청과 같은 문 — Change summary는 `AI_ENABLED`, 섹션 순위는 `AI_ENABLED` ∧ `AI_SECTION_RANK_ENABLED`), 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없거나 Change summary의 같은 물음(묶음 · `input_hash`)이 다른 요청으로 대기 · 실행 중이면(카드에서 다시 물었다) 409 `ai_retry_nothing`, 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. 저절로 다른 모델로 넘기지 않는다 — 이 길은 사람이 확인 창에서 고를 때만이다(설계 2026-12-14).
+**다시 하기 — `POST /api/ai/jobs/{request_id}/retry`** `{model?}` → `{request_id}`(새 요청). 실패한 내 요청의 다시 해 볼 만한 작업(timeout · server_error · connection — 켜진 모델을 차례로 다 불러 본 뒤의 실패다)만 새 요청 하나에 사람 순위로 쌓는다 — 문단 · 묶음 · 내용은 그대로, `payload.retry_of`(옛 요청)를 더하고 `model`을 주면 `payload.model`만 바꾼다(안 주면 처음 요청의 차례 그대로. 옛 작업이 실행 때 적은 `payload.called_model` · `switched_from` · `tried_models`는 베끼지 않는다). 거절(목록의 `retryable`과 같은 판정): 구성원이 아닌 묶음이 든 요청 · 없는 요청 404 `ai_request_not_found`, 남의 요청 403 `ai_retry_not_yours`, 그 종류의 AI가 꺼졌으면 503 `ai_off`(처음 요청과 같은 문 — Change summary는 `AI_ENABLED`, 섹션 순위는 `AI_ENABLED` ∧ `AI_SECTION_RANK_ENABLED`), 켜진 모델이 하나도 없으면 503 `ai_no_model`(목록의 `retryable`도 거짓), 도는 작업이 있거나 이미 다시 했거나 다시 할 실패가 없거나 Change summary의 같은 물음(묶음 · `input_hash`)이 다른 요청으로 대기 · 실행 중이면(카드에서 다시 물었다) 409 `ai_retry_nothing`. 꺼졌거나 env가 모르는 `model`은 거절하지 않는다 — 돌 때 건너뛰고 다음 모델이 답한다. 화면의 다시 하기 창은 모델을 싣지 않는다(사용자 결정 2026-12-16 — 실패하면 서버가 이미 다른 모델로 넘겨 봤다).
 
 ## 7.2 뜻으로 찾기 — `GET /api/bundles/{id}/meaning` · `POST /api/bundles/{id}/meaning-search` · `POST /api/admin/ai/embed-ping`
 
@@ -960,38 +964,55 @@ CHANGELOG(`CHANGELOG.md` + `docs/history/CHANGELOG-archive.md`, 폴더 env `APP_
 | `GET /api/admin/updates` | `{entries: [{kind, status, version, date, deployed_on, deployed_with, summary, topics, build_count, builds: [{version, date, title, text}]}], production, tagged, dev}` — 번호 최신 먼저. `kind`: `unreleased`(아직 정식 업데이트 전) · `release` · `hotfix`(PATCH이고 범위에 "main에서 바로") · `shelved`(제목에 "올리지 않음"인 개발 줄). `status`: `production`(운영에 올라간 마지막 번호) · `deployed` · `shipped_with`("따로 올리지 않고 vX 배포에 함께", 또는 기록 없이 같은 MAJOR에서 그 위로 가장 가까운 운영 번호) · `waiting`(운영 뒤의 정식 업데이트) · `not_deployed` · `shelved` · `in_development`. `topics`: 범위 첫 문장을 쉼표로 나눈 것(괄호 · 앞머리 뺌, 6개까지). 빌드 `title`은 줄 끝 한국어 요약(요청 날짜 괄호 뺌), 없으면 첫 문장. 파일이 없으면 `entries: []` |
 
 
-## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping`(`ai.admin`, 결정은 제품 명세 §2.3)
+## 7.7 AI 모델 — `/api/admin/ai/models` · `/api/admin/ai/features` · `POST /api/admin/ai/ping` · `POST /api/admin/ai/model-check`(`ai.admin`, 결정은 제품 명세 §2.3 "AI 모델 고르기" · "AI 모델 관리")
 
-모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 보일 이름 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(쓸 모델 · 끄기 거절 · 이름 겹침 · 상태)은 `app/ai_models.py` 한 곳. **보일 이름**(`display_name`, 0028, 사용자 결정 2026-12-14)은 화면에만 — 선택자 · 요청의 `model` · 결과와 사용량 행의 모델은 늘 실제 선택자다. 화면은 이름이 있으면 그것만, 없으면 `"서버 / 모델"`(서버가 하나면 모델 이름)을 보인다(`formatModelLabel`).
+모델 목록은 env(`AI_ENDPOINTS` 또는 단일 `AI_*`)에만 있다 — 화면은 켜고 끄기 · 보일 이름 · 기능마다 고르기만 한다. 응답에 서버 주소 · 토큰은 없다. **선택자**: 서버가 여럿이면 `"서버이름::모델"`, 하나면 모델 이름. 판정(부를 차례 · 대신 답할 모델 · 자동 끄기와 켜기 · 이름 겹침 · 상태)은 `app/ai_models.py` 한 곳. **보일 이름**(`display_name`, 0028, 사용자 결정 2026-12-14)은 화면에만 — 선택자 · 요청의 `model` · 결과와 사용량 행의 모델은 늘 실제 선택자다. 화면은 이름이 있으면 그것만, 없으면 `"서버 / 모델"`(서버가 하나면 모델 이름)을 보인다(`formatModelLabel`).
+
+**켜짐 · 꺼짐과 자동 전환**(사용자 결정 2026-12-16, 0032): 꺼진 모델은 어느 기능도 부르지 않는다. 호출 하나가 부를 차례는 사람이 고른 모델(요청의 `model`) → 관리자 지정 → env 기본 → 켜진 나머지(이 목록 차례)에서 꺼졌거나 env가 모르는 것을 뺀 것이고, 앞 모델이 timeout · server_error · connection으로 끝나면 그 자리에서 다음 모델로 넘긴다(client_error · config · 읽을 수 없는 답은 넘기지 않는다 — 첫 모델은 3번까지 다시 하고 넘긴 모델은 한 번씩, 전체 상한은 AI 순위 · AI로 쓰기 240초 · 사내 AI로 등록 90초 · 설명서에 묻기 30초). 차례를 푼 뒤에 꺼진 모델은 도는 호출도 남은 시도를 보내지 않는다(급히 끄기). 답한 모델과 넘긴 모델은 결과에 남는다(`ai_model` · `ai_switched_from`, 제안의 `model` · `switched_from`, 7.1의 `model` · `switched_from` · `tried_models`, 7.8). 켜진 모델이 하나도 없으면 작업은 `no_model`로 실패하고, 추천 · 제안 상태는 `off`처럼 온다. **주기 점검**(`app/ai_health.py`, env `AI_HEALTH_INTERVAL_SECONDS` 300 · `AI_HEALTH_FAIL_THRESHOLD` 3 · `AI_HEALTH_OK_THRESHOLD` 2): 간격마다 모델마다 짧은 채팅 한 번(사용량 행 없음), 연속 실패로 끄고(`off_by: "auto"`) 자동으로 꺼진 모델이 연속으로 답하면 켠다. 관리자가 끈 모델(`off_by: "admin"`)은 점검하지 않고 저절로 켜지지 않는다.
 
 | 메서드 · 경로 | 본문 → 응답 |
 |---|---|
 | `GET /api/admin/ai/models` | → `AiModels` |
-| `PUT /api/admin/ai/models/{selector}` | `{is_enabled?, display_name?}`(둘 중 하나 이상, 보낸 것만 바꾼다) → `AiModels`. 어느 기능이든 지금 쓰는 모델(지정 없는 기능의 기본 모델 포함)을 끄면 409 `ai_model_in_use`, env가 모르면 422 `ai_model_unavailable`. `display_name`: 앞뒤 공백을 걷어 40자까지(넘거나 NUL · 제어 글자(줄바꿈 · 탭 …) · 줄 구분자가 있거나 보이는 글자가 없으면(폭 없는 공백뿐) 422), `null` · 빈 글은 이름 지우기(행은 남는다). 지금 목록(GET과 같은 모델 — 기능이 부르는데 /models가 내지 않은 모델 포함)의 다른 모델의 이름이나 기본 이름(`"서버 / 모델"` · 모델 이름 · 선택자 `서버::모델`)과 대소문자 · 폭 없는 공백 없이 같으면 409 `ai_model_name_taken`(`reason`: `display_name` · `default_label`, `name`). 이름만 보낸 저장은 켜짐을 바꾸지 않는다(끈 모델에도 이름을 줄 수 있다) |
-| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`. `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있으면 422 `ai_model_unavailable`. 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
-| `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다. 응답 `model`은 선택자 |
+| `PUT /api/admin/ai/models/{selector}` | `{is_enabled?, display_name?}`(둘 중 하나 이상, 보낸 것만 바꾼다) → `AiModels`. **쓰는 모델도 바로 꺼진다**(그전의 409 `ai_model_in_use`는 없다) — 그 기능은 차례의 다음 모델이 답하고 지정은 남는다. 끄면 `off_by: "admin"`(자동으로 꺼진 모델을 꺼도 관리자가 끈 것으로 바뀐다), 켜면 점검 없이 바로 켜진다. 켜짐이 바뀌었을 때만 기록 한 줄. env가 모르면 422 `ai_model_unavailable`. `display_name`: 앞뒤 공백을 걷어 40자까지(넘거나 NUL · 제어 글자(줄바꿈 · 탭 …) · 줄 구분자가 있거나 보이는 글자가 없으면(폭 없는 공백뿐) 422), `null` · 빈 글은 이름 지우기(행은 남는다). 지금 목록(GET과 같은 모델 — 기능이 부르는데 /models가 내지 않은 모델 포함)의 다른 모델의 이름이나 기본 이름(`"서버 / 모델"` · 모델 이름 · 선택자 `서버::모델`)과 대소문자 · 폭 없는 공백 없이 같으면 409 `ai_model_name_taken`(`reason`: `display_name` · `default_label`, `name`). 이름만 보낸 저장은 켜짐을 바꾸지 않는다(끈 모델에도 이름을 줄 수 있다) |
+| `POST /api/admin/ai/model-check` | `{model: 선택자}` → `AiModels`. 지금 점검 — 그 모델로 ping 한 번(사용량 행 남음, 기능 `ping`), 답하고 그 모델이 자동으로 꺼져 있으면 그 자리에서 켠다(기록의 까닭 `checked`). 켜져 있거나 관리자가 끈 모델은 켜짐을 바꾸지 않는다. 답하지 않으면 422 `ai_model_unreachable`(그대로 꺼져 있다), env가 모르면 422 `ai_model_unavailable`, AI가 꺼져 있으면 503 |
+| `PUT /api/admin/ai/features/{feature}` | `{model: 선택자 \| null}` → `{features: AiFeature[], reply_ok}`. 저장 전에 그 모델로 ping 한 번 — 답하지 않으면 422 `ai_model_unreachable`(저장 안 함), 꺼졌거나 env가 모르면 422 `ai_model_unavailable`(꺼진 모델을 새로 지정하지는 않는다). `null`은 기본 모델로(ping 없음) — 기본 모델이 꺼져 있어도 받는다(차례의 다음 모델이 답한다). 저장 직전에 다시 본다(ping 동안 다른 관리자가 그 모델을 껐으면 422 `ai_model_unavailable`). 모르는 기능 404, AI가 꺼져 있으면 503 |
+| `POST /api/admin/ai/ping` | 본문 선택 `{model}` — 없으면 기본 모델. 끈 모델도 점검할 수 있다(켜짐은 바꾸지 않는다). 응답 `model`은 선택자 |
 
 ```ts
 type AiModelStatus = { dot: "ok" | "down" | "none"; last_ok_at: string | null; last_failed_at: string | null; failed_24h: number; latency_ms: number | null };
-// dot: 마지막 호출이 성공 ok · 실패 down · 기록 없음 none. latency_ms는 최근 성공 10건의 중간값. 사용량 행에서 읽고 주기 점검은 없다
-type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai" | "manual_chat"; assigned: string | null; effective: string; is_missing: boolean };
-// is_missing: 지정했는데 env에서 빠졌다 — effective는 기본 모델
+// dot: 마지막 호출이 성공 ok · 실패 down · 기록 없음 none. latency_ms는 최근 성공 10건의 중간값. 사람이 쓴 호출의 사용량 행에서 읽는다(주기 점검의 호출은 섞이지 않는다)
+type AiActor = { login_id: string; name: string; korean_name: string };   // 켜거나 끈 관리자 — 직원 명부에 없으면 이름은 ""
+type AiFeature = { feature: "section_rank" | "change_summary" | "grant_ai" | "manual_chat"; assigned: string | null; wanted: string; effective: string; is_missing: boolean; is_switched: boolean };
+// wanted: 부르기로 한 모델(지정, 없거나 env에서 빠졌으면 기본 — is_missing). effective: 지금 실제로 부르는 모델 — wanted가 꺼져 있으면 차례의 다음 켜진 모델(is_switched), 켜진 모델이 없으면 ""
 type AiModels = {
   enabled: boolean;                    // AI_ENABLED — 꺼져 있어도 목록은 온다
   default: string;                     // env 기본 모델 선택자
-  models: { selector: string; endpoint: string; model: string; display_name: string | null; is_enabled: boolean; used_by: string[]; status: AiModelStatus }[];   // display_name: 관리자가 준 보일 이름(없으면 null)
+  models: {
+    selector: string; endpoint: string; model: string; display_name: string | null;   // display_name: 관리자가 준 보일 이름(없으면 null)
+    is_enabled: boolean;
+    off_by: "admin" | "auto" | null;   // 꺼져 있으면 끈 쪽(0032 앞에 꺼 둔 모델은 admin)
+    off_cause: string | null;          // 자동으로 꺼진 까닭 — timeout · server_error · connection · client_error
+    state_at: string | null; state_by: AiActor | null;   // 켜짐 · 꺼짐이 마지막으로 바뀐 때와 바꾼 관리자(자동이면 null)
+    used_by: string[];                 // 이 모델을 부르기로 한 기능(지정 · 기본) — 꺼져 있어도 남는다
+    standing_in_for: string[];         // 다른 모델이 꺼져 지금 이 모델이 대신 답하는 기능
+    stand_in: string;                  // 이 모델을 끄면 대신 답할 모델(없으면 "" — 끄면 AI가 멈춘다)
+    status: AiModelStatus;
+    check: { checked_at: string; is_ok: boolean; latency_ms: number | null; code: string } | null;   // 주기 점검의 마지막 결과(메모리 — 재시작 뒤 첫 점검까지 null). latency_ms null은 방금 쓰여 건너뜀
+  }[];
   features: AiFeature[];               // section_rank · change_summary · grant_ai · manual_chat 차례
   embed: { model: string; status: AiModelStatus } | null;   // 임베딩(뜻으로 찾기) — 고르지 않고 상태만
+  health: { is_running: boolean; interval_seconds: number; fail_threshold: number; ok_threshold: number };   // 주기 점검 설정(env) — AI가 꺼졌거나 간격이 0이면 is_running false
+  events: { at: string; model: string; is_enabled: boolean; is_auto: boolean; by: AiActor | null; cause: string }[];   // 최근 켜짐 · 꺼짐 기록 30건(새것부터). cause: 실패 코드 · recovered(다시 답함) · checked(관리자가 점검해 켬) · ""(관리자가 직접)
 };
 ```
 
-**사람이 고를 모델 — `GET /api/ai/models`(로그인, 퇴직 계정 403)**: 보내기 전 모델 칩이 읽는다. 켜진 모델만, 이름과 상태 점만(주소 · 토큰 없음). AI가 꺼졌거나 `AI_ENDPOINTS`가 깨졌으면 `{enabled: false, models: [], features: {}}`.
+**사람이 고를 모델 — `GET /api/ai/models`(로그인, 퇴직 계정 403)**: 보내기 전 모델 칩이 읽는다. 켜진 모델만, 이름과 상태 점만(주소 · 토큰 없음). AI가 꺼졌거나 `AI_ENDPOINTS`가 깨졌으면 `{enabled: false, models: [], features: {}}`. AI는 켜져 있는데 켜진 모델이 하나도 없으면 `{enabled: true, models: [], features: {기능: ""}}` — 화면은 칩 자리에 "AI 없음"을 보인다.
 
 ```ts
 type UserAiModels = {
   enabled: boolean;
   models: { selector: string; endpoint: string; model: string; display_name: string | null; dot: "ok" | "down" | "none" }[];   // 요청에는 selector를 싣는다
-  features: { section_rank?: string; change_summary?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본). grant_ai는 사람이 고르지 않아 없다
+  features: { section_rank?: string; change_summary?: string; manual_chat?: string };   // 기능 → 지금 부르는 모델(관리자 지정 · 기본, 꺼져 있으면 차례의 다음 모델, 없으면 ""). grant_ai는 사람이 고르지 않아 없다
 };
 ```
 
@@ -1004,14 +1025,16 @@ type UserAiModels = {
 
 | 본문 → 응답 |
 |---|
-| `{question: 1~500자(앞뒤 공백 걷음), screen?: 절 id([a-z0-9-] 64자까지), situation?: Situation, model?: 선택자}` → `ManualAnswer`. 고른 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`(AI가 꺼져 있으면 `model`은 보지 않는다), 설명서 파일이 없으면 503 |
+| `{question: 1~500자(앞뒤 공백 걷음), screen?: 절 id([a-z0-9-] 64자까지), situation?: Situation, model?: 선택자}` → `ManualAnswer`. 고른 모델이 꺼졌거나 env가 몰라도 거절하지 않는다 — 차례의 다음 모델이 답하고 `switched_from`에 남는다(AI가 꺼져 있으면 `model`은 보지 않는다). 설명서 파일이 없으면 503 |
 
 ```ts
 type ManualAnswer = {
-  ai: "ok" | "off" | "failed" | "no_match";   // off: AI 꺼짐(링크만) · failed: 호출 실패 · 30초 넘김(timeout, 한 번만 묻는다)이나 읽을 수 없는 답(링크만) · no_match: 맞는 절이 없어 묻지 않았다(sections 빈 목록, AI가 꺼졌어도 이것이 먼저)
+  ai: "ok" | "off" | "failed" | "no_match";   // off: AI 꺼짐(링크만) · failed: 켜진 모델이 모두 실패 · 30초 넘김(timeout, 모델마다 한 번만 묻는다)이나 읽을 수 없는 답(링크만) · no_match: 맞는 절이 없어 묻지 않았다(sections 빈 목록, AI가 꺼졌어도 이것이 먼저)
   answer: string | null;
-  model: string | null;                        // 답한 모델(선택자)
-  failure: string | null;                      // timeout · server_error · connection · client_error · config · bad_reply
+  model: string | null;                        // 실제로 답한 모델(선택자) — 실패했으면 마지막으로 불러 본 모델
+  switched_from: string | null;                // 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 답했다 — 넘기지 않았으면 null
+  failure: string | null;                      // timeout · server_error · connection · client_error · config · no_model(켜진 모델 없음) · bad_reply
+  tried: string[];                             // 실패했을 때 차례로 불러 본 모델(모두 합쳐 30초 안에서 모델마다 한 번)
   sections: { id: string; title: string }[];   // 실은 절 — 상황의 절(있으면) → 질문에 맞는 차례, 지금 화면의 절은 끝에. 화면은 /manual#id로 잇는다
   cited: string[];                             // sections 가운데 답이 기댄 절(모델이 말한 차례, 실은 절 밖의 id는 버린다) — 비면 화면은 sections를 "관련 절"로
 };
@@ -1019,7 +1042,7 @@ type ManualAnswer = {
 
 ## 8. 그대로인 API
 
-인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 아래 셋 말고는 v1과 같다. 관리 API에 7.2 ~ 7.7절의 라우트(임베딩 점검 · 사용 현황 · DB 백업 · 공지 · 업데이트 기록 · AI 모델)가 더해졌고, `POST /api/admin/ai/ping`은 본문 `{model}`을 받는다(7.7). 공식 템플릿 · 아이콘 · 공장/기기 값의 관리 라우트는 2.1 · 3.1 · 5.1절에 있다. `/api/me`에는 `feedback_url`(env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""`)이 더해졌다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
+인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 아래 셋 말고는 v1과 같다. 관리 API에 7.2 ~ 7.7절의 라우트(임베딩 점검 · 사용 현황 · DB 백업 · 공지 · 업데이트 기록 · AI 모델)가 더해졌고, `POST /api/admin/ai/ping`은 본문 `{model}`을 받는다(7.7). `POST /api/access/grants/ai-read`의 응답에는 `switched_from`(지정 모델이 답하지 못해 `model`이 대신 읽었으면 그 모델, 아니면 `""`)이 더해졌다. 공식 템플릿 · 아이콘 · 공장/기기 값의 관리 라우트는 2.1 · 3.1 · 5.1절에 있다. `/api/me`에는 `feedback_url`(env `FEEDBACK_URL`이 http(s)일 때 그 값, 아니면 `""`)이 더해졌다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
 ## 9. 없어진 API
 

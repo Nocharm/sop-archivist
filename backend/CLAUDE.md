@@ -64,7 +64,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 - **AI 호출:** → 8.5
   - 사내 모델로만 부른다(외부 모델 금지). 예외는 로컬 시험 중계 `scripts/claude_ai_proxy.py` 하나 — 앱 밖 개발 전용 스크립트이고 합성 자료만 보낸다(`anthropic`은 requirements-dev에만, `app/`에서 들이지 않는다). 직원 실명(`name`·`korean_name`)·로그인 ID는 그 기능에 필요할 때만 싣는다(사용자 결정 2026-11-26) — 사내 AI로 부여 읽기(`access/grant_ai.py`, 프롬프트 `access/prompt.grant.md`)가 관리자의 글을 그대로 보낸다. 설명서에 묻기(`manual_chat.py`)는 사람의 질문, 지금 화면의 상황(번호 · 제목 · 상태 — 본문 없음, 사람이 끌 수 있다)과 설명서 절만 싣는다.
   - 호출은 `call_ai_recorded`를 거쳐(검사: `test_invariants.py`) 사용량 행을 남기고(실패도 `ok=false`), 사용자에게 보이는 오류는 AI 주소·토큰을 뺀 문구다.
-  - **기능이 쓸 모델은 `app/ai_models.resolve_feature_model` 하나**(사람의 선택 → 관리자 지정 → env 기본, 실패해도 다른 모델로 넘기지 않는다). 새 AI 기능은 `AI_MODEL_FEATURES`(+ 리비전 CHECK)에 더하고 `load`에서 `llm.resolve_job_model`로 푼다(푼 모델을 `payload.called_model`에 남겨 목록 · 다시 하기 창이 실제로 부른 모델을 읽는다). 서버 주소 · 토큰은 env에만 — DB · 응답에 싣지 않는다. → 7
+  - **호출이 부를 모델의 차례는 `app/ai_models.load_call_plan` 하나**(사람의 선택 → 관리자 지정 → env 기본 → 켜진 나머지, 꺼진 모델은 빠진다. 사용자 결정 2026-12-16). 새 AI 기능은 `AI_MODEL_FEATURES`(+ 리비전 CHECK)에 더하고 `load`(세션 있음)에서 `llm.resolve_job_plan`(요청은 `resolve_call_plan`)으로 차례를 풀어 `call_llm(plan=…, total_seconds=…)`에 넘긴다 — 답하지 않는 모델(timeout · server_error · connection)은 `call_llm`이 다음 모델로 넘기고, 4xx · 읽을 수 없는 답은 넘기지 않는다. 결과에는 `LlmReply.model`(실제로 답한 모델)과 `switched_from`을 남긴다(`note_job_answer`). 모델의 켜짐 · 꺼짐은 `set_model_state` 하나(관리자 · 주기 점검 `app/ai_health.py` — 점검 호출만 사용량 행을 남기지 않는다). 서버 주소 · 토큰은 env에만 — DB · 응답에 싣지 않는다. → 7
   - **AI 호출 동안 DB 연결을 잡지 않는다** — `call_ai_recorded`는 세션을 받지 않고, 요청 세션을 쓴 핸들러는 호출 직전 `await session.close()`(`ping_ai`).
 - **AI 층 불변식 (`app/sop/ai/`) — 새 AI 종류·쓰기 경로를 더할 때 지킨다.** → 6
   - **`load/compute/apply`**: `compute`는 세션을 받지 않는다(`test_invariants.py`). 쓰기는 묶음을 잠근 `apply`에서만.

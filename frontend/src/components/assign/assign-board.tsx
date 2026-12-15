@@ -138,6 +138,7 @@ import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
+import { hasNoModel } from "@/lib/ai-model-choice";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useLineRecommendations, type LinePick } from "@/lib/use-line-recommendations";
 import { useRecommendations } from "@/lib/use-recommendations";
@@ -567,6 +568,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 고른 모델을 실어 받은 답이 다른 모델의 순위를 말하면 모델 목록을 한 번 다시 받는다 - 관리자가 그 모델을 껐으면 칩이 관리자 모델로 따라간다
   if (!recommendations.isLoading) rankModel.checkAnswer(recommendations.aiModels.values());
   if (linePick !== null && !lineRecommendations.isLoading && lineRecommendations.aiModel !== "") rankModel.checkAnswer([lineRecommendations.aiModel]);
+  // 답은 AI 없음인데 목록에는 모델이 있다(또는 그 반대) - 모델이 모두 꺼졌거나 다시 켜진 것이니 목록을 한 번 다시 받는다
+  if (suggestPage.length > 0 && !recommendations.isLoading && !recommendations.failed) rankModel.checkAvailability(recommendations.aiState === "off");
   // 지금 보이는 추천 - 고른 줄이 있으면 그 줄의 것, 아니면 머리 문단의 것
   const headSuggest =
     linePick !== null
@@ -576,6 +579,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           deletedHint: headParagraphId !== null && recommendations.deletedHints.has(headParagraphId),
           aiPending: headParagraphId !== null && recommendations.aiPendingParagraphs.has(headParagraphId),
           aiModel: headParagraphId === null ? "" : (recommendations.aiModels.get(headParagraphId) ?? ""),
+          aiSwitchedFrom: headParagraphId === null ? "" : (recommendations.aiSwitched.get(headParagraphId) ?? ""),
           aiState: recommendations.aiState,
           failed: recommendations.failed,
           isLoading: recommendations.isLoading,
@@ -902,6 +906,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how?: LineClickHow) => {
     const info = tobeIndex.get(paragraphId);
     const isPicked = tobeLinePick.lines.includes(lineId);
+    reclickFold.current = null; // 남기면 이 줄의 두 번 누르기가 앞서 여닫은 문단을 되돌려 줄이 접힌다
+    if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
     const inLineMode = tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0;
     if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
     if (how?.isDirect === true || readLineClick(tobeArmed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
@@ -1581,15 +1587,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
-  // 문단 안 줄은 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
+  // Preview 탭을 보는 중의 두 번 누르기는 Send로 돌아간다(사용자 요청 2026-12-16 - 한 번 누르기는 그대로 그 문단으로 간다, use-assign-preview pressRowTwice).
+  // 문단 안 줄은 두 쪽 모두 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
   const handleOpenAsisPreview = useLatestCallback((row: "paragraph" | "line") => {
     if (row === "line" && !lineWasPicked.current) return;
     undoReclickFold("asis");
-    preview.showOnly("asis");
+    preview.pressRowTwice("asis");
   });
-  const handleOpenTobePreview = useLatestCallback(() => {
+  const handleOpenTobePreview = useLatestCallback((row: "paragraph" | "line") => {
+    if (row === "line" && !lineWasPicked.current) return;
     undoReclickFold("tobe");
-    preview.showOnly("tobe");
+    preview.pressRowTwice("tobe");
   });
 
   /** 두 번 누르기의 첫 누르기가 고른 문단을 여닫았으면 되돌린다 - 두 번 누르기는 Preview를 여는 손짓이다 */
@@ -2183,8 +2191,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 deletedHint={isSuggestOn && headSuggest.deletedHint}
                 aiPending={headSuggest.aiState === "pending"}
                 aiWaiting={isAiWaiting}
-                aiModelChoice={headSuggest.aiState === "off" ? null : rankModel}
+                // AI 순위가 꺼졌으면 칩이 없다 - 켜진 모델이 하나도 없어 꺼진 것이면 "AI 없음" 칩으로 알린다
+                aiModelChoice={headSuggest.aiState === "off" && !hasNoModel(rankModel.models) ? null : rankModel}
                 aiModel={headSuggest.aiModel}
+                aiSwitchedFrom={headSuggest.aiSwitchedFrom}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
                 extraDraft={extraDraft}
                 rows={view.rows}

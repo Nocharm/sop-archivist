@@ -258,7 +258,10 @@ export interface GrantAiLine {
 
 export interface GrantAiResult {
   lines: GrantAiLine[];
+  /** 실제로 읽은 모델 */
   model: string;
+  /** 먼저 불렀지만 답하지 못해 model이 대신 읽었다 - 넘기지 않았으면 빈 글 */
+  switched_from: string;
 }
 
 /** 변경 기록 한 줄 - action은 role.create|update|delete, grant.add|remove. detail 모양은 action마다 다르다. */
@@ -458,7 +461,7 @@ export function pingAi(model?: string): Promise<AiPing> {
   return apiFetch<AiPing>("/admin/ai/ping", model === undefined ? { method: "POST" } : { method: "POST", body: JSON.stringify({ model }) });
 }
 
-/** 모델 상태 - 사용량 행에서 읽는다(주기 점검 없음). dot: 마지막 호출 성공 ok · 실패 down · 기록 없음 none, latency_ms는 최근 성공 10건의 중간값 */
+/** 모델 상태 - 사람이 쓴 호출의 사용량 행에서 읽는다(주기 점검의 호출은 섞이지 않는다). dot: 마지막 호출 성공 ok · 실패 down · 기록 없음 none, latency_ms는 최근 성공 10건의 중간값 */
 export interface AiModelStatus {
   dot: "ok" | "down" | "none";
   last_ok_at: string | null;
@@ -470,6 +473,22 @@ export interface AiModelStatus {
 /** AI를 쓰는 기능 - 백엔드 AI_MODEL_FEATURES와 같은 차례 */
 export type AiFeatureKey = "section_rank" | "change_summary" | "grant_ai" | "manual_chat";
 
+/** 주기 점검이 마지막으로 본 결과 - 서버를 다시 띄운 뒤 첫 점검까지는 없다. latency_ms가 null이면 방금 쓰인 모델이라 점검을 건너뛴 것 */
+export interface AiModelCheck {
+  checked_at: string;
+  is_ok: boolean;
+  latency_ms: number | null;
+  /** 실패 코드(성공이면 빈 글) - 화면 글은 i18n ai.error.<code> */
+  code: string;
+}
+
+/** 모델을 켜거나 끈 관리자 - 이름이 없으면(직원 명부에 없음) login_id를 보인다 */
+export interface AiActor {
+  login_id: string;
+  name: string;
+  korean_name: string;
+}
+
 /** 선택자(selector): 서버가 여럿이면 "서버::모델", 하나면 모델 이름 */
 export interface AiModel {
   selector: string;
@@ -478,16 +497,49 @@ export interface AiModel {
   /** 관리자가 준 보일 이름(없으면 null - "서버 / 모델"). 화면에만, 요청에는 selector */
   display_name: string | null;
   is_enabled: boolean;
+  /** 꺼져 있으면 끈 쪽 - admin 관리자(저절로 켜지지 않는다) · auto 주기 점검(다시 답하면 켜진다) */
+  off_by: "admin" | "auto" | null;
+  /** 자동으로 꺼진 까닭(실패 코드) */
+  off_cause: string | null;
+  /** 켜짐 · 꺼짐이 마지막으로 바뀐 때 */
+  state_at: string | null;
+  state_by: AiActor | null;
+  /** 이 모델을 부르기로 한 기능(지정 · 기본) - 꺼져 있어도 남는다 */
   used_by: AiFeatureKey[];
+  /** 다른 모델이 꺼져 지금 이 모델이 대신 답하는 기능 */
+  standing_in_for: AiFeatureKey[];
+  /** 이 모델을 끄면 대신 답할 모델 선택자 - 없으면 빈 글(끄면 AI가 멈춘다) */
+  stand_in: string;
   status: AiModelStatus;
+  check: AiModelCheck | null;
 }
 
-/** is_missing: 지정한 모델이 env에서 빠졌다 - effective는 기본 모델 */
+/** is_missing: 지정한 모델이 env에서 빠졌다 - wanted는 기본 모델. is_switched: wanted가 꺼져 있어 effective가 대신 답한다(effective가 빈 글이면 켜진 모델이 없다) */
 export interface AiFeature {
   feature: AiFeatureKey;
   assigned: string | null;
+  wanted: string;
   effective: string;
   is_missing: boolean;
+  is_switched: boolean;
+}
+
+/** 켜짐 · 꺼짐이 바뀐 기록 한 줄 - cause: 실패 코드 · recovered(다시 답함) · checked(관리자가 점검해 켬) · 빈 글(관리자가 직접) */
+export interface AiModelEvent {
+  at: string;
+  model: string;
+  is_enabled: boolean;
+  is_auto: boolean;
+  by: AiActor | null;
+  cause: string;
+}
+
+/** 주기 점검 설정(서버 env) - is_running이 거짓이면 점검이 돌지 않는다 */
+export interface AiHealth {
+  is_running: boolean;
+  interval_seconds: number;
+  fail_threshold: number;
+  ok_threshold: number;
 }
 
 export interface AiModels {
@@ -496,15 +548,23 @@ export interface AiModels {
   models: AiModel[];
   features: AiFeature[];
   embed: { model: string; status: AiModelStatus } | null;
+  health: AiHealth;
+  /** 최근 켜짐 · 꺼짐 기록(새것부터) */
+  events: AiModelEvent[];
 }
 
 export function getAiModels(): Promise<AiModels> {
   return apiFetch<AiModels>("/admin/ai/models");
 }
 
-/** 기능이 쓰는 모델을 끄면 409 ai_model_in_use. 선택자에 "/" · ":"가 있어 주소에 싣기 전에 감싼다 */
+/** 쓰는 모델도 바로 꺼진다 - 그 기능은 차례의 다음 모델이 답한다(지정은 그대로). 선택자에 "/" · ":"가 있어 주소에 싣기 전에 감싼다 */
 export function setAiModelEnabled(selector: string, isEnabled: boolean): Promise<AiModels> {
   return apiFetch<AiModels>(`/admin/ai/models/${encodeURIComponent(selector)}`, { method: "PUT", body: JSON.stringify({ is_enabled: isEnabled }) });
+}
+
+/** 지금 점검 - 자동으로 꺼진 모델을 바로 불러 보고 답하면 켠다. 답하지 않으면 422 ai_model_unreachable(그대로 꺼져 있다) */
+export function checkAiModel(selector: string): Promise<AiModels> {
+  return apiFetch<AiModels>("/admin/ai/model-check", { method: "POST", body: JSON.stringify({ model: selector }) });
 }
 
 /** 보일 이름 최대 글자 수 - 백엔드 ai_models.DISPLAY_NAME_MAX와 같다 */

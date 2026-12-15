@@ -27,6 +27,8 @@ export interface LineRecommendationsState {
   aiPending: boolean;
   /** AI 순위 · Deleted?를 낸 모델 - AI가 보탠 것이 없으면 빈 값 */
   aiModel: string;
+  /** 먼저 불렀지만 답하지 못해 넘긴 모델 - 넘기지 않았으면 빈 값 */
+  aiSwitchedFrom: string;
   aiState: AiRankState;
   failed: boolean;
   isLoading: boolean;
@@ -71,6 +73,7 @@ export function useLineRecommendations(bundleId: number, pick: LinePick | null, 
     deletedHint: item?.deleted_hint ?? false,
     aiPending: item?.ai_pending ?? false,
     aiModel: item?.ai_model ?? "",
+    aiSwitchedFrom: item?.ai_switched_from ?? "",
     aiState: data?.ai.state ?? "off",
     failed: loaded.error !== null,
     isLoading: loaded.isLoading,

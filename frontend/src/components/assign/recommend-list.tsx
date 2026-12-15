@@ -15,7 +15,7 @@
 import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
-import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
+import { AiModelChip, AiSwitchMark, formatSelectorLabel } from "@/components/ai-model-chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WaitingDots } from "@/components/ui/waiting-dots";
@@ -64,12 +64,14 @@ interface RecommendListProps {
   aiModelChoice: AiModelChoice | null;
   /** 이 문단의 AI 꼬리표 · Deleted?를 낸 모델 - AI가 보탠 것이 없으면 빈 값 */
   aiModel: string;
+  /** 먼저 불렀지만 답하지 못해 aiModel이 대신 순위를 매겼다 - 넘기지 않았으면 빈 값(칩 앞에 전환 표시) */
+  aiSwitchedFrom: string;
   /** 고른 줄 글로 낸 추천 - 칸 머리에 "고른 줄 기준"(사용자 결정 2026-12-14) */
   byLines: boolean;
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel, onReasonHover } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel, aiSwitchedFrom, onReasonHover } = props;
   const { t } = useI18n();
   // 근거 줄에 올린 카드 - 단추를 띄우는 것은 이 값 하나(부르는 쪽도 같은 값을 받아 Tree를 칠한다). 근거 줄과 그 위에 겹친 단추가 한 구역이라
   // 둘 사이를 오갈 때 꺼졌다 켜지지 않게 pointerover로 구역 안인지 읽는다
@@ -236,7 +238,10 @@ export function RecommendList(props: RecommendListProps) {
         )}
         {cards.length > 0 && <span className="asg-ish-hint">{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
         {aiModelChoice !== null && (
-          <span className="ml-auto">
+          <span className="ml-auto inline-flex items-center gap-1">
+            {aiModel !== "" && aiSwitchedFrom !== "" && (
+              <AiSwitchMark from={formatSelectorLabel(aiModelChoice.models, aiSwitchedFrom)} model={formatSelectorLabel(aiModelChoice.models, aiModel)} tipKey="ai.switched.rank" testId="assign-recommend-ai-switched" />
+            )}
             <AiModelChip choice={aiModelChoice} testId="assign-recommend-ai-model" />
           </span>
         )}

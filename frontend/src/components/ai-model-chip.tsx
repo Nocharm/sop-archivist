@@ -1,11 +1,14 @@
 // 보내기 전 모델 칩 - 켜진 모델이 둘 이상이면 고르는 목록, 하나면 이름만(툴팁). AI가 꺼졌거나 목록을 받지 못했으면 그리지 않는다.
+// AI는 켜져 있는데 켜진 모델이 하나도 없으면(모두 꺼짐) "AI 없음" 칩 - 매핑 화면은 그대로 돌고 AI만 쉰다는 것을 알린다.
 // 고른 것은 이 탭에 남는다(lib/use-ai-model-choice.ts). 모델 이름 꼴은 관리 화면과 같은 formatModelLabel - 관리자가 이름을 준 모델은 툴팁에 실제 "서버 / 모델".
 "use client";
 
 import { describeLastCall, describeModelTip, formatModelLabel, ModelDot } from "@/components/ai-model-status";
+import { ArrowLeftRight, TriangleAlert } from "lucide-react";
+
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
-import { isChoosable, isMultiEndpoint } from "@/lib/ai-model-choice";
+import { hasNoModel, isChoosable, isMultiEndpoint } from "@/lib/ai-model-choice";
 import type { UserAiModels } from "@/lib/api-ai";
 import { useI18n } from "@/lib/i18n";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
@@ -24,9 +27,32 @@ export function describeSelectorTip(models: UserAiModels | null, selector: strin
   return found === undefined || models === null ? selector : describeModelTip(found, isMultiEndpoint(models));
 }
 
+/** 전환 표시 - 먼저 부른 모델이 답하지 못해(또는 고른 모델이 꺼져 있어) 다른 모델이 대신 답했다. 아이콘만, 글은 툴팁(icon-tooltips) */
+export function AiSwitchMark({ from, model, tipKey, testId }: { from: string; model: string; tipKey: string; testId: string }) {
+  const { t } = useI18n();
+  const label = t(tipKey, { from, model });
+  return (
+    <Tooltip label={label} align="end">
+      <span className="ai-switch" data-testid={testId} role="img" aria-label={label} tabIndex={0}>
+        <ArrowLeftRight size={12} strokeWidth={1.5} aria-hidden />
+      </span>
+    </Tooltip>
+  );
+}
+
 export function AiModelChip({ choice, testId }: { choice: AiModelChoice; testId: string }) {
   const { t } = useI18n();
   const models = choice.models;
+  if (hasNoModel(models)) {
+    return (
+      <Tooltip label={t("ai.chip.noneTip")} align="end">
+        <span className="ai-chip" data-none="" data-testid={`${testId}-none`} tabIndex={0}>
+          <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+          {t("ai.chip.none")}
+        </span>
+      </Tooltip>
+    );
+  }
   if (models === null || !models.enabled || models.models.length === 0 || choice.selector === "") return null;
   const isMulti = isMultiEndpoint(models);
   const assigned = models.features[choice.feature];

@@ -1,4 +1,5 @@
 // 보내기 전 AI 모델 고르기(제품 명세 §2.3 AI 모델 고르기 D3) - 고른 모델은 이 탭에만 기억하고(sessionStorage `sopa.aiModel.<기능>`), 목록에서 빠졌으면 기능의 모델(관리자 지정 · 기본)로 돌아간다.
+// 고른 모델이 답하지 않으면 서버가 다음 모델로 넘기고 답에 넘긴 모델을 싣는다(switched_from) - 화면은 그것을 그리기만 한다.
 // 쓸 모델의 판정은 서버(app/ai_models.py) 한 곳 - 여기는 무엇을 보이고 요청에 실을지만 정한다. storage가 막힌 브라우저(평문 HTTP의 사파리 개인 창 등)에서는 기억 없이 돈다.
 import type { UserAiModels } from "./api-ai";
 
@@ -7,12 +8,6 @@ export type AiModelFeature = "section_rank" | "change_summary" | "manual_chat";
 
 const KEY_PREFIX = "sopa.aiModel.";
 const listeners = new Set<() => void>(); // 같은 탭의 다른 칩 · 다시 하기 창이 고른 것을 바로 따르게(sessionStorage는 같은 탭에 storage 이벤트를 주지 않는다)
-
-/** 다시 하기 창이 고르게 할 모델 - 켜진 모델에서 실패한 것을 뺀다. 목록을 받기 전 · AI 꺼짐 · 모델 하나뿐이면 비어 창이 저절로 뜨지 않는다 */
-export function listRetryModels(models: UserAiModels | null, failedSelector: string): UserAiModels["models"] {
-  if (models === null || !models.enabled) return [];
-  return models.models.filter((item) => item.selector !== failedSelector);
-}
 
 /** 고른 모델이 바뀌면 부른다 - useSyncExternalStore의 구독 */
 export function subscribeModelChoice(listener: () => void): () => void {
@@ -45,14 +40,19 @@ export function pickEffectiveModel(feature: AiModelFeature, choice: string | nul
 }
 
 /**
- * 모델 목록(/ai/models)을 다시 받을 까닭이 있나 - 고른 모델(sent)을 실어 받은 답에 다른 모델이 낸 AI 순위가 있다. 관리자가 그 모델을 그사이 껐으면
- * 서버는 조용히 관리자 모델로 묻는다(pick_usable_model) - 다시 받은 목록에 고른 것이 없으면 칩이 관리자 모델로 따라간다(pickEffectiveModel).
+ * 모델 목록(/ai/models)을 다시 받을 까닭이 있나 - 고른 모델(sent)을 실어 받은 답에 다른 모델이 낸 AI 순위가 있다. 그 모델이 그사이 꺼졌으면(관리자 · 주기 점검)
+ * 서버는 다음 모델로 묻는다 - 다시 받은 목록에 고른 것이 없으면 칩이 기능의 모델로 따라간다(pickEffectiveModel).
  * 이미 있던 제안은 서버가 낸 모델 그대로 주어 다른 이름이 남을 수 있다 - 같은 고름에는 한 번만(checked), 되풀이하지 않는다
  */
 export function shouldRecheckModels(sent: string | undefined, answered: Iterable<string>, checked: ReadonlySet<string>): boolean {
   if (sent === undefined || checked.has(sent)) return false;
   for (const model of answered) if (model !== "" && model !== sent) return true;
   return false;
+}
+
+/** AI는 켜져 있는데 켜진 모델이 하나도 없다(관리자 · 주기 점검이 모두 껐다) - 화면은 "지금 쓸 수 있는 AI 없음"을 보인다 */
+export function hasNoModel(models: UserAiModels | null): boolean {
+  return models !== null && models.enabled && models.models.length === 0;
 }
 
 /** 고를 것이 있나 - AI가 꺼졌거나 켜진 모델이 하나면 칩을 펼치지 않는다 */

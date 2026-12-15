@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.db import SessionLocal
 from app.settings import settings
-from app.sop.ai.constants import AI_POLL_SECONDS, MAX_JOB_ATTEMPTS
+from app.sop.ai.constants import AI_POLL_SECONDS, MAX_JOB_ATTEMPTS, TRIED_MODELS_KEY
 from app.sop.models import AiJob, Bundle
 
 logger = logging.getLogger(__name__)
@@ -25,11 +25,12 @@ JobT = TypeVar("JobT", contravariant=True)
 
 
 class AiCallFailed(Exception):
-    """AI 호출이 끝내 실패했다 — code는 작업 행과 상태 응답에 그대로 쓰는 정해진 실패 코드다."""
+    """AI 호출이 끝내 실패했다 — code는 작업 행과 상태 응답에 그대로 쓰는 정해진 실패 코드다. tried는 차례로 불러 본 모델(선택자)."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, tried: tuple[str, ...] = ()) -> None:
         super().__init__(code)
         self.code = code
+        self.tried = tried
 
 
 class JobHandler(Protocol[JobT]):
@@ -80,9 +81,13 @@ async def claim_next_job() -> int | None:
     return job_id if result.rowcount else None
 
 
-async def _finish_running_job(job_id: int, status: str, error: str = "") -> None:
-    """아직 running인 작업만 끝낸다 — 그사이 묶음과 함께 지워졌으면 아무 일도 없다."""
+async def _finish_running_job(job_id: int, status: str, error: str = "", tried: tuple[str, ...] = ()) -> None:
+    """아직 running인 작업만 끝낸다 — 그사이 묶음과 함께 지워졌으면 아무 일도 없다. tried(불러 본 모델)는 payload에 남겨 상단 바 목록이 보인다."""
     async with SessionLocal() as session:
+        if tried:
+            job = await session.get(AiJob, job_id)
+            if job is not None and job.status == "running":
+                job.payload = {**(job.payload or {}), TRIED_MODELS_KEY: list(tried)}  # JSON 칸은 새 값으로 바꿔야 쓰기로 잡힌다
         await session.execute(
             update(AiJob)
             .where(AiJob.id == job_id, AiJob.status == "running")
@@ -122,9 +127,9 @@ async def _run_stages(job_id: int, handlers: Mapping[str, JobHandler[Any]]) -> N
         await session.commit()
 
 
-async def _record_failure(job_id: int, code: str) -> None:
+async def _record_failure(job_id: int, code: str, tried: tuple[str, ...] = ()) -> None:
     try:
-        await _finish_running_job(job_id, "failed", code)
+        await _finish_running_job(job_id, "failed", code, tried)
     except Exception as exc:  # noqa: BLE001 -- 기록도 못 하면 running으로 남아 재시작 때 회수된다. 워커 태스크로 새지 않게 여기서 끝낸다
         logger.error("AI job failure not recorded: job_id=%d error=%s", job_id, type(exc).__name__)
 
@@ -137,7 +142,7 @@ async def process_job(job_id: int) -> None:
 
         await _run_stages(job_id, HANDLERS)
     except AiCallFailed as exc:
-        await _record_failure(job_id, exc.code)
+        await _record_failure(job_id, exc.code, exc.tried)
     except Exception as exc:  # noqa: BLE001 -- 어떤 예외든 그 작업의 실패로 끝낸다. 메시지 · 트레이스백에 원문이 실릴 수 있어 클래스 이름만 남긴다
         logger.error("AI job failed: job_id=%d error=%s", job_id, type(exc).__name__)
         await _record_failure(job_id, "internal")
