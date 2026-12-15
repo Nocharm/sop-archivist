@@ -45,7 +45,9 @@ import { saveBlob } from "@/lib/save-file";
 import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { getAssignDocHref } from "@/lib/stages";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
+import { buildDocumentsSituation } from "@/lib/manual-situation";
 import { useLoaded } from "@/lib/use-loaded";
+import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { useDocuments } from "@/lib/use-documents";
 import { useMe } from "@/lib/session";
 
@@ -81,6 +83,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   // 구성원이 아닌 채 보면(bundle.admin · bundle.view) 고치지 않는다. 원본 · 문단 Excel은 내용을 읽는 사람(구성원 · bundle.view - 서버의 can_read)에게
   const canWrite = bundle?.my_role != null;
   const canRead = bundle?.can_read ?? false;
+
+  usePutManualSituation(() => (docs.documents === null || bundle === null ? null : buildDocumentsSituation(docs.documents, canWrite, t)));
 
   function handleUploadUpdate(id: string, patch: UploadPatch<DocumentWrite>) {
     if (patch.state === "done" && patch.result) {

@@ -161,6 +161,8 @@ import {
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { buildAssignSituation } from "@/lib/manual-situation";
+import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildMultiPick, listLineGroups, listParagraphGroups, readMultiPickShape, readSendBlock, SEND_LIMITS } from "@/lib/multi-pick-model";
 import { formatSendBlock } from "@/components/assign/multi-pick-head";
 
@@ -1861,6 +1863,29 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다.
   // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
+  // 설명서에 묻기가 함께 보낼 지금 상황 - 창이 열려 있을 때만 짓는다
+  const nPickedLines = sources[0]?.kind === "line" ? sources.length : 0;
+  usePutManualSituation(() =>
+    bundle === null ? null : buildAssignSituation(
+      {
+        tab: isRightFolded ? null : preview.tab,
+        canWrite,
+        filterName,
+        findText: search.text,
+        nAsis: nPickedLines > 0 ? 1 : sources.length,
+        nTobe: pickedTargetIds.length,
+        nAsisLines: nPickedLines,
+        nTobeLines: tobeSendLines.length,
+        asis: headInfo,
+        tobe: pickedTargetId === null ? undefined : tobeIndex.get(pickedTargetId),
+        states: view.paragraphs,
+        asisIndex,
+        tobeIndex,
+        candidates,
+      },
+      t,
+    ),
+  );
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   // 사람이 가리킨 추천(armedIndex)은 보낸 곳보다 먼저 짚는다 - 처음 가리킴(1번)은 보낸 곳 뒤

@@ -10,6 +10,7 @@ export const CHAT_H = 520; // px - 처음 높이(창이 낮으면 창 높이까�
 const CHAT_GAP = 16; // px - 처음 자리의 창 끝 여백
 const RAIL_W = 72; // px - 묶음 안 왼쪽 단계 띠 폭(.rail) - 처음 자리가 띠를 덮지 않게
 const RECT_KEY = "sopa.manualChat.rect";
+const SENDS_SCREEN_KEY = "sopa.manualChat.sendsScreen"; // "off"만 적는다 - 없으면 켜짐(기본)
 
 /** 지금 화면을 설명하는 절 id - 설명서 단추가 여는 자리와 같다(lib/manual.ts getManualHref). 없으면 undefined */
 export function readManualScreen(pathname: string): string | undefined {
@@ -54,5 +55,23 @@ export function saveChatRect(rect: FloatRect): void {
     window.localStorage.setItem(RECT_KEY, formatFloatRect(rect));
   } catch {
     // storage가 막혔다 - 이번 탭에서만 그 자리
+  }
+}
+
+/** 지금 화면 함께 보내기가 켜져 있나 - 기본 켜짐, 이 브라우저에서 끈 것만 기억한다 */
+export function readSendsScreen(): boolean {
+  try {
+    return window.localStorage.getItem(SENDS_SCREEN_KEY) !== "off";
+  } catch {
+    return true; // storage가 막혔다 - 기본값
+  }
+}
+
+export function saveSendsScreen(isOn: boolean): void {
+  try {
+    if (isOn) window.localStorage.removeItem(SENDS_SCREEN_KEY);
+    else window.localStorage.setItem(SENDS_SCREEN_KEY, "off");
+  } catch {
+    // storage가 막혔다 - 창을 닫을 때까지만
   }
 }

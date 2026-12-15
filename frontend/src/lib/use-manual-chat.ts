@@ -9,6 +9,8 @@ import type { ManualAskAnswer } from "./api-manual";
 export interface ChatTurn {
   id: number;
   question: string;
+  /** 함께 보낸 지금 화면의 한 마디("7.3 수평 · Partial") - 보내지 않았으면 null */
+  sentWith: string | null;
   answer: ManualAskAnswer | null;
   /** 요청 자체가 실패했다(망 · 422 등) - 보일 글 */
   error: string | null;
@@ -49,11 +51,11 @@ export function isWaiting(list: readonly ChatTurn[]): boolean {
 let asking: { id: number; controller: AbortController } | null = null;
 
 /** 질문 한 줄을 더하고 그 id와 요청에 실을 signal */
-export function addQuestion(question: string): { id: number; signal: AbortSignal } {
+export function addQuestion(question: string, sentWith: string | null = null): { id: number; signal: AbortSignal } {
   const id = nextId++;
   const controller = new AbortController();
   asking = { id, controller };
-  emit([...turns, { id, question, answer: null, error: null, isCancelled: false }]);
+  emit([...turns, { id, question, sentWith, answer: null, error: null, isCancelled: false }]);
   return { id, signal: controller.signal };
 }
 

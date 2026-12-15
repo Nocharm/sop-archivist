@@ -7,17 +7,19 @@ import { BookOpen, LoaderCircle, MessageCircleQuestion, SendHorizontal, Trash2, 
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
+import { ManualQuestionList, ManualSituationRow } from "@/components/manual-chat/manual-situation-row";
 import { Tooltip } from "@/components/ui/tooltip";
 import { humanizeApiError } from "@/lib/api-errors";
 import { askManual, type ManualAskAnswer } from "@/lib/api-manual";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MANUAL_PATH } from "@/lib/manual";
-import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, MANUAL_CHAT_WAIT_SECONDS, readChatRect, saveChatRect } from "@/lib/manual-chat-model";
+import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, MANUAL_CHAT_WAIT_SECONDS, readChatRect, readSendsScreen, saveChatRect, saveSendsScreen } from "@/lib/manual-chat-model";
 import { moveFloatRect, resizeFloatRect, type FloatRect } from "@/lib/preview-model";
 import { BUTTON_ICON, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { addQuestion, cancelAsking, clearTurns, isWaiting, settleTurn, useManualChatTurns } from "@/lib/use-manual-chat";
+import { useManualSituation } from "@/lib/use-manual-situation";
 import { usePointerDrag } from "@/lib/use-pointer-drag";
 import { useWindowSize } from "@/lib/use-window-size";
 
@@ -43,6 +45,14 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   const turns = useManualChatTurns();
   const isAsking = isWaiting(turns);
   const [text, setText] = useState("");
+  // 지금 화면 함께 보내기(사용자 결정 2026-12-16) - 기본 켜짐, 끈 것은 이 브라우저가 기억한다. 상황을 놓지 않은 화면(목록 · 관리)은 null이라 줄이 없다
+  const situation = useManualSituation();
+  const [sendsScreen, setSendsScreen] = useState(readSendsScreen);
+  const sentSituation = sendsScreen ? situation : null;
+  const toggleSendsScreen = (isOn: boolean) => {
+    saveSendsScreen(isOn);
+    setSendsScreen(isOn);
+  };
   const boxRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -76,13 +86,14 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
     if (node !== null && list !== null) list.scrollTop = list.scrollHeight;
   };
 
-  const ask = async () => {
-    const question = text.trim();
+  const ask = async (typed: string) => {
+    const question = typed.trim();
     if (question === "" || isAsking) return;
-    const { id, signal } = addQuestion(question);
+    const { id, signal } = addQuestion(question, sentSituation?.summary ?? null);
     setText("");
     try {
-      const answer = await askManual({ question, screen, model: model.requestModel }, signal);
+      const sent = sentSituation === null ? undefined : { lines: sentSituation.lines, codes: sentSituation.codes };
+      const answer = await askManual({ question, screen, situation: sent, model: model.requestModel }, signal);
       if (answer.model !== null) model.checkAnswer([answer.model]);
       settleTurn(id, { answer });
     } catch (err) {
@@ -109,7 +120,7 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
     // 한글 조합 중의 Enter는 글자를 맺는 것이다
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void ask();
+      void ask(text);
     }
   };
 
@@ -137,9 +148,15 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
             {t("manualChat.hint")}
           </p>
         )}
+        {turns.length === 0 && sentSituation !== null && <ManualQuestionList questions={sentSituation.questions} onAsk={(question) => void ask(question)} />}
         {turns.map((turn) => (
           <div key={turn.id} ref={scrollToEnd} className="mchat-turn" data-testid="manual-chat-turn">
             <p className="mchat-q">{turn.question}</p>
+            {turn.sentWith !== null && (
+              <span className="mchat-with" data-testid="manual-chat-sent-with">
+                {t("manualChat.sit.sentWith", { summary: turn.sentWith })}
+              </span>
+            )}
             {turn.answer === null && turn.error === null && !turn.isCancelled && (
               <div ref={scrollToEnd} className="mchat-waiting">
                 <p className="mchat-wait" data-testid="manual-chat-waiting">
@@ -163,11 +180,12 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
               </p>
             )}
             {turn.answer !== null && (
-              <AnswerBlock answer={turn.answer} modelLabel={turn.answer.model === null ? null : formatSelectorLabel(model.models, turn.answer.model)} onShown={scrollToEnd} />
+              <AnswerBlock answer={turn.answer} modelLabel={turn.answer.model === null ? null : formatSelectorLabel(model.models, turn.answer.model)} hasOtherModels={(model.models?.models.length ?? 0) > 1} onShown={scrollToEnd} />
             )}
           </div>
         ))}
       </div>
+      {situation !== null && <ManualSituationRow situation={situation} isOn={sendsScreen} onToggle={toggleSendsScreen} />}
       <div className="mchat-input">
         {/* 열면 바로 친다 - 창은 닫으면 사라지고 열 때마다 새로 그려진다 */}
         <textarea
@@ -183,7 +201,7 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
           onKeyDown={handleInputKey}
         />
         <Tooltip align="end" label={t("manualChat.ask")}>
-          <button type="button" className={BUTTON_ICON} aria-label={t("manualChat.ask")} data-testid="manual-chat-ask" disabled={text.trim() === "" || isAsking} onClick={() => void ask()}>
+          <button type="button" className={BUTTON_ICON} aria-label={t("manualChat.ask")} data-testid="manual-chat-ask" disabled={text.trim() === "" || isAsking} onClick={() => void ask(text)}>
             <SendHorizontal size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </Tooltip>
@@ -195,11 +213,11 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   );
 }
 
-function AnswerBlock({ answer, modelLabel, onShown }: { answer: ManualAskAnswer; modelLabel: string | null; onShown: (node: HTMLElement | null) => void }) {
+function AnswerBlock({ answer, modelLabel, hasOtherModels, onShown }: { answer: ManualAskAnswer; modelLabel: string | null; hasOtherModels: boolean; onShown: (node: HTMLElement | null) => void }) {
   const { t } = useI18n();
   const { kind, links } = listAnswerLinks(answer);
   const lead =
-    answer.ai === "off" ? t("manualChat.aiOff") : answer.ai === "failed" ? t("manualChat.failed") : answer.ai === "no_match" ? t("manualChat.noMatch") : null;
+    answer.ai === "off" ? t("manualChat.aiOff") : answer.ai === "failed" ? t(hasOtherModels ? "manualChat.failed" : "manualChat.failedOnly") : answer.ai === "no_match" ? t("manualChat.noMatch") : null;
   return (
     <div ref={onShown} className="mchat-a" data-testid="manual-chat-answer" data-ai={answer.ai}>
       {answer.answer !== null && <p className="mchat-text">{answer.answer}</p>}

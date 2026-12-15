@@ -6,7 +6,7 @@
 // backend는 AI_ENABLED=true AI_BASE_URL=http://localhost:9999/v1 AI_MODEL=fake AI_API_TOKEN=fake AI_ENDPOINTS=""
 //   임베딩까지 쓰면 EMBED_ENABLED=true EMBED_BASE_URL=http://localhost:9999/v1 EMBED_API_TOKEN=fake EMBED_MODEL=fake
 //   (토큰이 비어도 ai_client는 "Bearer " 헤더를 보내 빈 토큰이면 요청 단계에서 실패하니 아무 값이나 넣는다)
-// SOP 작업은 사용자 메시지의 data 구간 task로 답한다 — classify=첫 칸 후보+원문 그대로, translate=`[도착 언어] 원문`, match=as_is, split=조각 하나(나누지 않음), unwrap_order=받은 줄 차례를 거꾸로, table_follow=받은 줄 차례 그대로 + 첫 줄 번호 한 칸, grant=줄마다 ID·코드·한글 낱말과 줄에 든 역할 이름, manual_chat=첫 절의 첫 문장.
+// SOP 작업은 사용자 메시지의 data 구간 task로 답한다 — classify=첫 칸 후보+원문 그대로, translate=`[도착 언어] 원문`, match=as_is, split=조각 하나(나누지 않음), unwrap_order=받은 줄 차례를 거꾸로, table_follow=받은 줄 차례 그대로 + 첫 줄 번호 한 칸, grant=줄마다 ID·코드·한글 낱말과 줄에 든 역할 이름, manual_chat=(실었으면 상황의 문단 줄 +) 첫 절의 첫 문장.
 // FAKE_AI_SPLIT=1이면 classify와 split이 원문을 가운데 빈칸에서 두 문장으로 나눠 답한다 — 화면의 "AI 나눔 제안 확정"·쪼개기 화면의 나누기 제안 경로를 스모크로 밟기 위한 것(기본은 끈다).
 // section_rank(AI 보조 순위, N12)는 묶음마다 받은 후보 id 차례를 거꾸로 셋까지 답한다(첫 후보가 바뀌어 AI 꼬리표가 보인다).
 //   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
@@ -135,7 +135,10 @@ const TASK_REPLIES = {
     if (!first) return { answer: "The manual sections found do not cover this.", used: [] };
     const body = String(first.text ?? "").split("\n").slice(1).join(" ").replace(/[*`>#\[\]!]/g, "").trim();
     const sentence = body.split(/(?<=[.다])\s/)[0] ?? "";
-    return { answer: `(fake AI) ${sentence.slice(0, 200)}`, used: [first.id] };
+    // 지금 화면의 상황을 실었으면 그 문단 줄(없으면 첫 줄)을 앞에 되돌린다 - 상황이 모델까지 갔는지 스모크가 보게
+    const situation = data.situation ?? [];
+    const seen = situation.find((line) => /^(문단|Paragraph): /.test(line)) ?? situation[0];
+    return { answer: `(fake AI) ${seen === undefined ? "" : `[${seen}] `}${sentence.slice(0, 200)}`, used: [first.id] };
   },
   // 부여 지시 읽기 - 줄마다 로그인 ID·부서 코드·2~4자 한글 낱말(역할·동작 말 제외)을 대상으로, 줄에 든 역할 이름·권한 키를 그대로 답한다.
   // 회수 말이 있으면 remove. 이름 맞추기·목록에 없음·동명이인 고르기는 backend와 화면이 하므로 여기서는 글자만 옮긴다

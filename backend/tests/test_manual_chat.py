@@ -120,7 +120,7 @@ def test_the_ai_gets_only_the_picked_sections_and_answers(client: TestClient, fa
     assert body["cited"] == ["assign-undo"]  # 실은 절 밖의 id · 겹친 id는 버린다
     assert body["model"] == "glm-test"
     (sent,) = fake_ai.requests
-    assert set(sent) == {"task", "question", "sections"}
+    assert set(sent) == {"task", "question", "answer_language", "sections"}
     assert sent["question"] == "되돌리기 글쇠가 뭐야?"
     assert sent["sections"][0]["id"] == "assign-undo"
     assert [section["id"] for section in sent["sections"]] == [section["id"] for section in body["sections"]]
@@ -134,6 +134,110 @@ def test_bold_and_code_marks_are_taken_off_the_answer(client: TestClient, fake_a
     body = client.post(URL, json={"question": "삭제 표시는?", "screen": "assign"}, headers=MEMBER).json()
 
     assert body["answer"] == "Mark Deleted(Del)를 누릅니다. 2 * 3"
+
+
+def _situation(codes: list[str], *lines: tuple[str, str]) -> dict:
+    return {"lines": [{"label": label, "text": text} for label, text in lines or [("화면", "Assign · Send")]], "codes": codes}
+
+
+@pytest.fixture
+def mapped_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """합성 설명서의 절로 맞춘 부호 — 진짜 짝이 설명서에 있는지는 test_every_situation_code_… 가 본다."""
+    monkeypatch.setitem(manual_chat.SITUATION_SECTIONS, "partial", ("assign-undo", "export"))
+    monkeypatch.setitem(manual_chat.SITUATION_SECTIONS, "texts_to_write", ("assign",))
+
+
+def test_the_situation_goes_in_as_data_and_its_sections_come_first(client: TestClient, fake_ai: FakeAi, mapped_sections: None) -> None:
+    # Arrange
+    fake_ai.chat = lambda data: _reply("7.3 수평은 Partial입니다.", "assign-undo")
+    situation = _situation(["partial", "texts_to_write"], ("화면", "Assign · Send"), ("문단", "SOP-QA-1001 › 7.3 수평 — Partial"))
+
+    # Act
+    body = client.post(URL, json={"question": "구성원은 왜 이래요?", "screen": "assign", "situation": situation}, headers=MEMBER).json()
+
+    # Assert - 보인 글 줄 그대로, 부호는 싣지 않는다. 부호마다 첫 절 → 둘째 절, 그 뒤에 질문에 맞는 절
+    (sent,) = fake_ai.requests
+    assert sent["situation"] == ["화면: Assign · Send", "문단: SOP-QA-1001 › 7.3 수평 — Partial"]
+    assert [section["id"] for section in body["sections"]][:4] == ["assign-undo", "assign", "export", "members"]
+    assert body["ai"] == "ok" and body["cited"] == ["assign-undo"]
+
+
+def test_the_situation_picks_the_links_with_ai_off_even_when_the_question_matches_nothing(client: TestClient, mapped_sections: None) -> None:
+    body = client.post(URL, json={"question": "zzzz qqqq", "situation": _situation(["partial"])}, headers=MEMBER).json()
+
+    assert body["ai"] == "off" and [section["id"] for section in body["sections"]] == ["assign-undo", "export"]
+
+
+@pytest.mark.parametrize(("question", "label", "language"), [
+    ("이건 왜 Partial인가요?", "Screen", "Korean"),
+    ("Why does it say this?", "화면", "English"),  # 화면과 설명서가 한국어여도 질문의 말로
+    ("Split?", "화면", "Korean"),  # 낱말 하나는 화면 낱말일 수 있다 — 화면의 말로
+    ("Split?", "Screen", "English"),
+    ("Why is 7.3 수평 Partial?", "화면", "English"),  # 한국어 제목을 따온 영어 질문
+    ("Change summary · Also to 차이가 뭐예요?", "Screen", "Korean"),  # 화면 이름이 많은 한국어 질문
+])
+def test_the_answer_language_follows_the_question(client: TestClient, fake_ai: FakeAi, question: str, label: str, language: str) -> None:
+    fake_ai.chat = lambda data: _reply("답")
+
+    client.post(URL, json={"question": question, "screen": "assign", "situation": _situation(["partial"], (label, "Assign"))}, headers=MEMBER)
+
+    (sent,) = fake_ai.requests
+    assert sent["answer_language"] == language
+
+
+def test_a_short_english_question_without_a_situation_is_answered_in_english() -> None:
+    assert manual_chat.decide_answer_language("Undo shortcut?") == "English"
+    assert manual_chat.decide_answer_language("되돌리기?") == "Korean"
+
+
+def test_an_english_question_gets_the_situation_section_from_its_start(client: TestClient, synthetic_manual: Path, fake_ai: FakeAi, mapped_sections: None) -> None:
+    # Arrange - 임베딩이 꺼져 글자로 고른다. 영어 질문은 한국어 절과 겹치는 글자가 없다
+    synthetic_manual.write_text(MANUAL.replace("As-is 문단을 To-be 섹션으로 보낸다.", _long_section("끝")), encoding="utf-8")
+    manual_chat.clear_manual_cache()
+    fake_ai.chat = lambda data: _reply("answer")
+
+    # Act
+    client.post(URL, json={"question": "Why is it like this here?", "situation": _situation(["texts_to_write"], ("화면", "Assign"))}, headers=MEMBER)
+
+    # Assert - 상황 절은 앞 조각부터 잇달아(건너뛴 자리 "…"로 시작하지 않는다)
+    (sent,) = fake_ai.requests
+    assign = next(section for section in sent["sections"] if section["id"] == "assign")
+    assert assign["text"].startswith("2단계 Assign") and len(assign["text"]) > manual_chat.PIECE_CHARS
+
+
+def test_the_situation_is_not_logged(client: TestClient, fake_ai: FakeAi, caplog: pytest.LogCaptureFixture) -> None:
+    fake_ai.chat = lambda data: _reply("답")
+    caplog.set_level("DEBUG")
+
+    client.post(URL, json={"question": "구성원 비밀질문", "situation": _situation(["partial"], ("문단", "7.3 비밀제목"))}, headers=MEMBER)
+    client.post(URL, json={"question": "구성원", "situation": _situation(["partial"], ("문단", "비밀제목\n둘째 줄"))}, headers=MEMBER)  # 422도
+
+    assert "비밀제목" not in caplog.text and "비밀질문" not in caplog.text
+
+
+def test_every_situation_code_points_at_sections_of_the_shipped_manual() -> None:
+    path = Path(__file__).resolve().parents[2] / "frontend" / "public" / "manual" / manual_chat.MANUAL_FILE
+    ids = {section.id for section in manual_chat.split_manual(path.read_text(encoding="utf-8"))}
+
+    missing = {code: [section_id for section_id in sections if section_id not in ids] for code, sections in manual_chat.SITUATION_SECTIONS.items()}
+
+    assert {code: gone for code, gone in missing.items() if gone} == {}  # 설명서의 {#id}를 바꿨으면 SITUATION_SECTIONS도
+
+
+@pytest.mark.parametrize(
+    "situation",
+    [
+        {"lines": [], "codes": []},
+        _situation(["nowhere"]),
+        _situation([], ("문단", "x" * (manual_chat.MAX_SITUATION_LINE_CHARS + 1))),
+        _situation([], ("x" * (manual_chat.MAX_SITUATION_LABEL_CHARS + 1), "글")),
+        _situation([], ("문단", "첫 줄\n둘째 줄")),
+        _situation([], *[("문단", "글")] * (manual_chat.MAX_SITUATION_LINES + 1)),
+        _situation([], *[("문단", "x" * manual_chat.MAX_SITUATION_LINE_CHARS)] * 5),  # 줄마다는 되지만 합이 넘는다
+    ],
+)
+def test_a_bad_situation_is_422(client: TestClient, situation: dict) -> None:
+    assert client.post(URL, json={"question": "구성원", "situation": situation}, headers=MEMBER).status_code == 422
 
 
 def test_an_unreadable_reply_is_a_failure_with_links(client: TestClient, fake_ai: FakeAi) -> None:

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ManualAskAnswer } from "./api-manual";
-import { CHAT_H, CHAT_W, isManualChatKey, listAnswerLinks, placeChatStart, readChatRect, readManualScreen, saveChatRect } from "./manual-chat-model";
+import { CHAT_H, CHAT_W, isManualChatKey, listAnswerLinks, placeChatStart, readChatRect, readManualScreen, readSendsScreen, saveChatRect, saveSendsScreen } from "./manual-chat-model";
 import { addQuestion, cancelAsking, clearTurns, isWaiting, readTurns, settleTurn } from "./use-manual-chat";
 
 function makeAnswer(patch: Partial<ManualAskAnswer>): ManualAskAnswer {
@@ -64,6 +64,15 @@ describe("manual chat", () => {
 
     expect(readChatRect(view, null)).toEqual({ x: 100, y: 80, w: 420, h: 500 });
     expect(readChatRect({ w: 1080, h: 500 }, null)).toEqual({ x: 100, y: 0, w: 420, h: 500 }); // 작아진 창 안으로
+  });
+
+  it("sends the screen by default and remembers only that it was turned off", () => {
+    expect(readSendsScreen()).toBe(true);
+    saveSendsScreen(false);
+    expect(readSendsScreen()).toBe(false);
+    saveSendsScreen(true);
+    expect(readSendsScreen()).toBe(true);
+    expect(window.localStorage.length).toBe(0);
   });
 
   it("keeps the conversation in the tab and waits for one question at a time", () => {

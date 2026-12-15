@@ -395,6 +395,7 @@ class AxisOut(BaseModel):
     source: str | None
     raw: str | None
     needs_review: bool
+    plant_undecided: bool  # 공장을 정하지 않은 As-is(is_plant_undecided) — To-be는 늘 거짓
 
 
 def build_axis_out(document: Document, names: dict[int, str]) -> AxisOut | None:
@@ -408,6 +409,7 @@ def build_axis_out(document: Document, names: dict[int, str]) -> AxisOut | None:
     return AxisOut(
         plants=items(document.axis_plants), instruments=items(document.axis_instruments), source=document.axis_source,
         raw=document.axis_raw, needs_review=document.side == ASIS_SIDE and document.axis_source == "title",
+        plant_undecided=document.side == ASIS_SIDE and is_plant_undecided(document.axis_source, document.axis_plants),
     )
 
 

@@ -920,6 +920,26 @@ await runStep("manual chat", { devUser: "qa.member" }, async ({ page, takeShot }
   await wait(page, "manual-chat-hint");
   await page.locator('[data-testid="manual-chat-close"]').click();
   check("× closes it", (await page.locator('[data-testid="manual-chat"]').count()) === 0);
+
+  // 지금 화면 함께 보내기 - 목록에는 줄이 없고, Documents에서는 줄 · 질문 제안이 서고, 끈 것은 새로 고쳐도 남는다
+  await page.goto(`${BASE}/bundles/1`);
+  await wait(page, "top-bar-manual-chat");
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-situation");
+  await page.locator('[data-testid="manual-chat-situation-toggle"]').click();
+  check("opening the row shows what is sent", (await getText(page, "manual-chat-situation-lines")).includes("Documents"));
+  const asked = page.waitForRequest((request) => request.url().endsWith("/api/manual/ask"));
+  await page.locator('[data-testid="manual-chat-question-0"]').click();
+  const body = (await asked).postDataJSON();
+  check("a suggested question is asked at once with the situation", body.situation?.codes.includes("documents") === true, JSON.stringify(body.situation ?? null));
+  await wait(page, "manual-chat-answer");
+  check("the question says what went with it", (await getText(page, "manual-chat-sent-with")).includes("Documents"));
+  await page.locator('label:has([data-testid="manual-chat-situation-on"])').click();
+  await page.reload();
+  await wait(page, "top-bar-manual-chat");
+  await page.keyboard.press("Control+/");
+  await wait(page, "manual-chat-situation");
+  check("turning it off is remembered and hides the suggestions", !(await page.locator('[data-testid="manual-chat-situation-on"]').isChecked()) && (await page.locator('[data-testid="manual-chat-questions"]').count()) === 0);
 });
 
 await browser.close();

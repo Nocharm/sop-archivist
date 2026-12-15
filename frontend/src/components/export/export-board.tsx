@@ -14,10 +14,12 @@ import { showToast } from "@/components/ui/toast";
 import { downloadExport, getExportPreview, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
+import { buildExportSituation } from "@/lib/manual-situation";
 import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
 import { openIconNames, useOnIconNamesSaved } from "@/lib/use-icon-names";
 import { useLoaded } from "@/lib/use-loaded";
+import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
 
 const PREVIEW_LIMIT = 500; // 서버의 MAX_PREVIEW_ROWS와 같다 - 탭 옆 안내 글
@@ -29,6 +31,7 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   const countOf = (key: string) => preview.data?.unresolved.find((item) => item.key === key)?.count ?? 0;
   usePutStageBadge(buildExportNoticeBadge(bundleId, countOf("undecidedPlants"), countOf("unnamedIcons"), t));
   useOnIconNamesSaved(bundleId, preview.reload);
+  usePutManualSituation(() => (preview.data === null ? null : buildExportSituation(preview.data, t)));
   if (preview.data === null) {
     if (preview.error !== null) return <LoadError error={preview.error} onRetry={preview.reload} testId="export-load" />;
     return (
