@@ -30,7 +30,7 @@ To-be 문단 하나 안에 없으면(갈라져 여러 문단으로 간 것) 문�
 
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -59,6 +59,8 @@ from app.sop.meaning_rules import MeaningLevel
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
 from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, is_title_head, pick_head_line
+from app.sop.recommend import pick_batch_reason_lines
+from app.sop.section_rank import can_send_reason_lines
 from app.sop.tobe_marks import is_asis_row
 from app.sop.segment import NEUTRAL
 from app.sop.unchanged_rules import (
@@ -107,6 +109,7 @@ class ParagraphLines:
     lines: tuple[CompareLine, ...]
     title: CompareLine | None = None
     meaning: tuple[tuple[int, str, int], ...] = ()  # 내용 줄마다(줄 id, 글, 저장된 번호 길이)
+    is_object: bool = False  # 표 · 그림 문단 — To-be 줄로 좁혀 보내지 않는다(줄 칸과 같다)
 
     def read_meaning(self, line_ids: set[int] | None = None) -> list[tuple[str, int]]:
         """뜻 거름에 물을 줄 — line_ids를 주면 그 줄만(줄 단위 비슷함)."""
@@ -129,6 +132,14 @@ class BatchMatch:
     targets: tuple[int, ...]  # 문단째면 보낼 To-be 문단 모두(places), 줄 단위면 줄이 처음 가는 차례
     split: LineSplit | None = None
     flags: frozenset[str] = frozenset()
+    # 줄로 좁혀 보낼 갈 곳(사용자 결정 2026-12-15 줄 추천 Q7 A) — (To-be 문단, 맞은 To-be 줄들). 없는 갈 곳은 문단째로 간다
+    line_targets: tuple[tuple[int, tuple[int, ...]], ...] = ()
+
+    def list_line_target_ids(self) -> list[int]:
+        """줄로 좁힌 To-be 줄 모두 — 갈 곳 차례(목록의 places · split 차례), 보내기 대조가 쓴다."""
+        lines_of = dict(self.line_targets)
+        order = self.targets if self.split is None else list_split_targets(self.split)
+        return [line_id for target in order for line_id in lines_of.get(target, ())]
 
     @property
     def n_places(self) -> int:
@@ -161,9 +172,12 @@ class _TobeSearch:
         self._homes: dict[str, tuple[int, ...]] = {}  # 줄 글 → find_homes
         self._grams: dict[int, frozenset[str]] | None = None  # To-be 문단 → 낱말 조각(비슷함 갈래를 처음 볼 때 짠다)
         self._postings: dict[str, list[int]] = {}
+        self.objects: set[int] = set()
         for paragraph in tobe:
             if not paragraph.lines:
                 continue
+            if paragraph.is_object:
+                self.objects.add(paragraph.paragraph_id)
             self._order[paragraph.paragraph_id] = len(self._order)
             self.lines[paragraph.paragraph_id] = paragraph.lines
             self.indexes[paragraph.paragraph_id] = TobeIndex(paragraph.lines)
@@ -226,6 +240,25 @@ class _TobeSearch:
         if found is None:
             found = self._homes[line.key] = tuple(target for target in self.find_paragraphs(line) if self.judge((line,), target))
         return found
+
+    def pick_line_targets(self, group: Sequence[CompareLine], target: int) -> tuple[int, ...]:
+        """그 As-is 줄들을 To-be 문단 안 맞은 줄로만 보낼 때의 줄(사용자 결정 2026-12-15 줄 추천 Q7 A) — 긴 글 문단에서 맞은 줄이 적을 때만.
+        맞은 줄은 바뀌지 않음 판정이 맺은 줄(같은 글 짝 · 경계 관대 맞추기가 걸친 줄)이고, 긴 문단 판정은 줄 칸과 같은
+        section_rank.can_send_reason_lines(본문 = 대표 줄인 첫 내용 줄을 뺀 수). 대표 줄과 맺었거나 표 · 그림 문단이면 문단째(빈 튜플).
+        좁힌 줄만으로 다시 판정해 바뀌지 않음이 아니면(이음매가 빠진 경계 관대 맞추기) 문단째다 — 보낸 행이 Same text 그대로여야 한다."""
+        if target in self.objects:
+            return ()
+        lines = self.lines[target]
+        judgement = judge_unchanged(group, self.indexes[target], min_chars=self.min_chars)
+        if judgement.state != STATE_SAME:
+            return ()
+        positions = sorted({at for at in judgement.partners if at is not None} | {at for covered in judgement.covers for at in covered})
+        if not positions or positions[0] == 0 or not can_send_reason_lines(len(lines) - 1, len(positions)):
+            return ()
+        chosen = [lines[at] for at in positions]
+        if any(line.id is None for line in chosen) or judge_unchanged(group, chosen, min_chars=self.min_chars).state != STATE_SAME:
+            return ()
+        return tuple(line.id for line in chosen if line.id is not None)
 
     def _build_grams(self) -> dict[int, frozenset[str]]:
         grams: dict[int, frozenset[str]] = {}
@@ -346,6 +379,31 @@ def _split_similar(
     return to_percent(shared, total), _build_split(content, places)
 
 
+def _narrow_to_lines(paragraph: ParagraphLines, match: BatchMatch, search: _TobeSearch) -> BatchMatch:
+    """Same text 후보의 갈 곳 가운데 긴 문단은 맞은 줄로 좁힌다(Q7 A — Similar는 문단 그대로, Q8 A). 문단째 후보는 문단의 견줄 줄 전부,
+    줄 단위 후보는 그 갈 곳으로 가는 As-is 줄들로 견준다. 좁힌 뒤 op 하나의 대상이 MAX_TARGETS를 넘으면 좁히지 않는다."""
+    if match.kind != KIND_SAME:
+        return match
+    every = paragraph.every
+    groups: dict[int, list[CompareLine]] = {}
+    if match.split is None:
+        groups = {target: list(every) for target in match.targets}
+    else:
+        by_id = {line.id: line for line in every}
+        for line_id, targets in match.split:
+            for target in targets:
+                if line_id in by_id:
+                    groups.setdefault(target, []).append(by_id[line_id])
+    narrowed = {target: ids for target, group in groups.items() if (ids := search.pick_line_targets(group, target))}
+    if not narrowed:
+        return match
+    sets = [match.targets] if match.split is None else [targets for _, targets in match.split]
+    if any(sum(len(narrowed.get(target, (target,))) for target in targets) > MAX_TARGETS for targets in sets):
+        return match
+    order = match.targets if match.split is None else tuple(list_split_targets(match.split))
+    return replace(match, line_targets=tuple((target, narrowed[target]) for target in order if target in narrowed))
+
+
 def _is_short_only(paragraph: ParagraphLines, search: _TobeSearch, lines: Sequence[CompareLine], targets: Sequence[int]) -> bool:
     """글자 하한을 기본보다 낮춰서야 맞은 것인가(short line 꼬리표, Q1) — 기본 하한으로는 바뀌지 않음이 아닌 갈 곳이 있다."""
     if search.min_chars >= CONTAINED_MIN_CHARS:
@@ -443,6 +501,7 @@ def match_batch_paragraphs(
     3. 줄 단위 — 줄마다 제자리가 있고 갈 곳이 둘 이상(_split_paragraph, Same text).
     4. 비슷함 — As-is 낱말 조각이 params.hit% 이상 든 To-be 문단 가운데 가장 많이 든 것(같으면 모두), 줄마다 그런 곳이 있고 갈 곳이 둘 이상이면
        줄 단위로(적중률이 더 높은 쪽). is_close가 있으면 뜻이 먼 곳을 뺀다.
+    Same text(1 · 3)는 갈 곳이 긴 문단이면 맞은 To-be 줄로 좁힌다(_narrow_to_lines, 사용자 결정 2026-12-15 줄 추천 Q7 A).
     약한 줄뿐인 문단은 후보가 아니고, 갈 곳이 MAX_TARGETS를 넘으면 애매로 수만 센다."""
     search = _TobeSearch(tobe, params.min_chars)
     found: dict[int, BatchMatch] = {}
@@ -452,7 +511,7 @@ def match_batch_paragraphs(
         if result == _AMBIGUOUS:
             ambiguous.add(paragraph.paragraph_id)
         elif isinstance(result, BatchMatch):
-            found[paragraph.paragraph_id] = result
+            found[paragraph.paragraph_id] = _narrow_to_lines(paragraph, result, search)
     return BatchMatches(found=found, ambiguous=frozenset(ambiguous))
 
 
@@ -474,6 +533,10 @@ class ExactSplitOut(BaseModel):
     target_label: str  # To-be Step No.(format_step_no)
     target_title: str
     n_lines: int  # 그 To-be 문단으로 가는 As-is 줄 수
+    # 줄로 좁혀 보낼 To-be 줄(Same text의 긴 문단, 사용자 결정 2026-12-15 줄 추천 Q7 A, 문서 차례) — 비면 문단째로 간다
+    line_ids: list[int] = Field(default_factory=list)
+    # 근거 줄(Similar, Q8 A — 추천 카드와 같은 pick_reason_lines, 보여 주기만 하고 보내는 곳은 문단 그대로)
+    reason_line_ids: list[int] = Field(default_factory=list)
 
 
 class ExactMatchOut(BaseModel):
@@ -520,6 +583,8 @@ class ExactSendItemIn(_StrictModel):
     split_target_ids: Annotated[list[MappingId], Field(max_length=MAX_SPLIT_TARGETS)] = []
     # 문단째 후보의 갈 곳 모두(places 차례, 맨 앞이 target_paragraph_id) — 비면 target_paragraph_id 하나
     place_ids: Annotated[list[MappingId], Field(max_length=MAX_TARGETS)] = []
+    # 줄로 좁힌 To-be 줄 모두(목록 갈 곳 차례의 line_ids를 이은 것) — 다시 판정한 줄과 다르면 건너뛴다. 문단째로만 가면 빈 목록
+    line_target_ids: Annotated[list[MappingId], Field(max_length=MAX_SPLIT_TARGETS)] = []
 
 
 class ExactSendIn(_StrictModel):
@@ -619,6 +684,7 @@ async def _read_side(
             ),
             title=make_stored_compare_line(dropped[0], title_of=title_of, names=names) if dropped else None,
             meaning=tuple((line.id, line.text, line.number_hidden_len) for line in content),
+            is_object=in_object,
         ))
         result.info[paragraph.id] = _Paragraph(
             id=paragraph.id, document_id=paragraph.document_id, label=paragraph.label, label_kind=paragraph.label_kind,
@@ -633,6 +699,7 @@ class BundleMatches:
     info: dict[int, _Paragraph]  # As-is 문단 정보
     tobe: _Side
     is_meaning_on: bool  # 뜻으로 거를 수 있나 — 고른 수준이 off면 설정만 본다(벡터를 읽지 않는다)
+    asis: dict[int, ParagraphLines] = field(default_factory=dict)  # 견준 As-is 문단 — Similar 근거 줄의 질문 줄
 
 
 async def find_bundle_exact_matches(session: AsyncSession, bundle: Bundle, params: BatchParams = DEFAULT_PARAMS) -> BundleMatches:
@@ -665,7 +732,32 @@ async def find_bundle_exact_matches(session: AsyncSession, bundle: Bundle, param
                 return closeness.is_close(queries, target, level)
 
     found = match_batch_paragraphs(asis.paragraphs, tobe.paragraphs, params, is_close)
-    return BundleMatches(found, asis.info, tobe, is_meaning_on=can_filter or is_close is not None)
+    return BundleMatches(
+        found, asis.info, tobe, is_meaning_on=can_filter or is_close is not None, asis={paragraph.paragraph_id: paragraph for paragraph in asis.paragraphs},
+    )
+
+
+async def _load_similar_reasons(session: AsyncSession, bundle: Bundle, bundle_found: BundleMatches) -> dict[tuple[int, int], tuple[int, ...]]:
+    """Similar 후보의 갈 곳마다 근거 줄(Q8 A) — (As-is 문단, To-be 문단) → 줄 id들. 질문 줄은 문단째면 견준 본문 줄(제목 줄 뺌), 줄 단위면 그 갈 곳으로
+    가는 줄. 근거 줄 판정은 추천 카드와 같은 recommend.pick_batch_reason_lines 하나다."""
+    asks: list[tuple[int, tuple[int, ...], int]] = []
+    for paragraph_id, match in bundle_found.found.found.items():
+        paragraph = bundle_found.asis.get(paragraph_id)
+        if match.kind != KIND_SIMILAR or paragraph is None:
+            continue
+        body = tuple(line.id for line in paragraph.lines if line.id is not None)
+        if match.split is None:
+            asks.extend((paragraph_id, body, target) for target in match.targets)
+            continue
+        title_id = paragraph.title.id if paragraph.title is not None else None
+        going: dict[int, list[int]] = {}
+        for line_id, targets in match.split:
+            for target in targets:
+                if line_id != title_id:
+                    going.setdefault(target, []).append(line_id)
+        asks.extend((paragraph_id, tuple(line_ids), target) for target, line_ids in going.items())
+    found = await pick_batch_reason_lines(session, bundle.id, asks)
+    return {(paragraph_id, target): line_ids for (paragraph_id, _, target), line_ids in zip(asks, found, strict=True) if line_ids}
 
 
 def _read_target_label(tobe: _Side, paragraph: _Paragraph) -> str:
@@ -692,6 +784,7 @@ async def load_exact_matches(session: AsyncSession, bundle: Bundle, params: Batc
     """Batch 탭의 목록(GET /bundles/{id}/exact-matches) — 적중률 높은 차례, 같으면 Same text 먼저, 그다음 As-is 문서 → 문단 차례(d1)."""
     bundle_found = await find_bundle_exact_matches(session, bundle, params)
     tobe = bundle_found.tobe
+    reasons = await _load_similar_reasons(session, bundle, bundle_found)
     items = []
     for paragraph_id, paragraph in bundle_found.info.items():
         match = bundle_found.found.found.get(paragraph_id)
@@ -707,6 +800,10 @@ async def load_exact_matches(session: AsyncSession, bundle: Bundle, params: Batc
             destinations = [_build_destination(tobe, target_id, n_lines_of[target_id]) for target_id in list_split_targets(match.split)]
         else:
             places = [_build_destination(tobe, target_id, paragraph.n_lines) for target_id in match.targets]
+        lines_of = dict(match.line_targets)
+        for destination in destinations or places:
+            destination.line_ids = list(lines_of.get(destination.target_paragraph_id, ()))
+            destination.reason_line_ids = list(reasons.get((paragraph_id, destination.target_paragraph_id), ()))
         first = (destinations or places)[0]
         items.append(ExactMatchOut(
             paragraph_id=paragraph_id, kind=match.kind, score=match.score, flags=sorted(match.flags), n_places=match.n_places, is_preselected=match.is_preselected,
@@ -725,35 +822,49 @@ async def load_exact_matches(session: AsyncSession, bundle: Bundle, params: Batc
 # --- 보내기 ---
 
 
+def _to_targets(targets: Sequence[int], lines_of: dict[int, tuple[int, ...]]) -> tuple[tuple[str, int], ...]:
+    """갈 To-be 문단들 → 저장 대상(줄로 좁힌 곳은 그 줄들, 나머지는 문단)."""
+    out: list[tuple[str, int]] = []
+    for target in targets:
+        if target in lines_of:
+            out.extend(("line", line_id) for line_id in lines_of[target])
+        else:
+            out.append(("paragraph", target))
+    return tuple(out)
+
+
 async def send_exact_matches(session: AsyncSession, bundle: Bundle, body: ExactSendIn, *, actor: str) -> ExactSendOut:
     """고른 후보를 한 번의 저장으로 보낸다(POST /bundles/{id}/exact-matches/send) — 저장 길 `mappings.apply_mapping_ops` 한 번(둘째 쓰기 길을
     만들지 않는다)이라 revision + 1 · 기록 한 줄 · 되돌리기 한 번이다. 묶음을 잠근 뒤 목록과 같은 조절값으로 다시 판정해 지금도 같은 곳의 후보인
     것만 보낸다(origin human — 사람이 목록을 보고 고른 것). 갈 곳이 둘 이상이면 모든 곳으로(op set의 대상 여럿), 줄 단위 후보는 줄마다 제 To-be
-    문단으로 보낸다(줄 대상 행 — 문단은 Split). 보낼 것이 없으면 바뀐 것 없는 저장(revision 그대로)이고 모두 건너뜀이다."""
+    문단으로 보낸다(줄 대상 행 — 문단은 Split). 긴 문단으로 가는 Same text는 맞은 To-be 줄이 대상이다(Q7 A — 줄로 좁힌 것이 목록과 다르면 건너뛴다).
+    보낼 것이 없으면 바뀐 것 없는 저장(revision 그대로)이고 모두 건너뜀이다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, body.revision, bundle.revision)
     found = (await find_bundle_exact_matches(session, bundle, body.params)).found.found
     wanted = {item.paragraph_id: item for item in body.items}
-    by_targets: dict[tuple[int, ...], list[SourceIn]] = {}  # 갈 To-be 문단들 → 보낼 As-is 대상(문단째는 문단, 줄 단위는 줄) — op set은 대상 목록째 바꾼다
+    # 갈 대상들((paragraph | line, id) — 줄로 좁힌 곳은 줄) → 보낼 As-is 대상(문단째는 문단, 줄 단위는 줄) — op set은 대상 목록째 바꾼다
+    by_targets: dict[tuple[tuple[str, int], ...], list[SourceIn]] = {}
     sent = 0
     for paragraph_id, item in wanted.items():
         match = found.get(paragraph_id)
-        if match is None:
+        if match is None or item.line_target_ids != match.list_line_target_ids():
             continue
+        lines_of = dict(match.line_targets)
         if match.split is None and not item.split_target_ids and match.targets == tuple(item.place_ids or [item.target_paragraph_id]):
-            by_targets.setdefault(match.targets, []).append(SourceIn(kind=SOURCE_PARAGRAPH, id=paragraph_id))
+            by_targets.setdefault(_to_targets(match.targets, lines_of), []).append(SourceIn(kind=SOURCE_PARAGRAPH, id=paragraph_id))
         elif (
             match.split is not None and item.split_target_ids == list_split_targets(match.split)
             and item.target_paragraph_id == match.split[0][1][0]
         ):
             for line_id, targets in match.split:
-                by_targets.setdefault(targets, []).append(SourceIn(kind=SOURCE_LINE, id=line_id))
+                by_targets.setdefault(_to_targets(targets, lines_of), []).append(SourceIn(kind=SOURCE_LINE, id=line_id))
         else:
             continue
         sent += 1
     ops = [
         SetOp(
-            op="set", sources=sources[at:at + MAX_SOURCES], targets=[TargetIn(kind="paragraph", id=target_id) for target_id in targets], origin="human",
+            op="set", sources=sources[at:at + MAX_SOURCES], targets=[TargetIn(kind=kind, id=target_id) for kind, target_id in targets], origin="human",
         )
         for targets, sources in by_targets.items()
         for at in range(0, len(sources), MAX_SOURCES)

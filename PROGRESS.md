@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Batch Same text 줄로 좁히기(`feat/line-suggest-3-batch`, v2.5.42)
+
+- 결정 페이지 Q7 A · Q8 A 그대로: Same text의 갈 곳이 긴 글 문단이면 맞은 To-be 줄로 보낸다 — 맞은 줄은 바뀌지 않음 판정이 맺은 줄(같은 글 짝 · 경계 관대 맞추기 걸침), 긴 문단은 스텝 2와 같은 `can_send_reason_lines`, 대표 줄과 맺었거나 표 · 그림이거나 좁힌 줄만으로 `same`이 아니면 문단째(`exact_match.pick_line_targets` 한 곳). 줄 단위 후보도 갈 곳마다 같은 규칙. Similar는 문단째 그대로, 근거 줄만 카드와 같은 `pick_reason_lines`로(`recommend.pick_batch_reason_lines`).
+- 보내기는 `line_target_ids`를 실어 서버가 다시 판정한 줄과 같을 때만 줄 대상으로 쓴다(새 API 없음, 같은 저장 길). 재 보기: 데모 시드 0건 · 시연 묶음 Same text 19건 가운데 1건(As-is 273 → 327 줄 1415 · 1416 — 스텝 2 줄 칸과 같은 경우), Similar 근거 줄은 두 시드 모두 나온다. 스모크는 목록 응답을 바꿔 그림 · 보내는 줄 · 서버 건너뜀을 본다.
+
 ## 2026-12-15 — 추천 카드 밑 줄 칸(`feat/line-suggest-2-slot`, v2.5.41)
 
 - 결정 페이지 Q3 B · Q4 A 그대로: 긴 문단 판정은 서버 `can_send_reason_lines` 하나(본문 4줄 이상 · 근거 줄 반 이하 — 근거 줄을 고른 같은 보이는 줄 목록으로 센다), 표 · 그림 문단은 게이트 때문에 내지 않는다. 화면은 가리킴에 `lines`만 더해(카드 · 칸 · 숫자 글쇠를 `pressSuggestion` 하나가 가른다) Enter · Also · Enter 선이 그 근거 줄을 따른다. 글쇠는 비어 있던 `L`. 데모 시드에는 긴 섹션이 없어(0건) 스모크는 추천 응답의 근거 줄 후보를 긴 섹션으로 바꿔 보고, 시연 묶음에서는 3건(272 · 273 → 6.3.2 줄 1–2 · 4–5, 280 → 2위)이 칸을 받아 Enter로 줄 대상 저장까지 확인했다.

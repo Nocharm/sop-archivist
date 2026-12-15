@@ -364,6 +364,10 @@ export interface ExactSplit {
   target_title: string;
   /** 그 문단으로 가는 As-is 줄 수 */
   n_lines: number;
+  /** 줄로 좁혀 보낼 To-be 줄(Same text의 긴 섹션, 사용자 결정 2026-12-15 줄 추천 Q7 A) - 비면 섹션째로 간다. 판정은 서버(exact_match.pick_line_targets) */
+  line_ids: number[];
+  /** 근거 줄(Similar, Q8 A - 추천 카드와 같은 줄) - 보여 주기만 하고 보내는 곳은 섹션 그대로 */
+  reason_line_ids: number[];
 }
 
 export type BatchKind = "same" | "similar";
@@ -432,7 +436,7 @@ export function getExactMatches(bundleId: number, params: BatchParams, signal?: 
 
 export interface ExactSendBody extends BatchParams {
   revision: number;
-  items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[]; place_ids: readonly number[] }[];
+  items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[]; place_ids: readonly number[]; line_target_ids: readonly number[] }[];
 }
 
 /** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */

@@ -2239,6 +2239,56 @@ export async function run() {
     );
   });
 
+  // 줄 추천 Q7 A · Q8 A(사용자 결정 2026-12-15) - 긴 섹션으로 가는 Same text는 섹션 뒤에 줄 자리(그 줄로 보낸다), Similar는 갈 곳 밑에 근거 줄.
+  // 합성 WI에는 긴 섹션이 없어 판정(exact_match.pick_line_targets)은 늘 비고, 목록 응답을 바꿔 그림을 본다. 보내기는 그 줄을 싣는지, 서버가 다시
+  // 판정해 자기가 고르지 않은 줄은 건너뛰는지를 본다(긴 섹션으로 정말 보내는 저장은 backend tests/test_exact_match.py)
+  await runStep("assign: a Batch row to a long section shows its matched lines, a Similar row its reason line, and the send carries the lines", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
+        const [groupId, splitId, nodeId, splitNode] = [groups["7.3"]?.id, groups["7.1"]?.id, nodes["ch2/2.1"], nodes["ch1/1.1"]];
+        const tobe = await readSide(page, bundleId, "tobe");
+        const bodyOf = (paragraphId) => tobe.flatMap((document) => document.lines).filter((line) => line.paragraph_id === paragraphId && !line.hidden && line.text.trim() !== "").slice(1);
+        const [narrowed, reason] = [bodyOf(nodeId).slice(0, 2).map((line) => line.id), bodyOf(splitNode).slice(0, 1)];
+        check("2.1 and 1.1 have body lines to point at", narrowed.length > 0 && reason.length === 1, JSON.stringify({ narrowed, reason: reason.length }));
+        await page.route(`**/api/bundles/${bundleId}/exact-matches?**`, async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          for (const item of body.items ?? []) {
+            if (item.paragraph_id === groupId) item.places[0].line_ids = narrowed;
+            if (item.paragraph_id === splitId) item.split[0].reason_line_ids = [reason[0].id];
+          }
+          await route.fulfill({ response, json: body });
+        });
+        let sentBody = null;
+        await page.route(`**/api/bundles/${bundleId}/exact-matches/send`, async (route) => {
+          sentBody = route.request().postDataJSON();
+          await route.continue();
+        });
+        await openAssign(page, bundleId);
+        await clickAsis(page, groupId);
+        await page.keyboard.press("b");
+        await wait(page, `assign-batch-lines-${groupId}-0`);
+        check("the long section's destination carries its line place", /\d/.test(await getText(page, `assign-batch-lines-${groupId}-0`)), await getText(page, `assign-batch-lines-${groupId}-0`));
+        const why = await getText(page, `assign-batch-reason-${splitId}-0`);
+        check("a reason line stands under its destination with the line's text", why.includes(reason[0].text.trim().slice(-8)), why);
+        check("a destination without lines has neither", (await page.locator(`[data-testid="assign-batch-lines-${splitId}-0"], [data-testid="assign-batch-reason-${groupId}-0"]`).count()) === 0);
+        await takeShot("assign-batch-lines.png");
+
+        await page.locator('[data-testid="assign-batch-send"]').click();
+        await wait(page, "assign-batch-result");
+        const item = sentBody?.items?.find((entry) => entry.paragraph_id === groupId);
+        check("the send carries the lines the list showed", JSON.stringify(item?.line_target_ids) === JSON.stringify(narrowed), JSON.stringify(sentBody));
+        const after = await readMappings(page, bundleId);
+        // 7.1(줄 단위, 처음 체크)은 그대로 보내지고 7.3만 건너뛴다
+        check("the server re-judges the lines and skips ones it did not pick - 7.3 is not saved", !after.rows.some((row) => row.source_id === groupId) && after.rows.length > 0, JSON.stringify(after.rows.length));
+        check("the result line counts one skipped", /skipped 1\b/.test(await getText(page, "assign-batch-result")), await getText(page, "assign-batch-result"));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // Batch 탭 사유 갈래(사용자 결정 2026-12-06) - 같은 사유를 가진 묶음 둘과 다른 사유 하나를 저장해 두고, 갈래를 바꿔 고유값(행 수 · 묶음 수)과 정렬 · 거름을 본 뒤
   // 한 값을 고치면 확인 한 줄(Rows to change: 2)과 함께 같은 글의 행 둘이 한 저장(revision +1)으로 바뀌고, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: the Batch justification view replaces every row with the same text, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {

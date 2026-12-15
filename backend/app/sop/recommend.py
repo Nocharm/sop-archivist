@@ -583,6 +583,35 @@ def _build_candidates(found: Sequence[tuple[int, tuple[str, ...]]], reasons: dic
     return out
 
 
+REASON_QUERY_CHUNK = 500  # 한 번에 읽는 As-is 문단 수(IN 목록) — sqlite 변수 상한 아래로
+
+
+async def pick_batch_reason_lines(session: AsyncSession, bundle_id: int, asks: Sequence[tuple[int, Sequence[int], int]]) -> list[tuple[int, ...]]:
+    """Batch Similar 목록의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q8 A) — (As-is 문단, 견준 As-is 줄 id들, To-be 문단)마다 추천 카드와 같은
+    pick_reason_lines(같은 색인 · 같은 To-be 줄 목록). 질문 글은 그 As-is 줄들이다(Batch가 견준 본문 줄 — 제목 줄 뺌). 보이기만 한다 —
+    Similar는 문단째로 보낸다."""
+    if not asks:
+        return []
+    paragraph_ids = sorted({paragraph_id for paragraph_id, _, _ in asks})
+    lines_of: dict[int, list[Any]] = {}
+    for at in range(0, len(paragraph_ids), REASON_QUERY_CHUNK):
+        lines_of.update(await _load_paragraph_lines(session, paragraph_ids[at:at + REASON_QUERY_CHUNK]))
+    reason_lines = await _load_reason_lines(session, {target for _, _, target in asks})
+    index = await load_section_index(session, bundle_id)
+
+    def compute() -> list[tuple[int, ...]]:
+        cache: dict[int, dict[str, float]] = {}
+        out = []
+        for paragraph_id, line_ids, target in asks:
+            wanted = set(line_ids)
+            picked = [line for line in lines_of.get(paragraph_id, []) if line.id in wanted and not line.hidden]
+            texts = build_line_score_texts(picked, object_paragraph=bool(picked) and is_object_kind(picked[0].label_kind), skip_head=False)
+            out.append(_pick_reason(" ".join(text for _, text in texts if text), reason_lines.get(target), index, cache).line_ids)
+        return out
+
+    return await asyncio.to_thread(compute)
+
+
 # --- AI 보조 순위의 입력 (N12-R3) ---
 
 

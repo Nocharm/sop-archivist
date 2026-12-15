@@ -283,6 +283,53 @@ def test_the_meaning_check_drops_far_similar_places_but_not_same_text() -> None:
     assert list(found.found) == [2]
 
 
+def _pt(paragraph_id: int, head: str, *body: str, is_object: bool = False) -> ParagraphLines:
+    """줄 id가 있는 To-be 문단 — 첫 줄이 대표 줄, 줄 id는 문단 id × 10 + 차례(대표 줄 0)."""
+    lines = (head, *body)
+    return ParagraphLines(paragraph_id, tuple(make_compare_line(paragraph_id * 10 + at, "ko", line) for at, line in enumerate(lines)), is_object=is_object)
+
+
+BODY = ("합성 첫째 본문 줄이다.", "합성 둘째 본문 줄이다.", FIRST, SECOND, "합성 다섯째 본문 줄이다.")
+
+
+def test_same_text_in_a_long_tobe_section_goes_to_the_matched_lines() -> None:
+    # 줄 추천 Q7 A — 본문 다섯 줄 가운데 둘과 맞으면 문단이 아니라 그 줄(103 · 104)로 간다. 판정은 줄 칸과 같은 can_send_reason_lines
+    [match] = match_batch_paragraphs([_p(1, FIRST, SECOND)], [_pt(10, "합성 긴 절 제목", *BODY)]).found.values()
+
+    assert (match.kind, match.targets, match.line_targets, match.list_line_target_ids()) == (KIND_SAME, (10,), ((10, (103, 104)),), [103, 104])
+
+
+@pytest.mark.parametrize(
+    ("asis", "tobe"),
+    [
+        ((FIRST, SECOND), _pt(10, "합성 제목", "합성 다른 줄이다.", FIRST, SECOND)),  # 본문 세 줄 — 짧다
+        ((FIRST, SECOND, THIRD), _pt(10, "합성 제목", "합성 다른 줄이다.", FIRST, SECOND, THIRD)),  # 본문 넷 가운데 셋 — 반을 넘는다
+        ((FIRST, SECOND), _pt(10, FIRST, SECOND, *BODY[:2], BODY[4])),  # 대표 줄과 맺었다 — 절 자신이다
+        ((FIRST, SECOND), _pt(10, "합성 표 제목", *BODY, is_object=True)),  # 표 · 그림 문단
+    ],
+)
+def test_short_mostly_matched_head_matched_or_object_sections_stay_whole(asis: tuple[str, ...], tobe: ParagraphLines) -> None:
+    [match] = match_batch_paragraphs([_p(1, *asis)], [tobe]).found.values()
+
+    assert (match.kind, match.targets, match.line_targets) == (KIND_SAME, (10,), ())
+
+
+def test_similar_stays_whole_even_in_a_long_section() -> None:
+    # Q8 A — Similar는 줄 경계를 앱이 짐작하게 되니 문단째로만(목록은 근거 줄만 보인다)
+    [match] = match_batch_paragraphs([_p(1, FIRST, "점검 결과를 기록지에 남긴다.")], [_pt(10, "합성 긴 절 제목", *BODY)]).found.values()
+
+    assert (match.kind, match.line_targets) == (KIND_SIMILAR, ())
+
+
+def test_a_split_narrows_only_its_long_home() -> None:
+    # 줄 단위 후보도 갈 곳마다 — 짧은 10은 문단째, 긴 11은 SECOND와 맞은 줄 하나(113)로
+    tobe = [_p(10, FIRST), _pt(11, "합성 긴 절 제목", "합성 다른 줄이다.", "합성 또 다른 줄이다.", SECOND, "합성 끝 줄이다.")]
+
+    [match] = match_batch_paragraphs([_pl(1, FIRST, SECOND)], tobe).found.values()
+
+    assert (match.split, match.line_targets, match.list_line_target_ids()) == (((11, (10,)), (12, (11,))), ((11, (113,)),), [113])
+
+
 def test_too_many_places_are_only_counted() -> None:
     tobe = [_p(10 + at, FIRST) for at in range(MAX_TARGETS + 1)]
 
@@ -393,6 +440,7 @@ class Desk:
                 "paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"],
                 "split_target_ids": [split["target_paragraph_id"] for split in item["split"]],
                 "place_ids": [place["target_paragraph_id"] for place in item["places"]],
+                "line_target_ids": [line_id for destination in item["split"] or item["places"] for line_id in destination["line_ids"]],
             }
             for item in self.matches().json()["items"] if wanted is None or item["paragraph_id"] == wanted
         ]
@@ -414,11 +462,12 @@ def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
     by_id = {item["paragraph_id"]: item for item in out["items"]}
     target = {
         "target_paragraph_id": wi["Chapter 1/1.1/B"], "target_document_id": wi["document_id"], "target_label": "B (Chapter 1, 1.1)",
-        "target_title": by_id[paragraph["id"]]["target_title"], "n_lines": 1,
+        "target_title": by_id[paragraph["id"]]["target_title"], "n_lines": 1, "line_ids": [], "reason_line_ids": [],
     }
+    destination = {key: value for key, value in target.items() if key not in ("line_ids", "reason_line_ids")}
     assert by_id[paragraph["id"]] == {
         "paragraph_id": paragraph["id"], "kind": "same", "score": 100, "flags": [], "n_places": 1, "is_preselected": True, "places": [target],
-        "label": "7.4.1.1", "title": paragraph["title"], "document_id": desk.asis_id, **target, "split": [],
+        "label": "7.4.1.1", "title": paragraph["title"], "document_id": desk.asis_id, **destination, "split": [],
     }
     split = by_id[desk.paragraphs["7.4.1"]["id"]]
     assert (split["kind"], split["is_preselected"], len(split["split"])) == ("same", False, 4)
@@ -617,6 +666,66 @@ def test_send_skips_a_split_whose_homes_changed(client: TestClient) -> None:
     assert (desk.send([item]).json()["skipped"], desk.rows()) == (1, [])
 
 
+def _make_long_section(wi: dict[str, int]) -> int:
+    """WI 1.1 단계 · A · B의 줄을 Chapter 2 문단에 모아 긴 To-be 문단 하나를 짓는다(본문 넷 넘게) — 그 문단 id."""
+    long_id = wi["Chapter 2"]
+
+    async def gather(session: AsyncSession) -> None:
+        moved = [wi["Chapter 1/1.1"], wi["Chapter 1/1.1/A"], wi["Chapter 1/1.1/B"]]
+        await session.execute(update(DocLine).where(DocLine.paragraph_id.in_(moved)).values(paragraph_id=long_id))
+        await session.execute(delete(DocParagraph).where(DocParagraph.id.in_(moved[1:])))
+        await session.commit()
+
+    run_in_session(gather)
+    return long_id
+
+
+def test_a_long_tobe_section_takes_same_text_on_its_matched_lines(client: TestClient) -> None:
+    # 줄 추천 Q7 A — 7.4.1.1(THIRD)이 든 To-be 문단이 길면 목록은 맞은 줄을 싣고, 보내면 그 줄이 대상이다(줄 대상 행, 바뀌지 않음 그대로)
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", SAME)
+    long_id = _make_long_section(wi)
+    tobe_lines = {line["id"]: line for document in desk.read_side("tobe") for line in document["lines"] if line["paragraph_id"] == long_id}
+    [item] = desk.listed("7.4.1.1")
+    [place] = next(found for found in desk.matches().json()["items"] if found["paragraph_id"] == item["paragraph_id"])["places"]
+
+    assert (item["target_paragraph_id"], len(item["line_target_ids"])) == (long_id, 1)
+    assert place["line_ids"] == item["line_target_ids"] and THIRD in tobe_lines[place["line_ids"][0]]["text"]
+
+    out = desk.send([item]).json()
+
+    assert (out["sent"], out["skipped"]) == (1, 0)
+    [row] = desk.rows()
+    assert (row["source_kind"], row["target_kind"], row["target_line_id"]) == ("paragraph", "line", item["line_target_ids"][0])
+    assert row["unchanged"]["state"] == "same"
+
+
+def test_a_similar_row_shows_its_reason_line_but_goes_whole(client: TestClient) -> None:
+    # 줄 추천 Q8 A — 한 글자 다른 7.4.1.1은 Similar, 목록은 추천 카드와 같은 근거 줄(THIRD 꼴 줄)을 싣고 줄로 좁히지는 않는다
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", ONE_LETTER)
+    long_id = _make_long_section(wi)
+    tobe_lines = {line["id"]: line for document in desk.read_side("tobe") for line in document["lines"] if line["paragraph_id"] == long_id}
+    found = next(found for found in desk.matches().json()["items"] if found["paragraph_id"] == desk.paragraphs["7.4.1.1"]["id"])
+
+    [place] = found["places"]
+
+    assert (found["kind"], place["target_paragraph_id"], place["line_ids"]) == ("similar", long_id, [])
+    assert [tobe_lines[line_id]["text"] for line_id in place["reason_line_ids"]] == [ONE_LETTER[2]]
+
+
+def test_send_skips_when_the_matched_lines_differ(client: TestClient) -> None:
+    # 화면이 보낸 줄이 다시 판정한 줄과 다르면(그새 To-be가 바뀜 · 옛 목록) 건너뛴다
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", SAME)
+    _make_long_section(wi)
+    [item] = desk.listed("7.4.1.1")
+
+    out = desk.send([{**item, "line_target_ids": []}]).json()
+
+    assert (out["sent"], out["skipped"], desk.rows()) == (0, 1, [])
+
+
 def test_only_members_read_the_list(client: TestClient) -> None:
     desk = Desk(client)
 
@@ -676,6 +785,7 @@ def test_a_heading_only_paragraph_lists_against_a_title_only_paragraph(client: T
 
     assert desk.listed() == [{
         "paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"], "split_target_ids": [], "place_ids": [wi["Chapter 1/1.1"]],
+        "line_target_ids": [],
     }]
 
 
@@ -686,4 +796,5 @@ def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_
 
     assert {
         "paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"], "split_target_ids": [], "place_ids": [wi["Chapter 1"]],
+        "line_target_ids": [],
     } in desk.listed()
