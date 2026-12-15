@@ -50,6 +50,24 @@ export function readChatRect(view: ViewSize, moved: FloatRect | null): FloatRect
   return rect === null ? placeChatStart(view) : clampFloatRect(rect, view);
 }
 
+const AVOID_GAP = 12; // px - 비켜 선 창과 문단 사이
+
+function isOverlapping(a: FloatRect, b: FloatRect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** 묻는 문단(avoid)을 덮지 않는 자리 - 덮지 않으면 그대로, 덮으면 오른쪽 · 왼쪽 · 아래 · 위 차례로 처음 드는 곳. 어디도 안 들면 그대로 둔다(사람이 옮긴다) */
+export function placeAwayFrom(rect: FloatRect, avoid: FloatRect, view: ViewSize): FloatRect {
+  if (!isOverlapping(rect, avoid)) return rect;
+  const places = [
+    { ...rect, x: avoid.x + avoid.w + AVOID_GAP },
+    { ...rect, x: avoid.x - rect.w - AVOID_GAP },
+    { ...rect, y: avoid.y + avoid.h + AVOID_GAP },
+    { ...rect, y: avoid.y - rect.h - AVOID_GAP },
+  ];
+  return places.map((place) => clampFloatRect(place, view)).find((place) => !isOverlapping(place, avoid)) ?? rect;
+}
+
 export function saveChatRect(rect: FloatRect): void {
   try {
     window.localStorage.setItem(RECT_KEY, formatFloatRect(rect));

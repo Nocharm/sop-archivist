@@ -14,11 +14,11 @@ import { askManual, type ManualAskAnswer } from "@/lib/api-manual";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MANUAL_PATH } from "@/lib/manual";
-import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, MANUAL_CHAT_WAIT_SECONDS, readChatRect, readSendsScreen, saveChatRect, saveSendsScreen } from "@/lib/manual-chat-model";
+import { listAnswerLinks, MANUAL_CHAT_MAX_CHARS, MANUAL_CHAT_WAIT_SECONDS, placeAwayFrom, readChatRect, readSendsScreen, saveChatRect, saveSendsScreen } from "@/lib/manual-chat-model";
 import { moveFloatRect, resizeFloatRect, type FloatRect } from "@/lib/preview-model";
 import { BUTTON_ICON, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
-import { addQuestion, cancelAsking, clearTurns, isWaiting, settleTurn, useManualChatTurns } from "@/lib/use-manual-chat";
+import { addQuestion, cancelAsking, clearTurns, isWaiting, settleTurn, useManualChatOpening, useManualChatTurns } from "@/lib/use-manual-chat";
 import { useManualSituation } from "@/lib/use-manual-situation";
 import { usePointerDrag } from "@/lib/use-pointer-drag";
 import { useWindowSize } from "@/lib/use-window-size";
@@ -48,21 +48,31 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   // 지금 화면 함께 보내기(사용자 결정 2026-12-16) - 기본 켜짐, 끈 것은 이 브라우저가 기억한다. 상황을 놓지 않은 화면(목록 · 관리)은 null이라 줄이 없다
   const situation = useManualSituation();
   const [sendsScreen, setSendsScreen] = useState(readSendsScreen);
-  const sentSituation = sendsScreen ? situation : null;
+  // 문단 · 알림에서 열었으면(askedId) 그 상황을 묻는 것이라 꺼 둔 사람도 이번은 켜진 채 - 거기서 끄면 그 물음에서는 꺼진다
+  const { ask: asked } = useManualChatOpening();
+  const [offAskId, setOffAskId] = useState<number | null>(null);
+  const askedId = situation?.askedId;
+  const isSending = askedId === undefined ? sendsScreen : offAskId !== askedId;
+  const sentSituation = isSending ? situation : null;
   const toggleSendsScreen = (isOn: boolean) => {
     saveSendsScreen(isOn);
     setSendsScreen(isOn);
+    setOffAskId(isOn ? null : (askedId ?? null));
   };
   const boxRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // 기억한 자리는 그리는 중에 읽는다(서버 그리기에는 창이 없다 - 처음 그리기 뒤 이 창이 열릴 때만 그린다). 창 크기가 바뀌면 그 안으로
-  const rect = readChatRect(view, stored);
+  // 문단에서 열었으면 그 문단을 덮지 않는 자리로 비킨다 - 비킨 자리는 기억하지 않고, 사람이 옮기면(keep) 그 자리가 이긴다
+  const [movedAskId, setMovedAskId] = useState<number | null>(null);
+  const keptRect = readChatRect(view, stored);
+  const rect = asked?.avoid === undefined || movedAskId === asked.id ? keptRect : placeAwayFrom(keptRect, asked.avoid, view);
   const isOnControl = (target: EventTarget) => target instanceof Element && target.closest("button, select, [role='combobox'], .ai-chip") !== null;
 
   const keep = (next: FloatRect) => {
     saveChatRect(next);
     setStored(next);
+    setMovedAskId(asked?.id ?? null);
   };
   const move = usePointerDrag({
     isGuarded: isOnControl,
@@ -124,6 +134,10 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
     }
   };
 
+  // 지난 대화가 있어도 문단 · 알림에서 새로 열었으면 그 밑에 질문 제안 - 하나 물으면 걷고, 앞 답을 기다리는 동안은 누를 수 없으니 두지 않는다
+  const isFreshAsk = askedId !== undefined && asked !== null && (turns.at(-1)?.id ?? 0) <= asked.afterTurn;
+  const questionList = (turns.length === 0 || isFreshAsk) && !isAsking && sentSituation !== null && <ManualQuestionList questions={sentSituation.questions} onAsk={(question) => void ask(question)} />;
+
   return (
     <section ref={boxRef} className="mchat" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} aria-label={t("manualChat.title")} data-testid="manual-chat" onKeyDown={handleWindowKey}>
       <header className="mchat-bar" data-testid="manual-chat-bar" {...move}>
@@ -148,7 +162,7 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
             {t("manualChat.hint")}
           </p>
         )}
-        {turns.length === 0 && sentSituation !== null && <ManualQuestionList questions={sentSituation.questions} onAsk={(question) => void ask(question)} />}
+        {turns.length === 0 && questionList}
         {turns.map((turn) => (
           <div key={turn.id} ref={scrollToEnd} className="mchat-turn" data-testid="manual-chat-turn">
             <p className="mchat-q">{turn.question}</p>
@@ -184,11 +198,17 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
             )}
           </div>
         ))}
+        {turns.length > 0 && questionList && (
+          <div key={askedId} ref={scrollToEnd} className="mchat-more-sugs">
+            {questionList}
+          </div>
+        )}
       </div>
-      {situation !== null && <ManualSituationRow situation={situation} isOn={sendsScreen} onToggle={toggleSendsScreen} />}
+      {situation !== null && <ManualSituationRow situation={situation} isOn={isSending} onToggle={toggleSendsScreen} />}
       <div className="mchat-input">
-        {/* 열면 바로 친다 - 창은 닫으면 사라지고 열 때마다 새로 그려진다 */}
+        {/* 열면 바로 친다 - 창은 닫으면 사라지고 열 때마다 새로 그려진다. 열린 채 문단 · 알림에서 다시 열면 key가 바뀌어 다시 포커스를 받는다(쓰던 글은 text에 남는다) */}
         <textarea
+          key={asked?.id ?? 0}
           ref={inputRef}
           autoFocus
           rows={2}

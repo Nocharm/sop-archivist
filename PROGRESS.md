@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-16 — 문단 메뉴 · 막힘 알림에서 묻기(`feat/manual-chat-entries`, v2.5.59)
+
+- 스텝 2. 여닫음을 상단 바 상태에서 `use-manual-chat.ts`로 옮겨 배정 화면도 연다. 물은 문단 · 알림은 연 때의 고름과 같을 때만 상황에 든다 — 이펙트로 지우지 않고 읽을 때 견준다.
+- 알림을 Claude 중계로 물어 보니 절반이 "설명서에 없다" → 설명서에 **알림이 떴을 때** 표를 두고 부호 `notice`가 그 절을 늘 싣게 했다. 알림 아홉 × 두 언어가 모두 까닭과 할 일을 답한다.
+- 정한 것(가정): 읽기 전용도 문단 줄 ⋯이 서고 묻기만 있다(S4) · 망 · 서버 오류 알림에는 묻기 없음 · 묻기가 달린 알림은 10초 머문다.
+
 ## 2026-12-16 — 설명서에 묻기에 지금 화면 함께 보내기(`feat/manual-chat-situation`, v2.5.58)
 
 - 사용자: 막힌 사람이 무엇을 어떻게 물을지 모른다 → 시안(아티팩트 d80c3449)의 추천 다섯 "추천대로". 스텝 1은 서버 · 상황 줄 · 질문 제안, 스텝 2(`feat/manual-chat-entries`)는 문단 메뉴 · 막힘 알림에서 묻기. 설계 `docs/superpowers/specs/2026-12-16-manual-chat-situation-design.md`.

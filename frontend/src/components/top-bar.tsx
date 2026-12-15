@@ -29,6 +29,7 @@ import { hasPermission } from "@/lib/access";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
 import { isManualChatKey, readManualScreen } from "@/lib/manual-chat-model";
 import { useKeyHandler } from "@/lib/use-key-handler";
+import { closeManualChat, openManualChat, toggleManualChat, useManualChatOpening } from "@/lib/use-manual-chat";
 import { useSession } from "@/lib/session";
 import { useNotices } from "@/lib/use-notices";
 import { useWidthStage } from "@/lib/use-width-stage";
@@ -51,12 +52,12 @@ export function TopBar() {
   const isFolded = isBundleOpen && widthStage === "narrow";
   // 목록 줄의 Try another model로 연 AI 요청 - AI 단추의 목록과 ⋯ 메뉴의 목록이 함께 열고, 창은 AiJobsIndicator 하나가 그린다
   const [listRetry, setListRetry] = useState<RecentAiRequest | null>(null);
-  // 설명서에 묻기 - 닫으면 창은 사라지고 대화는 이 탭에 남는다(lib/use-manual-chat.ts). Ctrl+/ (맥 ⌘/)는 어느 화면에서든 여닫는다
-  const [isChatOpen, setChatOpen] = useState(false);
+  // 설명서에 묻기 - 닫으면 창은 사라지고 대화는 이 탭에 남는다(lib/use-manual-chat.ts - 여닫음도 거기, 배정 화면의 문단 메뉴 · 알림이 함께 연다). Ctrl+/ (맥 ⌘/)는 어느 화면에서든 여닫는다
+  const { isOpen: isChatOpen } = useManualChatOpening();
   useKeyHandler((event) => {
     if (!isManualChatKey(event)) return;
     event.preventDefault();
-    setChatOpen((open) => !open);
+    toggleManualChat();
   }, me !== null);
 
   return (
@@ -88,7 +89,7 @@ export function TopBar() {
       {/* 구성원은 막대 오른쪽 무리 맨 앞(사용자 결정 2026-12-15) - 좁은 창은 제목 메뉴에서만 연다 */}
       {isBundleOpen && bundle && !isFolded && <BundleMembersButton bundle={bundle} />}
       <AiJobsIndicator isFolded={isFolded} listRetry={listRetry} onListRetry={setListRetry} />
-      {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} onRetryAi={setListRetry} onOpenChat={() => setChatOpen(true)} />}
+      {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} onRetryAi={setListRetry} onOpenChat={() => openManualChat()} />}
       {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}
       {me && !isFolded && <NoticeButton feed={notices.feed} onOpen={() => notices.open()} />}
       {/* 창은 body로 - 막대(.tb) 안에 그리면 막대의 단추 · 포커스 색을 물려받고(라이트에서 닫기 ×가 거의 안 보였다) 다른 창 밑에 깔린다 */}
@@ -103,13 +104,13 @@ export function TopBar() {
             aria-label={t("manualChat.open")}
             aria-pressed={isChatOpen}
             data-testid="top-bar-manual-chat"
-            onClick={() => setChatOpen((open) => !open)}
+            onClick={toggleManualChat}
           >
             <MessageCircleQuestion size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </Tooltip>
       )}
-      {isChatOpen && createPortal(<ManualChatWindow screen={readManualScreen(pathname)} onClose={() => setChatOpen(false)} />, document.body)}
+      {isChatOpen && createPortal(<ManualChatWindow screen={readManualScreen(pathname)} onClose={closeManualChat} />, document.body)}
       {/* 지금 화면을 설명하는 조각에서 열린다. 하던 일을 덮지 않게 새 탭으로 */}
       {pathname !== MANUAL_PATH && !isFolded && (
         <Tooltip label={t("nav.manual")}>

@@ -6,17 +6,20 @@ import type { SopDocument } from "./api-documents";
 import type { TFunc } from "./api-errors";
 import type { ExportPreview } from "./api-export";
 import { listCardTodos, readTargetParagraph } from "./assign-model";
+import { listSentTargetIds } from "./link-lines";
+import type { ManualAskSubject } from "./use-manual-chat";
 import { formatParagraphLabel, formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 
 /** 상한 - backend app/manual_chat.py MAX_SITUATION_*와 같은 값. 넘는 글은 여기서 잘라 422가 나지 않게(보이는 글도 잘린 글이다) */
 export const SITUATION_LIMITS = { lines: 12, label: 20, text: 400, total: 2000 } as const;
 const TITLE_MAX = 60; // 자 - 제목 하나의 길이. 제목 없는 문단은 첫 줄이 제목 자리라 길다
 const FIND_MAX = 40; // 자 - 찾는 글
+const NOTICE_MAX = 120; // 자 - 질문 안에 옮기는 알림 글. 질문에 들어가야 그 말로 설명서 절을 찾는다
 const LISTED = 3; // 보낸 곳 · 추천에서 이름을 적는 수
 
 /** 상황 부호 - 서버 SITUATION_SECTIONS의 열쇠 가운데 화면이 쓰는 것 */
 export type SituationCode =
-  | "unassigned" | "partial" | "split" | "assigned" | "deleted" | "empty" | "texts_to_write"
+  | "notice" | "unassigned" | "partial" | "split" | "assigned" | "deleted" | "empty" | "texts_to_write"
   | "nothing_picked" | "tobe_picked" | "many_picked" | "filtered"
   | "tab_batch" | "tab_new" | "tab_preview" | "read_only"
   | "documents" | "no_documents" | "no_plant" | "old_format" | "failed_documents"
@@ -34,10 +37,13 @@ export interface ManualSituation {
   codes: SituationCode[];
   /** 눌러 바로 묻는 질문(셋까지) - 부호마다 정해 둔 문구 */
   questions: string[];
+  /** 문단 메뉴 · 막힘 알림에서 연 상황이면 그 물음의 id(use-manual-chat ManualAsk) */
+  askedId?: number;
 }
 
 // 부호 → 질문 문구 열쇠(manualChat.q.*). 앞 부호의 것부터 셋까지. 답이 설명서에 있는 질문만 둔다
 export const CODE_QUESTIONS: Record<SituationCode, readonly string[]> = {
+  notice: ["whyNotice"],
   read_only: ["readOnly"],
   tab_batch: ["batch"],
   tab_new: ["newTab"],
@@ -74,7 +80,7 @@ export function cleanText(text: string, max: number): string {
 
 type SituationRow = readonly [key: string, text: string];
 
-function finishSituation(t: TFunc, summary: string, rows: readonly SituationRow[], codes: readonly SituationCode[]): ManualSituation {
+function finishSituation(t: TFunc, summary: string, rows: readonly SituationRow[], codes: readonly SituationCode[], notice = ""): ManualSituation {
   const lines: SituationLine[] = [];
   let total = 0;
   for (const [key, raw] of rows) {
@@ -87,7 +93,7 @@ function finishSituation(t: TFunc, summary: string, rows: readonly SituationRow[
   }
   const isReadOnly = codes.includes("read_only");
   const questions = [...new Set(codes.flatMap((code) => CODE_QUESTIONS[code]))].filter((key) => !isReadOnly || !WRITE_QUESTIONS.has(key)).slice(0, MAX_QUESTIONS);
-  return { summary: cleanText(summary, TITLE_MAX), lines, codes: [...new Set(codes)], questions: questions.map((key) => t(`manualChat.q.${key}`)) };
+  return { summary: cleanText(summary, TITLE_MAX), lines, codes: [...new Set(codes)], questions: questions.map((key) => t(`manualChat.q.${key}`, { notice: cleanText(notice, NOTICE_MAX) })) };
 }
 
 // --- Assign ---
@@ -150,6 +156,18 @@ export interface AssignSituationInput {
   asisIndex: ParagraphIndex;
   tobeIndex: ParagraphIndex;
   candidates: readonly RecommendCandidate[];
+  /** 막힘 알림에서 열었으면 그 글 */
+  notice?: string;
+}
+
+/** 문단 메뉴에서 연 문단 하나로 좁힌다 - 여럿을 고른 채 그 위에서 열었어도 묻는 것은 그 문단이다. 다른 쪽 고름은 하나까지만 남긴다 */
+export function narrowToSubject(input: AssignSituationInput, subject: ManualAskSubject): AssignSituationInput {
+  const info = (subject.side === "asis" ? input.asisIndex : input.tobeIndex).get(subject.paragraphId);
+  if (info === undefined) return input;
+  if (subject.side === "tobe") return { ...input, asis: undefined, nAsis: Math.min(input.nAsis, 1), nAsisLines: 0, tobe: info, nTobe: 1, nTobeLines: subject.nLines, candidates: [] };
+  // 추천은 커서 문단의 것이다 - 다른 문단에서 열었으면 싣지 않는다
+  const isHead = input.asis?.paragraph.id === info.paragraph.id;
+  return { ...input, asis: info, nAsis: 1, nAsisLines: subject.nLines, nTobe: Math.min(input.nTobe, 1), nTobeLines: 0, candidates: isHead ? input.candidates : [] };
 }
 
 /** 위 · 아래 문단(같은 문서, 숨은 문단은 건너뛴다) */
@@ -157,6 +175,12 @@ function listNeighbours(info: ParagraphInfo, index: ParagraphIndex): ParagraphIn
   const shown = info.document.paragraphs.filter((paragraph) => !paragraph.hidden || paragraph.id === info.paragraph.id);
   const at = shown.findIndex((paragraph) => paragraph.id === info.paragraph.id);
   return [shown[at - 1], shown[at + 1]].flatMap((paragraph) => (paragraph === undefined ? [] : (index.get(paragraph.id) ?? [])));
+}
+
+/** To-be 문단이 받은 As-is 문단 - 서버가 푼 대상(줄마다의 것도, Tree의 ←n과 같은 읽기)을 거꾸로 읽는다(문서 차례) */
+function describeReceived(tobeId: number, input: AssignSituationInput, t: TFunc): string {
+  const names = [...input.asisIndex.values()].flatMap((info) => (listSentTargetIds(input.states.get(info.paragraph.id)).includes(tobeId) ? [describeParagraph(info, input.asisIndex, true)] : []));
+  return listWithMore(names, t);
 }
 
 /** 보낸 곳 - 카드마다 이름 · 같은 글/바뀜 · 빈 칸. 카드가 없는 대상(문서째)은 이름만 */
@@ -175,6 +199,11 @@ export function buildAssignSituation(input: AssignSituationInput, t: TFunc): Man
   const state = asis === undefined ? undefined : states.get(asis.paragraph.id);
   const rows: SituationRow[] = [["screen", input.tab === null ? "Assign" : t("manualChat.sit.assignTab", { tab: t(`assign.tab.${input.tab}`) })]];
   const codes: SituationCode[] = [];
+  const notice = input.notice ?? "";
+  if (notice !== "") {
+    rows.push(["notice", notice]);
+    codes.push("notice");
+  }
   if (!input.canWrite) {
     rows.push(["access", t("manualChat.sit.readOnly")]);
     codes.push("read_only");
@@ -197,16 +226,23 @@ export function buildAssignSituation(input: AssignSituationInput, t: TFunc): Man
     if (!isMany) codes.push(readStateCode(state)); // 여럿을 고르면 첫 문단의 상태로 묻지 않는다
     if (state?.cards.some((card) => listCardTodos(card).length > 0)) codes.push("texts_to_write");
   } else {
-    rows.push(["paragraph", t("manualChat.sit.noAsis")]);
+    if (input.nAsis === 0) rows.push(["paragraph", t("manualChat.sit.noAsis")]);
     codes.push(tobe === undefined ? "nothing_picked" : "tobe_picked");
   }
-  if (tobe !== undefined) rows.push(["section", describeParagraph(tobe, tobeIndex, true)]);
+  if (tobe !== undefined) {
+    rows.push(["section", describeParagraph(tobe, tobeIndex, true)]);
+    // To-be만 볼 때는 그 섹션의 위 · 아래와 무엇이 왔는지를 - As-is를 골랐으면 그 문단 쪽이 이미 있다
+    if (asis === undefined) {
+      const around = listNeighbours(tobe, tobeIndex).map((info) => describeParagraph(info, tobeIndex, false));
+      rows.push(["around", around.join(" · ")], ["received", describeReceived(tobe.paragraph.id, input, t)]);
+    }
+  }
 
   const findText = cleanText(input.findText, FIND_MAX);
   rows.push(["filter", input.filterName], ["find", findText]);
   if (input.filterName !== "" || findText !== "") codes.push("filtered");
 
-  return finishSituation(t, summarizeAssign(input, isMany, state, t), rows, codes);
+  return finishSituation(t, summarizeAssign(input, isMany, state, t), rows, codes, notice);
 }
 
 function summarizeAssign(input: AssignSituationInput, isMany: boolean, state: ParagraphState | undefined, t: TFunc): string {

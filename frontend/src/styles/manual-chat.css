@@ -8,6 +8,7 @@
   .mchat-hint { color: var(--ink-3); font-size: var(--fs-cap); line-height: 1.6; }
   .mchat-turn { display: flex; flex-direction: column; gap: 8px; }
   /* 질문 - 오른쪽 중립 타일(파스텔 채움 없이) */
+  .mchat-more-sugs { padding-top: 10px; border-top: 1px solid var(--line); }
   .mchat-q { align-self: flex-end; max-width: 85%; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); color: var(--ink); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mchat-a { display: flex; flex-direction: column; gap: 8px; }
   .mchat-text { color: var(--ink); font-size: var(--fs-body); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

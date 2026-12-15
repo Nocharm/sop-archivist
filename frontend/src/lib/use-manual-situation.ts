@@ -5,6 +5,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { ManualSituation } from "./manual-situation";
+import { releaseAsk } from "./use-manual-chat";
 
 type SituationReader = () => ManualSituation | null;
 
@@ -22,10 +23,19 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** 화면이 제 상황을 놓는다 - 그릴 때마다 그때의 값을 든 함수로 바꾸고, 화면이 떠나면 지운다 */
-export function usePutManualSituation(read: SituationReader): void {
-  useEffect(() => setReader(read));
-  useEffect(() => () => setReader(null), []);
+/** 화면이 제 상황을 놓는다 - 그릴 때마다 그때의 값을 든 함수로 바꾸고, 화면이 떠나면 지운다. askBasis는 지금 고름 - 문단 · 알림에서 연 물음(use-manual-chat)은 이것이 바뀌면 풀린다 */
+export function usePutManualSituation(read: SituationReader, askBasis: readonly unknown[] | null = null): void {
+  useEffect(() => {
+    setReader(read);
+    releaseAsk(askBasis);
+  });
+  useEffect(
+    () => () => {
+      setReader(null);
+      releaseAsk(null);
+    },
+    [],
+  );
 }
 
 /** 지금 화면의 상황 - 놓은 화면이 없으면 null */

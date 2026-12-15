@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ManualAskAnswer } from "./api-manual";
-import { CHAT_H, CHAT_W, isManualChatKey, listAnswerLinks, placeChatStart, readChatRect, readManualScreen, readSendsScreen, saveChatRect, saveSendsScreen } from "./manual-chat-model";
-import { addQuestion, cancelAsking, clearTurns, isWaiting, readTurns, settleTurn } from "./use-manual-chat";
+import { CHAT_H, CHAT_W, isManualChatKey, listAnswerLinks, placeAwayFrom, placeChatStart, readChatRect, readManualScreen, readSendsScreen, saveChatRect, saveSendsScreen } from "./manual-chat-model";
+import { addQuestion, cancelAsking, clearTurns, closeManualChat, isWaiting, openManualChat, readCurrentAsk, readManualChatOpening, readTurns, releaseAsk, settleTurn, toggleManualChat } from "./use-manual-chat";
 
 function makeAnswer(patch: Partial<ManualAskAnswer>): ManualAskAnswer {
   return {
@@ -113,5 +113,41 @@ describe("manual chat", () => {
 
     expect(signal.aborted).toBe(false);
     clearTurns();
+  });
+});
+
+describe("opened from a paragraph or a notice", () => {
+  const view = { w: 1440, h: 900 };
+  const start = { x: 88, y: 364, w: 400, h: 520 };
+
+  it("moves the window off the asked row, and leaves it when nothing is covered", () => {
+    expect(placeAwayFrom(start, { x: 600, y: 400, w: 300, h: 30 }, view)).toEqual(start);
+    expect(placeAwayFrom(start, { x: 72, y: 500, w: 480, h: 30 }, view)).toEqual({ ...start, x: 564 }); // 오른쪽
+    expect(placeAwayFrom({ ...start, x: 900 }, { x: 560, y: 500, w: 500, h: 30 }, view)).toEqual({ ...start, x: 148 }); // 오른쪽이 좁아 왼쪽
+    expect(placeAwayFrom(start, { x: 0, y: 600, w: 1440, h: 30 }, view)).toEqual({ ...start, y: 68 }); // 양옆이 없어 위
+    expect(placeAwayFrom(start, { x: 0, y: 0, w: 1440, h: 900 }, view)).toEqual(start); // 비킬 곳이 없다
+  });
+
+  it("holds the paragraph only while the picks are the ones it was opened with", () => {
+    const pick = { cursor: 1 };
+    openManualChat({ subject: { side: "asis", paragraphId: 1, nLines: 0 }, basis: [pick, null] });
+
+    expect(readCurrentAsk([pick, null])?.subject?.paragraphId).toBe(1);
+    expect(readCurrentAsk([{ cursor: 1 }, null])).toBeNull(); // 다시 누른 고름은 새 고름이다
+    expect(readCurrentAsk([pick, 12])).toBeNull();
+    releaseAsk([pick, null]);
+    expect(readCurrentAsk([pick, null])).not.toBeNull(); // 그대로면 놓지 않는다
+    releaseAsk([pick, 12]);
+    expect(readCurrentAsk([pick, null])).toBeNull(); // 한 번 풀리면 같은 고름(고른 것 없음)으로 돌아와도 되살아나지 않는다
+    expect(readManualChatOpening().isOpen).toBe(true);
+    closeManualChat();
+    expect(readCurrentAsk([pick, null])).toBeNull();
+  });
+
+  it("opens without a paragraph from the button or the key", () => {
+    toggleManualChat();
+    expect(readManualChatOpening()).toEqual({ isOpen: true, ask: null });
+    toggleManualChat();
+    expect(readManualChatOpening().isOpen).toBe(false);
   });
 });

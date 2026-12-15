@@ -161,7 +161,8 @@ import {
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
-import { buildAssignSituation } from "@/lib/manual-situation";
+import { buildAssignSituation, narrowToSubject } from "@/lib/manual-situation";
+import { openManualChat, readCurrentAsk } from "@/lib/use-manual-chat";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildMultiPick, listLineGroups, listParagraphGroups, readMultiPickShape, readSendBlock, SEND_LIMITS } from "@/lib/multi-pick-model";
 import { formatSendBlock } from "@/components/assign/multi-pick-head";
@@ -450,7 +451,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showToast(t("assign.redo.none"), "info");
     },
     async onRefused(error, command) {
-      showToast(humanizeApiError(error, t), "error");
+      showRefusal(error);
       noteMarkRefused(command);
       // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
       if (command.type === "justification_replace") setJustVersion((version) => version + 1);
@@ -694,9 +695,29 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (readAssignLayout().rightFolded) setRightFolded(false);
   }
 
+  // 설명서에 묻기를 문단 · 알림에서 열 때의 고름 - 하나라도 바뀌면 그 문단 · 알림은 지금 상황이 아니다(use-manual-chat readCurrentAsk)
+  const askBasis = [bundleId, rawPick, rawPickedTargetId, tobeMulti, tobeLinePick];
+  const handleAskNotice = useLatestCallback((notice: string) => openManualChat({ notice, basis: askBasis }));
+  const handleAskParagraph = useLatestCallback((side: Side, subject: MenuSubject, row: Element) => {
+    const { x, y, width, height } = row.getBoundingClientRect();
+    openManualChat({ subject: { side, paragraphId: subject.info.paragraph.id, nLines: subject.kind === "line" ? subject.lines.length : 0 }, avoid: { x, y, w: width, h: height }, basis: askBasis });
+  });
+
+  /** 막힌 사람에게 뜨는 알림 - 하려던 일이 안 된 까닭이라 설명서에 바로 묻는 단추를 단다(사용자 결정 2026-12-16 S2) */
+  function showStuckToast(text: string, tone: "info" | "error" = "info") {
+    showToast(text, tone, { action: { label: t("manualChat.askNotice"), run: () => handleAskNotice(text) } });
+  }
+
+  /** 거절 알림 - 업무 규칙 거절이면 묻는 단추를 달고, 망 · 서버 오류는 설명서에 답이 없어 알림만 */
+  function showRefusal(error: unknown) {
+    const text = humanizeApiError(error, t);
+    if (error instanceof ApiError && error.rule !== null) showStuckToast(text, "error");
+    else showToast(text, "error");
+  }
+
   /** 보낼 To-be 문단이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
   function askForTarget() {
-    showToast(t("assign.needNode"), "info");
+    showStuckToast(t("assign.needNode"));
   }
 
   useScrollIntoView(scrollTo);
@@ -948,7 +969,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // 서버가 거절할 수 — 보내기 전에 무엇이 몇 개까지인지 알린다(사용자 결정 2026-12-15)
     const block = readSendBlock(to.length, targets.length);
     if (block !== null) {
-      showToast(formatSendBlock(block, t), "info");
+      showStuckToast(formatSendBlock(block, t));
       return false;
     }
     // 두 쪽 다 둘 이상이면 창에서 어떻게 보낼지 고른다(기본 차례대로 1:1, P1). 1:N · N:1은 바로(P10)
@@ -1037,7 +1058,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       return false;
     }
     if (to.length === 0) {
-      showToast(t("assign.needSource"), "info");
+      showStuckToast(t("assign.needSource"));
       return false;
     }
     queue.enqueue(buildSendCommand({ sources: to, ...draft }));
@@ -1053,7 +1074,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     try {
       gates = await postObjectGate(bundleId, { asis_line_ids: picked.asis, tobe_line_ids: picked.tobe });
     } catch (error) {
-      showToast(humanizeApiError(error, t), "error");
+      showRefusal(error);
       restoreExtraDraft(draft.justificationExtra);
       return;
     } finally {
@@ -1062,7 +1083,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const plan = planObjectGate(gates);
     const sources: readonly SourceRef[] = plan.kind === "dialog" && plan.asis !== null ? picked.asis.map((id) => ({ kind: "line", id })) : to;
     if (sources.length === 0) {
-      showToast(t("assign.needSource"), "info");
+      showStuckToast(t("assign.needSource"));
       restoreExtraDraft(draft.justificationExtra);
       return;
     }
@@ -1089,7 +1110,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   function showRefusedGate(refusals: readonly string[]) {
-    if (refusals.length > 0) showToast(t("assign.gate.refused", { reason: t(`rule.object_not_allowed.${refusals[0]}`) }), "info");
+    if (refusals.length > 0) showStuckToast(t("assign.gate.refused", { reason: t(`rule.object_not_allowed.${refusals[0]}`) }));
   }
 
   /** 게이트 보내기 · 그 되돌리기의 응답 뒤 고름 옮기기 - 다시 읽은 뒤의 고름을 읽게 지금 그림의 처리기다. 보낸 뒤 그새 다른 줄을 골랐으면 그 쪽 고름은 둔다(검토 G3) */
@@ -1169,8 +1190,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   /** Unassign(판단 단추 · U) - 고른 것이 없으면 알리고, 풀 것이 없으면 아무것도 하지 않는다(단추는 꺼져 있다) */
   function clearSources() {
-    if (sources.length === 0) showToast(t("assign.needSource"), "info");
-    else if (sources.length > SEND_LIMITS.sources) showToast(formatSendBlock({ kind: "asis_over", limit: SEND_LIMITS.sources }, t), "info");
+    if (sources.length === 0) showStuckToast(t("assign.needSource"));
+    else if (sources.length > SEND_LIMITS.sources) showStuckToast(formatSendBlock({ kind: "asis_over", limit: SEND_LIMITS.sources }, t));
     else if (canClearAny(sources)) enqueue(buildClearCommand(sources));
   }
 
@@ -1197,9 +1218,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (!canWrite) return;
     const found = readKeySubject();
     const paragraph = found?.subject.info.paragraph;
-    if (found == null || paragraph === undefined) return showToast(t("assign.key.nameOff"), "info");
+    if (found == null || paragraph === undefined) return showStuckToast(t("assign.key.nameOff"));
     if (isObjectParagraph(paragraph) && paragraph.can_rename === true) return handleOpenObject(found.side, { kind: "paragraph", info: found.subject.info }, "rename");
-    if (!canNameInPlace(paragraph)) return showToast(t("assign.key.nameOff"), "info");
+    if (!canNameInPlace(paragraph)) return showStuckToast(t("assign.key.nameOff"));
     setNaming({ side: found.side, paragraphId: paragraph.id });
   }
 
@@ -1209,7 +1230,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const found = readKeySubject();
     const op = found === null ? null : pickKeyEdit(found.subject, ops);
     if (found === null || op === null) {
-      showToast(t("assign.key.editOff"), "info");
+      showStuckToast(t("assign.key.editOff"));
       return;
     }
     // 상자 머리(표 자리 줄) · 상자 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
@@ -1232,7 +1253,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const line = subject.lines[0] ?? subject.line;
     void getObjectPreview(bundleId, line.id).then(
       (preview) => setObjectDialog({ side, subject, mode, kind: preview.kind, preview, initialName: preview.name }),
-      (error: unknown) => showToast(humanizeApiError(error, t), "error"),
+      (error: unknown) => showRefusal(error),
     );
   });
 
@@ -1277,7 +1298,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     // 거름만 지난 차례에서 찾는다 - 접힌 문단 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다). 방금 보내 거름을 벗어난 from은 전체 차례로 자리를 잡는다
     const next = findNextUnassigned(filteredOrder, view.paragraphs, from, skip, asisInfos.map((info) => info.paragraph.id));
     if (next !== null) return moveTo(next, smooth);
-    showToast(t("assign.noUnassigned"), "info");
+    showStuckToast(t("assign.noUnassigned"));
     return null;
   }
 
@@ -1629,6 +1650,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     describePath: describeCardPath,
     onCommand: enqueue,
     onOpen: () => advanceMotion.cancel(),
+    onStuck: showStuckToast,
   });
 
   /** 창 제목 옆 한 줄 - As-is 문단 → To-be 문단. 다음에 실을 사유는 갈 곳이 아직 없다 */
@@ -1865,27 +1887,29 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
   // 설명서에 묻기가 함께 보낼 지금 상황 - 창이 열려 있을 때만 짓는다
   const nPickedLines = sources[0]?.kind === "line" ? sources.length : 0;
-  usePutManualSituation(() =>
-    bundle === null ? null : buildAssignSituation(
-      {
-        tab: isRightFolded ? null : preview.tab,
-        canWrite,
-        filterName,
-        findText: search.text,
-        nAsis: nPickedLines > 0 ? 1 : sources.length,
-        nTobe: pickedTargetIds.length,
-        nAsisLines: nPickedLines,
-        nTobeLines: tobeSendLines.length,
-        asis: headInfo,
-        tobe: pickedTargetId === null ? undefined : tobeIndex.get(pickedTargetId),
-        states: view.paragraphs,
-        asisIndex,
-        tobeIndex,
-        candidates,
-      },
-      t,
-    ),
-  );
+  usePutManualSituation(() => {
+    if (bundle === null) return null;
+    const asked = readCurrentAsk(askBasis);
+    const input = {
+      tab: isRightFolded ? null : preview.tab,
+      canWrite,
+      filterName,
+      findText: search.text,
+      nAsis: nPickedLines > 0 ? 1 : sources.length,
+      nTobe: pickedTargetIds.length,
+      nAsisLines: nPickedLines,
+      nTobeLines: tobeSendLines.length,
+      asis: headInfo,
+      tobe: pickedTargetId === null ? undefined : tobeIndex.get(pickedTargetId),
+      states: view.paragraphs,
+      asisIndex,
+      tobeIndex,
+      candidates,
+      notice: asked?.notice,
+    };
+    const situation = buildAssignSituation(asked?.subject === undefined ? input : narrowToSubject(input, asked.subject), t);
+    return asked === null ? situation : { ...situation, askedId: asked.id };
+  }, askBasis);
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   // 사람이 가리킨 추천(armedIndex)은 보낸 곳보다 먼저 짚는다 - 처음 가리킴(1번)은 보낸 곳 뒤
@@ -2012,6 +2036,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onJump={handleJump}
               onEdit={handleEdit}
               onOpenObject={handleOpenObject}
+              onAsk={handleAskParagraph}
               namingId={naming?.side === "asis" ? naming.paragraphId : null}
               onNaming={handleNaming}
             />
@@ -2056,6 +2081,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onJump={handleJump}
               onEdit={handleEdit}
               onOpenObject={handleOpenObject}
+              onAsk={handleAskParagraph}
               namingId={naming?.side === "tobe" ? naming.paragraphId : null}
               onNaming={handleNaming}
             />
