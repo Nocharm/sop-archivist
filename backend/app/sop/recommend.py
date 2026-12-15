@@ -49,14 +49,17 @@ from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
 from app.sop.schemas import AiModelSelector
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
+    AI_CANDIDATE_MAX,
     ASIS_TEXT_MAX_CHARS,
     RECOMMEND_LIMIT,
     TOBE_TEXT_MAX_CHARS,
     PrevParagraph,
     SectionEntry,
     SectionIndex,
+    SectionTree,
     build_paragraph_score_text,
     build_section_index,
+    build_section_tree,
     find_prev_target,
     rank_sections,
 )
@@ -231,6 +234,7 @@ class _ParagraphRow:
     id: int
     document_id: int
     label_kind: str
+    level: int
 
 
 @dataclass(frozen=True)
@@ -242,7 +246,7 @@ class _LineRow:
 
 
 def _build_index(
-    paragraphs: Sequence[_ParagraphRow], lines_of: dict[int, list[_LineRow]], max_chars: int
+    paragraphs: Sequence[_ParagraphRow], lines_of: dict[int, list[_LineRow]], max_chars: int, *, with_tree: bool
 ) -> tuple[SectionIndex, dict[int, str]]:
     """후보 문단 글 → 색인과 글 해시(스레드에서). 후보는 보이는 줄이 있는 문단(lines_of에는 보이는 줄만 든다), 넣는 차례는 문서 차례(올린
     차례) → 문단 차례다."""
@@ -256,7 +260,10 @@ def _build_index(
         for paragraph in paragraphs
         if paragraph.id in lines_of
     ]
-    return build_section_index(entries), {entry.id: hash_section_text(entry.text) for entry in entries}
+    if not with_tree:  # As-is 색인(asis_rank)은 작은 단위 먼저를 쓰지 않는다 — 결정은 To-be 추천의 것이다
+        return build_section_index(entries), {entry.id: hash_section_text(entry.text) for entry in entries}
+    tree = build_section_tree([(paragraph.id, paragraph.document_id, paragraph.level) for paragraph in paragraphs], {entry.id for entry in entries})
+    return build_section_index(entries, tree), {entry.id: hash_section_text(entry.text) for entry in entries}
 
 
 async def load_section_index(session: AsyncSession, bundle_id: int) -> SectionIndex:
@@ -284,7 +291,7 @@ async def _load_cached_index(session: AsyncSession, bundle_id: int, side: str) -
             paragraphs = [
                 _ParagraphRow(*row)
                 for row in await session.execute(
-                    select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind)
+                    select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind, DocParagraph.level)
                     .where(DocParagraph.document_id.in_(document_ids))
                     .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
                 )
@@ -296,7 +303,7 @@ async def _load_cached_index(session: AsyncSession, bundle_id: int, side: str) -
             ):
                 lines_of.setdefault(row.paragraph_id, []).append(_LineRow(row.kind, row.text, row.hidden, row.number_hidden_len))
         index, text_hashes = await asyncio.to_thread(
-            _build_index, paragraphs, lines_of, ASIS_TEXT_MAX_CHARS if side == ASIS_SIDE else TOBE_TEXT_MAX_CHARS,
+            _build_index, paragraphs, lines_of, ASIS_TEXT_MAX_CHARS if side == ASIS_SIDE else TOBE_TEXT_MAX_CHARS, with_tree=side == TOBE_SIDE,
         )
         built = _INDEX_CACHE[key] = _CachedIndex(side_hash, index, text_hashes)
         _INDEX_CACHE.move_to_end(key)
@@ -487,7 +494,8 @@ async def _rank_paragraphs(
 
 @dataclass(frozen=True)
 class RankInput:
-    """As-is 문단 하나를 AI에 묻는 재료 — 후보는 글자 겹침 위 AI_CANDIDATE_LIMIT개, 예시는 비슷한 확정 매핑(자기 답 뺌), 해시는 셋을 함께."""
+    """As-is 문단 하나를 AI에 묻는 재료 — 후보는 글자 겹침 위 AI_CANDIDATE_LIMIT개 + 그 가운데 제목 문단의 자식(ai_candidates), 예시는 비슷한
+    확정 매핑(자기 답 뺌), 해시는 셋을 함께."""
 
     paragraph_id: int
     document_id: int
@@ -500,6 +508,9 @@ class RankInput:
     is_unassigned: bool  # 문단 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 문단(배정 · Split · Partial)은 AI에 묻지 않는다
     line_key: str = WHOLE_PARAGRAPH  # 고른 줄 묶음의 열쇠(make_line_key) — 문단 전체면 빈 값
     picked_line_ids: tuple[int, ...] | None = None  # 고른 줄(문서 차례) — 문단 전체 대상이면 None
+    # AI에 싣는 후보 (To-be 문단 id, level, 자식 수) — 글자 겹침 후보에 그 가운데 제목 문단의 자식을 더한 것(AI_CANDIDATE_MAX개까지,
+    # 사용자 결정 2026-12-15: 작은 단위도 AI가 볼 수 있게). 해시 · 프롬프트 · 응답 읽기의 후보가 이것이다
+    ai_candidates: tuple[tuple[int, int, int], ...] = ()
 
     @property
     def key(self) -> tuple[int, str]:
@@ -544,7 +555,8 @@ async def _build_rank_inputs_checked(
         content = [line for line in lines if is_content_line(line, object_paragraph=is_object_kind(line.label_kind))]
         lang = read_shown_lang(content, bundle.output_lang)
         examples = find_examples(index, job.text, lang, exclude_paragraph_id=job.paragraph_id)
-        candidates = [(paragraph_id, ranked.cached.text_hashes.get(paragraph_id, "")) for paragraph_id, _ in found]
+        ai_ids = _list_ai_candidates([paragraph_id for paragraph_id, _ in found], ranked.cached.index.tree)
+        candidates = [(paragraph_id, ranked.cached.text_hashes.get(paragraph_id, "")) for paragraph_id in ai_ids]
         document_id = ranked.document_of[job.paragraph_id]
         inputs.append(RankInput(
             paragraph_id=job.paragraph_id, document_id=document_id, lang=lang, score_text=job.text,
@@ -556,8 +568,27 @@ async def _build_rank_inputs_checked(
                 else _are_lines_unassigned(job.paragraph_id, document_id, content, ranked.rows_by_source)
             ),
             line_key=job.line_key, picked_line_ids=job.picked_line_ids,
+            ai_candidates=_describe_candidates(ai_ids, ranked.cached.index.tree),
         ))
     return inputs, examples_stale
+
+
+def _describe_candidates(paragraph_ids: Sequence[int], tree: SectionTree) -> tuple[tuple[int, int, int], ...]:
+    """(To-be 문단 id, level, 바로 아래 문단 수) — AI 프롬프트의 후보 칸."""
+    return tuple((paragraph_id, tree.level_of.get(paragraph_id, 0), len(tree.children_of.get(paragraph_id, ()))) for paragraph_id in paragraph_ids)
+
+
+def _list_ai_candidates(text_ids: Sequence[int], tree: SectionTree) -> list[int]:
+    """AI 후보 — 글자 겹침 후보 차례 그대로, 그 뒤에 그 가운데 제목 문단의 바로 아래 문단(색인에 든 것, 문서 차례)을 AI_CANDIDATE_MAX개까지.
+    자식은 제목 문단과 같은 문서라 문서 거름을 따로 보지 않는다."""
+    picked = list(dict.fromkeys(text_ids))
+    for paragraph_id in list(picked):
+        for child in tree.children_of.get(paragraph_id, ()):
+            if len(picked) >= AI_CANDIDATE_MAX:
+                return picked
+            if child not in picked:
+                picked.append(child)
+    return picked
 
 
 async def load_rank_inputs(
@@ -710,7 +741,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         matched = suggestion is not None and suggestion.input_hash == item.input_hash
         if matched:
             ready.add(item.key)
-        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
+        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else (), ranked.cached.index.tree.ancestors_of)
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
         merged.append((item, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))

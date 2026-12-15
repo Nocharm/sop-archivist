@@ -137,13 +137,19 @@ def either_desk(client: TestClient, request: pytest.FixtureRequest) -> Desk:
 
 
 @pytest.mark.parametrize(
-    ("key", "path"),
-    [("7.1", "Chapter 1/1.1"), ("7.2", "Chapter 1/1.2"), ("7.3", "Chapter 2/2.1"), ("7.4", "Chapter 3/A")],  # 7.4는 글자 행 A와 같은 글로 시작한다
+    ("key", "path", "heading"),
+    [
+        # As-is 조항은 단계 제목 + 본문 한 줄 + 글자 행 글이라 단계와 그 아래 글자 행이 둘 다 가깝다 — 작은 단위(글자 행)가 먼저, 단계는 뒤
+        # (사용자 결정 2026-12-15). 7.2의 마지막 줄은 A · B 글을 이은 것이라 더 많이 겹치는 B가 먼저다
+        ("7.1", "Chapter 1/1.1/A", "Chapter 1/1.1"), ("7.2", "Chapter 1/1.2/B", "Chapter 1/1.2"),
+        ("7.3", "Chapter 2/2.1/A", "Chapter 2/2.1"), ("7.4", "Chapter 3/A", "Chapter 3"),  # 7.4는 글자 행 A와 같은 글로 시작한다
+    ],
 )
-def test_the_paragraph_with_the_same_text_is_first(either_desk: Desk, key: str, path: str) -> None:
+def test_the_smallest_paragraph_with_the_text_comes_before_its_heading(either_desk: Desk, key: str, path: str, heading: str) -> None:
     found = either_desk.candidates(key)
 
     assert found[0] == {"paragraph_id": either_desk.tobe(path), "basis": ["text"]}
+    assert either_desk.tobe(heading) in [candidate["paragraph_id"] for candidate in found[1:]]
     assert 1 <= len(found) <= 3
 
 
@@ -164,7 +170,7 @@ def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
 
 def test_hidden_paragraph_not_a_candidate(desk: Desk) -> None:
     first = desk.candidates("7.1")[0]["paragraph_id"]
-    assert first == desk.tobe("Chapter 1/1.1")
+    assert first == desk.tobe("Chapter 1/1.1/A")
 
     desk.hide_paragraphs(desk.wi, [first])  # 그 문단의 줄이 모두 숨는다 — 다음 요청이 색인을 다시 짓는다
     after = desk.candidates("7.1")
@@ -205,7 +211,7 @@ def test_a_chosen_document_keeps_its_paragraphs_only(client: TestClient) -> None
     unfiltered = desk.candidates("7.1")
 
     assert found and {desk.doc_of[candidate["paragraph_id"]] for candidate in found} == {desk.sop}
-    assert unfiltered[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert unfiltered[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
     # 이 묶음 것이 아닌 문서 id는 거름에 쓰지 않는다 — 남는 것이 없으면 거르지 않는다
     assert desk.candidates("7.1", tobe_doc_ids=[999_999]) == unfiltered
 
@@ -249,7 +255,7 @@ def test_plant_a_asis_gets_no_plant_b_paragraphs_unless_the_human_picks_that_doc
 
     _set_plants({desk.asis: [PLANT_C]})
     relaxed = desk.ask("7.1").json()
-    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
 
 
 def test_a_chosen_document_without_visible_paragraphs_gives_no_candidates(client: TestClient) -> None:
@@ -258,7 +264,7 @@ def test_a_chosen_document_without_visible_paragraphs_gives_no_candidates(client
     desk.hide_paragraphs(desk.sop)  # SOP의 줄이 모두 숨는다
 
     assert desk.candidates("7.1", tobe_doc_ids=[desk.sop]) == []  # 거름을 버리고 WI를 추천하지 않는다
-    assert desk.candidates("7.1")[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1")
+    assert desk.candidates("7.1")[0]["paragraph_id"] == desk.tobe("Chapter 1/1.1/A")
 
 
 def test_the_response_carries_no_score(desk: Desk) -> None:
@@ -300,9 +306,9 @@ def test_the_index_is_built_again_when_a_tobe_document_is_added(desk: Desk, monk
     builds: list[int] = []
     real = recommend._build_index
 
-    def spy(*args: object) -> object:
+    def spy(*args: object, **kwargs: object) -> object:
         builds.append(1)
-        return real(*args)  # type: ignore[arg-type]
+        return real(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(recommend, "_build_index", spy)
     desk.candidates("7.1")
@@ -321,9 +327,9 @@ def test_index_hash_changes_after_structure_edit(desk: Desk, monkeypatch: pytest
     builds: list[int] = []
     real = recommend._build_index
 
-    def spy(*args: object) -> object:
+    def spy(*args: object, **kwargs: object) -> object:
         builds.append(1)
-        return real(*args)  # type: ignore[arg-type]
+        return real(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(recommend, "_build_index", spy)
     desk.candidates("7.1")
@@ -367,9 +373,11 @@ def test_a_line_pick_ranks_only_the_picked_lines(desk: Desk) -> None:
 
     assert whole["paragraph_id"] == picked["paragraph_id"] == desk.paragraphs["7.3"]
     assert whole["line_ids"] == [] and picked["line_ids"] == [line]
-    # 문단 전체는 제목(시료 무게 재기)이 이끌지만, 고른 줄은 그 줄 글과 같은 단계가 첫 후보다
-    assert whole["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 2/2.1")
-    assert picked["candidates"][0]["paragraph_id"] == desk.tobe("Chapter 2/2.1/A")
+    # 문단 전체는 제목(시료 무게 재기)까지 견주어 단계 2.1이 글자 행 A 다음 후보지만, 고른 줄은 그 줄 글만 견주어 단계 제목이 후보에 없다
+    whole_ids = [candidate["paragraph_id"] for candidate in whole["candidates"]]
+    picked_ids = [candidate["paragraph_id"] for candidate in picked["candidates"]]
+    assert whole_ids[:2] == [desk.tobe("Chapter 2/2.1/A"), desk.tobe("Chapter 2/2.1")]
+    assert picked_ids[0] == desk.tobe("Chapter 2/2.1/A") and desk.tobe("Chapter 2/2.1") not in picked_ids
 
 
 def test_lines_of_another_paragraph_are_dropped(desk: Desk) -> None:

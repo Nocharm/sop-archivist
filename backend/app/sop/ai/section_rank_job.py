@@ -94,7 +94,7 @@ async def _prune_line_suggestions(session: AsyncSession, paragraph_ids: Sequence
 async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInput]) -> list[PromptParagraph]:
     """As-is 문단마다 프롬프트 재료 — 후보 To-be 문단의 요약(load_paragraph_briefs)과 As-is 문서 종류. 순위 작업이 쓴다."""
     briefs = await load_paragraph_briefs(
-        session, {paragraph_id for item in items for paragraph_id, _ in item.text_found}, PROMPT_HEAD_TEXT
+        session, {paragraph_id for item in items for paragraph_id, _, _ in item.ai_candidates}, PROMPT_HEAD_TEXT
     )
     kinds = dict((await session.execute(
         select(Document.id, Document.kind).where(Document.id.in_({item.document_id for item in items}))
@@ -103,8 +103,11 @@ async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInpu
         PromptParagraph(
             id=item.paragraph_id, doc_kind=kinds.get(item.document_id, "other"), text=item.prompt_text,
             candidates=tuple(
-                PromptCandidate(id=brief.paragraph_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head)
-                for paragraph_id, _ in item.text_found
+                PromptCandidate(
+                    id=brief.paragraph_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head,
+                    level=level, children=children,
+                )
+                for paragraph_id, level, children in item.ai_candidates
                 if (brief := briefs.get(paragraph_id)) is not None
             ),
         )

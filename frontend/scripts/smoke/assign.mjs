@@ -931,7 +931,8 @@ export async function run() {
         await openAssign(page, bundleId);
         const paths = page.locator('[data-testid="assign-links"] path');
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
+        // 작은 단위 먼저(사용자 결정 2026-12-15) - 7.1의 첫 추천은 단계 1.1 아래 글자 행 A, 1.1은 그 뒤
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1/A"]}"]`).waitFor({ timeout: T });
         await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
         // 찾기 전 커서 묶음의 선이 가는 섹션(Enter 선 · 추천 선)
         const before = await paths.evaluateAll((list) => list.map((path) => path.getAttribute("data-to")));
@@ -1751,15 +1752,16 @@ export async function run() {
   await runStep("assign: pointing a suggestion card opens that section's lines in the To-be Tree", {}, async ({ page }) => {
     await withAssignBundle(
       page,
-      async ({ bundleId, groups }) => {
+      async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
         await clickAsis(page, groups["7.1"].id);
-        const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
+        // 내용 줄이 있는 섹션의 카드를 가리킨다 - 첫 추천은 글자 행 A(제 줄 하나뿐, 펼칠 내용이 없다 - 작은 단위 먼저, 사용자 결정 2026-12-15)라 그 윗 단계 1.1
+        const nodeId = String(nodes["ch1/1.1"]);
+        const card = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"]`);
         await card.waitFor({ timeout: T });
-        const nodeId = await card.getAttribute("data-node");
         check("no section lines are open before pointing", (await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).count()) === 0);
         await card.click();
-        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"][data-armed]`).waitFor({ timeout: T });
         await page.locator(`[data-testid="assign-para-${nodeId}-lines"]`).waitFor({ timeout: T });
         check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-pointed]`).count()) === 1);
         // 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아코디언이 보이지 않았다). 아코디언 · 내용 받기가 끝날 때까지 기다린다
@@ -1786,9 +1788,9 @@ export async function run() {
         await openAssign(page, bundleId);
         const first = (nodeId) => page.locator(`[data-testid="assign-recommend-1"][data-node="${nodeId}"]`);
 
-        // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1)
+        // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1) - 작은 단위 먼저(사용자 결정 2026-12-15)라 단계 1.1 아래 글자 행 A
         await clickAsis(page, groups["7.1"].id);
-        await first(nodes["ch1/1.1"]).waitFor({ timeout: T });
+        await first(nodes["ch1/1.1/A"]).waitFor({ timeout: T });
         check("the section with the same text is first, with the Text tag", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1 && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3);
         check("Enter goes to the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
         await takeShot("assign-recommend.png");
@@ -1798,7 +1800,7 @@ export async function run() {
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         check("the first 1 only points at the first suggestion", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0, String(await cursorId(page)));
         // 가리킨 추천은 Enter가 갈 곳 - 그 선이 흐르는 Enter 선(next)이다(사용자 요청 2026-12-06, 전에는 가리킨 추천 실선 pt)
-        await page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodes["ch1/1.1"]}"]`).first().waitFor({ state: "attached", timeout: T });
+        await page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodes["ch1/1.1/A"]}"]`).first().waitFor({ state: "attached", timeout: T });
         check("the pointed suggestion carries the Enter line", (await page.locator('[data-testid="assign-links"] path[data-kind="next"]').count()) === 1);
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
@@ -1843,13 +1845,14 @@ export async function run() {
 
         // 안 보낸 묶음 - 추천으로 옅은 점선, 추천만 밝고 나머지 마디는 흐림, 추천 마디에 차례
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        const sug1 = nodes["ch1/1.1/A"];  // 7.1의 첫 추천 - 단계 1.1 아래 글자 행 A(작은 단위 먼저, 사용자 결정 2026-12-15)
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${sug1}"]`).waitFor({ timeout: T });
         // 첫 추천에는 Enter 선(next)이 선다(사용자 요청 2026-12-06) - 추천 선 + Enter 선이 추천 수다
         await waitLine("next");
         check("an unsent group draws guide lines to its suggestions and no saved line", (await lines("to").count()) === 0 && (await lines("sug").count()) + (await lines("next").count()) >= 1);
         check(
           "the first suggestion is bright with its rank, sections unrelated to the cursor group are dimmed",
-          (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-para-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
+          (await nodeRow(sug1).getAttribute("data-off")) === null && (await getText(page, `assign-para-${sug1}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
         );
 
         // 보낸 묶음 - 실선, 보낸 마디에 하늘색 막대와 ← 7.1, 그 윗마디도 밝다
@@ -2238,7 +2241,7 @@ export async function run() {
 
         // 안 보낸 묶음 - 추천 선과 Enter 선, 추천 선은 모두 낮은 톤이고 흐르는 것은 Enter 선뿐이다
         await clickAsis(page, groups["7.1"].id);
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1/A"]}"]`).waitFor({ timeout: T });  // 첫 추천은 글자 행 A(작은 단위 먼저)
         // 첫 추천에는 Enter 선이 서니(추천이 하나뿐이면 추천 선은 없다) Enter 선을 기다리고, 추천 선 + Enter 선의 수가 예전 추천 선의 수다
         await waitLine("next");
         const sugTones = await lines("sug").evaluateAll((paths) => paths.map((path) => path.getAttribute("data-tone")));
@@ -2297,7 +2300,7 @@ export async function run() {
         await openAssign(page, bundleId);
         const nextLines = page.locator('[data-testid="assign-links"] path[data-kind="next"]');
         const nextTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodeId}"]`);
-        const [first, picked] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+        const [first, picked] = [nodes["ch1/1.1/A"], nodes["ch2/2.1"]];  // 7.1의 첫 추천은 글자 행 A(작은 단위 먼저)
 
         // 안 보낸 묶음 - 아무것도 가리키지 않아도 Enter가 갈 첫 추천에 흐르는 선
         await clickAsis(page, groups["7.1"].id);
@@ -2332,9 +2335,9 @@ export async function run() {
         await openAssign(page, bundleId);
         const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
         const ask = page.locator('[data-testid="assign-recommend-ask"]');
-        const [step, sentTo] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+        const [step, sentTo] = [nodes["ch1/1.1/A"], nodes["ch2/2.1"]];
 
-        // 안 보낸 7.1은 저절로 받는다 - 1.1이 첫 추천. 나무에서 2.1을 골라 보낸다
+        // 안 보낸 7.1은 저절로 받는다 - 1.1의 글자 행 A가 첫 추천(작은 단위 먼저). 나무에서 2.1을 골라 보낸다
         await clickAsis(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
         check("an unsent group gets its suggestions without a click", (await ask.count()) === 0);
