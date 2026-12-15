@@ -115,7 +115,8 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     before = _ask(desk, "(front)", *KEYS, focus="7.1")
 
     assert before["ai"] == {"state": "pending"}
-    assert _candidates(before, desk, "7.1")[0] == {"paragraph_id": desk.tobe("Chapter 1/1.1/A"), "basis": ["text"]}  # 작은 단위 먼저
+    first = _candidates(before, desk, "7.1")[0]
+    assert (first["paragraph_id"], first["basis"]) == (desk.tobe("Chapter 1/1.1/A"), ["text"])  # 작은 단위 먼저
     # 작업을 기다리는 문단마다 ai_pending — 화면은 그 문단에서 글 추천 대신 기다림을 보인다(P4)
     assert {item["paragraph_id"] for item in before["items"] if item["ai_pending"]} == {desk.paragraphs[key] for key in ("(front)", *KEYS)}
     jobs = _jobs()

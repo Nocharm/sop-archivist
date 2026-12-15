@@ -465,6 +465,12 @@ describe("planRevealScroll", () => {
     // 이미 판 안 위쪽이어도 긴 내용이면 위 여백 자리로
     expect(planRevealScroll({ top: 300, bottom: 328 }, 1400, view, 1000, MAX)).toBe(1000 + 200 - 32);
   });
+  it("brings a focus line (the pointed reason line) into the pane when the head placement would leave it outside", () => {
+    // 내용이 판보다 길어 머리를 붙는 머리 밑에 두면 근거 줄(y 1500)은 여전히 판 밖 → 그 줄을 40% 자리(y 340)에
+    expect(planRevealScroll({ top: 900, bottom: 928 }, 2000, view, 0, MAX, { top: 1500, bottom: 1520 })).toBe(1500 - 100 - 240);
+    // 머리 자리에서 이미 보이면 머리 자리 그대로
+    expect(planRevealScroll({ top: 900, bottom: 928 }, 2000, view, 0, MAX, { top: 1000, bottom: 1020 })).toBe(900 - 100 - 32);
+  });
   it("leaves a target paragraph that is already in the upper band with its lines inside the pane", () => {
     // 머리 y 250(판의 25%), 내용 끝 600
     expect(planRevealScroll({ top: 250, bottom: 278 }, 600, view, 500, MAX)).toBeNull();

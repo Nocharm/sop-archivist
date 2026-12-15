@@ -4,6 +4,7 @@
 // 바뀌면 풀리고(부르는 쪽이 버린다), 보내고 나면 풀리고(다음 첫 누르기는 다시 가리킴), 목록이 바뀌어(AI 순위 도착) 그 To-be 문단이 빠지면 처음 모양(1을 가리킴)으로 돌아간다. 차례가 바뀌면 To-be 문단을 따라간다(같은 번호여도
 // 다른 To-be 문단이면 처음 누른 것) - 사람이 보는 사이 바뀐 카드가 한 번에 보내지지 않게.
 import type { ParagraphStateName, RecommendCandidate, Recommendations } from "./api-assign";
+import { listBodyLines, type ParagraphInfo } from "./paragraph-model";
 
 /** 카드 수 - 숫자 글쇠 1 · 2 · 3과 같다(서버도 셋까지 보낸다) */
 export const SUGGEST_LIMIT = 3;
@@ -151,4 +152,30 @@ export interface FocusTellInput {
 export function shouldTellFocus({ focusParagraphId, aiState, candidates, isSent, isLinePicked }: FocusTellInput): boolean {
   if (focusParagraphId === null || isLinePicked || isSent || aiState === null || aiState === "off" || candidates === undefined) return false;
   return !candidates.some((candidate) => candidate.basis.includes("ai"));
+}
+
+/** 카드 둘째 줄의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1) - 서버가 고른 줄(reason_line_ids) 가운데 첫 줄의 글과, Tree가 펼쳐 보이는 본문 줄(숨은 줄 뺌)에서의
+ *  자리(1부터 - from · to, 이어진 묶음의 끝). 근거 줄이 없거나 그 문단의 보이는 본문 줄에 없으면 null - 카드는 첫 본문 줄을 그대로 보인다 */
+export interface ReasonLine {
+  text: string;
+  from: number;
+  to: number;
+}
+
+/** 근거 줄까지 그리려면 펼친 줄이 몇 줄 있어야 하나 - 숨은 줄까지 센 본문 줄 차례의 마지막 근거 줄 자리(1부터, 숨은 줄 보기에서도 모자라지 않게). 없으면 0 */
+export function readReasonReach(info: Pick<ParagraphInfo, "lines" | "paragraph">, reasonIds: readonly number[]): number {
+  if (reasonIds.length === 0) return 0;
+  const wanted = new Set(reasonIds);
+  const body = listBodyLines(info, true);
+  for (let at = body.length - 1; at >= 0; at -= 1) if (wanted.has(body[at].id)) return at + 1;
+  return 0;
+}
+
+export function readReasonLine(info: Pick<ParagraphInfo, "lines" | "paragraph"> | undefined, reasonIds: readonly number[] | undefined): ReasonLine | null {
+  if (info === undefined || reasonIds === undefined || reasonIds.length === 0) return null;
+  const body = listBodyLines(info, false);
+  const wanted = new Set(reasonIds);
+  const places = body.flatMap((line, at) => (wanted.has(line.id) ? [at] : []));
+  if (places.length === 0) return null;
+  return { text: body[places[0]].text, from: places[0] + 1, to: places[places.length - 1] + 1 };
 }

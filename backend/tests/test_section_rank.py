@@ -16,6 +16,9 @@ from app.sop.section_rank import (
     AI_CANDIDATE_MAX,
     PrevParagraph,
     SectionEntry,
+    REASON_MIN_SCORE,
+    REASON_NEIGHBOR_RATIO,
+    build_line_score_texts,
     build_paragraph_score_text,
     build_section_index,
     build_section_tree,
@@ -24,6 +27,7 @@ from app.sop.section_rank import (
     count_grams,
     find_prev_target,
     normalize_score_text,
+    pick_reason_lines,
     rank_sections,
     score_sections,
 )
@@ -280,3 +284,70 @@ def test_ai_candidates_add_the_children_of_heading_candidates_up_to_the_cap() ->
     picked = _list_ai_candidates([100, 1, 2, 3], many)
     assert picked[:4] == [100, 1, 2, 3] and len(picked) == AI_CANDIDATE_MAX
 
+
+
+# --- 근거 줄 (사용자 결정 2026-12-15 줄 추천 Q1 · Q5) ---
+
+
+@dataclass(frozen=True)
+class IdLine:
+    id: int
+    text: str
+    kind: str = "sentence"
+    hidden: bool = False
+    number_hidden_len: int = 0
+
+
+REASON_INDEX = build_section_index([
+    SectionEntry(1, 1, normalize_score_text("decontamination wipe the case with ethanol let it dry remove the scrapped unit from the list")),
+    SectionEntry(2, 1, normalize_score_text("scrapping keep the scrap request for three years")),
+])
+
+
+def _lines(*texts: str) -> list[tuple[int, str]]:
+    """대표 줄(제목) 하나 뒤에 본문 줄들 — 본문 줄 id는 11부터."""
+    return [(10 + at, normalize_score_text(text)) for at, text in enumerate(("Decontamination", *texts))]
+
+
+def test_the_reason_is_the_body_line_sharing_the_most_text() -> None:
+    lines = _lines("Wipe the case with ethanol.", "Let it dry for 30 minutes.", "Remove the scrapped unit number from the equipment list.")
+
+    assert pick_reason_lines(normalize_score_text("Remove the scrapped unit number from the equipment list."), lines, REASON_INDEX) == (13,)
+
+
+def test_close_neighbours_join_the_reason_but_far_lines_do_not() -> None:
+    lines = _lines("Wipe the case with ethanol.", "Remove the scrapped unit number.", "Remove the scrapped unit label.", "Let it dry.", "Remove the scrapped unit plate.")
+    query = normalize_score_text("Remove the scrapped unit number. Remove the scrapped unit label.")
+
+    found = pick_reason_lines(query, lines, REASON_INDEX)
+
+    assert found == (12, 13)  # 붙은 이웃만 — 15도 비슷하지만 14가 끊는다
+    assert REASON_NEIGHBOR_RATIO == 0.5 and REASON_MIN_SCORE == 0.4
+
+
+def test_no_reason_when_the_head_line_matches_best() -> None:
+    # 글자 행 · 단계는 대표 줄이 곧 내용이다 — 카드가 제목으로 이미 보이니 근거 줄을 따로 내지 않는다
+    lines = [(1, normalize_score_text("Write the value on the sheet.")), (2, normalize_score_text("Wipe the case."))]
+
+    assert pick_reason_lines(normalize_score_text("Write the value on the sheet."), lines, REASON_INDEX) == ()
+
+
+def test_a_weak_overlap_is_no_reason() -> None:
+    # "the unit"만 겹친 줄은 근거가 아니다 — 화면은 첫 줄을 그대로 보인다
+    lines = _lines("Wipe the case with ethanol.", "Remove the scrapped unit number from the equipment list.")
+
+    assert pick_reason_lines(normalize_score_text("Calibrate the unit weekly."), lines, REASON_INDEX) == ()
+
+
+def test_no_reason_without_shared_text_or_body() -> None:
+    assert pick_reason_lines(normalize_score_text("zzzz qqqq"), _lines("Wipe the case."), REASON_INDEX) == ()
+    assert pick_reason_lines("", _lines("Wipe the case."), REASON_INDEX) == ()
+    assert pick_reason_lines(normalize_score_text("Wipe the case."), [], REASON_INDEX) == ()
+
+
+def test_line_score_texts_drop_the_head_hidden_lines_and_numbers() -> None:
+    lines = [IdLine(1, "6.1 Decontamination", kind="heading", number_hidden_len=3), IdLine(2, "1) Wipe the case.", number_hidden_len=2),
+             IdLine(3, "Hidden line.", hidden=True), IdLine(4, "Let it dry.")]
+
+    assert build_line_score_texts(lines, object_paragraph=False, skip_head=True) == [(2, normalize_score_text("Wipe the case.")), (4, normalize_score_text("Let it dry."))]
+    assert build_line_score_texts(lines, object_paragraph=False, skip_head=False)[0] == (1, normalize_score_text("Decontamination"))

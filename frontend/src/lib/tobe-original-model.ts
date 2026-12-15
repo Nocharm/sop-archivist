@@ -33,8 +33,12 @@ export function buildTobePaint(info: ParagraphInfo, strongIds: number[] = [], so
   return { documentId: info.document.id, document: info.document, leadId: readLeadLineId(info) ?? info.paragraph.id, strongIds, softIds };
 }
 
-/** pickedTargetId는 지금 고름의 것일 때만 넘긴다(readTobePreviewTarget과 같다). 짚은 문단이 없거나 나무에 없으면 null. index는 To-be 문단 색인 */
-export function readTobePaint(target: TobePreviewTarget | null, state: ParagraphState | undefined, pointedTargetId: number | null, pickedTargetId: number | null, index: ParagraphIndex): TobePaint | null {
+/** pickedTargetId는 지금 고름의 것일 때만 넘긴다(readTobePreviewTarget과 같다). 짚은 문단이 없거나 나무에 없으면 null. index는 To-be 문단 색인.
+ *  pointedLineIds - 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2): 있으면 가리킨 문단은 문단 전체 대신 그 줄만 옅게, 짚은 문단이 그 문단이면 그 줄로 굴린다 */
+export function readTobePaint(
+  target: TobePreviewTarget | null, state: ParagraphState | undefined, pointedTargetId: number | null, pickedTargetId: number | null, index: ParagraphIndex,
+  pointedLineIds: readonly number[] = [],
+): TobePaint | null {
   const info = target === null ? undefined : index.get(target.paragraphId);
   if (info === undefined) return null;
   const documentId = info.document.id;
@@ -44,6 +48,11 @@ export function readTobePaint(target: TobePreviewTarget | null, state: Paragraph
   for (const id of [pointedTargetId, pickedTargetId]) {
     if (id !== null && isInDocument(id) && !strong.includes(id) && !soft.includes(id)) soft.push(id);
   }
-  const linesOf = (ids: readonly number[]) => ids.flatMap((id) => index.get(id)?.lines.map((line) => line.id) ?? []);
-  return buildTobePaint(info, linesOf(strong), linesOf(soft));
+  const reasonOf = (id: number) => (id === pointedTargetId ? (index.get(id)?.lines.filter((line) => pointedLineIds.includes(line.id)) ?? []) : []);
+  const linesOf = (ids: readonly number[], isNarrow: boolean) =>
+    ids.flatMap((id) => (isNarrow && reasonOf(id).length > 0 ? reasonOf(id) : (index.get(id)?.lines ?? [])).map((line) => line.id));
+  // 보낸 곳(진하게)은 문단째 - 근거 줄로 좁히는 것은 아직 보내지 않은 가리킨 추천뿐이다
+  const paint = buildTobePaint(info, linesOf(strong, false), linesOf(soft, true));
+  const lead = reasonOf(info.paragraph.id).find((line) => line.xml_path !== "");
+  return lead === undefined || strong.includes(info.paragraph.id) ? paint : { ...paint, leadId: lead.id };
 }

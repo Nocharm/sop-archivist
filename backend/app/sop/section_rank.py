@@ -8,6 +8,8 @@
 - 앞 문단(find_prev_target)은 사람이 확정한 매핑만 본다 — 풀이는 mapping_rules.resolve_targets 하나다(G15).
 - 점수는 이 모듈 밖으로 나가지 않는다 — rank_sections는 (문단 id, 근거 꼬리표)만 낸다(G8 · N8-AC4). 임계값은 없고 순위만 낸다.
 - 작은 단위 먼저(order_small_first, 사용자 결정 2026-12-15): 점수가 가까운 후보끼리는 자식 문단을 그 제목 문단보다 앞에 둔다 — 나무는 SectionTree.
+- 근거 줄(pick_reason_lines, 사용자 결정 2026-12-15 줄 추천 Q1 · Q5): 후보 문단 안에서 As-is 본문과 가장 많이 겹친 본문 줄과, 그 줄에 붙은 겹침이 비슷한
+  이웃 줄 — 카드 둘째 줄 · Tree · Preview가 짚는 줄이다. 같은 색인의 idf로 견주고, 점수는 밖으로 내지 않는다(줄 id만).
 """
 
 import math
@@ -40,6 +42,12 @@ AI_CANDIDATE_MAX = 12  # 그 후보 가운데 제목 문단의 자식을 더한 
 # 문단도 제목을 앞지르고(엉뚱한 1위), 높이면 제목 문단이 1위로 남는 일이 는다(데모 묶음: 0.6 → 큰 제목 1위 22 → 14, 0.8 → 17)
 SMALL_FIRST_BAND = 0.6
 SMALL_FIRST_WINDOW = 12  # 작은 단위 먼저를 따질 글자 겹침 위 몇 개 — 그 안의 자손만 앞으로 온다
+# 근거 줄 묶음(사용자 결정 2026-12-15 줄 추천 Q5): 가장 겹친 줄에 붙은 이웃 줄은 겹침이 그 줄의 이 몫 이상이면 한 묶음이다(떨어진 줄은 넣지 않는다).
+# 낮추면 묶음이 길어져 상관없는 이웃 줄까지 짚고, 높이면 여러 줄로 옮긴 글도 한 줄만 짚는다
+REASON_NEIGHBOR_RATIO = 0.5
+# 근거 줄의 하한(코사인, 같은 색인의 idf) — 이보다 덜 겹친 줄은 근거로 내지 않는다("until the"만 겹친 줄을 근거라 짚지 않게). 시연 묶음(합성) 40쌍에서
+# 맞은 줄은 0.45 이상, 틀린 줄은 0.32 이하라 그 사이에 둔다 — 실사례로 다시 잰다. 낮추면 엉뚱한 근거 줄이 늘고, 높이면 첫 줄로 돌아가는 카드가 는다
+REASON_MIN_SCORE = 0.4
 BASIS_TEXT, BASIS_PREV, BASIS_AI = "text", "prev", "ai"
 BASES = (BASIS_TEXT, BASIS_PREV, BASIS_AI)
 
@@ -80,6 +88,22 @@ def build_paragraph_score_text(lines: Sequence[ScoreLine], *, object_paragraph: 
     if not texts:
         return ""
     return _join_score_text(texts[0], texts[1:], max_chars)
+
+
+class ReasonLine(ScoreLine, Protocol):
+    """근거 줄이 읽는 줄 — 점수 글 칸에 줄 id."""
+
+    id: int
+
+
+def build_line_score_texts(lines: Sequence[ReasonLine], *, object_paragraph: bool, skip_head: bool) -> list[tuple[int, str]]:
+    """줄마다 (줄 id, 견줄 글) — 점수 글과 같은 줄(보이는 내용 줄, 번호 뗌, normalize_score_text). skip_head면 대표 줄(보이는 첫 내용 줄)을 뺀
+    본문 줄만 — As-is 질문 글은 본문으로 묻는다(제목뿐인 문단은 근거가 없어 화면이 첫 줄을 그대로 보인다, 사용자 결정 2026-12-15 Q1)."""
+    texts = [
+        (line.id, normalize_score_text(line.text[get_content_start(line.text, line.number_hidden_len):]))
+        for line in lines if is_content_line(line, object_paragraph=object_paragraph) and line.text
+    ]
+    return texts[1:] if skip_head else texts
 
 
 # --- n-gram (N8-R2) ---
@@ -252,6 +276,48 @@ def score_sections(query_text: str, index: SectionIndex) -> np.ndarray:
     offsets = np.repeat(starts - (np.cumsum(lengths) - lengths), lengths) + np.arange(total)
     contributions = index.posting_weights[offsets] * np.repeat(np.asarray(hit_weights) / math.sqrt(norm_sq), lengths)
     return np.bincount(index.posting_positions[offsets], weights=contributions, minlength=index.n_sections)
+
+
+def _weigh_grams(text: str, index: SectionIndex) -> dict[str, float]:
+    """글 하나의 벡터(tf × idf, L2 정규화) — 색인에 없는 gram은 그 색인에서 df 0인 idf."""
+    unknown_idf = compute_idf(index.n_sections, 0)
+    weights = {
+        gram: tf * (unknown_idf if (gram_id := index.vocab.get(gram)) is None else float(index.idf[gram_id]))
+        for gram, tf in count_grams(text).items()
+    }
+    norm = math.sqrt(sum(weight * weight for weight in weights.values()))
+    return {gram: weight / norm for gram, weight in weights.items()} if norm else {}
+
+
+def pick_reason_lines(
+    query_text: str, lines: Sequence[tuple[int, str]], index: SectionIndex, cache: dict[int, dict[str, float]] | None = None,
+) -> tuple[int, ...]:
+    """후보 문단 하나의 근거 줄 — lines(그 문단의 내용 줄, 첫 줄이 대표 줄, 문서 차례, build_line_score_texts)마다 질문 글과의 코사인(색인의 idf)을
+    재어 가장 큰 줄과, 그 줄에 붙은 이웃 줄 가운데 겹침이 REASON_NEIGHBOR_RATIO 이상인 줄을 잇달아 더한 묶음(문서 차례, 대표 줄은 넣지 않는다).
+    가장 큰 줄이 대표 줄이거나 그 겹침이 REASON_MIN_SCORE에 못 미치면 빈 튜플 — 카드는 대표 줄을 제목으로 이미 보인다(글자 행 · 단계는 대표 줄이 곧 내용이다).
+    점수는 내지 않는다(G8). cache는 줄 id → 벡터(한 요청 안에서 같은 후보를 여러 문단이 볼 때)."""
+    query = _weigh_grams(query_text, index)
+    if not query or not lines:
+        return ()
+    scores = []
+    for line_id, text in lines:
+        vector = cache.get(line_id) if cache is not None else None
+        if vector is None:
+            vector = _weigh_grams(text, index)
+            if cache is not None:
+                cache[line_id] = vector
+        shorter, longer = (vector, query) if len(vector) < len(query) else (query, vector)
+        scores.append(sum(weight * longer.get(gram, 0.0) for gram, weight in shorter.items()))
+    best = max(range(len(scores)), key=scores.__getitem__)  # 같으면 앞 줄
+    if best == 0 or scores[best] < REASON_MIN_SCORE:
+        return ()
+    floor = REASON_NEIGHBOR_RATIO * scores[best]
+    start = end = best
+    while start > 1 and scores[start - 1] >= floor:
+        start -= 1
+    while end + 1 < len(scores) and scores[end + 1] >= floor:
+        end += 1
+    return tuple(line_id for line_id, _ in lines[start:end + 1])
 
 
 # --- 순위 (N8-R4) ---

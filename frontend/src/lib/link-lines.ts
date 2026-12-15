@@ -539,9 +539,20 @@ export const REVEAL_BOTTOM_GAP_PX = 8;
  * 문단을 펼쳐 보일 때 굴릴 scrollTop(추천 가리키기 · Batch 줄 - assign-board revealInTobe) - 굴리지 않으면 null.
  * head - 문단 머리 줄, contentBottom - 펼친 내용 끝(내용이 없으면 머리 끝), view - 판의 보이는 띠, 모두 같은 기준(화면 y).
  * 머리를 판 높이의 REVEAL_HEAD_AT에 두되, 그러면 내용 끝이 잘리면 끝이 보이는 만큼 올리고, 내용이 판보다 길면 머리를 위 여백(붙는 문서 머리 한 줄) 밑에 둔다.
- * maxScrollTop - 더 굴릴 수 없는 끝(판 끝 근처의 문단)
+ * maxScrollTop - 더 굴릴 수 없는 끝(판 끝 근처의 문단). focus - 꼭 보여야 하는 줄(가리킨 추천의 근거 줄): 위 자리에서 그 줄이 판 밖이면 그 줄을 머리 자리(REVEAL_HEAD_AT)에 둔다
  */
-export function planRevealScroll(head: Band, contentBottom: number, view: Band, scrollTop: number, maxScrollTop: number): number | null {
+export function planRevealScroll(head: Band, contentBottom: number, view: Band, scrollTop: number, maxScrollTop: number, focus?: Band): number | null {
+  const planned = planHeadReveal(head, contentBottom, view, scrollTop, maxScrollTop);
+  if (focus === undefined) return planned;
+  const shift = (planned ?? scrollTop) - scrollTop;
+  const isSeen = focus.top - shift >= view.top + STICKY_HEAD_PX && focus.bottom - shift <= view.bottom - REVEAL_BOTTOM_GAP_PX;
+  if (isSeen) return planned;
+  const height = view.bottom - view.top;
+  const next = Math.min(Math.max(0, maxScrollTop), Math.max(0, Math.round(scrollTop + focus.top - view.top - height * REVEAL_HEAD_AT)));
+  return Math.abs(next - scrollTop) < 1 ? null : next;
+}
+
+function planHeadReveal(head: Band, contentBottom: number, view: Band, scrollTop: number, maxScrollTop: number): number | null {
   const height = view.bottom - view.top;
   const offset = head.top - view.top;
   const span = Math.max(contentBottom, head.bottom) - head.top;

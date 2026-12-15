@@ -308,6 +308,9 @@ export type RecommendBasis = (typeof RECOMMEND_BASES)[number];
 export interface RecommendCandidate {
   paragraph_id: number;
   basis: RecommendBasis[];
+  /** 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1 · Q5) - 그 To-be 문단 본문에서 As-is 본문과 가장 겹친 줄(붙은 비슷한 줄까지, 문서 차례). 제목만 맞았거나
+   *  약하게 겹치면 빈 목록 - 화면은 첫 줄을 그대로 보인다. 서버는 늘 싣고, 시험의 짧은 후보가 빼도 되게 선택 칸이다 */
+  reason_line_ids?: number[];
 }
 
 export interface Recommendations {
