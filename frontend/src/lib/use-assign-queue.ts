@@ -113,7 +113,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     if (revision === null) throw new Error("mappings are not loaded");
     if (payload.type === "save") return { kind: "mapping", write: await saveMappings(bundleId, { revision, ops: payload.ops }) };
     // Batch 보내기도 매핑 저장 한 번이다 - 받아들여지면 차례 기억에 매핑 저장으로 적혀 Ctrl+Z 한 번이 모두 되돌린다
-    if (payload.type === "exact_send") return { kind: "mapping", write: await sendExactMatches(bundleId, { revision, items: [...payload.items] }) };
+    if (payload.type === "exact_send") return { kind: "mapping", write: await sendExactMatches(bundleId, { revision, ...payload.params, items: [...payload.items] }) };
     // 사유 일괄 바꾸기도 매핑 저장 한 번(apply_mapping_ops) - Ctrl+Z 한 번이 모두 되돌린다
     if (payload.type === "justification_replace") return { kind: "mapping", write: await replaceJustifications(bundleId, { revision, from: payload.from, to: payload.to }) };
     if (payload.type === "paragraph_edit") return { kind: "paragraph", result: await postParagraphEdit(bundleId, { ...payload.input, base_revision: revision }), command: payload };

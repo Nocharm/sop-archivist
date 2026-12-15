@@ -7,7 +7,7 @@ Pick list는 전사 공용이라 로그인한 활성 계정이면 읽고, 고치
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +17,21 @@ from app.db import get_session
 from app.sop.asis_rank import AsisCandidatesOut, load_asis_candidates
 from app.sop.change_summary_ai import SummaryStateOut, load_summary_state, request_summary
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
-from app.sop.exact_match import ExactMatchesOut, ExactSendIn, ExactSendOut, load_exact_matches, send_exact_matches
+from app.sop.exact_match import (
+    HIT_DEFAULT,
+    HIT_HIGH,
+    HIT_LOW,
+    MIN_CHARS_HIGH,
+    MIN_CHARS_LOW,
+    BatchParams,
+    ExactMatchesOut,
+    ExactSendIn,
+    ExactSendOut,
+    MeaningChoice,
+    load_exact_matches,
+    send_exact_matches,
+)
+from app.sop.unchanged_rules import CONTAINED_MIN_CHARS
 from app.sop.mappings import (
     CompareOut,
     JustificationListOut,
@@ -145,10 +159,14 @@ async def get_asis_candidates(
 
 @router.get("/bundles/{bundle_id}/exact-matches", response_model=ExactMatchesOut)
 async def get_exact_matches(
-    ctx: BundleContext = Depends(_require_reader), session: AsyncSession = Depends(get_session)
+    hit: Annotated[int, Query(ge=HIT_LOW, le=HIT_HIGH)] = HIT_DEFAULT,
+    min_chars: Annotated[int, Query(ge=MIN_CHARS_LOW, le=MIN_CHARS_HIGH)] = CONTAINED_MIN_CHARS,
+    meaning: MeaningChoice = "normal",
+    ctx: BundleContext = Depends(_require_reader),
+    session: AsyncSession = Depends(get_session),
 ) -> ExactMatchesOut:
-    """Batch 탭(사용자 결정 2026-12-06) — 보내지 않은 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것."""
-    return await load_exact_matches(session, ctx.bundle)
+    """Batch 탭(사용자 결정 2026-12-06, 넓힘 2026-12-15) — 보내지 않은 문단 가운데 Same text · Similar인 것, 조절값 셋(낱말 적중률 · 글자 하한 · 뜻)."""
+    return await load_exact_matches(session, ctx.bundle, BatchParams(hit=hit, min_chars=min_chars, meaning=meaning))
 
 
 @router.post("/bundles/{bundle_id}/exact-matches/send", response_model=ExactSendOut)

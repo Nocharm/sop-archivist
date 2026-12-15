@@ -13,7 +13,19 @@ from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop import ingest
-from app.sop.exact_match import ParagraphLines, list_body_lines, match_batch_paragraphs
+from app.sop.exact_match import (
+    FLAG_CHECK,
+    FLAG_SHORT_LINE,
+    FLAG_TITLE_CHANGED,
+    KIND_SAME,
+    KIND_SIMILAR,
+    BatchMatch,
+    BatchParams,
+    ParagraphLines,
+    list_body_lines,
+    match_batch_paragraphs,
+)
+from app.sop.mappings import MAX_TARGETS
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import DocLine, DocParagraph
@@ -44,8 +56,13 @@ def _p(paragraph_id: int, *lines: str, lang: str = "ko") -> ParagraphLines:
 
 
 def _match(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict[int, int], frozenset[int]]:
+    """Same text 문단째 후보만 — (한 곳인 것: As-is → To-be, 두 곳 이상(places, 2026-12-15 전에는 애매)이거나 갈 곳이 너무 많은 As-is)."""
     found = match_batch_paragraphs(asis, tobe)
-    return found.matches, found.ambiguous
+    same = {key: match for key, match in found.found.items() if match.kind == KIND_SAME and match.split is None}
+    return (
+        {key: match.targets[0] for key, match in same.items() if len(match.targets) == 1},
+        frozenset(key for key, match in same.items() if len(match.targets) > 1) | found.ambiguous,
+    )
 
 
 def _pl(paragraph_id: int, *lines: str, title: str | None = None) -> ParagraphLines:
@@ -56,10 +73,17 @@ def _pl(paragraph_id: int, *lines: str, title: str | None = None) -> ParagraphLi
     )
 
 
-def _split(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict[int, tuple[tuple[int, int], ...]], frozenset[int]]:
+def _split(asis: list[ParagraphLines], tobe: list[ParagraphLines]) -> tuple[dict[int, tuple[tuple[int, int | tuple[int, ...]], ...]], frozenset[int]]:
+    """줄 단위 후보 — 줄마다 갈 곳(한 곳이면 그 id, 여럿이면 모두의 tuple)과 갈 곳이 너무 많은 As-is."""
     found = match_batch_paragraphs(asis, tobe)
-    assert found.matches == {}
-    return found.splits, found.ambiguous
+    assert not any(match.split is None and match.kind == KIND_SAME for match in found.found.values())
+    return (
+        {
+            key: tuple((line_id, targets[0] if len(targets) == 1 else targets) for line_id, targets in match.split)
+            for key, match in found.found.items() if match.split is not None and match.kind == KIND_SAME
+        },
+        found.ambiguous,
+    )
 
 
 OTHER = "합성 다른 줄이다."
@@ -97,8 +121,12 @@ def test_a_line_without_a_home_stops_the_split() -> None:
     assert _split([_pl(1, FIRST, SECOND, "합성 어디에도 없는 줄이다.")], [_p(10, FIRST), _p(11, SECOND)]) == ({}, frozenset())
 
 
-def test_a_line_with_two_homes_makes_the_split_ambiguous() -> None:
-    assert _split([_pl(1, FIRST, SECOND)], [_p(10, FIRST), _p(11, SECOND), _p(12, OTHER, SECOND)]) == ({}, frozenset({1}))
+def test_a_line_with_two_homes_goes_to_both() -> None:
+    # 2026-12-15 Q2 — 두 곳에 있는 줄은 애매로 빼지 않고 두 곳 모두로 간다(처음 체크는 해제)
+    tobe = [_p(10, FIRST), _p(11, SECOND), _p(12, OTHER, SECOND)]
+
+    assert _split([_pl(1, FIRST, SECOND)], tobe) == ({1: ((11, 10), (12, (11, 12)))}, frozenset())
+    assert not match_batch_paragraphs([_pl(1, FIRST, SECOND)], tobe).found[1].is_preselected
 
 
 def test_lines_with_one_home_that_is_not_unchanged_as_a_whole_are_not_split() -> None:
@@ -176,6 +204,89 @@ def test_title_only_paragraphs_follow_the_same_unique_and_ambiguous_rules() -> N
 
     assert _match([_p(1, title)], [_p(10, title)]) == ({1: 10}, frozenset())
     assert _match([_p(1, title)], [_p(10, title), _p(11, title)]) == ({}, frozenset({1}))
+
+
+# --- 넓힘 2026-12-15 (d1 ~ d3 · Q1 ~ Q5) ---
+
+
+def _one(asis: ParagraphLines, tobe: list[ParagraphLines], **params: object) -> BatchMatch | None:
+    return match_batch_paragraphs([asis], tobe, BatchParams(**params)).found.get(asis.paragraph_id)  # type: ignore[arg-type]
+
+
+def test_the_title_line_is_compared_and_a_changed_title_lists_as_similar() -> None:
+    # d3 — 제목도 견준다: 제목까지 같으면 Same text, 제목만 다르면 Similar · title_changed(본문이 Same text라 적중률과 상관없이 뜬다)
+    same = _one(_pl(1, FIRST, title="합성 노즐 점검"), [_p(10, "합성 노즐 점검", FIRST)])
+    changed = _one(_pl(1, FIRST, title="합성 옛 제목"), [_p(10, "합성 새 이름", FIRST)], hit=100)
+
+    assert same is not None and (same.kind, same.is_preselected) == (KIND_SAME, True)
+    assert changed is not None and (changed.kind, changed.flags, changed.targets) == (KIND_SIMILAR, frozenset({FLAG_TITLE_CHANGED}), (10,))
+    assert not changed.is_preselected
+
+
+def test_a_lower_char_minimum_takes_short_contained_lines_and_tags_them() -> None:
+    # Q1 — 15자보다 짧은 줄은 같은 줄이 있어야 하지만, 하한을 낮추면 이은 글 안에 든 것도 맞고 short line 꼬리표가 붙는다
+    tobe = [_p(10, "합성 노즐을 연 뒤 점검한다.")]
+    asis = _pl(1, "합성 노즐을 연 뒤")
+
+    default = _one(asis, tobe)
+    lowered = _one(asis, tobe, min_chars=5)
+
+    assert default is None or default.kind != KIND_SAME
+    assert lowered is not None and (lowered.kind, lowered.flags) == (KIND_SAME, frozenset({FLAG_SHORT_LINE}))
+
+
+def test_a_similar_paragraph_needs_the_hit_rate_and_ties_are_all_places() -> None:
+    asis = _pl(1, "Open the nozzle cover and check the rubber packing")
+    near = _p(10, "Open the nozzle cover and check the rubber gasket")
+    far = _p(11, "Close the valve after use")
+
+    found = _one(asis, [near, far], hit=80)
+    tie = _one(asis, [near, _p(12, "Open the nozzle cover and check the rubber gasket today")], hit=80)
+
+    assert found is not None and (found.kind, found.targets, found.score) == (KIND_SIMILAR, (10,), 87)
+    assert _one(asis, [near, far], hit=90) is None
+    assert tie is not None and tie.targets == (10, 12)
+
+
+def test_case_does_not_matter_for_the_hit_rate() -> None:
+    found = _one(_pl(1, "OPEN THE NOZZLE COVER SLOWLY"), [_p(10, "Open the nozzle cover slowly now")], hit=100)
+
+    assert found is not None and (found.kind, found.score) == (KIND_SIMILAR, 100)
+
+
+def test_korean_words_count_in_letter_pairs() -> None:
+    # 어미가 달라도 글자 2-gram이 거의 겹친다(점검한다 · 점검하고)
+    found = _one(_pl(1, "합성 노즐 덮개를 열고 점검한다"), [_p(10, "합성 노즐 덮개를 열고 점검하고 기록한다")], hit=80)
+
+    assert found is not None and found.kind == KIND_SIMILAR
+
+
+def test_a_negation_or_a_different_number_adds_the_check_tag() -> None:
+    # d2 — 반대 뜻은 임베딩이 못 가른다: 짝 줄에 더한 부정어 · 다른 숫자는 check
+    negated = _one(_pl(1, "Open the nozzle cover slowly"), [_p(10, "Do not open the nozzle cover slowly")])
+    number = _one(_pl(1, "Wait 10 minutes before opening the cover"), [_p(10, "Wait 20 minutes before opening the cover")], hit=80)
+    korean = _one(_pl(1, "합성 노즐 덮개를 연다"), [_p(10, "합성 노즐 덮개를 열지 않는다")], hit=50)
+
+    assert negated is not None and (FLAG_CHECK in negated.flags, negated.is_preselected) == (True, False)
+    assert number is not None and FLAG_CHECK in number.flags
+    assert korean is not None and FLAG_CHECK in korean.flags
+    assert FLAG_CHECK not in (_one(_pl(1, FIRST), [_p(10, FIRST)]) or BatchMatch(KIND_SAME, 100, ())).flags
+
+
+def test_the_meaning_check_drops_far_similar_places_but_not_same_text() -> None:
+    # 뜻 거름은 비슷함 갈래에만 — Same text는 거르지 않는다
+    asis = [_pl(1, "Open the nozzle cover and check the rubber packing"), _pl(2, FIRST)]
+    tobe = [_p(10, "Open the nozzle cover and check the rubber gasket"), _p(11, FIRST)]
+
+    found = match_batch_paragraphs(asis, tobe, BatchParams(), lambda queries, target: False)
+
+    assert list(found.found) == [2]
+
+
+def test_too_many_places_are_only_counted() -> None:
+    tobe = [_p(10 + at, FIRST) for at in range(MAX_TARGETS + 1)]
+
+    assert match_batch_paragraphs([_pl(1, FIRST)], tobe).ambiguous == frozenset({1})
 
 
 # --- API ---
@@ -281,6 +392,7 @@ class Desk:
             {
                 "paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"],
                 "split_target_ids": [split["target_paragraph_id"] for split in item["split"]],
+                "place_ids": [place["target_paragraph_id"] for place in item["places"]],
             }
             for item in self.matches().json()["items"] if wanted is None or item["paragraph_id"] == wanted
         ]
@@ -290,7 +402,8 @@ class Desk:
 
 
 def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
-    # 7.4.1의 두 줄(WI 1.1 설명 행 · A)은 두 WI에 다 있어 줄 단위로도 애매다
+    # 7.4.1의 두 줄(WI 1.1 설명 행 · A)은 두 WI에 다 있어 줄마다 두 곳으로 간다(2026-12-15 Q2 — 전에는 애매), 7.4.1.1은 한 글자 다른 둘째 WI를
+    # 빼고 한 곳이라 처음부터 체크
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME)
     desk.add_wi("WI-QA-0302", ONE_LETTER)
@@ -298,13 +411,20 @@ def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
     out = desk.matches().json()
 
     paragraph = desk.paragraphs["7.4.1.1"]
-    assert out["items"] == [{
-        "paragraph_id": paragraph["id"], "label": "7.4.1.1", "title": paragraph["title"], "document_id": desk.asis_id,
-        "target_paragraph_id": wi["Chapter 1/1.1/B"], "target_document_id": wi["document_id"],
-        "target_label": "B (Chapter 1, 1.1)", "target_title": out["items"][0]["target_title"], "n_lines": 1, "split": [],
-    }]
-    assert out["counts"] == {"candidates": 1, "ambiguous": 1}
-    assert out["revision"] == desk.revision()
+    by_id = {item["paragraph_id"]: item for item in out["items"]}
+    target = {
+        "target_paragraph_id": wi["Chapter 1/1.1/B"], "target_document_id": wi["document_id"], "target_label": "B (Chapter 1, 1.1)",
+        "target_title": by_id[paragraph["id"]]["target_title"], "n_lines": 1,
+    }
+    assert by_id[paragraph["id"]] == {
+        "paragraph_id": paragraph["id"], "kind": "same", "score": 100, "flags": [], "n_places": 1, "is_preselected": True, "places": [target],
+        "label": "7.4.1.1", "title": paragraph["title"], "document_id": desk.asis_id, **target, "split": [],
+    }
+    split = by_id[desk.paragraphs["7.4.1"]["id"]]
+    assert (split["kind"], split["is_preselected"], len(split["split"])) == ("same", False, 4)
+    assert [item["kind"] for item in out["items"]][:2] == ["same", "same"]  # Same text(100%)가 Similar보다 앞
+    assert out["counts"] == {"candidates": len(out["items"]), "ambiguous": 0}
+    assert (out["revision"], out["meaning"]) == (desk.revision(), "off")
 
 
 def test_a_title_head_line_is_dropped_before_comparing(client: TestClient) -> None:
@@ -327,29 +447,51 @@ def test_a_sentence_head_line_stays_in_the_compare_text(client: TestClient) -> N
 
     out = desk.matches().json()
 
-    [item] = out["items"]
+    [item] = [item for item in out["items"] if item["kind"] == "same"]
     assert item["paragraph_id"] == desk.paragraphs["7.4.1"]["id"]
     assert [(split["target_paragraph_id"], split["n_lines"]) for split in item["split"]] == [(wi["Chapter 1/1.1"], 1), (wi["Chapter 1/1.1/A"], 1)]
     assert (item["target_paragraph_id"], item["target_label"], item["n_lines"]) == (wi["Chapter 1/1.1"], "Chapter 1, 1.1", 2)
-    assert out["counts"] == {"candidates": 1, "ambiguous": 0}
+    assert out["counts"]["ambiguous"] == 0
 
 
-def test_one_letter_off_is_not_listed(client: TestClient) -> None:
+def test_one_letter_off_is_listed_as_similar_and_left_unchecked(client: TestClient) -> None:
+    # 2026-12-15 d1 — 한 글자 다른 문단은 Same text가 아니라 낱말 적중률로 Similar(처음 체크 해제)
     desk = Desk(client)
     desk.add_wi("WI-QA-0301", ONE_LETTER)
 
-    assert desk.listed("7.4.1.1") == []
+    [item] = [item for item in desk.matches().json()["items"] if item["paragraph_id"] == desk.paragraphs["7.4.1.1"]["id"]]
+    assert (item["kind"], item["is_preselected"]) == ("similar", False)
+    assert 80 <= item["score"] < 100
     assert desk.matches().json()["counts"]["ambiguous"] == 0
 
 
-def test_two_paragraphs_with_the_same_text_are_only_counted(client: TestClient) -> None:
+def test_a_higher_hit_rate_drops_the_similar_rows(client: TestClient) -> None:
     desk = Desk(client)
-    desk.add_wi("WI-QA-0301", SAME)
-    desk.add_wi("WI-QA-0302", SAME)
+    desk.add_wi("WI-QA-0301", ONE_LETTER)
+
+    items = desk.client.get(f"/api/bundles/{desk.bundle_id}/exact-matches", params={"hit": 100}, headers=OWNER).json()["items"]
+
+    assert all(item["kind"] == "same" or item["score"] == 100 for item in items)
+    bad = desk.client.get(f"/api/bundles/{desk.bundle_id}/exact-matches", params={"hit": 40}, headers=OWNER)
+    assert bad.status_code == 422
+
+
+def test_two_paragraphs_with_the_same_text_are_listed_with_both_places(client: TestClient) -> None:
+    # 2026-12-15 Q2 — 애매로 빼지 않고 두 곳을 싣는다(처음 체크 해제), 보내면 두 곳 모두로
+    desk = Desk(client)
+    first = desk.add_wi("WI-QA-0301", SAME)
+    second = desk.add_wi("WI-QA-0302", SAME)
 
     out = desk.matches().json()
 
-    assert (out["items"], out["counts"]) == ([], {"candidates": 0, "ambiguous": 2})  # 7.4.1.1(문단째) · 7.4.1(줄 단위)
+    [item] = [item for item in out["items"] if item["paragraph_id"] == desk.paragraphs["7.4.1.1"]["id"]]
+    assert [place["target_paragraph_id"] for place in item["places"]] == [first["Chapter 1/1.1/B"], second["Chapter 1/1.1/B"]]
+    assert (item["kind"], item["is_preselected"], out["counts"]["ambiguous"]) == ("same", False, 0)
+
+    response = desk.send(desk.listed("7.4.1.1"))
+
+    assert response.json()["sent"] == 1
+    assert sorted(row["target_paragraph_id"] for row in desk.rows()) == sorted([first["Chapter 1/1.1/B"], second["Chapter 1/1.1/B"]])
 
 
 def test_a_sent_or_inherited_paragraph_is_not_listed(client: TestClient) -> None:
@@ -532,7 +674,9 @@ def test_a_heading_only_paragraph_lists_against_a_title_only_paragraph(client: T
     document = desk.upload(_build_title_only_wi(), "SYNTHETIC_WI-QA-0311.docx", "tobe")
     wi = _list_paths(next(item for item in desk.read_side("tobe") if item["id"] == document["id"]))
 
-    assert desk.listed() == [{"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"], "split_target_ids": []}]
+    assert desk.listed() == [{
+        "paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1/1.1"], "split_target_ids": [], "place_ids": [wi["Chapter 1/1.1"]],
+    }]
 
 
 def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_and_lines(client: TestClient) -> None:
@@ -540,4 +684,6 @@ def test_a_heading_only_paragraph_lists_against_a_paragraph_with_the_same_title_
     desk = Desk(client)
     wi = desk.add_wi("WI-QA-0301", SAME, chapter_title="합성 세척 준비")  # As-is 7.4의 제목, Chapter 1에는 핵심 줄이 있다
 
-    assert {"paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"], "split_target_ids": []} in desk.listed()
+    assert {
+        "paragraph_id": desk.paragraphs["7.4"]["id"], "target_paragraph_id": wi["Chapter 1"], "split_target_ids": [], "place_ids": [wi["Chapter 1"]],
+    } in desk.listed()

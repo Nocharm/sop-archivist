@@ -1,6 +1,7 @@
-// 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06) - 보내지 않은 As-is 문단 가운데 보내면 바뀌지 않음이 되는 To-be 문단이 하나인 것을 훑어보고 한 번에 보낸다.
-// 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_batch_paragraphs)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
-// 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 줄 수 - 기본 모두 체크,
+// 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06, 넓힘 2026-12-15) - 보내지 않은 As-is 문단 가운데 Same text(보내면 바뀌지 않음)와 Similar(제목만 다름 · 낱말이
+// 적중률 이상 든 곳)를 적중률 높은 차례로 훑어보고 한 번에 보낸다. 무엇이 후보인지 · 차례 · 처음 체크는 서버(GET /exact-matches - exact_match.match_batch_paragraphs)가
+// 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음). 조절값 셋(낱말 적중률 · 글자 하한 슬라이더, 뜻 거름)은 사람마다 브라우저에 기억한다(ui-prefs).
+// 위: 조절값과 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 꼬리표, 줄 수 - 처음 체크는 한 곳인 Same text만,
 // 줄 단위 후보(2단계 - 줄마다 제자리로 나눠 보내 Split이 된다)는 Split 표와 갈 곳 여럿(앞 셋 + 외 n곳),
 // 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
@@ -9,30 +10,37 @@
 import { ArrowRight, CopyCheck, Send } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { BatchKnobs } from "@/components/assign/batch-knobs";
+
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
 import { LoadError } from "@/components/ui/load-error";
 import { Tooltip } from "@/components/ui/tooltip";
-import { getExactMatches, type ExactMatch } from "@/lib/api-assign";
+import { getExactMatches, type BatchParams, type ExactMatch } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import {
+  BATCH_MIN_CHARS,
   countByDocument,
+  isMatchChecked,
   listCheckedMatches,
   listShownMatches,
   readBatchFocus,
   readCheckAll,
   readShownDocument,
   setAllChecked,
+  readBatchParams,
   setOneChecked,
   type BatchResult,
+  type CheckOverrides,
 } from "@/lib/batch-model";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex } from "@/lib/paragraph-model";
 import { useLoaded } from "@/lib/use-loaded";
+import { useUiPref } from "@/lib/use-ui-pref";
 
-const NO_IDS: ReadonlySet<number> = new Set();
+const NO_OVERRIDES: CheckOverrides = new Map();
 const SHOWN_SPLIT_TARGETS = 3; // 줄 단위 후보 한 줄에 보이는 갈 곳 수 - 넘는 것은 "외 n곳"(툴팁에 나머지의 Excel Step No.), 목록이 한 후보로 길어지지 않게
 
 interface BatchTarget {
@@ -41,10 +49,11 @@ interface BatchTarget {
   title: string;
 }
 
-/** 후보가 갈 곳 - 문단째는 하나, 줄 단위는 split 차례 그대로(갈 곳마다의 줄 수는 그리지 않는다 - 오른쪽 총 줄 수와 겹치고 섹션 제목을 줄인다) */
+/** 후보가 갈 곳 - 문단째는 places(여러 곳이면 모두), 줄 단위는 split 차례 그대로(갈 곳마다의 줄 수는 그리지 않는다 - 오른쪽 총 줄 수와 겹치고 섹션 제목을 줄인다) */
 function listBatchTargets(item: ExactMatch): BatchTarget[] {
-  if (item.split.length === 0) return [{ id: item.target_paragraph_id, label: item.target_label, title: item.target_title }];
-  return item.split.map((split) => ({ id: split.target_paragraph_id, label: split.target_label, title: split.target_title }));
+  const destinations = item.split.length > 0 ? item.split : item.places;
+  if (destinations.length === 0) return [{ id: item.target_paragraph_id, label: item.target_label, title: item.target_title }];
+  return destinations.map((split) => ({ id: split.target_paragraph_id, label: split.target_label, title: split.target_title }));
 }
 
 interface BatchPanelProps {
@@ -61,7 +70,7 @@ interface BatchPanelProps {
   isSending: boolean;
   /** 마지막으로 받아들여진 Batch 보내기의 결과(서버 수) */
   result: BatchResult | null;
-  onSend: (items: readonly ExactMatch[]) => void;
+  onSend: (items: readonly ExactMatch[], params: BatchParams) => void;
   /** 줄을 눌렀다 - 그 As-is 문단으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 문단을 보이게 한다(targetId null이면 나무에 없는 문단) */
   onPick: (paragraphId: number, targetId: number | null) => void;
   /** 위에 서는 갈래 고르기(batch-tab.tsx) */
@@ -70,8 +79,9 @@ interface BatchPanelProps {
 
 export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, switcher }: BatchPanelProps) {
   const { t } = useI18n();
-  const loaded = useLoaded((signal) => getExactMatches(bundleId, signal), `${bundleId}:${revision}`);
-  const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(NO_IDS);
+  const params = readBatchParams(useUiPref("batchHit"), useUiPref("batchMinChars"), useUiPref("batchMeaning"));
+  const loaded = useLoaded((signal) => getExactMatches(bundleId, params, signal), `${bundleId}:${revision}:${params.hit}:${params.min_chars}:${params.meaning}`);
+  const [overrides, setOverrides] = useState<CheckOverrides>(NO_OVERRIDES);
   const [documentFilter, setDocumentFilter] = useState<number | null>(null);
   const data = loaded.data;
 
@@ -88,8 +98,8 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
   const byDocument = countByDocument(items);
   const shownDocument = readShownDocument(items, documentFilter);
   const shown = listShownMatches(items, shownDocument);
-  const checked = listCheckedMatches(shown, unchecked);
-  const checkAll = readCheckAll(shown, unchecked);
+  const checked = listCheckedMatches(shown, overrides);
+  const checkAll = readCheckAll(shown, overrides);
   const canSend = canWrite && checked.length > 0 && !isSending && !loaded.isLoading;
 
   return (
@@ -97,14 +107,19 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
       <header className="asg-ihd" data-testid="assign-batch-summary">
         {switcher}
         <p className="asg-bat-intro">{t("assign.batch.intro")}</p>
+        <BatchKnobs params={params} isMeaningOn={data.meaning === "on"} />
         <div className="asg-imeta">
           <span className="asg-pill" data-tone={items.length > 0 ? "acc" : undefined} data-testid="assign-batch-candidates">
             {t("assign.batch.candidates", { n: data.counts.candidates })}
           </span>
-          <span className="asg-pill" data-testid="assign-batch-ambiguous">
-            {t("assign.batch.ambiguous", { n: data.counts.ambiguous })}
-          </span>
-          <InfoTip text={t("assign.batch.ambiguousTip")} testId="assign-batch-ambiguous-tip" />
+          {data.counts.ambiguous > 0 && (
+            <>
+              <span className="asg-pill" data-testid="assign-batch-ambiguous">
+                {t("assign.batch.ambiguous", { n: data.counts.ambiguous })}
+              </span>
+              <InfoTip text={t("assign.batch.ambiguousTip")} testId="assign-batch-ambiguous-tip" />
+            </>
+          )}
         </div>
         {byDocument.length > 0 && (
           <div className="asg-bat-docs" role="group" aria-label={t("assign.batch.documents")}>
@@ -141,7 +156,7 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
                 disabled={!canWrite}
                 label={t("assign.batch.checkAll")}
                 testId="assign-batch-check-all"
-                onChange={(isChecked) => setUnchecked(setAllChecked(shown, unchecked, isChecked))}
+                onChange={(isChecked) => setOverrides(setAllChecked(shown, overrides, isChecked))}
               />
               <span className="flex-1" />
               <b className="tabular-nums" data-testid="assign-batch-count">
@@ -155,11 +170,11 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
                 return (
                   <li key={item.paragraph_id} className="asg-bat-row" data-cursor={item.paragraph_id === cursorParagraphId ? "" : undefined} data-testid={`assign-batch-item-${item.paragraph_id}`}>
                     <Checkbox
-                      checked={!unchecked.has(item.paragraph_id)}
+                      checked={isMatchChecked(item, overrides)}
                       disabled={!canWrite}
                       ariaLabel={t("assign.batch.checkOne", { key: item.label || item.title })}
                       testId={`assign-batch-check-${item.paragraph_id}`}
-                      onChange={(isChecked) => setUnchecked(setOneChecked(unchecked, item.paragraph_id, isChecked))}
+                      onChange={(isChecked) => setOverrides(setOneChecked(overrides, item.paragraph_id, isChecked))}
                     />
                     <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.paragraph_id}`} onClick={() => {
                         const focus = readBatchFocus(item, tobeIndex);
@@ -176,6 +191,7 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
                           </Tooltip>
                         )}
                       </span>
+                      <BatchTags item={item} />
                       <span className="asg-bat-tos" data-testid={`assign-batch-to-${item.paragraph_id}`}>
                         {targets.slice(0, SHOWN_SPLIT_TARGETS).map((target, index) => {
                           const known = tobeIndex.get(target.id)?.paragraph;
@@ -214,7 +230,7 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
         )}
         {canWrite && (
           <div className="flex min-w-0 items-center gap-2">
-            <button type="button" className="btn pri" disabled={!canSend} data-testid="assign-batch-send" onClick={() => onSend(checked)}>
+            <button type="button" className="btn pri" disabled={!canSend} data-testid="assign-batch-send" onClick={() => onSend(checked, params)}>
               <Send size={15} strokeWidth={1.5} aria-hidden />
               {t("assign.batch.send", { n: checked.length })}
             </button>
@@ -223,5 +239,26 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
         )}
       </footer>
     </div>
+  );
+}
+
+/** 후보의 꼬리표 - Similar의 적중률, 여러 곳, 제목만 다름 · 짧은 줄 · 다시 볼 것(서버 값 그대로). Same text 한 곳이면 아무것도 없다 */
+function BatchTags({ item }: { item: ExactMatch }) {
+  const { t } = useI18n();
+  const tags: { id: string; label: string; tip: string; tone?: "warn" }[] = [];
+  if (item.kind === "similar") tags.push({ id: "score", label: t("assign.batch.tag.score", { n: item.score }), tip: t("assign.batch.tag.scoreTip", { n: item.score }) });
+  if (item.n_places > 1) tags.push({ id: "places", label: t("assign.batch.tag.places", { n: item.n_places }), tip: t("assign.batch.tag.placesTip") });
+  for (const flag of item.flags) tags.push({ id: flag, label: t(`assign.batch.tag.${flag}`), tip: t(`assign.batch.tag.${flag}.tip`, { n: BATCH_MIN_CHARS.basis }), ...(flag === "check" ? { tone: "warn" as const } : {}) });
+  if (tags.length === 0) return null;
+  return (
+    <span className="asg-bat-tags" data-testid={`assign-batch-tags-${item.paragraph_id}`}>
+      {tags.map((tag) => (
+        <Tooltip key={tag.id} label={tag.tip}>
+          <span className="tag asg-bat-tag" data-tone={tag.tone} data-testid={`assign-batch-tag-${item.paragraph_id}-${tag.id}`}>
+            {tag.label}
+          </span>
+        </Tooltip>
+      ))}
+    </span>
   );
 }

@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Batch 넓히기: Same · Similar · 조절값 셋(`feat/batch-similar`, v2.5.26)
+
+- 명세 §2.3 "Batch 넓히기" ②~⑤(결정 페이지 둘, d1=B 한 목록 적중률 순 · d2=A 뜻은 MAD 눈금 + 부정어 · 숫자 check · d3=A 제목 포함). 갈래는 Same text → 제목만 다름 → 줄 단위 Same → 비슷함(문단째 · 줄 단위 중 높은 쪽) 차례, 낱말 조각은 순수 `batch_rules.py`, 뜻 거름은 저장된 벡터만(`meaning.load_paragraph_closeness` — Batch 훑기가 임베딩 서버를 부르지 않게). 시연 묶음의 한 글자 다른 문단은 To-be에서 단계 + A · B로 갈라져 있어 줄 단위 비슷함을 더해야 떴다. 가정(사용자 확인 전): 처음 체크는 한 곳 Same text · 꼬리표 없음만, 뜻에 "끔", 20곳 넘으면 애매.
+
 ## 2026-12-15 — 상태 필터 Texts to write · 영어 이름(`fix/filter-texts-to-write`, v2.5.25)
 
 - 사용자 질문(바뀜 · Change summary 없음 · Justification 없음이 겹친다). 셋 다 바뀐 카드의 부분집합이고 칩 안 주황 점 · 고치기 창 · Export "Write the texts →"는 이미 둘을 하나로 본다 — 시안 아티팩트에서 Q1 Texts to write · Q2 툴팁만 화면 언어 · Q3 진행 수 · Export 카드는 그대로를 골랐다. 거름 이름이 ko에서 영어인지는 `i18n-messages.test` "state filter labels"가 본다.
