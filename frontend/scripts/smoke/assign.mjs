@@ -3448,6 +3448,44 @@ export async function run() {
     });
   });
 
+  // 설명서에 묻기를 문단 메뉴 · 막힘 알림에서(사용자 결정 2026-12-16 S2) - 그 문단의 상황으로, 문단을 덮지 않게, 고름을 바꾸면 풀린다
+  await runStep("assign: Ask about this paragraph opens the manual chat with that paragraph, and a notice's Ask sends the notice", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, tobe, order }) => {
+      await openAssign(page, bundleId);
+      const summary = page.locator('[data-testid="manual-chat-situation-summary"]');
+      // To-be 줄에서 묻는다 - As-is 고름은 그대로다
+      const target = tobe.flatMap((document) => document.paragraphs).find((paragraph) => !paragraph.hidden && paragraph.label !== "");
+      const row = page.locator(`[data-testid="assign-para-${target.id}"]`);
+      await row.hover();
+      await page.locator(`[data-testid="assign-para-${target.id}-menu"]`).click();
+      await page.locator('[role="menuitem"][data-testid$="-ask"]').click();
+      await summary.waitFor({ timeout: T });
+      check("the chat opens with that To-be paragraph", (await summary.textContent()).includes(`To-be ${target.label}`), await summary.textContent());
+      check("its input has the focus", await page.locator('[data-testid="manual-chat-input"]').evaluate((node) => node === document.activeElement));
+      const [chat, asked] = [await page.locator('[data-testid="manual-chat"]').boundingBox(), await row.boundingBox()];
+      check("the window does not cover the row", chat.x >= asked.x + asked.width || chat.x + chat.width <= asked.x || chat.y >= asked.y + asked.height || chat.y + chat.height <= asked.y, JSON.stringify({ chat, asked }));
+      await takeShot("assign-ask-paragraph.png");
+      // As-is Tree는 창에 덮였을 수 있어 To-be 줄을 고른다 - 물은 문단을 고르는 것도 고름이 바뀐 것이다
+      await clickTobe(page, target.id);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector('[data-testid="manual-chat-situation-summary"]')?.textContent.includes("nothing picked"), null, { timeout: T });
+      check("picking something else lets that paragraph go for good, even with nothing picked again", !(await summary.textContent()).includes("To-be"), await summary.textContent());
+      await page.keyboard.press("Control+/");
+      await page.locator('[data-testid="manual-chat"]').waitFor({ state: "detached", timeout: T });
+      await clickAsis(page, order[1]);
+
+      // 번호 문단의 F2는 이름을 못 넣는다는 알림 - 그 글이 질문 제안과 상황에 든다
+      await page.keyboard.press("F2");
+      await page.locator('[data-testid="toast-info"] .toast-action').click();
+      await page.locator('[data-testid="manual-chat-question-0"]').filter({ hasText: "Why did this notice come up?" }).waitFor({ timeout: T });
+      const sent = page.waitForRequest((request) => request.url().endsWith("/api/manual/ask"));
+      await page.locator('[data-testid="manual-chat-question-0"]').click();
+      const body = (await sent).postDataJSON();
+      check("the notice goes with the question", body.situation?.codes[0] === "notice" && body.situation.lines.some((line) => line.label === "Notice"), JSON.stringify(body.situation ?? null));
+      await page.locator('[data-testid="manual-chat-link-assign-notices"]').waitFor({ timeout: T });
+    });
+  });
+
   // 새 문단 - 둘째 본문 줄에서 열면 문단이 하나 늘고 그 줄이 대표 줄이다
   await runStep("assign: New paragraph here makes one more row and that line is its head", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {

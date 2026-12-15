@@ -7,7 +7,7 @@
 // 번호 튐 ⚠ · 아래 문단 때문에 남은 제목(kept_by_below)은 서버 값을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, Languages, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, Languages, MessageCircleQuestion, MoreHorizontal, PencilLine, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
@@ -162,6 +162,8 @@ export interface ParagraphTreeProps {
   onEdit: (side: Side, input: ParagraphEditInput) => void;
   /** 오브젝트 이름 창(만들기 · 바꾸기) - 창 · 미리보기 · 보내기는 화면이 한다(Shift+N도 같은 창) */
   onOpenObject?: (side: Side, subject: MenuSubject, mode: "create" | "rename") => void;
+  /** 설명서에 묻기를 이 문단의 상황으로 연다 - row는 창이 비켜 설 줄 */
+  onAsk: (side: Side, subject: MenuSubject, row: Element) => void;
   /** 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name - 번호 자리 누르기 · F2). 화면이 들고 있어 F2도 연다 */
   namingId?: number | null;
   /** 이름 넣기를 열고(문단 id) 닫는다(null) - 없으면 번호 자리는 이름을 보이기만 한다 */
@@ -435,9 +437,14 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           menu={menu}
           subject={menuSubject}
           asis={props.asis}
+          canWrite={canWrite}
           t={t}
           onClose={closeMenu}
           onPick={pickMenu}
+          onAsk={(subject) => {
+            closeMenu();
+            props.onAsk(side, subject, menu.anchor.closest(".asg-para, .asg-line") ?? menu.anchor);
+          }}
         />
       )}
       {dialog?.kind === "split" && <SplitLineDialog text={dialog.text} cuts={dialog.cuts} onSubmit={submitDialog} onClose={() => setDialog(null)} />}
@@ -452,11 +459,20 @@ function readCanClear(source: SourceRef, subject: MenuSubject | null, asis: Asis
   return canClearSource(source, asis.states.get(paragraphId), source.kind === "document" ? asis.documentTargets.get(source.id) : undefined, asis.pending.get(`${source.kind}:${source.id}`));
 }
 
-/** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
-function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
+/** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 맨 끝은 설명서에 묻기(읽기 전용에서는 그것만). 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
+function TreeMenu({ menu, subject, asis, canWrite, t, onClose, onPick, onAsk }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; canWrite: boolean; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void; onAsk: (subject: MenuSubject) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
-  const paragraphItems = subject === null ? null : <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />;
-  if (menu.source !== null && asis !== undefined) {
+  const paragraphItems = subject === null ? null : (
+    <>
+      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />}
+      {canWrite && <div className="menu-sep" role="separator" />}
+      <button type="button" role="menuitem" className="menu-item" data-testid={`${menu.id}-ask`} onClick={() => onAsk(subject)}>
+        <MessageCircleQuestion size={14} strokeWidth={1.5} aria-hidden />
+        <span className="flex-1">{t("manualChat.askParagraph")}</span>
+      </button>
+    </>
+  );
+  if (canWrite && menu.source !== null && asis !== undefined) {
     return (
       <SourceMenu
         anchor={menu.anchor}
@@ -864,7 +880,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         onMouseDown={preventModifierSelect}
         onClick={(event) => props.onParagraphClick(paragraph.id, readMods(event))}
         onContextMenu={(event) => {
-          const anchor = props.canWrite ? readRowAnchor(event) : null;
+          const anchor = readRowAnchor(event);
           if (anchor === null) return;
           event.preventDefault();
           openRowMenu(anchor);
@@ -964,7 +980,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
             )}
           </>
         }
-        more={props.canWrite && <MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
+        more={<MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
       />
       {(isOpen || shown.isHitView) && (
         <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>

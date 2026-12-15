@@ -8,7 +8,7 @@ import type { ParagraphState, RowCard } from "./api-assign";
 import type { SopDocument } from "./api-documents";
 import type { ExportPreview } from "./api-export";
 import { MESSAGES } from "./i18n-messages";
-import { buildAssignSituation, buildDocumentsSituation, buildExportSituation, cleanText, CODE_QUESTIONS, SITUATION_LIMITS, type AssignSituationInput } from "./manual-situation";
+import { buildAssignSituation, buildDocumentsSituation, buildExportSituation, cleanText, CODE_QUESTIONS, narrowToSubject, SITUATION_LIMITS, type AssignSituationInput } from "./manual-situation";
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
 
@@ -73,7 +73,7 @@ describe("assign situation", () => {
   it("tells a To-be pick without an As-is from nothing picked at all", () => {
     const onlyTobe = build({ nTobe: 1, tobe: tobeIndex.get(12) });
     expect(onlyTobe.codes).toEqual(["tobe_picked"]);
-    expect(read(onlyTobe)).toMatchObject({ 문단: "고른 As-is 문단 없음", "고른 To-be": "WI-QA-2101 › 1.3 수평 맞추기" });
+    expect(read(onlyTobe)).toMatchObject({ 문단: "고른 As-is 문단 없음", "To-be 섹션": "WI-QA-2101 › 1.3 수평 맞추기" });
 
     expect(build({}).codes).toEqual(["nothing_picked"]);
     expect(build({}).summary).toBe("Assign · 고른 것 없음");
@@ -132,6 +132,30 @@ describe("assign situation", () => {
     expect(situation.summary).toBe("7.3 수평 · Partial");
     expect(situation.codes[0]).toBe("partial");
     expect(read(situation)["고른 것"]).toBe("As-is 한 문단 안 줄 2개 · To-be 한 문단 안 줄 3개");
+  });
+
+  it("narrows to the paragraph the menu was opened on, even inside a pick of several", () => {
+    const states = new Map([[2, makeState(2, { state: "assigned", line_targets: { 21: [{ kind: "paragraph", paragraph_id: 12, via: "line", mapping_id: 1 }] } })]]); // 줄만 보냈다 - Tree의 ←1과 같게 센다
+    const input: AssignSituationInput = { tab: "send", canWrite: true, filterName: "", findText: "", nAsis: 2, nTobe: 2, nAsisLines: 0, nTobeLines: 0, asis: asisIndex.get(1), tobe: tobeIndex.get(11), states, asisIndex, tobeIndex, candidates: [{ paragraph_id: 12, basis: [] }] };
+
+    const asAsis = buildAssignSituation(narrowToSubject(input, { side: "asis", paragraphId: 2, nLines: 0 }), t);
+    const asTobe = buildAssignSituation(narrowToSubject(input, { side: "tobe", paragraphId: 12, nLines: 0 }), t);
+
+    expect(asAsis.summary).toBe("7.3 수평 · 보냄");
+    expect(asAsis.codes).toEqual(["assigned"]);
+    expect(read(asAsis)["추천"]).toBeUndefined(); // 추천은 커서 문단(7.2)의 것이다
+    expect(asTobe.summary).toBe("To-be 1.3 수평 맞추기");
+    expect(asTobe.codes).toEqual(["tobe_picked"]);
+    expect(read(asTobe)).toMatchObject({ "위 · 아래": "Chapter 1 저울", "보내온 As-is": "SOP-QA-1001 › 7.3 수평" });
+    expect(read(asTobe)["문단"]).toBeUndefined();
+  });
+
+  it("puts the notice first and into the question, so the manual can be searched with its words", () => {
+    const situation = build({ notice: "To-be Tree에서 섹션을 먼저 고르세요." });
+
+    expect(situation.codes[0]).toBe("notice");
+    expect(read(situation)["알림"]).toBe("To-be Tree에서 섹션을 먼저 고르세요.");
+    expect(situation.questions[0]).toBe("왜 이 알림이 나왔나요? “To-be Tree에서 섹션을 먼저 고르세요.”");
   });
 
   it("turns line breaks and control characters into one space", () => {

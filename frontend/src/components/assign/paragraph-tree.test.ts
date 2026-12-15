@@ -95,6 +95,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     onOpenPreview: noop,
     onJump: noop,
     onEdit: noop,
+    onAsk: noop,
     ...extra,
   };
 }
@@ -473,5 +474,17 @@ describe("table box head (object start)", () => {
     expect(item?.textContent).toContain("New paragraph here");
     await act(async () => item?.click());
     expect(onOpenObject).toHaveBeenCalledWith("asis", expect.objectContaining({ kind: "line", line: expect.objectContaining({ id: 711 }) }), "create");
+  });
+
+  it("offers only Ask about this paragraph to someone who can only read", async () => {
+    const asked: unknown[] = [];
+    await render("asis", { canWrite: false, onAsk: (side, subject, row) => asked.push([side, subject.info.paragraph.id, row.getAttribute("data-testid")]) });
+
+    await act(async () => find("assign-para-71-menu")?.click());
+
+    expect([...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Ask about this paragraph…"]);
+    await act(async () => document.querySelector<HTMLElement>("[role=menuitem]")?.click());
+    expect(asked).toEqual([["asis", 71, "assign-para-71"]]);
+    expect(document.querySelector("[role=menu]")).toBeNull();
   });
 });

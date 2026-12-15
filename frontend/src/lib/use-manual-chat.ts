@@ -5,6 +5,8 @@
 import { useSyncExternalStore } from "react";
 
 import type { ManualAskAnswer } from "./api-manual";
+import type { Side } from "./api-paragraphs";
+import type { FloatRect } from "./preview-model";
 
 export interface ChatTurn {
   id: number;
@@ -73,4 +75,84 @@ export function settleTurn(id: number, result: { answer: ManualAskAnswer } | { e
 export function clearTurns(): void {
   cancelAsking();
   emit([]);
+}
+
+// --- 여닫기 - 상단 바 단추 · Ctrl+/ 말고도 배정 화면의 문단 메뉴 · 막힘 알림이 연다(사용자 결정 2026-12-16 S2)
+
+/** 묻는 문단 - 줄에서 열었으면 그 줄 수도 */
+export interface ManualAskSubject {
+  side: Side;
+  paragraphId: number;
+  nLines: number;
+}
+
+export interface ManualAskFrom {
+  subject?: ManualAskSubject;
+  /** 막힘 알림의 글 */
+  notice?: string;
+  /** 창이 비켜 설 자리 - 묻는 문단을 덮지 않게 */
+  avoid?: FloatRect;
+  /** 열 때의 화면 고름 - 고름이 바뀌면 그 문단 · 알림은 더는 지금 상황이 아니다 */
+  basis: readonly unknown[];
+}
+
+export interface ManualAsk extends ManualAskFrom {
+  id: number;
+  /** 열 때의 마지막 질문 - 그 뒤로 묻지 않았으면 지난 대화 밑에도 질문 제안을 보인다 */
+  afterTurn: number;
+  /** 고름이 한 번 바뀌었거나 화면을 떠났다 - 같은 고름(고른 것 없음은 늘 같은 값이다)으로 돌아와도 되살아나지 않는다 */
+  isReleased: boolean;
+}
+
+interface ChatOpening {
+  isOpen: boolean;
+  /** 문단 · 알림에서 열었을 때만 - 단추 · 글쇠로 열면 null */
+  ask: ManualAsk | null;
+}
+
+const CLOSED: ChatOpening = { isOpen: false, ask: null };
+let opening: ChatOpening = CLOSED;
+let nextAskId = 1;
+
+function emitOpening(next: ChatOpening): void {
+  opening = next;
+  for (const listener of listeners) listener();
+}
+
+export function openManualChat(from?: ManualAskFrom): void {
+  emitOpening({ isOpen: true, ask: from === undefined ? null : { ...from, id: nextAskId++, afterTurn: turns.at(-1)?.id ?? 0, isReleased: false } });
+}
+
+export function closeManualChat(): void {
+  emitOpening(CLOSED);
+}
+
+export function toggleManualChat(): void {
+  if (opening.isOpen) closeManualChat();
+  else openManualChat();
+}
+
+export function readManualChatOpening(): ChatOpening {
+  return opening;
+}
+
+export function useManualChatOpening(): ChatOpening {
+  return useSyncExternalStore(subscribe, readManualChatOpening, () => CLOSED);
+}
+
+function isSameBasis(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((value, at) => Object.is(value, b[at]));
+}
+
+/** 문단 · 알림에서 연 것 - 그때의 고름(basis)이 지금과 같을 때만 */
+export function readCurrentAsk(basis: readonly unknown[]): ManualAsk | null {
+  const { ask } = opening;
+  return ask === null || ask.isReleased || !isSameBasis(ask.basis, basis) ? null : ask;
+}
+
+/** 고름이 바뀌었으면(basis) 또는 화면을 떠났으면(null) 물음을 놓는다 - 창과 그 자리는 그대로 */
+export function releaseAsk(basis: readonly unknown[] | null): void {
+  const { ask } = opening;
+  if (ask === null || ask.isReleased || (basis !== null && isSameBasis(ask.basis, basis))) return;
+  emitOpening({ ...opening, ask: { ...ask, isReleased: true } });
 }

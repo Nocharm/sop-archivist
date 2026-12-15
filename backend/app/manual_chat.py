@@ -61,7 +61,7 @@ SITUATION_SECTIONS: dict[str, tuple[str, ...]] = {
     "tab_new": ("assign-new",),
     "tab_preview": ("assign-original",),
     "read_only": ("members", "permissions"),
-    "notice": ("assign-send",),
+    "notice": ("assign-notices",),
     "documents": ("documents", "flow"),
     "no_documents": ("documents",),
     "no_plant": ("documents-axis",),
