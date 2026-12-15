@@ -910,7 +910,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         matched = suggestion is not None and suggestion.input_hash == item.input_hash
         if matched:
             ready.add(item.key)
-        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else (), ranked.cached.index.tree.ancestors_of)
+        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
         merged.append((item, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))

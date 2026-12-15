@@ -249,6 +249,14 @@ def test_close_children_come_before_their_heading_and_far_ones_stay() -> None:
     assert order_small_first([9, 1], {9, 1}, ancestors) == [9, 1]  # 남남끼리는 그대로
 
 
+def test_a_stranger_does_not_take_the_place_a_heading_gives_up() -> None:
+    # 1위 제목(70)의 자리는 그 자손(71)이 받는다 — 사이의 남남(13)이 1위로 올라서지 않는다(2026-12-15 재점검에서 찾은 것)
+    assert order_small_first([70, 13, 71], {70, 13, 71}, {71: (69, 70), 70: (69,), 13: ()}) == [71, 70, 13]
+    assert order_small_first([110, 133, 111], {110, 133, 111}, {111: (110,), 110: (), 133: (132,)}) == [111, 110, 133]
+    # 겹친 덩이: 손주까지 제목 자리에서 깊은 것부터, 남남은 덩이 뒤 제 차례
+    assert order_small_first([1, 9, 2, 3], {1, 9, 2, 3}, {2: (1,), 3: (1, 2), 9: ()}) == [3, 2, 1, 9]
+
+
 def test_rank_sections_puts_the_child_with_the_text_before_the_step_heading() -> None:
     heading = "check the balance level check the balance level"
     child = "turn the leveling feet until the bubble is centered"

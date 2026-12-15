@@ -83,11 +83,11 @@ def test_no_ranking_leaves_the_text_order() -> None:
     assert merge_ai_candidates([], (9,)) == [(9, ("ai",))]
 
 
-def test_merge_puts_a_child_before_the_heading_the_ai_picked() -> None:
-    # AI가 제목 문단을 골라도 그 자식이 셋 안에 있으면 자식이 먼저(작은 단위 먼저, 사용자 결정 2026-12-15)
-    merged = merge_ai_candidates([(2, ("text",)), (5, ("text",))], (1,), {2: (1,), 5: ()})
+def test_merge_keeps_the_heading_the_ai_put_first() -> None:
+    # AI가 고른 차례는 다시 세우지 않는다 — 장 제목을 1위로 냈으면 그 자식이 셋 안에 있어도 제목이 1위(사용자 결정 2026-12-15 재점검)
+    merged = merge_ai_candidates([(2, ("text",)), (5, ("text",))], (1, 2))
 
-    assert merged == [(2, ("text",)), (1, ("ai",)), (5, ("text",))]
+    assert merged == [(1, ("ai",)), (2, ("ai", "text")), (5, ("text",))]
 
 
 # --- N12-R4 프롬프트 ---
