@@ -56,10 +56,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 문단에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, isMultiPick, openParagraphs, enterTobeLines }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines }),
-    [cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, openParagraphs, enterTobeLines],
+    () => planTobeLinks({ cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, isMultiPick, openParagraphs, enterTobeLines }),
+    [cursorParagraphId, cursorKey, state, candidates, pickedTargetId, enterTargetId, enterLines, index, shown, isSearching, isMultiPick, openParagraphs, enterTobeLines],
   );
 }
 

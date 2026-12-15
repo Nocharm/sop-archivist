@@ -634,6 +634,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     index: tobeIndex,
     shown: tobeShown,
     isSearching,
+    isMultiPick: multiShape !== null,
     openParagraphs: openAsis,
     enterTobeLines: enterTarget !== null && tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
   });
