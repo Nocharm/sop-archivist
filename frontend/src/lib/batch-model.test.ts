@@ -2,11 +2,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { ExactMatch, MappingWrite } from "./api-assign";
-import { countByDocument, listCheckedMatches, listShownMatches, readBatchFocus, readBatchResult, readCheckAll, readShownDocument, setAllChecked, setOneChecked } from "./batch-model";
+import { countByDocument, listCheckedMatches, listShownMatches, readBatchFocus, readBatchResult, readCheckAll, readShownDocument, setAllChecked, setOneChecked, type CheckOverrides } from "./batch-model";
 
-function match(paragraphId: number, documentId: number): ExactMatch {
+function match(paragraphId: number, documentId: number, isPreselected = true): ExactMatch {
   return {
-    paragraph_id: paragraphId, label: `7.${paragraphId}`, title: "", document_id: documentId,
+    paragraph_id: paragraphId, kind: isPreselected ? "same" : "similar", score: isPreselected ? 100 : 85, flags: [], n_places: 1, is_preselected: isPreselected, places: [],
+    label: `7.${paragraphId}`, title: "", document_id: documentId,
     target_paragraph_id: 100 + paragraphId, target_document_id: 9, target_label: "1.1", target_title: "", n_lines: 2, split: [],
   };
 }
@@ -41,28 +42,31 @@ describe("clicking a Batch row", () => {
 });
 
 describe("checking candidates", () => {
-  it("checks every candidate by default and sends only the shown checked ones", () => {
-    const shown = listShownMatches(ITEMS, 10);
+  const NONE: CheckOverrides = new Map();
 
-    expect(listCheckedMatches(shown, new Set()).map((item) => item.paragraph_id)).toEqual([1, 2]);
-    expect(listCheckedMatches(shown, new Set([2])).map((item) => item.paragraph_id)).toEqual([1]);
-    expect(readCheckAll(shown, new Set())).toBe("all");
-    expect(readCheckAll(shown, new Set([2]))).toBe("some");
-    expect(readCheckAll(shown, new Set([1, 2]))).toBe("none");
+  it("starts from the server's preselection and sends only the shown checked ones", () => {
+    const shown = [match(1, 10), match(2, 10, false)];
+
+    expect(listCheckedMatches(shown, NONE).map((item) => item.paragraph_id)).toEqual([1]);
+    expect(listCheckedMatches(shown, new Map([[2, true]])).map((item) => item.paragraph_id)).toEqual([1, 2]);
+    expect(listCheckedMatches(shown, new Map([[1, false]]))).toEqual([]);
+    expect(readCheckAll(shown, NONE)).toBe("some");
+    expect(readCheckAll(shown, new Map([[2, true]]))).toBe("all");
+    expect(readCheckAll(shown, new Map([[1, false]]))).toBe("none");
   });
 
   it("checks or clears all shown at once and leaves the filtered-out ones as they were", () => {
     const shown = listShownMatches(ITEMS, 10);
 
-    expect([...setAllChecked(shown, new Set([3]), false)].sort()).toEqual([1, 2, 3]);
-    expect([...setAllChecked(shown, new Set([1, 3]), true)]).toEqual([3]);
+    expect([...setAllChecked(shown, new Map([[3, false]]), true)]).toEqual([[3, false], [1, true], [2, true]]);
+    expect(listCheckedMatches(ITEMS, setAllChecked(shown, NONE, false)).map((item) => item.paragraph_id)).toEqual([3]);
   });
 
-  it("toggles one and keeps the same set when nothing changes", () => {
-    const none: ReadonlySet<number> = new Set();
+  it("toggles one and keeps the same map when nothing changes", () => {
+    const once = setOneChecked(NONE, 2, false);
 
-    expect([...setOneChecked(none, 2, false)]).toEqual([2]);
-    expect(setOneChecked(none, 2, true)).toBe(none);
+    expect([...once]).toEqual([[2, false]]);
+    expect(setOneChecked(once, 2, false)).toBe(once);
   });
 });
 

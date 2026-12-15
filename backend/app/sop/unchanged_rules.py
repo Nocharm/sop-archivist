@@ -278,7 +278,9 @@ def _find_contained(text: str, key: str, claimed: list[tuple[int, int]]) -> tupl
     return None
 
 
-def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex) -> Judgement:
+def judge_unchanged(
+    asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex, *, min_chars: int = CONTAINED_MIN_CHARS,
+) -> Judgement:
     """바뀌지 않음 판정(N10-R2) — 이 판정은 이 함수 하나다(G15). tobe는 줄 목록이나 미리 짠 TobeIndex(같은 마디로 간 행이 많을 때).
 
     약한 As-is 줄은 셈에서 뺀다. As-is 줄을 차례대로 보며 아직 쓰지 않은 To-be 줄 가운데 같은 글의 가장 앞 것과 맺는다(한 To-be
@@ -286,7 +288,7 @@ def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLin
     언어 줄끼리만 견줬다). 못 맺은 줄은 경계 관대 맞추기로 한 번 더 본다 — To-be 줄을 문서 차례로 이은 정규화 글 안에 그 줄의 정규화 글이 낱말
     경계로 통째로 들어 있으면 맺은 것으로 센다(문단을 나누거나 합쳐 경계만 달라진 글). CONTAINED_MIN_CHARS보다 짧은 글은 이 길을 쓰지
     않고, 이미 같은 글로 맺은 줄의 범위와 다른 줄이 차지한 범위에는 겹쳐 맺지 않는다. To-be에 더 있는 줄은 따지지 않는다(To-be 쪽의 새
-    내용이지 이 As-is의 바뀜이 아니다).
+    내용이지 이 As-is의 바뀜이 아니다). min_chars는 Batch의 글자 하한 조절만 바꾼다(사용자 결정 2026-12-15 — 카드 · Excel은 기본값 그대로).
     """
     index = tobe if isinstance(tobe, TobeIndex) else TobeIndex(tobe)
     used: set[int] = set()
@@ -307,7 +309,7 @@ def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLin
             matched += 1
     taken: list[tuple[int, int]] | None = None
     for at, line in enumerate(asis_lines):
-        if bases[at] is not None or len(line.key) < CONTAINED_MIN_CHARS:
+        if bases[at] is not None or len(line.key) < min_chars:
             continue
         text, spans = index.get_joined(NEUTRAL)
         if taken is None:

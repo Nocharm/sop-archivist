@@ -36,15 +36,17 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
         ("SOP-QA-1003", "4.1"), ("SOP-QA-1003", "4.2"), ("SOP-QA-1003", "6.1.2.1"), ("SOP-QA-1003", "6.1.2.1.1"), ("SOP-QA-1003", "6.3.1"),
         ("SOP-QA-1003", "6.3.3"), ("SOP-QA-1004", "3.1"),
     ]
-    # 줄 단위(2단계) — SOP 조항 한 문단이 WI 단계 + 아래 A · B로 갈라졌다. SOP-QA-1004 3.2는 줄 하나가 두 곳에 있어 애매
+    # 줄 단위(2단계) — SOP 조항 한 문단이 WI 단계 + 아래 A · B로 갈라졌다. SOP-QA-1004 3.2는 줄 하나가 두 곳에 있어 그 줄은 두 곳 모두로
+    # (2026-12-15 Q2 — 전에는 애매)
     assert report.splits == [
         ("SOP-QA-1001", "7.1"), ("SOP-QA-1001", "7.2"), ("SOP-QA-1001", "7.3"), ("SOP-QA-1001", "7.4"), ("SOP-QA-1001", "7.6"),
         ("SOP-QA-1002", "7.1"), ("SOP-QA-1002", "7.2"), ("SOP-QA-1002", "7.3"), ("SOP-QA-1002", "7.6"), ("SOP-QA-1003", "6.1.1"),
-        ("SOP-QA-1004", "3.4"),
+        ("SOP-QA-1004", "3.2"), ("SOP-QA-1004", "3.4"),
     ]
-    assert report.ambiguous == [("SOP-QA-1004", "3.2")]
-    # 한 글자만 달라 후보가 아닌 문단 3
+    assert report.ambiguous == []
+    # 한 글자만 달라 Same text가 아닌 문단 3 — 2026-12-15부터 Similar(줄 단위 낱말 적중률)로 뜬다, 1003 6.1은 제목만 달라 Similar
     assert report.near_miss == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1004", "3.3")]
+    assert report.similar == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1003", "6.1"), ("SOP-QA-1004", "3.3")]
     # 찾기 낱말은 As-is 여러 문단 · To-be 여러 문단의 줄에만 있다(문단 제목에는 없다)
     assert [hit.word for hit in report.words] == ["진동이나 바람", "건조 캐비닛", "교정 성적서"]
     assert all(hit.asis_paragraphs >= 2 and hit.tobe_paragraphs >= 2 and hit.heading_hits == 0 for hit in report.words), report.words

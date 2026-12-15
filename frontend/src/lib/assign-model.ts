@@ -11,6 +11,7 @@ import type {
   MappingProgress,
   MappingRow,
   Mappings,
+  BatchParams,
   ExactMatch,
   MappingWrite,
   ParagraphState,
@@ -760,7 +761,7 @@ export type AssignCommand =
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */
   | { type: "paragraph_edit"; side: Side; input: ParagraphEditInput }
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
-  | { type: "exact_send"; items: readonly ExactSendItem[] }
+  | { type: "exact_send"; items: readonly ExactSendItem[]; params: BatchParams }
   /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
   | { type: "justification_replace"; from: string; to: string }
   /** 표 · 그림 게이트 보내기(POST /object-sends) - 이름 창 뒤 오브젝트 만들기 + save의 매핑을 한 쓰기로. 칩의 낙관 표시는 save 그대로 읽는다. Ctrl+Z 한 번 */
@@ -787,11 +788,12 @@ export function buildObjectSendCommand(objects: readonly ObjectSendItem[], save:
   return { type: "object_send", objects, save, picked };
 }
 
-/** Batch 후보 하나 - As-is 문단 → To-be 문단(줄 단위 후보면 split_target_ids가 목록의 갈 곳 차례 - 서버가 다시 판정한 것과 다르면 건너뛴다) */
+/** Batch 후보 하나 - As-is 문단 → To-be 문단(줄 단위 후보면 split_target_ids가 목록의 갈 곳 차례, 여러 곳이면 place_ids가 모두 - 서버가 다시 판정한 것과 다르면 건너뛴다) */
 export interface ExactSendItem {
   paragraph_id: number;
   target_paragraph_id: number;
   split_target_ids: readonly number[];
+  place_ids: readonly number[];
 }
 
 export interface SendInput {
@@ -816,11 +818,17 @@ export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand 
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
 
-/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단으로, 줄 단위 후보는 줄마다 제자리로 - 서버가 나눈다) */
-export function buildExactSendCommand(items: readonly Pick<ExactMatch, "paragraph_id" | "target_paragraph_id" | "split">[]): AssignCommand {
+/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단들로, 줄 단위 후보는 줄마다 제자리로 - 서버가 나눈다). params는 목록을 받은 조절값(서버가 같은 값으로 다시 판정한다) */
+export function buildExactSendCommand(items: readonly Pick<ExactMatch, "paragraph_id" | "target_paragraph_id" | "split" | "places">[], params: BatchParams): AssignCommand {
   return {
     type: "exact_send",
-    items: items.map((item) => ({ paragraph_id: item.paragraph_id, target_paragraph_id: item.target_paragraph_id, split_target_ids: item.split.map((split) => split.target_paragraph_id) })),
+    params,
+    items: items.map((item) => ({
+      paragraph_id: item.paragraph_id,
+      target_paragraph_id: item.target_paragraph_id,
+      split_target_ids: item.split.map((split) => split.target_paragraph_id),
+      place_ids: item.places.map((place) => place.target_paragraph_id),
+    })),
   };
 }
 
@@ -836,7 +844,7 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
     if (command.type === "exact_send") {
       for (const item of command.items) {
         const isSplit = item.split_target_ids.length > 0;
-        const targetIds = isSplit ? item.split_target_ids : [item.target_paragraph_id];
+        const targetIds = isSplit ? item.split_target_ids : item.place_ids.length > 0 ? item.place_ids : [item.target_paragraph_id];
         pending.set(getSourceKey({ kind: "paragraph", id: item.paragraph_id }), { mode: "set", targets: targetIds.map((id) => ({ kind: "paragraph" as const, id })), ...(isSplit ? { isSplit } : {}) });
       }
       continue;

@@ -358,10 +358,33 @@ export interface ExactSplit {
   n_lines: number;
 }
 
-/** 보내지 않은 As-is 문단 하나와 보내면 바뀌지 않음이 되는 To-be 문단 하나(줄 단위 후보면 줄마다 제자리) - 판정은 서버(exact_match)가 한다 */
+export type BatchKind = "same" | "similar";
+/** title_changed - 제목만 다름, short_line - 글자 하한을 기본보다 낮춰서 맞음, check - 부정어 · 숫자가 다름(반대 뜻일 수 있다) */
+export type BatchFlag = "title_changed" | "short_line" | "check";
+export type BatchMeaning = "off" | "wide" | "normal" | "narrow";
+
+/** Batch 조절값 셋(사용자 결정 2026-12-15) - 낱말 적중률(%) · 글자 하한 · 뜻 거름. 목록을 받을 때와 보낼 때(서버가 다시 판정) 같은 값을 싣는다 */
+export interface BatchParams {
+  hit: number;
+  min_chars: number;
+  meaning: BatchMeaning;
+}
+
+/** 보내지 않은 As-is 문단 하나와 갈 To-be 문단(줄 단위 후보면 줄마다 제자리) - 판정 · 차례 · 처음 체크는 서버(exact_match)가 정한다 */
 export interface ExactMatch {
   /** As-is 문단 */
   paragraph_id: number;
+  /** same - 보내면 바뀌지 않음(Same text), similar - 제목만 다르거나 낱말이 적중률 이상 든 곳 */
+  kind: BatchKind;
+  /** 낱말 적중률(%) - Same text는 100 */
+  score: number;
+  flags: BatchFlag[];
+  /** 같은 것이 가는 곳의 수 - 둘 이상이면 모든 곳으로 간다(줄 단위는 한 줄이 가는 곳 수의 가장 큰 것) */
+  n_places: number;
+  /** 처음 체크해 둘 것 - 한 곳인 Same text이고 꼬리표가 없다 */
+  is_preselected: boolean;
+  /** 문단째로 보낼 곳 모두(맨 앞이 target_*) - 줄 단위면 빈 목록 */
+  places: ExactSplit[];
   label: string;
   /** 대표 줄 글에서 번호를 뺀 것 */
   title: string;
@@ -380,9 +403,12 @@ export interface ExactMatch {
 
 export interface ExactMatches {
   revision: number;
+  /** 적중률 높은 차례(같으면 Same text 먼저) - 서버 차례 그대로 그린다 */
   items: ExactMatch[];
-  /** ambiguous - 바뀌지 않음이 되는 To-be 문단(줄 단위면 어느 줄의 제자리)이 둘 이상이라 목록에 싣지 않은 As-is 문단 수 */
+  /** ambiguous - 갈 곳이 너무 많아(20곳 넘음) 목록에 싣지 않은 As-is 문단 수 */
   counts: { candidates: number; ambiguous: number };
+  /** off - 임베딩을 쓸 수 없어 뜻으로 거르지 못한다(화면은 뜻 조절을 흐리게) */
+  meaning: "on" | "off";
 }
 
 /** 저장 응답에 보낸 수 · 건너뛴 수(보내는 순간 다시 판정해 더는 후보가 아닌 것 - 그새 배정됨) */
@@ -391,12 +417,18 @@ export interface ExactSendResult extends MappingWrite {
   skipped: number;
 }
 
-export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise<ExactMatches> {
-  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches`, { signal });
+export function getExactMatches(bundleId: number, params: BatchParams, signal?: AbortSignal): Promise<ExactMatches> {
+  const query = new URLSearchParams({ hit: String(params.hit), min_chars: String(params.min_chars), meaning: params.meaning });
+  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches?${query}`, { signal });
+}
+
+export interface ExactSendBody extends BatchParams {
+  revision: number;
+  items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[]; place_ids: readonly number[] }[];
 }
 
 /** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
-export function sendExactMatches(bundleId: number, body: { revision: number; items: { paragraph_id: number; target_paragraph_id: number; split_target_ids: readonly number[] }[] }): Promise<ExactSendResult> {
+export function sendExactMatches(bundleId: number, body: ExactSendBody): Promise<ExactSendResult> {
   return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
 }
 

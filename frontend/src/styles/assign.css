@@ -458,6 +458,17 @@
   .asg-bat-key { flex: none; font: 600 12px / 17px var(--font-mono); color: var(--accent); }
   .asg-bat-tos { display: grid; gap: 2px; min-width: 0; }
   .asg-bat-split { flex: none; }
+  /* 조절값 셋(2026-12-15) - 이름 · 슬라이더 · 값 한 줄씩, 좁은 칸에서도 슬라이더가 남은 폭을 쓴다 */
+  .asg-bat-knobs { display: grid; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); }
+  .asg-bat-knob { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-2); }
+  .asg-bat-knob-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+  .asg-bat-knob-value { min-width: 48px; text-align: right; font: 600 11px var(--font-mono); color: var(--ink); }
+  .asg-bat-range { width: 100%; min-width: 0; accent-color: var(--accent); }
+  .asg-bat-meaning { justify-self: start; grid-column: 2 / 4; margin-right: 0; }
+  .asg-bat-meaning[data-off] { opacity: 0.5; }
+  .asg-bat-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .asg-bat-tag { flex: none; }
+  .asg-bat-tag[data-tone="warn"] { color: var(--warn-ink); border-color: var(--warn-line, var(--line)); }
   .asg-bat-more { justify-self: start; padding-left: 18px; font-size: var(--fs-micro); color: var(--ink-3); }
   .asg-bat-n { flex: none; font-size: var(--fs-micro); color: var(--ink-3); white-space: nowrap; }
   .asg-bat-foot { display: grid; gap: 6px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }

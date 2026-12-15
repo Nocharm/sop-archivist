@@ -1896,9 +1896,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                       canWrite={canWrite}
                       isSending={unsettled.some((command) => command.type === "exact_send")}
                       result={batchResult}
-                      onSend={(items) => {
+                      onSend={(items, params) => {
                         setBatchResult(null);
-                        enqueue(buildExactSendCommand(items));
+                        enqueue(buildExactSendCommand(items, params));
                       }}
                       onPick={handleBatchPick}
                       switcher={switcher}
