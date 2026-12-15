@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 번호 줄은 제목 대체 안 함(`fix/no-title-take-for-numbers`, v2.5.30)
+
+- 사용자 결정: 제목 바로 아래 줄의 새 문단이 제 번호(하위 · 같은 수준 조항)를 읽으면 제목 대체(12-10, 번역 줄용)를 하지 않는다. 판정은 나눈 뒤 다시 읽은 새 문단의 label — 번역 짝은 `read_paragraph_head`가 이미 번호를 읽지 않아 대체가 그대로 남는다.
+
 ## 2026-12-15 — 조항 번호 8마디까지(`fix/clause-depth-8`, v2.5.29)
 
 - 사용자 질문(6~8수준 문단이 안 열리고, 새 문단으로 떼면 번호 없이 튀어나옴). 원인은 `ParagraphRules.max_depth = 5` 하나 — 새 문단 조작도 같은 `read_paragraph_head`로 label을 다시 읽어 둘 다 막혔다. 5는 채점 범위(3 · 4 · 5)의 끝이었을 뿐이라 화면 단계 끝(`MAX_ROW_LEVEL` 8)에 맞췄다. 정답 19건은 5~8이 같은 점수(6마디 이상이 없다) — 채점 틀에 8을 넣었다.
