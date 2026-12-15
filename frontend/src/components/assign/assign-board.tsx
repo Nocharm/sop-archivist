@@ -902,6 +902,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how?: LineClickHow) => {
     const info = tobeIndex.get(paragraphId);
     const isPicked = tobeLinePick.lines.includes(lineId);
+    reclickFold.current = null; // 남기면 이 줄의 두 번 누르기가 앞서 여닫은 문단을 되돌려 줄이 접힌다
+    if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
     const inLineMode = tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0;
     if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
     if (how?.isDirect === true || readLineClick(tobeArmed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
@@ -1581,15 +1583,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
-  // 문단 안 줄은 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
+  // Preview 탭을 보는 중의 두 번 누르기는 Send로 돌아간다(사용자 요청 2026-12-16 - 한 번 누르기는 그대로 그 문단으로 간다, use-assign-preview pressRowTwice).
+  // 문단 안 줄은 두 쪽 모두 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
   const handleOpenAsisPreview = useLatestCallback((row: "paragraph" | "line") => {
     if (row === "line" && !lineWasPicked.current) return;
     undoReclickFold("asis");
-    preview.showOnly("asis");
+    preview.pressRowTwice("asis");
   });
-  const handleOpenTobePreview = useLatestCallback(() => {
+  const handleOpenTobePreview = useLatestCallback((row: "paragraph" | "line") => {
+    if (row === "line" && !lineWasPicked.current) return;
     undoReclickFold("tobe");
-    preview.showOnly("tobe");
+    preview.pressRowTwice("tobe");
   });
 
   /** 두 번 누르기의 첫 누르기가 고른 문단을 여닫았으면 되돌린다 - 두 번 누르기는 Preview를 여는 손짓이다 */
