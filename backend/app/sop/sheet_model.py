@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.sop.excel_export import clean_cell_text
+from app.sop.excel_export import clean_cell_text, split_cell_text
 
 RowKind = Literal["status", "header", "group_start", "in_group", "doc", "section", "plain"]
 CellTone = Literal["ok", "ai", "del", "un"]  # 상태 칩 색 — 확정·AI 제안·삭제(흐림)·미배정
@@ -57,6 +57,8 @@ class SheetCell(BaseModel):
     numeric: bool = False  # 글이 정수인 칸(Row·건수) — xlsx에는 숫자로 쓴다
     indent: int = 0  # 칸 안 들여쓰기 단계(C 시트 글머리 기호 줄의 Item 칸 · 문단 Excel Text 칸) — xlsx 맞춤 indent, 미리보기는 단계만큼 안쪽 여백
     strike: bool = False  # 취소선(문단 Excel의 지운 줄 Text 칸, 흐림과 함께)
+    # 글이 Excel 칸 한계(32,767 UTF-16)를 넘어 그 앞까지만 실었다 — xlsx · 미리보기가 칸 바탕으로 알린다(줄임표를 붙이지 않는다, 사용자 결정 2026-12-15)
+    over_limit: bool = False
     tone: CellTone | None = None  # 미리보기 전용 — 색 칩으로 그리는 칸(A의 Status)의 색. 화면이 글자를 보고 색을 정하지 않는다
     # 서식 있는 글(Change summary) — 있으면 text는 조각 글을 이은 것과 같고, xlsx는 조각마다 글꼴을 입힌다(del 빨강 취소선 · add 초록)
     segments: list[ChangeSegment] | None = None
@@ -153,12 +155,14 @@ def make_row(
         pieces = [
             ChangeSegment(kind=piece.kind, text=clean_cell_text(piece.text)) for piece in (segments or {}).get(column, ())
         ]
-        text = "".join(piece.text for piece in pieces) if pieces else clean_cell_text(raw)
+        # 조각 칸(Change summary)은 change_summary가 이미 상한에서 자른다. 평문은 여기서 한계 앞까지 — 넘는 글이 xlsx 쓰기를 깨지 않게
+        chunks = [""] if pieces else split_cell_text(clean_cell_text(raw))
+        text = "".join(piece.text for piece in pieces) if pieces else chunks[0]
         cells.append(
             SheetCell(
                 text=text, head=kind == "header" and bool(text), bold=column in bold, italic=column in italic,
                 numeric=column in numeric and bool(text), indent=(indents or {}).get(column, 0) if text else 0,
-                segments=pieces or None,
+                segments=pieces or None, over_limit=len(chunks) > 1,
             )
         )
     return SheetRow(kind=kind, wrap=kind not in _NO_WRAP_KINDS, cells=cells)
@@ -227,6 +231,8 @@ class PreviewRowOut(BaseModel):
     segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)
     # 칸 안 들여쓰기 단계(문단 시트의 Text 칸 — SheetCell.indent) — 0이 아닌 칸만, 없으면 키째 뺀다
     indents: dict[int, int] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    # Excel 칸 한계에서 잘린 칸(SheetCell.over_limit) — 칸 자리(cells 0부터), 없으면 키째 뺀다. 화면은 칸 바탕으로 알린다
+    over_limit: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class PreviewSheetOut(BaseModel):
@@ -252,6 +258,7 @@ def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | 
                 cells=[cell.text for cell in row.cells], meta=row.meta,
                 segments={index: cell.segments for index, cell in enumerate(row.cells) if cell.segments},
                 indents={index: cell.indent for index, cell in enumerate(row.cells) if cell.indent},
+                over_limit=[index for index, cell in enumerate(row.cells) if cell.over_limit],
             )
             for row in body[:max_rows]
         ],

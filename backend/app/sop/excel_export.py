@@ -39,12 +39,15 @@ _FORMULA_LEADS = ("=", "+", "-", "@")
 _FILE_NAME_FORBIDDEN_RE = re.compile(r'[\\/:*?"<>|]')
 _WRAP_TOP = Alignment(wrap_text=True, vertical="top")
 
-# Graphite 테마(제품 명세 §7.14 Graphite 테마, O7) — 머리 줄만 바탕이 있고, 묶음은 줄 위 테두리 굵기로 가른다. 그 밖의 바탕색·줄무늬는 없다.
+# Graphite 테마(제품 명세 §7.14 Graphite 테마, O7) — 머리 줄만 바탕이 있고, 묶음은 줄 위 테두리 굵기로 가른다. 그 밖의 바탕색·줄무늬는 없다(칸 한계 경고 바탕 하나만).
 # 색은 ARGB 8자리로 적는다 — 6자리면 openpyxl이 투명(00)을 붙여 쓴다
 FAINT_COLOR = "FF9AA0A6"  # 흐린 글자 — 묶음 안 테두리와 같은 회색
 _HEADER_FILL = PatternFill("solid", fgColor="FF2B2F36")
 _HEADER_FONT = Font(bold=True, color="FFFFFFFF")
 _HEADER_BORDER = Border(bottom=Side("thick", color="FF202124"))
+# 칸 한계에서 잘린 칸(SheetCell.over_limit)만의 경고 바탕 — 머리 줄 밖의 유일한 바탕색(사용자 결정 2026-12-15)
+OVER_LIMIT_COLOR = "FFFCE8B2"
+_OVER_LIMIT_FILL = PatternFill("solid", fgColor=OVER_LIMIT_COLOR)
 # Change summary 조각(사용자 결정 2026-12-06) — 빠진 글은 빨강 취소선, 더한 글은 초록. 같은 글은 칸의 기본 글꼴
 DELETED_COLOR = "FFD93025"
 ADDED_COLOR = "FF188038"
@@ -208,6 +211,8 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
                 cell.font, cell.fill, cell.border = _HEADER_FONT, _HEADER_FILL, _HEADER_BORDER
             elif (font := _get_font(cell_model)) is not None:
                 cell.font = font
+            if cell_model.over_limit:
+                cell.fill = _OVER_LIMIT_FILL
     for column, width in enumerate(model.widths, start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
     if model.freeze is not None:

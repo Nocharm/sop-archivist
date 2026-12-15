@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Simple Description 다 싣기(`fix/description-full-text`, v2.5.27)
+
+- 운영 사용자 보고(Excel 미리보기 As-is 글이 "…"로 잘리고 Show more를 눌러도 그 뒤가 없음). 원인은 화면 접기가 아니라 서버 `build_simple_description`의 300자 자르기라 파일에도 잘린 글이 갔다. 사용자 결정: 화면 접기는 그대로, 원문은 끝까지, Excel 칸 한계를 넘을 때만 바탕으로 경고 — 한계 자르기는 `make_row` 한 곳(평문 칸 전부, 넘는 글이 xlsx 쓰기의 ValueError로 500이 되던 길도 막힌다), 칸의 `over_limit`을 파일 · 미리보기가 같이 그린다. Change summary · Justification의 기존 32,767자 "…" 자르기는 건드리지 않았다.
+
 ## 2026-12-15 — Batch 넓히기: Same · Similar · 조절값 셋(`feat/batch-similar`, v2.5.26)
 
 - 명세 §2.3 "Batch 넓히기" ②~⑤(결정 페이지 둘, d1=B 한 목록 적중률 순 · d2=A 뜻은 MAD 눈금 + 부정어 · 숫자 check · d3=A 제목 포함). 갈래는 Same text → 제목만 다름 → 줄 단위 Same → 비슷함(문단째 · 줄 단위 중 높은 쪽) 차례, 낱말 조각은 순수 `batch_rules.py`, 뜻 거름은 저장된 벡터만(`meaning.load_paragraph_closeness` — Batch 훑기가 임베딩 서버를 부르지 않게). 시연 묶음의 한 글자 다른 문단은 To-be에서 단계 + A · B로 갈라져 있어 줄 단위 비슷함을 더해야 떴다. 가정(사용자 확인 전): 처음 체크는 한 곳 Same text · 꼬리표 없음만, 뜻에 "끔", 20곳 넘으면 애매.

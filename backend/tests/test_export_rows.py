@@ -215,11 +215,11 @@ def test_documents_are_ordered_by_number_then_upload() -> None:
     assert [row[0] for row in texts(rows)] == ["SOP-QA-0101"] * 7 + ["SYNTHETIC_AAA"]
 
 
-def test_simple_description_drops_the_number_marks_icons_and_cuts_long_text() -> None:
+def test_simple_description_drops_the_number_marks_icons_and_keeps_long_text_whole() -> None:
     assert build_simple_description(line("7.4.1 Press  the key.", hidden_len=5, icons=({"at": 12, "md5": "x"},))) == "Press [icon] the key."
     assert build_simple_description(line("=SUM(1) as text")) == "=SUM(1) as text"
-    long = build_simple_description(line("a" * 400))
-    assert len(long) == 301 and long.endswith("…")
+    # 원문을 줄이지 않는다(사용자 결정 2026-12-15 — 300자 "…"를 걷었다)
+    assert build_simple_description(line("a" * 400 + " end.")) == "a" * 400 + " end."
 
 
 def test_simple_description_uses_the_icon_name_when_there_is_one() -> None:
