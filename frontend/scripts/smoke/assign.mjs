@@ -1903,8 +1903,9 @@ export async function run() {
   });
 
   // 줄 칸(사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A) - 데모 WI에는 긴 섹션이 없어 서버 판정(can_send_lines)은 늘 거짓이다. 추천 응답에서
-  // 근거 줄이 있는 후보만 긴 섹션으로 바꿔(판정은 backend tests/test_recommend_api.py가 본다) 칸 · L · Enter · 줄 대상 저장 · Ctrl+Z를 본다
-  await runStep("assign: a long section's card has a line slot - L points at it, Enter sends to its reason lines, Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+  // 근거 줄이 있는 후보만 긴 섹션으로 바꿔(판정은 backend tests/test_recommend_api.py가 본다) 호버 단추 · 꼬리표 · 선 · Enter · 줄 대상 저장 · Ctrl+Z를 본다.
+  // 줄 보내기 단추는 근거 줄에 올렸을 때만 뜨고 L 글쇠는 없다(사용자 결정 2026-12-15 줄 추천 시안 2)
+  await runStep("assign: a long section's card shows a line-send button on its reason line - hover tags the To-be line, Enter sends to its reason lines, Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
@@ -1926,28 +1927,34 @@ export async function run() {
         await card.waitFor({ timeout: T });
         const rank = (await card.getAttribute("data-testid")).replace("assign-recommend-", "");
         const slot = page.getByTestId(`assign-recommend-${rank}-lines`);
-        check("only the card with reason lines has a line slot", (await page.locator('[data-testid^="assign-recommend-"][data-testid$="-lines"]').count()) === 1 && (await slot.count()) === 1);
-        // 처음 보이는 가리킴은 1(근거 없는 글자 행) - L은 줄 칸이 없는 카드에서 아무것도 하지 않는다
-        await page.keyboard.press("l");
-        check("L on a card without a slot leaves Enter on the card", (await page.locator('[data-testid="assign-recommend-1"] [data-testid="assign-recommend-enter"]').count()) === 1);
+        check("only the card with reason lines has a line-send button", (await page.locator('[data-testid^="assign-recommend-"][data-testid$="-lines"]').count()) === 1 && (await slot.count()) === 1);
+        check("the line-send button hides until the reason line is hovered", (await slot.getAttribute("data-shown")) === null && (await slot.evaluate((el) => getComputedStyle(el).opacity)) === "0");
 
         await card.click();
         await page.locator(`[data-testid="assign-recommend-${rank}"][data-armed]`).waitFor({ timeout: T });
-        await page.keyboard.press("l");
-        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="true"]`).waitFor({ timeout: T });
-        check("L moves the Enter mark from the card to its slot", (await slot.locator('[data-testid="assign-recommend-enter"]').count()) === 1 && (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 0);
         const lineIds = reasons.get(nodeId) ?? [];
+        const reasonLine = page.locator(`[data-testid="assign-line-${lineIds[0]}"]`);
         await page.locator(`[data-testid="assign-line-${lineIds[0]}"][data-reason]`).waitFor({ timeout: T });
+        check("pointing the card alone leaves the To-be reason line untagged", (await reasonLine.getAttribute("data-reason-hot")) === null);
+        // 근거 줄에 올리면 단추가 뜨고, To-be 근거 줄에 꼬리표 · 테두리, Enter 선이 그 줄로 간다(Enter 표시는 아직 카드 - 섹션째)
+        await page.getByTestId(`assign-recommend-${rank}-reason`).hover();
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][data-shown]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"][data-reason-hot][data-reason-tag]`).waitFor({ timeout: T });
+        check("hovering the reason line keeps Enter on the card", (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
         await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
         await takeShot("assign-recommend-line-slot.png");
-        await page.keyboard.press("l");
-        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="false"]`).waitFor({ timeout: T });
-        check("a second L goes back to the whole section", (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+        // 카드 번호 칸으로 옮기면(근거 줄 밖) 단추 · 꼬리표가 걷힌다
+        await card.locator(".asg-tcard-n").hover();
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"]:not([data-reason-hot])`).waitFor({ timeout: T });
+        check("leaving the reason line hides the button again", (await slot.getAttribute("data-shown")) === null);
 
-        // 칸을 누르면 칸을 가리키고(보내지 않는다), Enter가 근거 줄로 보낸다 - 줄 대상 행
+        // 단추를 누르면 가리키고(보내지 않는다 - 떠 있는 채 Enter 표시가 단추로), Enter가 근거 줄로 보낸다 - 줄 대상 행
+        await page.getByTestId(`assign-recommend-${rank}-reason`).hover();
         await slot.click();
         await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="true"]`).waitFor({ timeout: T });
-        check("a click on the slot only points", (await readMappings(page, bundleId)).rows.length === 0);
+        check("a click on the button only points", (await readMappings(page, bundleId)).rows.length === 0 && (await slot.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+        await page.mouse.move(0, 0);
+        check("a pointed line send stays shown and tagged without the mouse", (await slot.getAttribute("data-on")) === "" && (await reasonLine.getAttribute("data-reason-hot")) === "");
         await page.keyboard.press("Enter");
         await waitCursor(page, groups["7.2"].id);
         const rows = (await readMappings(page, bundleId)).rows;

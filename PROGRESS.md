@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 근거 줄 보이기 · 호버 줄 보내기(`feat/reason-line-hover`, v2.5.49)
+
+- 사용자: 줄 추천이 잘 안 보이고 누르면 가운데로 가길. 시안 페이지(https://claude.ai/artifact/L6W8ogpcvimZ5vGW8TV4JC) 답 q1 A(근거 줄 막대 + 진한 칠, 같은 섹션 다른 줄 흐림) · q2 가운데 · 메모 "줄 칸은 평소 숨기고 근거 줄 호버 때 옆에, 그 호버에 To-be 꼬리표 · 선도" · 시안 2 메모 "L은 없어도 됨". 근거 줄 칠이 가리킨 섹션 칠과 같은 색이라 안 갈렸던 것. 호버 상태는 RecommendList가 근거 줄 + 단추를 한 구역으로 pointerover로 읽어 board에 올리고, 선은 줄 칸을 가리켰을 때 쓰던 `enterTobeLines` 길을 그대로 쓴다(Enter는 섹션째 그대로). 굴림은 `planRevealScroll` focus 띠(첫~끝 근거 줄)를 판 가운데로. q3 Batch ↻는 따로 브랜치.
+
 ## 2026-12-15 — 줄 추천 검토 고침(`fix/line-suggest-review`, v2.5.48)
 
 - 스텝 1~4 전체 검토(opus 둘): Batch 좁히기 · AI 줄은 떨어진 줄일 수 있는데 화면이 첫~끝 범위("줄 2–7")로 적어 사이 줄까지 보내는 것처럼 읽혔다 → `readReasonLine.span`이 실제 든 줄만("2, 7"). 제목뿐인 As-is 문단은 AI 줄도 근거 줄로 쓰지 않는다(Q1 그대로). 재기 스크립트는 사람 매핑을 다 지우므로 임시 폴더 sqlite가 아니면 거절. AI가 "줄 없음([])"이라 답해도 서버 근거 줄로 떨어지는 것은 그대로 둠(기본 꺼짐 기능, 켤 때 다시 볼 것).

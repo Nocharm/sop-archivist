@@ -23,7 +23,6 @@ import {
   readShownPointer,
   readSuggestAsked,
   stepSuggestion,
-  toggleSuggestionLines,
 } from "./suggest-model";
 
 const cards = (...targetIds: number[]): RecommendCandidate[] => targetIds.map((paragraph_id) => ({ paragraph_id, basis: ["text"] }));
@@ -112,16 +111,6 @@ describe("the line slot under a long section's card (2026-12-15 line suggestion 
     // 줄 칸이 없는 카드를 가리킨 lines는 문단째로 읽는다
     expect(readPointedLines({ subject: "g101", targetId: 2, lines: true }, "g101", slotCards)).toBeNull();
     expect(readPointedLines({ subject: "g102", targetId: 4, lines: true }, "g101", slotCards)).toBeNull();
-  });
-
-  it("toggles the slot of the shown card with L, and does nothing on a card without one", () => {
-    // 처음엔 1을 보인다 - L은 그 카드의 줄 칸을 가리키고, 한 번 더면 카드로 돌아간다
-    const on = toggleSuggestionLines(null, "g101", slotCards, false, false);
-    expect(on).toEqual({ subject: "g101", targetId: 4, lines: true });
-    expect(toggleSuggestionLines(on, "g101", slotCards, false, false)).toEqual({ subject: "g101", targetId: 4, lines: false });
-    expect(toggleSuggestionLines({ subject: "g101", targetId: 2 }, "g101", slotCards, false, false)).toBeNull();
-    expect(toggleSuggestionLines(null, "g101", slotCards, true, false)).toBeNull(); // 나무 고름이 Enter를 받는 동안은 보이는 가리킴이 없다
-    expect(toggleSuggestionLines(null, "g101", slotCards, false, true)).toBeNull();
   });
 });
 

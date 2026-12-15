@@ -241,8 +241,12 @@
   /* 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기는 묶음을 고르고 그 줄을 겨눈다: 누른 줄과 잡힌 묶음 줄이 함께 한 번 부드럽게 반짝이고(data-flash, assign-board flashArmedLine),
      겨눈 줄은 점선 테와 "한 번 더 누르면 이 줄만" 글로 남는다 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보이지 않게 */
   .asg-line[data-armed] { outline: 1px dashed var(--accent-line); outline-offset: -1px; }
-  /* 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 가리킨 문단과 같은 옅은 칠 */
-  .asg-line[data-reason]:not([data-selected]) { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  /* 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2 · 시안 A) - 가리킨 문단의 옅은 칠과 갈리게 왼쪽 직각 막대 + 진한 칠 + 굵게, 같은 문단의 다른 줄은 흐리게 */
+  .asg-line[data-reason]:not([data-selected]) { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); color: var(--ink); font-weight: 600; }
+  .asg-lines:has(.asg-line[data-reason]) .asg-line:not([data-reason]):not([data-selected]) { color: var(--ink-3); }
+  /* 카드의 근거 줄에 올린 동안(시안 2) - 테두리를 띄우고 첫 근거 줄 끝에 카드와 같은 꼬리표 */
+  .asg-line[data-reason][data-reason-hot] { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px color-mix(in oklab, var(--accent) 40%, transparent); transition: box-shadow var(--dur-base) var(--ease-enter); }
+  .asg-line[data-reason-tag]::after { content: attr(data-reason-tag); align-self: center; padding: 0 6px; border-radius: var(--r-1); background: var(--accent); color: var(--on-accent); font-size: var(--fs-micro); font-weight: 600; line-height: 18px; white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
   .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
@@ -250,7 +254,8 @@
   @keyframes asg-flash { 30% { background-color: color-mix(in oklab, var(--accent) 22%, var(--surface)); } }
   @keyframes asg-flash-row { 30% { background-color: color-mix(in oklab, var(--accent) 30%, var(--surface)); outline-color: var(--accent); } }
   @media (prefers-reduced-motion: reduce) {
-    :is(.asg-line, .tree-row)[data-flash], .asg-line-armed { animation: none; }
+    :is(.asg-line, .tree-row)[data-flash], .asg-line-armed, .asg-line[data-reason-tag]::after { animation: none; }
+    .asg-line[data-reason][data-reason-hot], .asg-tsend { transition: none; }
   }
   /* 숨은 문단이 빠진 틈(lib/seam-flash.ts) - 원본 종이에서 숨은 곳을 누르면 이웃 줄의 위나 아래 선이 한 번 빛난다. 흐린 줄(거름 · 추천 밖)이어도 보이게 잠깐 또렷이.
      굴러 온 줄이 칸 끝에 붙지 않게 여백을 둔다 */
@@ -599,18 +604,20 @@
   .asg-tcard[data-kind="sug"]:disabled { cursor: default; }
   .asg-tcard[data-pointed] { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
   .asg-tcard[data-pointed] .asg-tcard-n { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-  .asg-tcard-s[data-reason] { color: var(--ink-2); }
+  .asg-tcard-s[data-reason] { border-radius: var(--r-1); color: var(--ink); }
+  .asg-tcard-s[data-hot] { background: color-mix(in oklab, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px var(--accent-line); }
   .asg-tcard-ln { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: var(--r-1); background: var(--row-hover); color: var(--ink-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+  .asg-tcard[data-pointed] .asg-tcard-ln { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .asg-tcard[data-pointed] .asg-tcard-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; color: var(--ink-2); }
-  /* 카드 밑 줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A) - 긴 문단 카드에 붙은 아래 칸. 글은 카드 글 칸(번호 칸 22px + 틈 8px + 안쪽 10px)에 맞춘다.
-     가리킨 카드면 같은 실선 테, 칸을 가리키면(Enter가 근거 줄로) 옅게 칠한다 */
-  .asg-tcard[data-slot] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-  .asg-tslot { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin-top: -1px; padding: 3px 10px 3px 40px; border: 1px dashed var(--line-2); border-radius: 0 0 6px 6px; background: var(--surface); text-align: left; font-size: var(--fs-cap); line-height: 18px; color: var(--ink-3); cursor: pointer; }
-  .asg-tslot:not(:disabled):hover { border-color: var(--accent-line); color: var(--accent); }
-  .asg-tslot:disabled { cursor: default; }
-  .asg-tslot[data-pointed] { border-style: solid; border-color: var(--accent); }
-  .asg-tslot[data-on] { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
-  .asg-tslot-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asg-tcard[data-pointed] .asg-tcard-s[data-reason] { color: var(--ink); }
+  /* 줄 보내기 단추(사용자 결정 2026-12-15 줄 추천 Q4 A · 시안 2) - 긴 문단 카드의 근거 줄 오른쪽 끝에 겹쳐 선다. 평소엔 숨고 근거 줄에 올리거나 포커스가 가면(data-shown),
+     가리키면(Enter가 근거 줄로, data-on) 떠 있는 채 칠한다. 카드 안에 넣지 않는다(단추 안에 단추 금지) - li가 자리를 잡는다 */
+  .asg-tcard-li { position: relative; }
+  .asg-tsend { position: absolute; right: 10px; bottom: 7px; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 52px); padding: 0 6px 0 8px; border: 1px solid var(--accent); border-radius: var(--r-1); background: var(--surface); box-shadow: var(--shadow-1); font-size: var(--fs-cap); font-weight: 600; line-height: 22px; color: var(--accent); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-enter); }
+  .asg-tsend[data-shown], .asg-tsend[data-on], .asg-tsend:focus-visible { opacity: 1; pointer-events: auto; }
+  .asg-tsend[data-on] { background: var(--accent-tint); }
+  .asg-tsend:disabled { cursor: default; }
+  .asg-tsend-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asg-slist { display: flex; flex-direction: column; gap: 6px; transition: opacity var(--dur-base); }
   .asg-slist[data-loading] { opacity: 0.5; }
 

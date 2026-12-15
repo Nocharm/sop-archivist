@@ -151,7 +151,7 @@ import {
   isSuggestShown,
   pressSuggestion,
   readPointedLines,
-  toggleSuggestionLines,
+  readReasonLine,
   type SuggestPart,
   readRevealDelay,
   readShownPointer,
@@ -182,15 +182,17 @@ function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
   return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
 }
 
-/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 - focusLineId(가리킨 추천의 근거 줄)가 있으면 그 줄은 꼭 보이게 */
-function revealParagraph(paragraphId: number, focusLineId: number | null = null): ScrollTarget {
+const NO_REASON_LINES: readonly number[] = [];
+
+/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 - focusLineIds(가리킨 추천의 근거 줄)가 있으면 그 줄들을 판 가운데에 */
+function revealParagraph(paragraphId: number, focusLineIds: readonly number[] = NO_REASON_LINES): ScrollTarget {
+  const [first] = focusLineIds;
+  const last = focusLineIds.at(-1);
   return {
     selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]`,
-    ...(focusLineId === null ? {} : { focus: `[data-testid="assign-line-${focusLineId}"]` }),
+    ...(first === undefined ? {} : { focus: `[data-testid="assign-line-${first}"]`, focusEnd: `[data-testid="assign-line-${last}"]` }),
   };
 }
-
-const NO_REASON_LINES: readonly number[] = [];
 
 /** 보낸 뒤 머무는 넘어가기(lib/use-advance-motion.ts) - 보낼 때의 고름이 그대로일 때만 from 다음 미배정으로 간다 */
 interface AdvancePlan {
@@ -359,6 +361,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [seenSubject, setSeenSubject] = useState<string | null>(null);
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 To-be 문단을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
+  // 추천 카드의 근거 줄에 올린 카드(사용자 결정 2026-12-15 줄 추천 시안 2) - 그 As-is 고름에 매인다(고름이 바뀌면 낡는다)
+  const [reasonHover, setReasonHover] = useState<{ subject: string; index: number } | null>(null);
   // Get suggestions를 누른 문단(보낸 문단은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
@@ -616,6 +620,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const pointedTargetId = shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
   // 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - To-be Tree와 Preview가 그 줄을 옅게 짚는다. 응답의 배열 그대로라 같은 답이면 같은 값이다
   const pointedReasonIds = (shownPointer === null ? undefined : candidates[shownPointer]?.reason_line_ids) ?? NO_REASON_LINES;
+  // 가리킨 카드의 근거 줄에 올렸거나 그 줄 보내기를 가리켰다(시안 2) - To-be Tree의 근거 줄에 꼬리표 · 테두리, Enter 선 끝이 섹션 머리 대신 그 줄로
+  const isReasonHot = shownPointer !== null && pointedReasonIds.length > 0 && (pointedLines !== null || (reasonHover !== null && reasonHover.subject === subjectKey && reasonHover.index === shownPointer));
+  const hotReason = isReasonHot && pointedTargetId !== null ? readReasonLine(tobeIndex.get(pointedTargetId), pointedReasonIds) : null;
+  const reasonTag = hotReason === null ? null : t("assign.recommend.reasonTag", { label: hotReason.from === hotReason.to ? t("assign.recommend.reasonLine", { n: hotReason.from }) : t("assign.recommend.reasonLines", { lines: hotReason.span }) });
   // Enter가 지금 보낼 To-be 문단 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
   const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
@@ -644,6 +652,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     enterTobeLines:
       enterTarget === null ? NO_LINE_IDS
       : pointedLines !== null && enterTarget.paragraphId === pointedCandidate?.paragraph_id ? pointedLines
+      // 근거 줄에 올린 동안은 선이 그 줄을 미리 보인다 - Enter는 그대로 섹션째(줄로 보내기는 단추를 누른 뒤)
+      : isReasonHot && enterTarget.paragraphId === pointedTargetId ? pointedReasonIds
       : tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
   });
   // 고른 줄이 하위 문단이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 문단(그 안 줄을 골랐으면 커서 문단 자신도 - P8), To-be는 나무에서 고른 문단.
@@ -1299,16 +1309,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   function pointAt(next: SuggestPointer) {
     setPointer(next);
     if (search.tobeHitIds !== null && !search.tobeHitIds.has(next.targetId)) return;
-    revealInTobe(next.targetId, true, candidates.find((candidate) => candidate.paragraph_id === next.targetId)?.reason_line_ids?.[0] ?? null);
+    revealInTobe(next.targetId, true, candidates.find((candidate) => candidate.paragraph_id === next.targetId)?.reason_line_ids ?? NO_REASON_LINES);
   }
 
   /** To-be Tree에서 그 문단이 보이게 - 접힌 문서 · 윗문단 펼침, 줄 펼침, 굴림, To-be 포커스를 그 문단으로(Batch 줄 · 추천 카드가 같이 쓴다).
    * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
-  function revealInTobe(paragraphId: number, animate = true, focusLineId: number | null = null) {
+  function revealInTobe(paragraphId: number, animate = true, focusLineIds: readonly number[] = NO_REASON_LINES) {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
     autoOpenLines("tobe", paragraphId, animate);
     setTobeFocus(paragraphId);
-    setTobeScrollTo(revealParagraph(paragraphId, focusLineId));
+    setTobeScrollTo(revealParagraph(paragraphId, focusLineIds));
   }
 
   /** New 탭에서 간 문단 - 추천 가리키기와 같이 찾기로 걸러진 Tree는 건드리지 않는다 */
@@ -1403,9 +1413,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const tobeDecor = useMemo<TobeDecor>(
     () => ({
       counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId,
-      pointedLines: newTab.isListShown ? NO_REASON_LINES : pointedReasonIds, coverage: view.coverage,
+      pointedLines: newTab.isListShown ? NO_REASON_LINES : pointedReasonIds, reasonTag: newTab.isListShown ? null : reasonTag, coverage: view.coverage,
     }),
-    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, pointedReasonIds, view.coverage],
+    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, pointedReasonIds, reasonTag, view.coverage],
   );
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
@@ -1742,11 +1752,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "point_next":
       case "point_prev": {
         const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, suggestLoading);
-        if (next !== null) pointAt(next);
-        break;
-      }
-      case "point_lines": {
-        const next = toggleSuggestionLines(pointer, subjectKey, candidates, pickedForSubject, suggestLoading);
         if (next !== null) pointAt(next);
         break;
       }
@@ -2118,6 +2123,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 onTobeFilter={setTobeFilter}
                 onPressCandidate={pressCandidate}
                 armedLines={pointedLines !== null}
+                onReasonHover={(index) => setReasonHover(index === null || subjectKey === null ? null : { subject: subjectKey, index })}
               />
             }
           />
