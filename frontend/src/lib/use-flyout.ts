@@ -49,6 +49,8 @@ export function useFlyout(anchor: string, width: number, onClose: () => void): F
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (ref.current?.contains(target) || findAnchor()?.contains(target)) return;
+      // 플라이아웃 위에 뜬 창(다시 하기 창 등 Modal isOverPopovers) 안의 누르기는 바깥이 아니다 - 닫으면 그 창이 고친 결과를 볼 곳이 없어졌다
+      if (target instanceof Element && target.closest("[data-over-popovers]") !== null) return;
       requestClose();
     };
     const handleKey = (event: KeyboardEvent) => {

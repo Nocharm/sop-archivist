@@ -204,6 +204,14 @@ def _join_section_pieces(pieces: list[ManualPiece], section_id: str) -> str:
     return "\n".join(parts)
 
 
+MARKDOWN_MARKS = re.compile(r"\*\*|`")  # 답에 남은 굵게 · 코드 표시 — 화면은 글을 그대로 그려 표시가 찍혀 보였다(프롬프트로 막고, 지키지 않은 답만 여기서 뗀다)
+
+
+def strip_markdown_marks(text: str) -> str:
+    """답의 `**` · 백틱을 뗀다 — 글자 하나짜리 `*`는 곱셈 · 목록에 쓰일 수 있어 두고, 굵게 · 코드 표시만."""
+    return MARKDOWN_MARKS.sub("", text)
+
+
 class ManualReply(BaseModel):
     answer: AiStr
     used: list[Annotated[str, StringConstraints(max_length=64)]] = []  # 답이 기댄 절 id — 실은 절 밖의 id는 부른 쪽이 버린다
@@ -238,4 +246,4 @@ async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str,
         return None
     sent = {section.id for section in sections}
     cited = list(dict.fromkeys(section_id for section_id in parsed.used if section_id in sent))
-    return ManualAnswer(answer=parsed.answer, cited=cited)
+    return ManualAnswer(answer=strip_markdown_marks(parsed.answer), cited=cited)

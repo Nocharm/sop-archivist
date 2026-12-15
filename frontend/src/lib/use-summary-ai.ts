@@ -34,10 +34,15 @@ export function useSummaryAi(bundleId: number, cardId: number | null, revision: 
   const key = cardId === null ? null : `${cardId}@${revision}@${asked}@${signature}`;
   const loaded = useLoaded<CardState>(async (signal) => ({ cardId: cardId ?? 0, asked, state: await getSummaryState(bundleId, cardId ?? 0, signal) }), key);
 
+  const read = loaded.data !== null && loaded.data.cardId === cardId ? loaded.data : null;
+
   async function start(target: number, force: boolean, model?: string) {
     if (starting !== null) return;
     setStarting(target);
     try {
+      // AI가 꺼진 서버면 청하지 않는다 - 창은 Pick list만 보인다(상태 off). 전에는 Shift+C가 곧바로 청해 503이 콘솔에 남았다
+      const known = read !== null && read.cardId === target ? read.state : await getSummaryState(bundleId, target);
+      if (known.state === "off") return;
       const state = await requestSummary(bundleId, target, force, model);
       setPosted({ cardId: target, asked: asked + 1, state });
       setAsked(asked + 1);
@@ -47,7 +52,6 @@ export function useSummaryAi(bundleId: number, cardId: number | null, revision: 
     }
   }
 
-  const read = loaded.data !== null && loaded.data.cardId === cardId ? loaded.data : null;
   const isPostedNewer = posted !== null && posted.cardId === cardId && (read === null || read.asked < posted.asked);
   return { state: (isPostedNewer ? posted : read)?.state ?? null, isStarting: cardId !== null && starting === cardId, start };
 }
