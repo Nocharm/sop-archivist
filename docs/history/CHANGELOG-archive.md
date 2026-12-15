@@ -3,6 +3,17 @@
 루트 [`CHANGELOG.md`](../../CHANGELOG.md)에서 옮긴 지난 릴리스 항목이다. 정식 업데이트마다 루트에는 `Unreleased (dev)`와 최근 릴리스만 남기고 그 전 항목을 이 파일 맨 위로 옮긴다(`rules/common/git.md` "정식 업데이트 때 문서 정리"). 0.x(v0.1.0~v0.16.0)는 1.0.0 정식 업데이트 뒤 2026-11-14에 옮겼다.
 
 
+## v2.4.27 — 2026-12-14
+
+- **범위**: v2.4.26(태그만 달고 운영에는 올리지 않았다)에 모델 보일 이름과 한국어 **추천** 머리 고침을 얹은 번호 — 운영은 v2.1.3에서 이 번호로 한 번에 간다. `docs/history/CHANGELOG-archive.md`의 `## v2.4.26` 범위 · 배포 메모 · 검증이 그대로 함께 적용된다.
+- **배포 메모 — 운영 DB 리비전 0012 → 0028. 기존 행을 지우거나 바꾸는 것은 `## v2.4.26` 배포 메모의 셋 그대로다(`0016` 문서 · 매핑 비우기 · `0017` · `0024` 아이콘 이름 합치기) — 배포 ▶ 전에 사용자 확인과 백업 덤프(`docs/deploy/backup.md` · `docs/deploy/v3-0016.md`)**: 새 리비전 `0028`은 `ai_model_settings.display_name` 한 칸을 더하기만 한다(기존 행을 지우거나 바꾸지 않는다). 서버 `.env` · 사이드카 확인 · 권한 부여는 아카이브 `## v2.4.26` 메모와 같고, 게시할 공지 초안은 `2026-12-14-v2.4.27.md`다(소개 `2026-12-12-intro.md` 뒤에). 배포 뒤 상단 바는 v2.4.27, `alembic_version`은 `0028`.
+- **운영 배포 2026-12-14.** 사용자가 사내 GitLab 파이프라인으로 올렸다(사용자 2026-12-14 — 관리 › **Updates** 가 이 줄을 읽어 운영 번호로 보인다). 운영은 v2.1.3에서 이 번호로 바로 왔고, v2.4.26 · v2.3.98(태그만)도 이 배포로 함께 나갔다 — 위 배포 메모의 `0016` 비우기 · `0024` 합치기가 이때 적용됐다.
+- **공지 게시 2026-12-14.** 초안 둘(`docs/notices/2026-12-12-intro.md` · `2026-12-14-v2.4.27.md`)을 합쳐 짧은 시스템 기능 소개 안내문 하나로 올렸다(사용자 2026-12-14). 다음 공지는 이 번호 뒤의 CHANGELOG 줄로, 정식 업데이트(`dev`→`main`) 준비 때 쓴다(`docs/deploy/release.md` 4).
+- **검증과 한계**(2026-12-14, dev `06a331da`): backend pytest 2476 · ruff, frontend lint · tsc · vitest 1584 · `npm run build` 경고 0. 스모크 FULL(AI를 끈 채)과 가짜 AI를 켠 `admin:` · `assign:ai`(이름 주기 · 겹침 거절 · 지우기 · 칩에 이름) 통과, 관리 AI 표는 1080 · 1280 · 2240에서 넘침 없음. **postgres 16(로컬 docker)**: 설정 행을 둔 채 0027 → 0028 올리기 · 내리기 · 다시 올리기. 브랜치를 Fable로 검토했다(막는 급 없음 — 고친 것과 미룬 것은 `PROGRESS.md`). 기반 스모크 · 감사 셋 · 설명서 그림은 v2.4.26에서 본 것 그대로다(이번 변경은 관리 AI 표와 모델 이름 글, 머리 줄 한 줄). 한계는 아카이브 `## v2.4.26`과 같다.
+
+- v2.4.27 — 2026-12-14: **Admin** › **AI** › **Models** gives a model a short display name — the pencil on a model's row opens the field (up to 40 letters, Enter saves, Esc reverts, clearing it goes back to the server and model). A named model shows by that name alone on every screen: the Assign model chip and its list, the **AI request failed** window, **Model per feature**, the **AI** tag's tooltip and "Model: …"; the real model stays under the name in the Models table and in the chip's tooltip. A name another model already shows by (its name, its "server / model" text or its `server::model` form) is refused, as are names with line breaks or nothing visible. Names are for the screen only — the model that is called, and the one kept on results and usage, do not change. Without a name everything shows as before. The connection test still reports the real model. In the Korean screen the **Suggested** head of the Send tab no longer breaks into two lines beside the model chip ("추 / 천") — 모델 보일 이름(관리 화면에서, 없으면 그대로) · 추천 머리 세로 글
+  - 배포 메모: 리비전 `0028`(`ai_model_settings.display_name` 한 칸 더하기만 — 기존 행을 지우거나 바꾸지 않는다). env 변경 없음.
+
 ## v2.4.26 — 2026-12-14
 
 - **범위**: v2.3.98 뒤의 v2.4.0 ~ v2.4.26 전부 — 사용 현황 · 오류 번호 · 피드백 링크(v2.4.0 ~ 4), 백업 목록 · 받기 · 지금 백업(v2.4.5), 밤 작업 시각(v2.4.6), 앱 안 공지(v2.4.7 ~ 8), 업데이트 기록(v2.4.9 ~ 10), 긴 글 · 좁은 창 · 결과 시트 · 필터 화면 다듬기(v2.4.11 ~ 21), 한/영 문구와 **Note**(v2.4.17 · 19), AI 모델 고르기 세 스텝과 다시 하기(v2.4.22 ~ 25), 릴리스 검토에서 고른 고침 · 연습 장면 열다섯 · 공지 창 폭(v2.4.26). v2.3.98은 운영에 따로 올리지 않아, 운영은 v2.1.3에서 이 번호로 한 번에 간다(아래 `## v2.3.98`의 범위 · 배포 메모가 함께 적용된다).

@@ -8,7 +8,7 @@ SOP Restructuring T/F가 쓰는 사내 웹 서비스 (FastAPI + Next.js, 사내 
 2. **섹션 매핑** — 올린 To-be 문서를 섹션 나무로 읽고, 사람이 묶음마다 섹션을 고른다. 앱은 추천으로 거든다(정하는 것은 사람이다).
 3. **결과 Excel** — 첫 시트 9열에, 묶음을 만들 때 고른 한 언어로 낸다. 검토는 서비스 밖에서 한다.
 
-현재 **v2.4.27**(관리 화면 · 공지 · AI 모델 고르기 정식 업데이트, 2026-12-14 — 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 기반(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 묶음(Bundle) · 문서 올리기(As-is · To-be를 같은 파서로 줄 · 문단으로 읽기) · 배정(추천 · AI 보조 순위 · Batch · 찾기와 뜻으로 찾기 · 두 쪽 같은 문단 조작 · 표/그림 오브젝트 · 줄 단위 매핑 · Change summary와 Justification · To-be에만 있는 내용 · 연습) · 9열 Excel이 있고, 관리 쪽에 사용 현황 · 백업 받기 · 앱 안 공지 · 업데이트 기록 · AI 모델 고르기가 있다. 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1.7.29까지)은 태그 `v1-final`에 남아 있다. 제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md).
+현재 **v2.5.60**(줄까지 추천 · 여럿:여럿 짝 보내기 · Batch 넓히기 · Redo · 설명서에 묻기 정식 업데이트, 2026-12-16 — 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 기반(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 묶음(Bundle) · 문서 올리기(As-is · To-be를 같은 파서로 줄 · 문단으로 읽기) · 배정(추천(줄까지) · AI 보조 순위 · Batch(Same · Similar) · 여럿:여럿 짝 보내기 · Redo · 찾기와 뜻으로 찾기 · 두 쪽 같은 문단 조작 · 표/그림 오브젝트 · 줄 단위 매핑 · Change summary와 Justification · To-be에만 있는 내용 · 연습(스물한 장면)) · 9열 Excel · 설명서에 묻기(지금 화면을 함께 보내 묻기)가 있고, 관리 쪽에 사용 현황 · 백업 받기 · 앱 안 공지 · 업데이트 기록 · AI 모델 고르기가 있다. 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1.7.29까지)은 태그 `v1-final`에 남아 있다. 제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md).
 
 ## 로컬 실행 (Docker 없이)
 
