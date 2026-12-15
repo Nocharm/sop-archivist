@@ -13,7 +13,9 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent, DocLine, DocParagraph, LineTable, Mapping, StructureEdit
 from tests.access_helpers import add_grant, run_in_session
+from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import CASES as GOLDEN
+from tests.golden.asis_cases import STYLES, h
 from tests.paragraph_edit_cases import CASES
 from tests.paragraph_edit_helpers import Desk, build_procedure
 from tests.sop_helpers import EDITOR, add_member
@@ -371,6 +373,19 @@ def test_the_title_take_over_skips_a_hidden_twin_title_above(client: TestClient)
 
     lines = {line["text"]: line for line in desk.read()["lines"]}
     assert desk.outline()[1][0] == "2" and lines["Alpha step text."]["hidden"] and not lines["Beta step text."]["hidden"]
+
+
+def test_a_numbered_line_right_under_the_title_only_splits(client: TestClient) -> None:
+    # 사용자 결정 2026-12-15 — 제목 바로 아래 줄이라도 새 문단이 제 번호(하위 · 같은 수준 조항)를 읽으면 제목을 대신하지 않는다
+    desk = Desk(client)
+    desk.upload(build_docx(h("6 Procedure") + h("6.1 Prepare", 2) + h("6.1.1 Check", 3) + p("Check step text."), styles=STYLES))
+    desk.edit("attach_up", [desk.line("6.1.1 Check"), desk.line("Check step text.")])
+
+    result = desk.edit("new_paragraph", [desk.line("6.1.1 Check")])
+
+    assert result["edits"] == 1 and _count_edits(desk.docs[0]) == 2
+    assert desk.outline()[1:] == [("6.1", ["6.1 Prepare"]), ("6.1.1", ["6.1.1 Check", "Check step text."])]
+    assert not any(line["hidden"] for line in desk.read()["lines"])
 
 
 def test_an_edit_that_changes_nothing_writes_no_record(client: TestClient) -> None:

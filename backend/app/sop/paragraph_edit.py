@@ -936,7 +936,7 @@ async def _apply_new_paragraph(state: _State, request: EditRequest) -> None:
 def _is_below_title(state: _State, line_ids: Sequence[int]) -> bool:
     """새 문단을 여는 줄이 번호 붙은 문단의 제목(보이는 첫 줄) 바로 아래 보이는 줄인가 — 그러면 나눈 뒤 그 줄이 제목을 대체한다
     (사용자 결정 2026-12-10: 두 언어를 번갈아 쓴 문서에서 "6.2 <영어>" 아래 한글 번역 줄로 새 문단을 열면 번역이 6.2의 제목이 된다.
-    Ctrl+Z 한 번이면 나누기만 남는다). 사이에 숨은 줄은 건너뛴다."""
+    Ctrl+Z 한 번이면 나누기만 남는다). 사이에 숨은 줄은 건너뛴다. 나눈 새 문단이 제 번호를 읽으면 대체하지 않는다(apply_edit, 2026-12-15)."""
     wanted = set(line_ids)
     first = next((line for line in state.lines if line.id in wanted), None)
     if first is None or not state.find_paragraph(first.paragraph_id).label:
@@ -1673,6 +1673,8 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     result = await _finish(state, request.op, confirm=request.confirm)
     if not takes_title or result.edit_id is None:
         return result
+    if any(paragraph.label for paragraph in state.paragraph_added):
+        return result  # 새 문단이 제 번호를 읽었다(하위 · 같은 수준 조항) — 위 제목을 대신하지 않고 나누기만(사용자 결정 2026-12-15)
     # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 숨긴 제목 줄의 매핑은 지운다(숨기기와 같다 — 응답 mappings_removed)
     state = await load_state(session, bundle, document, actor)
     await _apply_take_title(state, request)
