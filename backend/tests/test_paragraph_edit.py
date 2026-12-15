@@ -13,7 +13,9 @@ from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent, LineTable, StructureEdit
 from scripts.synthetic_tobe import TOBE_WI_FILE_NAME, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
+from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import CASES as GOLDEN
+from tests.golden.asis_cases import STYLES, h
 from tests.paragraph_edit_cases import CASES
 from tests.paragraph_edit_helpers import Desk, build_procedure
 from tests.sop_helpers import OUTSIDER
@@ -251,6 +253,25 @@ def test_span_across_paragraphs_only_hide(client: TestClient) -> None:
     assert [_code(response) for response in refused] == [(422, "paragraph_edit_span")] * 3
     assert hidden.status_code == 200, hidden.text
     assert desk.outline() == START
+
+
+def test_new_paragraph_reads_a_six_part_number(client: TestClient) -> None:
+    # 6~8마디 조항을 앞 문단에 붙였다가 다시 새 문단으로 열면 번호 · 수준이 돌아온다(예전 한계 5마디에서는 번호 없는 문단이 됐다)
+    desk = Desk(client)
+    desk.upload(build_docx(
+        h("6 Procedure") + h("6.1 Prepare", 2) + h("6.1.2 Check", 3) + h("6.1.2.1 Detail", 3) + h("6.1.2.1.1 Deeper", 3)
+        + p("Deeper step text.") + h("6.1.2.1.1.1 Deepest", 3) + p("Deepest step text."),
+        styles=STYLES,
+    ))
+    assert (desk.paragraph("6.1.2.1.1.1")["level"], desk.paragraph("6.1.2.1.1.1")["label_kind"]) == (6, "clause")
+
+    desk.edit("attach_up", [desk.line("6.1.2.1.1.1 Deepest"), desk.line("Deepest step text.")])
+    assert [label for label, _ in desk.outline()][-1] == "6.1.2.1.1"
+    desk.edit("new_paragraph", [desk.line("6.1.2.1.1.1 Deepest")])
+
+    assert desk.outline()[-1] == ("6.1.2.1.1.1", ["6.1.2.1.1.1 Deepest", "Deepest step text."])
+    made = desk.paragraph("6.1.2.1.1.1")
+    assert (made["label_kind"], made["level"]) == ("clause", 6)
 
 
 def test_first_last_and_head_refusals(client: TestClient) -> None:

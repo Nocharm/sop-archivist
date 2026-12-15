@@ -37,7 +37,7 @@ def test_pick_best_rules_prefers_fewer_ops() -> None:
 def test_build_grid_keeps_base_first() -> None:
     grid = build_grid(DEFAULT_RULES)
     assert grid[0] == DEFAULT_RULES
-    assert {rules.max_depth for rules in grid} == {3, 4, 5}
+    assert {rules.max_depth for rules in grid} == {3, 4, 5, 8}
     assert {rules.auto_number_min_parts for rules in grid} == {1, 2}
 
 

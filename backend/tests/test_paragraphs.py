@@ -69,6 +69,15 @@ def test_clause_opens_by_number_depth() -> None:
     assert _lines_of(doc, "6.1.2") == ["6.1.2 점검", "6.1.2.1 세부"]
 
 
+def test_clause_opens_down_to_eight_parts() -> None:
+    # 기본값은 8마디까지 연다(화면 단계의 끝) — 아홉 마디는 앞 문단의 줄이다
+    deep = ["6.1.2.1", "6.1.2.1.1", "6.1.2.1.1.1", "6.1.2.1.1.1.1", "6.1.2.1.1.1.1.1"]
+    doc = _parse_body(h("6 절차") + h("6.1 준비", 2) + h("6.1.2 점검", 3) + "".join(h(f"{label} 세부", 3) for label in deep) + h("6.1.2.1.1.1.1.1.1 끝", 3))
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["6", "6.1", "6.1.2", *deep]
+    assert [paragraph.level for paragraph in doc.paragraphs] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert _lines_of(doc, deep[-1]) == ["6.1.2.1.1.1.1.1 세부", "6.1.2.1.1.1.1.1.1 끝"]
+
+
 def test_fake_front_number_does_not_open() -> None:
     doc = _parse_body(p("합성 절차서") + p("6.5.1 합성 장비 사용 기록") + h("1 목적") + p("목적을 정한다.") + h("2 범위") + p("범위를 정한다."))
     front = doc.paragraphs[0]
