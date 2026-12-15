@@ -22,8 +22,9 @@ TASK_SECTION_RANK = "section_rank"  # 데이터 구간의 task — 가짜 AI(fro
 AI_LINE_CANDIDATES = 4  # 줄을 싣는 후보 수(As-is 문단마다, 후보 차례로 긴 문단만) — 늘리면 프롬프트가 그만큼 길어진다
 AI_LINE_MAX = 30  # 후보 하나에 싣는 본문 줄 수 — 그 뒤 줄은 AI가 고를 수 없다(서버 근거 줄이 그대로 남는다)
 PROMPT_LINE_TEXT = 120  # 줄 하나를 싣는 길이(자)
-# 줄까지 고르기를 켠 입력 해시의 표시 — 켜고 끄면 해시가 달라져 받아 둔 순위를 다시 묻는다(결정 페이지에서 받아들임). 끈 채로는 해시가 그대로다
-LINE_MODE_MARK = "lines-1"
+# 줄까지 고르기를 켠 입력 해시의 표시 — 켜고 끄면 해시가 달라져 받아 둔 순위를 다시 묻는다(결정 페이지에서 받아들임). 끈 채로는 해시가 그대로다.
+# 2: 빈 고름("맞는 줄 없음 · 대부분")도 남긴다(재점검) — 그 전 행은 빈 답을 버려 서버 줄 칸으로 떨어졌으니 다시 묻는다
+LINE_MODE_MARK = "lines-2"
 # 프롬프트 판 — 입력 해시에 든다. 프롬프트 · 후보 칸을 바꾸면 올려서 받아 둔 순위를 다시 묻는다(2: 작은 단위 먼저, 2026-12-15)
 RANK_PROMPT_VERSION = 2
 
@@ -225,7 +226,7 @@ def _read_ids(value: object, allowed: Collection[int]) -> tuple[int, ...]:
 
 def _read_line_picks(value: object, shown: Mapping[int, int]) -> dict[int, tuple[int, ...]]:
     """line_picks → 후보마다 줄 번호. shown은 줄을 실은 후보 → 실은 줄 수 — 그 밖의 후보 · 범위 밖 번호 · bool은 버리고, 같은 후보가
-    두 번 오면 처음 것, 빈 고름은 담지 않는다."""
+    두 번 오면 처음 것. 빈 목록은 빈 고름으로 담는다("맞는 줄 없음 · 대부분" — 줄 칸을 끈다, 재점검). 번호가 있었는데 다 버려졌으면 답이 없는 것으로 친다."""
     if not isinstance(value, list):
         return {}
     picks: dict[int, tuple[int, ...]] = {}
@@ -242,7 +243,7 @@ def _read_line_picks(value: object, shown: Mapping[int, int]) -> dict[int, tuple
             number for number in numbers
             if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= shown[candidate_id]
         })
-        if picked:
+        if picked or not numbers:
             picks[candidate_id] = tuple(picked)
     return picks
 
@@ -286,7 +287,7 @@ def parse_rank_reply(
 
 def pick_ai_reason_lines(picked: Collection[int], body_line_ids: Sequence[int]) -> tuple[int, ...]:
     """AI가 고른 줄(제안에 남은 줄 id) 가운데 지금 그 후보의 본문 줄(보이는 내용 줄, 대표 줄 뺌, 문서 차례)인 것 — 문서 차례로. 비면 서버 근거 줄을 쓴다
-    (그사이 숨거나 옮겨 간 줄은 빠진다). 카드의 근거 줄과 줄 칸(can_send_reason_lines)이 이 줄로 정해진다."""
+    (그사이 숨거나 옮겨 간 줄은 빠진다). 카드의 근거 줄과 줄 칸(can_send_ai_lines)이 이 줄로 정해진다."""
     wanted = set(picked)
     return tuple(line_id for line_id in body_line_ids if line_id in wanted)
 

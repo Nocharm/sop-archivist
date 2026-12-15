@@ -65,6 +65,7 @@ from app.sop.section_rank import (
     build_paragraph_score_text,
     build_section_index,
     build_section_tree,
+    can_send_ai_lines,
     can_send_reason_lines,
     find_prev_target,
     has_long_body,
@@ -122,6 +123,8 @@ class CandidateOut(BaseModel):
     reason_line_ids: list[int] = []
     # 근거 줄로 보낼 수 있나(사용자 결정 2026-12-15 줄 추천 Q3 B) — 글 문단의 긴 본문(section_rank.can_send_reason_lines)일 때만 참. 화면은 카드 밑에 줄 칸을 낸다
     can_send_lines: bool = False
+    # 근거 줄을 AI가 골랐나(줄까지 고르기, 재점검 2026-12-15) — 거짓이면 서버의 글자 겹침 줄이다. 화면은 줄 꼬리표의 설명에 쓴다
+    reason_by_ai: bool = False
 
 
 class RecommendItemOut(BaseModel):
@@ -517,6 +520,7 @@ class _ReasonLines:
 class _Reason:
     line_ids: tuple[int, ...] = ()
     can_send_lines: bool = False
+    by_ai: bool = False
 
 
 async def _load_visible_rows(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, list[Any]]:
@@ -571,17 +575,20 @@ def _build_reason_query(job: _ParagraphJob, lines: Sequence[Any]) -> str:
 
 
 def _pick_reason(
-    query: str, source: _ReasonLines | None, index: SectionIndex, cache: dict[int, dict[str, float]], ai_picked: Collection[int] = (),
+    query: str, source: _ReasonLines | None, index: SectionIndex, cache: dict[int, dict[str, float]], ai_picked: Collection[int] | None = None,
 ) -> _Reason:
-    """근거 줄 · 줄 칸 — AI가 이 후보의 줄을 골랐으면(ai_picked, 줄까지 고르기) 지금도 본문 줄인 그 줄이 서버 근거 줄을 대신한다(줄 칸도 같은
-    can_send_reason_lines로). 남은 줄이 없으면 서버 근거 줄. As-is 본문이 없으면(제목뿐인 문단) AI가 골랐어도 근거 줄이 없다(Q1)."""
+    """근거 줄 · 줄 칸 — AI가 이 후보의 줄을 골랐으면(ai_picked, 줄까지 고르기) 지금도 본문 줄인 그 줄이 서버 근거 줄을 대신한다(줄 칸은
+    can_send_ai_lines). 남은 줄이 없으면 서버 근거 줄. ai_picked가 빈 것이면 AI가 줄을 보고 "맞는 줄 없음 · 대부분"이라 답한 것 — 서버 근거
+    줄은 보이되 줄 칸은 끈다(재점검 2026-12-15). None은 AI가 이 후보의 줄을 답하지 않은 것. As-is 본문이 없으면(제목뿐인 문단) 근거 줄이 없다(Q1)."""
     if source is None or not query:
         return _Reason()
     if ai_picked:
         ai_ids = pick_ai_reason_lines(ai_picked, [line_id for line_id, _ in source.lines[1:]])
         if ai_ids:
-            return _Reason(ai_ids, not source.is_object and can_send_reason_lines(len(source.lines) - 1, len(ai_ids)))
+            return _Reason(ai_ids, not source.is_object and can_send_ai_lines(len(source.lines) - 1, len(ai_ids)), by_ai=True)
     line_ids = pick_reason_lines(query, source.lines, index, cache)
+    if ai_picked is not None and not ai_picked:
+        return _Reason(line_ids, False)
     # 본문 줄 = 보이는 내용 줄에서 대표 줄(첫 줄)을 뺀 수 — 근거 줄과 같은 줄 목록에서 센다
     can_send = not source.is_object and can_send_reason_lines(len(source.lines) - 1, len(line_ids))
     return _Reason(line_ids, can_send)
@@ -598,7 +605,7 @@ def _pick_reasons(
         query = _build_reason_query(job, lines_of.get(job.paragraph_id, []))
         picked = ai_lines[at] if at < len(ai_lines) else {}
         out.append({
-            paragraph_id: _pick_reason(query, reason_lines.get(paragraph_id), index, cache, picked.get(paragraph_id, ()))
+            paragraph_id: _pick_reason(query, reason_lines.get(paragraph_id), index, cache, picked.get(paragraph_id))
             for paragraph_id in found
         })
     return out
@@ -623,7 +630,10 @@ def _build_candidates(found: Sequence[tuple[int, tuple[str, ...]]], reasons: dic
     out = []
     for paragraph_id, basis in found:
         reason = reasons.get(paragraph_id, _Reason())
-        out.append(CandidateOut(paragraph_id=paragraph_id, basis=list(basis), reason_line_ids=list(reason.line_ids), can_send_lines=reason.can_send_lines))
+        out.append(CandidateOut(
+            paragraph_id=paragraph_id, basis=list(basis), reason_line_ids=list(reason.line_ids), can_send_lines=reason.can_send_lines,
+            reason_by_ai=reason.by_ai,
+        ))
     return out
 
 

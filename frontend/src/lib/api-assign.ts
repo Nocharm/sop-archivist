@@ -314,6 +314,8 @@ export interface RecommendCandidate {
   /** 근거 줄로 보낼 수 있나(사용자 결정 2026-12-15 줄 추천 Q3 B) - 서버가 긴 문단(본문 4줄 이상, 근거 줄이 그 반 이하)이라 정한 글 문단만 참.
    *  화면은 카드 밑에 줄 칸을 내고, 그 칸으로 보내면 근거 줄이 줄 대상이 된다. 판정의 사본은 두지 않는다 */
   can_send_lines?: boolean;
+  /** 근거 줄을 AI가 골랐나(줄까지 고르기, 재점검 2026-12-15) - 거짓이면 서버의 글자 겹침 줄. 화면은 줄 꼬리표의 툴팁만 바꾼다 */
+  reason_by_ai?: boolean;
 }
 
 export interface Recommendations {

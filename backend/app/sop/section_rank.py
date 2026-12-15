@@ -11,6 +11,7 @@
 - 근거 줄(pick_reason_lines, 사용자 결정 2026-12-15 줄 추천 Q1 · Q5): 후보 문단 안에서 As-is 본문과 가장 많이 겹친 본문 줄과, 그 줄에 붙은 겹침이 비슷한
   이웃 줄 — 카드 둘째 줄 · Tree · Preview가 짚는 줄이다. 같은 색인의 idf로 견주고, 점수는 밖으로 내지 않는다(줄 id만).
 - 줄 보내기(can_send_reason_lines, 사용자 결정 2026-12-15 줄 추천 Q3 B): 근거 줄로 보내기를 내놓는 "긴 문단" 판정 하나 — 카드 밑 줄 칸이 읽는다.
+  AI가 고른 줄은 can_send_ai_lines(반 규칙 없음, 재점검).
 """
 
 import math
@@ -342,8 +343,14 @@ def has_long_body(body_lines: int) -> bool:
 def can_send_reason_lines(body_lines: int, reason_lines: int) -> bool:
     """근거 줄로 보내기를 내놓나(사용자 결정 2026-12-15 줄 추천 Q3 B) — 근거 줄이 있고, 그 문단의 보이는 본문 줄(대표 줄 뺌)이
     LINE_SEND_MIN_BODY 이상이고, 근거 줄이 본문의 LINE_SEND_MAX_SHARE 이하일 때만. 짧은 문단이나 본문 대부분이 맞은 문단은 문단째 보낸다.
-    근거 줄이 AI가 고른 줄이어도 같다(줄까지 고르기)."""
+    AI가 고른 줄은 can_send_ai_lines로 잰다."""
     return reason_lines > 0 and has_long_body(body_lines) and reason_lines <= LINE_SEND_MAX_SHARE * body_lines
+
+
+def can_send_ai_lines(body_lines: int, picked_lines: int) -> bool:
+    """AI가 고른 줄(줄까지 고르기)로 보내기를 내놓나 — 긴 본문이고 본문 전부가 아니면. 반 규칙은 걸지 않는다(사용자 결정 2026-12-15 재점검):
+    AI에게는 "후보 대부분이면 빈 목록"이라 묻기에 줄을 낸 것이 곧 "일부"라는 답이고, 합쳐진 제목 줄까지 맞게 고른 답이 반을 넘어 칸을 잃었다."""
+    return picked_lines > 0 and has_long_body(body_lines) and picked_lines < body_lines
 
 
 # --- 순위 (N8-R4) ---

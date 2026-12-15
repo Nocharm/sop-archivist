@@ -272,7 +272,7 @@ async def main(argv: list[str]) -> int:
                 bundle=title, kind=case["kind"], asis_paragraph=case["asis"], tobe_paragraph=case["tobe"], body_lines=case["body"], truth=case["truth"],
                 slot_truth=can_send_reason_lines(case["body"], len(case["truth"])),
                 shown_to_ai=case["tobe"] in shown_of.get(case["asis"], set()),
-                server=server, server_slot=server_slot, ai=shown, ai_slot=shown_slot, ai_gave=case["tobe"] in picks,
+                server=server, server_slot=server_slot, ai=shown, ai_slot=shown_slot, ai_gave=bool(picks.get(case["tobe"])),
             )))
     with open(out_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=1, default=str)

@@ -2,6 +2,9 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-15 — AI 줄 고르기 켤 준비(`fix/ai-line-picks`, v2.5.53)
+
+- 재점검 정리(https://claude.ai/artifact/DTSWLcF4CvzjMTwusSXw4J) B1 · B2 · C2, 사용자 "제안한 방향 모두 적용". 빈 고름(`[]`)을 버리던 것을 남겨 그 후보는 줄 칸을 끈다(답하지 않은 후보와 가른다 — `_pick_reason`의 None/빈 것). AI 줄의 칸은 `can_send_ai_lines`(긴 본문 · 전부가 아님) — AI에게 "대부분이면 빈 목록"이라 묻기에 반 규칙은 서버 줄에만. 응답 `reason_by_ai` → 줄 꼬리표 툴팁. `LINE_MODE_MARK` lines-2(켠 서버만 다시 묻는다).
 
 ## 2026-12-15 — Batch 행 선 · 밝힘(`fix/batch-row-nav`, v2.5.52)
 
