@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 상태 필터 Texts to write · 영어 이름(`fix/filter-texts-to-write`, v2.5.25)
+
+- 사용자 질문(바뀜 · Change summary 없음 · Justification 없음이 겹친다). 셋 다 바뀐 카드의 부분집합이고 칩 안 주황 점 · 고치기 창 · Export "Write the texts →"는 이미 둘을 하나로 본다 — 시안 아티팩트에서 Q1 Texts to write · Q2 툴팁만 화면 언어 · Q3 진행 수 · Export 카드는 그대로를 골랐다. 거름 이름이 ko에서 영어인지는 `i18n-messages.test` "state filter labels"가 본다.
+
 ## 2026-12-15 — Bundle 제목 메뉴 · 편집 창 정리(`fix/bundle-title-menu`, v2.5.23)
 
 - 사용자 요청(편집 창이 만들다 만 느낌, 막대 아이콘 대신 제목 누르면 하위 메뉴). 지금/시안 비교 아티팩트에서 Q1 B(Members 수는 막대에 두되 오른쪽 무리 앞으로 · 연필만 걷음) · Q2 A(Delete는 제목 메뉴 맨 아래 빨간 항목 → 기존 확인 창 그대로) · Q3 A(코드 · 언어는 창 맨 위 한 줄)를 골랐다. 편집 창은 owner만 열어 `canEdit` 잠금 칸이 없어졌다 — 구성원 아닌 bundle.admin은 메뉴에서 바로 지운다.
