@@ -1,4 +1,4 @@
-// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 판 · 출력 언어 · Members · Edit bundle — components/bundles/bundle-bar.tsx), 오른쪽에 AI 작업 표시(하루 안에 작업이 있을 때만)·공지 확성기·설명서에 묻기(떠 있는 창, Ctrl+/)·설명서 단추·피드백 단추(FEEDBACK_URL이 있을 때만)·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
+// 상단 막대 44px - 워드마크·버전, 묶음 안이면 묶음 자리(제목 메뉴 · 출력 언어 — components/bundles/bundle-bar.tsx), 오른쪽에 Members(수, 묶음 안 · 넓은 창만)· AI 작업 표시(하루 안에 작업이 있을 때만)·공지 확성기·설명서에 묻기(떠 있는 창, Ctrl+/)·설명서 단추·피드백 단추(FEEDBACK_URL이 있을 때만)·사용자 메뉴(계정·관리·레이아웃·로그아웃)와 언어 스위치. app-shell이 로그인한 모든 화면에 한 번 둔다.
 "use client";
 
 import { BookOpen, LogOut, MessageCircleQuestion, MessageSquare } from "lucide-react";
@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 
 import { AiJobsIndicator } from "@/components/ai-jobs-indicator";
 import { BundleBar } from "@/components/bundles/bundle-bar";
+import { BundleMembersButton } from "@/components/bundles/bundle-members-button";
 import { ManualChatWindow } from "@/components/manual-chat/manual-chat-window";
 import { BrandMark } from "@/components/brand-mark";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
@@ -84,6 +85,8 @@ export function TopBar() {
         </>
       )}
       <span className="flex-1" />
+      {/* 구성원은 막대 오른쪽 무리 맨 앞(사용자 결정 2026-12-15) - 좁은 창은 제목 메뉴에서만 연다 */}
+      {isBundleOpen && bundle && !isFolded && <BundleMembersButton bundle={bundle} />}
       <AiJobsIndicator isFolded={isFolded} listRetry={listRetry} onListRetry={setListRetry} />
       {isFolded && <TopBarMore noticeFeed={notices.feed} onOpenNotices={() => notices.open()} onRetryAi={setListRetry} onOpenChat={() => setChatOpen(true)} />}
       {/* 공지 - 게시 중인 것을 다시 보고, 안 읽은 것이 있으면 점. 중요 공지는 들어올 때 한 번 저절로 열린다(use-notices) */}

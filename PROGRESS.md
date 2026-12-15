@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Bundle 제목 메뉴 · 편집 창 정리(`fix/bundle-title-menu`, v2.5.23)
+
+- 사용자 요청(편집 창이 만들다 만 느낌, 막대 아이콘 대신 제목 누르면 하위 메뉴). 지금/시안 비교 아티팩트에서 Q1 B(Members 수는 막대에 두되 오른쪽 무리 앞으로 · 연필만 걷음) · Q2 A(Delete는 제목 메뉴 맨 아래 빨간 항목 → 기존 확인 창 그대로) · Q3 A(코드 · 언어는 창 맨 위 한 줄)를 골랐다. 편집 창은 owner만 열어 `canEdit` 잠금 칸이 없어졌다 — 구성원 아닌 bundle.admin은 메뉴에서 바로 지운다.
+
 ## 2026-12-15 — As-is Tree 왼쪽 띠(`fix/asis-left-inset`, v2.5.22)
 
 - 사용자 요청(왼쪽에 약한 여백 — 문단 경계가 레일에 맞닿음, To-be는 선 띠로 떨어져 있음). As-is 칸만 6px 띠 + 선(선 띠와 같은 `--sunken` 바탕)을 두어 두 Tree의 테두리 모양을 맞췄다. 띠는 `.asg-trees` 바탕 그라디언트라 새 요소 · 이펙트가 없다.
