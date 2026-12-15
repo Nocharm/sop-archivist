@@ -223,6 +223,7 @@
   /* Change summary pieces (computed by the server, 2026-12-06): the same colours as the file's rich text (backend excel_export - deleted FFD93025 struck, added FF188038) */
   --sheet-del: #D93025;
   --sheet-add: #188038;
+  --sheet-over-limit: #FCE8B2; /* Excel 칸 한계에서 잘린 칸의 바탕 - 파일과 같은 색(backend excel_export OVER_LIMIT_COLOR) */
   --sheet-picked: color-mix(in oklab, var(--sheet-accent) 14%, var(--sheet-paper));
   --sheet-group: color-mix(in oklab, var(--sheet-accent) 7%, var(--sheet-paper));
   --sheet-tobe: color-mix(in oklab, var(--sheet-accent) 4%, var(--sheet-paper));

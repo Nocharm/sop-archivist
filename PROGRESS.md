@@ -6,6 +6,7 @@
 ## 2026-12-15 — Simple Description 다 싣기(`fix/description-full-text`, v2.5.27)
 
 - 운영 사용자 보고(Excel 미리보기 As-is 글이 "…"로 잘리고 Show more를 눌러도 그 뒤가 없음). 원인은 화면 접기가 아니라 서버 `build_simple_description`의 300자 자르기라 파일에도 잘린 글이 갔다. 사용자 결정: 화면 접기는 그대로, 원문은 끝까지, Excel 칸 한계를 넘을 때만 바탕으로 경고 — 한계 자르기는 `make_row` 한 곳(평문 칸 전부, 넘는 글이 xlsx 쓰기의 ValueError로 500이 되던 길도 막힌다), 칸의 `over_limit`을 파일 · 미리보기가 같이 그린다. Change summary · Justification의 기존 32,767자 "…" 자르기는 건드리지 않았다.
+- 검토(v2.5.28): 미리보기 바탕이 `--sheet-warn` 섞은 살구색이라 파일 노랑(FCE8B2)과 달랐다 — `--sheet-del`처럼 파일 색 토큰 `--sheet-over-limit`을 두었다.
 
 ## 2026-12-15 — Batch 넓히기: Same · Similar · 조절값 셋(`feat/batch-similar`, v2.5.26)
 
