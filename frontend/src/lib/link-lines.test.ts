@@ -180,6 +180,12 @@ describe("planTobeLinks", () => {
     expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), isSearching: true }).bright).toBeNull();
   });
 
+  it("rests while several are picked - the cursor's sent section must not dim the others (user request 2026-12-15)", () => {
+    const view = plan({ state: state(7, "assigned", [target(3)]), isMultiPick: true });
+    expect(view.bright).toBeNull();
+    expect(view.sent.has(3)).toBe(true);
+  });
+
   it("draws solid lines to the sent target paragraphs, faint ones to the other suggestions, one line per row, and follows the first sent target paragraph", () => {
     const view = plan({ state: state(7, "assigned", [target(3), target(10)]), candidates: cands(6, 3, 2) });
     expect(view.ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["to", 10], ["sug", 6], ["sug", 2]]);

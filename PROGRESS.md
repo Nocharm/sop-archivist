@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 여럿 고름에 To-be 흐림 쉼(`fix/multi-pick-no-dim`, v2.5.40)
+
+- 사용자 요청: As-is 여럿 고름의 마지막(커서) 문단이 보낸 것이면 To-be Tree가 그 보낸 곳만 남기고 흐려져 고를 곳이 가려졌다. 밝힘(D11)은 커서 문단 하나의 보낸 곳 · 추천이라 여럿 고름과 맞지 않는다 — `planTobeLinks`에 `isMultiPick`을 더해 찾기처럼 흐림을 쉰다(판정 `multiShape`, 1:N도 같다). 선은 그대로.
+
 ## 2026-12-15 — 고름 수에 따른 보내기 게이트(`fix/pick-size-gates`, v2.5.39)
 
 - 사용자 결정: 고르기 상한(2,000 · 200 · 20)은 Deleted · N:1 · 숨기기 같은 여럿 고름 쓰임새를 막아 두지 않고, 하는 일마다 서버 상한으로 미리 막는다. 판정 `readSendBlock` 하나를 띠 · 판단 단추 · `send` · Unassign이 같이 읽고, 상한 값 `SEND_LIMITS`가 서버 `mappings.py`와 같은지 시험이 본다(짝 창의 PAIR_LIMITS도 여기서). 문단 조작(숨기기 등)은 서버 상한이 줄 20,000개라 한 문서 안 고름으로는 닿지 않아 두었다.

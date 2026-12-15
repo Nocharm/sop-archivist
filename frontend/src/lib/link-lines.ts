@@ -279,6 +279,8 @@ export interface TobeLinkInput {
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
   isSearching?: boolean;
+  /** 여럿 고름(As-is · To-be 어느 쪽이든 둘 이상) - 흐림을 쉰다. 밝힘은 커서 문단 하나의 보낸 곳 · 추천이라, 여럿을 보내는 동안 나머지 To-be를 흐리면 고를 곳이 가려진다(사용자 요청 2026-12-15) */
+  isMultiPick?: boolean;
   /** 내용 줄을 펼친 As-is 문단 - 그 안의 자기 대상을 가진 줄에서 선이 나간다(P8 listSentOrigins) */
   openParagraphs?: ReadonlySet<number>;
   /** Enter가 보낼 To-be 줄(그 문단에서 고른 To-be 줄 - 줄 대상) - Enter 선이 그 줄들에 닿는다 */
@@ -306,6 +308,7 @@ export function planTobeLinks({
   index,
   shown,
   isSearching = false,
+  isMultiPick = false,
   openParagraphs = NO_OPEN_PARAGRAPHS,
   enterTobeLines = NO_LINES,
 }: TobeLinkInput): TobeLinkView {
@@ -314,7 +317,7 @@ export function planTobeLinks({
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.paragraph_id);
   const suggestRank = new Map(suggested.map((targetId, at) => [targetId, at + 1]));
   let bright: Set<number> | null = null;
-  if (!isSearching && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
+  if (!isSearching && !isMultiPick && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
     bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
     if (pickedTargetId !== null) bright.add(pickedTargetId);
     if (enterTargetId !== null) bright.add(enterTargetId);
