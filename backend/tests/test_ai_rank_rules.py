@@ -151,14 +151,15 @@ def test_line_picks_keep_numbers_of_shown_lines_only() -> None:
         '{"id":101,"lines":[3,1,3,0,9,true,"2"]},'  # 범위 밖 · bool · 글자 · 겹침은 버리고 작은 차례로
         '{"id":101,"lines":[2]},'  # 같은 후보 둘째는 버린다
         '{"id":102,"lines":[1]},'  # 줄을 싣지 않은 후보
-        '{"id":103,"lines":[]},'
-        '{"id":104,"lines":"1"}'
+        '{"id":103,"lines":[]},'  # 빈 목록은 "맞는 줄 없음 · 대부분" — 빈 고름으로 남긴다(줄 칸을 끈다)
+        '{"id":104,"lines":"1"},'
+        '{"id":105,"lines":[0,9]}'  # 번호가 다 버려졌으면 답이 없는 것
         ']}]}'
     )
 
-    found = parse_rank_reply(text, REQUEST, {7: {101: 4, 103: 2, 104: 5}})
+    found = parse_rank_reply(text, REQUEST, {7: {101: 4, 103: 2, 104: 5, 105: 3}})
 
-    assert found == {7: RankResult(ranking=(101, 102), deleted_likely=False, line_picks={101: (1, 3)})}
+    assert found == {7: RankResult(ranking=(101, 102), deleted_likely=False, line_picks={101: (1, 3), 103: ()})}
 
 
 def test_line_picks_are_ignored_when_no_lines_were_shown() -> None:

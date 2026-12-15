@@ -181,7 +181,12 @@ export function RecommendList(props: RecommendListProps) {
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
                     {reason !== null ? (
                       <span className="asg-tcard-s" data-reason="" data-reason-zone="" data-hot={isHot || isLinesPointed ? "" : undefined} data-testid={`assign-recommend-${index + 1}-reason`}>
-                        <span className="asg-tcard-ln">{reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { lines: reason.span })}</span>
+                        {/* 줄 꼬리표 툴팁 - 근거 줄을 누가 골랐나(AI는 낸 모델까지, 줄까지 고르기를 켠 때만) */}
+                        <Tooltip label={candidate.reason_by_ai === true ? (aiBy === "" ? t("assign.recommend.reasonByAi") : `${t("assign.recommend.reasonByAi")} · ${aiBy}`) : t("assign.recommend.reasonByText")} align="start">
+                          <span className="asg-tcard-ln" data-by-ai={candidate.reason_by_ai === true ? "" : undefined}>
+                            {reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { lines: reason.span })}
+                          </span>
+                        </Tooltip>
                         {reason.text}
                       </span>
                     ) : (

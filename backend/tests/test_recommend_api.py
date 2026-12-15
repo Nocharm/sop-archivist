@@ -216,20 +216,33 @@ def test_a_short_section_or_a_table_keeps_the_whole_section() -> None:
 
 
 def test_lines_the_ai_picked_replace_the_reason_lines() -> None:
-    # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI가 고른 본문 줄이 근거 줄 · 줄 칸을 대신한다(같은 can_send_reason_lines)
+    # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI가 고른 본문 줄이 근거 줄 · 줄 칸을 대신한다(줄 칸은 can_send_ai_lines — 반 규칙 없음)
     query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
 
     picked = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (14, 11))
-    most = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13))
+    three = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13))
+    every = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13, 14))
     gone = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (10, 99))
     table = recommend._pick_reason(query, _reason_source(*LONG_BODY, is_object=True), LONG_INDEX, {}, (11,))
     no_query = recommend._pick_reason("", _reason_source(*LONG_BODY), LONG_INDEX, {}, (12,))
 
-    assert picked == recommend._Reason((11, 14), True)  # 문서 차례
-    assert most == recommend._Reason((11, 12, 13), False)  # 본문 대부분 — 문단째로
+    assert picked == recommend._Reason((11, 14), True, by_ai=True)  # 문서 차례
+    assert three == recommend._Reason((11, 12, 13), True, by_ai=True)  # 반을 넘어도 AI가 일부라 답했으면 줄 칸(재점검)
+    assert every == recommend._Reason((11, 12, 13, 14), False, by_ai=True)  # 본문 전부 — 문단째로
     assert gone == recommend._Reason((13,), True)  # 대표 줄 · 없는 줄뿐이면 서버 근거 줄
-    assert table == recommend._Reason((11,), False)
+    assert table == recommend._Reason((11,), False, by_ai=True)
     assert no_query == recommend._Reason()  # 제목뿐인 As-is 문단은 AI가 골랐어도 근거 줄 · 줄 칸이 없다(Q1)
+
+
+def test_an_ai_answer_of_no_lines_keeps_the_reason_line_but_not_the_slot() -> None:
+    # AI가 줄을 보고 빈 목록("맞는 줄 없음 · 대부분")으로 답했으면 서버 근거 줄은 보이되 줄 칸은 끈다(재점검 2026-12-15)
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    said_none = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, ())
+    not_asked = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, None)
+
+    assert said_none == recommend._Reason((13,), False)
+    assert not_asked == recommend._Reason((13,), True)
 
 
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
@@ -359,7 +372,7 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
         assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
-            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
+            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines", "reason_by_ai"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
 
 
 def test_unknown_paragraphs_are_left_out_and_the_request_is_capped(desk: Desk) -> None:

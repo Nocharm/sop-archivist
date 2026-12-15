@@ -167,7 +167,8 @@ async def ask_section_rank(
 
 
 def build_line_picks(result: RankResult, shown: Mapping[int, Sequence[int]]) -> dict[str, list[int]]:
-    """제안 행의 line_picks — AI가 고른 줄 번호(1부터)를 실은 줄 id로(JSON이라 열쇠는 글자). 줄을 실었는데 고르지 않았으면 빈 것."""
+    """제안 행의 line_picks — AI가 고른 줄 번호(1부터)를 실은 줄 id로(JSON이라 열쇠는 글자). 빈 목록은 AI가 "맞는 줄 없음 · 대부분"이라 답한
+    후보(줄 칸을 끈다), 열쇠가 없으면 그 후보의 줄을 답하지 않은 것."""
     return {
         str(paragraph_id): [shown[paragraph_id][number - 1] for number in numbers]
         for paragraph_id, numbers in result.line_picks.items()
