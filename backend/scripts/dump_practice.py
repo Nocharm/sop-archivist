@@ -218,12 +218,13 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")
+    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "6.1", "6.2", "6.3", "6.4", "6.5")
     rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in labels} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
         "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")], "sop_2": tobe[(TOBE_SOP_DOC_NO, "2")],
+        "sop_4_4": tobe[(TOBE_SOP_DOC_NO, "4.4")], "wi_3_4": tobe[(TOBE_WI_DOC_NO, "3.4")], "wi_3_5": tobe[(TOBE_WI_DOC_NO, "3.5")],
         "sop_4": tobe[(TOBE_SOP_DOC_NO, "4")], "wi_ch_1": tobe[(TOBE_WI_DOC_NO, "Chapter 1")], "wi_ch_2": tobe[(TOBE_WI_DOC_NO, "Chapter 2")],
     }
     ops = [
@@ -271,6 +272,27 @@ def _record_pairs(rec: Recorder) -> None:
     ]})
 
 
+def _record_batch(rec: Recorder) -> None:
+    """Batch tab, Same · Similar view: 6.4 and 6.5 stand word for word in WI 3.4 · 3.5 (Same text, checked beforehand) and go in one save.
+    5.7 is only Similar (most of its words are in SOP 4.4), is left unchecked and waits for scene "lineSuggestion". The knobs are left out:
+    the server judges with its defaults, and the player lets the person's own knob values through (frontend/src/lib/practice/player.ts FREE_FIELDS)."""
+    listed = rec.get("/exact-matches")["items"]
+    shown = [(item["paragraph_id"], item["kind"], item["is_preselected"]) for item in listed]
+    wanted = [(rec.targets["asis_6_4"], "same", True), (rec.targets["asis_6_5"], "same", True), (rec.targets["asis_5_7"], "similar", False)]
+    if shown != wanted:
+        raise RuntimeError(f"the Batch list is not 6.4 · 6.5 as Same text and 5.7 as Similar: {shown} — scene 'batch' reads out exactly that")
+    # What batch-panel sends for the checked rows (frontend/src/lib/assign-model.ts buildExactSendCommand)
+    rec.write("/exact-matches/send", {"items": [
+        {
+            "paragraph_id": item["paragraph_id"], "target_paragraph_id": item["target_paragraph_id"],
+            "split_target_ids": [split["target_paragraph_id"] for split in item["split"]],
+            "place_ids": [place["target_paragraph_id"] for place in item["places"]],
+            "line_target_ids": [line_id for place in item["split"] or item["places"] for line_id in place["line_ids"]],
+        }
+        for item in listed if item["is_preselected"]
+    ]})
+
+
 def _record_one_line(rec: Recorder) -> None:
     """5.6 went to SOP 4.2 beforehand, but its last line went to WI 2.3: that line alone gets a place of its own (the rest keeps 4.2, so the
     paragraph is never left half sent — scene "added" needs every As-is paragraph decided)."""
@@ -279,6 +301,26 @@ def _record_one_line(rec: Recorder) -> None:
         raise RuntimeError(f"{MOVED_LINE!r} is not a line of 5.6 — scene 'line' needs it there")
     rec.targets["moved_line"] = line["id"]
     rec.save({"op": "set", "sources": [{"kind": "line", "id": line["id"]}], "targets": [_paragraph(rec.targets["wi_2_3"])]})
+
+
+def _record_suggested_lines(rec: Recorder) -> None:
+    """5.7 went into two lines of the long SOP 4.4: its first suggestion names those lines (reason lines) and offers to send to them alone
+    (can_send_lines — section_rank.can_send_reason_lines), so the save carries line targets instead of the section. Compare (C) on the
+    sent card ends the scene."""
+    asked = rec.bodies[rec.reads[-1][f"POST /bundles/{rec.bundle_id}/recommendations"]]
+    first = next(item for item in asked["items"] if item["paragraph_id"] == rec.targets["asis_5_7"])["candidates"][0]
+    if first["paragraph_id"] != rec.targets["sop_4_4"] or not first["can_send_lines"] or len(first["reason_line_ids"]) != 2:
+        raise RuntimeError(f"the first suggestion of 5.7 is not SOP 4.4 with two lines to send to: {first} — scene 'lineSuggestion' needs that card")
+    rec.save({
+        "op": "set", "sources": [_paragraph(rec.targets["asis_5_7"])],
+        "targets": [{"kind": "line", "id": line_id} for line_id in first["reason_line_ids"]],
+    })
+    # The scene then opens Compare on the card: one line the same, one with words changed (the title is not in those two lines)
+    state = next(item for item in rec.get("/mappings")["paragraphs"] if item["id"] == rec.targets["asis_5_7"])
+    rec.targets["card_5_7"] = state["cards"][0]["id"]
+    counts = rec.get(f"/mappings/{rec.targets['card_5_7']}/compare")["counts"]
+    if (counts["same"], counts["changed"]) != (1, 1):
+        raise RuntimeError(f"Compare of 5.7 is not one line the same and one changed: {counts} — the scene reads out struck-through and green words")
 
 
 def _record_table(rec: Recorder) -> None:
@@ -355,7 +397,8 @@ def _record_hidden(rec: Recorder) -> None:
     rec.save({"op": "set", "sources": [_paragraph(paragraph_id)], "targets": [_paragraph(rec.targets["sop_2"])]})
 
 
-def _record_deleted_and_undo(rec: Recorder) -> None:
+def _record_deleted_undo_redo(rec: Recorder) -> None:
+    """Delete, Ctrl+Z, Ctrl+Y: redo sends the undone save once more (frontend/src/lib/redo-model.ts), so the third write is the first again."""
     deleted = {"op": "set", "sources": [_paragraph(rec.targets["asis_5_5"])], "targets": [{"kind": "deleted"}]}
     rec.save(deleted)
     rec.write("/mappings/undo", {})
@@ -380,8 +423,8 @@ def _record_new_content(rec: Recorder) -> None:
 
 
 SCENES = (
-    _record_suggestion, _record_own_choice, _record_two_places, _record_pairs, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
-    _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
+    _record_suggestion, _record_own_choice, _record_two_places, _record_pairs, _record_batch, _record_one_line, _record_suggested_lines,
+    _record_table, _record_figure, _record_deleted_undo_redo, _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
 )
 
 

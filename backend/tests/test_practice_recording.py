@@ -116,3 +116,65 @@ def test_pair_scene_keeps_as_is_in_order_and_stacks_one_to_two() -> None:
     assert placed == {"asis_4": [targets["wi_ch_1"]], "asis_5": [targets["sop_4"], targets["wi_ch_2"]]}
     before = {state["id"]: state for state in _read(recording, sent - 1, "GET {b}/mappings")["paragraphs"]}
     assert not before[targets["asis_4"]]["targets"] and not before[targets["asis_5"]]["targets"]
+
+
+def test_batch_scene_lists_two_same_texts_checked_and_one_similar() -> None:
+    # Scene "batch": the guide reads out 6.4 · 6.5 as Same text (checked beforehand, "Send 2") and 5.7 as Similar with its score (practice.batch.look)
+    recording = _load()
+    targets = recording["targets"]
+    sent = _state_after(recording, "/exact-matches/send")
+    listed = _read(recording, sent - 1, "GET {b}/exact-matches")["items"]
+    assert [(item["paragraph_id"], item["kind"], item["is_preselected"]) for item in listed] == [
+        (targets["asis_6_4"], "same", True), (targets["asis_6_5"], "same", True), (targets["asis_5_7"], "similar", False),
+    ]
+    assert listed[2]["score"] == 87, "practice.batch.look (en · ko) names this score — change the two messages with it"
+    write = recording["writes"][sent - 1]
+    assert [item["paragraph_id"] for item in write["body"]["items"]] == [targets["asis_6_4"], targets["asis_6_5"]]
+    assert not {"hit", "min_chars", "meaning"} & write["body"].keys(), "the knobs are the person's own — the player lets any value through"
+    left = _read(recording, sent, "GET {b}/exact-matches")["items"]
+    assert [item["paragraph_id"] for item in left] == [targets["asis_5_7"]], "practice.batch.back says only 5.7 is left"
+
+
+def test_line_suggestion_scene_sends_to_the_two_lines_the_first_card_names() -> None:
+    # Scene "lineSuggestion": the first suggestion of 5.7 is the long SOP 4.4 with its 4th and 5th body lines ("Lines 4–5" on the card —
+    # practice.lineSuggestion.look · slot) and the line slot; the save carries those lines, and Compare then shows one line the same and one changed
+    recording = _load()
+    targets = recording["targets"]
+    line_kind = {"kind": "line"}
+    sent = next(
+        at for at, write in enumerate(recording["writes"])
+        if any(op.get("targets") and all(target["kind"] == "line" for target in op["targets"]) for op in write["body"].get("ops", []))
+    )
+    asked = _read(recording, sent, "POST {b}/recommendations")["items"]
+    first = next(item for item in asked if item["paragraph_id"] == targets["asis_5_7"])["candidates"][0]
+    assert first["paragraph_id"] == targets["sop_4_4"] and first["can_send_lines"]
+    (sop, _) = _read(recording, sent, "GET {b}/paragraphs?side=tobe")["documents"]
+    body = [line["id"] for line in sop["lines"] if line["paragraph_id"] == targets["sop_4_4"] and not line["hidden"]][1:]
+    assert first["reason_line_ids"] == body[3:5], "the card must read Lines 4–5 (the guide says so)"
+    (op,) = recording["writes"][sent]["body"]["ops"]
+    assert op["targets"] == [line_kind | {"id": line_id} for line_id in body[3:5]]
+    compare = _read(recording, sent + 1, f"GET {{b}}/mappings/{targets['card_5_7']}/compare")
+    assert (compare["counts"]["same"], compare["counts"]["changed"]) == (1, 1), "practice.lineSuggestion.compareRead reads out the changed words"
+
+
+def test_deleted_scene_redoes_the_save_it_undid() -> None:
+    # Scene "deleted": Delete, Ctrl+Z, Ctrl+Y — redo sends the undone save again, so the write after the undo is the first one once more
+    recording = _load()
+    undo = next(at for at, write in enumerate(recording["writes"]) if write["path"].endswith("/mappings/undo"))
+    assert recording["writes"][undo + 1]["body"] == recording["writes"][undo - 1]["body"]
+    assert recording["writes"][undo - 1]["body"]["ops"][0]["targets"] == [{"kind": "deleted"}]
+
+
+def test_texts_scene_finds_5_2_under_texts_to_write_until_both_are_filled() -> None:
+    # Scene "texts" turns on the Texts to write filter and fills in both texts of 5.2 — the row needs a text before, and none after
+    recording = _load()
+    first = next(at for at, write in enumerate(recording["writes"]) if any(op.get("op") == "edit_row" for op in write["body"].get("ops", [])))
+
+    def read_card(state: int) -> dict[str, Any]:
+        states = _read(recording, state, "GET {b}/mappings")["paragraphs"]
+        (card,) = next(item for item in states if item["id"] == recording["targets"]["asis_5_2"])["cards"]
+        return card
+
+    before, after = read_card(first), read_card(first + 2)
+    assert before["state"] == "changed" and before["no_change_summary"] and before["no_justification"]
+    assert not after["no_change_summary"] and not after["no_justification"]

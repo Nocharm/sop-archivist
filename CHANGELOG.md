@@ -4,7 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
-- v2.5.55 — 2026-12-15: The Korean coach text of the Assign practice names the object window's button **Send**, as the screen does — it said **보내기** in the table and figure scenes (found in the practice check before the release). Frontend text only — 연습 한국어 안내의 단추 이름을 화면과 같게
+- v2.5.55 — 2026-12-15: The Assign practice grows from 17 scenes to 20 (user decision 2026-12-15): find a word (`/`), send Same text paragraphs in one go from **Batch** (the Similar row is only shown), and send to the lines a suggestion names, then **Compare**. The Deleted scene ends with redo (`Ctrl+Y`), the texts scene starts from the **Texts to write** filter, and the first scene tells Deleted (stays in the Excel) from hiding (left out). The Korean coach text calls the object window's button **Send**. Sample documents and recording only — 연습 장면 스물(찾기 · Batch · 추천 줄 · Compare · 다시 하기 · Texts to write)
 
 - v2.5.54 — 2026-12-15: Small AI fixes from the re-check. After **Retry** on another model in the window that opens over a card's Change summary, the card window stays open and shows the new text when it is written — clicking the retry window used to count as a click outside and closed it. `Shift+C` on a server with the AI off opens the pick list without asking the AI (it used to leave a 503 in the console). **Ask the manual** answers no longer show `**` or backticks (the prompt asks for plain names and the server takes leftover marks off). **Admin › AI** shows **Test embedding server** only when an embedding server is set up — Claude 재점검의 작은 고침: 재시도 뒤 카드 창 유지 · AI 끔 Shift+C 요청 없음 · 설명서 답 굵게 표시 뗌 · 임베딩 없으면 테스트 단추 숨김
 
