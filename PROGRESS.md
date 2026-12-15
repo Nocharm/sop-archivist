@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 짝 창 되돌리기 · 빈 칸 닫기(`fix/pair-dialog-undo-pull`, v2.5.46)
+
+- 사용자: 창에서도 Ctrl+Z · redo가 먹어야 하고, 내려서 만든 짝 없음을 다시 통째로 당길 수 없다. Assign은 창이 열려 있으면 글쇠를 듣지 않아(`aria-modal`) 창이 표 사본 기록을 따로 둔다(`recordRows` · `stepRows`, 200개, 보내기 전이라 저장과 무관). 당기기는 민 뒤 커서가 서는 빈 칸에서 그 칸을 닫도록(`canPull`) 넓혔다.
+
 ## 2026-12-15 — 짝 창 빈 위 행으로 올리기(`fix/pair-up-into-gap`, v2.5.45)
 
 - 사용자: 창에서 위로 보내기가 잘 안 뜬다. ⤒(얹기)는 위 To-be 칸이 찬 경우에만 섰고 밀어 둔 To-be를 되돌리는 당기기는 Shift+↓뿐이었다 — `canStack`이 빈 위 칸(묶이지 않은 As-is 행)도 받게 해 같은 단추가 ↑(빈 칸 채우기, 결과는 당기기와 같다)로 선다. 묶인 2:1 칸은 깨지 않게 올리지 않는다.
