@@ -170,6 +170,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                   {row.cells.map((text, column) => {
                     const segments = readCellSegments(row, column);
                     const indent = readCellIndent(row, column);
+                    const isOverLimit = row.over_limit?.includes(column) === true; // 서버가 한계에서 자른 칸 - 파일에도 같은 경고 바탕
                     return (
                       <td
                         key={column}
@@ -177,7 +178,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         data-shared={isSharedCell(row, column) ? "" : undefined}
                         data-rich={segments === null ? undefined : ""}
                         data-id={idColumns[column] === true ? "" : undefined}
-                        data-tip={idColumns[column] === true && text !== "" ? text : undefined}
+                        data-over-limit={isOverLimit ? "" : undefined}
+                        data-tip={idColumns[column] === true && text !== "" ? text : isOverLimit ? t("export.preview.overLimit") : undefined}
                         data-tip-clip={idColumns[column] === true ? "" : undefined}
                         {...freezeAt(column)}
                         style={{ ...freezeAt(column).style, ...(indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : {}) }}

@@ -53,6 +53,8 @@
      묶음 첫 행에는 shared_cols가 없어 굵은 선은 그대로다. 고른 행(data-cur)의 글은 진한 그대로 둔다 */
   .sv-t tbody tr > td[data-shared] { border-top-color: var(--sheet-repeat-line); }
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
+  /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
+  .sv-t tbody tr > td[data-over-limit] { background: color-mix(in oklab, var(--sheet-warn) 18%, var(--sheet-paper)); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
   /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
