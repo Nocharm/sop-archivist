@@ -127,7 +127,7 @@ describe("key labels", () => {
 
 describe("keys on the New tab", () => {
   it("does not hear the keys that send an As-is paragraph", () => {
-    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnNewTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnNewTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "point_lines", "also", "deleted", "clear"]);
   });
 });
 

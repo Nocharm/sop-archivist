@@ -1864,6 +1864,68 @@ export async function run() {
     );
   });
 
+  // 줄 칸(사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A) - 데모 WI에는 긴 섹션이 없어 서버 판정(can_send_lines)은 늘 거짓이다. 추천 응답에서
+  // 근거 줄이 있는 후보만 긴 섹션으로 바꿔(판정은 backend tests/test_recommend_api.py가 본다) 칸 · L · Enter · 줄 대상 저장 · Ctrl+Z를 본다
+  await runStep("assign: a long section's card has a line slot - L points at it, Enter sends to its reason lines, Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const reasons = new Map();
+        await page.route(`**/api/bundles/${bundleId}/recommendations`, async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          for (const item of body.items ?? []) for (const candidate of item.candidates) {
+            candidate.can_send_lines = candidate.reason_line_ids.length > 0;
+            if (candidate.can_send_lines) reasons.set(candidate.paragraph_id, candidate.reason_line_ids);
+          }
+          await route.fulfill({ response, json: body });
+        });
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.1"].id);
+        // 7.1의 단계 1.1 카드는 본문 줄 "Look at the level indicator …"가 근거 줄이다(backend test_each_candidate_carries_its_reason_lines), 1위 글자 행 A는 근거가 없다
+        const nodeId = nodes["ch1/1.1"];
+        const card = page.locator(`[data-testid^="assign-recommend-"][data-node="${nodeId}"]`);
+        await card.waitFor({ timeout: T });
+        const rank = (await card.getAttribute("data-testid")).replace("assign-recommend-", "");
+        const slot = page.getByTestId(`assign-recommend-${rank}-lines`);
+        check("only the card with reason lines has a line slot", (await page.locator('[data-testid^="assign-recommend-"][data-testid$="-lines"]').count()) === 1 && (await slot.count()) === 1);
+        // 처음 보이는 가리킴은 1(근거 없는 글자 행) - L은 줄 칸이 없는 카드에서 아무것도 하지 않는다
+        await page.keyboard.press("l");
+        check("L on a card without a slot leaves Enter on the card", (await page.locator('[data-testid="assign-recommend-1"] [data-testid="assign-recommend-enter"]').count()) === 1);
+
+        await card.click();
+        await page.locator(`[data-testid="assign-recommend-${rank}"][data-armed]`).waitFor({ timeout: T });
+        await page.keyboard.press("l");
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="true"]`).waitFor({ timeout: T });
+        check("L moves the Enter mark from the card to its slot", (await slot.locator('[data-testid="assign-recommend-enter"]').count()) === 1 && (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 0);
+        const lineIds = reasons.get(nodeId) ?? [];
+        await page.locator(`[data-testid="assign-line-${lineIds[0]}"][data-reason]`).waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
+        await takeShot("assign-recommend-line-slot.png");
+        await page.keyboard.press("l");
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="false"]`).waitFor({ timeout: T });
+        check("a second L goes back to the whole section", (await card.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+
+        // 칸을 누르면 칸을 가리키고(보내지 않는다), Enter가 근거 줄로 보낸다 - 줄 대상 행
+        await slot.click();
+        await page.locator(`[data-testid="assign-recommend-${rank}-lines"][aria-pressed="true"]`).waitFor({ timeout: T });
+        check("a click on the slot only points", (await readMappings(page, bundleId)).rows.length === 0);
+        await page.keyboard.press("Enter");
+        await waitCursor(page, groups["7.2"].id);
+        const rows = (await readMappings(page, bundleId)).rows;
+        check(
+          "Enter saved line targets on the reason lines",
+          rows.length === lineIds.length && rows.every((row) => row.source_id === groups["7.1"].id && row.target_kind === "line" && lineIds.includes(row.target_line_id) && row.origin === "recommended"),
+          JSON.stringify({ rows: rows.map((row) => [row.target_kind, row.target_line_id, row.origin]), lineIds }),
+        );
+        await page.keyboard.press("Control+z");
+        for (const until = Date.now() + T; (await readMappings(page, bundleId)).rows.length > 0 && Date.now() < until; ) await page.waitForTimeout(100);
+        check("Ctrl+Z takes the line send back", (await readMappings(page, bundleId)).rows.length === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 선 띠 · To-be 흐림(D11 · D13, 사용자 결정 2026-12-05) - 저울 점검 As-is(추천 1순위가 정해져 있다)를 제 묶음에 올려 쓰고 지운다.
   // 보내기는 나무에서 고른 섹션 + Enter로 한다(추천 숫자 글쇠의 동작은 D20에서 바뀐다 - 이 단계는 그와 상관없이 선 · 흐림만 본다)
   await runStep("assign: link lines join the cursor group to its sections, the To-be Tree dims and follows", {}, async ({ page, takeShot }) => {

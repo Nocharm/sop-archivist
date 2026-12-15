@@ -150,6 +150,9 @@ import {
   isSuggestAuto,
   isSuggestShown,
   pressSuggestion,
+  readPointedLines,
+  toggleSuggestionLines,
+  type SuggestPart,
   readRevealDelay,
   readShownPointer,
   readSuggestAsked,
@@ -606,6 +609,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
+  // 사람이 가리킨 줄 칸의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q4 A) - 있으면 Enter · 숫자 글쇠 · Also가 그 줄로 보내고, Enter 선도 그 줄로 간다
+  const pointedLines = readPointedLines(pointer, subjectKey, candidates);
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
   // To-be Tree가 따로 칠하는 가리킨 문단(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 문단(pickedTargetId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedTargetId = shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
@@ -636,7 +641,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     isSearching,
     isMultiPick: multiShape !== null,
     openParagraphs: openAsis,
-    enterTobeLines: enterTarget !== null && tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
+    enterTobeLines:
+      enterTarget === null ? NO_LINE_IDS
+      : pointedLines !== null && enterTarget.paragraphId === pointedCandidate?.paragraph_id ? pointedLines
+      : tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
   });
   // 고른 줄이 하위 문단이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 문단(그 안 줄을 골랐으면 커서 문단 자신도 - P8), To-be는 나무에서 고른 문단.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
@@ -1253,7 +1261,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
    * (pickEnterTarget - Enter 선과 같은 판정). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 문단이다.
    * advance면 확정 표시로 잠깐 머문 뒤 다음 미배정으로 간다(글쇠로 보냈을 때 - lib/advance-motion.ts)
    */
-  function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
+  function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate, chosenLines: readonly number[] | null = pointedLines) {
     if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
@@ -1281,7 +1289,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
       advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, dwellMs, revision }, dwellMs);
     };
-    if (send(sources, listSendTargets(target.paragraphId), mode, target.origin, afterSent)) afterSent();
+    // 줄 칸으로 보내면 근거 줄이 줄 대상이다(저장은 To-be 줄 고름과 같은 줄 대상 매핑)
+    const targets = chosenLines !== null && chosen !== undefined && target.paragraphId === chosen.paragraph_id ? buildSendTargets(target.paragraphId, chosenLines) : listSendTargets(target.paragraphId);
+    if (send(sources, targets, mode, target.origin, afterSent)) afterSent();
   }
 
   /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 문단을 보이게 한다(revealInTobe - 윗문단 · 접힌 문서 · 줄 · 굴림 · 포커스). 사람이 고른 문단(pickedTargetId)은 건드리지 않는다.
@@ -1356,11 +1366,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     revealInTobe(tobeId);
   }
 
-  /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
-  function pressCandidate(index: number) {
-    const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading);
+  /** 숫자 글쇠 · 카드 · 줄 칸 - 첫 누르기는 가리키고, 가리킨 그대로를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게).
+   *  줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A)으로 보내면 근거 줄로 */
+  function pressCandidate(index: number, part: SuggestPart = "key") {
+    const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading, part);
     if (press.action === "point") pointAt(press.pointer);
-    else if (press.action === "send") assign("set", true, press.candidate);
+    else if (press.action === "send") assign("set", true, press.candidate, press.lineIds);
   }
 
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
@@ -1734,6 +1745,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         if (next !== null) pointAt(next);
         break;
       }
+      case "point_lines": {
+        const next = toggleSuggestionLines(pointer, subjectKey, candidates, pickedForSubject, suggestLoading);
+        if (next !== null) pointAt(next);
+        break;
+      }
       case "also":
         assign("add", false);
         break;
@@ -2100,8 +2116,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 canWrite={canWrite}
                 onScanNext={canWrite && nUndecided === 0 && progress.paragraphs > 0 ? openNewTab : null}
                 onTobeFilter={setTobeFilter}
-                onPointCandidate={pressCandidate}
-                onSendCandidate={(candidate) => assign("set", true, candidate)}
+                onPressCandidate={pressCandidate}
+                armedLines={pointedLines !== null}
               />
             }
           />

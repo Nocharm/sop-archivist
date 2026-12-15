@@ -2,6 +2,8 @@
 // 번호 · 경로 · 제목 · 둘째 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다. 둘째 줄은 서버가 고른 근거 줄(그 문단 본문에서 As-is와 가장 겹친 줄,
 // 사용자 결정 2026-12-15 줄 추천 Q1 - 앞에 Tree의 몇째 줄인지), 근거가 없으면 첫 본문 줄 - 늘 첫 줄이면 순위가 맞아도 엉뚱해 보였다.
 // 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
+// 긴 문단 카드(서버 can_send_lines, 사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A)는 밑에 줄 칸이 선다 - 칸이나 L로 가리키면 Enter 표시가 칸으로 옮겨 가고
+// 근거 줄로 보낸다(줄 대상). 카드와 칸은 따로 누르는 단추다(단추 안에 단추를 두지 않는다).
 // 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 문단마다 다시 - 부르는 쪽이 문단 id를 key로 준다).
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
 // (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 문단의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
@@ -9,7 +11,7 @@
 // 저장된 대상이 있는 문단은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
 "use client";
 
-import { Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
+import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
@@ -20,7 +22,7 @@ import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
-import { SUGGEST_LIMIT, readReasonLine } from "@/lib/suggest-model";
+import { SUGGEST_LIMIT, hasLineSlot, readReasonLine, type SuggestPart } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 interface RecommendListProps {
@@ -38,6 +40,8 @@ interface RecommendListProps {
   pointed: number | null;
   /** 사람이 가리킨 카드 - 이 카드를 한 번 더 누르면 보낸다 */
   armed: number | null;
+  /** 사람이 가리킨 카드의 줄 칸을 가리킨다 - Enter 표시가 칸으로 간다 */
+  armedLines: boolean;
   /** 목록이 나타나기까지(ms, D19) */
   revealMs: number;
   /** To-be 문단 색인 */
@@ -49,10 +53,8 @@ interface RecommendListProps {
   aiPending: boolean;
   /** 이 문단의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
   aiWaiting: boolean;
-  /** 그 카드를 가리킨다 */
-  onPoint: (index: number) => void;
-  /** 가리킨 카드를 한 번 더 눌렀다 - 그 후보로 보낸다 */
-  onSend: (candidate: RecommendCandidate) => void;
+  /** 카드나 그 밑 줄 칸을 눌렀다 - 가리킨 그대로면 보내고 아니면 가리킨다(lib/suggest-model.ts pressSuggestion) */
+  onPress: (index: number, part: SuggestPart) => void;
   /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
   onDeletedHint: () => void;
   /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null(칩 없음) */
@@ -64,7 +66,7 @@ interface RecommendListProps {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint, aiModelChoice, aiModel } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel } = props;
   const { t } = useI18n();
   const aiBy = aiModel === "" ? "" : t("ai.chip.by", { model: formatSelectorLabel(aiModelChoice?.models ?? null, aiModel) });
   const cards = candidates.slice(0, SUGGEST_LIMIT);
@@ -120,6 +122,9 @@ export function RecommendList(props: RecommendListProps) {
               const reason = readReasonLine(info, candidate.reason_line_ids);
               const firstText = reason !== null || info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
               const isPointed = index === pointed;
+              // 줄 칸 - 서버가 긴 문단이라 정한 카드에서 근거 줄이 Tree에 보일 때만(근거 줄 글이 카드 둘째 줄에 있다)
+              const slot = reason !== null && hasLineSlot(candidate) ? reason : null;
+              const isLinesPointed = slot !== null && index === armed && armedLines;
               return (
                 <li key={candidate.paragraph_id}>
                   <button
@@ -128,12 +133,13 @@ export function RecommendList(props: RecommendListProps) {
                     data-kind="sug"
                     data-pointed={isPointed ? "" : undefined}
                     data-armed={index === armed ? "" : undefined}
+                    data-slot={slot !== null ? "" : undefined}
                     disabled={disabled || loading}
                     data-testid={`assign-recommend-${index + 1}`}
                     data-node={candidate.paragraph_id}
                     // 호버 연결(hv4) - 올리거나 키보드로 가면 Tree의 그 To-be 문단을 짚는다
                     data-hv={`n:${candidate.paragraph_id}`}
-                    onClick={() => (index === armed ? onSend(candidate) : onPoint(index))}
+                    onClick={() => onPress(index, "card")}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
                     <span className="asg-tcard-p">{formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)}</span>
@@ -153,7 +159,7 @@ export function RecommendList(props: RecommendListProps) {
                           tag
                         );
                       })}
-                      {isPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
+                      {isPointed && !loading && !isLinesPointed && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
                     {reason !== null ? (
@@ -165,6 +171,24 @@ export function RecommendList(props: RecommendListProps) {
                       firstText !== "" && <span className="asg-tcard-s">{firstText}</span>
                     )}
                   </button>
+                  {slot !== null && (
+                    <button
+                      type="button"
+                      className="asg-tslot"
+                      data-pointed={isPointed ? "" : undefined}
+                      data-on={isLinesPointed ? "" : undefined}
+                      aria-pressed={isLinesPointed}
+                      disabled={disabled || loading}
+                      data-testid={`assign-recommend-${index + 1}-lines`}
+                      data-hv={`n:${candidate.paragraph_id}`}
+                      onClick={() => onPress(index, "lines")}
+                    >
+                      <CornerDownRight size={13} strokeWidth={1.5} aria-hidden />
+                      <span className="asg-tslot-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { from: slot.from, to: slot.to })}</span>
+                      {/* 가리킨 카드에서만 글쇠 - 칸을 가리켰으면 Enter, 아니면 칸으로 옮기는 L */}
+                      {isPointed && !loading && <kbd data-testid={isLinesPointed ? "assign-recommend-enter" : undefined}>{formatAssignKey(isLinesPointed ? "assign" : "point_lines")}</kbd>}
+                    </button>
+                  )}
                 </li>
               );
             })}

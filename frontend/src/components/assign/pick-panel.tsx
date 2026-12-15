@@ -26,6 +26,7 @@ import { formatAssignKey } from "@/lib/assign-keys";
 import type { MultiPick } from "@/lib/multi-pick-model";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { SuggestPart } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 const QUOTE_LINES = 20; // 문단 글 상자에 그리는 줄 수 - 긴 표 문단에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
@@ -76,6 +77,8 @@ interface PickPanelProps {
   /** 보이는 가리킴 · 사람이 가리킨 카드(lib/suggest-model.ts) */
   pointed: number | null;
   armed: number | null;
+  /** 사람이 가리킨 카드의 줄 칸을 가리킨다(Enter가 근거 줄로 보낸다) */
+  armedLines: boolean;
   /** 추천 목록이 나타나기까지(ms, D19) */
   revealMs: number;
   /** AI가 고른 문단을 삭제될 듯하다고 했다 - Deleted? 칩(N12-R7) */
@@ -95,10 +98,8 @@ interface PickPanelProps {
   cardActions: CardActions;
   canWrite: boolean;
   onTobeFilter: (documentIds: string[]) => void;
-  /** 카드를 가리킨다(첫 누르기) */
-  onPointCandidate: (index: number) => void;
-  /** 가리킨 카드를 한 번 더 - 그 후보로 보낸다 */
-  onSendCandidate: (candidate: RecommendCandidate) => void;
+  /** 카드 · 카드 밑 줄 칸을 눌렀다 - 첫 누르기는 가리키고, 가리킨 그대로를 한 번 더 누르면 보낸다(suggest-model.pressSuggestion) */
+  onPressCandidate: (index: number, part: SuggestPart) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
   onDeletedHint: () => void;
   /** 정하지 않은 As-is가 없다 - 다음 할 일로 New 탭을 권한다. 남았거나 쓸 수 없으면 null */
@@ -280,6 +281,7 @@ export function PickPanel(props: PickPanelProps) {
             onAsk={props.onAsk}
             pointed={props.pointed}
             armed={props.armed}
+            armedLines={props.armedLines}
             revealMs={props.revealMs}
             tobeIndex={tobeIndex}
             disabled={!canWrite}
@@ -288,8 +290,7 @@ export function PickPanel(props: PickPanelProps) {
             aiWaiting={props.aiWaiting}
             aiModelChoice={props.aiModelChoice}
             aiModel={props.aiModel}
-            onPoint={props.onPointCandidate}
-            onSend={props.onSendCandidate}
+            onPress={props.onPressCandidate}
             onDeletedHint={props.onDeletedHint}
             byLines={props.suggestByLines}
           />

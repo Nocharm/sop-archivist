@@ -596,6 +596,15 @@
   .asg-tcard-s[data-reason] { color: var(--ink-2); }
   .asg-tcard-ln { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: var(--r-1); background: var(--row-hover); color: var(--ink-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
   .asg-tcard[data-pointed] .asg-tcard-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; color: var(--ink-2); }
+  /* 카드 밑 줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A) - 긴 문단 카드에 붙은 아래 칸. 글은 카드 글 칸(번호 칸 22px + 틈 8px + 안쪽 10px)에 맞춘다.
+     가리킨 카드면 같은 실선 테, 칸을 가리키면(Enter가 근거 줄로) 옅게 칠한다 */
+  .asg-tcard[data-slot] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .asg-tslot { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin-top: -1px; padding: 3px 10px 3px 40px; border: 1px dashed var(--line-2); border-radius: 0 0 6px 6px; background: var(--surface); text-align: left; font-size: var(--fs-cap); line-height: 18px; color: var(--ink-3); cursor: pointer; }
+  .asg-tslot:not(:disabled):hover { border-color: var(--accent-line); color: var(--accent); }
+  .asg-tslot:disabled { cursor: default; }
+  .asg-tslot[data-pointed] { border-style: solid; border-color: var(--accent); }
+  .asg-tslot[data-on] { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+  .asg-tslot-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asg-slist { display: flex; flex-direction: column; gap: 6px; transition: opacity var(--dur-base); }
   .asg-slist[data-loading] { opacity: 0.5; }
 

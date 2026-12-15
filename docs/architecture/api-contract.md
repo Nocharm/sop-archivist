@@ -811,7 +811,7 @@ interface SummaryState {
   items: {
     paragraph_id: number;              // As-is 문단
     line_ids: number[];                // line_pick으로 낸 항목이면 그 문단의 고른 줄(문서 차례), 문단 전체 항목은 []
-    candidates: { paragraph_id: number; basis: ("text" | "prev" | "ai")[]; reason_line_ids: number[] }[];   // 후보 = To-be 문단, reason_line_ids = 근거 줄(아래)
+    candidates: { paragraph_id: number; basis: ("text" | "prev" | "ai")[]; reason_line_ids: number[]; can_send_lines: boolean }[];   // 후보 = To-be 문단, reason_line_ids = 근거 줄 · can_send_lines = 줄 칸(아래)
     deleted_hint: boolean;             // AI가 이 문단은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
     ai_pending: boolean;               // 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
     ai_model: string;                  // 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없으면 ""
@@ -826,6 +826,7 @@ interface SummaryState {
 - `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글 · 예시 글 · AI의 설명 글은 싣지 않는다**(G8 · D5). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 대표 줄은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 문단(내용 줄이 있고 사람이 확정한)이 간 마지막 To-be 문단(최고점의 0.3을 더함 — 섹션으로 올리지 않고 그 문단 그대로), `ai` 사내 모델이 매긴 순위(N12). 글이 전혀 겹치지 않는 문단은 내지 않는다 — 후보가 없으면 빈 목록.
 - 후보는 묶음 To-be 문서의 보이는 문단(줄이 하나라도 보이는 `doc_paragraphs`) 전부다 — 점수 글 = 대표 줄(보이는 첫 내용 줄) 두 번 + 그 문단의 보이는 내용 줄, As-is 쪽도 같은 함수다(`section_rank.build_paragraph_score_text`). 후보 문서 = 공장 · 기기 거름(As-is 문서와 공장 · 기기 값이 맞는 To-be 문서 — 한쪽이 비었으면 공통, 남는 것이 없으면 전부 + `axis_relaxed: true`) ∩ `tobe_doc_ids`(이 묶음의 읽은 To-be 문서만, 교집합이 비면 사람이 고른 문서가 이긴다). 사람이 고른 문서에 보이는 문단이 없으면 후보도 없다.
 - **근거 줄(`reason_line_ids`, 사용자 결정 2026-12-15 줄 추천 Q1 · Q2 · Q5)**: 후보마다 그 To-be 문단의 보이는 본문 줄(대표 줄 뺌, 숨은 줄 · 내용 줄 아닌 줄 뺌) 가운데 As-is 본문(문단 전체면 대표 줄 뺀 내용 줄, 고른 줄이면 그 줄)과 가장 겹친 줄 — 같은 색인의 idf로 줄마다 코사인을 재고, 가장 큰 줄의 붙은 이웃이 그 값의 0.5 이상이면 함께(문서 차례). 대표 줄이 가장 겹쳤거나(제목만 맞음) 가장 큰 값이 0.4(`REASON_MIN_SCORE`) 아래거나 As-is 본문이 없으면 `[]`. 점수는 싣지 않는다 — 줄 id만. 화면은 카드 둘째 줄을 근거 줄로(없으면 첫 본문 줄) 그리고, 가리킨 카드의 근거 줄을 To-be Tree · Preview에서 옅게 짚는다. 판정은 `section_rank.pick_reason_lines` 하나.
+- **줄 칸(`can_send_lines`, 사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A)**: 근거 줄로 보내기를 내놓는가 — 글 문단(표 · 그림 오브젝트 문단은 늘 `false`)이고, 근거 줄이 있고, 그 문단의 보이는 본문 줄(대표 줄 뺌 — 근거 줄을 고른 같은 줄 목록)이 4줄(`LINE_SEND_MIN_BODY`) 이상이고 근거 줄 수가 그 반(`LINE_SEND_MAX_SHARE`) 이하일 때만 `true`. 판정은 `section_rank.can_send_reason_lines` 하나 — 화면은 사본 없이 카드 밑에 줄 칸을 그린다. 줄 칸으로 보내면 화면은 근거 줄마다 줄 대상(`{ kind: "line", id }`)을 실어 기존 저장(`POST /mappings`)을 부른다 — 새 엔드포인트 · 새 op 없음.
 - 후보 색인은 서버 메모리에 묶음마다 두고, To-be 문서가 더해지거나 지워지거나 구조 조작(`structure_edits` id 목록)이 바뀌거나 줄이 새로 들어오면(줄 id 최댓값) 다음 요청이 다시 짓는다.
 - **AI 보조 순위(N12)**: `AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만 돈다 — 아니면 `ai.state`는 `"off"`이고 작업을 쌓지 않는다.
   - 문단마다 입력 해시(As-is 문단 점수 글 + 글자 겹침 후보 위 8의 (To-be 문단 id, 문단 글 해시) 집합 + 비슷한 확정 매핑 예시 4개의 내용 집합 — 차례 · 예시 id는 넣지 않는다)가 맞는 AI 제안이 있으면 합친다: AI 순위(그 문단 후보 가운데 3개까지)가 먼저(`ai`, 글자 겹침 위 셋에도 있으면 그 `text` · `prev`를 뒤에) → 남은 자리는 글자 겹침 차례(겹친 것은 뺀다) → 모두 셋.

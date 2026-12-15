@@ -9,13 +9,19 @@ import { listBodyLines, type ParagraphInfo } from "./paragraph-model";
 /** 카드 수 - 숫자 글쇠 1 · 2 · 3과 같다(서버도 셋까지 보낸다) */
 export const SUGGEST_LIMIT = 3;
 
-/** 사람이 가리킨 카드 - 그때 고른 대상의 열쇠(문단 · 줄 source 열쇠를 이은 글)와 그 To-be 문단 */
+/** 사람이 가리킨 카드 - 그때 고른 대상의 열쇠(문단 · 줄 source 열쇠를 이은 글)와 그 To-be 문단. lines면 카드 밑 줄 칸을 가리킨다(사용자 결정 2026-12-15 줄 추천 Q4 A -
+ *  Enter가 근거 줄로 보낸다. 서버가 줄 보내기를 낸 카드(can_send_lines)에서만 켜진다) */
 export interface SuggestPointer {
   subject: string;
   targetId: number;
+  lines?: boolean;
 }
 
-export type SuggestPress = { action: "none" } | { action: "point"; pointer: SuggestPointer } | { action: "send"; candidate: RecommendCandidate };
+/** 카드의 어디를 눌렀나 - 카드 · 카드 밑 줄 칸 · 숫자 글쇠(가리킨 그대로 보낸다) */
+export type SuggestPart = "card" | "lines" | "key";
+
+/** send의 lineIds - 줄 칸으로 보내면 그 근거 줄(줄 대상), 문단째면 null */
+export type SuggestPress = { action: "none" } | { action: "point"; pointer: SuggestPointer } | { action: "send"; candidate: RecommendCandidate; lineIds: readonly number[] | null };
 
 /** 사람이 가리킨 카드의 차례 - 그 문단에서 가리킨 To-be 문단이 지금 카드(셋까지)에 있을 때만, 아니면 null */
 export function findPointedIndex(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[]): number | null {
@@ -40,12 +46,44 @@ export function readPointedTargetId(pointer: SuggestPointer | null, subject: str
   return shown === null ? null : candidates[shown].paragraph_id;
 }
 
-/** 카드 누르기 · 숫자 글쇠 - 가리킨 그 카드면 보내고, 아니면 가리킨다. 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다 */
-export function pressSuggestion(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean): SuggestPress {
+/** 그 카드가 줄 칸을 내나 - 서버가 긴 문단이라 정했고(can_send_lines, 판정은 서버 section_rank.can_send_reason_lines 하나) 근거 줄이 있다 */
+export function hasLineSlot(candidate: RecommendCandidate): boolean {
+  return candidate.can_send_lines === true && (candidate.reason_line_ids?.length ?? 0) > 0;
+}
+
+/** 사람이 가리킨 줄 칸의 근거 줄 - Enter · 숫자 글쇠 · Also가 그 줄로 보낸다(줄 대상). 줄 칸을 가리키지 않았으면 null(문단째) */
+export function readPointedLines(pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[]): readonly number[] | null {
+  const index = findPointedIndex(pointer, subject, candidates);
+  if (index === null || pointer?.lines !== true || !hasLineSlot(candidates[index])) return null;
+  return candidates[index].reason_line_ids ?? null;
+}
+
+/**
+ * 카드 누르기 · 줄 칸 누르기 · 숫자 글쇠 - 가리킨 그대로를 한 번 더 누르면 보내고, 아니면 가리킨다. 숫자 글쇠(key)는 가리킨 카드면 가리킨 그대로(줄 칸이면 줄로) 보낸다.
+ * 줄 칸을 가리킨 카드의 카드를 누르면 문단째로 바꿔 가리키고, 그 반대도 같다(보내지 않는다). 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다
+ */
+export function pressSuggestion(
+  pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean, part: SuggestPart = "key",
+): SuggestPress {
   const candidate = index < SUGGEST_LIMIT ? candidates[index] : undefined;
   if (isLoading || subject === null || candidate === undefined) return { action: "none" };
-  if (findPointedIndex(pointer, subject, candidates) === index) return { action: "send", candidate };
-  return { action: "point", pointer: { subject, targetId: candidate.paragraph_id } };
+  if (part === "lines" && !hasLineSlot(candidate)) return { action: "none" };
+  const isPointed = findPointedIndex(pointer, subject, candidates) === index;
+  const pointedLines = isPointed ? readPointedLines(pointer, subject, candidates) : null;
+  if (isPointed && (part === "key" || (part === "lines") === (pointedLines !== null))) return { action: "send", candidate, lineIds: pointedLines };
+  return { action: "point", pointer: part === "lines" ? { subject, targetId: candidate.paragraph_id, lines: true } : { subject, targetId: candidate.paragraph_id } };
+}
+
+/** 줄 칸 글쇠 - 보이는 가리킴의 카드에서 줄 칸 가리킴을 켜고 끈다. 그 카드에 줄 칸이 없거나 다시 받는 중이면 null */
+export function toggleSuggestionLines(
+  pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], hasTreePick: boolean, isLoading: boolean,
+): SuggestPointer | null {
+  if (isLoading || subject === null) return null;
+  const cards = candidates.slice(0, SUGGEST_LIMIT);
+  const shown = readShownPointer(pointer, subject, cards, hasTreePick);
+  if (shown === null || !hasLineSlot(cards[shown])) return null;
+  const isOn = findPointedIndex(pointer, subject, cards) === shown && readPointedLines(pointer, subject, cards) !== null;
+  return { subject, targetId: cards[shown].paragraph_id, lines: !isOn };
 }
 
 /** ↑ · ↓ - 보이는 가리킴에서 한 칸(끝에서 멈춘다). 가리킨 카드가 없으면 ↓는 첫 카드, ↑는 끝 카드부터. 옮길 카드가 없거나 다시 받는 중이면 null */

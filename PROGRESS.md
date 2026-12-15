@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 추천 카드 밑 줄 칸(`feat/line-suggest-2-slot`, v2.5.41)
+
+- 결정 페이지 Q3 B · Q4 A 그대로: 긴 문단 판정은 서버 `can_send_reason_lines` 하나(본문 4줄 이상 · 근거 줄 반 이하 — 근거 줄을 고른 같은 보이는 줄 목록으로 센다), 표 · 그림 문단은 게이트 때문에 내지 않는다. 화면은 가리킴에 `lines`만 더해(카드 · 칸 · 숫자 글쇠를 `pressSuggestion` 하나가 가른다) Enter · Also · Enter 선이 그 근거 줄을 따른다. 글쇠는 비어 있던 `L`. 데모 시드에는 긴 섹션이 없어(0건) 스모크는 추천 응답의 근거 줄 후보를 긴 섹션으로 바꿔 보고, 시연 묶음에서는 3건(272 · 273 → 6.3.2 줄 1–2 · 4–5, 280 → 2위)이 칸을 받아 Enter로 줄 대상 저장까지 확인했다.
+
 ## 2026-12-15 — 여럿 고름에 To-be 흐림 쉼(`fix/multi-pick-no-dim`, v2.5.40)
 
 - 사용자 요청: As-is 여럿 고름의 마지막(커서) 문단이 보낸 것이면 To-be Tree가 그 보낸 곳만 남기고 흐려져 고를 곳이 가려졌다. 밝힘(D11)은 커서 문단 하나의 보낸 곳 · 추천이라 여럿 고름과 맞지 않는다 — `planTobeLinks`에 `isMultiPick`을 더해 찾기처럼 흐림을 쉰다(판정 `multiShape`, 1:N도 같다). 선은 그대로.
