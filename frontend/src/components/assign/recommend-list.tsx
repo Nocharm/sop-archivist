@@ -164,7 +164,7 @@ export function RecommendList(props: RecommendListProps) {
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
                     {reason !== null ? (
                       <span className="asg-tcard-s" data-reason="" data-testid={`assign-recommend-${index + 1}-reason`}>
-                        <span className="asg-tcard-ln">{reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { from: reason.from, to: reason.to })}</span>
+                        <span className="asg-tcard-ln">{reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { lines: reason.span })}</span>
                         {reason.text}
                       </span>
                     ) : (
@@ -184,7 +184,7 @@ export function RecommendList(props: RecommendListProps) {
                       onClick={() => onPress(index, "lines")}
                     >
                       <CornerDownRight size={13} strokeWidth={1.5} aria-hidden />
-                      <span className="asg-tslot-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { from: slot.from, to: slot.to })}</span>
+                      <span className="asg-tslot-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { lines: slot.span })}</span>
                       {/* 가리킨 카드에서만 글쇠 - 칸을 가리켰으면 Enter, 아니면 칸으로 옮기는 L */}
                       {isPointed && !loading && <kbd data-testid={isLinesPointed ? "assign-recommend-enter" : undefined}>{formatAssignKey(isLinesPointed ? "assign" : "point_lines")}</kbd>}
                     </button>

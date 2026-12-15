@@ -5,7 +5,7 @@
 번호 뗌, MIN_CHARS자 이상)인 줄. 견주는 것: 서버 근거 줄(pick_reason_lines) · AI 줄(line_picks, 없으면 서버 줄로 떨어진 것 그대로 — 화면이
 보이는 값) · 줄 칸(can_send_lines)이 정답으로 정한 줄 칸과 같은지. 순위는 정답 줄이 가장 많은 후보가 AI 1위인지(켬 · 끔 둘 다).
 
-임시 DB에서만 돈다 — 사람의 매핑을 지우고(모든 문단을 AI에 묻게) 끝에 숫자를 JSON으로 쓴다. AI는 env의 AI_* (Claude 중계 :9998)로 부른다.
+임시 DB에서만 돈다(임시 폴더 아래 sqlite가 아니면 거절 — is_scratch_db) — 사람의 매핑을 지우고(모든 문단을 AI에 묻게) 끝에 숫자를 JSON으로 쓴다. AI는 env의 AI_* (Claude 중계 :9998)로 부른다.
 
 실행 (backend/ 에서, 임시 DB를 DATABASE_URL로):
     bash:       DATABASE_URL=sqlite+aiosqlite:////tmp/x.db AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9998/v1 AI_MODEL=claude-sonnet-5-5 \
@@ -17,9 +17,11 @@ truth.json(선택)은 지어 넣은 As-is 문단의 정답 — [{"bundle", "asis
 import asyncio
 import json
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from sqlalchemy import delete, select
 
@@ -56,6 +58,15 @@ class PairCase:
     ai: list[int] = field(default_factory=list)  # 화면이 보이는 값(AI 줄, 없으면 서버 줄)
     ai_slot: bool = False
     ai_gave: bool = False  # AI가 이 후보의 줄을 실제로 골랐나
+
+
+def is_scratch_db(url: str) -> bool:
+    """임시 폴더 아래 sqlite 파일인가 — 이 스크립트는 사람의 매핑을 모두 지우므로 로컬 데모 DB(backend/dev.db) · 워크트리 DB · postgres에서는 돌지 않는다."""
+    if not url.startswith("sqlite") or "///" not in url:
+        return False
+    path = Path(url.split("///", 1)[1]).resolve()
+    temp_roots = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+    return any(path.is_relative_to(root) for root in temp_roots)
 
 
 async def clear_mappings() -> None:
@@ -202,6 +213,9 @@ async def main(argv: list[str]) -> int:
     if len(argv) > 1:
         with open(argv[1], encoding="utf-8") as handle:
             extra_cases = json.load(handle)
+    if not is_scratch_db(settings.database_url):
+        print("measure_ai_lines: DATABASE_URL must be a sqlite file under the temp folder (this script deletes every mapping)", file=sys.stderr)
+        return 2
     if not (settings.ai_enabled and settings.ai_section_rank_enabled):
         print("measure_ai_lines: AI_ENABLED and AI_SECTION_RANK_ENABLED must be true", file=sys.stderr)
         return 2

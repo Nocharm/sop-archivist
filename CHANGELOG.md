@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.48 — 2026-12-15: Line places that are apart now read `Lines 2, 7` instead of `Lines 2–7` on suggestion cards, their line slot and **Batch** rows, so the label never claims the lines between (review of line-level suggestions). A title-only As-is paragraph gets no reason lines even when the AI picked some, and `scripts/measure_ai_lines.py` refuses any DB outside the temp folder — 떨어진 줄은 "줄 2, 7"로
+
 - v2.5.47 — 2026-12-15: The AI rank can also pick lines inside a long section (line-level suggestions step 4), **off by default**. With `AI_SECTION_RANK_LINES_ENABLED=true` (and the AI rank on) its picks replace the card's reason lines and line slot (same rule). Switching it re-asks AI ranks. Alembic 0031 adds nullable `ai_suggestions.line_picks` (no row changed). Synthetic measure: reworded lines server 37/45 vs AI 45/45 (`scripts/measure_ai_lines.py`) — AI 순위가 긴 섹션의 줄도 고름(기본 꺼짐)
 
 - v2.5.46 — 2026-12-15: 짝 보내기 창 — 창 안에서 `Ctrl+Z` · `Ctrl+Y`(`Ctrl+Shift+Z`)로 표 고친 것 되돌리기 · 다시 하기. 밀어서 생긴 빈 칸(no partner)에서 `Shift+]` · ↑(이 빈 칸 닫기)로 아래 To-be를 통째로 한 행씩 올린다(전에는 바로 아래 행에서만 당겨졌다).

@@ -17,6 +17,7 @@ import {
   readPointedLines,
   readPointedTargetId,
   readReasonLine,
+  formatLineSpan,
   readReasonReach,
   readRevealDelay,
   readShownPointer,
@@ -226,8 +227,13 @@ describe("readReasonLine", () => {
   const info = buildParagraphIndex([{ ...base, lines: base.lines.map((line) => (line.id === 12 ? { ...line, hidden: true } : line)) }]).get(1);
 
   it("shows the first reason line with its place among the shown body lines (hidden lines not counted)", () => {
-    expect(readReasonLine(info, [13])).toEqual({ text: "Synthetic line 13.", from: 2, to: 2 });
-    expect(readReasonLine(info, [13, 14])).toEqual({ text: "Synthetic line 13.", from: 2, to: 3 });
+    expect(readReasonLine(info, [13])).toEqual({ text: "Synthetic line 13.", from: 2, to: 2, span: "2" });
+    expect(readReasonLine(info, [13, 14])).toEqual({ text: "Synthetic line 13.", from: 2, to: 3, span: "2–3" });
+  });
+
+  it("names lines that are apart one by one, so a range never claims the lines between (Batch narrowing · AI picks)", () => {
+    expect(readReasonLine(info, [11, 14])).toEqual({ text: "Synthetic line 11.", from: 1, to: 3, span: "1, 3" });
+    expect(formatLineSpan([1, 2, 3, 7, 9, 10])).toBe("1–3, 7, 9–10");
   });
 
   it("falls back (null) when there is no reason or it is not a shown body line", () => {

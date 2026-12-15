@@ -193,11 +193,24 @@ export function shouldTellFocus({ focusParagraphId, aiState, candidates, isSent,
 }
 
 /** 카드 둘째 줄의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1) - 서버가 고른 줄(reason_line_ids) 가운데 첫 줄의 글과, Tree가 펼쳐 보이는 본문 줄(숨은 줄 뺌)에서의
- *  자리(1부터 - from · to, 이어진 묶음의 끝). 근거 줄이 없거나 그 문단의 보이는 본문 줄에 없으면 null - 카드는 첫 본문 줄을 그대로 보인다 */
+ *  자리(1부터 - from · to는 첫 · 끝 줄, span은 실제로 든 줄 "4–5" · "2, 7" - Batch 좁히기 · AI 줄은 떨어져 있을 수 있어 범위만 보이면 사이 줄까지
+ *  보내는 것처럼 읽힌다). 근거 줄이 없거나 그 문단의 보이는 본문 줄에 없으면 null - 카드는 첫 본문 줄을 그대로 보인다 */
 export interface ReasonLine {
   text: string;
   from: number;
   to: number;
+  span: string;
+}
+
+/** 줄 자리(1부터, 오름차순)를 이어진 묶음마다 "a–b"로, 묶음 사이는 ", " - [2, 3, 7] → "2–3, 7" */
+export function formatLineSpan(places: readonly number[]): string {
+  const groups: [number, number][] = [];
+  for (const place of places) {
+    const last = groups.at(-1);
+    if (last !== undefined && place === last[1] + 1) last[1] = place;
+    else groups.push([place, place]);
+  }
+  return groups.map(([from, to]) => (from === to ? String(from) : `${from}–${to}`)).join(", ");
 }
 
 /** 근거 줄까지 그리려면 펼친 줄이 몇 줄 있어야 하나 - 숨은 줄까지 센 본문 줄 차례의 마지막 근거 줄 자리(1부터, 숨은 줄 보기에서도 모자라지 않게). 없으면 0 */
@@ -215,5 +228,5 @@ export function readReasonLine(info: Pick<ParagraphInfo, "lines" | "paragraph"> 
   const wanted = new Set(reasonIds);
   const places = body.flatMap((line, at) => (wanted.has(line.id) ? [at] : []));
   if (places.length === 0) return null;
-  return { text: body[places[0]].text, from: places[0] + 1, to: places[places.length - 1] + 1 };
+  return { text: body[places[0]].text, from: places[0] + 1, to: places[places.length - 1] + 1, span: formatLineSpan(places.map((at) => at + 1)) };
 }

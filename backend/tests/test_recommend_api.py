@@ -229,7 +229,7 @@ def test_lines_the_ai_picked_replace_the_reason_lines() -> None:
     assert most == recommend._Reason((11, 12, 13), False)  # 본문 대부분 — 문단째로
     assert gone == recommend._Reason((13,), True)  # 대표 줄 · 없는 줄뿐이면 서버 근거 줄
     assert table == recommend._Reason((11,), False)
-    assert no_query == recommend._Reason((12,), True)
+    assert no_query == recommend._Reason()  # 제목뿐인 As-is 문단은 AI가 골랐어도 근거 줄 · 줄 칸이 없다(Q1)
 
 
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
