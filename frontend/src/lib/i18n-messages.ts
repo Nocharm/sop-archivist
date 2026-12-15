@@ -1385,7 +1385,7 @@ const en = {
   "documents.axis.source.both": "Found in the table and the title",
   "documents.axis.source.human": "Saved by a person",
   "documents.axis.source.none": "Not read",
-  "documents.axis.review": "Found in the title — check",
+  "documents.axis.review": "Found in title — check",
   "documents.axis.reviewTip": "These values were picked for you from the title. Choosing or saving here confirms them.",
   "documents.axis.unlisted": "Not in the list: '{raw}'",
   "documents.axis.addToList": "Add to the list",

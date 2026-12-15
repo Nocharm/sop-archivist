@@ -528,7 +528,8 @@
   /* 키보드로 닿은 줄 - 테두리는 줄 안쪽으로(바깥으로 내면 옆 줄·틀에 잘린다) */
   .dtable tbody tr[data-link]:focus-visible { outline-offset: -2px; }
   .dtable tbody tr[data-link]:focus-visible td { background: var(--hover); }
-  .dtable .num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* 숫자 · 줄 끝 단추 칸은 줄을 바꾸지 않는다 - 좁은 칸에서 "1,240"이 "1,2 / 40"으로 갈렸다(직원 동기화 기록) */
+  .dtable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* 남은 폭을 채우는 열 - max-width 0이 칸 내용의 최소 폭을 표 폭 계산에서 빼서 긴 글이 표를 옆으로 밀지 않는다(말줄임·줄바꿈은 칸 안에서) */
   .dtable .dl-grow { width: 100%; max-width: 0; overflow-wrap: anywhere; }
 
@@ -2904,6 +2905,8 @@
   .doc-col { --doc-plant-w: 128px; --doc-inst-w: 148px; }
   .doc-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "l1 l1" "file file" "meta axis"; column-gap: 8px; align-items: center; }
   .doc-row:not([data-ready]) { grid-template-areas: "l1 l1" "file file"; }
+  /* 올리는 중 줄(upload-row.tsx)은 한 칸에 이름 / 상태 글 / 쉬머를 쌓는다 - 문서 줄의 두 칸 틀을 따르면 상태 글이 좁은 오른쪽 칸에서 줄을 바꿨다 */
+  .doc-row.doc-up { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
   .doc-l1 { grid-area: l1; display: flex; align-items: center; gap: 6px; min-width: 0; }
   .doc-l1 > span:has(> .doc-name) { flex: 1 1 0; }
   /* 번호 칸은 글 폭만큼(빈 칸은 자리표시 폭) - 제목에 폭을 더 준다. field-sizing이 없는 브라우저는 9rem */
@@ -2922,7 +2925,11 @@
   /* 좁은 칸에서는 Plant · Instrument 칸이 먼저 줄어 끝의 안내(목록에 없는 원문)가 최소 6em을 지킨다 - 한 글자 "N…"로 줄지 않게 */
   .doc-axis { grid-area: axis; display: grid; grid-template-columns: var(--doc-plant-w) var(--doc-inst-w) minmax(0, 1fr); column-gap: 8px; align-items: center; min-width: 0; }
   .doc-axis:has(.doc-axis-notes > *) { grid-template-columns: minmax(96px, var(--doc-plant-w)) minmax(110px, var(--doc-inst-w)) minmax(6em, 1fr); }
+  /* 제목에서 찾음 안내만 있을 때는 안내 폭을 먼저 지키고 Plant · Instrument 칸이 최소 폭까지 준다 - 1080 폭에서 안내가 줄 상자 밖으로 40px 넘게 삐져나왔다 */
+  .doc-axis:has(.doc-axis-notes > *):not(:has(.doc-axis-raw)) { grid-template-columns: minmax(96px, var(--doc-plant-w)) minmax(110px, var(--doc-inst-w)) minmax(min-content, 1fr); }
   .doc-axis-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 0 9px; }
+  .doc-axis-notes:not(:has(.doc-axis-raw)) { flex-wrap: nowrap; padding-right: 0; }
+  .doc-axis-review { white-space: nowrap; }
   /* 줄 끝 단추의 자리 - 아이콘 단추 폭을 지키고, 올리거나 초점이 간 단추만 떠서 왼쪽으로 펼쳐진다(Q4). 옆 단추는 그 자리에 그대로라 포인터 아래 단추가 바뀌지 않는다 */
   .doc-act { position: relative; flex: none; width: 32px; height: var(--ctl); }
   .doc-act > .mbtn { position: absolute; top: 0; right: 0; }

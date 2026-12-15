@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 좁은 칸 줄바꿈 · 넘침(`fix/narrow-number-columns`, v2.5.31)
+
+- 사용자 보고(직원 동기화 기록의 숫자가 두 줄, 업로드 때 상태 글 줄바꿈). 숫자는 공용 표 `.dtable .num`에 nowrap 한 줄로 — 끝 정렬 칸은 모두 숫자 · 단추라 다른 표(AI 사용량 등)도 같이 막힌다. 업로드 줄은 12-11 문서 줄 개편의 두 칸 틀(`.doc-row` auto | 1fr)을 그대로 받아 상태 글이 오른쪽 좁은 칸에 갇혔다 — `.doc-up`으로 한 칸에 쌓는 원래 모양을 되살렸다. 같은 화면 1080 폭에서 "제목에서 찾음" 안내가 줄 상자 밖으로 40px 넘게 나와 함께 고쳤다(안내 칸을 min-content로 먼저 지키고 Plant · Instrument가 최소 폭까지 준다, 영어 문구는 "Found in title — check"로 줄여야 1080에 들었다).
+
 ## 2026-12-15 — 번호 줄은 제목 대체 안 함(`fix/no-title-take-for-numbers`, v2.5.30)
 
 - 사용자 결정: 제목 바로 아래 줄의 새 문단이 제 번호(하위 · 같은 수준 조항)를 읽으면 제목 대체(12-10, 번역 줄용)를 하지 않는다. 판정은 나눈 뒤 다시 읽은 새 문단의 label — 번역 짝은 `read_paragraph_head`가 이미 번호를 읽지 않아 대체가 그대로 남는다.
