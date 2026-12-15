@@ -1,4 +1,4 @@
-// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the twenty scenes with the real keys and clicks,
+// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the twenty-one scenes with the real keys and clicks,
 // skipping through every scene, and what the guide holds back (the AI model chip is only shown, and the model chosen in the tab stays). The
 // practice answers from frontend/src/lib/practice/recording.json, so the steps also check that nothing but the allowed reads reaches the
 // server. Run through ../pw-smoke-sop.mjs (ONLY="practice:"). Changes nothing.
@@ -122,6 +122,22 @@ async function pickTextsFilter(page) {
 async function putFilterBack(page) {
   await at(page, "assign-filter-all").click({ timeout: T });
   await page.locator('[data-testid="assign-filter-more"][data-filter="all"]').waitFor({ timeout: T });
+}
+
+/** 막히면 설명서에 묻기 - 문단 ⋯ 메뉴가 창을 그 문단과 함께 열고, 창 안은 연습이 막지 않으며, 장면을 떠나면 닫힌다. 묻지는 않는다(묻기는 서버로 간다) */
+async function openAskMenu(page) {
+  await asisRow(page, "asis_5_6").hover();
+  await at(page, `assign-para-${targets.asis_5_6}-menu`).click({ timeout: T });
+}
+async function lookAtManualChat(page) {
+  await wait(page, "manual-chat");
+  const summary = await getText(page, "manual-chat-situation-summary");
+  check("practice: the manual chat opens with the paragraph asked about", summary.includes("5.6"), summary);
+  await at(page, "manual-chat-input").fill("jk");
+  check("practice: the chat takes typing inside the practice", (await at(page, "manual-chat-input").inputValue()) === "jk");
+  await at(page, "manual-chat-input").fill("");
+  await clickNext(page);
+  await page.locator('[data-testid="manual-chat"]').waitFor({ state: "detached", timeout: T });
 }
 
 /** 숨은 문단 - 미리 숨긴 2는 Tree에 없다가(1 → 3) 눈 단추를 켜면 흐리게 나타나고, 보이게 한 뒤 눈을 꺼도 남는다 */
@@ -258,6 +274,7 @@ const WALK = {
     },
   ],
   added: [press("n"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), press("Enter")],
+  ask: [clickPara("asis_5_6"), openAskMenu, (page) => at(page, `assign-menu-paragraph-${targets.asis_5_6}-ask`).click(), lookAtManualChat],
   result: [press("Space"), clickNext],
 };
 
@@ -322,7 +339,7 @@ function watchRequests(page) {
 
 export async function run() {
 
-await runStep("practice: invite and all twenty scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
+await runStep("practice: invite and all twenty-one scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/bundles/${koBundleId}/assign`);
   await wait(page, "practice-invite");
   // 이 탭에 고른 AI 모델 - 연습은 지어낸 모델 둘을 보이지만 이 기억은 건드리지 않는다(sessionStorage라 같은 탭의 이동에도 남는다)
@@ -336,7 +353,7 @@ await runStep("practice: invite and all twenty scenes", { showPracticeInvite: tr
     for (const [step, act] of steps.entries()) {
       await waitStep(page, scene, step);
       await waitSpot(page);
-      if (["suggestion", "filter", "find", "batch", "line", "lineSuggestion", "figure", "deleted", "cut", "merged", "hidden", "texts", "justification"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
+      if (["suggestion", "filter", "find", "batch", "line", "lineSuggestion", "figure", "deleted", "cut", "merged", "hidden", "texts", "justification", "ask"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
       await act(page);
     }
   }
@@ -351,7 +368,7 @@ await runStep("practice: invite and all twenty scenes", { showPracticeInvite: tr
   check("practice: Help starts it again", (await getText(page, "practice-count")).startsWith("1 /"));
 });
 
-await runStep("practice: all twenty scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
+await runStep("practice: all twenty-one scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
   // 접어 둔 오른쪽 칸은 연습 동안만 펴진다 - 저장한 값은 그대로다
   await page.addInitScript(() => localStorage.setItem("sopa.assign.rightFolded", "1"));
   await page.goto(`${BASE}/practice?from=${koBundleId}`);

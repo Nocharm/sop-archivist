@@ -1,4 +1,4 @@
-/** The twenty scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
+/** The twenty-one scenes and the recording fit together: states join up, every named paragraph and message exists, and each write has a step that waits for it. */
 
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ const recording: Recording = recorded;
 
 describe("practice scenes", () => {
   it("run from the first recorded state to the last without a gap", () => {
-    expect(SCENES).toHaveLength(20);
+    expect(SCENES).toHaveLength(21);
     expect(SCENES[0].start).toBe(0);
     for (const [at, scene] of SCENES.entries()) expect(scene.start).toBe(at === 0 ? 0 : SCENES[at - 1].end);
     expect(SCENES[SCENES.length - 1].end).toBe(recording.reads.length - 1);
@@ -70,6 +70,14 @@ describe("practice scenes", () => {
     const last = (id: string) => SCENES.find((scene) => scene.id === id)?.steps.at(-1);
     expect(last("find")).toMatchObject({ keys: ["clear_find"], until: "act" });
     expect(last("texts")).toMatchObject({ focus: ['[data-testid="assign-filter-all"]'], until: "act" });
+  });
+
+  it("closes the manual chat when the step that shows it is left", () => {
+    // 설명서에 묻기 창은 배정 화면 밖에 그려져 화면을 다시 붙여도 남는다 - 남기면 다음 장면(결과 보기)을 덮는다
+    const chat = '[data-testid="manual-chat"]';
+    const shown = SCENES.flatMap((scene) => scene.steps).filter((step) => [...step.focus, ...(step.show ?? [])].includes(chat));
+    expect(shown.length).toBeGreaterThan(0);
+    for (const step of shown) expect(step.closesManualChat, step.textKey).toBe(true);
   });
 
   it("goes back to the Send tab when the batch scene ends", () => {

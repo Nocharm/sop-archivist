@@ -15,6 +15,7 @@ import { fillTargets, SCENES, type PracticeScene, type PracticeStep } from "./pr
 import { markPracticeSeen } from "./practice-prefs";
 import { overridePreviewDock } from "./preview-layout";
 import { pokeAiJobs } from "./use-ai-jobs";
+import { closeManualChat } from "./use-manual-chat";
 
 export interface PracticePlace {
   scene: number;
@@ -106,6 +107,8 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
   const step = scene.steps[place.step];
 
   const move = (next: PracticePlace | null) => {
+    // 설명서에 묻기 창은 배정 화면 밖(상단 바)에 그려져 다음 장면까지 남는다 - 그 창을 보인 스텝을 떠날 때 닫는다
+    if (step.closesManualChat === true) closeManualChat();
     if (next === null) onFinish();
     else setPlace(next);
   };
