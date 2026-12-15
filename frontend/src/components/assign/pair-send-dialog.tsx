@@ -4,7 +4,7 @@
 // 글쇠: Enter 보내기 · Esc 닫기 · ↑/↓ 행 · Space 체크 · ] To-be 밀기(Shift는 당기기) · [ 위 행에 얹기(Shift는 떼기) · S 스왑. 줄이 수천이어도 단추 · 툴팁은 맡겨 두는 툴팁 하나와 커서 · 호버 행에만 그린다.
 "use client";
 
-import { ArrowDown, ArrowDownFromLine, ArrowRight, ArrowUpDown, ArrowUpToLine, CornerDownRight, Send, X } from "lucide-react";
+import { ArrowDown, ArrowDownFromLine, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpToLine, CornerDownRight, Send, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type UIEvent } from "react";
 
 import { Modal } from "@/components/modal";
@@ -16,7 +16,7 @@ import type { SourceRef, TargetInput } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import {
-  buildPairRows, canJoin, canStack, checkEvery, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, stackUp, startSentChoice,
+  buildPairRows, canJoin, canStack, checkEvery, isStackIntoGap, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, stackUp, startSentChoice,
   swapTobe, unstack,
   type PairBlock, type PairRow, type PairSendResult, type SentChoice,
 } from "@/lib/pair-send-model";
@@ -369,12 +369,12 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
                 type="button"
                 tabIndex={-1}
                 className="asg-ps-btn"
-                aria-label={t("assign.pair.stack")}
-                data-tip={t("assign.pair.stack")}
+                aria-label={t(isStackIntoGap(rows, at) ? "assign.pair.up" : "assign.pair.stack")}
+                data-tip={t(isStackIntoGap(rows, at) ? "assign.pair.up" : "assign.pair.stack")}
                 data-testid={`assign-pair-stack-${at}`}
                 onClick={(event) => handleCellButton(event, () => stackTobe(false, at))}
               >
-                <ArrowUpToLine size={14} strokeWidth={1.75} aria-hidden />
+                {isStackIntoGap(rows, at) ? <ArrowUp size={14} strokeWidth={1.75} aria-hidden /> : <ArrowUpToLine size={14} strokeWidth={1.75} aria-hidden />}
               </button>
             )}
             {row.tobe.length > 1 && (

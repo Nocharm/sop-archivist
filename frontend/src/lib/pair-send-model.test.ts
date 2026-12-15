@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SourceRef, TargetInput } from "./api-assign";
 import {
-  buildPairRows, canJoin, canStack, countPairRows, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
+  buildPairRows, canJoin, canStack, countPairRows, isStackIntoGap, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
   type PairRow,
 } from "./pair-send-model";
 
@@ -70,10 +70,21 @@ describe("stack · unstack - 1:2 without moving As-is", () => {
     const rows = stackUp(stackUp(buildPairRows(2, 4), 1), 1);
     expect(rows.map((row) => row.tobe)).toEqual([[0, 1, 2], [3]]);
   });
-  it("cannot stack on the first row, from an empty cell or onto an As-is row without a To-be", () => {
+  it("cannot stack on the first row or from an empty cell", () => {
     const rows = pushDown(buildPairRows(3, 3), 1);
     expect(canStack(rows, 0)).toBe(false);
     expect(canStack(rows, 1)).toBe(false);
+  });
+  it("a pushed To-be goes back up into the empty cell - the same as pulling up", () => {
+    const start = buildPairRows(3, 3);
+    const rows = pushDown(start, 1);
+    expect(isStackIntoGap(rows, 2)).toBe(true);
+    expect(isStackIntoGap(start, 2)).toBe(false);
+    expect(stackUp(rows, 2)).toEqual(start);
+    expect(stackUp(rows, 2)).toEqual(pullUp(rows, 2));
+  });
+  it("does not break a join (2:1) by going up into its empty cell", () => {
+    const rows = setJoined(pushDown(buildPairRows(3, 3), 1), 1, true);
     expect(canStack(rows, 2)).toBe(false);
     expect(stackUp(rows, 2)).toEqual(rows);
   });

@@ -105,15 +105,21 @@ export function swapTobe(rows: readonly PairRow[], a: number, b: number): PairRo
   return writeTobe(rows, column);
 }
 
-/** 위 행에 얹을 수 있는가 - 이 행에 To-be가 있고, 위 행이 To-be가 찬 As-is 행이다(얹으면 그 짝이 1:2) */
+/** 위 행으로 올릴 수 있는가 - 이 행에 To-be가 있고, 위 행이 As-is 행이다. 위 To-be 칸이 차 있으면 얹기(1:2), 비어 있으면 그 빈 칸을 채운다
+ * (밀어 둔 To-be를 되돌리는 길 - 당기기와 같다). 위 행이 아래로 묶인(2:1) 빈 칸이면 묶음을 깨니 올리지 않는다 */
 export function canStack(rows: readonly PairRow[], at: number): boolean {
   const row = rows[at];
   const above = rows[at - 1];
   if (row === undefined || above === undefined) return false;
-  return row.tobe.length > 0 && above.asis !== null && above.tobe.length > 0;
+  return row.tobe.length > 0 && above.asis !== null && (above.tobe.length > 0 || !above.isJoined);
 }
 
-/** 위 행에 얹기 - 이 행의 To-be를 위 행 To-be 칸 끝에 붙이고, 아래 To-be 칸이 한 행씩 올라온다(P12 - 1:2를 As-is를 밀지 않고 만든다) */
+/** 올리면 빈 위 칸을 채우는가(1:1) - 아니면 위 짝에 얹는다(1:2). 단추 말을 가른다 */
+export function isStackIntoGap(rows: readonly PairRow[], at: number): boolean {
+  return canStack(rows, at) && rows[at - 1].tobe.length === 0;
+}
+
+/** 위 행에 얹기 - 이 행의 To-be를 위 행 To-be 칸 끝에 붙이고(빈 칸이면 채우고), 아래 To-be 칸이 한 행씩 올라온다(P12 - 1:2를 As-is를 밀지 않고 만든다) */
 export function stackUp(rows: readonly PairRow[], at: number): PairRow[] {
   if (!canStack(rows, at)) return [...rows];
   const column = readTobe(rows);
