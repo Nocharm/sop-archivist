@@ -1105,3 +1105,86 @@ def test_undo_restores_line_targets(desk: Desk) -> None:
 
     assert response.status_code == 200, response.text
     assert [target["line_id"] for target in _paragraph_targets(desk, "7.4")] == [first["id"], second["id"]]
+
+
+# --- 차례대로 짝지어 보내기(pairs — 설계 2026-12-15 pair-send §3) ---
+
+
+def _pairs(items: list[tuple[list[dict], list[dict]]], *, mode: str = "set", **extra: object) -> dict:
+    return {"op": "pairs", "mode": mode, "items": [{"sources": sources, "targets": targets} for sources, targets in items], **extra}
+
+
+def test_pairs_send_each_source_to_its_own_target_in_one_save_and_one_undo(desk: Desk) -> None:
+    before = desk.revision
+    pairs = [("7.4", "Chapter 1/1.1"), ("7.4.1", "Chapter 1/1.2"), ("7.5", "Chapter 3")]
+
+    out = desk.save(_pairs([([desk.source(key)], [desk.target(path)]) for key, path in pairs], justification_extra="Same order."))
+
+    assert out["revision"] == before + 1
+    assert {(row["source_id"], row["target_paragraph_id"], row["justification_extra"]) for row in out["rows_changed"]} == {
+        (desk.paragraphs[key], desk.tobe[path], "Same order.") for key, path in pairs
+    }
+    for key, path in pairs:
+        assert desk.targets(key) == [("paragraph", desk.tobe[path], "paragraph")]
+    assert _count(BundleEvent, BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "mappings.save") == 1
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.read()["rows"] == []
+
+
+def test_pairs_take_a_joined_pair_of_two_targets_or_two_sources(desk: Desk) -> None:
+    # 1:2(대상 둘) 뒤에 1:1이 이어지고, 2:1(출발 둘)도 짝 하나다 — 창의 Join above
+    desk.save(_pairs([
+        ([desk.source("7.4")], [desk.target("Chapter 1/1.1"), desk.target("Chapter 1/1.2")]),
+        ([desk.source("7.4.1"), desk.source("7.4.1.1")], [desk.target("Chapter 2/2.1")]),
+        ([desk.source("7.5")], [desk.target("Chapter 3")]),
+    ]))
+
+    assert desk.targets("7.4") == [("paragraph", desk.tobe["Chapter 1/1.1"], "paragraph"), ("paragraph", desk.tobe["Chapter 1/1.2"], "paragraph")]
+    assert desk.targets("7.4.1") == desk.targets("7.4.1.1") == [("paragraph", desk.tobe["Chapter 2/2.1"], "paragraph")]
+    assert desk.targets("7.5") == [("paragraph", desk.tobe["Chapter 3"], "paragraph")]
+
+
+def test_pairs_set_replaces_and_pairs_add_keeps_what_was_sent(desk: Desk) -> None:
+    desk.save(_set([desk.source("7.4"), desk.source("7.5")], [desk.target("Chapter 3")]))
+
+    desk.save(_pairs([([desk.source("7.4")], [desk.target("Chapter 1/1.1")])]))
+    desk.save(_pairs([([desk.source("7.5")], [desk.target("Chapter 1/1.2")])], mode="add"))
+
+    assert desk.targets("7.4") == [("paragraph", desk.tobe["Chapter 1/1.1"], "paragraph")]
+    assert desk.targets("7.5") == [("paragraph", desk.tobe["Chapter 3"], "paragraph"), ("paragraph", desk.tobe["Chapter 1/1.2"], "paragraph")]
+
+
+def test_pairs_refuse_a_source_in_two_pairs_and_save_nothing(desk: Desk) -> None:
+    before = desk.revision
+
+    response = desk.post([_pairs([
+        ([desk.source("7.4")], [desk.target("Chapter 1/1.1")]),
+        ([desk.source("7.4")], [desk.target("Chapter 3")]),
+    ])])
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "pair_source_repeated", "source": {"kind": "paragraph", "id": desk.paragraphs["7.4"]}}
+    assert desk.revision == before and desk.read()["rows"] == []
+
+
+def test_pairs_refuse_more_rows_than_one_send_holds(desk: Desk) -> None:
+    # 짝마다 출발 20 × 대상 20 = 400행, 11짝이면 4,400 — 행 수는 대상을 찾기 전에 센다
+    items = [
+        ([{"kind": "line", "id": 1 + item * 20 + offset} for offset in range(20)], [{"kind": "paragraph", "id": 1 + target} for target in range(20)])
+        for item in range(11)
+    ]
+
+    response = desk.post([_pairs(items)])
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "pair_rows_over", "rows": 4_400, "limit": 4_000}
+
+
+def test_pairs_check_their_targets_like_set(desk: Desk) -> None:
+    response = desk.post([_pairs([([desk.source("7.4")], [{"kind": "deleted"}, desk.target("Chapter 3")])])])
+
+    assert response.status_code == 422, response.text
+    assert desk.read()["rows"] == []

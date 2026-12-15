@@ -209,6 +209,8 @@ export interface MappingWrite {
 export type MappingOp =
   | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
   | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
+  /** 차례대로 짝지어 보내기 - 짝마다 set · add(서버가 펼친다, 설계 docs/superpowers/specs/2026-12-15-pair-send-design.md §3) */
+  | { op: "pairs"; mode: "set" | "add"; items: { sources: SourceRef[]; targets: TargetInput[] }[]; justification_extra?: string; justification_base?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }

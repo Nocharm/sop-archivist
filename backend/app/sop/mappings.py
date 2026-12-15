@@ -109,6 +109,7 @@ MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록�
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
 MAX_SOURCES = 2000  # op 하나의 As-is 대상 수 — 여러 개 고르기의 상한(최악 묶음의 문단 1,300개를 한 번에 고를 수 있게)
 MAX_TARGETS = 20  # op 하나의 To-be 대상 수(1:다)
+MAX_PAIR_ROWS = 4_000  # pairs op 하나가 만드는 행(짝마다 출발 × 대상의 합) — 최악 묶음 1,300 문단을 1:2로 이어도 남는다. 넘으면 422 pair_rows_over
 MAX_MARKS = 500  # mark op 하나의 To-be 문단 수 — 최악 묶음에서도 한 문서의 남은 것을 한 번에 싣거나 뺀다
 MAX_EXTRA_CHARS = 1000
 MAX_SUMMARY_CHARS = 32_000  # 넣는 Change summary의 글자 상한 — Excel 칸 하나의 한계(32,767) 아래. 긴 비교 글을 고쳐 다시 저장할 수 있게
@@ -164,6 +165,25 @@ class AddOp(_StrictModel):
     targets: Targets
     justification_extra: ExtraText | None = None
     justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
+    origin: Origin = "human"
+
+
+class PairItem(_StrictModel):
+    """짝 하나 — 출발 하나(2:1로 이으면 둘 이상)와 대상 하나(1:2로 이으면 둘 이상)."""
+
+    sources: Annotated[list[SourceIn], Field(min_length=1, max_length=MAX_TARGETS)]
+    targets: Targets
+
+
+class PairOp(_StrictModel):
+    """차례대로 짝지어 보내기(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md §3) — 짝마다 그 As-is의 대상을 바꾸거나(set)
+    더한다(add). 사람이 창에서 정한 짝 그대로다(서버는 짝을 다시 정하지 않는다). 사유 · 출처는 모든 짝에 같다."""
+
+    op: Literal["pairs"]
+    mode: Literal["set", "add"]
+    items: Annotated[list[PairItem], Field(min_length=1, max_length=MAX_SOURCES)]
+    justification_extra: ExtraText | None = None
+    justification_base: ExtraText | None = None  # SetOp와 같다
     origin: Origin = "human"
 
 
@@ -244,7 +264,7 @@ class JustificationReplaceIn(_StrictModel):
     to: ExtraText
 
 
-MappingOp = Annotated[SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp, Field(discriminator="op")]
+MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp, Field(discriminator="op")]
 
 
 class MappingSaveIn(_StrictModel):
@@ -1160,6 +1180,41 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
 
 
 SaveOp = SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp
+RequestOp = SaveOp | PairOp  # 저장이 받는 op — pairs는 맨 앞에서 set · add로 펼친다(_expand_pair_ops)
+
+
+def _check_pair_op(op: PairOp) -> None:
+    """한 As-is 대상은 짝 하나에만(같은 대상의 set이 둘이면 뒤가 앞을 지워 사람이 본 것과 달라진다) · 행 수 상한."""
+    seen: set[SourceKey] = set()
+    for item in op.items:
+        for kind, source_id in ((source.kind, source.id) for source in item.sources):
+            if (kind, source_id) in seen:
+                raise_rule(422, "pair_source_repeated", source={"kind": kind, "id": source_id})
+            seen.add((kind, source_id))
+    rows = sum(len(item.sources) * len(_dedupe_targets(item.targets)) for item in op.items)
+    if rows > MAX_PAIR_ROWS:
+        raise_rule(422, "pair_rows_over", rows=rows, limit=MAX_PAIR_ROWS)
+
+
+def _expand_pair_ops(ops: Sequence[RequestOp]) -> tuple[list[SaveOp], set[int]]:
+    """pairs를 짝마다 set · add로 펼친다 — 뒤의 검사 · 쓰기 · 기록이 그대로 돈다(저장 한 번 = 기록 한 줄 = 되돌리기 한 번). 둘째 값은
+    flush를 건너뛸 자리 — 같은 pairs의 짝은 출발이 겹치지 않아 다음 짝이 앞 짝의 행을 건드리지 않으니 그 pairs의 마지막 짝에서 한 번만."""
+    out: list[SaveOp] = []
+    unflushed: set[int] = set()
+    for op in ops:
+        if not isinstance(op, PairOp):
+            out.append(op)
+            continue
+        _check_pair_op(op)
+        fields = {"justification_extra": op.justification_extra, "justification_base": op.justification_base, "origin": op.origin}
+        for item in op.items:
+            unflushed.add(len(out))
+            if op.mode == "set":
+                out.append(SetOp(op="set", sources=item.sources, targets=item.targets, **fields))
+            else:
+                out.append(AddOp(op="add", sources=item.sources, targets=item.targets, **fields))
+        unflushed.discard(len(out) - 1)
+    return out, unflushed
 
 
 def _list_op_keys(op: SaveOp) -> list[SourceKey]:
@@ -1324,10 +1379,11 @@ async def _find_marks_at(session: AsyncSession, bundle_id: int, ops: Sequence[Sa
 
 
 async def apply_mapping_ops(
-    session: AsyncSession, bundle: Bundle, revision: int, ops: Sequence[SaveOp], *, actor: str
+    session: AsyncSession, bundle: Bundle, revision: int, requested: Sequence[RequestOp], *, actor: str
 ) -> MappingWriteOut:
     """저장 길 하나(N9-R4) — 화면의 저장(save_mappings)이 탄다. 묶음 잠금 → revision 대조 →
     op 적용 → revision + 1 → 기록 한 줄(되돌리기 한 번) → 바뀐 문단의 예시 새로 고침(같은 트랜잭션)."""
+    ops, unflushed = _expand_pair_ops(requested)
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     cards = await load_cards(session, bundle, [op.mapping_id for op in ops if isinstance(op, EditRowOp)])
@@ -1385,8 +1441,9 @@ async def apply_mapping_ops(
             row = edited[op.mapping_id]
             if row in rows.get((row.source_kind, row.source_id), []):
                 writer.edit(op, row)
-        # op마다 DB에 쓴다 — 같은 대상을 건드리는 다음 op가 방금 더한 행을 지우려면 그 행이 이미 저장돼 있어야 한다
-        await session.flush()
+        # op마다 DB에 쓴다 — 같은 대상을 건드리는 다음 op가 방금 더한 행을 지우려면 그 행이 이미 저장돼 있어야 한다(pairs의 짝 사이는 건너뛴다)
+        if at not in unflushed:
+            await session.flush()
         if marks_at and isinstance(op, SetOp | AddOp):
             # As-is가 새로 온 문단은 이제 To-be에만 있는 것이 아니다 — 표시와 거기 쓴 글을 같은 저장에서 지운다(되돌리기 한 번에 함께 돌아온다)
             arrived = {
