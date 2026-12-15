@@ -7,6 +7,7 @@
   배열 몇 번의 계산으로 끝나게.
 - 앞 문단(find_prev_target)은 사람이 확정한 매핑만 본다 — 풀이는 mapping_rules.resolve_targets 하나다(G15).
 - 점수는 이 모듈 밖으로 나가지 않는다 — rank_sections는 (문단 id, 근거 꼬리표)만 낸다(G8 · N8-AC4). 임계값은 없고 순위만 낸다.
+- 작은 단위 먼저(order_small_first, 사용자 결정 2026-12-15): 점수가 가까운 후보끼리는 자식 문단을 그 제목 문단보다 앞에 둔다 — 나무는 SectionTree.
 """
 
 import math
@@ -33,7 +34,12 @@ COMMON_GRAM_RATIO = 0.3
 COMMON_GRAM_MIN_SECTIONS = 50
 PREV_BONUS = 0.3  # 앞 문단이 간 문단에 더하는 몫(이 문단 최고점에 곱한다) [D]
 RECOMMEND_LIMIT = 3  # 화면에 보이는 추천 수(숫자 글쇠 1 · 2 · 3)
-AI_CANDIDATE_LIMIT = 8  # AI 순위(N12)에 넘기는 후보 수
+AI_CANDIDATE_LIMIT = 8  # AI 순위(N12)에 넘기는 글자 겹침 후보 수
+AI_CANDIDATE_MAX = 12  # 그 후보 가운데 제목 문단의 자식을 더한 AI 후보의 끝 수 — 늘리면 프롬프트가 길어진다
+# 작은 단위 먼저(사용자 결정 2026-12-15): 1위 점수의 이 몫 안에 든 후보끼리는 자손 문단을 조상 제목보다 앞에 둔다. 낮추면 점수가 먼 작은
+# 문단도 제목을 앞지르고(엉뚱한 1위), 높이면 제목 문단이 1위로 남는 일이 는다(데모 묶음: 0.6 → 큰 제목 1위 22 → 14, 0.8 → 17)
+SMALL_FIRST_BAND = 0.6
+SMALL_FIRST_WINDOW = 12  # 작은 단위 먼저를 따질 글자 겹침 위 몇 개 — 그 안의 자손만 앞으로 온다
 BASIS_TEXT, BASIS_PREV, BASIS_AI = "text", "prev", "ai"
 BASES = (BASIS_TEXT, BASIS_PREV, BASIS_AI)
 
@@ -105,6 +111,57 @@ class SectionEntry:
 
 
 @dataclass(frozen=True)
+class SectionTree:
+    """To-be 문단의 위아래(문서 안 level 차례) — 작은 단위 먼저와 AI 후보 보강이 읽는다. 다른 색인(예시 · 설명서)은 빈 나무다."""
+
+    ancestors_of: Mapping[int, tuple[int, ...]]  # 문단 → 윗 문단들(먼 것부터)
+    children_of: Mapping[int, tuple[int, ...]]  # 문단 → 바로 아래 문단들(문서 차례, 색인에 든 것만)
+    level_of: Mapping[int, int]
+
+
+EMPTY_TREE = SectionTree(ancestors_of={}, children_of={}, level_of={})
+
+
+def build_section_tree(rows: Sequence[tuple[int, int, int]], indexed: Collection[int]) -> SectionTree:
+    """(문단 id, 문서 id, level) 문서 → 문단 차례 → 나무. 윗 문단은 같은 문서에서 앞에 있는 level이 더 낮은 가장 가까운 문단(화면 Tree와 같은
+    level 쌓기)이다. 숨은 문단도 윗 문단이 될 수 있다(자식은 색인에 든 문단만)."""
+    ancestors_of: dict[int, tuple[int, ...]] = {}
+    children: dict[int, list[int]] = {}
+    stack: list[tuple[int, int]] = []
+    document_id = None
+    for paragraph_id, row_document_id, level in rows:
+        if row_document_id != document_id:
+            stack, document_id = [], row_document_id
+        while stack and stack[-1][1] >= level:
+            stack.pop()
+        ancestors_of[paragraph_id] = tuple(item for item, _ in stack)
+        if stack and paragraph_id in indexed:
+            children.setdefault(stack[-1][0], []).append(paragraph_id)
+        stack.append((paragraph_id, level))
+    return SectionTree(
+        ancestors_of=ancestors_of, children_of={key: tuple(value) for key, value in children.items()},
+        level_of={paragraph_id: level for paragraph_id, _, level in rows},
+    )
+
+
+def order_small_first(ids: Sequence[int], close: Collection[int], ancestors_of: Mapping[int, tuple[int, ...]]) -> list[int]:
+    """작은 단위 먼저 — close에 든 후보끼리, 자손이 함께 있는 후보(조상 제목)를 그 자손들 뒤로 보낸다. close 밖 후보는 제자리, close 후보는
+    자기들이 있던 자리 안에서만 차례를 바꾼다(자손끼리 · 남남끼리는 원래 차례)."""
+    slots = [at for at, paragraph_id in enumerate(ids) if paragraph_id in close]
+    pending = [ids[at] for at in slots]
+    ordered: list[int] = []
+    while pending:
+        # 나무라 자손이 없는 후보가 늘 하나는 있다
+        pick = next(item for item in pending if not any(item in ancestors_of.get(other, ()) for other in pending if other != item))
+        ordered.append(pick)
+        pending.remove(pick)
+    out = list(ids)
+    for at, paragraph_id in zip(slots, ordered, strict=True):
+        out[at] = paragraph_id
+    return out
+
+
+@dataclass(frozen=True)
 class SectionIndex:
     """문단 하나의 후보 색인 — 자리(position)는 SectionEntry를 넣은 차례다.
 
@@ -120,13 +177,14 @@ class SectionIndex:
     indptr: np.ndarray
     posting_positions: np.ndarray
     posting_weights: np.ndarray
+    tree: SectionTree = EMPTY_TREE
 
     @property
     def n_sections(self) -> int:
         return len(self.ids)
 
 
-def build_section_index(entries: Sequence[SectionEntry]) -> SectionIndex:
+def build_section_index(entries: Sequence[SectionEntry], tree: SectionTree = EMPTY_TREE) -> SectionIndex:
     """문단 글 → 색인. 글마다 gram을 세고 gram마다 df · idf를 낸 뒤 섹션 벡터(tf × idf)를 L2로 정규화해 gram별 목록으로 엎는다."""
     n = len(entries)
     vocab: dict[str, int] = {}
@@ -161,6 +219,7 @@ def build_section_index(entries: Sequence[SectionEntry]) -> SectionIndex:
         indptr=indptr,
         posting_positions=sections[order],
         posting_weights=weights[order],
+        tree=tree,
     )
 
 
@@ -210,6 +269,8 @@ def rank_sections(
 
     allowed_docs 밖의 문단은 뺀다(None이면 거르지 않는다 — 축 거름 ∩ 사람의 문서 거름은 호출부가 정한다). prev_target이 남은 후보에
     있으면 그 문단에 PREV_BONUS × 이 문단 최고점을 더하고 `prev`를 단다. 점수 내림차순, 같으면 색인 자리(문서 차례 → 문단 차례).
+    그 위 SMALL_FIRST_WINDOW개 가운데 1위 점수의 SMALL_FIRST_BAND 안에 든 후보끼리는 작은 단위 먼저(order_small_first)로 다시 세운 뒤
+    limit개를 자른다 — 제목만 맞는 큰 제목 문단이 내용이 든 자식 문단을 앞지르지 않게(사용자 결정 2026-12-15).
     점수가 0인 후보(글이 전혀 겹치지 않고 가산도 없음)는 내지 않는다.
     """
     text_scores = score_sections(query_text, index)
@@ -225,7 +286,11 @@ def rank_sections(
             has_prev = True
     found = np.flatnonzero(scores > 0)
     # lexsort는 마지막 열쇠가 첫째다 — 점수 내림차순, 같으면 자리 오름차순
-    ordered = found[np.lexsort((found, -scores[found]))][:limit]
+    ranked = found[np.lexsort((found, -scores[found]))][:max(limit, SMALL_FIRST_WINDOW)]
+    top_score = float(scores[ranked[0]]) if len(ranked) else 0.0
+    close = {index.ids[int(position)] for position in ranked if scores[position] >= SMALL_FIRST_BAND * top_score}
+    ids = order_small_first([index.ids[int(position)] for position in ranked], close, index.tree.ancestors_of)[:limit]
+    ordered = [index.position_of[paragraph_id] for paragraph_id in ids]
     out = []
     for position in ordered:
         basis = []

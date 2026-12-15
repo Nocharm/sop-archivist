@@ -13,10 +13,13 @@ from app.sop.section_rank import (
     COMMON_GRAM_MIN_SECTIONS,
     ASIS_TEXT_MAX_CHARS,
     TOBE_TEXT_MAX_CHARS,
+    AI_CANDIDATE_MAX,
     PrevParagraph,
     SectionEntry,
     build_paragraph_score_text,
     build_section_index,
+    build_section_tree,
+    order_small_first,
     compute_idf,
     count_grams,
     find_prev_target,
@@ -217,3 +220,63 @@ def test_find_prev_target_reads_a_line_target_as_its_paragraph() -> None:
 
 def test_find_prev_target_of_an_unknown_paragraph() -> None:
     assert find_prev_target(99, PARAGRAPHS, {}) is None
+
+
+# --- 작은 단위 먼저 (사용자 결정 2026-12-15) ---
+
+
+def test_the_tree_follows_levels_within_each_document() -> None:
+    rows = [(1, 10, 1), (2, 10, 2), (3, 10, 3), (4, 10, 3), (5, 10, 2), (6, 20, 2), (7, 20, 3)]
+
+    tree = build_section_tree(rows, indexed={2, 3, 4, 5, 7})
+
+    assert tree.ancestors_of[3] == (1, 2) and tree.ancestors_of[5] == (1,) and tree.ancestors_of[6] == ()  # 문서가 바뀌면 새로
+    assert tree.children_of[2] == (3, 4) and tree.children_of[1] == (2, 5) and tree.children_of[6] == (7,)
+    assert tree.level_of[4] == 3
+
+
+def test_close_children_come_before_their_heading_and_far_ones_stay() -> None:
+    ancestors = {2: (1,), 3: (1,), 9: ()}
+
+    assert order_small_first([1, 2, 3, 9], {1, 2, 3, 9}, ancestors) == [2, 3, 1, 9]
+    assert order_small_first([1, 9, 2], {1, 9}, ancestors) == [1, 9, 2]  # 먼 자손은 제목을 앞지르지 않는다
+    assert order_small_first([1, 9, 2], {1, 2}, ancestors) == [2, 9, 1]  # 가까운 후보끼리 제 자리 안에서만 바뀐다
+    assert order_small_first([9, 1], {9, 1}, ancestors) == [9, 1]  # 남남끼리는 그대로
+
+
+def test_rank_sections_puts_the_child_with_the_text_before_the_step_heading() -> None:
+    heading = "check the balance level check the balance level"
+    child = "turn the leveling feet until the bubble is centered"
+    entries = [SectionEntry(1, 1, heading), SectionEntry(2, 1, child), SectionEntry(3, 1, "write the value on the sheet")]
+    tree = build_section_tree([(1, 1, 2), (2, 1, 3), (3, 1, 2)], indexed={1, 2, 3})
+    query = f"{heading} {child}"
+
+    plain = rank_sections(query, build_section_index(entries), None, None)
+    small_first = rank_sections(query, build_section_index(entries, tree), None, None)
+
+    assert [paragraph_id for paragraph_id, _ in plain][:2] == [1, 2]  # 나무가 없으면 점수 차례 — 제목이 1위
+    assert [paragraph_id for paragraph_id, _ in small_first][:2] == [2, 1]
+
+
+def test_a_child_far_below_the_heading_score_stays_behind() -> None:
+    heading = "check the balance level check the balance level"
+    entries = [SectionEntry(1, 1, heading), SectionEntry(2, 1, "close the draft shield doors")]
+    index = build_section_index(entries, build_section_tree([(1, 1, 2), (2, 1, 3)], indexed={1, 2}))
+    query = f"{heading} the doors"
+    scores = score_sections(query, index)
+    assert scores[1] < 0.6 * scores[0]  # 전제: 자식은 띠 밖
+
+    assert [paragraph_id for paragraph_id, _ in rank_sections(query, index, None, None)] == [1, 2]
+
+
+def test_ai_candidates_add_the_children_of_heading_candidates_up_to_the_cap() -> None:
+    from app.sop.recommend import _list_ai_candidates
+
+    tree = build_section_tree([(1, 10, 1), (2, 10, 2), (3, 10, 2), (4, 10, 1)], indexed={1, 2, 3, 4})
+    assert _list_ai_candidates([4, 1], tree) == [4, 1, 2, 3]
+
+    rows = [(100, 10, 1), *((child, 10, 2) for child in range(101, 121))]
+    many = build_section_tree(rows, indexed={paragraph_id for paragraph_id, _, _ in rows})
+    picked = _list_ai_candidates([100, 1, 2, 3], many)
+    assert picked[:4] == [100, 1, 2, 3] and len(picked) == AI_CANDIDATE_MAX
+

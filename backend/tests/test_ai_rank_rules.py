@@ -79,6 +79,13 @@ def test_no_ranking_leaves_the_text_order() -> None:
     assert merge_ai_candidates([], (9,)) == [(9, ("ai",))]
 
 
+def test_merge_puts_a_child_before_the_heading_the_ai_picked() -> None:
+    # AI가 제목 문단을 골라도 그 자식이 셋 안에 있으면 자식이 먼저(작은 단위 먼저, 사용자 결정 2026-12-15)
+    merged = merge_ai_candidates([(2, ("text",)), (5, ("text",))], (1,), {2: (1,), 5: ()})
+
+    assert merged == [(2, ("text",)), (1, ("ai",)), (5, ("text",))]
+
+
 # --- N12-R4 프롬프트 ---
 
 
@@ -97,7 +104,7 @@ def test_example_lines_name_the_new_section_or_deleted() -> None:
 def test_the_payload_carries_paragraphs_with_their_candidates() -> None:
     group = PromptParagraph(
         id=7, doc_kind="SOP", text="x" * 700,
-        candidates=(PromptCandidate(id=101, doc_no="WI-QA-0201", label="Chapter 1, 1.1", title="Level", head="h" * 200),),
+        candidates=(PromptCandidate(id=101, doc_no="WI-QA-0201", label="Chapter 1, 1.1", title="Level", head="h" * 200, level=2, children=3),),
     )
 
     payload = build_rank_payload([PromptExample("t", "deleted", None, "", "")], [group])
@@ -105,7 +112,10 @@ def test_the_payload_carries_paragraphs_with_their_candidates() -> None:
     assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → Deleted"]
     (sent,) = payload["paragraphs"]  # type: ignore[misc]
     assert sent["id"] == 7 and sent["doc_kind"] == "SOP" and len(sent["text"]) == 600
-    assert sent["candidates"] == [{"id": 101, "doc_no": "WI-QA-0201", "label": "Chapter 1, 1.1", "title": "Level", "head": "h" * 150}]
+    assert sent["candidates"] == [
+        {"id": 101, "doc_no": "WI-QA-0201", "label": "Chapter 1, 1.1", "title": "Level", "head": "h" * 150, "level": 2, "children": 3},
+    ]
+    assert "most specific paragraph" in SYSTEM_PROMPT  # 작은 단위 먼저(사용자 결정 2026-12-15)
     assert SYSTEM_PROMPT.startswith("You help restructure SOP documents.") and SYSTEM_PROMPT.endswith("Answer with JSON only.")
 
 

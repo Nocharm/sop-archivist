@@ -9,7 +9,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
-from app.sop.section_rank import BASIS_AI, BASIS_PREV, BASIS_TEXT, RECOMMEND_LIMIT
+from app.sop.section_rank import BASIS_AI, BASIS_PREV, BASIS_TEXT, RECOMMEND_LIMIT, order_small_first
 from app.sop.segment import replace_unstorable_chars
 
 AI_RANK_MAX = 3  # AI가 문단마다 내는 순위 수 — 화면 숫자 글쇠 1 · 2 · 3
@@ -17,16 +17,21 @@ PROMPT_EXAMPLE_TEXT = 300  # 예시 As-is 문단 글을 프롬프트에 싣는 �
 PROMPT_PARAGRAPH_TEXT = 600  # As-is 문단 글을 프롬프트에 싣는 길이(자)
 PROMPT_HEAD_TEXT = 150  # 후보 문단 첫 줄들을 싣는 길이(자)
 TASK_SECTION_RANK = "section_rank"  # 데이터 구간의 task — 가짜 AI(frontend/scripts/fake-ai-server.mjs)가 이 값으로 답을 고른다
+# 프롬프트 판 — 입력 해시에 든다. 프롬프트 · 후보 칸을 바꾸면 올려서 받아 둔 순위를 다시 묻는다(2: 작은 단위 먼저, 2026-12-15)
+RANK_PROMPT_VERSION = 2
 
 SYSTEM_PROMPT = (
     "You help restructure SOP documents. For each OLD paragraph, rank up to 3 NEW paragraphs where its content most "
-    "likely moved, choosing only from that paragraph's candidate ids. Set deleted_likely true only if the paragraph most likely "
-    "does not appear in any new document. Answer with JSON only."
+    "likely moved, choosing only from that paragraph's candidate ids. Prefer the most specific paragraph that actually holds "
+    "the content (a step, a lettered item or a sub-clause) and rank its parent heading after it; rank a heading first only "
+    "when the old paragraph is itself just a heading or its content covers that whole section. Set deleted_likely true only "
+    "if the paragraph most likely does not appear in any new document. Answer with JSON only."
 )
 ANSWER_FORMAT = '{"items":[{"paragraph_id":<int>,"ranking":[<int>,...],"deleted_likely":<bool>}]}'
 READING_NOTE = (
     "The data block holds `examples` (confirmed moves from earlier work, one line each: OLD text -> NEW paragraph) and "
-    "`paragraphs` (each with its id, the kind of the old document, its text and its candidate NEW paragraphs). "
+    "`paragraphs` (each with its id, the kind of the old document, its text and its candidate NEW paragraphs — a candidate's "
+    "`level` is its depth, 1 being the top, and `children` counts the paragraphs right under it). "
     f"Answer in this shape: {ANSWER_FORMAT}"
 )
 
@@ -44,7 +49,10 @@ def compute_input_hash(
     그것만으로 미리 받아 둔 AI 순위를 버리지 않게(사람이 막 그 문단에 닿을 때). 예시는 내용(문단 글 · 대상 칸)으로 견준다.
     """
     body = json.dumps(
-        [paragraph_text, sorted([list(pair) for pair in candidates]), sorted([list(map(str, example)) for example in examples])],
+        [
+            RANK_PROMPT_VERSION, paragraph_text, sorted([list(pair) for pair in candidates]),
+            sorted([list(map(str, example)) for example in examples]),
+        ],
         ensure_ascii=False,
     )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
@@ -76,6 +84,8 @@ class PromptCandidate:
     label: str
     title: str
     head: str
+    level: int = 0  # 깊이(1이 맨 위) — 0은 모름
+    children: int = 0  # 바로 아래 문단 수
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,7 @@ def build_rank_payload(examples: Sequence[PromptExample], paragraphs: Sequence[P
                     {
                         "id": candidate.id, "doc_no": _clean(candidate.doc_no, 100), "label": _clean(candidate.label, 100),
                         "title": _clean(candidate.title, 200), "head": _clean(candidate.head, PROMPT_HEAD_TEXT),
+                        "level": candidate.level, "children": candidate.children,
                     }
                     for candidate in paragraph.candidates
                 ],
@@ -211,10 +222,13 @@ def parse_rank_reply(text: str, request: Mapping[int, Collection[int]]) -> dict[
 
 
 def merge_ai_candidates(
-    text_found: Sequence[tuple[int, tuple[str, ...]]], ranking: Sequence[int], *, limit: int = RECOMMEND_LIMIT
+    text_found: Sequence[tuple[int, tuple[str, ...]]], ranking: Sequence[int],
+    ancestors_of: Mapping[int, tuple[int, ...]] | None = None, *, limit: int = RECOMMEND_LIMIT,
 ) -> list[tuple[int, tuple[str, ...]]]:
     """추천 셋 — AI 순위가 먼저(근거 `ai`, 글자 겹침 위 limit에도 있으면 그 근거 `text` · `prev`를 뒤에), 남은 자리는 글자 겹침 차례로
     채우고 겹친 것은 뺀다. 모두 limit개까지. text_found는 rank_sections의 결과(차례가 순위)다.
+    끝에 작은 단위 먼저(section_rank.order_small_first)를 한 번 더 — AI가 고른 것과 글자 겹침 위 것은 모두 가까운 후보로 보고, 셋 안에 자손이
+    함께 있는 제목 문단을 그 뒤로 보낸다(사용자 결정 2026-12-15). ancestors_of가 없으면(나무 없음) 그대로다.
     """
     top_text = {paragraph_id: basis for paragraph_id, basis in text_found[:limit]}
     merged: list[tuple[int, tuple[str, ...]]] = []
@@ -230,4 +244,8 @@ def merge_ai_candidates(
         if paragraph_id not in taken:
             merged.append((paragraph_id, basis))
             taken.add(paragraph_id)
-    return merged
+    if not ancestors_of:
+        return merged
+    basis_of = dict(merged)
+    ids = [paragraph_id for paragraph_id, _ in merged]
+    return [(paragraph_id, basis_of[paragraph_id]) for paragraph_id in order_small_first(ids, set(ids), ancestors_of)]
