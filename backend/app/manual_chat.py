@@ -17,8 +17,10 @@ from typing import Annotated
 import numpy as np
 from pydantic import BaseModel, StringConstraints
 
+from app.ai_models import CallPlan
 from app.settings import settings
-from app.sop.ai.llm import AiStr, build_messages, call_llm, parse_reply
+from app.sop.ai.llm import AiStr, build_messages, call_llm, list_tried, parse_reply
+from app.sop.ai.runner import AiCallFailed
 from app.sop.meaning import INDEX_BATCH, SEARCH_TIMEOUT_SECONDS, EmbedServerDown, EmbedTextsRejected, can_try_embedding, embed_texts
 from app.sop.section_rank import SectionEntry, SectionIndex, build_section_index, normalize_score_text, score_sections
 
@@ -31,7 +33,7 @@ PICKED_PIECES = 5  # 질문에 맞춰 싣는 조각 수(지금 화면의 절은 
 PIECE_CHARS = 2000  # 조각 하나의 글자 수 상한 — 줄 단위로 끊는다. 늘리면 프롬프트가 길어지고, 줄이면 답에 필요한 글이 여러 조각으로 흩어진다
 SECTION_EMBED_CHARS = 800  # 조각 벡터에 쓰는 앞부분 글자 수 — 입력 토큰 상한이 짧은 임베딩 모델(512 토큰 등)도 받게. 늘리면 뜻 고르기가 조각 뒷부분까지 보지만 거절될 수 있다
 MAX_QUESTION_CHARS = 500  # 질문 상한(API 경계)
-MANUAL_CHAT_TIMEOUT_SECONDS = 30  # 질문 하나를 기다리는 상한(초, AI 자리 기다림 포함) — 한 번만 묻는다. 넘으면 timeout으로 절 링크만. 화면 안내 "30초"와 같게
+MANUAL_CHAT_TIMEOUT_SECONDS = 30  # 질문 하나를 기다리는 전체 상한(초, AI 자리 기다림 · 다른 모델로 넘기기 포함) — 모델마다 한 번만 묻는다. 넘으면 timeout으로 절 링크만. 화면 안내 "30초"와 같게
 _HEADING = re.compile(r"^(#{2,3})\s+(.+?)\s*\{#([a-z0-9][a-z0-9-]*)\}\s*$")
 _IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\([^)]*\)\s*$")
 
@@ -307,10 +309,15 @@ class ManualReply(BaseModel):
 class ManualAnswer:
     answer: str
     cited: list[str]  # 실은 절 가운데 답이 기댄 것(모델이 말한 차례)
+    model: str = ""  # 실제로 답한 모델
+    switched_from: str = ""  # 답하지 못해(또는 꺼져 있어) 넘긴 모델 — 넘기지 않았으면 빈 값
 
 
-async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str, model: str, situation: Sequence[tuple[str, str]] = ()) -> ManualAnswer | None:
-    """고른 조각만 절마다 묶어 데이터로 실어 한 번 묻는다(세션 없이) — 응답을 읽지 못하면 None, 호출 실패는 AiCallFailed로 올라간다."""
+async def ask_manual(
+    question: str, pieces: list[ManualPiece], *, login_id: str, plan: CallPlan, situation: Sequence[tuple[str, str]] = ()
+) -> ManualAnswer:
+    """고른 조각만 절마다 묶어 데이터로 실어 묻는다(세션 없이) — 차례(plan)의 모델이 답하지 않으면 다음 모델로, 모두 합쳐 MANUAL_CHAT_TIMEOUT_SECONDS 안에서.
+    호출 실패도 읽지 못한 응답(bad_reply)도 AiCallFailed로 올라간다(tried에 불러 본 모델)."""
     prompt = await asyncio.to_thread(MANUAL_CHAT_PROMPT_FILE.read_text, encoding="utf-8")
     sections = list_picked_sections(pieces)
     payload: dict[str, object] = {"task": TASK_MANUAL_CHAT, "question": question, "answer_language": decide_answer_language(question, situation)}
@@ -324,13 +331,14 @@ async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str,
         feature=MANUAL_CHAT_FEATURE,
         messages=build_messages([prompt], payload),
         reasoning="low",
-        model=model,
+        plan=plan,
         attempts=1,
         timeout_seconds=MANUAL_CHAT_TIMEOUT_SECONDS,
+        total_seconds=MANUAL_CHAT_TIMEOUT_SECONDS,
     )
     parsed = parse_reply(reply.content, ManualReply)
     if parsed is None or not parsed.answer:
-        return None
+        raise AiCallFailed("bad_reply", list_tried(reply))
     sent = {section.id for section in sections}
     cited = list(dict.fromkeys(section_id for section_id in parsed.used if section_id in sent))
-    return ManualAnswer(answer=strip_markdown_marks(parsed.answer), cited=cited)
+    return ManualAnswer(answer=strip_markdown_marks(parsed.answer), cited=cited, model=reply.model, switched_from=reply.switched_from)

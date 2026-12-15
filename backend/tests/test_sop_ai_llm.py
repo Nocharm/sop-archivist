@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -16,6 +17,8 @@ from app.settings import settings
 from app.manual_chat import MANUAL_CHAT_PROMPT_FILE
 from app.access.grant_ai import GRANT_AI_PROMPT_FILE
 from app.sop.ai import llm
+from app import ai_client
+from app.ai_models import CallPlan, forget_model_switches, note_model_switch
 from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
 from app.sop.ai.llm import AiStr, LlmReply, build_messages, call_llm, parse_reply, wrap_data
 from app.sop.ai.runner import AiCallFailed
@@ -366,3 +369,197 @@ def test_call_llm_never_logs_the_source_text(monkeypatch: pytest.MonkeyPatch, ca
     assert caplog.records, "재시도 경고가 남아야 한다"
     assert SENTINEL not in caplog.text and AI_TEST_TOKEN not in caplog.text
     assert SENTINEL not in str(raised.value) and str(raised.value) == "timeout"
+
+
+# --- 다른 모델로 넘기기(사용자 결정 2026-12-16) ---
+
+
+def _call_plan(*models: str, skipped: str = "", **options: object) -> LlmReply:
+    plan = CallPlan(models=models, skipped=skipped)
+    return asyncio.run(call_llm(login_id=LOGIN_ID, feature=FEATURE, messages=MESSAGES, reasoning=None, plan=plan, **options))
+
+
+def _answer_by_model(monkeypatch: pytest.MonkeyPatch, answers: dict[str, object]) -> list[str]:
+    """모델마다 정한 답(상태 코드 · 예외 · 본문 글) — 돌려받은 리스트에 부른 모델이 차례로 쌓인다."""
+    called: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        model = read_payload(request)["model"]
+        called.append(model)
+        answer = answers[model]
+        if isinstance(answer, int):
+            return httpx2.Response(answer)
+        if isinstance(answer, type):
+            raise answer("down", request=request)
+        return httpx2.Response(200, json=build_chat_body(str(answer)))
+
+    install_ai_transport(monkeypatch, handler)
+    return called
+
+
+@pytest.mark.parametrize("failure", [503, httpx2.ReadTimeout, httpx2.ConnectError])
+def test_call_llm_falls_over_to_the_next_model(monkeypatch: pytest.MonkeyPatch, sleeps: list[float], failure: object) -> None:
+    # 시간 초과 · 서버 오류 · 연결 실패 — 첫 모델은 정한 횟수만큼 다시 해 보고, 그래도 안 되면 그 자리에서 다음 모델이 답한다
+    called = _answer_by_model(monkeypatch, {"first": failure, "second": '{"text": "ok"}'})
+
+    reply = _call_plan("first", "second")
+
+    assert reply == LlmReply(content='{"text": "ok"}', model="second", switched_from="first")
+    assert called == ["first"] * AI_CALL_ATTEMPTS + ["second"]
+    assert [(event.model, event.ok) for event in _list_events()] == [("first", False)] * AI_CALL_ATTEMPTS + [("second", True)]  # 사용량에는 실제로 부른 모델
+
+
+def test_call_llm_asks_each_later_model_once(monkeypatch: pytest.MonkeyPatch, sleeps: list[float]) -> None:
+    # 넘긴 모델은 한 번씩만 — 모델 수만큼 다시 하기가 곱해지지 않는다
+    called = _answer_by_model(monkeypatch, {"first": 503, "second": 500, "third": "{}"})
+
+    reply = _call_plan("first", "second", "third")
+
+    assert (reply.model, reply.switched_from) == ("third", "first")
+    assert called == ["first"] * AI_CALL_ATTEMPTS + ["second", "third"]
+    assert sleeps == list(AI_RETRY_DELAYS)  # 쉬는 것은 첫 모델의 다시 하기 사이뿐
+
+
+def test_call_llm_fails_once_every_model_failed_and_names_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = _answer_by_model(monkeypatch, {"first": 503, "second": httpx2.ReadTimeout})
+
+    with pytest.raises(AiCallFailed) as raised:
+        _call_plan("first", "second", attempts=1)
+
+    assert (raised.value.code, raised.value.tried) == ("timeout", ("first", "second"))  # 코드는 마지막 실패의 것
+    assert called == ["first", "second"]
+
+
+@pytest.mark.parametrize("status", [400, 404, 422, 429])
+def test_call_llm_does_not_fall_over_on_a_client_error(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    # 4xx는 요청 쪽 문제라 다른 모델도 같은 답을 한다 — 넘기지 않는다
+    called = _answer_by_model(monkeypatch, {"first": status, "second": "{}"})
+
+    with pytest.raises(AiCallFailed) as raised:
+        _call_plan("first", "second")
+
+    assert (raised.value.code, raised.value.tried) == ("client_error", ("first",))
+    assert called == ["first"]
+
+
+def test_call_llm_says_which_picked_model_was_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 사람이 고른 모델이 꺼져 있어 차례에서 빠졌다 — 답에 그 모델을 남긴다(부르지는 않는다)
+    called = _answer_by_model(monkeypatch, {"second": "{}"})
+
+    reply = _call_plan("second", skipped="picked")
+
+    assert (reply.model, reply.switched_from) == ("second", "picked") and called == ["second"]
+
+
+def test_call_llm_without_a_fall_over_has_no_switched_from(monkeypatch: pytest.MonkeyPatch) -> None:
+    _answer_by_model(monkeypatch, {"first": "{}"})
+
+    assert _call_plan("first", "second") == LlmReply(content="{}", model="first", switched_from="")
+
+
+def test_call_llm_keeps_a_share_of_the_total_for_the_next_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 전체 상한 30초 · 모델 둘 — 첫 모델은 20초까지만 기다리고(다음 모델 몫 10초를 남긴다), 마지막 모델은 남은 시간을 다 쓴다
+    timeouts: list[tuple[str, float]] = []
+
+    async def record(*, model: str, timeout_seconds: float, **_: object) -> object:
+        timeouts.append((model, round(timeout_seconds)))
+        raise TimeoutError
+
+    monkeypatch.setattr(llm, "call_ai_recorded", record)
+
+    with pytest.raises(AiCallFailed):
+        _call_plan("first", "second", attempts=1, timeout_seconds=30, total_seconds=30)
+
+    assert timeouts == [("first", 20), ("second", 30)]
+
+
+def test_call_llm_stops_asking_once_the_total_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 첫 모델이 시간을 다 썼다 — 남은 시간이 없으면 다음 모델은 부르지 않고 실패한다(전체 상한을 넘겨 기다리지 않는다)
+    clock = [0.0]
+    monkeypatch.setattr(llm, "time", SimpleNamespace(monotonic=lambda: clock[0]))  # llm이 쥔 시계만 — 전역 time은 건드리지 않는다
+    called: list[str] = []
+
+    async def spend_it_all(*, model: str, **_: object) -> object:
+        called.append(model)
+        clock[0] += 100.0
+        raise TimeoutError
+
+    monkeypatch.setattr(llm, "call_ai_recorded", spend_it_all)
+
+    with pytest.raises(AiCallFailed) as raised:
+        _call_plan("first", "second", "third", attempts=1, total_seconds=30)
+
+    assert called == ["first"] and (raised.value.code, raised.value.tried) == ("timeout", ("first",))
+
+
+def test_call_llm_splits_what_is_left_so_a_middle_model_is_not_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 모델 셋 · 전체 30초 — 첫 모델이 20초를 쓰면 남은 10초를 둘째와 셋째가 나눠 쓴다(둘째가 다음 모델 몫에 밀려 통째로 건너뛰이지 않는다)
+    clock = [0.0]
+    monkeypatch.setattr(llm, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    timeouts: list[tuple[str, float]] = []
+
+    async def use_it_all(*, model: str, timeout_seconds: float, **_: object) -> object:
+        timeouts.append((model, round(timeout_seconds, 1)))
+        clock[0] += timeout_seconds
+        raise TimeoutError
+
+    monkeypatch.setattr(llm, "call_ai_recorded", use_it_all)
+
+    with pytest.raises(AiCallFailed) as raised:
+        _call_plan("first", "second", "third", attempts=1, timeout_seconds=30, total_seconds=30)
+
+    assert timeouts == [("first", 20.0), ("second", 5.0), ("third", 5.0)]
+    assert raised.value.tried == ("first", "second", "third")
+
+
+def test_call_llm_stops_calling_a_model_switched_off_while_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 급히 끄기 — 차례를 푼 뒤에 꺼진 모델은 남은 다시 하기를 보내지 않고, 차례 뒤쪽의 꺼진 모델도 건너뛴다
+    called: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        model = read_payload(request)["model"]
+        called.append(model)
+        if model == "first":
+            note_model_switch("first", is_enabled=False)  # 첫 시도가 도는 사이 관리자가 껐다
+            note_model_switch("second", is_enabled=False)
+            return httpx2.Response(503)
+        return httpx2.Response(200, json=build_chat_body("{}"))
+
+    install_ai_transport(monkeypatch, handler)
+    try:
+        reply = _call_plan("first", "second", "third")
+    finally:
+        forget_model_switches()
+
+    assert called == ["first", "third"]
+    assert (reply.model, reply.switched_from) == ("third", "first")
+
+
+def test_call_llm_fails_as_no_model_when_every_planned_model_went_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = _answer_by_model(monkeypatch, {"first": "{}"})
+    note_model_switch("first", is_enabled=False)
+    try:
+        with pytest.raises(AiCallFailed) as raised:
+            _call_plan("first")
+    finally:
+        forget_model_switches()
+
+    assert (raised.value.code, raised.value.tried) == ("no_model", ()) and called == []
+
+
+def test_a_job_call_does_not_count_the_wait_for_a_slot_as_the_models_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 작업(timeout_seconds 없이 전체 상한만) — HTTP 호출은 호출 하나의 상한, 자리 기다림은 전체 상한에만 센다. 대화(timeout_seconds를 줌)는 둘을 함께 센다
+    seen: list[tuple[float | None, float | None]] = []
+
+    async def record(messages: object, model: object, *, timeout_seconds: float | None = None, wait_seconds: float | None = None, **_: object) -> object:
+        seen.append((timeout_seconds, wait_seconds))
+        return ai_client.AiReply(content="{}")
+
+    monkeypatch.setattr("app.ai_usage.call_ai", record)
+
+    _call_plan("first", "second", total_seconds=240)
+    _call_plan("first", "second", attempts=1, timeout_seconds=30, total_seconds=30)
+
+    (job_timeout, job_wait), (chat_timeout, chat_wait) = seen
+    assert job_timeout == settings.ai_timeout_seconds and job_wait is not None and 200 < job_wait <= 210  # 240 - 다음 모델 몫 30
+    assert round(chat_timeout) == 20 and chat_wait is None

@@ -647,6 +647,8 @@ class AiSuggestion(Base):
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
+    # 먼저 불렀지만 답하지 못해(또는 사람이 골랐지만 꺼져 있어) model이 대신 답했다(0032) — 넘기지 않았으면 빈 값
+    switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")
     # 줄까지 고르기(0031, 사용자 결정 2026-12-15 줄 추천 Q6 B) — 후보 To-be 문단 id(글자) → AI가 고른 그 문단의 줄 id. 줄을 묻지 않은 행은 None
     line_picks: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -703,6 +705,7 @@ class ChangeSummarySuggestion(Base):
     number_flags: Mapped[dict] = mapped_column(JSON, default=dict)
     examples: Mapped[list] = mapped_column(JSON, default=list)
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 제안을 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
+    switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 답하지 못해 넘긴 모델(0032, AiSuggestion과 같다)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

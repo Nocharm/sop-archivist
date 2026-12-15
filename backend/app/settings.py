@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     ai_endpoints: str = ""
     # AI 부하 가드 — 백엔드 전체 동시 AI 호출 상한(채팅 · 임베딩이 서버가 달라 저마다 이만큼)
     ai_max_concurrency: int = 4
+    # 채팅 모델 주기 점검(사용자 결정 2026-12-16) — 이 간격(초)마다 모델마다 짧은 채팅 한 번. 연속 AI_HEALTH_FAIL_THRESHOLD번 실패하면 자동으로 끄고,
+    # 자동으로 꺼진 모델이 연속 AI_HEALTH_OK_THRESHOLD번 답하면 다시 켠다(관리자가 끈 모델은 건드리지 않는다). 0이면 점검하지 않는다. AI_ENABLED일 때만 돈다
+    ai_health_interval_seconds: int = 300
+    ai_health_fail_threshold: int = 3  # 낮추면 잠깐의 끊김에도 꺼지고, 높이면 죽은 모델이 늦게 꺼진다(간격 × 이 값)
+    ai_health_ok_threshold: int = 2  # 낮추면 깜빡이는 모델이 켜졌다 꺼졌다 한다
     # AI 보조 순위(N12) — 섹션 추천 후보의 순위를 사내 모델이 다시 매긴다. AI_ENABLED와 함께 참일 때만 작업을 쌓고 실행기를 띄운다.
     # 첫 운영 배포는 끈 채로 올리고 추천 점검 숫자를 본 뒤 켠다(D13)
     ai_section_rank_enabled: bool = False

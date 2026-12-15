@@ -70,6 +70,10 @@ services:
       AI_ENDPOINTS: ${AI_ENDPOINTS:-}
       # AI 호출 동시성 상한
       AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-4}
+      # 채팅 모델 주기 점검(자동 끄기 · 켜기) — Settings 기본값과 같은 폴백(빈 값이 기동을 죽이지 않게). 간격 0이면 점검하지 않는다
+      AI_HEALTH_INTERVAL_SECONDS: ${AI_HEALTH_INTERVAL_SECONDS:-300}
+      AI_HEALTH_FAIL_THRESHOLD: ${AI_HEALTH_FAIL_THRESHOLD:-3}
+      AI_HEALTH_OK_THRESHOLD: ${AI_HEALTH_OK_THRESHOLD:-2}
       # AI 보조 순위(N12) — AI_ENABLED와 함께 참일 때만 작업을 쌓는다. Settings 기본값과 같은 false(빈 값이 기동을 죽이지 않게)
       AI_SECTION_RANK_ENABLED: ${AI_SECTION_RANK_ENABLED:-false}
       AI_SECTION_RANK_LINES_ENABLED: ${AI_SECTION_RANK_LINES_ENABLED:-false}

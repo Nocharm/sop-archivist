@@ -91,6 +91,8 @@ interface PickPanelProps {
   aiModelChoice: AiModelChoice | null;
   /** 고른 문단의 AI 꼬리표를 낸 모델 */
   aiModel: string;
+  /** 먼저 불렀지만 답하지 못해 넘긴 모델 - 넘기지 않았으면 빈 값 */
+  aiSwitchedFrom: string;
   /** 다음에 보낼 것에 실을 사유 */
   extraDraft: string;
   rows: ReadonlyMap<number, MappingRow>;
@@ -292,6 +294,7 @@ export function PickPanel(props: PickPanelProps) {
             aiWaiting={props.aiWaiting}
             aiModelChoice={props.aiModelChoice}
             aiModel={props.aiModel}
+            aiSwitchedFrom={props.aiSwitchedFrom}
             onPress={props.onPressCandidate}
             onReasonHover={props.onReasonHover}
             onDeletedHint={props.onDeletedHint}

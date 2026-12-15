@@ -54,8 +54,10 @@ class RecentAiRequestOut(BaseModel):
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
     ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
-    model: str  # 부른 모델 선택자 — 실행 때 푼 모델, 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(설정이 깨졌으면 빈 값)
-    retryable: bool  # POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 내 요청, 그 종류의 AI가 켜짐, 도는 작업 · 다시 쌓인 같은 물음 없이 다른 모델로 해 볼 만한 실패가 있다
+    model: str  # 부른 모델 선택자 — 실제로 답한(실패했으면 처음 부른) 모델, 아직 돌지 않았으면 사람의 선택, 둘 다 없으면(옛 행) 기능의 지금 모델(없으면 빈 값)
+    switched_from: str  # 답하지 못해(또는 꺼져 있어) 넘긴 모델 — 넘기지 않았으면 빈 값
+    tried_models: list[str]  # 실패한 요청이 차례로 불러 본 모델 — 모두 답하지 않았다(없으면 빈 목록)
+    retryable: bool  # POST retry가 받을 요청인가 — 같은 판정(jobs.read_retry_refusal): 내 요청, 그 종류의 AI가 켜짐, 도는 작업 · 다시 쌓인 같은 물음 없이 다시 해 볼 만한 실패가 있다
 
 
 class RecentAiJobsOut(BaseModel):
@@ -71,7 +73,8 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
-        ahead=request.ahead, model=request.model, retryable=request.is_retryable,
+        ahead=request.ahead, model=request.model, switched_from=request.switched_from, tried_models=request.tried_models,
+        retryable=request.is_retryable,
     )
 
 
@@ -88,7 +91,7 @@ async def get_recent_ai_jobs(
 
 
 class RetryIn(BaseModel):
-    model: AiModelSelector  # 다시 할 모델 — 사람이 확인 창에서 고른 것
+    model: AiModelSelector | None = None  # 먼저 부를 모델 — 없으면 처음 요청의 차례 그대로(답하지 않으면 어느 쪽이든 다음 모델로 넘어간다)
 
 
 class RetryOut(BaseModel):
@@ -99,7 +102,7 @@ class RetryOut(BaseModel):
 async def retry_ai_request(
     request_id: str, body: RetryIn, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RetryOut:
-    """실패한 내 요청을 고른 모델로 다시 쌓는다 — 작업만 쌓고 커밋한다(돌리기는 runner). 거절 사유는 retry_request."""
+    """실패한 내 요청을 다시 쌓는다 — 작업만 쌓고 커밋한다(돌리기는 runner). 거절 사유는 retry_request."""
     await ensure_active_account(session, login_id)
     new_id = await retry_request(session, request_id[:64], login_id=login_id, model=body.model)
     await session.commit()
@@ -119,8 +122,8 @@ class UserAiModelOut(BaseModel):
 
 class UserAiModelsOut(BaseModel):
     enabled: bool
-    models: list[UserAiModelOut]  # 켜진 모델만
-    features: dict[str, str]  # 기능 → 지금 부르는 모델(관리자 지정 · 기본). 사람이 고르지 않는 grant_ai는 없다
+    models: list[UserAiModelOut]  # 켜진 모델만 — enabled인데 비어 있으면 모두 꺼진 것(화면은 "지금 쓸 수 있는 AI 없음")
+    features: dict[str, str]  # 기능 → 지금 부르는 모델(지정 · 기본, 꺼져 있으면 차례의 다음 모델 — 켜진 모델이 없으면 빈 값). 사람이 고르지 않는 grant_ai는 없다
 
 
 @router.get("/models", response_model=UserAiModelsOut)

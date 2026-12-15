@@ -721,6 +721,7 @@
   .fly-blank { display: inline-block; width: 28px; margin: 0 2px; border-bottom: 2px solid var(--ink-4); vertical-align: baseline; }
   .fly-warn { display: flex; align-items: center; gap: 4px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--warn-ink); }
   .fly-note { display: block; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .fly-switched { padding: 0 12px 6px; }
   .fly-none { padding: 2px 12px 6px; font-size: var(--fs-cap); color: var(--ink-3); }
   .fly-wait, .fly-error { padding: 4px 12px 8px; }
   .fly-ask { margin: 2px 12px 8px; color: var(--st-ai-ink); }

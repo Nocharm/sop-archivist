@@ -29,7 +29,7 @@ function answerFor(state: Recommendations["ai"]["state"], aiPending = false) {
     const pick = body.line_pick;
     if (pick === undefined) throw new Error("line_pick missing");
     return {
-      items: [{ paragraph_id: pick.paragraph_id, line_ids: pick.line_ids, candidates: [{ paragraph_id: pick.line_ids[0], basis: ["text"] }], deleted_hint: false, ai_pending: aiPending, ai_model: "" }],
+      items: [{ paragraph_id: pick.paragraph_id, line_ids: pick.line_ids, candidates: [{ paragraph_id: pick.line_ids[0], basis: ["text"] }], deleted_hint: false, ai_pending: aiPending, ai_model: "", ai_switched_from: "" }],
       axis_relaxed: false,
       ai: { state },
     };

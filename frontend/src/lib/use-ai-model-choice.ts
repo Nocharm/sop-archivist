@@ -20,8 +20,10 @@ export interface AiModelChoice {
   /** 실을 모델이 정해졌다 - 목록을 받았거나 받지 못했거나, 탭에 기억한 선택이 없다(그때는 기다릴 까닭이 없다). 부르는 쪽은 그전에 묻지 않는다 */
   isReady: boolean;
   setSelector: (selector: string) => void;
-  /** 고른 모델이 그사이 꺼졌다(422 ai_model_unavailable) - 기억을 지우고 목록을 다시 받는다 */
+  /** 고른 모델을 잊고 목록을 다시 받는다 - 기능의 모델로 돌아간다 */
   forget: () => void;
+  /** 화면이 받은 답이 "AI 없음"(isOff)인데 목록에는 모델이 있거나 그 반대 - 목록이 낡았으니 한 번 다시 받는다(모두 꺼졌다 · 다시 켜졌다). 그리는 중에 불러도 된다 */
+  checkAvailability: (isOff: boolean) => void;
   /** requestModel을 실어 받은 지금 답의 AI 모델들 - 다른 모델이 있으면 목록을 한 번 다시 받는다(shouldRecheckModels). 그리는 중에 불러도 된다 */
   checkAnswer: (answered: Iterable<string>) => void;
 }
@@ -32,6 +34,8 @@ export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
   const choice = useSyncExternalStore(subscribeModelChoice, () => readModelChoice(feature), () => null);
   // 이 고름으로 이미 다시 받았다 - 이미 있던 제안의 옛 모델 이름이 남아도 또 받지 않는다
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  // 답이 말한 켜짐(꺼짐)으로 이미 다시 받았다 - 같은 말에는 한 번만(AI 순위만 꺼 둔 서버는 목록에 모델이 있어도 늘 off다)
+  const [availability, setAvailability] = useState<boolean | null>(null);
   const models = loaded.data;
   const selector = models === null ? "" : pickEffectiveModel(feature, choice, models);
   const assigned = models?.features[feature] ?? "";
@@ -63,6 +67,11 @@ export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
     },
     forget: () => {
       saveModelChoice(feature, null);
+      loaded.reload();
+    },
+    checkAvailability: (isOff) => {
+      if (models === null || !models.enabled || availability === isOff || (models.models.length === 0) === isOff) return;
+      setAvailability(isOff);
       loaded.reload();
     },
     checkAnswer: (answered) => {

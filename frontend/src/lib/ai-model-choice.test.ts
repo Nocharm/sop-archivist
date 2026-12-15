@@ -1,7 +1,7 @@
 // 보내기 전 모델 고르기 - 탭(sessionStorage) 기억 · 목록에서 빠진 선택은 지정으로 · storage가 없어도 조용히.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isChoosable, listRetryModels, pickEffectiveModel, readModelChoice, saveModelChoice, shouldRecheckModels } from "./ai-model-choice";
+import { hasNoModel, isChoosable, pickEffectiveModel, readModelChoice, saveModelChoice, shouldRecheckModels } from "./ai-model-choice";
 import type { UserAiModels } from "./api-ai";
 
 const MODELS: UserAiModels = {
@@ -66,15 +66,12 @@ describe("isChoosable", () => {
   });
 });
 
-describe("listRetryModels", () => {
-  it("offers every switched-on model but the one that failed", () => {
-    expect(listRetryModels(MODELS, "main::glm").map((item) => item.selector)).toEqual(MODELS.models.filter((item) => item.selector !== "main::glm").map((item) => item.selector));
-  });
-
-  it("offers nothing with one model, with AI off or before the list arrives - the window does not pop for that", () => {
-    expect(listRetryModels({ ...MODELS, models: MODELS.models.slice(0, 1) }, MODELS.models[0].selector)).toEqual([]);
-    expect(listRetryModels({ ...MODELS, enabled: false }, "main::glm")).toEqual([]);
-    expect(listRetryModels(null, "main::glm")).toEqual([]);
+describe("hasNoModel", () => {
+  it("is true only when AI is on and no model is switched on", () => {
+    expect(hasNoModel({ ...MODELS, models: [] })).toBe(true);
+    expect(hasNoModel(MODELS)).toBe(false);
+    expect(hasNoModel({ ...MODELS, enabled: false, models: [] })).toBe(false); // AI 자체가 꺼진 서버 - 알릴 것이 없다
+    expect(hasNoModel(null)).toBe(false); // 목록을 받기 전
   });
 });
 

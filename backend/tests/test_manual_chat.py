@@ -19,7 +19,15 @@ from app.models import AiModelSetting, AiUsageEvent, Employee
 from app.settings import settings
 from app.sop import meaning
 from tests.access_helpers import run_in_session
-from tests.ai_helpers import assign_feature_model, build_chat_body, build_embed_body, enable_ai, enable_embed, install_ai_transport
+from tests.ai_helpers import (
+    assign_feature_model,
+    build_chat_body,
+    build_embed_body,
+    enable_ai,
+    enable_embed,
+    install_ai_transport,
+    read_payload,
+)
 from tests.fake_ai import FakeAi, install_fake_ai
 
 URL = "/api/manual/ask"
@@ -307,7 +315,9 @@ def test_no_matching_section_is_no_match_even_with_ai_off(client: TestClient) ->
 def test_no_matching_section_does_not_call_the_ai(client: TestClient, fake_ai: FakeAi) -> None:
     response = client.post(URL, json={"question": "zzzz qqqq"}, headers=MEMBER)
 
-    assert response.json() == {"ai": "no_match", "answer": None, "model": None, "failure": None, "sections": [], "cited": []}
+    assert response.json() == {
+        "ai": "no_match", "answer": None, "model": None, "switched_from": None, "failure": None, "tried": [], "sections": [], "cited": [],
+    }
     assert fake_ai.requests == []
 
 
@@ -322,17 +332,65 @@ def test_the_picked_model_answers(client: TestClient, fake_ai: FakeAi, clean_ai_
     assert [body["model"] for body in fake_ai.bodies] == ["chat-model", "picked-model"]
 
 
-def test_a_disabled_model_is_422(client: TestClient, fake_ai: FakeAi, clean_ai_models: None) -> None:
+def test_a_picked_model_that_is_off_is_skipped_and_the_answer_says_so(client: TestClient, fake_ai: FakeAi, clean_ai_models: None) -> None:
+    # 사람이 고른 모델이 꺼져 있어도 거절하지 않는다 — 차례의 다음 모델이 답하고 답에 남긴다(사용자 결정 2026-12-16)
     async def _off(session: AsyncSession) -> None:
         session.add(AiModelSetting(model="off-model", is_enabled=False, updated_by="ops.member"))
         await session.commit()
 
     run_in_session(_off)
+    fake_ai.chat = lambda data: _reply("답")
 
     response = client.post(URL, json={"question": "구성원", "model": "off-model"}, headers=MEMBER)
 
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "ai_model_unavailable"
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["ai"], body["model"], body["switched_from"]) == ("ok", "glm-test", "off-model")
+    assert [sent["model"] for sent in fake_ai.bodies] == ["glm-test"]  # 꺼진 모델은 부르지 않는다
+
+
+def test_the_next_model_answers_when_the_first_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch, clean_ai_models: None) -> None:
+    # 첫 모델이 5xx면 그 자리에서 다음 모델로 — 답에는 실제로 답한 모델과 넘긴 모델, 사용량에는 부른 모델마다 한 행
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(settings, "ai_endpoints", '[{"name": "GPU", "base_url": "http://gpu.test/v1", "model": "glm", "models": ["glm", "qwen"]}]')
+    called: list[str] = []
+
+    def _first_fails(request: httpx2.Request) -> httpx2.Response:
+        model = read_payload(request)["model"]
+        called.append(model)
+        return httpx2.Response(503) if model == "glm" else httpx2.Response(200, json=build_chat_body(_reply("둘째 모델의 답")))
+
+    install_ai_transport(monkeypatch, _first_fails)
+    before = _count(AiUsageEvent)
+
+    body = client.post(URL, json={"question": "결과 Excel"}, headers=MEMBER).json()
+
+    assert (body["ai"], body["answer"], body["model"], body["switched_from"]) == ("ok", "둘째 모델의 답", "qwen", "glm")
+    assert called == ["glm", "qwen"]  # 사람이 기다리는 대화라 모델마다 한 번씩만
+    assert _count(AiUsageEvent) == before + 2
+
+
+def test_every_model_failing_is_one_failure_that_names_them(client: TestClient, monkeypatch: pytest.MonkeyPatch, clean_ai_models: None) -> None:
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(settings, "ai_endpoints", '[{"name": "GPU", "base_url": "http://gpu.test/v1", "model": "glm", "models": ["glm", "qwen"]}]')
+    install_ai_transport(monkeypatch, lambda request: httpx2.Response(503))
+
+    body = client.post(URL, json={"question": "결과 Excel"}, headers=MEMBER).json()
+
+    assert (body["ai"], body["failure"], body["tried"]) == ("failed", "server_error", ["glm", "qwen"])
+    assert body["answer"] is None and body["sections"][0]["id"] == "export"
+
+
+def test_no_model_switched_on_is_a_failure_with_links(client: TestClient, fake_ai: FakeAi, clean_ai_models: None) -> None:
+    async def _off(session: AsyncSession) -> None:
+        session.add(AiModelSetting(model="glm-test", is_enabled=False, is_auto_off=True, updated_by="ai_health"))
+        await session.commit()
+
+    run_in_session(_off)
+
+    body = client.post(URL, json={"question": "결과 Excel"}, headers=MEMBER).json()
+
+    assert (body["ai"], body["failure"]) == ("failed", "no_model") and body["sections"][0]["id"] == "export"
     assert fake_ai.requests == []
 
 

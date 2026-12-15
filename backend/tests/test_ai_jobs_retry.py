@@ -140,15 +140,36 @@ def test_retry_client_error_is_not_retryable(desk: Desk, ai_on: FakeAi) -> None:
     assert answer.status_code == 409 and answer.json()["detail"]["code"] == "ai_retry_nothing"
 
 
-def test_retry_with_a_switched_off_model_is_422(desk: Desk, ai_on: FakeAi) -> None:
+def test_retry_with_a_switched_off_model_is_accepted_and_skips_it(desk: Desk, ai_on: FakeAi) -> None:
+    # 꺼진 모델을 골라 다시 해도 거절하지 않는다 — 돌 때 건너뛰고 다음 모델이 답한다(목록에 넘긴 모델이 남는다)
     _ask(desk)
     run_in_session(lambda session: _fail_all(session, "timeout"))
     (request,) = _recent(desk)
     run_in_session(lambda session: _disable(session, "rank-pick"))
 
     answer = _retry(desk, request["request_id"], "rank-pick")
+    _run_jobs()
 
-    assert answer.status_code == 422 and answer.json()["detail"]["code"] == "ai_model_unavailable"
+    assert answer.status_code == 200, answer.text
+    again = next(item for item in _recent(desk) if item["request_id"] == answer.json()["request_id"])
+    assert (again["jobs"]["done"], again["model"], again["switched_from"]) == (1, "glm-test", "rank-pick")
+
+
+def test_retry_without_a_model_asks_in_the_same_order_again(desk: Desk, ai_on: FakeAi) -> None:
+    # 모든 모델이 답하지 않아 실패한 요청 — 모델을 고르지 않고 다시 하면 처음 차례 그대로 다시 부른다
+    assign_feature_model("section_rank", "rank-model")
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "server_error"))
+    (request,) = _recent(desk)
+
+    answer = desk.client.post(f"/api/ai/jobs/{request['request_id']}/retry", json={}, headers=OWNER)
+    _run_jobs()
+
+    assert answer.status_code == 200, answer.text
+    again = next(item for item in _recent(desk) if item["request_id"] == answer.json()["request_id"])
+    assert (again["jobs"]["done"], again["model"], again["switched_from"], again["tried_models"]) == (1, "rank-model", "", [])
+    jobs = run_in_session(_load_jobs)
+    assert "model" not in jobs[-1].payload or jobs[-1].payload.get("model") is None
 
 
 def test_recent_out_carries_model_and_retryable(desk: Desk, ai_on: FakeAi) -> None:
@@ -297,3 +318,39 @@ def test_retried_lookup_reads_only_jobs_after_the_requests(desk: Desk, ai_on: Fa
     assert lookups, statements
     # 다시 한 작업은 늘 원래 작업보다 뒤 id - 기본 키 범위로 읽어 3초마다 묻는 목록이 작업 표 전체를 훑지 않는다
     assert all("ai_jobs.id >" in sql for sql in lookups), lookups
+
+
+def test_retry_is_refused_while_no_model_is_switched_on(desk: Desk, ai_on: FakeAi) -> None:
+    # 켜진 모델이 하나도 없으면 다시 쌓아도 no_model로 실패한다 — 목록의 단추와 창도 뜨지 않게 retryable이 거짓
+    _ask(desk)
+    run_in_session(lambda session: _fail_all(session, "timeout"))
+    (request,) = _recent(desk)
+    assert request["retryable"] is True
+    run_in_session(lambda session: _disable(session, "glm-test"))
+
+    (now_off,) = _recent(desk)
+    answer = desk.client.post(f"/api/ai/jobs/{request['request_id']}/retry", json={}, headers=OWNER)
+
+    assert now_off["retryable"] is False
+    assert answer.status_code == 503 and answer.json()["detail"]["code"] == "ai_no_model"
+
+
+def test_the_list_reads_the_answering_and_the_switched_model_from_the_same_job(desk: Desk, ai_on: FakeAi) -> None:
+    # 한 요청의 작업 둘 — 첫 작업은 A에서 B로 넘겼고 마지막 작업은 A가 답했다. 목록은 마지막 작업 것만 읽는다("A → A"가 되지 않게)
+    _ask(desk)
+
+    async def two_jobs(session: AsyncSession) -> None:
+        (job,) = await _load_jobs(session)
+        job.status, job.finished_at = "done", now()
+        job.payload = {**job.payload, "called_model": "model-b", "switched_from": "model-a"}
+        session.add(AiJob(
+            bundle_id=job.bundle_id, kind=job.kind, status="done", paragraph_ids=list(job.paragraph_ids), payload={"called_model": "model-a"},
+            requested_by=job.requested_by, request_id=job.request_id, priority=job.priority, background=False, finished_at=now(),
+        ))
+        await session.commit()
+
+    run_in_session(two_jobs)
+
+    (request,) = _recent(desk)
+
+    assert (request["model"], request["switched_from"], request["tried_models"]) == ("model-a", "", [])

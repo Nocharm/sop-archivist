@@ -44,7 +44,8 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("access.grant_ai", ("POST", "/api/access/grants/ai-read")),
     **_write("admin.hr_sync", ("POST", "/api/admin/hr-sync")),
     **_write("admin.ai_ping", ("POST", "/api/admin/ai/ping"), ("POST", "/api/admin/ai/embed-ping")),
-    **_write("admin.ai_models", ("PUT", "/api/admin/ai/models/{selector:path}"), ("PUT", "/api/admin/ai/features/{feature}")),
+    **_write("admin.ai_models", ("PUT", "/api/admin/ai/models/{selector:path}"), ("PUT", "/api/admin/ai/features/{feature}"),
+             ("POST", "/api/admin/ai/model-check")),
     **_write("ai.retry", ("POST", "/api/ai/jobs/{request_id}/retry")),
     **_read("manual.ask", ("POST", "/api/manual/ask")),  # 질문 글은 남기지 않는다 — 경로만(사용자 결정 2026-12-14)
     **_write(

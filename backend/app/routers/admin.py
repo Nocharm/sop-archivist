@@ -1,4 +1,4 @@
-"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, DB 백업 목록·받기·지금 백업, 사내 AI 연결 점검(ping)·일별 사용량.
+"""관리 운영 API — HR 동기화 실행·프리뷰·이력, 배치 작업 상태, DB 백업 목록·받기·지금 백업, 사내 AI 연결 점검(ping)·모델 켜기 끄기·일별 사용량.
 
 엔드포인트마다 필요한 권한이 달라 라우터 단 게이트를 두지 않는다. 새 엔드포인트는 자기 권한을
 의존성으로 직접 걸어야 하고, 빠뜨리면 test_admin_ops의 라우트 순회 테스트가 잡는다.
@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import date, datetime, timedelta
 from typing import Annotated
 
@@ -22,20 +22,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.deps import require_permission
 from app.ai_client import get_default_selector, is_selector_in_env
+from app.ai_health import forget_streaks, note_check, read_checks, send_ping
 from app.ai_models import (
     AI_MODEL_FEATURES,
+    CAUSE_CHECKED,
     DISPLAY_NAME_MAX,
     FeatureModel,
     ModelStatus,
     check_display_name_chars,
     ensure_display_name_free,
-    find_models_in_use,
     load_disabled_models,
     load_feature_models,
     load_model_catalog,
+    load_model_events,
+    load_model_states,
     load_model_statuses,
+    note_model_switch,
+    set_model_state,
 )
-from app.ai_usage import call_ai_recorded
 from app.backups import (
     PENDING_OUTCOMES,
     BackupState,
@@ -51,7 +55,7 @@ from app.backups import (
 from app.clock import KST, now
 from app.db import SessionLocal, get_session
 from app.hr.service import SyncTooSoon, build_sync_preview, get_upstream_status, run_full_sync
-from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent, BatchJobRun, HrSyncRun
+from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent, BatchJobRun, Employee, HrSyncRun
 from app.settings import settings
 from app.sop.errors import raise_rule
 from app.sop.meaning import EmbedServerDown, check_embed_server, is_meaning_on
@@ -73,12 +77,6 @@ MAX_HR_RUNS_LIMIT = 200
 # 일별 사용량 조회 기간(일) 기본·최대 — 범위 밖은 422
 DEFAULT_AI_USAGE_DAYS = 30
 MAX_AI_USAGE_DAYS = 365
-
-# ping 요청 — 직원 정보 없이 고정 문구만 보낸다. 사고는 최소(low)로, 응답 상한 256이면 사고 토큰 포함해도 충분하다
-AI_PING_FEATURE = "ping"
-AI_PING_SYSTEM_PROMPT = 'Reply with the JSON object {"ok": true}.'
-AI_PING_USER_MESSAGE = "ping"
-AI_PING_MAX_TOKENS = 256
 
 
 def _normalize_to_kst(value: datetime) -> datetime:
@@ -186,16 +184,42 @@ class AiModelStatusOut(BaseModel):
     latency_ms: int | None
 
 
+class AiModelCheckOut(BaseModel):
+    """주기 점검이 마지막으로 본 결과(app.ai_models.ModelCheck) — 재시작 뒤 첫 점검까지는 없다."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    checked_at: KstDatetime
+    is_ok: bool
+    latency_ms: int | None  # 사람의 호출이 방금 성공해 점검을 건너뛰었으면 null
+    code: str  # 실패 코드(성공이면 빈 값)
+
+
+class AiActorOut(BaseModel):
+    """켜거나 끈 관리자 — 이름은 직원 명부에서(없으면 빈 값, 화면은 로그인 ID를 보인다)."""
+
+    login_id: str
+    name: str
+    korean_name: str
+
+
 class AiModelOut(BaseModel):
-    """채팅 모델 하나 — 선택자 · 표시 이름 · 켜짐 · 쓰는 기능 · 상태. 서버 주소 · 토큰은 싣지 않는다."""
+    """채팅 모델 하나 — 선택자 · 표시 이름 · 켜짐(끈 쪽 · 까닭) · 쓰는 기능 · 상태. 서버 주소 · 토큰은 싣지 않는다."""
 
     selector: str
     endpoint: str
     model: str
     display_name: str | None  # 관리자가 준 보일 이름 — 없으면 화면은 "서버 / 모델"(화면에만, 선택자는 그대로)
     is_enabled: bool
-    used_by: list[str]
+    off_by: str | None  # 꺼져 있으면 끈 쪽 — admin(관리자, 저절로 켜지지 않는다) · auto(주기 점검, 다시 답하면 켜진다)
+    off_cause: str | None  # 자동으로 꺼진 까닭(timeout · server_error · connection · client_error)
+    state_at: KstDatetime | None  # 켜짐 · 꺼짐이 마지막으로 바뀐 때
+    state_by: AiActorOut | None  # 바꾼 관리자(자동이면 null)
+    used_by: list[str]  # 이 모델을 부르기로 한 기능(지정 · 기본) — 꺼져 있어도 남는다
+    standing_in_for: list[str]  # 다른 모델이 꺼져 지금 이 모델이 대신 답하는 기능
+    stand_in: str  # 이 모델을 끄면 대신 답할 모델(없으면 빈 값 — 끄면 AI가 멈춘다)
     status: AiModelStatusOut
+    check: AiModelCheckOut | None
 
 
 class AiFeatureOut(BaseModel):
@@ -203,8 +227,30 @@ class AiFeatureOut(BaseModel):
 
     feature: str
     assigned: str | None
-    effective: str
+    wanted: str  # 부르기로 한 모델(지정, 없거나 env에서 빠졌으면 기본)
+    effective: str  # 지금 실제로 부르는 모델 — wanted가 꺼져 있으면 차례의 다음 켜진 모델, 켜진 모델이 없으면 빈 값
     is_missing: bool
+    is_switched: bool  # wanted가 꺼져 있어 effective가 대신 답한다(지정은 그대로)
+
+
+class AiModelEventOut(BaseModel):
+    """켜짐 · 꺼짐이 바뀐 기록 한 줄."""
+
+    at: KstDatetime
+    model: str
+    is_enabled: bool
+    is_auto: bool  # 주기 점검이 바꿨다(거짓이면 관리자)
+    by: AiActorOut | None
+    cause: str  # 실패 코드 · recovered(다시 답함) · checked(관리자가 점검해 켬) · 빈 값(관리자가 직접)
+
+
+class AiHealthOut(BaseModel):
+    """주기 점검 설정(env) — is_running이 거짓이면 점검이 돌지 않는다(AI 꺼짐 · 간격 0)."""
+
+    is_running: bool
+    interval_seconds: int
+    fail_threshold: int
+    ok_threshold: int
 
 
 class EmbedStatusOut(BaseModel):
@@ -218,6 +264,8 @@ class AiModelsOut(BaseModel):
     models: list[AiModelOut]
     features: list[AiFeatureOut]
     embed: EmbedStatusOut | None  # 임베딩이 꺼져 있으면 null
+    health: AiHealthOut
+    events: list[AiModelEventOut]  # 최근 켜짐 · 꺼짐 기록(새것부터)
 
 
 # 앞뒤 공백을 걷은 뒤 길이를 잰다 — 빈 글은 이름 없음(NULL)으로 받는다. 보이는 글자 · 제어 글자 규칙은 ai_models 한 곳
@@ -239,6 +287,12 @@ class AiModelUpdateIn(BaseModel):
         if self.is_enabled is None and "display_name" not in self.model_fields_set:
             raise ValueError("is_enabled or display_name is required")
         return self
+
+
+class AiModelCheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
 class AiFeatureModelIn(BaseModel):
@@ -453,21 +507,8 @@ async def _require_ai_enabled(login_id: str = Depends(_require_ai_admin)) -> str
 
 
 async def _send_ping(login_id: str, model: str | None) -> tuple[str, int]:
-    """고정 문구 한 번 — (답 글, 걸린 ms). 세션을 받지 않는다(부르는 쪽이 먼저 닫는다). 실패는 예외 그대로."""
-    started = time.perf_counter()
-    reply = await call_ai_recorded(
-        login_id=login_id,
-        feature=AI_PING_FEATURE,
-        messages=[
-            {"role": "system", "content": AI_PING_SYSTEM_PROMPT},
-            {"role": "user", "content": AI_PING_USER_MESSAGE},
-        ],
-        model=model,
-        reasoning="low",
-        max_tokens=AI_PING_MAX_TOKENS,
-    )
-    # 사용량 기록 커밋 시간이 포함된다(수 ms) — 연결 점검 용도라 분리하지 않는다
-    return reply.content, round((time.perf_counter() - started) * 1000)
+    """관리자가 누른 연결 테스트 — 고정 문구 한 번, (답 글, 걸린 ms). 사용량 한 행이 남는다(app.ai_health.send_ping). 실패는 예외 그대로."""
+    return await send_ping(model, login_id=login_id)
 
 
 @router.post("/ai/ping", response_model=AiPingOut)
@@ -497,28 +538,56 @@ def _build_status_out(status: ModelStatus) -> AiModelStatusOut:
     return AiModelStatusOut.model_validate(status)
 
 
+async def _load_actors(session: AsyncSession, login_ids: Collection[str]) -> dict[str, AiActorOut]:
+    if not login_ids:
+        return {}
+    rows = await session.execute(select(Employee.login_id, Employee.name, Employee.korean_name).where(Employee.login_id.in_(list(login_ids))))
+    names = {login_id: (name, korean_name) for login_id, name, korean_name in rows}
+    return {
+        login_id: AiActorOut(login_id=login_id, name=names.get(login_id, ("", ""))[0] or "", korean_name=names.get(login_id, ("", ""))[1] or "")
+        for login_id in login_ids
+    }
+
+
 async def _build_models_out(session: AsyncSession) -> AiModelsOut:
-    """모델 목록 · 기능 · 임베딩 상태 — 목록은 ai_models.load_model_catalog 한 곳(사람의 모델 고르기와 같다)."""
+    """모델 목록 · 기능 · 임베딩 상태 · 주기 점검 · 켜짐 기록 — 목록은 ai_models.load_model_catalog 한 곳(사람의 모델 고르기와 같다)."""
     try:
-        catalog = await load_model_catalog(session)
+        catalog = await load_model_catalog(session, read_checks())
     except ValueError as exc:  # AI_ENDPOINTS 설정 오류 — 문구는 클래스 이름만
         raise _build_ai_error(exc) from exc
     embed_model = settings.embed_model if settings.embed_enabled and settings.embed_model else None
     embed_status = None
-    if embed_model:
-        async with SessionLocal() as status_session:
-            embed_status = (await load_model_statuses(status_session, [embed_model], is_embed=True))[embed_model]
+    async with SessionLocal() as extra_session:  # 목록이 요청 세션을 닫았다(네트워크 동안 연결을 잡지 않게) — 나머지는 새 연결로
+        if embed_model:
+            embed_status = (await load_model_statuses(extra_session, [embed_model], is_embed=True))[embed_model]
+        events = await load_model_events(extra_session)
+        actors = await _load_actors(
+            extra_session, {login_id for login_id in [*(item.state_by for item in catalog.models), *(event.login_id for event in events)] if login_id}
+        )
     return AiModelsOut(
         enabled=settings.ai_enabled, default=catalog.default,
         models=[
             AiModelOut(
                 selector=item.selector, endpoint=item.endpoint, model=item.model, display_name=item.display_name, is_enabled=item.is_enabled,
-                used_by=item.used_by, status=_build_status_out(item.status),
+                off_by=item.off_by, off_cause=item.off_cause, state_at=item.state_at, state_by=actors.get(item.state_by or ""),
+                used_by=item.used_by, standing_in_for=item.standing_in_for, stand_in=item.stand_in,
+                status=_build_status_out(item.status), check=AiModelCheckOut.model_validate(item.check) if item.check is not None else None,
             )
             for item in catalog.models
         ],
         features=[AiFeatureOut.model_validate(feature) for feature in catalog.features],
         embed=EmbedStatusOut(model=embed_model, status=_build_status_out(embed_status)) if embed_model and embed_status else None,
+        health=AiHealthOut(
+            is_running=settings.ai_enabled and settings.ai_health_interval_seconds > 0,
+            interval_seconds=settings.ai_health_interval_seconds, fail_threshold=settings.ai_health_fail_threshold,
+            ok_threshold=settings.ai_health_ok_threshold,
+        ),
+        events=[
+            AiModelEventOut(
+                at=event.at, model=event.model, is_enabled=event.is_enabled, is_auto=event.is_auto, by=actors.get(event.login_id or ""), cause=event.cause,
+            )
+            for event in events
+        ],
     )
 
 
@@ -532,8 +601,10 @@ async def list_ai_models(session: AsyncSession = Depends(get_session)) -> AiMode
 async def update_ai_model(
     selector: str, body: AiModelUpdateIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
 ) -> AiModelsOut:
-    """모델 켜기 · 끄기와 보일 이름 — 보낸 것만 바꾼다. 지금 어느 기능이든 쓰는 모델(지정 없는 기능의 기본 모델 포함)은 끌 수 없다(먼저 기능의 모델을 바꾼다).
+    """모델 켜기 · 끄기와 보일 이름 — 보낸 것만 바꾼다. 쓰는 모델도 바로 끈다 — 그 기능은 차례의 다음 모델이 답하고 지정은 그대로 남는다.
 
+    관리자가 끈 모델은 주기 점검이 켜지 않는다(다시 켤 때까지 꺼져 있다). 자동으로 꺼진 모델을 켜면 점검 없이 바로 켜진다. 판정 · 기록은
+    ai_models.set_model_state 한 곳(바뀔 때만 기록 한 줄).
     이름은 화면에만 보인다 — 다른 모델의 이름 · 기본 이름과 겹치면 rule.ai_model_name_taken(판정 ai_models.find_name_clash). 이름만 바꾸는 저장은 켜짐을 건드리지 않는다.
     """
     is_naming = "display_name" in body.model_fields_set
@@ -541,30 +612,65 @@ async def update_ai_model(
     try:
         if not is_selector_in_env(selector):
             raise_rule(422, "ai_model_unavailable")
-        if body.is_enabled is False and selector in find_models_in_use(await load_feature_models(session)):
-            raise_rule(409, "ai_model_in_use")
         if is_naming and name is not None:
             await ensure_display_name_free(session, selector, name)
     except ValueError as exc:
         raise _build_ai_error(exc) from exc
-    row = await session.get(AiModelSetting, selector)
-    if row is None:
-        row = AiModelSetting(model=selector, is_enabled=True, updated_by=login_id)  # 이름만 담는 행도 켜짐으로 시작한다
-        session.add(row)
-    if body.is_enabled is not None:
-        row.is_enabled = body.is_enabled
+    is_switched = body.is_enabled is not None and await set_model_state(session, selector, is_enabled=body.is_enabled, login_id=login_id)
     if is_naming:
+        row = await session.get(AiModelSetting, selector)
+        if row is None:
+            row = AiModelSetting(model=selector, is_enabled=True, updated_by=login_id)  # 이름만 담는 행도 켜짐으로 시작한다
+            session.add(row)
         row.display_name = name  # 지워도 행은 남긴다 — 켜짐이 함께 들어 있을 수 있다
-    row.updated_by, row.updated_at = login_id, now()
+        row.updated_by, row.updated_at = login_id, now()
     await session.commit()
+    if is_switched and body.is_enabled is not None:
+        forget_streaks(selector)  # 방금 켠 모델이 옛 실패 수로 곧바로 다시 꺼지지 않게 처음부터 센다
+        note_model_switch(selector, is_enabled=body.is_enabled)  # 도는 호출도 꺼진 모델의 남은 시도를 건너뛴다
     return await _build_models_out(session)
+
+
+@router.post("/ai/model-check", response_model=AiModelsOut)
+async def check_ai_model(
+    body: AiModelCheckIn, login_id: str = Depends(_require_ai_enabled), session: AsyncSession = Depends(get_session)
+) -> AiModelsOut:
+    """지금 점검 — 자동으로 꺼진 모델을 다음 주기까지 기다리지 않고 바로 불러 보고, 답하면 그 자리에서 켠다(기록의 까닭 checked).
+
+    답하지 않으면 rule.ai_model_unreachable(422)이고 그대로 꺼져 있다. 켜져 있거나 관리자가 끈 모델은 켜짐을 바꾸지 않는다(결과만 적는다).
+    """
+    try:
+        is_known = is_selector_in_env(body.model)
+    except ValueError as exc:
+        raise _build_ai_error(exc) from exc
+    if not is_known:
+        raise_rule(422, "ai_model_unavailable")
+    await session.close()  # ping 동안 연결을 잡지 않는다
+    try:
+        _, latency_ms = await _send_ping(login_id, body.model)
+    except SQLAlchemyError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- 어떤 실패든 "답하지 않는다" — 문구에 주소를 싣지 않는다
+        logger.warning("AI model check failed: error=%s", type(exc).__name__)
+        raise_rule(422, "ai_model_unreachable")
+    note_check(body.model, is_ok=True, latency_ms=latency_ms)
+    async with SessionLocal() as write_session:
+        state = (await load_model_states(write_session)).get(body.model)
+        # 쓰기 직전에 다시 읽는다 — ping을 기다리는 동안 다른 관리자가 껐으면(관리자가 끔) 켜지 않는다
+        if state is not None and state.off_by == "auto":
+            if await set_model_state(write_session, body.model, is_enabled=True, login_id=login_id, cause=CAUSE_CHECKED):
+                await write_session.commit()
+                forget_streaks(body.model)
+                note_model_switch(body.model, is_enabled=True)
+        return await _build_models_out(write_session)
 
 
 @router.put("/ai/features/{feature}", response_model=AiFeatureModelsOut)
 async def set_ai_feature_model(
     feature: str, body: AiFeatureModelIn, login_id: str = Depends(_require_ai_admin), session: AsyncSession = Depends(get_session)
 ) -> AiFeatureModelsOut:
-    """기능 하나의 모델 — 저장 전에 그 모델로 ping 한 번, 연결이 안 되면 저장하지 않는다(rule.ai_model_unreachable). null은 기본 모델로(기본 모델이 꺼져 있으면 rule.ai_model_unavailable)."""
+    """기능 하나의 모델 — 저장 전에 그 모델로 ping 한 번, 연결이 안 되면 저장하지 않는다(rule.ai_model_unreachable). 꺼진 모델은 지정할 수 없다
+    (rule.ai_model_unavailable). null은 기본 모델로 — 기본 모델이 꺼져 있어도 받는다(차례의 다음 모델이 답한다)."""
     if feature not in AI_MODEL_FEATURES:
         raise HTTPException(status_code=404, detail="unknown AI feature")
     reply_ok = True
@@ -587,13 +693,8 @@ async def set_ai_feature_model(
             raise_rule(422, "ai_model_unreachable")
         reply_ok = _is_ping_reply_ok(content)
     async with SessionLocal() as write_session:
-        # 저장 직전에 다시 — ping을 기다리는 동안 다른 관리자가 그 모델을 끌 수 있다(끄기는 쓰는 기능이 없을 때만 받으니 지정이 아직 없다).
-        # 기본 모델로 돌리기(null)도 기본 모델이 꺼져 있으면 받지 않는다 — 꺼진 모델을 부르게 된다
-        try:
-            target = body.model if body.model is not None else get_default_selector()
-        except ValueError as exc:
-            raise _build_ai_error(exc) from exc
-        if target in await load_disabled_models(write_session):
+        # 저장 직전에 다시 — ping을 기다리는 동안 다른 관리자가 그 모델을 끌 수 있다(꺼진 모델을 새로 지정하지는 않는다)
+        if body.model is not None and body.model in await load_disabled_models(write_session):
             raise_rule(422, "ai_model_unavailable")
         row = await write_session.get(AiFeatureModel, feature)
         if body.model is None:

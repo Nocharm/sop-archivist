@@ -355,17 +355,24 @@ def test_summary_request_with_model_runs_on_that_model(desk: Desk, ai: FakeAi, c
     assert _state(desk)["suggestion"]["model"] == "picked-model"
 
 
-def test_request_with_unavailable_model_is_422(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+def test_a_picked_model_that_is_off_is_skipped_and_the_suggestion_says_so(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    # 사람이 고른 모델이 꺼져 있어도 거절하지 않는다 — 차례의 다음 모델이 쓰고, 제안과 작업 목록에 넘긴 모델이 남는다(사용자 결정 2026-12-16)
     run_in_session(lambda session: _add_setting(session, "off-model", is_enabled=False))
 
     asked = desk.client.post(f"{_url(desk)}/suggest", json={"force": False, "model": "off-model"}, headers=OWNER)
+    asyncio.run(run_jobs_until_idle())
 
-    assert asked.status_code == 422, asked.text
-    assert asked.json()["detail"]["code"] == "ai_model_unavailable"
-    assert _count_jobs() == 0
+    assert asked.status_code == 200 and asked.json()["state"] == "queued", asked.text
+    state = _state(desk)
+    assert state["state"] == "done"
+    assert (state["suggestion"]["model"], state["suggestion"]["switched_from"]) == ("glm-test", "off-model")
+    assert [body["model"] for body in ai.bodies] == ["glm-test"]  # 꺼진 모델은 부르지 않는다
+    (recent,) = desk.client.get("/api/ai/jobs/recent", headers=OWNER).json()["requests"]
+    assert (recent["model"], recent["switched_from"]) == ("glm-test", "off-model")
 
 
-def test_requested_model_disabled_before_run_fails_as_config(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+def test_a_picked_model_switched_off_before_the_run_falls_over_to_the_next(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    # 큐에 있던 작업의 모델이 꺼졌다 — 돌 때 다시 판정해 다음 모델이 답한다(그전에는 config 실패였다)
     asked = desk.client.post(f"{_url(desk)}/suggest", json={"force": False, "model": "picked-model"}, headers=OWNER)
     assert asked.status_code == 200 and asked.json()["state"] == "queued", asked.text
     run_in_session(lambda session: _add_setting(session, "picked-model", is_enabled=False))  # 쌓은 뒤 관리자가 껐다
@@ -373,8 +380,29 @@ def test_requested_model_disabled_before_run_fails_as_config(desk: Desk, ai: Fak
     asyncio.run(run_jobs_until_idle())
 
     state = _state(desk)
-    assert state["state"] == "failed" and state["error"] == "config"
-    assert ai.bodies == []  # 다른 모델로 넘기지 않는다
+    assert state["state"] == "done" and state["suggestion"]["switched_from"] == "picked-model"
+    assert [body["model"] for body in ai.bodies] == ["glm-test"]
+
+
+def test_no_model_switched_on_reads_as_off_and_refuses_a_request(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    # 켜진 모델이 하나도 없다 — AI가 꺼진 것처럼 보이고(단추 없음), 그래도 온 요청은 rule.ai_no_model
+    run_in_session(lambda session: _add_setting(session, "glm-test", is_enabled=False))
+
+    asked = _ask(desk)
+
+    assert asked.status_code == 503 and asked.json()["detail"]["code"] == "ai_no_model"
+    assert _state(desk)["state"] == "off" and _count_jobs() == 0
+
+
+def test_a_job_whose_models_all_went_off_fails_as_no_model(desk: Desk, ai: FakeAi, clean_ai_models: None) -> None:
+    assert _ask(desk).json()["state"] == "queued"
+    run_in_session(lambda session: _add_setting(session, "glm-test", is_enabled=False))  # 쌓은 뒤 모든 모델이 꺼졌다
+
+    asyncio.run(run_jobs_until_idle())
+
+    (recent,) = desk.client.get("/api/ai/jobs/recent", headers=OWNER).json()["requests"]
+    assert recent["error_counts"] == {"no_model": 1} and recent["retryable"] is False
+    assert ai.bodies == []
 
 
 async def _add_setting(session: AsyncSession, model: str, *, is_enabled: bool) -> None:

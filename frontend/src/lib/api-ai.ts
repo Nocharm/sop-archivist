@@ -37,9 +37,13 @@ export interface RecentAiRequest {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
-  /** 부른 모델 선택자 - 작업에 실린 사람의 선택, 없으면 기능의 지금 모델 */
+  /** 부른 모델 선택자 - 실제로 답한(실패했으면 처음 부른) 모델, 아직 돌지 않았으면 사람의 선택이나 기능의 지금 모델 */
   model: string;
-  /** 다른 모델로 다시 할 수 있다 - 내 요청 · 도는 작업 없음 · 아직 다시 하지 않음 · 시간 초과 · 서버 오류 · 연결 실패가 있다(서버 판정) */
+  /** 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 답했다 - 넘기지 않았으면 빈 글 */
+  switched_from: string;
+  /** 실패한 요청이 차례로 불러 본 모델 - 모두 답하지 않았다(없으면 빈 목록) */
+  tried_models: string[];
+  /** 다시 할 수 있다 - 내 요청 · 도는 작업 없음 · 아직 다시 하지 않음 · 시간 초과 · 서버 오류 · 연결 실패가 있다(서버 판정) */
   retryable: boolean;
 }
 
@@ -51,9 +55,9 @@ export interface RecentAiJobs {
 /** 보내기 전에 고를 모델(GET /api/ai/models) - 켜진 모델만, 이름과 상태 점만 */
 export interface UserAiModels {
   enabled: boolean;
-  /** display_name: 관리자가 준 보일 이름(없으면 null - "서버 / 모델"). 요청에는 selector를 싣는다 */
+  /** 켜진 모델만 - enabled인데 비어 있으면 모두 꺼진 것("지금 쓸 수 있는 AI 없음"). display_name: 관리자가 준 보일 이름(없으면 null - "서버 / 모델"). 요청에는 selector를 싣는다 */
   models: { selector: string; endpoint: string; model: string; display_name: string | null; dot: "ok" | "down" | "none" }[];
-  /** 기능 → 지금 부르는 모델(관리자 지정 · 기본) */
+  /** 기능 → 지금 부르는 모델(관리자 지정 · 기본, 꺼져 있으면 다음 모델 - 켜진 모델이 없으면 빈 글) */
   features: { section_rank?: string; change_summary?: string; manual_chat?: string };
 }
 
@@ -61,9 +65,9 @@ export function getUserAiModels(signal?: AbortSignal): Promise<UserAiModels> {
   return apiFetch<UserAiModels>("/ai/models", { signal });
 }
 
-/** 실패한 내 요청을 고른 모델로 다시 쌓는다 - 새 request_id. 거절: ai_retry_not_yours · ai_retry_nothing · ai_model_unavailable */
-export function retryAiRequest(requestId: string, model: string): Promise<{ request_id: string }> {
-  return apiFetch<{ request_id: string }>(`/ai/jobs/${encodeURIComponent(requestId)}/retry`, { method: "POST", body: JSON.stringify({ model }) });
+/** 실패한 내 요청을 다시 쌓는다(처음 차례 그대로 - 답하지 않는 모델은 서버가 다음 모델로 넘긴다) - 새 request_id. 거절: ai_retry_not_yours · ai_retry_nothing */
+export function retryAiRequest(requestId: string): Promise<{ request_id: string }> {
+  return apiFetch<{ request_id: string }>(`/ai/jobs/${encodeURIComponent(requestId)}/retry`, { method: "POST", body: JSON.stringify({}) });
 }
 
 export function getRecentAiJobs(signal?: AbortSignal): Promise<RecentAiJobs> {

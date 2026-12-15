@@ -1,4 +1,7 @@
-"""/api/admin/ai/models · /api/admin/ai/features — 모델 목록 · 켜짐 · 기능별 모델(지정 전에 ping). 주소 · 토큰은 응답에 없다."""
+"""/api/admin/ai/models · /api/admin/ai/features · /api/admin/ai/model-check — 모델 목록 · 켜짐(끈 쪽 · 기록) · 기능별 모델(지정 전에 ping) ·
+지금 점검. 주소 · 토큰은 응답에 없다."""
+
+import asyncio
 
 import httpx2
 import pytest
@@ -7,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
-from app.models import AI_MODEL_FEATURES, AiFeatureModel, AiModelSetting, AiUsageEvent
+from app import ai_health
+from app.models import AI_MODEL_FEATURES, AiFeatureModel, AiModelEvent, AiModelSetting, AiUsageEvent
 from app.settings import settings
 from tests.access_helpers import run_in_session
 from tests.ai_helpers import AI_TEST_TOKEN, assign_feature_model, build_chat_body, enable_ai, install_ai_transport, read_payload
@@ -20,6 +24,7 @@ LEAD = {"X-Dev-User": "qa.lead"}  # ai.admin 없음
 MODELS = "/api/admin/ai/models"
 FEATURES = "/api/admin/ai/features"
 PING = "/api/admin/ai/ping"
+CHECK = "/api/admin/ai/model-check"
 
 TWO_ENDPOINTS = (
     '[{"name": "GPU", "base_url": "http://gpu.test/v1", "token": "tok-gpu-secret", "model": "glm", "models": ["glm", "org/qwen"]},'
@@ -54,10 +59,12 @@ def _rows(model: type) -> list:
 def test_new_routes_are_admin_routes() -> None:
     routes = {(method, route.path) for route in app.routes if hasattr(route, "methods") for method in route.methods}
 
-    assert {("GET", MODELS), ("PUT", MODELS + "/{selector:path}"), ("PUT", FEATURES + "/{feature}")} <= routes
+    assert {("GET", MODELS), ("PUT", MODELS + "/{selector:path}"), ("PUT", FEATURES + "/{feature}"), ("POST", CHECK)} <= routes
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", MODELS), ("PUT", MODELS + "/glm"), ("PUT", FEATURES + "/section_rank")])
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", MODELS), ("PUT", MODELS + "/glm"), ("PUT", FEATURES + "/section_rank"), ("POST", CHECK)],
+)
 def test_new_routes_require_ai_admin(client: TestClient, method: str, path: str) -> None:
     response = client.request(method, path, headers=LEAD, json={})
 
@@ -96,16 +103,202 @@ def test_models_list_hides_urls_and_tokens(client: TestClient, monkeypatch: pyte
         assert secret not in response.text
 
 
-def test_disabling_a_model_in_use_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_admin_switches_off_a_model_in_use_at_once(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 급할 때 — 쓰는 모델(기본 모델)도 바로 꺼진다. 그 기능은 다음 모델이 답하고 지정은 그대로, 기록 한 줄(사용자 결정 2026-12-16)
     _use_two_endpoints(monkeypatch)
 
-    default = client.put(MODELS + "/GPU::glm", json={"is_enabled": False}, headers=OPS)
-    free = client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": False}, headers=OPS)
+    response = client.put(MODELS + "/GPU::glm", json={"is_enabled": False}, headers=OPS)
 
-    assert default.status_code == 409 and default.json()["detail"]["code"] == "ai_model_in_use"
-    assert free.status_code == 200, free.text
-    assert [item["is_enabled"] for item in free.json()["models"]] == [True, False, True]
-    assert [(row.model, row.is_enabled, row.updated_by) for row in _rows(AiModelSetting)] == [("GPU::org/qwen", False, "ops.member")]
+    assert response.status_code == 200, response.text
+    body = response.json()
+    glm, qwen, small = body["models"]
+    assert (glm["is_enabled"], glm["off_by"], glm["state_by"]["login_id"]) == (False, "admin", "ops.member")
+    assert glm["used_by"] == list(AI_MODEL_FEATURES) and glm["standing_in_for"] == []  # 지정은 지우지 않는다
+    assert qwen["standing_in_for"] == list(AI_MODEL_FEATURES) and qwen["used_by"] == []
+    assert small["stand_in"] == "GPU::org/qwen"
+    assert [(item["wanted"], item["effective"], item["is_switched"]) for item in body["features"]] == [("GPU::glm", "GPU::org/qwen", True)] * 4
+    assert [(event["model"], event["is_enabled"], event["is_auto"], event["by"]["login_id"], event["cause"]) for event in body["events"]] == [
+        ("GPU::glm", False, False, "ops.member", ""),
+    ]
+    assert [(row.model, row.is_enabled, row.is_auto_off, row.updated_by) for row in _rows(AiModelSetting)] == [("GPU::glm", False, False, "ops.member")]
+
+
+def test_switching_a_model_that_is_already_on_writes_no_row_and_no_event(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    response = client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": True}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["events"] == [] and _rows(AiModelSetting) == [] and _rows(AiModelEvent) == []
+
+
+def test_every_model_off_leaves_features_empty_and_the_user_list_empty(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 모두 꺼짐 — 기능이 부를 모델이 없고(빈 값), 사람의 목록은 enabled인데 비어 있다(화면은 "지금 쓸 수 있는 AI 없음")
+    _use_two_endpoints(monkeypatch)
+    for selector in ("GPU::glm", "GPU::org/qwen", "CPU::small"):
+        assert client.put(MODELS + "/" + selector, json={"is_enabled": False}, headers=OPS).status_code == 200
+
+    body = client.get(MODELS, headers=OPS).json()
+    mine = client.get("/api/ai/models", headers=LEAD).json()
+
+    assert [item["effective"] for item in body["features"]] == [""] * 4 and [item["stand_in"] for item in body["models"]] == [""] * 3
+    assert mine["enabled"] is True and mine["models"] == [] and set(mine["features"].values()) == {""}
+
+
+def _switch_off_by_check(selector: str, cause: str = "timeout") -> None:
+    async def _run(session: AsyncSession) -> None:
+        from app.ai_models import set_model_state
+
+        await set_model_state(session, selector, is_enabled=False, login_id=None, cause=cause)
+        await session.commit()
+
+    run_in_session(_run)
+
+
+def test_a_model_the_check_switched_off_shows_who_and_why(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _switch_off_by_check("GPU::org/qwen", "server_error")
+
+    body = client.get(MODELS, headers=OPS).json()
+
+    qwen = body["models"][1]
+    assert (qwen["is_enabled"], qwen["off_by"], qwen["off_cause"], qwen["state_by"]) == (False, "auto", "server_error", None)
+    assert qwen["state_at"] is not None
+    assert [(event["is_auto"], event["by"], event["cause"]) for event in body["events"]] == [(True, None, "server_error")]
+    assert body["health"] == {"is_running": True, "interval_seconds": 300, "fail_threshold": 3, "ok_threshold": 2}
+
+
+def test_check_now_switches_a_recovered_model_back_on(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 자동으로 꺼진 모델 — 관리자가 "지금 점검"을 누르면 다음 주기를 기다리지 않고 불러 보고, 답하면 그 자리에서 켠다
+    bodies = _use_two_endpoints(monkeypatch)
+    _switch_off_by_check("GPU::org/qwen")
+
+    response = client.post(CHECK, json={"model": "GPU::org/qwen"}, headers=OPS)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["models"][1]["is_enabled"] is True and body["models"][1]["off_by"] is None
+    assert [body["model"] for body in bodies] == ["org/qwen"]
+    assert [(event["is_enabled"], event["is_auto"], event["cause"]) for event in body["events"]] == [(True, False, "checked"), (False, True, "timeout")]
+    assert body["events"][0]["by"]["login_id"] == "ops.member"
+
+
+def test_check_now_leaves_a_dead_model_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch, failing="org/qwen")
+    _switch_off_by_check("GPU::org/qwen")
+
+    response = client.post(CHECK, json={"model": "GPU::org/qwen"}, headers=OPS)
+
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unreachable"
+    assert [(row.is_enabled, row.is_auto_off) for row in _rows(AiModelSetting)] == [(False, True)]
+    assert len(_rows(AiModelEvent)) == 1  # 바뀌지 않았으니 기록도 없다
+
+
+def test_check_now_never_switches_on_a_model_an_admin_switched_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": False}, headers=OPS).status_code == 200
+
+    response = client.post(CHECK, json={"model": "GPU::org/qwen"}, headers=OPS)
+
+    assert response.status_code == 200, response.text  # 답은 했다 — 켜짐은 그대로
+    assert response.json()["models"][1]["off_by"] == "admin"
+    assert len(_rows(AiModelEvent)) == 1
+
+
+def test_the_health_check_needs_three_failures_in_a_row_to_switch_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 주기 점검 — 한두 번 실패로는 끄지 않고, 연속 세 번째에 끈다. 살아 있는 모델은 그대로. 점검 호출은 사용량에 남지 않는다
+    bodies = _use_two_endpoints(monkeypatch, failing="org/qwen")
+
+    changed = [asyncio.run(ai_health.run_health_pass()) for _ in range(3)]
+
+    assert changed == [0, 0, 1]
+    assert [(row.model, row.is_enabled, row.is_auto_off, row.state_cause) for row in _rows(AiModelSetting)] == [("GPU::org/qwen", False, True, "server_error")]
+    assert [(row.model, row.is_enabled, row.is_auto, row.cause) for row in _rows(AiModelEvent)] == [("GPU::org/qwen", False, True, "server_error")]
+    assert len(bodies) == 9 and _rows(AiUsageEvent) == []
+    checks = {item["selector"]: item["check"] for item in client.get(MODELS, headers=OPS).json()["models"]}
+    assert checks["GPU::glm"]["is_ok"] is True and checks["GPU::org/qwen"]["is_ok"] is False and checks["GPU::org/qwen"]["code"] == "server_error"
+
+
+def test_one_success_between_failures_starts_the_count_again(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(settings, "ai_endpoints", TWO_ENDPOINTS)
+    answers = iter([503, 503, 200, 503, 503])  # qwen의 답 — 실패 둘, 성공 하나, 실패 둘
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        status = next(answers) if read_payload(request)["model"] == "org/qwen" else 200
+        return httpx2.Response(status, json=build_chat_body('{"ok": true}')) if status == 200 else httpx2.Response(status)
+
+    install_ai_transport(monkeypatch, handler)
+
+    changed = [asyncio.run(ai_health.run_health_pass()) for _ in range(5)]
+
+    assert changed == [0] * 5 and _rows(AiModelSetting) == [] and _rows(AiModelEvent) == []
+
+
+def test_the_health_check_switches_a_recovered_model_back_on_after_two_answers(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _switch_off_by_check("GPU::org/qwen")
+
+    changed = [asyncio.run(ai_health.run_health_pass()) for _ in range(2)]
+
+    assert changed == [0, 1]  # 한 번 답한 것으로는 켜지 않는다(깜빡임 방지)
+    assert [(row.is_enabled, row.is_auto_off) for row in _rows(AiModelSetting)] == [(True, False)]
+    assert [(row.is_enabled, row.is_auto, row.cause) for row in _rows(AiModelEvent)] == [(False, True, "timeout"), (True, True, "recovered")]
+
+
+def test_the_health_check_leaves_a_model_an_admin_switched_off_alone(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    bodies = _use_two_endpoints(monkeypatch)
+    assert client.put(MODELS + "/GPU::org/qwen", json={"is_enabled": False}, headers=OPS).status_code == 200
+
+    changed = [asyncio.run(ai_health.run_health_pass()) for _ in range(3)]
+
+    assert changed == [0, 0, 0]
+    assert "org/qwen" not in {body["model"] for body in bodies}  # 부르지도 않는다
+    assert [(row.is_enabled, row.is_auto_off) for row in _rows(AiModelSetting)] == [(False, False)]
+
+
+def test_an_admin_switching_off_during_a_check_wins(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 자동으로 꺼진 모델이 두 번째로 답하는 사이 관리자가 껐다 — 점검이 켜지 않는다(쓰기 직전에 다시 읽는다)
+    _use_two_endpoints(monkeypatch)
+    _switch_off_by_check("GPU::org/qwen")
+    asyncio.run(ai_health.run_health_pass())
+    real_check = ai_health.check_model
+
+    async def _check_while_the_admin_switches_off(selector: str) -> object:
+        memo = await real_check(selector)
+        if selector == "GPU::org/qwen":
+            async def _off(session: AsyncSession) -> None:
+                from app.ai_models import set_model_state
+
+                await set_model_state(session, selector, is_enabled=False, login_id="ops.member")
+                await session.commit()
+
+            from app.db import SessionLocal
+
+            async with SessionLocal() as session:
+                await _off(session)
+        return memo
+
+    monkeypatch.setattr(ai_health, "check_model", _check_while_the_admin_switches_off)
+
+    assert asyncio.run(ai_health.run_health_pass()) == 0
+    assert [(row.is_enabled, row.is_auto_off, row.state_by) for row in _rows(AiModelSetting)] == [(False, False, "ops.member")]
+
+
+def test_a_model_that_just_answered_a_real_call_is_not_pinged(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 방금 사람의 호출에 답한 모델은 점검을 건너뛴다(바쁜 모델에 호출을 얹지 않는다) — 성공으로 친다
+    bodies = _use_two_endpoints(monkeypatch)
+
+    async def _used(session: AsyncSession) -> None:
+        session.add(AiUsageEvent(login_id="qa.member", feature="section_rank", model="GPU::glm", prompt_tokens=1, completion_tokens=1, ok=True))
+        await session.commit()
+
+    run_in_session(_used)
+
+    asyncio.run(ai_health.run_health_pass())
+
+    assert sorted(body["model"] for body in bodies) == ["org/qwen", "small"]
+    assert ai_health.read_checks()["GPU::glm"].is_ok is True and ai_health.read_checks()["GPU::glm"].latency_ms is None
 
 
 def test_unknown_model_cannot_be_switched(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,7 +316,10 @@ def test_assign_feature_pings_first_then_saves(client: TestClient, monkeypatch: 
 
     assert response.status_code == 200, response.text
     assert response.json()["reply_ok"] is True
-    assert response.json()["features"][0] == {"feature": "section_rank", "assigned": "CPU::small", "effective": "CPU::small", "is_missing": False}
+    assert response.json()["features"][0] == {
+        "feature": "section_rank", "assigned": "CPU::small", "wanted": "CPU::small", "effective": "CPU::small", "is_missing": False,
+        "is_switched": False,
+    }
     assert [body["model"] for body in bodies] == ["small"]  # 그 모델로 ping 한 번
     assert [(row.feature, row.model) for row in _rows(AiFeatureModel)] == [("section_rank", "CPU::small")]
     [event] = _rows(AiUsageEvent)
@@ -161,8 +357,8 @@ def test_clearing_a_feature_goes_back_to_default_without_a_ping(client: TestClie
     assert _rows(AiFeatureModel) == [] and bodies == []
 
 
-def test_clearing_a_feature_is_refused_while_the_default_is_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """기능이 모두 다른 모델이면 기본 모델을 끌 수 있다 — 그때 기본으로 돌리면 꺼진 모델을 부르게 되니 받지 않는다."""
+def test_clearing_a_feature_is_accepted_while_the_default_is_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """기본 모델이 꺼져 있어도 기본으로 돌릴 수 있다 — 꺼진 모델은 부르지 않고 차례의 다음 모델이 답한다(지정 없음 = 기본은 그대로)."""
     _use_two_endpoints(monkeypatch)
     for feature in AI_MODEL_FEATURES:
         assign_feature_model(feature, "CPU::small")
@@ -170,9 +366,11 @@ def test_clearing_a_feature_is_refused_while_the_default_is_off(client: TestClie
 
     response = client.put(FEATURES + "/section_rank", json={"model": None}, headers=OPS)
 
-    assert response.status_code == 422 and response.json()["detail"]["code"] == "ai_model_unavailable"
+    assert response.status_code == 200, response.text
+    first = response.json()["features"][0]
+    assert (first["assigned"], first["wanted"], first["effective"], first["is_switched"]) == (None, "GPU::glm", "GPU::org/qwen", True)
     assert sorted((row.feature, row.model) for row in _rows(AiFeatureModel)) == [
-        ("change_summary", "CPU::small"), ("grant_ai", "CPU::small"), ("manual_chat", "CPU::small"), ("section_rank", "CPU::small"),
+        ("change_summary", "CPU::small"), ("grant_ai", "CPU::small"), ("manual_chat", "CPU::small"),
     ]
 
 
@@ -209,7 +407,9 @@ def test_missing_assigned_model_is_flagged(client: TestClient, monkeypatch: pyte
 
     body = client.get(MODELS, headers=OPS).json()
 
-    assert body["features"][0] == {"feature": "section_rank", "assigned": "TPU::big", "effective": "GPU::glm", "is_missing": True}
+    assert body["features"][0] == {
+        "feature": "section_rank", "assigned": "TPU::big", "wanted": "GPU::glm", "effective": "GPU::glm", "is_missing": True, "is_switched": False,
+    }
 
 
 def test_ping_with_model_uses_that_model(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

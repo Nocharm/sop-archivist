@@ -138,6 +138,7 @@ import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
+import { hasNoModel } from "@/lib/ai-model-choice";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useLineRecommendations, type LinePick } from "@/lib/use-line-recommendations";
 import { useRecommendations } from "@/lib/use-recommendations";
@@ -567,6 +568,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 고른 모델을 실어 받은 답이 다른 모델의 순위를 말하면 모델 목록을 한 번 다시 받는다 - 관리자가 그 모델을 껐으면 칩이 관리자 모델로 따라간다
   if (!recommendations.isLoading) rankModel.checkAnswer(recommendations.aiModels.values());
   if (linePick !== null && !lineRecommendations.isLoading && lineRecommendations.aiModel !== "") rankModel.checkAnswer([lineRecommendations.aiModel]);
+  // 답은 AI 없음인데 목록에는 모델이 있다(또는 그 반대) - 모델이 모두 꺼졌거나 다시 켜진 것이니 목록을 한 번 다시 받는다
+  if (suggestPage.length > 0 && !recommendations.isLoading && !recommendations.failed) rankModel.checkAvailability(recommendations.aiState === "off");
   // 지금 보이는 추천 - 고른 줄이 있으면 그 줄의 것, 아니면 머리 문단의 것
   const headSuggest =
     linePick !== null
@@ -576,6 +579,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           deletedHint: headParagraphId !== null && recommendations.deletedHints.has(headParagraphId),
           aiPending: headParagraphId !== null && recommendations.aiPendingParagraphs.has(headParagraphId),
           aiModel: headParagraphId === null ? "" : (recommendations.aiModels.get(headParagraphId) ?? ""),
+          aiSwitchedFrom: headParagraphId === null ? "" : (recommendations.aiSwitched.get(headParagraphId) ?? ""),
           aiState: recommendations.aiState,
           failed: recommendations.failed,
           isLoading: recommendations.isLoading,
@@ -2187,8 +2191,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 deletedHint={isSuggestOn && headSuggest.deletedHint}
                 aiPending={headSuggest.aiState === "pending"}
                 aiWaiting={isAiWaiting}
-                aiModelChoice={headSuggest.aiState === "off" ? null : rankModel}
+                // AI 순위가 꺼졌으면 칩이 없다 - 켜진 모델이 하나도 없어 꺼진 것이면 "AI 없음" 칩으로 알린다
+                aiModelChoice={headSuggest.aiState === "off" && !hasNoModel(rankModel.models) ? null : rankModel}
                 aiModel={headSuggest.aiModel}
+                aiSwitchedFrom={headSuggest.aiSwitchedFrom}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
                 extraDraft={extraDraft}
                 rows={view.rows}

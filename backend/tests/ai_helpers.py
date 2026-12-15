@@ -82,6 +82,7 @@ def read_payload(request: httpx2.Request) -> dict:
 
 def enable_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     """AI를 켜고 단일 엔드포인트를 가리킨다 — 로컬 .env 값이 새도 이 설정을 보게 명시한다."""
+    ai_client.forget_known_model_entries()  # 앞 시험이 /models로 받은 목록이 이 시험의 "켜진 나머지 모델"로 새지 않게
     monkeypatch.setattr(settings, "ai_enabled", True)
     monkeypatch.setattr(settings, "ai_endpoints", "")
     monkeypatch.setattr(settings, "ai_base_url", AI_TEST_BASE_URL)
