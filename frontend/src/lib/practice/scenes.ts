@@ -1,4 +1,4 @@
-// 연습의 장면 스물 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 연습의 장면 스물하나 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
 // 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
 // 표 · 그림 처리가 바뀌면 "table" · "figure" 장면과 scripts/dump_practice.py의 _record_table · _record_figure, practice.table.* · figure.* 문구만 고친다(설계 2026-12-11 P-table).
 // 문단 손질("cut" · "merged")은 줄 · 문단 끝의 ⋯ 메뉴로 한다 - 나머지 경우의 표는 설명서 {#misread}에 있고 "merged"의 끝 스텝이 그리로 잇는다.
@@ -12,7 +12,9 @@
 // 보낸 뒤 그 카드의 Compare(C)를 본다 - 한 줄은 같고 한 줄은 낱말이 바뀌어 줄 그은 말 · 초록 말이 다 나온다(5.2는 글이 통째로 달라 줄만 그어진다).
 // "deleted"의 셋째 쓰기는 다시 하기(Ctrl+Y)다 - 되돌린 저장을 그대로 다시 보내니 녹화의 쓰기는 첫째와 같다.
 // "texts"는 필터 ▾의 Texts to write로 글을 쓸 문단만 남기고 두 칸을 채운 뒤 All로 돌려놓고 끝낸다("filter"와 같은 까닭).
-// 쓰기가 없는 장면("tour" · "filter" · "find" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
+// "ask"는 막힌 문단의 ⋯ 메뉴에서 설명서에 묻기 창을 연다(사용자 요청 2026-12-15 - 막혔을 때 지금 상황을 실어 묻기). 창은 배정 화면 밖(상단 바)에 그려져
+// 연습이 막지 않으니 질문 제안을 누르거나 직접 물을 수 있고(묻기는 서버로 간다 - player.ts MANUAL_ASK), 마지막 스텝을 떠날 때 연습이 창을 닫는다(closesManualChat).
+// 쓰기가 없는 장면("tour" · "filter" · "find" · "ask" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
 import type { AssignKeyId } from "../assign-keys";
 import { MANUAL_PATH } from "../manual";
 
@@ -32,6 +34,8 @@ export interface PracticeStep {
   isAddPick?: boolean;
   /** 새 탭으로 여는 설명서 자리 - 연습에 다 담지 못한 경우 */
   link?: { href: string; textKey: string };
+  /** 이 스텝을 떠날 때 설명서에 묻기 창을 닫는다 - 창은 배정 화면 밖에 있어 다음 장면까지 남는다 */
+  closesManualChat?: boolean;
 }
 
 export interface PracticeScene {
@@ -336,6 +340,20 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
       { textKey: "practice.added.pick", focus: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: [], until: "act" },
       { textKey: "practice.added.send", focus: [testId("assign-new-put")], show: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
+    id: "ask",
+    titleKey: "practice.ask.title",
+    start: 21,
+    end: 21,
+    cursor: "asis_5_6",
+    steps: [
+      { textKey: "practice.ask.asis", focus: [para("asis_5_6")], keys: [], until: "act" },
+      { textKey: "practice.ask.menu", focus: [testId("assign-para-{asis_5_6}-menu")], show: [para("asis_5_6")], keys: [], until: "act" },
+      { textKey: "practice.ask.open", focus: [testId("assign-menu-paragraph-{asis_5_6}-ask")], keys: [], until: "act" },
+      // 보기만이 아니다 - 창 안은 연습이 막지 않아 질문 제안을 누르거나 직접 물을 수 있다. 떠날 때 창을 닫는다
+      { textKey: "practice.ask.look", focus: [], show: [testId("manual-chat")], keys: [], until: "next", closesManualChat: true },
     ],
   },
   {

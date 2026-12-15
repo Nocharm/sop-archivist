@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-16 — 연습에 설명서에 묻기 장면(`feat/practice-ask-manual`, v2.5.60)
+
+- 설명서 세션의 보고(v2.5.58 · 59) 뒤 사용자가 맡긴 마무리. 창의 글 · 모양은 이미 새 꼴이라 긴 대시 넷만 고쳤고(검사에 `manualChat.*` 포함), 연습에는 결과 보기 앞에 `ask` 장면 - Split인 5.6의 ⋯ → 묻기 → 창. 창은 상단 바가 그려 연습이 막지 않으니 그대로 물을 수 있고, 다음 장면을 덮지 않게 그 스텝을 떠날 때 `closeManualChat`.
+
 ## 2026-12-16 — 문단 메뉴 · 막힘 알림에서 묻기(`feat/manual-chat-entries`, v2.5.59)
 
 - 스텝 2. 여닫음을 상단 바 상태에서 `use-manual-chat.ts`로 옮겨 배정 화면도 연다. 물은 문단 · 알림은 연 때의 고름과 같을 때만 상황에 든다 — 이펙트로 지우지 않고 읽을 때 견준다.
