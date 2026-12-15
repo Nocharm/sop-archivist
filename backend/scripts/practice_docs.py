@@ -10,9 +10,12 @@
 - 5.3 → WI 2.3 + SOP 4.2: 할 일과 보고가 두 문서로 갈라졌다(two)
 - 5.6 → SOP 4.2, 마지막 줄만 WI 2.3: 미리 보낸 문단에서 줄 하나만 다른 곳으로 보낸다(line). 미리 보낸 행의 Justification이
   texts에서 5.2에 고르는 글과 같아 그 글이 두 행에 선다(justification)
+- 6.4 · 6.5 → WI 3.4 · 3.5: 글이 글자까지 그대로 옮겨져 Batch의 Same text로 한 번에 보낸다(batch). 그 목록에 5.7이 Similar로 함께 뜬다
+- 5.7 → SOP 4.4의 두 줄: 본문이 여섯 줄인 긴 섹션의 넷째 · 다섯째 줄로 갔다 — 첫 추천 카드가 그 두 줄을 근거 줄로 짚고 줄로만 보내기를
+  내놓는다(lineSuggestion, 본문이 넉 줄 이상이고 근거 줄이 그 반 이하여야 줄 칸이 선다 — section_rank.can_send_reason_lines)
 - 5.4의 표 → WI 2.1: 표 하나만 따로 보낸다(table)
 - 6.1의 그림 → SOP 4.3: 단계를 행으로 쓴 표의 칸 안에 있는 그림만 따로 보낸다(figure)
-- 5.5: 새 문서에 없다(deleted)
+- 5.5: 새 문서에 없다(deleted — Delete, Ctrl+Z, Ctrl+Y)
 - 6.2 · "2.5 mL …": 줄이 바뀐 문장의 뒷부분이 숫자로 시작해 문단으로 잘못 열렸다 — 위 문단에 붙인다(cut)
 - 6.3 · "시료 버리기": 번호 없는 제목이라 앞 문단에 묻혔다 — 새 문단으로 나눠 WI 3.3에 보낸다(merged, 나눈 문단의 1번 추천이 WI 3.3이어야 한다)
 - 2: 미리 숨겨 두어 번호가 1에서 3으로 건너뛴다 — 숨은 줄 보기로 찾아 다시 보이게 하고 SOP 2에 보낸다(hidden, 보인 문단의 1번 추천이 SOP 2여야 한다)
@@ -34,6 +37,11 @@ TABLE_CAPTION = "표 1. 냉장고별 온도 기준"
 MISCUT_LINE = "2.5 mL 보다 적게 남은 시료를 고른다."
 BURIED_TITLE = "시료 버리기"
 MOVED_LINE = "고칠 때까지 시료는 다른 냉장고에 옮겨 둔다."
+# 5.7의 두 줄 — 새 SOP 4.4(본문 여섯 줄)의 넷째 · 다섯째 줄과 낱말이 거의 같다(글자까지 같으면 Batch가 Same text로 먼저 보낸다). 제목까지 센 낱말
+# 적중률이 Batch 기본값 80%를 넉넉히 넘어야 Similar로 뜬다 — 제목이나 이 줄을 고치면 dump_practice가 목록을 다시 본다
+DOOR_LINES = ("냉장고 문은 한 번에 1분 넘게 열어 두지 않는다.", "문을 닫으면 표시 값이 기준 안으로 돌아왔는지 본다.")
+# 6.4 · 6.5의 글 — WI 3.4 · 3.5에 글자까지 그대로 있다(Batch의 Same text)
+SAME_TEXTS = ("폐기 작업을 할 때는 장갑과 보안경을 반드시 쓴다.", "작업이 끝나면 비누로 손을 30초 넘게 씻는다.")
 
 
 def build_practice_asis() -> bytes:
@@ -67,6 +75,8 @@ def build_practice_asis() -> bytes:
         "5.6 냉장고 고장",
         "냉장고가 고장 나면 관리자에게 알리고 종이 일탈 기록지에 적는다.",
         MOVED_LINE,
+        "5.7 냉장고 문",
+        *DOOR_LINES,
         "6. 라벨과 폐기",
         "라벨을 붙이고, 다 쓴 시료를 버린다.",
     )
@@ -85,6 +95,10 @@ def build_practice_asis() -> bytes:
         "실험대를 소독제로 닦는다.",
         BURIED_TITLE,
         "고른 시료는 폐액 용기에 버린다.",
+        "6.4 보호구",
+        SAME_TEXTS[0],
+        "6.5 손 씻기",
+        SAME_TEXTS[1],
     )
     return synthetic_docx.save_docx(document)
 
@@ -133,6 +147,8 @@ PRACTICE_WI = WiSpec(
                 WiStep("버릴 시료 고르기", "Choose", "보관 기간이 지났거나 남은 양이 적은 시료를 고른다.", "Choose expired or nearly empty samples."),
                 WiStep("실험대 닦기", "Clean the bench", "실험대를 소독제로 닦는다.", "Wipe the bench with disinfectant."),
                 WiStep("시료 버리기", "Discard", "고른 시료는 폐액 용기에 버리고 시스템에 기록한다.", "Discard the samples in the waste container and record it."),
+                WiStep("보호구", "Protective gear", SAME_TEXTS[0], "Always wear gloves and safety glasses when discarding."),
+                WiStep("손 씻기", "Wash hands", SAME_TEXTS[1], "Wash your hands with soap for over 30 seconds afterwards."),
             ),
         ),
     ),
@@ -148,6 +164,25 @@ PRACTICE_SOP = SopSpec(
         SopSection(2, "Storage criteria", "보관 기준", ("Store each sample at the temperature for its type.",), ("시료는 종류에 맞는 온도에서 보관한다.",)),
         SopSection(2, "Deviation report", "이상 보고", ("Report to the supervisor and open a deviation.",), ("온도가 벗어나면 관리자에게 알리고 일탈을 등록한다.",)),
         SopSection(2, "Label criteria", "라벨 기준", ("The label must be readable from the front.",), ("라벨은 앞에서 글자가 보여야 한다.",)),
+        SopSection(
+            2, "Taking samples out", "시료 반출",
+            (
+                "Write the sample number in the removal log when taking a sample out.",
+                "Start the test within 30 minutes of taking the sample out.",
+                "Put the remaining sample back in the refrigerator right after the test.",
+                "Do not leave the refrigerator door open for more than 1 minute at a time.",
+                "After closing the door, check that the display value is back within the limits.",
+                "The supervisor checks the removal log every month.",
+            ),
+            (
+                "시료를 꺼낼 때는 반출 대장에 시료 번호를 적는다.",
+                "꺼낸 시료는 30분 안에 시험을 시작한다.",
+                "시험이 끝나면 남은 시료를 바로 냉장고에 다시 넣는다.",
+                "냉장고 문은 한 번에 1분 넘게 열어 두지 않는다.",
+                "문을 닫은 뒤 표시 값이 기준 안으로 돌아왔는지 확인한다.",
+                "반출 대장은 달마다 관리자가 확인한다.",
+            ),
+        ),
     ),
 )
 

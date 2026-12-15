@@ -1,4 +1,4 @@
-// 연습의 장면 열일곱 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 연습의 장면 스물 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
 // 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
 // 표 · 그림 처리가 바뀌면 "table" · "figure" 장면과 scripts/dump_practice.py의 _record_table · _record_figure, practice.table.* · figure.* 문구만 고친다(설계 2026-12-11 P-table).
 // 문단 손질("cut" · "merged")은 줄 · 문단 끝의 ⋯ 메뉴로 한다 - 나머지 경우의 표는 설명서 {#misread}에 있고 "merged"의 끝 스텝이 그리로 잇는다.
@@ -6,7 +6,13 @@
 // 숨은 줄 보기는 화면 안의 상태(저장하지 않음)라 끝에서 다시 눌러 끄고, 건너뛰면 화면을 다시 붙여 풀린다("filter"와 같다).
 // "pair"는 As-is 둘 · To-be 셋을 Shift · Ctrl로 더 골라(isAddPick) 짝 보내기 창을 열고, 창 안에서 바꾸기 · 위 행에 얹기를 한 뒤 보낸다 - 창이 떠 있는 동안
 // 연습은 누르기 · 글쇠를 막지 않으니(창의 것) 창 안의 일은 쓰기를 기다리는 스텝 하나다.
-// 쓰기가 없는 장면("tour" · "filter" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
+// "find"는 찾기 줄에 글을 치게 두고(밝힌 글 칸의 글쇠는 칸의 것) Esc로 지운다 - 연습의 Esc는 그만두기를 묻지만 clear_find를 듣는 스텝에서만 화면으로 보낸다(use-practice.ts).
+// "batch"는 Batch 탭의 Same · Similar 목록에서 미리 체크된 Same text 둘만 보내고(Similar인 5.7은 보기만 - 사용자 결정 2026-12-15 q1), S로 Send 탭에 돌아와 끝낸다.
+// "lineSuggestion"은 그 5.7을 첫 추천 카드의 줄 칸(긴 섹션에서 추천이 짚은 줄로만 보내기)으로 보낸다. 줄 칸은 카드의 근거 줄에 올려야 뜬다.
+// 보낸 뒤 그 카드의 Compare(C)를 본다 - 한 줄은 같고 한 줄은 낱말이 바뀌어 줄 그은 말 · 초록 말이 다 나온다(5.2는 글이 통째로 달라 줄만 그어진다).
+// "deleted"의 셋째 쓰기는 다시 하기(Ctrl+Y)다 - 되돌린 저장을 그대로 다시 보내니 녹화의 쓰기는 첫째와 같다.
+// "texts"는 필터 ▾의 Texts to write로 글을 쓸 문단만 남기고 두 칸을 채운 뒤 All로 돌려놓고 끝낸다("filter"와 같은 까닭).
+// 쓰기가 없는 장면("tour" · "filter" · "find" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
 import type { AssignKeyId } from "../assign-keys";
 import { MANUAL_PATH } from "../manual";
 
@@ -45,6 +51,9 @@ const para = (name: string) => `[data-testid="assign-para-{${name}}"]`;
 const ASIS_LINE_MENU = "assign-menu-line-{buried_line}";
 const ASIS_PARAGRAPH_MENU = "assign-menu-paragraph-{asis_miscut}";
 const testId = (id: string) => `[data-testid="${id}"]`;
+const FILTER_MORE = testId("assign-filter-more");
+const SEARCH = testId("assign-tree-search");
+const FIRST_CARD_LINES = testId("assign-recommend-1-lines");
 
 export const SCENES: readonly PracticeScene[] = [
   {
@@ -57,6 +66,8 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.tour.asis", focus: [], show: [testId("assign-asis")], keys: [], until: "next" },
       { textKey: "practice.tour.tobe", focus: [], show: [testId("assign-tobe")], keys: [], until: "next" },
       { textKey: "practice.tour.send", focus: [], show: [testId("assign-panel")], keys: [], until: "next" },
+      // 정하는 길 셋 - Deleted와 숨기기를 처음부터 가른다(사용자 요청 2026-12-15: Deleted는 Excel에 남고 숨긴 것은 빠진다)
+      { textKey: "practice.tour.kinds", focus: [], show: [testId("assign-do-assign"), testId("assign-do-deleted")], keys: [], until: "next" },
     ],
   },
   {
@@ -98,6 +109,20 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
+    id: "find",
+    titleKey: "practice.find.title",
+    start: 2,
+    end: 2,
+    cursor: "asis_5_3",
+    steps: [
+      { textKey: "practice.find.open", focus: [SEARCH], keys: ["find"], until: "act" },
+      // 글은 사람이 친다 - 밝힌 글 칸의 글쇠는 칸의 것이라 배정 글쇠와 같은 글자도 쳐진다
+      { textKey: "practice.find.type", focus: [SEARCH], show: [testId("assign-search-counts")], keys: [], until: "next" },
+      // 지우고 끝낸다 - 다음 장면들이 가리키는 문단이 찾기에 접히지 않게(건너뛰면 화면을 다시 붙여 풀린다)
+      { textKey: "practice.find.clear", focus: [], show: [SEARCH], keys: ["clear_find"], until: "act" },
+    ],
+  },
+  {
     id: "two",
     titleKey: "practice.two.title",
     start: 2,
@@ -127,10 +152,25 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
-    id: "line",
-    titleKey: "practice.line.title",
+    id: "batch",
+    titleKey: "practice.batch.title",
     start: 4,
     end: 5,
+    cursor: "asis_6_4",
+    steps: [
+      { textKey: "practice.batch.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
+      // 목록은 셋이다 - Same text 둘(미리 체크)과 Similar 하나(backend tests/test_practice_recording.py가 본다)
+      { textKey: "practice.batch.look", focus: [], show: [testId("assign-batch-list")], keys: [], until: "next" },
+      { textKey: "practice.batch.send", focus: [testId("assign-batch-send")], show: [testId("assign-batch-count")], keys: [], until: "write" },
+      // Send 탭으로 돌아와 끝낸다 - 다음 장면의 보내기 단추와 추천은 그 탭에 있다
+      { textKey: "practice.batch.back", focus: [testId("assign-tab-send")], show: [testId("assign-batch-result")], keys: ["tab_send"], until: "act" },
+    ],
+  },
+  {
+    id: "line",
+    titleKey: "practice.line.title",
+    start: 5,
+    end: 6,
     cursor: "asis_5_6",
     steps: [
       { textKey: "practice.line.asis", focus: [para("asis_5_6")], keys: [], until: "act" },
@@ -142,10 +182,29 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
+    id: "lineSuggestion",
+    titleKey: "practice.lineSuggestion.title",
+    start: 6,
+    end: 7,
+    cursor: "asis_5_7",
+    steps: [
+      { textKey: "practice.lineSuggestion.asis", focus: [para("asis_5_7")], keys: [], until: "act" },
+      // 보기만 - 가리킨 카드를 누르면 문단째로 보내진다(suggest-model.ts)
+      { textKey: "practice.lineSuggestion.look", focus: [], show: [testId("assign-recommend-1")], keys: [], until: "next" },
+      { textKey: "practice.lineSuggestion.slot", focus: [FIRST_CARD_LINES], show: [testId("assign-recommend-1-reason")], keys: [], until: "act" },
+      { textKey: "practice.lineSuggestion.send", focus: [testId("assign-do-assign")], show: [FIRST_CARD_LINES], keys: ["assign"], until: "write" },
+      // Enter로 보내면 커서가 다음 문단으로 넘어가 있다 - 어느 쪽으로 와도 5.7의 카드에서 견주게
+      { textKey: "practice.lineSuggestion.again", focus: [para("asis_5_7")], keys: [], until: "act" },
+      { textKey: "practice.lineSuggestion.compare", focus: [`[data-fly="{card_5_7}:compare"]`], keys: ["compare"], until: "act" },
+      // 보기만 - 견준 창의 단추(Change summary에 넣기 · 바뀜 표시)는 쓰기라 누를 자리로 두지 않는다. C를 한 번 더 눌러 닫고 끝낸다
+      { textKey: "practice.lineSuggestion.compareRead", focus: [`[data-fly="{card_5_7}:compare"]`], show: [testId("assign-fly-compare")], keys: ["compare"], until: "act" },
+    ],
+  },
+  {
     id: "table",
     titleKey: "practice.table.title",
-    start: 5,
-    end: 6,
+    start: 7,
+    end: 8,
     cursor: "asis_5_4",
     steps: [
       { textKey: "practice.table.asis", focus: [para("asis_5_4")], keys: [], until: "act" },
@@ -157,8 +216,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "figure",
     titleKey: "practice.figure.title",
-    start: 6,
-    end: 7,
+    start: 8,
+    end: 9,
     cursor: "asis_6_1",
     steps: [
       { textKey: "practice.figure.asis", focus: [para("asis_6_1")], keys: [], until: "act" },
@@ -172,21 +231,22 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "deleted",
     titleKey: "practice.deleted.title",
-    start: 7,
-    end: 10,
+    start: 9,
+    end: 12,
     cursor: "asis_5_5",
     steps: [
       { textKey: "practice.deleted.asis", focus: [para("asis_5_5")], keys: [], until: "act" },
       { textKey: "practice.deleted.send", focus: [testId("assign-do-deleted")], show: [para("asis_5_5")], keys: ["deleted"], until: "write" },
       { textKey: "practice.deleted.undo", focus: [testId("assign-undo")], keys: ["undo"], until: "write" },
-      { textKey: "practice.deleted.again", focus: [testId("assign-do-deleted")], show: [para("asis_5_5")], keys: ["deleted"], until: "write" },
+      // 다시 하기는 되돌린 저장을 그대로 다시 보낸다 - 녹화의 이 쓰기는 첫 Deleted와 같다
+      { textKey: "practice.deleted.redo", focus: [testId("assign-redo")], show: [para("asis_5_5")], keys: ["redo"], until: "write" },
     ],
   },
   {
     id: "cut",
     titleKey: "practice.cut.title",
-    start: 10,
-    end: 11,
+    start: 12,
+    end: 13,
     cursor: "asis_6_2",
     steps: [
       { textKey: "practice.cut.asis", focus: [para("asis_miscut")], show: [para("asis_6_2")], keys: [], until: "act" },
@@ -197,8 +257,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "merged",
     titleKey: "practice.merged.title",
-    start: 11,
-    end: 13,
+    start: 13,
+    end: 15,
     cursor: "asis_6_3",
     steps: [
       { textKey: "practice.merged.asis", focus: [para("asis_6_3")], keys: [], until: "act" },
@@ -212,8 +272,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "hidden",
     titleKey: "practice.hidden.title",
-    start: 13,
-    end: 15,
+    start: 15,
+    end: 17,
     cursor: "asis_1",
     steps: [
       { textKey: "practice.hidden.gap", focus: [testId("assign-hidden")], show: [para("asis_1"), para("asis_3")], keys: [], until: "act" },
@@ -227,26 +287,31 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "texts",
     titleKey: "practice.texts.title",
-    start: 15,
-    end: 17,
+    start: 17,
+    end: 19,
     cursor: "asis_5_1",
     steps: [
+      { textKey: "practice.texts.filter", focus: [FILTER_MORE], keys: [], until: "act" },
+      { textKey: "practice.texts.filterPick", focus: [testId("assign-filter-textsToWrite")], keys: [], until: "act" },
       { textKey: "practice.texts.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
       { textKey: "practice.texts.summary", focus: [`[data-fly="{card_5_2}:change_summary"]`], keys: ["pick_summary"], until: "act" },
       { textKey: "practice.texts.summaryPick", focus: [testId("assign-fly-item-1")], keys: ["pick_1"], until: "write" },
       { textKey: "practice.texts.reason", focus: [`[data-fly="{card_5_2}:justification"]`], keys: ["pick_justification"], until: "act" },
       { textKey: "practice.texts.reasonPick", focus: [testId("assign-fly-item-1")], keys: ["pick_1"], until: "write" },
+      // 끄고 끝낸다 - 뒤 장면이 가리키는 문단이 거름에 숨지 않게(건너뛰면 화면을 다시 붙여 풀린다)
+      { textKey: "practice.texts.filterOff", focus: [FILTER_MORE], keys: [], until: "act" },
+      { textKey: "practice.texts.filterAll", focus: [testId("assign-filter-all")], keys: [], until: "act" },
     ],
   },
   {
     id: "justification",
     titleKey: "practice.justification.title",
-    start: 17,
-    end: 18,
+    start: 19,
+    end: 20,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.justification.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
-      // Batch의 다른 보기(Same text)는 가르치지 않는다 - 지나서 Justification으로 간다
+      // 첫 보기(Same · Similar)는 "batch" 장면이 했다 - 둘째 보기로 간다
       { textKey: "practice.justification.view", focus: [testId("assign-batch-mode-justification")], keys: [], until: "act" },
       // 글은 하나뿐이다(backend tests/test_practice_recording.py가 본다)
       { textKey: "practice.justification.pick", focus: [testId("assign-batch-just-edit-0")], show: [testId("assign-batch-just-n-0")], keys: [], until: "act" },
@@ -264,8 +329,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "added",
     titleKey: "practice.added.title",
-    start: 18,
-    end: 19,
+    start: 20,
+    end: 21,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
@@ -276,8 +341,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "result",
     titleKey: "practice.result.title",
-    start: 19,
-    end: 19,
+    start: 21,
+    end: 21,
     cursor: "asis_5_2",
     isFresh: true,
     steps: [

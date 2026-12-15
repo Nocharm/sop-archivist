@@ -61,8 +61,11 @@ const NO_AI_JOBS: RecentAiJobs = { server_time: "2026-01-01T09:00:00+09:00", req
 const PRACTICE_AI_STATE = { state: "ready" } as const;
 // 공지 읽음 - 연습 자료가 아니라 그 사람의 실제 읽음이라 서버로 보낸다(막히면 중요 공지가 다음에 또 저절로 열린다)
 const NOTICE_READ = /^\/notices\/\d+\/read$/;
-/** 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) */
-const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name"]);
+/**
+ * 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) ·
+ * hit · min_chars · meaning(Batch의 조절값 - 사람마다 브라우저에 기억한 값이라 녹화의 기본값과 다를 수 있다. 목록과 응답은 녹화 그대로다)
+ */
+const FREE_FIELDS: ReadonlySet<string> = new Set(["revision", "base_revision", "origin", "name", "hit", "min_chars", "meaning"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
