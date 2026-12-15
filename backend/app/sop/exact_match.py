@@ -96,27 +96,23 @@ class _TobeSearch:
         self.indexes: dict[int, TobeIndex] = {}
         self._by_key: dict[str, list[int]] = {}
         self._found: dict[str, list[int]] = {}  # 줄 글 → find_paragraphs(문단째 · 줄 단위가 같은 줄을 다시 찾지 않게)
-        self._homes: dict[tuple[str, str], tuple[int, ...]] = {}  # (언어, 줄 글) → find_homes
-        langs: dict[str, None] = {NEUTRAL: None}
+        self._homes: dict[str, tuple[int, ...]] = {}  # 줄 글 → find_homes
         for paragraph in tobe:
             if not paragraph.lines:
                 continue
             self.indexes[paragraph.paragraph_id] = TobeIndex(paragraph.lines)
-            for line in paragraph.lines:
-                langs[line.lang] = None
             for key in dict.fromkeys(line.key for line in paragraph.lines if line.key):
                 self._by_key.setdefault(key, []).append(paragraph.paragraph_id)
-        # 언어마다 문단의 이은 글(TobeIndex.get_joined — 경계 관대 맞추기가 찾는 글)을 다시 이은 것. 판정은 As-is 줄의 언어(neutral이면 이웃 줄의
-        # 언어)로 이은 글을 보니, 언어마다 다 찾아야 판정보다 좁아지지 않는다. NEUTRAL은 모든 줄이다.
-        self._texts = [self._join(lang) for lang in langs]
+        # 문단의 이은 글(TobeIndex.get_joined — 경계 관대 맞추기가 찾는 글, 판정은 언어를 보지 않아 모든 줄)을 다시 이은 것
+        self._text, self._starts, self._ids = self._join()
 
-    def _join(self, lang: str) -> tuple[str, list[int], list[int]]:
+    def _join(self) -> tuple[str, list[int], list[int]]:
         pieces: list[str] = []
         starts: list[int] = []
         ids: list[int] = []
         cursor = 0
         for paragraph_id, index in self.indexes.items():
-            text = index.get_joined(lang)[0]
+            text = index.get_joined(NEUTRAL)[0]
             if not text:
                 continue
             starts.append(cursor)
@@ -130,28 +126,26 @@ class _TobeSearch:
 
     def find_paragraphs(self, line: CompareLine) -> list[int]:
         """그 As-is 줄을 맺을 수 있는 To-be 문단 — 짧은 줄은 같은 글 줄이 있는 문단만, 경계 관대 맞추기를 쓰는 긴 줄(CONTAINED_MIN_CHARS 이상)은
-        어느 언어로 이은 글에든 그 글이 든 문단(같은 글 줄도 이은 글에 든다)."""
+        이은 글에 그 글이 든 문단(같은 글 줄도 이은 글에 든다)."""
         if len(line.key) < CONTAINED_MIN_CHARS:
             return list(self._by_key.get(line.key, ()))
         cached = self._found.get(line.key)
         if cached is not None:
             return cached
         found: dict[int, None] = {}
-        for text, starts, ids in self._texts:
-            start = text.find(line.key)
-            while start >= 0:
-                found[ids[bisect_right(starts, start) - 1]] = None
-                start = text.find(line.key, start + 1)
+        start = self._text.find(line.key)
+        while start >= 0:
+            found[self._ids[bisect_right(self._starts, start) - 1]] = None
+            start = self._text.find(line.key, start + 1)
         result = self._found[line.key] = list(found)
         return result
 
     def find_homes(self, line: CompareLine) -> tuple[int, ...]:
         """그 줄 하나를 보내면 바뀌지 않음(judge_unchanged가 same)이 되는 To-be 문단 — 줄 단위 나누기의 제자리. 보낸 뒤 줄 행이 받는 판정과
         같다(줄 하나만 견준다)."""
-        key = (line.lang, line.key)
-        found = self._homes.get(key)
+        found = self._homes.get(line.key)
         if found is None:
-            found = self._homes[key] = tuple(
+            found = self._homes[line.key] = tuple(
                 target for target in self.find_paragraphs(line) if judge_unchanged((line,), self.indexes[target]).state == STATE_SAME
             )
         return found

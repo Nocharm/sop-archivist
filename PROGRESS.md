@@ -7,6 +7,10 @@
 
 - 사용자 요청(편집 창이 만들다 만 느낌, 막대 아이콘 대신 제목 누르면 하위 메뉴). 지금/시안 비교 아티팩트에서 Q1 B(Members 수는 막대에 두되 오른쪽 무리 앞으로 · 연필만 걷음) · Q2 A(Delete는 제목 메뉴 맨 아래 빨간 항목 → 기존 확인 창 그대로) · Q3 A(코드 · 언어는 창 맨 위 한 줄)를 골랐다. 편집 창은 owner만 열어 `canEdit` 잠금 칸이 없어졌다 — 구성원 아닌 bundle.admin은 메뉴에서 바로 지운다.
 
+## 2026-12-15 — Same text에서 언어 빼기(`fix/same-text-no-lang`, v2.5.24)
+
+- Batch 넓히기 결정(명세 §2.3 "Batch 넓히기") ①. `judge_unchanged`는 언어 대신 NEUTRAL 하나로 같은 글 · 이은 글을 찾는다 — 숨김이 언어를 거르니 두 번 거르던 것. Batch 후보 좁히기 `_TobeSearch`도 이은 글 하나로 줄었다. 줄 맞추기 `align_lines`(비교 보기 · Change summary 출력 언어)는 그대로.
+
 ## 2026-12-15 — As-is Tree 왼쪽 띠(`fix/asis-left-inset`, v2.5.22)
 
 - 사용자 요청(왼쪽에 약한 여백 — 문단 경계가 레일에 맞닿음, To-be는 선 띠로 떨어져 있음). As-is 칸만 6px 띠 + 선(선 띠와 같은 `--sunken` 바탕)을 두어 두 Tree의 테두리 모양을 맞췄다. 띠는 `.asg-trees` 바탕 그라디언트라 새 요소 · 이펙트가 없다.
