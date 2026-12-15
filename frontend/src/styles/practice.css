@@ -9,10 +9,21 @@
   .prac-head { display: flex; justify-content: space-between; gap: 8px; color: var(--ink-3); font-size: var(--fs-cap); line-height: var(--lh-cap); }
   .prac-count { font-variant-numeric: tabular-nums; }
   .prac-name { font-weight: 600; }
-  .prac-text { margin-top: 4px; color: var(--ink-2); }
+  .prac-text { display: grid; gap: 6px; margin-top: 4px; color: var(--ink-2); }
   .prac-text b { color: var(--ink); font-weight: 600; }
+  /* 맨 위 한 줄 = 지금 할 일(사용자 결정 2026-12-16) - 아래 줄보다 진하게 */
+  .prac-lead { color: var(--ink); font-weight: 600; }
+  .prac-text kbd { margin: 0 1px; }
+  .prac-rows { display: grid; gap: 4px; }
+  /* 아이콘 줄 · 번호 줄 - 아이콘 칸 16px + 글. 아이콘은 중립 색이고, 빠짐 · 새로 생김만 Compare 창과 같은 색 */
+  .prac-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; }
+  .prac-row[data-kind="line"] { display: block; }
+  .prac-row > svg { margin-top: 3px; color: var(--ink-3); }
+  .prac-row > i { display: grid; place-items: center; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 50%; color: var(--ink-3); font-size: var(--fs-micro); font-style: normal; font-weight: 600; line-height: 1; }
+  .prac-row[data-icon="warn"] > svg { color: var(--warn-ink); }
+  .prac-row[data-icon="minus"] > svg, .prac-row s { color: var(--sheet-del); }
+  .prac-row[data-icon="plus"] > svg, .prac-row[data-icon="plus"] b { color: var(--sheet-add); }
   .prac-link { display: inline-flex; align-items: center; justify-self: start; gap: 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-  .prac-keys { display: flex; gap: 4px; }
   /* 다음 단추와 헷갈리지 않게 - 단추 모양 없이 작은 밑줄 글자(사용자 2026-12-11) */
   .prac-skip { padding: 4px 8px; color: var(--ink-4); font-size: var(--fs-micro); line-height: var(--lh-cap); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
   .prac-skip:hover { color: var(--ink); }
