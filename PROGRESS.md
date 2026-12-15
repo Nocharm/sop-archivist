@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — AI 줄까지 고르기(`feat/line-suggest-4-ai`, v2.5.44, 기본 꺼짐)
+
+- 결정 페이지 Q6 B 그대로: AI 후보 가운데 후보 차례로 긴 글 문단 4개까지 본문 줄(앞 30줄, 근거 줄과 같은 줄 목록 `load_line_choices`)을 번호로 싣고 `line_picks`를 받아 `ai_suggestions.line_picks`(0031)에 둔다. 읽을 때 맞는 제안의 줄이 근거 줄 · 줄 칸을 대신한다(`_pick_reason` 한 곳, 같은 `can_send_reason_lines`) — 줄을 안 골랐거나 사라졌으면 서버 근거 줄. 켬 표시를 해시에 넣되 끈 채로는 해시가 그대로라 배포만으로 다시 묻지 않는다.
+- 재기(로컬 Claude 중계): 시드의 정답 쌍은 3건뿐(데모 0)이고 데모 "긴 섹션"은 표지 표 행이라, 임시 DB에만 합성 산문 To-be와 1~2줄을 옮기거나 말을 바꾼 As-is 45쌍씩을 지었다. 같은 글 45/45 둘 다, 말 바꾼 줄 서버 37 · AI 45, 틀린 줄 칸 0 · 0, 문단 1위 89→93/93, 프롬프트 10.7k→17.0k 토큰. 보고 아티팩트 https://claude.ai/artifact/BKnEH7N4SJAVTnwPEWk6k8 — 켤지는 사용자가 정한다.
+
 ## 2026-12-15 — 짝 보내기 창 As-is 고정(`feat/pair-asis-fixed`, v2.5.43)
 
 - 사용자: As-is까지 밀면 기준 차례가 내려가 헷갈린다. 시안(아티팩트 "N:N 보내기 창 — As-is 고정 시안", db `answers/latest`) 답 셋 다 A — As-is 고정, 1:2는 To-be를 위 행 칸에 쌓기, `[` = 얹기. 모델은 행 = As-is 하나, To-be 칸 = 목록으로 바꿔 얹기 · 떼기를 더했고(As-is 칸 · 묶음은 행에 붙어 움직이지 않는다), 2:1(빈 To-be 칸의 Join)과 서버 op pairs는 그대로.

@@ -50,6 +50,11 @@ def is_section_rank_on() -> bool:
     return settings.ai_enabled and settings.ai_section_rank_enabled
 
 
+def is_section_rank_lines_on() -> bool:
+    """AI 보조 순위가 줄까지 고르는가(AI_SECTION_RANK_LINES_ENABLED, 사용자 결정 2026-12-15 줄 추천 Q6 B) — 순위가 돌 때만."""
+    return is_section_rank_on() and settings.ai_section_rank_lines_enabled
+
+
 async def claim_next_job() -> int | None:
     """대기 작업 하나를 running으로 꺼낸다 — 가장 높은 순위에서, 지금 도는 작업이 가장 적은 사람의 가장 오래된 작업(한 사람이 여럿 눌러도 다른 사람이
     기다리지 않게). 단일 워커라 꺼내는 쪽끼리는 겨루지 않고, 조건은 그사이 온 취소만 막는다."""

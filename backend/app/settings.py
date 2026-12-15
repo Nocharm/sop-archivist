@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # AI 보조 순위(N12) — 섹션 추천 후보의 순위를 사내 모델이 다시 매긴다. AI_ENABLED와 함께 참일 때만 작업을 쌓고 실행기를 띄운다.
     # 첫 운영 배포는 끈 채로 올리고 추천 점검 숫자를 본 뒤 켠다(D13)
     ai_section_rank_enabled: bool = False
+    # AI 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI 보조 순위가 긴 후보 문단의 본문 줄도 골라 추천 카드의 근거 줄 · 줄 칸을 대신한다.
+    # AI_SECTION_RANK_ENABLED와 함께 참일 때만. 켜고 끄면 입력 해시가 바뀌어 받아 둔 순위를 다시 묻는다. 로컬 Claude 중계로 잰 숫자를 보고 켠다
+    ai_section_rank_lines_enabled: bool = False
 
     # 임베딩 서버(OpenAI 호환 /embeddings) — 채팅 서버와 주소·모델이 달라 AI_*와 따로 둔다. 로컬 기본 비활성
     embed_enabled: bool = False

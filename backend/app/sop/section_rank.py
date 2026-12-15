@@ -326,10 +326,16 @@ def pick_reason_lines(
     return tuple(line_id for line_id, _ in lines[start:end + 1])
 
 
+def has_long_body(body_lines: int) -> bool:
+    """줄로 보낼 만큼 긴 본문인가(보이는 본문 줄, 대표 줄 뺌) — 줄 칸(can_send_reason_lines)과 AI에 줄을 싣는 후보(줄까지 고르기)가 같이 쓴다."""
+    return body_lines >= LINE_SEND_MIN_BODY
+
+
 def can_send_reason_lines(body_lines: int, reason_lines: int) -> bool:
     """근거 줄로 보내기를 내놓나(사용자 결정 2026-12-15 줄 추천 Q3 B) — 근거 줄이 있고, 그 문단의 보이는 본문 줄(대표 줄 뺌)이
-    LINE_SEND_MIN_BODY 이상이고, 근거 줄이 본문의 LINE_SEND_MAX_SHARE 이하일 때만. 짧은 문단이나 본문 대부분이 맞은 문단은 문단째 보낸다."""
-    return reason_lines > 0 and body_lines >= LINE_SEND_MIN_BODY and reason_lines <= LINE_SEND_MAX_SHARE * body_lines
+    LINE_SEND_MIN_BODY 이상이고, 근거 줄이 본문의 LINE_SEND_MAX_SHARE 이하일 때만. 짧은 문단이나 본문 대부분이 맞은 문단은 문단째 보낸다.
+    근거 줄이 AI가 고른 줄이어도 같다(줄까지 고르기)."""
+    return reason_lines > 0 and has_long_body(body_lines) and reason_lines <= LINE_SEND_MAX_SHARE * body_lines
 
 
 # --- 순위 (N8-R4) ---
