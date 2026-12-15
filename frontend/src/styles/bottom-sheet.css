@@ -18,6 +18,9 @@
   .bsh-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
   .bsh-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
   .bsh-sp { flex: 1; }
+  /* 다시 받는 중 표시 - 짧은 받기(대개 0.2초 안)에는 깜박이지 않게 늦게 나타난다 */
+  .bsh-busy { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--ink-3); animation: bsh-busy-in var(--dur-base) ease-out 180ms both; }
+  @keyframes bsh-busy-in { from { opacity: 0; } }
   .bsh-body { flex: 1 1 auto; min-height: 0; padding: 0 14px 10px; overflow: auto; }
   /* Result preview - 미리보기 틀이 남은 높이를 채우고 제 안에서 굴린다(머리 줄이 위에 붙게) */
   .bsh-body[data-tab="result"] { display: flex; flex-direction: column; overflow: hidden; }

@@ -153,6 +153,8 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
     return at < 0 ? null : { selector: `[data-testid="assign-sheet-${state.tab}-row-${at}"]`, block: "nearest" };
   }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentParagraphs, paragraphCurrent]);
   useScrollIntoView(scrollTarget);
+  // Result preview는 저장 · 문단 조작 뒤 다시 받는 동안 받아 둔 표를 그대로 둔다 - 그동안 옛 표인 줄 알게 머리에 표시(Paragraphs는 받는 동안 뼈대라 따로 없다)
+  const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null;
 
   if (!isOpen) return null;
 
@@ -249,6 +251,12 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
                 {t(`documents.side.${side}`)}
               </button>
             ))}
+          </span>
+        )}
+        {isRefreshing && (
+          <span className="bsh-busy" role="status" data-testid="assign-sheet-refreshing">
+            <Loader2 size={13} strokeWidth={1.75} className="animate-spin" aria-hidden />
+            {t("assign.sheet.refreshing")}
           </span>
         )}
         <span className="bsh-sp" />
