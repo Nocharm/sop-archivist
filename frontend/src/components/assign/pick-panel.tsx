@@ -100,6 +100,8 @@ interface PickPanelProps {
   onTobeFilter: (documentIds: string[]) => void;
   /** 카드 · 카드 밑 줄 칸을 눌렀다 - 첫 누르기는 가리키고, 가리킨 그대로를 한 번 더 누르면 보낸다(suggest-model.pressSuggestion) */
   onPressCandidate: (index: number, part: SuggestPart) => void;
+  /** 추천 카드의 근거 줄에 올렸다 · 나왔다(RecommendList onReasonHover) */
+  onReasonHover: (index: number | null) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
   onDeletedHint: () => void;
   /** 정하지 않은 As-is가 없다 - 다음 할 일로 New 탭을 권한다. 남았거나 쓸 수 없으면 null */
@@ -291,6 +293,7 @@ export function PickPanel(props: PickPanelProps) {
             aiModelChoice={props.aiModelChoice}
             aiModel={props.aiModel}
             onPress={props.onPressCandidate}
+            onReasonHover={props.onReasonHover}
             onDeletedHint={props.onDeletedHint}
             byLines={props.suggestByLines}
           />

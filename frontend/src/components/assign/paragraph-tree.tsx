@@ -82,6 +82,8 @@ export interface TobeDecor {
   pointedId: number | null;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 그 줄을 가리킨 문단과 같은 옅은 칠로, 펼친 줄 수가 모자라면 그 줄까지 그린다 */
   pointedLines: readonly number[];
+  /** 가리킨 카드의 근거 줄에 올렸거나 줄 보내기를 가리켰을 때의 꼬리표 글(`Suggested · Line 3`, 시안 2) - 근거 줄에 테두리와 첫 줄 끝 꼬리표. 아니면 null */
+  reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
   coverage: CoverageView;
 }
@@ -395,6 +397,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
               isPointed={isPointedRow(item.info.paragraph.id)}
               reasonLines={isPointedRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
+              reasonTag={isPointedRow(item.info.paragraph.id) ? (props.tobe?.reasonTag ?? null) : null}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
               // 커서 문단이 줄로 보낸 To-be 줄 - 그 줄이 든 문단만 그 집합을 받는다(나머지 행은 늘 같은 빈 집합이라 다시 그려지지 않는다)
@@ -653,6 +656,8 @@ interface ParagraphRowProps {
   isPointed: boolean;
   /** 가리킨 추천의 근거 줄 - 가리킨 문단만 받는다(나머지 행은 늘 같은 빈 목록) */
   reasonLines: readonly number[];
+  /** 근거 줄에 올린 동안의 꼬리표(TobeDecor.reasonTag) - 가리킨 문단만 */
+  reasonTag: string | null;
   isOff: boolean;
   followKey: string | null;
   /** 커서 문단이 줄 대상으로 보낸 To-be 줄 - 그 줄 행 끝에 `← 7.1`(줄 단위 매핑 설계 §5.7) */
@@ -780,6 +785,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
       isReason={props.reasonLines.includes(line.id)}
+      reasonTag={props.reasonTag !== null && props.reasonLines.includes(line.id) ? (line.id === props.reasonLines[0] ? props.reasonTag : "") : null}
       followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
       search={lineSearch}
@@ -1155,6 +1161,8 @@ interface LineRowProps {
   isArmed: boolean;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
   isReason: boolean;
+  /** 근거 줄에 올린 동안(시안 2) - null이면 평소, 빈 글이면 테두리만, 글이면 테두리 + 끝 꼬리표(첫 근거 줄) */
+  reasonTag: string | null;
   /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
   followKey: string | null;
   pickedLines: readonly number[];
@@ -1171,7 +1179,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, isReason, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1214,6 +1222,8 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selB
       data-sel-badge={selBadge === undefined ? undefined : ""}
       data-armed={isArmed ? "" : undefined}
       data-reason={isReason ? "" : undefined}
+      data-reason-hot={reasonTag !== null ? "" : undefined}
+      data-reason-tag={reasonTag || undefined}
       data-jump={jump === null ? undefined : ""}
       data-search-hit={hit}
       data-search-miss={search !== null && hit === undefined && isContent ? "" : undefined}

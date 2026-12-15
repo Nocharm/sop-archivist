@@ -2,8 +2,9 @@
 // 번호 · 경로 · 제목 · 둘째 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다. 둘째 줄은 서버가 고른 근거 줄(그 문단 본문에서 As-is와 가장 겹친 줄,
 // 사용자 결정 2026-12-15 줄 추천 Q1 - 앞에 Tree의 몇째 줄인지), 근거가 없으면 첫 본문 줄 - 늘 첫 줄이면 순위가 맞아도 엉뚱해 보였다.
 // 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
-// 긴 문단 카드(서버 can_send_lines, 사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A)는 밑에 줄 칸이 선다 - 칸이나 L로 가리키면 Enter 표시가 칸으로 옮겨 가고
-// 근거 줄로 보낸다(줄 대상). 카드와 칸은 따로 누르는 단추다(단추 안에 단추를 두지 않는다).
+// 근거 줄에 올리면(사용자 결정 2026-12-15 줄 추천 시안 2) 부르는 쪽에 알리고(onReasonHover - To-be Tree의 근거 줄 꼬리표 · 선 끝이 따른다), 긴 문단 카드
+// (서버 can_send_lines, Q3 B · Q4 A)는 근거 줄 오른쪽 끝에 줄 보내기 단추가 뜬다 - 평소엔 숨고, 누르면 가리켜 Enter 표시가 단추로 옮겨 가고 근거 줄로 보낸다(줄 대상).
+// 카드와 단추는 따로 누르는 단추다(단추 안에 단추를 두지 않는다 - 단추는 카드 위에 겹쳐 선다). L 글쇠는 없다(시안 2 메모).
 // 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 문단마다 다시 - 부르는 쪽이 문단 id를 key로 준다).
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
 // (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 문단의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
@@ -12,7 +13,7 @@
 "use client";
 
 import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { AiModelChip, formatSelectorLabel } from "@/components/ai-model-chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -40,8 +41,10 @@ interface RecommendListProps {
   pointed: number | null;
   /** 사람이 가리킨 카드 - 이 카드를 한 번 더 누르면 보낸다 */
   armed: number | null;
-  /** 사람이 가리킨 카드의 줄 칸을 가리킨다 - Enter 표시가 칸으로 간다 */
+  /** 사람이 가리킨 카드의 줄 보내기 단추를 가리킨다 - 단추가 떠 있고 Enter 표시가 단추로 간다 */
   armedLines: boolean;
+  /** 근거 줄(또는 그 줄 보내기 단추)에 마우스 · 포커스가 들어왔다(카드 차례) · 나갔다(null) */
+  onReasonHover: (index: number | null) => void;
   /** 목록이 나타나기까지(ms, D19) */
   revealMs: number;
   /** To-be 문단 색인 */
@@ -53,7 +56,7 @@ interface RecommendListProps {
   aiPending: boolean;
   /** 이 문단의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
   aiWaiting: boolean;
-  /** 카드나 그 밑 줄 칸을 눌렀다 - 가리킨 그대로면 보내고 아니면 가리킨다(lib/suggest-model.ts pressSuggestion) */
+  /** 카드나 그 근거 줄의 줄 보내기 단추를 눌렀다 - 가리킨 그대로면 보내고 아니면 가리킨다(lib/suggest-model.ts pressSuggestion) */
   onPress: (index: number, part: SuggestPart) => void;
   /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
   onDeletedHint: () => void;
@@ -66,8 +69,16 @@ interface RecommendListProps {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel, onReasonHover } = props;
   const { t } = useI18n();
+  // 근거 줄에 올린 카드 - 단추를 띄우는 것은 이 값 하나(부르는 쪽도 같은 값을 받아 Tree를 칠한다). 근거 줄과 그 위에 겹친 단추가 한 구역이라
+  // 둘 사이를 오갈 때 꺼졌다 켜지지 않게 pointerover로 구역 안인지 읽는다
+  const [hovered, setHovered] = useState<number | null>(null);
+  const setHover = (next: number | null) => {
+    if (next === hovered) return;
+    setHovered(next);
+    onReasonHover(next);
+  };
   const aiBy = aiModel === "" ? "" : t("ai.chip.by", { model: formatSelectorLabel(aiModelChoice?.models ?? null, aiModel) });
   const cards = candidates.slice(0, SUGGEST_LIMIT);
   const isWaiting = loading && cards.length === 0;
@@ -122,11 +133,17 @@ export function RecommendList(props: RecommendListProps) {
               const reason = readReasonLine(info, candidate.reason_line_ids);
               const firstText = reason !== null || info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
               const isPointed = index === pointed;
-              // 줄 칸 - 서버가 긴 문단이라 정한 카드에서 근거 줄이 Tree에 보일 때만(근거 줄 글이 카드 둘째 줄에 있다)
+              // 줄 보내기 단추 - 서버가 긴 문단이라 정한 카드에서 근거 줄이 Tree에 보일 때만(근거 줄 글이 카드 둘째 줄에 있다)
               const slot = reason !== null && hasLineSlot(candidate) ? reason : null;
               const isLinesPointed = slot !== null && index === armed && armedLines;
+              const isHot = reason !== null && hovered === index;
               return (
-                <li key={candidate.paragraph_id}>
+                <li
+                  key={candidate.paragraph_id}
+                  className="asg-tcard-li"
+                  onPointerOver={(event) => setHover(reason !== null && event.target instanceof Element && event.target.closest("[data-reason-zone]") !== null ? index : null)}
+                  onPointerLeave={() => setHover(null)}
+                >
                   <button
                     type="button"
                     className="asg-tcard"
@@ -163,7 +180,7 @@ export function RecommendList(props: RecommendListProps) {
                     </span>
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
                     {reason !== null ? (
-                      <span className="asg-tcard-s" data-reason="" data-testid={`assign-recommend-${index + 1}-reason`}>
+                      <span className="asg-tcard-s" data-reason="" data-reason-zone="" data-hot={isHot || isLinesPointed ? "" : undefined} data-testid={`assign-recommend-${index + 1}-reason`}>
                         <span className="asg-tcard-ln">{reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { lines: reason.span })}</span>
                         {reason.text}
                       </span>
@@ -174,19 +191,22 @@ export function RecommendList(props: RecommendListProps) {
                   {slot !== null && (
                     <button
                       type="button"
-                      className="asg-tslot"
-                      data-pointed={isPointed ? "" : undefined}
+                      className="asg-tsend"
+                      data-reason-zone=""
+                      data-shown={isHot || isLinesPointed ? "" : undefined}
                       data-on={isLinesPointed ? "" : undefined}
                       aria-pressed={isLinesPointed}
                       disabled={disabled || loading}
                       data-testid={`assign-recommend-${index + 1}-lines`}
                       data-hv={`n:${candidate.paragraph_id}`}
+                      // 글쇠로 온 사람에게도 뜬다 - 포커스가 구역 안이면 올린 것과 같다
+                      onFocus={() => setHover(index)}
+                      onBlur={() => setHover(null)}
                       onClick={() => onPress(index, "lines")}
                     >
                       <CornerDownRight size={13} strokeWidth={1.5} aria-hidden />
-                      <span className="asg-tslot-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { lines: slot.span })}</span>
-                      {/* 가리킨 카드에서만 글쇠 - 칸을 가리켰으면 Enter, 아니면 칸으로 옮기는 L */}
-                      {isPointed && !loading && <kbd data-testid={isLinesPointed ? "assign-recommend-enter" : undefined}>{formatAssignKey(isLinesPointed ? "assign" : "point_lines")}</kbd>}
+                      <span className="asg-tsend-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { lines: slot.span })}</span>
+                      {isLinesPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </button>
                   )}
                 </li>
