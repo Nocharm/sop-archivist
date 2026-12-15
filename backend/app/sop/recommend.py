@@ -6,6 +6,9 @@ AI 보조 순위(N12)가 켜져 있으면(ai.runner.is_section_rank_on) 문단�
 합치고(ai.rank_rules.merge_ai_candidates), 맞는 제안이 없는 미배정 문단은 AI 작업으로 쌓는다(N12-R6) — 이 요청이 쓰는 것은 작업
 행뿐이다. 작업이 읽는 입력(load_rank_inputs)과 추천이 견주는 해시가 같은 함수에서 나온다.
 
+후보마다 근거 줄(reason_line_ids, 사용자 결정 2026-12-15 줄 추천 Q1 · Q5)을 싣는다 — 그 To-be 문단 본문 가운데 As-is 본문과 가장 많이 겹친 줄
+(묶음)이고, 고르기는 section_rank.pick_reason_lines 하나다. 화면은 카드 둘째 줄 · Tree · Preview에 그 줄을 그린다.
+
 사람이 문단 안에서 줄을 골랐으면(line_pick, 사용자 결정 2026-12-14) 그 줄 글로만 낸 항목 하나를 더한다 — 글자 겹침 후보도, AI 순위도 그
 줄로 묻고 제안은 (문단, 줄 열쇠) 한 행이다(make_line_key). 고른 줄이 그 문단의 내용 줄 전부면 문단 전체와 같은 열쇠 · 같은 제안이다.
 
@@ -57,10 +60,12 @@ from app.sop.section_rank import (
     SectionEntry,
     SectionIndex,
     SectionTree,
+    build_line_score_texts,
     build_paragraph_score_text,
     build_section_index,
     build_section_tree,
     find_prev_target,
+    pick_reason_lines,
     rank_sections,
 )
 from app.sop.tobe_marks import is_asis_row
@@ -109,6 +114,9 @@ class CandidateOut(BaseModel):
 
     paragraph_id: int
     basis: list[Basis]
+    # 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1 · Q5) — 그 To-be 문단 본문에서 As-is 본문과 가장 많이 겹친 줄과 붙은 비슷한 줄(문서 차례). 제목만
+    # 맞았거나 본문이 겹치지 않으면 빈 목록(화면은 첫 줄을 그대로 보인다). 점수는 싣지 않는다
+    reason_line_ids: list[int] = []
 
 
 class RecommendItemOut(BaseModel):
@@ -489,6 +497,65 @@ async def _rank_paragraphs(
     )
 
 
+# --- 근거 줄 (사용자 결정 2026-12-15 줄 추천 Q1 · Q5) ---
+
+
+async def _load_reason_lines(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, list[tuple[int, str]]]:
+    """후보 To-be 문단마다 내용 줄의 (줄 id, 견줄 글) — 보이는 줄만, 첫 줄이 대표 줄(pick_reason_lines가 대표 줄은 근거로 내지 않는다)."""
+    rows_of: dict[int, list[Any]] = {}
+    if not paragraph_ids:
+        return {}
+    for row in await session.execute(
+        select(DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden, DocLine.number_hidden_len, DocParagraph.label_kind)
+        .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
+        .where(DocLine.paragraph_id.in_(list(paragraph_ids)), DocLine.hidden.is_(False))
+        .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
+    ):
+        rows_of.setdefault(row.paragraph_id, []).append(row)
+    return {
+        paragraph_id: build_line_score_texts(rows, object_paragraph=is_object_kind(rows[0].label_kind), skip_head=False)
+        for paragraph_id, rows in rows_of.items()
+    }
+
+
+def _build_reason_query(job: _ParagraphJob, lines: Sequence[Any]) -> str:
+    """근거 줄을 고를 As-is 글 — 문단 전체면 본문 줄(대표 줄 뺌 — 제목뿐인 문단은 빈 글이라 근거가 없다), 고른 줄이면 그 줄 전부."""
+    picked = _read_job_lines(job, lines)
+    if not picked:
+        return ""
+    texts = build_line_score_texts(picked, object_paragraph=is_object_kind(picked[0].label_kind), skip_head=job.line_key == WHOLE_PARAGRAPH)
+    return " ".join(text for _, text in texts if text)
+
+
+def _pick_reasons(
+    jobs: Sequence[_ParagraphJob], founds: Sequence[Sequence[int]], lines_of: dict[int, list[Any]],
+    reason_lines: dict[int, list[tuple[int, str]]], index: SectionIndex,
+) -> list[dict[int, tuple[int, ...]]]:
+    """대상마다 후보 → 근거 줄(스레드에서 — 줄 벡터는 요청 안에서 한 번만 짓는다)."""
+    cache: dict[int, dict[str, float]] = {}
+    out = []
+    for job, found in zip(jobs, founds, strict=True):
+        query = _build_reason_query(job, lines_of.get(job.paragraph_id, []))
+        out.append({
+            paragraph_id: pick_reason_lines(query, reason_lines.get(paragraph_id, []), index, cache) if query else ()
+            for paragraph_id in found
+        })
+    return out
+
+
+async def _find_reasons(session: AsyncSession, ranked: _Ranked, founds: Sequence[Sequence[int]]) -> list[dict[int, tuple[int, ...]]]:
+    """화면에 낼 후보(founds — 대상마다 To-be 문단 id)의 근거 줄."""
+    reason_lines = await _load_reason_lines(session, {paragraph_id for found in founds for paragraph_id in found})
+    return await asyncio.to_thread(_pick_reasons, ranked.jobs, founds, ranked.lines_of, reason_lines, ranked.cached.index)
+
+
+def _build_candidates(found: Sequence[tuple[int, tuple[str, ...]]], reasons: dict[int, tuple[int, ...]]) -> list[CandidateOut]:
+    return [
+        CandidateOut(paragraph_id=paragraph_id, basis=list(basis), reason_line_ids=list(reasons.get(paragraph_id, ())))
+        for paragraph_id, basis in found
+    ]
+
+
 # --- AI 보조 순위의 입력 (N12-R3) ---
 
 
@@ -711,13 +778,13 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     subjects = _list_subjects(body)
     if not is_section_rank_on():
         ranked = await _rank_paragraphs(session, bundle, subjects, body.tobe_doc_ids, RECOMMEND_LIMIT)
+        reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for found in ranked.found])
         return RecommendationsOut(
             items=[
                 RecommendItemOut(
-                    paragraph_id=job.paragraph_id, line_ids=list(job.picked_line_ids or ()),
-                    candidates=[CandidateOut(paragraph_id=paragraph_id, basis=list(basis)) for paragraph_id, basis in found],
+                    paragraph_id=job.paragraph_id, line_ids=list(job.picked_line_ids or ()), candidates=_build_candidates(found, reason),
                 )
-                for job, found in zip(ranked.jobs, ranked.found, strict=True)
+                for job, found, reason in zip(ranked.jobs, ranked.found, reasons, strict=True)
             ],
             axis_relaxed=ranked.relaxed,
             ai=AiStateOut(state="off"),
@@ -745,18 +812,19 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
         merged.append((item, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
+    # 근거 줄은 작업을 쌓기 전에 — _schedule_ai가 잠금 안에서 커밋하면 세션을 다시 열어야 한다(읽기 하나를 덜 한다)
+    reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for _, found, _, _ in merged])
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
         model=requested_model,
     )
     items = [
         RecommendItemOut(
-            paragraph_id=item.paragraph_id, line_ids=list(item.picked_line_ids or ()),
-            candidates=[CandidateOut(paragraph_id=paragraph_id, basis=list(basis)) for paragraph_id, basis in found],
+            paragraph_id=item.paragraph_id, line_ids=list(item.picked_line_ids or ()), candidates=_build_candidates(found, reason),
             deleted_hint=deleted_hint,
             ai_pending=item.key in waiting,
             ai_model=ai_model,
         )
-        for item, found, deleted_hint, ai_model in merged
+        for (item, found, deleted_hint, ai_model), reason in zip(merged, reasons, strict=True)
     ]
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))

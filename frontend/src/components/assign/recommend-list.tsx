@@ -1,5 +1,6 @@
 // Send 탭 인스펙터의 SUGGESTED 칸(사용자 결정 2026-12-05 D18 · D19 · D20) - 고른 As-is 문단의 To-be 문단 후보 셋을 흰 카드 + 점선 테로(아직 저장 안 됨) 보인다:
-// 번호 · 경로 · 제목 · 첫 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다.
+// 번호 · 경로 · 제목 · 둘째 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다. 둘째 줄은 서버가 고른 근거 줄(그 문단 본문에서 As-is와 가장 겹친 줄,
+// 사용자 결정 2026-12-15 줄 추천 Q1 - 앞에 Tree의 몇째 줄인지), 근거가 없으면 첫 본문 줄 - 늘 첫 줄이면 순위가 맞아도 엉뚱해 보였다.
 // 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
 // 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 문단마다 다시 - 부르는 쪽이 문단 id를 key로 준다).
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
@@ -19,7 +20,7 @@ import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
-import { SUGGEST_LIMIT } from "@/lib/suggest-model";
+import { SUGGEST_LIMIT, readReasonLine } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 interface RecommendListProps {
@@ -115,8 +116,9 @@ export function RecommendList(props: RecommendListProps) {
           <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined} data-hv-pane="send">
             {cards.map((candidate, index) => {
               const info = tobeIndex.get(candidate.paragraph_id);
-              // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
-              const firstText = info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
+              // 카드의 둘째 줄 - 근거 줄, 없으면 To-be 문단의 대표 줄 다음 첫 내용 줄
+              const reason = readReasonLine(info, candidate.reason_line_ids);
+              const firstText = reason !== null || info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
               const isPointed = index === pointed;
               return (
                 <li key={candidate.paragraph_id}>
@@ -154,7 +156,14 @@ export function RecommendList(props: RecommendListProps) {
                       {isPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
-                    {firstText !== "" && <span className="asg-tcard-s">{firstText}</span>}
+                    {reason !== null ? (
+                      <span className="asg-tcard-s" data-reason="" data-testid={`assign-recommend-${index + 1}-reason`}>
+                        <span className="asg-tcard-ln">{reason.from === reason.to ? t("assign.recommend.reasonLine", { n: reason.from }) : t("assign.recommend.reasonLines", { from: reason.from, to: reason.to })}</span>
+                        {reason.text}
+                      </span>
+                    ) : (
+                      firstText !== "" && <span className="asg-tcard-s">{firstText}</span>
+                    )}
                   </button>
                 </li>
               );

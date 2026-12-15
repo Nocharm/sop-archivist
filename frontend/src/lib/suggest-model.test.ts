@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecommendCandidate } from "./api-assign";
+import { buildParagraphIndex } from "./paragraph-model";
+import { makeDocument } from "./paragraph-test-data";
 import {
   AI_RANK_WAIT_MS,
   SUGGEST_REVEAL_MS,
@@ -13,6 +15,8 @@ import {
   shouldTellFocus,
   pressSuggestion,
   readPointedTargetId,
+  readReasonLine,
+  readReasonReach,
   readRevealDelay,
   readShownPointer,
   readSuggestAsked,
@@ -166,5 +170,28 @@ describe("shouldTellFocus", () => {
     expect(shouldTellFocus({ ...base, isSent: true })).toBe(false);
     expect(shouldTellFocus({ ...base, candidates: undefined })).toBe(false);
     expect(shouldTellFocus({ ...base, candidates: [{ basis: ["text", "ai"] }] as unknown as RecommendCandidate[] })).toBe(false);
+  });
+});
+
+describe("readReasonLine", () => {
+  // 문단 1: 대표 줄 10 · 본문 11 · 12(숨음) · 13 · 14
+  const base = makeDocument(50, "tobe", "WI-QA-0201", [{ id: 1, level: 1, label: "1.1", lines: [10, 11, 12, 13, 14] }]);
+  const info = buildParagraphIndex([{ ...base, lines: base.lines.map((line) => (line.id === 12 ? { ...line, hidden: true } : line)) }]).get(1);
+
+  it("shows the first reason line with its place among the shown body lines (hidden lines not counted)", () => {
+    expect(readReasonLine(info, [13])).toEqual({ text: "Synthetic line 13.", from: 2, to: 2 });
+    expect(readReasonLine(info, [13, 14])).toEqual({ text: "Synthetic line 13.", from: 2, to: 3 });
+  });
+
+  it("falls back (null) when there is no reason or it is not a shown body line", () => {
+    expect(readReasonLine(info, [])).toBeNull();
+    expect(readReasonLine(info, undefined)).toBeNull();
+    expect(readReasonLine(info, [10])).toBeNull();
+    expect(readReasonLine(undefined, [13])).toBeNull();
+  });
+
+  it("asks the Tree to draw lines up to the last reason line, hidden lines counted", () => {
+    expect(readReasonReach(info!, [14])).toBe(4);
+    expect(readReasonReach(info!, [])).toBe(0);
   });
 });

@@ -148,9 +148,35 @@ def either_desk(client: TestClient, request: pytest.FixtureRequest) -> Desk:
 def test_the_smallest_paragraph_with_the_text_comes_before_its_heading(either_desk: Desk, key: str, path: str, heading: str) -> None:
     found = either_desk.candidates(key)
 
-    assert found[0] == {"paragraph_id": either_desk.tobe(path), "basis": ["text"]}
+    assert (found[0]["paragraph_id"], found[0]["basis"]) == (either_desk.tobe(path), ["text"])
     assert either_desk.tobe(heading) in [candidate["paragraph_id"] for candidate in found[1:]]
     assert 1 <= len(found) <= 3
+
+
+def test_each_candidate_carries_its_reason_lines(desk: Desk) -> None:
+    # 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1): 후보 To-be 문단 본문 가운데 As-is 본문과 가장 겹친 줄 — 그 문단의 줄이고 대표 줄은 아니다.
+    # 7.1의 본문 "Look at the level indicator …"는 단계 1.1의 본문 줄이다. 1위 글자 행 A는 대표 줄이 곧 맞은 글이라 근거를 따로 내지 않는다
+    tobe = {line["id"]: line for document in desk.read_side("tobe") for line in document["lines"]}
+    heads = {paragraph["head_line_id"] for document in desk.read_side("tobe") for paragraph in document["paragraphs"]}
+
+    found = {candidate["paragraph_id"]: candidate["reason_line_ids"] for candidate in desk.candidates("7.1")}
+
+    assert found[desk.tobe("Chapter 1/1.1/A")] == []
+    assert [tobe[line]["text"] for line in found[desk.tobe("Chapter 1/1.1")]] == ["Look at the level indicator of Instrument X."]
+    for paragraph_id, lines in found.items():
+        assert all(tobe[line]["paragraph_id"] == paragraph_id and line not in heads for line in lines)
+
+
+def test_a_heading_only_paragraph_has_no_reason_lines(desk: Desk) -> None:
+    # 본문이 없는 As-is 문단(제목뿐)은 견줄 본문이 없어 근거 줄이 없다 — 화면은 첫 줄을 그대로 보인다
+    titled = [paragraph for paragraph in desk.read_side("asis")[0]["paragraphs"] if paragraph["counts"]["lines"] == 1 and paragraph["label"]]
+    if not titled:
+        pytest.skip("demo As-is has no heading-only paragraph")
+    response = desk.client.post(
+        f"/api/bundles/{desk.bundle_id}/recommendations", json={"paragraph_ids": [titled[0]["id"]]}, headers=OWNER,
+    )
+    assert response.status_code == 200, response.text
+    assert all(candidate["reason_line_ids"] == [] for item in response.json()["items"] for candidate in item["candidates"])
 
 
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
@@ -280,7 +306,7 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
         assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
-            assert set(candidate) == {"paragraph_id", "basis"}
+            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
 
 
 def test_unknown_paragraphs_are_left_out_and_the_request_is_capped(desk: Desk) -> None:

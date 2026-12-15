@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
+import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing, stretchLineLimit } from "./lines-open";
 
 describe("isClosedByPerson", () => {
   // 숨은 줄 보기는 고른 문단을 보이는 동안 펼친다(addHiddenLinesOpen) - 사람이 닫은 문단은 다시 펴지 않는다(사용자 보고 2026-12-10: 다시 누르면 접혔다 바로 펴져 튄다)
@@ -82,6 +82,14 @@ describe("person opening and closing", () => {
 
     expect(isLinesOpen(closed, 3)).toBe(false);
     expect(isLinesOpen(pickAutoOpen(closed, 3), 3)).toBe(true);
+  });
+});
+
+describe("stretchLineLimit", () => {
+  it("draws auto-opened lines down to the reason line and leaves all-lines alone", () => {
+    expect(stretchLineLimit(AUTO_OPEN_LINES, AUTO_OPEN_LINES + 4)).toBe(AUTO_OPEN_LINES + 4);
+    expect(stretchLineLimit(AUTO_OPEN_LINES, 1)).toBe(AUTO_OPEN_LINES);
+    expect(stretchLineLimit(null, 99)).toBeNull();
   });
 });
 

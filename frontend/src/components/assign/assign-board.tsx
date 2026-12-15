@@ -178,10 +178,15 @@ function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
   return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
 }
 
-/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 */
-function revealParagraph(paragraphId: number): ScrollTarget {
-  return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]` };
+/** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 - focusLineId(가리킨 추천의 근거 줄)가 있으면 그 줄은 꼭 보이게 */
+function revealParagraph(paragraphId: number, focusLineId: number | null = null): ScrollTarget {
+  return {
+    selector: `[data-testid="assign-para-${paragraphId}"]`, block: "reveal", content: `[data-testid="assign-para-${paragraphId}-lines"]`,
+    ...(focusLineId === null ? {} : { focus: `[data-testid="assign-line-${focusLineId}"]` }),
+  };
 }
+
+const NO_REASON_LINES: readonly number[] = [];
 
 /** 보낸 뒤 머무는 넘어가기(lib/use-advance-motion.ts) - 보낼 때의 고름이 그대로일 때만 from 다음 미배정으로 간다 */
 interface AdvancePlan {
@@ -601,6 +606,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
   // To-be Tree가 따로 칠하는 가리킨 문단(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 문단(pickedTargetId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedTargetId = shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
+  // 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - To-be Tree와 Preview가 그 줄을 옅게 짚는다. 응답의 배열 그대로라 같은 답이면 같은 값이다
+  const pointedReasonIds = (shownPointer === null ? undefined : candidates[shownPointer]?.reason_line_ids) ?? NO_REASON_LINES;
   // Enter가 지금 보낼 To-be 문단 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
   const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
@@ -1271,16 +1278,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   function pointAt(next: SuggestPointer) {
     setPointer(next);
     if (search.tobeHitIds !== null && !search.tobeHitIds.has(next.targetId)) return;
-    revealInTobe(next.targetId);
+    revealInTobe(next.targetId, true, candidates.find((candidate) => candidate.paragraph_id === next.targetId)?.reason_line_ids?.[0] ?? null);
   }
 
   /** To-be Tree에서 그 문단이 보이게 - 접힌 문서 · 윗문단 펼침, 줄 펼침, 굴림, To-be 포커스를 그 문단으로(Batch 줄 · 추천 카드가 같이 쓴다).
    * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
-  function revealInTobe(paragraphId: number, animate = true) {
+  function revealInTobe(paragraphId: number, animate = true, focusLineId: number | null = null) {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
     autoOpenLines("tobe", paragraphId, animate);
     setTobeFocus(paragraphId);
-    setTobeScrollTo(revealParagraph(paragraphId));
+    setTobeScrollTo(revealParagraph(paragraphId, focusLineId));
   }
 
   /** New 탭에서 간 문단 - 추천 가리키기와 같이 찾기로 걸러진 Tree는 건드리지 않는다 */
@@ -1372,8 +1379,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const treePointedId = newTab.isListShown ? newTab.cursor : pointedTargetId;
   // New 탭에서는 As-is 커서가 보낸 곳만 남기고 흐리지 않는다 - 지금 살피는 것은 보내지 않은 문단이다
   const tobeDecor = useMemo<TobeDecor>(
-    () => ({ counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId, coverage: view.coverage }),
-    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, view.coverage],
+    () => ({
+      counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId,
+      pointedLines: newTab.isListShown ? NO_REASON_LINES : pointedReasonIds, coverage: view.coverage,
+    }),
+    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, pointedReasonIds, view.coverage],
   );
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
@@ -1809,7 +1819,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 그림 · 표 줄을 눌러 짚었으면 그 자리로(다른 문서면 그 문서를 연다) - lib/preview-jump-model applyTobeJump
   const tobePreview = applyTobeJump(
     tobePreviewTarget,
-    readTobePaint(tobePreviewTarget, cursorState, pointedTargetId, previewPickedTargetId, tobeIndex),
+    readTobePaint(tobePreviewTarget, cursorState, pointedTargetId, previewPickedTargetId, tobeIndex, pointedReasonIds),
     pickActiveJump(jump, "tobe", jumpBasis),
     tobeIndex,
   );

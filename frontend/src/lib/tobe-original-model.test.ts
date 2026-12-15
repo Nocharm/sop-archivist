@@ -51,6 +51,13 @@ describe("readTobePaint", () => {
     expect(pick(readTobePaint(readTobePreviewTarget(state, 2, index, 1), state, 2, 1, index))).toEqual({ documentId: 50, leadId: 10, strongIds: [20, 21], softIds: [10, 11] });
   });
 
+  it("paints only the reason lines of the pointed suggestion, and the sent paragraph stays whole", () => {
+    // 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 가리킨 1.1은 줄 11만 옅게, 보낸 1.2는 문단째 진하게
+    expect(pick(readTobePaint(readTobePreviewTarget(sentTo(2), 1, index), sentTo(2), 1, null, index, [11]))).toEqual({ documentId: 50, leadId: 20, strongIds: [20, 21], softIds: [11] });
+    // 근거 줄이 그 문단의 줄이 아니면 문단째
+    expect(pick(readTobePaint(readTobePreviewTarget(undefined, 1, index), undefined, 1, null, index, [30]))).toEqual({ documentId: 50, leadId: 10, strongIds: [], softIds: [10, 11] });
+  });
+
   it("follows a pointed suggestion of a paragraph not sent yet, and nothing when there is nothing to show", () => {
     expect(pick(readTobePaint(readTobePreviewTarget(undefined, 9, index), undefined, 9, null, index))).toEqual({ documentId: 51, leadId: 90, strongIds: [], softIds: [90] });
     expect(readTobePaint(null, undefined, null, null, index)).toBeNull();

@@ -241,6 +241,8 @@
   /* 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기는 묶음을 고르고 그 줄을 겨눈다: 누른 줄과 잡힌 묶음 줄이 함께 한 번 부드럽게 반짝이고(data-flash, assign-board flashArmedLine),
      겨눈 줄은 점선 테와 "한 번 더 누르면 이 줄만" 글로 남는다 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보이지 않게 */
   .asg-line[data-armed] { outline: 1px dashed var(--accent-line); outline-offset: -1px; }
+  /* 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 가리킨 문단과 같은 옅은 칠 */
+  .asg-line[data-reason]:not([data-selected]) { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
   .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
@@ -589,6 +591,8 @@
   .asg-tcard[data-kind="sug"]:disabled { cursor: default; }
   .asg-tcard[data-pointed] { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
   .asg-tcard[data-pointed] .asg-tcard-n { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .asg-tcard-s[data-reason] { color: var(--ink-2); }
+  .asg-tcard-ln { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: var(--r-1); background: var(--row-hover); color: var(--ink-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
   .asg-tcard[data-pointed] .asg-tcard-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; color: var(--ink-2); }
   .asg-slist { display: flex; flex-direction: column; gap: 6px; transition: opacity var(--dur-base); }
   .asg-slist[data-loading] { opacity: 0.5; }
