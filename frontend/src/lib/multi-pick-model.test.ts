@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { buildMultiPick, buildMultiPickSide, listLineGroups, listParagraphGroups, readMultiPickShape, type MultiPickGroup } from "./multi-pick-model";
+import { buildMultiPick, buildMultiPickSide, listLineGroups, listParagraphGroups, readMultiPickShape, readSendBlock, SEND_LIMITS, type MultiPickGroup } from "./multi-pick-model";
 import type { ParagraphIndex, ParagraphInfo } from "./paragraph-model";
 
 function makeInfo(id: number, documentId: number, label: string, lines: { id: number; text: string; marker?: string; number?: string | null }[] = []): ParagraphInfo {
@@ -88,5 +91,30 @@ describe("buildMultiPick", () => {
   });
   it("is null for one to one", () => {
     expect(buildMultiPick("paragraph", makeGroups(1), "paragraph", makeGroups(1))).toBeNull();
+  });
+});
+
+describe("readSendBlock", () => {
+  it("blocks every write past the As-is limit", () => {
+    expect(readSendBlock(SEND_LIMITS.sources, 1)).toBeNull();
+    expect(readSendBlock(SEND_LIMITS.sources + 1, 0)).toEqual({ kind: "asis_over", limit: SEND_LIMITS.sources });
+  });
+  it("blocks one As-is to more than 20 sections, but not several As-is (the pair dialog takes those)", () => {
+    expect(readSendBlock(1, SEND_LIMITS.targets)).toBeNull();
+    expect(readSendBlock(1, SEND_LIMITS.targets + 1)).toEqual({ kind: "tobe_over", limit: SEND_LIMITS.targets });
+    expect(readSendBlock(2, 500)).toBeNull();
+  });
+  it("puts the block on the band", () => {
+    expect(buildMultiPick("paragraph", makeGroups(1), "paragraph", makeGroups(21))?.block?.kind).toBe("tobe_over");
+    expect(buildMultiPick("paragraph", makeGroups(3), "paragraph", makeGroups(3))?.block).toBeNull();
+  });
+});
+
+describe("SEND_LIMITS", () => {
+  // 화면이 미리 막는 수가 서버 상한과 어긋나면 막지 못한 보내기가 서버에서 거절된다 - 서버 값을 바꾸면 SEND_LIMITS도 같이
+  it("matches the server's mapping save limits", () => {
+    const server = readFileSync(resolve(__dirname, "../../../backend/app/sop/mappings.py"), "utf8");
+    const read = (name: string) => Number(server.match(new RegExp(`^${name} = ([\\d_]+)`, "m"))?.[1].replaceAll("_", ""));
+    expect({ sources: read("MAX_SOURCES"), targets: read("MAX_TARGETS"), pairRows: read("MAX_PAIR_ROWS") }).toEqual(SEND_LIMITS);
   });
 });

@@ -158,7 +158,8 @@ import {
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
-import { buildMultiPick, listLineGroups, listParagraphGroups, readMultiPickShape } from "@/lib/multi-pick-model";
+import { buildMultiPick, listLineGroups, listParagraphGroups, readMultiPickShape, readSendBlock, SEND_LIMITS } from "@/lib/multi-pick-model";
+import { formatSendBlock } from "@/components/assign/multi-pick-head";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -578,6 +579,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 목록 · 가리킴 · 숫자 글쇠 · AI 순위 기다림 모두 후보가 없는 것처럼. 보낼 To-be 수는 listSendTargets와 같다(그 문단의 고른 줄, 아니면 고른 문단)
   const tobeSendLines = pickedTargetId !== null && tobeLinePick.cursor === pickedTargetId && tobeLinePick.lines.length > 0 ? tobeLinePick.lines : NO_LINE_IDS;
   const multiShape = readMultiPickShape(sources.length, tobeSendLines.length > 0 ? tobeSendLines.length : pickedTargetIds.length);
+  // 서버 상한을 넘은 고름 - 띠가 알리고 판단 단추를 끈다(보내기 · 풀기의 글쇠는 send · clearSources가 같은 값으로 막는다)
+  const sendBlock = readSendBlock(sources.length, tobeSendLines.length > 0 ? tobeSendLines.length : pickedTargetIds.length);
   const isAiWaiting = multiShape === null && isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
   const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn || multiShape !== null ? undefined : headSuggest.candidates) ?? NO_CANDIDATES;
   // 나무에서 고른 To-be 문단이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 문단이 고름 안에 있으면 그렇다
@@ -901,6 +904,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
    * 줄로 보냈으면 onSent를 부른다(보낸 뒤 할 일 - 넘어가기 · 가리킴 풀기를 지금 보내기와 같게). 이름 창이 열리면 창의 Send를 기다린다(넘어가지 않는다) */
   function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human", onSent?: () => void): boolean {
     if (!canWrite || gateAsking.current) return false;
+    // 서버가 거절할 수 — 보내기 전에 무엇이 몇 개까지인지 알린다(사용자 결정 2026-12-15)
+    const block = readSendBlock(to.length, targets.length);
+    if (block !== null) {
+      showToast(formatSendBlock(block, t), "info");
+      return false;
+    }
     // 두 쪽 다 둘 이상이면 창에서 어떻게 보낼지 고른다(기본 차례대로 1:1, P1). 1:N · N:1은 바로(P10)
     if (to.length >= 2 && targets.length >= 2) {
       openPairDialog(to, targets, mode, origin);
@@ -1120,6 +1129,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   /** Unassign(판단 단추 · U) - 고른 것이 없으면 알리고, 풀 것이 없으면 아무것도 하지 않는다(단추는 꺼져 있다) */
   function clearSources() {
     if (sources.length === 0) showToast(t("assign.needSource"), "info");
+    else if (sources.length > SEND_LIMITS.sources) showToast(formatSendBlock({ kind: "asis_over", limit: SEND_LIMITS.sources }, t), "info");
     else if (canClearAny(sources)) enqueue(buildClearCommand(sources));
   }
 
@@ -1980,12 +1990,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null}
-            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null}
+            canAssign={sendBlock === null && (isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
+            canAlso={sendBlock === null && (pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null)}
+            canDelete={sendBlock?.kind !== "asis_over"}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-            canClear={canClearAny(sources)}
+            canClear={sendBlock?.kind !== "asis_over" && canClearAny(sources)}
             onClear={clearSources}
             help={<AssignHelp bundleId={bundleId} />}
             preview={preview.dock === "tab" ? previewBody : null}

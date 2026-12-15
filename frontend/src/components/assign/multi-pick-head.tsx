@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { JustificationToggle } from "@/components/assign/justification-box";
 import type { TFunc } from "@/lib/api-errors";
 import { formatAssignKey } from "@/lib/assign-keys";
-import type { MultiPick, MultiPickItem, MultiPickSide } from "@/lib/multi-pick-model";
+import type { MultiPick, MultiPickItem, MultiPickSide, SendBlock } from "@/lib/multi-pick-model";
 import { formatCount } from "@/lib/admin-format";
 
 const ENTER_MARK = "\x01"; // 문구 속 {enter} 자리 - 글쇠 상자로 바꾼다
@@ -45,6 +45,11 @@ function readNote(pick: MultiPick, t: TFunc): string {
   if (pick.shape === "many_one") return t("assign.multi.note.manyOne", { ...keys, n: formatCount(pick.asis.n), to: formatItemName(readFirstItem(pick.tobe)) });
   if (pick.shape === "many_many") return t("assign.multi.note.manyMany", { ...keys, a: formatCount(pick.asis.n), b: formatCount(pick.tobe.n), rows: formatCount(pick.asis.n * pick.tobe.n) });
   return t("assign.multi.note.manyNone", keys);
+}
+
+/** 상한을 넘은 고름의 한 줄 - 무엇이 몇 개까지인지, 무엇을 하면 되는지 */
+export function formatSendBlock(block: SendBlock, t: TFunc): string {
+  return t(`assign.multi.block.${block.kind === "asis_over" ? "asisOver" : "tobeOver"}`, { limit: formatCount(block.limit) });
 }
 
 function SideList({ side, isTobe, t }: { side: MultiPickSide; isTobe: boolean; t: TFunc }) {
@@ -102,10 +107,17 @@ export function MultiPickHead({ pick, isNoteShown, onToggleNote, t }: { pick: Mu
         <SideList side={pick.asis} isTobe={false} t={t} />
         <SideList side={pick.tobe} isTobe t={t} />
       </div>
-      <p className="asg-mh-note" data-testid="assign-multi-note">
-        {renderWithKeys(readNote(pick, t))}
-      </p>
-      {pick.nSent > 0 && pick.tobe.n > 0 && (
+      {pick.block !== null && (
+        <p className="asg-mh-block" role="status" data-testid="assign-multi-block" data-kind={pick.block.kind}>
+          {formatSendBlock(pick.block, t)}
+        </p>
+      )}
+      {pick.block === null && (
+        <p className="asg-mh-note" data-testid="assign-multi-note">
+          {renderWithKeys(readNote(pick, t))}
+        </p>
+      )}
+      {pick.block === null && pick.nSent > 0 && pick.tobe.n > 0 && (
         <p className="asg-mh-note" data-testid="assign-multi-note-sent">
           {renderWithKeys(t("assign.multi.note.sent", { enter: ENTER_MARK, add: ADD_MARK }))}
         </p>

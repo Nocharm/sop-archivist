@@ -507,6 +507,8 @@
   .asg-mh-note { font-size: 12.5px; line-height: 22px; color: var(--chrome-ink-2); }
   .asg-mh-note kbd { margin: 0 2px; border-color: var(--chrome-line); background: transparent; color: var(--chrome-ink); }
   .asg-mh-empty { font-size: var(--fs-cap); color: var(--ink-3); }
+  /* 서버 상한을 넘은 고름 - 진한 띠 위에서도 읽히게 밝은 바탕 + 왼쪽 막대(막대 쪽 모서리는 직각) */
+  .asg-mh-block { padding: 6px 10px; border-radius: 0 var(--r-1) var(--r-1) 0; background: var(--danger-tint); box-shadow: inset 3px 0 0 var(--danger-fill); font-size: 13px; font-weight: 600; line-height: 20px; color: var(--danger-ink); }
   /* 차례대로 짝지어 보내기 창(설계 2026-12-15 pair-send 4.3) - [체크 22][As-is 1fr][화살표 28][To-be 1fr]. 행은 보이는 것만 그린다(content-visibility) */
   .asg-ps { display: grid; gap: 12px; min-width: 0; }
   .asg-ps-ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
