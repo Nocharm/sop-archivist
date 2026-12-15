@@ -459,6 +459,10 @@
   .asg-bat-to { color: var(--accent); }
   .asg-bat-key { flex: none; font: 600 12px / 17px var(--font-mono); color: var(--accent); }
   .asg-bat-tos { display: grid; gap: 2px; min-width: 0; }
+  .asg-bat-dest { display: grid; gap: 1px; min-width: 0; }
+  .asg-bat-lines { flex: none; }
+  /* Similar의 근거 줄 - 추천 카드 둘째 줄처럼 흐리게 한 줄(줄 자리 + 글) */
+  .asg-bat-why { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding-left: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-micro); line-height: 15px; color: var(--ink-3); }
   .asg-bat-split { flex: none; }
   /* 조절값 셋(2026-12-15) - 이름 · 슬라이더 · 값 한 줄씩, 좁은 칸에서도 슬라이더가 남은 폭을 쓴다 */
   .asg-bat-knobs { display: grid; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); }

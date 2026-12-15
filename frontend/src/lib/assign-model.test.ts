@@ -681,12 +681,12 @@ describe("commands", () => {
   });
 
   it("shows a queued Batch send as each paragraph's own To-be paragraph and skips those paragraphs too", () => {
-    const split = (id: number) => ({ target_paragraph_id: id, target_document_id: 1, target_label: "", target_title: "", n_lines: 1 });
+    const split = (id: number, lineIds: number[] = []) => ({ target_paragraph_id: id, target_document_id: 1, target_label: "", target_title: "", n_lines: 1, line_ids: lineIds, reason_line_ids: [] });
     const params = { hit: 80, min_chars: 15, meaning: "normal" as const };
     const command = buildExactSendCommand([
       { paragraph_id: 201, target_paragraph_id: 7, split: [], places: [split(7)] },
-      { paragraph_id: 202, target_paragraph_id: 8, split: [], places: [split(8), split(11)] },
-      { paragraph_id: 203, target_paragraph_id: 9, split: [split(9), split(10)], places: [] },
+      { paragraph_id: 202, target_paragraph_id: 8, split: [], places: [split(8, [81, 82]), split(11)] },
+      { paragraph_id: 203, target_paragraph_id: 9, split: [split(9), split(10, [101])], places: [] },
     ], params);
 
     const pending = listPendingPicks([command]);
@@ -695,9 +695,10 @@ describe("commands", () => {
       type: "exact_send",
       params,
       items: [
-        { paragraph_id: 201, target_paragraph_id: 7, split_target_ids: [], place_ids: [7] },
-        { paragraph_id: 202, target_paragraph_id: 8, split_target_ids: [], place_ids: [8, 11] },
-        { paragraph_id: 203, target_paragraph_id: 9, split_target_ids: [9, 10], place_ids: [] },
+        { paragraph_id: 201, target_paragraph_id: 7, split_target_ids: [], place_ids: [7], line_target_ids: [] },
+        // 긴 섹션으로 좁힌 줄은 갈 곳 차례로 이어 싣는다(줄 추천 Q7 A - 서버가 다시 판정한 줄과 대조)
+        { paragraph_id: 202, target_paragraph_id: 8, split_target_ids: [], place_ids: [8, 11], line_target_ids: [81, 82] },
+        { paragraph_id: 203, target_paragraph_id: 9, split_target_ids: [9, 10], place_ids: [], line_target_ids: [101] },
       ],
     });
     expect(pending.get("paragraph:201")).toEqual({ mode: "set", targets: [{ kind: "paragraph", id: 7 }] });

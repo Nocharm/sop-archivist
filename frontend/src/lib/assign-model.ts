@@ -794,6 +794,8 @@ export interface ExactSendItem {
   target_paragraph_id: number;
   split_target_ids: readonly number[];
   place_ids: readonly number[];
+  /** 줄로 좁힌 To-be 줄 모두(목록 갈 곳 차례의 line_ids를 이은 것) - 서버가 다시 판정한 줄과 다르면 건너뛴다 */
+  line_target_ids: readonly number[];
 }
 
 export interface SendInput {
@@ -841,6 +843,7 @@ export function buildExactSendCommand(items: readonly Pick<ExactMatch, "paragrap
       target_paragraph_id: item.target_paragraph_id,
       split_target_ids: item.split.map((split) => split.target_paragraph_id),
       place_ids: item.places.map((place) => place.target_paragraph_id),
+      line_target_ids: (item.split.length > 0 ? item.split : item.places).flatMap((destination) => destination.line_ids),
     })),
   };
 }
