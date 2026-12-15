@@ -1,6 +1,7 @@
 // 차례대로 짝지어 보내기 창의 짝 표(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.1) - 나란히 · 밀기 · 당기기 · 스왑 · 위 행과 묶기를
 // 순수 함수로. 칸은 넘겨받은 목록의 차례 번호만 든다(글 · 출발 · 대상은 부르는 쪽이 들고 있다). 모든 함수는 새 배열을 돌려준다.
 import type { SourceRef, TargetInput } from "./api-assign";
+import { SEND_LIMITS } from "./multi-pick-model";
 
 export type PairSide = "asis" | "tobe";
 
@@ -160,14 +161,14 @@ export function listPairItems(
   return items;
 }
 
-/** 서버 상한(backend app/sop/mappings.py) - 창이 보내기 전에 알린다. 서버가 다시 본다 */
+/** 서버 상한 - 창이 보내기 전에 알린다(서버가 다시 본다). 값은 multi-pick-model SEND_LIMITS 한 곳 */
 export const PAIR_LIMITS = {
   /** 짝 수 · Every to every의 출발 수(MAX_SOURCES) */
-  items: 2000,
+  items: SEND_LIMITS.sources,
   /** 짝 하나의 한쪽 · Every to every의 대상 수(MAX_TARGETS) */
-  side: 20,
+  side: SEND_LIMITS.targets,
   /** op pairs 하나가 쓰는 행(MAX_PAIR_ROWS) */
-  rows: 4000,
+  rows: SEND_LIMITS.pairRows,
 } as const;
 
 /** 보낼 수 없는 까닭 - 창이 Send를 끄고 한 줄로 말한다 */

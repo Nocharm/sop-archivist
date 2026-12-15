@@ -49,6 +49,8 @@ interface RightColumnProps {
   canAssign: boolean;
   /** Also가 보낼 섹션이 있다(지금 고름에서 고른 것) */
   canAlso: boolean;
+  /** Deleted로 표시할 수 있다 - 고른 As-is가 서버 상한(2,000) 안 */
+  canDelete: boolean;
   /** Unassign이 지울 것이 있다(고른 대상 자신의 행 - assign-model canClearSource). 고른 것이 없을 때는 켜 두고 눌렀을 때 알린다 */
   canClear: boolean;
   onAssign: () => void;
@@ -80,7 +82,7 @@ export function RightColumn(props: RightColumnProps) {
   const { tab, canWrite } = props;
   const isFolded = useAssignLayout().rightFolded;
   const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, clear: props.onClear };
-  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, clear: !props.canClear };
+  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: !props.canDelete, clear: !props.canClear };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
   const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다

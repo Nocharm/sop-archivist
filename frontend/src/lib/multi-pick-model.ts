@@ -29,6 +29,30 @@ export interface MultiPickSide {
   nMore: number;
 }
 
+/** 서버가 저장 한 번에 받는 상한(backend app/sop/mappings.py MAX_SOURCES · MAX_TARGETS · MAX_PAIR_ROWS) - 고르기는 막지 않고 보내기 · 표시 · 풀기를 미리 끈다.
+ * 값이 서버와 같은지는 send-limits 시험이 본다 */
+export const SEND_LIMITS = {
+  /** 출발(As-is 문단 · 줄) 수 - Send · Also · Deleted · Unassign 모두 */
+  sources: 2000,
+  /** 1:N · 모두에게의 To-be 수(짝 보내기는 짝마다 하나라 걸리지 않는다) */
+  targets: 20,
+  /** 짝 보내기 한 번이 쓰는 행 */
+  pairRows: 4000,
+} as const;
+
+/** 이 고름으로 못 하는 것 - asis_over는 모든 보내기 · 표시 · 풀기, tobe_over는 Send · Also만 */
+export interface SendBlock {
+  kind: "asis_over" | "tobe_over";
+  limit: number;
+}
+
+/** 출발 · 대상 수로 막을지(사용자 결정 2026-12-15 - 고르기는 두고 하는 일마다 그 상한으로). 두 쪽 다 둘 이상이면 짝 보내기 창이 맡는다 */
+export function readSendBlock(nSources: number, nTargets: number): SendBlock | null {
+  if (nSources > SEND_LIMITS.sources) return { kind: "asis_over", limit: SEND_LIMITS.sources };
+  if (nTargets > SEND_LIMITS.targets && nSources < 2) return { kind: "tobe_over", limit: SEND_LIMITS.targets };
+  return null;
+}
+
 /** 1:N(As-is 하나 → To-be 여럿) · N:1 · N:N · N:0(To-be를 아직 고르지 않음) */
 export type MultiPickShape = "one_many" | "many_one" | "many_many" | "many_none";
 
@@ -38,6 +62,8 @@ export interface MultiPick {
   tobe: MultiPickSide;
   /** 이미 보낸 As-is 수 */
   nSent: number;
+  /** 서버 상한을 넘은 고름 - 띠가 Enter 안내 대신 빨간 줄로 알린다 */
+  block: SendBlock | null;
 }
 
 /** 여럿 고름인가 - 한쪽이라도 둘 이상이고 As-is가 있으면. 아니면(1:1 · 1:0) null */
@@ -95,5 +121,5 @@ export function buildMultiPick(asisUnit: MultiPickUnit, asisGroups: readonly Mul
   const shape = readMultiPickShape(asis.n, tobe.n);
   if (shape === null) return null;
   const nSent = asisGroups.reduce((sum, group) => sum + group.items.filter((item) => item.isSent).length, 0);
-  return { shape, asis, tobe, nSent };
+  return { shape, asis, tobe, nSent, block: readSendBlock(asis.n, tobe.n) };
 }
