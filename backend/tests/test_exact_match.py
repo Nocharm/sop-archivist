@@ -131,8 +131,8 @@ def test_two_paragraphs_holding_every_line_are_ambiguous() -> None:
     assert _match([_p(1, FIRST, SECOND)], [_p(10, FIRST, SECOND), _p(20, OTHER, SECOND, FIRST)]) == ({}, frozenset({1}))
 
 
-def test_languages_are_compared_only_with_their_own_lines() -> None:
-    assert _match([_p(1, FIRST, SECOND, lang="en")], [_p(10, FIRST, SECOND)]) == ({}, frozenset())
+def test_the_language_tag_is_not_compared() -> None:
+    assert _match([_p(1, FIRST, SECOND, lang="en")], [_p(10, FIRST, SECOND)]) == ({1: 10}, frozenset())
 
 
 def test_weak_lines_alone_are_neither_a_candidate_nor_ambiguous() -> None:

@@ -102,21 +102,20 @@ def test_one_index_serves_many_rows_without_leaking_their_state() -> None:
     assert (third.state, third.bases) == ("same", (BASIS_CONTAINED,))
 
 
-def test_lines_are_compared_within_their_own_language() -> None:
+def test_the_language_tag_is_not_compared() -> None:
+    # 사용자 결정 2026-12-15 — 언어 정리는 숨김 · 보임으로 하니 숨지 않은 줄끼리 글만 견준다(전에는 같은 언어 줄끼리만)
     ko = "합성 노즐 마개를 천천히 연다."
     asis_ko = _lines(ko, lang="ko")
 
-    assert _judge(asis_ko, _lines(ko, lang="en", start=100))[0] == "changed"
+    assert _judge(asis_ko, _lines(ko, lang="en", start=100))[0] == "same"
     assert _judge(asis_ko, _lines(ko, lang="ko", start=100))[0] == "same"
-    # 대체 언어(출력 언어 줄이 없어 영어로 보인 As-is)는 영어 To-be와 견준다
-    assert _judge(_lines(ZERO, lang="en"), [*_lines(ZERO, lang="ko", start=100), *_lines(ZERO, lang="en", start=200)])[0] == "same"
 
 
-def test_a_neutral_line_follows_the_language_before_it() -> None:
+def test_a_line_contained_across_lines_of_two_languages_matches() -> None:
     asis = [*_lines(ZERO, lang="en"), make_compare_line(2, "neutral", "0.0000 g ± 0.0001 g reading")]
 
     assert _judge(asis, _lines(ZERO, "0.0000 g ± 0.0001 g reading", lang="en", start=100)) == ("same", 2, 2)
-    assert _judge(asis, [*_lines(ZERO, lang="en", start=100), *_lines("0.0000 g ± 0.0001 g reading", lang="ko", start=200)])[0] == "changed"
+    assert _judge(asis, [*_lines(ZERO, lang="en", start=100), *_lines("0.0000 g ± 0.0001 g reading", lang="ko", start=200)])[0] == "same"
 
 
 def test_a_line_about_another_tank_is_changed() -> None:

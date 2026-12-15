@@ -1,7 +1,8 @@
 """바뀌지 않음 판정과 섹션 안 줄 맞추기 — DB를 모르는 순수 함수이고, "바뀌지 않음" 판정은 여기 `judge_unchanged` 하나다(G15).
 
-견줄 글은 `identity_text.normalize_identity` 하나로 만든다(둘째 정규화를 두지 않는다). 언어는 As-is 줄마다 그 줄의 언어로 견주고(대체 언어로
-보인 As-is는 같은 언어 To-be와), 글자만 neutral인 As-is 줄은 그 묶음의 첫 언어 줄을 따른다. 판정은 읽을 때 계산하고 저장하지 않는다(G9) —
+견줄 글은 `identity_text.normalize_identity` 하나로 만든다(둘째 정규화를 두지 않는다). 바뀌지 않음 판정은 언어를 보지 않는다 — 두 쪽
+모두 숨지 않은 줄끼리 견준다(사용자 결정 2026-12-15, 언어 정리는 숨김 · 보임으로 한다). 줄 맞추기(비교 보기 · Change summary)만 줄의 언어를
+따른다. 판정은 읽을 때 계산하고 저장하지 않는다(G9) —
 저장하는 것은 사람이 뒤집은 값(`unchanged_override`)뿐이다. Change summary는 기계가 읽을 때 계산한다(`change_summary.build_change_segments`,
 사용자 결정 2026-12-06 — 사람이 쓰던 `mappings.change_summary`는 더 읽지 않는다).
 
@@ -280,63 +281,55 @@ def _find_contained(text: str, key: str, claimed: list[tuple[int, int]]) -> tupl
 def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex) -> Judgement:
     """바뀌지 않음 판정(N10-R2) — 이 판정은 이 함수 하나다(G15). tobe는 줄 목록이나 미리 짠 TobeIndex(같은 마디로 간 행이 많을 때).
 
-    약한 As-is 줄은 셈에서 뺀다. As-is 줄을 차례대로 보며 아직 쓰지 않은 같은 언어 To-be 줄 가운데 같은 글의 가장 앞 것과 맺는다(한 To-be
-    줄은 한 번만). 못 맺은 줄은 경계 관대 맞추기로 한 번 더 본다 — To-be 줄을 문서 차례로 이은 정규화 글 안에 그 줄의 정규화 글이 낱말
+    약한 As-is 줄은 셈에서 뺀다. As-is 줄을 차례대로 보며 아직 쓰지 않은 To-be 줄 가운데 같은 글의 가장 앞 것과 맺는다(한 To-be
+    줄은 한 번만). 언어는 보지 않는다 — 언어 정리는 숨김 · 보임으로 하고 두 쪽 모두 숨지 않은 줄만 넘어온다(사용자 결정 2026-12-15, 전에는 같은
+    언어 줄끼리만 견줬다). 못 맺은 줄은 경계 관대 맞추기로 한 번 더 본다 — To-be 줄을 문서 차례로 이은 정규화 글 안에 그 줄의 정규화 글이 낱말
     경계로 통째로 들어 있으면 맺은 것으로 센다(문단을 나누거나 합쳐 경계만 달라진 글). CONTAINED_MIN_CHARS보다 짧은 글은 이 길을 쓰지
     않고, 이미 같은 글로 맺은 줄의 범위와 다른 줄이 차지한 범위에는 겹쳐 맺지 않는다. To-be에 더 있는 줄은 따지지 않는다(To-be 쪽의 새
     내용이지 이 As-is의 바뀜이 아니다).
     """
     index = tobe if isinstance(tobe, TobeIndex) else TobeIndex(tobe)
-    langs = _pick_langs(asis_lines)
     used: set[int] = set()
-    cursors: dict[tuple[str, str], int] = {}
+    cursors: dict[str, int] = {}
     bases: list[str | None] = [None] * len(asis_lines)
     partners: list[int | None] = [None] * len(asis_lines)
     covers: list[tuple[int, ...]] = [()] * len(asis_lines)
-    all_langs = tuple(dict.fromkeys(line.lang for line in index.lines))
     total = matched = 0
     for at, line in enumerate(asis_lines):
         if is_weak_line(line):
             bases[at] = BASIS_WEAK
             continue
         total += 1
-        found = _take_same(index, used, cursors, all_langs if langs[at] == NEUTRAL else (langs[at],), line.key)
+        found = _take_same(index, used, cursors, line.key)
         if found is not None:
             used.add(found)
             bases[at], partners[at] = BASIS_SAME, found
             matched += 1
-    claimed: dict[str, list[tuple[int, int]]] = {}
+    taken: list[tuple[int, int]] | None = None
     for at, line in enumerate(asis_lines):
         if bases[at] is not None or len(line.key) < CONTAINED_MIN_CHARS:
             continue
-        text, spans = index.get_joined(langs[at])
-        taken = claimed.get(langs[at])
+        text, spans = index.get_joined(NEUTRAL)
         if taken is None:
-            taken = claimed[langs[at]] = sorted(spans[used_at] for used_at in used if used_at in spans)
+            taken = sorted(spans[used_at] for used_at in used if used_at in spans)
         hit = _find_contained(text, line.key, taken)
         if hit is None:
             continue
         insort(taken, hit)
-        bases[at], covers[at] = BASIS_CONTAINED, index.find_covering(langs[at], *hit)
+        bases[at], covers[at] = BASIS_CONTAINED, index.find_covering(NEUTRAL, *hit)
         matched += 1
     state = STATE_EMPTY if total == 0 else STATE_SAME if matched == total else STATE_CHANGED
     return Judgement(state=state, matched=matched, total=total, bases=tuple(bases), partners=tuple(partners), covers=tuple(covers))
 
 
-def _take_same(
-    index: TobeIndex, used: set[int], cursors: dict[tuple[str, str], int], langs: Sequence[str], key: str
-) -> int | None:
-    """아직 쓰지 않은 같은 글 To-be 줄 가운데 가장 앞 것 — 언어마다 자리 목록을 앞에서부터 넘겨 간다(행마다 목록을 복사하지 않는다)."""
-    best: int | None = None
-    for lang in langs:
-        positions = index.get_positions(lang).get(key, ())
-        cursor = cursors.get((lang, key), 0)
-        while cursor < len(positions) and positions[cursor] in used:
-            cursor += 1
-        cursors[(lang, key)] = cursor
-        if cursor < len(positions) and (best is None or positions[cursor] < best):
-            best = positions[cursor]
-    return best
+def _take_same(index: TobeIndex, used: set[int], cursors: dict[str, int], key: str) -> int | None:
+    """아직 쓰지 않은 같은 글 To-be 줄 가운데 가장 앞 것 — 자리 목록을 앞에서부터 넘겨 간다(행마다 목록을 복사하지 않는다)."""
+    positions = index.get_positions(NEUTRAL).get(key, ())
+    cursor = cursors.get(key, 0)
+    while cursor < len(positions) and positions[cursor] in used:
+        cursor += 1
+    cursors[key] = cursor
+    return positions[cursor] if cursor < len(positions) else None
 
 
 class OverrideRow(Protocol):
