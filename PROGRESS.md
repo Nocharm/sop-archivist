@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Result preview 반영 중 표시(`fix/preview-refreshing`, v2.5.32)
+
+- 사용자 요청: 바닥 시트 Result preview가 보내기 · 문단 조작 뒤 다시 받는 동안 옛 표를 그대로 두어 아직 옛 것인지 알 수 없었다. 표는 그대로 두고(뼈대로 바꾸면 거의 실시간 반영마다 깜박인다) 머리에 돌아가는 아이콘 + "Updating…"만, 0.18초 늦게 나타나게 CSS 지연으로 — 타이머를 더하지 않는다. Paragraphs 탭은 받는 동안 이미 뼈대라 그대로.
+
 ## 2026-12-15 — 좁은 칸 줄바꿈 · 넘침(`fix/narrow-number-columns`, v2.5.31)
 
 - 사용자 보고(직원 동기화 기록의 숫자가 두 줄, 업로드 때 상태 글 줄바꿈). 숫자는 공용 표 `.dtable .num`에 nowrap 한 줄로 — 끝 정렬 칸은 모두 숫자 · 단추라 다른 표(AI 사용량 등)도 같이 막힌다. 업로드 줄은 12-11 문서 줄 개편의 두 칸 틀(`.doc-row` auto | 1fr)을 그대로 받아 상태 글이 오른쪽 좁은 칸에 갇혔다 — `.doc-up`으로 한 칸에 쌓는 원래 모양을 되살렸다. 같은 화면 1080 폭에서 "제목에서 찾음" 안내가 줄 상자 밖으로 40px 넘게 나와 함께 고쳤다(안내 칸을 min-content로 먼저 지키고 Plant · Instrument가 최소 폭까지 준다, 영어 문구는 "Found in title — check"로 줄여야 1080에 들었다).
