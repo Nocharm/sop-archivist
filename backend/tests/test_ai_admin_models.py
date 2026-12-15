@@ -636,3 +636,32 @@ def test_display_name_clash_sees_the_models_the_list_shows(client: TestClient, m
     assert response.json()["detail"]["reason"] == "display_name"
     shown = client.get(MODELS, headers=OPS).json()["models"]
     assert [(item["selector"], item["display_name"]) for item in shown] == [("glm-test", None), ("qwen", "Fast")]
+
+
+def test_a_model_answering_a_call_right_now_is_not_pinged(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 쓰는 중인 모델에는 점검을 끼워 넣지 않는다 — 쉬는 모델만 점검한다(사용자 결정 2026-12-16)
+    bodies = _use_two_endpoints(monkeypatch)
+    monkeypatch.setattr(ai_health, "is_model_busy", lambda selector: selector == "GPU::glm")
+
+    asyncio.run(ai_health.run_health_pass())
+
+    assert sorted(body["model"] for body in bodies) == ["org/qwen", "small"]
+    assert "GPU::glm" not in ai_health.read_checks()  # 성공으로도 실패로도 치지 않는다 - 그 호출의 결과가 다음 바퀴에 보인다
+
+
+def test_a_call_marks_its_model_busy_only_while_it_waits(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import ai_usage
+
+    seen: list[bool] = []
+    enable_ai(monkeypatch)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(ai_usage.is_model_busy("glm-test"))
+        return httpx2.Response(503)
+
+    install_ai_transport(monkeypatch, handler)
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        asyncio.run(ai_usage.call_ai_recorded(login_id="qa.member", feature="ping", messages=[], model="glm-test"))
+
+    assert seen == [True] and ai_usage.is_model_busy("glm-test") is False  # 실패해도 표시가 남지 않는다
