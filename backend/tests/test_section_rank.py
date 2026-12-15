@@ -21,6 +21,7 @@ from app.sop.section_rank import (
     build_line_score_texts,
     build_paragraph_score_text,
     build_section_index,
+    can_send_reason_lines,
     build_section_tree,
     order_small_first,
     compute_idf,
@@ -337,6 +338,20 @@ def test_a_weak_overlap_is_no_reason() -> None:
     lines = _lines("Wipe the case with ethanol.", "Remove the scrapped unit number from the equipment list.")
 
     assert pick_reason_lines(normalize_score_text("Calibrate the unit weekly."), lines, REASON_INDEX) == ()
+
+
+@pytest.mark.parametrize(
+    ("body_lines", "reason_lines", "expected"),
+    [
+        (4, 1, True), (4, 2, True), (8, 4, True),  # 본문 4줄 이상 · 근거 줄이 반 이하
+        (4, 3, False), (8, 5, False),  # 본문 대부분이 맞았다 — 문단째 보낸다
+        (3, 1, False), (1, 1, False),  # 짧은 문단
+        (8, 0, False),  # 근거 줄이 없다
+    ],
+)
+def test_lines_are_offered_only_in_a_long_section(body_lines: int, reason_lines: int, expected: bool) -> None:
+    # 사용자 결정 2026-12-15 줄 추천 Q3 B — 짧은 문단까지 줄을 권하면 Excel 행 · Step No.가 잘게 갈라진다
+    assert can_send_reason_lines(body_lines, reason_lines) is expected
 
 
 def test_no_reason_without_shared_text_or_body() -> None:

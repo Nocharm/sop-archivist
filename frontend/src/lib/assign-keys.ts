@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "redo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
+  | "point_next" | "point_prev" | "point_lines" | "also" | "deleted" | "undo" | "redo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -27,6 +27,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "pick_3", key: "3", shift: false, labelKey: "assign.key.pick" },
   { id: "point_prev", key: "arrowup", shift: false, labelKey: "assign.key.point" },
   { id: "point_next", key: "arrowdown", shift: false, labelKey: "assign.key.point" },
+  // L - 가리킨 추천 카드의 줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A - 긴 문단에서만 서는 칸)을 가리키고 · 문단째로 되돌린다. 비어 있던 글자에서 Line의 첫 글자
+  { id: "point_lines", key: "l", shift: false, labelKey: "assign.key.pointLines" },
   { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
   // Delete - 지우기 글쇠가 Deleted 표시다(사용자 요청 2026-12-07, 전에는 D). 맥 자판의 delete는 Backspace라 fn+delete
   { id: "deleted", key: "delete", shift: false, labelKey: "assign.key.deleted" },
@@ -133,7 +135,7 @@ export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
 }
 
 /** New 탭이 보이는 동안 듣지 않는 글쇠 - As-is를 보내는 것들. Enter는 싣기로, ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
-const NEW_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+const NEW_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "point_lines", "also", "deleted", "clear"]);
 
 export function isSendKeyOnNewTab(id: AssignKeyId): boolean {
   return NEW_TAB_HELD_KEYS.has(id);

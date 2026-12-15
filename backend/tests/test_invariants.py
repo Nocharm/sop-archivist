@@ -351,7 +351,8 @@ def test_suggestion_reads_carry_no_score() -> None:
     ]
 
     assert leaked == []
-    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis", "reason_line_ids"}  # 근거 줄은 줄 id만(사용자 결정 2026-12-15)
+    # 근거 줄은 줄 id만, 줄 칸은 참거짓 판정만(사용자 결정 2026-12-15) — 겹침 값은 싣지 않는다
+    assert set(CandidateOut.model_fields) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines"}
 
 
 # --- 저장된 문단 불변식(설계 2026-12-10 §4.1) ---

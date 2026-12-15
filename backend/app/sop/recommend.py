@@ -7,7 +7,8 @@ AI 보조 순위(N12)가 켜져 있으면(ai.runner.is_section_rank_on) 문단�
 행뿐이다. 작업이 읽는 입력(load_rank_inputs)과 추천이 견주는 해시가 같은 함수에서 나온다.
 
 후보마다 근거 줄(reason_line_ids, 사용자 결정 2026-12-15 줄 추천 Q1 · Q5)을 싣는다 — 그 To-be 문단 본문 가운데 As-is 본문과 가장 많이 겹친 줄
-(묶음)이고, 고르기는 section_rank.pick_reason_lines 하나다. 화면은 카드 둘째 줄 · Tree · Preview에 그 줄을 그린다.
+(묶음)이고, 고르기는 section_rank.pick_reason_lines 하나다. 화면은 카드 둘째 줄 · Tree · Preview에 그 줄을 그린다. 긴 문단이면(can_send_lines,
+Q3 B — 판정은 section_rank.can_send_reason_lines 하나) 카드 밑 줄 칸이 그 근거 줄로 보낸다(Q4 A — 저장은 줄 대상 매핑 그대로). 표 · 그림 문단은 내지 않는다.
 
 사람이 문단 안에서 줄을 골랐으면(line_pick, 사용자 결정 2026-12-14) 그 줄 글로만 낸 항목 하나를 더한다 — 글자 겹침 후보도, AI 순위도 그
 줄로 묻고 제안은 (문단, 줄 열쇠) 한 행이다(make_line_key). 고른 줄이 그 문단의 내용 줄 전부면 문단 전체와 같은 열쇠 · 같은 제안이다.
@@ -64,6 +65,7 @@ from app.sop.section_rank import (
     build_paragraph_score_text,
     build_section_index,
     build_section_tree,
+    can_send_reason_lines,
     find_prev_target,
     pick_reason_lines,
     rank_sections,
@@ -117,6 +119,8 @@ class CandidateOut(BaseModel):
     # 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1 · Q5) — 그 To-be 문단 본문에서 As-is 본문과 가장 많이 겹친 줄과 붙은 비슷한 줄(문서 차례). 제목만
     # 맞았거나 본문이 겹치지 않으면 빈 목록(화면은 첫 줄을 그대로 보인다). 점수는 싣지 않는다
     reason_line_ids: list[int] = []
+    # 근거 줄로 보낼 수 있나(사용자 결정 2026-12-15 줄 추천 Q3 B) — 글 문단의 긴 본문(section_rank.can_send_reason_lines)일 때만 참. 화면은 카드 밑에 줄 칸을 낸다
+    can_send_lines: bool = False
 
 
 class RecommendItemOut(BaseModel):
@@ -500,7 +504,21 @@ async def _rank_paragraphs(
 # --- 근거 줄 (사용자 결정 2026-12-15 줄 추천 Q1 · Q5) ---
 
 
-async def _load_reason_lines(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, list[tuple[int, str]]]:
+@dataclass(frozen=True)
+class _ReasonLines:
+    """후보 To-be 문단 하나의 근거 줄 재료 — 내용 줄의 (줄 id, 견줄 글)(첫 줄이 대표 줄)과 표 · 그림 문단인가(줄 보내기를 내지 않는다)."""
+
+    lines: list[tuple[int, str]]
+    is_object: bool
+
+
+@dataclass(frozen=True)
+class _Reason:
+    line_ids: tuple[int, ...] = ()
+    can_send_lines: bool = False
+
+
+async def _load_reason_lines(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, _ReasonLines]:
     """후보 To-be 문단마다 내용 줄의 (줄 id, 견줄 글) — 보이는 줄만, 첫 줄이 대표 줄(pick_reason_lines가 대표 줄은 근거로 내지 않는다)."""
     rows_of: dict[int, list[Any]] = {}
     if not paragraph_ids:
@@ -513,7 +531,9 @@ async def _load_reason_lines(session: AsyncSession, paragraph_ids: Collection[in
     ):
         rows_of.setdefault(row.paragraph_id, []).append(row)
     return {
-        paragraph_id: build_line_score_texts(rows, object_paragraph=is_object_kind(rows[0].label_kind), skip_head=False)
+        paragraph_id: _ReasonLines(
+            build_line_score_texts(rows, object_paragraph=is_object_kind(rows[0].label_kind), skip_head=False), is_object_kind(rows[0].label_kind),
+        )
         for paragraph_id, rows in rows_of.items()
     }
 
@@ -527,33 +547,40 @@ def _build_reason_query(job: _ParagraphJob, lines: Sequence[Any]) -> str:
     return " ".join(text for _, text in texts if text)
 
 
+def _pick_reason(query: str, source: _ReasonLines | None, index: SectionIndex, cache: dict[int, dict[str, float]]) -> _Reason:
+    if not query or source is None:
+        return _Reason()
+    line_ids = pick_reason_lines(query, source.lines, index, cache)
+    # 본문 줄 = 보이는 내용 줄에서 대표 줄(첫 줄)을 뺀 수 — 근거 줄과 같은 줄 목록에서 센다
+    can_send = not source.is_object and can_send_reason_lines(len(source.lines) - 1, len(line_ids))
+    return _Reason(line_ids, can_send)
+
+
 def _pick_reasons(
     jobs: Sequence[_ParagraphJob], founds: Sequence[Sequence[int]], lines_of: dict[int, list[Any]],
-    reason_lines: dict[int, list[tuple[int, str]]], index: SectionIndex,
-) -> list[dict[int, tuple[int, ...]]]:
-    """대상마다 후보 → 근거 줄(스레드에서 — 줄 벡터는 요청 안에서 한 번만 짓는다)."""
+    reason_lines: dict[int, _ReasonLines], index: SectionIndex,
+) -> list[dict[int, _Reason]]:
+    """대상마다 후보 → 근거 줄 · 줄 보내기(스레드에서 — 줄 벡터는 요청 안에서 한 번만 짓는다)."""
     cache: dict[int, dict[str, float]] = {}
     out = []
     for job, found in zip(jobs, founds, strict=True):
         query = _build_reason_query(job, lines_of.get(job.paragraph_id, []))
-        out.append({
-            paragraph_id: pick_reason_lines(query, reason_lines.get(paragraph_id, []), index, cache) if query else ()
-            for paragraph_id in found
-        })
+        out.append({paragraph_id: _pick_reason(query, reason_lines.get(paragraph_id), index, cache) for paragraph_id in found})
     return out
 
 
-async def _find_reasons(session: AsyncSession, ranked: _Ranked, founds: Sequence[Sequence[int]]) -> list[dict[int, tuple[int, ...]]]:
+async def _find_reasons(session: AsyncSession, ranked: _Ranked, founds: Sequence[Sequence[int]]) -> list[dict[int, _Reason]]:
     """화면에 낼 후보(founds — 대상마다 To-be 문단 id)의 근거 줄."""
     reason_lines = await _load_reason_lines(session, {paragraph_id for found in founds for paragraph_id in found})
     return await asyncio.to_thread(_pick_reasons, ranked.jobs, founds, ranked.lines_of, reason_lines, ranked.cached.index)
 
 
-def _build_candidates(found: Sequence[tuple[int, tuple[str, ...]]], reasons: dict[int, tuple[int, ...]]) -> list[CandidateOut]:
-    return [
-        CandidateOut(paragraph_id=paragraph_id, basis=list(basis), reason_line_ids=list(reasons.get(paragraph_id, ())))
-        for paragraph_id, basis in found
-    ]
+def _build_candidates(found: Sequence[tuple[int, tuple[str, ...]]], reasons: dict[int, _Reason]) -> list[CandidateOut]:
+    out = []
+    for paragraph_id, basis in found:
+        reason = reasons.get(paragraph_id, _Reason())
+        out.append(CandidateOut(paragraph_id=paragraph_id, basis=list(basis), reason_line_ids=list(reason.line_ids), can_send_lines=reason.can_send_lines))
+    return out
 
 
 # --- AI 보조 순위의 입력 (N12-R3) ---

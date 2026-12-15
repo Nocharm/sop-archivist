@@ -10,6 +10,7 @@
 - 작은 단위 먼저(order_small_first, 사용자 결정 2026-12-15): 점수가 가까운 후보끼리는 자식 문단을 그 제목 문단보다 앞에 둔다 — 나무는 SectionTree.
 - 근거 줄(pick_reason_lines, 사용자 결정 2026-12-15 줄 추천 Q1 · Q5): 후보 문단 안에서 As-is 본문과 가장 많이 겹친 본문 줄과, 그 줄에 붙은 겹침이 비슷한
   이웃 줄 — 카드 둘째 줄 · Tree · Preview가 짚는 줄이다. 같은 색인의 idf로 견주고, 점수는 밖으로 내지 않는다(줄 id만).
+- 줄 보내기(can_send_reason_lines, 사용자 결정 2026-12-15 줄 추천 Q3 B): 근거 줄로 보내기를 내놓는 "긴 문단" 판정 하나 — 카드 밑 줄 칸이 읽는다.
 """
 
 import math
@@ -48,6 +49,11 @@ REASON_NEIGHBOR_RATIO = 0.5
 # 근거 줄의 하한(코사인, 같은 색인의 idf) — 이보다 덜 겹친 줄은 근거로 내지 않는다("until the"만 겹친 줄을 근거라 짚지 않게). 시연 묶음(합성) 40쌍에서
 # 맞은 줄은 0.45 이상, 틀린 줄은 0.32 이하라 그 사이에 둔다 — 실사례로 다시 잰다. 낮추면 엉뚱한 근거 줄이 늘고, 높이면 첫 줄로 돌아가는 카드가 는다
 REASON_MIN_SCORE = 0.4
+# 줄 보내기를 내놓는 긴 문단(사용자 결정 2026-12-15 줄 추천 Q3 B) — 보이는 본문 줄(대표 줄 뺌)이 이만큼 이상이고 근거 줄이 그 몫 이하일 때만.
+# 짧은 문단까지 줄을 권하면 Excel 행 · Step No.가 잘게 갈라진다. 시연 묶음(합성) 24건 가운데 4건 — 실사례로 다시 잰다.
+# 본문 줄 수를 낮추거나 몫을 높이면 줄 칸이 잦아지고(짧은 문단도 줄로 갈라짐), 반대면 긴 문단에서도 문단째로만 보낸다
+LINE_SEND_MIN_BODY = 4
+LINE_SEND_MAX_SHARE = 0.5
 BASIS_TEXT, BASIS_PREV, BASIS_AI = "text", "prev", "ai"
 BASES = (BASIS_TEXT, BASIS_PREV, BASIS_AI)
 
@@ -318,6 +324,12 @@ def pick_reason_lines(
     while end + 1 < len(scores) and scores[end + 1] >= floor:
         end += 1
     return tuple(line_id for line_id, _ in lines[start:end + 1])
+
+
+def can_send_reason_lines(body_lines: int, reason_lines: int) -> bool:
+    """근거 줄로 보내기를 내놓나(사용자 결정 2026-12-15 줄 추천 Q3 B) — 근거 줄이 있고, 그 문단의 보이는 본문 줄(대표 줄 뺌)이
+    LINE_SEND_MIN_BODY 이상이고, 근거 줄이 본문의 LINE_SEND_MAX_SHARE 이하일 때만. 짧은 문단이나 본문 대부분이 맞은 문단은 문단째 보낸다."""
+    return reason_lines > 0 and body_lines >= LINE_SEND_MIN_BODY and reason_lines <= LINE_SEND_MAX_SHARE * body_lines
 
 
 # --- 순위 (N8-R4) ---

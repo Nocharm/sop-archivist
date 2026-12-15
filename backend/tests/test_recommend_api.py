@@ -13,6 +13,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import DocLine, Document, StructureEdit
 from app.sop.recommend import AxisDoc, pick_allowed_docs
+from app.sop.section_rank import SectionEntry, build_section_index, normalize_score_text
 from scripts.synthetic_asis import RECOMMEND_DEMO_DOCUMENT
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -179,6 +180,41 @@ def test_a_heading_only_paragraph_has_no_reason_lines(desk: Desk) -> None:
     assert all(candidate["reason_line_ids"] == [] for item in response.json()["items"] for candidate in item["candidates"])
 
 
+def test_short_sections_offer_no_line_slot(desk: Desk) -> None:
+    # 데모 WI의 문단은 본문이 짧다 — 근거 줄이 있어도 줄 칸(can_send_lines)은 내지 않는다(사용자 결정 2026-12-15 줄 추천 Q3 B)
+    found = [candidate for key in ("7.1", "7.2", "7.3") for candidate in desk.candidates(key)]
+
+    assert any(candidate["reason_line_ids"] for candidate in found)
+    assert not any(candidate["can_send_lines"] for candidate in found)
+
+
+def _reason_source(*body: str, is_object: bool = False) -> recommend._ReasonLines:
+    texts = [normalize_score_text(text) for text in ("Decontamination", *body)]
+    return recommend._ReasonLines([(10 + at, text) for at, text in enumerate(texts)], is_object)
+
+
+LONG_INDEX = build_section_index([SectionEntry(1, 1, normalize_score_text("decontamination wipe the case remove the scrapped unit from the list"))])
+LONG_BODY = ("Wipe the case with ethanol.", "Let it dry for 30 minutes.", "Remove the scrapped unit number from the equipment list.", "Close the lid.")
+
+
+def test_a_long_text_section_offers_its_reason_lines() -> None:
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    reason = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {})
+
+    assert reason == recommend._Reason((13,), True)
+
+
+def test_a_short_section_or_a_table_keeps_the_whole_section() -> None:
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    short = recommend._pick_reason(query, _reason_source(*LONG_BODY[1:]), LONG_INDEX, {})
+    table = recommend._pick_reason(query, _reason_source(*LONG_BODY, is_object=True), LONG_INDEX, {})
+
+    assert short.line_ids and not short.can_send_lines  # 본문 3줄 — 근거 줄만 짚는다
+    assert table.line_ids and not table.can_send_lines  # 표 · 그림 문단은 줄로 보내지 않는다
+
+
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
     # 영어 묶음의 To-be는 한글 줄이 숨어 있다 — 줄이 모두 숨은 문단(한글 Chapter · 단계 · 글자 행)은 어느 문서에서도 후보에 들지 않고,
     # 단계 · 글자 행처럼 어느 level의 문단이든 후보가 된다
@@ -306,7 +342,7 @@ def test_the_response_carries_no_score(desk: Desk) -> None:
         assert item["ai_model"] == ""  # 점수가 아니라 AI 순위를 낸 모델 이름 — AI가 꺼져 있으면 빈 값
         assert item["ai_pending"] is False  # AI가 꺼져 있으면 기다릴 것이 없다(P4)
         for candidate in item["candidates"]:
-            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
+            assert set(candidate) == {"paragraph_id", "basis", "reason_line_ids", "can_send_lines"}  # 근거 줄은 줄 id뿐 — 점수가 아니다
 
 
 def test_unknown_paragraphs_are_left_out_and_the_request_is_capped(desk: Desk) -> None:
