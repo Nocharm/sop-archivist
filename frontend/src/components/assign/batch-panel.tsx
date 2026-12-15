@@ -269,9 +269,9 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
   );
 }
 
-/** 줄 자리 - "줄 4" · "줄 4–5"(추천 카드의 근거 줄과 같은 말) */
+/** 줄 자리 - "줄 4" · "줄 4–5" · "줄 2, 7"(추천 카드의 근거 줄과 같은 말) */
 function formatLinePlace(place: ReasonLine, t: ReturnType<typeof useI18n>["t"]): string {
-  return place.from === place.to ? t("assign.recommend.reasonLine", { n: place.from }) : t("assign.recommend.reasonLines", { from: place.from, to: place.to });
+  return place.from === place.to ? t("assign.recommend.reasonLine", { n: place.from }) : t("assign.recommend.reasonLines", { lines: place.span });
 }
 
 /** 후보의 꼬리표 - Similar의 적중률, 여러 곳, 제목만 다름 · 짧은 줄 · 다시 볼 것(서버 값 그대로). Same text 한 곳이면 아무것도 없다 */

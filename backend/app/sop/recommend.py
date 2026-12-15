@@ -574,15 +574,13 @@ def _pick_reason(
     query: str, source: _ReasonLines | None, index: SectionIndex, cache: dict[int, dict[str, float]], ai_picked: Collection[int] = (),
 ) -> _Reason:
     """근거 줄 · 줄 칸 — AI가 이 후보의 줄을 골랐으면(ai_picked, 줄까지 고르기) 지금도 본문 줄인 그 줄이 서버 근거 줄을 대신한다(줄 칸도 같은
-    can_send_reason_lines로). 남은 줄이 없으면 서버 근거 줄."""
-    if source is None:
+    can_send_reason_lines로). 남은 줄이 없으면 서버 근거 줄. As-is 본문이 없으면(제목뿐인 문단) AI가 골랐어도 근거 줄이 없다(Q1)."""
+    if source is None or not query:
         return _Reason()
     if ai_picked:
         ai_ids = pick_ai_reason_lines(ai_picked, [line_id for line_id, _ in source.lines[1:]])
         if ai_ids:
             return _Reason(ai_ids, not source.is_object and can_send_reason_lines(len(source.lines) - 1, len(ai_ids)))
-    if not query:
-        return _Reason()
     line_ids = pick_reason_lines(query, source.lines, index, cache)
     # 본문 줄 = 보이는 내용 줄에서 대표 줄(첫 줄)을 뺀 수 — 근거 줄과 같은 줄 목록에서 센다
     can_send = not source.is_object and can_send_reason_lines(len(source.lines) - 1, len(line_ids))

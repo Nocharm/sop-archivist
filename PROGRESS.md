@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 줄 추천 검토 고침(`fix/line-suggest-review`, v2.5.48)
+
+- 스텝 1~4 전체 검토(opus 둘): Batch 좁히기 · AI 줄은 떨어진 줄일 수 있는데 화면이 첫~끝 범위("줄 2–7")로 적어 사이 줄까지 보내는 것처럼 읽혔다 → `readReasonLine.span`이 실제 든 줄만("2, 7"). 제목뿐인 As-is 문단은 AI 줄도 근거 줄로 쓰지 않는다(Q1 그대로). 재기 스크립트는 사람 매핑을 다 지우므로 임시 폴더 sqlite가 아니면 거절. AI가 "줄 없음([])"이라 답해도 서버 근거 줄로 떨어지는 것은 그대로 둠(기본 꺼짐 기능, 켤 때 다시 볼 것).
+
 ## 2026-12-15 — AI 줄까지 고르기(`feat/line-suggest-4-ai`, v2.5.47, 기본 꺼짐)
 
 - 결정 페이지 Q6 B 그대로: AI 후보 가운데 후보 차례로 긴 글 문단 4개까지 본문 줄(앞 30줄, 근거 줄과 같은 줄 목록 `load_line_choices`)을 번호로 싣고 `line_picks`를 받아 `ai_suggestions.line_picks`(0031)에 둔다. 읽을 때 맞는 제안의 줄이 근거 줄 · 줄 칸을 대신한다(`_pick_reason` 한 곳, 같은 `can_send_reason_lines`) — 줄을 안 골랐거나 사라졌으면 서버 근거 줄. 켬 표시를 해시에 넣되 끈 채로는 해시가 그대로라 배포만으로 다시 묻지 않는다.
