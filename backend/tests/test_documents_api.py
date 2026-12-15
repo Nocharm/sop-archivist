@@ -107,7 +107,7 @@ def test_upload_reads_the_document_and_fills_its_info(client: TestClient) -> Non
     )
     # 파서(한 문단 모델)가 counts를 채운다 — "1. 목적" · "2. 범위"는 제목 꼴 한 마디 번호라 문단을 하나씩 연다
     # axis는 N07이 채운다 — 값 목록이 비어 있으면 아무것도 고르지 않은 줄이다
-    empty_axis = {"plants": [], "instruments": [], "source": None, "raw": None, "needs_review": False}
+    empty_axis = {"plants": [], "instruments": [], "source": None, "raw": None, "needs_review": False, "plant_undecided": True}
     assert (document["template"], document["axis"], document["counts"]) == (None, empty_axis, {"lines": 4, "paragraphs": 2})
     assert document["file_name"] == "SYNTHETIC_SOP-QA-0101 Balance v2.0.docx" and document["uploaded_by"] == "qa.member"
     assert out["bundle_revision"] == bundle["revision"] + 1 == get_bundle(client, bundle["id"])["revision"]

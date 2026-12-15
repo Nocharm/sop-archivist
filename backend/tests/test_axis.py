@@ -295,7 +295,7 @@ def test_a_wi_with_a_plant_building_gets_the_plant_chip_from_the_template(client
     wi_a = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME, "tobe")["document"]
     wi_b = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi_b(), synthetic_tobe.TOBE_WI_B_FILE_NAME, "tobe")["document"]
 
-    assert (_names(wi_a["axis"], "plants"), wi_a["axis"]["source"], wi_a["axis"]["needs_review"]) == (["Plant A"], "template", False)
+    assert (_names(wi_a["axis"], "plants"), wi_a["axis"]["source"], wi_a["axis"]["needs_review"], wi_a["axis"]["plant_undecided"]) == (["Plant A"], "template", False, False)
     assert (_names(wi_b["axis"], "plants"), wi_b["axis"]["source"]) == (["Plant B"], "template")
 
 
@@ -353,6 +353,7 @@ def test_an_asis_title_guess_is_preselected_with_a_review_mark_until_saved(clien
 
     assert (_names(asis["axis"], "plants"), asis["axis"]["source"], asis["axis"]["needs_review"]) == (["Plant A"], "title", True)
     assert (plain["axis"]["plants"], plain["axis"]["source"], plain["axis"]["needs_review"]) == ([], None, False)
+    assert (asis["axis"]["plant_undecided"], plain["axis"]["plant_undecided"]) == (False, True)  # Excel 남은 일과 같은 판정(is_plant_undecided)
     saved = _patch(client, asis["id"], bundle["id"], {"axis_plants": [plant_a["id"]]})
     assert (saved["axis"]["source"], saved["axis"]["needs_review"]) == ("human", False)
 

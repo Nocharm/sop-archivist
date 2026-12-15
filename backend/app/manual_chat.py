@@ -9,6 +9,7 @@
 import asyncio
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated
@@ -33,6 +34,50 @@ MAX_QUESTION_CHARS = 500  # 질문 상한(API 경계)
 MANUAL_CHAT_TIMEOUT_SECONDS = 30  # 질문 하나를 기다리는 상한(초, AI 자리 기다림 포함) — 한 번만 묻는다. 넘으면 timeout으로 절 링크만. 화면 안내 "30초"와 같게
 _HEADING = re.compile(r"^(#{2,3})\s+(.+?)\s*\{#([a-z0-9][a-z0-9-]*)\}\s*$")
 _IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\([^)]*\)\s*$")
+
+# 지금 화면의 상황(사용자 결정 2026-12-16, 설계 2026-12-16-manual-chat-situation) — 화면이 서버 값으로 지은 글 줄을 데이터로 싣는다. 저장 · 로그 없음
+MAX_SITUATION_LINES = 12  # 상황 줄 수 상한(API 경계)
+MAX_SITUATION_LABEL_CHARS = 20  # 줄 이름표("문단" · "보낸 곳") 상한
+MAX_SITUATION_LINE_CHARS = 400  # 줄 하나의 글 상한 — 번호 · 제목 몇 개가 든다. 화면(lib/manual-situation.ts)이 같은 값으로 자른다
+MAX_SITUATION_CHARS = 2000  # 이름표 · 글을 합친 상한 — AI 순위가 싣는 본문보다 적게
+SITUATION_PIECES = 3  # 상황 절에서 싣는 조각 수(절마다 하나) — 질문과 따로 자리를 준다. 늘리면 프롬프트가 길어진다
+PICKED_WITH_SITUATION = 4  # 상황을 실을 때 질문에 맞춰 싣는 조각 수(PICKED_PIECES 대신) — 줄이면 화면과 상관없는 또렷한 질문의 절이 빠진다
+FOREIGN_SITUATION_PIECES = 5  # 조각 — 글자로 고르는 영어 질문에 싣는 상황 절 조각. 그만큼 질문 조각을 줄여 싣는 글의 크기는 같다
+
+# 상황 부호 → 그 상황을 설명하는 절(앞이 더 가깝다). 부호는 화면이 서버의 판정(문단 상태 · 빈 칸)에서 옮긴 것이고, 절 id가 설명서에 있는지는 시험이 본다
+SITUATION_SECTIONS: dict[str, tuple[str, ...]] = {
+    "unassigned": ("assign-send", "assign-recommend"),
+    "partial": ("assign-levels", "assign-send"),
+    "split": ("assign-levels",),
+    "assigned": ("assign-send", "assign-levels"),
+    "deleted": ("assign-send",),
+    "empty": ("paragraph-fix", "misread"),
+    "texts_to_write": ("assign-justification",),
+    "nothing_picked": ("assign", "assign-send"),
+    "tobe_picked": ("assign-send", "assign-new"),
+    "many_picked": ("assign-send",),
+    "filtered": ("assign",),
+    "tab_batch": ("assign-batch",),
+    "tab_new": ("assign-new",),
+    "tab_preview": ("assign-original",),
+    "read_only": ("members", "permissions"),
+    "notice": ("assign-send",),
+    "documents": ("documents", "flow"),
+    "no_documents": ("documents",),
+    "no_plant": ("documents-axis",),
+    "old_format": ("documents-template",),
+    "failed_documents": ("documents",),
+    "export": ("export", "export-sheets"),
+    "remaining": ("export-remaining",),
+    "tobe_only": ("assign-new", "export-remaining"),
+}
+
+HANGUL = re.compile(r"[가-힣]")
+LATIN_WORD = re.compile(r"[A-Za-z]+")
+MIN_LANGUAGE_WORDS = 3  # 낱말 — 이보다 짧은 영어는 화면 낱말("Split?")일 수 있다
+# 영어 문장의 표시 — 화면 이름(Change summary · Also to…)에는 없는 말만. 둘 이상이면 한국어 제목을 따온 영어 질문이다("Why is 7.3 수평 Partial?")
+ENGLISH_MARKERS = frozenset("how what why where when which who do does did is are was can could should i my it this that the".split())
+MIN_ENGLISH_MARKERS = 2
 
 MANUAL_CHAT_PROMPT_FILE = Path(__file__).resolve().parent / "prompt.manual_chat.md"
 TASK_MANUAL_CHAT = "manual_chat"  # data 구간의 task 이름표
@@ -133,6 +178,25 @@ def clear_manual_cache() -> None:
     _cache.clear()
 
 
+def list_situation_sections(codes: Sequence[str]) -> list[str]:
+    """상황 부호의 절 id — 부호마다 첫 절을 먼저, 그다음 둘째 절(부호 차례), 한 번씩."""
+    mapped = [SITUATION_SECTIONS.get(code, ()) for code in codes]
+    depth = max((len(ids) for ids in mapped), default=0)
+    return list(dict.fromkeys(ids[at] for at in range(depth) for ids in mapped if at < len(ids)))
+
+
+def decide_answer_language(question: str, situation: Sequence[tuple[str, str]] = ()) -> str:
+    """답할 말 — 질문의 말이다. 설명서와 상황이 한국어라 모델에게만 맡기면 영어 질문에 한국어로 답하곤 했다. 낱말 한둘("Split?")은 말을 알 수 없어 상황(화면)의 말을 따른다."""
+    words = [word.lower() for word in LATIN_WORD.findall(question)]
+    if HANGUL.search(question):
+        return "English" if sum(word in ENGLISH_MARKERS for word in words) >= MIN_ENGLISH_MARKERS else "Korean"
+    if not words:
+        return "Korean"
+    if len(words) >= MIN_LANGUAGE_WORDS or not situation:
+        return "English"
+    return "Korean" if any(HANGUL.search(label) for label, _ in situation) else "English"
+
+
 def _rank_by_text(manual: _Manual, question: str) -> list[int]:
     scores = score_sections(normalize_score_text(question), manual.index)
     return [int(at) for at in np.argsort(-scores, kind="stable") if scores[at] > 0]
@@ -172,19 +236,41 @@ async def _rank_by_meaning(manual: _Manual, question: str, login_id: str) -> lis
     return [int(at) for at in np.argsort(-(manual.vectors @ asked[0]), kind="stable")]
 
 
-async def pick_pieces(question: str, screen: str | None, login_id: str) -> list[ManualPiece]:
-    """질문에 맞는 조각 PICKED_PIECES개(뜻 → 없으면 글자 차례) + 지금 화면 절의 가장 맞는 조각(그 절의 조각이 이미 들었으면 그대로, 맞는 조각이 없으면 첫 조각)."""
+def _find_best_piece(manual: _Manual, order: list[int], section_id: str) -> ManualPiece | None:
+    """그 절에서 질문에 가장 맞는 조각 — 맞는 조각이 없으면 첫 조각, 절이 없으면 None."""
+    ranked = (manual.pieces[at] for at in order)
+    return next((piece for piece in ranked if piece.section.id == section_id), None) or next((piece for piece in manual.pieces if piece.section.id == section_id), None)
+
+
+def _list_leading_pieces(manual: _Manual, section_ids: list[str]) -> list[ManualPiece]:
+    """절마다 앞 조각부터 번갈아 — 글자로 고를 때 영어 질문은 한국어 설명서와 겹치는 글자가 없어, 우연히 걸린 조각보다 상황 절을 앞에서부터 넉넉히 싣는 편이 맞았다."""
+    pieces = [piece for piece in manual.pieces if piece.section.id in section_ids]
+    return sorted(pieces, key=lambda piece: (piece.at, section_ids.index(piece.section.id)))
+
+
+async def pick_pieces(question: str, screen: str | None, login_id: str, codes: Sequence[str] = ()) -> list[ManualPiece]:
+    """상황 부호의 절 조각(SITUATION_PIECES까지) → 질문에 맞는 조각(뜻 → 없으면 글자 차례) → 지금 화면 절의 가장 맞는 조각(그 절이 이미 들었으면 그대로).
+
+    상황 절은 질문의 점수와 겨루지 않는다 — 막막한 질문("이거 왜 이래요?")도 또렷한 질문도 유사도가 0.02 ~ 0.1로 같아, 점수를 더하면 또렷한 질문의 절이 밀려났다."""
     manual = _load_manual()
     order = await _rank_by_meaning(manual, question, login_id)
+    is_by_text = order is None
     if order is None:
         order = _rank_by_text(manual, question)
-    picked = [manual.pieces[at] for at in order[:PICKED_PIECES]]
-    if screen is None or any(piece.section.id == screen for piece in picked):
-        return picked
-    ranked = (manual.pieces[at] for at in order)
-    screen_piece = next((piece for piece in ranked if piece.section.id == screen), None) or next((piece for piece in manual.pieces if piece.section.id == screen), None)
-    if screen_piece is not None:
-        picked.append(screen_piece)
+    section_ids = list_situation_sections(codes)
+    if is_by_text and not HANGUL.search(question):
+        picked = _list_leading_pieces(manual, section_ids)[:FOREIGN_SITUATION_PIECES]
+        limit = SITUATION_PIECES + PICKED_WITH_SITUATION - len(picked)
+    else:
+        found = (_find_best_piece(manual, order, section_id) for section_id in section_ids)
+        picked = [piece for piece in found if piece is not None][:SITUATION_PIECES]
+        limit = PICKED_WITH_SITUATION
+    asked = [manual.pieces[at] for at in order[: limit if picked else PICKED_PIECES]]
+    picked += [piece for piece in asked if piece not in picked]
+    if screen is not None and not any(piece.section.id == screen for piece in picked):
+        screen_piece = _find_best_piece(manual, order, screen)
+        if screen_piece is not None:
+            picked.append(screen_piece)
     return picked
 
 
@@ -223,13 +309,14 @@ class ManualAnswer:
     cited: list[str]  # 실은 절 가운데 답이 기댄 것(모델이 말한 차례)
 
 
-async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str, model: str) -> ManualAnswer | None:
+async def ask_manual(question: str, pieces: list[ManualPiece], *, login_id: str, model: str, situation: Sequence[tuple[str, str]] = ()) -> ManualAnswer | None:
     """고른 조각만 절마다 묶어 데이터로 실어 한 번 묻는다(세션 없이) — 응답을 읽지 못하면 None, 호출 실패는 AiCallFailed로 올라간다."""
     prompt = await asyncio.to_thread(MANUAL_CHAT_PROMPT_FILE.read_text, encoding="utf-8")
     sections = list_picked_sections(pieces)
-    payload = {
-        "task": TASK_MANUAL_CHAT,
-        "question": question,
+    payload: dict[str, object] = {"task": TASK_MANUAL_CHAT, "question": question, "answer_language": decide_answer_language(question, situation)}
+    if situation:
+        payload["situation"] = [f"{label}: {text}" for label, text in situation]
+    payload |= {
         "sections": [{"id": section.id, "title": section.title, "text": _join_section_pieces(pieces, section.id)} for section in sections],
     }
     reply = await call_llm(

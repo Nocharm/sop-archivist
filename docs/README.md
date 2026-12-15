@@ -15,6 +15,7 @@
 
 | 문서 | 내용 |
 |------|------|
+| [superpowers/specs/2026-12-16-manual-chat-situation-design.md](superpowers/specs/2026-12-16-manual-chat-situation-design.md) | 설명서에 묻기에 지금 화면 함께 보내기 설계 — 상황 줄 · 질문 제안(스텝 1), 문단 메뉴 · 막힘 알림에서 묻기(스텝 2), 사용자 결정 S1~S5 |
 | [superpowers/specs/2026-12-15-pair-send-design.md](superpowers/specs/2026-12-15-pair-send-design.md) | 여럿:여럿 차례대로 1:1 보내기 설계 — 여럿 고름 띠 · 수 표(스텝 1), 저장 op `pairs`(스텝 2), 짝 맞추기 창(스텝 3), 사용자 결정 P1~P11 |
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |

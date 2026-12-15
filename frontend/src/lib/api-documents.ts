@@ -27,6 +27,8 @@ export interface DocumentAxis {
   raw: string | null;
   /** As-is의 제목 짐작이 아직 확인 전이다("제목에서 찾음 - 확인") */
   needs_review: boolean;
+  /** 공장을 정하지 않은 As-is(서버 is_plant_undecided - Excel 남은 일과 같은 판정) */
+  plant_undecided: boolean;
 }
 
 /** 템플릿 점수(N05) - 참고일 뿐 막지 않는다. 값과 판정(old_format)은 서버가 계산했다 */

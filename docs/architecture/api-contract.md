@@ -107,7 +107,7 @@ interface Member {
 | `GET /documents/{id}/drawings` | 구성원 · `bundle.view` | — | `[{key, xml_path, index, w, h}]` — 문서 마지막 추출의 도형 흐름도 그림(캔버스 · 묶음) 목록, `key`는 그 그림 블록의 `seq`(문서 안에서 하나), `index`는 같은 `xml_path` 문단 안 차례(0부터), `w` · `h`는 EMU. 도형 그림이 없으면 `[]`. `bundle.admin`만으로는 열지 않는다(404 `document_not_found`) |
 | `GET /documents/{id}/drawings/{key}.png` | 구성원 | — | 그 도형 흐름도를 서버가 간이 흑백 PNG로 그려 보낸다(`image/png`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, 저장 · 캐시 없음). 목록에 없거나 그릴 수 없으면 404 `drawing_not_found`. Preview의 **Simplified** 그림이 쓴다 |
 
-`Document.axis`(N07, 읽은 문서만 — rejected · failed는 `null`): `{plants: [{id, name}], instruments: [{id, name}], source: "template"|"title"|"both"|"human"|null, raw: string|null, needs_review: boolean}`. 업로드가 끝나면 To-be는 표(WI 문서 정보 표의 `Building` 칸 오른쪽 값 · SOP 범위 표의 `Building` 열 · `Manufacturer` · `Model Name` 열)와 제목 · 파일 이름에서, As-is는 제목에서만 값 목록(`axis_values`)의 이름 · 별칭을 낱말 경계로 맞춰 채운다(`axis.compute_tobe_axis` · `compute_asis_axis`). `raw`는 표에 값이 있는데 목록에 없는 To-be의 날값(100자 상한, 로그에 남기지 않는다), `needs_review`는 As-is의 제목 짐작이 아직 사람이 저장하기 전인 것. 사람이 저장한 문서(`human`)는 목록이 바뀌어도 다시 읽지 않는다.
+`Document.axis`(N07, 읽은 문서만 — rejected · failed는 `null`): `{plants: [{id, name}], instruments: [{id, name}], source: "template"|"title"|"both"|"human"|null, raw: string|null, needs_review: boolean, plant_undecided: boolean}`. 업로드가 끝나면 To-be는 표(WI 문서 정보 표의 `Building` 칸 오른쪽 값 · SOP 범위 표의 `Building` 열 · `Manufacturer` · `Model Name` 열)와 제목 · 파일 이름에서, As-is는 제목에서만 값 목록(`axis_values`)의 이름 · 별칭을 낱말 경계로 맞춰 채운다(`axis.compute_tobe_axis` · `compute_asis_axis`). `raw`는 표에 값이 있는데 목록에 없는 To-be의 날값(100자 상한, 로그에 남기지 않는다), `needs_review`는 As-is의 제목 짐작이 아직 사람이 저장하기 전인 것, `plant_undecided`는 공장을 정하지 않은 As-is(`is_plant_undecided` — Excel 남은 일과 같은 판정). 사람이 저장한 문서(`human`)는 목록이 바뀌어도 다시 읽지 않는다.
 
 업로드:
 
@@ -1000,9 +1000,11 @@ type UserAiModels = {
 
 사용 설명서(`frontend/public/manual/user-manual.md`, compose는 `APP_MANUAL_DIR=/manual`에 읽기 전용으로 붙인다)를 `{#id}`가 달린 `##` · `###` 제목마다 절로 나눠, 긴 절은 줄 단위로 2,000자 안의 조각으로 다시 나눠, 질문에 맞는 조각 5개(임베딩이 켜져 있고 답하면 뜻으로, 아니면 글자 3-gram TF-IDF)와 지금 화면 절(`screen`)의 가장 맞는 조각 하나를 사내 모델에 싣는다(같은 절의 조각은 절 하나로 묶어 절 안의 차례로, 건너뛴 자리는 "…"). `sections` · `cited`는 조각이 아니라 절이다. **질문 · 답은 어디에도 남기지 않는다** — AI 사용량 행(기능 `manual_chat` · 임베딩 `meaning_manual_chat` — 앞머리 `meaning_`이라 관리 AI의 임베딩 상태에 든다, 글 없음)과 API 기록(경로만, 기능 `manual.ask` · 묻기만)뿐. 판정은 `app/manual_chat.py` 한 곳, 프롬프트 `app/prompt.manual_chat.md`.
 
+**지금 화면의 상황**(`situation`, 사용자 결정 2026-12-16): `{lines: [{label: 1~20자, text: 1~400자}] 1~12개, codes: 정해진 부호 목록}` — 글은 화면이 보인 그대로(서버가 보낸 값으로 짓는다, 문서 본문 없음), 합 2,000자. 줄바꿈 · 제어 문자 · 모르는 부호 · 상한을 넘으면 422. 모델에는 구분 줄 안의 데이터로만(`label: text`) 싣고 저장 · 로그하지 않는다. 부호마다 정해 둔 설명서 절(`manual_chat.SITUATION_SECTIONS`)의 조각 셋까지가 질문에 맞는 조각(이때는 넷) 앞에 실려, 막막한 질문과 AI가 꺼진 때에도 맞는 절이 나온다. 답할 말은 질문의 말을 서버가 정해 싣는다(`decide_answer_language`).
+
 | 본문 → 응답 |
 |---|
-| `{question: 1~500자(앞뒤 공백 걷음), screen?: 절 id([a-z0-9-] 64자까지), model?: 선택자}` → `ManualAnswer`. 고른 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`(AI가 꺼져 있으면 `model`은 보지 않는다), 설명서 파일이 없으면 503 |
+| `{question: 1~500자(앞뒤 공백 걷음), screen?: 절 id([a-z0-9-] 64자까지), situation?: Situation, model?: 선택자}` → `ManualAnswer`. 고른 모델이 꺼졌거나 env가 모르면 422 `ai_model_unavailable`(AI가 꺼져 있으면 `model`은 보지 않는다), 설명서 파일이 없으면 503 |
 
 ```ts
 type ManualAnswer = {
@@ -1010,7 +1012,7 @@ type ManualAnswer = {
   answer: string | null;
   model: string | null;                        // 답한 모델(선택자)
   failure: string | null;                      // timeout · server_error · connection · client_error · config · bad_reply
-  sections: { id: string; title: string }[];   // 실은 절 — 질문에 맞는 차례, 지금 화면의 절은 끝에. 화면은 /manual#id로 잇는다
+  sections: { id: string; title: string }[];   // 실은 절 — 상황의 절(있으면) → 질문에 맞는 차례, 지금 화면의 절은 끝에. 화면은 /manual#id로 잇는다
   cited: string[];                             // sections 가운데 답이 기댄 절(모델이 말한 차례, 실은 절 밖의 id는 버린다) — 비면 화면은 sections를 "관련 절"로
 };
 ```

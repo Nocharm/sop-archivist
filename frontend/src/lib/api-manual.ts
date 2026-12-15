@@ -24,6 +24,8 @@ export interface ManualAskBody {
   question: string;
   /** 지금 화면의 설명서 절 id */
   screen?: string;
+  /** 지금 화면의 상황(lib/manual-situation.ts) - 보인 글 줄과 절 고르기 부호. 끄면 없다 */
+  situation?: { lines: { label: string; text: string }[]; codes: string[] };
   model?: string;
 }
 
