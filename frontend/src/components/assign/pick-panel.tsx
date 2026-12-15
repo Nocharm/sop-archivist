@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
+import { MultiPickHead } from "@/components/assign/multi-pick-head";
 import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -22,6 +23,7 @@ import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, Ro
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { buildLineChip, formatFollowTip, type Chip } from "@/lib/assign-model";
 import { formatAssignKey } from "@/lib/assign-keys";
+import type { MultiPick } from "@/lib/multi-pick-model";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
@@ -49,6 +51,8 @@ export interface PanelSubject {
 
 interface PickPanelProps {
   subject: PanelSubject | null;
+  /** 여럿 고름(한쪽이라도 둘 이상) - 머리를 진한 띠로 바꾼다(lib/multi-pick-model.ts). 아니면 null */
+  multi: MultiPick | null;
   tobeIndex: ParagraphIndex;
   /** 방금 글쇠로 보낸 To-be 문단(넘어가기를 기다리는 동안) - 그 보낸 곳 카드에 확정 표시 */
   confirmedTargetId?: number | null;
@@ -168,6 +172,56 @@ export function PickPanel(props: PickPanelProps) {
   // 문단의 보이는 줄(서버 counts.lines) 가운데 고르지 않은 것
   const nOther = Math.max(0, paragraph.counts.lines - subject.nLines);
   const lineChip = isLineHead && subject.lineTargets !== null ? buildLineChip(subject.state, firstPicked.id, undefined, tobeIndex) : null;
+  const quote = textLines.length > 0 && (
+    <div className="asg-quote" data-testid="assign-panel-text">
+      {/* 1080에서 글 상자가 칸을 차지해 보낸 곳 카드가 밀려나지 않게 네 줄 + 더 보기 - 펼치면 지금처럼 여덟 줄 높이에서 상자 안 굴림 */}
+      <ShowMore key={paragraph.id} lines={4} testId="assign-panel-text-body">
+        {quoteLines.slice(0, QUOTE_LINES).map((line) => (
+          <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
+            <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
+          </p>
+        ))}
+        {nMoreLines > 0 && (
+          <p data-dim="" data-testid="assign-panel-text-more">
+            {t("assign.inspector.moreLines", { n: nMoreLines })}
+          </p>
+        )}
+      </ShowMore>
+      {isLineHead && nOther > 0 && (
+        <p data-other="" data-testid="assign-panel-text-other">
+          {t("assign.inspector.otherLines", { n: nOther })}
+        </p>
+      )}
+    </div>
+  );
+  const sentSection = hasSent && (
+    <section className="asg-isec" aria-label={t("assign.targets.title")}>
+      <h3 className="asg-ish" data-tone="sent">
+        <Check size={13} strokeWidth={2} aria-hidden />
+        {t("assign.targets.title")}
+        {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
+        {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
+      </h3>
+      <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
+    </section>
+  );
+  if (props.multi !== null) {
+    // 여럿 고름 - 머리는 진한 띠, 추천 · Selected section · 문서 거름은 쉰다(사용자 결정 2026-12-15). As-is 하나(1:N)면 그 글과 보낸 곳은 남긴다 - Enter가 그 보낸 곳을 바꾼다
+    const isOneAsis = props.multi.shape === "one_many";
+    return (
+      <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
+        <MultiPickHead pick={props.multi} isNoteShown={isNoteShown} onToggleNote={() => setIsNoteOpen(!isNoteShown)} t={t} />
+        <div className="asg-ibd">
+          <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
+          {isOneAsis && quote}
+          {isOneAsis && sentSection}
+          <p className="asg-mh-empty" data-testid="assign-multi-empty">
+            {t(isOneAsis ? "assign.multi.suggestOff" : "assign.multi.bodyEmpty")}
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
       <header className="asg-ihd" data-testid="assign-panel-head">
@@ -212,47 +266,9 @@ export function PickPanel(props: PickPanelProps) {
 
       <div className="asg-ibd">
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
-        {textLines.length > 0 && (
-          <div className="asg-quote" data-testid="assign-panel-text">
-            {/* 1080에서 글 상자가 칸을 차지해 보낸 곳 카드가 밀려나지 않게 네 줄 + 더 보기 - 펼치면 지금처럼 여덟 줄 높이에서 상자 안 굴림 */}
-            <ShowMore key={paragraph.id} lines={4} testId="assign-panel-text-body">
-              {quoteLines.slice(0, QUOTE_LINES).map((line) => (
-                <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
-                  <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
-                </p>
-              ))}
-              {nMoreLines > 0 && (
-                <p data-dim="" data-testid="assign-panel-text-more">
-                  {t("assign.inspector.moreLines", { n: nMoreLines })}
-                </p>
-              )}
-            </ShowMore>
-            {isLineHead && nOther > 0 && (
-              <p data-other="" data-testid="assign-panel-text-other">
-                {t("assign.inspector.otherLines", { n: nOther })}
-              </p>
-            )}
-          </div>
-        )}
+        {quote}
 
-        {hasSent && (
-          <section className="asg-isec" aria-label={t("assign.targets.title")}>
-            <h3 className="asg-ish" data-tone="sent">
-              <Check size={13} strokeWidth={2} aria-hidden />
-              {t("assign.targets.title")}
-              {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
-              {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
-            </h3>
-            <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
-          </section>
-        )}
-        {/* 여러 문단을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
-        {subject.nParagraphs > 1 && (
-          <p className="text-xs text-ink-3" data-testid="assign-targets-many">
-            {t("assign.targets.many")}
-          </p>
-        )}
-
+        {sentSection}
         {/* 읽기만 하는 사람에게는 추천 칸이 없다 - 추천은 구성원만 묻는다 */}
         {canWrite && (
           <RecommendList

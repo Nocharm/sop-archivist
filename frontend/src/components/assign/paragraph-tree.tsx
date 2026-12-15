@@ -40,6 +40,7 @@ import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
+import { formatCount } from "@/lib/admin-format";
 
 /** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
 const NO_TODOS: readonly TodoTone[] = [];
@@ -165,6 +166,8 @@ export interface ParagraphTreeProps {
 interface SelEdge {
   isFirst: boolean;
   isLast: boolean;
+  /** 덩어리의 줄 수 - 첫 줄만 센다(나머지는 0), 수 뱃지에 쓴다 */
+  count: number;
 }
 
 type DrawnItem = { type: string; info?: { paragraph: { id: number } } };
@@ -175,7 +178,10 @@ function isPickedItem(item: DrawnItem | undefined, selected: ReadonlySet<number>
 
 function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>): SelEdge | null {
   if (selected.size < 2 || !isPickedItem(items[index], selected)) return null;
-  return { isFirst: !isPickedItem(items[index - 1], selected), isLast: !isPickedItem(items[index + 1], selected) };
+  const isFirst = !isPickedItem(items[index - 1], selected);
+  let count = 0;
+  if (isFirst) while (isPickedItem(items[index + count], selected)) count += 1;
+  return { isFirst, isLast: !isPickedItem(items[index + 1], selected), count };
 }
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
@@ -752,6 +758,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
   const keptTip = formatKeptTip(paragraph.kept_by_below, t);
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
+  // 여럿 고른 줄의 수 뱃지 - 문단 안 줄 차례로 첫 고른 줄에 하나(사이가 떨어져도 모두 센 수)
+  const firstPickedLineId = props.pickedLines.length < 2 ? null : (info.lines.find((line) => props.pickedLines.includes(line.id))?.id ?? null);
   const renderLine = (line: ParagraphLine) => (
     <LineRow
       key={line.id}
@@ -762,6 +770,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       pending={props.linePending.get(`line:${line.id}`)}
       tobeIndex={tobeIndex}
       isSelected={props.pickedLines.includes(line.id)}
+      selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
       followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
@@ -825,6 +834,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-sel-block={props.selEdge === null ? undefined : ""}
         data-sel-first={props.selEdge?.isFirst ? "" : undefined}
         data-sel-last={props.selEdge?.isLast ? "" : undefined}
+        badge={props.selEdge !== null && props.selEdge.count >= 2 ? t(isAsis ? "assign.multi.badge.paragraphs" : "assign.multi.badge.sections", { n: formatCount(props.selEdge.count) }) : undefined}
         data-linked={props.isLinked ? "" : undefined}
         data-hidden={paragraph.hidden ? "" : undefined}
         data-dim={paragraph.hidden || decided !== undefined ? "" : undefined}
@@ -1132,6 +1142,8 @@ interface LineRowProps {
   pending: PendingPick | undefined;
   tobeIndex: ParagraphIndex | undefined;
   isSelected: boolean;
+  /** 여럿 고른 줄의 첫 줄에만 - 수 뱃지 */
+  selBadge?: string;
   isArmed: boolean;
   /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
   followKey: string | null;
@@ -1149,7 +1161,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1189,6 +1201,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-inherited={chip?.inherited ?? undefined}
       data-struck={chip?.tone === "deleted" ? "" : undefined}
       data-selected={isSelected ? "" : undefined}
+      data-sel-badge={selBadge === undefined ? undefined : ""}
       data-armed={isArmed ? "" : undefined}
       data-jump={jump === null ? undefined : ""}
       data-search-hit={hit}
@@ -1205,6 +1218,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
         open(event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]") ?? event.currentTarget);
       }}
     >
+      {selBadge !== undefined && <span className="tree-sel-badge">{selBadge}</span>}
       <span className="asg-line-text">
         {!isGridRow && !isLong && lead}
         {isGridRow ? (

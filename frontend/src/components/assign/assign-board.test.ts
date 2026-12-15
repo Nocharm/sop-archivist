@@ -574,8 +574,10 @@ describe("AssignBoard", () => {
     await click("assign-para-101");
     for (let step = 0; step < 4; step += 1) await press("KeyJ", "J", { shiftKey: true });
     expect(host.querySelectorAll("[data-selected]")).toHaveLength(5);
-    expect(find("assign-panel-count")?.textContent).toBe("Paragraphs picked: 5");
-    expect(find("assign-panel-head")?.textContent).toContain("7.1"); // 머리는 고른 것 가운데 첫 묶음
+    // 여럿 고름은 진한 띠(사용자 결정 2026-12-15) - 큰 수와 As-is 목록, To-be를 고르지 않았으니 0
+    expect(find("assign-multi-count")?.textContent).toBe("5 → 0");
+    expect(find("assign-multi-asis-count")?.textContent).toBe("5");
+    expect(find("assign-multi-head")?.textContent).toContain("7.1"); // 목록 첫 줄은 고른 것 가운데 첫 묶음
 
     await press("Delete", "Delete");
     await flush();
@@ -813,13 +815,16 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toEqual([]);
   });
 
-  it("with several paragraphs picked the note stands alone, not under the Sent to head", async () => {
+  it("with several paragraphs picked the band replaces the head and suggestions, sent cards and Selected section rest", async () => {
     await mount();
     await click("assign-para-101");
     await press("KeyJ", "J", { shiftKey: true });
-    expect(find("assign-targets-many")).not.toBeNull();
-    expect(find("assign-targets-many")?.closest(".asg-isec")).toBeNull();
+    expect(find("assign-multi-head")?.dataset.shape).toBe("many_none");
+    expect(find("assign-panel-head")).toBeNull();
+    expect(find("assign-multi-empty")).not.toBeNull();
     expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
+    expect(find("assign-picked-node")).toBeNull();
+    expect(host.querySelector(".tree-sel-badge")?.textContent).toBe("2 paragraphs");
   });
 
   it("the paragraph text box draws the first 20 lines of a long paragraph and counts the rest", async () => {

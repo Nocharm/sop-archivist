@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 여럿 고름 띠(`feat/pair-send-1-multi-head`, v2.5.34)
+
+- 사용자 결정(여럿:여럿 1:1 보내기 시안 v1~v5, 설계 `docs/superpowers/specs/2026-12-15-pair-send-design.md`)의 스텝 1: 5:5와 5:1이 Send 탭에서 구분되지 않던 것을 진한 띠(톤 B)로 — 1:다 · 다:1도 같은 띠. 여럿일 때 추천은 문단 하나 기준이라 쉬게 했다(후보 · AI 기다림을 없는 것처럼, 보내기 동작은 그대로). 판정 `readMultiPickShape`는 보낼 To-be 수를 `listSendTargets`와 같게(고른 줄 우선). 최악 시드 1,300:1,000에서 띠 · 수 표가 1.3초(원래 고르기와 같음), 극단 시드에서 긴 글은 말줄임 — 목록은 한쪽 200개까지만 그린다. 보내기 창 · `pairs` op는 스텝 2 · 3.
+
 ## 2026-12-15 — Result preview 반영 중 표시(`fix/preview-refreshing` · `-veil`, v2.5.32~33)
 
 - 사용자 요청: 바닥 시트 Result preview가 보내기 · 문단 조작 뒤 다시 받는 동안 옛 표를 그대로 두어 아직 옛 것인지 알 수 없었다. 표는 그대로 두고(뼈대로 바꾸면 거의 실시간 반영마다 깜박인다) 처음엔 머리 글로 했다가 "너무 소극적"이라 표 위 반투명 막 + 가운데 알약으로 바꿨다(v2.5.33). 0.18초 늦게 나타나게 CSS 지연으로 — 타이머를 더하지 않고, 막은 pointer-events 없음이라 굴리기 · 끌기를 막지 않는다. Paragraphs 탭은 받는 동안 이미 뼈대라 그대로.
