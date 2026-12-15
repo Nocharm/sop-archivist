@@ -47,7 +47,6 @@ JUSTIFICATION_NEW = "기록의 누락과 오기를 줄이기 위해서다."
 # As-is paragraphs already sent before the practice starts — the New tab (scene "added") opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
     ("1", TOBE_SOP_DOC_NO, "1"), ("3", TOBE_SOP_DOC_NO, "3"),
-    ("4", TOBE_WI_DOC_NO, "Chapter 1"), ("5", TOBE_WI_DOC_NO, "Chapter 2"),
     ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"), ("5.6", TOBE_SOP_DOC_NO, "4.2"),
     ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
 )
@@ -56,8 +55,6 @@ PRE_SENT: tuple[tuple[str, str, str], ...] = (
 HIDDEN_BEFOREHAND = "2"
 # Justifications written beforehand — 5.6's row carries the text that scene "texts" picks for 5.2, so that scene "justification" finds it on two rows
 PRE_JUSTIFIED: dict[str, str] = {"5.6": JUSTIFICATION_PICK}
-# To-be paragraphs that only point to the other document — left out beforehand, so that scene "added" starts with a short list
-LEFT_OUT: tuple[tuple[str, str], ...] = ((TOBE_SOP_DOC_NO, "4"),)
 # To-be paragraphs with a clause or chapter label stay; the cover, flow chart, appendix and relationship tables are hidden beforehand
 KEPT_LABEL_RE = re.compile(r"^(Chapter \d+|\d+(\.\d+)*)$")
 
@@ -221,12 +218,13 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    labels = ("1", HIDDEN_BEFOREHAND, "3", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")
+    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "6.1", "6.2", "6.3")
     rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in labels} | {
         "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
         "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")], "sop_2": tobe[(TOBE_SOP_DOC_NO, "2")],
+        "sop_4": tobe[(TOBE_SOP_DOC_NO, "4")], "wi_ch_1": tobe[(TOBE_WI_DOC_NO, "Chapter 1")], "wi_ch_2": tobe[(TOBE_WI_DOC_NO, "Chapter 2")],
     }
     ops = [
         {"op": "set", "sources": [_paragraph(asis[label])], "targets": [_paragraph(tobe[(doc_no, target)])]}
@@ -236,8 +234,6 @@ def _seed(rec: Recorder) -> None:
     save = f"/bundles/{rec.bundle_id}/mappings/save"
     for op in ops:  # one save each: a save takes at most ten ops
         rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [op]})
-    marks = {"op": "mark", "mark": "no_row", "paragraph_ids": [tobe[key] for key in LEFT_OUT]}
-    rec.call("POST", save, {"revision": rec.get("")["revision"], "ops": [marks]})
     (document,) = rec.get("/paragraphs?side=asis")["documents"]
     rec.call("POST", f"/bundles/{rec.bundle_id}/paragraph-edits", {
         "base_revision": rec.get("")["revision"], "op": "hide", "document_id": document["id"],
@@ -263,6 +259,16 @@ def _record_own_choice(rec: Recorder) -> None:
 
 def _record_two_places(rec: Recorder) -> None:
     rec.save({"op": "add", "sources": [_paragraph(rec.targets["asis_5_3"])], "targets": [_paragraph(rec.targets["sop_4_2"])]})
+
+
+def _record_pairs(rec: Recorder) -> None:
+    """4 and 5 picked with SOP 4, WI Chapter 1 and Chapter 2 open the pair window in Tree order (4 → SOP 4, 5 → Chapter 1, Chapter 2 left
+    over). As-is stays put: S swaps the first two To-be and [ on the last row puts Chapter 2 on the row above — one save of op pairs."""
+    paragraph = {name: _paragraph(rec.targets[name]) for name in ("asis_4", "asis_5", "sop_4", "wi_ch_1", "wi_ch_2")}
+    rec.save({"op": "pairs", "mode": "set", "items": [
+        {"sources": [paragraph["asis_4"]], "targets": [paragraph["wi_ch_1"]]},
+        {"sources": [paragraph["asis_5"]], "targets": [paragraph["sop_4"], paragraph["wi_ch_2"]]},
+    ]})
 
 
 def _record_one_line(rec: Recorder) -> None:
@@ -374,7 +380,7 @@ def _record_new_content(rec: Recorder) -> None:
 
 
 SCENES = (
-    _record_suggestion, _record_own_choice, _record_two_places, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
+    _record_suggestion, _record_own_choice, _record_two_places, _record_pairs, _record_one_line, _record_table, _record_figure, _record_deleted_and_undo,
     _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
 )
 

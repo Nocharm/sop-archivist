@@ -140,7 +140,9 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     if (!(target instanceof Element) || target === document.body) return;
     if (!isBoardTarget(target) && target.closest(TREE_MENU_SELECTOR) === null) return;
     const isPlain = !event.shiftKey && !event.ctrlKey && !event.metaKey && event.button === 0;
-    if (isPlain && event.type !== "dblclick" && event.type !== "contextmenu" && canPress(target)) {
+    // 더 고르는 스텝은 Shift · Ctrl(⌘) 누르기만 - 그냥 누르면 앞서 고른 것이 풀린다
+    const isAddPick = (event.shiftKey || event.ctrlKey || event.metaKey) && !event.altKey && event.button === 0;
+    if ((step.isAddPick === true ? isAddPick : isPlain) && event.type !== "dblclick" && event.type !== "contextmenu" && canPress(target)) {
       if (event.type === "click" && step.until === "act") goNext();
       return;
     }

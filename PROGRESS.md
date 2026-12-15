@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 연습에 짝 보내기 장면(`feat/practice-pair`, v2.5.44)
+
+- 사용자: 짝 보내기 창을 연습 코스에도. 장면 17개째 "pair"를 "two" 뒤에 — As-is 4 · 5와 To-be SOP 4 · WI Chapter 1 · 2(원래 미리 보낸 제목 문단이라 그 미리 보냄과 SOP 4 No row 표시를 녹화에서 뺐다)를 골라 창에서 S · `[`로 4 → Chapter 1, 5 → SOP 4 + Chapter 2(1:2). 연습은 그냥 누르기만 받아 더 고르기가 막혔기에 스텝 `isAddPick`(Shift · Ctrl · ⌘ 누르기만)을 더했다. 창 안은 연습이 막지 않으니 쓰기를 기다리는 스텝 하나 — 다른 짝으로 보내면 녹화와 달라 거절된다.
+
 ## 2026-12-15 — 짝 보내기 창 As-is 고정(`feat/pair-asis-fixed`, v2.5.43)
 
 - 사용자: As-is까지 밀면 기준 차례가 내려가 헷갈린다. 시안(아티팩트 "N:N 보내기 창 — As-is 고정 시안", db `answers/latest`) 답 셋 다 A — As-is 고정, 1:2는 To-be를 위 행 칸에 쌓기, `[` = 얹기. 모델은 행 = As-is 하나, To-be 칸 = 목록으로 바꿔 얹기 · 떼기를 더했고(As-is 칸 · 묶음은 행에 붙어 움직이지 않는다), 2:1(빈 To-be 칸의 Join)과 서버 op pairs는 그대로.
