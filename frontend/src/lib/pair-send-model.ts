@@ -89,12 +89,43 @@ export function pushRows(rows: readonly PairRow[], ats: readonly number[]): Pair
   return writeTobe(rows, column);
 }
 
-/** 당기기(밀기의 반대, Shift+밀기) - 바로 위 To-be 칸이 비었으면 그 행부터 To-be 칸을 한 행씩 올린다. 위가 차 있으면 그대로 */
+/** 당기기(밀기의 반대, Shift+밀기) - 빈 칸(짝 없음)에서는 그 칸을 닫아 아래 To-be를 통째로 한 행씩 올리고(민 바로 그 행에서 되돌린다),
+ * 찬 칸에서는 바로 위 빈 칸을 닫는다. 닫을 빈 칸이 없거나 아래에 올라올 To-be가 없으면 그대로 */
 export function pullUp(rows: readonly PairRow[], at: number): PairRow[] {
+  if (!canPull(rows, at)) return [...rows];
   const column = readTobe(rows);
-  if (at < 1 || at >= rows.length || column[at].length === 0 || column[at - 1].length > 0) return [...rows];
-  column.splice(at - 1, 1);
+  column.splice(column[at].length === 0 ? at : at - 1, 1);
   return writeTobe(rows, column);
+}
+
+export function canPull(rows: readonly PairRow[], at: number): boolean {
+  const row = rows[at];
+  if (row === undefined) return false;
+  if (row.tobe.length === 0) return rows.slice(at + 1).some((below) => below.tobe.length > 0);
+  return rows[at - 1]?.tobe.length === 0;
+}
+
+/** 창 안 되돌리기 · 다시 하기 - 표를 바꿀 때마다 앞 표를 쌓는다(보내기 전이라 저장과 상관없다) */
+export interface RowHistory {
+  past: readonly (readonly PairRow[])[];
+  future: readonly (readonly PairRow[])[];
+}
+export const EMPTY_ROW_HISTORY: RowHistory = { past: [], future: [] };
+const HISTORY_MAX = 200; // 표 사본 수 - 큰 표(1,300행)에서도 메모리가 몇 MB를 넘지 않는 선
+
+export function recordRows(history: RowHistory, before: readonly PairRow[]): RowHistory {
+  return { past: [...history.past, before].slice(-HISTORY_MAX), future: [] };
+}
+
+/** 되돌리기(isRedo면 다시 하기) - 갈 표가 없으면 null */
+export function stepRows(history: RowHistory, now: readonly PairRow[], isRedo: boolean): { history: RowHistory; rows: PairRow[] } | null {
+  const from = isRedo ? history.future : history.past;
+  const target = from[from.length - 1];
+  if (target === undefined) return null;
+  const rest = from.slice(0, -1);
+  return isRedo
+    ? { history: { past: [...history.past, now].slice(-HISTORY_MAX), future: rest }, rows: [...target] }
+    : { history: { past: rest, future: [...history.future, now] }, rows: [...target] };
 }
 
 /** 바꾸기 - 두 행의 To-be 칸을 맞바꾼다(As-is는 Tree 차례 그대로 - 사용자 결정 2026-12-15) */

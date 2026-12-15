@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SourceRef, TargetInput } from "./api-assign";
 import {
-  buildPairRows, canJoin, canStack, countPairRows, isStackIntoGap, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
+  buildPairRows, canJoin, canPull, canStack, EMPTY_ROW_HISTORY, recordRows, stepRows, countPairRows, isStackIntoGap, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
   type PairRow,
 } from "./pair-send-model";
 
@@ -152,5 +152,38 @@ describe("scale", () => {
     const elapsed = performance.now() - start;
     expect(plan.groups.length + plan.leftAsis.length).toBeGreaterThan(1900);
     expect(elapsed).toBeLessThan(150);
+  });
+});
+
+describe("pull - back from a push", () => {
+  it("pulling on the empty row a push left closes it and the To-be below come up together", () => {
+    const start = buildPairRows(4, 4);
+    const pushed = pushDown(start, 1);
+    expect(pushed[1].tobe).toEqual([]);
+    expect(pullUp(pushed, 1)).toEqual(start);
+    expect(pullUp(pushed, 2)).toEqual(start);
+  });
+  it("does nothing on an empty row with no To-be below, or a full row under a full row", () => {
+    const rows = pushDown(buildPairRows(3, 1), 0);
+    expect(canPull(rows, 0)).toBe(true);
+    const ends = buildPairRows(3, 1);
+    expect(canPull(ends, 1)).toBe(false);
+    expect(pullUp(ends, 1)).toEqual(ends);
+    expect(canPull(buildPairRows(3, 3), 2)).toBe(false);
+  });
+});
+
+describe("undo · redo inside the window", () => {
+  it("steps back and forth through the table and a new change drops the redo", () => {
+    const a = buildPairRows(3, 3);
+    const b = pushDown(a, 0);
+    const c = stackUp(b, 2);
+    const history = recordRows(recordRows(EMPTY_ROW_HISTORY, a), b);
+    const back = stepRows(history, c, false);
+    expect(back?.rows).toEqual(b);
+    const again = stepRows(back?.history ?? EMPTY_ROW_HISTORY, b, true);
+    expect(again?.rows).toEqual(c);
+    expect(stepRows(EMPTY_ROW_HISTORY, a, false)).toBeNull();
+    expect(recordRows(back?.history ?? EMPTY_ROW_HISTORY, b).future).toEqual([]);
   });
 });
