@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 추천 차례 바로잡기(`fix/rank-order`, v2.5.51)
+
+- AI 재점검(Claude 중계, 아티팩트 https://claude.ai/artifact/DTSWLcF4CvzjMTwusSXw4J)에서 찾은 둘, 사용자 "제안한 방향 모두 적용". ① `order_small_first`가 제목을 미룰 때 사이의 남남 후보가 1위로 올라섰다(`[70,13,71] → [13,71,70]`) — 제목과 자손을 한 덩이로 덩이 첫 자리부터 세운다. ② AI 목록에 작은 단위 먼저를 다시 걸던 것(12-15 결정 ②의 끝)을 뺐다 — 장 제목 → 장 제목 답이 자식 뒤로 밀렸고, 줄 고르기를 켜면 AI가 줄을 고른 윗문단도 밀린다. 프롬프트 · 해시는 그대로라 다시 묻지 않는다.
+
 ## 2026-12-15 — Batch ↻ 다시 받기(`feat/batch-refresh`, v2.5.50)
 
 - 사용자: Batch를 다시 돌릴 수 없나(시안 q3 "단추"). 목록은 이미 내 저장 · 되돌리기 · 문단 조작 때마다 revision으로 다시 받지만, 남이 고친 것은 이 화면이 매핑을 다시 읽기 전엔 모른다 — ↻는 `useAssignData.reload`로 매핑을 다시 읽은 뒤 목록을 새로 받는다(revision이 같아도 `useLoaded.reload`).

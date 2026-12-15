@@ -176,15 +176,23 @@ def build_section_tree(rows: Sequence[tuple[int, int, int]], indexed: Collection
 
 def order_small_first(ids: Sequence[int], close: Collection[int], ancestors_of: Mapping[int, tuple[int, ...]]) -> list[int]:
     """작은 단위 먼저 — close에 든 후보끼리, 자손이 함께 있는 후보(조상 제목)를 그 자손들 뒤로 보낸다. close 밖 후보는 제자리, close 후보는
-    자기들이 있던 자리 안에서만 차례를 바꾼다(자손끼리 · 남남끼리는 원래 차례)."""
+    자기들이 있던 자리 안에서만 차례를 바꾼다. 한 제목과 그 자손은 한 덩이로 그 덩이에서 가장 앞선 자리부터 서고(자손이 제목의 자리를
+    받는다), 덩이끼리 · 남남끼리는 원래 차례다 — 남남 후보가 제목을 밀어낸 자리로 끼어들지 않는다."""
     slots = [at for at, paragraph_id in enumerate(ids) if paragraph_id in close]
-    pending = [ids[at] for at in slots]
+    members = [ids[at] for at in slots]
+    member_set = set(members)
+    # 덩이 = close 안에서 가장 위의 조상(없으면 자기). 나무의 조상 목록은 위에서 아래 차례다
+    root_of = {item: next((up for up in ancestors_of.get(item, ()) if up in member_set), item) for item in members}
+    blocks: dict[int, list[int]] = {}
+    for item in members:
+        blocks.setdefault(root_of[item], []).append(item)
     ordered: list[int] = []
-    while pending:
-        # 나무라 자손이 없는 후보가 늘 하나는 있다
-        pick = next(item for item in pending if not any(item in ancestors_of.get(other, ()) for other in pending if other != item))
-        ordered.append(pick)
-        pending.remove(pick)
+    for pending in blocks.values():
+        while pending:
+            # 나무라 덩이 안에 자손이 없는 후보가 늘 하나는 있다
+            pick = next(item for item in pending if not any(item in ancestors_of.get(other, ()) for other in pending if other != item))
+            ordered.append(pick)
+            pending.remove(pick)
     out = list(ids)
     for at, paragraph_id in zip(slots, ordered, strict=True):
         out[at] = paragraph_id

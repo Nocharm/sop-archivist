@@ -11,7 +11,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from app.sop.section_rank import BASIS_AI, BASIS_PREV, BASIS_TEXT, RECOMMEND_LIMIT, order_small_first
+from app.sop.section_rank import BASIS_AI, BASIS_PREV, BASIS_TEXT, RECOMMEND_LIMIT
 from app.sop.segment import replace_unstorable_chars
 
 AI_RANK_MAX = 3  # AI가 문단마다 내는 순위 수 — 화면 숫자 글쇠 1 · 2 · 3
@@ -295,13 +295,12 @@ def pick_ai_reason_lines(picked: Collection[int], body_line_ids: Sequence[int]) 
 
 
 def merge_ai_candidates(
-    text_found: Sequence[tuple[int, tuple[str, ...]]], ranking: Sequence[int],
-    ancestors_of: Mapping[int, tuple[int, ...]] | None = None, *, limit: int = RECOMMEND_LIMIT,
+    text_found: Sequence[tuple[int, tuple[str, ...]]], ranking: Sequence[int], *, limit: int = RECOMMEND_LIMIT,
 ) -> list[tuple[int, tuple[str, ...]]]:
     """추천 셋 — AI 순위가 먼저(근거 `ai`, 글자 겹침 위 limit에도 있으면 그 근거 `text` · `prev`를 뒤에), 남은 자리는 글자 겹침 차례로
     채우고 겹친 것은 뺀다. 모두 limit개까지. text_found는 rank_sections의 결과(차례가 순위)다.
-    끝에 작은 단위 먼저(section_rank.order_small_first)를 한 번 더 — AI가 고른 것과 글자 겹침 위 것은 모두 가까운 후보로 보고, 셋 안에 자손이
-    함께 있는 제목 문단을 그 뒤로 보낸다(사용자 결정 2026-12-15). ancestors_of가 없으면(나무 없음) 그대로다.
+    AI가 낸 차례는 다시 세우지 않는다(사용자 결정 2026-12-15 재점검) — 프롬프트가 이미 가장 구체적인 문단을 먼저 고르게 묻고, 작은 단위 먼저를
+    다시 걸면 AI가 일부러 고른 제목(장 제목 → 장 제목)이나 줄을 고른 윗문단이 자식 뒤로 밀렸다. 글자 겹침 차례는 rank_sections가 이미 세웠다.
     """
     top_text = {paragraph_id: basis for paragraph_id, basis in text_found[:limit]}
     merged: list[tuple[int, tuple[str, ...]]] = []
@@ -317,8 +316,4 @@ def merge_ai_candidates(
         if paragraph_id not in taken:
             merged.append((paragraph_id, basis))
             taken.add(paragraph_id)
-    if not ancestors_of:
-        return merged
-    basis_of = dict(merged)
-    ids = [paragraph_id for paragraph_id, _ in merged]
-    return [(paragraph_id, basis_of[paragraph_id]) for paragraph_id in order_small_first(ids, set(ids), ancestors_of)]
+    return merged
