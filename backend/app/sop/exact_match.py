@@ -291,7 +291,7 @@ class _TobeSearch:
             shared = len(grams & self._grams[target])
             if shared > best:
                 best, places = shared, [target]
-            elif shared == best:
+            elif shared == best and places:  # 시작값(need − 1)과 같은 것은 기준 미만 — 드문 조각에 걸렸는지에 따라 떴다 안 떴다 한다
                 places.append(target)
         return (to_percent(best, len(grams)), tuple(places)) if places else None
 
