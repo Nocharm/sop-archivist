@@ -51,7 +51,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
 import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
-import { readBatchResult, type BatchResult } from "@/lib/batch-model";
+import { readBatchResult, type BatchFocus, type BatchResult } from "@/lib/batch-model";
 import {
   buildClearCommand,
   canClearSource,
@@ -183,6 +183,7 @@ function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
 }
 
 const NO_REASON_LINES: readonly number[] = [];
+const NO_PARAGRAPH_IDS: ReadonlySet<number> = new Set();
 
 /** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 - focusLineIds(가리킨 추천의 근거 줄)가 있으면 그 줄들을 판 가운데에 */
 function revealParagraph(paragraphId: number, focusLineIds: readonly number[] = NO_REASON_LINES): ScrollTarget {
@@ -363,6 +364,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
   // 추천 카드의 근거 줄에 올린 카드(사용자 결정 2026-12-15 줄 추천 시안 2) - 그 As-is 고름에 매인다(고름이 바뀌면 낡는다)
   const [reasonHover, setReasonHover] = useState<{ subject: string; index: number } | null>(null);
+  // Batch 탭에서 누른 행(사용자 보고 2026-12-15 - 펼쳐 보인 갈 곳에 선이 없고 Send 탭 추천으로 선이 갔다). 그 문단이 커서이고 Batch 탭이 보이는 동안만 쓴다
+  const [batchFocus, setBatchFocus] = useState<BatchFocus | null>(null);
   // Get suggestions를 누른 문단(보낸 문단은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
@@ -625,7 +628,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const hotReason = isReasonHot && pointedTargetId !== null ? readReasonLine(tobeIndex.get(pointedTargetId), pointedReasonIds) : null;
   const reasonTag = hotReason === null ? null : t("assign.recommend.reasonTag", { label: hotReason.from === hotReason.to ? t("assign.recommend.reasonLine", { n: hotReason.from }) : t("assign.recommend.reasonLines", { lines: hotReason.span }) });
   // Enter가 지금 보낼 To-be 문단 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
-  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
+  // 누른 Batch 행 - 그동안 선 · 밝힘은 그 행의 갈 곳을 따르고, Enter는 나무에서 고른 곳으로만 보낸다(Batch 행은 고르지 않는다 - 보내기는 Batch 단추로, 사용자 요청 2026-12-06).
+  // 전에는 Enter가 보이지 않는 Send 탭 추천 1번으로 보냈다
+  const shownBatch =
+    batchFocus !== null && batchFocus.targets.length > 0 && preview.tab === "batch" && !isRightFolded && multiShape === null && pick.cursor !== null && asisIndex.get(pick.cursor)?.paragraph.id === batchFocus.paragraphId
+      ? batchFocus
+      : null;
+  const isBatchShown = shownBatch !== null;
+  const batchLineIds = useMemo(() => (batchFocus === null ? NO_REASON_LINES : batchFocus.targets.flatMap((target) => target.lineIds)), [batchFocus]);
+  const batchParagraphIds = useMemo(() => new Set(batchFocus === null ? [] : batchFocus.targets.map((target) => target.paragraphId)), [batchFocus]);
+  const enterTarget = shownBatch !== null ? pickAlsoTarget(pickedTargetId, pickedForSubject) : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeSearching), [tobePlan.items, isTobeSearching]);
   const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
@@ -649,6 +661,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     isSearching,
     isMultiPick: multiShape !== null,
     openParagraphs: openAsis,
+    batchTargets: shownBatch?.targets,
     enterTobeLines:
       enterTarget === null ? NO_LINE_IDS
       : pointedLines !== null && enterTarget.paragraphId === pointedCandidate?.paragraph_id ? pointedLines
@@ -1275,7 +1288,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
-        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
+        ? shownBatch !== null
+          ? pickAlsoTarget(pickedTargetId, pickedForSubject)
+          : pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
         : chosen !== undefined
           ? { paragraphId: chosen.paragraph_id, origin: getCandidateOrigin(chosen) }
           : pickAlsoTarget(pickedTargetId, pickedForSubject);
@@ -1413,9 +1428,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const tobeDecor = useMemo<TobeDecor>(
     () => ({
       counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId,
-      pointedLines: newTab.isListShown ? NO_REASON_LINES : pointedReasonIds, reasonTag: newTab.isListShown ? null : reasonTag, coverage: view.coverage,
+      pointedLines: newTab.isListShown ? NO_REASON_LINES : isBatchShown ? batchLineIds : pointedReasonIds, reasonTag: newTab.isListShown || isBatchShown ? null : reasonTag,
+      reasonParagraphs: isBatchShown && !newTab.isListShown ? batchParagraphIds : NO_PARAGRAPH_IDS, coverage: view.coverage,
     }),
-    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, pointedReasonIds, reasonTag, view.coverage],
+    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, isBatchShown, batchLineIds, batchParagraphIds, pointedReasonIds, reasonTag, view.coverage],
   );
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
@@ -1514,10 +1530,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 문단으로 커서(줄이 저절로 열린다), To-be는 그 후보가 갈 문단을 펼쳐(접힌 문서 · 윗문단) 줄을 열고 굴러 간다.
   // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 문단으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
-  const handleBatchPick = useLatestCallback((paragraphId: number, targetId: number | null) => {
-    moveTo(paragraphId);
-    if (targetId === null) return;
-    revealInTobe(targetId);
+  const handleBatchPick = useLatestCallback((focus: BatchFocus) => {
+    setBatchFocus(focus);
+    moveTo(focus.paragraphId);
+    const [first] = focus.targets;
+    if (first === undefined) return;
+    // 짚을 줄(좁혀 보낼 줄 · 근거 줄)이 있으면 그 줄을 판 가운데로 - 추천 카드 가리키기와 같다
+    revealInTobe(first.paragraphId, true, first.lineIds);
   });
 
   // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 문단은 커서, To-be 문단은 고른 곳)
@@ -2022,7 +2041,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={sendBlock === null && (isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
+            canAssign={sendBlock === null && (isAiWaiting || shownBatch !== null ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
             canAlso={sendBlock === null && (pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null)}
             canDelete={sendBlock?.kind !== "asis_over"}
             onAssign={() => assign("set", false)}

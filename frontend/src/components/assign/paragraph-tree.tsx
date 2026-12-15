@@ -82,6 +82,8 @@ export interface TobeDecor {
   pointedId: number | null;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - 그 줄을 가리킨 문단과 같은 옅은 칠로, 펼친 줄 수가 모자라면 그 줄까지 그린다 */
   pointedLines: readonly number[];
+  /** pointedLines를 칠할 문단 - 가리킨 추천 카드 문단(pointedId) 말고 더(누른 Batch 행이 갈 곳 모두, 사용자 보고 2026-12-15) */
+  reasonParagraphs: ReadonlySet<number>;
   /** 가리킨 카드의 근거 줄에 올렸거나 줄 보내기를 가리켰을 때의 꼬리표 글(`Suggested · Line 3`, 시안 2) - 근거 줄에 테두리와 첫 줄 끝 꼬리표. 아니면 null */
   reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
@@ -263,6 +265,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
   const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
+  const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
   const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
   const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
   const linkedIds = props.linkedIds ?? NO_IDS;
@@ -381,7 +384,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
-              lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isPointedRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
+              lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
               pickedLines={linePickId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
               armedLineId={linePickId === item.info.paragraph.id ? props.armedLineId : null}
               menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
@@ -396,7 +399,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
               mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
               isPointed={isPointedRow(item.info.paragraph.id)}
-              reasonLines={isPointedRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
+              reasonLines={isReasonRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
               reasonTag={isPointedRow(item.info.paragraph.id) ? (props.tobe?.reasonTag ?? null) : null}
               isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
               followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}

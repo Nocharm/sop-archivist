@@ -2104,6 +2104,11 @@ export async function run() {
         });
         check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
         check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
+        // 선은 그 행이 갈 곳으로(bat) - Send 탭 추천 · Enter 선은 긋지 않고, 갈 곳은 흐리지 않는다(사용자 보고 2026-12-15 - 펼쳐 보인 곳과 선이 달랐다)
+        await page.locator('[data-testid="assign-links"] path[data-kind="bat"]').first().waitFor({ timeout: T });
+        const batchPaths = await page.locator('[data-testid="assign-links"] path').evaluateAll((paths) => paths.map((path) => `${path.dataset.kind}:${path.dataset.to}`));
+        check("the row draws its line to 2.1 only - no Send tab suggestion or Enter line", batchPaths.length > 0 && batchPaths.every((path) => path.startsWith("bat:")) && batchPaths.some((path) => path === `bat:n${nodeId}` || path.startsWith("bat:t")), JSON.stringify(batchPaths));
+        check("2.1 is not dimmed", (await page.locator(`[data-testid="assign-para-${nodeId}"][data-off]`).count()) === 0);
 
         await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;

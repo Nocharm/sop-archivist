@@ -1,6 +1,7 @@
 // Batch 탭(사용자 결정 2026-12-06, 넓힘 2026-12-15)의 화면 셈 - 서버가 판정해 보낸 후보 목록(GET /exact-matches)을 As-is 문서로 세고 거르고, 체크한 것을 고른다.
 // 무엇이 후보인지 · 차례 · 처음 체크는 서버(exact_match.match_batch_paragraphs) 한 곳이 정한다 - 여기는 받은 목록을 나누고 세기만 한다(판정 사본 아님).
 import type { BatchMeaning, BatchParams, ExactMatch, MappingWrite } from "./api-assign";
+import type { BatchLinkTarget } from "./link-lines";
 
 /** 낱말 적중률 조절(%) - 서버 exact_match.HIT_LOW · HIT_HIGH와 같다(ui-prefs batchHit의 값들) */
 export const BATCH_HIT = { min: 50, max: 100, step: 5 } as const;
@@ -70,13 +71,16 @@ export function setOneChecked(overrides: CheckOverrides, paragraphId: number, is
 
 export interface BatchFocus {
   paragraphId: number;
-  /** 그 후보가 갈 To-be 문단 - 화면의 나무에 없으면(그새 합쳐지거나 지워짐) null */
-  targetId: number | null;
+  /** 그 후보가 갈 To-be 문단 모두(줄 단위면 split, 아니면 places 차례 - 맨 앞이 펼쳐 보일 곳) - 화면의 나무에 없는 곳(그새 합쳐지거나 지워짐)은 뺀다.
+   * 줄마다 짚을 To-be 줄은 좁혀 보낼 줄, 없으면 근거 줄(Similar) */
+  targets: BatchLinkTarget[];
 }
 
-/** 목록 줄을 눌렀다 - 커서가 갈 As-is 문단과 To-be Tree에서 보이게 할 문단(고르지는 않는다 - 보내기는 Batch 단추로만, 사용자 요청 2026-12-06). tobeIndex는 To-be 문단 색인 */
+/** 목록 줄을 눌렀다 - 커서가 갈 As-is 문단과 To-be Tree에서 보이고 선을 이을 문단(고르지는 않는다 - 보내기는 Batch 단추로만, 사용자 요청 2026-12-06). tobeIndex는 To-be 문단 색인 */
 export function readBatchFocus(item: ExactMatch, tobeIndex: ReadonlyMap<number, unknown>): BatchFocus {
-  return { paragraphId: item.paragraph_id, targetId: tobeIndex.has(item.target_paragraph_id) ? item.target_paragraph_id : null };
+  const destinations = item.split.length > 0 ? item.split : item.places;
+  const all = destinations.length > 0 ? destinations.map((place) => ({ paragraphId: place.target_paragraph_id, lineIds: place.line_ids.length > 0 ? place.line_ids : place.reason_line_ids })) : [{ paragraphId: item.target_paragraph_id, lineIds: [] }];
+  return { paragraphId: item.paragraph_id, targets: all.filter((target) => tobeIndex.has(target.paragraphId)) };
 }
 
 export interface BatchResult {

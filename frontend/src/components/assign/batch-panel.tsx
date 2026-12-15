@@ -34,6 +34,7 @@ import {
   setAllChecked,
   readBatchParams,
   setOneChecked,
+  type BatchFocus,
   type BatchResult,
   type CheckOverrides,
 } from "@/lib/batch-model";
@@ -81,8 +82,8 @@ interface BatchPanelProps {
   /** 마지막으로 받아들여진 Batch 보내기의 결과(서버 수) */
   result: BatchResult | null;
   onSend: (items: readonly ExactMatch[], params: BatchParams) => void;
-  /** 줄을 눌렀다 - 그 As-is 문단으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 문단을 보이게 한다(targetId null이면 나무에 없는 문단) */
-  onPick: (paragraphId: number, targetId: number | null) => void;
+  /** 줄을 눌렀다 - 그 As-is 문단으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 첫 갈 곳을 보이게 하고 갈 곳마다 선을 잇는다(lib/batch-model.readBatchFocus) */
+  onPick: (focus: BatchFocus) => void;
   /** 위에 서는 갈래 고르기(batch-tab.tsx) */
   switcher?: ReactNode;
   /** 매핑을 다시 읽는다(useAssignData reload - 끝나면 풀린다) - ↻가 부른 뒤 목록도 다시 받는다 */
@@ -210,8 +211,7 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
                       onChange={(isChecked) => setOverrides(setOneChecked(overrides, item.paragraph_id, isChecked))}
                     />
                     <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.paragraph_id}`} onClick={() => {
-                        const focus = readBatchFocus(item, tobeIndex);
-                        onPick(focus.paragraphId, focus.targetId);
+                        onPick(readBatchFocus(item, tobeIndex));
                       }}>
                       <span className="asg-bat-from">
                         <span className="asg-bat-key">{item.label}</span>

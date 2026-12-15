@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Batch 행 선 · 밝힘(`fix/batch-row-nav`, v2.5.51)
+
+- 사용자: Batch 항목 클릭 때 내비 · 연결선 확인. 시드 6건 중 4건이 펼친 곳에 선이 없었다 — 선 · 밝힘 · Enter가 Send 탭 추천(`candidates`)을 따랐다. 누른 행을 `batchFocus`로 두고(그 문단이 커서 · Batch 탭이 보일 때만) `planTobeLinks.batchTargets`가 추천 대신 갈 곳마다 새 선 `bat`(흐르지 않는 파란 점선, Enter 선이 아니라서)을 긋고 밝힌다. 근거 줄 칠은 가리킨 카드 문단만 받던 것을 `reasonParagraphs`로 넓혔다. Enter는 Batch 행을 고르지 않는다는 12-06 결정대로 나무에서 고른 곳만(`pickAlsoTarget`).
+
 ## 2026-12-15 — Batch ↻ 다시 받기(`feat/batch-refresh`, v2.5.50)
 
 - 사용자: Batch를 다시 돌릴 수 없나(시안 q3 "단추"). 목록은 이미 내 저장 · 되돌리기 · 문단 조작 때마다 revision으로 다시 받지만, 남이 고친 것은 이 화면이 매핑을 다시 읽기 전엔 모른다 — ↻는 `useAssignData.reload`로 매핑을 다시 읽은 뒤 목록을 새로 받는다(revision이 같아도 `useLoaded.reload`).

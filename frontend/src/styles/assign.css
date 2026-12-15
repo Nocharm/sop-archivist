@@ -110,6 +110,9 @@
   /* 추천은 둥근 점(사용자 요청 2026-12-06 - 촘촘했다): 길이 0.5 + 둥근 끝이라 굵기(2.4px)만 한 점, 점 사이 빈칸 약 5.6px(예전 3px의 두 배쯤). 빈칸을 줄이면 다시 실선처럼 읽힌다 */
   .asg-links path.lnk-sug { stroke: var(--lnk-guide); stroke-width: 2.4; stroke-dasharray: 0.5 8; stroke-linecap: round; }
   /* 호버 선은 같은 회색 계열이라 점이 아닌 짧은 대시로 추천과 갈린다 */
+  /* Batch 행을 누른 문단 → 그 행이 갈 곳(사용자 요청 2026-12-15) - Enter 선과 같은 파랑이되 흐르지 않는다(Enter로 보내는 곳이 아니다) */
+  .asg-links path.lnk-bat { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+  .asg-links circle.lnk-bat { fill: var(--accent); }
   .asg-links path.lnk-hov { stroke: var(--lnk-hov); stroke-dasharray: 4 5; stroke-linecap: round; }
   /* 줄 대상인데 그 To-be 줄이 접혀 문단 줄에 닿은 선 - 점선(줄 단위 매핑 설계 §5.7) */
   .asg-links path[data-folded] { stroke-dasharray: 3 3; }
