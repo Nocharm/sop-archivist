@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — Batch ↻ 다시 받기(`feat/batch-refresh`, v2.5.50)
+
+- 사용자: Batch를 다시 돌릴 수 없나(시안 q3 "단추"). 목록은 이미 내 저장 · 되돌리기 · 문단 조작 때마다 revision으로 다시 받지만, 남이 고친 것은 이 화면이 매핑을 다시 읽기 전엔 모른다 — ↻는 `useAssignData.reload`로 매핑을 다시 읽은 뒤 목록을 새로 받는다(revision이 같아도 `useLoaded.reload`).
+
 ## 2026-12-15 — 근거 줄 보이기 · 호버 줄 보내기(`feat/reason-line-hover`, v2.5.49)
 
 - 사용자: 줄 추천이 잘 안 보이고 누르면 가운데로 가길. 시안 페이지(https://claude.ai/artifact/L6W8ogpcvimZ5vGW8TV4JC) 답 q1 A(근거 줄 막대 + 진한 칠, 같은 섹션 다른 줄 흐림) · q2 가운데 · 메모 "줄 칸은 평소 숨기고 근거 줄 호버 때 옆에, 그 호버에 To-be 꼬리표 · 선도" · 시안 2 메모 "L은 없어도 됨". 근거 줄 칠이 가리킨 섹션 칠과 같은 색이라 안 갈렸던 것. 호버 상태는 RecommendList가 근거 줄 + 단추를 한 구역으로 pointerover로 읽어 board에 올리고, 선은 줄 칸을 가리켰을 때 쓰던 `enterTobeLines` 길을 그대로 쓴다(Enter는 섹션째 그대로). 굴림은 `planRevealScroll` focus 띠(첫~끝 근거 줄)를 판 가운데로. q3 Batch ↻는 따로 브랜치.

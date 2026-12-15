@@ -486,6 +486,11 @@
   .asg-bat-result { font-size: var(--fs-cap); color: var(--ink-2); }
   /* Batch 사유 갈래(2026-12-06 명세 §3) - 갈래 고르기는 머리 맨 위 왼쪽, 값은 두 줄까지(전체는 눌러 고칠 때 칸에), 확인 한 줄은 경고 글색 */
   .asg-bat-mode { justify-self: start; margin-right: 0; }
+  /* 머리 맨 위 줄 - 갈래 고르기 왼쪽, 다시 받기 ↻ 오른쪽(사용자 결정 2026-12-15 시안 q3). 받는 동안 아이콘이 돈다 */
+  .asg-bat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .asg-bat-refresh[data-busy] svg { animation: asg-spin 0.9s linear infinite; }
+  @keyframes asg-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .asg-bat-refresh[data-busy] svg { animation: none; } }
   .asg-just-row { align-items: start; grid-template-columns: minmax(0, 1fr) auto; }
   .asg-just-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-cap); line-height: 17px; color: var(--ink); }
   .asg-bat-confirm { font-size: var(--fs-cap); color: var(--ink-2); }
