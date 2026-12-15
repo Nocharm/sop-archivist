@@ -815,6 +815,38 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toEqual([]);
   });
 
+  it("with the Preview tab open a double-click goes back to Send - a line of either Tree only once it is picked", async () => {
+    const doubleClick = async (testId: string) => {
+      await click(testId, { detail: 1 });
+      await click(testId, { detail: 2 });
+      await act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      await flush();
+    };
+    const isSelected = (tab: string) => find(`assign-tab-${tab}`)?.getAttribute("aria-selected") === "true";
+    await mount();
+
+    for (const [paragraph, line] of [["assign-para-101", "assign-line-1011"], ["assign-para-4", "assign-line-41"]]) {
+      await doubleClick(paragraph);
+      expect(isSelected("preview")).toBe(true);
+      await click(paragraph, { detail: 1 }); // 한 번 누르기는 Preview에 머문다
+      await click(paragraph, { detail: 1 });
+      expect(isSelected("preview")).toBe(true);
+
+      await doubleClick(line); // 고르지 않은 줄 - 고르기만
+      expect(find(line)?.dataset.selected).toBe("");
+      expect(isSelected("preview")).toBe(true);
+      await doubleClick(line); // 골라 둔 줄
+      expect(isSelected("send")).toBe(true);
+      expect(find(line)?.dataset.selected).toBe("");
+
+      await press("KeyO", "o"); // 글쇠로 연 Preview(위아래)에서도 같다
+      expect(isSelected("preview")).toBe(true);
+      await doubleClick(paragraph);
+      expect(isSelected("send")).toBe(true);
+    }
+    expect(saveCalls()).toEqual([]);
+  });
+
   it("with several paragraphs picked the band replaces the head and suggestions, sent cards and Selected section rest", async () => {
     await mount();
     await click("assign-para-101");

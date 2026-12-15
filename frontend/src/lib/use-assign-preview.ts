@@ -44,8 +44,8 @@ export interface AssignPreview {
   pressPreviewKey: () => void;
   /** Shift+O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다 */
   pressPreviewModeKey: () => void;
-  /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30) */
-  showOnly: (side: "asis" | "tobe") => void;
+  /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30). 오른쪽 칸의 Preview 탭을 이미 보는 중이면 Send로 돌아간다(사용자 요청 2026-12-16). 떠 있거나 옆 칸이면 Send가 함께 보여 보기만 바꾼다 */
+  pressRowTwice: (side: "asis" | "tobe") => void;
   /** Preview가 지금 화면에 보인다(탭이면 펼친 칸의 Preview 탭, 떠 있거나 옆 칸이면 늘) */
   isShown: boolean;
   /** 줄의 "Show in Preview" 표지 - 그 판이 보이게(다른 판만 보는 중이면 위아래로) 하고, 보이지 않으면 Preview 탭을 연다(접힌 칸은 편다). 보기를 돌리지 않는다 */
@@ -136,7 +136,11 @@ export function useAssignPreview(startTab: RightTab = "send"): AssignPreview {
       openTab("preview");
       unfoldRight();
     },
-    showOnly(side) {
+    pressRowTwice(side) {
+      if (dock === "tab" && isShown) {
+        setTab("send");
+        return;
+      }
       setMode(side);
       if (dock !== "tab") return;
       setTab("preview");
