@@ -17,5 +17,5 @@ def _check_no_nul(value: str) -> str:
 # StringConstraints 뒤에 둔다 — 앞에 두면 pydantic이 길이를 공백을 걷기 전에 잰다
 NO_NUL = AfterValidator(_check_no_nul)
 NoNulStr = Annotated[str, NO_NUL]
-# 사람이 고른 AI 모델 선택자("서버::모델" 또는 모델 이름) — ai_models.ensure_requested_model이 받을 때 판정한다
+# 사람이 고른 AI 모델 선택자("서버::모델" 또는 모델 이름) — 꼴만 본다. 꺼졌거나 모르는 모델은 ai_models.load_call_plan이 차례에서 뺀다
 AiModelSelector = Annotated[str, StringConstraints(min_length=1, max_length=200), NO_NUL]

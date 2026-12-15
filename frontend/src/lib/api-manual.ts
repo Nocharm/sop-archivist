@@ -11,9 +11,14 @@ export interface ManualAskAnswer {
   /** ok 답 있음 · off AI 꺼짐(링크만) · failed 호출 실패나 읽을 수 없는 답(링크만) · no_match 맞는 절이 없어 묻지 않았다 */
   ai: "ok" | "off" | "failed" | "no_match";
   answer: string | null;
-  /** 답한 모델(선택자) */
+  /** 실제로 답한 모델(선택자) - 실패했으면 마지막으로 불러 본 모델 */
   model: string | null;
+  /** 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 답했다 - 넘기지 않았으면 null */
+  switched_from: string | null;
+  /** timeout · server_error · connection · client_error · config · no_model(켜진 모델 없음) · bad_reply */
   failure: string | null;
+  /** 실패했을 때 차례로 불러 본 모델 */
+  tried: string[];
   /** 실은 절 - 질문에 맞는 차례, 지금 화면의 절은 끝에 */
   sections: ManualSectionLink[];
   /** sections 가운데 답이 기댄 절 id */

@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
+from app.ai_models import CallPlan
+from app.sop.ai.constants import AI_JOB_TOTAL_SECONDS
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, list_tried, note_job_answer, resolve_job_plan
 from app.sop.ai.runner import AiCallFailed
 from app.sop.ai.summary_rules import ADDED_PROMPTS, PROMPTS, SummaryResult, build_summary_payload, parse_summary_reply
 from app.sop.change_summary_ai import SummaryQuestion, find_question
@@ -20,7 +22,16 @@ CHANGE_SUMMARY_FEATURE = "change_summary"  # 사용량 표(ai_usage_events)의 �
 class SummaryLoaded:
     login_id: str
     question: SummaryQuestion
-    model: str  # 부를 모델 선택자(app.ai_models)
+    plan: CallPlan  # 부를 모델의 차례(app.ai_models)
+
+
+@dataclass(frozen=True)
+class SummaryAnswer:
+    """compute의 답 — 제안과 실제로 답한 모델(넘겼으면 넘긴 모델도)."""
+
+    result: SummaryResult
+    model: str
+    switched_from: str = ""
 
 
 class ChangeSummaryHandler:
@@ -36,10 +47,10 @@ class ChangeSummaryHandler:
         question = await self._load_question(session, job)
         if question is None:
             return None
-        model = await resolve_job_model(session, job, CHANGE_SUMMARY_FEATURE)
-        return SummaryLoaded(login_id=job.requested_by, question=question, model=model)
+        plan = await resolve_job_plan(session, job, CHANGE_SUMMARY_FEATURE)
+        return SummaryLoaded(login_id=job.requested_by, question=question, plan=plan)
 
-    async def compute(self, job: AiJob, loaded: object) -> SummaryResult:
+    async def compute(self, job: AiJob, loaded: object) -> SummaryAnswer:
         if not isinstance(loaded, SummaryLoaded):
             raise TypeError("change_summary compute expects SummaryLoaded")
         question = loaded.question
@@ -49,26 +60,28 @@ class ChangeSummaryHandler:
         )
         reply = await call_llm(
             login_id=loaded.login_id, feature=CHANGE_SUMMARY_FEATURE, messages=build_messages(ADDED_PROMPTS if question.is_added else PROMPTS, payload),
-            reasoning="low", model=loaded.model,
+            reasoning="low", plan=loaded.plan, total_seconds=AI_JOB_TOTAL_SECONDS,
         )
         result = parse_summary_reply(reply.content, question.candidates, [question.asis, question.tobe, question.section])
         if result is None:
-            raise AiCallFailed("invalid_reply")
-        return result
+            raise AiCallFailed("invalid_reply", list_tried(reply))
+        return SummaryAnswer(result=result, model=reply.model, switched_from=reply.switched_from)
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
         """제안 한 행(같은 물음의 앞 제안은 지운다) — 그사이 글이 바뀌었으면 쓰지 않는다."""
-        if not isinstance(loaded, SummaryLoaded) or not isinstance(computed, SummaryResult):
-            raise TypeError("change_summary apply expects SummaryLoaded and SummaryResult")
+        if not isinstance(loaded, SummaryLoaded) or not isinstance(computed, SummaryAnswer):
+            raise TypeError("change_summary apply expects SummaryLoaded and SummaryAnswer")
         if await self._load_question(session, job) is None:
             return "stale"
+        note_job_answer(job, computed.model, computed.switched_from)
+        result = computed.result
         input_hash = loaded.question.input_hash
         await session.execute(delete(ChangeSummarySuggestion).where(
             ChangeSummarySuggestion.bundle_id == job.bundle_id, ChangeSummarySuggestion.input_hash == input_hash,
         ))
         session.add(ChangeSummarySuggestion(
-            bundle_id=job.bundle_id, input_hash=input_hash, job_id=job.id, texts=computed.texts, kinds=computed.kinds,
-            justification_pick=computed.justification, number_flags=computed.number_flags, examples=list(loaded.question.examples),
-            model=loaded.model,
+            bundle_id=job.bundle_id, input_hash=input_hash, job_id=job.id, texts=result.texts, kinds=result.kinds,
+            justification_pick=result.justification, number_flags=result.number_flags, examples=list(loaded.question.examples),
+            model=computed.model, switched_from=computed.switched_from,
         ))
         return "done"

@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     and_,
+    false,
     true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -250,7 +251,8 @@ AI_MODEL_FEATURES = ("section_rank", "change_summary", "grant_ai", "manual_chat"
 
 
 class AiModelSetting(Base):
-    """채팅 모델 하나의 켜짐(0027) · 보일 이름(0028) — 관리자가 건드린 모델만 행이 있고, 행이 없으면 켜짐 · 이름 없음. 목록 자체는 env에만 있다."""
+    """채팅 모델 하나의 켜짐(0027) · 보일 이름(0028) · 끈 쪽과 까닭(0032) — 관리자나 주기 점검이 건드린 모델만 행이 있고, 행이 없으면 켜짐 · 이름 없음.
+    목록 자체는 env에만 있다. 켜짐 · 꺼짐을 바꾸는 곳은 app.ai_models.set_model_state 하나(바뀔 때마다 ai_model_events 한 줄)."""
 
     __tablename__ = "ai_model_settings"
 
@@ -258,8 +260,28 @@ class AiModelSetting(Base):
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # 화면에만 보일 짧은 이름(앞뒤 공백을 걷어 1~40자, 없으면 NULL — 화면은 "서버 / 모델"). 선택자 · 호출 · 해시 · 사용량에는 들지 않는다
     display_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # 꺼져 있을 때만 뜻이 있다(0032) — 참이면 주기 점검이 끈 것(다시 답하면 저절로 켜진다), 거짓이면 관리자가 끈 것(저절로 켜지지 않는다).
+    # 0032 앞에 꺼 둔 행은 거짓이라 관리자가 끈 것으로 읽는다
+    is_auto_off: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    state_cause: Mapped[str | None] = mapped_column(String(20), nullable=True)  # 자동으로 꺼진 까닭(실패 코드 — timeout · server_error · connection · client_error)
+    state_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 켜짐 · 꺼짐이 마지막으로 바뀐 때(0032 앞 행은 NULL)
+    state_by: Mapped[str | None] = mapped_column(String(100), nullable=True)  # 바꾼 관리자(주기 점검이 바꿨으면 NULL)
     updated_by: Mapped[str] = mapped_column(String(100))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AiModelEvent(Base):
+    """모델의 켜짐 · 꺼짐이 바뀐 기록(0032) — 바뀔 때만 한 줄(점검할 때마다가 아니다). 관리 > AI가 최근 것을 보인다. 지우지 않는다."""
+
+    __tablename__ = "ai_model_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    model: Mapped[str] = mapped_column(String(200))  # 모델 선택자
+    is_enabled: Mapped[bool] = mapped_column(Boolean)  # 바뀐 뒤의 상태
+    is_auto: Mapped[bool] = mapped_column(Boolean)  # 주기 점검이 바꿨다(거짓이면 관리자)
+    login_id: Mapped[str | None] = mapped_column(String(100), nullable=True)  # 관리자(자동이면 NULL)
+    cause: Mapped[str] = mapped_column(String(20), default="", server_default="")  # 실패 코드 · recovered(다시 답함) · checked(관리자가 점검해 켬) · 빈 값(관리자가 직접)
 
 
 class AiFeatureModel(Base):

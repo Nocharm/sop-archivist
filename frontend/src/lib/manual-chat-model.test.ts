@@ -10,7 +10,9 @@ function makeAnswer(patch: Partial<ManualAskAnswer>): ManualAskAnswer {
     ai: "ok",
     answer: "답",
     model: "m",
+    switched_from: null,
     failure: null,
+    tried: [],
     sections: [
       { id: "assign-send", title: "보내기" },
       { id: "assign-undo", title: "되돌리기" },

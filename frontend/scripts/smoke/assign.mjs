@@ -3223,47 +3223,84 @@ export async function run() {
     );
   });
 
-  // 실패하면 다른 모델로 다시 할지 묻는다(AI 모델 고르기 스텝 3) - 가짜 AI를 FAKE_AI_FAIL_MODEL=fake-b로 띄우고 스모크에도 같은 값을 줄 때만.
-  // 고른 모델(fake-b)로 청해 503 → 확인 창 → 다른 모델로 다시 하기 → 그 모델의 제안. 저절로 넘기지 않는다
-  await runStep("assign:ai a failed request asks to retry on another model", {}, async ({ page, takeShot }) => {
+  // 답하지 않는 모델은 그 자리에서 다음 모델로 넘어간다(사용자 결정 2026-12-16, 그전에는 "다른 모델로 다시 할까요?" 창이었다) - 가짜 AI를
+  // FAKE_AI_FAIL_MODEL=fake-b로 띄우고 스모크에도 같은 값을 줄 때만. 고른 모델(fake-b)로 청해 503 → 창 없이 다른 모델이 쓰고, 쓴 모델 아래에
+  // "fake-b가 답하지 않아…" 한 줄. 켜진 모델이 모두 답하지 않을 때만 창이 뜬다 - 다른 모델을 끄고 다시 청해 그 창과 Retry까지 본다
+  await runStep("assign:ai a model that fails falls over to the next one", { devUser: "qa.member" }, async ({ page, takeShot }) => {
     const failModel = process.env.FAKE_AI_FAIL_MODEL ?? "";
-    await withAssignBundle(
-      page,
-      async ({ bundleId, groups, nodes }) => {
-        const models = await json(await callApi(page, "GET", "/ai/models"));
-        const failing = models.models?.find((item) => item.model === failModel);
-        if (failModel === "" || failing === undefined || models.models.length < 2) {
-          console.log("SKIP assign:ai retry - needs the fake AI with FAKE_AI_FAIL_MODEL=fake-b and the same value for the smoke");
-          return;
-        }
-        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
-          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
-        });
-        const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
-        await openAssign(page, bundleId); // 이 탭의 sessionStorage에 고른 모델을 둔 뒤 다시 연다(칩이 처음부터 그 모델)
-        await page.evaluate((selector) => sessionStorage.setItem("sopa.aiModel.change_summary", selector), failing.selector);
-        await openAssign(page, bundleId);
-        await clickAsis(page, groups["7.2"].id);
-        await wait(page, `assign-target-${id}-summary`);
-        await page.keyboard.press("Shift+C");
-        await page.locator('[data-testid="ai-retry"]').waitFor({ timeout: 6 * T });
-        check("the dialog names the model that failed", (await getText(page, "ai-retry-body")).includes(failModel), await getText(page, "ai-retry-body"));
-        await takeShot("assign-ai-retry.png");
-        await page.locator('[data-testid="ai-retry-confirm"]').click();
-        await page.locator('[data-testid="ai-retry"]').waitFor({ state: "detached" });
-        let state = null;
-        for (let tries = 0; tries < 40 && state?.state !== "done"; tries += 1) {
-          await page.waitForTimeout(500);
-          state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
-        }
-        check("the retry writes on another model", state?.state === "done" && state.suggestion?.model !== failing.selector, JSON.stringify({ state: state?.state, model: state?.suggestion?.model }));
-        // 다시 하기 창은 카드 창 위에 뜬다 - 그 창을 누른 것이 바깥 누르기로 쳐져 카드 창이 닫히면 새 글을 볼 곳이 없었다(재점검 2026-12-15)
-        const shown = await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => (await page.locator('[data-testid="assign-fly-ai"]').count()) === 0 ? "closed" : "not done");
-        check("the card window stays open and shows the new text", shown === "done", shown);
-        check("the tab no longer remembers the failing model", (await page.evaluate(() => sessionStorage.getItem("sopa.aiModel.change_summary"))) !== failing.selector);
-      },
-      { asisFiles: RECOMMEND_FILES },
-    );
+    const switchModel = (selector, isEnabled) => callApi(page, "PUT", `/admin/ai/models/${encodeURIComponent(selector)}`, { devUser: "dev.admin", data: { is_enabled: isEnabled } });
+    const listed = failModel === "" ? [] : ((await json(await callApi(page, "GET", "/admin/ai/models", { devUser: "dev.admin" }))).models ?? []);
+    const failing = listed.find((item) => item.model === failModel);
+    const working = listed.filter((item) => item.model !== failModel);
+    if (failing === undefined || working.length === 0) {
+      console.log("SKIP assign:ai fall over - needs the fake AI with FAKE_AI_FAIL_MODEL=fake-b and the same value for the smoke");
+      return;
+    }
+    // 주기 점검이 그새 실패하는 모델을 껐을 수 있다 - 켠 채로 시작한다(관리자가 켜면 연속 실패 수를 처음부터 센다)
+    for (const model of listed) await switchModel(model.selector, true);
+    try {
+      await withAssignBundle(
+        page,
+        async ({ bundleId, groups, nodes }) => {
+          await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+            data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.2"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+          });
+          const [{ id }] = await readCards(page, bundleId, groups["7.2"].id);
+          await openAssign(page, bundleId); // 이 탭의 sessionStorage에 고른 모델을 둔 뒤 다시 연다(칩이 처음부터 그 모델)
+          await page.evaluate((selector) => {
+            sessionStorage.setItem("sopa.aiModel.change_summary", selector);
+            sessionStorage.setItem("sopa.aiModel.section_rank", selector);
+          }, failing.selector);
+          await openAssign(page, bundleId);
+          // AI 순위도 같다 - 고른 모델이 답하지 않으면 다른 모델이 순위를 매기고, 칩 앞에 전환 표시(올리면 어느 모델이 답하지 않았는지)
+          await clickAsis(page, groups["7.1"].id);
+          const mark = page.locator('[data-testid="assign-recommend-ai-switched"]');
+          await mark.waitFor({ timeout: 30 * T });
+          const markLabel = (await mark.getAttribute("aria-label")) ?? "";
+          check("the AI rank chip marks that another model ranked", markLabel.includes(failModel), markLabel);
+          await mark.hover();
+          await takeShot("assign-ai-rank-switched.png");
+          await clickAsis(page, groups["7.2"].id);
+          await wait(page, `assign-target-${id}-summary`);
+          await page.keyboard.press("Shift+C");
+          await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 20 * T });
+          const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+          check(
+            "another model wrote it and the suggestion names the one that failed",
+            state.state === "done" && state.suggestion?.model !== failing.selector && state.suggestion?.switched_from === failing.selector,
+            JSON.stringify({ state: state.state, model: state.suggestion?.model, from: state.suggestion?.switched_from }),
+          );
+          check("no retry window came up", (await page.locator('[data-testid="ai-retry"]').count()) === 0);
+          const note = await getText(page, "assign-fly-ai-switched");
+          check("the window says which model did not answer", note.includes(failModel), note);
+          await takeShot("assign-ai-switched.png");
+
+          // 켜진 모델이 모두 답하지 않을 때만 창 - 답하는 모델을 꺼 두고 다시 쓰게 한다
+          for (const model of working) await switchModel(model.selector, false);
+          await page.locator('[data-testid="assign-fly-ai-again"]').click();
+          await page.locator('[data-testid="ai-retry"]').waitFor({ timeout: 20 * T });
+          const body = await getText(page, "ai-retry-body");
+          check("the window names the model that was tried", body.includes(failModel), body);
+          check("the window no longer asks for another model", (await page.locator('[data-testid="ai-retry-model"]').count()) === 0);
+          await takeShot("assign-ai-retry.png");
+          for (const model of working) await switchModel(model.selector, true); // 다시 켠 뒤 Retry - 같은 차례로 다시 묻고 이번에는 다음 모델이 답한다
+          await page.locator('[data-testid="ai-retry-confirm"]').click();
+          await page.locator('[data-testid="ai-retry"]').waitFor({ state: "detached" });
+          let again = null;
+          for (let tries = 0; tries < 60 && !(again?.state === "done" && again.suggestion?.created_at !== state.suggestion?.created_at); tries += 1) {
+            await page.waitForTimeout(500);
+            again = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
+          }
+          check("Retry asks in the same order again and the next model answers", again?.state === "done" && again.suggestion?.switched_from === failing.selector, JSON.stringify({ state: again?.state, model: again?.suggestion?.model }));
+          // 다시 하기 창은 카드 창 위에 뜬다 - 그 창을 누른 것이 바깥 누르기로 쳐져 카드 창이 닫히면 새 글을 볼 곳이 없었다(재점검 2026-12-15)
+          const shown = await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => ((await page.locator('[data-testid="assign-fly-ai"]').count()) === 0 ? "closed" : "not done"));
+          check("the card window stays open and shows the new text", shown === "done", shown);
+        },
+        { asisFiles: RECOMMEND_FILES },
+      );
+    } finally {
+      for (const model of listed) await switchModel(model.selector, true);
+    }
   });
 
   // 실은 To-be 행의 AI 제안(새로 더함 설계 §11) - As-is 없이도 같은 글쇠로 청하고, 넣으면 저절로 들어간 To-be 글을 갈아 끼운다

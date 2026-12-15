@@ -27,6 +27,8 @@ _semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 _embed_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 # 뒤에서 도는 임베딩(줄 벡터 만들기)은 한 번에 하나 — 여러 묶음을 함께 만들어도 사람이 기다리는 찾기의 자리를 쓰지 않는다
 _embed_background_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+# 주기 점검(app.ai_health)의 짧은 채팅은 자리를 따로 하나 — 긴 작업이 자리를 다 쓰는 동안 기다리다 끊기면 산 모델을 죽은 것으로 본다
+_probe_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
 def _get_semaphore(known: dict[asyncio.AbstractEventLoop, asyncio.Semaphore], limit: int | None = None) -> asyncio.Semaphore:
@@ -180,8 +182,14 @@ async def call_ai(
     reasoning: AiReasoning | None = None,
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
+    wait_seconds: float | None = None,
+    is_probe: bool = False,
 ) -> AiReply:
     """OpenAI 호환 /chat/completions 호출 → 첫 choice의 message.content + usage 반환.
+
+    wait_seconds를 주면 자리 기다림까지 합친 상한이 그 값이고 timeout_seconds는 HTTP 호출만 센다 — 작업은 자리를 기다린 시간으로 산 모델을
+    시간 초과로 보지 않는다(전체 상한은 부른 쪽이 wait_seconds로 건다).
+    is_probe는 주기 점검의 짧은 채팅 — 동시 상한(AI_MAX_CONCURRENCY)과 다른 자리 하나에서 돈다(한 번에 하나, 작업이 밀려도 기다리지 않는다).
 
     timeout_seconds를 안 주면 AI_TIMEOUT_SECONDS — 사람이 기다리는 대화(설명서 채팅)는 짧게 주고, 그때는 자리를 기다린 시간까지 합쳐 끊는다(TimeoutError).
 
@@ -203,7 +211,8 @@ async def call_ai(
         # clear_thinking(생략=false)은 이전 턴의 사고 내용을 프롬프트에서 지운다 — 사내 공지가 채팅 용도에 true 권장.
         # 최대 사고(None)는 종전대로 파라미터를 통째로 생략한다
         payload["chat_template_kwargs"] = {"reasoning_effort": reasoning, "clear_thinking": True}
-    async with asyncio.timeout(timeout_seconds), _get_semaphore(_semaphores):
+    slot = _get_semaphore(_probe_semaphores, 1) if is_probe else _get_semaphore(_semaphores)
+    async with asyncio.timeout(wait_seconds if wait_seconds is not None else timeout_seconds), slot:
         async with httpx2.AsyncClient(timeout=timeout_seconds or settings.ai_timeout_seconds) as client:
             response = await client.post(url, json=payload, headers=_build_auth_headers(endpoint.token))
             response.raise_for_status()
@@ -243,8 +252,8 @@ async def call_embeddings(texts: list[str], *, timeout_seconds: float | None = N
     return EmbedReply(vectors=[item["embedding"] for item in items], prompt_tokens=usage.get("prompt_tokens"))
 
 
-async def _discover_models(endpoint: AiEndpoint) -> list[str]:
-    """엔드포인트의 /models 조회 — 실패 시 기본 모델로 폴백(개별 실패가 전체를 막지 않게)."""
+async def _discover_models(endpoint: AiEndpoint) -> list[str] | None:
+    """엔드포인트의 /models 조회 — 실패하면 None(개별 실패가 전체를 막지 않게, 부른 쪽이 전에 받은 목록이나 기본 모델로 채운다)."""
     try:
         url = f"{endpoint.base_url.rstrip('/')}/models"
         async with httpx2.AsyncClient(timeout=MODELS_DISCOVERY_TIMEOUT_SECONDS) as client:
@@ -255,7 +264,7 @@ async def _discover_models(endpoint: AiEndpoint) -> list[str]:
     except Exception as exc:  # noqa: BLE001 -- 개별 엔드포인트 조회 실패는 기본 모델 폴백
         # 예외 메시지에는 서버 주소가 들어 있다 — 클래스 이름만
         logger.warning("AI models list failed for endpoint %s: %s", endpoint.name, type(exc).__name__)
-        return [endpoint.model] if endpoint.model else []
+        return None
 
 
 @dataclass(frozen=True)
@@ -273,16 +282,52 @@ async def list_model_entries() -> list[ModelEntry]:
     기본 모델은 env에 적힌 값이라 /models가 내지 않아도 싣는다(is_selector_in_env도 받는다). 서버 차례, 같은 선택자는 한 번.
     """
     endpoints = get_ai_endpoints()
+    known = _known_entries.get(_read_env_key(), [])
+    discovered: dict[str, list[str]] = {}
+    for endpoint in endpoints:
+        if endpoint.models:
+            continue
+        found = await _discover_models(endpoint)
+        # 조회가 실패하면 전에 받은 그 서버의 목록을 그대로 둔다 — 한 번의 실패로 넘길 모델과 점검할 모델이 기본 모델 하나로 줄지 않게
+        discovered[endpoint.name] = found if found is not None else [entry.model for entry in known if entry.endpoint == endpoint.name]
+    entries = _build_entries(endpoints, discovered)
+    _known_entries[_read_env_key()] = entries
+    return entries
+
+
+def _build_entries(endpoints: list[AiEndpoint], discovered: dict[str, list[str]]) -> list[ModelEntry]:
     is_multi = len(endpoints) > 1
     entries: dict[str, ModelEntry] = {}
     for endpoint in endpoints:
-        listed = list(endpoint.models) or await _discover_models(endpoint)
+        listed = list(endpoint.models) or discovered.get(endpoint.name, [])
         for model in [endpoint.model, *listed]:
             if not model:  # AI를 설정하지 않은 서버(기본 모델 빈 값) — 이름 없는 줄을 만들지 않는다
                 continue
             selector = _build_selector(endpoint.name, model, is_multi=is_multi)
             entries.setdefault(selector, ModelEntry(selector=selector, endpoint=endpoint.name, model=model))
     return list(entries.values())
+
+
+# 마지막으로 받은 목록(env 설정 → 목록) — 호출 차례(app.ai_models.load_call_plan)가 네트워크 없이 읽는다. env가 바뀌면(시험) 열쇠가 달라 쓰지 않는다
+_known_entries: dict[tuple[str, str, str], list[ModelEntry]] = {}
+
+
+def _read_env_key() -> tuple[str, str, str]:
+    return settings.ai_endpoints, settings.ai_base_url, settings.ai_model
+
+
+def forget_known_model_entries() -> None:
+    """마지막으로 받은 목록을 잊는다 — 시험이 같은 env 값으로 다른 /models 답을 쓸 때."""
+    _known_entries.clear()
+
+
+def read_known_model_entries() -> list[ModelEntry]:
+    """네트워크 없이 아는 모델 — 마지막 list_model_entries의 답(주기 점검 · 모델 목록 화면이 채운다), 아직 없으면 env에 적힌 것만.
+
+    호출이 다른 모델로 넘어갈 차례를 풀 때 쓴다 — 작업의 load는 세션을 잡고 있어 /models를 기다리지 않는다.
+    """
+    known = _known_entries.get(_read_env_key())
+    return known if known is not None else _build_entries(get_ai_endpoints(), {})
 
 
 async def list_models() -> list[str]:

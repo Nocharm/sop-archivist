@@ -169,3 +169,31 @@ def test_reading_uses_the_assigned_model(client: TestClient, fake_ai: FakeAi, cl
     assert response.status_code == 200
     assert [body["model"] for body in fake_ai.bodies] == ["grant-model"]
     assert response.json()["model"] == "grant-model"
+
+
+def test_the_next_model_reads_when_the_assigned_one_fails(client: TestClient, fake_ai: FakeAi, clean_ai_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 지정 모델이 5xx — 그 자리에서 다음 모델이 읽고, 응답에 실제로 읽은 모델과 넘긴 모델이 온다(사용자 결정 2026-12-16)
+    import httpx2
+
+    from tests.ai_helpers import install_ai_transport, read_payload
+
+    assign_feature_model("grant_ai", "grant-model")
+    fake_ai.chat = lambda data: _reply()
+    called: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        model = read_payload(request)["model"]
+        called.append(model)
+        return httpx2.Response(503) if model == "grant-model" else fake_ai.handle(request)
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    install_ai_transport(monkeypatch, handler)
+    monkeypatch.setattr("app.sop.ai.llm.sleep", no_sleep)
+
+    response = client.post(URL, json={"text": "qa.member Operations"}, headers=LEAD)
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["model"], response.json()["switched_from"]) == ("glm-test", "grant-model")
+    assert called == ["grant-model"] * 3 + ["glm-test"]

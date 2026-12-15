@@ -11,15 +11,22 @@ from app import ai_models, manual_chat
 from app.ai_client import get_default_selector, is_selector_in_env, list_model_entries
 from app.ai_models import (
     EMBED_FEATURE_PREFIX,
+    CallPlan,
     FeatureModel,
-    ModelUnavailable,
-    find_models_in_use,
+    ModelState,
+    NoModelAvailable,
+    decide_health_move,
+    load_call_plan,
+    load_model_catalog,
+    load_model_events,
+    load_model_states,
     load_model_statuses,
+    read_call_order,
     read_feature_models,
-    resolve_feature_model,
+    set_model_state,
 )
 from app.clock import now
-from app.models import AiFeatureModel, AiModelSetting, AiUsageEvent
+from app.models import AiFeatureModel, AiModelEvent, AiModelSetting, AiUsageEvent
 from app.settings import settings
 from tests.access_helpers import run_in_session
 from tests.ai_helpers import AI_TEST_BASE_URL, enable_ai, install_ai_transport
@@ -45,11 +52,34 @@ def _add(*rows: object) -> None:
     run_in_session(_run)
 
 
-def _resolve(feature: str, requested: str | None = None) -> str:
-    async def _run(session: AsyncSession) -> str:
-        return await resolve_feature_model(session, feature, requested)
+def _plan(feature: str, requested: str | None = None) -> CallPlan:
+    async def _run(session: AsyncSession) -> CallPlan:
+        return await load_call_plan(session, feature, requested)
 
     return run_in_session(_run)
+
+
+def _resolve(feature: str, requested: str | None = None) -> str:
+    return _plan(feature, requested).models[0]
+
+
+def _switch(selector: str, *, is_enabled: bool, login_id: str | None, cause: str = "") -> bool:
+    async def _run(session: AsyncSession) -> bool:
+        changed = await set_model_state(session, selector, is_enabled=is_enabled, login_id=login_id, cause=cause)
+        await session.commit()
+        return changed
+
+    return run_in_session(_run)
+
+
+def _state(selector: str) -> ModelState:
+    return run_in_session(load_model_states).get(selector, ModelState())
+
+
+def _events() -> list[tuple[str, bool, bool, str | None, str]]:
+    """기록을 옛것부터 — (모델, 켜짐, 자동, 관리자, 까닭)."""
+    rows: list[AiModelEvent] = run_in_session(load_model_events)
+    return [(row.model, row.is_enabled, row.is_auto, row.login_id, row.cause) for row in reversed(rows)]
 
 
 def test_single_endpoint_selector_is_plain_model_name(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,30 +117,181 @@ def test_resolve_falls_back_when_assigned_model_left_env(monkeypatch: pytest.Mon
     assert _resolve("section_rank") == "GPU::glm"
 
 
+# --- 부를 차례(사용자 결정 2026-12-16): 사람이 고른 모델 → 지정 → 기본 → 켜진 나머지 ---
+
+
+def test_the_call_order_is_picked_then_assigned_then_default_then_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _add(AiFeatureModel(feature="change_summary", model="GPU::qwen", updated_by="a"))
+
+    assert _plan("change_summary", "CPU::small") == CallPlan(models=("CPU::small", "GPU::qwen", "GPU::glm"))
+    assert _plan("change_summary") == CallPlan(models=("GPU::qwen", "GPU::glm", "CPU::small"))
+    assert _plan("section_rank") == CallPlan(models=("GPU::glm", "GPU::qwen", "CPU::small"))  # 지정이 없으면 기본부터, 나머지는 모델 표 차례
+
+
 @pytest.mark.parametrize("requested", ["GPU::qwen", "TPU::big", "GPU::gone"])
-def test_resolve_rejects_disabled_or_unknown_requested(monkeypatch: pytest.MonkeyPatch, requested: str) -> None:
+def test_a_picked_model_that_is_off_or_unknown_is_skipped_not_refused(monkeypatch: pytest.MonkeyPatch, requested: str) -> None:
+    # 사람이 고른 모델이 꺼졌거나 env가 몰라도 거절하지 않는다 — 차례의 다음 모델이 답하고, 건너뛴 모델을 답에 남긴다
     _use_two_endpoints(monkeypatch)
     _add(AiModelSetting(model="GPU::qwen", is_enabled=False, updated_by="a"))
 
-    with pytest.raises(ModelUnavailable):
-        _resolve("change_summary", requested)
+    plan = _plan("change_summary", requested)
+
+    assert plan == CallPlan(models=("GPU::glm", "CPU::small"), skipped=requested)
+
+
+def test_a_model_that_is_off_is_never_in_the_order_whoever_chose_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 꺼진 모델은 어느 길로도 부르지 않는다 — 관리자 지정이어도, env 기본 모델이어도
+    _use_two_endpoints(monkeypatch)
+    _add(
+        AiFeatureModel(feature="change_summary", model="GPU::qwen", updated_by="a"),
+        AiModelSetting(model="GPU::qwen", is_enabled=False, updated_by="a"),
+        AiModelSetting(model="GPU::glm", is_enabled=False, is_auto_off=True, updated_by="a"),
+    )
+
+    assert _plan("change_summary").models == ("CPU::small",)
+    assert _plan("section_rank").models == ("CPU::small",)
+
+
+def test_no_model_left_is_its_own_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _add(*(AiModelSetting(model=selector, is_enabled=False, updated_by="a") for selector in ("GPU::glm", "GPU::qwen", "CPU::small")))
+
+    with pytest.raises(NoModelAvailable):
+        _plan("section_rank")
+
+
+def test_read_call_order_drops_off_and_unknown_models_and_repeats() -> None:
+    order = read_call_order(["b", None, "gone"], "a", ["a", "b", "c", "d"], {"c"}, lambda selector: selector != "gone")
+
+    assert order == ("b", "a", "d")
 
 
 def test_read_feature_models_flags_missing_assignment() -> None:
     features = read_feature_models({"section_rank": "TPU::big", "grant_ai": "GPU::qwen"}, "GPU::glm", lambda selector: selector != "TPU::big")
 
-    assert features == [
-        FeatureModel(feature="section_rank", assigned="TPU::big", effective="GPU::glm", is_missing=True),
-        FeatureModel(feature="change_summary", assigned=None, effective="GPU::glm", is_missing=False),
-        FeatureModel(feature="grant_ai", assigned="GPU::qwen", effective="GPU::qwen", is_missing=False),
-        FeatureModel(feature="manual_chat", assigned=None, effective="GPU::glm", is_missing=False),
+    assert [(item.feature, item.assigned, item.wanted, item.effective, item.is_missing, item.is_switched) for item in features] == [
+        ("section_rank", "TPU::big", "GPU::glm", "GPU::glm", True, False),
+        ("change_summary", None, "GPU::glm", "GPU::glm", False, False),
+        ("grant_ai", "GPU::qwen", "GPU::qwen", "GPU::qwen", False, False),
+        ("manual_chat", None, "GPU::glm", "GPU::glm", False, False),
     ]
 
 
-def test_models_in_use_include_default_for_unassigned() -> None:
-    features = read_feature_models({"section_rank": "GPU::qwen"}, "GPU::glm", lambda selector: True)
+def test_a_feature_whose_model_is_off_keeps_its_assignment_and_names_the_stand_in() -> None:
+    # "지정은 A, 지금은 B" — 지정은 지우지 않는다(켜지면 돌아온다)
+    features = read_feature_models(
+        {"grant_ai": "GPU::qwen"}, "GPU::glm", lambda selector: True, listed=["GPU::glm", "GPU::qwen", "CPU::small"], disabled={"GPU::qwen"},
+    )
+    grant = next(item for item in features if item.feature == "grant_ai")
 
-    assert find_models_in_use(features) == {"GPU::qwen", "GPU::glm"}
+    assert grant == FeatureModel(feature="grant_ai", assigned="GPU::qwen", wanted="GPU::qwen", effective="GPU::glm", is_missing=False, is_switched=True)
+
+
+def test_every_model_off_leaves_features_without_a_model() -> None:
+    features = read_feature_models({}, "GPU::glm", lambda selector: True, listed=["GPU::glm", "GPU::qwen"], disabled={"GPU::glm", "GPU::qwen"})
+
+    assert {(item.wanted, item.effective, item.is_switched) for item in features} == {("GPU::glm", "", True)}
+
+
+def test_the_catalog_tells_used_by_from_standing_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    install_ai_transport(monkeypatch, lambda request: httpx2.Response(200, json={"data": [{"id": "small"}]}))
+    _add(
+        AiFeatureModel(feature="manual_chat", model="GPU::qwen", updated_by="a"),
+        AiModelSetting(model="GPU::qwen", is_enabled=False, is_auto_off=True, state_cause="timeout", updated_by="ai_health"),
+    )
+
+    catalog = run_in_session(load_model_catalog)
+    models = {item.selector: item for item in catalog.models}
+
+    assert models["GPU::qwen"].used_by == ["manual_chat"] and models["GPU::qwen"].standing_in_for == []  # 지정은 그대로
+    assert (models["GPU::qwen"].off_by, models["GPU::qwen"].off_cause) == ("auto", "timeout")
+    assert models["GPU::glm"].used_by == ["section_rank", "change_summary", "grant_ai"]
+    assert models["GPU::glm"].standing_in_for == ["manual_chat"]
+    assert models["GPU::glm"].stand_in == "CPU::small"  # 기본 모델을 끄면 켜진 나머지의 첫 모델이 답한다
+    assert models["CPU::small"].stand_in == "GPU::glm"  # 다른 모델을 끄면 기본 모델이 답한다
+    manual = next(item for item in catalog.features if item.feature == "manual_chat")
+    assert (manual.assigned, manual.effective, manual.is_switched) == ("GPU::qwen", "GPU::glm", True)
+
+
+# --- 켜짐 · 꺼짐(set_model_state) — 바뀔 때만 기록 ---
+
+
+def test_an_admin_switches_off_a_model_in_use_and_it_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    assert _switch("GPU::glm", is_enabled=False, login_id="ops.member") is True  # 기본 모델도 바로 꺼진다
+
+    state = _state("GPU::glm")
+    assert (state.is_enabled, state.off_by, state.by) == (False, "admin", "ops.member") and state.at is not None
+    assert _events() == [("GPU::glm", False, False, "ops.member", "")]
+    assert _resolve("section_rank") == "GPU::qwen"  # 호출은 다음 모델로
+
+
+def test_switching_to_the_same_state_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    assert _switch("GPU::qwen", is_enabled=True, login_id="ops.member") is False  # 이미 켜져 있다
+    _switch("GPU::qwen", is_enabled=False, login_id="ops.member")
+    assert _switch("GPU::qwen", is_enabled=False, login_id="ops.member") is False
+
+    assert _events() == [("GPU::qwen", False, False, "ops.member", "")]
+
+
+def test_the_check_switches_off_then_back_on_only_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+
+    assert _switch("GPU::qwen", is_enabled=False, login_id=None, cause="timeout") is True
+    assert (_state("GPU::qwen").off_by, _state("GPU::qwen").cause) == ("auto", "timeout")
+    assert _switch("GPU::qwen", is_enabled=False, login_id=None, cause="timeout") is False  # 이미 꺼져 있다
+    assert _switch("GPU::qwen", is_enabled=True, login_id=None, cause="recovered") is True
+
+    assert _state("GPU::qwen").is_enabled is True
+    assert _events() == [("GPU::qwen", False, True, None, "timeout"), ("GPU::qwen", True, True, None, "recovered")]
+
+
+def test_the_check_never_switches_on_a_model_an_admin_switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _switch("GPU::qwen", is_enabled=False, login_id="ops.member")
+
+    assert _switch("GPU::qwen", is_enabled=True, login_id=None, cause="recovered") is False
+
+    assert _state("GPU::qwen").off_by == "admin"
+    assert len(_events()) == 1
+
+
+def test_a_row_switched_off_before_0032_reads_as_an_admin_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_two_endpoints(monkeypatch)
+    _add(AiModelSetting(model="GPU::qwen", is_enabled=False, updated_by="a"))  # 0032 앞의 꺼진 행 — is_auto_off는 기본값(거짓)
+
+    assert _state("GPU::qwen").off_by == "admin"
+    assert _switch("GPU::qwen", is_enabled=True, login_id=None, cause="recovered") is False
+
+
+def test_an_admin_takes_over_a_model_the_check_switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 자동으로 꺼진 모델을 관리자가 끄면 "관리자가 끔"으로 바뀐다(저절로 켜지지 않게) — 켜면 점검 없이 바로 켜진다
+    _use_two_endpoints(monkeypatch)
+    _switch("GPU::qwen", is_enabled=False, login_id=None, cause="server_error")
+
+    assert _switch("GPU::qwen", is_enabled=False, login_id="ops.member") is True
+    assert _state("GPU::qwen").off_by == "admin"
+    assert _switch("GPU::qwen", is_enabled=True, login_id="ops.member") is True
+    assert _state("GPU::qwen").is_enabled is True
+    # 기록은 켜짐 · 꺼짐이 바뀔 때만 — 끈 쪽만 바뀐 것(자동 → 관리자)은 줄을 남기지 않는다
+    assert [event[1:4] for event in _events()] == [(False, True, None), (True, False, "ops.member")]
+
+
+@pytest.mark.parametrize(("state", "fails", "oks", "move"), [
+    (ModelState(), 2, 0, None),  # 한두 번 실패로는 끄지 않는다
+    (ModelState(), 3, 0, "off"),
+    (ModelState(is_enabled=False, is_auto_off=True), 0, 1, None),  # 한 번 답한 것으로는 켜지 않는다
+    (ModelState(is_enabled=False, is_auto_off=True), 0, 2, "on"),
+    (ModelState(is_enabled=False, is_auto_off=False), 0, 9, None),  # 관리자가 끈 모델은 점검이 건드리지 않는다
+    (ModelState(is_enabled=False, is_auto_off=True), 5, 0, None),
+])
+def test_decide_health_move(state: ModelState, fails: int, oks: int, move: str | None) -> None:
+    assert decide_health_move(state=state, fail_streak=fails, ok_streak=oks, fail_threshold=3, ok_threshold=2) == move
 
 
 def test_catalog_lists_env_models_and_discovered_ones(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -129,6 +310,19 @@ def test_catalog_keeps_each_server_default_when_discovery_leaves_it_out(monkeypa
     entries = asyncio.run(list_model_entries())
 
     assert [entry.selector for entry in entries] == ["GPU::glm", "GPU::qwen", "CPU::small", "CPU::tiny"]
+
+
+def test_a_failed_models_fetch_keeps_the_list_it_had(monkeypatch: pytest.MonkeyPatch) -> None:
+    # /models가 한 번 실패해도 전에 받은 그 서버의 모델을 잊지 않는다 — 넘길 모델과 점검할 모델이 기본 모델 하나로 줄지 않게
+    enable_ai(monkeypatch)
+    answers = iter([httpx2.Response(200, json={"data": [{"id": "glm-test"}, {"id": "second"}]}), httpx2.Response(503)])
+    install_ai_transport(monkeypatch, lambda request: next(answers))
+
+    first = [entry.selector for entry in asyncio.run(list_model_entries())]
+    second = [entry.selector for entry in asyncio.run(list_model_entries())]
+
+    assert first == second == ["glm-test", "second"]
+    assert _plan("section_rank").models == ("glm-test", "second")
 
 
 def test_catalog_keeps_default_when_models_discovery_fails(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,7 +1,7 @@
 // 사내 AI로 부여 등록 창 - 관리자가 쓴 지시를 AI가 줄마다 읽고, 미리보기에서 고른 줄만 일괄 저장한다. AI가 꺼지거나 실패해도 "부여 추가"는 그대로다.
 "use client";
 
-import { Building2, LoaderCircle, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Building2, LoaderCircle, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
@@ -44,6 +44,8 @@ export function GrantAiModal({ grants, roleNames, onClose, onSaved }: GrantAiMod
   const [isReading, setIsReading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // 지정 모델이 답하지 않아 다른 모델이 읽었다 - 미리보기 아래에 알린다
+  const [switched, setSwitched] = useState<{ from: string; model: string } | null>(null);
 
   const rows = lines === null ? [] : buildGrantAiRows(lines, grants, picks);
   const checked = new Set(rows.filter((row) => hasChange(row) && !unchecked.has(row.key)).map((row) => row.key));
@@ -57,6 +59,7 @@ export function GrantAiModal({ grants, roleNames, onClose, onSaved }: GrantAiMod
     try {
       const result = await readGrantsWithAi(text);
       setLines(result.lines);
+      setSwitched(result.switched_from === "" ? null : { from: result.switched_from, model: result.model });
       setPicks(new Map());
       setUnchecked(new Set());
     } catch (err) {
@@ -170,6 +173,12 @@ export function GrantAiModal({ grants, roleNames, onClose, onSaved }: GrantAiMod
                 />
               ))}
             </div>
+          )}
+          {lines !== null && switched !== null && (
+            <p className="adm-switch-note" data-testid="grant-ai-switched">
+              <ArrowLeftRight size={12} strokeWidth={1.5} aria-hidden />
+              {t("ai.switched.grant", switched)}
+            </p>
           )}
           {lines !== null && rows.length > 0 && (
             <p className="flex flex-wrap gap-x-4 text-xs text-ink-3" data-testid="grant-ai-summary">

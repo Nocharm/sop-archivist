@@ -92,6 +92,7 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env   # 시크릿이 �
 | `AI_BASE_URL` / `AI_MODEL` / `AI_API_TOKEN` | `https://<ai-host>/v1` / 사내 모델 이름 / 발급받은 토큰 |
 | `AI_TIMEOUT_SECONDS` / `AI_MAX_TOKENS` | `120`~`180` / `8000` (사고 토큰 포함 상한, 작으면 빈 응답) |
 | `AI_ENDPOINTS` | 비움(기본 — 위 단일 `AI_BASE_URL` · `AI_MODEL` · `AI_API_TOKEN`을 쓴다). 서버 · 모델을 여럿 두려면 JSON 배열 한 줄: `[{"name":"GPU","base_url":"http://<ai-host>:8000/v1","token":"...","model":"<model>","models":["<model>"]}]` — 설정하면 단일 값 대신 쓰고, 관리 › AI의 **Models** 목록이 여기서 나온다. **서버마다 `models`를 적는다**: 고를 수 있는 모델이 닫힌 목록이 되고, 화면이 목록을 그릴 때마다 AI 서버에 `/models`를 묻지 않는다(비우면 자동 조회). 서버가 여럿이면 **첫 항목의 `model`** 이 서비스 기본 모델이라 꼭 적는다(비면 모델을 지정하지 않은 기능은 부를 모델이 없다). `token`은 시크릿 |
+| `AI_HEALTH_INTERVAL_SECONDS` / `AI_HEALTH_FAIL_THRESHOLD` / `AI_HEALTH_OK_THRESHOLD` | `300` / `3` / `2`(기본 — 적지 않아도 된다). 채팅 모델 주기 점검: 간격(초)마다 모델마다 짧은 채팅 한 번, 연속 3번 실패하면 자동으로 끄고 자동으로 꺼진 모델이 연속 2번 답하면 다시 켠다. `0`이면 점검하지 않는다(관리 › AI에서 직접 켜고 끈다) |
 | `AI_SECTION_RANK_ENABLED` | `false`(기본). `AI_ENABLED=true`와 함께 `true`일 때만 AI 보조 순위가 돈다 — 꺼져 있어도 추천은 글자 겹침으로 그대로 나온다(아래 주의) |
 | `AI_SECTION_RANK_LINES_ENABLED` | `false`(기본). AI 보조 순위가 돌 때 `true`면 AI가 긴 후보 섹션의 줄도 골라 추천 카드의 근거 줄 · 줄 칸을 대신한다. 켜고 끄면 받아 둔 AI 순위를 다시 묻는다 |
 | `EMBED_ENABLED` | 임베딩 서버가 준비되면 `true`, 아니면 `false`로 둔다(아래 주의) |

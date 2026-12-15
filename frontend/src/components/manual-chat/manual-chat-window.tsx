@@ -194,7 +194,12 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
               </p>
             )}
             {turn.answer !== null && (
-              <AnswerBlock answer={turn.answer} modelLabel={turn.answer.model === null ? null : formatSelectorLabel(model.models, turn.answer.model)} hasOtherModels={(model.models?.models.length ?? 0) > 1} onShown={scrollToEnd} />
+              <AnswerBlock
+                answer={turn.answer}
+                modelLabel={turn.answer.model === null ? null : formatSelectorLabel(model.models, turn.answer.model)}
+                switchedLabel={turn.answer.switched_from === null ? null : formatSelectorLabel(model.models, turn.answer.switched_from)}
+                onShown={scrollToEnd}
+              />
             )}
           </div>
         ))}
@@ -233,11 +238,11 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
   );
 }
 
-function AnswerBlock({ answer, modelLabel, hasOtherModels, onShown }: { answer: ManualAskAnswer; modelLabel: string | null; hasOtherModels: boolean; onShown: (node: HTMLElement | null) => void }) {
+function AnswerBlock({ answer, modelLabel, switchedLabel, onShown }: { answer: ManualAskAnswer; modelLabel: string | null; switchedLabel: string | null; onShown: (node: HTMLElement | null) => void }) {
   const { t } = useI18n();
   const { kind, links } = listAnswerLinks(answer);
   const lead =
-    answer.ai === "off" ? t("manualChat.aiOff") : answer.ai === "failed" ? t(hasOtherModels ? "manualChat.failed" : "manualChat.failedOnly") : answer.ai === "no_match" ? t("manualChat.noMatch") : null;
+    answer.ai === "off" ? t("manualChat.aiOff") : answer.ai === "failed" ? t(answer.failure === "no_model" ? "manualChat.noModel" : "manualChat.failed") : answer.ai === "no_match" ? t("manualChat.noMatch") : null;
   return (
     <div ref={onShown} className="mchat-a" data-testid="manual-chat-answer" data-ai={answer.ai}>
       {answer.answer !== null && <p className="mchat-text">{answer.answer}</p>}
@@ -263,7 +268,12 @@ function AnswerBlock({ answer, modelLabel, hasOtherModels, onShown }: { answer: 
           {t("manualChat.openManual")}
         </a>
       )}
-      {answer.ai === "ok" && modelLabel !== null && <p className="mchat-model">{t("manualChat.answeredBy", { model: modelLabel })}</p>}
+      {answer.ai === "ok" && modelLabel !== null && (
+        <p className="mchat-model" data-testid="manual-chat-answered-by">
+          {t("manualChat.answeredBy", { model: modelLabel })}
+          {switchedLabel !== null && ` ${t("manualChat.insteadOf", { model: switchedLabel })}`}
+        </p>
+      )}
     </div>
   );
 }

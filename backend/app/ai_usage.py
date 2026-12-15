@@ -50,6 +50,7 @@ async def call_ai_recorded(
     reasoning: AiReasoning | None = None,
     max_tokens: int | None = None,
     timeout_seconds: float | None = None,
+    wait_seconds: float | None = None,
 ) -> AiReply:
     """call_ai 호출 결과를 사용량 행으로 남긴다. AI 호출이 실패하면 ok=False 행을 남긴 뒤 예외를 다시 던진다.
 
@@ -59,7 +60,9 @@ async def call_ai_recorded(
     selector = model or _read_default_selector()  # 행에는 푼 선택자 — 모델 상태가 이 칸으로 센다
     started = time.perf_counter()
     try:
-        reply = await call_ai(messages, model, reasoning=reasoning, max_tokens=max_tokens, timeout_seconds=timeout_seconds)
+        reply = await call_ai(
+            messages, model, reasoning=reasoning, max_tokens=max_tokens, timeout_seconds=timeout_seconds, wait_seconds=wait_seconds
+        )
     except Exception:
         await _record_failure(login_id=login_id, feature=feature, model=selector)
         raise

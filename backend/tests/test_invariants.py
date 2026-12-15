@@ -104,7 +104,14 @@ def test_schema_comes_only_from_alembic() -> None:
 
 def test_ai_calls_go_through_the_recorded_wrapper() -> None:
     # call_ai_recorded leaves one ai_usage_events row per call, failures included.
-    found = _find(uses_call_ai, APP.rglob("*.py"), frozenset({"app/ai_client.py", "app/ai_usage.py"}))
+    allowed = frozenset({
+        "app/ai_client.py",
+        "app/ai_usage.py",
+        # The periodic health check sends a fixed ping every few minutes per model. It is not a person's call: recording it would
+        # inflate the usage screen (calls · tokens) and the model status dot, so it leaves no row (user decision 2026-12-16).
+        "app/ai_health.py",
+    })
+    found = _find(uses_call_ai, APP.rglob("*.py"), allowed)
     assert found == [], f"Call AI through app.ai_usage.call_ai_recorded, not call_ai: {found}"
 
 

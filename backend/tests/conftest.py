@@ -28,6 +28,9 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete  # noqa: E402
 
+from app.ai_client import forget_known_model_entries  # noqa: E402
+from app.ai_health import forget_streaks  # noqa: E402
+from app.ai_models import forget_model_switches  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.dev_users import seed_demo_access, seed_dev_directory  # noqa: E402
 from app.main import app  # noqa: E402
@@ -37,6 +40,7 @@ from app.models import (  # noqa: E402
     ActivityDaily,
     ActivityEvent,
     AiFeatureModel,
+    AiModelEvent,
     AiModelSetting,
     AiUsageEvent,
     BatchJobRun,
@@ -123,11 +127,20 @@ def _reset_ai_models() -> None:
     async def _run() -> None:
         async with SessionLocal() as session:
             await session.execute(delete(AiModelSetting))
+            await session.execute(delete(AiModelEvent))
             await session.execute(delete(AiFeatureModel))
             await session.execute(delete(AiUsageEvent))
             await session.commit()
 
     asyncio.run(_run())
+    forget_streaks()  # 주기 점검의 연속 수 · 마지막 결과(메모리)도 — 남으면 다른 시험의 모델이 한 번 실패로 꺼진다
+    forget_model_switches()  # 방금 꺼진 모델 기억도 — 남으면 다른 시험의 호출이 그 모델을 건너뛴다
+
+
+@pytest.fixture(autouse=True)
+def fresh_known_models() -> None:
+    """앞 시험이 /models로 받아 둔 모델 목록(메모리)을 잊고 시작한다 — 같은 env 값을 쓰는 시험끼리 "전에 받은 목록"이 새지 않게."""
+    forget_known_model_entries()
 
 
 @pytest.fixture

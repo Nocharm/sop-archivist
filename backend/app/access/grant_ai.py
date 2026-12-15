@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.catalog import PERMISSIONS
 from app.models import Department, Employee, Role
+from app.ai_models import CallPlan
 from app.sop.ai.llm import AiStr, build_messages, call_llm, parse_reply
 
 GRANT_AI_FEATURE = "grant_ai"  # 사용량 표의 기능 이름
@@ -73,9 +74,13 @@ class GrantAiLineOut(BaseModel):
     permissions: list[PermissionReadOut]
 
 
+GRANT_AI_TOTAL_SECONDS = 90.0  # 지시 하나를 모델을 넘겨 가며 기다리는 전체 상한(초) — 관리자가 창 앞에서 기다린다(사용자 결정 2026-12-16)
+
+
 class GrantAiOut(BaseModel):
     lines: list[GrantAiLineOut]
-    model: str
+    model: str  # 실제로 답한 모델
+    switched_from: str = ""  # 먼저 불렀지만 답하지 못해 model이 대신 읽었다 — 넘기지 않았으면 빈 값
 
 
 async def load_grant_ai_context(session: AsyncSession) -> tuple[str, list[Role]]:
@@ -86,14 +91,16 @@ async def load_grant_ai_context(session: AsyncSession) -> tuple[str, list[Role]]
 
 
 async def read_grant_text(
-    *, login_id: str, text: str, prompt: str, role_names: list[str], model: str | None = None
-) -> tuple[GrantAiReply | None, str]:
-    """지시를 AI에 한 번 보낸다(세션 없이). 응답을 읽지 못하면 (None, 모델) — 호출 실패는 AiCallFailed로 올라간다."""
+    *, login_id: str, text: str, prompt: str, role_names: list[str], plan: CallPlan | None = None
+) -> tuple[GrantAiReply | None, str, str]:
+    """지시를 AI에 보낸다(세션 없이) — 차례(plan)의 모델이 답하지 않으면 다음 모델로, 모두 합쳐 GRANT_AI_TOTAL_SECONDS 안에서.
+    (읽은 답, 실제로 답한 모델, 넘긴 모델)을 돌려주고 응답을 읽지 못하면 답은 None — 호출 실패는 AiCallFailed로 올라간다."""
     payload = {"task": "grant", "text": text, "roles": role_names, "permissions": list(PERMISSIONS)}
     reply = await call_llm(
-        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([prompt], payload), reasoning="low", model=model
+        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([prompt], payload), reasoning="low", plan=plan,
+        total_seconds=GRANT_AI_TOTAL_SECONDS,
     )
-    return parse_reply(reply.content, GrantAiReply), reply.model
+    return parse_reply(reply.content, GrantAiReply), reply.model, reply.switched_from
 
 
 async def resolve_grant_reply(session: AsyncSession, reply: GrantAiReply, roles: list[Role]) -> list[GrantAiLineOut]:

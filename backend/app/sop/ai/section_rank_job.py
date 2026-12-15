@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
+from app.ai_models import CallPlan
+from app.sop.ai.constants import AI_JOB_TOTAL_SECONDS
+from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, list_tried, note_job_answer, resolve_job_plan
 from app.sop.ai.rank_rules import (
     AI_LINE_CANDIDATES,
     AI_LINE_MAX,
@@ -46,10 +48,19 @@ class RankLoaded:
     hashes: Mapping[int, str]
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
-    model: str  # 부를 모델 선택자(app.ai_models) — 물을 것이 없으면 빈 값
+    plan: CallPlan | None  # 부를 모델의 차례(app.ai_models) — 물을 것이 없으면 None
     # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — As-is 문단 → 줄을 실은 후보 → 실은 줄 id(프롬프트 번호 차례). 끄면 빈 것
     shown_lines: Mapping[int, Mapping[int, tuple[int, ...]]] = field(default_factory=dict)
     with_lines: bool = False
+
+
+@dataclass(frozen=True)
+class RankAnswer:
+    """compute의 답 — As-is 문단마다의 순위와 실제로 답한 모델(넘겼으면 넘긴 모델도). 묻지 않았으면 모델은 빈 값."""
+
+    results: Mapping[int, RankResult]
+    model: str = ""
+    switched_from: str = ""
 
 
 def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
@@ -145,25 +156,26 @@ async def load_prompt_paragraphs(
 
 
 async def ask_section_rank(
-    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]], *, model: str | None = None,
+    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]], *, plan: CallPlan | None = None,
     shown_lines: Mapping[int, Mapping[int, Sequence[int]]] | None = None, with_lines: bool = False,
-) -> dict[int, RankResult]:
-    """사내 모델에 한 번 묻는다(세션 없음) — 응답을 읽지 못하면 invalid_reply로 실패한다(응답 원문은 남기지 않는다). 물을 묶음이 없으면 빈 답.
+) -> RankAnswer:
+    """사내 모델에 한 번 묻는다(세션 없음) — 차례(plan)의 첫 모델이 답하지 못하면 다음 모델로 넘어간다(전체 상한 AI_JOB_TOTAL_SECONDS).
+    응답을 읽지 못하면 invalid_reply로 실패한다(응답 원문은 남기지 않는다). 물을 묶음이 없으면 빈 답.
     with_lines면 줄 고르기 지시를 싣고, shown_lines(실은 줄)의 수로 line_picks를 읽는다."""
     if not request:
-        return {}
+        return RankAnswer(results={})
     ensure_llm_enabled()
     reply = await call_llm(
         login_id=login_id, feature=feature, messages=build_messages(build_rank_instructions(with_lines=with_lines), payload),
-        reasoning="low", model=model,
+        reasoning="low", plan=plan, total_seconds=AI_JOB_TOTAL_SECONDS,
     )
     counts = {
         asis_id: {paragraph_id: len(line_ids) for paragraph_id, line_ids in shown.items()} for asis_id, shown in (shown_lines or {}).items()
     } if with_lines else None
     results = parse_rank_reply(reply.content, request, counts)
     if results is None:
-        raise AiCallFailed("invalid_reply")
-    return results
+        raise AiCallFailed("invalid_reply", list_tried(reply))
+    return RankAnswer(results=results, model=reply.model, switched_from=reply.switched_from)
 
 
 def build_line_picks(result: RankResult, shown: Mapping[int, Sequence[int]]) -> dict[str, list[int]]:
@@ -203,27 +215,29 @@ class SectionRankHandler:
             hashes={item.paragraph_id: item.input_hash for item in todo},
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
-            # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 config 실패
-            model=await resolve_job_model(session, job, SECTION_RANK_FEATURE) if paragraphs else "",
+            # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 차례의 다음 모델이 답한다
+            plan=await resolve_job_plan(session, job, SECTION_RANK_FEATURE) if paragraphs else None,
             shown_lines=shown_lines, with_lines=with_lines,
         )
 
-    async def compute(self, job: AiJob, loaded: object) -> dict[int, RankResult]:
+    async def compute(self, job: AiJob, loaded: object) -> RankAnswer:
         """AI 한 번 — 응답을 읽지 못하면 작업 전체가 invalid_reply로 실패한다(응답 원문은 남기지 않는다)."""
         if not isinstance(loaded, RankLoaded):
             raise TypeError("section_rank compute expects RankLoaded")
         return await ask_section_rank(
-            loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, model=loaded.model,
+            loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, plan=loaded.plan,
             shown_lines=loaded.shown_lines, with_lines=loaded.with_lines,
         )
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
         """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
         답이 없거나 비어 있는 문단도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
-        if not isinstance(loaded, RankLoaded) or not isinstance(computed, dict):
-            raise TypeError("section_rank apply expects RankLoaded and a result dict")
+        if not isinstance(loaded, RankLoaded) or not isinstance(computed, RankAnswer):
+            raise TypeError("section_rank apply expects RankLoaded and RankAnswer")
         if not loaded.request:
             return "done"
+        note_job_answer(job, computed.model, computed.switched_from)
+        results = computed.results
         bundle = await session.get(Bundle, job.bundle_id)
         if bundle is None:
             return "stale"
@@ -239,10 +253,10 @@ class SectionRankHandler:
         session.add_all(
             AiSuggestion(
                 bundle_id=job.bundle_id, paragraph_id=paragraph_id, line_key=loaded.line_key, job_id=job.id,
-                ranking=list(computed.get(paragraph_id, NO_SUGGESTION).ranking),
-                deleted_likely=computed.get(paragraph_id, NO_SUGGESTION).deleted_likely,
-                input_hash=loaded.hashes[paragraph_id], model=loaded.model,
-                line_picks=build_line_picks(computed.get(paragraph_id, NO_SUGGESTION), loaded.shown_lines.get(paragraph_id, {}))
+                ranking=list(results.get(paragraph_id, NO_SUGGESTION).ranking),
+                deleted_likely=results.get(paragraph_id, NO_SUGGESTION).deleted_likely,
+                input_hash=loaded.hashes[paragraph_id], model=computed.model, switched_from=computed.switched_from,
+                line_picks=build_line_picks(results.get(paragraph_id, NO_SUGGESTION), loaded.shown_lines.get(paragraph_id, {}))
                 if loaded.with_lines else None,
             )
             for paragraph_id in fresh

@@ -30,7 +30,7 @@ function request(id: string, bundleId: number, jobs: Partial<typeof NONE>, finis
     request_id: id, bundle_id: bundleId, bundle_code: `BND-000${bundleId}`, bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1,
     total: Object.values(counts).reduce((sum, n) => sum + n, 0), paragraphs: 10, jobs: counts, error_counts: errors, background: false, ahead: null,
     requested_by_me: true, created_at: "2026-12-04T09:00:00+09:00", started_at: null, finished_at: finished ? "2026-12-04T09:01:00+09:00" : null,
-    model: "main::glm", retryable: false,
+    model: "main::glm", switched_from: "", tried_models: [], retryable: false,
   };
 }
 

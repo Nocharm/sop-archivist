@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_models import pick_usable_model
+from app.ai_models import has_usable_model, pick_usable_model
 from app.clock import now
 from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
 from app.sop.ai.jobs import (
@@ -137,6 +137,7 @@ class RecommendItemOut(BaseModel):
     # ai.state는 요청한 덩이 전체의 것이라 문단 하나가 기다리는지는 이 칸이 말한다
     ai_pending: bool = False
     ai_model: str = ""  # 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없거나 0027 앞 제안이면 빈 값
+    ai_switched_from: str = ""  # 먼저 불렀지만 답하지 못해 ai_model이 대신 답했다 — 넘기지 않았으면 빈 값
 
 
 class AiStateOut(BaseModel):
@@ -887,7 +888,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     없는 문단은 작업으로 쌓는다(쓰기는 작업 행뿐 — 쌓을 때는 묶음 잠금 안에서 커밋한다). AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
     """
     subjects = _list_subjects(body)
-    if not is_section_rank_on():
+    # 켜진 모델이 하나도 없으면(모두 꺼짐) AI가 꺼진 것과 같다 — 글자 겹침 후보만 내고 작업을 쌓지 않는다(쌓으면 no_model 실패만 쌓인다)
+    if not is_section_rank_on() or not await has_usable_model(session, AI_KIND_SECTION_RANK):
         ranked = await _rank_paragraphs(session, bundle, subjects, body.tobe_doc_ids, RECOMMEND_LIMIT)
         reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for found in ranked.found])
         return RecommendationsOut(
@@ -923,7 +925,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
-        merged.append((item, found, bool(matched and suggestion.deleted_likely), suggestion.model if has_ai_part else ""))
+        answered = (suggestion.model, suggestion.switched_from) if has_ai_part else ("", "")
+        merged.append((item, found, bool(matched and suggestion.deleted_likely), answered))
         ai_lines.append(read_line_picks(suggestion.line_picks) if matched else {})
     # 근거 줄은 작업을 쌓기 전에 — _schedule_ai가 잠금 안에서 커밋하면 세션을 다시 열어야 한다(읽기 하나를 덜 한다)
     reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for _, found, _, _ in merged], ai_lines)
@@ -936,8 +939,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             paragraph_id=item.paragraph_id, line_ids=list(item.picked_line_ids or ()), candidates=_build_candidates(found, reason),
             deleted_hint=deleted_hint,
             ai_pending=item.key in waiting,
-            ai_model=ai_model,
+            ai_model=ai_model, ai_switched_from=ai_switched_from,
         )
-        for (item, found, deleted_hint, ai_model), reason in zip(merged, reasons, strict=True)
+        for (item, found, deleted_hint, (ai_model, ai_switched_from)), reason in zip(merged, reasons, strict=True)
     ]
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))

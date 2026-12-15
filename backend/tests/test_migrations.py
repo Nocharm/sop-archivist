@@ -217,9 +217,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     activity = {"activity_events", "activity_daily", "app_settings"}  # 0025
     notices = {"notices", "notice_reads"}  # 0026
     ai_models = {"ai_model_settings", "ai_feature_models"}  # 0027
+    ai_health = {"ai_model_events"}  # 0032
     assert tables == (
         baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity | notices
-        | ai_models
+        | ai_models | ai_health
     )
 
 
@@ -1312,6 +1313,65 @@ def test_0028_adds_ai_model_display_names_without_touching_rows(tmp_path: pathli
         engine.dispose()
     assert "display_name" not in columns
     assert rows == [("m", 0)]
+
+
+def test_0032_adds_ai_model_health_without_touching_rows(tmp_path: pathlib.Path) -> None:
+    # 0032는 더하기만 — 꺼 둔 모델은 그대로 꺼져 있고 "관리자가 끔"(is_auto_off 거짓)으로 읽힌다. 받아 둔 제안의 switched_from은 빈 값
+    db_path = tmp_path / "ai_model_health.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0031")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(text(
+                "INSERT INTO doc_paragraphs (document_id, order_index, level, label, label_kind) VALUES (1, 0, 2, '7.1', 'clause')"
+            ))
+            conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None})
+            conn.execute(text(
+                "INSERT INTO ai_model_settings (model, is_enabled, display_name, updated_by, updated_at)"
+                " VALUES ('off', 0, 'Short', 'a', '2026-12-14 09:00:00'), ('on', 1, NULL, 'a', '2026-12-14 09:00:00')"
+            ))
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0032")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(text(
+                "SELECT model, is_enabled, display_name, is_auto_off, state_cause, state_at, state_by FROM ai_model_settings ORDER BY model"
+            )).all()
+            assert rows == [("off", 0, "Short", 0, None, None, None), ("on", 1, None, 0, None, None, None)]
+            assert conn.execute(text("SELECT switched_from FROM ai_suggestions")).scalars().all() == [""]
+            assert conn.execute(text("SELECT count(*) FROM ai_model_events")).scalar() == 0
+            conn.execute(text(
+                "INSERT INTO ai_model_events (at, model, is_enabled, is_auto, login_id, cause)"
+                " VALUES ('2026-12-16 09:00:00', 'on', 0, 1, NULL, 'timeout')"
+            ))
+            conn.execute(text("UPDATE ai_model_settings SET is_enabled = 0, is_auto_off = 1, state_cause = 'timeout' WHERE model = 'on'"))
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0031")
+
+    engine = create_engine(_sync_url(db_path))
+    try:
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        columns = {column["name"] for column in inspector.get_columns("ai_model_settings")}
+        suggestion_columns = {column["name"] for column in inspector.get_columns("ai_suggestions")}
+        with engine.connect() as conn:
+            kept = conn.execute(text("SELECT model, is_enabled, display_name FROM ai_model_settings ORDER BY model")).all()
+    finally:
+        engine.dispose()
+    assert "ai_model_events" not in tables
+    assert not columns & {"is_auto_off", "state_cause", "state_at", "state_by"} and "switched_from" not in suggestion_columns
+    assert kept == [("off", 0, "Short"), ("on", 0, None)]  # 자동으로 꺼졌던 모델은 꺼진 채로 남는다(옛 코드에서는 관리자가 끈 것)
 
 
 def test_0029_and_0030_downgrade_drops_only_what_the_older_code_cannot_hold(tmp_path: pathlib.Path) -> None:
