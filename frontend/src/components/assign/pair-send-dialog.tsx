@@ -4,7 +4,7 @@
 // 글쇠: Enter 보내기 · Esc 닫기 · ↑/↓ 행 · Space 체크 · ] To-be 밀기(Shift는 당기기) · [ 위 행에 얹기(Shift는 떼기) · S 스왑. 줄이 수천이어도 단추 · 툴팁은 맡겨 두는 툴팁 하나와 커서 · 호버 행에만 그린다.
 "use client";
 
-import { ArrowDown, ArrowDownFromLine, ArrowRight, ArrowUpDown, ArrowUpToLine, CornerDownRight, Send, X } from "lucide-react";
+import { ArrowDown, ArrowDownFromLine, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpToLine, CornerDownRight, Send, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type UIEvent } from "react";
 
 import { Modal } from "@/components/modal";
@@ -16,9 +16,9 @@ import type { SourceRef, TargetInput } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import {
-  buildPairRows, canJoin, canStack, checkEvery, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, stackUp, startSentChoice,
+  buildPairRows, canJoin, canPull, canStack, EMPTY_ROW_HISTORY, recordRows, stepRows, checkEvery, isStackIntoGap, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, stackUp, startSentChoice,
   swapTobe, unstack,
-  type PairBlock, type PairRow, type PairSendResult, type SentChoice,
+  type PairBlock, type PairRow, type PairSendResult, type RowHistory, type SentChoice,
 } from "@/lib/pair-send-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 
@@ -81,6 +81,7 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
   }, []);
   const [way, setWay] = useState<Way>(isObjectPicked ? "every" : "pairs");
   const [rows, setRows] = useState<PairRow[]>(() => buildPairRows(asis.length, tobe.length));
+  const [history, setHistory] = useState<RowHistory>(EMPTY_ROW_HISTORY);
   const [cursor, setCursor] = useState(0);
   const [checked, setChecked] = useState<ReadonlySet<number>>(() => new Set());
   const [hovered, setHovered] = useState<number | null>(null);
@@ -105,7 +106,19 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
   /** 표를 바꾼다 - 바뀔 칸을 먼저 재 둔다(움직임 줄이기면 useFlip이 아무것도 하지 않는다) */
   function changeRows(next: PairRow[], flipKeys: readonly string[]) {
     flip.capture(flipKeys);
+    setHistory(recordRows(history, rows));
     setRows(next);
+  }
+
+  /** Ctrl+Z · Ctrl+Y(Ctrl+Shift+Z) - 창 안의 표만, 보낸 뒤의 되돌리기는 Assign의 Ctrl+Z */
+  function stepHistory(isRedo: boolean) {
+    const step = stepRows(history, rows, isRedo);
+    if (step === null) return;
+    flip.capture(listFlipKeys(Math.max(0, cursor - 2)));
+    setHistory(step.history);
+    setRows(step.rows);
+    setCursor(Math.min(cursor, step.rows.length - 1));
+    setChecked(new Set());
   }
 
   /** 움직일 To-be 칸 - As-is는 움직이지 않는다(P12) */
@@ -206,8 +219,14 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     event.preventDefault();
   }
 
-  /** 창 어디서든 Enter = 보내기 - 단추 · 메뉴 위의 Enter는 그 단추의 것 */
+  /** 창 어디서든 Enter = 보내기 - 단추 · 메뉴 위의 Enter는 그 단추의 것. Ctrl+Z · Ctrl+Y는 창 안 표의 되돌리기 · 다시 하기 */
   function handleKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === "KeyZ" || event.code === "KeyY")) {
+      if (way !== "pairs" || (event.target as HTMLElement).closest("input, textarea") !== null) return;
+      event.preventDefault();
+      stepHistory(event.code === "KeyY" || event.shiftKey);
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
     if (target.closest("button, [role=menu], [role=listbox], input, textarea") !== null) return;
@@ -335,8 +354,23 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
               { value: "none", label: t("assign.pair.gap.none.asis") },
               { value: "join", label: t("assign.pair.gap.join", { label: readHeadLabel(at) }), disabled: !canJoin(rows, at) },
             ]}
-            onChange={(value) => setRows(setJoined(rows, at, value === "join"))}
+            onChange={(value) => changeRows(setJoined(rows, at, value === "join"), [])}
           />
+        )}
+        {isActive && isEmpty && canPull(rows, at) && (
+          <span className="asg-ps-acts">
+            <button
+              type="button"
+              tabIndex={-1}
+              className="asg-ps-btn"
+              aria-label={t("assign.pair.pull")}
+              data-tip={t("assign.pair.pull")}
+              data-testid={`assign-pair-pull-${at}`}
+              onClick={(event) => handleCellButton(event, () => moveTobe(true, at))}
+            >
+              <ArrowUp size={14} strokeWidth={1.75} aria-hidden />
+            </button>
+          </span>
         )}
         {isActive && !isEmpty && (
           <span className="asg-ps-acts">
@@ -369,12 +403,12 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
                 type="button"
                 tabIndex={-1}
                 className="asg-ps-btn"
-                aria-label={t("assign.pair.stack")}
-                data-tip={t("assign.pair.stack")}
+                aria-label={t(isStackIntoGap(rows, at) ? "assign.pair.up" : "assign.pair.stack")}
+                data-tip={t(isStackIntoGap(rows, at) ? "assign.pair.up" : "assign.pair.stack")}
                 data-testid={`assign-pair-stack-${at}`}
                 onClick={(event) => handleCellButton(event, () => stackTobe(false, at))}
               >
-                <ArrowUpToLine size={14} strokeWidth={1.75} aria-hidden />
+                {isStackIntoGap(rows, at) ? <ArrowUp size={14} strokeWidth={1.75} aria-hidden /> : <ArrowUpToLine size={14} strokeWidth={1.75} aria-hidden />}
               </button>
             )}
             {row.tobe.length > 1 && (

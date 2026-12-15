@@ -1,9 +1,11 @@
-// 연습의 장면 열여섯 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 연습의 장면 열일곱 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
 // 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
 // 표 · 그림 처리가 바뀌면 "table" · "figure" 장면과 scripts/dump_practice.py의 _record_table · _record_figure, practice.table.* · figure.* 문구만 고친다(설계 2026-12-11 P-table).
 // 문단 손질("cut" · "merged")은 줄 · 문단 끝의 ⋯ 메뉴로 한다 - 나머지 경우의 표는 설명서 {#misread}에 있고 "merged"의 끝 스텝이 그리로 잇는다.
 // "hidden"은 미리 숨긴 As-is 2(번호가 1에서 3으로 건너뛴다)를 숨은 줄 보기로 찾아 보이게 하고 보낸다 - 숨은 문단을 빠진 문단으로 알지 않게(사용자 요청 2026-12-14).
 // 숨은 줄 보기는 화면 안의 상태(저장하지 않음)라 끝에서 다시 눌러 끄고, 건너뛰면 화면을 다시 붙여 풀린다("filter"와 같다).
+// "pair"는 As-is 둘 · To-be 셋을 Shift · Ctrl로 더 골라(isAddPick) 짝 보내기 창을 열고, 창 안에서 바꾸기 · 위 행에 얹기를 한 뒤 보낸다 - 창이 떠 있는 동안
+// 연습은 누르기 · 글쇠를 막지 않으니(창의 것) 창 안의 일은 쓰기를 기다리는 스텝 하나다.
 // 쓰기가 없는 장면("tour" · "filter" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
 import type { AssignKeyId } from "../assign-keys";
 import { MANUAL_PATH } from "../manual";
@@ -20,6 +22,8 @@ export interface PracticeStep {
   /** 화면으로 보낼 글쇠 - 나머지 배정 글쇠는 막는다 */
   keys: readonly AssignKeyId[];
   until: PracticeUntil;
+  /** 밝힌 자리를 Shift · Ctrl(⌘)로 눌러 더 고른다 - 그냥 누르기는 앞서 고른 것을 풀어 다음 쓰기가 어긋나니 막는다 */
+  isAddPick?: boolean;
   /** 새 탭으로 여는 설명서 자리 - 연습에 다 담지 못한 경우 */
   link?: { href: string; textKey: string };
 }
@@ -106,10 +110,27 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
-    id: "line",
-    titleKey: "practice.line.title",
+    id: "pair",
+    titleKey: "practice.pair.title",
     start: 3,
     end: 4,
+    cursor: "asis_4",
+    steps: [
+      { textKey: "practice.pair.asis", focus: [para("asis_4")], keys: [], until: "act" },
+      { textKey: "practice.pair.asisMore", focus: [para("asis_5")], show: [para("asis_4")], keys: [], until: "act", isAddPick: true },
+      { textKey: "practice.pair.tobe", focus: [para("sop_4")], keys: [], until: "act" },
+      { textKey: "practice.pair.tobeMore", focus: [para("wi_ch_1")], show: [para("sop_4")], keys: [], until: "act", isAddPick: true },
+      { textKey: "practice.pair.tobeLast", focus: [para("wi_ch_2")], show: [para("wi_ch_1")], keys: [], until: "act", isAddPick: true },
+      { textKey: "practice.pair.open", focus: [testId("assign-do-assign")], show: [testId("assign-multi-head")], keys: ["assign"], until: "act" },
+      // 창 안 - S · ↓ · [ · Enter는 창의 글쇠라 연습이 막지 않는다. 다른 길로 보내면 녹화와 달라 거절된다
+      { textKey: "practice.pair.fix", focus: [testId("assign-pair-table")], show: [testId("assign-pair-send")], keys: [], until: "write" },
+    ],
+  },
+  {
+    id: "line",
+    titleKey: "practice.line.title",
+    start: 4,
+    end: 5,
     cursor: "asis_5_6",
     steps: [
       { textKey: "practice.line.asis", focus: [para("asis_5_6")], keys: [], until: "act" },
@@ -123,8 +144,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "table",
     titleKey: "practice.table.title",
-    start: 4,
-    end: 5,
+    start: 5,
+    end: 6,
     cursor: "asis_5_4",
     steps: [
       { textKey: "practice.table.asis", focus: [para("asis_5_4")], keys: [], until: "act" },
@@ -136,8 +157,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "figure",
     titleKey: "practice.figure.title",
-    start: 5,
-    end: 6,
+    start: 6,
+    end: 7,
     cursor: "asis_6_1",
     steps: [
       { textKey: "practice.figure.asis", focus: [para("asis_6_1")], keys: [], until: "act" },
@@ -151,8 +172,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "deleted",
     titleKey: "practice.deleted.title",
-    start: 6,
-    end: 9,
+    start: 7,
+    end: 10,
     cursor: "asis_5_5",
     steps: [
       { textKey: "practice.deleted.asis", focus: [para("asis_5_5")], keys: [], until: "act" },
@@ -164,8 +185,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "cut",
     titleKey: "practice.cut.title",
-    start: 9,
-    end: 10,
+    start: 10,
+    end: 11,
     cursor: "asis_6_2",
     steps: [
       { textKey: "practice.cut.asis", focus: [para("asis_miscut")], show: [para("asis_6_2")], keys: [], until: "act" },
@@ -176,8 +197,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "merged",
     titleKey: "practice.merged.title",
-    start: 10,
-    end: 12,
+    start: 11,
+    end: 13,
     cursor: "asis_6_3",
     steps: [
       { textKey: "practice.merged.asis", focus: [para("asis_6_3")], keys: [], until: "act" },
@@ -191,8 +212,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "hidden",
     titleKey: "practice.hidden.title",
-    start: 12,
-    end: 14,
+    start: 13,
+    end: 15,
     cursor: "asis_1",
     steps: [
       { textKey: "practice.hidden.gap", focus: [testId("assign-hidden")], show: [para("asis_1"), para("asis_3")], keys: [], until: "act" },
@@ -206,8 +227,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "texts",
     titleKey: "practice.texts.title",
-    start: 14,
-    end: 16,
+    start: 15,
+    end: 17,
     cursor: "asis_5_1",
     steps: [
       { textKey: "practice.texts.asis", focus: [para("asis_5_2")], keys: [], until: "act" },
@@ -220,8 +241,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "justification",
     titleKey: "practice.justification.title",
-    start: 16,
-    end: 17,
+    start: 17,
+    end: 18,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.justification.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
@@ -243,8 +264,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "added",
     titleKey: "practice.added.title",
-    start: 17,
-    end: 18,
+    start: 18,
+    end: 19,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
@@ -255,8 +276,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "result",
     titleKey: "practice.result.title",
-    start: 18,
-    end: 18,
+    start: 19,
+    end: 19,
     cursor: "asis_5_2",
     isFresh: true,
     steps: [

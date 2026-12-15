@@ -1579,6 +1579,32 @@ export async function run() {
       await page.keyboard.press("Shift+[");
       await page.locator('[data-testid="assign-pair-stack-cell-1"]').waitFor({ state: "detached", timeout: T });
       check("Shift+[ takes it off again", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      // 밀어 둔 To-be는 아래 행의 ↑(빈 위 행으로 올리기)로 되돌린다 - 위 칸이 비어도 단추가 선다
+      await page.locator('[data-testid="assign-pair-row-1"]').hover();
+      await page.locator('[data-testid="assign-pair-push-1"]').click();
+      await page.locator('[data-testid="assign-pair-row-2"]').hover();
+      const upButton = page.locator('[data-testid="assign-pair-stack-2"]');
+      await upButton.waitFor({ timeout: T });
+      check("a pushed To-be shows the up button into the empty row", (await upButton.getAttribute("aria-label")) === "Move up into the empty row above", await upButton.getAttribute("aria-label"));
+      await upButton.click();
+      await page.locator('[data-testid="assign-pair-row-3"]').waitFor({ state: "detached", timeout: T });
+      check("↑ fills the empty row again", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      // 민 바로 그 행(짝 없음)에서 Shift+] 는 빈 칸을 닫는다 - 창 안의 Ctrl+Z · Ctrl+Y는 표만 되돌리고 다시 한다
+      const rowThree = page.locator('[data-testid="assign-pair-row-3"]');
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("]");
+      await rowThree.waitFor({ timeout: T });
+      await page.locator('[data-testid="assign-pair-pull-1"]').waitFor({ timeout: T });
+      await page.waitForTimeout(700);
+      await takeShot("assign-pair-gap.png");
+      await page.keyboard.press("Shift+]");
+      await rowThree.waitFor({ state: "detached", timeout: T });
+      check("Shift+] on the empty row a push left closes it", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
+      await page.keyboard.press("ControlOrMeta+z");
+      await rowThree.waitFor({ timeout: T });
+      await page.keyboard.press("ControlOrMeta+y");
+      await rowThree.waitFor({ state: "detached", timeout: T });
+      check("Ctrl+Z and Ctrl+Y step through the table inside the window", (await page.locator('[data-testid="assign-pair"]').count()) === 1);
       await page.keyboard.press("Enter");
       await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
       for (const id of asisIds) await waitChip(page, id, "node");

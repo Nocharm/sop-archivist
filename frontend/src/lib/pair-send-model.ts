@@ -89,12 +89,43 @@ export function pushRows(rows: readonly PairRow[], ats: readonly number[]): Pair
   return writeTobe(rows, column);
 }
 
-/** 당기기(밀기의 반대, Shift+밀기) - 바로 위 To-be 칸이 비었으면 그 행부터 To-be 칸을 한 행씩 올린다. 위가 차 있으면 그대로 */
+/** 당기기(밀기의 반대, Shift+밀기) - 빈 칸(짝 없음)에서는 그 칸을 닫아 아래 To-be를 통째로 한 행씩 올리고(민 바로 그 행에서 되돌린다),
+ * 찬 칸에서는 바로 위 빈 칸을 닫는다. 닫을 빈 칸이 없거나 아래에 올라올 To-be가 없으면 그대로 */
 export function pullUp(rows: readonly PairRow[], at: number): PairRow[] {
+  if (!canPull(rows, at)) return [...rows];
   const column = readTobe(rows);
-  if (at < 1 || at >= rows.length || column[at].length === 0 || column[at - 1].length > 0) return [...rows];
-  column.splice(at - 1, 1);
+  column.splice(column[at].length === 0 ? at : at - 1, 1);
   return writeTobe(rows, column);
+}
+
+export function canPull(rows: readonly PairRow[], at: number): boolean {
+  const row = rows[at];
+  if (row === undefined) return false;
+  if (row.tobe.length === 0) return rows.slice(at + 1).some((below) => below.tobe.length > 0);
+  return rows[at - 1]?.tobe.length === 0;
+}
+
+/** 창 안 되돌리기 · 다시 하기 - 표를 바꿀 때마다 앞 표를 쌓는다(보내기 전이라 저장과 상관없다) */
+export interface RowHistory {
+  past: readonly (readonly PairRow[])[];
+  future: readonly (readonly PairRow[])[];
+}
+export const EMPTY_ROW_HISTORY: RowHistory = { past: [], future: [] };
+const HISTORY_MAX = 200; // 표 사본 수 - 큰 표(1,300행)에서도 메모리가 몇 MB를 넘지 않는 선
+
+export function recordRows(history: RowHistory, before: readonly PairRow[]): RowHistory {
+  return { past: [...history.past, before].slice(-HISTORY_MAX), future: [] };
+}
+
+/** 되돌리기(isRedo면 다시 하기) - 갈 표가 없으면 null */
+export function stepRows(history: RowHistory, now: readonly PairRow[], isRedo: boolean): { history: RowHistory; rows: PairRow[] } | null {
+  const from = isRedo ? history.future : history.past;
+  const target = from[from.length - 1];
+  if (target === undefined) return null;
+  const rest = from.slice(0, -1);
+  return isRedo
+    ? { history: { past: [...history.past, now].slice(-HISTORY_MAX), future: rest }, rows: [...target] }
+    : { history: { past: rest, future: [...history.future, now] }, rows: [...target] };
 }
 
 /** 바꾸기 - 두 행의 To-be 칸을 맞바꾼다(As-is는 Tree 차례 그대로 - 사용자 결정 2026-12-15) */
@@ -105,15 +136,21 @@ export function swapTobe(rows: readonly PairRow[], a: number, b: number): PairRo
   return writeTobe(rows, column);
 }
 
-/** 위 행에 얹을 수 있는가 - 이 행에 To-be가 있고, 위 행이 To-be가 찬 As-is 행이다(얹으면 그 짝이 1:2) */
+/** 위 행으로 올릴 수 있는가 - 이 행에 To-be가 있고, 위 행이 As-is 행이다. 위 To-be 칸이 차 있으면 얹기(1:2), 비어 있으면 그 빈 칸을 채운다
+ * (밀어 둔 To-be를 되돌리는 길 - 당기기와 같다). 위 행이 아래로 묶인(2:1) 빈 칸이면 묶음을 깨니 올리지 않는다 */
 export function canStack(rows: readonly PairRow[], at: number): boolean {
   const row = rows[at];
   const above = rows[at - 1];
   if (row === undefined || above === undefined) return false;
-  return row.tobe.length > 0 && above.asis !== null && above.tobe.length > 0;
+  return row.tobe.length > 0 && above.asis !== null && (above.tobe.length > 0 || !above.isJoined);
 }
 
-/** 위 행에 얹기 - 이 행의 To-be를 위 행 To-be 칸 끝에 붙이고, 아래 To-be 칸이 한 행씩 올라온다(P12 - 1:2를 As-is를 밀지 않고 만든다) */
+/** 올리면 빈 위 칸을 채우는가(1:1) - 아니면 위 짝에 얹는다(1:2). 단추 말을 가른다 */
+export function isStackIntoGap(rows: readonly PairRow[], at: number): boolean {
+  return canStack(rows, at) && rows[at - 1].tobe.length === 0;
+}
+
+/** 위 행에 얹기 - 이 행의 To-be를 위 행 To-be 칸 끝에 붙이고(빈 칸이면 채우고), 아래 To-be 칸이 한 행씩 올라온다(P12 - 1:2를 As-is를 밀지 않고 만든다) */
 export function stackUp(rows: readonly PairRow[], at: number): PairRow[] {
   if (!canStack(rows, at)) return [...rows];
   const column = readTobe(rows);

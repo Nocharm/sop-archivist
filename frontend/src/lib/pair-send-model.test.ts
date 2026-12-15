@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SourceRef, TargetInput } from "./api-assign";
 import {
-  buildPairRows, canJoin, canStack, countPairRows, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
+  buildPairRows, canJoin, canPull, canStack, EMPTY_ROW_HISTORY, recordRows, stepRows, countPairRows, isStackIntoGap, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
   type PairRow,
 } from "./pair-send-model";
 
@@ -70,10 +70,21 @@ describe("stack · unstack - 1:2 without moving As-is", () => {
     const rows = stackUp(stackUp(buildPairRows(2, 4), 1), 1);
     expect(rows.map((row) => row.tobe)).toEqual([[0, 1, 2], [3]]);
   });
-  it("cannot stack on the first row, from an empty cell or onto an As-is row without a To-be", () => {
+  it("cannot stack on the first row or from an empty cell", () => {
     const rows = pushDown(buildPairRows(3, 3), 1);
     expect(canStack(rows, 0)).toBe(false);
     expect(canStack(rows, 1)).toBe(false);
+  });
+  it("a pushed To-be goes back up into the empty cell - the same as pulling up", () => {
+    const start = buildPairRows(3, 3);
+    const rows = pushDown(start, 1);
+    expect(isStackIntoGap(rows, 2)).toBe(true);
+    expect(isStackIntoGap(start, 2)).toBe(false);
+    expect(stackUp(rows, 2)).toEqual(start);
+    expect(stackUp(rows, 2)).toEqual(pullUp(rows, 2));
+  });
+  it("does not break a join (2:1) by going up into its empty cell", () => {
+    const rows = setJoined(pushDown(buildPairRows(3, 3), 1), 1, true);
     expect(canStack(rows, 2)).toBe(false);
     expect(stackUp(rows, 2)).toEqual(rows);
   });
@@ -141,5 +152,38 @@ describe("scale", () => {
     const elapsed = performance.now() - start;
     expect(plan.groups.length + plan.leftAsis.length).toBeGreaterThan(1900);
     expect(elapsed).toBeLessThan(150);
+  });
+});
+
+describe("pull - back from a push", () => {
+  it("pulling on the empty row a push left closes it and the To-be below come up together", () => {
+    const start = buildPairRows(4, 4);
+    const pushed = pushDown(start, 1);
+    expect(pushed[1].tobe).toEqual([]);
+    expect(pullUp(pushed, 1)).toEqual(start);
+    expect(pullUp(pushed, 2)).toEqual(start);
+  });
+  it("does nothing on an empty row with no To-be below, or a full row under a full row", () => {
+    const rows = pushDown(buildPairRows(3, 1), 0);
+    expect(canPull(rows, 0)).toBe(true);
+    const ends = buildPairRows(3, 1);
+    expect(canPull(ends, 1)).toBe(false);
+    expect(pullUp(ends, 1)).toEqual(ends);
+    expect(canPull(buildPairRows(3, 3), 2)).toBe(false);
+  });
+});
+
+describe("undo · redo inside the window", () => {
+  it("steps back and forth through the table and a new change drops the redo", () => {
+    const a = buildPairRows(3, 3);
+    const b = pushDown(a, 0);
+    const c = stackUp(b, 2);
+    const history = recordRows(recordRows(EMPTY_ROW_HISTORY, a), b);
+    const back = stepRows(history, c, false);
+    expect(back?.rows).toEqual(b);
+    const again = stepRows(back?.history ?? EMPTY_ROW_HISTORY, b, true);
+    expect(again?.rows).toEqual(c);
+    expect(stepRows(EMPTY_ROW_HISTORY, a, false)).toBeNull();
+    expect(recordRows(back?.history ?? EMPTY_ROW_HISTORY, b).future).toEqual([]);
   });
 });
