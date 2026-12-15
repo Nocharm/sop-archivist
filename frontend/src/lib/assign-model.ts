@@ -814,6 +814,19 @@ export function buildSendCommand({ sources, targets, mode, justificationExtra, j
   return { type: "save", ops: [op], sources, pick: { mode, targets } };
 }
 
+/** 차례대로 짝지어 보내기(op pairs) - 짝 여럿을 저장 한 번에, Ctrl+Z도 한 번. 칩의 낙관 표시는 짝마다(listPendingPicks가 op에서 읽는다) */
+export function buildPairSendCommand({ items, mode, justificationExtra, justificationBase, origin }: { items: readonly { sources: readonly SourceRef[]; targets: readonly TargetInput[] }[]; mode: "set" | "add"; justificationExtra: string; justificationBase?: string; origin: MappingOrigin }): AssignCommand {
+  const extra = justificationExtra.trim();
+  const op: MappingOp = {
+    op: "pairs",
+    mode,
+    items: items.map((item) => ({ sources: [...item.sources], targets: [...item.targets] })),
+    origin,
+    ...(extra === "" ? {} : { justification_extra: extra, ...(justificationBase === undefined ? {} : { justification_base: justificationBase }) }),
+  };
+  return { type: "save", ops: [op], sources: items.flatMap((item) => item.sources), pick: null };
+}
+
 export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand {
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
@@ -850,7 +863,12 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
       continue;
     }
     const save = command.type === "object_send" ? command.save : command;
-    if (save.type !== "save" || save.pick === null) continue;
+    if (save.type !== "save") continue;
+    for (const op of save.ops) {
+      if (op.op !== "pairs") continue;
+      for (const item of op.items) for (const source of item.sources) pending.set(getSourceKey(source), { mode: op.mode, targets: item.targets });
+    }
+    if (save.pick === null) continue;
     for (const source of save.sources) pending.set(getSourceKey(source), save.pick);
   }
   return pending;

@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 짝지어 보내기 창(`feat/pair-send-3-dialog`, v2.5.37)
+
+- 설계 §4.3 · 사용자 결정 P1~P11 그대로: 두 쪽 다 둘 이상이면 `send`가 창을 열고(1:N · N:1은 그대로 바로), 짝은 op pairs 하나로. 짝 표는 칸에 목록 순번만 두는 순수 함수(`lib/pair-send-model.ts`) — 두 칸 다 빈 행은 빼도 짝이 그대로라 뺀다. 움직임은 `useFlip` 그대로(밀기는 커서 근처 40행만 잰다), 줄이 수천이어도 단추 · 툴팁은 맡겨 두는 툴팁과 커서 · 호버 행에만. 최악 1,300:1,000에서 전부 그리면 밀기가 150ms라 150행씩 그리게 해 40ms로. 표 · 그림 줄이 섞이면 짝을 끄고 모두에게만(결정 A).
+
 ## 2026-12-15 — 짝지어 보내기 op pairs(`feat/pair-send-2-op`, v2.5.35)
 
 - 설계 §3 그대로: 새 엔드포인트 · 새 되돌리기 없이 저장 op 하나를 더해 서버 맨 앞에서 짝마다 set · add로 펼친다(MAX_OPS 10에 걸리지 않고 Ctrl+Z 한 번). 같은 pairs의 짝 사이 flush를 건너뛰어 최악 1,300짝이 0.72초(되돌리기 0.17초, `test_pairs_scale.py` slow). 1:N을 여러 문단으로 보내도 상태는 split이 아니라 assigned다(split은 줄 단위 갈라짐) — 시험에서 바로잡았다. 화면 연결은 스텝 3.

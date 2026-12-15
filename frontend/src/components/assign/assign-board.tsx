@@ -24,6 +24,8 @@ import { LinkGutter } from "@/components/assign/link-gutter";
 import { NewFind } from "@/components/assign/new-find";
 import { NewTab } from "@/components/assign/new-tab";
 import { ObjectGateDialog } from "@/components/assign/object-gate-dialog";
+import { PairSendDialog, type PairSendEntry } from "@/components/assign/pair-send-dialog";
+import type { PairSendResult } from "@/lib/pair-send-model";
 import { ObjectNameDialog } from "@/components/assign/object-name-dialog";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ParagraphTree, type AsisDecor, type LineClickHow, type TobeDecor } from "@/components/assign/paragraph-tree";
@@ -44,7 +46,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
-import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
+import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type ResolvedTarget, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
 import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
@@ -56,6 +58,8 @@ import {
   buildExactSendCommand,
   buildJustificationReplaceCommand,
   buildSendCommand,
+  buildPairSendCommand,
+  describeTargets,
   buildObjectSendCommand,
   isSamePickedLines,
   buildSendTargets,
@@ -110,7 +114,7 @@ import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge"
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, formatParagraphLabelWithDoc, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, formatParagraphLabelWithDoc, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -214,6 +218,18 @@ interface PendingGate {
   save: AssignCommand;
   /** 이 보내기에 실은 사유 칸 글 - 물을 때 칸을 비웠다, 창을 닫으면(보내지 않음) 칸이 그새 비어 있을 때만 되돌린다 */
   extra: string;
+}
+
+/** 열린 짝 보내기 창 - 누른 때의 출발 · 대상 · 단추(mode), 창이 그릴 칸 글, 보낸 뒤 설 As-is 문단 */
+interface PairAsk {
+  sources: readonly SourceRef[];
+  targets: readonly TargetInput[];
+  mode: "set" | "add";
+  origin: MappingOrigin;
+  cursorId: number | null;
+  isObjectPicked: boolean;
+  asis: PairSendEntry[];
+  tobe: PairSendEntry[];
 }
 
 interface PendingConfirm {
@@ -355,6 +371,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [objectDialog, setObjectDialog] = useState<PendingObject | null>(null);
   // 표 · 그림 게이트 창(설계 2026-12-10 table-figure-gate) - 고른 표 · 그림을 보낼 때 서버 게이트가 object면 연다
   const [gate, setGate] = useState<PendingGate | null>(null);
+  // 차례대로 짝지어 보내기 창 - 두 쪽 다 둘 이상 골라 보냈을 때(설계 2026-12-15 pair-send, P1)
+  const [pairAsk, setPairAsk] = useState<PairAsk | null>(null);
   // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
   const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
   const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
@@ -883,13 +901,84 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
    * 줄로 보냈으면 onSent를 부른다(보낸 뒤 할 일 - 넘어가기 · 가리킴 풀기를 지금 보내기와 같게). 이름 창이 열리면 창의 Send를 기다린다(넘어가지 않는다) */
   function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human", onSent?: () => void): boolean {
     if (!canWrite || gateAsking.current) return false;
-    // 고른 줄에 표 줄이나 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다. "출발 없음"은 물은 뒤에 본다 - 그림 줄만 고르면 보내는 출발(내용 줄)이 비지만 게이트는 연다(검토 G2).
-    // As-is는 고른 줄 그대로 묻는다 - 보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다(표 전체 · 그림 판정은 고른 줄로)
+    // 두 쪽 다 둘 이상이면 창에서 어떻게 보낼지 고른다(기본 차례대로 1:1, P1). 1:N · N:1은 바로(P10)
+    if (to.length >= 2 && targets.length >= 2) {
+      openPairDialog(to, targets, mode, origin);
+      return false;
+    }
+    return sendNow(to, targets, mode, origin, onSent);
+  }
+
+  /** 게이트를 물을 줄 - 쪽마다 고른 줄 그대로. As-is는 고른 줄 전부(보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다) */
+  function readGatePicked(to: readonly SourceRef[], targets: readonly TargetInput[]): { asis: number[]; tobe: number[] } {
     const fromPick = to.every((source) => source.kind === "line" && pick.lines.includes(source.id));
-    const picked = {
+    return {
       asis: fromPick ? [...pick.lines] : to.flatMap((source) => (source.kind === "line" ? [source.id] : [])),
       tobe: targets.flatMap((target) => (target.kind === "line" && target.id !== undefined ? [target.id] : [])),
     };
+  }
+
+  /** 이미 보낸 곳 한 줄 - 그 대상 자신의 행만(물려받은 것은 바꾸지 않는다). 없으면 null, Deleted면 "" */
+  function formatOwnTargets(targets: readonly ResolvedTarget[], kind: "paragraph" | "line"): string | null {
+    const own = targets.filter((target) => target.via === kind);
+    if (own.length === 0) return null;
+    const text = describeTargets(own, tobeIndex);
+    return text.tone === "deleted" ? "" : text.more > 0 ? `${text.label} +${text.more}` : text.label;
+  }
+
+  function describeSourceEntry(source: SourceRef): PairSendEntry {
+    if (source.kind === "line") {
+      const line = headInfo?.lines.find((item) => item.id === source.id);
+      return { key: `l${source.id}`, label: line?.marker || (line?.number ?? ""), title: line?.text ?? `#${source.id}`, now: formatOwnTargets(readLineTargets(headState, source.id), "line") };
+    }
+    const info = asisIndex.get(source.id);
+    return { key: `p${source.id}`, label: info?.paragraph.label ?? "", title: info?.paragraph.title ?? `#${source.id}`, now: formatOwnTargets(view.paragraphs.get(source.id)?.targets ?? [], "paragraph") };
+  }
+
+  function describeTargetEntry(target: TargetInput): PairSendEntry {
+    if (target.kind === "line" && target.id !== undefined) {
+      const owner = findLineOwner(tobeIndex, target.id);
+      return { key: `l${target.id}`, label: owner?.line.marker || (owner?.line.number ?? ""), title: owner?.line.text ?? `#${target.id}`, now: null };
+    }
+    const id = target.kind === "paragraph" ? target.id : -1;
+    const info = tobeIndex.get(id);
+    return { key: `p${id}`, label: info?.paragraph.label ?? "", title: info?.paragraph.title ?? `#${id}`, now: null };
+  }
+
+  function openPairDialog(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin) {
+    const picked = readGatePicked(to, targets);
+    setPairAsk({
+      sources: to,
+      targets,
+      mode,
+      origin,
+      cursorId: to[0]?.kind === "paragraph" ? to[0].id : pick.cursor,
+      isObjectPicked: shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)]),
+      asis: to.map(describeSourceEntry),
+      tobe: targets.map(describeTargetEntry),
+    });
+  }
+
+  /** 창의 Send - 짝이면 op pairs 하나(저장 한 번 · Ctrl+Z 한 번), 모두에게면 지금 보내기 그대로(게이트도). 보냈으면 고름을 풀고 첫 As-is에 선다 */
+  function sendPairAsk(ask: PairAsk, result: PairSendResult) {
+    setPairAsk(null);
+    const finish = () => {
+      clearPicks();
+      if (ask.cursorId !== null) moveTo(ask.cursorId);
+    };
+    if (result.way === "every") {
+      if (sendNow(result.sources, ask.targets, result.mode, ask.origin, finish)) finish();
+      return;
+    }
+    queue.enqueue(buildPairSendCommand({ items: result.items, mode: result.mode, justificationExtra: extraDraft, justificationBase: extraBases.current.get(extraDraft), origin: ask.origin }));
+    if (extraDraft !== "") setExtraDraft("");
+    finish();
+  }
+
+  function sendNow(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin, onSent?: () => void): boolean {
+    // 고른 줄에 표 줄이나 서버가 오브젝트 시작 표시를 실은 줄이 있으면 게이트를 묻는다. "출발 없음"은 물은 뒤에 본다 - 그림 줄만 고르면 보내는 출발(내용 줄)이 비지만 게이트는 연다(검토 G2).
+    // As-is는 고른 줄 그대로 묻는다 - 보내는 출발은 내용 줄만이라 표 자리 줄 · 그림 줄이 빠진다(표 전체 · 그림 판정은 고른 줄로)
+    const picked = readGatePicked(to, targets);
     const draft = { targets, mode, justificationExtra: extraDraft, justificationBase: extraBases.current.get(extraDraft), origin };
     if (shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)])) {
       // 사유는 이 보내기에 실렸다 - 묻는 동안 칸을 비워 다른 보내기에 같은 사유가 실리지 않게
@@ -2029,6 +2118,18 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           states={view.paragraphs}
           onPick={(asisId) => pickMatchingAsis(asisId, newTab.findFor as number)}
           onClose={() => newTab.setFindFor(null)}
+        />
+      )}
+      {pairAsk !== null && (
+        <PairSendDialog
+          asis={pairAsk.asis}
+          tobe={pairAsk.tobe}
+          sources={pairAsk.sources}
+          targets={pairAsk.targets}
+          buttonMode={pairAsk.mode}
+          isObjectPicked={pairAsk.isObjectPicked}
+          onSend={(result) => sendPairAsk(pairAsk, result)}
+          onClose={() => setPairAsk(null)}
         />
       )}
       {gate !== null && (

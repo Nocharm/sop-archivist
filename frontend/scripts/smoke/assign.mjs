@@ -1546,6 +1546,40 @@ export async function run() {
     });
   });
 
+  // 차례대로 짝지어 보내기(설계 2026-12-15 pair-send, P1) - 두 쪽 다 셋을 고르고 Enter면 창이 뜨고(기본 Pair in order), 한 번 더 Enter면 Tree 차례로 1:1.
+  // 저장은 op pairs 한 번이라 revision이 하나 오르고, Ctrl+Z 한 번에 셋 모두 돌아온다
+  await runStep("assign: three As-is and three To-be open the pair dialog - Enter twice pairs them in Tree order in one save, one Ctrl+Z undoes all", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      await clickAsis(page, groups["7.2"].id);
+      for (let step = 0; step < 2; step += 1) await page.keyboard.press("Shift+J");
+      const asisIds = await page.evaluate(() => [...document.querySelectorAll('[data-testid="assign-asis"] [data-testid^="assign-para-"][data-selected]')].map((row) => Number(row.dataset.testid.replace("assign-para-", ""))));
+      check("three As-is picked", asisIds.length === 3, JSON.stringify(asisIds));
+      const tobePicked = [nodes["ch1/1.1"], nodes["ch2/2.1"], nodes["ch3"]];
+      await clickTobe(page, tobePicked[0]);
+      for (const id of tobePicked.slice(1)) await page.locator(`[data-testid="assign-para-${id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+      const tobeIds = await page.evaluate((ids) => [...document.querySelectorAll('[data-testid="assign-tobe"] [data-testid^="assign-para-"]')].map((row) => Number(row.dataset.testid.replace("assign-para-", ""))).filter((id) => ids.includes(id)), tobePicked);
+      check("the band reads 3 → 3", (await getText(page, "assign-multi-count")).replace(/\s+/g, "") === "3→3", await getText(page, "assign-multi-count"));
+      const before = (await readMappings(page, bundleId)).revision;
+      await page.keyboard.press("Enter");
+      await wait(page, "assign-pair");
+      check("Pair in order is the default", (await page.locator('[data-testid="assign-pair-way-pairs"]').getAttribute("aria-checked")) === "true");
+      check("the dialog lists three rows", (await page.locator('[data-testid^="assign-pair-row-"]').count()) === 3);
+      check("the send button says three pairs", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"), await page.locator('[data-testid="assign-pair-send"]').innerText());
+      await takeShot("assign-pair-dialog.png");
+      await page.keyboard.press("Enter");
+      await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
+      for (const id of asisIds) await waitChip(page, id, "node");
+      const mappings = await readMappings(page, bundleId);
+      const sent = asisIds.map((id) => mappings.rows.filter((row) => row.source_kind === "paragraph" && row.source_id === id).map((row) => row.target_paragraph_id));
+      check("each As-is went to its partner in Tree order", JSON.stringify(sent) === JSON.stringify(tobeIds.map((id) => [id])), JSON.stringify({ sent, tobeIds }));
+      check("three pairs went in one save", mappings.revision === before + 1, String(mappings.revision - before));
+      await page.keyboard.press("Control+z");
+      for (const id of asisIds) await waitChip(page, id, "unassigned");
+      check("one Ctrl+Z brought all three back", (await readMappings(page, bundleId)).rows.every((row) => !asisIds.includes(row.source_id)));
+    });
+  });
+
   // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - Enter로 보내면 그 묶음 줄에 확정 표시(data-confirmed · ✓)가 잠깐 서고(판 data-advance="dwell", 약 0.4초) 그 뒤 다음 미배정으로 간다.
   // 머무는 동안 J는 넘어가기를 버리고 J가 가리킨 곳으로, 머무는 동안 다시 누른 Enter는 바로 넘어가기만 하고 새 묶음에 보내지 않는다(두 번 보내기 방지).
   // 7.2 · 7.3을 단추로 먼저 보내 두어 차례상 다음 묶음(J)과 다음 미배정(넘어가기)이 갈린다
