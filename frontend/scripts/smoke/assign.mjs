@@ -1427,6 +1427,10 @@ export async function run() {
         "a double-click on a To-be section opens Preview with only the To-be pane and nothing is saved",
         (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "tobe" && !(await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await readMappings(page, enBundleId)).revision === revision,
       );
+      // Preview 탭을 보는 중의 두 번 누르기는 Send로 돌아간다(사용자 요청 2026-12-16)
+      await page.locator('[data-testid^="assign-para-"][data-cursor] .tree-tx').dblclick();
+      await page.locator('[data-testid="assign-tab-send"][aria-selected="true"]').waitFor({ timeout: T });
+      check("a double-click with the Preview tab open goes back to Send and nothing is saved", !(await page.locator('[data-testid="assign-preview"]').isVisible()) && (await readMappings(page, enBundleId)).revision === revision);
     } finally {
       await page.evaluate(() => {
         window.localStorage.removeItem("sopa.assign.rightWidth");
