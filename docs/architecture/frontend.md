@@ -33,7 +33,7 @@
 | `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄(공장 · 기기 고르기 `axis-cell.tsx`, N07 · 템플릿 점수 `template-cell.tsx` · 옛 꼴 물음 창 `side-question-modal.tsx`, N05) | `app/bundles/[id]/page.tsx` · `components/documents/` |
 | `/bundles/[id]/assign` | Assign 단계 — 배치 B(As-is Tree · To-be Tree │ 경계 │ 오른쪽 칸 Send · Preview · Batch · New), 진행 · 거름은 As-is Tree 머리 | `app/bundles/[id]/assign/page.tsx` · `components/assign/` |
 | `/bundles/[id]/export` | Export 단계 — 남은 일 · 시트 미리보기 · Excel 받기 | `app/bundles/[id]/export/page.tsx` |
-| `/practice` | Assign 연습 — 실제 배정 화면 + 녹화한 응답 + 안내 장면 열여섯(`?from=`은 돌아갈 묶음) | `app/practice/page.tsx` · `components/practice/` |
+| `/practice` | Assign 연습 — 실제 배정 화면 + 녹화한 응답 + 안내 장면 열일곱(`?from=`은 돌아갈 묶음) | `app/practice/page.tsx` · `components/practice/` |
 | `/admin` | 권한(역할 · 부여) · 직원 동기화 · 배치 작업 · 사용 현황(`usage-panel.tsx`) · AI · 참조 자료(`reference.manage` — Pick lists · 공장/기기 · 템플릿 · 아이콘 사전 `icons-panel.tsx`) | `app/admin/page.tsx` · `components/admin/` |
 | `/account` · `/login` · `/manual` | 내 계정 · 로그인 · 사용 설명서 | `app/account` · `app/login` · `app/manual` |
 

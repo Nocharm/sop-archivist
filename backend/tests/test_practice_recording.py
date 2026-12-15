@@ -101,3 +101,18 @@ def test_new_tab_opens_before_scene_added() -> None:
     to_be_only = _read(recording, len(recording["reads"]) - 2, "GET {b}/to-be-only")
     assert to_be_only["undecided_asis"] == 0
     assert recording["targets"]["wi_2_4"] in [item["paragraph_id"] for item in to_be_only["remaining"]]
+
+
+def test_pair_scene_keeps_as_is_in_order_and_stacks_one_to_two() -> None:
+    # Scene "pair": 4 · 5 with SOP 4, WI Chapter 1 · Chapter 2 open the pair window in Tree order (4 → SOP 4, 5 → Chapter 1, Chapter 2 left over).
+    # S and [ make 4 → Chapter 1 and 5 → SOP 4 + Chapter 2 — the To-be order must stay SOP before WI, or the steps the guide reads out no longer fit
+    recording = _load()
+    targets = recording["targets"]
+    (sop, wi) = _read(recording, 0, "GET {b}/paragraphs?side=tobe")["documents"]
+    assert (sop["doc_no"], wi["doc_no"]) == ("SOP-QC-2001", "WI-QC-2001")
+    sent = next(at for at, write in enumerate(recording["writes"]) if any(op.get("op") == "pairs" for op in write["body"].get("ops", []))) + 1
+    states = {state["id"]: state for state in _read(recording, sent, "GET {b}/mappings")["paragraphs"]}
+    placed = {name: [target["paragraph_id"] for target in states[targets[name]]["targets"]] for name in ("asis_4", "asis_5")}
+    assert placed == {"asis_4": [targets["wi_ch_1"]], "asis_5": [targets["sop_4"], targets["wi_ch_2"]]}
+    before = {state["id"]: state for state in _read(recording, sent - 1, "GET {b}/mappings")["paragraphs"]}
+    assert not before[targets["asis_4"]]["targets"] and not before[targets["asis_5"]]["targets"]
