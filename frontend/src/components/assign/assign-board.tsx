@@ -2051,6 +2051,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                       }}
                       onPick={handleBatchPick}
                       switcher={switcher}
+                      onRefresh={reload}
                     />
                   )}
                   renderJustification={(switcher) => (

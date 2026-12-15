@@ -2137,6 +2137,18 @@ export async function run() {
         await item.waitFor({ timeout: T });
         await splitItem.waitFor({ timeout: T });
         check("both are candidates again", (await item.count()) === 1 && (await splitItem.count()) === 1);
+
+        // 다른 사람이 7.3을 보냈다(이 화면 밖의 저장) - 목록은 그대로이고, ↻가 매핑을 다시 읽어 7.3을 뺀다(사용자 결정 2026-12-15 시안 q3)
+        const { revision: outside } = await readMappings(page, bundleId);
+        const elsewhere = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, { data: { revision: outside, ops: [{ op: "set", sources: [{ kind: "paragraph", id: groupId }], targets: [{ kind: "paragraph", id: nodeId }] }] } });
+        check("a save from outside this screen went through", elsewhere.ok(), String(elsewhere.status()));
+        await page.waitForTimeout(500);
+        check("the list does not know about it yet", (await item.count()) === 1);
+        await page.getByTestId("assign-batch-refresh").click();
+        await item.waitFor({ state: "detached", timeout: T });
+        await page.locator('[data-testid="assign-batch-refresh"]:not([data-busy])').waitFor({ timeout: T });
+        check("the refresh button re-read the mappings and dropped 7.3", (await splitItem.count()) === 1);
+        await waitChip(page, groupId, "node");
       },
       { asisFiles: RECOMMEND_FILES },
     );

@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.50 — 2026-12-15: The **Batch** tab has a ↻ button at the top right (user decision on the mockup page). It re-reads the mappings (other people's changes too) and counts the list again; the icon spins meanwhile. The list still refreshes by itself after your own sends, undo, paragraph and knob changes. Frontend only; the manual says so — Batch 머리에 ↻ 목록 다시 받기
+
 - v2.5.49 — 2026-12-15: Line-level suggestions are easier to see (user decision on the mockup page). The pointed card's reason lines in the To-be Tree get a square left bar and a stronger tint while the section's other lines dim, and the card's `Line 3` tag turns solid. Pointing a card scrolls so the reason lines sit in the middle of the To-be pane (before, the section head went to 40% and the lines could land low). The line slot under a long section's card is gone: hovering the card's reason line shows a **Send to line 3 only** button at its end, and while hovered the To-be reason line carries a `Suggested · Line 3` tag with a ring and the blue Enter line ends on it. The `L` key is removed (the button or a second press sends to the lines, as before). Frontend only; the manual says so — 근거 줄 진하게 · 가운데로 굴림 · 줄 보내기는 근거 줄 호버 때만, L 글쇠 없앰
 
 - v2.5.48 — 2026-12-15: Line places that are apart now read `Lines 2, 7` instead of `Lines 2–7` on suggestion cards, their line slot and **Batch** rows, so the label never claims the lines between (review of line-level suggestions). A title-only As-is paragraph gets no reason lines even when the AI picked some, and `scripts/measure_ai_lines.py` refuses any DB outside the temp folder — 떨어진 줄은 "줄 2, 7"로

@@ -5,10 +5,11 @@
 // 줄 단위 후보(2단계 - 줄마다 제자리로 나눠 보내 Split이 된다)는 Split 표와 갈 곳 여럿(앞 셋 + 외 n곳). 긴 섹션으로 가는 Same text는 섹션 뒤에 "줄 4–5"(그 줄로 보낸다),
 // Similar는 갈 곳 밑에 근거 줄(보여 주기만 - 사용자 결정 2026-12-15 줄 추천 Q7 A · Q8 A, 판정은 서버),
 // 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
-// 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
+// 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 머리 오른쪽 ↻(사용자 결정 2026-12-15 시안 q3)는
+// 매핑을 다시 읽어(남이 고친 것까지 - 이 화면은 그 전엔 모른다) revision을 따른 뒤 목록을 새로 센다. 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
 "use client";
 
-import { ArrowRight, CopyCheck, Send } from "lucide-react";
+import { ArrowRight, CopyCheck, RotateCw, Send } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { BatchKnobs } from "@/components/assign/batch-knobs";
@@ -37,6 +38,7 @@ import {
   type CheckOverrides,
 } from "@/lib/batch-model";
 import { useI18n } from "@/lib/i18n";
+import { BUTTON_ICON } from "@/lib/ui-classes";
 import { formatParagraphLabelWithDoc, type ParagraphIndex } from "@/lib/paragraph-model";
 import { readReasonLine, type ReasonLine } from "@/lib/suggest-model";
 import { useLoaded } from "@/lib/use-loaded";
@@ -83,20 +85,43 @@ interface BatchPanelProps {
   onPick: (paragraphId: number, targetId: number | null) => void;
   /** 위에 서는 갈래 고르기(batch-tab.tsx) */
   switcher?: ReactNode;
+  /** 매핑을 다시 읽는다(useAssignData reload - 끝나면 풀린다) - ↻가 부른 뒤 목록도 다시 받는다 */
+  onRefresh: () => Promise<void>;
 }
 
-export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, switcher }: BatchPanelProps) {
+export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, switcher, onRefresh }: BatchPanelProps) {
   const { t } = useI18n();
   const params = readBatchParams(useUiPref("batchHit"), useUiPref("batchMinChars"), useUiPref("batchMeaning"));
   const loaded = useLoaded((signal) => getExactMatches(bundleId, params, signal), `${bundleId}:${revision}:${params.hit}:${params.min_chars}:${params.meaning}`);
   const [overrides, setOverrides] = useState<CheckOverrides>(NO_OVERRIDES);
   const [documentFilter, setDocumentFilter] = useState<number | null>(null);
   const data = loaded.data;
+  const [isRefreshing, setRefreshing] = useState(false);
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+      loaded.reload();
+    }
+  }
+  const isBusy = isRefreshing || loaded.isLoading;
+  const top = (
+    <div className="asg-bat-top">
+      {switcher}
+      <Tooltip label={t("assign.batch.refresh")} align="end">
+        <button type="button" className={BUTTON_ICON + " asg-bat-refresh"} aria-label={t("assign.batch.refresh")} disabled={isBusy} data-busy={isBusy ? "" : undefined} data-testid="assign-batch-refresh" onClick={() => void refresh()}>
+          <RotateCw size={15} strokeWidth={1.5} aria-hidden />
+        </button>
+      </Tooltip>
+    </div>
+  );
 
   if (data === null) {
     return (
       <div className="asg-col-body grid content-start gap-3 p-3" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch">
-        {switcher}
+        {top}
         {loaded.error !== null ? <LoadError error={loaded.error} onRetry={loaded.reload} testId="assign-batch" compact /> : <span className="sk h-24" aria-hidden data-testid="assign-batch-loading" />}
       </div>
     );
@@ -113,7 +138,7 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
   return (
     <div className="asg-bat" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch" data-loading={loaded.isLoading ? "" : undefined}>
       <header className="asg-ihd" data-testid="assign-batch-summary">
-        {switcher}
+        {top}
         <p className="asg-bat-intro">{t("assign.batch.intro")}</p>
         <BatchKnobs params={params} isMeaningOn={data.meaning === "on"} />
         <div className="asg-imeta">
