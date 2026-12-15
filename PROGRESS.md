@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 짝 창 빈 위 행으로 올리기(`fix/pair-up-into-gap`, v2.5.45)
+
+- 사용자: 창에서 위로 보내기가 잘 안 뜬다. ⤒(얹기)는 위 To-be 칸이 찬 경우에만 섰고 밀어 둔 To-be를 되돌리는 당기기는 Shift+↓뿐이었다 — `canStack`이 빈 위 칸(묶이지 않은 As-is 행)도 받게 해 같은 단추가 ↑(빈 칸 채우기, 결과는 당기기와 같다)로 선다. 묶인 2:1 칸은 깨지 않게 올리지 않는다.
+
 ## 2026-12-15 — 연습에 짝 보내기 장면(`feat/practice-pair`, v2.5.44)
 
 - 사용자: 짝 보내기 창을 연습 코스에도. 장면 17개째 "pair"를 "two" 뒤에 — As-is 4 · 5와 To-be SOP 4 · WI Chapter 1 · 2(원래 미리 보낸 제목 문단이라 그 미리 보냄과 SOP 4 No row 표시를 녹화에서 뺐다)를 골라 창에서 S · `[`로 4 → Chapter 1, 5 → SOP 4 + Chapter 2(1:2). 연습은 그냥 누르기만 받아 더 고르기가 막혔기에 스텝 `isAddPick`(Shift · Ctrl · ⌘ 누르기만)을 더했다. 창 안은 연습이 막지 않으니 쓰기를 기다리는 스텝 하나 — 다른 짝으로 보내면 녹화와 달라 거절된다.

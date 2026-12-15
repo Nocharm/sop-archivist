@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.45 — 2026-12-15: 짝 보내기 창 — 밀어 둔 To-be를 되돌릴 단추가 없던 것: 위 행 To-be 칸이 비어 있으면 같은 자리에 ↑(빈 위 행으로 올리기)가 서서 채운다(`[`도 같다). 아래로 묶인(2:1) 빈 칸으로는 올리지 않는다.
+
 - v2.5.44 — 2026-12-15: Assign 연습에 장면 "여럿을 짝지어 보내기"(17개째) — As-is 4 · 5를 Shift로, To-be SOP 4 · WI Chapter 1 · 2를 Ctrl(⌘)로 더 골라 짝 보내기 창을 열고, S로 바꾸고 [로 위 행에 얹어(1:2) 한 번에 보낸다. 연습은 더 고르는 스텝에서만 Shift · Ctrl 누르기를 받는다(`isAddPick`). 녹화에서 4 · 5 · SOP 4 · WI Chapter 1 · 2의 미리 보냄과 SOP 4 No row 표시를 뺐다.
 
 - v2.5.43 — 2026-12-15: In the pair window (**Pair in order (1:1)**) the As-is column no longer moves — it stays in Tree order, and only the To-be cells are pushed, pulled, swapped or stacked (user decision — pushing As-is shifted the order you were reading against). One As-is to two To-be (1 : 2) is now made with ⤒ **Put on the row above** on the lower To-be: it joins the cell above and the To-be below move up a row; ⤓ takes the last one off again. Two As-is to one To-be (2 : 1) is as before — push the To-be down and pick **Join ⟨above⟩** in the empty cell. Keys: `]` pushes To-be (Shift pulls), `[` puts it on the row above (Shift takes it off — pressing `[` again makes 1 : 3), `S` swaps. To-be left over past the last As-is stand at the bottom as **Not sent**. Frontend only; the manual says so — 짝 보내기 창: As-is는 Tree 차례 고정, To-be만 밀기 · 바꾸기 · 위 행에 얹기
