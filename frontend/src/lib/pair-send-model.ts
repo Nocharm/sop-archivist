@@ -1,15 +1,15 @@
-// 차례대로 짝지어 보내기 창의 짝 표(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.1) - 나란히 · 밀기 · 당기기 · 스왑 · 위 행과 묶기를
-// 순수 함수로. 칸은 넘겨받은 목록의 차례 번호만 든다(글 · 출발 · 대상은 부르는 쪽이 들고 있다). 모든 함수는 새 배열을 돌려준다.
+// 차례대로 짝지어 보내기 창의 짝 표(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.1 · P12) - 밀기 · 당기기 · 바꾸기 · 위 행에 얹기 · 떼기 · 위 짝과 묶기를
+// 순수 함수로. As-is는 Tree 차례로 고정이고(행 at의 As-is는 at번째) 움직이는 것은 To-be 칸뿐이다(사용자 결정 2026-12-15 P12 - As-is까지 밀면 기준 차례가 내려가 헷갈렸다).
+// 칸은 넘겨받은 목록의 차례 번호만 든다(글 · 출발 · 대상은 부르는 쪽이 들고 있다). 모든 함수는 새 배열을 돌려준다.
 import type { SourceRef, TargetInput } from "./api-assign";
 import { SEND_LIMITS } from "./multi-pick-model";
 
-export type PairSide = "asis" | "tobe";
-
 export interface PairRow {
-  /** As-is 목록의 차례 번호 - null이면 빈 칸(밀어서 연 자리 · 짝 없는 To-be) */
+  /** As-is 목록의 차례 번호 - As-is 수까지의 행은 제 차례 그대로, 그 아래(남는 To-be)는 null */
   asis: number | null;
-  tobe: number | null;
-  /** 위 행과 묶음(빈 칸 메뉴의 "Join ⟨위⟩ above") - 한쪽만 찬 행에서만 뜻이 있다 → 1:2 · 2:1 */
+  /** 이 행의 To-be - 비면 짝 없음, 둘 이상이면 위 행에 얹은 것(1:2) */
+  tobe: number[];
+  /** 위 짝과 묶음(빈 To-be 칸 메뉴의 "Join ⟨위⟩ above") - To-be가 빈 As-is 행에서만 뜻이 있다 → 2:1 */
   isJoined: boolean;
 }
 
@@ -38,112 +38,127 @@ export interface PairItem {
 
 /** Tree 차례로 나란히 - 남는 쪽은 짝 없는 행 */
 export function buildPairRows(nAsis: number, nTobe: number): PairRow[] {
-  return Array.from({ length: Math.max(nAsis, nTobe) }, (_, at) => ({ asis: at < nAsis ? at : null, tobe: at < nTobe ? at : null, isJoined: false }));
+  return Array.from({ length: Math.max(nAsis, nTobe) }, (_, at) => ({ asis: at < nAsis ? at : null, tobe: at < nTobe ? [at] : [], isJoined: false }));
 }
 
-function readColumn(rows: readonly PairRow[], side: PairSide): (number | null)[] {
-  return rows.map((row) => row[side]);
-}
-
-/** 한쪽 칸을 갈아 끼운 표 - 두 칸 다 빈 행은 빼고, 묶을 수 없게 된 행의 묶음은 푼다 */
-function writeColumn(rows: readonly PairRow[], side: PairSide, column: readonly (number | null)[]): PairRow[] {
-  const other: PairSide = side === "asis" ? "tobe" : "asis";
-  const length = Math.max(rows.length, column.length);
+/** To-be 칸만 갈아 끼운 표 - As-is 칸 · 묶음은 행에 붙어 그대로, 끝의 빈 To-be 칸은 접고, 묶을 수 없게 된 행의 묶음은 푼다 */
+function writeTobe(rows: readonly PairRow[], column: readonly (readonly number[])[]): PairRow[] {
+  let length = column.length;
+  while (length > 0 && column[length - 1].length === 0) length -= 1;
+  const nAsis = rows.reduce((sum, row) => sum + (row.asis === null ? 0 : 1), 0);
   const next: PairRow[] = [];
-  for (let at = 0; at < length; at += 1) {
-    const cell = column[at] ?? null;
-    const otherCell = rows[at]?.[other] ?? null;
-    if (cell === null && otherCell === null) continue;
-    next.push({ [side]: cell, [other]: otherCell, isJoined: rows[at]?.isJoined ?? false } as unknown as PairRow);
+  for (let at = 0; at < Math.max(nAsis, length); at += 1) {
+    next.push({ asis: rows[at]?.asis ?? null, tobe: at < length ? [...column[at]] : [], isJoined: rows[at]?.isJoined ?? false });
   }
   return settleJoins(next);
 }
 
-/** 묶음은 한쪽만 찬 행이고 위에 묶을 짝이 있을 때만 남는다 */
+function readTobe(rows: readonly PairRow[]): number[][] {
+  return rows.map((row) => [...row.tobe]);
+}
+
+/** 묶음은 To-be가 빈 As-is 행이고 위에 묶을 짝이 있을 때만 남는다 */
 function settleJoins(rows: PairRow[]): PairRow[] {
   return rows.map((row, at) => (row.isJoined && !canJoin(rows, at) ? { ...row, isJoined: false } : row));
 }
 
-/** 위 행과 묶을 수 있는가 - 한쪽만 찬 행이고, 위 행이 두 쪽 다 찬 짝이거나 이미 묶인 행(사슬)이다 */
+/** 위 짝과 묶을 수 있는가 - To-be가 빈 As-is 행이고, 위 행이 짝(두 쪽 다 참)이거나 이미 묶인 행(사슬)이다 */
 export function canJoin(rows: readonly PairRow[], at: number): boolean {
   const row = rows[at];
   const above = rows[at - 1];
   if (row === undefined || above === undefined) return false;
-  if ((row.asis === null) === (row.tobe === null)) return false;
-  return above.isJoined || (above.asis !== null && above.tobe !== null);
+  if (row.asis === null || row.tobe.length > 0) return false;
+  return above.isJoined || (above.asis !== null && above.tobe.length > 0);
 }
 
-/** 밀기 - 그 행부터 그쪽 칸만 한 행씩 내린다(그 자리는 빈 칸). 끝 칸이 밀려나면 행이 는다 */
-export function pushDown(rows: readonly PairRow[], at: number, side: PairSide): PairRow[] {
-  return pushRows(rows, [at], side);
+/** 밀기 - 그 행부터 To-be 칸만 한 행씩 내린다(그 자리는 빈 칸). 끝 칸이 밀려나면 행이 는다 */
+export function pushDown(rows: readonly PairRow[], at: number): PairRow[] {
+  return pushRows(rows, [at]);
 }
 
 /** 여러 행을 한 번에 밀기(체크한 행 일괄) - 위에서부터, 앞서 민 만큼 아래 행 번호가 밀린다 */
-export function pushRows(rows: readonly PairRow[], ats: readonly number[], side: PairSide): PairRow[] {
-  const column = readColumn(rows, side);
-  const sorted = [...new Set(ats)].filter((at) => at >= 0 && at < rows.length && column[at] !== null).sort((a, b) => a - b);
+export function pushRows(rows: readonly PairRow[], ats: readonly number[]): PairRow[] {
+  const column = readTobe(rows);
+  const sorted = [...new Set(ats)].filter((at) => at >= 0 && at < rows.length && column[at].length > 0).sort((a, b) => a - b);
   if (sorted.length === 0) return [...rows];
-  const shifted = [...column];
   let offset = 0;
   for (const at of sorted) {
-    shifted.splice(at + offset, 0, null);
+    column.splice(at + offset, 0, []);
     offset += 1;
   }
-  // 늘어난 행의 다른 쪽은 빈 칸 - writeColumn이 행을 늘린다
-  return writeColumn(rows, side, trimTail(shifted));
+  return writeTobe(rows, column);
 }
 
-function trimTail(column: (number | null)[]): (number | null)[] {
-  const out = [...column];
-  while (out.length > 0 && out[out.length - 1] === null) out.pop();
-  return out;
+/** 당기기(밀기의 반대, Shift+밀기) - 바로 위 To-be 칸이 비었으면 그 행부터 To-be 칸을 한 행씩 올린다. 위가 차 있으면 그대로 */
+export function pullUp(rows: readonly PairRow[], at: number): PairRow[] {
+  const column = readTobe(rows);
+  if (at < 1 || at >= rows.length || column[at].length === 0 || column[at - 1].length > 0) return [...rows];
+  column.splice(at - 1, 1);
+  return writeTobe(rows, column);
 }
 
-/** 당기기(밀기의 반대, Shift+밀기) - 그 칸 바로 위가 빈 칸이면 그 행부터 그쪽 칸을 한 행씩 올린다. 위가 차 있으면 그대로 */
-export function pullUp(rows: readonly PairRow[], at: number, side: PairSide): PairRow[] {
-  const column = readColumn(rows, side);
-  if (at < 1 || at >= rows.length || column[at - 1] !== null) return [...rows];
-  const shifted = [...column];
-  shifted.splice(at - 1, 1);
-  return writeColumn(rows, side, shifted);
-}
-
-/** 스왑 - 두 행의 To-be 칸을 맞바꾼다(As-is는 Tree 차례 그대로 - 사용자 결정 2026-12-15) */
+/** 바꾸기 - 두 행의 To-be 칸을 맞바꾼다(As-is는 Tree 차례 그대로 - 사용자 결정 2026-12-15) */
 export function swapTobe(rows: readonly PairRow[], a: number, b: number): PairRow[] {
   if (a === b || rows[a] === undefined || rows[b] === undefined) return [...rows];
-  const column = readColumn(rows, "tobe");
+  const column = readTobe(rows);
   [column[a], column[b]] = [column[b], column[a]];
-  return writeColumn(rows, "tobe", column);
+  return writeTobe(rows, column);
 }
 
-/** 빈 칸 메뉴 - 위 행과 묶기 · 풀기(묶을 수 없는 행이면 그대로) */
+/** 위 행에 얹을 수 있는가 - 이 행에 To-be가 있고, 위 행이 To-be가 찬 As-is 행이다(얹으면 그 짝이 1:2) */
+export function canStack(rows: readonly PairRow[], at: number): boolean {
+  const row = rows[at];
+  const above = rows[at - 1];
+  if (row === undefined || above === undefined) return false;
+  return row.tobe.length > 0 && above.asis !== null && above.tobe.length > 0;
+}
+
+/** 위 행에 얹기 - 이 행의 To-be를 위 행 To-be 칸 끝에 붙이고, 아래 To-be 칸이 한 행씩 올라온다(P12 - 1:2를 As-is를 밀지 않고 만든다) */
+export function stackUp(rows: readonly PairRow[], at: number): PairRow[] {
+  if (!canStack(rows, at)) return [...rows];
+  const column = readTobe(rows);
+  column[at - 1] = [...column[at - 1], ...column[at]];
+  column.splice(at, 1);
+  return writeTobe(rows, column);
+}
+
+/** 떼기(얹기의 반대) - 쌓인 To-be의 마지막 하나를 바로 아래 행으로 내리고, 아래 To-be 칸이 한 행씩 내려간다 */
+export function unstack(rows: readonly PairRow[], at: number): PairRow[] {
+  const column = readTobe(rows);
+  const cell = column[at];
+  if (cell === undefined || cell.length < 2) return [...rows];
+  column[at] = cell.slice(0, -1);
+  column.splice(at + 1, 0, cell.slice(-1));
+  return writeTobe(rows, column);
+}
+
+/** 빈 칸 메뉴 - 위 짝과 묶기 · 풀기(묶을 수 없는 행이면 그대로) */
 export function setJoined(rows: readonly PairRow[], at: number, isJoined: boolean): PairRow[] {
   if (isJoined && !canJoin(rows, at)) return [...rows];
   const next = rows.map((row, index) => (index === at ? { ...row, isJoined } : row));
   return settleJoins(next);
 }
 
-/** 표 → 짝 · 남는 것. 묶인 행은 위 짝에 붙고, 묶이지 않은 한쪽 행은 남는다 */
+/** 표 → 짝 · 남는 것. 두 쪽 다 찬 행이 짝을 열고, 묶인 As-is 행은 위 짝에 붙고, 나머지 한쪽 행은 남는다 */
 export function planPairs(rows: readonly PairRow[]): PairPlan {
   const groups: PairGroup[] = [];
   const leftAsis: number[] = [];
   const leftTobe: number[] = [];
   let current: PairGroup | null = null;
   rows.forEach((row, at) => {
-    if (row.isJoined && current !== null) {
-      if (row.asis !== null) current.asis.push(row.asis);
-      if (row.tobe !== null) current.tobe.push(row.tobe);
-      current.rows.push(at);
+    if (row.asis !== null && row.tobe.length > 0) {
+      current = { asis: [row.asis], tobe: [...row.tobe], rows: [at] };
+      groups.push(current);
       return;
     }
-    if (row.asis !== null && row.tobe !== null) {
-      current = { asis: [row.asis], tobe: [row.tobe], rows: [at] };
-      groups.push(current);
+    if (row.isJoined && row.asis !== null && current !== null) {
+      current.asis.push(row.asis);
+      current.rows.push(at);
       return;
     }
     current = null;
     if (row.asis !== null) leftAsis.push(row.asis);
-    if (row.tobe !== null) leftTobe.push(row.tobe);
+    leftTobe.push(...row.tobe);
   });
   return { groups, leftAsis, leftTobe };
 }

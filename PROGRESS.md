@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — 짝 보내기 창 As-is 고정(`feat/pair-asis-fixed`, v2.5.43)
+
+- 사용자: As-is까지 밀면 기준 차례가 내려가 헷갈린다. 시안(아티팩트 "N:N 보내기 창 — As-is 고정 시안", db `answers/latest`) 답 셋 다 A — As-is 고정, 1:2는 To-be를 위 행 칸에 쌓기, `[` = 얹기. 모델은 행 = As-is 하나, To-be 칸 = 목록으로 바꿔 얹기 · 떼기를 더했고(As-is 칸 · 묶음은 행에 붙어 움직이지 않는다), 2:1(빈 To-be 칸의 Join)과 서버 op pairs는 그대로.
+
 ## 2026-12-15 — Batch Same text 줄로 좁히기(`feat/line-suggest-3-batch`, v2.5.42)
 
 - 결정 페이지 Q7 A · Q8 A 그대로: Same text의 갈 곳이 긴 글 문단이면 맞은 To-be 줄로 보낸다 — 맞은 줄은 바뀌지 않음 판정이 맺은 줄(같은 글 짝 · 경계 관대 맞추기 걸침), 긴 문단은 스텝 2와 같은 `can_send_reason_lines`, 대표 줄과 맺었거나 표 · 그림이거나 좁힌 줄만으로 `same`이 아니면 문단째(`exact_match.pick_line_targets` 한 곳). 줄 단위 후보도 갈 곳마다 같은 규칙. Similar는 문단째 그대로, 근거 줄만 카드와 같은 `pick_reason_lines`로(`recommend.pick_batch_reason_lines`).

@@ -1567,6 +1567,18 @@ export async function run() {
       check("the dialog lists three rows", (await page.locator('[data-testid^="assign-pair-row-"]').count()) === 3);
       check("the send button says three pairs", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"), await page.locator('[data-testid="assign-pair-send"]').innerText());
       await takeShot("assign-pair-dialog.png");
+      // As-is는 Tree 차례 그대로(P12) - 셋째 행에서 [ 는 To-be를 위 행에 얹고(1:2), 둘째 행에서 Shift+[ 는 떼어 되돌린다
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("[");
+      await page.locator('[data-testid="assign-pair-stack-cell-1"]').waitFor({ timeout: T });
+      const asisInRow2 = await page.locator('[data-testid="assign-pair-row-2"] [data-testid^="assign-pair-asis-"]').count();
+      await takeShot("assign-pair-stacked.png");
+      check("[ puts a To-be on the row above while the As-is rows stay", asisInRow2 === 1 && (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("2 pairs"), await page.locator('[data-testid="assign-pair-send"]').innerText());
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Shift+[");
+      await page.locator('[data-testid="assign-pair-stack-cell-1"]').waitFor({ state: "detached", timeout: T });
+      check("Shift+[ takes it off again", (await page.locator('[data-testid="assign-pair-send"]').innerText()).includes("3 pairs"));
       await page.keyboard.press("Enter");
       await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
       for (const id of asisIds) await waitChip(page, id, "node");

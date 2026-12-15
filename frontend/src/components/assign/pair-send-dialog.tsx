@@ -1,9 +1,10 @@
 // 차례대로 짝지어 보내기 창(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.3, 사용자 결정 P1~P11) - As-is · To-be를 둘 이상씩 고르고 보내면 뜬다.
 // 기본은 Tree 차례로 1:1(Enter 두 번이면 보낸다), 다른 하나는 모두에게(지금의 N×M). 짝 표는 lib/pair-send-model.ts의 순수 함수로 바꾸고, 움직임은 useFlip(밀기는 미끄러지고 스왑은 엇갈린다).
-// 글쇠: Enter 보내기 · Esc 닫기 · ↑/↓ 행 · Space 체크 · [ / ] As-is · To-be 밀기(Shift는 당기기) · S 스왑. 줄이 수천이어도 단추 · 툴팁은 맡겨 두는 툴팁 하나와 커서 · 호버 행에만 그린다.
+// As-is는 Tree 차례로 고정이고 To-be 칸만 움직인다(P12) - 1:2는 위 행에 얹기, 2:1은 빈 To-be 칸의 Join.
+// 글쇠: Enter 보내기 · Esc 닫기 · ↑/↓ 행 · Space 체크 · ] To-be 밀기(Shift는 당기기) · [ 위 행에 얹기(Shift는 떼기) · S 스왑. 줄이 수천이어도 단추 · 툴팁은 맡겨 두는 툴팁 하나와 커서 · 호버 행에만 그린다.
 "use client";
 
-import { ArrowDown, ArrowRight, ArrowUpDown, CornerDownRight, Send, X } from "lucide-react";
+import { ArrowDown, ArrowDownFromLine, ArrowRight, ArrowUpDown, ArrowUpToLine, CornerDownRight, Send, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type UIEvent } from "react";
 
 import { Modal } from "@/components/modal";
@@ -15,8 +16,9 @@ import type { SourceRef, TargetInput } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import {
-  buildPairRows, canJoin, checkEvery, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, startSentChoice, swapTobe,
-  type PairBlock, type PairRow, type PairSendResult, type PairSide, type SentChoice,
+  buildPairRows, canJoin, canStack, checkEvery, checkPairItems, listPairItems, PAIR_LIMITS, planPairs, pullUp, pushRows, readPairMode, setJoined, stackUp, startSentChoice,
+  swapTobe, unstack,
+  type PairBlock, type PairRow, type PairSendResult, type SentChoice,
 } from "@/lib/pair-send-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 
@@ -58,16 +60,13 @@ function findGroupHead(rows: readonly PairRow[], at: number): PairRow | undefine
   return rows[head];
 }
 
-/** 짝 수(1:2 꼬리표) - 머리 행에서 아래로 묶인 행을 센다 */
+/** 짝 수(1:2 · 2:1 꼬리표) - 짝을 연 행에서 얹은 To-be와 아래로 묶인 As-is 행을 센다 */
 function readGroupShape(rows: readonly PairRow[], at: number): string | null {
-  if (rows[at]?.isJoined || rows[at + 1]?.isJoined !== true) return null;
-  let nAsis = 0;
-  let nTobe = 0;
-  for (let row = at; row < rows.length && (row === at || rows[row].isJoined); row += 1) {
-    if (rows[row].asis !== null) nAsis += 1;
-    if (rows[row].tobe !== null) nTobe += 1;
-  }
-  return `${nAsis}:${nTobe}`;
+  const row = rows[at];
+  if (row === undefined || row.asis === null || row.tobe.length === 0) return null;
+  let nAsis = 1;
+  while (rows[at + nAsis]?.isJoined === true) nAsis += 1;
+  return nAsis > 1 || row.tobe.length > 1 ? `${nAsis}:${row.tobe.length}` : null;
 }
 
 export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObjectPicked, onSend, onClose }: PairSendDialogProps) {
@@ -109,28 +108,58 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     setRows(next);
   }
 
-  function listFlipKeys(side: PairSide, from: number): string[] {
+  /** 움직일 To-be 칸 - As-is는 움직이지 않는다(P12) */
+  function listFlipKeys(from: number): string[] {
     const keys: string[] = [];
     for (let at = Math.max(0, from - 1); at < Math.min(rows.length, from + FLIP_SPAN); at += 1) {
-      const cell = rows[at]?.[side];
-      if (cell !== null && cell !== undefined) keys.push(`${side}-${cell}`);
+      for (const cell of rows[at]?.tobe ?? []) keys.push(`tobe-${cell}`);
     }
     return keys;
   }
 
-  /** 밀기 · 당기기 - 체크한 행이 있으면 그 행 전부, 없으면 커서 행 */
-  function moveSide(side: PairSide, isPull: boolean, only?: number) {
-    const targetsAt = only !== undefined ? [only] : checked.size > 0 ? [...checked].sort((a, b) => a - b) : [cursor];
+  /** 체크한 행이 있으면 그 행 전부(위에서부터), 없으면 커서 행 */
+  function listTargetRows(only?: number): number[] {
+    return only !== undefined ? [only] : checked.size > 0 ? [...checked].sort((a, b) => a - b) : [cursor];
+  }
+
+  function commitRows(next: PairRow[], from: number, only?: number) {
+    if (next.length === rows.length && next.every((row, at) => row === rows[at])) return;
+    changeRows(next, listFlipKeys(from));
+    if (only === undefined && checked.size > 0) setChecked(new Set());
+  }
+
+  /** 밀기 · 당기기 - To-be 칸만 */
+  function moveTobe(isPull: boolean, only?: number) {
+    const targetsAt = listTargetRows(only);
     let next: PairRow[] = rows;
     if (isPull) {
       // 위에서부터 당기면 아래 행이 한 칸씩 올라온다 - 앞서 당긴 만큼 번호를 줄인다
       targetsAt.forEach((at, order) => {
-        next = pullUp(next, at - order, side);
+        next = pullUp(next, at - order);
       });
-    } else next = pushRows(rows, targetsAt, side);
-    if (next.length === rows.length && next.every((row, at) => row === rows[at])) return;
-    changeRows(next, listFlipKeys(side, targetsAt[0]));
-    if (only === undefined && checked.size > 0) setChecked(new Set());
+    } else next = pushRows(rows, targetsAt);
+    commitRows(next, targetsAt[0], only);
+  }
+
+  /** 위 행에 얹기(1:2) · 떼기 - 얹으면 아래 To-be가 올라와 커서 행에 다음 것이 서니, [를 거듭 누르면 1:3 */
+  function stackTobe(isOff: boolean, only?: number) {
+    const targetsAt = listTargetRows(only);
+    let next: PairRow[] = rows;
+    if (isOff) {
+      // 아래에서부터 떼면 앞서 뗀 행이 위 행 번호를 밀지 않는다
+      [...targetsAt].reverse().forEach((at) => {
+        next = unstack(next, at);
+      });
+    } else {
+      // 앞서 얹은 만큼 아래 To-be가 한 칸씩 올라왔다 - 얹지 못한 행은 세지 않는다
+      let shift = 0;
+      for (const at of targetsAt) {
+        if (!canStack(next, at - shift)) continue;
+        next = stackUp(next, at - shift);
+        shift += 1;
+      }
+    }
+    commitRows(next, Math.max(0, targetsAt[0] - 1), only);
   }
 
   /** 스왑 - 체크한 행이 둘이면 그 둘, 아니면 그 행과 아래 행의 To-be */
@@ -138,7 +167,7 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     const pair = only === undefined && checked.size === 2 ? [...checked].sort((a, b) => a - b) : [only ?? cursor, (only ?? cursor) + 1];
     const [a, b] = pair;
     if (rows[b] === undefined) return;
-    const keys = [rows[a].tobe, rows[b].tobe].flatMap((cell) => (cell === null ? [] : [`tobe-${cell}`]));
+    const keys = [...rows[a].tobe, ...rows[b].tobe].map((cell) => `tobe-${cell}`);
     changeRows(swapTobe(rows, a, b), keys);
     if (only === undefined && checked.size > 0) setChecked(new Set());
   }
@@ -170,8 +199,8 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     const key = event.key;
     if (key === "ArrowDown" || key === "ArrowUp") moveCursor(cursor + (key === "ArrowDown" ? 1 : -1));
     else if (key === " ") toggleCheck(cursor);
-    else if (event.code === "BracketLeft") moveSide("asis", event.shiftKey);
-    else if (event.code === "BracketRight") moveSide("tobe", event.shiftKey);
+    else if (event.code === "BracketLeft") stackTobe(event.shiftKey);
+    else if (event.code === "BracketRight") moveTobe(event.shiftKey);
     else if (key === "s" || key === "S") swap();
     else return;
     event.preventDefault();
@@ -235,36 +264,67 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     );
   }
 
-  function renderCell(side: PairSide, at: number, row: PairRow, isActive: boolean) {
-    const cell = row[side];
-    const entries = side === "asis" ? asis : tobe;
-    if (cell === null) {
+  function readEntryLabel(entry: PairSendEntry): string {
+    return entry.label || entry.title;
+  }
+
+  /** 묶인 행의 "⟨위⟩" - 그 짝을 연 As-is(2:1은 As-is끼리 묶인다) */
+  function readHeadLabel(at: number): string {
+    const head = findGroupHead(rows, at);
+    return head?.asis === null || head?.asis === undefined ? "" : readEntryLabel(asis[head.asis]);
+  }
+
+  function renderEntry(side: "asis" | "tobe", cell: number) {
+    const entry = (side === "asis" ? asis : tobe)[cell];
+    return (
+      <span className="asg-ps-text" key={cell} data-flip-key={`${side}-${cell}`} data-testid={`assign-pair-${side}-${cell}`}>
+        {entry.label !== "" && <b>{entry.label}</b>}
+        <span className="asg-ps-title" data-tip={entry.title} data-tip-clip="">
+          {entry.title}
+        </span>
+      </span>
+    );
+  }
+
+  /** As-is 칸 - Tree 차례 그대로라 단추가 없다(P12) */
+  function renderAsisCell(at: number, row: PairRow) {
+    if (row.asis === null) {
       return (
-        <div className="asg-ps-cell" data-side={side} data-empty="">
+        <div className="asg-ps-cell" data-side="asis" data-empty="">
           <span className="asg-ps-gap">{t("assign.pair.noPartner")}</span>
         </div>
       );
     }
-    const entry = entries[cell];
-    const isOneSided = (row.asis === null) !== (row.tobe === null);
-    const head = isOneSided ? findGroupHead(rows, at) : undefined;
-    const headLabel = head === undefined ? "" : (side === "tobe" ? (head.asis === null ? "" : asis[head.asis].label || asis[head.asis].title) : head.tobe === null ? "" : tobe[head.tobe].label || tobe[head.tobe].title);
     return (
-      <div className="asg-ps-cell" data-side={side} data-flip-key={`${side}-${cell}`} data-testid={`assign-pair-${side}-${cell}`}>
+      <div className="asg-ps-cell" data-side="asis">
         {row.isJoined && (
           <span className="asg-ps-joined">
             <CornerDownRight size={12} strokeWidth={1.75} aria-hidden />
-            {t("assign.pair.joined", { label: headLabel })}
+            {t("assign.pair.joined", { label: readHeadLabel(at) })}
           </span>
         )}
-        <span className="asg-ps-text">
-          {entry.label !== "" && <b>{entry.label}</b>}
-          <span className="asg-ps-title" data-tip={entry.title} data-tip-clip="">
-            {entry.title}
+        {renderEntry("asis", row.asis)}
+        {renderNow(asis[row.asis])}
+      </div>
+    );
+  }
+
+  /** To-be 칸 - 밀기 · 바꾸기 · 얹기 · 떼기는 여기에만, 빈 칸이면 옆 As-is를 남길지 위 짝과 묶을지 */
+  function renderTobeCell(at: number, row: PairRow, isActive: boolean) {
+    const isEmpty = row.tobe.length === 0;
+    return (
+      <div className="asg-ps-cell" data-side="tobe" data-empty={isEmpty ? "" : undefined}>
+        {isEmpty ? (
+          <span className="asg-ps-gap">{t("assign.pair.noPartner")}</span>
+        ) : row.tobe.length > 1 ? (
+          <span className="asg-ps-stack" data-testid={`assign-pair-stack-cell-${at}`}>
+            {row.tobe.map((cell) => renderEntry("tobe", cell))}
           </span>
-        </span>
-        {side === "asis" && renderNow(entry)}
-        {isOneSided && (row.isJoined || canJoin(rows, at)) && (
+        ) : (
+          renderEntry("tobe", row.tobe[0])
+        )}
+        {!isEmpty && row.asis === null && <span className="asg-ps-joined">{t("assign.pair.gap.none.tobe")}</span>}
+        {isEmpty && (row.isJoined || canJoin(rows, at)) && (
           <Select
             size="sm"
             className="max-w-full"
@@ -272,13 +332,13 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
             testId={`assign-pair-gap-${at}`}
             ariaLabel={t("assign.pair.gap.aria")}
             options={[
-              { value: "none", label: t(side === "asis" ? "assign.pair.gap.none.asis" : "assign.pair.gap.none.tobe") },
-              { value: "join", label: t("assign.pair.gap.join", { label: headLabel }), disabled: !canJoin(rows, at) },
+              { value: "none", label: t("assign.pair.gap.none.asis") },
+              { value: "join", label: t("assign.pair.gap.join", { label: readHeadLabel(at) }), disabled: !canJoin(rows, at) },
             ]}
             onChange={(value) => setRows(setJoined(rows, at, value === "join"))}
           />
         )}
-        {isActive && (
+        {isActive && !isEmpty && (
           <span className="asg-ps-acts">
             <button
               type="button"
@@ -286,12 +346,12 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
               className="asg-ps-btn"
               aria-label={t("assign.pair.push")}
               data-tip={t("assign.pair.push")}
-              data-testid={`assign-pair-push-${side}-${at}`}
-              onClick={(event) => handleCellButton(event, () => moveSide(side, event.shiftKey, at))}
+              data-testid={`assign-pair-push-${at}`}
+              onClick={(event) => handleCellButton(event, () => moveTobe(event.shiftKey, at))}
             >
               <ArrowDown size={14} strokeWidth={1.75} aria-hidden />
             </button>
-            {side === "tobe" && rows[at + 1] !== undefined && (
+            {rows[at + 1] !== undefined && (
               <button
                 type="button"
                 tabIndex={-1}
@@ -302,6 +362,32 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
                 onClick={(event) => handleCellButton(event, () => swap(at))}
               >
                 <ArrowUpDown size={14} strokeWidth={1.75} aria-hidden />
+              </button>
+            )}
+            {canStack(rows, at) && (
+              <button
+                type="button"
+                tabIndex={-1}
+                className="asg-ps-btn"
+                aria-label={t("assign.pair.stack")}
+                data-tip={t("assign.pair.stack")}
+                data-testid={`assign-pair-stack-${at}`}
+                onClick={(event) => handleCellButton(event, () => stackTobe(false, at))}
+              >
+                <ArrowUpToLine size={14} strokeWidth={1.75} aria-hidden />
+              </button>
+            )}
+            {row.tobe.length > 1 && (
+              <button
+                type="button"
+                tabIndex={-1}
+                className="asg-ps-btn"
+                aria-label={t("assign.pair.unstack")}
+                data-tip={t("assign.pair.unstack")}
+                data-testid={`assign-pair-unstack-${at}`}
+                onClick={(event) => handleCellButton(event, () => stackTobe(true, at))}
+              >
+                <ArrowDownFromLine size={14} strokeWidth={1.75} aria-hidden />
               </button>
             )}
           </span>
@@ -352,11 +438,11 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
               data-testid={`assign-pair-check-${at}`}
               onClick={() => toggleCheck(at)}
             />
-            {renderCell("asis", at, row, isActive)}
+            {renderAsisCell(at, row)}
             <span className="asg-ps-arrow" aria-hidden>
-              {shape !== null ? <b className="asg-ps-shape">{shape}</b> : row.asis !== null && row.tobe !== null ? <ArrowRight size={13} strokeWidth={1.75} /> : null}
+              {shape !== null ? <b className="asg-ps-shape">{shape}</b> : row.asis !== null && row.tobe.length > 0 ? <ArrowRight size={13} strokeWidth={1.75} /> : null}
             </span>
-            {renderCell("tobe", at, row, isActive)}
+            {renderTobeCell(at, row, isActive)}
           </div>
         );
       })}

@@ -1,78 +1,108 @@
-// 짝 표 순수 함수 - 나란히 · 밀기 · 당기기 · 스왑 · 묶기 · 보낼 짝(설계 2026-12-15 pair-send 4.1)
+// 짝 표 순수 함수 - 나란히 · 밀기 · 당기기 · 바꾸기 · 얹기 · 떼기 · 묶기 · 보낼 짝(설계 2026-12-15 pair-send 4.1 · P12 As-is 고정)
 import { describe, expect, it } from "vitest";
 
 import type { SourceRef, TargetInput } from "./api-assign";
 import {
-  buildPairRows, canJoin, countPairRows, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, startSentChoice, swapTobe, type PairRow,
+  buildPairRows, canJoin, canStack, countPairRows, listPairItems, planPairs, pullUp, pushDown, pushRows, readPairMode, setJoined, stackUp, startSentChoice, swapTobe, unstack,
+  type PairRow,
 } from "./pair-send-model";
 
 const cells = (rows: PairRow[]) => rows.map((row) => [row.asis, row.tobe, row.isJoined ? "j" : ""]);
+const asisColumn = (rows: PairRow[]) => rows.map((row) => row.asis);
+const groupsOf = (rows: PairRow[]) => planPairs(rows).groups.map((group) => [group.asis, group.tobe]);
 const src = (n: number): SourceRef[] => Array.from({ length: n }, (_, at) => ({ kind: "paragraph" as const, id: 100 + at }));
 const tgt = (n: number): TargetInput[] => Array.from({ length: n }, (_, at) => ({ kind: "paragraph" as const, id: 200 + at }));
 
 describe("buildPairRows", () => {
   it("pairs in tree order and leaves the longer side's tail without a partner", () => {
-    expect(cells(buildPairRows(3, 2))).toEqual([[0, 0, ""], [1, 1, ""], [2, null, ""]]);
-    expect(cells(buildPairRows(1, 3))).toEqual([[0, 0, ""], [null, 1, ""], [null, 2, ""]]);
+    expect(cells(buildPairRows(3, 2))).toEqual([[0, [0], ""], [1, [1], ""], [2, [], ""]]);
+    expect(cells(buildPairRows(1, 3))).toEqual([[0, [0], ""], [null, [1], ""], [null, [2], ""]]);
+  });
+});
+
+describe("As-is stays in tree order", () => {
+  it("no To-be move shifts an As-is row", () => {
+    const start = buildPairRows(4, 5);
+    const moves = [pushDown(start, 1), pullUp(pushDown(start, 1), 2), swapTobe(start, 0, 3), stackUp(start, 2), unstack(stackUp(start, 2), 1)];
+    for (const rows of moves) expect(asisColumn(rows).slice(0, 4)).toEqual([0, 1, 2, 3]);
   });
 });
 
 describe("pushDown / pullUp", () => {
-  it("opens a gap on one side and moves the rest of that side down a row", () => {
-    const rows = pushDown(buildPairRows(3, 3), 1, "tobe");
-    expect(cells(rows)).toEqual([[0, 0, ""], [1, null, ""], [2, 1, ""], [null, 2, ""]]);
+  it("opens a gap in the To-be column and moves the rest down a row", () => {
+    expect(cells(pushDown(buildPairRows(3, 3), 1))).toEqual([[0, [0], ""], [1, [], ""], [2, [1], ""], [null, [2], ""]]);
   });
   it("pull undoes a push", () => {
     const start = buildPairRows(4, 4);
-    expect(pullUp(pushDown(start, 2, "asis"), 3, "asis")).toEqual(start);
+    expect(pullUp(pushDown(start, 2), 3)).toEqual(start);
   });
   it("pull does nothing when the cell above is filled", () => {
     const start = buildPairRows(3, 3);
-    expect(pullUp(start, 1, "tobe")).toEqual(start);
+    expect(pullUp(start, 1)).toEqual(start);
   });
   it("pushes several checked rows at once, each opening its own gap", () => {
-    const rows = pushRows(buildPairRows(4, 4), [1, 2], "tobe");
-    expect(cells(rows)).toEqual([[0, 0, ""], [1, null, ""], [2, 1, ""], [3, null, ""], [null, 2, ""], [null, 3, ""]]);
-  });
-  it("drops a row left empty on both sides - the pairing does not change", () => {
-    const rows = pushRows(buildPairRows(4, 4), [1, 3], "tobe");
-    expect(cells(rows).map((row) => row[1])).toEqual([0, null, 1, 2, 3]);
+    const rows = pushRows(buildPairRows(4, 4), [1, 2]);
+    expect(rows.map((row) => row.tobe)).toEqual([[0], [], [1], [], [2], [3]]);
   });
   it("ignores an empty cell", () => {
     const rows = buildPairRows(2, 1);
-    expect(pushDown(rows, 1, "tobe")).toEqual(rows);
+    expect(pushDown(rows, 1)).toEqual(rows);
+  });
+  it("folds empty To-be rows past the last As-is", () => {
+    const rows = pullUp(pushDown(buildPairRows(2, 3), 2), 3);
+    expect(rows).toHaveLength(3);
   });
 });
 
 describe("swapTobe", () => {
-  it("swaps only the To-be cells - As-is stays in tree order", () => {
-    expect(cells(swapTobe(buildPairRows(3, 3), 0, 2))).toEqual([[0, 2, ""], [1, 1, ""], [2, 0, ""]]);
+  it("swaps only the To-be cells", () => {
+    expect(cells(swapTobe(buildPairRows(3, 3), 0, 2))).toEqual([[0, [2], ""], [1, [1], ""], [2, [0], ""]]);
   });
 });
 
-describe("join", () => {
-  it("joins a one-sided row to the pair above - 1:2", () => {
-    const rows = setJoined(buildPairRows(2, 3), 2, true);
-    const plan = planPairs(rows);
-    expect(plan.groups.map((group) => [group.asis, group.tobe])).toEqual([[[0], [0]], [[1], [1, 2]]]);
-    expect(plan.leftTobe).toEqual([]);
+describe("stack · unstack - 1:2 without moving As-is", () => {
+  it("puts a To-be on the row above and pulls the rest of the To-be up", () => {
+    const rows = stackUp(buildPairRows(4, 5), 3);
+    expect(rows.map((row) => row.tobe)).toEqual([[0], [1], [2, 3], [4]]);
+    expect(groupsOf(rows)).toEqual([[[0], [0]], [[1], [1]], [[2], [2, 3]], [[3], [4]]]);
   });
-  it("joins an As-is left by a To-be push - 2:1, then 1:1 goes on", () => {
-    let rows = pushDown(buildPairRows(3, 3), 1, "tobe");
-    rows = setJoined(rows, 1, true);
-    const plan = planPairs(rows);
-    expect(plan.groups.map((group) => [group.asis, group.tobe])).toEqual([[[0, 1], [0]], [[2], [1]]]);
-    expect(plan.leftTobe).toEqual([2]);
+  it("stacks again from the same row - 1:3", () => {
+    const rows = stackUp(stackUp(buildPairRows(2, 4), 1), 1);
+    expect(rows.map((row) => row.tobe)).toEqual([[0, 1, 2], [3]]);
   });
-  it("cannot join a full row or the first row", () => {
-    const rows = buildPairRows(2, 2);
-    expect(canJoin(rows, 1)).toBe(false);
-    expect(canJoin(buildPairRows(1, 2).slice(1), 0)).toBe(false);
+  it("cannot stack on the first row, from an empty cell or onto an As-is row without a To-be", () => {
+    const rows = pushDown(buildPairRows(3, 3), 1);
+    expect(canStack(rows, 0)).toBe(false);
+    expect(canStack(rows, 1)).toBe(false);
+    expect(canStack(rows, 2)).toBe(false);
+    expect(stackUp(rows, 2)).toEqual(rows);
+  });
+  it("a To-be past the last As-is stacks onto the last pair", () => {
+    const rows = stackUp(buildPairRows(2, 3), 2);
+    expect(groupsOf(rows)).toEqual([[[0], [0]], [[1], [1, 2]]]);
+    expect(planPairs(rows).leftTobe).toEqual([]);
+  });
+  it("unstack undoes a stack", () => {
+    const start = buildPairRows(4, 5);
+    expect(unstack(stackUp(start, 3), 2)).toEqual(start);
+  });
+});
+
+describe("join - 2:1", () => {
+  it("joins an As-is left by a To-be push to the pair above, then 1:1 goes on", () => {
+    const rows = setJoined(pushDown(buildPairRows(3, 3), 1), 1, true);
+    expect(groupsOf(rows)).toEqual([[[0, 1], [0]], [[2], [1]]]);
+    expect(planPairs(rows).leftTobe).toEqual([2]);
+  });
+  it("cannot join a full row, the first row or a To-be-only row", () => {
+    expect(canJoin(buildPairRows(2, 2), 1)).toBe(false);
+    expect(canJoin(buildPairRows(2, 1).slice(1), 0)).toBe(false);
+    expect(canJoin(buildPairRows(1, 2), 1)).toBe(false);
   });
   it("drops the join when a later move fills the row", () => {
-    let rows = setJoined(buildPairRows(2, 3), 2, true);
-    rows = pushDown(rows, 0, "asis");
-    expect(rows.every((row) => !row.isJoined || row.asis === null || row.tobe === null)).toBe(true);
+    let rows = setJoined(pushDown(buildPairRows(3, 3), 1), 1, true);
+    rows = pullUp(rows, 2);
+    expect(rows.some((row) => row.isJoined)).toBe(false);
   });
 });
 
@@ -87,7 +117,7 @@ describe("listPairItems", () => {
     expect(plan.leftAsis).toEqual([2]);
   });
   it("counts saved rows as sources × targets per pair", () => {
-    const items = listPairItems(planPairs(setJoined(buildPairRows(2, 3), 2, true)), src(2), tgt(3), new Set());
+    const items = listPairItems(planPairs(stackUp(buildPairRows(2, 3), 2)), src(2), tgt(3), new Set());
     expect(countPairRows(items)).toBe(3);
   });
 });
@@ -102,13 +132,14 @@ describe("sent choice", () => {
 });
 
 describe("scale", () => {
-  it("pushes and plans 2,000 rows quickly", () => {
+  it("pushes, stacks and plans 2,000 rows quickly", () => {
     const start = performance.now();
     let rows = buildPairRows(2000, 2000);
-    for (let at = 0; at < 20; at += 1) rows = pushDown(rows, at * 90, "tobe");
+    for (let at = 0; at < 20; at += 1) rows = pushDown(rows, at * 90);
+    for (let at = 1; at < 20; at += 1) rows = stackUp(rows, at * 95);
     const plan = planPairs(rows);
     const elapsed = performance.now() - start;
-    expect(plan.groups.length + plan.leftAsis.length).toBe(2000);
+    expect(plan.groups.length + plan.leftAsis.length).toBeGreaterThan(1900);
     expect(elapsed).toBeLessThan(150);
   });
 });

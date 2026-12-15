@@ -552,6 +552,8 @@
   .asg-ps-now s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
   .asg-ps-now[data-choice="replace"] s { color: var(--danger-ink); text-decoration: line-through; }
   .asg-ps-joined { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-3); }
+  /* 위 행에 얹은 To-be(1:2, P12) - 한 칸에 세로로 쌓고 왼쪽 세로 줄로 한 짝임을 보인다 */
+  .asg-ps-stack { display: grid; gap: 2px; width: 100%; padding-left: 10px; box-shadow: inset 2px 0 0 var(--accent-line); }
   .asg-ps-row[data-joined] .asg-ps-cell:not([data-empty]) { padding-left: 10px; box-shadow: inset 2px 0 0 var(--accent-line); animation: ps-join var(--dur-slow) var(--ease-move); }
   @keyframes ps-join { from { transform: translateY(-6px); opacity: .4; } }
   .asg-ps-arrow { display: grid; place-items: center; height: 22px; color: var(--ink-4); }
