@@ -1,4 +1,4 @@
-// Send 탭의 여럿 고름 띠(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.2, 시안 톤 B - 사용자 결정 2026-12-15): 한쪽이라도 둘 이상 고르면 머리 대신
+// Send 탭의 여럿 고름 띠(제품 명세 §2.3 "여럿:여럿 짝 보내기", 시안 톤 B - 사용자 결정 2026-12-15): 한쪽이라도 둘 이상 고르면 머리 대신
 // 진한 chrome 띠 - 큰 수(As-is → To-be), 쪽마다 문서별로 고른 목록(이미 보낸 As-is에 sent), 끝 줄에 Enter · Ctrl+Enter가 무엇을 하는지. 내용은 lib/multi-pick-model.ts가 짓는다.
 "use client";
 

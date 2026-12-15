@@ -593,7 +593,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   };
   const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, linePick === null ? String(headParagraphId) : `${headParagraphId}:${linePick.lineIds.join(",")}`);
   const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
-  // 여럿 고름(한쪽이라도 둘 이상, 설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.2) - 추천은 문단 하나 기준이라 쉰다(사용자 결정 2026-12-15):
+  // 여럿 고름(한쪽이라도 둘 이상, 제품 명세 §2.3 "여럿:여럿 짝 보내기") - 추천은 문단 하나 기준이라 쉰다(사용자 결정 2026-12-15):
   // 목록 · 가리킴 · 숫자 글쇠 · AI 순위 기다림 모두 후보가 없는 것처럼. 보낼 To-be 수는 listSendTargets와 같다(그 문단의 고른 줄, 아니면 고른 문단)
   const tobeSendLines = pickedTargetId !== null && tobeLinePick.cursor === pickedTargetId && tobeLinePick.lines.length > 0 ? tobeLinePick.lines : NO_LINE_IDS;
   const multiShape = readMultiPickShape(sources.length, tobeSendLines.length > 0 ? tobeSendLines.length : pickedTargetIds.length);

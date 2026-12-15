@@ -176,7 +176,7 @@ class PairItem(_StrictModel):
 
 
 class PairOp(_StrictModel):
-    """차례대로 짝지어 보내기(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md §3) — 짝마다 그 As-is의 대상을 바꾸거나(set)
+    """차례대로 짝지어 보내기(제품 명세 §2.3 "여럿:여럿 짝 보내기") — 짝마다 그 As-is의 대상을 바꾸거나(set)
     더한다(add). 사람이 창에서 정한 짝 그대로다(서버는 짝을 다시 정하지 않는다). 사유 · 출처는 모든 짝에 같다."""
 
     op: Literal["pairs"]

@@ -1,4 +1,4 @@
-// 여럿 고름 띠의 내용(설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.2) - 두 쪽에서 고른 것을 문서별로 묶고, 꼴(1:N · N:1 · N:N)과 이미 보낸 수를 센다.
+// 여럿 고름 띠의 내용(제품 명세 §2.3 "여럿:여럿 짝 보내기") - 두 쪽에서 고른 것을 문서별로 묶고, 꼴(1:N · N:1 · N:N)과 이미 보낸 수를 센다.
 // 보냈는지는 서버가 푼 값(ParagraphState · line_targets)을 부르는 쪽이 넘긴다 - 여기서 다시 풀지 않는다.
 import type { ParagraphInfo, ParagraphIndex } from "./paragraph-model";
 

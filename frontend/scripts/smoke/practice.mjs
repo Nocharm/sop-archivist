@@ -125,10 +125,7 @@ async function putFilterBack(page) {
 }
 
 /** 막히면 설명서에 묻기 - 문단 ⋯ 메뉴가 창을 그 문단과 함께 열고, 창 안은 연습이 막지 않으며, 장면을 떠나면 닫힌다. 묻지는 않는다(묻기는 서버로 간다) */
-async function openAskMenu(page) {
-  await asisRow(page, "asis_5_6").hover();
-  await at(page, `assign-para-${targets.asis_5_6}-menu`).click({ timeout: T });
-}
+const openAskMenu = (page) => openRowMenu(page, "asis_5_6");
 async function lookAtManualChat(page) {
   await wait(page, "manual-chat");
   const summary = await getText(page, "manual-chat-situation-summary");
@@ -147,10 +144,24 @@ async function showHiddenLines(page) {
   await at(page, "assign-hidden").click();
   await page.locator(`[data-testid="assign-para-${targets.asis_2}"][data-hidden]`).waitFor({ timeout: T });
 }
-async function openHiddenMenu(page) {
-  await asisRow(page, "asis_2").hover();
-  await at(page, `assign-para-${targets.asis_2}-menu`).click({ timeout: T });
+/**
+ * 줄 끝 ⋯는 줄에 마우스가 올라 있어야 눌린다(:hover). 안내 상자가 자리를 옮기는 틈에 올리면 줄이 아니라 상자에 올린 셈이 되고, 마우스가 다시
+ * 움직이기 전에는 브라우저가 :hover를 다시 보지 않는다 - 안 눌리면 마우스를 뗐다가 다시 올린다(사람 손은 늘 움직인다)
+ */
+async function openRowMenu(page, name) {
+  const menu = at(page, `assign-para-${targets[name]}-menu`);
+  for (let attempt = 1; ; attempt += 1) {
+    await asisRow(page, name).hover();
+    try {
+      await menu.click({ timeout: 2000 });
+      return;
+    } catch (error) {
+      if (attempt === 5) throw error;
+      await page.mouse.move(0, 0);
+    }
+  }
 }
+const openHiddenMenu = (page) => openRowMenu(page, "asis_2");
 async function putHiddenAway(page) {
   await at(page, "assign-hidden").click();
   await page.locator('[data-testid="assign-hidden"][aria-pressed="false"]').waitFor({ timeout: T });
@@ -228,10 +239,7 @@ const WALK = {
   cut: [
     clickPara("asis_miscut"),
     // 문단 줄의 ⋯는 잠깐 올려 둬야 나온다 - 그 전에 누르면 문단 줄이 눌린다
-    async (page) => {
-      await at(page, `assign-para-${targets.asis_miscut}`).hover();
-      await at(page, `assign-para-${targets.asis_miscut}-menu`).click({ timeout: T });
-    },
+    (page) => openRowMenu(page, "asis_miscut"),
     (page) => at(page, `assign-menu-paragraph-${targets.asis_miscut}-para-attach_up`).click(),
   ],
   merged: [
