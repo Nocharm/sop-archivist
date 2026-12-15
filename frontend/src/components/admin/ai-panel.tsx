@@ -120,7 +120,8 @@ export function AiPanel() {
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-ink">{t("ai.embed.title")}</h3>
         {models.data !== null && <EmbedStatus data={models.data} />}
-        <EmbedPingRow onDone={models.reload} />
+        {/* 임베딩을 켜지 않은 서버(embed null)는 점검할 서버가 없다 - 단추를 두면 503과 서버 경고만 남았다 */}
+        {models.data !== null && models.data.embed !== null && <EmbedPingRow onDone={models.reload} />}
       </div>
 
       <div className="space-y-3">

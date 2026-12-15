@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-15 — AI 작은 고침 넷(`fix/ai-rough-edges`, v2.5.54)
+
+- 재점검 정리 C1 · C3 · C4 · D2. 재시도 창(Modal isOverPopovers)이 카드 플라이아웃 위에 뜨는데 `use-flyout`이 그 창 안의 mousedown을 바깥으로 쳐 닫았다 — 위층 창 배경에 `data-over-popovers`를 달고 거기 안은 바깥이 아니게. 스모크 "assign:ai a failed request"에 카드 창이 남아 새 글을 보이는지 더했다(고침 없이 "closed"로 실패 확인). 설명서 답은 프롬프트 + 서버에서 `**` · 백틱만 뗀다(`*` 하나는 둔다). AI 끔 Shift+C는 `useSummaryAi.start`가 카드 상태(모르면 GET 한 번)가 `off`면 청하지 않는다 — 세션 훅은 Assign 시험이 공급자 없이 그려 쓰지 않았다. D1(영어 질문 · 임베딩)은 운영 `EMBED_*` 확인이 먼저라 손대지 않았다.
+
 ## 2026-12-15 — AI 줄 고르기 켤 준비(`fix/ai-line-picks`, v2.5.53)
 
 - 재점검 정리(https://claude.ai/artifact/DTSWLcF4CvzjMTwusSXw4J) B1 · B2 · C2, 사용자 "제안한 방향 모두 적용". 빈 고름(`[]`)을 버리던 것을 남겨 그 후보는 줄 칸을 끈다(답하지 않은 후보와 가른다 — `_pick_reason`의 None/빈 것). AI 줄의 칸은 `can_send_ai_lines`(긴 본문 · 전부가 아님) — AI에게 "대부분이면 빈 목록"이라 묻기에 반 규칙은 서버 줄에만. 응답 `reason_by_ai` → 줄 꼬리표 툴팁. `LINE_MODE_MARK` lines-2(켠 서버만 다시 묻는다).

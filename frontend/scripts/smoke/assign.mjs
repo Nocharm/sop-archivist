@@ -3257,6 +3257,9 @@ export async function run() {
           state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
         }
         check("the retry writes on another model", state?.state === "done" && state.suggestion?.model !== failing.selector, JSON.stringify({ state: state?.state, model: state?.suggestion?.model }));
+        // 다시 하기 창은 카드 창 위에 뜬다 - 그 창을 누른 것이 바깥 누르기로 쳐져 카드 창이 닫히면 새 글을 볼 곳이 없었다(재점검 2026-12-15)
+        const shown = await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => (await page.locator('[data-testid="assign-fly-ai"]').count()) === 0 ? "closed" : "not done");
+        check("the card window stays open and shows the new text", shown === "done", shown);
         check("the tab no longer remembers the failing model", (await page.evaluate(() => sessionStorage.getItem("sopa.aiModel.change_summary"))) !== failing.selector);
       },
       { asisFiles: RECOMMEND_FILES },

@@ -127,6 +127,15 @@ def test_the_ai_gets_only_the_picked_sections_and_answers(client: TestClient, fa
     assert len(sent["sections"]) <= manual_chat.PICKED_PIECES + 1
 
 
+def test_bold_and_code_marks_are_taken_off_the_answer(client: TestClient, fake_ai: FakeAi) -> None:
+    # 화면은 답을 글 그대로 그린다 — 프롬프트가 막는데도 남은 **굵게** · `코드`는 서버가 뗀다(재점검 2026-12-15). 글자 하나 *는 둔다
+    fake_ai.chat = lambda data: _reply("**Mark Deleted**(`Del`)를 누릅니다. 2 * 3", "assign-undo")
+
+    body = client.post(URL, json={"question": "삭제 표시는?", "screen": "assign"}, headers=MEMBER).json()
+
+    assert body["answer"] == "Mark Deleted(Del)를 누릅니다. 2 * 3"
+
+
 def test_an_unreadable_reply_is_a_failure_with_links(client: TestClient, fake_ai: FakeAi) -> None:
     fake_ai.chat = lambda data: "그냥 글"
 

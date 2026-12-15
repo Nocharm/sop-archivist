@@ -15,7 +15,7 @@ The data object has these fields:
 
 Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. Use exactly the fields of the reply example at the end of this prompt.
 
-- `answer`: the answer, in the language of the question. Keep it short: two to five sentences, or a short list of steps with one step per line starting with `1.`, `2.` and so on. Write screen, button and key names exactly as the sections write them. Plain text only: no Markdown headings, tables, links or images.
+- `answer`: the answer, in the language of the question. Keep it short: two to five sentences, or a short list of steps with one step per line starting with `1.`, `2.` and so on. Write screen, button and key names exactly as the sections write them, but without their marks. Plain text only: no Markdown at all — no `**` or `*` around words, no backticks, no headings, tables, links or images (write Mark Deleted and Del, not **Mark Deleted** and `Del`).
 - `used`: the `id` of each section your answer relies on, most important first. Use only ids from `sections`.
 
 ## How to decide
