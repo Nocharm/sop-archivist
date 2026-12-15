@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-16 — 연습 안내 글의 꼴(`feat/practice-coach-rows`, v2.5.57)
+
+- 사용자: "설명은 아이콘 + 간결한 문장으로, 어려운 것만 문장" — 시안(아티팩트 3c75b4ea) 답 넷 다 A + "긴 대시는 짧은 -". 글에 줄 머리 표기(`[ok] …` · `1) …` · `\`글쇠\``)를 두고 `coach-text.ts`가 읽는다. 글쇠 줄은 없애고 할 일 줄의 칩으로(글쇠 스텝에 칩이 없으면 시험이 실패). 문구 88개 × 2를 다시 썼고 줄 길이 · 아이콘 줄 셋 · 긴 대시를 시험이 본다.
+
 ## 2026-12-16 — Batch Similar 기준 미만 문단(`fix/batch-similar-threshold`, v2.5.56)
 
 - 연습 녹화가 한 번 흔들려 찾았다: `find_similar`가 `best = need − 1`에서 시작해 같은 수를 "같으면 모두"로 받아, 기준에 조각 하나 모자란 문단이 드문 조각(해시 차례)에 걸리면 Similar로 떴다. 자리가 선 뒤의 같은 수만 받게 한 줄. 시험은 빠진 낱말을 다른 문단에 흔하게 둬 늘 재현되게(고침 없이 70%가 hit 80에 뜨는 것을 봤다). 연습 예시 5.7(87%)과 녹화는 그대로.
@@ -19,17 +23,14 @@
 
 - 재점검 정리(https://claude.ai/artifact/DTSWLcF4CvzjMTwusSXw4J) B1 · B2 · C2, 사용자 "제안한 방향 모두 적용". 빈 고름(`[]`)을 버리던 것을 남겨 그 후보는 줄 칸을 끈다(답하지 않은 후보와 가른다 — `_pick_reason`의 None/빈 것). AI 줄의 칸은 `can_send_ai_lines`(긴 본문 · 전부가 아님) — AI에게 "대부분이면 빈 목록"이라 묻기에 반 규칙은 서버 줄에만. 응답 `reason_by_ai` → 줄 꼬리표 툴팁. `LINE_MODE_MARK` lines-2(켠 서버만 다시 묻는다).
 
-## 2026-12-15 — Batch 행 선 · 밝힘(`fix/batch-row-nav`, v2.5.52)
+## 2026-12-15 — Batch 행 선 · 밝힘 · ↻(`fix/batch-row-nav` v2.5.52 · `feat/batch-refresh` v2.5.50)
 
-- 사용자: Batch 항목 클릭 때 내비 · 연결선 확인. 시드 6건 중 4건이 펼친 곳에 선이 없었다 — 선 · 밝힘 · Enter가 Send 탭 추천(`candidates`)을 따랐다. 누른 행을 `batchFocus`로 두고(그 문단이 커서 · Batch 탭이 보일 때만) `planTobeLinks.batchTargets`가 추천 대신 갈 곳마다 새 선 `bat`(흐르지 않는 파란 점선, Enter 선이 아니라서)을 긋고 밝힌다. 근거 줄 칠은 가리킨 카드 문단만 받던 것을 `reasonParagraphs`로 넓혔다. Enter는 Batch 행을 고르지 않는다는 12-06 결정대로 나무에서 고른 곳만(`pickAlsoTarget`).
+- 행 클릭: 선 · 밝힘 · Enter가 Send 탭 추천을 따라 시드 6건 중 4건에 선이 없었다 — 누른 행을 `batchFocus`로 두고 `planTobeLinks.batchTargets`가 갈 곳마다 새 선 `bat`(흐르지 않는 파란 점선)을 긋는다. 근거 줄 칠은 `reasonParagraphs`로 넓힘. Enter는 12-06 결정대로 나무에서 고른 곳만.
+- ↻(시안 q3): 남이 고친 것은 매핑을 다시 읽기 전엔 모른다 — `useAssignData.reload` 뒤 목록을 새로 받는다(revision이 같아도).
 
 ## 2026-12-15 — 추천 차례 바로잡기(`fix/rank-order`, v2.5.51)
 
 - AI 재점검(Claude 중계, 아티팩트 https://claude.ai/artifact/DTSWLcF4CvzjMTwusSXw4J)에서 찾은 둘, 사용자 "제안한 방향 모두 적용". ① `order_small_first`가 제목을 미룰 때 사이의 남남 후보가 1위로 올라섰다(`[70,13,71] → [13,71,70]`) — 제목과 자손을 한 덩이로 덩이 첫 자리부터 세운다. ② AI 목록에 작은 단위 먼저를 다시 걸던 것(12-15 결정 ②의 끝)을 뺐다 — 장 제목 → 장 제목 답이 자식 뒤로 밀렸고, 줄 고르기를 켜면 AI가 줄을 고른 윗문단도 밀린다. 프롬프트 · 해시는 그대로라 다시 묻지 않는다.
-
-## 2026-12-15 — Batch ↻ 다시 받기(`feat/batch-refresh`, v2.5.50)
-
-- 사용자: Batch를 다시 돌릴 수 없나(시안 q3 "단추"). 목록은 이미 내 저장 · 되돌리기 · 문단 조작 때마다 revision으로 다시 받지만, 남이 고친 것은 이 화면이 매핑을 다시 읽기 전엔 모른다 — ↻는 `useAssignData.reload`로 매핑을 다시 읽은 뒤 목록을 새로 받는다(revision이 같아도 `useLoaded.reload`).
 
 ## 2026-12-15 — 근거 줄 보이기 · 호버 줄 보내기(`feat/reason-line-hover`, v2.5.49)
 

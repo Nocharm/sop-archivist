@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.57 — 2026-12-16: The practice coach reads faster (user decision on the mockup). The first line says what to do, with its key as a chip; what to know follows as up to three short rows with an icon, and a key sequence is numbered. Every coach text of the twenty scenes was rewritten that way, with the short dash. Frontend only — 연습 안내 글을 할 일 한 줄 + 아이콘 줄로
+
 - v2.5.56 — 2026-12-16: **Batch** no longer lists a paragraph as **Similar** when it is one word piece short of the **Word match** line — such a row came and went with each server start (found while recording the practice). At or above the line nothing changes. Backend only — Batch Similar에 기준 미만 문단이 떴다 안 떴다 하던 것 고침
 
 - v2.5.55 — 2026-12-15: The Assign practice grows from 17 scenes to 20 (user decision 2026-12-15): find a word (`/`), send Same text paragraphs in one go from **Batch** (the Similar row is only shown), and send to the lines a suggestion names, then **Compare**. The Deleted scene ends with redo (`Ctrl+Y`), the texts scene starts from the **Texts to write** filter, and the first scene tells Deleted (stays in the Excel) from hiding (left out). The Korean coach text calls the object window's button **Send**. Sample documents and recording only — 연습 장면 스물(찾기 · Batch · 추천 줄 · Compare · 다시 하기 · Texts to write)
