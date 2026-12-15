@@ -248,6 +248,24 @@ def test_a_similar_paragraph_needs_the_hit_rate_and_ties_are_all_places() -> Non
     assert tie is not None and tie.targets == (10, 12)
 
 
+def test_a_paragraph_one_piece_short_of_the_hit_rate_is_never_similar() -> None:
+    # 기준에 조각 하나 모자란 문단 — 빠진 낱말이 다른 문단에 흔하면 드문 조각으로 후보에 걸리지만 비슷함이 아니다. 전에는 시작값(need − 1)과
+    # 같은 수를 "같으면 모두"로 받아, 조각의 해시 차례에 따라 목록에 떴다 안 떴다 했다(서버를 다시 띄우면 달라졌다)
+    words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet".split()
+    asis = _pl(1, " ".join(words))
+    short = _p(10, " ".join(words[:7]) + " kilo lima mike")  # 10 가운데 7 — hit 80은 8이 든 곳부터
+    common = [_p(20 + at, f"hotel india juliet november oscar papa {at}") for at in range(5)]
+    enough = _p(11, " ".join(words[:8]) + " kilo lima")
+
+    below = _one(asis, [short, *common], hit=80)
+    found = _one(asis, [short, enough, *common], hit=80)
+    lowered = _one(asis, [short, *common], hit=70)
+
+    assert below is None
+    assert found is not None and (found.kind, found.score, found.targets) == (KIND_SIMILAR, 80, (11,))
+    assert lowered is not None and (lowered.score, lowered.targets) == (70, (10,))
+
+
 def test_case_does_not_matter_for_the_hit_rate() -> None:
     found = _one(_pl(1, "OPEN THE NOZZLE COVER SLOWLY"), [_p(10, "Open the nozzle cover slowly now")], hit=100)
 
