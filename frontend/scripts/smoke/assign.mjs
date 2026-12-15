@@ -1522,7 +1522,7 @@ export async function run() {
       const five = order.slice(from, from + 5);
       await clickAsis(page, five[0]);
       for (let step = 0; step < 4; step += 1) await page.keyboard.press("Shift+J");
-      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-para-"][data-selected]').count()) === 5 && /^(Groups|Paragraphs) picked: 5$/.test((await getText(page, "assign-panel-count")).trim()), await getText(page, "assign-panel-count"));
+      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-para-"][data-selected]').count()) === 5 && (await getText(page, "assign-multi-asis-count")).trim() === "5", await getText(page, "assign-multi-asis-count"));
       const before = (await readMappings(page, bundleId)).revision;
       await page.keyboard.press("Delete");
       for (const id of five) await waitChip(page, id, "deleted");

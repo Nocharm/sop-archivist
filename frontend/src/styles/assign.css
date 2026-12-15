@@ -481,6 +481,32 @@
   .asg-bat-confirm[data-kind="replace"], .asg-bat-confirm[data-kind="clear"] { color: var(--warn-ink); }
   .asg-bat-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
   .asg-ish-ai { display: inline-flex; flex: none; align-items: center; gap: 4px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--st-ai-ink); }
+  /* 여럿 고름 띠(시안 톤 B, 사용자 결정 2026-12-15) - 상단 막대와 같은 chrome 색으로 평소 머리와 갈라 보인다. 다크는 토큰이 바꾼다 */
+  .asg-mh { display: grid; gap: 10px; min-width: 0; padding: 12px 16px; background: var(--chrome); color: var(--chrome-ink); }
+  .asg-mh-eye { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--chrome-ink-2); }
+  .asg-mh-eye .asg-fold-head { color: var(--chrome-ink-2); }
+  .asg-mh-eye .asg-fold-head:hover { background: var(--chrome-hover); color: var(--chrome-ink); }
+  .asg-mh-big { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .asg-mh-big > b { flex: none; font-size: 24px; font-weight: 700; line-height: 28px; font-variant-numeric: tabular-nums; }
+  .asg-mh-big > span:not(.flex-1) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--chrome-ink-2); }
+  .asg-mh-big > small { flex: none; font-size: 12px; color: var(--chrome-ink-2); }
+  .asg-mh-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+  .asg-mh-col { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--chrome-line); border-radius: var(--r-2); }
+  .asg-mh-col > h4 { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; font-weight: 600; }
+  .asg-mh-col > h4 > b { flex: none; font-variant-numeric: tabular-nums; }
+  .asg-mh-doc { min-width: 0; font-weight: 400; color: var(--chrome-ink-2); }
+  /* 목록은 띠 안에서 굴린다 - 많이 골라도 아래 몸통을 밀어내지 않게(아홉 줄 높이) */
+  .asg-mh-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: calc(9 * 20px); overflow-y: auto; scrollbar-width: thin; }
+  .asg-mh-group { margin-top: 4px; font-size: 11px; color: var(--chrome-ink-2); }
+  .asg-mh-item { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 19px; }
+  .asg-mh-item > code { flex: none; font: 500 11.5px var(--font-mono); }
+  .asg-mh-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asg-mh-item > em { flex: none; padding: 0 5px; border: 1px solid var(--chrome-line); border-radius: 8px; font-size: 10.5px; font-style: normal; line-height: 15px; color: var(--chrome-ink-2); }
+  .asg-mh-more, .asg-mh-none { font-size: 12px; color: var(--chrome-ink-2); }
+  /* 글쇠는 글 안에 - 긴 문단 이름으로 줄이 넘어가도 글쇠가 혼자 한 줄을 차지하지 않는다 */
+  .asg-mh-note { font-size: 12.5px; line-height: 22px; color: var(--chrome-ink-2); }
+  .asg-mh-note kbd { margin: 0 2px; border-color: var(--chrome-line); background: transparent; color: var(--chrome-ink); }
+  .asg-mh-empty { font-size: var(--fs-cap); color: var(--ink-3); }
   .asg-ifoot { display: grid; gap: 8px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }
 
   /* 카드(시안 .tcard) - [번호 22][경로 1fr][오른쪽 auto] / 제목 / 첫 줄. 보낸 곳 · 추천이 같은 칸 문법이고 톤만 다르다 */

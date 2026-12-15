@@ -154,6 +154,7 @@ import {
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { buildMultiPick, listLineGroups, listParagraphGroups, readMultiPickShape } from "@/lib/multi-pick-model";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -554,8 +555,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     failed: headSuggest.failed,
   };
   const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, linePick === null ? String(headParagraphId) : `${headParagraphId}:${linePick.lineIds.join(",")}`);
-  const isAiWaiting = isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
-  const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn ? undefined : headSuggest.candidates) ?? NO_CANDIDATES;
+  const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
+  // 여럿 고름(한쪽이라도 둘 이상, 설계 docs/superpowers/specs/2026-12-15-pair-send-design.md 4.2) - 추천은 문단 하나 기준이라 쉰다(사용자 결정 2026-12-15):
+  // 목록 · 가리킴 · 숫자 글쇠 · AI 순위 기다림 모두 후보가 없는 것처럼. 보낼 To-be 수는 listSendTargets와 같다(그 문단의 고른 줄, 아니면 고른 문단)
+  const tobeSendLines = pickedTargetId !== null && tobeLinePick.cursor === pickedTargetId && tobeLinePick.lines.length > 0 ? tobeLinePick.lines : NO_LINE_IDS;
+  const multiShape = readMultiPickShape(sources.length, tobeSendLines.length > 0 ? tobeSendLines.length : pickedTargetIds.length);
+  const isAiWaiting = multiShape === null && isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
+  const candidates = (headParagraphId === null || isAiWaiting || !isSuggestOn || multiShape !== null ? undefined : headSuggest.candidates) ?? NO_CANDIDATES;
   // 나무에서 고른 To-be 문단이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 문단이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(문단 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
@@ -607,7 +613,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
   const asisAncestors = listAsisSelectedAncestors(cursorParagraphId, pick.lines, (id) => asisIndex.get(id)?.parentId);
   const tobeAncestors = listSelectedAncestors(pickedTargetId, (id) => tobeIndex.get(id)?.parentId);
-  const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
   // 숨은 줄 보기 동안 고른 문단에 숨은 줄이 있으면 펼쳐 보인다(사용자 요청 2026-12-10) - 상태가 아니라 보이는 동안만 더한다(끄면 원래대로).
   // 사람이 닫은 문단은 더하지 않는다 - 더하면 다시 눌러 접을 때 접혔다 바로 펴져 튄다(사용자 보고 2026-12-10)
   const hiddenOpenAsis = showHidden && !isClosedByPerson(asisLines, pick.cursor) ? pick.cursor : null;
@@ -1445,6 +1450,18 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           inherited: singleSource === null ? [] : (singleSource.kind === "line" ? readLineTargets(headState, singleSource.id) : (headState?.targets ?? [])).filter((target) => target.via !== singleSource.kind),
           lineTargets: singleSource?.kind === "line" ? readLineTargets(headState, singleSource.id) : null,
         };
+  // 여럿 고름 띠의 내용 - 보냈는지는 서버가 푼 값(isSent · line_targets)
+  const multiPick =
+    multiShape === null
+      ? null
+      : buildMultiPick(
+          sources[0]?.kind === "line" ? "line" : "paragraph",
+          sources[0]?.kind === "line"
+            ? listLineGroups(headInfo, sources.map((source) => source.id), (lineId) => readLineTargets(headState, lineId).length > 0)
+            : listParagraphGroups(sources.map((source) => source.id), asisIndex, isSent),
+          tobeSendLines.length > 0 ? "line" : "paragraph",
+          tobeSendLines.length > 0 ? listLineGroups(pickedTargetId === null ? undefined : tobeIndex.get(pickedTargetId), tobeSendLines, () => false) : listParagraphGroups(pickedTargetIds, tobeIndex, () => false),
+        );
   const cardPanels = useCardPanels({
     bundleId,
     revision: view.revision,
@@ -1943,6 +1960,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             send={
               <PickPanel
                 subject={subject}
+                multi={multiPick}
                 tobeIndex={tobeIndex}
                 confirmedTargetId={advancePlan !== null && headParagraphId !== null && confirmedParagraphs.has(headParagraphId) ? advancePlan.targetId : null}
                 arrive={advanceMotion.arrive}
