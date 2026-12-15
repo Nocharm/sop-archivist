@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.4.27(2026-12-14 운영 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-15 — AI 줄까지 고르기(`feat/line-suggest-4-ai`, v2.5.47, 기본 꺼짐)
+
+- 결정 페이지 Q6 B 그대로: AI 후보 가운데 후보 차례로 긴 글 문단 4개까지 본문 줄(앞 30줄, 근거 줄과 같은 줄 목록 `load_line_choices`)을 번호로 싣고 `line_picks`를 받아 `ai_suggestions.line_picks`(0031)에 둔다. 읽을 때 맞는 제안의 줄이 근거 줄 · 줄 칸을 대신한다(`_pick_reason` 한 곳, 같은 `can_send_reason_lines`) — 줄을 안 골랐거나 사라졌으면 서버 근거 줄. 켬 표시를 해시에 넣되 끈 채로는 해시가 그대로라 배포만으로 다시 묻지 않는다.
+- 재기(로컬 Claude 중계): 시드의 정답 쌍은 3건뿐(데모 0)이고 데모 "긴 섹션"은 표지 표 행이라, 임시 DB에만 합성 산문 To-be와 1~2줄을 옮기거나 말을 바꾼 As-is 45쌍씩을 지었다. 같은 글 45/45 둘 다, 말 바꾼 줄 서버 37 · AI 45, 틀린 줄 칸 0 · 0, 문단 1위 89→93/93, 프롬프트 10.7k→17.0k 토큰. 보고 아티팩트 https://claude.ai/artifact/BKnEH7N4SJAVTnwPEWk6k8 — 켤지는 사용자가 정한다.
+
 ## 2026-12-15 — 짝 창 되돌리기 · 빈 칸 닫기(`fix/pair-dialog-undo-pull`, v2.5.46)
 
 - 사용자: 창에서도 Ctrl+Z · redo가 먹어야 하고, 내려서 만든 짝 없음을 다시 통째로 당길 수 없다. Assign은 창이 열려 있으면 글쇠를 듣지 않아(`aria-modal`) 창이 표 사본 기록을 따로 둔다(`recordRows` · `stepRows`, 200개, 보내기 전이라 저장과 무관). 당기기는 민 뒤 커서가 서는 빈 칸에서 그 칸을 닫도록(`canPull`) 넓혔다.

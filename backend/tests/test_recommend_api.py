@@ -215,6 +215,23 @@ def test_a_short_section_or_a_table_keeps_the_whole_section() -> None:
     assert table.line_ids and not table.can_send_lines  # 표 · 그림 문단은 줄로 보내지 않는다
 
 
+def test_lines_the_ai_picked_replace_the_reason_lines() -> None:
+    # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — AI가 고른 본문 줄이 근거 줄 · 줄 칸을 대신한다(같은 can_send_reason_lines)
+    query = normalize_score_text("Remove the scrapped unit number from the equipment list.")
+
+    picked = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (14, 11))
+    most = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (11, 12, 13))
+    gone = recommend._pick_reason(query, _reason_source(*LONG_BODY), LONG_INDEX, {}, (10, 99))
+    table = recommend._pick_reason(query, _reason_source(*LONG_BODY, is_object=True), LONG_INDEX, {}, (11,))
+    no_query = recommend._pick_reason("", _reason_source(*LONG_BODY), LONG_INDEX, {}, (12,))
+
+    assert picked == recommend._Reason((11, 14), True)  # 문서 차례
+    assert most == recommend._Reason((11, 12, 13), False)  # 본문 대부분 — 문단째로
+    assert gone == recommend._Reason((13,), True)  # 대표 줄 · 없는 줄뿐이면 서버 근거 줄
+    assert table == recommend._Reason((11,), False)
+    assert no_query == recommend._Reason((12,), True)
+
+
 def test_candidates_are_visible_paragraphs(either_desk: Desk) -> None:
     # 영어 묶음의 To-be는 한글 줄이 숨어 있다 — 줄이 모두 숨은 문단(한글 Chapter · 단계 · 글자 행)은 어느 문서에서도 후보에 들지 않고,
     # 단계 · 글자 행처럼 어느 level의 문단이든 후보가 된다

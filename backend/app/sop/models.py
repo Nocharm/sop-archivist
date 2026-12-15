@@ -647,6 +647,8 @@ class AiSuggestion(Base):
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
+    # 줄까지 고르기(0031, 사용자 결정 2026-12-15 줄 추천 Q6 B) — 후보 To-be 문단 id(글자) → AI가 고른 그 문단의 줄 id. 줄을 묻지 않은 행은 None
+    line_picks: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

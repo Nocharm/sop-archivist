@@ -7,27 +7,28 @@
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, resolve_job_model
 from app.sop.ai.rank_rules import (
+    AI_LINE_CANDIDATES,
+    AI_LINE_MAX,
     PROMPT_HEAD_TEXT,
-    READING_NOTE,
-    SYSTEM_PROMPT,
     PromptCandidate,
     PromptExample,
     PromptParagraph,
     RankResult,
+    build_rank_instructions,
     build_rank_payload,
     parse_rank_reply,
 )
-from app.sop.ai.runner import AiCallFailed
+from app.sop.ai.runner import AiCallFailed, is_section_rank_lines_on
 from app.sop.examples import load_paragraph_briefs
 from app.sop.models import AiJob, AiSuggestion, Bundle, Document
-from app.sop.recommend import RankInput, load_rank_inputs
+from app.sop.recommend import RankInput, load_line_choices, load_rank_inputs
 
 SECTION_RANK_FEATURE = "section_rank"  # 사용량 표(ai_usage_events)의 기능 이름
 MAX_LINE_SUGGESTIONS = 20  # 문단 하나에 남기는 고른 줄 제안 수(최근 것부터) — 고를 때마다 줄 묶음이 달라 행이 쌓이지 않게. 줄이면 오래된 줄 고름은 다시 묻는다
@@ -46,6 +47,9 @@ class RankLoaded:
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
     model: str  # 부를 모델 선택자(app.ai_models) — 물을 것이 없으면 빈 값
+    # 줄까지 고르기(사용자 결정 2026-12-15 줄 추천 Q6 B) — As-is 문단 → 줄을 실은 후보 → 실은 줄 id(프롬프트 번호 차례). 끄면 빈 것
+    shown_lines: Mapping[int, Mapping[int, tuple[int, ...]]] = field(default_factory=dict)
+    with_lines: bool = False
 
 
 def collect_examples(inputs: Sequence[RankInput]) -> list[PromptExample]:
@@ -91,14 +95,38 @@ async def _prune_line_suggestions(session: AsyncSession, paragraph_ids: Sequence
         await session.execute(delete(AiSuggestion).where(AiSuggestion.id.in_(old)))
 
 
-async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInput]) -> list[PromptParagraph]:
-    """As-is 문단마다 프롬프트 재료 — 후보 To-be 문단의 요약(load_paragraph_briefs)과 As-is 문서 종류. 순위 작업이 쓴다."""
-    briefs = await load_paragraph_briefs(
-        session, {paragraph_id for item in items for paragraph_id, _, _ in item.ai_candidates}, PROMPT_HEAD_TEXT
-    )
+def pick_line_candidates(
+    items: Sequence[RankInput], choices: Mapping[int, Sequence[tuple[int, str]]],
+) -> dict[int, dict[int, tuple[tuple[int, str], ...]]]:
+    """As-is 문단마다 줄을 실을 후보 — 후보 차례(글자 겹침 → 제목 문단의 자식)로 줄을 고를 수 있는 긴 문단(choices) AI_LINE_CANDIDATES개,
+    줄은 앞 AI_LINE_MAX개(그 뒤 줄은 AI가 고를 수 없고 서버 근거 줄이 남는다)."""
+    picked: dict[int, dict[int, tuple[tuple[int, str], ...]]] = {}
+    for item in items:
+        shown: dict[int, tuple[tuple[int, str], ...]] = {}
+        for paragraph_id, _, _ in item.ai_candidates:
+            if len(shown) == AI_LINE_CANDIDATES:
+                break
+            if paragraph_id in choices:
+                shown[paragraph_id] = tuple(choices[paragraph_id][:AI_LINE_MAX])
+        picked[item.paragraph_id] = shown
+    return picked
+
+
+async def load_prompt_paragraphs(
+    session: AsyncSession, items: Sequence[RankInput], *, with_lines: bool = False,
+) -> tuple[list[PromptParagraph], dict[int, dict[int, tuple[int, ...]]]]:
+    """As-is 문단마다 프롬프트 재료 — 후보 To-be 문단의 요약(load_paragraph_briefs)과 As-is 문서 종류. 순위 작업이 쓴다.
+    with_lines(줄까지 고르기)면 긴 후보의 본문 줄도 싣고, 실은 줄 id(As-is 문단 → 후보 → 줄, 프롬프트 번호 차례)를 함께 돌려준다."""
+    candidate_ids = {paragraph_id for item in items for paragraph_id, _, _ in item.ai_candidates}
+    briefs = await load_paragraph_briefs(session, candidate_ids, PROMPT_HEAD_TEXT)
+    line_candidates = pick_line_candidates(items, await load_line_choices(session, candidate_ids)) if with_lines and items else {}
     kinds = dict((await session.execute(
         select(Document.id, Document.kind).where(Document.id.in_({item.document_id for item in items}))
     )).all()) if items else {}
+    shown_ids = {
+        asis_id: {paragraph_id: tuple(line_id for line_id, _ in lines) for paragraph_id, lines in shown.items()}
+        for asis_id, shown in line_candidates.items()
+    }
     return [
         PromptParagraph(
             id=item.paragraph_id, doc_kind=kinds.get(item.document_id, "other"), text=item.prompt_text,
@@ -106,30 +134,45 @@ async def load_prompt_paragraphs(session: AsyncSession, items: Sequence[RankInpu
                 PromptCandidate(
                     id=brief.paragraph_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head,
                     level=level, children=children,
+                    lines=tuple(text for _, text in line_candidates.get(item.paragraph_id, {}).get(paragraph_id, ())),
                 )
                 for paragraph_id, level, children in item.ai_candidates
                 if (brief := briefs.get(paragraph_id)) is not None
             ),
         )
         for item in items
-    ]
+    ], shown_ids
 
 
 async def ask_section_rank(
-    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]], *, model: str | None = None
+    login_id: str, feature: str, payload: Mapping[str, object], request: Mapping[int, tuple[int, ...]], *, model: str | None = None,
+    shown_lines: Mapping[int, Mapping[int, Sequence[int]]] | None = None, with_lines: bool = False,
 ) -> dict[int, RankResult]:
-    """사내 모델에 한 번 묻는다(세션 없음) — 응답을 읽지 못하면 invalid_reply로 실패한다(응답 원문은 남기지 않는다). 물을 묶음이 없으면 빈 답."""
+    """사내 모델에 한 번 묻는다(세션 없음) — 응답을 읽지 못하면 invalid_reply로 실패한다(응답 원문은 남기지 않는다). 물을 묶음이 없으면 빈 답.
+    with_lines면 줄 고르기 지시를 싣고, shown_lines(실은 줄)의 수로 line_picks를 읽는다."""
     if not request:
         return {}
     ensure_llm_enabled()
     reply = await call_llm(
-        login_id=login_id, feature=feature, messages=build_messages([SYSTEM_PROMPT, READING_NOTE], payload), reasoning="low",
-        model=model,
+        login_id=login_id, feature=feature, messages=build_messages(build_rank_instructions(with_lines=with_lines), payload),
+        reasoning="low", model=model,
     )
-    results = parse_rank_reply(reply.content, request)
+    counts = {
+        asis_id: {paragraph_id: len(line_ids) for paragraph_id, line_ids in shown.items()} for asis_id, shown in (shown_lines or {}).items()
+    } if with_lines else None
+    results = parse_rank_reply(reply.content, request, counts)
     if results is None:
         raise AiCallFailed("invalid_reply")
     return results
+
+
+def build_line_picks(result: RankResult, shown: Mapping[int, Sequence[int]]) -> dict[str, list[int]]:
+    """제안 행의 line_picks — AI가 고른 줄 번호(1부터)를 실은 줄 id로(JSON이라 열쇠는 글자). 줄을 실었는데 고르지 않았으면 빈 것."""
+    return {
+        str(paragraph_id): [shown[paragraph_id][number - 1] for number in numbers]
+        for paragraph_id, numbers in result.line_picks.items()
+        if paragraph_id in shown
+    }
 
 
 class SectionRankHandler:
@@ -152,7 +195,8 @@ class SectionRankHandler:
         ]
         done = await _load_suggestion_hashes(session, [item.paragraph_id for item in inputs], line_key)
         todo = [item for item in inputs if item.should_ask and done.get(item.paragraph_id) != item.input_hash]
-        paragraphs = await load_prompt_paragraphs(session, todo)
+        with_lines = is_section_rank_lines_on()
+        paragraphs, shown_lines = await load_prompt_paragraphs(session, todo, with_lines=with_lines)
         return RankLoaded(
             login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids, line_ids=line_ids, line_key=line_key,
             hashes={item.paragraph_id: item.input_hash for item in todo},
@@ -160,13 +204,17 @@ class SectionRankHandler:
             payload=build_rank_payload(collect_examples(todo), paragraphs),
             # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 config 실패
             model=await resolve_job_model(session, job, SECTION_RANK_FEATURE) if paragraphs else "",
+            shown_lines=shown_lines, with_lines=with_lines,
         )
 
     async def compute(self, job: AiJob, loaded: object) -> dict[int, RankResult]:
         """AI 한 번 — 응답을 읽지 못하면 작업 전체가 invalid_reply로 실패한다(응답 원문은 남기지 않는다)."""
         if not isinstance(loaded, RankLoaded):
             raise TypeError("section_rank compute expects RankLoaded")
-        return await ask_section_rank(loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, model=loaded.model)
+        return await ask_section_rank(
+            loaded.login_id, SECTION_RANK_FEATURE, loaded.payload, loaded.request, model=loaded.model,
+            shown_lines=loaded.shown_lines, with_lines=loaded.with_lines,
+        )
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
         """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
@@ -193,6 +241,8 @@ class SectionRankHandler:
                 ranking=list(computed.get(paragraph_id, NO_SUGGESTION).ranking),
                 deleted_likely=computed.get(paragraph_id, NO_SUGGESTION).deleted_likely,
                 input_hash=loaded.hashes[paragraph_id], model=loaded.model,
+                line_picks=build_line_picks(computed.get(paragraph_id, NO_SUGGESTION), loaded.shown_lines.get(paragraph_id, {}))
+                if loaded.with_lines else None,
             )
             for paragraph_id in fresh
         )

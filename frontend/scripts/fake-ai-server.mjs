@@ -11,6 +11,7 @@
 // section_rank(AI 보조 순위, N12)는 묶음마다 받은 후보 id 차례를 거꾸로 셋까지 답한다(첫 후보가 바뀌어 AI 꼬리표가 보인다).
 //   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
 //   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
+//   후보에 줄(lines — backend AI_SECTION_RANK_LINES_ENABLED)이 있으면 고른 후보마다 마지막 줄을 line_picks로 답한다(근거 줄이 바뀌는 배선 확인용).
 //   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
 // /v1/models는 fake · fake-b 둘을 낸다. FAKE_AI_FAIL_MODEL=fake-b면 그 모델로 온 채팅에 503 — 다시 하기 창(다른 모델로) 배선 확인용(스모크에도 같은 값을 준다).
 //   FAKE_AI_RANK_DELAY_MS(기본 1500)만큼 section_rank 답을 늦춘다 — 배정 화면이 AI 순위를 기다리는 동안의 점 넷 · 글쇠 쉼(P4)이 스모크에서 보이게. 0이면 바로 답한다.
@@ -75,7 +76,12 @@ const TASK_REPLIES = {
         const ids = (paragraph.candidates ?? []).map((candidate) => candidate.id);
         if (RANK_MODE === "unknown") return { paragraph_id: paragraph.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
         if (RANK_MODE === "deleted") return { paragraph_id: paragraph.id, ranking: [], deleted_likely: true };
-        return { paragraph_id: paragraph.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
+        const ranking = ids.reverse().slice(0, 3);
+        // 줄까지 고르기(AI_SECTION_RANK_LINES_ENABLED) - 줄을 실은 후보 가운데 고른 것마다 마지막 줄 하나(서버 근거 줄과 달라 보이게)
+        const linePicks = (paragraph.candidates ?? [])
+          .filter((candidate) => ranking.includes(candidate.id) && (candidate.lines ?? []).length > 0)
+          .map((candidate) => ({ id: candidate.id, lines: [candidate.lines.length] }));
+        return { paragraph_id: paragraph.id, ranking, deleted_likely: false, ...(linePicks.length > 0 ? { line_picks: linePicks } : {}) };
       }),
     };
   },
