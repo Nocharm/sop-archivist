@@ -127,7 +127,7 @@ describe("the late suggestion list (D19)", () => {
 });
 
 describe("waiting for the AI rank of the picked paragraph (P4)", () => {
-  const waiting = { aiState: "pending", isParagraphPending: true, isSent: false, failed: false, isTimedOut: false } as const;
+  const waiting = { aiState: "pending", isParagraphPending: true, isRefreshing: false, isSent: false, failed: false, isSkipped: false } as const;
 
   it("waits while the AI is on and the server says this paragraph's rank job is queued or running", () => {
     expect(isAiRankWaiting(waiting)).toBe(true);
@@ -144,8 +144,13 @@ describe("waiting for the AI rank of the picked paragraph (P4)", () => {
     expect(isAiRankWaiting({ ...waiting, failed: true })).toBe(false);
   });
 
-  it("falls back to the Text suggestions once the wait times out", () => {
-    expect(isAiRankWaiting({ ...waiting, isTimedOut: true })).toBe(false);
+  it("waits while the list is loaded again after a save, so the old list is not shown before the AI one - not when the AI is off", () => {
+    expect(isAiRankWaiting({ ...waiting, aiState: "ready", isParagraphPending: false, isRefreshing: true })).toBe(true);
+    expect(isAiRankWaiting({ ...waiting, aiState: "off", isParagraphPending: false, isRefreshing: true })).toBe(false);
+  });
+
+  it("shows the Text suggestions first only when the person asks for them", () => {
+    expect(isAiRankWaiting({ ...waiting, isSkipped: true })).toBe(false);
     expect(AI_RANK_WAIT_MS).toBeGreaterThan(SUGGEST_REVEAL_MS.sent);
   });
 

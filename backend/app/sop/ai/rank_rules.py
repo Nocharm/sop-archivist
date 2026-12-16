@@ -25,14 +25,16 @@ PROMPT_LINE_TEXT = 120  # 줄 하나를 싣는 길이(자)
 # 줄까지 고르기를 켠 입력 해시의 표시 — 켜고 끄면 해시가 달라져 받아 둔 순위를 다시 묻는다(결정 페이지에서 받아들임). 끈 채로는 해시가 그대로다.
 # 2: 빈 고름("맞는 줄 없음 · 대부분")도 남긴다(재점검) — 그 전 행은 빈 답을 버려 서버 줄 칸으로 떨어졌으니 다시 묻는다
 LINE_MODE_MARK = "lines-2"
-# 프롬프트 판 — 입력 해시에 든다. 프롬프트 · 후보 칸을 바꾸면 올려서 받아 둔 순위를 다시 묻는다(2: 작은 단위 먼저, 2026-12-15)
-RANK_PROMPT_VERSION = 2
+# 프롬프트 판 — 입력 해시에 든다. 프롬프트 · 후보 칸을 바꾸면 올려서 받아 둔 순위를 다시 묻는다(2: 작은 단위 먼저, 2026-12-15 · 3: Batch가 찾은 곳 match, 2026-12-16)
+RANK_PROMPT_VERSION = 3
 
 SYSTEM_PROMPT = (
     "You help restructure SOP documents. For each OLD paragraph, rank up to 3 NEW paragraphs where its content most "
     "likely moved, choosing only from that paragraph's candidate ids. Prefer the most specific paragraph that actually holds "
     "the content (a step, a lettered item or a sub-clause) and rank its parent heading after it; rank a heading first only "
-    "when the old paragraph is itself just a heading or its content covers that whole section. Set deleted_likely true only "
+    "when the old paragraph is itself just a heading or its content covers that whole section. A candidate with `match` was "
+    "found by comparing the text line by line: `same` holds the OLD text word for word, `similar` holds most of its words — "
+    "rank these before candidates that only share a title or a topic, unless the meaning clearly differs. Set deleted_likely true only "
     "if the paragraph most likely does not appear in any new document. Answer with JSON only."
 )
 ANSWER_FORMAT = '{"items":[{"paragraph_id":<int>,"ranking":[<int>,...],"deleted_likely":<bool>}]}'
@@ -115,6 +117,7 @@ class PromptCandidate:
     head: str
     level: int = 0  # 깊이(1이 맨 위) — 0은 모름
     children: int = 0  # 바로 아래 문단 수
+    match: str = ""  # Batch가 찾은 갈래(same · similar) — 빈 값은 싣지 않는다
     lines: tuple[str, ...] = ()  # 줄까지 고르기에 싣는 본문 줄(대표 줄 뺌, 1부터 번호) — 비면 줄을 싣지 않는다
 
 
@@ -153,6 +156,7 @@ def build_rank_payload(examples: Sequence[PromptExample], paragraphs: Sequence[P
                         "id": candidate.id, "doc_no": _clean(candidate.doc_no, 100), "label": _clean(candidate.label, 100),
                         "title": _clean(candidate.title, 200), "head": _clean(candidate.head, PROMPT_HEAD_TEXT),
                         "level": candidate.level, "children": candidate.children,
+                        **({"match": candidate.match} if candidate.match else {}),
                         **({"lines": [
                             {"n": number, "text": _clean(line, PROMPT_LINE_TEXT)} for number, line in enumerate(candidate.lines, start=1)
                         ]} if candidate.lines else {}),
