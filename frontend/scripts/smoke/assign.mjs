@@ -1096,6 +1096,46 @@ export async function run() {
     await input.press("Escape");
   });
 
+  // 찾기와 고름(사용자 요청 2026-12-16) - 두 쪽 모두 고른 줄의 글로 찾고, 안 맞는 커서 문단은 흐리게 남고, 찾기를 풀면 고른 줄이 그대로 보인다. 읽기만 한다
+  await runStep("assign: F reads a picked To-be line, the kept cursor row is dimmed, and clearing the find keeps the pick in view", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const first = page.locator(".asg-para[data-side='asis']").first();
+    await first.click();
+    const firstId = await first.getAttribute("data-testid");
+    const kept = page.locator(`[data-testid="${firstId}"]`);
+    const asis = (await readSide(page, enBundleId, "asis")).flatMap((document) => document.paragraphs).filter((item) => !item.hidden);
+    const own = asis.find((item) => firstId === `assign-para-${item.id}`);
+    const ownText = [own.title, ...bodyLinesOf(own).map((line) => line.text)].join(" ").toLowerCase();
+    const word = asis.flatMap((item) => item.title.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !ownText.includes(candidate.toLowerCase()));
+    await input.fill(word);
+    const isDimmed = await readUntil(async () => (await kept.getAttribute("data-find-miss")) === "" && (await kept.getAttribute("data-cursor")) === "", (value) => value);
+    check("the As-is cursor row the find does not hit stays but is dimmed", isDimmed, word);
+
+    // To-be 뒤쪽 문서의 줄 - 찾기를 풀면 맨 위에서 멀리 있다
+    const sections = (await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs.map((paragraph) => ({ paragraph, document })));
+    const target = sections.filter(({ paragraph }) => !paragraph.hidden && paragraph.title !== "").flatMap(({ paragraph }) => bodyLinesOf(paragraph).filter((line) => !line.hidden && line.text.trim().length > 20 && !line.text.includes(paragraph.title)).slice(0, 1).map((line) => ({ paragraph, line }))).at(-1);
+    check("the seed has a To-be line to pick", target !== undefined);
+    await input.fill(target.line.text);
+    const line = page.locator(`[data-testid="assign-line-${target.line.id}"]`);
+    await line.waitFor({ timeout: T });
+    await line.dblclick();
+    await page.locator(`[data-testid="assign-line-${target.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-search-counts"]').waitFor({ state: "detached", timeout: T });
+    const readInView = () => line.evaluate((el) => {
+      const pane = el.closest(".asg-col-body").getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return el.getAttribute("aria-selected") === "true" && box.top >= pane.top && box.bottom <= pane.bottom;
+    });
+    check("clearing the find keeps the picked To-be line and scrolls to it", await readUntil(readInView, (value) => value));
+    check("the As-is cursor row is no longer dimmed", (await page.locator("[data-find-miss]").count()) === 0 && (await kept.getAttribute("data-cursor")) === "");
+    await page.keyboard.press("f");
+    const value = (await input.inputValue()).trim();
+    check("F after a picked To-be line holds that line's text, not the section title", value.length > 10 && target.line.text.replace(/\s+/g, " ").includes(value), JSON.stringify({ value, line: target.line.text, title: target.paragraph.title }));
+    await input.press("Escape");
+  });
+
   // 숨은 줄 단추 하나(사용자 요청 2026-12-08) - 위쪽 띠 단추가 두 Tree를 함께 켜고 끈다. H를 누르고 있으면 단추가 차오른 뒤 떼기 전까지 보인다. 읽기만 한다
   await runStep("assign: one Hidden lines button and a held H show the hidden lines of both Trees", {}, async ({ page }) => {
     await openAssign(page, enBundleId);

@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.64 — 2026-12-16: Find and picks (user request). `F` after picking a line inside a To-be section (a table line too) finds that line's text, as it already did in As-is — it used to put in the section title. While finding, an As-is cursor row the find does not hit stays but is dimmed (it is still what `Enter` sends). Clearing the find or the state filter keeps the picked rows and lines and scrolls both Trees to them, opening folds on the way. Frontend only; the manual says so — F는 To-be도 고른 줄의 글로, 안 맞는 고름은 흐리게, 찾기를 풀면 고른 자리로
+
 ## v2.5.63 — 2026-12-16
 
 - **범위**: v2.5.60(태그만 달고 운영에는 올리지 않았다) 뒤의 v2.5.61 ~ v2.5.63 — **Preview** 탭에서 두 번 누르면 **Send** 로(v2.5.61), AI 모델 관리: 주기 점검 · 급히 끄기 · 켜짐 기록 · 자동 전환(v2.5.62), 쓰는 중인 모델은 점검하지 않음(v2.5.63). 운영은 v2.4.27에서 이 번호로 한 번에 간다 — `docs/history/CHANGELOG-archive.md`의 `## v2.5.60` 범위 · 배포 메모 · 검증이 그대로 함께 적용된다.

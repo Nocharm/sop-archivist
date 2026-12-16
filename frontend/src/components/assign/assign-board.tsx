@@ -155,13 +155,14 @@ import {
   readReasonLine,
   type SuggestPart,
   readRevealDelay,
+  readReasonReach,
   readShownPointer,
   readSuggestAsked,
   stepSuggestion,
   type SuggestPointer,
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listAsisSelectedAncestors, listSelectedAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
-import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, openLinesToReach, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 import { buildAssignSituation, narrowToSubject } from "@/lib/manual-situation";
 import { openManualChat, readCurrentAsk } from "@/lib/use-manual-chat";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
@@ -364,6 +365,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [tobeArmed, setTobeArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
   // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 To-be Tree에서 고른 문단을 푼다(아래 그리는 중 맞추기)
   const [seenSubject, setSeenSubject] = useState<string | null>(null);
+  // 마지막으로 본 거름(As-is 찾기 · 상태 거름 · To-be 찾기) - 풀리면 고른 자리로 굴린다(아래 그리는 중 맞추기)
+  const [seenNarrowing, setSeenNarrowing] = useState({ find: false, filter: false, tobe: false });
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 To-be 문단을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
   // 추천 카드의 근거 줄에 올린 카드(사용자 결정 2026-12-15 줄 추천 시안 2) - 그 As-is 고름에 매인다(고름이 바뀌면 낡는다)
@@ -619,6 +622,24 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (rawPickedTargetId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) {
       setPickedTargetId(null);
       setTobeLinePick(EMPTY_PICK); // 고른 To-be 줄도 보낼 곳이라 함께 푼다
+    }
+  }
+  // 찾기 · 상태 거름을 풀었다(사용자 요청 2026-12-16) - 고름은 그대로 두고 두 Tree를 고른 문단(줄을 골랐으면 그 줄)으로 굴린다. 거름 보기는 접힘을 듣지 않으니
+  // 접힌 윗문단을 펴고, 걸린 줄로만 보이던 고른 줄이 사라지지 않게 줄도 편다. 찾기 글은 미룬 글이라 글쇠가 아니라 두 Tree가 거르지 않게 된 그림에서 본다
+  const narrowing = { find: search.asisQuery !== null, filter: filter !== "all", tobe: search.tobeQuery !== null };
+  if (narrowing.find !== seenNarrowing.find || narrowing.filter !== seenNarrowing.filter || narrowing.tobe !== seenNarrowing.tobe) {
+    setSeenNarrowing(narrowing);
+    const { cursor } = pick;
+    if (cursor !== null && ((seenNarrowing.find && !narrowing.find) || (seenNarrowing.filter && !narrowing.filter))) {
+      setAsisFolds((prev) => revealInFolds(prev, asisIndex, cursor));
+      setAsisLines((prev) => openLinesToReach(prev, cursor, readReasonReach(asisIndex.get(cursor), pick.lines)));
+      setScrollTo(revealParagraph(cursor, pick.lines));
+    }
+    if (pickedTargetId !== null && seenNarrowing.tobe && !narrowing.tobe) {
+      const lines = tobeLinePick.cursor === pickedTargetId ? tobeLinePick.lines : NO_LINE_IDS;
+      setTobeFolds((prev) => revealInFolds(prev, tobeIndex, pickedTargetId));
+      setTobeLines((prev) => openLinesToReach(prev, pickedTargetId, readReasonReach(tobeIndex.get(pickedTargetId), lines)));
+      setTobeScrollTo(revealParagraph(pickedTargetId, lines));
     }
   }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
@@ -1837,11 +1858,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "find_row": {
         // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다. 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다.
         // 찾을 곳(Both · As-is · To-be)은 마지막에 고른 그대로 둔다(사용자 요청 2026-12-08 - 전에는 매번 Both로 돌아갔다)
-        const targetId = targetKeysPick === rawPick ? pickedTargetId : null;
-        // As-is가 마지막이고 문단 안 줄을 골랐으면 문단 제목이 아니라 그 줄의 글 - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
+        // To-be 줄만 다시 고른 때(그 문단은 이미 보낼 곳)는 tobeLineKeysPick이 마지막 Tree를 안다
+        const targetId = targetKeysPick === rawPick || tobeLineKeysPick === rawPick ? pickedTargetId : null;
+        const target = targetId === null ? undefined : tobeIndex.get(targetId);
+        // 문단 안 줄을 골랐으면 문단 제목이 아니라 그 줄의 글(두 Tree 같게 - 사용자 요청 2026-12-16) - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
         const focusedLine = /^assign-line-(\d+)$/.exec(document.activeElement?.closest<HTMLElement>('[data-testid^="assign-line-"]')?.dataset.testid ?? "");
-        const lineSeed = targetId === null ? readFindLineSeed(cursorInfo, pick.lines, focusedLine === null ? null : Number(focusedLine[1])) : null;
-        const seed = lineSeed ?? readFindRowSeed(targetId === null ? undefined : tobeIndex.get(targetId), cursorInfo);
+        const pickedLines = targetId === null ? pick.lines : tobeLinePick.cursor === targetId ? tobeLinePick.lines : NO_LINE_IDS;
+        const lineSeed = readFindLineSeed(target ?? cursorInfo, pickedLines, focusedLine === null ? null : Number(focusedLine[1]));
+        const seed = lineSeed ?? readFindRowSeed(target, cursorInfo);
         if (seed !== null) search.setText(seed);
         const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
         input?.focus();
