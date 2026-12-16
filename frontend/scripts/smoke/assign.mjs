@@ -1096,6 +1096,46 @@ export async function run() {
     await input.press("Escape");
   });
 
+  // 찾기와 고름(사용자 요청 2026-12-16) - 두 쪽 모두 고른 줄의 글로 찾고, 안 맞는 커서 문단은 흐리게 남고, 찾기를 풀면 고른 줄이 그대로 보인다. 읽기만 한다
+  await runStep("assign: F reads a picked To-be line, the kept cursor row is dimmed, and clearing the find keeps the pick in view", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const first = page.locator(".asg-para[data-side='asis']").first();
+    await first.click();
+    const firstId = await first.getAttribute("data-testid");
+    const kept = page.locator(`[data-testid="${firstId}"]`);
+    const asis = (await readSide(page, enBundleId, "asis")).flatMap((document) => document.paragraphs).filter((item) => !item.hidden);
+    const own = asis.find((item) => firstId === `assign-para-${item.id}`);
+    const ownText = [own.title, ...bodyLinesOf(own).map((line) => line.text)].join(" ").toLowerCase();
+    const word = asis.flatMap((item) => item.title.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !ownText.includes(candidate.toLowerCase()));
+    await input.fill(word);
+    const isDimmed = await readUntil(async () => (await kept.getAttribute("data-find-miss")) === "" && (await kept.getAttribute("data-cursor")) === "", (value) => value);
+    check("the As-is cursor row the find does not hit stays but is dimmed", isDimmed, word);
+
+    // To-be 뒤쪽 문서의 줄 - 찾기를 풀면 맨 위에서 멀리 있다
+    const sections = (await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs.map((paragraph) => ({ paragraph, document })));
+    const target = sections.filter(({ paragraph }) => !paragraph.hidden && paragraph.title !== "").flatMap(({ paragraph }) => bodyLinesOf(paragraph).filter((line) => !line.hidden && line.text.trim().length > 20 && !line.text.includes(paragraph.title)).slice(0, 1).map((line) => ({ paragraph, line }))).at(-1);
+    check("the seed has a To-be line to pick", target !== undefined);
+    await input.fill(target.line.text);
+    const line = page.locator(`[data-testid="assign-line-${target.line.id}"]`);
+    await line.waitFor({ timeout: T });
+    await line.dblclick();
+    await page.locator(`[data-testid="assign-line-${target.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-search-counts"]').waitFor({ state: "detached", timeout: T });
+    const readInView = () => line.evaluate((el) => {
+      const pane = el.closest(".asg-col-body").getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return el.getAttribute("aria-selected") === "true" && box.top >= pane.top && box.bottom <= pane.bottom;
+    });
+    check("clearing the find keeps the picked To-be line and scrolls to it", await readUntil(readInView, (value) => value));
+    check("the As-is cursor row is no longer dimmed", (await page.locator("[data-find-miss]").count()) === 0 && (await kept.getAttribute("data-cursor")) === "");
+    await page.keyboard.press("f");
+    const value = (await input.inputValue()).trim();
+    check("F after a picked To-be line holds that line's text, not the section title", value.length > 10 && target.line.text.replace(/\s+/g, " ").includes(value), JSON.stringify({ value, line: target.line.text, title: target.paragraph.title }));
+    await input.press("Escape");
+  });
+
   // 숨은 줄 단추 하나(사용자 요청 2026-12-08) - 위쪽 띠 단추가 두 Tree를 함께 켜고 끈다. H를 누르고 있으면 단추가 차오른 뒤 떼기 전까지 보인다. 읽기만 한다
   await runStep("assign: one Hidden lines button and a held H show the hidden lines of both Trees", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
@@ -1901,6 +1941,52 @@ export async function run() {
         await lifted.waitFor({ timeout: T });
         const liftedRank = (await lifted.getAttribute("data-testid")).replace("assign-recommend-", "");
         check("the next group's suggestions carry where the group before went, tagged Prev", (await page.locator(`[data-testid="assign-recommend-${liftedRank}-prev"]`).count()) === 1, liftedRank);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 추천 카드는 한 번 누르면 가리키기만, 두 번 눌러야 보낸다(사용자 결정 2026-12-16). 두 번 누르기의 둘째가 옆 카드에 떨어지지 않게 누른 카드는 제자리에 있어야 한다 -
+  // 카드 맨 아래를 사람처럼 사이를 두고(120ms) 누른다
+  await runStep("assign: a click on a suggestion only points, a double click sends it, and the card stays under the mouse", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups }) => {
+        // 첫 카드의 근거 줄을 길게 - 가리킨 카드(글 3줄)가 접히면 아래 카드가 밀리는 최악의 꼴
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.1"].id);
+        const card = (n) => page.locator(`[data-testid="assign-recommend-${n}"][data-node]`);
+        await card(2).waitFor({ timeout: T });
+        await page.evaluate(() => {
+          const button = document.querySelector('[data-testid="assign-recommend-1"]');
+          const text = button.querySelector(".asg-tcard-s") ?? button.appendChild(Object.assign(document.createElement("span"), { className: "asg-tcard-s" })); // 시드의 첫 카드(글자 행 A)는 둘째 줄이 없다
+          text.append(" long reason line".repeat(20));
+        });
+        check("the first card has a long second row to fold", (await card(1).evaluate((el) => el.querySelector(".asg-tcard-s")?.getBoundingClientRect().height ?? 0)) > 40);
+        await page.waitForTimeout(600); // 목록이 나타나는 움직임이 끝난 뒤
+        await card(1).click();
+        await page.waitForTimeout(600); // 두 번 누르기로 이어지지 않게 사이를 둔다
+        await card(1).click();
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.waitForTimeout(600);
+        check("clicking the pointed card again does not send", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0);
+
+        const last = (await card(3).count()) === 1 ? 3 : 2;
+        const target = Number(await card(last).getAttribute("data-node"));
+        const before = await card(last).boundingBox();
+        await page.mouse.move(before.x + 40, before.y + before.height - 4);
+        await page.mouse.down({ clickCount: 1 });
+        await page.mouse.up({ clickCount: 1 });
+        await page.waitForTimeout(120);
+        const after = await card(last).boundingBox();
+        check("the clicked card does not move between the two clicks", Math.abs(after.y - before.y) < 1, JSON.stringify({ before, after }));
+        await takeShot("assign-recommend-double-click.png");
+        await page.mouse.down({ clickCount: 2 });
+        await page.mouse.up({ clickCount: 2 });
+        await waitChip(page, groups["7.1"].id, "node");
+        await waitCursor(page, groups["7.2"].id);
+        const rows = (await readMappings(page, bundleId)).rows;
+        check("the double click saved that card's section", rows.length === 1 && rows[0].source_id === groups["7.1"].id && rows[0].target_paragraph_id === target && rows[0].origin === "recommended", JSON.stringify(rows));
       },
       { asisFiles: RECOMMEND_FILES },
     );

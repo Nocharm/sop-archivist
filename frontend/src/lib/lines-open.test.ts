@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing, stretchLineLimit } from "./lines-open";
+import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, openLinesToReach, pickAutoOpen, planShownLines, readLineLimit, settleClosing, stretchLineLimit } from "./lines-open";
 
 describe("isClosedByPerson", () => {
   // 숨은 줄 보기는 고른 문단을 보이는 동안 펼친다(addHiddenLinesOpen) - 사람이 닫은 문단은 다시 펴지 않는다(사용자 보고 2026-12-10: 다시 누르면 접혔다 바로 펴져 튄다)
@@ -134,5 +134,16 @@ describe("planShownLines", () => {
 
   it("keeps every line of a row the person opened", () => {
     expect(planShownLines(rows, readId, { isOpen: true, lineLimit: null, revealed: [5] })).toEqual({ rows, more: 0, isHitView: false });
+  });
+});
+
+describe("openLinesToReach", () => {
+  it("opens the paragraph's lines only when the picked line would not be drawn once the find is cleared", () => {
+    const auto = pickAutoOpen(NO_LINES_OPEN, 3);
+
+    expect(openLinesToReach(NO_LINES_OPEN, 3, 0)).toBe(NO_LINES_OPEN);
+    expect(openLinesToReach(NO_LINES_OPEN, 3, 2).manual.has(3)).toBe(true);
+    expect(openLinesToReach(auto, 3, AUTO_OPEN_LINES)).toBe(auto);
+    expect(openLinesToReach(auto, 3, AUTO_OPEN_LINES + 1).manual.has(3)).toBe(true);
   });
 });

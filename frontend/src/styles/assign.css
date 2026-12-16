@@ -616,7 +616,8 @@
   .asg-tcard-s[data-hot] { background: color-mix(in oklab, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px var(--accent-line); }
   .asg-tcard-ln { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: var(--r-1); background: var(--row-hover); color: var(--ink-3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
   .asg-tcard[data-pointed] .asg-tcard-ln { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-  .asg-tcard[data-pointed] .asg-tcard-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; color: var(--ink-2); }
+  /* 펼쳐 둔 카드(data-open)는 다른 카드를 눌러도 접지 않는다 - 접히면 누른 카드가 밀려 두 번 누르기가 빗나간다(recommend-list.tsx) */
+  .asg-tcard:is([data-pointed], [data-open]) .asg-tcard-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; color: var(--ink-2); }
   .asg-tcard[data-pointed] .asg-tcard-s[data-reason] { color: var(--ink); }
   /* 줄 보내기 단추(사용자 결정 2026-12-15 줄 추천 Q4 A · 시안 2) - 긴 문단 카드의 근거 줄 오른쪽 끝에 겹쳐 선다. 평소엔 숨고 근거 줄에 올리거나 포커스가 가면(data-shown),
      가리키면(Enter가 근거 줄로, data-on) 떠 있는 채 칠한다. 카드 안에 넣지 않는다(단추 안에 단추 금지) - li가 자리를 잡는다 */
