@@ -100,7 +100,7 @@ export function useRecommendations(
       });
     },
     inputKey,
-    { cacheSize: CACHE_PAGES },
+    { cacheSize: CACHE_PAGES, canCache: (answer) => answer.ai.state !== "pending" },
   );
   const data = loaded.data;
   const [shownKey, setShownKey] = useState(baseKey);

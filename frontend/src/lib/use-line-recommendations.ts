@@ -69,7 +69,7 @@ export function useLineRecommendations(bundleId: number, pick: LinePick | null, 
       });
     },
     inputKey,
-    { cacheSize: CACHE_PICKS },
+    { cacheSize: CACHE_PICKS, canCache: (answer) => answer.ai.state !== "pending" },
   );
   const data = loaded.data;
   if (data !== lastAnswer) setLastAnswer(data);

@@ -602,8 +602,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const aiWaitInput = {
     aiState: headSuggest.aiState,
     isParagraphPending: headSuggest.aiPending,
-    isRefreshing: headSuggest.isRefreshing,
-    isSent: headParagraphId !== null && isListKept(headParagraphId),
+    isRefreshing: headSuggest.isRefreshing && !(headParagraphId !== null && isListKept(headParagraphId)),
+    // 고른 줄은 문단이 일부 보내졌어도 기다린다 - 이미 보낸 줄은 서버가 AI에 묻지 않아 ai_pending이 거짓이다
+    isSent: linePick === null && headParagraphId !== null && isListKept(headParagraphId),
     failed: headSuggest.failed,
   };
   const waitKey = linePick === null ? String(headParagraphId) : `${headParagraphId}:${linePick.lineIds.join(",")}`;
@@ -1351,6 +1352,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const afterSent = () => {
       // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
       setPointer(null);
+      setAiAsked(null); // 청한 문단도 보낸 뒤에는 보던 목록을 그대로 둔다(다시 받는 동안 점으로 돌아가지 않게)
       // 줄을 보냈으면 그 문단에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
       const dwellMs = readAdvanceDwell({ advance, nLines, isReduced: isReducedMotion() });
       if (dwellMs === null) return;

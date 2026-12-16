@@ -1018,9 +1018,10 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             ready.add(item.key)
         found = _keep_sure_first(merge_ai_candidates(item.text_found, suggestion.ranking if matched else ()), item)
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
-        has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
+        deleted_hint = matched and suggestion.deleted_likely and item.sure_target is None  # 똑같은 글이 있으면 삭제가 아니다
+        has_ai_part = matched and (bool(suggestion.ranking) or deleted_hint)
         answered = (suggestion.model, suggestion.switched_from) if has_ai_part else ("", "")
-        merged.append((item, found, bool(matched and suggestion.deleted_likely and item.sure_target is None), answered))  # 똑같은 글이 있으면 삭제가 아니다
+        merged.append((item, found, deleted_hint, answered))
         ai_lines.append(read_line_picks(suggestion.line_picks) if matched else {})
     # 근거 줄은 작업을 쌓기 전에 — _schedule_ai가 잠금 안에서 커밋하면 세션을 다시 열어야 한다(읽기 하나를 덜 한다)
     reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for _, found, _, _ in merged], ai_lines)

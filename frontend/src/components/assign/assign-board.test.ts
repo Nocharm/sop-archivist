@@ -1282,6 +1282,51 @@ describe("AssignBoard", () => {
     expect(api.getRecommendations.mock.calls.at(-1)?.[1].asked_paragraph_id).toBeUndefined(); // 다른 문단에 가면 풀린다
   });
 
+  it("coming back to a sent paragraph whose AI rank finished meanwhile shows the rank instead of waiting forever (2026-12-16)", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
+    let isRanked = false;
+    api.getRecommendations.mockImplementation(async (_bundleId: number, body: { asked_paragraph_id?: number }) => (body.asked_paragraph_id === undefined || isRanked ? rankedByAi() : waitForAi([4, 2], [101])));
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
+    await mountWithAiJobs();
+    await click("assign-para-101");
+    await flush();
+    await click("assign-recommend-ask");
+    await flush();
+    expect(find("assign-recommend-ai-wait")).not.toBeNull();
+
+    await press("KeyJ", "j"); // 다른 문단으로 간 사이 AI 순위가 끝난다
+    await flush();
+    isRanked = true;
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 0, done: 1 }));
+    await act(async () => pokeAiJobs());
+    await flush();
+    await press("KeyK", "k");
+    await flush();
+    await click("assign-recommend-ask");
+    await flush();
+
+    expect([find("assign-recommend-ai-wait"), find("assign-recommend-1-ai") !== null]).toEqual([null, true]);
+  });
+
+  it("a line picked in a partly sent paragraph waits for its own AI rank too (2026-12-16)", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [{ ...unassigned(101), state: "partial" }, ...PARA_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockImplementation(async (_bundleId: number, body: { line_pick?: { paragraph_id: number; line_ids: number[] } }) =>
+      body.line_pick === undefined
+        ? suggest([4, 2])
+        : { items: [{ paragraph_id: body.line_pick.paragraph_id, line_ids: body.line_pick.line_ids, candidates: [{ paragraph_id: 2, basis: ["text" as const] }], deleted_hint: false, ai_pending: true, ai_model: "", ai_switched_from: "" }], axis_relaxed: false, ai: { state: "pending" as const } },
+    );
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    await click("assign-recommend-ask");
+    await flush();
+    await click("assign-line-1011");
+    await click("assign-line-1011");
+    await flush();
+
+    expect([find("assign-recommend-ai-wait") !== null, find("assign-recommend-1")]).toEqual([true, null]);
+  });
+
   it("moving within the chunk does not reload the list but tells the server the paragraph the cursor stays on for the AI job (N12-R6)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
