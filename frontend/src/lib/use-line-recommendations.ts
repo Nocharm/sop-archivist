@@ -32,6 +32,8 @@ export interface LineRecommendationsState {
   aiState: AiRankState;
   failed: boolean;
   isLoading: boolean;
+  /** 같은 줄 고름을 저장 · 거름이 바뀌어 다시 받는 중 - 보이는 것은 앞 답이다(use-recommendations의 isRefreshing과 같다) */
+  isRefreshing: boolean;
 }
 
 interface AiRound {
@@ -39,14 +41,17 @@ interface AiRound {
   round: number;
 }
 
-/** pick이 null이면 묻지 않는다. tobeDocIds는 사람이 고른 To-be 문서 거름(문자열 id), revision은 화면이 본 매핑의 revision, model은 사람이 고른 AI 순위 모델 */
-export function useLineRecommendations(bundleId: number, pick: LinePick | null, tobeDocIds: readonly string[], revision: number, model?: string): LineRecommendationsState {
+/** pick이 null이면 묻지 않는다. tobeDocIds는 사람이 고른 To-be 문서 거름(문자열 id), revision은 화면이 본 매핑의 revision, model은 사람이 고른 AI 순위 모델,
+ *  askedParagraphId는 이미 보낸 문단인데 사람이 Get suggestions를 누른 것(서버가 그 문단의 줄도 AI에 묻는다) */
+export function useLineRecommendations(bundleId: number, pick: LinePick | null, tobeDocIds: readonly string[], revision: number, model?: string, askedParagraphId: number | null = null): LineRecommendationsState {
   const signature = useAiBundleSignature(bundleId, "section_rank");
   const [aiRound, setAiRound] = useState<AiRound>({ signature, round: 0 });
   const [lastAnswer, setLastAnswer] = useState<Recommendations | null>(null);
   // AI 작업이 쌓이거나 끝나 지문이 바뀌었고 기다리는 중이면 한 바퀴 더 - 바퀴는 늘기만 해서 지나간 열쇠(캐시)로 돌아가지 않는다
   if (signature !== aiRound.signature) setAiRound({ signature, round: lastAnswer?.ai.state === "pending" ? aiRound.round + 1 : aiRound.round });
-  const inputKey = pick === null ? null : `${bundleId}|${revision}|${tobeDocIds.join(",")}|${pick.paragraphId}:${pick.lineIds.join(",")}|ai${aiRound.round}|${model ?? ""}`;
+  const pickKey = pick === null ? "" : `${pick.paragraphId}:${pick.lineIds.join(",")}`;
+  const baseKey = `${bundleId}|${revision}|${tobeDocIds.join(",")}|${pickKey}|${askedParagraphId ?? ""}|${model ?? ""}`;
+  const inputKey = pick === null ? null : `${baseKey}|ai${aiRound.round}`;
   const loaded = useLoaded(
     (signal) => {
       if (pick === null) return Promise.reject(new Error("no line pick"));
@@ -54,6 +59,7 @@ export function useLineRecommendations(bundleId: number, pick: LinePick | null, 
         paragraph_ids: [],
         tobe_doc_ids: tobeDocIds.map(Number),
         line_pick: { paragraph_id: pick.paragraphId, line_ids: [...pick.lineIds] },
+        ...(askedParagraphId === null ? {} : { asked_paragraph_id: askedParagraphId }),
         ...(model === undefined ? {} : { model }),
       };
       return getRecommendations(bundleId, body, signal).then((data) => {
@@ -67,7 +73,10 @@ export function useLineRecommendations(bundleId: number, pick: LinePick | null, 
   );
   const data = loaded.data;
   if (data !== lastAnswer) setLastAnswer(data);
-  const item = pick === null || data === null ? undefined : data.items.find((entry) => entry.paragraph_id === pick.paragraphId && entry.line_ids.length > 0);
+  // 앞 답이 어느 고름의 것인가 - 다른 줄을 고르면 앞 줄의 후보를 보이지 않는다(받는 동안 점 넷)
+  const [shownKeys, setShownKeys] = useState({ base: baseKey, pick: pickKey });
+  if (!loaded.isLoading && shownKeys.base !== baseKey) setShownKeys({ base: baseKey, pick: pickKey });
+  const item = pick === null || data === null || (loaded.isLoading && shownKeys.pick !== pickKey) ? undefined : data.items.find((entry) => entry.paragraph_id === pick.paragraphId && entry.line_ids.length > 0);
   return {
     candidates: item?.candidates,
     deletedHint: item?.deleted_hint ?? false,
@@ -77,5 +86,6 @@ export function useLineRecommendations(bundleId: number, pick: LinePick | null, 
     aiState: data?.ai.state ?? "off",
     failed: loaded.error !== null,
     isLoading: loaded.isLoading,
+    isRefreshing: item !== undefined && loaded.isLoading && shownKeys.base !== baseKey,
   };
 }

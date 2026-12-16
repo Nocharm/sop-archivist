@@ -13,6 +13,9 @@ Q3 B — 판정은 section_rank.can_send_reason_lines 하나) 카드 밑 줄 칸
 사람이 문단 안에서 줄을 골랐으면(line_pick, 사용자 결정 2026-12-14) 그 줄 글로만 낸 항목 하나를 더한다 — 글자 겹침 후보도, AI 순위도 그
 줄로 묻고 제안은 (문단, 줄 열쇠) 한 행이다(make_line_key). 고른 줄이 그 문단의 내용 줄 전부면 문단 전체와 같은 열쇠 · 같은 제안이다.
 
+Batch가 찾은 곳(exact_match.find_batch_hints — 같은 판정, 사용자 요청 2026-12-16)은 글자 겹침 후보 맨 앞에 서고 AI에도 알린다. 글이 똑같은 곳이
+하나뿐이면(is_sure) AI 순위와 상관없이 1번이다.
+
 순위의 계산은 section_rank(순수)가 하고 여기는 읽기와 거름만 한다. 색인 짓기와 순위는 세션 없이 스레드에서 돈다(CPU 일 —
 이벤트 루프를 오래 막지 않게). 단일 워커라 공유 캐시가 필요 없다(루트 CLAUDE.md). 점수는 응답과 로그에 싣지 않는다(G8).
 """
@@ -22,9 +25,9 @@ import hashlib
 import weakref
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -61,6 +64,7 @@ from app.sop.section_rank import (
     SectionEntry,
     SectionIndex,
     SectionTree,
+    BASIS_TEXT,
     build_line_score_texts,
     build_paragraph_score_text,
     build_section_index,
@@ -69,10 +73,14 @@ from app.sop.section_rank import (
     can_send_reason_lines,
     find_prev_target,
     has_long_body,
+    order_small_first,
     pick_reason_lines,
     rank_sections,
 )
 from app.sop.tobe_marks import is_asis_row
+
+if TYPE_CHECKING:
+    from app.sop.exact_match import BatchHint
 
 READY_STATUS = "ready"
 MAX_PARAGRAPHS = 100  # 한 요청의 As-is 문단 수 — 화면은 보이는 문단만 이만큼씩 묻는다(N8-R6)
@@ -109,6 +117,8 @@ class RecommendIn(BaseModel):
     focus_paragraph_id: Id | None = None
     # 사람이 고른 AI 순위 모델 — 이번에 쌓는 작업에만 싣는다(맞는 제안이 이미 있는 문단은 다시 묻지 않는다 — 입력 해시에 모델은 없다)
     model: AiModelSelector | None = None
+    # 이미 보낸 문단에서 사람이 Get suggestions를 눌렀다(사용자 요청 2026-12-16) — 보낸 문단은 저절로 묻지 않지만 이 문단은 AI에 묻는다(고른 줄도)
+    asked_paragraph_id: Id | None = None
     # 사람이 문단 안에서 고른 줄(사용자 결정 2026-12-14) — 그 줄 글로만 후보 · AI 순위를 낸 항목 하나를 더한다(line_ids가 찬 항목). AI 작업은 사람 순위
     line_pick: LinePickIn | None = None
 
@@ -220,6 +230,9 @@ _BUILD_LOCKS: dict[tuple[int, str], asyncio.Lock] = {}
 def clear_index_cache() -> None:
     """캐시를 비운다 — 시험이 묶음을 지우고 다시 만들 때(묶음 id가 다시 쓰일 수 있다)."""
     _INDEX_CACHE.clear()
+    from app.sop.exact_match import clear_hint_cache
+
+    clear_hint_cache()
 
 
 async def _read_side_hash(session: AsyncSession, bundle_id: int, side: str) -> tuple[str, list[int]]:
@@ -357,10 +370,11 @@ async def _load_mapping_rows(session: AsyncSession, bundle_id: int) -> tuple[dic
 
 async def _load_paragraphs(
     session: AsyncSession, bundle_id: int, paragraph_ids: Collection[int]
-) -> tuple[list[Any], dict[int, list[PrevParagraph]]]:
-    """고른 As-is 문단(읽은 As-is 문서 것만, 문서 차례 → 문단 차례)과, 그 문단들의 문서마다 문단 차례 목록(앞 문단 찾기)."""
+) -> tuple[list[Any], dict[int, list[PrevParagraph]], set[int]]:
+    """고른 As-is 문단(읽은 As-is 문서 것만, 문서 차례 → 문단 차례)과, 그 문단들의 문서마다 문단 차례 목록(앞 문단 찾기), 그 문서들에서 바로
+    아래에 보이는 하위 문단이 있는 문단(제목 — 근거 줄의 질문 글 _build_reason_query가 본다)."""
     base = (
-        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind)
+        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind, DocParagraph.level)
         .join(Document, Document.id == DocParagraph.document_id)
         .where(Document.bundle_id == bundle_id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
     )
@@ -369,6 +383,7 @@ async def _load_paragraphs(
     )).all()
     document_ids = list(dict.fromkeys(row.document_id for row in picked))
     by_document: dict[int, list[PrevParagraph]] = {}
+    parents: set[int] = set()
     if document_ids:
         counts: dict[int, int] = {}
         for row in await session.execute(
@@ -378,11 +393,17 @@ async def _load_paragraphs(
         ):
             if is_content_line(row, object_paragraph=is_object_kind(row.label_kind)):
                 counts[row.paragraph_id] = counts.get(row.paragraph_id, 0) + 1
+        before = None  # 바로 앞의 보이는 문단 — 숨은 문단은 하위로 치지 않는다
         for row in await session.execute(
             base.where(DocParagraph.document_id.in_(document_ids)).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
         ):
             by_document.setdefault(row.document_id, []).append(PrevParagraph(row.id, row.document_id, counts.get(row.id, 0)))
-    return picked, by_document
+            if not counts.get(row.id):
+                continue
+            if before is not None and before.document_id == row.document_id and row.level > before.level:
+                parents.add(before.id)
+            before = row
+    return picked, by_document, parents
 
 
 async def _load_paragraph_lines(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, list[Any]]:
@@ -428,6 +449,7 @@ class _ParagraphJob:
     # 고른 줄(문서 차례) — 문단 전체면 None. 고른 줄이 문단의 내용 줄을 모두 덮으면 문단 전체로 읽되(line_key 빈 값) 응답에는 고른 줄을 돌려준다
     picked_line_ids: tuple[int, ...] | None = None
     line_key: str = WHOLE_PARAGRAPH
+    has_children: bool = False  # 보이는 하위 문단이 있다 — 한 줄뿐이면 제목이다(근거 줄을 찾지 않는다)
 
 
 def _read_job_lines(job: _ParagraphJob, lines: Sequence[Any]) -> list[Any]:
@@ -453,6 +475,34 @@ class _Ranked:
     lines_of: dict[int, list[Any]]
     rows_by_source: dict[SourceKey, list[MappingRow]]
     cached: _CachedIndex
+    hints: list["BatchHint | None"]  # 대상마다 Batch가 찾은 곳(jobs와 같은 차례)
+
+
+def _put_hint_first(
+    found: list[tuple[int, tuple[str, ...]]], hint: "BatchHint | None", allowed: set[int], index: SectionIndex, limit: int,
+) -> list[tuple[int, tuple[str, ...]]]:
+    """Batch가 찾은 곳(문서 거름 안, RECOMMEND_LIMIT개까지)을 글자 겹침 후보 앞에 — 나머지는 원래 차례, 모두 limit개까지. 여러 곳으로 갈라졌으면
+    그 가운데서도 작은 단위가 먼저다(order_small_first, 사용자 결정 2026-12-15)."""
+    if hint is None:
+        return found
+    first = [
+        target for target in hint.targets
+        if (position := index.position_of.get(target)) is not None and int(index.document_ids[position]) in allowed
+    ][:RECOMMEND_LIMIT]
+    first = order_small_first(first, first, index.tree.ancestors_of)
+    basis_of = dict(found)
+    return [
+        *((target, basis_of.get(target, (BASIS_TEXT,))) for target in first),
+        *(item for item in found if item[0] not in first),
+    ][:limit]
+
+
+def _keep_sure_first(found: list[tuple[int, tuple[str, ...]]], item: "RankInput") -> list[tuple[int, tuple[str, ...]]]:
+    """글이 똑같은 곳이 하나뿐이면(is_sure) AI가 낸 차례와 상관없이 그곳이 1번이다."""
+    if item.sure_target is None:
+        return found
+    basis = dict(found).get(item.sure_target, (BASIS_TEXT,))
+    return [(item.sure_target, basis), *(entry for entry in found if entry[0] != item.sure_target)][:RECOMMEND_LIMIT]
 
 
 def _plan_line_pick(subject: RankSubject, lines: Sequence[Any], object_paragraph: bool) -> tuple[tuple[int, ...], str] | None:
@@ -471,7 +521,7 @@ async def _rank_paragraphs(
     """대상마다 글자 겹침 순위 — 문단 전체 대상은 문서 차례 → 문단 차례로, 고른 줄 대상은 그 뒤에(요청 차례). 이 묶음의 읽힌 As-is
     문단이 아닌 대상과 그 문단의 줄을 하나도 고르지 않은 대상은 빠진다."""
     cached = await _load_cached_index(session, bundle.id, TOBE_SIDE)
-    picked, by_document = await _load_paragraphs(session, bundle.id, {subject.paragraph_id for subject in subjects})
+    picked, by_document, parents = await _load_paragraphs(session, bundle.id, {subject.paragraph_id for subject in subjects})
     lines_of = await _load_paragraph_lines(session, [paragraph.id for paragraph in picked])
     rows_by_source, line_paragraph = await _load_mapping_rows(session, bundle.id)
     asis_axis, tobe_axis = await _load_axis_docs(session, bundle.id)
@@ -495,13 +545,19 @@ async def _rank_paragraphs(
         job = _ParagraphJob(
             paragraph_id=paragraph.id, text="", allowed=allowed,
             prev_target=find_prev_target(paragraph.id, by_document.get(paragraph.document_id, []), rows_by_source, line_paragraph),
-            picked_line_ids=picked_line_ids, line_key=line_key,
+            picked_line_ids=picked_line_ids, line_key=line_key, has_children=paragraph.id in parents,
         )
         lines = _read_job_lines(job, lines_of.get(paragraph.id, []))
         jobs.append(replace(job, text=build_paragraph_score_text(lines, object_paragraph=is_object_kind(paragraph.label_kind))))
+    from app.sop.exact_match import find_batch_hints  # exact_match가 이 모듈을 들인다(근거 줄) — 고리를 피해 부를 때 들인다
+
     found = await asyncio.to_thread(_rank_jobs, jobs, cached.index, limit)
+    hints = await find_batch_hints(
+        session, bundle, [(job.paragraph_id, None if job.line_key == WHOLE_PARAGRAPH else job.picked_line_ids) for job in jobs], cached.side_hash,
+    )
     return _Ranked(
-        jobs=jobs, found=found, relaxed=relaxed_any, document_of={paragraph.id: paragraph.document_id for paragraph in picked},
+        jobs=jobs, hints=hints,
+        found=[_put_hint_first(items, hint, job.allowed, cached.index, limit) for job, items, hint in zip(jobs, found, hints, strict=True)], relaxed=relaxed_any, document_of={paragraph.id: paragraph.document_id for paragraph in picked},
         lines_of=lines_of, rows_by_source=rows_by_source, cached=cached,
     )
 
@@ -567,11 +623,21 @@ async def load_line_choices(session: AsyncSession, paragraph_ids: Collection[int
 
 
 def _build_reason_query(job: _ParagraphJob, lines: Sequence[Any]) -> str:
-    """근거 줄을 고를 As-is 글 — 문단 전체면 본문 줄(대표 줄 뺌 — 제목뿐인 문단은 빈 글이라 근거가 없다), 고른 줄이면 그 줄 전부."""
+    """근거 줄을 고를 As-is 글 — 문단 전체면 본문 줄(대표 줄 뺌), 고른 줄이면 그 줄 전부. 한 줄뿐인 문단은 하위 문단이 없으면 그 줄이 곧
+    내용이라 그 줄로 찾고(번호 조항 한 줄 — Batch의 견줄 글과 같다, 사용자 보고 2026-12-16), 하위 문단이 있으면 제목이라 빈 글이다(근거 없음, Q1)."""
     picked = _read_job_lines(job, lines)
     if not picked:
         return ""
-    texts = build_line_score_texts(picked, object_paragraph=is_object_kind(picked[0].label_kind), skip_head=job.line_key == WHOLE_PARAGRAPH)
+    texts = build_line_score_texts(picked, object_paragraph=is_object_kind(picked[0].label_kind), skip_head=False)
+    if job.line_key == WHOLE_PARAGRAPH and (len(texts) > 1 or job.has_children):
+        texts = texts[1:]
+    return " ".join(text for _, text in texts if text)
+
+
+def _build_lines_query(lines: Sequence[Any], line_ids: Collection[int]) -> str:
+    """그 As-is 줄들의 견줄 글."""
+    picked = [line for line in lines if line.id in line_ids]
+    texts = build_line_score_texts(picked, object_paragraph=bool(picked) and is_object_kind(picked[0].label_kind), skip_head=False)
     return " ".join(text for _, text in texts if text)
 
 
@@ -597,18 +663,29 @@ def _pick_reason(
 
 def _pick_reasons(
     jobs: Sequence[_ParagraphJob], founds: Sequence[Sequence[int]], lines_of: dict[int, list[Any]],
-    reason_lines: dict[int, _ReasonLines], index: SectionIndex, ai_lines: Sequence[dict[int, tuple[int, ...]]],
+    reason_lines: dict[int, _ReasonLines], index: SectionIndex, ai_lines: Sequence[dict[int, tuple[int, ...]]], hints: Sequence["BatchHint | None"],
 ) -> list[dict[int, _Reason]]:
-    """대상마다 후보 → 근거 줄 · 줄 보내기(스레드에서 — 줄 벡터는 요청 안에서 한 번만 짓는다). ai_lines는 대상마다 AI가 고른 줄(없으면 빈 것)."""
+    """대상마다 후보 → 근거 줄 · 줄 보내기(스레드에서 — 줄 벡터는 요청 안에서 한 번만 짓는다). ai_lines는 대상마다 AI가 고른 줄(없으면 빈 것).
+    Batch가 글이 같은 To-be 줄로 좁힌 후보는 그 줄이 근거 줄이고, Batch가 찾은 후보는 그리로 가는 As-is 줄만으로 근거 줄을 찾는다(여러 곳으로
+    갈라진 문단은 문단 글 전체로 견주면 한 줄의 겹침이 하한에 못 미친다)."""
     cache: dict[int, dict[str, float]] = {}
     out = []
     for at, (job, found) in enumerate(zip(jobs, founds, strict=True)):
-        query = _build_reason_query(job, lines_of.get(job.paragraph_id, []))
+        lines = lines_of.get(job.paragraph_id, [])
+        query = _build_reason_query(job, lines)
         picked = ai_lines[at] if at < len(ai_lines) else {}
-        out.append({
-            paragraph_id: _pick_reason(query, reason_lines.get(paragraph_id), index, cache, picked.get(paragraph_id))
-            for paragraph_id in found
-        })
+        hint = hints[at]
+        reasons = {}
+        for paragraph_id in found:
+            exact = hint.tobe_lines.get(paragraph_id) if hint is not None else None
+            if exact:
+                reasons[paragraph_id] = _Reason(exact, True)
+                continue
+            going = hint.asis_lines.get(paragraph_id) if hint is not None and query else None
+            reasons[paragraph_id] = _pick_reason(
+                _build_lines_query(lines, going) if going else query, reason_lines.get(paragraph_id), index, cache, picked.get(paragraph_id),
+            )
+        out.append(reasons)
     return out
 
 
@@ -617,7 +694,7 @@ async def _find_reasons(
 ) -> list[dict[int, _Reason]]:
     """화면에 낼 후보(founds — 대상마다 To-be 문단 id)의 근거 줄. ai_lines(대상마다 후보 → AI가 고른 줄)가 있으면 그 줄이 먼저다."""
     reason_lines = await _load_reason_lines(session, {paragraph_id for found in founds for paragraph_id in found})
-    return await asyncio.to_thread(_pick_reasons, ranked.jobs, founds, ranked.lines_of, reason_lines, ranked.cached.index, ai_lines)
+    return await asyncio.to_thread(_pick_reasons, ranked.jobs, founds, ranked.lines_of, reason_lines, ranked.cached.index, ai_lines, ranked.hints)
 
 
 def read_line_picks(stored: dict[str, list[int]] | None) -> dict[int, tuple[int, ...]]:
@@ -683,12 +760,15 @@ class RankInput:
     text_found: list[tuple[int, tuple[str, ...]]]
     examples: list[Example]
     input_hash: str
-    is_unassigned: bool  # 문단 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 문단(배정 · Split · Partial)은 AI에 묻지 않는다
+    is_unassigned: bool  # 문단 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 문단(배정 · Split · Partial)은 저절로 묻지 않는다
     line_key: str = WHOLE_PARAGRAPH  # 고른 줄 묶음의 열쇠(make_line_key) — 문단 전체면 빈 값
     picked_line_ids: tuple[int, ...] | None = None  # 고른 줄(문서 차례) — 문단 전체 대상이면 None
     # AI에 싣는 후보 (To-be 문단 id, level, 자식 수) — 글자 겹침 후보에 그 가운데 제목 문단의 자식을 더한 것(AI_CANDIDATE_MAX개까지,
     # 사용자 결정 2026-12-15: 작은 단위도 AI가 볼 수 있게). 해시 · 프롬프트 · 응답 읽기의 후보가 이것이다
     ai_candidates: tuple[tuple[int, int, int], ...] = ()
+    match_of: dict[int, str] = field(default_factory=dict)  # 후보 To-be 문단 → Batch가 찾은 갈래(same · similar) — 프롬프트에 싣는다
+    sure_target: int | None = None  # 글이 똑같은 곳이 하나뿐인 후보 — 늘 1번(_keep_sure_first)
+    is_asked: bool = False  # 보낸 문단이지만 사람이 Get suggestions로 청했다(asked_paragraph_id)
 
     @property
     def key(self) -> tuple[int, str]:
@@ -697,8 +777,8 @@ class RankInput:
 
     @property
     def should_ask(self) -> bool:
-        """AI에 물을 문단 — 미배정이고, 내용 글과 글자 겹침 후보가 있다(후보가 없으면 고를 것이 없다)."""
-        return self.is_unassigned and bool(self.score_text) and bool(self.text_found)
+        """AI에 물을 문단 — 미배정이거나 사람이 청했고, 내용 글과 글자 겹침 후보가 있다(후보가 없으면 고를 것이 없다)."""
+        return (self.is_unassigned or self.is_asked) and bool(self.score_text) and bool(self.text_found)
 
 
 def _is_unassigned(paragraph_id: int, document_id: int, lines: Sequence[Any], rows_by_source: dict[SourceKey, list[MappingRow]]) -> bool:
@@ -716,20 +796,24 @@ def _are_lines_unassigned(paragraph_id: int, document_id: int, lines: Sequence[A
 
 
 async def _build_rank_inputs(
-    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool
+    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, asked_paragraph_id: int | None = None,
 ) -> list[RankInput]:
     """문단마다 AI 입력 — 예시는 그 문단 자신의 확정을 빼고 찾는다."""
-    return (await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=wait_for_examples))[0]
+    return (await _build_rank_inputs_checked(
+        session, bundle, ranked, wait_for_examples=wait_for_examples, asked_paragraph_id=asked_paragraph_id,
+    ))[0]
 
 
 async def _build_rank_inputs_checked(
-    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool
+    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, asked_paragraph_id: int | None = None,
 ) -> tuple[list[RankInput], bool]:
     """_build_rank_inputs와 같고, 낡은 예시 색인으로 지은 입력(해시가 믿을 수 없다)인지를 함께 돌려준다."""
     index, examples_stale = await load_example_index_checked(session, wait=wait_for_examples)
     line_mode = is_section_rank_lines_on()
     inputs = []
-    for job, found in zip(ranked.jobs, ranked.found, strict=True):
+    for job, found, hint in zip(ranked.jobs, ranked.found, ranked.hints, strict=True):
+        found_ids = {paragraph_id for paragraph_id, _ in found}
+        hinted = [target for target in hint.targets if target in found_ids] if hint is not None else []
         lines = _read_job_lines(job, ranked.lines_of.get(job.paragraph_id, []))
         content = [line for line in lines if is_content_line(line, object_paragraph=is_object_kind(line.label_kind))]
         lang = read_shown_lang(content, bundle.output_lang)
@@ -747,7 +831,9 @@ async def _build_rank_inputs_checked(
                 else _are_lines_unassigned(job.paragraph_id, document_id, content, ranked.rows_by_source)
             ),
             line_key=job.line_key, picked_line_ids=job.picked_line_ids,
-            ai_candidates=_describe_candidates(ai_ids, ranked.cached.index.tree),
+            ai_candidates=_describe_candidates(ai_ids, ranked.cached.index.tree), is_asked=job.paragraph_id == asked_paragraph_id,
+            match_of={target: hint.kind for target in hinted} if hint is not None else {},
+            sure_target=hinted[0] if hint is not None and hint.is_sure and hinted else None,
         ))
     return inputs, examples_stale
 
@@ -772,7 +858,7 @@ def _list_ai_candidates(text_ids: Sequence[int], tree: SectionTree) -> list[int]
 
 async def load_rank_inputs(
     session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int], tobe_doc_ids: Collection[int],
-    *, line_ids: Collection[int] | None = None,
+    *, line_ids: Collection[int] | None = None, asked_paragraph_id: int | None = None,
 ) -> list[RankInput]:
     """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 대상 · 같은 거름이면 같은 해시). line_ids가 있으면
     문단마다 그 가운데 그 문단의 줄만 대상이다(고른 줄 작업 — 문단은 하나다).
@@ -780,7 +866,7 @@ async def load_rank_inputs(
     picked = None if line_ids is None else tuple(line_ids)
     subjects = [RankSubject(paragraph_id, picked) for paragraph_id in paragraph_ids]
     ranked = await _rank_paragraphs(session, bundle, subjects, tobe_doc_ids, AI_CANDIDATE_LIMIT)
-    return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True)
+    return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True, asked_paragraph_id=asked_paragraph_id)
 
 
 # --- 추천 (N8-R6 · N12-R6 · R7) ---
@@ -808,7 +894,7 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[tuple[int, str]], *,
-    login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int], model: str | None,
+    login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int], model: str | None, asked_paragraph_id: int | None = None,
 ) -> tuple[AiState, frozenset[tuple[int, str]]]:
     """맞는 제안이 없는 미배정 대상(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 대상(이번에 쌓았거나
     대기 · 실행 중 — 최근에 실패한 대상은 기다리지 않는다)을 정한다(N12-R6 · P4). 대상의 열쇠는 (As-is 문단, 줄 열쇠)다.
@@ -822,7 +908,11 @@ async def _schedule_ai(
     if not wanted:
         return "ready", frozenset()
     failed_since = now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS)
-    base_payload: dict[str, object] = {"tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {})}
+    base_payload: dict[str, object] = {
+        "tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {}),
+        # 작업이 입력을 다시 읽을 때도 청한 문단을 건너뛰지 않게(section_rank_job.load)
+        **({"asked_paragraph_id": asked_paragraph_id} if asked_paragraph_id is not None else {}),
+    }
     # 읽기(대기 · 실행 중인 작업)부터 커밋까지 묶음마다 하나씩 — 같은 묶음의 요청 둘이 "작업 없음"을 함께 읽고 둘 다 쌓지 않게(단일 워커라 프로세스 안 잠금이면 된다)
     async with _get_schedule_lock(bundle.id):
         waiting: set[tuple[int, str]] = set()
@@ -906,13 +996,17 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     requested_model = await pick_usable_model(session, AI_KIND_SECTION_RANK, body.model)
     ranked = await _rank_paragraphs(session, bundle, subjects, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
-    inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
+    inputs, examples_stale = await _build_rank_inputs_checked(
+        session, bundle, ranked, wait_for_examples=False, asked_paragraph_id=body.asked_paragraph_id,
+    )
     if examples_stale and any(item.should_ask for item in inputs):
         # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라 맞는 제안도 안 맞아 보인다 — 저장 직후 화면은 곧바로 다시 묻고 타이머가
         # 없으니 여기서 다시 지을 때까지(약 1초) 기다려 새 해시로 쌓는다. 묶음 잠금 밖이고, 지금 요청의 세션은 짓기에 쓰이지 않는다.
         # 다시 짓기가 실패했으면 색인이 그대로 낡아, 낡은 해시로라도 쌓는다(멈추지 않는다)
         await wait_for_rebuild()
-        inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
+        inputs, examples_stale = await _build_rank_inputs_checked(
+            session, bundle, ranked, wait_for_examples=False, asked_paragraph_id=body.asked_paragraph_id,
+        )
     suggestions = await _load_suggestions(session, [item.key for item in inputs])
     merged = []
     ai_lines: list[dict[int, tuple[int, ...]]] = []  # 대상마다 AI가 고른 줄(줄까지 고르기 — 맞는 제안의 line_picks)
@@ -922,17 +1016,17 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         matched = suggestion is not None and suggestion.input_hash == item.input_hash
         if matched:
             ready.add(item.key)
-        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
+        found = _keep_sure_first(merge_ai_candidates(item.text_found, suggestion.ranking if matched else ()), item)
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
         has_ai_part = matched and (bool(suggestion.ranking) or suggestion.deleted_likely)
         answered = (suggestion.model, suggestion.switched_from) if has_ai_part else ("", "")
-        merged.append((item, found, bool(matched and suggestion.deleted_likely), answered))
+        merged.append((item, found, bool(matched and suggestion.deleted_likely and item.sure_target is None), answered))  # 똑같은 글이 있으면 삭제가 아니다
         ai_lines.append(read_line_picks(suggestion.line_picks) if matched else {})
     # 근거 줄은 작업을 쌓기 전에 — _schedule_ai가 잠금 안에서 커밋하면 세션을 다시 열어야 한다(읽기 하나를 덜 한다)
     reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for _, found, _, _ in merged], ai_lines)
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
-        model=requested_model,
+        model=requested_model, asked_paragraph_id=body.asked_paragraph_id,
     )
     items = [
         RecommendItemOut(

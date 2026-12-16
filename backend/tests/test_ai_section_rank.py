@@ -313,6 +313,44 @@ def test_assigned_paragraphs_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
     assert _jobs() == []
 
 
+def test_a_sent_paragraph_is_asked_when_the_person_presses_get_suggestions(desk: Desk, ai_on: FakeAi) -> None:
+    # 사용자 요청 2026-12-16 — 이미 보낸 문단도 사람이 청하면 AI가 본 순위로 답한다. 청한 문단 하나만이고 매핑은 그대로다
+    for key in KEYS:
+        desk.save(key, "Chapter 3")
+    body = {
+        "paragraph_ids": [desk.paragraphs[key] for key in KEYS],
+        "focus_paragraph_id": desk.paragraphs["7.1"], "asked_paragraph_id": desk.paragraphs["7.1"],
+    }
+    url = f"/api/bundles/{desk.bundle_id}/recommendations"
+
+    before = desk.client.post(url, json=body, headers=OWNER).json()
+
+    assert [item["paragraph_id"] for item in before["items"] if item["ai_pending"]] == [desk.paragraphs["7.1"]]
+    _run_jobs()
+    [job] = _jobs()
+    assert (job.status, job.paragraph_ids) == ("done", [desk.paragraphs["7.1"]])
+    after = desk.client.post(url, json=body, headers=OWNER).json()
+    assert after["ai"] == {"state": "ready"} and len(_jobs()) == 1
+    assert "ai" in [basis for candidate in _candidates(after, desk, "7.1") for basis in candidate["basis"]]
+
+
+def test_the_prompt_tells_the_ai_which_candidates_batch_found(desk: Desk, ai_on: FakeAi) -> None:
+    # 사용자 요청 2026-12-16 — Batch와 같은 판정으로 찾은 곳은 후보 맨 앞에 서고 match(same · similar)로 알린다. 나머지 후보에는 칸이 없다
+    _ask(desk, *KEYS, focus="7.1")
+    _run_jobs()
+    items = {item["paragraph_id"]: item for item in desk.client.get(f"/api/bundles/{desk.bundle_id}/exact-matches", headers=OWNER).json()["items"]}
+    asked = {paragraph["id"]: paragraph for request in ai_on.requests for paragraph in request["paragraphs"]}
+
+    listed = {paragraph_id: items[paragraph_id] for paragraph_id in asked if paragraph_id in items}
+
+    assert listed
+    for paragraph_id, item in listed.items():
+        places = {place["target_paragraph_id"] for place in item["split"] or item["places"]}
+        matched = [candidate for candidate in asked[paragraph_id]["candidates"] if "match" in candidate]
+        assert {candidate["id"] for candidate in matched} == places and {candidate["match"] for candidate in matched} == {item["kind"]}
+        assert asked[paragraph_id]["candidates"][:len(matched)] == matched
+
+
 # --- N12-AC5 ---
 
 
@@ -493,7 +531,10 @@ def test_a_line_pick_gets_its_own_ai_rank_beside_the_paragraphs(desk: Desk, ai_o
     assert asked[1]["text"] == "Write the displayed value on the record sheet."  # 고른 줄 글만 실었다
     assert _suggestion_keys() == [(desk.paragraphs["7.3"], ""), (desk.paragraphs["7.3"], recommend.make_line_key([line]))]
     after = _ask_line(desk, "7.3", [line])
-    assert after["ai"] == {"state": "ready"} and after["items"][0]["candidates"][0]["basis"][0] == "ai"
+    assert after["ai"] == {"state": "ready"}
+    # 고른 줄과 글이 똑같은 곳은 하나(A)뿐이라 AI가 뒤로 미뤄도 1번이고(사용자 요청 2026-12-16), AI가 낸 차례는 그다음이다
+    found = after["items"][0]["candidates"]
+    assert found[0]["paragraph_id"] == desk.tobe("Chapter 2/2.1/A") and found[1]["basis"][0] == "ai"
     assert _ask(desk, "7.3")["ai"] == {"state": "ready"} and len(_jobs()) == 2  # 문단 전체 제안은 줄 제안과 따로 남았다
 
 

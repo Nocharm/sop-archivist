@@ -5,6 +5,7 @@
 // 덩이 안에서 커서를 옮기면 다시 묻지 않지만(목록이 흐려지지 않게), AI 순위가 아직 없는 고른 문단은 그 하나만 따로 물어 AI 작업을
 // 앞 순위로 올린다(서버가 미리 돌리기 작업의 순위를 올리거나 사람 순위로 쌓고, 앞서 올린 내 다른 작업은 내린다). 고른 문단에
 // FOCUS_TELL_DELAY_MS 머문 뒤에만 알린다 - 문단을 훑으며 지나갈 때마다 요청 · 순위 올리기가 쌓이지 않게(사용자 결정 2026-12-14).
+// 저장 · 거름으로 열쇠가 바뀌어 다시 받는 동안은 isRefreshing이다 - 앞 답의 목록을 보였다가 AI 순위로 바꿔 그리지 않게 화면이 기다린다(사용자 보고 2026-12-16).
 // 추천은 읽기만 한다. 받지 못해도 화면은 나무에서 고르는 길로 돈다(AI 없이 · 추천 없이 도는 화면, G16).
 "use client";
 
@@ -39,6 +40,8 @@ export interface RecommendationsState {
   failed: boolean;
   /** 지금 열쇠(덩이 · 거름 · revision)의 답을 아직 받지 못했다 - 보이는 후보는 앞 열쇠의 것이라 흐리게 두고 글쇠로 보내지 않는다 */
   isLoading: boolean;
+  /** 열쇠(덩이 · 거름 · revision)가 바뀌어 다시 받는 중이고 보이는 것은 앞 열쇠의 답이다 - AI 순위가 끝나 같은 열쇠로 다시 묻는 것은 아니다 */
+  isRefreshing: boolean;
 }
 
 export interface RecommendOptions {
@@ -48,6 +51,8 @@ export interface RecommendOptions {
   isSent: (paragraphId: number) => boolean;
   /** 사람이 고른 AI 순위 모델 - 이번에 쌓는 작업에만 싣는다. 열쇠에 넣어 바꾸면 덩이를 다시 묻는다(이미 제안이 있는 문단은 서버가 그 제안을 그대로 준다) */
   model?: string;
+  /** 이미 보낸 문단인데 사람이 Get suggestions를 눌렀다 - 서버가 그 문단도 AI에 묻는다(asked_paragraph_id) */
+  askedParagraphId?: number | null;
   /** 고른 문단 안 줄을 골랐다 - 문단 작업의 순위를 올리지 않는다(suggest-model.shouldTellFocus) */
   isLinePicked?: boolean;
 }
@@ -71,7 +76,7 @@ export function useRecommendations(
   paragraphIds: readonly number[],
   tobeDocIds: readonly string[],
   revision: number,
-  { focusParagraphId, isSent, model, isLinePicked = false }: RecommendOptions,
+  { focusParagraphId, isSent, model, askedParagraphId = null, isLinePicked = false }: RecommendOptions,
 ): RecommendationsState {
   const signature = useAiBundleSignature(bundleId, "section_rank");
   // 고른 문단을 서버에 이미 알렸나 - 덩이를 물을 때 실은 문단, 따로 물은 문단
@@ -81,11 +86,13 @@ export function useRecommendations(
   const isAiPending = shown.data?.ai.state === "pending";
   // AI 작업이 쌓이거나 끝나 지문이 바뀌었고 기다리는 중이면 한 바퀴 더 - 바퀴는 늘기만 해서 지나간 열쇠(캐시)로 돌아가지 않는다
   if (signature !== aiRound.signature) setAiRound({ signature, round: isAiPending ? aiRound.round + 1 : aiRound.round });
-  const inputKey = paragraphIds.length === 0 ? null : `${bundleId}|${revision}|${tobeDocIds.join(",")}|${paragraphIds.join(",")}|ai${aiRound.round}|${model ?? ""}`;
+  const baseKey = `${bundleId}|${revision}|${tobeDocIds.join(",")}|${paragraphIds.join(",")}|${askedParagraphId ?? ""}|${model ?? ""}`;
+  const inputKey = paragraphIds.length === 0 ? null : `${baseKey}|ai${aiRound.round}`;
+  const askedBody = askedParagraphId === null ? {} : { asked_paragraph_id: askedParagraphId };
   const loaded = useLoaded(
     (signal) => {
       toldFocus.current = focusParagraphId;
-      const body = { paragraph_ids: [...paragraphIds], tobe_doc_ids: tobeDocIds.map(Number), ...(focusParagraphId === null ? {} : { focus_paragraph_id: focusParagraphId }), ...(model === undefined ? {} : { model }) };
+      const body = { paragraph_ids: [...paragraphIds], tobe_doc_ids: tobeDocIds.map(Number), ...(focusParagraphId === null ? {} : { focus_paragraph_id: focusParagraphId }), ...askedBody, ...(model === undefined ? {} : { model }) };
       return getRecommendations(bundleId, body, signal).then((data) => {
         // 이번 요청이 작업을 쌓았을 수 있다 - 상단 바 목록을 바로 다시 물어 지문이 따라오게 한다
         if (data.ai.state === "pending") pokeAiJobs();
@@ -96,6 +103,8 @@ export function useRecommendations(
     { cacheSize: CACHE_PAGES },
   );
   const data = loaded.data;
+  const [shownKey, setShownKey] = useState(baseKey);
+  if (!loaded.isLoading && shownKey !== baseKey) setShownKey(baseKey);
   if (data !== shown.data) {
     const incoming = data === null ? NO_CANDIDATES : new Map(data.items.map((item) => [item.paragraph_id, item.candidates]));
     setShown({ data, byParagraph: keepShownCandidates(shown.byParagraph, incoming, isSent) });
@@ -113,7 +122,7 @@ export function useRecommendations(
     if (!isFocusSettled || focusParagraphId === null || toldFocus.current === focusParagraphId) return;
     toldFocus.current = focusParagraphId;
     const controller = new AbortController();
-    const body = { paragraph_ids: [focusParagraphId], tobe_doc_ids: tobeKey === "" ? [] : tobeKey.split(",").map(Number), focus_paragraph_id: focusParagraphId, ...(model === undefined ? {} : { model }) };
+    const body = { paragraph_ids: [focusParagraphId], tobe_doc_ids: tobeKey === "" ? [] : tobeKey.split(",").map(Number), focus_paragraph_id: focusParagraphId, ...(askedParagraphId === null ? {} : { asked_paragraph_id: askedParagraphId }), ...(model === undefined ? {} : { model }) };
     getRecommendations(bundleId, body, controller.signal).then(
       (answer) => {
         if (answer.ai.state === "pending") pokeAiJobs();
@@ -124,7 +133,7 @@ export function useRecommendations(
       },
     );
     return () => controller.abort();
-  }, [bundleId, focusParagraphId, isFocusSettled, tobeKey, model]);
+  }, [bundleId, focusParagraphId, isFocusSettled, tobeKey, model, askedParagraphId]);
   const hints = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.deleted_hint).map((item) => item.paragraph_id));
   const aiPendingParagraphs = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.ai_pending).map((item) => item.paragraph_id));
   const aiModels: ReadonlyMap<number, string> = new Map(data === null ? [] : data.items.filter((item) => item.ai_model !== "").map((item) => [item.paragraph_id, item.ai_model]));
@@ -140,5 +149,6 @@ export function useRecommendations(
     aiState: data?.ai.state ?? "off",
     failed: loaded.error !== null,
     isLoading: loaded.isLoading,
+    isRefreshing: loaded.isLoading && data !== null && shownKey !== baseKey,
   };
 }

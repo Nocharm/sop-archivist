@@ -103,8 +103,8 @@ export function readRevealDelay(isSent: boolean): number {
 }
 
 /**
- * 고른 문단의 AI 순위를 기다리다 글 추천으로 떨어지기까지(ms, P4) - 사내 모델이 느리거나 앞 작업이 밀려도 사람을 이보다 오래 막지 않는다(서버의 AI 요청
- * 타임아웃 60초보다 짧게). 늘리면 느린 AI에서 더 오래 막히고, 줄이면 AI 순위가 오기 전에 글 추천이 보이는 일이 잦아진다
+ * 고른 문단의 AI 순위를 이만큼(ms) 기다리면 "글자 추천 먼저 보기" 단추가 뜬다 - 목록은 저절로 바뀌지 않는다(사용자 결정 2026-12-16: AI가 다 본 뒤에
+ * 보인다. 전에는 이때 글자 추천으로 떨어졌다). 늘리면 느린 AI에서 빠져나갈 길이 늦게 뜨고, 줄이면 평소의 기다림에도 단추가 보인다
  */
 export const AI_RANK_WAIT_MS = 20_000;
 
@@ -113,20 +113,23 @@ export interface AiRankWaitInput {
   aiState: Recommendations["ai"]["state"];
   /** 서버가 이 문단의 AI 순위 작업이 대기 · 실행 중이라고 했다(items[].ai_pending) - 문단 하나의 판정은 서버 값이다 */
   isParagraphPending: boolean;
-  /** 사람이 이미 보낸 문단(배정됐거나 보내는 중) - AI 순위가 와도 목록을 바꾸지 않으니(N12-R11) 기다리지 않는다 */
+  /** 저장 · 거름이 바뀌어 다시 받는 중 - 보이는 것은 앞 답이라, 그 목록을 보였다가 AI 순위로 바꿔 그리지 않게 기다린다 */
+  isRefreshing: boolean;
+  /** 사람이 이미 보낸 문단(배정됐거나 보내는 중) - AI 순위가 와도 목록을 바꾸지 않으니(N12-R11) 기다리지 않는다. Get suggestions를 누른 문단은 거짓으로 준다 */
   isSent: boolean;
   /** 추천 받기가 실패했다 */
   failed: boolean;
-  /** AI_RANK_WAIT_MS가 지났다 */
-  isTimedOut: boolean;
+  /** 사람이 "글자 추천 먼저 보기"를 눌렀다 */
+  isSkipped: boolean;
 }
 
 /**
  * 고른 문단의 AI 순위를 기다리는가(사용자 요청 2026-12-05 P4) - 참이면 SUGGESTED 칸은 목록 대신 점 넷과 "AI ranking…"만 보이고, 1 · 2 · 3이 아무것도 하지 않고
- * Enter · Ctrl+Enter · Assign · Also는 나무에서 고른 To-be 문단이 있을 때만 보낸다(assign-keys.isHeldWhileAiRanks · assign-model.pickEnterTarget, 사용자 요청 2026-12-06). AI가 꺼졌거나 실패했거나 시간이 지나면 글 추천 목록으로 떨어진다
+ * Enter · Ctrl+Enter · Assign · Also는 나무에서 고른 To-be 문단이 있을 때만 보낸다(assign-keys.isHeldWhileAiRanks · assign-model.pickEnterTarget, 사용자 요청 2026-12-06). AI가 꺼졌거나 실패했거나 사람이 글자 추천을 먼저 보겠다고 하면 글 추천 목록이다
  */
-export function isAiRankWaiting({ aiState, isParagraphPending, isSent, failed, isTimedOut }: AiRankWaitInput): boolean {
-  return aiState === "pending" && isParagraphPending && !isSent && !failed && !isTimedOut;
+export function isAiRankWaiting({ aiState, isParagraphPending, isRefreshing, isSent, failed, isSkipped }: AiRankWaitInput): boolean {
+  if (aiState === "off" || isSent || failed || isSkipped) return false;
+  return isRefreshing || (aiState === "pending" && isParagraphPending);
 }
 
 // --- 보낸 문단은 눌러야 받는다(사용자 요청 2026-12-06) ---

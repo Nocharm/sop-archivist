@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.5.64 — 2026-12-16: Suggestions wait for the AI and use what Batch finds (user report). The **Suggested** list no longer shows the text matches first and changes when the AI answers: it stays on the dots until the AI rank is in or has failed, and after 20 seconds a **Show text matches now** button comes up instead of the list changing by itself. **Get suggestions** on a paragraph that is already sent now asks the AI too. The places **Batch** finds (same judgement) lead the candidates and are marked for the AI, and a single place with the same text is always first. A one-line paragraph such as 2.3 now gets its reason line. **AI ranking…** shows only for the picked paragraph. No Alembic revision, no new env; paragraphs already ranked are asked once more because the prompt changed — 추천은 AI가 다 본 뒤에 보이고 Batch가 찾은 곳을 맨 앞에
+
 ## v2.5.63 — 2026-12-16
 
 - **범위**: v2.5.60(태그만 달고 운영에는 올리지 않았다) 뒤의 v2.5.61 ~ v2.5.63 — **Preview** 탭에서 두 번 누르면 **Send** 로(v2.5.61), AI 모델 관리: 주기 점검 · 급히 끄기 · 켜짐 기록 · 자동 전환(v2.5.62), 쓰는 중인 모델은 점검하지 않음(v2.5.63). 운영은 v2.4.27에서 이 번호로 한 번에 간다 — `docs/history/CHANGELOG-archive.md`의 `## v2.5.60` 범위 · 배포 메모 · 검증이 그대로 함께 적용된다.

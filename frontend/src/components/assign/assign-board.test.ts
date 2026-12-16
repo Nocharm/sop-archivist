@@ -1256,6 +1256,32 @@ describe("AssignBoard", () => {
     expect([cursor(), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([101, null, true]); // 다른 묶음에 갔다 오면 다시 단추
   });
 
+  it("Get suggestions on a sent paragraph asks the AI too and shows the list only once the AI rank is in (2026-12-16)", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 2 }), ...PARA_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
+    await mountWithAiJobs();
+    await click("assign-para-101");
+    await flush();
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].asked_paragraph_id).toBeUndefined();
+
+    await click("assign-recommend-ask");
+    await flush();
+
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1]).toMatchObject({ paragraph_ids: PARA_IDS, asked_paragraph_id: 101 });
+    expect([find("assign-recommend-ai-wait") !== null, find("assign-recommend-1")]).toEqual([true, null]); // AI가 보기 전 목록은 보이지 않는다
+
+    api.getRecommendations.mockResolvedValue(rankedByAi());
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 0, done: 1 }));
+    await act(async () => pokeAiJobs());
+    await flush();
+
+    expect([find("assign-recommend-ai-wait"), find("assign-recommend-1-ai") !== null]).toEqual([null, true]);
+    await press("KeyJ", "j");
+    await flush();
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].asked_paragraph_id).toBeUndefined(); // 다른 문단에 가면 풀린다
+  });
+
   it("moving within the chunk does not reload the list but tells the server the paragraph the cursor stays on for the AI job (N12-R6)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -1445,24 +1471,27 @@ describe("AssignBoard", () => {
 
     expect(find("assign-recommend-ai-wait")).toBeNull();
     expect(find("assign-recommend-1-text")).not.toBeNull();
-    expect(find("assign-recommend-ai-pending")).not.toBeNull(); // 덩이의 다른 묶음은 아직 기다린다 - 칸 머리 표시만
+    expect(find("assign-recommend-ai-pending")).toBeNull(); // 다른 문단만 기다리면 표시도 없다(사용자 보고 2026-12-16 - 다 온 목록이 아직 도는 것처럼 보였다)
   });
 
-  it("falls back to the Text suggestions once the AI rank takes longer than the wait (P4)", async () => {
+  it("keeps waiting past 20 seconds and shows the Text suggestions only when the person presses Show text matches now (2026-12-16)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
       await mount();
       await click("assign-para-101");
       await flush();
-      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      expect([find("assign-recommend-ai-wait") !== null, find("assign-recommend-ai-skip")]).toEqual([true, null]);
 
       await act(async () => {
         vi.advanceTimersByTime(AI_RANK_WAIT_MS);
       });
 
+      expect([find("assign-recommend-ai-wait") !== null, find("assign-recommend-1")]).toEqual([true, null]); // 저절로 글 추천으로 떨어지지 않는다
+      await click("assign-recommend-ai-skip");
       expect(find("assign-recommend-ai-wait")).toBeNull();
       expect(find("assign-recommend-1-text")).not.toBeNull();
+      expect(find("assign-recommend-ai-pending")).not.toBeNull(); // 이 문단의 AI는 아직 돈다
       await press("Digit1", "1");
       await press("Digit1", "1");
       expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 101 }], targets: [{ kind: "paragraph", id: 4 }], origin: "recommended" }]);
@@ -1471,7 +1500,7 @@ describe("AssignBoard", () => {
     }
   });
 
-  it("the AI rank wait of a picked line runs 20 seconds per line pick: another line pick waits again, and the old pick's timeout does not carry over", async () => {
+  it("the text-first button of a picked line comes after 20 seconds per line pick: another line pick waits again, and the old pick's press does not carry over", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       // 고른 줄의 항목만 AI 순위를 기다린다 - 문단 그대로일 때는 곧바로 글 후보
@@ -1492,7 +1521,8 @@ describe("AssignBoard", () => {
       await act(async () => {
         vi.advanceTimersByTime(AI_RANK_WAIT_MS);
       });
-      expect(find("assign-recommend-ai-wait")).toBeNull(); // 20초가 지나 글 후보로 떨어졌다
+      await click("assign-recommend-ai-skip");
+      expect(find("assign-recommend-ai-wait")).toBeNull(); // 눌러서 글 후보를 먼저 본다
 
       // 다른 줄을 고르면 그 줄의 기다림이 새로 시작한다 - 앞 줄에서 지나간 20초는 이어지지 않는다
       await click("assign-para-102");
@@ -1504,11 +1534,11 @@ describe("AssignBoard", () => {
       await act(async () => {
         vi.advanceTimersByTime(AI_RANK_WAIT_MS - 1);
       });
-      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+      expect([find("assign-recommend-ai-wait") !== null, find("assign-recommend-ai-skip")]).toEqual([true, null]);
       await act(async () => {
         vi.advanceTimersByTime(1);
       });
-      expect(find("assign-recommend-ai-wait")).toBeNull();
+      expect(find("assign-recommend-ai-skip")).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
