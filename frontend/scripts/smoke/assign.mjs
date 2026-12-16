@@ -1946,6 +1946,52 @@ export async function run() {
     );
   });
 
+  // 추천 카드는 한 번 누르면 가리키기만, 두 번 눌러야 보낸다(사용자 결정 2026-12-16). 두 번 누르기의 둘째가 옆 카드에 떨어지지 않게 누른 카드는 제자리에 있어야 한다 -
+  // 카드 맨 아래를 사람처럼 사이를 두고(120ms) 누른다
+  await runStep("assign: a click on a suggestion only points, a double click sends it, and the card stays under the mouse", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups }) => {
+        // 첫 카드의 근거 줄을 길게 - 가리킨 카드(글 3줄)가 접히면 아래 카드가 밀리는 최악의 꼴
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.1"].id);
+        const card = (n) => page.locator(`[data-testid="assign-recommend-${n}"][data-node]`);
+        await card(2).waitFor({ timeout: T });
+        await page.evaluate(() => {
+          const button = document.querySelector('[data-testid="assign-recommend-1"]');
+          const text = button.querySelector(".asg-tcard-s") ?? button.appendChild(Object.assign(document.createElement("span"), { className: "asg-tcard-s" })); // 시드의 첫 카드(글자 행 A)는 둘째 줄이 없다
+          text.append(" long reason line".repeat(20));
+        });
+        check("the first card has a long second row to fold", (await card(1).evaluate((el) => el.querySelector(".asg-tcard-s")?.getBoundingClientRect().height ?? 0)) > 40);
+        await page.waitForTimeout(600); // 목록이 나타나는 움직임이 끝난 뒤
+        await card(1).click();
+        await page.waitForTimeout(600); // 두 번 누르기로 이어지지 않게 사이를 둔다
+        await card(1).click();
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.waitForTimeout(600);
+        check("clicking the pointed card again does not send", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0);
+
+        const last = (await card(3).count()) === 1 ? 3 : 2;
+        const target = Number(await card(last).getAttribute("data-node"));
+        const before = await card(last).boundingBox();
+        await page.mouse.move(before.x + 40, before.y + before.height - 4);
+        await page.mouse.down({ clickCount: 1 });
+        await page.mouse.up({ clickCount: 1 });
+        await page.waitForTimeout(120);
+        const after = await card(last).boundingBox();
+        check("the clicked card does not move between the two clicks", Math.abs(after.y - before.y) < 1, JSON.stringify({ before, after }));
+        await takeShot("assign-recommend-double-click.png");
+        await page.mouse.down({ clickCount: 2 });
+        await page.mouse.up({ clickCount: 2 });
+        await waitChip(page, groups["7.1"].id, "node");
+        await waitCursor(page, groups["7.2"].id);
+        const rows = (await readMappings(page, bundleId)).rows;
+        check("the double click saved that card's section", rows.length === 1 && rows[0].source_id === groups["7.1"].id && rows[0].target_paragraph_id === target && rows[0].origin === "recommended", JSON.stringify(rows));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 줄 칸(사용자 결정 2026-12-15 줄 추천 Q3 B · Q4 A) - 데모 WI에는 긴 섹션이 없어 서버 판정(can_send_lines)은 늘 거짓이다. 추천 응답에서
   // 근거 줄이 있는 후보만 긴 섹션으로 바꿔(판정은 backend tests/test_recommend_api.py가 본다) 호버 단추 · 꼬리표 · 선 · Enter · 줄 대상 저장 · Ctrl+Z를 본다.
   // 줄 보내기 단추는 근거 줄에 올렸을 때만 뜨고 L 글쇠는 없다(사용자 결정 2026-12-15 줄 추천 시안 2)

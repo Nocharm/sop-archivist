@@ -1457,10 +1457,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     revealInTobe(tobeId);
   }
 
-  /** 숫자 글쇠 · 카드 · 줄 칸 - 첫 누르기는 가리키고, 가리킨 그대로를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게).
+  /** 숫자 글쇠 · 카드 · 줄 칸 - 첫 누르기는 가리키고, 같은 글쇠 한 번 더 · 카드 두 번 누르기(isDouble)면 보내고 다음 미배정으로(D20, 사용자 결정 2026-12-16). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게).
    *  줄 칸(사용자 결정 2026-12-15 줄 추천 Q4 A)으로 보내면 근거 줄로 */
-  function pressCandidate(index: number, part: SuggestPart = "key") {
-    const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading, part);
+  function pressCandidate(index: number, part: SuggestPart = "key", isDouble = false) {
+    const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading, part, isDouble);
     if (press.action === "point") pointAt(press.pointer);
     else if (press.action === "send") assign("set", true, press.candidate, press.lineIds);
   }

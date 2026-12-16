@@ -102,8 +102,8 @@ interface PickPanelProps {
   cardActions: CardActions;
   canWrite: boolean;
   onTobeFilter: (documentIds: string[]) => void;
-  /** 카드 · 카드 밑 줄 칸을 눌렀다 - 첫 누르기는 가리키고, 가리킨 그대로를 한 번 더 누르면 보낸다(suggest-model.pressSuggestion) */
-  onPressCandidate: (index: number, part: SuggestPart) => void;
+  /** 카드 · 카드 밑 줄 칸을 눌렀다 - 한 번 누르기는 가리키고, 두 번 누르기(isDouble)면 보낸다(suggest-model.pressSuggestion) */
+  onPressCandidate: (index: number, part: SuggestPart, isDouble: boolean) => void;
   /** 추천 카드의 근거 줄에 올렸다 · 나왔다(RecommendList onReasonHover) */
   onReasonHover: (index: number | null) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */

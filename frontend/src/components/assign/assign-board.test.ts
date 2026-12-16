@@ -219,6 +219,12 @@ const flush = () => act(async () => {
   await Promise.resolve();
 });
 const click = (testId: string, init: MouseEventInit = {}) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("click", { bubbles: true, ...init })));
+/** 브라우저가 두 번 누르기에 내는 차례 그대로 - click · click · dblclick */
+const doubleClick = async (testId: string) => {
+  await click(testId);
+  await click(testId);
+  await act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+};
 const press = (code: string, key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
   act(async () => {
     target.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init }));
@@ -1617,7 +1623,7 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(102);
   });
 
-  it("↑ · ↓ point, Enter sends the pointed suggestion, and a card is pointed by its first click and sent by the second", async () => {
+  it("↑ · ↓ point, Enter sends the pointed suggestion, and a card is pointed by clicks and sent by a double click (2026-12-16)", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2, 1]));
     await mount();
     await click("assign-para-101");
@@ -1639,8 +1645,12 @@ describe("AssignBoard", () => {
     await click("assign-recommend-3");
     expect(saveCalls()).toHaveLength(1);
     expect(find("assign-recommend-3")?.dataset.armed).toBe("");
-    await click("assign-recommend-3");
+    await click("assign-recommend-3"); // 가리킨 카드를 또 눌러도 보내지 않는다
+    expect(saveCalls()).toHaveLength(1);
+    expect(cursor()).toBe(102);
+    await doubleClick("assign-recommend-3");
     await waitAdvance();
+    expect(saveCalls()).toHaveLength(2);
     expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 1 }], origin: "recommended" });
     expect(cursor()).toBe(103);
   });

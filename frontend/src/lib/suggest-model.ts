@@ -1,6 +1,6 @@
 // Send 탭 추천 카드의 가리키기(사용자 결정 2026-12-05 D20)와 목록이 늦게 나타나는 때(D19) - 화면 전용 규칙 하나. assign-board(글쇠 · 단추) ·
 // recommend-list(카드)가 함께 읽고, 연결선(U3) · Preview(U7)는 assign-board가 내려 주는 가리킨 To-be 문단을 읽는다.
-// 첫 누르기(카드 · 1 · 2 · 3) = 가리킴, 같은 카드를 한 번 더 = 보내기. 가리킴은 그때 고른 대상(문단 · 줄들의 열쇠 - subject) 하나에 매인다 - 고름이
+// 숫자 글쇠는 첫 누르기 = 가리킴, 같은 글쇠 한 번 더 = 보내기. 마우스는 한 번 누르기 = 가리키기만, 두 번 누르기 = 보내기(사용자 결정 2026-12-16 - 이미 가리킨 카드를 누르면 바로 보내져 버렸다). 가리킴은 그때 고른 대상(문단 · 줄들의 열쇠 - subject) 하나에 매인다 - 고름이
 // 바뀌면 풀리고(부르는 쪽이 버린다), 보내고 나면 풀리고(다음 첫 누르기는 다시 가리킴), 목록이 바뀌어(AI 순위 도착) 그 To-be 문단이 빠지면 처음 모양(1을 가리킴)으로 돌아간다. 차례가 바뀌면 To-be 문단을 따라간다(같은 번호여도
 // 다른 To-be 문단이면 처음 누른 것) - 사람이 보는 사이 바뀐 카드가 한 번에 보내지지 않게.
 import type { ParagraphStateName, RecommendCandidate, Recommendations } from "./api-assign";
@@ -59,18 +59,19 @@ export function readPointedLines(pointer: SuggestPointer | null, subject: string
 }
 
 /**
- * 카드 누르기 · 줄 칸 누르기 · 숫자 글쇠 - 가리킨 그대로를 한 번 더 누르면 보내고, 아니면 가리킨다. 숫자 글쇠(key)는 가리킨 카드면 가리킨 그대로(줄 칸이면 줄로) 보낸다.
+ * 카드 누르기 · 줄 칸 누르기 · 숫자 글쇠 - 숫자 글쇠(key)는 가리킨 카드면 가리킨 그대로(줄 칸이면 줄로) 보내고, 아니면 가리킨다. 마우스(card · lines)는 두 번 누르기(isDouble)일 때만 보낸다 -
+ * 그 첫 누르기가 가리킨 그대로일 때만이라, 두 누르기 사이에 목록이 바뀌었으면 보내지 않고 가리킨다.
  * 줄 칸을 가리킨 카드의 카드를 누르면 문단째로 바꿔 가리키고, 그 반대도 같다(보내지 않는다). 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다
  */
 export function pressSuggestion(
-  pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean, part: SuggestPart = "key",
+  pointer: SuggestPointer | null, subject: string | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean, part: SuggestPart = "key", isDouble = false,
 ): SuggestPress {
   const candidate = index < SUGGEST_LIMIT ? candidates[index] : undefined;
   if (isLoading || subject === null || candidate === undefined) return { action: "none" };
   if (part === "lines" && !hasLineSlot(candidate)) return { action: "none" };
   const isPointed = findPointedIndex(pointer, subject, candidates) === index;
   const pointedLines = isPointed ? readPointedLines(pointer, subject, candidates) : null;
-  if (isPointed && (part === "key" || (part === "lines") === (pointedLines !== null))) return { action: "send", candidate, lineIds: pointedLines };
+  if (isPointed && (part === "key" || (isDouble && (part === "lines") === (pointedLines !== null)))) return { action: "send", candidate, lineIds: pointedLines };
   return { action: "point", pointer: part === "lines" ? { subject, targetId: candidate.paragraph_id, lines: true } : { subject, targetId: candidate.paragraph_id } };
 }
 

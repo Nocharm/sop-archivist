@@ -48,12 +48,19 @@ describe("pointing at a suggestion (D20)", () => {
     expect(readShownPointer({ subject: "g101", targetId: 9 }, "g101", cards(4, 2), false)).toBe(0);
   });
 
-  it("points on the first press, sends on the second press of the same card", () => {
+  it("points on the first key press, sends on the second press of the same key", () => {
     const first = pressSuggestion(null, "g101", cards(4, 2), 0, false);
     expect(first).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4 } });
 
     const second = pressSuggestion({ subject: "g101", targetId: 4 }, "g101", cards(4, 2), 0, false);
     expect(second).toEqual({ action: "send", candidate: { paragraph_id: 4, basis: ["text"] }, lineIds: null });
+  });
+
+  it("a click on the pointed card only points; a double click sends it, unless the list changed under the mouse (2026-12-16)", () => {
+    const pointer = { subject: "g101", targetId: 4 };
+    expect(pressSuggestion(pointer, "g101", cards(4, 2), 0, false, "card")).toEqual({ action: "point", pointer });
+    expect(pressSuggestion(pointer, "g101", cards(4, 2), 0, false, "card", true)).toEqual({ action: "send", candidate: { paragraph_id: 4, basis: ["text"] }, lineIds: null });
+    expect(pressSuggestion(pointer, "g101", cards(2, 4), 0, false, "card", true)).toEqual({ action: "point", pointer: { subject: "g101", targetId: 2 } });
   });
 
   it("moves the pointer when another card is pressed, and follows the target paragraph if the list is reordered", () => {
@@ -87,13 +94,14 @@ describe("the line slot under a long section's card (2026-12-15 line suggestion 
     { paragraph_id: 3, basis: ["text"], reason_line_ids: [], can_send_lines: true },
   ];
 
-  it("points at the slot on its first press and sends to the reason lines on the second", () => {
+  it("points at the slot on a click and sends to the reason lines on a double click", () => {
     const first = pressSuggestion(null, "g101", slotCards, 0, false, "lines");
     expect(first).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4, lines: true } });
     if (first.action !== "point") throw new Error("expected a point");
 
     expect(readPointedLines(first.pointer, "g101", slotCards)).toEqual([41, 42]);
-    expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "lines")).toEqual({ action: "send", candidate: slotCards[0], lineIds: [41, 42] });
+    expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "lines")).toEqual(first);
+    expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "lines", true)).toEqual({ action: "send", candidate: slotCards[0], lineIds: [41, 42] });
     // 숫자 글쇠는 가리킨 그대로(줄 칸) 보낸다
     expect(pressSuggestion(first.pointer, "g101", slotCards, 0, false, "key")).toEqual({ action: "send", candidate: slotCards[0], lineIds: [41, 42] });
   });
@@ -102,7 +110,7 @@ describe("the line slot under a long section's card (2026-12-15 line suggestion 
     const onSlot = { subject: "g101", targetId: 4, lines: true };
     expect(pressSuggestion(onSlot, "g101", slotCards, 0, false, "card")).toEqual({ action: "point", pointer: { subject: "g101", targetId: 4 } });
     expect(pressSuggestion({ subject: "g101", targetId: 4 }, "g101", slotCards, 0, false, "lines")).toEqual({ action: "point", pointer: onSlot });
-    expect(pressSuggestion({ subject: "g101", targetId: 4 }, "g101", slotCards, 0, false, "card")).toEqual({ action: "send", candidate: slotCards[0], lineIds: null });
+    expect(pressSuggestion({ subject: "g101", targetId: 4 }, "g101", slotCards, 0, false, "card", true)).toEqual({ action: "send", candidate: slotCards[0], lineIds: null });
   });
 
   it("has no slot where the server did not offer one or there is no reason line", () => {
