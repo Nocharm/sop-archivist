@@ -377,6 +377,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               hasChildren={item.hasChildren}
               isFolded={item.isFolded}
               tone={item.tone}
+              isFindMiss={item.tone === "kept" && props.search !== null}
               search={item.kind === undefined ? null : props.search}
               matchKind={item.kind ?? null}
               showHidden={props.showHidden}
@@ -645,6 +646,8 @@ interface ParagraphRowProps {
   isFolded: boolean;
   /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
   tone: FilterTone | undefined;
+  /** 찾기에 맞지 않지만 고른 문단이라 남은 줄(사용자 요청 2026-12-16) - 맞은 줄로 읽히지 않게 줄과 펼친 글을 흐린다. 고름은 살아 있다(Enter가 보낸다) */
+  isFindMiss: boolean;
   /** 칠할 찾기 - 찾기에 맞은 문단일 때만(조상 · 커서 · 펼친 틈은 칠하지 않는다) */
   search: SearchQuery | null;
   matchKind: MatchKind | null;
@@ -876,6 +879,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-para-id={paragraph.id}
         data-state={isAsis ? (props.asisState?.state ?? "unassigned") : undefined}
         data-tone={tone}
+        data-find-miss={props.isFindMiss ? "" : undefined}
         data-search-hit={matchKind ?? undefined}
         onMouseDown={preventModifierSelect}
         onClick={(event) => props.onParagraphClick(paragraph.id, readMods(event))}
@@ -983,7 +987,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         more={<MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
       />
       {(isOpen || shown.isHitView) && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-find-miss={props.isFindMiss ? "" : undefined} data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
           {planLineChunks(shown.rows, info.document.tables).map((chunk) => {
             if (chunk.type === "line") return renderLine(chunk.line);
             const key = `${paragraph.id}:${chunk.box.tableIndex}`;

@@ -205,8 +205,8 @@ export function formatLineSpan(places: readonly number[]): string {
 }
 
 /** 근거 줄까지 그리려면 펼친 줄이 몇 줄 있어야 하나 - 숨은 줄까지 센 본문 줄 차례의 마지막 근거 줄 자리(1부터, 숨은 줄 보기에서도 모자라지 않게). 없으면 0 */
-export function readReasonReach(info: Pick<ParagraphInfo, "lines" | "paragraph">, reasonIds: readonly number[]): number {
-  if (reasonIds.length === 0) return 0;
+export function readReasonReach(info: Pick<ParagraphInfo, "lines" | "paragraph"> | undefined, reasonIds: readonly number[]): number {
+  if (info === undefined || reasonIds.length === 0) return 0;
   const wanted = new Set(reasonIds);
   const body = listBodyLines(info, true);
   for (let at = body.length - 1; at >= 0; at -= 1) if (wanted.has(body[at].id)) return at + 1;

@@ -67,6 +67,15 @@ export function stretchLineLimit(limit: number | null, needed: number): number |
   return limit === null ? null : Math.max(limit, needed);
 }
 
+/**
+ * 고른 줄(문단 안 reach번째까지)이 보이게 연다 - 찾기를 풀 때 걸린 줄로만 보이던 고른 줄이 닫힌 문단 · 앞 줄(AUTO_OPEN_LINES) 밖으로 사라지지 않게(사용자 요청 2026-12-16).
+ * 이미 보이거나 고른 줄이 없으면(0) 같은 값
+ */
+export function openLinesToReach(state: LinesOpen, id: number, reach: number): LinesOpen {
+  const isShown = state.manual.has(id) || (state.auto === id && reach <= AUTO_OPEN_LINES);
+  return reach === 0 || isShown ? state : openLinesByPerson(state, id);
+}
+
 /** 그릴 때 열린 줄 - 사람이 연 것만이면 그 집합 그대로(행이 다시 그려지지 않게) */
 export function listOpenLines(state: LinesOpen): ReadonlySet<number> {
   const extra = [state.auto, state.closing].filter((id): id is number => id !== null && !state.manual.has(id));
