@@ -1,7 +1,7 @@
 // Send 탭 인스펙터의 SUGGESTED 칸(사용자 결정 2026-12-05 D18 · D19 · D20) - 고른 As-is 문단의 To-be 문단 후보 셋을 흰 카드 + 점선 테로(아직 저장 안 됨) 보인다:
 // 번호 · 경로 · 제목 · 둘째 줄 · 근거 꼬리표. 점수는 서버가 보내지 않는다 - 차례가 순위다. 둘째 줄은 서버가 고른 근거 줄(그 문단 본문에서 As-is와 가장 겹친 줄,
 // 사용자 결정 2026-12-15 줄 추천 Q1 - 앞에 Tree의 몇째 줄인지), 근거가 없으면 첫 본문 줄 - 늘 첫 줄이면 순위가 맞아도 엉뚱해 보였다.
-// 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
+// 카드 누르기 · 1 · 2 · 3 · ↑ ↓ = 가리킴(실선 테 + 글 3줄 + Enter 표시), 카드 두 번 누르기 · 같은 숫자 한 번 더 = 보내기(lib/suggest-model.ts, 사용자 결정 2026-12-16). 처음엔 1을 가리킨다.
 // 근거 줄에 올리면(사용자 결정 2026-12-15 줄 추천 시안 2) 부르는 쪽에 알리고(onReasonHover - To-be Tree의 근거 줄 꼬리표 · 선 끝이 따른다), 긴 문단 카드
 // (서버 can_send_lines, Q3 B · Q4 A)는 근거 줄 오른쪽 끝에 줄 보내기 단추가 뜬다 - 평소엔 숨고, 누르면 가리켜 Enter 표시가 단추로 옮겨 가고 근거 줄로 보낸다(줄 대상).
 // 카드와 단추는 따로 누르는 단추다(단추 안에 단추를 두지 않는다 - 단추는 카드 위에 겹쳐 선다). L 글쇠는 없다(시안 2 메모).
@@ -39,7 +39,7 @@ interface RecommendListProps {
   onAsk: () => void;
   /** 보이는 가리킴(실선 테 · Enter가 갈 카드) - 없으면 null(나무에서 고른 To-be 문단이 Enter를 받는다) */
   pointed: number | null;
-  /** 사람이 가리킨 카드 - 이 카드를 한 번 더 누르면 보낸다 */
+  /** 사람이 가리킨 카드 - 두 번 누르거나 같은 숫자를 한 번 더 누르면 보낸다 */
   armed: number | null;
   /** 사람이 가리킨 카드의 줄 보내기 단추를 가리킨다 - 단추가 떠 있고 Enter 표시가 단추로 간다 */
   armedLines: boolean;
@@ -58,8 +58,8 @@ interface RecommendListProps {
   aiWaiting: boolean;
   /** 글자 추천 먼저 보기를 눌렀다 - 기다림이 길어지기 전에는 null(단추 없음) */
   onSkipAiWait: (() => void) | null;
-  /** 카드나 그 근거 줄의 줄 보내기 단추를 눌렀다 - 가리킨 그대로면 보내고 아니면 가리킨다(lib/suggest-model.ts pressSuggestion) */
-  onPress: (index: number, part: SuggestPart) => void;
+  /** 카드나 그 근거 줄의 줄 보내기 단추를 눌렀다 - 한 번은 가리키고 두 번 누르기(isDouble)면 보낸다(lib/suggest-model.ts pressSuggestion) */
+  onPress: (index: number, part: SuggestPart, isDouble: boolean) => void;
   /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
   onDeletedHint: () => void;
   /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null(칩 없음) */
@@ -82,6 +82,13 @@ export function RecommendList(props: RecommendListProps) {
     if (next === hovered) return;
     setHovered(next);
     onReasonHover(next);
+  };
+  // 마우스로 다른 카드를 가리켜도 펼쳐 둔 카드(글 3줄)는 접지 않는다 - 위 카드가 접히면 누른 카드가 밀려 올라가 두 번 누르기의 둘째가 옆 카드에 떨어진다
+  const [keptOpen, setKeptOpen] = useState<readonly number[]>([]);
+  const pressOnce = (index: number, part: SuggestPart) => {
+    const open = pointed === null ? undefined : candidates[pointed]?.paragraph_id;
+    if (open !== undefined && !keptOpen.includes(open)) setKeptOpen([...keptOpen, open]);
+    onPress(index, part, false);
   };
   const aiBy = aiModel === "" ? "" : t("ai.chip.by", { model: formatSelectorLabel(aiModelChoice?.models ?? null, aiModel) });
   const cards = candidates.slice(0, SUGGEST_LIMIT);
@@ -159,13 +166,15 @@ export function RecommendList(props: RecommendListProps) {
                     data-kind="sug"
                     data-pointed={isPointed ? "" : undefined}
                     data-armed={index === armed ? "" : undefined}
+                    data-open={keptOpen.includes(candidate.paragraph_id) ? "" : undefined}
                     data-slot={slot !== null ? "" : undefined}
                     disabled={disabled || loading}
                     data-testid={`assign-recommend-${index + 1}`}
                     data-node={candidate.paragraph_id}
                     // 호버 연결(hv4) - 올리거나 키보드로 가면 Tree의 그 To-be 문단을 짚는다
                     data-hv={`n:${candidate.paragraph_id}`}
-                    onClick={() => onPress(index, "card")}
+                    onClick={() => pressOnce(index, "card")}
+                    onDoubleClick={() => onPress(index, "card", true)}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
                     <span className="asg-tcard-p">{formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)}</span>
@@ -216,7 +225,8 @@ export function RecommendList(props: RecommendListProps) {
                       // 글쇠로 온 사람에게도 뜬다 - 포커스가 구역 안이면 올린 것과 같다
                       onFocus={() => setHover(index)}
                       onBlur={() => setHover(null)}
-                      onClick={() => onPress(index, "lines")}
+                      onClick={() => pressOnce(index, "lines")}
+                      onDoubleClick={() => onPress(index, "lines", true)}
                     >
                       <CornerDownRight size={13} strokeWidth={1.5} aria-hidden />
                       <span className="asg-tsend-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { lines: slot.span })}</span>
