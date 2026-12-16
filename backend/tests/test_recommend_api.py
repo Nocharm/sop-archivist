@@ -3,6 +3,8 @@
 
 from collections.abc import Iterator
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
@@ -168,16 +170,17 @@ def test_each_candidate_carries_its_reason_lines(desk: Desk) -> None:
         assert all(tobe[line]["paragraph_id"] == paragraph_id and line not in heads for line in lines)
 
 
-def test_a_heading_only_paragraph_has_no_reason_lines(desk: Desk) -> None:
-    # 본문이 없는 As-is 문단(제목뿐)은 견줄 본문이 없어 근거 줄이 없다 — 화면은 첫 줄을 그대로 보인다
-    titled = [paragraph for paragraph in desk.read_side("asis")[0]["paragraphs"] if paragraph["counts"]["lines"] == 1 and paragraph["label"]]
-    if not titled:
-        pytest.skip("demo As-is has no heading-only paragraph")
-    response = desk.client.post(
-        f"/api/bundles/{desk.bundle_id}/recommendations", json={"paragraph_ids": [titled[0]["id"]]}, headers=OWNER,
-    )
-    assert response.status_code == 200, response.text
-    assert all(candidate["reason_line_ids"] == [] for item in response.json()["items"] for candidate in item["candidates"])
+def _read_query(texts: list[str], *, has_children: bool = False) -> str:
+    """As-is 문단 하나(줄 글 차례대로)의 근거 줄 질문 글 — 문단 전체."""
+    lines = [SimpleNamespace(id=at, kind="sentence", text=text, hidden=False, lang="en", number_hidden_len=0, label_kind="clause") for at, text in enumerate(texts, start=1)]
+    return recommend._build_reason_query(recommend._ParagraphJob(1, "", set(), None, has_children=has_children), lines)
+
+
+def test_a_one_line_clause_asks_with_that_line_and_a_heading_with_children_asks_nothing() -> None:
+    # 번호 조항 한 줄(2.3)은 그 줄이 내용이다 — 대표 줄을 빼면 물을 글이 없어 근거 줄이 늘 비었다(사용자 보고 2026-12-16)
+    assert _read_query(["Wipe the case with ethanol."]) == normalize_score_text("Wipe the case with ethanol.")
+    assert _read_query(["Cleaning"], has_children=True) == ""  # 하위 문단이 있는 제목뿐인 문단은 전처럼 근거 줄이 없다
+    assert _read_query(["Cleaning", "Wipe the case."]) == normalize_score_text("Wipe the case.")  # 본문이 있으면 대표 줄은 뺀다
 
 
 def test_short_sections_offer_no_line_slot(desk: Desk) -> None:

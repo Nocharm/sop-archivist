@@ -3057,6 +3057,36 @@ export async function run() {
     );
   });
 
+  // 이미 보낸 문단에서 Get suggestions를 누르면 AI에도 묻고, 그 순위가 온 뒤에 목록을 보인다(사용자 요청 2026-12-16) - 글자 추천 목록이 먼저 보이지 않는다
+  await runStep("assign:ai Get suggestions on a sent paragraph waits for the AI rank", {}, async ({ page }) => {
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { paragraph_ids: [], tobe_doc_ids: [] } })).json();
+    if (probe.ai?.state === "off") {
+      console.log("SKIP assign:ai Get suggestions - the AI section rank is off");
+      return;
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          devUser: "qa.member",
+          data: {
+            revision: (await readMappings(page, bundleId)).revision,
+            ops: [{ op: "set", sources: [{ kind: "paragraph", id: groups["7.1"].id }], targets: [{ kind: "paragraph", id: nodes["ch1/1.2"] }] }],
+          },
+        });
+        check("the paragraph is sent before the page opens", saved.status() === 200, String(saved.status()));
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.1"].id);
+        await page.locator('[data-testid="assign-recommend-ask"]').click();
+        await page.locator('[data-testid="assign-recommend-ai-wait"]').waitFor({ timeout: T });
+        check("no list shows before the AI has ranked", (await page.locator('[data-testid="assign-recommend-1"]').count()) === 0);
+        await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
+        check("the list comes with the AI rank and the dots are gone", (await page.locator('[data-testid="assign-recommend-ai-wait"]').count()) === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 바뀌지 않음(N10-R6 · AC1 · AC2) - 저울 점검 As-is의 7.1은 WI 1.1과 같은 글, 7.2는 한 줄이 둘로 나뉘어 바뀐 글(2/3)
   await runStep("assign: Compare opens, Mark as unchanged flips the chip", {}, async ({ page, takeShot }) => {
     await withAssignBundle(

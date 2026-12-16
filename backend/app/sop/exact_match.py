@@ -28,13 +28,15 @@ To-be 문단 하나 안에 없으면(갈라져 여러 문단으로 간 것) 문�
 원문 글은 로그에 남기지 않는다.
 """
 
+import asyncio
 from bisect import bisect_right
-from collections.abc import Callable, Sequence
+from collections import OrderedDict
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.batch_rules import count_needed, gather_grams, needs_check, to_percent
@@ -633,17 +635,19 @@ class _Side:
 
 
 async def _read_side(
-    session: AsyncSession, bundle: Bundle, side: str, names: dict[str, str], *, is_open: Any = None, drop_title: bool
+    session: AsyncSession, bundle: Bundle, side: str, names: dict[str, str], *, is_open: Any = None, drop_title: bool,
+    only: Collection[int] | None = None,
 ) -> _Side:
     """한 쪽의 견줄 문단 — 보이는 내용 줄을 문서 차례 → 문단 차례로. drop_title이면(As-is) 제목인 대표 줄을 뺀다(list_body_lines, 1차 I), 아니면
     (To-be) 바뀌지 않음이 견주는 줄 그대로다. is_open(문단 id, 문서 id, 줄들)이 거짓인 문단은 뺀다(As-is가 미배정만 거르려고). 두 쪽이 이 한 함수를
-    쓴다 — 줄의 견줄 꼴이 갈리지 않게."""
+    쓴다 — 줄의 견줄 꼴이 갈리지 않게. only면 그 문단들만 읽는다(추천의 As-is 100개까지 — Step No.는 쓰지 않는다)."""
+    is_wanted = DocParagraph.id.in_(list(only)) if only is not None else true()
     paragraphs = (await session.execute(
         select(
             DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level, DocParagraph.name,
         )
         .join(Document, Document.id == DocParagraph.document_id)
-        .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS)
+        .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS, is_wanted)
         .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
     )).all()
     lines_of: dict[int, list[Any]] = {}
@@ -653,7 +657,10 @@ async def _read_side(
             DocLine.icon_tokens,
         )
         .join(Document, Document.id == DocLine.document_id)
-        .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS, DocLine.hidden.is_(False))
+        .where(
+            Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS, DocLine.hidden.is_(False),
+            DocLine.paragraph_id.in_(list(only)) if only is not None else true(),
+        )
         .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     ):
         lines_of.setdefault(line.paragraph_id, []).append(line)
@@ -691,6 +698,76 @@ async def _read_side(
             level=paragraph.level, title=build_paragraph_title(head, paragraph.label) if head is not None else "", n_lines=len(content),
         )
     return result
+
+
+# --- 추천에 주는 Batch 판정 (사용자 요청 2026-12-16) ---
+
+
+@dataclass(frozen=True)
+class BatchHint:
+    """추천 대상 하나에 Batch가 찾은 곳 — 추천(recommend)이 후보 맨 앞에 세우고 AI에도 알린다."""
+
+    kind: str  # KIND_SAME | KIND_SIMILAR
+    targets: tuple[int, ...]  # 갈 To-be 문단 — 가는 As-is 줄이 많은 차례
+    is_sure: bool  # Batch가 처음 체크해 두는 것(is_preselected)이고 갈 곳이 하나 — AI 순위와 상관없이 1번이다
+    asis_lines: dict[int, tuple[int, ...]]  # To-be 문단 → 그리로 가는 As-is 줄(제목 줄 뺌) — 근거 줄의 질문 글
+    tobe_lines: dict[int, tuple[int, ...]]  # To-be 문단 → 글이 같아 줄로 좁힌 To-be 줄(_narrow_to_lines)
+
+
+HINT_PARAMS = BatchParams(meaning="off")  # 기본 조절값, 뜻 거름 없이 — 벡터가 새로 생겼다고 AI 입력(해시)이 바뀌지 않게
+HINT_CACHE_SIZE = 2  # To-be 글 찾기 재료를 남기는 묶음 수 — 늘리면 묶음 사이를 오갈 때 빠르고 메모리를 더 쓴다
+_HINT_SEARCHES: OrderedDict[int, tuple[object, _TobeSearch]] = OrderedDict()
+
+
+def clear_hint_cache() -> None:
+    """남긴 To-be 글 찾기 재료를 버린다 — 추천 색인과 함께(recommend.clear_index_cache)."""
+    _HINT_SEARCHES.clear()
+
+
+def _build_hint(paragraph: ParagraphLines, search: _TobeSearch) -> BatchHint | None:
+    result = _match_paragraph(paragraph, search, HINT_PARAMS, None)
+    if not isinstance(result, BatchMatch):
+        return None
+    match = _narrow_to_lines(paragraph, result, search)
+    going = _group_going_lines(paragraph, match)
+    targets = tuple(sorted(match.targets, key=lambda target: -len(going.get(target, ()))))  # 안정 정렬 — 같으면 원래 차례
+    return BatchHint(
+        kind=match.kind, targets=targets, is_sure=match.is_preselected and len(targets) == 1, asis_lines=going, tobe_lines=dict(match.line_targets),
+    )
+
+
+async def find_batch_hints(
+    session: AsyncSession, bundle: Bundle, asks: Sequence[tuple[int, tuple[int, ...] | None]], tobe_hash: str,
+) -> list[BatchHint | None]:
+    """(As-is 문단, 고른 줄 — 문단 전체면 None)마다 Batch가 찾은 곳 — 판정은 Batch 목록과 같은 _match_paragraph 하나(G15). 이미 보낸 문단도 본다.
+    tobe_hash는 To-be 쪽의 해시(recommend._read_side_hash) — 같으면 글 찾기 재료를 다시 짜지 않는다."""
+    if not asks:
+        return []
+    names = await load_icon_names(session, bundle.id)
+    key = (tobe_hash, tuple(sorted(names.items())))
+    cached = _HINT_SEARCHES.get(bundle.id)
+    if cached is not None and cached[0] == key:
+        search = cached[1]
+    else:
+        tobe = await _read_side(session, bundle, TOBE_SIDE, names, drop_title=False)
+        search = await asyncio.to_thread(_TobeSearch, tobe.paragraphs, HINT_PARAMS.min_chars)
+        _HINT_SEARCHES[bundle.id] = (key, search)
+    _HINT_SEARCHES.move_to_end(bundle.id)
+    while len(_HINT_SEARCHES) > HINT_CACHE_SIZE:
+        _HINT_SEARCHES.popitem(last=False)
+    asis = await _read_side(session, bundle, ASIS_SIDE, names, drop_title=True, only={paragraph_id for paragraph_id, _ in asks})
+    by_id = {paragraph.paragraph_id: paragraph for paragraph in asis.paragraphs}
+
+    def compute() -> list[BatchHint | None]:
+        out: list[BatchHint | None] = []
+        for paragraph_id, line_ids in asks:
+            paragraph = by_id.get(paragraph_id)
+            if paragraph is not None and line_ids is not None:
+                paragraph = replace(paragraph, lines=tuple(line for line in paragraph.every if line.id in line_ids), title=None)
+            out.append(_build_hint(paragraph, search) if paragraph is not None else None)
+        return out
+
+    return await asyncio.to_thread(compute)
 
 
 @dataclass(frozen=True)
@@ -737,6 +814,20 @@ async def find_bundle_exact_matches(session: AsyncSession, bundle: Bundle, param
     )
 
 
+def _group_going_lines(paragraph: ParagraphLines, match: BatchMatch) -> dict[int, tuple[int, ...]]:
+    """갈 곳마다 그리로 가는 As-is 줄(제목 줄 뺌) — 문단째면 견준 본문 줄 모두, 줄 단위면 그 갈 곳의 줄."""
+    if match.split is None:
+        body = tuple(line.id for line in paragraph.lines if line.id is not None)
+        return dict.fromkeys(match.targets, body)
+    title_id = paragraph.title.id if paragraph.title is not None else None
+    going: dict[int, list[int]] = {}
+    for line_id, targets in match.split:
+        for target in targets:
+            if line_id != title_id:
+                going.setdefault(target, []).append(line_id)
+    return {target: tuple(line_ids) for target, line_ids in going.items()}
+
+
 async def _load_similar_reasons(session: AsyncSession, bundle: Bundle, bundle_found: BundleMatches) -> dict[tuple[int, int], tuple[int, ...]]:
     """Similar 후보의 갈 곳마다 근거 줄(Q8 A) — (As-is 문단, To-be 문단) → 줄 id들. 질문 줄은 문단째면 견준 본문 줄(제목 줄 뺌), 줄 단위면 그 갈 곳으로
     가는 줄. 근거 줄 판정은 추천 카드와 같은 recommend.pick_batch_reason_lines 하나다."""
@@ -745,17 +836,7 @@ async def _load_similar_reasons(session: AsyncSession, bundle: Bundle, bundle_fo
         paragraph = bundle_found.asis.get(paragraph_id)
         if match.kind != KIND_SIMILAR or paragraph is None:
             continue
-        body = tuple(line.id for line in paragraph.lines if line.id is not None)
-        if match.split is None:
-            asks.extend((paragraph_id, body, target) for target in match.targets)
-            continue
-        title_id = paragraph.title.id if paragraph.title is not None else None
-        going: dict[int, list[int]] = {}
-        for line_id, targets in match.split:
-            for target in targets:
-                if line_id != title_id:
-                    going.setdefault(target, []).append(line_id)
-        asks.extend((paragraph_id, tuple(line_ids), target) for target, line_ids in going.items())
+        asks.extend((paragraph_id, line_ids, target) for target, line_ids in _group_going_lines(paragraph, match).items())
     found = await pick_batch_reason_lines(session, bundle.id, asks)
     return {(paragraph_id, target): line_ids for (paragraph_id, _, target), line_ids in zip(asks, found, strict=True) if line_ids}
 

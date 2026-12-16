@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop import ingest
+from app.sop import ingest, recommend
 from app.sop.exact_match import (
     FLAG_CHECK,
     FLAG_SHORT_LINE,
@@ -368,6 +368,11 @@ def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
         return worker.run_extraction(data, file_format, limits)
 
     monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+@pytest.fixture(autouse=True)
+def fresh_cache() -> None:
+    recommend.clear_index_cache()  # sqlite가 묶음 id를 다시 쓴다 — 지난 시험의 색인을 집지 않게
 
 
 def _build_wi(doc_no: str, lines: tuple[str, str, str], step_name: str = "합성 새 단계 이름", chapter_title: str = "합성 첫 장") -> bytes:
@@ -730,6 +735,30 @@ def test_a_similar_row_shows_its_reason_line_but_goes_whole(client: TestClient) 
 
     assert (found["kind"], place["target_paragraph_id"], place["line_ids"]) == ("similar", long_id, [])
     assert [tobe_lines[line_id]["text"] for line_id in place["reason_line_ids"]] == [ONE_LETTER[2]]
+
+
+def _suggest(desk: Desk, label: str) -> list[dict]:
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json={"paragraph_ids": [desk.paragraphs[label]["id"]]}, headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()["items"][0]["candidates"]
+
+
+@pytest.mark.parametrize("lines", [SAME, ONE_LETTER], ids=["same", "similar"])
+def test_suggestions_start_with_the_place_batch_found_and_its_lines(client: TestClient, lines: tuple[str, str, str]) -> None:
+    # 사용자 요청 2026-12-16 — 추천의 첫 카드는 Batch가 찾은 곳이고, 근거 줄도 Batch가 좁힌 줄(Same) · 근거 줄(Similar)과 같다. 이미 보낸 문단도 같다
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", lines)
+    long_id = _make_long_section(wi)
+    recommend.clear_index_cache()  # 시험이 줄을 직접 옮겼다 — 구조 조작 기록이 없어 색인이 스스로 알 수 없다
+    [place] = next(found for found in desk.matches().json()["items"] if found["paragraph_id"] == desk.paragraphs["7.4.1.1"]["id"])["places"]
+
+    first = _suggest(desk, "7.4.1.1")[0]
+    desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1.1"]["id"]}], "targets": [{"kind": "paragraph", "id": long_id}]})
+    after_sent = _suggest(desk, "7.4.1.1")[0]
+
+    assert (first["paragraph_id"], first["reason_line_ids"]) == (long_id, place["line_ids"] or place["reason_line_ids"])
+    assert first["reason_line_ids"] and first["can_send_lines"]
+    assert after_sent == first
 
 
 def test_send_skips_when_the_matched_lines_differ(client: TestClient) -> None:

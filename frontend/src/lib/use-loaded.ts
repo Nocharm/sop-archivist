@@ -25,9 +25,11 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-export interface LoadedOptions {
+export interface LoadedOptions<T = unknown> {
   /** 받은 결과를 열쇠(입력 + 다시 불러오기 횟수)별로 이만큼 남긴다 - 같은 열쇠로 돌아오면 다시 받지 않고 바로 보인다. 0이면 남기지 않는다 */
   cacheSize?: number;
+  /** 남겨도 되는 답인가 - 곧 바뀔 답(AI 순위를 기다리는 중)을 남기면 돌아왔을 때 다시 묻지 않아 기다림이 끝나지 않는다. 없으면 모두 남긴다 */
+  canCache?: (data: T) => boolean;
 }
 
 /**
@@ -35,7 +37,7 @@ export interface LoadedOptions {
  * 응답이 뒤바뀌어도(입력을 빠르게 바꿈) 마지막 요청의 결과만 반영한다 - 열쇠가 바뀌면 진행 중 요청의 signal을 끊어 한 번에 하나만 받는다.
  * inputKey가 null이면 받지 않는다(진행 중 요청도 끊고, 받아 둔 데이터는 남긴다).
  */
-export function useLoaded<T>(fetcher: (signal: AbortSignal) => Promise<T>, inputKey: string | null = "", options: LoadedOptions = {}): Loaded<T> {
+export function useLoaded<T>(fetcher: (signal: AbortSignal) => Promise<T>, inputKey: string | null = "", options: LoadedOptions<T> = {}): Loaded<T> {
   const cacheSize = options.cacheSize ?? 0;
   const [reloadCount, setReloadCount] = useState(0);
   const [state, setState] = useState<LoadedState<T> | null>(null);
@@ -47,7 +49,7 @@ export function useLoaded<T>(fetcher: (signal: AbortSignal) => Promise<T>, input
   const runFetcher = useEffectEvent(fetcher);
   const isCached = useEffectEvent((key: string) => cache.some((entry) => entry.key === key));
   const remember = useEffectEvent((key: string, data: T) => {
-    if (cacheSize > 0) setCache((entries) => [...entries.filter((entry) => entry.key !== key), { key, data }].slice(-cacheSize));
+    if (cacheSize > 0 && (options.canCache?.(data) ?? true)) setCache((entries) => [...entries.filter((entry) => entry.key !== key), { key, data }].slice(-cacheSize));
   });
 
   useEffect(() => {
