@@ -83,10 +83,12 @@ interface PickPanelProps {
   revealMs: number;
   /** AI가 고른 문단을 삭제될 듯하다고 했다 - Deleted? 칩(N12-R7) */
   deletedHint: boolean;
-  /** AI 순위를 기다리는 중 */
+  /** 고른 문단의 AI 순위가 아직 오지 않았다 */
   aiPending: boolean;
   /** 고른 문단의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
+  /** 글자 추천 먼저 보기 - 기다림이 길어지기 전에는 null */
+  onSkipAiWait: (() => void) | null;
   /** AI 순위 모델 고르기 - AI 순위가 꺼졌으면 null */
   aiModelChoice: AiModelChoice | null;
   /** 고른 문단의 AI 꼬리표를 낸 모델 */
@@ -292,6 +294,7 @@ export function PickPanel(props: PickPanelProps) {
             deletedHint={props.deletedHint}
             aiPending={props.aiPending}
             aiWaiting={props.aiWaiting}
+            onSkipAiWait={props.onSkipAiWait}
             aiModelChoice={props.aiModelChoice}
             aiModel={props.aiModel}
             aiSwitchedFrom={props.aiSwitchedFrom}

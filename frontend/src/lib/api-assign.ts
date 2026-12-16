@@ -335,7 +335,7 @@ export interface Recommendations {
  *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
 export function getRecommendations(
   bundleId: number,
-  body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; model?: string; line_pick?: { paragraph_id: number; line_ids: number[] } },
+  body: { paragraph_ids: number[]; tobe_doc_ids: number[]; focus_paragraph_id?: number; asked_paragraph_id?: number; model?: string; line_pick?: { paragraph_id: number; line_ids: number[] } },
   signal?: AbortSignal,
 ): Promise<Recommendations> {
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });

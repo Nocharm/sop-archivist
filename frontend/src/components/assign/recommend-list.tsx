@@ -8,7 +8,7 @@
 // 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 문단마다 다시 - 부르는 쪽이 문단 id를 key로 준다).
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
 // (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 문단의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
-// (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 덩이의 다른 문단만 기다리면 칸 머리에 작은 표시만 둔다.
+// (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 오래 걸리면 "글자 추천 먼저 보기" 단추가 뜨고(사용자 결정 2026-12-16 - 저절로 바뀌지 않는다), 눌러 본 동안은 칸 머리에 작은 표시가 남는다.
 // 저장된 대상이 있는 문단은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
 "use client";
 
@@ -52,10 +52,12 @@ interface RecommendListProps {
   disabled: boolean;
   /** AI가 이 문단은 삭제될 듯하다고 했다 - Deleted? 칩 */
   deletedHint: boolean;
-  /** 덩이의 AI 순위를 기다리는 중(작업이 대기 · 실행 중) - 칸 머리의 작은 표시 */
+  /** 이 문단의 AI 순위 작업이 대기 · 실행 중 - 글자 추천을 먼저 보는 동안 칸 머리의 작은 표시 */
   aiPending: boolean;
   /** 이 문단의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
   aiWaiting: boolean;
+  /** 글자 추천 먼저 보기를 눌렀다 - 기다림이 길어지기 전에는 null(단추 없음) */
+  onSkipAiWait: (() => void) | null;
   /** 카드나 그 근거 줄의 줄 보내기 단추를 눌렀다 - 가리킨 그대로면 보내고 아니면 가리킨다(lib/suggest-model.ts pressSuggestion) */
   onPress: (index: number, part: SuggestPart) => void;
   /** Deleted? 칩 - 이 문단을 Deleted로 보낸다 */
@@ -71,7 +73,7 @@ interface RecommendListProps {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPress, onDeletedHint, aiModelChoice, aiModel, aiSwitchedFrom, onReasonHover } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onSkipAiWait, onPress, onDeletedHint, aiModelChoice, aiModel, aiSwitchedFrom, onReasonHover } = props;
   const { t } = useI18n();
   // 근거 줄에 올린 카드 - 단추를 띄우는 것은 이 값 하나(부르는 쪽도 같은 값을 받아 Tree를 칠한다). 근거 줄과 그 위에 겹친 단추가 한 구역이라
   // 둘 사이를 오갈 때 꺼졌다 켜지지 않게 pointerover로 구역 안인지 읽는다
@@ -110,6 +112,11 @@ export function RecommendList(props: RecommendListProps) {
       <div className="asg-await" data-testid="assign-recommend-ai-wait">
         <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.aiRanking")} />
         <span aria-hidden>{t("assign.recommend.aiRanking")}</span>
+        {onSkipAiWait !== null && (
+          <button type="button" className="btn" data-testid="assign-recommend-ai-skip" onClick={onSkipAiWait}>
+            {t("assign.recommend.aiSkip")}
+          </button>
+        )}
       </div>
     );
   else if (isWaiting) body = <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.finding")} />;

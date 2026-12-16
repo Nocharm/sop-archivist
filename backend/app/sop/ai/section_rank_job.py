@@ -144,7 +144,7 @@ async def load_prompt_paragraphs(
             candidates=tuple(
                 PromptCandidate(
                     id=brief.paragraph_id, doc_no=brief.doc_no, label=brief.label, title=brief.title, head=brief.head,
-                    level=level, children=children,
+                    level=level, children=children, match=item.match_of.get(paragraph_id, ""),
                     lines=tuple(text for _, text in line_candidates.get(item.paragraph_id, {}).get(paragraph_id, ())),
                 )
                 for paragraph_id, level, children in item.ai_candidates
@@ -203,7 +203,9 @@ class SectionRankHandler:
         line_key = str(payload.get("line_key", ""))
         # 고른 줄 작업은 쌓을 때의 열쇠 그대로인 대상만 — 그사이 그 문단 줄이 바뀌어 열쇠가 달라졌으면 물을 것이 없다
         inputs = [
-            item for item in await load_rank_inputs(session, bundle, list(job.paragraph_ids), tobe_doc_ids, line_ids=line_ids)
+            item for item in await load_rank_inputs(
+                session, bundle, list(job.paragraph_ids), tobe_doc_ids, line_ids=line_ids, asked_paragraph_id=payload.get("asked_paragraph_id"),
+            )
             if item.line_key == line_key
         ]
         done = await _load_suggestion_hashes(session, [item.paragraph_id for item in inputs], line_key)
