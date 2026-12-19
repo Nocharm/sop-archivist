@@ -202,7 +202,7 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env
 
 2. GitLab **Build → Pipelines**에서 `main` 파이프라인의 test 3개가 통과하는지 본다. 끝나면 파이프라인이 **blocked**(▶ 대기)로 보인다 — 정상.
 3. `deploy-production`의 **▶**를 누른다. 배포 전에 `CHANGELOG.md`의 그 버전 배포 메모를 읽는다.
-4. Job 로그 끝에서 `[deploy] health: /api/health ok, auth mode keycloak, / 200`과 `docker compose ps`, `[deploy] done`을 본다. proxy 재시작·db-backup 재생성·헬스체크는 스크립트가 한다.
+4. Job 로그 끝에서 `[deploy] health: /api/health ok, auth mode keycloak, / 200`과 `docker compose ps`, `[deploy] done`을 본다. 배포 직전 덤프·proxy 재시작·db-backup 재생성·헬스체크는 스크립트가 한다 — 덤프 이름은 로그의 `[deploy] pre-deploy dump: sop-archivist_….dump` 줄이다([`backup.md`](backup.md) 1절 "배포 직전 덤프").
 5. 브라우저 확인 — [`deploy.md`](deploy.md) §3의 브라우저 항목(로그인, **상단 바 버전이 배포한 버전과 같은지**).
 6. `CHANGELOG.md` 그 버전 항목에 배포일을 적는다(GitHub에서 커밋, 다음 push 때 GitLab에도 간다).
 
@@ -233,6 +233,9 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env
 | `cannot reach the Docker daemon` | 배포 러너에 `/var/run/docker.sock` 마운트가 없다(2-4) |
 | `shared network '...' (DBV_NETWORK) does not exist` | [`setup-once.md`](setup-once.md) A2대로 공유 네트워크를 만든다(db-viewer 운영자가 정한 대역). 배포 Job은 네트워크를 만들지 않는다 |
 | `base image(s) missing on the server: ...` | 이름이 찍힌 이미지를 tar로 반입한다([`deploy.md`](deploy.md) §0). 프룬 뒤에 흔하다 |
+| `pre-deploy dump: the db-backup container is not running` | 배포 직전 덤프를 뜰 사이드카가 내려가 있다(밤 백업도 멈춰 있다는 뜻이다). 아무것도 바뀌지 않았다. 서버 배포 폴더에서 `docker compose ps db-backup` · `docker compose logs --tail 50 db-backup`으로 까닭을 보고 `docker compose up -d db-backup`으로 띄운 뒤 다시 ▶ |
+| `pre-deploy dump: pg_dump or its verify failed` | 바로 위 줄이 `pg_dump`의 오류다. `No space left on device`면 백업 폴더 디스크가 찼다(`df -h <BACKUP_DIR>`, 오래된 덤프 정리), 접속 오류면 `db` 컨테이너를 본다. 아무것도 바뀌지 않았다. 고친 뒤 다시 ▶. 덤프 없이 꼭 올려야 하면 ▶ 때 Job 변수 `SOP_PRE_DEPLOY_DUMP=skip`([`backup.md`](backup.md) 1절) |
+| `pre-deploy dump: cannot list containers` / `unexpected answer from db-backup` / `SOP_PRE_DEPLOY_DUMP must be 'skip' or unset` | 앞 둘은 Docker 데몬이나 사이드카가 이상하게 답했다 — 다시 ▶ 해 보고, 되풀이되면 `docker compose logs --tail 50 db-backup`. 셋째는 Job 변수 값이 `skip`이 아니다 |
 | `docker compose config rejected the deploy folder` | `.env` 문법이나 필수 값(`POSTGRES_PASSWORD`) 문제. 출력은 비밀값이 펼쳐져 숨겼다 — 서버 배포 폴더에서 `docker compose config --quiet`를 직접 돌려 오류 줄만 본다(`--quiet` 없이 돌리지 않는다) |
 | `docker compose up failed` | 바로 위 로그가 빌드·기동 오류다. 베이스 이미지·`# syntax=`·네트워크는 [`deploy.md`](deploy.md) §4 표 |
 | `the app did not become healthy in time` / `/api/auth/mode reports a mode other than keycloak` | Job 로그 끝의 `docker compose ps`와 backend·proxy 로그 80줄을 본다. 더 보려면 서버 배포 폴더에서 `docker compose logs --tail 200 backend`. 첫 기동의 마이그레이션이 5분을 넘기면 다시 ▶(이미 뜬 것은 그대로 이어진다). 대부분은 [`deploy.md`](deploy.md) §4 표의 backend 기동 실패 행이다 |
@@ -245,7 +248,7 @@ chmod 600 /data/home_<계정>/deployments/sop-archivist/.env
 급하면 **이전 `main` 파이프라인의 `deploy-production`을 Retry한다.** 그 Job은 그때의 커밋을 checkout해 같은 절차로 배포한다. 1절 4의 두 설정이 켜져 있어야 한다.
 
 - **v0.7.1보다 앞선 버전으로는 되돌릴 수 없다.** 그 버전들에는 `.gitlab-ci.yml`·`ci/`가 없어 파이프라인이 없다(첫 배포가 v0.7.1이라 문제없다). 태그 파이프라인은 만들지 않는다.
-- **DB 마이그레이션이 든 버전을 되돌릴 때는 코드만 되돌리면 안 된다.** Alembic은 자동으로 downgrade하지 않아 옛 코드가 더 새 DB를 만나면 `Can't locate revision`으로 뜨지 않는다. `CHANGELOG.md`에서 그 버전의 DB 리비전 여부를 보고, 있으면 배포 직전 덤프로 복구한 뒤 옛 파이프라인을 Retry한다 → [`backup.md`](backup.md) §3. DB 복구는 자동화하지 않았다.
+- **DB 마이그레이션이 든 버전을 되돌릴 때는 코드만 되돌리면 안 된다.** Alembic은 자동으로 downgrade하지 않아 옛 코드가 더 새 DB를 만나면 `Can't locate revision`으로 뜨지 않는다. `CHANGELOG.md`에서 그 버전의 DB 리비전 여부를 보고, 있으면 배포 직전 덤프로 복구한 뒤 옛 파이프라인을 Retry한다 → [`backup.md`](backup.md) §3. 그 덤프는 배포 스크립트가 저절로 뜬다 — 이름은 되돌릴 배포의 Job 로그 `[deploy] pre-deploy dump:` 줄과 배포 폴더 `.deployed`의 `pre_deploy_dump=` 줄(Retry가 `.deployed`를 다시 쓰기 **전에** 읽어 둔다). 덤프 뒤에 사람들이 저장한 것은 복구에서 빠진다. DB 복구 자체는 자동화하지 않았다.
 - 배포 폴더에는 `.git`이 없어 `git checkout <tag>`가 통하지 않는다.
 
 ## 8. 비상 수동 경로
