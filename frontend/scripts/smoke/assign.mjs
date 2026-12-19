@@ -3077,6 +3077,53 @@ export async function run() {
     );
   });
 
+  // 앞 문단을 보내면 다음 문단의 입력(앞 문단 가산 · 예시)이 달라져 받아 둔 AI 순위가 버려지고 다시 기다렸다 - 이제 새 답이 올 때까지 받아 둔
+  // 순위를 보이고 뒤에서 다시 묻는다(사용자 결정 2026-12-19). 가짜 AI가 켜진 개발 스택에서만
+  await runStep("assign:ai a save above keeps the stored AI rank on the next paragraph", {}, async ({ page }) => {
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { paragraph_ids: [], tobe_doc_ids: [] } })).json();
+    if (probe.ai?.state === "off") {
+      console.log("SKIP assign:ai stored rank - the AI section rank is off");
+      return;
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups }) => {
+        const fakeAi = process.env.FAKE_AI_URL ?? "http://127.0.0.1:9999";
+        const countAsks = async () => {
+          const seen = await fetch(`${fakeAi}/_requests`).then((response) => response.json(), () => null);
+          return (seen?.section_rank ?? []).filter((request) => request.paragraphs.some((paragraph) => paragraph.id === groups["7.2"].id)).length;
+        };
+        const askNext = async () => (await (await callApi(page, "POST", `/bundles/${bundleId}/recommendations`, { data: { paragraph_ids: [groups["7.2"].id], tobe_doc_ids: [] } })).json()).items[0];
+        await openAssign(page, bundleId);
+        await clickAsis(page, groups["7.2"].id);
+        await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
+        await page.locator('[data-testid="assign-recommend-ai-pending"]').waitFor({ state: "detached", timeout: 4 * T });
+        const stored = Number(await page.locator('[data-testid="assign-recommend-1"]').getAttribute("data-node"));
+        const asksBefore = await countAsks();
+
+        await clickAsis(page, groups["7.1"].id);
+        await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
+        await page.keyboard.press("1");
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.keyboard.press("1");
+        await waitChip(page, groups["7.1"].id, "node");
+        const item = await askNext();
+        check("the next paragraph answers with its stored rank and does not wait", item.ai_stale === true && item.ai_pending === false && item.candidates[0].basis[0] === "ai", JSON.stringify({ stale: item.ai_stale, pending: item.ai_pending }));
+
+        await clickAsis(page, groups["7.2"].id);
+        await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: T });
+        const shown = Number(await page.locator('[data-testid="assign-recommend-1"]').getAttribute("data-node"));
+        check("the list of the next paragraph is the stored one, with the AI tag", shown === stored && (await page.locator('[data-testid="assign-recommend-ai-wait"]').count()) === 0, `${shown} vs ${stored}`);
+        // 뒤에서는 다시 묻는다 - 가짜 AI가 그 문단을 한 번 더 받는다(실행기 주기 2초 · 늦춤)
+        for (let waited = 0; waited < 4 * T && (await countAsks()) <= asksBefore; waited += 500) await page.waitForTimeout(500);
+        check("the paragraph is asked again behind", (await countAsks()) > asksBefore, `asks ${asksBefore} -> ${await countAsks()}`);
+        const still = Number(await page.locator('[data-testid="assign-recommend-1"]').getAttribute("data-node"));
+        check("the list being looked at does not change when the new rank lands", still === shown, `${still} vs ${shown}`);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // AI 순위를 기다리는 동안에도 나무에서 사람이 고른 섹션은 Enter가 보낸다(사용자 요청 2026-12-06) - 고른 섹션이 없는 Enter · 1은 위 단계가 보인 대로 쉰다.
   // 보낸 뒤 AI 순위가 와도 저장은 사람 것(human) 그대로다. 가짜 AI가 켜진 개발 스택에서만
   await runStep("assign:ai Enter sends a section picked in the tree while the dots wait", {}, async ({ page }) => {

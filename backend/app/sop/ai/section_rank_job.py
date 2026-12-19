@@ -46,6 +46,7 @@ class RankLoaded:
     line_ids: tuple[int, ...] | None  # 고른 줄 작업이면 그 줄(payload) — 문단 전체 작업은 None
     line_key: str  # 제안 행의 줄 열쇠 — 문단 전체 작업은 빈 값
     hashes: Mapping[int, str]
+    inputs: Mapping[int, RankInput]  # 물은 문단의 읽은 때 입력 — apply가 답이 선 바탕이 그대로인지 견준다
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
     plan: CallPlan | None  # 부를 모델의 차례(app.ai_models) — 물을 것이 없으면 None
@@ -214,7 +215,7 @@ class SectionRankHandler:
         paragraphs, shown_lines = await load_prompt_paragraphs(session, todo, with_lines=with_lines)
         return RankLoaded(
             login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids, line_ids=line_ids, line_key=line_key,
-            hashes={item.paragraph_id: item.input_hash for item in todo},
+            hashes={item.paragraph_id: item.input_hash for item in todo}, inputs={item.paragraph_id: item for item in todo},
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
             # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 차례의 다음 모델이 답한다
@@ -232,7 +233,9 @@ class SectionRankHandler:
         )
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
-        """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
+        """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다르고 답이 선 바탕
+        (RankInput.compute_basis)도 달라진 문단은 쓰지 않는다 — 하나도 못 쓰면 stale. 해시만 달라진 답(묻는 사이 앞 문단을 보냈다)은 물은 때의
+        해시로 남긴다 — 추천이 옛 답으로 보이고 새 답을 다시 묻는다(사용자 결정 2026-12-19).
         답이 없거나 비어 있는 문단도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
         if not isinstance(loaded, RankLoaded) or not isinstance(computed, RankAnswer):
             raise TypeError("section_rank apply expects RankLoaded and RankAnswer")
@@ -244,11 +247,24 @@ class SectionRankHandler:
         if bundle is None:
             return "stale"
         current = {
-            item.paragraph_id: item.input_hash
+            item.paragraph_id: item
             for item in await load_rank_inputs(session, bundle, list(loaded.hashes), loaded.tobe_doc_ids, line_ids=loaded.line_ids)
             if item.line_key == loaded.line_key
         }
-        fresh = [paragraph_id for paragraph_id, expected in loaded.hashes.items() if current.get(paragraph_id) == expected]
+        stored = await _load_suggestion_hashes(session, list(current), loaded.line_key)
+        bases: dict[int, str] = {}  # 쓸 문단 → 지금 입력에서 그 답이 선 바탕
+        for paragraph_id, expected in loaded.hashes.items():
+            item = current.get(paragraph_id)
+            if item is None:
+                continue
+            ranking = results.get(paragraph_id, NO_SUGGESTION).ranking
+            basis = item.compute_basis(ranking)
+            if item.input_hash == expected:
+                bases[paragraph_id] = basis
+            # 해시만 달라진 답 — 그사이 다른 작업이 지금 해시에 맞는 답을 이미 남겼으면 덮지 않는다(맞는 답이 옛 답으로 돌아간다)
+            elif stored.get(paragraph_id) != item.input_hash and basis == loaded.inputs[paragraph_id].compute_basis(ranking):
+                bases[paragraph_id] = basis
+        fresh = list(bases)
         if not fresh:
             return "stale"
         await session.execute(delete(AiSuggestion).where(AiSuggestion.paragraph_id.in_(fresh), AiSuggestion.line_key == loaded.line_key))
@@ -257,7 +273,7 @@ class SectionRankHandler:
                 bundle_id=job.bundle_id, paragraph_id=paragraph_id, line_key=loaded.line_key, job_id=job.id,
                 ranking=list(results.get(paragraph_id, NO_SUGGESTION).ranking),
                 deleted_likely=results.get(paragraph_id, NO_SUGGESTION).deleted_likely,
-                input_hash=loaded.hashes[paragraph_id], model=computed.model, switched_from=computed.switched_from,
+                input_hash=loaded.hashes[paragraph_id], basis_hash=bases[paragraph_id], model=computed.model, switched_from=computed.switched_from,
                 line_picks=build_line_picks(results.get(paragraph_id, NO_SUGGESTION), loaded.shown_lines.get(paragraph_id, {}))
                 if loaded.with_lines else None,
             )

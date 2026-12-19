@@ -631,7 +631,7 @@ class AiSuggestion(Base):
 
     line_key는 고른 줄 묶음의 열쇠(recommend.make_line_key — 줄 id 차례 목록의 sha256), 문단 전체면 빈 값(0029 앞 행은 모두 빈 값이다).
     input_hash는 작업이 읽은 입력(문단 · 고른 줄의 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때
-    같은 값일 때만 쓴다. ranking은 그 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    같으면 맞는 답이고, 다르면 basis_hash가 같을 때만 옛 답으로 쓴다. ranking은 그 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
     """
 
     __tablename__ = "ai_suggestions"
@@ -647,6 +647,9 @@ class AiSuggestion(Base):
     ranking: Mapped[list] = mapped_column(JSON, default=list)
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
+    # 이 답이 선 바탕(rank_rules.compute_basis_hash — As-is 점수 글 · 고를 수 있던 To-be 문서 · 답이 가리킨 To-be 문단의 글)의 sha256(0033).
+    # input_hash가 달라져도(앞 문단을 보내 후보 차례 · 예시가 바뀜) 이 값이 지금과 같으면 새 답이 올 때까지 이 답을 보인다. 0033 앞 행은 빈 값(쓰지 않는다)
+    basis_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     # 먼저 불렀지만 답하지 못해(또는 사람이 골랐지만 꺼져 있어) model이 대신 답했다(0032) — 넘기지 않았으면 빈 값
     switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")
