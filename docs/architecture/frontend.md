@@ -6,7 +6,7 @@
 
 ## 1. 공통 lib
 
-- `src/lib/api.ts` `apiFetch`(인증 헤더, dev 사용자는 요청마다 localStorage에서 읽음) — 맨 `fetch(`는 여기와 `auth-mode.ts`에만 둔다.
+- `src/lib/api.ts` `apiFetch`(인증 헤더, dev 사용자는 요청마다 localStorage에서 읽음) — 맨 `fetch(`는 여기와 `auth-mode.ts`에만 둔다. 토큰을 실어 보낸 요청이 401이면 `setTokenRenewer`로 꽂힌 갱신(`providers.tsx` `KeycloakAuth`가 만든 UserManager의 `signinSilent`, react-oidc-context가 감싼 것이 아니다 — 그것은 화면을 내리고 실패하면 로그인으로 보낸다)을 동시 401끼리 한 번만 돌려 한 번 다시 보낸다. 갱신 실패 · 두 번째 401 · 취소한 요청 · 다시 보낼 수 없는 본문(스트림) · dev 모드는 예전처럼 401을 알린다. 갱신이 되풀이되지 않게 둘을 막는다: 갱신이 실패하면 30초(`RENEW_RETRY_MS`) 동안 다시 해 보지 않고, 갱신해 받은 토큰이 또 401이면 그 토큰으로 나간 요청은 다시 갱신하지 않는다(세션이 끝난 탭의 주기 요청마다 Keycloak을 두드리지 않게).
 - `api-errors.ts` `humanizeApiError`(상태 코드별 사람 말 문구, 업무 규칙 거절은 `rule.<code>` 문구, 서버 원문은 422 검증 사유에만).
 - `access.ts` 권한 카탈로그 미러(backend `app/access/catalog.py`와 같은 값 · 같은 차례, 7개) · `permission-groups.ts`(화면의 갈래) · `i18n-messages.ts` en/ko 메시지(쓰는 키만 둔다).
 - `keycloak-login.ts` OIDC 설정 단일 소스(PKCE는 `crypto.subtle`이 있을 때만).

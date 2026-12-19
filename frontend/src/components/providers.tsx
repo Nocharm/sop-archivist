@@ -1,13 +1,14 @@
 // 인증 게이트 - 부팅 시 백엔드가 알려준 모드(dev|keycloak)로 DevGate/AuthGate를 고르고, 로그인한 화면에만 세션·앱 셸을 씌운다. layout이 LangProvider 안에서 한 번 쓴다.
 "use client";
 
+import { UserManager } from "oidc-client-ts";
 import { AuthProvider, useAuth, type ErrorContext } from "react-oidc-context";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { AuthLoadingScreen } from "@/components/auth-loading";
-import { setAuthToken } from "@/lib/api";
+import { setAuthToken, setTokenRenewer } from "@/lib/api";
 import { getCachedAuthMode, type AuthModeInfo } from "@/lib/auth-mode";
 import {
   clearAuthRetry,
@@ -134,6 +135,21 @@ function AuthGate({ children }: { children: ReactNode }) {
   );
 }
 
+// AuthProvider가 쓸 UserManager를 여기서 만들어 api.ts의 401 다시 받기와 함께 쓴다. 매니저의 signinSilent를 그대로 부르는 까닭:
+// react-oidc-context가 감싼 auth.signinSilent는 isLoading을 세워 AuthGate가 화면(쓰던 글)을 내리고, 실패하면 error를 세워 로그인으로 보낸다.
+// 매니저를 바로 부르면 성공은 자동 갱신과 같은 userLoaded로 auth.user만 바뀌고, 실패는 아무 상태도 바꾸지 않는다(지금처럼 401).
+function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children: ReactNode }) {
+  const [userManager] = useState(() => new UserManager(buildOidcSettings(modeInfo)));
+  const renewToken = useCallback(async () => (await userManager.signinSilent())?.access_token ?? null, [userManager]);
+  // 렌더 단계에서 꽂는다 - setAuthToken과 같은 까닭(자식 페이지의 첫 요청이 이 컴포넌트의 effect보다 먼저 나간다)
+  setTokenRenewer(renewToken);
+  return (
+    <AuthProvider userManager={userManager} onSigninCallback={handleSigninCallback}>
+      <AuthGate>{children}</AuthGate>
+    </AuthProvider>
+  );
+}
+
 function DevGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -189,9 +205,5 @@ export function Providers({ children }: { children: ReactNode }) {
   if (modeInfo.mode === "dev") {
     return <DevGate>{children}</DevGate>;
   }
-  return (
-    <AuthProvider {...buildOidcSettings(modeInfo)} onSigninCallback={handleSigninCallback}>
-      <AuthGate>{children}</AuthGate>
-    </AuthProvider>
-  );
+  return <KeycloakAuth modeInfo={modeInfo}>{children}</KeycloakAuth>;
 }
