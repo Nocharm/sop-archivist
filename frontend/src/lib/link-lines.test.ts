@@ -7,7 +7,8 @@ import {
   NO_LINKS,
   buildLinkPath,
   buildTobeShown,
-  findAnchorRow,
+  buildRowIndex,
+  listSpaceMarks,
   findTobeAnchor,
   getAnchorKey,
   getAsisAnchorKey,
@@ -425,18 +426,34 @@ describe("buildLinkPath", () => {
   });
 });
 
-describe("findAnchorRow", () => {
-  it("finds document heads and paragraph rows by their anchor key, -1 for a key with no row or none", () => {
-    const keys = ["d50", "n1", "n3", "d51", "n4", "n9", null];
-    expect(keys.map((key) => findAnchorRow(ALL_ROWS, key))).toEqual([0, 1, 3, 7, 4, -1, -1]);
+describe("buildRowIndex", () => {
+  it("maps document heads and paragraph rows to their row by anchor key - a key with no row is absent", () => {
+    const index = buildRowIndex(ALL_ROWS);
+    expect(["d50", "n1", "n3", "d51", "n4", "n9"].map((key) => index.get(key) ?? -1)).toEqual([0, 1, 3, 7, 4, -1]);
   });
 
-  it("finds a '⋯ n hidden' gap by the first id it hides", () => {
+  it("maps a '⋯ n hidden' gap by the first id it hides", () => {
     // 1.1(2)만 맞는 거름 보기 - WI의 1.2(3)부터 2.1(6)까지는 틈 하나(g3)로 빠진다
     const rows = planParagraphRows([WI, SOP], INDEX, { ...VIEW, filter: { matches: new Set([2]), openedGaps: new Set<number>() } }).items;
-    const at = findAnchorRow(rows, "g3");
+    const at = buildRowIndex(rows).get("g3") ?? -1;
     expect(at).toBeGreaterThan(0);
     expect(rows[at]).toMatchObject({ type: "gap", ids: [3, 4, 5, 6] });
+  });
+});
+
+describe("listSpaceMarks", () => {
+  const index = buildRowIndex(ALL_ROWS);
+  const end = (id: number): LinkEnd => ({ kind: "to", paragraphId: 100, origin: { kind: "paragraph", id: 100 }, targetId: id, anchor: { kind: "paragraph", id }, depth: "top" });
+
+  it("lists a mark for each link end and each hovered row, in row order, and skips keys with no row", () => {
+    expect(listSpaceMarks(index, [end(4), end(9)], ["n1", "n77"])).toEqual([
+      { row: 1, key: "n1", isLinked: true },
+      { row: 4, key: "n4", isLinked: false },
+    ]);
+  });
+
+  it("keeps one mark for a row that is both a link end and hovered - it stays counted as hovered", () => {
+    expect(listSpaceMarks(index, [end(3), end(3)], ["n3"])).toEqual([{ row: 3, key: "n3", isLinked: true }]);
   });
 });
 

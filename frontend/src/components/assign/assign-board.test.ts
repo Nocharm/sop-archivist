@@ -2942,20 +2942,21 @@ describe("the New tab (content only in the To-be)", () => {
   });
 });
 
-// 긴 To-be(검토 R5 · R13) - To-be Tree는 처음 120줄만 그리고 나머지는 굴리는 만큼 붙인다(use-progressive-list). 추천이 왔다고 첫 추천까지 미리 그리지 않고,
-// 사람이 부른 줄(가리킨 추천 · 따라가기 닻 · ↓ 칩)만 그 줄까지 그린다. 스모크에는 120줄을 넘는 단계가 없어 여기가 유일한 지킴이다
+// 긴 To-be(검토 R5 · R13) - To-be Tree는 처음 120줄만 그리고 나머지는 굴리는 만큼 붙인다(use-row-window). 추천이 왔다고 첫 추천까지 미리 그리지 않고,
+// 사람이 부른 줄(가리킨 추천 · 따라가기 닻 · ↓ 칩)은 그 줄 둘레 한 묶음만 그리고 사이는 빈 칸으로 둔다. 스모크에는 120줄을 넘는 단계가 없어 여기가 유일한 지킴이다
 describe("AssignBoard on a long To-be (review R5 · R13)", () => {
   const FIRST = 3001;
   const FAR = 3250; // 250번째 문단 - 처음 한 묶음(120줄) 밖
-  const FARTHER = 3600; // 가리킨 FAR가 붙인 묶음(480줄)보다도 밖
+  const FARTHER = 3600; // 가리킨 FAR 둘레에 그린 묶음보다도 밖
   const LONG_TOBE: SideDocument[] = [makeDocument(60, "tobe", "WI-QA-0300", Array.from({ length: 700 }, (_, at) => ({ id: FIRST + at, level: 1, label: `${at + 1}` })))];
   const tobeRows = () => host.querySelectorAll('[data-testid="assign-tobe-list"] .tree-row[data-para-id]').length;
   const tobeList = () => find("assign-tobe-list");
-  /** jsdom은 자리를 재지 않는다 - 선 띠와 두 판은 600px 높이, As-is 첫 문단은 판 안, 먼 To-be 문단은 판 한참 아래로 둔다(그 밖은 0) */
-  const BOXES: Record<string, readonly [number, number]> = { "assign-links": [0, 600], "assign-asis-list": [0, 600], "assign-tobe-list": [0, 600], "assign-para-101": [100, 129], [`assign-para-${FAR}`]: [5000, 5029] };
+  /** jsdom은 자리를 재지 않는다 - 선 띠와 두 판은 600px 높이, As-is 첫 문단은 판 안, 먼 To-be 문단 · 끝 표지 · 빈 칸은 판 한참 아래로 둔다(그 밖은 0) */
+  const BOXES: Record<string, readonly [number, number]> = { "assign-links": [0, 600], "assign-asis-list": [0, 600], "assign-tobe-list": [0, 600], "assign-para-101": [100, 129], [`assign-para-${FAR}`]: [5000, 5029], "assign-tobe-more": [9000, 9087] };
+  const FAR_SPACE = [3000, 4900] as const;
   const placeRows = () =>
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const [top, bottom] = BOXES[this.getAttribute("data-testid") ?? ""] ?? [0, 0];
+      const [top, bottom] = this.hasAttribute("data-space-to") ? FAR_SPACE : (BOXES[this.getAttribute("data-testid") ?? ""] ?? [0, 0]);
       return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) };
     });
   /** 선 띠는 rAF 한 번에 잰다 */
@@ -3003,6 +3004,51 @@ describe("AssignBoard on a long To-be (review R5 · R13)", () => {
     await press("ArrowDown", "ArrowDown");
     await flush();
     expect(find(`assign-para-${FARTHER}`)).not.toBeNull();
+  });
+
+  it("draws one page around a far row and leaves the rows between as a space - not everything down to it", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([FAR]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    await press("Digit1", "1");
+    await flush();
+
+    // 앞 한 묶음 + 가리킨 줄 둘레 한 묶음 - 그 사이(151번째 문단)는 그리지 않는다
+    expect(find(`assign-para-${FAR}`)).not.toBeNull();
+    expect(find(`assign-para-${FIRST}`)).not.toBeNull();
+    expect(find(`assign-para-${FIRST + 150}`)).toBeNull();
+    expect(tobeRows()).toBeLessThanOrEqual(240);
+    const space = tobeList()?.querySelector<HTMLElement>("[data-space-to]");
+    expect(space?.dataset.spaceFrom).toBe("120");
+    // 빈 칸 뒤 구간은 문서 머리를 한 번 더 그린다 - 제자리 머리(맨 위)는 그대로
+    expect(find("assign-doc-carried-60")).not.toBeNull();
+    expect(find("assign-doc-60")).not.toBeNull();
+  });
+
+  it("counts a suggestion inside a space above the view as ↑, not ↓ - the space holds a mark where the row would be", async () => {
+    const MID = FIRST + 300; // 앞 한 묶음과 가리킨 FARTHER 둘레 사이 - 그리지 않는 구간
+    const boxes = placeRows();
+    api.getRecommendations.mockResolvedValue(suggest([FARTHER, MID]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    await press("Digit1", "1");
+    await flush();
+    expect(find(`assign-para-${MID}`)).toBeNull();
+    const mark = tobeList()?.querySelector<HTMLElement>(`[data-space-mark="n${MID}"]`);
+    expect(mark).not.toBeNull();
+
+    // 그 표지가 판 위로 벗어나 있다(To-be를 아래로 굴린 뒤) - 선 띠는 그 추천을 위로 센다
+    boxes.mockImplementation(function (this: Element) {
+      const testId = this.getAttribute("data-testid") ?? "";
+      // 가리킨 FARTHER는 판 안에 보인다
+      const [top, bottom] = this === mark ? [-500, -471] : testId === `assign-para-${FARTHER}` ? [300, 329] : this.hasAttribute("data-space-to") ? FAR_SPACE : (BOXES[testId] ?? [0, 0]);
+      return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) };
+    });
+    tobeList()?.dispatchEvent(new Event("scroll"));
+    await nextFrame();
+    expect(find("assign-links-up")?.dataset.count).toBe("1");
   });
 
   it("follows the cursor to where it was sent even when that row was not drawn yet (J)", async () => {

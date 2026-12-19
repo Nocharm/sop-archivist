@@ -56,6 +56,7 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
   if (pane === null) return () => {};
   let frame: number | null = null;
   let isDone = false;
+  const canHearScrollEnd = "onscrollend" in pane;
   const place = () => {
     frame = null;
     if (isDone) return;
@@ -80,6 +81,9 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
     // 아코디언이 여닫히는 동안 판 높이가 덜 자라 끝에서 덜 굴렀을 수 있다 - 움직임이 끝나면 한 번 더
     const moving = typeof pane.getAnimations === "function" ? pane.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running") : [];
     if (moving.length > 0) void Promise.allSettled(moving.map((animation) => animation.finished)).then(schedule);
+    // 긴 Tree는 굴러가는 길의 그리지 않은 구간이 어림 높이라(lib/use-row-window.ts) 멎은 자리에 줄이 붙으며 머리가 밀릴 수 있다 - 굴림이 멎으면 한 번 더 재서 맞춘다.
+    // scrollend가 없는 브라우저는 줄이 붙는 것(MutationObserver)으로만 다시 맞춘다
+    else if (next !== null && canHearScrollEnd) pane.addEventListener("scrollend", schedule, { once: true });
     else if (target.pending === undefined || pane.querySelector(target.pending) === null) stop();
   };
   const schedule = () => {
@@ -93,6 +97,7 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
   function stop() {
     if (isDone) return;
     isDone = true;
+    pane?.removeEventListener("scrollend", schedule);
     rows.disconnect();
     for (const name of REVEAL_STOP_EVENTS) window.removeEventListener(name, stop, { capture: true });
     clearTimeout(timer);
