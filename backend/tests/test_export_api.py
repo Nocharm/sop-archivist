@@ -15,10 +15,11 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop import ingest
+from app.db import SessionLocal
+from app.sop import export, ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import BundleEvent
+from app.sop.models import Bundle, BundleEvent, Mapping
 from app.sop.excel_export import ADDED_COLOR, DELETED_COLOR, save_workbook, write_rich_cell
 from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS, ChangeSegment
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
@@ -285,6 +286,32 @@ def test_formula_like_text_stays_text(client: TestClient) -> None:
     cell = sheet.cell(2, 4)
     assert (cell.value, cell.data_type) == ("=SUM(1) stays text in the file.", "s")
     assert sheet.cell(2, 3).value is None  # 번호 없는 첫 문단의 Step No.는 빈칸
+
+
+def test_a_write_during_the_read_makes_the_export_read_once_more(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 매핑을 읽은 뒤 문단을 읽기 전에 남의 저장이 커밋된다 — 잠금 없는 읽기라 섞인 장면이 나갔다. revision이 달라졌으면 한 번 다시 읽는다
+    real_load_side, calls = export.load_side, []
+    changed = "Changed while the export was reading."
+
+    async def write_between(session: AsyncSession, bundle_id: int, side: str) -> object:
+        calls.append(side)
+        if len(calls) == 1:
+            async with SessionLocal() as other:
+                row = await other.scalar(select(Mapping).where(Mapping.bundle_id == bundle_id, Mapping.justification_extra == EXTRA))
+                row.justification_extra = changed
+                (await other.get(Bundle, bundle_id)).revision += 1
+                await other.commit()
+        return await real_load_side(session, bundle_id, side)
+
+    monkeypatch.setattr(export, "load_side", write_between)
+
+    preview = ac1.preview()
+
+    assert preview.status_code == 200, preview.text
+    cells = [row["cells"] for row in _sheet(preview.json(), "Restructuring")["rows"]]
+    assert cells[2][8] == changed  # 처음 읽은 매핑 행(옛 사유)이 아니라 다시 읽은 것
+    assert calls == ["asis", "tobe", "asis", "tobe"]
+    assert len(ac1.preview().json()["sheets"]) == 3 and len(calls) == 6  # 사이에 쓰기가 없으면 한 번만 읽는다
 
 
 def test_preview_window_around_a_paragraph(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -443,7 +443,7 @@ MAPPING_READERS = {
     ("app/sop/examples.py", "_plan_rows"),
     ("app/sop/exact_match.py", "find_bundle_exact_matches"),
     ("app/sop/object_send.py", "_list_line_rows_to_clear"),
-    ("app/sop/export.py", "load_snapshot"),
+    ("app/sop/export.py", "_read_snapshot"),
     ("app/sop/paragraph_edit.py", "_load_line_rows"),
     # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
     ("app/sop/tobe_marks.py", "load_marks"),
