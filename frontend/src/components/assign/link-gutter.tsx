@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
 import type { LinkEnd, TobeLinkView } from "@/lib/link-lines";
-import { scrollTobeTo, useFollowScroll, useLinkLines } from "@/lib/use-link-lines";
+import { jumpTobeTo, useFollowScroll, useLinkLines } from "@/lib/use-link-lines";
 
 interface LinkGutterProps {
   view: TobeLinkView;
@@ -24,9 +24,11 @@ interface LinkGutterProps {
   found?: ReadonlySet<number> | null;
   /** 선 띠의 빈 곳(단추 밖)을 눌렀다 - 고름을 푼다(사용자 요청 2026-12-10) */
   onBlankClick?: () => void;
+  /** ↑ · ↓가 아직 붙이지 않은 To-be 줄로 간다 - 그 줄(열쇠 getAnchorKey)까지 To-be Tree가 그리게 한다(paragraph-tree revealKey) */
+  onRevealRow: (key: string) => void;
 }
 
-export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, found = null, onBlankClick }: LinkGutterProps) {
+export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, found = null, onBlankClick, onRevealRow }: LinkGutterProps) {
   const { t } = useI18n();
   const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -48,7 +50,7 @@ export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, found
       {badges.up > 0 && (
         <span className="asg-gmore" style={{ top: badges.upY }} data-tone={badges.upTone ?? undefined}>
           <Tooltip label={t("assign.links.moreAbove", { n: badges.up })}>
-            <button type="button" aria-label={t("assign.links.moreAbove", { n: badges.up })} data-testid="assign-links-up" data-count={badges.up} data-tone={badges.upTone ?? undefined} onClick={() => scrollTobeTo(gutter, badges.upKey, "jump")}>
+            <button type="button" aria-label={t("assign.links.moreAbove", { n: badges.up })} data-testid="assign-links-up" data-count={badges.up} data-tone={badges.upTone ?? undefined} onClick={() => jumpTobeTo(gutter, badges.upKey, onRevealRow)}>
               ↑ {badges.up}
             </button>
           </Tooltip>
@@ -57,7 +59,7 @@ export function LinkGutter({ view, readHoverEnds, hoverParagraphId = null, found
       {badges.down > 0 && (
         <span className="asg-gmore" style={{ top: badges.downY }} data-tone={badges.downTone ?? undefined}>
           <Tooltip label={t("assign.links.moreBelow", { n: badges.down })}>
-            <button type="button" aria-label={t("assign.links.moreBelow", { n: badges.down })} data-testid="assign-links-down" data-count={badges.down} data-tone={badges.downTone ?? undefined} onClick={() => scrollTobeTo(gutter, badges.downKey, "jump")}>
+            <button type="button" aria-label={t("assign.links.moreBelow", { n: badges.down })} data-testid="assign-links-down" data-count={badges.down} data-tone={badges.downTone ?? undefined} onClick={() => jumpTobeTo(gutter, badges.downKey, onRevealRow)}>
               ↓ {badges.down}
             </button>
           </Tooltip>

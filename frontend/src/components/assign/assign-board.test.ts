@@ -2941,3 +2941,103 @@ describe("the New tab (content only in the To-be)", () => {
     expect(find("assign-para-4")?.hasAttribute("data-cursor") || find("assign-para-4")?.hasAttribute("data-picked")).toBe(true);
   });
 });
+
+// 긴 To-be(검토 R5 · R13) - To-be Tree는 처음 120줄만 그리고 나머지는 굴리는 만큼 붙인다(use-progressive-list). 추천이 왔다고 첫 추천까지 미리 그리지 않고,
+// 사람이 부른 줄(가리킨 추천 · 따라가기 닻 · ↓ 칩)만 그 줄까지 그린다. 스모크에는 120줄을 넘는 단계가 없어 여기가 유일한 지킴이다
+describe("AssignBoard on a long To-be (review R5 · R13)", () => {
+  const FIRST = 3001;
+  const FAR = 3250; // 250번째 문단 - 처음 한 묶음(120줄) 밖
+  const FARTHER = 3600; // 가리킨 FAR가 붙인 묶음(480줄)보다도 밖
+  const LONG_TOBE: SideDocument[] = [makeDocument(60, "tobe", "WI-QA-0300", Array.from({ length: 700 }, (_, at) => ({ id: FIRST + at, level: 1, label: `${at + 1}` })))];
+  const tobeRows = () => host.querySelectorAll('[data-testid="assign-tobe-list"] .tree-row[data-para-id]').length;
+  const tobeList = () => find("assign-tobe-list");
+  /** jsdom은 자리를 재지 않는다 - 선 띠와 두 판은 600px 높이, As-is 첫 문단은 판 안, 먼 To-be 문단은 판 한참 아래로 둔다(그 밖은 0) */
+  const BOXES: Record<string, readonly [number, number]> = { "assign-links": [0, 600], "assign-asis-list": [0, 600], "assign-tobe-list": [0, 600], "assign-para-101": [100, 129], [`assign-para-${FAR}`]: [5000, 5029] };
+  const placeRows = () =>
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [top, bottom] = BOXES[this.getAttribute("data-testid") ?? ""] ?? [0, 0];
+      return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) };
+    });
+  /** 선 띠는 rAF 한 번에 잰다 */
+  const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+  beforeEach(() => {
+    // jsdom에는 IntersectionObserver가 없다 - 끝 표지가 보이지 않는 것으로 둔다(굴려 붙이기는 일어나지 않는다)
+    vi.stubGlobal("IntersectionObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    serveSides(ASIS, LONG_TOBE);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("does not draw down to the first suggestion when suggestions arrive - only the first page", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([FAR]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+
+    // 추천은 왔고 첫 카드가 Enter가 갈 곳으로 보인다 - 그래도 사람이 가리키지 않았으니 그 줄까지 그리지 않는다
+    expect(find("assign-recommend-enter")).not.toBeNull();
+    expect(find(`assign-para-${FAR}`)).toBeNull();
+    expect(tobeRows()).toBeLessThanOrEqual(120);
+  });
+
+  it("draws down to a suggestion once the person points at it - a number key, then ↓ to the next card", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([FAR, FARTHER]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    expect(find(`assign-para-${FAR}`)).toBeNull();
+
+    await press("Digit1", "1");
+    await flush();
+    expect(find(`assign-para-${FAR}`)).not.toBeNull();
+    expect(find(`assign-para-${FARTHER}`)).toBeNull();
+
+    // ↓는 가리킨 카드에서 다음 카드로
+    await press("ArrowDown", "ArrowDown");
+    await flush();
+    expect(find(`assign-para-${FARTHER}`)).not.toBeNull();
+  });
+
+  it("follows the cursor to where it was sent even when that row was not drawn yet (J)", async () => {
+    placeRows();
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => (id === 102 ? sentTo(102, { kind: "paragraph", paragraph_id: FAR }) : unassigned(id)))));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    expect(find(`assign-para-${FAR}`)).toBeNull();
+
+    await press("KeyJ", "j");
+    await flush();
+
+    expect(cursor()).toBe(102);
+    expect(find(`assign-para-${FAR}`)).not.toBeNull();
+    // 따라 굴리기가 그 줄을 찾아 판 가운데로 굴렸다
+    expect(tobeList()?.scrollTop).toBeGreaterThan(0);
+  });
+
+  it("the ↓ n chip reaches a row that was not drawn yet in one press", async () => {
+    placeRows();
+    api.getRecommendations.mockResolvedValue(suggest([FAR]));
+    await mount();
+    await click("assign-para-101");
+    await flush();
+    await nextFrame();
+    const down = find("assign-links-down");
+    expect(down?.dataset.count).toBe("1");
+    expect(find(`assign-para-${FAR}`)).toBeNull();
+
+    await click("assign-links-down");
+
+    expect(find(`assign-para-${FAR}`)).not.toBeNull();
+    // 칩은 고르거나 펼치지 않고 굴리기만 한다 - 굴림은 그 줄(5000~5029)을 600px 판 가운데로
+    expect(tobeList()?.scrollTop).toBe(Math.round(5014.5 - 300));
+    expect(find(`assign-para-${FAR}`)?.hasAttribute("data-picked")).toBe(false);
+  });
+});

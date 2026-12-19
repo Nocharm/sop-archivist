@@ -35,7 +35,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
 import { readReasonReach } from "@/lib/suggest-model";
-import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
+import { findAnchorRow, getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
@@ -142,6 +142,8 @@ export interface ParagraphTreeProps {
   /** 처음부터 그 줄까지 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
   focusParagraphId?: number | null;
+  /** 이 열쇠(link-lines getAnchorKey)의 줄까지 그려 둔다 - 선 띠의 ↓ n이 아직 붙이지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때(To-be만) */
+  revealKey?: string | null;
   /** 다른 판에서 짚은 것과 이어진 것(호버 연결) - As-is는 문단 id, To-be는 그려진 자리의 열쇠(link-lines getAnchorKey) */
   linkedIds?: ReadonlySet<number>;
   linkedAnchors?: ReadonlySet<string>;
@@ -268,7 +270,12 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
   const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
   const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
-  const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
+  // 그 줄까지 그려 둘 것 - 사람이 부른 곳(고름 · 가리킨 추천 · 찾기 = cursorId · focusParagraphId, ↓ 칩 = revealKey)과 커서를 옮기면 굴러 갈 보낸 곳(follow 닻)뿐이다.
+  // 가리킨 추천(pointedId)은 넣지 않는다 - 사람이 아무것도 가리키지 않아도 첫 추천이 저절로 가리켜져, 추천이 올 때마다 긴 To-be를 그 줄까지 한 번에 그렸다(검토 R5).
+  // 사람이 가리키면 화면이 revealInTobe로 focusParagraphId를 준다
+  const follow = props.tobe?.links.follow ?? null;
+  const followRow = findAnchorRow(items, follow === null ? null : getAnchorKey(follow));
+  const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), followRow, findAnchorRow(items, props.revealKey ?? null), focusDocument) + 1;
   const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
   const linkedIds = props.linkedIds ?? NO_IDS;
   const linkedAnchors = props.linkedAnchors;

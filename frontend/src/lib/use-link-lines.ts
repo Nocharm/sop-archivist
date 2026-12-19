@@ -4,6 +4,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import {
   buildLinkPath,
@@ -241,7 +242,19 @@ export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mod
 }
 
 /**
- * 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(이미 보이면 그대로, 보낸 곳이 없으면 가만히 - 추천으로는 굴리지 않는다). 언제 굴리는지는 lib/link-lines.ts shouldFollow
+ * 선 띠의 ↑ · ↓ 칩 - 그 줄을 판 가운데로. 줄이 아직 붙이지 않은 구간에 있으면 먼저 revealRow로 Tree가 그 줄까지 그리게 하고(그 자리에서 그려야 같은 누르기에서
+ * 굴릴 수 있다 - flushSync) 굴린다. 전에는 판 끝까지 굴려 한 묶음씩만 붙어, 먼 줄은 여러 번 눌러야 닿았다(검토 R13)
+ */
+export function jumpTobeTo(gutter: HTMLElement | null, key: string | null, revealRow: (key: string) => void): void {
+  const { tobe } = findTreeBodies(gutter);
+  const anchor = key === null ? null : parseAnchorKey(key);
+  if (key !== null && tobe !== null && anchor !== null && tobe.querySelector(selectTobeAnchor(anchor)) === null) flushSync(() => revealRow(key));
+  scrollTobeTo(gutter, key, "jump");
+}
+
+/**
+ * 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(이미 보이면 그대로, 보낸 곳이 없으면 가만히 - 추천으로는 굴리지 않는다). 언제 굴리는지는 lib/link-lines.ts shouldFollow.
+ * 닻 줄이 아직 붙이지 않은 구간이어도 찾는다 - To-be Tree가 follow 닻까지 같은 커밋에 그린다(paragraph-tree minVisible)
  */
 export function useFollowScroll(gutter: HTMLElement | null, cursorParagraphId: number | null, follow: TobeAnchor | null): void {
   const cursorRef = useRef<number | null | undefined>(undefined);

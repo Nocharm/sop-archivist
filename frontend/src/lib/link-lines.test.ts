@@ -6,8 +6,8 @@ import { pickEnterTarget } from "./assign-model";
 import {
   NO_LINKS,
   buildLinkPath,
-  buildTobeRowIndex,
   buildTobeShown,
+  findAnchorRow,
   findTobeAnchor,
   getAnchorKey,
   getAsisAnchorKey,
@@ -425,10 +425,18 @@ describe("buildLinkPath", () => {
   });
 });
 
-describe("buildTobeRowIndex", () => {
-  it("keys document heads and target paragraph rows by their place in the To-be Tree", () => {
-    const index = buildTobeRowIndex(ALL_ROWS);
-    expect([index.get("d50"), index.get("n1"), index.get("n3"), index.get("d51"), index.get("n4"), index.get("n9")]).toEqual([0, 1, 3, 7, 4, undefined]);
+describe("findAnchorRow", () => {
+  it("finds document heads and paragraph rows by their anchor key, -1 for a key with no row or none", () => {
+    const keys = ["d50", "n1", "n3", "d51", "n4", "n9", null];
+    expect(keys.map((key) => findAnchorRow(ALL_ROWS, key))).toEqual([0, 1, 3, 7, 4, -1, -1]);
+  });
+
+  it("finds a '⋯ n hidden' gap by the first id it hides", () => {
+    // 1.1(2)만 맞는 거름 보기 - WI의 1.2(3)부터 2.1(6)까지는 틈 하나(g3)로 빠진다
+    const rows = planParagraphRows([WI, SOP], INDEX, { ...VIEW, filter: { matches: new Set([2]), openedGaps: new Set<number>() } }).items;
+    const at = findAnchorRow(rows, "g3");
+    expect(at).toBeGreaterThan(0);
+    expect(rows[at]).toMatchObject({ type: "gap", ids: [3, 4, 5, 6] });
   });
 });
 
