@@ -322,8 +322,10 @@ export interface RecommendCandidate {
 
 export interface Recommendations {
   /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다).
-   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록 */
-  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string; ai_switched_from: string }[];
+   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록.
+   *  ai_stale - 합친 AI 순위가 받아 둔 옛 답이다(앞 문단을 보내 입력이 달라졌지만 새 답을 기다리게 하지 않는다 - 새 답은 서버가 뒤에서 다시 묻는다).
+   *  화면은 그 문단을 보는 동안 새 답으로 바꿔 그리지 않는다(suggest-model.keepStaleFocusItem). 서버는 늘 싣고, 시험의 짧은 항목이 빼도 되게 선택 칸이다 */
+  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_stale?: boolean; ai_model: string; ai_switched_from: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */

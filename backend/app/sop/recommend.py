@@ -44,7 +44,7 @@ from app.sop.ai.jobs import (
     load_paragraph_job_state,
     promote_jobs,
 )
-from app.sop.ai.rank_rules import compute_input_hash, hash_section_text, merge_ai_candidates, pick_ai_reason_lines
+from app.sop.ai.rank_rules import compute_basis_hash, compute_input_hash, hash_section_text, merge_ai_candidates, pick_ai_reason_lines
 from app.sop.ai.runner import is_section_rank_lines_on, is_section_rank_on
 from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TOBE_SIDE
@@ -146,6 +146,9 @@ class RecommendItemOut(BaseModel):
     # 이 문단의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함) — 화면은 답이 올 때까지 글 추천 대신 기다림을 보인다(사용자 요청 2026-12-05 P4).
     # ai.state는 요청한 덩이 전체의 것이라 문단 하나가 기다리는지는 이 칸이 말한다
     ai_pending: bool = False
+    # 합친 AI 순위가 받아 둔 옛 답이다(사용자 결정 2026-12-19) — 앞 문단을 보내 입력이 달라졌지만 답이 선 바탕은 그대로라 새 답을 기다리게 하지
+    # 않고 보인다(새 답은 뒤에서 다시 묻는다, ai_pending은 거짓). 화면은 이 문단을 보는 동안 새 답으로 바꿔 그리지 않는다
+    ai_stale: bool = False
     ai_model: str = ""  # 합친 AI 순위 · Deleted?를 낸 모델 선택자 — AI가 보탠 것이 없거나 0027 앞 제안이면 빈 값
     ai_switched_from: str = ""  # 먼저 불렀지만 답하지 못해 ai_model이 대신 답했다 — 넘기지 않았으면 빈 값
 
@@ -769,6 +772,13 @@ class RankInput:
     match_of: dict[int, str] = field(default_factory=dict)  # 후보 To-be 문단 → Batch가 찾은 갈래(same · similar) — 프롬프트에 싣는다
     sure_target: int | None = None  # 글이 똑같은 곳이 하나뿐인 후보 — 늘 1번(_keep_sure_first)
     is_asked: bool = False  # 보낸 문단이지만 사람이 Get suggestions로 청했다(asked_paragraph_id)
+    allowed_docs: tuple[int, ...] = ()  # 이 문단이 고를 수 있는 To-be 문서(공장 · 기기 · 사람이 고른 거름을 지난 것, id 차례) — 받아 둔 답의 바탕
+    # To-be 문단 id → 점수 글 해시(색인의 것 그대로 — 색인에 없는 문단은 없다). 받아 둔 답이 가리킨 문단이 그대로인지 본다
+    text_hashes: dict[int, str] = field(default_factory=dict, repr=False, compare=False)
+
+    def compute_basis(self, ranking: Sequence[int]) -> str:
+        """이 입력에서 그 순위(답이 가리킨 To-be 문단들)가 선 바탕의 해시 — 색인에 없는 문단은 빈 해시라 받아 둘 때의 값과 맞지 않는다."""
+        return compute_basis_hash(self.score_text, self.allowed_docs, [(target, self.text_hashes.get(target, "")) for target in ranking])
 
     @property
     def key(self) -> tuple[int, str]:
@@ -834,6 +844,7 @@ async def _build_rank_inputs_checked(
             ai_candidates=_describe_candidates(ai_ids, ranked.cached.index.tree), is_asked=job.paragraph_id == asked_paragraph_id,
             match_of={target: hint.kind for target in hinted} if hint is not None else {},
             sure_target=hinted[0] if hint is not None and hint.is_sure and hinted else None,
+            allowed_docs=tuple(sorted(job.allowed)), text_hashes=ranked.cached.text_hashes,
         ))
     return inputs, examples_stale
 
@@ -895,6 +906,7 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[tuple[int, str]], *,
     login_id: str, focus_paragraph_id: int | None, tobe_doc_ids: Collection[int], model: str | None, asked_paragraph_id: int | None = None,
+    stale: Collection[tuple[int, str]] = (),
 ) -> tuple[AiState, frozenset[tuple[int, str]]]:
     """맞는 제안이 없는 미배정 대상(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 대상(이번에 쌓았거나
     대기 · 실행 중 — 최근에 실패한 대상은 기다리지 않는다)을 정한다(N12-R6 · P4). 대상의 열쇠는 (As-is 문단, 줄 열쇠)다.
@@ -903,6 +915,9 @@ async def _schedule_ai(
     고른 문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다 — 그 사람이
     앞서 고른 문단 때문에 사람 순위에 선 다른 대기 작업은 미리 돌리기로 내린다(사람 순위는 지금 보는 문단 하나). 고른 줄
     대상은 그 줄만 든 작업 하나를 사람 순위로 쌓는다(payload의 line_ids · line_key — 사람이 줄을 고를 때만 생긴다).
+
+    stale은 받아 둔 옛 답을 보이는 대상이다 — 새 답을 받으려 쌓되 늘 미리 돌리기 순위이고(기다리는 사람이 없다), 기다리는 대상 · 실패에
+    세지 않는다.
     """
     wanted = list({item.key: item for item in inputs if item.key not in ready and item.should_ask}.values())
     if not wanted:
@@ -922,7 +937,7 @@ async def _schedule_ai(
             job_state = await load_paragraph_job_state(
                 session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id for item in whole], failed_since=failed_since,
             )
-            any_failed = bool(job_state.recently_failed)
+            any_failed = any(item.paragraph_id in job_state.recently_failed and item.key not in stale for item in whole)
             to_queue = [item.paragraph_id for item in whole if item.paragraph_id not in job_state.active and item.paragraph_id not in job_state.recently_failed]
             # 내용 줄을 모두 고른 줄 고름은 문단 전체 열쇠라 여기로 온다 — 사람이 고른 것이니 focus가 없으면 그 문단이 focus다(사람 순위)
             focus = focus_paragraph_id if focus_paragraph_id is not None else next(
@@ -930,10 +945,12 @@ async def _schedule_ai(
             )
             if focus is not None:
                 await demote_other_focus_jobs(session, bundle.id, AI_KIND_SECTION_RANK, login_id, focus_paragraph_id=focus)
-            if focus is not None and focus in job_state.queued_background:
-                await promote_jobs(session, [job_state.queued_background[focus]])
+            # 옛 답을 보이는 focus는 앞세우지 않는다 — 그 문단의 새 답을 기다리는 사람이 없다
+            urgent = focus if focus is not None and (focus, WHOLE_PARAGRAPH) not in stale else None
+            if urgent is not None and urgent in job_state.queued_background:
+                await promote_jobs(session, [job_state.queued_background[urgent]])
             if to_queue:
-                at = to_queue.index(focus) if focus in to_queue else None
+                at = to_queue.index(urgent) if urgent in to_queue else None
                 first = to_queue[at:at + PARAGRAPHS_PER_JOB] if at is not None else []
                 rest = [paragraph_id for paragraph_id in to_queue if paragraph_id not in first]
                 enqueue_paragraph_jobs(
@@ -947,20 +964,32 @@ async def _schedule_ai(
             line_state = await load_paragraph_job_state(
                 session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id], failed_since=failed_since, line_key=item.line_key,
             )
+            is_quiet = item.key in stale
             if item.paragraph_id in line_state.recently_failed:
-                any_failed = True
+                any_failed = any_failed or not is_quiet
                 continue
             if item.paragraph_id not in line_state.active:
                 await cancel_queued_line_jobs(session, bundle.id, AI_KIND_SECTION_RANK, login_id, keep_line_key=item.line_key)
                 enqueue_paragraph_jobs(
-                    session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=[item.paragraph_id], rest=[],
+                    session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id,
+                    first=[] if is_quiet else [item.paragraph_id], rest=[item.paragraph_id] if is_quiet else [],
                     payload={**base_payload, "line_ids": list(item.picked_line_ids or ()), "line_key": item.line_key},
                 )
             waiting.add(item.key)
+        waiting -= set(stale)
         await session.commit()  # 잠금 안에서 커밋해야 다음 요청이 쌓인 작업을 본다(쓴 것은 작업 행뿐 — 라우터의 커밋은 빈 커밋이 된다)
         if waiting:
             return "pending", frozenset(waiting)
         return ("failed" if any_failed else "ready"), frozenset()
+
+
+def _is_stale_answer_usable(item: RankInput, suggestion: AiSuggestion | None) -> bool:
+    """입력 해시가 달라진 받아 둔 답을 새 답이 올 때까지 보일까(사용자 결정 2026-12-19) — 답이 선 바탕(As-is 글 · To-be 문서 거름 · 답이 가리킨
+    To-be 문단의 글)이 그대로일 때만. 사람이 Get suggestions로 청한 문단은 지금 답을 청한 것이라 옛 답으로 답하지 않는다. 0033 앞 제안은
+    바탕을 적어 두지 않아 쓰지 않는다."""
+    if suggestion is None or not suggestion.basis_hash or item.is_asked:
+        return False
+    return suggestion.basis_hash == item.compute_basis(suggestion.ranking)
 
 
 def _list_subjects(body: RecommendIn) -> list[RankSubject]:
@@ -1011,29 +1040,35 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     merged = []
     ai_lines: list[dict[int, tuple[int, ...]]] = []  # 대상마다 AI가 고른 줄(줄까지 고르기 — 맞는 제안의 line_picks)
     ready: set[tuple[int, str]] = set()
+    stale: set[tuple[int, str]] = set()  # 받아 둔 옛 답을 보이는 대상 — 새 답은 뒤에서 다시 묻는다
+    line_mode = is_section_rank_lines_on()
     for item in inputs:
         suggestion = suggestions.get(item.key)
         matched = suggestion is not None and suggestion.input_hash == item.input_hash
         if matched:
             ready.add(item.key)
-        found = _keep_sure_first(merge_ai_candidates(item.text_found, suggestion.ranking if matched else ()), item)
+        elif _is_stale_answer_usable(item, suggestion):
+            stale.add(item.key)
+        usable = matched or item.key in stale
+        found = _keep_sure_first(merge_ai_candidates(item.text_found, suggestion.ranking if usable else ()), item)
         # AI가 순위나 Deleted?를 보탰을 때만 모델 이름 — 빈 답이면 화면에 AI 꼬리표가 없으니 이름도 없다
-        deleted_hint = matched and suggestion.deleted_likely and item.sure_target is None  # 똑같은 글이 있으면 삭제가 아니다
-        has_ai_part = matched and (bool(suggestion.ranking) or deleted_hint)
+        deleted_hint = usable and suggestion.deleted_likely and item.sure_target is None  # 똑같은 글이 있으면 삭제가 아니다
+        has_ai_part = usable and (bool(suggestion.ranking) or deleted_hint)
         answered = (suggestion.model, suggestion.switched_from) if has_ai_part else ("", "")
         merged.append((item, found, deleted_hint, answered))
-        ai_lines.append(read_line_picks(suggestion.line_picks) if matched else {})
+        # 옛 답의 줄 고름은 줄까지 고르기가 켜져 있을 때만 — 끈 뒤에 켜 둔 때의 답이 줄을 가리키지 않게
+        ai_lines.append(read_line_picks(suggestion.line_picks) if matched or (usable and line_mode) else {})
     # 근거 줄은 작업을 쌓기 전에 — _schedule_ai가 잠금 안에서 커밋하면 세션을 다시 열어야 한다(읽기 하나를 덜 한다)
     reasons = await _find_reasons(session, ranked, [[paragraph_id for paragraph_id, _ in found] for _, found, _, _ in merged], ai_lines)
     state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_paragraph_id=body.focus_paragraph_id, tobe_doc_ids=body.tobe_doc_ids,
-        model=requested_model, asked_paragraph_id=body.asked_paragraph_id,
+        model=requested_model, asked_paragraph_id=body.asked_paragraph_id, stale=stale,
     )
     items = [
         RecommendItemOut(
             paragraph_id=item.paragraph_id, line_ids=list(item.picked_line_ids or ()), candidates=_build_candidates(found, reason),
             deleted_hint=deleted_hint,
-            ai_pending=item.key in waiting,
+            ai_pending=item.key in waiting, ai_stale=item.key in stale,
             ai_model=ai_model, ai_switched_from=ai_switched_from,
         )
         for (item, found, deleted_hint, (ai_model, ai_switched_from)), reason in zip(merged, reasons, strict=True)

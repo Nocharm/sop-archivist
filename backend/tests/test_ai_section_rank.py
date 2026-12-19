@@ -194,15 +194,123 @@ def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
     loaded = run_in_session(lambda session: handler.load(session, job))
     assert loaded is not None and list(loaded.request) == [desk.paragraphs["7.2"]]
 
-    desk.save("7.1", "Chapter 1/1.1")  # 7.1의 확정이 7.2의 예시가 된다 — 입력 해시가 바뀐다
     computed = asyncio.run(handler.compute(job, loaded))
+    ranking = computed.results[desk.paragraphs["7.2"]].ranking
+    assert ranking
+    desk.hide_paragraphs(desk.wi, [ranking[0]])  # 묻는 사이 답이 가리킨 To-be 문단이 숨었다 — 입력 해시도, 답이 선 바탕도 바뀐다
 
     async def apply(session: AsyncSession) -> str:
         return await handler.apply(session, job, loaded, computed)
 
-    assert computed.results[desk.paragraphs["7.2"]].ranking
     assert run_in_session(apply) == "stale"
     assert run_in_session(lambda session: _scalars(session, select(AiSuggestion))) == []
+
+
+# --- 받아 둔 옛 답(사용자 결정 2026-12-19) ---
+
+
+def _item(body: dict, desk: Desk, key: str) -> dict:
+    return next(item for item in body["items"] if item["paragraph_id"] == desk.paragraphs[key])
+
+
+def _suggestion(paragraph_id: int) -> AiSuggestion:
+    (row,) = run_in_session(lambda session: _scalars(session, select(AiSuggestion).where(AiSuggestion.paragraph_id == paragraph_id)))
+    return row
+
+
+def _queued() -> list[AiJob]:
+    return [job for job in _jobs() if job.status == "queued"]
+
+
+def test_a_save_above_keeps_showing_the_stored_rank_and_asks_again_behind(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, *KEYS, focus="7.1")
+    _run_jobs()
+    ranked = [candidate["paragraph_id"] for candidate in _candidates(_ask(desk, "7.2"), desk, "7.2")]
+    stored = _suggestion(desk.paragraphs["7.2"])
+    assert stored.basis_hash and stored.basis_hash != stored.input_hash
+
+    desk.save("7.1", "Chapter 1/1.1")  # 7.1의 확정이 7.2의 예시가 된다 — 입력 해시가 바뀐다
+    after = _ask(desk, "7.2", "7.3", "7.4", "7.5", focus="7.2")
+
+    # 기다리게 하지 않는다 — 받아 둔 답 그대로이고(AI 꼬리표 · 같은 To-be 문단), 그 문단은 pending이 아니다
+    item = _item(after, desk, "7.2")
+    assert (item["ai_stale"], item["ai_pending"]) == (True, False)
+    assert item["candidates"][0]["basis"][0] == "ai" and {candidate["paragraph_id"] for candidate in item["candidates"]} >= set(ranked[:1])
+    assert after["ai"] == {"state": "ready"} and not any(entry["ai_pending"] for entry in after["items"])
+    # 새 답은 뒤에서 다시 묻는다 — 사람이 보는 문단(focus)이어도 미리 돌리기 순위다(기다리는 사람이 없다)
+    queued = _queued()
+    assert queued and all(job.priority == AI_PRIORITY_BACKGROUND for job in queued)
+    assert desk.paragraphs["7.2"] in {paragraph_id for job in queued for paragraph_id in job.paragraph_ids}
+    again = _ask(desk, "7.2", "7.3", "7.4", "7.5", focus="7.2")
+    assert _item(again, desk, "7.2")["ai_stale"] is True and len(_queued()) == len(queued)  # 줄 선 문단은 다시 쌓지 않는다
+
+    _run_jobs()
+
+    fresh = _item(_ask(desk, "7.2", focus="7.2"), desk, "7.2")
+    assert (fresh["ai_stale"], fresh["ai_pending"]) == (False, False) and fresh["candidates"][0]["basis"][0] == "ai"
+
+
+def test_a_stored_rank_whose_target_vanished_is_not_shown(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2", focus="7.2")
+    _run_jobs()
+    ranking = _suggestion(desk.paragraphs["7.2"]).ranking
+    assert ranking
+
+    desk.save("7.1", "Chapter 1/1.1")
+    desk.hide_paragraphs(desk.wi, [ranking[0]])  # 답이 가리킨 To-be 문단 하나가 숨었다 — 답이 선 바탕이 달라졌다
+    after = _item(_ask(desk, "7.2", focus="7.2"), desk, "7.2")
+
+    assert (after["ai_stale"], after["ai_pending"]) == (False, True)
+    assert all(candidate["basis"][0] != "ai" for candidate in after["candidates"])
+
+
+def test_a_rank_stored_before_the_basis_column_is_not_shown_as_old(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2", focus="7.2")
+    _run_jobs()
+
+    async def blank(session: AsyncSession) -> None:
+        (await session.scalars(select(AiSuggestion))).one().basis_hash = ""
+        await session.commit()
+
+    run_in_session(blank)
+    desk.save("7.1", "Chapter 1/1.1")
+
+    after = _item(_ask(desk, "7.2", focus="7.2"), desk, "7.2")
+    assert (after["ai_stale"], after["ai_pending"]) == (False, True)
+
+
+def test_get_suggestions_waits_for_a_new_rank_instead_of_the_old_one(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2", focus="7.2")
+    _run_jobs()
+    desk.save("7.1", "Chapter 1/1.1")
+
+    body = {"paragraph_ids": [desk.paragraphs["7.2"]], "focus_paragraph_id": desk.paragraphs["7.2"], "asked_paragraph_id": desk.paragraphs["7.2"]}
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=OWNER)
+
+    assert response.status_code == 200, response.text
+    (item,) = response.json()["items"]
+    assert (item["ai_stale"], item["ai_pending"]) == (False, True) and _queued()[0].priority == AI_PRIORITY_USER
+
+
+def test_an_answer_that_lands_after_a_save_above_is_kept_as_the_old_rank(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2")
+    (job,) = _jobs()
+    handler = SectionRankHandler()
+    loaded = run_in_session(lambda session: handler.load(session, job))
+
+    desk.save("7.1", "Chapter 1/1.1")  # 묻는 사이 앞 문단을 보냈다 — 입력 해시만 달라지고 답이 선 바탕은 그대로다
+    computed = asyncio.run(handler.compute(job, loaded))
+
+    async def apply(session: AsyncSession) -> str:
+        status = await handler.apply(session, job, loaded, computed)
+        await session.commit()
+        return status
+
+    assert run_in_session(apply) == "done"
+    stored = _suggestion(desk.paragraphs["7.2"])
+    assert stored.input_hash == loaded.hashes[desk.paragraphs["7.2"]] and stored.basis_hash
+    after = _item(_ask(desk, "7.2", focus="7.2"), desk, "7.2")
+    assert (after["ai_stale"], after["ai_pending"]) == (True, False) and after["candidates"][0]["basis"][0] == "ai"
 
 
 def test_a_focus_paragraph_waiting_in_the_background_is_promoted(desk: Desk, ai_on: FakeAi) -> None:
@@ -656,7 +764,10 @@ def test_turning_lines_on_asks_the_ranked_paragraph_again(desk: Desk, ai_on: Fak
     assert _ask(desk, "7.1", focus="7.1")["ai"] == {"state": "ready"}
     assert "lines" not in json.dumps(ai_on.requests[0]["paragraphs"]) and _suggestion_line_picks(desk.paragraphs["7.1"]) is None
     monkeypatch.setattr(settings, "ai_section_rank_lines_enabled", True)
-    assert _ask(desk, "7.1", focus="7.1")["ai"] == {"state": "pending"}  # 해시가 바뀌었다(결정 페이지에서 받아들임)
+    # 해시가 바뀌어 다시 묻는다(결정 페이지에서 받아들임) — 새 답이 올 때까지는 받아 둔 답을 보인다(사용자 결정 2026-12-19)
+    again = _ask(desk, "7.1", focus="7.1")
+    assert again["ai"] == {"state": "ready"} and again["items"][0]["ai_stale"] is True
+    assert [job.paragraph_ids for job in _jobs() if job.status == "queued"] == [[desk.paragraphs["7.1"]]]
 
 
 # --- 다른 모델로 넘기기(사용자 결정 2026-12-16) ---
@@ -742,3 +853,24 @@ def test_no_model_switched_on_ranks_by_text_only_and_queues_nothing(desk: Desk, 
 
     assert body["ai"] == {"state": "off"} and _candidates(body, desk, "7.1")
     assert _jobs() == []
+
+
+def test_an_older_answer_does_not_replace_the_rank_that_matches_now(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2")
+    (job,) = _jobs()
+    handler = SectionRankHandler()
+    loaded = run_in_session(lambda session: handler.load(session, job))
+    computed = asyncio.run(handler.compute(job, loaded))
+    desk.save("7.1", "Chapter 1/1.1")
+    _run_jobs()  # 같은 문단을 지금 입력으로 물은 답이 먼저 남았다
+    matching = _suggestion(desk.paragraphs["7.2"])
+    assert matching.input_hash != loaded.hashes[desk.paragraphs["7.2"]]
+
+    async def apply(session: AsyncSession) -> str:
+        status = await handler.apply(session, job, loaded, computed)
+        await session.commit()
+        return status
+
+    assert run_in_session(apply) == "stale"  # 옛 입력으로 물은 답이 늦게 왔다 — 맞는 답을 덮지 않는다
+    assert _suggestion(desk.paragraphs["7.2"]).input_hash == matching.input_hash
+    assert _item(_ask(desk, "7.2"), desk, "7.2")["ai_stale"] is False
