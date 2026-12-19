@@ -81,7 +81,26 @@ async def _load_marks(session: AsyncSession, bundle: Bundle) -> tuple[SnapMark, 
     return tuple(marks)
 
 
+async def _read_revision(session: AsyncSession, bundle_id: int) -> int | None:
+    """DB의 지금 revision — 세션이 들고 있는 Bundle 객체(요청 처음의 값)를 거치지 않고 칸만 읽는다."""
+    return await session.scalar(select(Bundle.revision).where(Bundle.id == bundle_id))
+
+
 async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
+    """한 장면의 스냅숏 — 읽기는 잠금 없이 문장 열 개 남짓이라, 그 사이에 남의 쓰기(문단 조작 · 다시 읽기 · 저장)가 커밋되면 매핑과
+    문단이 서로 다른 때의 것이 된다(사라진 대상이 조용히 빈칸으로 나간다). 묶음의 쓰기는 모두 revision을 올리니 앞뒤 값이 다르면 한 번
+    다시 읽는다 — 받기를 묶음 잠금 뒤에 세우지 않으려고 잠그지 않는다. 다시 읽는 동안 또 바뀌면 그 읽기를 그대로 쓴다."""
+    before = await _read_revision(session, bundle.id)
+    snapshot = await _read_snapshot(session, bundle)
+    if await _read_revision(session, bundle.id) == before:
+        return snapshot
+    logger.info("export: bundle=%d changed while reading, reading once more", bundle.id)
+    session.expire_all()  # 이미 읽은 행 객체(매핑 등)는 같은 문장을 다시 돌려도 옛 값을 쥐고 있다
+    await session.refresh(bundle)  # 부르는 쪽이 이 객체를 계속 읽는다 — 만료된 채 두면 async 세션에서 읽을 수 없다
+    return await _read_snapshot(session, bundle)
+
+
+async def _read_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
     """묶음의 문서 · 두 쪽의 문단과 줄 · 매핑 · 아이콘 이름을 한 번에(값 목록 이름 하나 포함) — 행 짓기는 이 값만 본다(N11-R1).
     문단 · 줄은 두 쪽 같은 읽기(paragraph_store.load_side)로 읽어 대표 줄 제목 · 번호 튐 판정을 화면과 나눠 쓴다(G15)."""
     documents = list(await session.execute(
