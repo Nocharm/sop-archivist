@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 import pytest
 
 from app.sop.asis_lines import build_asis_lines
+from app.sop.constants import LINE_NUMBER_MAX
 from app.sop.paragraphs import (
     DEFAULT_RULES, HeadContext, KeptTitle, ParsedDocument, build_head_context, find_kept_titles, parse_document, read_line_front_number,
     read_paragraph_head,
@@ -84,6 +85,17 @@ def test_fake_front_number_does_not_open() -> None:
     assert (front.label, front.label_kind) == ("", "none")
     assert [paragraph.label for paragraph in doc.paragraphs] == ["", "1", "2"]
     assert all(line.hidden for line in doc.lines if line.paragraph_index == 0)
+
+
+def test_a_long_bare_auto_number_is_cut_to_the_number_column() -> None:
+    # 글 없는 자동 번호는 60자까지 신호에 실린다 — 다음 줄의 번호 칸(doc_lines.number)에 그대로 쓰면 postgres가 업로드 · 다시 읽기를 거절한다
+    case = read_case_input(build_docx(p("본문 글"), styles=STYLES), "ko")
+    first, long_label = case.result.blocks[0], "Appendix " + "1." * 25
+    blocks = (replace(first, signals={**first.signals, "labels_before": [[long_label, ""]]}), *case.result.blocks[1:])
+    doc = parse_input(replace(case, result=replace(case.result, blocks=blocks)))
+    line = _line(doc, "본문 글")
+    assert line.number == long_label[:LINE_NUMBER_MAX] and line.number_source == "auto"
+    assert all(len(row.number or "") <= LINE_NUMBER_MAX for row in doc.lines)
 
 
 def _build_wi_one_chapter(*, blank_number_ko: bool = False) -> bytes:

@@ -53,6 +53,7 @@ from app.sop.constants import (
     MAPPING_ORIGINS,
     MAPPING_SOURCE_KINDS,
     EXAMPLE_TARGET_KINDS,
+    LINE_NUMBER_MAX,
     MAPPING_TARGET_KINDS,
     MEMBER_ROLES,
     NUMBER_SOURCES,
@@ -325,7 +326,7 @@ class DocLine(Base):
     kind: Mapped[str] = mapped_column(String(10))
     lang: Mapped[str] = mapped_column(String(7))  # 속의 값 — 화면 꼬리표 없음(원칙 4)
     text: Mapped[str] = mapped_column(Text)
-    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
+    number: Mapped[str | None] = mapped_column(String(LINE_NUMBER_MAX), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
     number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
     number_source: Mapped[str | None] = mapped_column(String(5), default=None)
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 보임 / 숨김 둘뿐 — 까닭은 없다(§1 요점 3)

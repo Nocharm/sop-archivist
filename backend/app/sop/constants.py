@@ -29,6 +29,7 @@ OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")
 # table · figure는 오브젝트 문단(0018 — 사람이 줄 범위로 만든 표 · 그림, 이름은 doc_paragraphs.name)
 PARAGRAPH_LABEL_KINDS = ("clause", "chapter", "step", "letter", "front_number", "appendix", "title", "none", "table", "figure")
 PARAGRAPH_LABEL_MAX = 100  # doc_paragraphs.label 글자 수 — 번호(9마디 · 4자리) · "Document Relationships" · "Appendix n"이 든다
+LINE_NUMBER_MAX = 40  # doc_lines.number 글자 수 — 파서가 이 길이에서 자른다(postgres는 넘는 값을 거절한다). 늘리면 칸을 넓히는 리비전도
 # 구조 조작의 종류(structure_edits.op) — 기록 하나가 되돌리기 한 번이다(스텝 4 paragraph_edit). 값을 더하면 CHECK를 넓히는 리비전도
 STRUCTURE_EDIT_OPS = (
     "new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table", "make_object", "release_object",
