@@ -240,9 +240,41 @@ function readRowKey(item: TreeDrawItem): string | null {
   return item.type === "document" ? getAnchorKey({ kind: "document", id: item.document.id }) : null;
 }
 
-/** 줄 열쇠(getAnchorKey)의 To-be Tree 줄 차례(없으면 -1) - 아직 붙이지 않은 구간의 줄을 부를 때(따라가기 닻 · ↓ 칩) 그 줄까지 그리게(useProgressiveList minVisible) */
-export function findAnchorRow(items: readonly TreeDrawItem[], key: string | null): number {
-  return key === null ? -1 : items.findIndex((item) => readRowKey(item) === key);
+/** 줄 열쇠(getAnchorKey) → Tree 줄 차례 - 아직 그리지 않은 구간의 줄을 부를 때(고름 · 따라가기 닻 · ↓ 칩) 그 줄 둘레를 그리고(lib/use-row-window.ts pins), 빈 칸 속 자리 표지를 놓는다 */
+export function buildRowIndex(items: readonly TreeDrawItem[]): Map<string, number> {
+  const index = new Map<string, number>();
+  items.forEach((item, row) => {
+    const key = readRowKey(item);
+    if (key !== null) index.set(key, row);
+  });
+  return index;
+}
+
+/** 빈 칸(그리지 않은 구간) 속 줄의 자리 표지 - 선의 끝이나 호버로 짚힌 줄이 거기 있으면 어림한 자리에 빈 요소를 둔다. 그래야 선 띠 · 판 가장자리가 그 줄이 위인지 아래인지 센다 */
+export interface SpaceMark {
+  row: number;
+  key: string;
+  /** 호버로 짚힌 줄 - 판 가장자리 "n more above · below"가 센다 */
+  isLinked: boolean;
+}
+
+/** 자리 표지를 찾는 선택자 - 줄이 그려져 있으면 selectTobeAnchor가 먼저다 */
+export function selectSpaceMark(key: string): string {
+  return `[data-space-mark="${key}"]`;
+}
+
+/** 자리 표지를 둘 줄 - 선의 끝(ends)과 호버로 짚힌 줄(linkedKeys). Tree에 없는 열쇠(접힌 곳)는 뺀다. 줄 차례로 */
+export function listSpaceMarks(rowIndex: ReadonlyMap<string, number>, ends: readonly LinkEnd[], linkedKeys: Iterable<string>): SpaceMark[] {
+  const marks = new Map<string, SpaceMark>();
+  const add = (key: string, isLinked: boolean) => {
+    const row = rowIndex.get(key);
+    if (row === undefined) return;
+    const held = marks.get(key);
+    marks.set(key, { row, key, isLinked: isLinked || held?.isLinked === true });
+  };
+  for (const end of ends) add(getAnchorKey(end.anchor), false);
+  for (const key of linkedKeys) add(key, true);
+  return [...marks.values()].sort((a, b) => a.row - b.row);
 }
 
 /** 커서 문단에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */

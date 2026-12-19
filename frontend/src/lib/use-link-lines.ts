@@ -13,6 +13,7 @@ import {
   getAsisAnchorKey,
   isLinkFlowing,
   selectAsisAnchor,
+  selectSpaceMark,
   parseAnchorKey,
   placeLinkChips,
   planLinkPaint,
@@ -146,7 +147,8 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
             if (!found.origins.has(originKey)) found.origins.set(originKey, asis.querySelector(selectAsisAnchor(origin)));
           }
           const key = getAnchorKey(end.anchor);
-          if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
+          // 그리지 않은 구간(빈 칸)의 끝은 그 자리 표지를 잰다 - 위 빈 칸의 끝을 아래로 세지 않게
+          if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)) ?? tobe.querySelector(selectSpaceMark(key)));
           // 줄 대상은 그 To-be 줄 행도 - 그려지지 않았으면 planLinkPaint가 문단 줄로 옮긴다
           if (end.tobeLine !== undefined) {
             const lineKey = getLineAnchorKey(end.tobeLine);
@@ -223,14 +225,14 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
 
 /**
  * To-be Tree에서 그 줄을 판 가운데로. follow(커서를 옮김)는 이미 보이면 그대로, jump(↑ · ↓)는 늘 가운데로 -
- * jump에서 줄이 아직 붙지 않은 구간이면 끝까지 굴려 다음 문단을 붙이게 한다
+ * 줄이 그리지 않은 구간(빈 칸)에 있으면 그 자리 표지로 굴리고(굴린 자리에 줄이 붙는다), jump에서 표지도 없으면(끝 표지 뒤) 끝까지 굴려 다음 문단을 붙이게 한다
  */
 export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mode: "follow" | "jump"): void {
   const { tobe } = findTreeBodies(gutter);
   // 틈 열쇠(g)도 제 줄로 - 예전에는 n이 아니면 모두 문서 머리로 읽어 틈으로 간 끝이 엉뚱한 문서 머리(또는 아무 데도 아닌 곳)로 굴렀다(P5)
   const anchor = key === null ? null : parseAnchorKey(key);
   if (tobe === null || anchor === null) return;
-  const row = tobe.querySelector(selectTobeAnchor(anchor));
+  const row = tobe.querySelector(selectTobeAnchor(anchor)) ?? (key === null ? null : tobe.querySelector(selectSpaceMark(key)));
   if (row === null) {
     if (mode === "jump") tobe.scrollTop = tobe.scrollHeight;
     return;

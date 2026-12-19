@@ -30,7 +30,7 @@ export function readPinMotion(): PinMotion | null {
 }
 
 /** 칸 위 끝에 걸친 첫 자식 - 자식은 위에서 아래 차례라 반으로 나눠 찾는다(수천 줄이어도 몇 번만 잰다) */
-function findFirstShown(children: HTMLCollection, viewTop: number): number {
+export function findFirstShown(children: HTMLCollection, viewTop: number): number {
   let low = 0;
   let high = children.length;
   while (low < high) {

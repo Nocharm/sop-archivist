@@ -94,6 +94,9 @@
 
   /* ---- 문서: 사이 10px 띠 + 진한 머리 32px(위에 붙어 다닌다, D6) ---- */
   .tree-gap { height: 10px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
+  /* 그리지 않은 구간의 빈 칸(긴 Tree - lib/use-row-window.ts) - 굴려 들어오면 곧 줄이 붙는다. 그 사이 잠깐 보이는 자리는 줄 눈금만(줄 높이는 style의 background-size) */
+  .tree-space { position: relative; overflow: hidden; background-image: linear-gradient(to top, var(--line-2) 1px, transparent 1px); }
+  .tree-space-mark { position: absolute; left: 0; right: 0; visibility: hidden; pointer-events: none; }
   .tree-doc {
     position: sticky;
     top: 0;

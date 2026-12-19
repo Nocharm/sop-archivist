@@ -104,6 +104,17 @@ export function TreeGap() {
   return <div className="tree-gap" aria-hidden />;
 }
 
+/** 그리지 않은 구간의 빈 칸 - 줄 수만큼 높이만 잡는다(lib/use-row-window.ts가 data-space-from · to로 읽는다). marks는 그 안 줄의 자리 표지(선의 끝 · 호버로 짚힌 줄) */
+export function TreeSpace({ from, to, rowHeight, marks }: { from: number; to: number; rowHeight: number; marks: readonly { row: number; key: string; isLinked: boolean }[] }) {
+  return (
+    <div className="tree-space" aria-hidden data-space-from={from} data-space-to={to} style={{ height: (to - from) * rowHeight, backgroundSize: `100% ${rowHeight}px` }}>
+      {marks.map((mark) => (
+        <i key={mark.key} className="tree-space-mark" data-space-mark={mark.key} data-linked={mark.isLinked ? "" : undefined} style={{ top: (mark.row - from) * rowHeight, height: rowHeight }} />
+      ))}
+    </div>
+  );
+}
+
 interface TreeDocHeadProps extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "title">, DataAttrs {
   /** 있으면 머리 전체를 누르는 접기 단추(To-be) - 펼침 · 번호 · 제목 · 오른쪽을 이 단추 안에 그리고 ⋯(more)는 단추의 형제로 둔다(단추 안에
    * 단추를 두지 않는다 - 글쇠는 기본 단추 그대로라 배정 화면의 Enter · Space 규칙(hasKeyboardFocus)을 따른다). 없으면 펼침 칸에 단추를 둔다(As-is) */

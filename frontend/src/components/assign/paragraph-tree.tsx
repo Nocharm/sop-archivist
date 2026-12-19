@@ -24,7 +24,7 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
-import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeSpace, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
@@ -35,12 +35,12 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
 import { readReasonReach } from "@/lib/suggest-model";
-import { findAnchorRow, getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
+import { buildRowIndex, getAnchorKey, listSentTargetIds, listSpaceMarks, type LinkEnd, type SpaceMark, type TobeLinkView } from "@/lib/link-lines";
 import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
-import { useProgressiveList } from "@/lib/use-progressive-list";
+import { useRowWindow } from "@/lib/use-row-window";
 import { formatCount } from "@/lib/admin-format";
 
 /** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
@@ -51,8 +51,9 @@ const NO_LINE_SET: ReadonlySet<number> = new Set();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_ITEMS: readonly TreeDrawItem[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
-const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
-const PAGE_SIZE = 120; // 처음 그리는 줄 수 - 나머지는 굴리는 만큼 붙인다(최악 문단 1,300개)
+const NO_ENDS: readonly LinkEnd[] = [];
+const NO_MARKS: readonly SpaceMark[] = [];
+const ROW_HEIGHT = 29; // 더 붙이는 자리 · 그리지 않은 구간(빈 칸)의 줄 하나 높이(px) - 문단 행 하나(--row 28 + 테두리). 실제 줄이 더 높아도(2L · 펼친 줄) 붙을 때 보던 자리를 되돌린다
 
 /** As-is 기둥만의 것 - 칩 · 진행 수 · 보내기 메뉴 */
 export interface AsisDecor {
@@ -139,10 +140,10 @@ export interface ParagraphTreeProps {
   pickedLines: readonly number[];
   linePickParagraphId?: number | null;
   armedLineId: number | null;
-  /** 처음부터 그 줄까지 그려 둘 것(굴러 갈 자리) */
+  /** 그 줄 둘레를 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
   focusParagraphId?: number | null;
-  /** 이 열쇠(link-lines getAnchorKey)의 줄까지 그려 둔다 - 선 띠의 ↓ n이 아직 붙이지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때(To-be만) */
+  /** 이 열쇠(link-lines getAnchorKey)의 줄 둘레를 그려 둔다 - 선 띠의 ↓ n이 아직 그리지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때(To-be만) */
   revealKey?: string | null;
   /** 다른 판에서 짚은 것과 이어진 것(호버 연결) - As-is는 문단 id, To-be는 그려진 자리의 열쇠(link-lines getAnchorKey) */
   linkedIds?: ReadonlySet<number>;
@@ -266,26 +267,40 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const openEmpties = (firstId: number) => setOpenedEmptyIds((prev) => new Set([...prev, firstId]));
   const focusDocumentId = props.focusDocumentId ?? null;
   const items = useMemo(() => (props.empty === null ? foldEmptyDocuments(plan.items, openedEmptyIds, focusDocumentId) : NO_ITEMS), [props.empty, plan.items, openedEmptyIds, focusDocumentId]);
-  const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
-  const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
+  // 줄 열쇠 → 줄 차례 - 꼭 그릴 줄과 빈 칸 속 자리 표지를 찾는다(줄마다 findIndex를 돌리지 않게)
+  const rowIndex = useMemo(() => buildRowIndex(items), [items]);
+  const findRow = (id: number | null | undefined) => (id == null ? -1 : (rowIndex.get(getAnchorKey({ kind: "paragraph", id })) ?? -1));
+  const findKeyRow = (key: string | null | undefined) => (key == null ? -1 : (rowIndex.get(key) ?? -1));
   const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
   const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
-  // 그 줄까지 그려 둘 것 - 사람이 부른 곳(고름 · 가리킨 추천 · 찾기 = cursorId · focusParagraphId, ↓ 칩 = revealKey)과 커서를 옮기면 굴러 갈 보낸 곳(follow 닻)뿐이다.
-  // 가리킨 추천(pointedId)은 넣지 않는다 - 사람이 아무것도 가리키지 않아도 첫 추천이 저절로 가리켜져, 추천이 올 때마다 긴 To-be를 그 줄까지 한 번에 그렸다(검토 R5).
-  // 사람이 가리키면 화면이 revealInTobe로 focusParagraphId를 준다
+  const testIdBase = `assign-${side}`;
+  // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
+  const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
+  // 꼭 그릴 줄 - 사람이 부른 곳(고름 · 가리킨 추천 · 찾기 = cursorId · focusParagraphId, ↓ 칩 = revealKey), 커서를 옮기면 굴러 갈 보낸 곳(follow 닻), 메뉴를 연 줄.
+  // 긴 Tree는 이 줄들의 둘레와 화면 둘레만 그리고 나머지는 빈 칸으로 둔다(lib/use-row-window.ts) - 전에는 처음부터 그 줄까지 전부 그렸고 그린 줄은 줄지 않았다(검토 R5).
+  // 가리킨 추천(pointedId)은 넣지 않는다 - 사람이 아무것도 가리키지 않아도 첫 추천이 저절로 가리켜진다. 사람이 가리키면 화면이 revealInTobe로 focusParagraphId를 준다
   const follow = props.tobe?.links.follow ?? null;
-  const followRow = findAnchorRow(items, follow === null ? null : getAnchorKey(follow));
-  const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), followRow, findAnchorRow(items, props.revealKey ?? null), focusDocument) + 1;
-  const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
+  const pins = [
+    findRow(props.cursorId),
+    findRow(props.focusParagraphId),
+    findKeyRow(follow === null ? null : getAnchorKey(follow)),
+    findKeyRow(props.revealKey),
+    findKeyRow(focusDocumentId === null ? null : getAnchorKey({ kind: "document", id: focusDocumentId })),
+    findRow(menuParagraphId),
+    findRow(props.namingId),
+  ];
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const rows = useRowWindow(items.length, props.resetKey, scroller, { rowHeight: ROW_HEIGHT, pins, selectRow: (row) => selectRow(items[row], testIdBase), readHoldKey, findRow: findKeyRow });
   const linkedIds = props.linkedIds ?? NO_IDS;
   const linkedAnchors = props.linkedAnchors;
   const isParagraphLinked = (id: number) => (linkedAnchors === undefined ? linkedIds.has(id) : linkedAnchors.has(getAnchorKey({ kind: "paragraph", id })));
   const isGapLinked = (ids: readonly number[]) => (linkedAnchors === undefined ? ids.some((id) => linkedIds.has(id)) : linkedAnchors.has(getAnchorKey({ kind: "gap", id: ids[0] })));
   const nLinked = linkedAnchors?.size ?? items.reduce((n, item) => n + ((item.type === "paragraph" && linkedIds.has(item.info.paragraph.id)) || (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) ? 1 : 0), 0);
-  const testIdBase = `assign-${side}`;
   const linePickId = props.linePickParagraphId === undefined ? props.cursorId : props.linePickParagraphId;
-  // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
-  const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
+  // 빈 칸 속 자리 표지 - 선의 끝과 호버로 짚힌 줄(As-is는 문단 id, To-be는 그려진 자리의 열쇠). 빈 칸이 없으면(짧은 Tree) 만들지 않는다
+  const marks = rows.segments.some((segment) => segment.kind === "space")
+    ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds))
+    : NO_MARKS;
   // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
   const menuSubject: MenuSubject | null =
     menu?.subject?.kind === "paragraph"
@@ -313,47 +328,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setDialog(null);
   };
 
-  return (
-    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
-      {props.isScanning && <i className="asg-scan-band" aria-hidden />}
-      <header className="asg-col-head">
-        <TreePanelHead
-          title={t(`tree.${side}.title`)}
-          meta={props.headExtra !== undefined ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
-          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
-          tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
-          extra={props.headExtra}
-        />
-      </header>
-      <div
-        className="asg-col-body"
-        role="listbox"
-        aria-multiselectable="true"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) props.onBlankClick?.();
-        }}
-        aria-label={t(`assign.${side}.title`)}
-        tabIndex={0}
-        data-testid={`${testIdBase}-list`}
-        data-hv-pane={side}
-        data-fold-motion
-        {...tip.handlers}
-        onDoubleClick={(event) => {
-          if (!isRowDoubleClick(event.target, ".asg-para, .asg-line")) return;
-          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
-        }}
-      >
-        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
-        {items.length === 0 && props.empty === null && (
-          <EmptyState
-            icon={Search}
-            compact
-            testId={`${testIdBase}-empty`}
-            title={t(props.total === 0 ? `assign.${side}.noneTitle` : `assign.${side}.noMatchTitle`)}
-            body={t(props.total === 0 ? `assign.${side}.noneBody` : `assign.${side}.noMatchBody`)}
-          />
-        )}
-        {list.visible.map((item, index) =>
+  const drawRow = (item: TreeDrawItem, index: number) =>
           item.type === "empties" ? (
             <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
           ) : item.type === "gap" ? (
@@ -363,7 +338,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               key={`d${item.document.id}`}
               side={side}
               document={item.document}
-              hasGap={index > 0 && !isEmptyDocument(item) && !isEmptyDocument(list.visible[index - 1])}
+              hasGap={index > 0 && !isEmptyDocument(item) && !isEmptyDocument(items[index - 1])}
               isFolded={item.isFolded}
               nMatches={item.nMatches}
               isEmpty={isEmptyDocument(item)}
@@ -390,7 +365,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               showHidden={props.showHidden}
               isCursor={props.cursorId === item.info.paragraph.id}
               isSelected={props.selected.has(item.info.paragraph.id)}
-              selEdge={readSelEdge(list.visible, index, props.selected)}
+              selEdge={readSelEdge(items, index, props.selected)}
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
@@ -433,9 +408,83 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               onNaming={props.onNaming}
               onEdit={props.onEdit}
             />
-          ),
+          );
+  // 줄과 빈 칸을 한 줄로 평평하게 - 구간이 자라고 줄어도 줄의 key가 그대로라 다시 붙지 않는다
+  const drawn: ReactNode[] = [];
+  for (const segment of rows.segments) {
+    if (segment.kind === "space") {
+      drawn.push(<TreeSpace key={`s${segment.start}`} from={segment.start} to={segment.end} rowHeight={ROW_HEIGHT} marks={marks.filter((mark) => mark.row >= segment.start && mark.row < segment.end)} />);
+      continue;
+    }
+    // 빈 칸 뒤에서 시작하는 구간은 그 줄들의 문서 머리가 위 빈 칸에 있다 - 머리를 한 번 더 그려 위에 붙어 다니게 한다(어느 문서인지 잃지 않게)
+    const carried = segment.start > 0 ? findCarriedDocument(items, segment.start) : null;
+    if (carried !== null) {
+      drawn.push(
+        <DocumentRow
+          key={`c${carried.document.id}:${segment.start}`}
+          side={side}
+          document={carried.document}
+          hasGap={false}
+          isFolded={carried.isFolded}
+          nMatches={carried.nMatches}
+          isEmpty={false}
+          isLinked={false}
+          isCarried
+          asis={props.asis}
+          received={props.tobe?.coverage.documents.get(carried.document.id)}
+          canWrite={canWrite}
+          t={t}
+          onFold={props.onFoldDocument}
+          onMenu={setMenu}
+        />,
+      );
+    }
+    for (let index = segment.start; index < segment.end; index += 1) drawn.push(drawRow(items[index], index));
+  }
+
+  return (
+    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
+      {props.isScanning && <i className="asg-scan-band" aria-hidden />}
+      <header className="asg-col-head">
+        <TreePanelHead
+          title={t(`tree.${side}.title`)}
+          meta={props.headExtra !== undefined ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
+          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
+          tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
+          extra={props.headExtra}
+        />
+      </header>
+      <div
+        className="asg-col-body"
+        role="listbox"
+        aria-multiselectable="true"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) props.onBlankClick?.();
+        }}
+        aria-label={t(`assign.${side}.title`)}
+        tabIndex={0}
+        data-testid={`${testIdBase}-list`}
+        data-hv-pane={side}
+        data-fold-motion
+        ref={setScroller}
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (!isRowDoubleClick(event.target, ".asg-para, .asg-line")) return;
+          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
+        }}
+      >
+        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
+        {items.length === 0 && props.empty === null && (
+          <EmptyState
+            icon={Search}
+            compact
+            testId={`${testIdBase}-empty`}
+            title={t(props.total === 0 ? `assign.${side}.noneTitle` : `assign.${side}.noMatchTitle`)}
+            body={t(props.total === 0 ? `assign.${side}.noneBody` : `assign.${side}.noMatchBody`)}
+          />
         )}
-        {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId={`${testIdBase}-more`} />}
+        {drawn}
+        {rows.tailFrom !== null && <LoadMoreBlock spaceFrom={rows.tailFrom} rowHeight={ROW_HEIGHT} testId={`${testIdBase}-more`} />}
         {tip.node}
       </div>
       <HoverEdge scroller={`[data-testid="${testIdBase}-list"]`} links={linkedAnchors ?? linkedIds} expected={nLinked} testId={`${testIdBase}-hover`} />
@@ -540,6 +589,40 @@ function isEmptyDocument(item: TreeDrawItem): boolean {
   return item.type === "empties" || (item.type === "document" && item.isEmpty === true);
 }
 
+/** 그 줄의 요소를 찾는 선택자(굴리는 칸 안) - 긴 Tree가 덩이의 화면 자리를 잴 때(lib/use-row-window.ts) */
+function selectRow(item: TreeDrawItem | undefined, testIdBase: string): string | null {
+  if (item === undefined) return null;
+  if (item.type === "paragraph") return `[data-testid="assign-para-${item.info.paragraph.id}"]`;
+  if (item.type === "document") return `[data-testid="assign-doc-${item.document.id}"]`;
+  return item.type === "gap" ? `[data-testid="${testIdBase}-gap-${item.ids[0]}"]` : `[data-testid="${testIdBase}-empties-${item.documents[0].id}"]`;
+}
+
+/** 붙들 줄의 열쇠(lib/use-row-window.ts hold) - 보이는 문단 줄만. 숨은 줄은 숨은 줄 보기를 끄면 빠지니 붙들지 않는다 */
+function readHoldKey(element: HTMLElement): string | null {
+  const id = element.dataset.paraId;
+  return id === undefined || element.dataset.hidden !== undefined ? null : getAnchorKey({ kind: "paragraph", id: Number(id) });
+}
+
+/** 호버로 짚힌 As-is 줄의 열쇠 - 문단 줄과, 짚힌 문단을 품은 "⋯ n hidden" 틈(nLinked와 같은 셈) */
+function listLinkedKeys(items: readonly TreeDrawItem[], linkedIds: ReadonlySet<number>): string[] {
+  if (linkedIds.size === 0) return [];
+  const keys = [...linkedIds].map((id) => getAnchorKey({ kind: "paragraph", id }));
+  for (const item of items) if (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) keys.push(getAnchorKey({ kind: "gap", id: item.ids[0] }));
+  return keys;
+}
+
+/** 그 줄(start)이 든 문서의 머리 - 그 줄이 문서 머리 · 빈 문서 덩이면(제 머리가 있다) null */
+function findCarriedDocument(items: readonly TreeDrawItem[], start: number): Extract<TreeDrawItem, { type: "document" }> | null {
+  const first = items[start];
+  if (first === undefined || first.type === "document" || first.type === "empties") return null;
+  for (let at = start - 1; at >= 0; at -= 1) {
+    const item = items[at];
+    if (item.type === "document") return item;
+    if (item.type === "empties") return null;
+  }
+  return null;
+}
+
 /** "⋯ n hidden"의 툴팁 - 보이는 줄에 붙은 끝의 숨은 문단(lib/tree-model listGapRows), 그 사이에 빠진 수는 가운데 한 줄 */
 function formatGapTip(document: SideDocument, ids: readonly number[], edge: GapEdge, t: TFunc): string {
   const { head, tail, nMore } = listGapRows(document, ids, edge);
@@ -575,6 +658,8 @@ interface DocumentRowProps {
   /** 맞는 것 없는 문서 - 이름 줄만(P7) */
   isEmpty: boolean;
   isLinked: boolean;
+  /** 빈 칸 뒤 구간의 맨 위에 한 번 더 그린 머리 - 제자리의 머리와 testid가 겹치지 않게 표시만 달리한다(동작은 같다) */
+  isCarried?: boolean;
   asis: AsisDecor | undefined;
   /** To-be 문서의 받은 문단 / 셀 문단 */
   received: { received: number; total: number } | undefined;
@@ -584,7 +669,7 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, asis, received, canWrite, t, onFold, onMenu }: DocumentRowProps) {
+function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, isCarried, asis, received, canWrite, t, onFold, onMenu }: DocumentRowProps) {
   const targets = asis?.documentTargets.get(document.id);
   const pendingPick = asis?.pending.get(`document:${document.id}`);
   const chip = asis === undefined ? null : buildDocumentChip(targets, pendingPick, asis.tobeIndex);
@@ -594,11 +679,12 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
   // 문서 메뉴는 As-is 보내기뿐이다(문단 조작은 문단 · 줄에서)
   const canMenu = canWrite && asis !== undefined;
   const number = document.doc_no || t("assign.asis.noNumber");
+  const docTestId = isCarried ? `assign-doc-carried-${document.id}` : `assign-doc-${document.id}`;
   return (
     <>
       {hasGap && <TreeGap />}
       <TreeDocHead
-        data-testid={`assign-doc-${document.id}`}
+        data-testid={docTestId}
         data-side={side}
         data-folded={isFolded ? "" : undefined}
         data-faded={nMatches === 0 ? "" : undefined}
@@ -610,7 +696,7 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
           event.preventDefault();
           onMenu({ anchor, source, subject: null, id: menuId });
         }}
-        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
+        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`${docTestId}-fold`} onToggle={() => onFold(document.id)} />}
         number={
           // 긴 번호는 말줄임하고 잘렸을 때만 툴팁으로 전체(사용자 2026-12-13 F3, styles/tree-row.css .tree-no-text)
           <span className="tree-no-text" data-tip={number} data-tip-clip="">
@@ -620,26 +706,26 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
         title={document.title}
         right={
           <>
-            {chip !== null && asis !== undefined && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(targets), pendingPick, asis.tobeIndex, t)} />}
+            {chip !== null && asis !== undefined && <StatusChip chip={chip} testId={`${docTestId}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(targets), pendingPick, asis.tobeIndex, t)} />}
             {nMatches !== undefined ? (
-              <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-matches`}>
+              <span className="tree-doc-count" data-testid={`${docTestId}-matches`}>
                 {t("tree.doc.matches", { n: nMatches })}
               </span>
             ) : received !== undefined ? (
-              <span className="tree-doc-count" data-tip={t("assign.new.receivedTip", { n: received.received, m: received.total })} data-testid={`assign-doc-${document.id}-received`}>
+              <span className="tree-doc-count" data-tip={t("assign.new.receivedTip", { n: received.received, m: received.total })} data-testid={`${docTestId}-received`}>
                 {t("assign.new.received", { n: received.received, m: received.total })}
               </span>
             ) : (
               // 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7)
               asis !== undefined && (
-                <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
+                <span className="tree-doc-count" data-testid={`${docTestId}-progress`}>
                   {progress ? `${progress.assigned} / ${progress.paragraphs}` : "0 / 0"}
                 </span>
               )
             )}
           </>
         }
-        more={canMenu && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`assign-doc-${document.id}-menu`} isExpanded={false} onOpen={(event) => onMenu({ anchor: event.currentTarget, source, subject: null, id: menuId })} />}
+        more={canMenu && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`${docTestId}-menu`} isExpanded={false} onOpen={(event) => onMenu({ anchor: event.currentTarget, source, subject: null, id: menuId })} />}
       />
     </>
   );
