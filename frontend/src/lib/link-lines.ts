@@ -5,7 +5,7 @@
 import type { ParagraphState, RecommendCandidate } from "@/lib/api-assign";
 import { hasOwnTargets } from "@/lib/assign-model";
 import type { ParagraphIndex } from "@/lib/paragraph-model";
-import type { TreeItem } from "@/lib/tree-model";
+import type { TreeDrawItem, TreeItem } from "@/lib/tree-model";
 
 /** 선 · 밝힘 · 차례 표시에 쓰는 추천 수 - Send 탭이 보이는 셋(숫자 글쇠 1~3)과 같다 */
 export const SUGGEST_LINKS = 3;
@@ -233,11 +233,16 @@ export function selectTobeAnchor(anchor: TobeAnchor): string {
   return anchor.kind === "paragraph" ? `[data-testid="assign-para-${anchor.id}"]` : `[data-testid="assign-doc-${anchor.id}"]`;
 }
 
-/** 줄 열쇠(getAnchorKey) → To-be Tree의 줄 차례 - 아직 붙이지 않은 구간의 끝도 그려 두게(useProgressiveList minVisible) */
-export function buildTobeRowIndex(items: readonly TreeItem[]): Map<string, number> {
-  const index = new Map<string, number>();
-  items.forEach((item, at) => index.set(item.type === "paragraph" ? `n${item.info.paragraph.id}` : item.type === "gap" ? `g${item.ids[0]}` : `d${item.document.id}`, at));
-  return index;
+/** 그 줄의 열쇠(getAnchorKey) - 접힌 빈 문서 덩이는 선이 닿지 않아 열쇠가 없다 */
+function readRowKey(item: TreeDrawItem): string | null {
+  if (item.type === "paragraph") return getAnchorKey({ kind: "paragraph", id: item.info.paragraph.id });
+  if (item.type === "gap") return getAnchorKey({ kind: "gap", id: item.ids[0] });
+  return item.type === "document" ? getAnchorKey({ kind: "document", id: item.document.id }) : null;
+}
+
+/** 줄 열쇠(getAnchorKey)의 To-be Tree 줄 차례(없으면 -1) - 아직 붙이지 않은 구간의 줄을 부를 때(따라가기 닻 · ↓ 칩) 그 줄까지 그리게(useProgressiveList minVisible) */
+export function findAnchorRow(items: readonly TreeDrawItem[], key: string | null): number {
+  return key === null ? -1 : items.findIndex((item) => readRowKey(item) === key);
 }
 
 /** 커서 문단에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */
