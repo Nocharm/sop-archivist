@@ -11,6 +11,24 @@ export function setAuthToken(token: string | null): void {
   authToken = token;
 }
 
+/** 조용히 토큰을 다시 받는 쪽 - 새 access token, 받지 못하면 null이나 예외. Keycloak 모드에서만 Providers가 꽂는다 */
+export type TokenRenewer = () => Promise<string | null>;
+
+let tokenRenewer: TokenRenewer | null = null;
+// 같은 때 401을 받은 요청들이 함께 기다리는 한 번의 갱신 - 끝나면 비워 다음 401은 새로 받는다
+let renewal: Promise<string | null> | null = null;
+const RENEW_RETRY_MS = 30_000; // 조용한 갱신이 실패한 뒤 다시 해 보기까지(ms) - 줄이면 세션이 끝난 탭의 주기 요청(AI 작업 · 알림)마다 Keycloak을 두드린다
+let renewalFailedAt: number | null = null;
+// 갱신해 받았는데 서버가 또 401을 낸 토큰 - 만료가 아닌 까닭이라 이 토큰으로 나간 요청은 다시 갱신하지 않는다(요청마다 갱신이 되풀이되지 않게)
+let rejectedToken: string | null = null;
+
+export function setTokenRenewer(renewer: TokenRenewer | null): void {
+  if (renewer === tokenRenewer) return; // Providers가 렌더마다 같은 것을 꽂는다 - 아래 상태를 그때마다 지우지 않게
+  tokenRenewer = renewer;
+  renewalFailedAt = null;
+  rejectedToken = null;
+}
+
 /**
  * 서버 대신 답하는 것(Assign 연습, lib/practice/player.ts) - 요청마다 먼저 묻고, null이면 그 요청은 서버로 간다.
  * 모든 요청이 sendToServer 한 곳을 지나므로 끼운 동안에는 답하는 쪽이 놓아 준 것만 서버에 닿는다.
@@ -121,7 +139,7 @@ export async function apiFetchBlobWithName(path: string): Promise<{ blob: Blob; 
   return { blob: await response.blob(), fileName: readDispositionFileName(response.headers.get("Content-Disposition")) };
 }
 
-async function sendToServer(path: string, method: string, init?: RequestInit): Promise<Response> {
+async function sendToServer(path: string, method: string, token: string | null, init?: RequestInit): Promise<Response> {
   const answer = apiStandIn?.(path, method, typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : (init?.body ?? null)) ?? null;
   if (answer !== null) return answer;
   const headers: Record<string, string> = {};
@@ -129,8 +147,8 @@ async function sendToServer(path: string, method: string, init?: RequestInit): P
   if (typeof init?.body === "string") {
     headers["Content-Type"] = "application/json";
   }
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   } else {
     // 요청마다 읽는다 - 모듈 변수에 캐시하면 사용자 전환 직후 첫 요청이 이전 사용자로 나간다.
     const devUser = getStoredDevUser();
@@ -146,9 +164,66 @@ async function sendToServer(path: string, method: string, init?: RequestInit): P
   }
 }
 
+// 다시 보내도 같은 본문이 나가는 것만 - 스트림은 한 번 읽으면 비어 다시 보낼 수 없다
+function isReplayableBody(body: RequestInit["body"]): boolean {
+  return (
+    body === undefined ||
+    body === null ||
+    typeof body === "string" ||
+    body instanceof FormData ||
+    body instanceof URLSearchParams ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body)
+  );
+}
+
+async function renewToken(renewer: TokenRenewer): Promise<string | null> {
+  try {
+    const token = await renewer();
+    if (!token) {
+      renewalFailedAt = Date.now();
+      return null;
+    }
+    renewalFailedAt = null;
+    // AuthGate가 새 사용자로 다시 그려지기 전에 나가는 요청도 새 토큰을 싣게 바로 바꿔 둔다
+    authToken = token;
+    return token;
+  } catch (e) {
+    renewalFailedAt = Date.now();
+    console.warn("silent token renewal failed", e);
+    return null;
+  }
+}
+
+/** 401을 받은 요청이 다시 보낼 토큰 - 받지 못하면 null(그러면 처음 401을 그대로 알린다) */
+function getRenewedToken(sentToken: string): Promise<string | null> {
+  // 이 요청이 나간 뒤 토큰이 바뀌었으면 다시 받지 않는다 - 다른 요청의 갱신이 끝났으면 그 토큰으로 보내고,
+  // 로그아웃했으면(null) 다시 보내지 않는다(여기서 갱신하면 로그아웃한 사람이 조용히 다시 로그인된다)
+  if (authToken !== sentToken) return Promise.resolve(authToken);
+  if (tokenRenewer === null || sentToken === rejectedToken) return Promise.resolve(null);
+  if (renewal === null && renewalFailedAt !== null && Date.now() - renewalFailedAt < RENEW_RETRY_MS) return Promise.resolve(null);
+  // .finally는 늘 다음 차례에 돌아 renewal에 담긴 뒤에 비운다(갱신이 동기로 던져도)
+  renewal ??= renewToken(tokenRenewer).finally(() => {
+    renewal = null;
+  });
+  return renewal;
+}
+
 async function sendRequest(path: string, init?: RequestInit): Promise<Response> {
   const method = init?.method ?? "GET";
-  const response = await sendToServer(path, method, init);
+  const sentToken = authToken;
+  let response = await sendToServer(path, method, sentToken, init);
+
+  // 백그라운드 갱신이 한 번 실패하면(덮개 닫음 · 네트워크 끊김) 새로고침 전까지 모든 요청이 401이고, 다시 로그인하면 쓰던 글이 사라진다.
+  // 토큰으로 보낸 요청만 한 번 조용히 다시 받아 한 번 다시 보낸다 - dev 모드(토큰 없음)와 갱신 실패는 지금처럼 401을 알린다.
+  if (response.status === 401 && sentToken !== null && isReplayableBody(init?.body) && !init?.signal?.aborted) {
+    const renewedToken = await getRenewedToken(sentToken);
+    if (renewedToken !== null && !init?.signal?.aborted) {
+      response = await sendToServer(path, method, renewedToken, init);
+      if (response.status === 401) rejectedToken = renewedToken;
+    }
+  }
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
