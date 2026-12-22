@@ -10,9 +10,12 @@ DOCS = ("CLAUDE.md", "backend/CLAUDE.md", "frontend/CLAUDE.md")
 SOURCES = (
     ("backend", ("app", "tests", "scripts", "alembic"), {".py"}),
     ("frontend", ("src", "scripts"), {".ts", ".tsx", ".mjs", ".css"}),
-    (".", ("ci", "nginx", "scripts"), {".sh", ".conf"}),
+    (".", ("ci", "nginx", "scripts", ".claude/hooks"), {".sh", ".conf"}),
 )
-CONFIGS = ("docker-compose.yml", ".env.example", "backend/ruff.toml", "frontend/package.json", "frontend/next.config.ts")
+CONFIGS = (
+    "docker-compose.yml", ".env.example", ".gitlab-ci.yml", "backend/Dockerfile", "backend/ruff.toml", "frontend/Dockerfile",
+    "frontend/package.json", "frontend/tsconfig.json", "frontend/next.config.ts", "frontend/eslint.config.mjs",
+)
 # Names that live outside the repository, each with the reason.
 OUTSIDE = {"x86_64": "CPU architecture", "PostgreSQL": "product name", "dbviewer_ro": "database role created on the server"}
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{5,}")
@@ -45,7 +48,7 @@ def known_names() -> set[str]:
 @pytest.mark.parametrize("doc", DOCS)
 def test_rule_docs_name_existing_code(doc: str, known_names: set[str]) -> None:
     missing = list_missing_names((ROOT / doc).read_text(encoding="utf-8"), known_names)
-    assert missing == [], f"{doc} names code that no longer exists: {missing}. Fix: write the current name, or drop the sentence if the code is gone"
+    assert missing == [], f"{doc} names code that no longer exists: {missing}. Fix: write the current name, drop the sentence if the code is gone, or add the name to OUTSIDE with a reason if it lives outside the scanned files"
 
 
 def test_missing_names_are_found_and_plain_words_pass() -> None:

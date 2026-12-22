@@ -6,7 +6,7 @@
 
 ## 1. 기동과 라우터 — `app/main.py`
 
-- lifespan 차례: 타이밍 로그 설정 → `db.run_migrations`(스레드) → (dev 모드만) dev 디렉터리 시드 → 끊긴 AI 작업 회수(`ai.runner.requeue_running_jobs`, AI가 꺼져 있어도) → HR 동기화 스케줄러(HR이 설정됐고 주기가 0보다 클 때) → AI 작업 실행기(`run_ai_worker`, `AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만 — `ai.runner.is_section_rank_on`).
+- lifespan 차례: 타이밍 로그 설정 → `db.run_migrations`(스레드) → (dev 모드만) dev 디렉터리 시드 → 끊긴 AI 작업 회수(`ai.runner.requeue_running_jobs`, AI가 꺼져 있어도) → HR 동기화 스케줄러(HR이 설정됐고 주기가 0보다 클 때) → AI 작업 실행기(`run_ai_worker`, `AI_ENABLED`일 때 — 섹션 순위(`AI_SECTION_RANK_ENABLED`)가 꺼져 있어도 Change summary 요청을 돌린다) → 채팅 모델 주기 점검(`AI_ENABLED`이고 간격이 0보다 클 때) → 활동 기록 접기.
 - `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
