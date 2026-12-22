@@ -1,6 +1,6 @@
 # Sync Checklist
 
-Run when sync is explicitly requested — via `/sync` (change-based) or `/sync-all` (full sweep), not automatically on every code change (frequent syncing adds overhead without payoff). When asked, check these files; some may need no change.
+Run when sync is explicitly requested — via `/sync` (what the current change touches) or `/sync all` (every row), not automatically on every code change. When asked, check these files; some may need no change.
 
 | File | When to update |
 |------|----------------|

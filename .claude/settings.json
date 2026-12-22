@@ -1,4 +1,16 @@
 {
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false
+  },
+  "permissions": {
+    "ask": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {

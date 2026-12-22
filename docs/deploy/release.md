@@ -44,7 +44,7 @@ git tag -a vX.Y.Z -m "vX.Y.Z — 정식 업데이트" && git switch main && git 
 
 ## 문서 정리 (문맥 다이어트) — 시험이 알릴 때
 
-세션마다 실리는 md와 커밋마다 읽는 기록(`PROGRESS.md`·`CHANGELOG.md`)이 쌓이면 세션이 무거워진다(사용자 결정 2026-11-14). 정식 업데이트와 떼어(사용자 결정 2026-11-21), `frontend/src/lib/release-docs.test.ts`가 크기 상한을 넘었다고 알리면 정리 커밋 하나에서 한다(문서만이라 번호는 그대로):
+세션마다 실리는 md와 커밋마다 읽는 기록(`PROGRESS.md`·`CHANGELOG.md`)이 쌓이면 세션이 무거워진다(사용자 결정 2026-11-14). 정식 업데이트와 떼어(사용자 결정 2026-11-21), `frontend/src/lib/release-docs.test.ts`가 크기 상한을 넘었다고 알리면 정리 커밋 하나에서 한다(문서만이라 번호는 그대로). 루트 · 폴더 `CLAUDE.md`도 같은 시험이 본다 - 코드에서 보이는 설명은 `docs/architecture/`로, 검사가 막는 규칙은 지운다:
 
 1. **CHANGELOG**: `Unreleased (dev)`와 가장 최근 정식 릴리스(그 줄의 운영 급한 수정 포함)만 남기고, 그 전 항목은 `docs/history/CHANGELOG-archive.md` 맨 위로 옮긴다. 운영 배포일 기록은 옮긴 항목에도 그대로.
 2. **PROGRESS**: 가장 최근 정식 릴리스까지 쌓인 항목을 `docs/history/PROGRESS-archive.md` 맨 위로 옮기고, `PROGRESS.md`에는 머리말과 릴리스 뒤 항목만 둔다. 그래도 넘으면 같은 작업의 항목을 요약으로 합친다.
