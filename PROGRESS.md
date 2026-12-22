@@ -2,6 +2,14 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-23 — 규칙 문서를 Opus 5.6에 맞게(`docs/rules-opus-5-6`)
+
+- 까닭: Anthropic 안내(2026-12 — CLAUDE.md에는 코드에서 안 보이는 것만, 검사할 수 있는 것은 검사로, 시험 양은 적어 두기)에 맞췄다. 세션마다 실리는 규칙이 212줄에서 145줄 안팎으로, 폴더 문서도 약 30~40% 줄었다. 날짜가 붙은 사용자 결정은 문장만 줄이고 모두 남겼다.
+- 지움: `rules/guidelines.md` · `rules/common/conventions.md`(모델이 기본으로 하는 것), `/sync-all`(→ `/sync all`). 고침: 코드에 없는 이름 열 개와 `?group=`, AI 실행기 조건, 어긋나던 규칙(전체 시험을 돌리는 때 · 명세 옮기지 않기 · PKCE · ref 미러와 eslint-disable).
+- 사용자 결정(12-23, 정리안 페이지 "모두 추천안"): superpowers는 이 저장소에서 끈다(`.claude/settings.json`) · 강제 푸시는 늘 묻는다(`permissions.ask`) · 끝난 일 메모리는 색인에서만 뺀다.
+- 검사로 옮김: `tests/test_rule_docs.py`(CLAUDE.md가 부르는 코드 이름이 실제로 있는지) · `release-docs.test.ts`(CLAUDE.md 셋의 크기 상한 — 11-27에 줄인 뒤 frontend 문서가 세 배가 됐다).
+- 한계: 줄인 뒤 모델이 더 잘하는지는 재지 않았다.
+
 ## 2026-12-19 — 조용한 고침 셋을 v2.6.2로(`dev`)
 
 - 사용자가 남은 개선점 목록(쉬운 말 페이지)에서 정했다(12-19): 질문 둘은 권한 대로(덤프가 실패하면 배포를 멈춘다 · AI 받아 둔 순위는 새 답이 올 때까지 보인다), 조용히 고칠 것 1 · 2는 한다. 아래 세 항목을 한 번호 v2.6.2로 묶었다 — 화면에서 달라지는 것은 다음 문단에서 AI를 덜 기다리는 것뿐이다.
