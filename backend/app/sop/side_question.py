@@ -37,7 +37,7 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str
         "mappings": await count_document_mappings(session, document), "edits": await clear_structure_edits(session, document.id),
         "schema": MAPPING_EVENT_SCHEMA,
     }
-    removed = await delete_document_mappings(session, document)
+    removed = await delete_document_mappings(session, document, closed_by=EVENT_DOCUMENT_SIDE_ANSWER)
     if removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]
         payload["document_name"] = document.doc_no or document.title or document.file_name
