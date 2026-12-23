@@ -2,6 +2,13 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-23 — 시험을 postgres에서도 돌리기(`test/postgres-lane`, 번호 그대로)
+
+- 12-16 전체 검토 R11. :4444를 지금 못 봐서, 운영과 같은 postgres 16을 맥에 두고 먼저 돌려 봤다(사용자 2026-12-23). `TEST_POSTGRES_URL`을 줄 때만이고 기본은 그대로 sqlite다.
+- 결과: 제품 결함 없음. 전체 시험이 postgres에서 지나고, sqlite에만 있는 것을 보는 시험 셋만 뺐다(`sqlite_only`). 새 시험 둘(`postgres_only`) — 모델과 postgres 스키마 대조, 같은 revision의 저장 넷이 한꺼번에 오면 하나만 된다(잠금을 빼면 넷 다 되는 것을 확인).
+- 배포 연습(저장소 밖 스크립트): v2.5.66 코드로 시드한 DB(문서 65 · 매핑 38)를 v2.6.6으로 띄워 올렸다 — 있던 행은 그대로(끊긴 AI 작업 회수만), 준비된 문서 62개를 모두 다시 읽어 매핑이 남고, 저장 · 되돌리기 · 다시 읽기 · Export를 함께 돌려도 500 · 교착 없음.
+- 한계: 합성 자료다. 실제 긴 문서와 서버의 자료는 여전히 :4444에서 본다.
+
 ## 2026-12-23 — 쓰던 글이 있으면 닫기 전에 묻기(`feat/keep-draft-on-close`, v2.6.6)
 
 - 12-16 전체 검토 R21의 하나. 시안(https://claude.ai/artifact/EX14NbgiUujrTM9nTJ3iNS)에서 사용자가 가안(이미 있는 확인 창)을 골랐다(12-23). 창 아래 한 줄로 묻는 나안은 앱에 없던 모양이고 저장 단추 자리에 다른 단추가 와서 뺐다.
