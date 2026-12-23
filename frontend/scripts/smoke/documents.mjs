@@ -220,6 +220,58 @@ export async function run() {
     check("Esc closes the window", true);
   });
 
+  // 올리는 중에 탭을 닫으려 하면 브라우저가 묻고, 앱 안에서 옮겨 가면 묻지 않고 보내기가 이어진다(v2.6.7). 자기 묶음을 만들고 지운다
+  await runStep("documents: closing the tab while files upload asks first, moving inside the app keeps sending", {}, async ({ page }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    const dialogs = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.dismiss();
+    });
+    const tryClose = async () => {
+      await page.close({ runBeforeUnload: true });
+      await page.waitForTimeout(500);
+    };
+    let release = () => {};
+    const gate = new Promise((done) => {
+      release = done;
+    });
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke leave", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.route(`**/api/bundles/${bundleId}/documents`, async (route) => {
+        if (route.request().method() === "POST") await gate;
+        await route.continue();
+      });
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-drop-asis"]').click({ position: { x: 4, y: 4 } }); // 브라우저는 사람이 한 번이라도 누른 페이지에서만 묻는다
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles(ASIS_FILES.map((name) => join(dir, name)));
+      await page.locator('[data-testid^="documents-upload-"][data-state="sending"]').first().waitFor({ timeout: T });
+      await tryClose();
+      check("closing the tab while files upload asks first", dialogs.join() === "beforeunload" && !page.isClosed(), dialogs.join());
+
+      await page.locator(`a[href="/bundles/${bundleId}/assign"]`).first().click();
+      await page.waitForURL(`**/bundles/${bundleId}/assign`, { timeout: T });
+      check("moving inside the app does not ask", dialogs.length === 1, dialogs.join());
+      release();
+      let ready = 0;
+      for (const until = Date.now() + UPLOAD_T; ready < ASIS_FILES.length && Date.now() < until; await page.waitForTimeout(200)) {
+        ready = (await listDocuments(page, bundleId)).filter((doc) => doc.status === "ready").length;
+      }
+      check("every picked file still arrives after moving away", ready === ASIS_FILES.length, String(ready));
+    } finally {
+      release();
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다
   await runStep("documents: plant chips - the template table, the title guess to confirm, choosing one", {}, async ({ page, takeShot }) => {
     let bundleId = null;

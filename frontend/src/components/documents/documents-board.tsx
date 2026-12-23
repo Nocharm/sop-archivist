@@ -42,6 +42,7 @@ import { downloadParagraphExcel } from "@/lib/api-paragraphs";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { saveBlob } from "@/lib/save-file";
 import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { getAssignDocHref } from "@/lib/stages";
@@ -84,6 +85,9 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   // 구성원이 아닌 채 보면(bundle.admin · bundle.view) 고치지 않는다. 원본 · 문단 Excel은 내용을 읽는 사람(구성원 · bundle.view - 서버의 can_read)에게
   const canWrite = bundle?.my_role != null;
   const canRead = bundle?.can_read ?? false;
+
+  // 올리는 중에 탭을 닫거나 새로고침하면 아직 안 간 파일이 사라진다 - 브라우저가 한 번 묻는다. 앱 안에서 옮겨 가면 보내기가 이어지니 막지 않는다
+  useLeaveGuard(isUploading(uploads), null);
 
   usePutManualSituation(() => (docs.documents === null || bundle === null ? null : buildDocumentsSituation(docs.documents, canWrite, t)));
 
