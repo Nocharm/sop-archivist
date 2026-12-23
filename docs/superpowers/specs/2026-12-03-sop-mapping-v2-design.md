@@ -288,7 +288,7 @@ v1 앱의 방식은 문장마다 New 문장을 잇고 검토 요청·승인까�
 - **G11 공개 저장소 · 실자료.** 실서버 IP · 사내 호스트명 · 시크릿은 저장소에 넣지 않는다. 실사례 문서와 참고 매핑표 · 템플릿은 진짜 정보를 가린 자료라 다른 문서와 똑같이 쓴다 — 저장소 · 시험 · 커밋 · 개발 스택(:4444) 모두 된다(사용자 결정 2026-12-04). 정규식이나 상수에 공장 · 기기 이름을 박지 않는 것은 그대로다(목록은 관리자가 넣는다 — 설계 이유). 시험은 합성 docx(`SYNTHETIC_`)든 실사례든 쓴다.
 - **G12 배포 제약은 그대로다.** 루트 `CLAUDE.md`의 표를 따른다. DB 비우기는 사용자가 한 번 손으로 한다(`docs/deploy/v2-reset.md`).
 - **G13 하위 에이전트.** 서버와 브라우저를 띄우지 않는다. 단위 시험, lint, tsc까지만 한다.
-- **G14 커밋 전 필수.** frontend `npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run`, `npm run build` 경고 0. backend `pytest tests/ -q -n auto`, `ruff check app/ tests/`. 기능 맵 · 아키텍처 문서 · 폴더 `CLAUDE.md`도 구조를 바꾼 커밋에서 함께 고친다.
+- **G14 커밋 전 필수.** frontend `npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run`, `npm run build` 경고 0. backend `pytest tests/ -q -n auto -m "not slow"`와 `pytest tests/ -q -m slow`(시간 재는 시험은 혼자), `ruff check app/ tests/`. 기능 맵 · 아키텍처 문서 · 폴더 `CLAUDE.md`도 구조를 바꾼 커밋에서 함께 고친다.
 - **G15 판정은 한 곳에.** 아래 판정은 함수 하나만 둔다. 화면은 서버가 계산해 보낸 값을 그리고 사본을 두지 않는다. 사본이 꼭 필요하면 `rule-cases.json` 대조 틀(`scripts.dump_rule_cases`)을 쓴다.
   - 문단을 여는지 · label · level: `paragraphs.read_paragraph_head`(v3 — 옛 N03 `build_group_key` · N04 `find_section_node`를 대신함)
   - 문단 조작 메뉴 켜짐 · 거절: `paragraph_edit.py`(`can_start_paragraph` · `can_attach_up` · `can_send_down` — `EditLayout.read_refusal`)
