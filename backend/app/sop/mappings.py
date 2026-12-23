@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
+from app.sop.carry_rules import CarriedRow
 from app.sop.change_summary import build_change_segments, dump_segments
 from app.sop.constants import (
     ASIS_SIDE,
@@ -45,7 +46,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.examples import refresh_examples
+from app.sop.examples import refresh_document_examples, refresh_examples
 from app.sop.icon_dictionary import count_unnamed_icons
 from app.sop.mapping_rules import (
     STATE_ASSIGNED,
@@ -1677,7 +1678,7 @@ def _build_document_filter(document_id: int) -> Any:
 
 
 async def count_document_mappings(session: AsyncSession, document: Document) -> int:
-    """문서를 지우거나 다시 읽거나 쪽을 바꾸면 함께 지워지는 매핑 수(N2-R10)."""
+    """문서를 지우거나 쪽을 바꾸면 함께 지워지는 매핑 수(N2-R10). 다시 읽기는 남는 행이 있어 따로 센다(documents.plan_reread)."""
     return await session.scalar(
         select(func.count()).select_from(Mapping)
         .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id))
@@ -1688,7 +1689,7 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
     """그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다(To-be 문단으로 간 행은 FK CASCADE도
     있지만 지운 대상을 기록에 남기려 여기서 먼저 지운다).
 
-    지운 행이 닿던 As-is 문단의 예시도 새로 고친다. 지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 · 다시 읽기 기록이 Target
+    지운 행이 닿던 As-is 문단의 예시도 새로 고친다. 지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 · 쪽 바꾸기 기록이 Target
     removed 까닭(D25)의 재료로 싣는다.
     """
     keys = {
@@ -1705,6 +1706,36 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
     return keys
+
+
+async def list_document_rows(session: AsyncSession, document: Document) -> list[CarriedRow]:
+    """그 문서를 가리키는 매핑 행(표시까지) — 다시 읽기가 남는지 가르는 재료(carry_rules.split_rows)."""
+    return [
+        CarriedRow(*row)
+        for row in await session.execute(
+            select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.target_line_id)
+            .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id)).order_by(Mapping.id)
+        )
+    ]
+
+
+async def delete_mapping_rows(session: AsyncSession, mapping_ids: Sequence[int]) -> None:
+    """다시 읽기에서 남지 않는 행을 지운다 — 예시는 줄 · 문단을 다시 쓴 뒤 refresh_reread_examples가 한 번에 맞춘다."""
+    for start in range(0, len(mapping_ids), MAX_IN_PARAMS):
+        await session.execute(delete(Mapping).where(Mapping.id.in_(mapping_ids[start:start + MAX_IN_PARAMS])))
+
+
+async def refresh_reread_examples(
+    session: AsyncSession, document: Document, rows: Iterable[CarriedRow], old_paragraph_ids: Collection[int]
+) -> None:
+    """다시 읽은 뒤 AI 순위 예시를 맞춘다(N12-R1) — As-is 문서면 그 문서의 문단 전부와 사라진 문단, To-be 문서면 그 문서로 갔던 매핑의
+    As-is 문단(남은 행도 — 예시에 To-be 라벨 · 첫 줄이 든다)."""
+    if document.side == ASIS_SIDE:
+        await refresh_document_examples(session, document.bundle_id, document.id, old_paragraph_ids)
+        return
+    keys = {(row.source_kind, row.source_id) for row in rows}
+    if keys:
+        await _refresh_touched_examples(session, document.bundle_id, keys)
 
 
 # --- 행 스냅숏 (옛 As-is · To-be 손질이 매핑 이동을 기록하고 되돌린다 — 스텝 4가 문단 조작으로 바꾼다) ---

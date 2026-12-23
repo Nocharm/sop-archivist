@@ -22,6 +22,7 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
 from app.sop.axis import AxisOut, build_axis_out, load_axis_names, validate_document_axis
+from app.sop.carry_rules import CarriedRow, Carry, match_structure, split_rows
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -33,12 +34,16 @@ from app.sop.mappings import (
     MAPPING_EVENT_SCHEMA,
     count_document_mappings,
     delete_document_mappings,
+    delete_mapping_rows,
+    list_document_rows,
+    refresh_reread_examples,
 )
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
 from app.sop.paragraph_store import (
-    clear_document_structure, count_structure, count_structure_edits, load_extract_result, write_parsed,
+    count_structure, count_structure_edits, load_extract_result, load_stored_lines, rewrite_structure,
 )
+from app.sop.paragraphs import ParsedDocument
 from app.sop.template_rules import is_old_format, should_ask_side
 from app.sop.templates import refresh_template_refs, rescore_document
 
@@ -98,15 +103,24 @@ class DocumentOut(BaseModel):
 
 
 class ImpactOut(BaseModel):
-    """문서를 지우거나 다시 읽거나 쪽을 바꾸면 함께 지워지는 것의 수 — 화면이 0이 아니면 하기 전에 묻는다."""
+    """문서를 지우거나 쪽을 바꾸면 함께 지워지는 것의 수 — 화면이 0이 아니면 하기 전에 묻는다. 다시 읽기는 RereadImpactOut."""
 
     mappings: int  # 그 문서를 가리키는 매핑(As-is면 그 문서 · 문단 · 줄에서 나간 행, To-be면 그 문서의 문단으로 간 행)
-    edits: int  # 그 문서의 구조 조작 기록(다시 읽기가 지운다 — 쪽 바꾸기 · 지우기에는 상관없이 싣는다)
+    edits: int  # 그 문서의 구조 조작 기록
+
+
+class RereadImpactOut(BaseModel):
+    """다시 읽기의 확인 창이 보이는 수 — 똑같이 나온 문단 · 줄의 매핑은 남는다(carry_rules)."""
+
+    mappings_kept: int
+    mappings_removed: int
+    edits: int
 
 
 class RereadResult(BaseModel):
-    """다시 읽기가 지운 것의 수 — 문서 줄 · 새 revision은 라우터가 붙인다."""
+    """다시 읽기가 남기고 지운 것의 수 — 문서 줄 · 새 revision은 라우터가 붙인다."""
 
+    mappings_kept: int
     mappings_removed: int
     edits_removed: int
 
@@ -232,7 +246,7 @@ async def update_document(
 
 
 async def count_document_impact(session: AsyncSession, document: Document) -> ImpactOut:
-    """지우기 · 다시 읽기 · 쪽 바꾸기로 함께 지워지는 매핑 수와 구조 조작 기록 수."""
+    """지우기 · 쪽 바꾸기로 함께 지워지는 매핑 수와 구조 조작 기록 수."""
     return ImpactOut(
         mappings=await count_document_mappings(session, document), edits=await count_structure_edits(session, document.id)
     )
@@ -266,37 +280,71 @@ def _is_old_extractor(version: str) -> bool:
         return True
 
 
-async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> RereadResult:
-    """저장된 추출로 다시 파싱한다(두 쪽 같다, 설계 §7) — 그 문서의 매핑 · 줄 · 문단 · 표 읽기 · 조작 기록을 지우고 업로드와 같은
-    파서로 새로 짓는다. 옛 id 지키기 · 매핑 옮기기는 없다(화면은 count_document_impact의 수로 먼저 묻는다).
+@dataclass(frozen=True)
+class RereadPlan:
+    """다시 읽기의 결과를 쓰기 전에 셈한 것 — 확인 창의 수(count_reread_impact)와 쓰기(reread_document)가 같은 셈을 쓴다."""
 
-    묶음 쓰기 꼴(K1): 잠금 → revision 대조 → 지우기 · 짓기 → revision + 1 → `document.reread` 한 줄. To-be 문서면 지운 매핑의
-    As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 실어 Target removed(D25)가 보인다. 출력 언어 경고는 새 줄로 다시 본다."""
-    bundle, document = ctx.bundle, ctx.document
-    await lock_bundle(session, bundle)
-    check_revision("bundle", bundle.id, revision, bundle.revision)
+    parsed: ParsedDocument
+    carry: Carry
+    kept: list[CarriedRow]
+    lost: list[CarriedRow]
+    old_paragraph_ids: set[int]
+
+
+async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document) -> RereadPlan:
+    """저장된 추출을 지금 규칙으로 다시 파싱해 똑같이 나온 줄 · 문단과 남는 매핑을 가린다(carry_rules). 쓰지 않는다. 읽은 문서가 아니면 409
+    document_not_ready, 옛 추출이면 409 reread_old_extraction."""
     if document.status != READY_STATUS:
         raise_rule(409, "document_not_ready")
     result, version = await load_extract_result(session, document.id)
     if _is_old_extractor(version):
         raise_rule(409, "reread_old_extraction")
-    parsed = await asyncio.to_thread(parse_extract_result, result, document.lang_layout or "", bundle.output_lang)
-    mappings = await count_document_mappings(session, document)
-    removed = await delete_document_mappings(session, document)
-    edits = await clear_document_structure(session, document.id)
-    await write_parsed(session, document.id, parsed)
+    stored = await load_stored_lines(session, document.id)
+    rows = await list_document_rows(session, document)
+
+    def compute() -> tuple[ParsedDocument, Carry]:
+        parsed = parse_extract_result(result, document.lang_layout or "", bundle.output_lang)
+        return parsed, match_structure(stored, parsed)
+
+    parsed, carry = await asyncio.to_thread(compute)
+    kept, lost = split_rows(rows, document.side, carry)
+    return RereadPlan(parsed=parsed, carry=carry, kept=kept, lost=lost, old_paragraph_ids={line.paragraph_id for line in stored})
+
+
+async def count_reread_impact(session: AsyncSession, bundle: Bundle, document: Document) -> RereadImpactOut:
+    """다시 읽으면 남는 매핑 · 지워지는 매핑 · 지워지는 조작 기록 수 — 실제로 한 번 파싱해 센다(긴 문서는 몇 초 걸린다)."""
+    plan = await plan_reread(session, bundle, document)
+    return RereadImpactOut(
+        mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits=await count_structure_edits(session, document.id),
+    )
+
+
+async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> RereadResult:
+    """저장된 추출로 다시 파싱한다(두 쪽 같다, 설계 §7) — 업로드와 같은 파서로 줄 · 문단 · 표 읽기를 새로 짓고 조작 기록을 지운다. 똑같이
+    나온 줄 · 문단은 옛 id와 매핑을 지키고, 달라진 것의 매핑만 지운다(사용자 결정 2026-12-23, 화면은 count_reread_impact의 수로 먼저 묻는다).
+
+    묶음 쓰기 꼴(K1): 잠금 → revision 대조 → 짓기 → revision + 1 → `document.reread` 한 줄. To-be 문서면 지운 매핑의
+    As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 실어 Target removed(D25)가 보인다. 출력 언어 경고는 새 줄로 다시 본다."""
+    bundle, document = ctx.bundle, ctx.document
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    plan = await plan_reread(session, bundle, document)
+    await delete_mapping_rows(session, [row.id for row in plan.lost])
+    edits = await rewrite_structure(session, document.id, plan.parsed, plan.carry)
+    await refresh_reread_examples(session, document, [*plan.kept, *plan.lost], plan.old_paragraph_ids)
     kept = [item for item in document.warnings if item.get("kind") == WARNING_TRACKED_CHANGES_ACCEPTED]
-    language = find_output_language_warning(document.lang_layout, bundle.output_lang, parsed)
+    language = find_output_language_warning(document.lang_layout, bundle.output_lang, plan.parsed)
     document.warnings = [*kept, *([language] if language is not None else [])]
     bundle.revision += 1
     payload: dict[str, object] = {
-        "document_id": document.id, "side": document.side, "mappings": mappings, "edits": edits, "schema": MAPPING_EVENT_SCHEMA,
+        "document_id": document.id, "side": document.side, "mappings": len(plan.lost), "mappings_kept": len(plan.kept), "edits": edits,
+        "schema": MAPPING_EVENT_SCHEMA,
     }
-    if document.side == TOBE_SIDE and removed:
-        payload["removed_sources"] = [list(key) for key in sorted(removed)]
+    if document.side == TOBE_SIDE and plan.lost:
+        payload["removed_sources"] = [list(key) for key in sorted({(row.source_kind, row.source_id) for row in plan.lost})]
         payload["document_name"] = document.doc_no or document.title or document.file_name
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_REREAD, payload=payload)
-    return RereadResult(mappings_removed=mappings, edits_removed=edits)
+    return RereadResult(mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits_removed=edits)
 
 
 @dataclass(frozen=True)

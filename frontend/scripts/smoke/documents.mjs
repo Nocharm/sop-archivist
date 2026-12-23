@@ -361,9 +361,10 @@ export async function run() {
       }
     }
   });
-  // 다시 읽기는 두 쪽이 같다(v3 스텝 6) - 행의 Re-read가 서버의 지울 수(GET /documents/{id}/impact)를 확인 창에 보이고, 확인하면 저장된 추출로
-  // 줄 · 문단을 새로 짓는다. 그 문서의 매핑과 문단 조작은 지워지고, To-be면 그리로 보냈던 As-is 문단이 Target removed로 돌아온다
-  await runStep("documents: Re-read on either side shows what it removes, then rebuilds the document", {}, async ({ page, takeShot }) => {
+  // 다시 읽기는 두 쪽이 같다(v3 스텝 6) - 행의 Re-read가 남고 지워질 수(GET /documents/{id}/reread-impact)를 확인 창에 보이고, 확인하면 저장된
+  // 추출로 줄 · 문단을 새로 짓는다. 똑같이 나온 문단의 매핑은 남고(사용자 결정 2026-12-23), 손으로 나눈 문단의 매핑과 문단 조작은 지워진다 -
+  // 그리로 보냈던 As-is 문단은 Target removed로 돌아온다
+  await runStep("documents: Re-read on either side shows what stays and what goes, then rebuilds the document", {}, async ({ page, takeShot }) => {
     let bundleId = null;
     const dir = writeSmokeFiles();
     try {
@@ -379,42 +380,52 @@ export async function run() {
       const wi = docs.find((doc) => doc.file_name === TOBE_FILE);
       check("both documents are Ready", asisDoc?.status === "ready" && wi?.status === "ready", JSON.stringify(docs.map((doc) => [doc.file_name, doc.status])));
 
-      // 매핑 하나(As-is 문단 → WI Chapter 3)와 WI 문단 조작 하나(Hide - 매핑이 없는 문단의 대표 줄)를 API로
+      // 매핑 둘 - As-is 문단 → WI Chapter 3(다시 읽어도 똑같이 나온다), 다른 As-is 문단 → 손으로 나눈 WI 문단(조작 하나, 다시 읽으면 합쳐진다)
       const source = await sendParagraphToChapter3(page, bundleId);
-      const tobe = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json());
-      const wiLines = tobe.documents[0].lines;
-      const hideAt = wiLines.find((line) => !line.hidden && !line.is_head && line.kind === "sentence" && line.part === "body");
-      const hidden = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
-        data: { op: "hide", document_id: wi.id, line_ids: [hideAt.id], base_revision: tobe.revision, confirm: true },
+      const tobe = await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json();
+      const shownOf = (id) => tobe.documents[0].lines.filter((line) => line.paragraph_id === id && !line.hidden);
+      const host = tobe.documents[0].paragraphs.find((item) => item.label !== "Chapter 3" && shownOf(item.id).length >= 3);
+      const cutAt = shownOf(host.id).at(-1);
+      const cut = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
+        data: { op: "new_paragraph", document_id: wi.id, line_ids: [cutAt.id], base_revision: tobe.revision, confirm: true },
       });
-      check("the paragraph edit (Hide on one WI line) is saved", hidden.status() === 200 && (await hidden.json()).applied === true, String(hidden.status()));
+      const cutBody = await cut.json();
+      check("the paragraph edit (one WI line split off) is saved", cut.status() === 200 && cutBody.applied === true && cutBody.edits === 1, JSON.stringify(cutBody));
+      const made = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json()).documents[0].lines.find((line) => line.id === cutAt.id).paragraph_id;
+      const asisSide = await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=asis`)).json();
+      const other = asisSide.documents[0].paragraphs.find((item) => item.id !== source.id && !item.hidden && asisSide.documents[0].lines.some((line) => line.paragraph_id === item.id && line.is_content));
+      const sent = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        data: { revision: asisSide.revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: other.id }], targets: [{ kind: "paragraph", id: made }] }] },
+      });
+      check("another As-is paragraph is sent to the split-off WI paragraph", sent.status() === 200, String(sent.status()));
+      const readCounts = async () => Promise.all(["kept", "mappings", "edits"].map(async (key) => (await getText(page, `documents-reread-${key}`)).trim()));
 
-      // As-is 행: 지울 매핑 1 · 조작 0을 묻고, 닫으면 아무것도 바뀌지 않는다
+      // As-is 행: 매핑 둘이 다 남는다고 보이고, 닫으면 아무것도 바뀌지 않는다
       await page.reload();
       await page.locator(`[data-testid="documents-row-${asisDoc.id}-reread"]`).click();
-      await wait(page, "documents-reread-confirm");
-      check("the As-is confirm counts one mapping and no edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 0$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
+      await wait(page, "documents-reread-kept");
+      const asisCounts = await readCounts();
+      check("the As-is confirm keeps both mappings", asisCounts.join(" · ") === "Mappings kept: 2 · Mappings removed: 0 · Paragraph edits removed: 0", asisCounts.join(" · "));
       await page.locator('[data-testid="documents-reread-confirm-cancel"]').click();
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
-      check("Cancel keeps the mapping", (await (await callApi(page, "GET", `/documents/${asisDoc.id}/impact`)).json()).mappings === 1);
 
-      // To-be 행: 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
+      // To-be 행: 남는 매핑 1 · 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
       await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
-      await wait(page, "documents-reread-confirm");
-      check("the To-be confirm counts one mapping and one paragraph edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 1$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
+      await wait(page, "documents-reread-kept");
+      const tobeCounts = await readCounts();
+      check("the To-be confirm keeps one mapping and removes one with the edit", tobeCounts.join(" · ") === "Mappings kept: 1 · Mappings removed: 1 · Paragraph edits removed: 1", tobeCounts.join(" · "));
       await takeShot("documents-reread.png");
       const applied = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}/reread`) && response.request().method() === "POST");
       await page.locator('[data-testid="documents-reread-confirm-confirm"]').click();
       const result = await (await applied).json();
-      check("Re-read removes the one mapping and the one edit", result.mappings_removed === 1 && result.edits_removed === 1, JSON.stringify(result));
+      check("Re-read does what the confirm said", result.mappings_kept === 1 && result.mappings_removed === 1 && result.edits_removed === 1, JSON.stringify(result));
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
-      const after = await (await callApi(page, "GET", `/documents/${wi.id}/impact`)).json();
-      check("nothing is left to remove after the re-read", after.mappings === 0 && after.edits === 0, JSON.stringify(after));
       const rebuilt = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json()).documents[0];
-      const shownAgain = rebuilt.lines.find((line) => line.xml_path === hideAt.xml_path && line.text === hideAt.text);
-      check("the hidden line is shown again - the edit is gone", shownAgain !== undefined && !shownAgain.hidden, JSON.stringify([hideAt.text, shownAgain?.hidden]));
-      const back = (await (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json()).paragraphs.find((item) => item.id === source.id);
-      check("the As-is paragraph went back to to-do with Target removed", back?.state === "unassigned" && back.target_removed?.document_name === "WI-QA-0201", JSON.stringify(back));
+      check("the split-off line is back in one paragraph", !rebuilt.paragraphs.some((item) => item.id === made) && rebuilt.paragraphs.length === tobe.documents[0].paragraphs.length, String(rebuilt.paragraphs.length));
+      const after = (await (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json()).paragraphs;
+      const [kept, back] = [source.id, other.id].map((id) => after.find((item) => item.id === id));
+      check("the paragraph sent to Chapter 3 is still sent", kept?.state === "assigned" && kept.target_removed === null, JSON.stringify(kept));
+      check("the other As-is paragraph went back to to-do with Target removed", back?.state === "unassigned" && back.target_removed?.document_name === "WI-QA-0201", JSON.stringify(back));
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (bundleId !== null) {

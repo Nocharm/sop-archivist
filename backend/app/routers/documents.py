@@ -15,9 +15,11 @@ from app.sop.documents import (
     DocumentContext,
     DocumentOut,
     ImpactOut,
+    RereadImpactOut,
     RereadResult,
     build_content_disposition,
     count_document_impact,
+    count_reread_impact,
     delete_document,
     find_image_md5,
     list_documents,
@@ -166,7 +168,8 @@ async def post_reread(
     ctx: DocumentContext = Depends(_require_writer),
     session: AsyncSession = Depends(get_session),
 ) -> RereadOut:
-    """저장된 추출로 다시 파싱한다(두 쪽 같다) — 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 impact가 먼저 낸다."""
+    """저장된 추출로 다시 파싱한다(두 쪽 같다) — 줄 · 문단을 새로 짓고 똑같이 나온 것의 매핑은 남긴다. 남고 지워질
+    수는 reread-impact가 먼저 낸다."""
     result = await reread_document(session, ctx, revision=body.revision, actor=ctx.login_id)
     await session.commit()
     document = await load_document_out(session, ctx.document)
@@ -178,6 +181,14 @@ async def get_document_impact(
     ctx: DocumentContext = Depends(_require_writer), session: AsyncSession = Depends(get_session)
 ) -> ImpactOut:
     return await count_document_impact(session, ctx.document)
+
+
+@router.get("/documents/{document_id}/reread-impact", response_model=RereadImpactOut)
+async def get_reread_impact(
+    ctx: DocumentContext = Depends(_require_writer), session: AsyncSession = Depends(get_session)
+) -> RereadImpactOut:
+    """다시 읽으면 남는 매핑과 지워지는 것의 수 — 쓰지 않고 한 번 파싱해 센다."""
+    return await count_reread_impact(session, ctx.bundle, ctx.document)
 
 
 @router.delete("/documents/{document_id}", response_model=BundleRevisionOut)

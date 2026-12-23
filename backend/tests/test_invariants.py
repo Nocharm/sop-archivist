@@ -452,6 +452,7 @@ MAPPING_READERS = {
     ("app/sop/mappings.py", "_load_rows_by_id"),
     ("app/sop/mappings.py", "count_document_mappings"),
     ("app/sop/mappings.py", "delete_document_mappings"),
+    ("app/sop/mappings.py", "list_document_rows"),
     ("app/sop/bundles.py", "build_bundle_out"),
     ("app/sop/change_summary_ai.py", "_load_bundle_texts"),
     # 표시까지 — 문단 조작은 사라지는 문단 · 줄의 표시도 지우고 되살린다

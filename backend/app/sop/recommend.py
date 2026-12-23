@@ -50,7 +50,8 @@ from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TOBE_SIDE
 from app.sop.examples import Example, find_examples, load_example_index_checked, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
-from app.sop.models import AiSuggestion, Bundle, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
+from app.sop.mappings import EVENT_DOCUMENT_REREAD
+from app.sop.models import AiSuggestion, Bundle, BundleEvent, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
 from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
 from app.sop.schemas import AiModelSelector
@@ -242,7 +243,8 @@ async def _read_side_hash(session: AsyncSession, bundle_id: int, side: str) -> t
     """묶음 한 쪽의 읽은 문서 id(올린 차례)와 그 문서들 · 추출 id 목록, 그 문서들의 구조 조작(structure_edits) id 목록 전부, 줄 id 최댓값의
     해시 — 문서가 더해지거나 지워지거나, 문단을 조작하거나 되돌리거나, 다시 읽으면 바뀐다. 조작은 마지막 id가 아니라 목록 전부를 본다 — 되돌리기는
     문서마다라 묶음의 마지막이 아닌 조작(다른 문서의 조작이 뒤에 있다)도 지워지고, 그때 마지막 id는 그대로다(조작 id는 다시 쓰지 않는다 —
-    sqlite_autoincrement). 줄 id 최댓값은 줄을 넣는 쓰기(업로드 · 다시 읽기 — 조작이 지우는 기록과 함께)가 해시를 바꾸게 한다."""
+    sqlite_autoincrement). 줄 id 최댓값은 줄을 넣는 쓰기(업로드)가 해시를 바꾸게 한다. 다시 읽기는 똑같이 나온 줄의 id를 지켜
+    줄 id가 그대로일 수 있으므로 마지막 다시 읽기 기록의 id를 함께 본다(어느 쪽을 다시 읽었든 — 한 번 더 짓는 것뿐이다)."""
     is_bundle_side = (Document.bundle_id == bundle_id) & (Document.side == side) & (Document.status == READY_STATUS)
     pairs = (await session.execute(
         select(Document.id, Extraction.id)
@@ -256,8 +258,11 @@ async def _read_side_hash(session: AsyncSession, bundle_id: int, side: str) -> t
     max_line_id = await session.scalar(
         select(func.max(DocLine.id)).join(Document, Document.id == DocLine.document_id).where(is_bundle_side)
     )
+    last_reread = await session.scalar(
+        select(func.max(BundleEvent.id)).where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind == EVENT_DOCUMENT_REREAD)
+    )
     digest = hashlib.sha256(
-        repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids), ("lines", max_line_id)]).encode()
+        repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids), ("lines", max_line_id), ("reread", last_reread)]).encode()
     ).hexdigest()
     return digest, list(dict.fromkeys(pair[0] for pair in pairs))
 

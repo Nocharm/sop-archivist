@@ -176,7 +176,7 @@ def test_head_is_first_visible_line(client: TestClient) -> None:
     assert document["id"] == hidden.document_id
 
 
-def test_reread_rebuilds_and_clears_mappings(client: TestClient) -> None:
+def test_reread_rebuilds_and_keeps_the_document_mapping(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")
     before = _rows(document["id"])
@@ -184,20 +184,20 @@ def test_reread_rebuilds_and_clears_mappings(client: TestClient) -> None:
     _add_mapping(bundle["id"], document["id"])
     _add_edit(document["id"])
 
-    impact = client.get(f"/api/documents/{document['id']}/impact", headers=OWNER).json()
+    impact = client.get(f"/api/documents/{document['id']}/reread-impact", headers=OWNER).json()
     revision = get_bundle(client, bundle["id"])["revision"]
     stale = client.post(f"/api/documents/{document['id']}/reread", json={"revision": revision - 1}, headers=OWNER)
     out = client.post(f"/api/documents/{document['id']}/reread", json={"revision": revision}, headers=OWNER)
 
-    assert impact == {"mappings": 1, "edits": 1}
+    assert impact == {"mappings_kept": 1, "mappings_removed": 0, "edits": 1}
     assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "revision_conflict")
     assert out.status_code == 200, out.text
     body = out.json()
-    assert (body["mappings_removed"], body["edits_removed"], body["bundle_revision"]) == (1, 1, revision + 1)
+    assert (body["mappings_kept"], body["mappings_removed"], body["edits_removed"], body["bundle_revision"]) == (1, 0, 1, revision + 1)
     assert body["document"]["counts"] == document["counts"]
     assert _rows(document["id"]) == before
     assert (_count(StructureEdit, document["id"]), _count(LineTable, document["id"])) == (0, tables)
-    assert client.get(f"/api/documents/{document['id']}/impact", headers=OWNER).json() == {"mappings": 0, "edits": 0}
+    assert client.get(f"/api/documents/{document['id']}/impact", headers=OWNER).json() == {"mappings": 1, "edits": 0}
 
 
 def _read_ids(document_id: int) -> tuple[list[int], list[int]]:
@@ -209,20 +209,37 @@ def _read_ids(document_id: int) -> tuple[list[int], list[int]]:
     return run_in_session(_load)
 
 
-def test_reread_never_reuses_paragraph_or_line_ids(client: TestClient) -> None:
-    # sqlite가 지운 문단 · 줄 id를 다시 쓰면 되돌리기 기록 · Target removed의 옛 id가 새 줄을 가리킨다 — 두 표는 sqlite_autoincrement
+def test_reread_keeps_the_ids_of_what_comes_out_the_same_and_never_reuses_the_rest(client: TestClient) -> None:
+    # 똑같이 나온 줄 · 문단은 옛 id를 지킨다(매핑 · 기록이 그 id를 가리킨다). 달라진 문단의 옛 id를 다시 쓰면 기록의 옛 id가 새 문단을
+    # 가리키므로 늘 새 id다 — 두 표는 sqlite_autoincrement
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")
+    before = _rows(document["id"])
     old_paragraphs, old_lines = _read_ids(document["id"])
 
+    async def _split(session: AsyncSession) -> set[int]:
+        """줄이 둘 이상인 첫 문단의 마지막 줄을 새 문단으로 — 두 문단 모두 새 파싱과 달라진다."""
+        lines = list(await session.scalars(select(DocLine).where(DocLine.document_id == document["id"]).order_by(DocLine.order_index)))
+        last = next(a for a, b in zip(lines[1:], lines[2:], strict=False) if a.paragraph_id == lines[lines.index(a) - 1].paragraph_id != b.paragraph_id)
+        host = last.paragraph_id
+        made = DocParagraph(document_id=document["id"], order_index=99, level=1, label="", label_kind="none")
+        session.add(made)
+        await session.flush()
+        last.paragraph_id = made.id
+        await session.commit()
+        return {host, made.id}
+
+    changed = run_in_session(_split)
     out = client.post(
         f"/api/documents/{document['id']}/reread", json={"revision": get_bundle(client, bundle["id"])["revision"]}, headers=OWNER,
     )
 
     assert out.status_code == 200, out.text
     new_paragraphs, new_lines = _read_ids(document["id"])
-    assert new_paragraphs and new_lines
-    assert min(new_paragraphs) > max(old_paragraphs) and min(new_lines) > max(old_lines)
+    assert _rows(document["id"]) == before
+    assert sorted(new_lines) == sorted(old_lines)
+    assert set(old_paragraphs) - set(new_paragraphs) == changed & set(old_paragraphs)
+    assert [paragraph_id for paragraph_id in new_paragraphs if paragraph_id not in old_paragraphs] == [max(changed) + 1]
 
 
 def test_reread_refuses_an_old_extraction(client: TestClient) -> None:
