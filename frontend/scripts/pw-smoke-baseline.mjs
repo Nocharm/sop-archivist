@@ -497,6 +497,7 @@ await runStep("admin errors as qa.lead", { devUser: "qa.lead", allowConsoleError
   check("duplicate name hides the status code", !duplicate.includes("409"), duplicate);
   check("form stays open for a retry", await findById(page, "role-form").isVisible());
   await findById(page, "role-form-cancel").click();
+  await findById(page, "discard-text-confirm").click();
   await waitHidden(page, "role-form");
 
   const adminRole = findByPrefix(page, "role-row-", { hasText: "Permission Admin" });

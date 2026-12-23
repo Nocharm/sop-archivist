@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { showToast } from "@/components/ui/toast";
 import { createRole, updateRole, type Role } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -53,79 +54,83 @@ export function RoleFormModal({ role, onClose, onSaved }: RoleFormModalProps) {
     }
   };
 
+  const guard = useDiscardGuard(name !== (role?.name ?? "") || description !== (role?.description ?? ""), onClose);
   const canSave = name.trim() !== "" && !isSaving;
   return (
-    <Modal
-      testId="role-form"
-      title={role ? t("roles.form.editTitle") : t("roles.form.createTitle")}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" data-testid="role-form-cancel" className={BUTTON_SECONDARY} onClick={onClose}>
-            <X size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.cancel")}
-          </button>
-          <button type="submit" form="role-form-element" data-testid="role-form-save" className={BUTTON_PRIMARY} disabled={!canSave}>
-            {isSaving ? t("common.saving") : t("common.save")}
-          </button>
-        </>
-      }
-    >
-      <form id="role-form-element" className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold text-ink-2">{t("roles.form.name")}</span>
-          <input
-            type="text"
-            data-testid="role-form-name"
-            className={INPUT_FIELD}
-            value={name}
-            maxLength={ROLE_NAME_MAX}
-            autoFocus
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold text-ink-2">{t("roles.form.description")}</span>
-          <textarea
-            data-testid="role-form-description"
-            className={`${INPUT_FIELD} h-20 py-1.5`}
-            value={description}
-            maxLength={ROLE_DESCRIPTION_MAX}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </label>
-        <fieldset className="space-y-3">
-          <legend className="pb-1.5 text-sm font-semibold text-ink-2">{t("roles.form.permissions")}</legend>
-          {PERMISSION_GROUPS.map(({ group, keys }) => (
-            <div key={group} className="space-y-1.5" role="group" aria-label={t(`permissionGroup.${group}`)}>
-              <div className="adm-t2">{t(`permissionGroup.${group}`)}</div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                {keys.map((key) => (
-                  <Checkbox
-                    key={key}
-                    testId={`role-form-perm-${key}`}
-                    className="items-start text-sm text-ink"
-                    checked={permissions.includes(key)}
-                    onChange={() => togglePermission(key)}
-                    label={
-                      <span className="adm-two">
-                        <span>{t(`permission.${key}`)}</span>
-                        <span className="adm-t2">{t(`permission.${key}.hint`)}</span>
-                      </span>
-                    }
-                  />
-                ))}
+    <>
+      <Modal
+        testId="role-form"
+        title={role ? t("roles.form.editTitle") : t("roles.form.createTitle")}
+        onClose={guard.requestClose}
+        footer={
+          <>
+            <button type="button" data-testid="role-form-cancel" className={BUTTON_SECONDARY} onClick={guard.requestClose}>
+              <X size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.cancel")}
+            </button>
+            <button type="submit" form="role-form-element" data-testid="role-form-save" className={BUTTON_PRIMARY} disabled={!canSave}>
+              {isSaving ? t("common.saving") : t("common.save")}
+            </button>
+          </>
+        }
+      >
+        <form id="role-form-element" className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+          <label className="block space-y-1">
+            <span className="text-sm font-semibold text-ink-2">{t("roles.form.name")}</span>
+            <input
+              type="text"
+              data-testid="role-form-name"
+              className={INPUT_FIELD}
+              value={name}
+              maxLength={ROLE_NAME_MAX}
+              autoFocus
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-sm font-semibold text-ink-2">{t("roles.form.description")}</span>
+            <textarea
+              data-testid="role-form-description"
+              className={`${INPUT_FIELD} h-20 py-1.5`}
+              value={description}
+              maxLength={ROLE_DESCRIPTION_MAX}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+          <fieldset className="space-y-3">
+            <legend className="pb-1.5 text-sm font-semibold text-ink-2">{t("roles.form.permissions")}</legend>
+            {PERMISSION_GROUPS.map(({ group, keys }) => (
+              <div key={group} className="space-y-1.5" role="group" aria-label={t(`permissionGroup.${group}`)}>
+                <div className="adm-t2">{t(`permissionGroup.${group}`)}</div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  {keys.map((key) => (
+                    <Checkbox
+                      key={key}
+                      testId={`role-form-perm-${key}`}
+                      className="items-start text-sm text-ink"
+                      checked={permissions.includes(key)}
+                      onChange={() => togglePermission(key)}
+                      label={
+                        <span className="adm-two">
+                          <span>{t(`permission.${key}`)}</span>
+                          <span className="adm-t2">{t(`permission.${key}.hint`)}</span>
+                        </span>
+                      }
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
-        </fieldset>
-        {role && <p className="text-xs text-ink-3">{t("roles.form.editNote")}</p>}
-        {error !== null && (
-          <InlineNotice testId="role-form-error" tone="error">
-            {humanizeApiError(error, t)}
-          </InlineNotice>
-        )}
-      </form>
-    </Modal>
+            ))}
+          </fieldset>
+          {role && <p className="text-xs text-ink-3">{t("roles.form.editNote")}</p>}
+          {error !== null && (
+            <InlineNotice testId="role-form-error" tone="error">
+              {humanizeApiError(error, t)}
+            </InlineNotice>
+          )}
+        </form>
+      </Modal>
+      {guard.confirm}
+    </>
   );
 }

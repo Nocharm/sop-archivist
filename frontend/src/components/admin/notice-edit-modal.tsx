@@ -8,6 +8,7 @@ import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { MarkdownView } from "@/components/ui/markdown-view";
 import { Menu } from "@/components/ui/menu";
 import { showToast } from "@/components/ui/toast";
@@ -39,6 +40,9 @@ interface NoticeEditModalProps {
 export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalProps) {
   const { t } = useI18n();
   const [form, setForm] = useState<NoticeInput>(() => readInitialForm(notice));
+  // 견줄 글 - 불러온 초안은 파일에 있으니 고치기 전에는 쓰던 글이 아니다
+  const [base, setBase] = useState<Pick<NoticeInput, "title" | "body_md">>(form);
+  const guard = useDiscardGuard(form.title !== base.title || form.body_md !== base.body_md, onClose);
   const [isPreview, setIsPreview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -61,6 +65,7 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
     try {
       const draft = await fetchNoticeDraft(file);
       setForm((prev) => ({ ...prev, title: draft.title, body_md: draft.body_md, draft_file: draft.file }));
+      setBase({ title: draft.title, body_md: draft.body_md });
     } catch (caught) {
       showToast(humanizeApiError(caught, t), "error");
     }
@@ -94,10 +99,10 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
         testId="notice-edit-modal"
         size="lg"
         isBusy={isSaving}
-        onClose={onClose}
+        onClose={guard.requestClose}
         footer={
           <>
-            <button type="button" className={BUTTON_SECONDARY} disabled={isSaving} onClick={onClose}>
+            <button type="button" className={BUTTON_SECONDARY} disabled={isSaving} onClick={guard.requestClose}>
               {t("common.cancel")}
             </button>
             <button type="button" className={BUTTON_PRIMARY} data-testid="notice-save" disabled={error !== null || isSaving} onClick={() => void handleSave()}>
@@ -213,6 +218,7 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
           onClose={() => setPendingDraft(null)}
         />
       )}
+      {guard.confirm}
     </>
   );
 }

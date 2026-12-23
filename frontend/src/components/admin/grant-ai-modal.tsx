@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
+import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
@@ -96,100 +97,104 @@ export function GrantAiModal({ grants, roleNames, onClose, onSaved }: GrantAiMod
     setPicks((prev) => new Map(prev).set(getPickKey(rowKey, written), value));
   };
 
+  const guard = useDiscardGuard(text.trim() !== "", onClose);
   const isAiOff = error instanceof ApiError && error.status === 503;
 
   return (
-    <Modal
-      testId="grant-ai"
-      size="xl"
-      title={t("grants.ai.title")}
-      subtitle={t("grants.ai.subtitle")}
-      isBusy={isSaving}
-      onClose={onClose}
-      footer={
-        <>
-          <span className="mr-auto text-xs text-ink-3">{t("grants.ai.privacy")}</span>
-          <button type="button" data-testid="grant-ai-cancel" className={BUTTON_SECONDARY} onClick={onClose}>
-            <X size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.cancel")}
-          </button>
-          <button type="button" data-testid="grant-ai-apply" className={BUTTON_PRIMARY} disabled={total === 0 || isSaving} onClick={() => void handleApply()}>
-            {isSaving ? t("common.saving") : total > 0 ? t("grants.ai.apply", { count: total }) : t("grants.ai.applyNone")}
-          </button>
-        </>
-      }
-    >
-      <div className="grid gap-5">
-        <div className="space-y-2">
-          <label htmlFor="grant-ai-text" className="flex flex-wrap items-baseline gap-2 text-sm font-semibold text-ink-2">
-            {t("grants.ai.text")}
-            <span className="text-xs font-normal text-ink-3">{t("grants.ai.textHint")}</span>
-          </label>
-          <textarea
-            id="grant-ai-text"
-            data-testid="grant-ai-text"
-            className={`${INPUT_FIELD} h-32 py-2 font-mono text-[13px] leading-relaxed`}
-            value={text}
-            maxLength={MAX_TEXT}
-            spellCheck={false}
-            placeholder={t("grants.ai.placeholder")}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <button type="button" data-testid="grant-ai-read" className={BUTTON_SECONDARY} disabled={text.trim() === "" || isReading} onClick={() => void handleRead()}>
-            {isReading ? <LoaderCircle size={16} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <Sparkles size={16} strokeWidth={1.5} aria-hidden />}
-            {isReading ? t("grants.ai.reading") : lines === null ? t("grants.ai.read") : t("grants.ai.reread")}
-          </button>
-          {error !== null && (
-            <InlineNotice testId="grant-ai-error" tone={isAiOff ? "info" : "error"}>
-              {isAiOff ? t("grants.ai.off") : humanizeApiError(error, t)}
-            </InlineNotice>
-          )}
-        </div>
+    <>
+      <Modal
+        testId="grant-ai"
+        size="xl"
+        title={t("grants.ai.title")}
+        subtitle={t("grants.ai.subtitle")}
+        isBusy={isSaving}
+        onClose={guard.requestClose}
+        footer={
+          <>
+            <span className="mr-auto text-xs text-ink-3">{t("grants.ai.privacy")}</span>
+            <button type="button" data-testid="grant-ai-cancel" className={BUTTON_SECONDARY} onClick={guard.requestClose}>
+              <X size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.cancel")}
+            </button>
+            <button type="button" data-testid="grant-ai-apply" className={BUTTON_PRIMARY} disabled={total === 0 || isSaving} onClick={() => void handleApply()}>
+              {isSaving ? t("common.saving") : total > 0 ? t("grants.ai.apply", { count: total }) : t("grants.ai.applyNone")}
+            </button>
+          </>
+        }
+      >
+        <div className="grid gap-5">
+          <div className="space-y-2">
+            <label htmlFor="grant-ai-text" className="flex flex-wrap items-baseline gap-2 text-sm font-semibold text-ink-2">
+              {t("grants.ai.text")}
+              <span className="text-xs font-normal text-ink-3">{t("grants.ai.textHint")}</span>
+            </label>
+            <textarea
+              id="grant-ai-text"
+              data-testid="grant-ai-text"
+              className={`${INPUT_FIELD} h-32 py-2 font-mono text-[13px] leading-relaxed`}
+              value={text}
+              maxLength={MAX_TEXT}
+              spellCheck={false}
+              placeholder={t("grants.ai.placeholder")}
+              onChange={(event) => setText(event.target.value)}
+            />
+            <button type="button" data-testid="grant-ai-read" className={BUTTON_SECONDARY} disabled={text.trim() === "" || isReading} onClick={() => void handleRead()}>
+              {isReading ? <LoaderCircle size={16} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <Sparkles size={16} strokeWidth={1.5} aria-hidden />}
+              {isReading ? t("grants.ai.reading") : lines === null ? t("grants.ai.read") : t("grants.ai.reread")}
+            </button>
+            {error !== null && (
+              <InlineNotice testId="grant-ai-error" tone={isAiOff ? "info" : "error"}>
+                {isAiOff ? t("grants.ai.off") : humanizeApiError(error, t)}
+              </InlineNotice>
+            )}
+          </div>
 
-        <div className="min-w-0 space-y-2">
-          <span className="flex flex-wrap items-baseline gap-2 text-sm font-semibold text-ink-2">
-            {t("grants.ai.preview")}
-            <span className="text-xs font-normal text-ink-3">{t("grants.ai.previewHint")}</span>
-          </span>
-          {lines === null ? (
-            <p data-testid="grant-ai-empty" className="rounded-md border border-dashed border-line-2 px-4 py-8 text-center text-sm text-ink-3">
-              {t("grants.ai.emptyPreview")}
-            </p>
-          ) : rows.length === 0 ? (
-            <p data-testid="grant-ai-none" className="rounded-md border border-dashed border-line-2 px-4 py-8 text-center text-sm text-ink-3">
-              {t("grants.ai.noLines")}
-            </p>
-          ) : (
-            <div className="adm-ai-rows" data-testid="grant-ai-rows">
-              {rows.map((row) => (
-                <GrantAiRowView
-                  key={row.key}
-                  row={row}
-                  isChecked={checked.has(row.key)}
-                  roleNames={roleNames}
-                  getName={(type, id) => directory.names.get(type, id, id)}
-                  onToggle={() => toggleRow(row.key)}
-                  onPick={(written, value) => pickSubject(row.key, written, value)}
-                />
-              ))}
-            </div>
-          )}
-          {lines !== null && switched !== null && (
-            <p className="adm-switch-note" data-testid="grant-ai-switched">
-              <ArrowLeftRight size={12} strokeWidth={1.5} aria-hidden />
-              {t("ai.switched.grant", switched)}
-            </p>
-          )}
-          {lines !== null && rows.length > 0 && (
-            <p className="flex flex-wrap gap-x-4 text-xs text-ink-3" data-testid="grant-ai-summary">
-              <span>{t("grants.ai.sumAdd", { count: batch.add?.length ?? 0 })}</span>
-              <span>{t("grants.ai.sumRemove", { count: batch.remove?.length ?? 0 })}</span>
-              {toCheck > 0 && <span>{t("grants.ai.sumCheck", { count: toCheck })}</span>}
-            </p>
-          )}
+          <div className="min-w-0 space-y-2">
+            <span className="flex flex-wrap items-baseline gap-2 text-sm font-semibold text-ink-2">
+              {t("grants.ai.preview")}
+              <span className="text-xs font-normal text-ink-3">{t("grants.ai.previewHint")}</span>
+            </span>
+            {lines === null ? (
+              <p data-testid="grant-ai-empty" className="rounded-md border border-dashed border-line-2 px-4 py-8 text-center text-sm text-ink-3">
+                {t("grants.ai.emptyPreview")}
+              </p>
+            ) : rows.length === 0 ? (
+              <p data-testid="grant-ai-none" className="rounded-md border border-dashed border-line-2 px-4 py-8 text-center text-sm text-ink-3">
+                {t("grants.ai.noLines")}
+              </p>
+            ) : (
+              <div className="adm-ai-rows" data-testid="grant-ai-rows">
+                {rows.map((row) => (
+                  <GrantAiRowView
+                    key={row.key}
+                    row={row}
+                    isChecked={checked.has(row.key)}
+                    roleNames={roleNames}
+                    getName={(type, id) => directory.names.get(type, id, id)}
+                    onToggle={() => toggleRow(row.key)}
+                    onPick={(written, value) => pickSubject(row.key, written, value)}
+                  />
+                ))}
+              </div>
+            )}
+            {lines !== null && switched !== null && (
+              <p className="adm-switch-note" data-testid="grant-ai-switched">
+                <ArrowLeftRight size={12} strokeWidth={1.5} aria-hidden />
+                {t("ai.switched.grant", switched)}
+              </p>
+            )}
+            {lines !== null && rows.length > 0 && (
+              <p className="flex flex-wrap gap-x-4 text-xs text-ink-3" data-testid="grant-ai-summary">
+                <span>{t("grants.ai.sumAdd", { count: batch.add?.length ?? 0 })}</span>
+                <span>{t("grants.ai.sumRemove", { count: batch.remove?.length ?? 0 })}</span>
+                {toCheck > 0 && <span>{t("grants.ai.sumCheck", { count: toCheck })}</span>}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+      {guard.confirm}
+    </>
   );
 }
 

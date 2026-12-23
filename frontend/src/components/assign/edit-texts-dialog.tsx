@@ -10,6 +10,7 @@ import { flushSync } from "react-dom";
 import { CompareView } from "@/components/assign/compare-view";
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import { Modal } from "@/components/modal";
+import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
 import { buildDialogChange, findBlank, getFlyAnchor, hasAsisLines, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
@@ -51,6 +52,10 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const areas = useRef<Partial<Record<PickField, HTMLTextAreaElement | null>>>({});
   const hasSummary = card !== null && card.state === "changed";
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
+  // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
+  const savedText = { change_summary: card?.change_summary?.text ?? "", justification: card === null ? props.nextText : card.justification };
+  const isDirty = fields.some((field) => drafts[field].text !== savedText[field] && drafts[field].text !== start.drafts[field]?.picked?.text);
+  const guard = useDiscardGuard(isDirty, props.onClose);
   const hasCompare = card !== null && card.state !== null && hasAsisLines(card);
 
   function setDraft(field: PickField, draft: TextDraft) {
@@ -129,57 +134,60 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   }
 
   return (
-    <Modal
-      title={t("assign.edit.texts")}
-      subtitle={<span className="asg-ellipsis block">{props.path}</span>}
-      size={hasCompare ? "board" : "lg"}
-      testId="assign-edit-texts"
-      onClose={props.onClose}
-      footer={
-        <>
-          <button type="button" className="btn" data-testid="assign-edit-cancel" onClick={props.onClose}>
-            <X size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.cancel")}
-          </button>
-          <button type="button" className="btn pri" data-testid="assign-edit-save" onClick={save}>
-            <Check size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.save")}
-            <kbd>Ctrl+Enter</kbd>
-          </button>
-        </>
-      }
-    >
-      <div className="edt" data-compare={hasCompare ? "" : undefined}>
-        {hasCompare && (
-          <div className="edt-compare">
-            <CompareView bundleId={props.bundleId} cardId={card.id} revision={props.revision} />
-          </div>
+    <>
+      <Modal
+        title={t("assign.edit.texts")}
+        subtitle={<span className="asg-ellipsis block">{props.path}</span>}
+        size={hasCompare ? "board" : "lg"}
+        testId="assign-edit-texts"
+        onClose={guard.requestClose}
+        footer={
+          <>
+            <button type="button" className="btn" data-testid="assign-edit-cancel" onClick={guard.requestClose}>
+              <X size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.cancel")}
+            </button>
+            <button type="button" className="btn pri" data-testid="assign-edit-save" onClick={save}>
+              <Check size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.save")}
+              <kbd>Ctrl+Enter</kbd>
+            </button>
+          </>
+        }
+      >
+        <div className="edt" data-compare={hasCompare ? "" : undefined}>
+          {hasCompare && (
+            <div className="edt-compare">
+              <CompareView bundleId={props.bundleId} cardId={card.id} revision={props.revision} />
+            </div>
+          )}
+          <div className="edt-fields">{fields.map(renderField)}</div>
+        </div>
+        {openList !== null && (
+          <PickFlyout
+            anchor={getFlyAnchor("dialog", openList)}
+            field={openList}
+            sources={sources}
+            ai={ai}
+            lang={lang}
+            onLang={props.onLang}
+            onPick={(item) => {
+              const field = openList;
+              // 고른 글이 칸에 들어간 뒤에 그 칸으로 - 이어서 고칠 수 있게
+              flushSync(() => {
+                setDraft(field, { text: item.text, picked: item });
+                setOpenList(null);
+              });
+              const area = areas.current[field];
+              if (!area) return;
+              area.focus();
+              selectBlank(area);
+            }}
+            onClose={() => setOpenList(null)}
+          />
         )}
-        <div className="edt-fields">{fields.map(renderField)}</div>
-      </div>
-      {openList !== null && (
-        <PickFlyout
-          anchor={getFlyAnchor("dialog", openList)}
-          field={openList}
-          sources={sources}
-          ai={ai}
-          lang={lang}
-          onLang={props.onLang}
-          onPick={(item) => {
-            const field = openList;
-            // 고른 글이 칸에 들어간 뒤에 그 칸으로 - 이어서 고칠 수 있게
-            flushSync(() => {
-              setDraft(field, { text: item.text, picked: item });
-              setOpenList(null);
-            });
-            const area = areas.current[field];
-            if (!area) return;
-            area.focus();
-            selectBlank(area);
-          }}
-          onClose={() => setOpenList(null)}
-        />
-      )}
-    </Modal>
+      </Modal>
+      {guard.confirm}
+    </>
   );
 }
