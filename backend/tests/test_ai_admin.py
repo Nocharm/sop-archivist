@@ -138,6 +138,7 @@ def test_ai_ping_success_records_usage(client: TestClient, monkeypatch: pytest.M
     assert (event.prompt_tokens, event.completion_tokens) == (11, 7)
 
 
+@pytest.mark.sqlite_only  # postgres 시험은 풀 없이(NullPool) 돌아 셀 연결이 없다
 def test_ping_holds_no_db_connection_during_the_call(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     # 권한 판정이 요청 세션으로 연결을 잡았다 — 느린 AI 호출 동안 풀 연결을 붙들고 있으면 안 된다
     enable_ai(monkeypatch)

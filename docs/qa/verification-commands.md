@@ -18,6 +18,7 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.dump_rule_cases  # 화면이 사본을 둔 규칙의 사례 frontend/src/lib/rule-cases.json 다시 뽑기(지금은 같은 글 정규화 하나) — 안 뽑으면 tests/test_rule_cases.py가, 사본이 다르면 frontend rule-cases.test.ts가 실패한다
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777   # 개발 서버. 옛 v1 DB면 "old v1 schema found …"를 남기고 멈춘다 — reset_db로 비운다
 .venv/bin/python -m pytest tests/ -q -n auto -m "not slow" && .venv/bin/python -m pytest tests/ -q -m slow   # 테스트 전체. 앞은 병렬(작업자마다 DB 파일이 따로), 뒤는 시간을 재는 시험이라 혼자 돈다(함께 돌리면 부하로 가끔 실패한다) — conftest가 AUTH_MODE·AI·HR 등을 baseline으로 고정해 backend/.env가 있어도 안전. 한 파일만 볼 때는 -n 없이
+TEST_POSTGRES_URL=postgresql+asyncpg://postgres@127.0.0.1:5533/postgres .venv/bin/python -m pytest tests/ -q -n 6 -m "not slow"   # 같은 시험을 운영과 같은 postgres 16에서 — DB 쓰기 · 잠금 · 리비전을 고쳤을 때와 정식 업데이트 전에. 빈 시험 서버만(작업자마다 test_sopa_* DB를 지우고 새로 만든다). 서버는 아래 "시험용 postgres"
 .venv/bin/ruff check app/ tests/          # 린트(target py311)
 .venv/bin/alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"   # 모델을 바꾼 뒤 리비전 생성 → 생성물을 직접 검토(번호는 장부, 불리언 server_default는 sa.false()로)
 
@@ -51,6 +52,10 @@ node frontend/scripts/fake-ai-server.mjs
 #   reasoning low/high/생략 → effort low/medium/high, json_object → "JSON 하나만" 시스템 글. 임베딩은 501(EMBED_*는 가짜 AI나 끈 채로). 모델 · 포트는 CLAUDE_PROXY_MODEL · CLAUDE_PROXY_PORT
 #   스모크 assign:ai는 가짜 AI의 정해진 답을 기대하니 이 중계로 돌리지 않는다 — 화면에서 손으로 본다
 # dev 인증 = localStorage `sopa.devUser` / 헤더 `X-Dev-User`. 권한 차등은 DEV_ENFORCE_PERMISSIONS=true로 본다(dev.admin이 sysadmin). 끄면 모두가 전권이라 남의 묶음도 보인다.
+# 시험용 postgres(맥, 한 번 설치: brew install postgresql@16) — 저장소 밖 폴더에 따로 띄우고 끝나면 내린다. 정렬 C · 시간대 UTC가 운영 컨테이너와 같다
+#   PG=$(brew --prefix postgresql@16)/bin; D=/tmp/sopa-test-pg
+#   $PG/initdb -D $D -U postgres --auth=trust --encoding=UTF8 --locale=C
+#   $PG/pg_ctl -D $D -l $D.log -o "-p 5533 -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c timezone=UTC -c max_connections=200 -c fsync=off" -w start    # 끄기: $PG/pg_ctl -D $D stop
 ```
 
 ```powershell
@@ -65,6 +70,7 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m scripts.dump_rule_cases  # 규칙 사례 다시 뽑기 — 설명은 bash 쪽과 같다
 $env:AUTH_MODE="dev"; $env:DEV_ENFORCE_PERMISSIONS="true"; $env:APP_SYSADMINS="dev.admin"; .venv\Scripts\uvicorn app.main:app --reload --port 8777
 .venv\Scripts\python -m pytest tests\ -q -n auto -m "not slow"; .venv\Scripts\python -m pytest tests\ -q -m slow
+$env:TEST_POSTGRES_URL="postgresql+asyncpg://postgres@127.0.0.1:5533/postgres"; .venv\Scripts\python -m pytest tests\ -q -n 6 -m "not slow"; Remove-Item Env:TEST_POSTGRES_URL   # 같은 시험을 postgres에서 — 서버는 postgres 16이면 된다
 .venv\Scripts\ruff check app\ tests\
 .venv\Scripts\alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"
 

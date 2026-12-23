@@ -222,6 +222,7 @@ def test_call_llm_leaves_reasoning_out_when_none(monkeypatch: pytest.MonkeyPatch
     assert "chat_template_kwargs" not in read_payload(seen[0])
 
 
+@pytest.mark.sqlite_only  # NUL은 env에 담길 수 없는 값 — postgres는 사용량 행에서 먼저 거절한다
 def test_call_llm_cleans_the_model_name_for_storage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ai_model", "glm\x00" + "m" * 300)
     install_ai_transport(monkeypatch, lambda request: httpx2.Response(200, json=build_chat_body("{}")))
