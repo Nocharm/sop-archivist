@@ -5,7 +5,7 @@
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다).
 "use client";
 
-import { ArrowDownAZ, ArrowUpZA, MessageSquareText } from "lucide-react";
+import { ArrowDownAZ, ArrowUpZA, MessageSquareText, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { JustificationText } from "@/components/assign/justification-box";
@@ -138,6 +138,7 @@ export function BatchJustificationPanel({ bundleId, loadKey, canWrite, isSending
                           {t(plan?.kind === "clear" ? "assign.batch.just.clear" : "assign.batch.just.replace")}
                         </button>
                         <button type="button" className="btn ghost" data-testid="assign-batch-just-cancel" onClick={() => setEditing(null)}>
+                          <X size={16} strokeWidth={1.5} aria-hidden />
                           {t("common.cancel")}
                         </button>
                       </div>

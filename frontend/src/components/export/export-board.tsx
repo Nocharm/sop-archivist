@@ -37,7 +37,7 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   if (preview.data === null) {
     if (preview.error !== null) return <LoadError error={preview.error} onRetry={preview.reload} testId="export-load" />;
     return (
-      <div className="py-6" data-testid="export-loading">
+      <div className="px-[var(--pad)] py-6" data-testid="export-loading">
         <span className="sk h-24" aria-hidden />
       </div>
     );
@@ -69,7 +69,7 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
   }
 
   return (
-    <div className="grid gap-4" data-testid="export-board">
+    <div className="grid gap-4 px-[var(--pad)] py-4" data-testid="export-board">
       <section className="exp-top" data-testid="export-top">
         <div className="exp-top-line">
         <RemainingHeadline remaining={preview.remaining} />
@@ -105,14 +105,14 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
       )}
       <section className="grid min-w-0 gap-2">
         <div className="exp-sheet-strip">
-          <div className="flex gap-0.5 rounded-md bg-sunken p-0.5" role="tablist" aria-label={t("export.sheets")}>
+          <div className="line-tabs" role="tablist" aria-label={t("export.sheets")}>
             {preview.sheets.map((item) => (
               <button
                 key={item.name}
                 type="button"
                 role="tab"
                 aria-selected={item.name === sheet?.name}
-                className={`h-[26px] rounded-sm px-3 text-[13px] ${item.name === sheet?.name ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2"}`}
+                className="line-tab"
                 data-testid={`export-tab-${item.name.toLowerCase()}`}
                 onClick={() => setSheetName(item.name)}
               >

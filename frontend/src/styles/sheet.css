@@ -3,7 +3,8 @@
 @layer components {
   .sv { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   /* container-type: 열 폭 식(lib/export-model.ts buildColumnWidths)이 틀의 폭(cqw)으로 SOP No. · Doc No. 칸의 최소 폭을 뺀 나머지를 나눈다 - col의 %는 calc 안에서 먹지 않는다 */
-  .sv-frame { container-type: inline-size; overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
+  /* 높이 - 화면에서 위 줄들(상단 막대 · 머리 · 카드 · 시트 탭)을 뺀 나머지. 큰 화면에서 아래가 비지 않게(바닥 시트는 제 높이를 따로 정한다) */
+  .sv-frame { container-type: inline-size; overflow: auto; max-height: max(360px, calc(100dvh - 220px)); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
 
   /* 표 - 열 폭은 비율(%). 9열 시트(data-wide)는 보이는 폭이 1,000px보다 좁으면 가로로 굴려 본다 */
   .sv-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -43,6 +44,8 @@
   /* Change summary 조각(서버가 계산) - 파일의 서식 있는 글과 같은 색: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글은 칸 글색 그대로 */
   .sv-seg[data-kind="del"] { color: var(--sheet-del); text-decoration: line-through; text-decoration-color: var(--sheet-del); }
   .sv-seg[data-kind="add"] { color: var(--sheet-add); }
+  /* 지운 글 바로 뒤의 새 글은 살짝 띄운다 - 한 낱말로 읽혔다. 시트 칸은 파일과 같은 모양이라 그대로 */
+  .sv-seg[data-kind="del"] + .sv-seg[data-kind="add"]:not(.sv-t *) { margin-left: 0.3em; }
   /* As-is가 없는 행의 문서 번호 - 누르면 Assign에서 그 To-be 문단을 연다 */
   .sv-open { color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--sheet-faint); text-underline-offset: 2px; cursor: pointer; }
   .sv-open:hover { color: var(--sheet-accent); text-decoration-color: currentColor; }

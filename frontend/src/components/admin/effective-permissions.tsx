@@ -6,8 +6,15 @@ import { orderPermissions, PERMISSIONS } from "@/lib/access";
 import { getEffectiveNotices, translateOrRaw } from "@/lib/admin-format";
 import type { EffectiveAccess } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import type { SubjectNames } from "@/lib/subject-label";
 
-export function EffectivePermissions({ access }: { access: EffectiveAccess }) {
+interface EffectivePermissionsProps {
+  access: EffectiveAccess;
+  /** 출처의 이름을 화면 언어로(디렉터리) */
+  names: SubjectNames;
+}
+
+export function EffectivePermissions({ access, names }: EffectivePermissionsProps) {
   const { t } = useI18n();
   const held = orderPermissions(access.permissions);
   const missing = PERMISSIONS.filter((key) => !access.permissions.includes(key));
@@ -31,7 +38,7 @@ export function EffectivePermissions({ access }: { access: EffectiveAccess }) {
               {(access.sources[key] ?? []).length > 0 && (
                 <ul className="space-y-1">
                   {(access.sources[key] ?? []).map((source, index) => (
-                    <SourceLine key={`${source.kind}-${source.subject_id}-${source.role ?? "direct"}-${index}`} source={source} />
+                    <SourceLine key={`${source.kind}-${source.subject_id}-${source.role ?? "direct"}-${index}`} source={{ ...source, subject_name: names.get(source.kind, source.subject_id, source.subject_name) }} />
                   ))}
                 </ul>
               )}

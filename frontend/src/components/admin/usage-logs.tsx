@@ -129,10 +129,10 @@ function CopyRefButton({ requestId }: { requestId: string }) {
   );
 }
 
-function PersonCell({ name, loginId }: { name: string; loginId: string | null }) {
+function PersonCell({ row }: { row: { login_id: string | null; name: string; korean_name: string } }) {
   const { t } = useI18n();
-  if (!loginId) return <span className="text-ink-3">{t("usage.logs.anonymous")}</span>;
-  return <PersonChip loginId={loginId} name={name} />;
+  if (!row.login_id) return <span className="text-ink-3">{t("usage.logs.anonymous")}</span>;
+  return <PersonChip loginId={row.login_id} person={row} />;
 }
 
 function RequestLog({ view }: { view: ListView }) {
@@ -175,7 +175,7 @@ function RequestList({ kind, tools, view }: { kind: RequestKind; tools: ReactNod
     },
     { key: "status", header: t("usage.logs.column.status"), align: "end", nowrap: true, cell: (row) => <span className="tabular-nums" data-bad={row.status >= 500 ? "" : undefined}>{row.status}</span> },
     { key: "duration", header: t("usage.logs.column.duration"), align: "end", nowrap: true, cell: (row) => <span className="tabular-nums">{formatDuration(row.duration_ms)}</span> },
-    { key: "person", header: t("usage.logs.column.person"), card: "body", minWidth: 140, cell: (row) => <PersonCell name={row.name} loginId={row.login_id} /> },
+    { key: "person", header: t("usage.logs.column.person"), card: "body", minWidth: 140, cell: (row) => <PersonCell row={row} /> },
     {
       key: "ref",
       header: t("usage.logs.column.ref"),
@@ -231,7 +231,7 @@ function WriteList({ filter, featureSelect, view }: { filter: WriteFilter; featu
   const list = useCursorList<WriteRow>((last) => listWrites(filter, last?.key ?? null, PAGE), PAGE);
   const [text, setText] = useState("");
   const needle = text.trim().toLowerCase();
-  const rows = needle === "" ? list.items : list.items.filter((row) => `${readWriteLabel(row, t)} ${row.name} ${row.login_id} ${row.bundle_title ?? ""}`.toLowerCase().includes(needle));
+  const rows = needle === "" ? list.items : list.items.filter((row) => `${readWriteLabel(row, t)} ${row.name} ${row.korean_name} ${row.login_id} ${row.bundle_title ?? ""}`.toLowerCase().includes(needle));
   const columns: DataColumn<WriteRow>[] = [
     { key: "what", header: t("usage.logs.column.what"), card: "title", grow: true, minWidth: 260, cell: (row) => <ClampText text={readWriteLabel(row, t)} /> },
     {
@@ -245,7 +245,7 @@ function WriteList({ filter, featureSelect, view }: { filter: WriteFilter; featu
           <span className="text-ink-3">{t("usage.logs.bundleHidden", { id: row.bundle_id })}</span>
         ),
     },
-    { key: "person", header: t("usage.logs.column.person"), card: "body", minWidth: 140, cell: (row) => <PersonCell name={row.name} loginId={row.login_id} /> },
+    { key: "person", header: t("usage.logs.column.person"), card: "body", minWidth: 140, cell: (row) => <PersonCell row={row} /> },
     { key: "time", header: t("usage.logs.column.time"), card: "badge", align: "end", nowrap: true, cell: (row) => <span className="tabular-nums text-ink-2">{formatKst(row.at).slice(11)}</span> },
   ];
   return (

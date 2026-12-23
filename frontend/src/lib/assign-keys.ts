@@ -133,11 +133,11 @@ export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
   return AI_WAIT_HELD_KEYS.has(id);
 }
 
-/** New 탭이 보이는 동안 듣지 않는 글쇠 - As-is를 보내는 것들. Enter는 싣기로, ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
-const NEW_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+/** New · Batch 탭이 보이는 동안 듣지 않는 글쇠 - 커서 문단 하나를 보내는 것들. Enter는 그 탭의 일(싣기 · 고른 후보 보내기)로, New의 ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
+const LIST_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
 
-export function isSendKeyOnNewTab(id: AssignKeyId): boolean {
-  return NEW_TAB_HELD_KEYS.has(id);
+export function isSendKeyOnListTab(id: AssignKeyId): boolean {
+  return LIST_TAB_HELD_KEYS.has(id);
 }
 
 /** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */

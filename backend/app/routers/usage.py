@@ -46,6 +46,7 @@ class RecordingChangeOut(BaseModel):
     at: KstDatetime
     by: str
     name: str
+    korean_name: str
     disabled_groups: list[str]
     disabled_features: list[str]
 
@@ -75,10 +76,10 @@ def _list_features() -> list[FeatureOut]:
 
 async def _build_recording_out(session: AsyncSession, state: RecordingState) -> RecordingOut:
     login_ids = {change.by for change in state.history}
-    names: dict[str, str] = {}
+    names: dict[str, tuple[str, str]] = {}
     if login_ids:
-        rows = await session.execute(select(Employee.login_id, Employee.name).where(Employee.login_id.in_(login_ids)))
-        names = {login_id: name for login_id, name in rows.all()}
+        rows = await session.execute(select(Employee.login_id, Employee.name, Employee.korean_name).where(Employee.login_id.in_(login_ids)))
+        names = {login_id: (name, korean_name) for login_id, name, korean_name in rows.all()}
     return RecordingOut(
         features=_list_features(),
         disabled_groups=sorted(state.setting.disabled_groups),
@@ -88,7 +89,8 @@ async def _build_recording_out(session: AsyncSession, state: RecordingState) -> 
             RecordingChangeOut(
                 at=change.at,
                 by=change.by,
-                name=names.get(change.by, ""),
+                name=names.get(change.by, ("", ""))[0],
+                korean_name=names.get(change.by, ("", ""))[1],
                 disabled_groups=sorted(change.setting.disabled_groups),
                 disabled_features=sorted(change.setting.disabled_features),
             )

@@ -16,6 +16,7 @@ import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-
 import { useState, type CSSProperties } from "react";
 
 import { AiModelChip, AiSwitchMark, formatSelectorLabel } from "@/components/ai-model-chip";
+import { PathText } from "@/components/assign/path-text";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WaitingDots } from "@/components/ui/waiting-dots";
@@ -177,7 +178,7 @@ export function RecommendList(props: RecommendListProps) {
                     onDoubleClick={() => onPress(index, "card", true)}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
-                    <span className="asg-tcard-p">{formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)}</span>
+                    <span className="asg-tcard-p"><PathText path={formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)} /></span>
                     <span className="asg-tcard-k">
                       {candidate.basis.map((basis) => {
                         const tag = (
@@ -253,7 +254,7 @@ export function RecommendList(props: RecommendListProps) {
             {t("assign.recommend.aiPending")}
           </span>
         )}
-        {cards.length > 0 && <span className="asg-ish-hint">{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
+        {cards.length > 0 && <span className="asg-ish-hint" data-own-line={aiModelChoice !== null ? "" : undefined}>{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
         {aiModelChoice !== null && (
           <span className="ml-auto inline-flex items-center gap-1">
             {aiModel !== "" && aiSwitchedFrom !== "" && (

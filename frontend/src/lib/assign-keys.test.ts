@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isSendKeyOnNewTab, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
+import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isSendKeyOnListTab, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
 import { MESSAGES } from "./i18n-messages";
 import { readManualSource } from "./manual-files";
 
@@ -127,7 +127,7 @@ describe("key labels", () => {
 
 describe("keys on the New tab", () => {
   it("does not hear the keys that send an As-is paragraph", () => {
-    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnNewTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+    expect(ASSIGN_KEYS.filter((entry) => isSendKeyOnListTab(entry.id)).map((entry) => entry.id)).toEqual(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
   });
 });
 

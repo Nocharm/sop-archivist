@@ -340,7 +340,7 @@ export async function run() {
     check("each own card shows its Same text · Changed", (await marks("-state")) === ownCards.filter((card) => card.state !== null).length, String(ownCards.length));
     check("each card with an empty field has one orange dot", (await marks("-todo")) === ownCards.filter((card) => card.no_change_summary || card.no_justification).length);
     const unsent = doc.paragraphs.find((group) => states.find((state) => stateId(state) === group.id)?.state === "unassigned");
-    if (unsent !== undefined) check("a group not sent says not assigned yet", (await getText(page, `assign-sheet-match-${unsent.id}`)).includes("— not assigned yet"), await getText(page, `assign-sheet-match-${unsent.id}`));
+    if (unsent !== undefined) check("a group not sent says not assigned yet", (await getText(page, `assign-sheet-match-${unsent.id}`)).includes("not assigned yet"), await getText(page, `assign-sheet-match-${unsent.id}`));
     await takeShot("assign-sheet-match.png");
 
     const target = doc.paragraphs[0].id;
@@ -2179,7 +2179,8 @@ export async function run() {
         check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1") && (await page.locator(`[data-testid="assign-batch-split-${groupId}"]`).count()) === 0, await getText(page, `assign-batch-to-${groupId}`));
         const splitTargets = [await getText(page, `assign-batch-to-${splitId}-0`), await getText(page, `assign-batch-to-${splitId}-1`)];
         check("7.1 carries the Split tag and goes to 1.1 and to A below it", (await page.locator(`[data-testid="assign-batch-split-${splitId}"]`).count()) === 1 && splitTargets[0].includes("1.1") && splitTargets[1].includes("A"), JSON.stringify(splitTargets));
-        check("the summary counts two candidates", (await getText(page, "assign-batch-candidates")).includes("2"), await getText(page, "assign-batch-candidates"));
+        check("the summary counts two candidates", (await getText(page, "assign-batch-doc-all")).includes("2"), await getText(page, "assign-batch-doc-all"));
+        check("the tab has one send button - the cursor paragraph's buttons are gone", (await page.locator('[data-testid="assign-actions"]').count()) === 0);
 
         // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다. To-be Tree는 그 후보가 갈 섹션을 펼쳐 글을 열고 굴러 간다 - 고르지는 않는다(사용자 요청 2026-12-06)
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
@@ -2202,7 +2203,9 @@ export async function run() {
 
         await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;
-        await page.locator('[data-testid="assign-batch-send"]').click();
+        // Enter는 체크한 것을 한 번에 보낸다 - 커서 문단 하나가 아니라(사용자 결정 2026-12-23). 글쇠 2 · Del은 이 탭에서 쉰다
+        await page.keyboard.press("Delete");
+        await page.keyboard.press("Enter");
         await waitChip(page, groupId, "node");
         await waitChip(page, splitId, "split");
         await wait(page, "assign-batch-result");
@@ -2941,7 +2944,7 @@ export async function run() {
 
   await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
+    const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted - the Excel row says Deleted." };
     for (const [tone, text] of Object.entries(todo)) {
       const head = page.locator(`[data-testid^="assign-para-"][data-testid$="-chip"][data-tone="${tone}"]`).first();
       if ((await head.count()) > 0) {

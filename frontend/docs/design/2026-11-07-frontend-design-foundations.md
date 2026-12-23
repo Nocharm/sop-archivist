@@ -217,6 +217,18 @@ SOP Archivist는 품질 조직의 SOP Restructuring T/F가 옛 GMP SOP를 새 SO
 - 지금 보는 문장: 2px `--accent` 막대를 줄마다 그린다. `background-image`와 `box-decoration-break: clone`을 쓴다. `text-decoration`은 물결 경고가 쓰므로 비워 둔다.
 - 제목 밑줄: `linear-gradient(transparent 88%, var(--accent) 88%)`, `padding-bottom: .16em`. 화면당 하나만 쓰고 표 안에는 쓰지 않는다. 글자에 닿으면 취소선처럼 보인다. 취소선은 삭제 의미라 띄워야 한다.
 
+### 고르기 단추는 셋
+
+하나를 고르는 단추의 모양은 셋뿐이다(사용자 결정 2026-12-23, 여덟 가지로 갈려 있었다). 새 모양을 만들지 않는다.
+
+| 하는 일 | 모양 | 클래스 |
+| --- | --- | --- |
+| 다른 내용으로 가는 탭 | 밑줄 | `.line-tab` · `.bsh-tab` · `.adm-picktabs` |
+| 같은 내용을 달리 보기 · 둘 가운데 고르기 | 이어 붙은 칸, 고른 칸은 검정 | `.view-toggle` · `.asg-pvseg` · `.asg-scope` · `.cmp-seg` · `.upd-switch` |
+| 거르기 | 알약, 고른 것은 검정 | `.chip-toggle` · `.adm-pill` |
+
+Assign 오른쪽 칸의 아이콘 탭과 상단 막대의 언어 고르기는 제 자리의 모양 그대로다.
+
 ## 11. 동작 규칙
 
 bpm에서 가져온 규칙과 이 앱 때문에 더한 규칙이다. 시안 맨 아래에 출처까지 적힌 표가 있다.

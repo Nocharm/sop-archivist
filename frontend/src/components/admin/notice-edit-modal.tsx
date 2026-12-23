@@ -1,7 +1,7 @@
 // 관리 > 공지 - 새 공지 · 고치기 창. 초안(docs/notices)을 불러와 채우고, 본문은 Markdown으로 쓰고 미리 본다. 검사는 notices-admin-model, 서버가 다시 본다.
 "use client";
 
-import { Eye, FileDown, Loader2, PencilLine, Send } from "lucide-react";
+import { Eye, FileDown, Loader2, PencilLine, Send, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
@@ -103,6 +103,7 @@ export function NoticeEditModal({ notice, onClose, onSaved }: NoticeEditModalPro
         footer={
           <>
             <button type="button" className={BUTTON_SECONDARY} disabled={isSaving} onClick={guard.requestClose}>
+              <X size={16} strokeWidth={1.5} aria-hidden />
               {t("common.cancel")}
             </button>
             <button type="button" className={BUTTON_PRIMARY} data-testid="notice-save" disabled={error !== null || isSaving} onClick={() => void handleSave()}>

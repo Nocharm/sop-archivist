@@ -31,7 +31,9 @@ export interface UsageFeature {
 export interface UsagePerson {
   login_id: string;
   name: string;
+  korean_name: string;
   department: string;
+  korean_dept: string;
   active_days: number;
   saves: number;
   /** 오늘까지 14칸, 그날 요청 수 */
@@ -77,6 +79,7 @@ export interface RecordingChange {
   at: string;
   by: string;
   name: string;
+  korean_name: string;
   disabled_groups: string[];
   disabled_features: string[];
 }
@@ -148,6 +151,7 @@ export interface RequestRow {
   duration_ms: number;
   login_id: string | null;
   name: string;
+  korean_name: string;
   request_id: string;
 }
 
@@ -161,6 +165,7 @@ export interface WriteRow {
   kind: "activity" | "access";
   login_id: string;
   name: string;
+  korean_name: string;
   feature: string | null;
   route: string | null;
   bundle_id: number | null;

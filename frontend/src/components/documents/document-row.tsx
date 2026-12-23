@@ -82,7 +82,7 @@ export function DocumentRow({ document, assignHref, canWrite, canRead, axisValue
               <CommitInput
                 value={document.doc_no}
                 testId={`documents-row-${id}-number`}
-                className={`${FIELD} doc-no flex-none font-mono`}
+                className={`${FIELD} doc-no font-mono`}
                 placeholder={t("documents.col.number")}
                 ariaLabel={t("documents.col.number")}
                 maxLength={DOC_NO_MAX}
@@ -137,13 +137,14 @@ export function DocumentRow({ document, assignHref, canWrite, canRead, axisValue
               testId={`documents-row-${id}-kind`}
               ariaLabel={t("documents.col.kind")}
               size="sm"
-              className="flex-none"
+              className="doc-kind-pick"
               value={document.kind}
               disabled={!canWrite}
               options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
               onChange={(kind) => void onSave({ kind })}
             />
           )}
+          {document.version !== "" && <span className="doc-ver-label" aria-hidden>Ver.</span>}
           <CommitInput
             value={document.version}
             testId={`documents-row-${id}-version`}

@@ -902,7 +902,7 @@ POST meaning-search  { text }                             // 1~500자 — 원문
 {"features": [{"key": "mapping.save", "group": "write"}, {"key": "suggest", "group": "read"}],
  "disabled_groups": ["read"], "disabled_features": ["original.view"],
  "off_since": {"group:read": "2026-12-12T10:00:00+09:00", "feature:original.view": "2026-12-12T10:05:00+09:00"},
- "history": [{"at": "2026-12-12T10:05:00+09:00", "by": "dev.admin", "name": "…", "disabled_groups": ["read"], "disabled_features": ["original.view"]}]}
+ "history": [{"at": "2026-12-12T10:05:00+09:00", "by": "dev.admin", "name": "…", "korean_name": "…", "disabled_groups": ["read"], "disabled_features": ["original.view"]}]}
 ```
 
 `GET /api/admin/usage/summary?days=7|30|90&bundle_id=&login_id=` — Usage 탭 한 번에 그릴 재료(그 밖의 `days`는 422). `bundle_id` · `login_id`는 모든 칸을 그 묶음 · 사람으로 좁힌다.
@@ -912,7 +912,7 @@ POST meaning-search  { text }                             // 1~500자 — 원문
  "kpis": [{"key": "active_users", "value": 12, "previous": 9}, {"key": "mapping_saves", "value": 340, "previous": 280}, …],
  "daily": [{"day": "2026-12-06", "active_users": 0}, …],
  "features": [{"key": "mapping.save", "count": 340, "is_off": false}, {"key": "other", "count": 50, "is_off": false}],
- "people": [{"login_id": "…", "name": "…", "department": "…", "active_days": 5, "saves": 120, "last_14": [0, 3, …], "last_at": "…+09:00"}],
+ "people": [{"login_id": "…", "name": "…", "korean_name": "…", "department": "…", "korean_dept": "…", "active_days": 5, "saves": 120, "last_14": [0, 3, …], "last_at": "…+09:00"}],
  "bundles": [{"bundle_id": 3, "title": "…", "is_deleted": false, "is_hidden": false, "people": 4, "writes": 210, "progress": {"paragraphs": 120, "assigned": 80, "split": 2, "partial": 5, "unassigned": 33}}]}
 ```
 

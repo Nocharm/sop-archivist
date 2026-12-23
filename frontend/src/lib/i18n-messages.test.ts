@@ -49,6 +49,11 @@ describe("MESSAGES", () => {
     }
   });
 
+  it("uses the short dash, never the long one", () => {
+    // 사용자 결정 2026-12-16(연습 글) · 2026-12-23(화면 문구 모두): 긴 대시(—) 대신 짧은 " - ". 범위 표시(줄 4–5)는 그대로다
+    for (const lang of ["en", "ko"] as const) for (const [key, text] of Object.entries(MESSAGES[lang])) expect(text, `${lang} ${key}`).not.toContain("—");
+  });
+
   it("ends ko sentences in the 합니다 style, not 해요", () => {
     // 사용자 결정 2026-12-13: 앱의 ko 문구는 합니다체 하나 - 원본 보기 문구만 해요체로 섞여 있었다. 고치려면 "-습니다"로 끝낸다
     for (const [key, text] of Object.entries(MESSAGES.ko)) {

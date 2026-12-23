@@ -1,7 +1,7 @@
 // 관리 > Usage > Export CSV 창 - 무엇(날 · 사람 · 요청 · 쓰기 넷 중 하나)과 달 범위(시작 달 ~ 끝 달)를 골라 CSV로 받는다. 거르기(묶음 · 사람)는 싣지 않는다 - 받은 파일에서 거른다.
 "use client";
 
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, X } from "lucide-react";
 import { useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
@@ -69,6 +69,7 @@ export function UsageExportModal({ onClose }: UsageExportModalProps) {
             disabled={isBusy}
             onClick={onClose}
           >
+            <X size={16} strokeWidth={1.5} aria-hidden />
             {t("common.cancel")}
           </button>
           <button

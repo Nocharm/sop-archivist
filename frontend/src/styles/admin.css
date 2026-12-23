@@ -4,6 +4,7 @@
   /* 표 모양 - 공용 .dtable 위에 관리 본문에서만 얹는다: 줄 52px · 좌우 16px · 머리 배경 없음 · 칠 없이 줄선만(사용자 결정 2026-12-12) · 올린 줄 선택색 */
   .adm-scope .dl-table th { padding: 8px 16px; background: transparent; font-size: var(--fs-cap); line-height: var(--lh-cap); font-weight: 500; color: var(--ink-3); }
   .adm-scope .dl-table td { height: 52px; padding: 6px 16px; vertical-align: middle; }
+  .adm-scope .dl-table td > .cbx { vertical-align: middle; } /* 인라인이라 글줄 바닥에 앉아 옆 칸 글보다 떠 있었다 */
   /* 좁은 창에서는 칸 여백을 줄여 표가 틀 안에 든다 */
   @media (max-width: 1279px) { .adm-scope .dl-table th, .adm-scope .dl-table td { padding-left: 10px; padding-right: 10px; } }
   .adm-scope .dl-table tbody tr:hover td { background: var(--sel-bg); }
@@ -82,11 +83,11 @@
   .adm-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .adm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .adm-pills { display: inline-flex; gap: 4px; }
-  .adm-pill { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border-radius: 13px; font-size: var(--fs-cap); color: var(--ink-2); background: var(--sunken); }
+  .adm-pill { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 13px; font-size: var(--fs-cap); color: var(--ink-2); background: var(--surface); cursor: pointer; }
   .adm-pill b { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .adm-pill:hover { background: var(--hover); }
-  .adm-pill[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
-  .adm-pill[aria-pressed="true"] b { color: var(--accent); }
+  .adm-pill[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+  .adm-pill[aria-pressed="true"] b { color: inherit; }
 
   .adm-list { height: calc(100dvh - 276px); min-height: 320px; overflow-y: auto; scrollbar-gutter: stable; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
   .adm-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -173,7 +174,7 @@
   .adm-matrix td.act, .adm-matrix th.act { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--line); }
   .adm-matrix tbody tr:last-child td { border-bottom: 0; }
   .adm-matrix tbody tr:hover td { background: var(--hover); }
-  .adm-cell { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: var(--r-2); color: var(--accent); }
+  .adm-cell { display: inline-grid; vertical-align: middle; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: var(--r-2); color: var(--accent); }
   .adm-cell[aria-pressed="true"] { background: var(--accent-tint); }
   .adm-cell:hover:not(:disabled) { border-color: var(--line-2); }
   .adm-cell[data-pending] { border: 1px dashed var(--accent); }
@@ -379,10 +380,12 @@
 
 /* 관리 > Updates — 흐름(세로 줄 + 마디)과 소개(날짜 축 + 카드). 색은 상태 토큰만: 운영 = accent, 대기 = hold, 접음 · 기록 없음 = none */
 @layer components {
-  .upd-switch { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--sunken); }
-  .upd-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: calc(var(--r-2) - 2px); font-size: var(--fs-ui); color: var(--ink-3); }
-  .upd-switch button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px color-mix(in oklab, var(--ink) 12%, transparent); }
-  .upd-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .upd-switch { display: inline-flex; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); }
+  .upd-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: var(--fs-ui); color: var(--ink-3); cursor: pointer; }
+  .upd-switch button + button { border-left: 1px solid var(--line-2); }
+  .upd-switch button:hover { background: var(--hover); color: var(--ink); }
+  .upd-switch button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .upd-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
   /* 머리 셋 — 한 줄짜리 얇은 칸(라벨 · 번호 · 메모) */
   .upd-heads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

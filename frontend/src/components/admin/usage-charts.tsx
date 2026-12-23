@@ -14,6 +14,7 @@ const DAILY_PLOT = 100; // viewBox 높이 단위 - 칸 높이에 맞춰 늘어�
 const DAILY_HEADROOM = 4; // viewBox 단위 - 가장 큰 막대 위 여유
 const BAR_FILL = 0.7; // 날 한 칸에서 막대가 차지하는 몫 - 나머지는 막대 사이 틈
 const FEATURE_ROWS = 8; // 접힌 기능 그림의 줄 수 - 꺼진 기능은 늘 함께 보인다. 늘리면 그림 줄이 높아져 아래 판이 준다(1280x800에서 한 화면)
+const OTHER_FEATURE = "other"; // 기능 표에 없는 요청(backend activity/summary.py OTHER_FEATURE)
 const OFF_SEGMENT = 16; // % - 꺼진 기능 막대 끝에 붙이는 빗금 길이
 
 interface DailyChartProps {
@@ -75,17 +76,20 @@ interface FeatureChartProps {
   onToggleAll: () => void;
 }
 
-/** 접힌 동안 보일 줄 - 많은 순 FEATURE_ROWS개와 꺼진 기능(0이어도 "꺼짐"이 보이게) */
+/** 접힌 동안 보일 줄 - 많은 순(기타는 맨 아래) FEATURE_ROWS개와 꺼진 기능(0이어도 "꺼짐"이 보이게) */
 function pickShownFeatures(features: readonly UsageFeature[], isAll: boolean): readonly UsageFeature[] {
-  if (isAll) return features;
-  return features.filter((feature, index) => index < FEATURE_ROWS || feature.is_off);
+  const named = features.filter((feature) => feature.key !== OTHER_FEATURE);
+  const other = features.filter((feature) => feature.key === OTHER_FEATURE);
+  if (isAll) return [...named, ...other];
+  return [...named.filter((feature, index) => index < FEATURE_ROWS - other.length || feature.is_off), ...other];
 }
 
 export function FeatureChart({ features, isAll, onToggleAll }: FeatureChartProps) {
   const { t } = useI18n();
   // useId의 글자(«» 등)는 url(#…) 안에서 깨질 수 있어 글자 · 숫자만 남긴다
   const hatchId = `usage-hatch-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const max = Math.max(0, ...features.map((feature) => feature.count));
+  // 이름 있는 기능을 견주는 그림이다 - 막대 기준에서 기타를 빼고, 기타는 맨 아래에 수만 적는다(가장 많아 다른 막대가 다 눌렸다)
+  const max = Math.max(0, ...features.filter((feature) => feature.key !== OTHER_FEATURE).map((feature) => feature.count));
   const shown = pickShownFeatures(features, isAll);
   const hiddenCount = features.length - shown.length;
 
@@ -114,7 +118,7 @@ export function FeatureChart({ features, isAll, onToggleAll }: FeatureChartProps
           </svg>
           {shown.map((feature) => {
             const name = translateOrRaw(t, `usage.feature.${feature.key}`, feature.key);
-            const width = max === 0 || feature.count === 0 ? 0 : Math.max(0.5, (feature.count / max) * 100);
+            const width = max === 0 || feature.count === 0 || feature.key === OTHER_FEATURE ? 0 : Math.max(0.5, (feature.count / max) * 100);
             const offStart = Math.min(width, 100 - OFF_SEGMENT);
             const tip = feature.is_off ? t("usage.features.tipOff", { name, n: formatCount(feature.count) }) : t("usage.features.tip", { name, n: formatCount(feature.count) });
             return (

@@ -134,9 +134,9 @@ export function AxisPanel() {
     <section data-testid="axis-panel" className="space-y-4" data-edit-scope="">
       <PanelTitle title={t("admin.tab.axis")} info={t("admin.axis.hint")} testId="axis-info" />
       <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void handleAdd(event)} data-testid="axis-add-form">
-        <Select<AxisKind> testId="axis-add-kind" ariaLabel={t("admin.axis.colKind")} size="sm" value={kind} options={AXIS_KINDS.map((item) => ({ value: item, label: t(`documents.axis.${item}`) }))} onChange={setKind} />
-        <input className="asg-field w-56" data-testid="axis-add-name" aria-label={t("admin.axis.colName")} placeholder={t("admin.axis.namePlaceholder")} maxLength={AXIS_NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} />
-        <input className="asg-field w-72" data-testid="axis-add-aliases" aria-label={t("admin.axis.colAliases")} placeholder={t("admin.axis.aliasesPlaceholder")} maxLength={AXIS_ALIAS_MAX * AXIS_MAX_ALIASES} value={aliases} onChange={(event) => setAliases(event.target.value)} />
+        <Select<AxisKind> testId="axis-add-kind" ariaLabel={t("admin.axis.colKind")} value={kind} options={AXIS_KINDS.map((item) => ({ value: item, label: t(`documents.axis.${item}`) }))} onChange={setKind} />
+        <input className="asg-field h-[var(--ctl)] w-56" data-testid="axis-add-name" aria-label={t("admin.axis.colName")} placeholder={t("admin.axis.namePlaceholder")} maxLength={AXIS_NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} />
+        <input className="asg-field h-[var(--ctl)] w-72" data-testid="axis-add-aliases" aria-label={t("admin.axis.colAliases")} placeholder={t("admin.axis.aliasesPlaceholder")} maxLength={AXIS_ALIAS_MAX * AXIS_MAX_ALIASES} value={aliases} onChange={(event) => setAliases(event.target.value)} />
         <button type="submit" className="btn" data-testid="axis-add-submit" disabled={name.trim() === "" || isAdding}>
           <Plus size={14} strokeWidth={1.5} aria-hidden />
           {t("admin.axis.add")}
