@@ -109,6 +109,20 @@ export async function run() {
     check("the edit window has no delete area", (await page.locator('[data-testid="bundle-delete-zone"]').count()) === 0);
     check("the note shows its length", /^\d+ \/ 2000$/.test((await getText(page, "bundle-edit-justification-count")).trim()), await getText(page, "bundle-edit-justification-count"));
     check("Save is off until something changes", await page.locator('[data-testid="bundle-edit-save"]').isDisabled());
+    // 쓰던 글이 있으면 Esc · 바깥 누르기가 먼저 묻는다(사용자 결정 2026-12-23) - 취소하면 글이 그대로고, 고친 것이 없으면 묻지 않고 닫힌다
+    const asking = page.locator('[data-testid="discard-text"]');
+    const title = page.locator('[data-testid="bundle-edit-title"]');
+    await title.fill("SYNTHETIC half written");
+    for (const [how, close] of [["Esc", () => page.keyboard.press("Escape")], ["a click outside", () => page.mouse.click(8, 400)]]) {
+      await close();
+      await wait(page, "discard-text");
+      await takeShot("bundle-edit-discard.png");
+      check(`the question after ${how} starts on Cancel`, await page.locator('[data-testid="discard-text-cancel"]').evaluate((button) => button === document.activeElement));
+      await page.keyboard.press("Escape");
+      await asking.waitFor({ state: "detached", timeout: T });
+      check(`the text is kept after ${how}`, (await title.inputValue()) === "SYNTHETIC half written");
+    }
+    await title.fill(SEED_KO_TITLE);
     await page.locator('[data-testid="bundle-edit-cancel"]').click();
     await page.locator('[data-testid="bundle-edit-window"]').waitFor({ state: "detached", timeout: T });
   });

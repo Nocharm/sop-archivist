@@ -117,7 +117,9 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
       data-over-popovers={isOverPopovers ? "" : undefined}
       className={`fixed inset-0 ${isOverPopovers ? "z-[55]" : "z-50"} flex justify-center overflow-y-auto bg-scrim ${BACKDROP_LAYOUT[layout]}`}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !isBusy) onClose();
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault(); // 초점을 옮기지 않는다 - 닫으며 연 단추로 돌린 초점이나, 바로 뜬 확인 창의 초점이 빠지지 않게
+        if (!isBusy) onClose();
       }}
     >
       <div
