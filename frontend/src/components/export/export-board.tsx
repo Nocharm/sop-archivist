@@ -21,6 +21,7 @@ import { openIconNames, useOnIconNamesSaved } from "@/lib/use-icon-names";
 import { useLoaded } from "@/lib/use-loaded";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
+import { useTabReturn } from "@/lib/use-tab-return";
 
 const PREVIEW_LIMIT = 500; // 서버의 MAX_PREVIEW_ROWS와 같다 - 탭 옆 안내 글
 
@@ -31,6 +32,7 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   const countOf = (key: string) => preview.data?.unresolved.find((item) => item.key === key)?.count ?? 0;
   usePutStageBadge(buildExportNoticeBadge(bundleId, countOf("undecidedPlants"), countOf("unnamedIcons"), t));
   useOnIconNamesSaved(bundleId, preview.reload);
+  useTabReturn(preview.reload); // 받는 파일은 늘 지금 것이다 - 다른 탭에 다녀온 사이 바뀐 숫자가 파일과 어긋나 보이지 않게
   usePutManualSituation(() => (preview.data === null ? null : buildExportSituation(preview.data, t)));
   if (preview.data === null) {
     if (preview.error !== null) return <LoadError error={preview.error} onRetry={preview.reload} testId="export-load" />;
