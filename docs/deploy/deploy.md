@@ -137,7 +137,7 @@ curl -s http://localhost:7777/api/auth/mode; echo  # issuer·clientId가 채워�
 | 로그인 뒤 조용히 로그인 화면으로 돌아오거나 silent 갱신이 안 된다 | 앞단(서버 엣지 nginx 등)이 앱 응답에 `X-Frame-Options: DENY`·`frame-ancestors 'none'`을 붙이고 있다. 갱신 iframe이 `/login`을 불러오므로 이 헤더를 붙이지 않는다(앱 nginx도 붙이지 않는다) |
 | 노드·id 생성류 무반응 + `crypto.randomUUID is not a function` | secure context 전용 API를 직접 쓴 코드다. `lib/id.ts`의 `genId()`·`lib/clipboard.ts`의 `copyText()`를 쓴다. **localhost에서는 재현되지 않는다** → 서버나 원격 IP로 확인(§6) |
 
-로그: `docker compose logs -f backend` / `frontend` / `proxy` / `db-backup`
+로그: `docker compose logs -f backend` / `frontend` / `proxy` / `db-backup` — 컨테이너마다 20MB × 5개까지 남고 오래된 것부터 지워진다(`docker-compose.yml` `x-logging`, `db`는 제외). 배포로 컨테이너가 새로 만들어지면 그 앞의 로그는 없다.
 
 ## 5. 보안 메모
 
