@@ -22,7 +22,7 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
 from app.sop.axis import AxisOut, build_axis_out, load_axis_names, validate_document_axis
-from app.sop.carry_rules import CarriedRow, Carry, match_structure, split_rows
+from app.sop.carry_rules import CarriedRow, Carry, RereadLoss, match_structure, split_rows
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -32,6 +32,7 @@ from app.sop.mappings import (
     EVENT_DOCUMENT_DELETE,
     EVENT_DOCUMENT_REREAD,
     MAPPING_EVENT_SCHEMA,
+    close_broken_undo,
     count_document_mappings,
     delete_document_mappings,
     delete_mapping_rows,
@@ -289,6 +290,7 @@ class RereadPlan:
     kept: list[CarriedRow]
     lost: list[CarriedRow]
     old_paragraph_ids: set[int]
+    loss: RereadLoss
 
 
 async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document) -> RereadPlan:
@@ -308,7 +310,13 @@ async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document)
 
     parsed, carry = await asyncio.to_thread(compute)
     kept, lost = split_rows(rows, document.side, carry)
-    return RereadPlan(parsed=parsed, carry=carry, kept=kept, lost=lost, old_paragraph_ids={line.paragraph_id for line in stored})
+    old_paragraph_ids = {line.paragraph_id for line in stored}
+    loss = RereadLoss(
+        keys=frozenset((row.source_kind, row.source_id) for row in lost),
+        paragraph_ids=frozenset(old_paragraph_ids - carry.mappable_paragraphs),
+        line_ids=frozenset({line.id for line in stored} - carry.mappable_lines),
+    )
+    return RereadPlan(parsed=parsed, carry=carry, kept=kept, lost=lost, old_paragraph_ids=old_paragraph_ids, loss=loss)
 
 
 async def count_reread_impact(session: AsyncSession, bundle: Bundle, document: Document) -> RereadImpactOut:
@@ -331,6 +339,7 @@ async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     plan = await plan_reread(session, bundle, document)
     await delete_mapping_rows(session, [row.id for row in plan.lost])
     edits = await rewrite_structure(session, document.id, plan.parsed, plan.carry)
+    await close_broken_undo(session, document, plan.loss)
     await refresh_reread_examples(session, document, [*plan.kept, *plan.lost], plan.old_paragraph_ids)
     kept = [item for item in document.warnings if item.get("kind") == WARNING_TRACKED_CHANGES_ACCEPTED]
     language = find_output_language_warning(document.lang_layout, bundle.output_lang, plan.parsed)
@@ -341,7 +350,7 @@ async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revisi
         "schema": MAPPING_EVENT_SCHEMA,
     }
     if document.side == TOBE_SIDE and plan.lost:
-        payload["removed_sources"] = [list(key) for key in sorted({(row.source_kind, row.source_id) for row in plan.lost})]
+        payload["removed_sources"] = [list(key) for key in sorted(plan.loss.keys)]
         payload["document_name"] = document.doc_no or document.title or document.file_name
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_REREAD, payload=payload)
     return RereadResult(mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits_removed=edits)

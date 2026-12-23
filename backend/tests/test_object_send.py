@@ -282,6 +282,28 @@ def test_mapping_undo_refuses_the_save_inside_a_gate_send(client: TestClient) ->
 
 
 @pytest.mark.usefixtures("api")
+def test_reread_of_a_sent_table_does_not_block_the_undo_of_what_came_before(client: TestClient) -> None:
+    # 다시 읽으면 오브젝트가 풀려 그 보내기는 되돌릴 수 없다 — 차례에서 빠져야 그 앞의 저장으로 간다
+    desk, asis, tobe = _two_sides(client)
+    picked = _table_pick(desk, asis)
+    in_table = {line["paragraph_id"] for line in desk.read(asis)["lines"] if line["id"] in picked}
+    source = next(item["id"] for item in desk.read(asis)["paragraphs"] if item["id"] not in in_table and not item["hidden"])
+    target = next(item["id"] for item in desk.read(tobe)["paragraphs"] if not item["hidden"])
+    earlier = {"revision": desk.revision, "ops": [{"op": "set", "sources": [{"kind": "paragraph", "id": source}], "targets": [{"kind": "paragraph", "id": target}]}]}
+    assert desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=earlier, headers=OWNER).status_code == 200
+    ops = [{"op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in picked], "targets": [{"kind": "deleted"}]}]
+    assert _send(desk, [{"side": "asis", "line_ids": picked, "name": "Table 1"}], ops).status_code == 200
+    reread = desk.client.post(f"/api/documents/{asis}/reread", json={"revision": desk.revision}, headers=OWNER)
+    assert reread.status_code == 200 and reread.json()["mappings_kept"] == 1, reread.text
+
+    assert _code(_undo(desk))[1] == "nothing_to_undo"
+    undone = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+
+    assert undone.status_code == 200, undone.text
+    assert desk.targets() == []
+
+
+@pytest.mark.usefixtures("api")
 def test_undo_names_another_editor(client: TestClient) -> None:
     desk, asis, _tobe = _two_sides(client)
     add_member(client, desk.bundle_id, "qa.lead")

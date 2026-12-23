@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
-from app.sop.carry_rules import CarriedRow
+from app.sop.carry_rules import CarriedRow, RereadLoss, find_broken_undo
 from app.sop.change_summary import build_change_segments, dump_segments
 from app.sop.constants import (
     ASIS_SIDE,
@@ -1729,6 +1729,24 @@ async def delete_mapping_rows(session: AsyncSession, mapping_ids: Sequence[int])
     """다시 읽기에서 남지 않는 행을 지운다 — 예시는 줄 · 문단을 다시 쓴 뒤 refresh_reread_examples가 한 번에 맞춘다."""
     for start in range(0, len(mapping_ids), MAX_IN_PARAMS):
         await session.execute(delete(Mapping).where(Mapping.id.in_(mapping_ids[start:start + MAX_IN_PARAMS])))
+
+
+async def close_broken_undo(session: AsyncSession, document: Document, loss: RereadLoss) -> None:
+    """다시 읽기로 되돌릴 수 없게 된 저장 · 표 그림 보내기를 되돌리기 차례에서 뺀다(모든 사람의 것) — 그대로 두면 그 기록이 맨 앞에서 늘 409라
+    그 앞의 멀쩡한 저장까지 되돌리지 못한다. 되돌린 기록과 같은 표시(undone)에 까닭(closed_by)을 더한다."""
+    events = {
+        event.id: event
+        for event in await session.scalars(
+            select(BundleEvent)
+            .where(BundleEvent.bundle_id == document.bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_OBJECT_SEND)))
+            .execution_options(populate_existing=True)
+        )
+        if not event.payload.get("undone") and (event.kind == EVENT_OBJECT_SEND or _is_current_schema(event.payload))
+    }
+    saves = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_SAVE}
+    sends = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_OBJECT_SEND}
+    for event_id in find_broken_undo(saves, sends, document.id, loss):
+        events[event_id].payload = {**events[event_id].payload, "undone": True, "closed_by": EVENT_DOCUMENT_REREAD}
 
 
 async def refresh_reread_examples(

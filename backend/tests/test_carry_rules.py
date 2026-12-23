@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from app.sop.carry_rules import CarriedRow, StoredLine, is_row_carried, match_structure, split_rows
+from app.sop.carry_rules import CarriedRow, RereadLoss, StoredLine, find_broken_undo, is_row_carried, match_structure, split_rows
 from app.sop.paragraphs import ParsedDocument, ParsedLine, ParsedParagraph
 
 
@@ -143,3 +143,25 @@ def test_a_lost_target_takes_what_would_cover_for_it_but_nothing_below() -> None
     assert _split_ids(beside, "tobe") == ([], [1, 2])
     assert _split_ids(above, "tobe") == ([], [1, 2, 3])
     assert _split_ids(below, "tobe") == ([2], [1])
+
+
+def _save(*sources: int, was: int | None = None) -> dict:
+    """문단 sources를 건드린 저장 — was는 저장 앞에 가 있던 To-be 문단."""
+    before = [] if was is None else [{"target_paragraph_id": was, "target_line_id": None}]
+    return {"sources": [["paragraph", source] for source in sources], "before": before}
+
+
+def test_only_the_saves_that_cannot_be_undone_leave_the_undo_order() -> None:
+    loss = RereadLoss(keys=frozenset({("paragraph", 1)}), paragraph_ids=frozenset({90}), line_ids=frozenset())
+    saves = {
+        10: _save(1), 11: _save(2), 12: _save(3), 13: _save(3, was=90), 14: _save(4), 15: _save(5), 16: _save(5, 6), 17: _save(7),
+    }
+    sends = {
+        20: {"edits": [{"document_id": 8, "edit_id": 1}], "save_event_id": 16},
+        21: {"edits": [{"document_id": 9, "edit_id": 2}], "save_event_id": 17},
+        22: {"edits": [{"document_id": 8, "edit_id": 3}], "save_event_id": None},
+        23: {"edits": [{"document_id": 9, "edit_id": 4}], "save_event_id": 10},
+    }
+
+    # 10 잃은 출발 · 13 없어진 곳을 되살림 · 12는 13과 같은 출발 · 16은 그 문서의 보내기 안 · 15는 16과 같은 출발 · 23은 안의 저장이 빠졌다
+    assert find_broken_undo(saves, sends, 8, loss) == {10, 12, 13, 15, 16, 20, 22, 23}
