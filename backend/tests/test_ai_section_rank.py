@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import httpx2
 
+from app.clock import now
 from app.models import AiModelSetting, AiUsageEvent
 from app.settings import settings
 from app.sop import examples, ingest, recommend, section_rank
@@ -874,3 +876,73 @@ def test_an_older_answer_does_not_replace_the_rank_that_matches_now(desk: Desk, 
     assert run_in_session(apply) == "stale"  # 옛 입력으로 물은 답이 늦게 왔다 — 맞는 답을 덮지 않는다
     assert _suggestion(desk.paragraphs["7.2"]).input_hash == matching.input_hash
     assert _item(_ask(desk, "7.2"), desk, "7.2")["ai_stale"] is False
+
+
+# --- 답에서 빠진 문단 · 이어진 거절(전체 검토 R10) ---
+
+
+def _omit(*paragraph_ids: int):  # noqa: ANN202 — 가짜 AI의 chat
+    """가짜 AI — 이 문단들은 답에서 빼먹는다."""
+    def chat(data: dict) -> str:
+        return _reverse({**data, "paragraphs": [item for item in data["paragraphs"] if item["id"] not in paragraph_ids]})
+
+    return chat
+
+
+def test_a_paragraph_missing_from_the_answer_is_asked_once_more_alone(desk: Desk, ai_on: FakeAi) -> None:
+    skipped = desk.paragraphs["7.2"]
+    asked: list[list[int]] = []
+
+    def chat(data: dict) -> str:
+        asked.append([item["id"] for item in data["paragraphs"]])
+        return (_omit(skipped) if len(asked) == 1 else _reverse)(data)
+
+    ai_on.chat = chat
+    _ask(desk, "7.1", "7.2", focus="7.1")
+
+    _run_jobs()
+
+    assert [sorted(ids) for ids in asked] == [sorted([desk.paragraphs["7.1"], skipped]), [skipped]]
+    first, again = _jobs()
+    assert (again.paragraph_ids, again.request_id, again.priority) == ([skipped], first.request_id, first.priority)
+    body = _ask(desk, "7.1", "7.2", focus="7.2")
+    assert body["ai"] == {"state": "ready"} and "ai" in _candidates(body, desk, "7.2")[0]["basis"]
+
+
+def test_a_paragraph_missing_twice_ends_as_no_suggestion(desk: Desk, ai_on: FakeAi) -> None:
+    ai_on.chat = _omit(desk.paragraphs["7.2"])
+    _ask(desk, "7.1", "7.2", focus="7.1")
+
+    _run_jobs()
+
+    assert len(_jobs()) == 2
+    assert _suggestion(desk.paragraphs["7.2"]).ranking == []
+    assert _ask(desk, "7.1", "7.2", focus="7.2")["ai"] == {"state": "ready"}  # 또 묻지 않는다
+    assert len(_jobs()) == 2
+
+
+def test_refused_requests_are_asked_again_less_and_less_often(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_ai_transport(monkeypatch, lambda request: httpx2.Response(400))
+
+    def ask_after(minutes: int) -> int:
+        """끝난 작업들을 minutes분 앞으로 밀고 다시 연다 — 지금까지 쌓인 작업 수."""
+        async def _age(session: AsyncSession) -> None:
+            for job in await session.scalars(select(AiJob)):
+                job.finished_at = now() - timedelta(minutes=minutes)
+            await session.commit()
+
+        run_in_session(_age)
+        _ask(desk, "7.1", focus="7.1")
+        _run_jobs()
+        return len(_jobs())
+
+    _ask(desk, "7.1", focus="7.1")
+    _run_jobs()
+    assert _jobs()[0].error == "client_error"
+
+    assert ask_after(4) == 1
+    assert ask_after(6) == 2  # 한 번 거절 — 5분
+    assert ask_after(6) == 2 and ask_after(11) == 3  # 두 번 — 10분
+    assert ask_after(11) == 3 and ask_after(21) == 4
+    assert ask_after(41) == 5
+    assert ask_after(59) == 5 and ask_after(61) == 6 and ask_after(61) == 7  # 그 뒤로는 한 시간마다 — 끝까지 막지 않는다
