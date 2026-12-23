@@ -150,7 +150,7 @@ async def call_llm(
 ) -> LlmReply:
     """채팅 호출 하나 — plan(부를 모델의 차례)의 첫 모델부터 부르고, 시간 초과 · 5xx · 연결 오류 · 깨진 응답 본문으로 끝나면 그 자리에서 다음 모델로 넘긴다.
 
-    첫 모델은 AI_RETRY_DELAYS만큼 쉬며 attempts번까지 다시 하고, 넘긴 모델은 한 번씩만 부른다. 4xx(client_error)는 요청 쪽 문제라 다시 하지도
+    첫 모델은 AI_RETRY_DELAYS만큼 쉬며 attempts번까지 다시 하고(시간 초과는 넘길 모델이 없을 때만 다시 한다), 넘긴 모델은 한 번씩만 부른다. 4xx(client_error)는 요청 쪽 문제라 다시 하지도
     넘기지도 않는다. plan이 없으면 model(없으면 기본 모델) 하나만 부른다.
     total_seconds는 모델을 넘겨 가며 기다리는 전체 상한 — 주면 시도마다 남은 시간 안에서만 기다리고, 다음 모델이 있으면 그 몫을 남겨 둔다(첫
     모델이 시간을 다 써 넘길 틈이 없어지지 않게 — 남길 몫이 모자라면 남은 시간을 남은 모델 수로 나눈다). timeout_seconds를 준 호출(사람이
@@ -211,6 +211,8 @@ async def call_llm(
                     raise AiCallFailed(code, tuple(tried)) from exc
                 if attempt >= tries:
                     break
+                if code == "timeout" and any(not is_switched_off_now(item) for item in candidates[index + 1:]):
+                    break  # 답 없이 매달리는 모델을 거듭 기다리지 않는다 — 넘길 모델이 있으면 한 번으로 넘긴다
                 delay = AI_RETRY_DELAYS[attempt - 1]
                 if deadline is not None and time.monotonic() + delay >= deadline - held:
                     break
