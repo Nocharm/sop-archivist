@@ -6,8 +6,9 @@
 """
 
 from collections import defaultdict
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.sop.constants import ASIS_SIDE, ASIS_SOURCE_KINDS, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.paragraphs import ParsedDocument, ParsedLine, is_content_line, is_object_kind
@@ -156,3 +157,43 @@ def split_rows(rows: Sequence[CarriedRow], side: str, carry: Carry) -> tuple[lis
             covering |= _list_covering_keys(row)
     lost_ids |= {row.id for row in rows if (row.source_kind, row.source_id) in covering and row.source_kind in ASIS_SOURCE_KINDS}
     return [row for row in rows if row.id not in lost_ids], [row for row in rows if row.id in lost_ids]
+
+
+@dataclass(frozen=True)
+class RereadLoss:
+    """다시 읽기로 잃은 것 — 되돌릴 수 없게 된 저장을 가린다."""
+
+    keys: frozenset[tuple[str, int]]  # 매핑 행을 잃은 출발
+    paragraph_ids: frozenset[int]  # 없어졌거나 매핑이 남지 않는 옛 문단
+    line_ids: frozenset[int]
+
+
+def is_save_broken(payload: Mapping[str, Any], loss: RereadLoss) -> bool:
+    """저장 기록(mappings.save) 하나를 더는 되돌릴 수 없는가 — 건드린 출발이 행을 잃었거나 없어졌거나, 되살릴 행이 없어진 곳을 가리킨다."""
+    for kind, source_id in payload["sources"]:
+        if (kind, source_id) in loss.keys:
+            return True
+        if kind == SOURCE_PARAGRAPH and source_id in loss.paragraph_ids or kind == SOURCE_LINE and source_id in loss.line_ids:
+            return True
+    return any(
+        row["target_paragraph_id"] in loss.paragraph_ids or row.get("target_line_id") in loss.line_ids for row in payload["before"]
+    )
+
+
+def find_broken_undo(
+    saves: Mapping[int, Mapping[str, Any]], sends: Mapping[int, Mapping[str, Any]], document_id: int, loss: RereadLoss
+) -> set[int]:
+    """되돌리기 차례에서 뺄 기록 id — 되돌릴 수 없는 저장과 표 · 그림 보내기(objects.send). saves · sends는 아직 되돌리지 않은 기록만.
+
+    보내기는 그 문서의 조작 기록이 지워졌거나 안의 저장이 되돌릴 수 없으면 통째로 빠진다(보내기는 통째로만 되돌린다). 저장이 하나 빠지면 같은
+    출발을 그 앞에서 건드린 저장도 빠진다 — 뒤의 저장이 되돌려지지 않으니 지금 행이 그 저장이 남긴 값과 늘 다르다. 그래서 최근 것부터 본다."""
+    broken = {event_id for event_id, payload in sends.items() if any(item["document_id"] == document_id for item in payload["edits"])}
+    broken_saves = {sends[event_id]["save_event_id"] for event_id in broken}
+    blocked: set[tuple[str, int]] = set()
+    for event_id in sorted(saves, reverse=True):
+        payload = saves[event_id]
+        keys = {(kind, source_id) for kind, source_id in payload["sources"]}
+        if event_id in broken_saves or keys & blocked or is_save_broken(payload, loss):
+            broken.add(event_id)
+            blocked |= keys
+    return broken | {event_id for event_id, payload in sends.items() if payload["save_event_id"] in broken}

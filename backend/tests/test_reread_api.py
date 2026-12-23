@@ -180,3 +180,36 @@ def test_kept_mappings_refresh_their_ai_examples(desk: Desk, monkeypatch: pytest
 
     labels = run_in_session(_labels)
     assert labels and all("9" in label for label in labels), labels
+
+
+def test_undo_skips_the_saves_a_reread_broke(desk: Desk) -> None:  # noqa: F811
+    # 되돌릴 수 없게 된 저장이 맨 앞에 남으면 그 앞의 멀쩡한 저장까지 늘 409였다
+    _, lines = _tobe_lines(desk)
+    assert _edit_tobe(desk, "new_paragraph", [lines[1]["id"]]).json()["applied"]
+    made = next(line for line in _read_side(desk.client, desk.bundle_id, "tobe")[0]["lines"] if line["id"] == lines[1]["id"])["paragraph_id"]
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+    desk.save(_set([desk.source("7.5")], [desk.target("Chapter 2")]))
+    desk.save(_set([desk.source("7.5")], [{"kind": "paragraph", "id": made}]))
+    _reread(desk, desk.tobe_doc)
+
+    assert desk.undo().status_code == 200
+    assert desk.read()["rows"] == []
+    response = desk.undo()
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "nothing_to_undo")
+
+
+def test_undo_does_not_bring_a_mapping_back_to_a_paragraph_the_new_rules_hid(  # 검토 지적 2026-12-23
+    desk: Desk, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+    desk.save({"op": "clear", "sources": [desk.source("7.4")]})
+    order = next(item["order_index"] for item in _read_side(desk.client, desk.bundle_id, "tobe")[0]["paragraphs"] if item["id"] == desk.tobe["Chapter 3"])
+
+    def hide(parsed: ParsedDocument) -> None:
+        for line in parsed.lines:
+            line.hidden = line.hidden or line.paragraph_index == order
+
+    _change_rules(monkeypatch, hide)
+    _reread(desk, desk.tobe_doc)
+
+    assert desk.undo().status_code == 422 and desk.read()["rows"] == []
