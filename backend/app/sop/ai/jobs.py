@@ -14,7 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_models import ModelUnavailable, has_usable_model, resolve_feature_model
 from app.clock import now
 from app.settings import settings
-from app.sop.ai.constants import AI_FALLOVER_CODES, CALLED_MODEL_KEY, SWITCHED_FROM_KEY, TRIED_MODELS_KEY
+from app.sop.ai.constants import (
+    AI_CLIENT_ERROR_WAITS,
+    AI_FAILED_RETRY_SECONDS,
+    AI_FALLOVER_CODES,
+    CALLED_MODEL_KEY,
+    SWITCHED_FROM_KEY,
+    TRIED_MODELS_KEY,
+)
 from app.sop.ai.runner import is_section_rank_on
 from app.sop.constants import (
     AI_ACTIVE_STATUSES,
@@ -32,6 +39,7 @@ MAX_RECENT_REQUESTS = 50  # 상단 바 목록의 요청 수 상한(최신 차례
 # 다시 해 볼 만한 실패 — 모델 · 서버 쪽 사정(켜진 모델을 차례로 다 불러 본 뒤다). client_error · invalid_reply · config · no_model은 같은 요청이
 # 같은 결과를 받으니 넣지 않는다
 RETRYABLE_ERRORS = AI_FALLOVER_CODES
+RUN_NOTE_KEYS = frozenset({CALLED_MODEL_KEY, SWITCHED_FROM_KEY, TRIED_MODELS_KEY})  # 돌 때 적은 payload 열쇠 — 새 작업으로 베낄 때 뺀다
 
 
 def iter_paragraph_chunks(paragraph_ids: Sequence[int], size: int = PARAGRAPHS_PER_JOB) -> Iterable[list[int]]:
@@ -68,8 +76,8 @@ def enqueue_paragraph_jobs(
 
 @dataclass
 class ParagraphJobState:
-    """문단들의 작업 상태 — active는 대기 · 실행 중인 작업에 든 문단, recently_failed는 마지막으로 끝난 작업이 failed_since 뒤에
-    실패한 문단, queued_background는 문단 → 그것이 든 대기 중 미리 돌리기 작업 id."""
+    """문단들의 작업 상태 — active는 대기 · 실행 중인 작업에 든 문단, recently_failed는 마지막으로 끝난 작업이 실패했고 아직
+    기다릴 때인 문단(AI_FAILED_RETRY_SECONDS, 거절이 이어지면 AI_CLIENT_ERROR_WAITS), queued_background는 문단 → 그것이 든 대기 중 미리 돌리기 작업 id."""
 
     active: set[int] = field(default_factory=set)
     recently_failed: set[int] = field(default_factory=set)
@@ -77,7 +85,7 @@ class ParagraphJobState:
 
 
 async def load_paragraph_job_state(
-    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, failed_since: datetime, line_key: str = "",
+    session: AsyncSession, bundle_id: int, kind: str, paragraph_ids: Collection[int], *, line_key: str = "",
 ) -> ParagraphJobState:
     """그 문단들의 작업 상태 — paragraph_ids는 JSON 칸이라 읽은 뒤 가린다(대기 · 실행 중과 하루 안에 끝난 작업만 읽는다).
     line_key가 같은 작업만 본다 — 빈 값은 문단 전체 작업, 아니면 그 문단에서 고른 줄 묶음의 작업(payload의 line_key, 사용자 결정 2026-12-14).
@@ -86,10 +94,13 @@ async def load_paragraph_job_state(
     state = ParagraphJobState()
     if not wanted:
         return state
-    since = now() - timedelta(hours=RECENT_HOURS)
+    asked_at = now()
+    since = asked_at - timedelta(hours=RECENT_HOURS)
+    waits = sorted({AI_FAILED_RETRY_SECONDS, *AI_CLIENT_ERROR_WAITS})
     rows = (await session.execute(
         select(
-            AiJob.id, AiJob.status, AiJob.paragraph_ids, AiJob.priority, AiJob.payload, (AiJob.finished_at >= failed_since).label("is_recent"),
+            AiJob.id, AiJob.status, AiJob.error, AiJob.paragraph_ids, AiJob.priority, AiJob.payload,
+            *((AiJob.finished_at >= asked_at - timedelta(seconds=wait)).label(f"within_{wait}") for wait in waits),
         )
         .where(
             AiJob.bundle_id == bundle_id, AiJob.kind == kind,
@@ -97,7 +108,8 @@ async def load_paragraph_job_state(
         )
         .order_by(AiJob.id)
     )).all()
-    last_finished: dict[int, bool] = {}  # 문단 → 마지막으로 끝난 작업이 최근에 실패했나
+    last_finished: dict[int, bool] = {}  # 문단 → 마지막으로 끝난 작업이 실패했고 아직 기다릴 때인가
+    refusals: dict[int, int] = {}  # 문단 → 이어진 거절(client_error) 수 — 다른 끝(답 · 다른 실패)이 끼면 0부터
     for row in rows:
         if (row.payload or {}).get("line_key", "") != line_key:
             continue
@@ -109,7 +121,11 @@ async def load_paragraph_job_state(
                     state.queued_background.setdefault(paragraph_id, row.id)
         else:
             for paragraph_id in mine:
-                last_finished[paragraph_id] = row.status == "failed" and bool(row.is_recent)  # id 차례라 마지막 것이 남는다
+                if row.status in ("done", "failed"):
+                    refusals[paragraph_id] = refusals.get(paragraph_id, 0) + 1 if row.error == "client_error" else 0
+                streak = refusals.get(paragraph_id, 0)
+                wait = AI_CLIENT_ERROR_WAITS[min(streak, len(AI_CLIENT_ERROR_WAITS)) - 1] if streak else AI_FAILED_RETRY_SECONDS
+                last_finished[paragraph_id] = row.status == "failed" and bool(getattr(row, f"within_{wait}"))  # id 차례라 마지막 것이 남는다
     state.recently_failed = {paragraph_id for paragraph_id, failed in last_finished.items() if failed and paragraph_id not in state.active}
     return state
 
@@ -451,12 +467,11 @@ async def retry_request(session: AsyncSession, request_id: str, *, login_id: str
     if refusal is not None:
         raise_rule(*refusal)
     new_id = generate_request_id()
-    run_notes = {CALLED_MODEL_KEY, SWITCHED_FROM_KEY, TRIED_MODELS_KEY}
     session.add_all(
         AiJob(
             bundle_id=job.bundle_id, kind=job.kind, status="queued", paragraph_ids=list(job.paragraph_ids),
             payload={
-                **{key: value for key, value in job.payload.items() if key not in run_notes}, **({"model": model} if model else {}),
+                **{key: value for key, value in job.payload.items() if key not in RUN_NOTE_KEYS}, **({"model": model} if model else {}),
                 "retry_of": request_id,
             },
             requested_by=login_id, request_id=new_id, priority=AI_PRIORITY_USER, background=False,

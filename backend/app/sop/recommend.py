@@ -26,7 +26,6 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,8 +33,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_models import has_usable_model, pick_usable_model
-from app.clock import now
-from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
 from app.sop.ai.jobs import (
     PARAGRAPHS_PER_JOB,
     cancel_queued_line_jobs,
@@ -916,7 +913,7 @@ async def _schedule_ai(
     """맞는 제안이 없는 미배정 대상(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 대상(이번에 쌓았거나
     대기 · 실행 중 — 최근에 실패한 대상은 기다리지 않는다)을 정한다(N12-R6 · P4). 대상의 열쇠는 (As-is 문단, 줄 열쇠)다.
 
-    대기 · 실행 중인 대상은 다시 쌓지 않고, 마지막 작업이 실패한 대상은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 문단 전체 대상은 사람이
+    대기 · 실행 중인 대상은 다시 쌓지 않고, 마지막 작업이 실패한 대상은 기다림(jobs.ParagraphJobState)이 지나야 다시 쌓는다. 문단 전체 대상은 사람이
     고른 문단(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다 — 그 사람이
     앞서 고른 문단 때문에 사람 순위에 선 다른 대기 작업은 미리 돌리기로 내린다(사람 순위는 지금 보는 문단 하나). 고른 줄
     대상은 그 줄만 든 작업 하나를 사람 순위로 쌓는다(payload의 line_ids · line_key — 사람이 줄을 고를 때만 생긴다).
@@ -927,7 +924,6 @@ async def _schedule_ai(
     wanted = list({item.key: item for item in inputs if item.key not in ready and item.should_ask}.values())
     if not wanted:
         return "ready", frozenset()
-    failed_since = now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS)
     base_payload: dict[str, object] = {
         "tobe_doc_ids": sorted(tobe_doc_ids), **({"model": model} if model else {}),
         # 작업이 입력을 다시 읽을 때도 청한 문단을 건너뛰지 않게(section_rank_job.load)
@@ -940,7 +936,7 @@ async def _schedule_ai(
         whole = [item for item in wanted if item.line_key == WHOLE_PARAGRAPH]
         if whole:
             job_state = await load_paragraph_job_state(
-                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id for item in whole], failed_since=failed_since,
+                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id for item in whole],
             )
             any_failed = any(item.paragraph_id in job_state.recently_failed and item.key not in stale for item in whole)
             to_queue = [item.paragraph_id for item in whole if item.paragraph_id not in job_state.active and item.paragraph_id not in job_state.recently_failed]
@@ -967,7 +963,7 @@ async def _schedule_ai(
             if item.line_key == WHOLE_PARAGRAPH:
                 continue
             line_state = await load_paragraph_job_state(
-                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id], failed_since=failed_since, line_key=item.line_key,
+                session, bundle.id, AI_KIND_SECTION_RANK, [item.paragraph_id], line_key=item.line_key,
             )
             is_quiet = item.key in stale
             if item.paragraph_id in line_state.recently_failed:
