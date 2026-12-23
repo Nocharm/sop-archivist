@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from app.sop.carry_rules import CarriedRow, RereadLoss, StoredLine, find_broken_undo, is_row_carried, match_structure, split_rows
+from app.sop.carry_rules import CarriedRow, DocumentLoss, StoredLine, find_broken_undo, is_row_carried, match_structure, split_rows
 from app.sop.paragraphs import ParsedDocument, ParsedLine, ParsedParagraph
 
 
@@ -152,7 +152,7 @@ def _save(*sources: int, was: int | None = None) -> dict:
 
 
 def test_only_the_saves_that_cannot_be_undone_leave_the_undo_order() -> None:
-    loss = RereadLoss(keys=frozenset({("paragraph", 1)}), paragraph_ids=frozenset({90}), line_ids=frozenset())
+    loss = DocumentLoss(keys=frozenset({("paragraph", 1)}), paragraph_ids=frozenset({90}), line_ids=frozenset())
     saves = {
         10: _save(1), 11: _save(2), 12: _save(3), 13: _save(3, was=90), 14: _save(4), 15: _save(5), 16: _save(5, 6), 17: _save(7),
     }

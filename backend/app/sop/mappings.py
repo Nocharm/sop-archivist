@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
-from app.sop.carry_rules import CarriedRow, RereadLoss, find_broken_undo
+from app.sop.carry_rules import CarriedRow, DocumentLoss, find_broken_undo
 from app.sop.change_summary import build_change_segments, dump_segments
 from app.sop.constants import (
     ASIS_SIDE,
@@ -1685,12 +1685,13 @@ async def count_document_mappings(session: AsyncSession, document: Document) -> 
     ) or 0
 
 
-async def delete_document_mappings(session: AsyncSession, document: Document) -> set[SourceKey]:
+async def delete_document_mappings(session: AsyncSession, document: Document, *, closed_by: str) -> set[SourceKey]:
     """그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다(To-be 문단으로 간 행은 FK CASCADE도
     있지만 지운 대상을 기록에 남기려 여기서 먼저 지운다).
 
     지운 행이 닿던 As-is 문단의 예시도 새로 고친다. 지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 · 쪽 바꾸기 기록이 Target
-    removed 까닭(D25)의 재료로 싣는다.
+    removed 까닭(D25)의 재료로 싣는다. 되돌릴 수 없게 된 저장은 되돌리기 차례에서 뺀다(closed_by는 그 까닭인 기록 종류) — 줄 · 문단이
+    아직 있을 때 부른다.
     """
     keys = {
         (row.source_kind, row.source_id)
@@ -1705,6 +1706,12 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
     if keys:
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
+    loss = DocumentLoss(
+        keys=frozenset({*keys, (SOURCE_DOCUMENT, document.id)}),
+        paragraph_ids=frozenset(await session.scalars(select(DocParagraph.id).where(DocParagraph.document_id == document.id))),
+        line_ids=frozenset(await session.scalars(select(DocLine.id).where(DocLine.document_id == document.id))),
+    )
+    await close_broken_undo(session, document, loss, closed_by=closed_by)
     return keys
 
 
@@ -1731,9 +1738,9 @@ async def delete_mapping_rows(session: AsyncSession, mapping_ids: Sequence[int])
         await session.execute(delete(Mapping).where(Mapping.id.in_(mapping_ids[start:start + MAX_IN_PARAMS])))
 
 
-async def close_broken_undo(session: AsyncSession, document: Document, loss: RereadLoss) -> None:
-    """다시 읽기로 되돌릴 수 없게 된 저장 · 표 그림 보내기를 되돌리기 차례에서 뺀다(모든 사람의 것) — 그대로 두면 그 기록이 맨 앞에서 늘 409라
-    그 앞의 멀쩡한 저장까지 되돌리지 못한다. 되돌린 기록과 같은 표시(undone)에 까닭(closed_by)을 더한다."""
+async def close_broken_undo(session: AsyncSession, document: Document, loss: DocumentLoss, *, closed_by: str) -> None:
+    """문서를 다시 읽거나 지우거나 쪽을 바꿔 되돌릴 수 없게 된 저장 · 표 그림 보내기를 되돌리기 차례에서 뺀다(모든 사람의 것) — 그대로
+    두면 그 기록이 맨 앞에서 늘 409라 그 앞의 멀쩡한 저장까지 되돌리지 못한다. 되돌린 기록과 같은 표시(undone)에 까닭(closed_by)을 더한다."""
     events = {
         event.id: event
         for event in await session.scalars(
@@ -1746,7 +1753,7 @@ async def close_broken_undo(session: AsyncSession, document: Document, loss: Rer
     saves = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_SAVE}
     sends = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_OBJECT_SEND}
     for event_id in find_broken_undo(saves, sends, document.id, loss):
-        events[event_id].payload = {**events[event_id].payload, "undone": True, "closed_by": EVENT_DOCUMENT_REREAD}
+        events[event_id].payload = {**events[event_id].payload, "undone": True, "closed_by": closed_by}
 
 
 async def refresh_reread_examples(

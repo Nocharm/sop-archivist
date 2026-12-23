@@ -160,15 +160,15 @@ def split_rows(rows: Sequence[CarriedRow], side: str, carry: Carry) -> tuple[lis
 
 
 @dataclass(frozen=True)
-class RereadLoss:
-    """다시 읽기로 잃은 것 — 되돌릴 수 없게 된 저장을 가린다."""
+class DocumentLoss:
+    """문서를 다시 읽거나 지우거나 쪽을 바꿔 잃은 것 — 되돌릴 수 없게 된 저장을 가린다."""
 
-    keys: frozenset[tuple[str, int]]  # 매핑 행을 잃은 출발
+    keys: frozenset[tuple[str, int]]  # 매핑 행을 잃은 출발과 지운 문서 자신
     paragraph_ids: frozenset[int]  # 없어졌거나 매핑이 남지 않는 옛 문단
     line_ids: frozenset[int]
 
 
-def is_save_broken(payload: Mapping[str, Any], loss: RereadLoss) -> bool:
+def is_save_broken(payload: Mapping[str, Any], loss: DocumentLoss) -> bool:
     """저장 기록(mappings.save) 하나를 더는 되돌릴 수 없는가 — 건드린 출발이 행을 잃었거나 없어졌거나, 되살릴 행이 없어진 곳을 가리킨다."""
     for kind, source_id in payload["sources"]:
         if (kind, source_id) in loss.keys:
@@ -181,7 +181,7 @@ def is_save_broken(payload: Mapping[str, Any], loss: RereadLoss) -> bool:
 
 
 def find_broken_undo(
-    saves: Mapping[int, Mapping[str, Any]], sends: Mapping[int, Mapping[str, Any]], document_id: int, loss: RereadLoss
+    saves: Mapping[int, Mapping[str, Any]], sends: Mapping[int, Mapping[str, Any]], document_id: int, loss: DocumentLoss
 ) -> set[int]:
     """되돌리기 차례에서 뺄 기록 id — 되돌릴 수 없는 저장과 표 · 그림 보내기(objects.send). saves · sends는 아직 되돌리지 않은 기록만.
 

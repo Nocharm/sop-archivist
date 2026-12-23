@@ -324,8 +324,9 @@ def test_moving_a_document_to_as_is_clears_its_edits(client: TestClient) -> None
     assert desk.mappings() == []
 
 
-def test_mapping_undo_refuses_a_target_that_is_no_longer_to_be(client: TestClient) -> None:
-    # 검토 M1 — "Is this To-be?"에 Move로 답해 To-be 문서가 As-is가 되면(id 그대로) 그 문단을 대상으로 되살리지 않는다(저장 검사와 같은 조건)
+def test_mapping_undo_never_brings_back_a_target_that_is_no_longer_to_be(client: TestClient) -> None:
+    # 검토 M1 — "Is this To-be?"에 Move로 답해 To-be 문서가 As-is가 되면(id 그대로) 그 문단을 대상으로 되살리지 않는다. 그 저장은
+    # 되돌리기 차례에서 빠지고, 같은 출발의 앞 저장도 함께 빠진다(지금 행과 늘 다르다)
     desk = _procedure(client, "tobe")
     other = desk.upload(GOLDEN["S_STEP_TABLE"](), "tobe", "SYNTHETIC_SOP-QA-0103 Other.docx")
     source = desk.upload(CASES["E_SENTENCES"](), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
@@ -341,7 +342,7 @@ def test_mapping_undo_refuses_a_target_that_is_no_longer_to_be(client: TestClien
 
     undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers={"X-Dev-User": "qa.member"})
 
-    assert _code(undone)[:2] == (409, "undo_conflict")
+    assert _code(undone)[:2] == (422, "nothing_to_undo")
     assert [(kind, target) for _, source_kind, source_id, kind, target in desk.mappings() if source_id == head] == [("paragraph", kept)]
 
 
