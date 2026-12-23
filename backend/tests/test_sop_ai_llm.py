@@ -397,16 +397,17 @@ def _answer_by_model(monkeypatch: pytest.MonkeyPatch, answers: dict[str, object]
     return called
 
 
-@pytest.mark.parametrize("failure", [503, httpx2.ReadTimeout, httpx2.ConnectError])
-def test_call_llm_falls_over_to_the_next_model(monkeypatch: pytest.MonkeyPatch, sleeps: list[float], failure: object) -> None:
-    # 시간 초과 · 서버 오류 · 연결 실패 — 첫 모델은 정한 횟수만큼 다시 해 보고, 그래도 안 되면 그 자리에서 다음 모델이 답한다
+@pytest.mark.parametrize(("failure", "tries"), [(503, AI_CALL_ATTEMPTS), (httpx2.ConnectError, AI_CALL_ATTEMPTS), (httpx2.ReadTimeout, 1)])
+def test_call_llm_falls_over_to_the_next_model(monkeypatch: pytest.MonkeyPatch, sleeps: list[float], failure: object, tries: int) -> None:
+    # 서버 오류 · 연결 실패 — 첫 모델은 정한 횟수만큼 다시 해 보고, 그래도 안 되면 그 자리에서 다음 모델이 답한다. 시간 초과는 한 번으로 넘긴다(1분씩
+    # 거듭 기다리지 않게, 2026-12-23)
     called = _answer_by_model(monkeypatch, {"first": failure, "second": '{"text": "ok"}'})
 
     reply = _call_plan("first", "second")
 
     assert reply == LlmReply(content='{"text": "ok"}', model="second", switched_from="first")
-    assert called == ["first"] * AI_CALL_ATTEMPTS + ["second"]
-    assert [(event.model, event.ok) for event in _list_events()] == [("first", False)] * AI_CALL_ATTEMPTS + [("second", True)]  # 사용량에는 실제로 부른 모델
+    assert called == ["first"] * tries + ["second"]
+    assert [(event.model, event.ok) for event in _list_events()] == [("first", False)] * tries + [("second", True)]  # 사용량에는 실제로 부른 모델
 
 
 def test_call_llm_asks_each_later_model_once(monkeypatch: pytest.MonkeyPatch, sleeps: list[float]) -> None:

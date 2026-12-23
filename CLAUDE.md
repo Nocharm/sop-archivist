@@ -26,7 +26,7 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.seed_v2_demo     # 합성 묶음 둘(ko · en)
 .venv/bin/python -m scripts.seed_v2_showcase # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · 문단 조작)
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
-.venv/bin/python -m pytest tests/ -q -n auto # 한 파일은 -n 없이, 다시 볼 때는 --lf
+.venv/bin/python -m pytest tests/ -q -n auto -m "not slow" && .venv/bin/python -m pytest tests/ -q -m slow   # 전체(시간 재는 시험은 혼자). 한 파일은 -n 없이, 다시 볼 때는 --lf
 .venv/bin/ruff check app/ tests/
 .venv/bin/alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"   # 생성물을 직접 검토
 # frontend/

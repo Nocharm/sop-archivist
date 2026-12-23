@@ -67,7 +67,7 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
     // 꺼진 까닭은 서버가 보낸 사유 하나(오브젝트 만들기) - 호버 툴팁
     const reason = !item.enabled && item.disabledReasonKey !== undefined ? t(item.disabledReasonKey) : undefined;
     return (
-      // 까닭이 있는 꺼진 항목은 aria-disabled - disabled 단추는 호버를 받지 않아 툴팁이 뜨지 않는다(menu-lang-row와 같은 꼴)
+      // 까닭이 있는 꺼진 항목은 aria-disabled - disabled 단추는 호버를 받지 않아 툴팁이 뜨지 않는다
       <button
         key={item.id}
         type="button"

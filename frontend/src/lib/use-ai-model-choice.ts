@@ -3,11 +3,12 @@
 // 목록은 낡았다는 흔적이 있을 때만 한 번씩 다시 받는다 - 숨었던 탭이 다시 보일 때, 답이 고른 것과 다른 모델을 말할 때(checkAnswer). 주기로 묻지 않는다.
 "use client";
 
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { pickEffectiveModel, readModelChoice, saveModelChoice, shouldRecheckModels, subscribeModelChoice, type AiModelFeature } from "./ai-model-choice";
 import { getUserAiModels, type UserAiModels } from "./api-ai";
 import { useLoaded } from "./use-loaded";
+import { useTabReturn } from "./use-tab-return";
 
 export interface AiModelChoice {
   feature: AiModelFeature;
@@ -42,19 +43,7 @@ export function useAiModelChoice(feature: AiModelFeature): AiModelChoice {
   const requestModel = models !== null && selector !== "" && selector !== assigned ? selector : undefined;
 
   // 숨었던 탭이 다시 보이면 한 번 - 그사이 관리자가 고른 모델을 껐거나 지정을 바꿨을 수 있다
-  const reloadModels = useEffectEvent(() => loaded.reload());
-  useEffect(() => {
-    let wasHidden = document.visibilityState === "hidden";
-    const handleVisibility = () => {
-      if (document.visibilityState === "hidden") wasHidden = true;
-      else if (wasHidden) {
-        wasHidden = false;
-        reloadModels();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, []);
+  useTabReturn(() => loaded.reload());
 
   return {
     feature,

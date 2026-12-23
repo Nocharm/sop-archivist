@@ -46,6 +46,7 @@ def test_render_rejects_a_drawing_without_size() -> None:
         render_drawing_png({"w": 0, "h": 100, "items": []})
 
 
+@pytest.mark.slow
 def test_huge_canvas_stays_within_limits() -> None:
     shapes = "".join(
         make_flow_shape_xml("rect", ((index % 20) * 600000, (index // 20) * 300000, 500000, 200000), f"상자 {index}")
@@ -61,6 +62,7 @@ def test_huge_canvas_stays_within_limits() -> None:
     assert perf_counter() - started < 10
 
 
+@pytest.mark.slow
 def test_render_ignores_huge_line_widths_and_text_sizes() -> None:
     item = {
         "geom": "rect", "x": 0, "y": 0, "w": 914400, "h": 457200, "rot": 0, "fh": False, "fv": False, "line": True,

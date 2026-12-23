@@ -54,6 +54,7 @@ from app.sop.mapping_rules import (
     STATE_PARTIAL,
     STATE_SPLIT,
     STATE_UNASSIGNED,
+    STATES_TO_DO,
     MappingRow,
     SourceKey,
     SourceRef,
@@ -551,16 +552,15 @@ def _is_current_schema(payload: dict[str, Any]) -> bool:
     return payload.get("schema") == MAPPING_EVENT_SCHEMA
 
 
-async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
-    """그 묶음에서 To-be 문서를 지우거나 다시 읽거나 As-is로 옮기며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가
-    대상마다 남긴 마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다.
+async def _load_target_removals(session: AsyncSession, bundle_id: int) -> list[TargetRemoval]:
+    """그 묶음에서 To-be 문서를 지우거나 다시 읽거나 As-is로 옮기며 매핑을 함께 지운 기록(오래된 것부터) — 묶음의 기록만 읽는다(bundle_id 색인).
     0016 앞의 기록(schema 없음)은 옛 id라 읽지 않는다."""
     events = await session.execute(
         select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
         .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_SIDE_ANSWER)))
         .order_by(BundleEvent.id)
     )
-    removals = [
+    return [
         TargetRemoval(
             event_id=event_id, keys=frozenset((kind, source_id) for kind, source_id in payload["removed_sources"]),
             document_name=payload.get("document_name", ""), at=at, actor=actor,
@@ -568,33 +568,33 @@ async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[
         for event_id, at, actor, payload in events
         if payload.get("removed_sources") and _is_current_schema(payload)
     ]
-    touched: dict[SourceKey, int] = {}
-    if not removals:
-        return removals, touched
+
+
+async def _load_last_writes(session: AsyncSession, bundle_id: int, *, after_event_id: int) -> dict[SourceKey, int]:
+    """그 기록 뒤의 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴 마지막 기록 id. 저장 기록을 통째로 읽어 쌓일수록 느리다 — 부르는 쪽이 필요할 때만
+    부른다."""
     writes = await session.execute(
         select(BundleEvent.id, BundleEvent.payload)
-        .where(
-            BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)),
-            BundleEvent.id > removals[0].event_id,
-        )
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)), BundleEvent.id > after_event_id)
         .order_by(BundleEvent.id)
     )
-    for event_id, payload in writes:
-        for kind, source_id in payload.get("sources", ()):
-            touched[(kind, source_id)] = event_id
-    return removals, touched
+    return {(kind, source_id): event_id for event_id, payload in writes for kind, source_id in payload.get("sources", ())}
 
 
 async def _find_target_removals(
     session: AsyncSession, bundle_id: int, views: Sequence[_ParagraphView], rows: Sequence[Mapping]
 ) -> dict[int, TargetRemoval]:
     """문단마다 Target removed 까닭(D25) — 판정은 find_target_removal 하나. 문단에 닿는 대상은 그 문단 · 그 문서 · 지운 기록에 있는 그 안 줄."""
-    if not views:
-        return {}
-    removals, touched = await _load_target_removals(session, bundle_id)
+    if not any(view.state in STATES_TO_DO for view in views):
+        return {}  # 까닭은 할 일인 문단에만 있다 — 보통의 저장은 여기서 끝나 기록을 읽지 않는다
+    by_source = index_rows(rows)
+    # 행을 잃은 채인 대상이 있는 지우기만 — 다시 보낸 뒤에는 저장 기록을 읽을 까닭이 없다
+    removals = [
+        removal for removal in await _load_target_removals(session, bundle_id) if any(not by_source.get(key) for key in removal.keys)
+    ]
     if not removals:
         return {}
-    by_source = index_rows(rows)
+    touched = await _load_last_writes(session, bundle_id, after_event_id=removals[0].event_id)
     line_ids = sorted({
         source_id for removal in removals for kind, source_id in removal.keys
         if kind == SOURCE_LINE and not by_source.get((kind, source_id)) and touched.get((kind, source_id), 0) < removal.event_id

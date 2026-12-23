@@ -17,7 +17,7 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.dump_practice    # Assign 연습(/practice)의 녹화 frontend/src/lib/practice/recording.json 다시 뽑기 — 파서 · 추천 · 응답 꼴이 바뀌어 tests/test_practice_recording.py가 실패하면. 그 뒤 스모크 ONLY="practice:"
 .venv/bin/python -m scripts.dump_rule_cases  # 화면이 사본을 둔 규칙의 사례 frontend/src/lib/rule-cases.json 다시 뽑기(지금은 같은 글 정규화 하나) — 안 뽑으면 tests/test_rule_cases.py가, 사본이 다르면 frontend rule-cases.test.ts가 실패한다
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777   # 개발 서버. 옛 v1 DB면 "old v1 schema found …"를 남기고 멈춘다 — reset_db로 비운다
-.venv/bin/python -m pytest tests/ -q -n auto   # 테스트(병렬, 작업자마다 DB 파일이 따로) — conftest가 AUTH_MODE·AI·HR 등을 baseline으로 고정해 backend/.env가 있어도 안전. 한 파일만 볼 때는 -n 없이
+.venv/bin/python -m pytest tests/ -q -n auto -m "not slow" && .venv/bin/python -m pytest tests/ -q -m slow   # 테스트 전체. 앞은 병렬(작업자마다 DB 파일이 따로), 뒤는 시간을 재는 시험이라 혼자 돈다(함께 돌리면 부하로 가끔 실패한다) — conftest가 AUTH_MODE·AI·HR 등을 baseline으로 고정해 backend/.env가 있어도 안전. 한 파일만 볼 때는 -n 없이
 .venv/bin/ruff check app/ tests/          # 린트(target py311)
 .venv/bin/alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"   # 모델을 바꾼 뒤 리비전 생성 → 생성물을 직접 검토(번호는 장부, 불리언 server_default는 sa.false()로)
 
@@ -64,7 +64,7 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m scripts.dump_practice    # Assign 연습 녹화 다시 뽑기 — 설명은 bash 쪽과 같다
 .venv\Scripts\python -m scripts.dump_rule_cases  # 규칙 사례 다시 뽑기 — 설명은 bash 쪽과 같다
 $env:AUTH_MODE="dev"; $env:DEV_ENFORCE_PERMISSIONS="true"; $env:APP_SYSADMINS="dev.admin"; .venv\Scripts\uvicorn app.main:app --reload --port 8777
-.venv\Scripts\python -m pytest tests\ -q -n auto
+.venv\Scripts\python -m pytest tests\ -q -n auto -m "not slow"; .venv\Scripts\python -m pytest tests\ -q -m slow
 .venv\Scripts\ruff check app\ tests\
 .venv\Scripts\alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"
 
