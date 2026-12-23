@@ -714,11 +714,8 @@
   .fly-head { display: flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
   .fly-head b { font-size: var(--fs-body); font-weight: 600; white-space: nowrap; }
   .fly-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--ink-3); }
-  .fly-langs { display: inline-flex; flex: none; margin-left: auto; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); }
-  .fly-langs button { padding: 1px 8px; font: 600 var(--fs-micro) / 18px var(--font-mono); color: var(--ink-2); cursor: pointer; }
-  .fly-langs button + button { border-left: 1px solid var(--line-2); }
-  .fly-langs button:hover { background: var(--hover); }
-  .fly-langs button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .fly-langs { margin-left: auto; }
+  .fly-langs button { padding: 1px 8px; font: 600 var(--fs-micro) / 16px var(--font-mono); }
   .fly-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .fly-foot { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
   .fly-sec { padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
@@ -749,11 +746,7 @@
   .cmp-counts [data-kind="changed"] { color: var(--warn-ink); }
   .cmp-counts [data-kind="added"] { color: var(--sheet-add); }
   .cmp-counts [data-kind="removed"] { color: var(--sheet-del); }
-  .cmp-seg { display: inline-flex; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); }
-  .cmp-seg button { padding: 1px 8px; font-size: var(--fs-cap); line-height: 20px; color: var(--ink-2); cursor: pointer; }
-  .cmp-seg button + button { border-left: 1px solid var(--line-2); }
-  .cmp-seg button:hover { background: var(--hover); }
-  .cmp-seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .cmp-seg button { padding: 1px 8px; font-size: var(--fs-cap); line-height: 18px; }
   .cmp-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; padding: 4px 12px; border-top: 1px solid var(--line); }
   .cmp-row p { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
   .cmp-row[data-kind="same"] { color: var(--ink-3); }

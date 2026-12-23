@@ -86,7 +86,7 @@
   .adm-pill { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 13px; font-size: var(--fs-cap); color: var(--ink-2); background: var(--surface); cursor: pointer; }
   .adm-pill b { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .adm-pill:hover { background: var(--hover); }
-  .adm-pill[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+  .adm-pill[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); font-weight: 600; }
   .adm-pill[aria-pressed="true"] b { color: inherit; }
 
   .adm-list { height: calc(100dvh - 276px); min-height: 320px; overflow-y: auto; scrollbar-gutter: stable; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
@@ -380,12 +380,7 @@
 
 /* 관리 > Updates — 흐름(세로 줄 + 마디)과 소개(날짜 축 + 카드). 색은 상태 토큰만: 운영 = accent, 대기 = hold, 접음 · 기록 없음 = none */
 @layer components {
-  .upd-switch { display: inline-flex; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); }
-  .upd-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: var(--fs-ui); color: var(--ink-3); cursor: pointer; }
-  .upd-switch button + button { border-left: 1px solid var(--line-2); }
-  .upd-switch button:hover { background: var(--hover); color: var(--ink); }
-  .upd-switch button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-  .upd-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .upd-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; font-size: var(--fs-ui); }
 
   /* 머리 셋 — 한 줄짜리 얇은 칸(라벨 · 번호 · 메모) */
   .upd-heads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

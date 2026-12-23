@@ -217,15 +217,17 @@ SOP Archivist는 품질 조직의 SOP Restructuring T/F가 옛 GMP SOP를 새 SO
 - 지금 보는 문장: 2px `--accent` 막대를 줄마다 그린다. `background-image`와 `box-decoration-break: clone`을 쓴다. `text-decoration`은 물결 경고가 쓰므로 비워 둔다.
 - 제목 밑줄: `linear-gradient(transparent 88%, var(--accent) 88%)`, `padding-bottom: .16em`. 화면당 하나만 쓰고 표 안에는 쓰지 않는다. 글자에 닿으면 취소선처럼 보인다. 취소선은 삭제 의미라 띄워야 한다.
 
-### 고르기 단추는 셋
+### 고르기 단추의 톤은 다섯
 
-하나를 고르는 단추의 모양은 셋뿐이다(사용자 결정 2026-12-23, 여덟 가지로 갈려 있었다). 새 모양을 만들지 않는다.
+하나를 고르는 단추의 톤은 "고르면 무엇이 달라지나"로 정한다(사용자 결정 2026-12-23). 셋으로만 줄였더니 거의 모두 검정이 되어, 큰 선택과 가벼운 선택이 똑같이 세 보였다. 가장 진한 검정은 작업 대상에만 쓴다. 새 모양을 만들지 않는다.
 
-| 하는 일 | 모양 | 클래스 |
-| --- | --- | --- |
-| 다른 내용으로 가는 탭 | 밑줄 | `.line-tab` · `.bsh-tab` · `.adm-picktabs` |
-| 같은 내용을 달리 보기 · 둘 가운데 고르기 | 이어 붙은 칸, 고른 칸은 검정 | `.view-toggle` · `.asg-pvseg` · `.asg-scope` · `.cmp-seg` · `.upd-switch` |
-| 거르기 | 알약, 고른 것은 검정 | `.chip-toggle` · `.adm-pill` |
+| 고르면 달라지는 것 | 톤 | 클래스 | 쓰는 곳 |
+| --- | --- | --- | --- |
+| 다른 내용으로 옮긴다 | 밑줄 | `.line-tab` · `.bsh-tab` · `.adm-picktabs` | Export 시트, Assign 아래 칸, Pick lists, 사용 현황 표 |
+| 손댈 대상이 바뀐다 | 이어 붙은 칸, 고른 칸은 검정 | `.asg-scope` · `.asg-pvseg` | Both · As-is · To-be, Batch 갈래와 뜻, New의 남은 것 / 정한 것 |
+| 같은 내용을 달리 본다 | 회색 홈에 흰 칸 | `.view-seg`(크기는 `.view-toggle` · `.upd-switch` · `.cmp-seg` · `.asg-viewseg` · `.fly-langs`) | 표 / 카드, Updates, 비교, Preview 보기 |
+| 목록을 거른다 | 알약, 고른 것은 연파랑 | `.chip-toggle` · `.adm-pill` | Unassigned, Batch 문서, 권한 부여, 사용 기간 |
+| 저장할 값을 고른다 | 이어 붙은 칸, 고른 칸은 파란 테 | `grant-form-modal.tsx` `SEGMENT_CLASS` | 권한 부여 창 |
 
 Assign 오른쪽 칸의 아이콘 탭과 상단 막대의 언어 고르기는 제 자리의 모양 그대로다.
 

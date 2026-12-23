@@ -19,7 +19,7 @@ import { useLoaded } from "@/lib/use-loaded";
 const SUBJECT_TYPES: SubjectType[] = ["user", "dept"];
 
 const SEGMENT_CLASS =
-  "inline-flex h-8 items-center gap-1.5 border border-line-2 px-3 text-sm text-ink-2 first:rounded-l-md last:rounded-r-md not-first:-ml-px hover:bg-hover aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface";
+  "inline-flex h-8 items-center gap-1.5 border border-line-2 px-3 text-sm text-ink-2 first:rounded-l-md last:rounded-r-md not-first:-ml-px hover:bg-hover aria-pressed:relative aria-pressed:z-1 aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:font-semibold aria-pressed:text-ink";
 
 function SubjectTypeIcon({ type }: { type: SubjectType }) {
   return type === "dept" ? <Building2 size={16} strokeWidth={1.5} /> : <UserRound size={16} strokeWidth={1.5} />;

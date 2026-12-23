@@ -11,7 +11,7 @@ export function PreviewModeSwitch({ mode, onMode }: { mode: PreviewMode; onMode:
   const { t } = useI18n();
   return (
     <Tooltip label={t("assign.preview.cycle")}>
-      <span className="asg-pvseg" role="group" aria-label={t("assign.preview.modes")} data-testid="assign-preview-modes">
+      <span className="view-seg asg-viewseg" role="group" aria-label={t("assign.preview.modes")} data-testid="assign-preview-modes">
         <button type="button" aria-pressed={mode === "split"} aria-label={t("assign.preview.split")} data-testid="assign-preview-mode-split" onClick={() => onMode("split")}>
           <Rows2 size={13} strokeWidth={1.75} aria-hidden />
         </button>

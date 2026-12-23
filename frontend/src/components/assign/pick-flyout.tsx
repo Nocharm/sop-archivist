@@ -94,7 +94,7 @@ export function PickFlyout({ anchor, field, sources, ai, lang, onLang, onPick, o
       title={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
       hint={t("assign.fly.hint")}
       headEnd={
-        <span className="fly-langs" role="group" aria-label={t("assign.fly.lang")}>
+        <span className="view-seg fly-langs" role="group" aria-label={t("assign.fly.lang")}>
           {LANGS.map((option) => (
             <button key={option} type="button" aria-pressed={lang === option} data-testid={`assign-fly-lang-${option}`} onClick={() => onLang(option)}>
               {option.toUpperCase()}

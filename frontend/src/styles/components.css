@@ -624,22 +624,18 @@
   .side-nav-item[aria-selected="true"]:not(.sub):has(~ .sub) { background: transparent; font-weight: 600; }
   .side-nav-item[aria-selected="true"]:not(.sub):has(~ .sub)::before { display: none; }
 
-  /* 고르기 단추는 셋뿐이다(사용자 결정 2026-12-23) - 탭은 밑줄(.line-tab · .bsh-tab · .adm-picktabs), 보기 바꾸기는 검정 칸(.view-toggle · .asg-pvseg · .asg-scope ·
-     .cmp-seg · .upd-switch), 거르기는 알약(.chip-toggle · .adm-pill). 새 모양을 만들지 않는다 */
-  .view-toggle { display: inline-flex; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); }
+  /* 고르기 단추의 톤은 "고르면 무엇이 달라지나"로 정한다(사용자 결정 2026-12-23) - 내용을 옮기면 밑줄(.line-tab · .bsh-tab · .adm-picktabs), 작업 대상이 바뀌면 검정 칸
+     (.asg-scope · .asg-pvseg), 보기만 바뀌면 회색 홈의 흰 칸(.view-seg), 거르면 연파랑 알약(.chip-toggle · .adm-pill), 저장할 값이면 파란 테(grant-form-modal). 새 모양을 만들지 않는다 */
+  .view-seg { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-2); background: var(--sunken); }
+  .view-seg button { border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
+  .view-seg button:hover { background: var(--hover); color: var(--ink); }
+  .view-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line-2); }
   .view-toggle button {
     display: inline-grid;
     place-items: center;
     width: 28px;
-    height: 26px;
-    color: var(--ink-3);
-    cursor: pointer;
-    transition: background var(--dur-fast), color var(--dur-fast);
+    height: 24px;
   }
-  .view-toggle button + button { border-left: 1px solid var(--line-2); }
-  .view-toggle button:hover { background: var(--hover); color: var(--ink); }
-  .view-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-  .view-toggle button:focus-visible { outline-offset: -2px; }
 
   .line-tabs { display: flex; gap: 4px; min-width: 0; }
   .line-tab { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-bottom: 2px solid transparent; font-size: var(--fs-ui); color: var(--ink-3); cursor: pointer; transition: color var(--dur-fast), border-color var(--dur-fast); }
@@ -1260,7 +1256,7 @@
 @layer components {
   .chip-toggle { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: var(--fs-cap); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
   .chip-toggle:hover { background: var(--menu-hover); color: var(--ink); }
-  .chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  .chip-toggle[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
   /* 상단 막대의 묶음 자리(components/bundles/bundle-bar.tsx, 사용자 결정 2026-12-11 Q2) - 제목 단추만 줄어들고(말줄임) 언어 · Members · 연필은 제 폭을 지킨다.
      제목 판(.bundle-info)은 코드 · 언어 · 역할 · 전체 제목 · 묶음 사유 - 사유는 2,000자까지라 판 안에서 굴린다 */
   .tb-bundle { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; height: 30px; padding: 0 6px; border-radius: var(--r-2); color: var(--chrome-ink); cursor: pointer; }
