@@ -4,7 +4,7 @@
 // 다른 묶음에서 붙인 이름은 제안으로만 보이고 누르면 그 칸에 적는다. 창은 BundleStage가 하나만 그리고 여는 곳은 lib/use-icon-names.ts openIconNames.
 "use client";
 
-import { ChevronDown, ChevronRight, Shapes } from "lucide-react";
+import { ChevronDown, ChevronRight, Shapes, X } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import { IconPicture } from "@/components/assign/icon-chip";
@@ -79,6 +79,7 @@ function IconNamesModal({ bundleId, canWrite }: { bundleId: number; canWrite: bo
   const footer = (
     <>
       <button type="button" className="btn" data-testid="icons-cancel" disabled={isSaving} onClick={requestClose}>
+        <X size={16} strokeWidth={1.5} aria-hidden />
         {t("common.cancel")}
       </button>
       {canWrite && (
@@ -233,7 +234,7 @@ function IconKindRow({ kind, value, canWrite, onChange, onSaveShortcut }: IconKi
       </div>
       {canWrite && kind.suggestion !== null && (
         <button type="button" className="w-fit text-left text-xs text-accent underline" data-testid={`${testBase}-suggestion`} onClick={() => onChange(kind.suggestion?.name ?? "")}>
-          {t("icons.suggestion", { name: kind.suggestion.name })} — {t("icons.useSuggestion")}
+          {t("icons.suggestion", { name: kind.suggestion.name })} - {t("icons.useSuggestion")}
         </button>
       )}
     </li>

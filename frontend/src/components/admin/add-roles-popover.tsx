@@ -1,6 +1,7 @@
 // 대상 한 명에게 역할을 더하는 고르기 - 더하기 줄에 붙어 뜨고 화면을 어둡게 하지 않는다. 이미 받은 역할은 빼고, 여러 개를 골라 한 번에 준다.
 "use client";
 
+import { X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
@@ -56,6 +57,7 @@ export function AddRolesPopover({ title, roles, isSaving, onClose, onAdd }: AddR
       </div>
       <div className="adm-pop-foot">
         <button type="button" className={BUTTON_SECONDARY} data-testid="grant-add-cancel" onClick={onClose}>
+          <X size={16} strokeWidth={1.5} aria-hidden />
           {t("common.cancel")}
         </button>
         <button type="button" className={BUTTON_PRIMARY} data-testid="grant-add-save" disabled={picked.length === 0 || isSaving} onClick={() => onAdd([...picked])}>

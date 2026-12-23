@@ -1,7 +1,7 @@
 // 관리 > Batch jobs > DB backups - 사이드카 덤프 목록 · 받기 · 지금 백업(backup.manage). 덤프는 대외비라 받기 전에 한 번 묻는다.
 "use client";
 
-import { DatabaseBackup, Download, Loader2 } from "lucide-react";
+import { DatabaseBackup, Download, Loader2, X } from "lucide-react";
 import { useState } from "react";
 
 import { PanelTitle } from "@/components/admin/panel-title";
@@ -152,6 +152,7 @@ export function BackupsPanel() {
           footer={
             <>
               <button type="button" className={BUTTON_SECONDARY} disabled={isDownloading} onClick={() => setConfirming(null)}>
+                <X size={16} strokeWidth={1.5} aria-hidden />
                 {t("common.cancel")}
               </button>
               <button type="button" className={BUTTON_PRIMARY} data-testid="backups-confirm-download" disabled={isDownloading} onClick={() => void handleDownload(confirming)}>

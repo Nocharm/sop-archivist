@@ -33,8 +33,10 @@ const PANEL_WIDTH: Record<ModalSize, string> = {
 };
 
 // 바탕(창을 놓는 틀)과 본문 - sheet만 창을 화면 높이에 맞춰 늘리고 본문이 남은 높이를 넘겨받는다
-const BACKDROP_LAYOUT: Record<"sheet" | "default", string> = { sheet: "items-stretch p-6", default: "items-start px-4 py-16" };
-const BODY_LAYOUT: Record<"sheet" | "default", string> = { sheet: "flex min-h-0 flex-1 flex-col gap-3 px-4 py-3", default: "space-y-4 px-4 py-4" };
+const BACKDROP_LAYOUT: Record<"sheet" | "default", string> = { sheet: "items-stretch p-6", default: "items-start px-4 pt-16 pb-6" };
+const BODY_LAYOUT: Record<"sheet" | "default", string> = { sheet: "flex min-h-0 flex-1 flex-col gap-3 px-4 py-3", default: "min-h-0 space-y-4 overflow-y-auto px-4 py-4" };
+// 긴 창은 화면 안에서 멈추고 본문만 굴린다 - 제목과 아래 단추 줄(저장)이 늘 보인다. 5.5rem = 바탕의 위(4rem) · 아래(1.5rem) 여백
+const PANEL_LAYOUT: Record<"sheet" | "default", string> = { sheet: "", default: "flex max-h-[calc(100dvh-5.5rem)] flex-col" };
 
 interface ModalProps {
   title: string;
@@ -72,9 +74,9 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
     const heading = titleRef.current;
     if (heading && heading.firstElementChild && heading.firstElementChild.scrollHeight > heading.firstElementChild.clientHeight) heading.tabIndex = 0;
     if (panel && !panel.contains(document.activeElement)) {
-      // 본문의 첫 입력·단추가 먼저고(닫기 단추는 마지막 후보), 없으면 창 자체
+      // 창이 고른 자리(data-modal-focus)가 있으면 거기, 없으면 본문의 첫 입력·단추가 먼저고(닫기 단추는 마지막 후보), 없으면 창 자체
       const body = panel.querySelector<HTMLElement>("[data-modal-body]");
-      const first = (body ? findFocusable(body)[0] : undefined) ?? findFocusable(panel).find((item) => !item.hasAttribute("data-modal-close")) ?? panel;
+      const first = panel.querySelector<HTMLElement>("[data-modal-focus]") ?? (body ? findFocusable(body)[0] : undefined) ?? findFocusable(panel).find((item) => !item.hasAttribute("data-modal-close")) ?? panel;
       first.focus({ preventScroll: true });
     }
     function handleKey(event: KeyboardEvent) {
@@ -129,14 +131,14 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
         data-testid={testId}
         ref={panelRef}
         tabIndex={-1}
-        className={`w-full ${PANEL_WIDTH[size]} rounded-lg border border-line bg-raised shadow-lg outline-none`}
+        className={`w-full ${PANEL_WIDTH[size]} ${PANEL_LAYOUT[layout]} rounded-lg border border-line bg-raised shadow-lg outline-none`}
         onKeyDown={handleTab}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 id={titleId} ref={titleRef} className="modal-title min-w-0 flex-1 text-base leading-[22px] font-semibold text-ink">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <h2 id={titleId} ref={titleRef} className="modal-title min-w-0 text-base leading-[22px] font-semibold text-ink">
             <Truncate text={title} revealOnFocus />
           </h2>
-          {subtitle && <div className="min-w-0 flex-[2] text-[13px] text-ink-2">{subtitle}</div>}
+          {subtitle && <div className="min-w-[33%] flex-1 text-[13px] text-ink-2">{subtitle}</div>}
           <Tooltip label={t("common.close")} align="end">
             <button type="button" data-testid={`${testId}-close`} data-modal-close className={BUTTON_ICON} aria-label={t("common.close")} disabled={isBusy} onClick={onClose}>
               <X size={16} strokeWidth={1.5} />
@@ -144,7 +146,7 @@ export function Modal({ title, onClose, testId, children, footer, isBusy = false
           </Tooltip>
         </div>
         <div data-modal-body className={BODY_LAYOUT[layout]}>{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
+        {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>
   );

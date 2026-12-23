@@ -66,8 +66,9 @@
     width: calc(100% - 2 * clamp(12px, 1.5vw, 16px));
     max-width: var(--page-max);
     margin-inline: auto;
-    box-shadow: -1px 0 0 var(--line), 1px 0 0 var(--line);
   }
+  /* 옆선은 본문이 제 바탕(흰 면)을 칠하는 넓은 화면에만 - 바탕이 안팎 같은 화면(계정 · 설명서 · 빈 화면)에서는 선 두 줄만 떠 보인다 */
+  .page-wrap:is([data-width="wide"], [data-width="desk"]):not(:has(> .empty-state)) { box-shadow: -1px 0 0 var(--line), 1px 0 0 var(--line); }
   .page-wrap[data-width="wide"] { max-width: var(--page-max-wide); }
   /* Assign(desk)은 옆 여백 없이 창을 채우고 2560px에서 멈춘다 - 두 Tree와 오른쪽 칸에 폭을 다 준다 */
   .page-wrap[data-width="desk"] { width: 100%; max-width: var(--page-max-desk); }
@@ -607,8 +608,8 @@
     transition: background var(--dur-fast), color var(--dur-fast);
   }
   .side-nav-item:hover { background: var(--hover); color: var(--ink); }
-  /* 상단 바 확성기의 안 읽음 점 - 막대 바탕색 테두리로 아이콘과 떼어 놓는다 */
-  .notice-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--chrome); }
+  /* 상단 바 확성기의 안 읽음 점 - 막대는 두 테마 모두 어두워 강조색 대신 --hl(대비 10:1), 막대 바탕색 테두리로 아이콘과 떼어 놓는다 */
+  .notice-dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--hl); box-shadow: 0 0 0 2px var(--chrome); }
   /* 공지 창 목록 - 고른 줄은 왼쪽 막대, 막대 쪽 모서리는 직각 */
   .notice-item { position: relative; display: grid; gap: 2px; width: 100%; padding: 8px 10px; border-radius: var(--r-2); text-align: left; color: var(--ink-2); transition: background var(--dur-fast); }
   .notice-item:hover { background: var(--hover); color: var(--ink); }
@@ -616,27 +617,30 @@
   .notice-item-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .notice-item[data-read="false"] .notice-item-title { font-weight: 600; }
   .notice-item-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-  .side-nav-item[aria-selected="true"] { background: var(--sel-bg); color: var(--ink); }
-  .side-nav-item[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 1px; background: var(--accent); }
+  .side-nav-item[aria-selected="true"] { background: var(--sel-bg); color: var(--ink); border-radius: 0 var(--r-2) var(--r-2) 0; }
+  .side-nav-item[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
   .side-nav-item.sub { height: 28px; padding-left: 34px; font-size: var(--fs-cap); }
   /* 하위 항목이 있는 상위 항목은 묶음 제목 역할만 한다 - 고른 표시는 하위 항목 하나에만(.sub 자신은 뒤에 형제 .sub가 또 있어도 제외) */
   .side-nav-item[aria-selected="true"]:not(.sub):has(~ .sub) { background: transparent; font-weight: 600; }
   .side-nav-item[aria-selected="true"]:not(.sub):has(~ .sub)::before { display: none; }
 
-  /* 표·카드 전환 - 두 칸짜리 눌림 단추 */
-  .view-toggle { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-2); background: var(--sunken); }
+  /* 고르기 단추의 톤은 "고르면 무엇이 달라지나"로 정한다(사용자 결정 2026-12-23) - 내용을 옮기면 밑줄(.line-tab · .bsh-tab · .adm-picktabs), 작업 대상이 바뀌면 검정 칸
+     (.asg-scope · .asg-pvseg), 보기만 바뀌면 회색 홈의 흰 칸(.view-seg), 거르면 연파랑 알약(.chip-toggle · .adm-pill), 저장할 값이면 파란 테(grant-form-modal). 새 모양을 만들지 않는다 */
+  .view-seg { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-2); background: var(--sunken); }
+  .view-seg button { border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
+  .view-seg button:hover { background: var(--hover); color: var(--ink); }
+  .view-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line-2); }
   .view-toggle button {
     display: inline-grid;
     place-items: center;
-    width: 26px;
+    width: 28px;
     height: 24px;
-    border-radius: var(--r-1);
-    color: var(--ink-3);
-    transition: background var(--dur-fast), color var(--dur-fast);
   }
-  .view-toggle button { cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
-  .view-toggle button:hover { color: var(--ink); background: var(--menu-hover); }
-  .view-toggle button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
+
+  .line-tabs { display: flex; gap: 4px; min-width: 0; }
+  .line-tab { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-bottom: 2px solid transparent; font-size: var(--fs-ui); color: var(--ink-3); cursor: pointer; transition: color var(--dur-fast), border-color var(--dur-fast); }
+  .line-tab:hover { color: var(--ink); }
+  .line-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 
   /* Bundle 카드(목록 카드형): 최소 폭 320, 1920에서 멈추고 가운데 */
   .bcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; max-width: 1920px; margin: 0 auto; padding: 14px var(--pad); }
@@ -1252,7 +1256,7 @@
 @layer components {
   .chip-toggle { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: var(--fs-cap); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
   .chip-toggle:hover { background: var(--menu-hover); color: var(--ink); }
-  .chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  .chip-toggle[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
   /* 상단 막대의 묶음 자리(components/bundles/bundle-bar.tsx, 사용자 결정 2026-12-11 Q2) - 제목 단추만 줄어들고(말줄임) 언어 · Members · 연필은 제 폭을 지킨다.
      제목 판(.bundle-info)은 코드 · 언어 · 역할 · 전체 제목 · 묶음 사유 - 사유는 2,000자까지라 판 안에서 굴린다 */
   .tb-bundle { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; height: 30px; padding: 0 6px; border-radius: var(--r-2); color: var(--chrome-ink); cursor: pointer; }
@@ -2886,15 +2890,19 @@
   .doc-row.doc-up { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
   .doc-l1 { grid-area: l1; display: flex; align-items: center; gap: 6px; min-width: 0; }
   .doc-l1 > span:has(> .doc-name) { flex: 1 1 0; }
-  /* 번호 칸은 글 폭만큼(빈 칸은 자리표시 폭) - 제목에 폭을 더 준다. field-sizing이 없는 브라우저는 9rem */
+  /* 번호 칸은 그 칸(As-is · To-be)에서 가장 긴 번호의 폭 - 제목이 한 줄로 선다(--doc-no-ch 글자 수, documents-board.tsx). 20자를 넘는 번호는 그 줄만 넓다. field-sizing이 없는 브라우저는 9rem */
   .doc-no { width: 9rem; }
-  .doc-no-slot { position: relative; display: inline-flex; flex: none; }
-  @supports (field-sizing: content) { .doc-no { field-sizing: content; width: auto; min-width: 3.5rem; max-width: 14rem; } }
+  /* 최소 폭은 칸을 감싼 자리에 - 입력 칸의 min-w-0(유틸리티)이 칸 자신의 최소 폭을 이긴다. ch가 번호 글자의 폭이게 같은 글꼴 · 크기를 준다 */
+  .doc-no-slot { position: relative; display: inline-flex; flex: none; min-width: max(3.5rem, calc(min(var(--doc-no-ch, 0), 20) * 1ch + 16px)); font: 13px var(--font-mono); }
+  @supports (field-sizing: content) { .doc-no { field-sizing: content; flex: 1 0 auto; width: auto; max-width: 14rem; } }
   /* 한 줄 - 파일 이름이 줄고 경고 · 템플릿 점수는 제 폭. 줄바꿈을 두면 긴 파일 이름이 줄을 다 차지해 쉬는 줄에서 숨은 점수가 빈 둘째 줄을 만들었다(극단 자료 점검 L4) */
   .doc-file { grid-area: file; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 20px; padding: 0 6px; }
   .doc-file > * { flex: none; }
   .doc-file > :is(.doc-file-link, .truncate) { flex: 0 1 auto; min-width: 6em; }
-  .doc-meta { grid-area: meta; display: flex; align-items: center; gap: 4px; }
+  .doc-meta { grid-area: meta; display: flex; align-items: center; gap: 4px; padding-left: 6px; }
+  .doc-kind-pick { flex: none; width: 78px; } /* SOP · WI · General이 달라도 판 · Plant가 같은 자리에 */
+  .doc-ver-label { flex: none; margin-left: 2px; font-size: var(--fs-cap); color: var(--ink-3); }
+  .doc-meta > .doc-kind-pick + .doc-ver-label { margin-left: 6px; }
   /* 줄 끝 단추는 첫 줄 오른쪽 위에 떠 있다(쉴 때는 안 보이고 자리도 차지하지 않아 제목이 그 폭까지 쓴다). 바탕은 줄 바탕 그대로 - 덮인 제목 끝이 비치지 않게.
      제목 · 번호를 고치는 동안에는 감춘다(고치는 글 끝을 덮지 않게) */
   .doc-acts { position: absolute; top: 6px; right: 6px; z-index: 1; display: flex; align-items: center; gap: 2px; padding-left: 8px; background: inherit; border-radius: var(--r-2); }
@@ -2959,7 +2967,7 @@
   .ai-dot[data-dot="ok"] { background: var(--st-ok-fill); }
   .ai-dot[data-dot="down"] { background: var(--danger-fill); }
   /* 켜진 모델이 하나뿐일 때의 칩 - 고를 것이 없어 이름만 */
-  .ai-chip { display: inline-flex; align-items: center; max-width: 168px; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-1); color: var(--ink-3); font-size: var(--fs-cap); text-overflow: ellipsis; white-space: nowrap; }
+  .ai-chip { letter-spacing: 0; text-transform: none; display: inline-flex; align-items: center; max-width: 168px; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-1); color: var(--ink-3); font-size: var(--fs-cap); text-overflow: ellipsis; white-space: nowrap; }
   .ai-chip[data-none] { gap: 4px; color: var(--warn-ink); }
   .ai-chip[data-none] > svg { flex: none; }
   /* 전환 표시 - 다른 모델이 대신 답했다(글은 툴팁) */

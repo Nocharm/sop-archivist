@@ -1,5 +1,5 @@
 // Batch 탭의 두 갈래(2026-12-06 명세 §3) - 첫째 "같은 글 보내기"(batch-panel.tsx), 둘째 "사유"(batch-justification-panel.tsx). 갈래는 탭 안 위쪽의 작은 분할 단추로
-// 고르고(Preview 보기 고르기와 같은 .asg-pvseg 모양), 고른 갈래는 탭을 오가도 남는다(탭 몸은 <Activity>로 숨는다). 갈래마다 목록은 그 갈래가 보일 때만 받는다.
+// 고르고(작업 대상을 바꾸는 검정 칸 .asg-pvseg), 고른 갈래는 탭을 오가도 남는다(탭 몸은 <Activity>로 숨는다). 갈래마다 목록은 그 갈래가 보일 때만 받는다.
 "use client";
 
 import { useState, type ReactNode } from "react";

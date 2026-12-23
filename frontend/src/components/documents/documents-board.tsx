@@ -7,7 +7,7 @@
 "use client";
 
 import { Files, RotateCw, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { DocumentRow } from "@/components/documents/document-row";
 import { OriginalModal } from "@/components/documents/original-modal";
@@ -246,7 +246,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
           const sideDocs = documents.filter((document) => document.side === side);
           const sideUploads = uploads.filter((item) => item.side === side);
           return (
-            <section key={side} className="doc-col grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
+            // 번호 칸의 폭 - 이 칸에서 가장 긴 번호의 글자 수(고정폭 글꼴이라 ch로 맞는다)
+            <section key={side} className="doc-col grid min-w-0 content-start gap-2" style={{ "--doc-no-ch": Math.max(0, ...sideDocs.map((document) => document.doc_no.length)) } as CSSProperties} data-testid={`documents-column-${side}`}>
               <header className="flex min-w-0 items-baseline gap-2">
                 <h2 className="text-[15px] font-semibold text-ink">{t(`documents.side.${side}`)}</h2>
                 <span className="min-w-0 truncate text-xs text-ink-3">{t("documents.side.hint")}</span>

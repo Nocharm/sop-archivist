@@ -46,7 +46,7 @@ export function CompareView({ bundleId, cardId, revision }: CompareViewProps) {
             </span>
           ))}
         </p>
-        <div className="cmp-seg" role="group" aria-label={t("assign.compare.show")}>
+        <div className="view-seg cmp-seg" role="group" aria-label={t("assign.compare.show")}>
           <button type="button" aria-pressed={!showAll} data-testid={`${testId}-changed-only`} onClick={() => setShowAll(false)}>
             {t("assign.compare.changedOnly")}
           </button>

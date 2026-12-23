@@ -239,7 +239,7 @@ describe("buildMatchRows - one row per card the server sent (= Excel row)", () =
     const rows = buildMatchRows(INFOS, 1, states, INDEX);
 
     expect(rows.map((item) => [item.paragraphId, item.at, item.label])).toEqual([[71, 0, "7.1"], [72, 0, "7.2"], [73, 0, ""], [73, 1, ""]]);
-    expect(rows.map((item) => item.text)).toEqual(["Preparation — Switch off the instrument.", "Disassembly", "Remove the rotor.", "Put it on the stand."]);
+    expect(rows.map((item) => item.text)).toEqual(["Preparation - Switch off the instrument.", "Disassembly", "Remove the rotor.", "Put it on the stand."]);
     expect(rows.map((item) => item.isLast)).toEqual([true, true, false, true]);
   });
 

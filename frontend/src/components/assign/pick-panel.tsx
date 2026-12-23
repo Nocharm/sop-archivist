@@ -6,7 +6,7 @@
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
-import { Check, ChevronRight, CornerDownRight, MousePointerClick, SquarePlus } from "lucide-react";
+import { Check, ChevronRight, CornerDownRight, MousePointerClick, SkipForward, SquarePlus } from "lucide-react";
 import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -51,6 +51,8 @@ export interface PanelSubject {
 }
 
 interface PickPanelProps {
+  /** 고른 것이 없을 때 할 일 - 다음 Unassigned로(G). 남은 것이 없으면 null */
+  onNextUnassigned: (() => void) | null;
   subject: PanelSubject | null;
   /** 여럿 고름(한쪽이라도 둘 이상) - 머리를 진한 띠로 바꾼다(lib/multi-pick-model.ts). 아니면 null */
   multi: MultiPick | null;
@@ -160,7 +162,17 @@ export function PickPanel(props: PickPanelProps) {
   if (subject === null) {
     return (
       <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
-        <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })} />
+        <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })}
+          action={
+            props.onNextUnassigned !== null && (
+              <button type="button" className="btn pri" data-testid="assign-panel-next-unassigned" onClick={props.onNextUnassigned}>
+                <SkipForward size={15} strokeWidth={1.5} aria-hidden />
+                {t("assign.nextUnassigned")}
+                <kbd>{formatAssignKey("next_unassigned")}</kbd>
+              </button>
+            )
+          }
+        />
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
       </div>
     );
@@ -234,7 +246,7 @@ export function PickPanel(props: PickPanelProps) {
       <header className="asg-ihd" data-testid="assign-panel-head">
         <div className="asg-icrumb">
           <span className="asg-ellipsis asg-icrumb-doc">{document.doc_no || document.title}</span>
-          {!isLineHead && document.doc_no !== "" && document.title !== "" && <span className="asg-ellipsis text-ink-4">{document.title}</span>}
+          {!isLineHead && document.doc_no !== "" && document.title !== "" && <span className="asg-icrumb-title asg-ellipsis text-ink-4">{document.title}</span>}
           {isLineHead && (
             <>
               <ChevronRight size={12} strokeWidth={1.75} className="flex-none" aria-hidden />

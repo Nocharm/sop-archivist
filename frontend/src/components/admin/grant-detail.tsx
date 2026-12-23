@@ -207,7 +207,7 @@ export function GrantDetail(props: GrantDetailProps) {
             </InlineNotice>
           )}
           {access === null && !isError && <p className="adm-note">{t("effective.loading")}</p>}
-          {access !== null && <EffectivePermissions access={access} />}
+          {access !== null && <EffectivePermissions access={access} names={directory.names} />}
         </section>
       )}
 

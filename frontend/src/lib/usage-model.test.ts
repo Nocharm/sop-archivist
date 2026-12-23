@@ -149,7 +149,7 @@ describe("recording draft", () => {
 describe("readWriteLabel", () => {
   const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
   const base: WriteRow = {
-    key: "2026-12-11T10:00:00+09:00~activity~1", at: "2026-12-11T10:00:00+09:00", kind: "activity", login_id: "qa.member", name: "QA Member",
+    key: "2026-12-11T10:00:00+09:00~activity~1", at: "2026-12-11T10:00:00+09:00", kind: "activity", login_id: "qa.member", name: "QA Member", korean_name: "",
     feature: "mapping.save", route: "/api/bundles/{bundle_id}/mappings/save", bundle_id: 1, bundle_title: "B", status: 200, action: null, detail: null,
   };
 

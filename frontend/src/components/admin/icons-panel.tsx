@@ -147,6 +147,25 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-[var(--r-2)] border border-line p-3" data-testid={testBase}>
       <AdminIcon md5={candidate.md5} name={null} />
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isSaving || input.name === "") return;
+          setIsSaving(true);
+          void onAdd(input).finally(() => setIsSaving(false));
+        }}
+      >
+        <input className="asg-field h-[var(--ctl)] w-48" data-testid={`${testBase}-name`} aria-label={t("admin.icons.colName")} placeholder={t("admin.icons.colName")} maxLength={NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} />
+        <button type="submit" className="btn" data-testid={`${testBase}-add`} disabled={isSaving || input.name === ""}>
+          <Plus size={14} strokeWidth={1.5} aria-hidden />
+          {t("admin.icons.add")}
+        </button>
+        <button type="button" className="btn ghost" data-testid={`${testBase}-dismiss`} disabled={isSaving} onClick={onDismiss}>
+          <X size={14} strokeWidth={1.5} aria-hidden />
+          {t("admin.icons.dismiss")}
+        </button>
+      </form>
       <span className="grid min-w-0 flex-1 gap-0.5 text-sm">
         <span className="flex flex-wrap items-center gap-2">
           <span className="tag">{t(`admin.icons.origin.${candidate.origin}`)}</span>
@@ -158,25 +177,6 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
           </span>
         )}
       </span>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (isSaving || input.name === "") return;
-          setIsSaving(true);
-          void onAdd(input).finally(() => setIsSaving(false));
-        }}
-      >
-        <input className="asg-field w-48" data-testid={`${testBase}-name`} aria-label={t("admin.icons.colName")} placeholder={t("admin.icons.colName")} maxLength={NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} />
-        <button type="submit" className="btn" data-testid={`${testBase}-add`} disabled={isSaving || input.name === ""}>
-          <Plus size={14} strokeWidth={1.5} aria-hidden />
-          {t("admin.icons.add")}
-        </button>
-        <button type="button" className="btn ghost" data-testid={`${testBase}-dismiss`} disabled={isSaving} onClick={onDismiss}>
-          <X size={14} strokeWidth={1.5} aria-hidden />
-          {t("admin.icons.dismiss")}
-        </button>
-      </form>
     </li>
   );
 }

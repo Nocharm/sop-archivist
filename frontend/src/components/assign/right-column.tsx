@@ -84,7 +84,7 @@ export function RightColumn(props: RightColumnProps) {
   const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, clear: props.onClear };
   const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: !props.canDelete, clear: !props.canClear };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
-  const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
+  const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} - ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다
   const tabs = props.previewDock === "side" ? TABS.filter((entry) => entry.id !== "preview") : TABS;
   const isNew = tab === "new";
@@ -172,6 +172,7 @@ export function RightColumn(props: RightColumnProps) {
           {props.newTab !== null && <Activity mode={isNew && !isFolded ? "visible" : "hidden"}>{props.newTab}</Activity>}
         </div>
         {props.help}
+        {/* 아래 단추는 보이는 탭의 일이다 - New는 싣기 · 빼기, Batch는 판 안의 보내기 하나(batch-panel.tsx) */}
         {canWrite && isNew && newActions !== null && (
           <div className="asg-act" data-testid="assign-new-actions">
             {NEW_ACTIONS.map(({ id, icon: Icon, labelKey, keyId, testId }) => (
@@ -184,7 +185,7 @@ export function RightColumn(props: RightColumnProps) {
             ))}
           </div>
         )}
-        {canWrite && !isNew && (
+        {canWrite && !isNew && tab !== "batch" && (
           <div className="asg-act" data-testid="assign-actions">
             {DECISIONS.slice(0, 2).map(({ id, icon: Icon, labelKey, keyId }) => (
               <button key={id} type="button" className={id === "assign" ? "btn pri" : "btn"} disabled={disabled[id]} data-testid={`assign-do-${id}`} onClick={handlers[id]}>

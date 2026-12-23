@@ -97,6 +97,15 @@ def test_summary_hides_bundles_the_viewer_cannot_open(client: TestClient, monkey
     ]
 
 
+def test_people_carry_both_names(client: TestClient) -> None:
+    # 표의 이름 · 부서를 화면 언어로 고르게 두 이름을 함께 준다(디자인 검토 2026-12-23)
+    add_activity(now().date(), "qa.member", SAVE)
+
+    person = client.get(URL, params={"days": 7, "login_id": "qa.member"}, headers=ADMIN).json()["people"][0]
+
+    assert person["name"] == "QA Member" and person["korean_name"] == "품질담당" and person["korean_dept"] != ""
+
+
 def test_summary_filters_by_person(client: TestClient) -> None:
     today = now().date()
     add_activity(today, "a.user", SAVE)

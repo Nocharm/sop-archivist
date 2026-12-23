@@ -282,7 +282,7 @@ export function ListViewToggle({ listKey, view, testId, isEmpty = false }: ListV
     { value: "cards", label: t("list.viewCards"), icon: <LayoutGrid size={14} strokeWidth={1.5} aria-hidden /> },
   ];
   return (
-    <div className="view-toggle" role="group" aria-label={t("list.view")} data-testid={testId}>
+    <div className="view-seg view-toggle" role="group" aria-label={t("list.view")} data-testid={testId}>
       {options.map((option) => (
         <Tooltip key={option.value} label={option.label}>
           <button

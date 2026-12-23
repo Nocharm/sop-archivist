@@ -252,7 +252,7 @@ function formatParagraphText(info: ParagraphInfo): string {
 
 function joinHeadAndBody(head: string, body: string): string {
   if (head === "") return body;
-  return body === "" ? head : `${head} — ${body}`;
+  return body === "" ? head : `${head} - ${body}`;
 }
 
 /** 줄 몇 개의 글 - 문서 차례로, 대표 줄은 번호 뺀 제목으로 앞에(`Preparation — Switch off …`) */

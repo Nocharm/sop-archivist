@@ -7,6 +7,7 @@
 import { Check, ChevronDown, ChevronRight, Columns2, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { PathText } from "@/components/assign/path-text";
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
 import { MorphButton } from "@/components/ui/morph-button";
@@ -171,7 +172,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
         </button>
       )}
       <span className="asg-tcard-p" data-testid={`${testId}-label`}>
-        {target.label}
+        <PathText path={target.label} />
       </span>
       <span className="asg-tcard-k row-actions">
         {canWrite && removable.length > 0 && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`${testId}-remove`} onClick={() => actions.onRemove(removable)} />}

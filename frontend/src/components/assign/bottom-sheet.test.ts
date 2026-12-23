@@ -349,7 +349,7 @@ describe("BottomSheet tabs", () => {
     const dot = find("assign-sheet-match-101-card-9-todo");
     expect(dot?.dataset.todo).toBe("noSummary noJustification");
     expect(dot?.getAttribute("aria-label")).toContain("no justification yet");
-    expect(find("assign-sheet-match-102")?.textContent).toContain("— not assigned yet");
+    expect(find("assign-sheet-match-102")?.textContent).toContain("not assigned yet");
     expect(find("assign-sheet-match-201")).toBeNull();
   });
 

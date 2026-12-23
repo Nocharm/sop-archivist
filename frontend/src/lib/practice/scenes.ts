@@ -165,7 +165,7 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.batch.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
       // 목록은 셋이다 - Same text 둘(미리 체크)과 Similar 하나(backend tests/test_practice_recording.py가 본다)
       { textKey: "practice.batch.look", focus: [], show: [testId("assign-batch-list")], keys: [], until: "next" },
-      { textKey: "practice.batch.send", focus: [testId("assign-batch-send")], show: [testId("assign-batch-count")], keys: [], until: "write" },
+      { textKey: "practice.batch.send", focus: [testId("assign-batch-send")], show: [testId("assign-batch-count")], keys: ["assign"], until: "write" },
       // Send 탭으로 돌아와 끝낸다 - 다음 장면의 보내기 단추와 추천은 그 탭에 있다
       { textKey: "practice.batch.back", focus: [testId("assign-tab-send")], show: [testId("assign-batch-result")], keys: ["tab_send"], until: "act" },
     ],

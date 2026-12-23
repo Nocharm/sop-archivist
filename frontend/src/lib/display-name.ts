@@ -2,8 +2,12 @@
 import type { Me } from "./api";
 import type { Lang } from "./i18n-messages";
 
+/** 이름이 비었으면 빈 글 - 로그인 ID를 따로 보이는 자리(사용 현황 칩)용 */
+export function getPersonName(person: Pick<Me, "name" | "korean_name">, lang: Lang): string {
+  return (lang === "ko" && person.korean_name) || person.name;
+}
+
 export function getDisplayName(me: Pick<Me, "login_id" | "name" | "korean_name">, lang: Lang): string {
-  if (lang === "ko" && me.korean_name) return me.korean_name;
   // 직원 행이 없는 첫 로그인은 name이 비어 있다 - 화면이 빈 칸이 되지 않게 login_id로 보인다
-  return me.name || me.login_id;
+  return getPersonName(me, lang) || me.login_id;
 }

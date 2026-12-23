@@ -50,7 +50,7 @@ import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-mot
 import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type ResolvedTarget, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
-import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnNewTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnListTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchFocus, type BatchResult } from "@/lib/batch-model";
 import {
@@ -413,9 +413,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
+  // Batch 판이 놓는 보내기 - Enter가 부른다(보낼 것이 없거나 Justification 갈래면 null)
+  const batchSendRef = useRef<(() => void) | null>(null);
   // New 탭 - 접은 칸에서는 보이지 않는다(글쇠도 Send의 뜻 그대로)
   const isRightFolded = useAssignLayout().rightFolded;
   const isNewShown = preview.tab === "new" && !isRightFolded;
+  const isBatchTab = preview.tab === "batch" && !isRightFolded;
   const [isNewMounted, setNewMounted] = useState(false);
   if (isNewShown && !isNewMounted) setNewMounted(true);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
@@ -684,16 +687,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const hotReason = isReasonHot && pointedTargetId !== null ? readReasonLine(tobeIndex.get(pointedTargetId), pointedReasonIds) : null;
   const reasonTag = hotReason === null ? null : t("assign.recommend.reasonTag", { label: hotReason.from === hotReason.to ? t("assign.recommend.reasonLine", { n: hotReason.from }) : t("assign.recommend.reasonLines", { lines: hotReason.span }) });
   // Enter가 지금 보낼 To-be 문단 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
-  // 누른 Batch 행 - 그동안 선 · 밝힘은 그 행의 갈 곳을 따르고, Enter는 나무에서 고른 곳으로만 보낸다(Batch 행은 고르지 않는다 - 보내기는 Batch 단추로, 사용자 요청 2026-12-06).
-  // 전에는 Enter가 보이지 않는 Send 탭 추천 1번으로 보냈다
+  // 누른 Batch 행 - 그동안 선 · 밝힘은 그 행의 갈 곳을 따른다(Batch 행은 고르지 않는다, 사용자 요청 2026-12-06). Batch 탭에서 Enter는 체크한 후보를 한 번에
+  // 보내므로(사용자 결정 2026-12-23) 문단 하나의 Enter 대상은 없다 - Enter 선도 긋지 않는다
   const shownBatch =
-    batchFocus !== null && batchFocus.targets.length > 0 && preview.tab === "batch" && !isRightFolded && multiShape === null && pick.cursor !== null && asisIndex.get(pick.cursor)?.paragraph.id === batchFocus.paragraphId
+    batchFocus !== null && batchFocus.targets.length > 0 && isBatchTab && multiShape === null && pick.cursor !== null && asisIndex.get(pick.cursor)?.paragraph.id === batchFocus.paragraphId
       ? batchFocus
       : null;
   const isBatchShown = shownBatch !== null;
   const batchLineIds = useMemo(() => (batchFocus === null ? NO_REASON_LINES : batchFocus.targets.flatMap((target) => target.lineIds)), [batchFocus]);
   const batchParagraphIds = useMemo(() => new Set(batchFocus === null ? [] : batchFocus.targets.map((target) => target.paragraphId)), [batchFocus]);
-  const enterTarget = shownBatch !== null ? pickAlsoTarget(pickedTargetId, pickedForSubject) : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
+  const enterTarget = isBatchTab ? null : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeSearching), [tobePlan.items, isTobeSearching]);
   const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
@@ -1367,9 +1370,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
-        ? shownBatch !== null
-          ? pickAlsoTarget(pickedTargetId, pickedForSubject)
-          : pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
+        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
         : chosen !== undefined
           ? { paragraphId: chosen.paragraph_id, origin: getCandidateOrigin(chosen) }
           : pickAlsoTarget(pickedTargetId, pickedForSubject);
@@ -1747,7 +1748,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if ((hit.id === "new_drop" || hit.id === "new_find") && !newTab.isListShown) return;
     // "맞는 As-is"가 열린 동안 - 싣기 · 빼기는 쉰다(고르다 다른 일이 되지 않게)
     if (newTab.findFor !== null && isWriteKey(hit.id) && !isUndoKey(hit.id)) return;
-    if (isNewShown && isSendKeyOnNewTab(hit.id)) return;
+    if ((isNewShown || isBatchTab) && isSendKeyOnListTab(hit.id)) return;
     if (isNewShown && (hit.id === "point_next" || hit.id === "point_prev")) {
       if (!newTab.isListShown) return;
       event.preventDefault();
@@ -1841,6 +1842,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         // New 탭에서 Enter는 싣기다 - 목록이 없는 때(막힘 · 훑는 중 · 정한 것)에도 보이지 않는 As-is를 보내지 않는다
         if (isNewShown) {
           if (newTab.isListShown) markNew("added");
+          break;
+        }
+        // Batch 탭에서 Enter는 체크한 후보를 한 번에 보내기다 - 커서 문단 하나가 뜻하지 않게 나가지 않는다
+        if (isBatchTab) {
+          batchSendRef.current?.();
           break;
         }
         assign("set", true);
@@ -2155,7 +2161,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={sendBlock === null && (isAiWaiting || shownBatch !== null ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
+            canAssign={sendBlock === null && (isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
             canAlso={sendBlock === null && (pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null)}
             canDelete={sendBlock?.kind !== "asis_over"}
             onAssign={() => assign("set", false)}
@@ -2183,6 +2189,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                         enqueue(buildExactSendCommand(items, params));
                       }}
                       onPick={handleBatchPick}
+                      sendRef={batchSendRef}
                       switcher={switcher}
                       onRefresh={reload}
                     />
@@ -2259,6 +2266,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 rows={view.rows}
                 cardActions={cardPanels.actions}
                 canWrite={canWrite}
+                onNextUnassigned={nUndecided > 0 ? () => goNextUnassigned(null) : null}
                 onScanNext={canWrite && nUndecided === 0 && progress.paragraphs > 0 ? openNewTab : null}
                 onTobeFilter={setTobeFilter}
                 onPressCandidate={pressCandidate}
