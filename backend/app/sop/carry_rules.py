@@ -6,10 +6,10 @@
 """
 
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, field
 
-from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
+from app.sop.constants import ASIS_SIDE, ASIS_SOURCE_KINDS, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.paragraphs import ParsedDocument, ParsedLine, is_content_line, is_object_kind
 
 
@@ -50,6 +50,9 @@ class CarriedRow:
     target_kind: str
     target_paragraph_id: int | None
     target_line_id: int | None
+    # 출발이 물려받는 윗 대상 — 줄이면 그 문단 · 문서, 문단이면 그 문서(표시 · 문서째면 None)
+    source_paragraph_id: int | None = None
+    source_document_id: int | None = None
 
 
 def _build_line_key(line: StoredLine | ParsedLine) -> Hashable:
@@ -118,7 +121,7 @@ def match_structure(stored: Sequence[StoredLine], parsed: ParsedDocument) -> Car
 
 
 def is_row_carried(row: CarriedRow, side: str, carry: Carry) -> bool:
-    """다시 읽은 문서(side)를 가리키는 매핑 행이 남는가. As-is 문서면 출발만, To-be 문서면 대상만 본다 — 문서째 보낸 행은 늘 남고, To-be
+    """다시 읽은 문서(side)를 가리키는 매핑 행이 그 행만 볼 때 남는가(다른 행 때문에 지우는 것은 split_rows). As-is 문서면 출발만, To-be 문서면 대상만 본다 — 문서째 보낸 As-is 행은 남고, To-be
     표시(added · no_row)는 As-is 행처럼 지금 걸린 대상으로 정한다(source_id는 되돌리기의 열쇠일 뿐이다, tobe_marks)."""
     if side == ASIS_SIDE:
         if row.source_kind == SOURCE_PARAGRAPH:
@@ -129,10 +132,27 @@ def is_row_carried(row: CarriedRow, side: str, carry: Carry) -> bool:
     return row.target_kind != TARGET_LINE or row.target_line_id in carry.mappable_lines
 
 
-def split_rows(rows: Iterable[CarriedRow], side: str, carry: Carry) -> tuple[list[CarriedRow], list[CarriedRow]]:
-    """(남는 행, 지워지는 행)."""
-    kept: list[CarriedRow] = []
-    lost: list[CarriedRow] = []
+def _list_covering_keys(row: CarriedRow) -> set[tuple[str, int]]:
+    """그 행을 잃으면 그 자리를 조용히 채우는 출발들 — 같은 출발(나란히 보낸 다른 곳)과 물려주는 윗 출발(문단 · 문서)."""
+    keys = {(row.source_kind, row.source_id)}
+    if row.source_paragraph_id is not None:
+        keys.add((SOURCE_PARAGRAPH, row.source_paragraph_id))
+    if row.source_document_id is not None:
+        keys.add((SOURCE_DOCUMENT, row.source_document_id))
+    return keys
+
+
+def split_rows(rows: Sequence[CarriedRow], side: str, carry: Carry) -> tuple[list[CarriedRow], list[CarriedRow]]:
+    """(남는 행, 지워지는 행).
+
+    행 하나를 잃은 As-is는 할 일로 돌아와야 한다 — 물려받기(줄 > 문단 > 문서)나 나란히 보낸 다른 곳이 그 자리를 채우면 사람이 정한 적 없는 곳으로
+    보낸 것이 되고, 표시도 없이 Excel에 나간다(예: 문서째 Deleted의 예외 문단). 그래서 잃은 행을 덮을 이 문서의 행도 함께 지운다. 다른 문서로
+    보낸 행은 여기 없다 — 그 문서를 지울 때와 같다.
+    """
+    lost_ids = {row.id for row in rows if not is_row_carried(row, side, carry)}
+    covering: set[tuple[str, int]] = set()
     for row in rows:
-        (kept if is_row_carried(row, side, carry) else lost).append(row)
-    return kept, lost
+        if row.id in lost_ids:
+            covering |= _list_covering_keys(row)
+    lost_ids |= {row.id for row in rows if (row.source_kind, row.source_id) in covering and row.source_kind in ASIS_SOURCE_KINDS}
+    return [row for row in rows if row.id not in lost_ids], [row for row in rows if row.id in lost_ids]

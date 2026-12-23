@@ -120,3 +120,63 @@ def test_a_reread_that_only_changes_labels_rebuilds_the_suggestion_index(desk: D
 
 def test_reread_impact_is_for_members(desk: Desk) -> None:  # noqa: F811
     assert desk.client.get(f"/api/documents/{desk.tobe_doc}/reread-impact", headers=OUTSIDER).status_code == 404
+
+
+def test_a_changed_exception_comes_back_to_do_instead_of_taking_the_whole_document_mapping(  # 검토 지적 2026-12-23
+    desk: Desk, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    desk.save(
+        _set([{"kind": "document", "id": desk.asis_doc}], [{"kind": "deleted"}]),
+        _set([desk.source("7.4.2")], [desk.target("Chapter 3")]),
+        _set([desk.source("7.4")], [desk.target("Chapter 2")]),
+    )
+
+    def change(parsed: ParsedDocument) -> None:
+        at = next(index for index, paragraph in enumerate(parsed.paragraphs) if paragraph.label == "7.4.2")
+        next(line for line in parsed.lines if line.paragraph_index == at and not line.hidden).text += " changed"
+
+    _change_rules(monkeypatch, change)
+    body = _reread(desk, desk.asis_doc)
+
+    assert (body["mappings_kept"], body["mappings_removed"]) == (1, 2)
+    states = {paragraph["id"]: paragraph["state"] for paragraph in desk.read()["paragraphs"]}
+    assert states[desk.paragraphs["7.4"]] == "assigned"
+    labels = {paragraph["label"]: paragraph["id"] for paragraph in _read_side(desk.client, desk.bundle_id, "asis")[0]["paragraphs"]}
+    assert states[labels["7.4.2"]] == "unassigned"
+
+
+def test_a_paragraph_that_lost_one_of_two_places_is_marked(desk: Desk) -> None:  # noqa: F811
+    paragraph, lines = _tobe_lines(desk)
+    assert _edit_tobe(desk, "new_paragraph", [lines[1]["id"]]).json()["applied"]
+    made = next(line for line in _read_side(desk.client, desk.bundle_id, "tobe")[0]["lines"] if line["id"] == lines[1]["id"])["paragraph_id"]
+    lost = {"kind": "paragraph", "id": made}
+    desk.save(
+        _set([desk.source("7.5")], [desk.target("Chapter 2"), lost]),
+        _set([desk.source("7.4.2")], [desk.target("Chapter 2")]),
+        _set([{"kind": "line", "id": desk.lines["7.4.2"][-1]}], [lost]),
+        _set([desk.source("7.4")], [desk.target("Chapter 2")]),
+    )
+
+    body = _reread(desk, desk.tobe_doc)
+
+    assert (body["mappings_kept"], body["mappings_removed"]) == (1, 4)
+    removed = _removed(desk)
+    assert removed["7.5"] is not None and removed["7.4.2"] is not None and removed["7.4"] is None
+
+
+def test_kept_mappings_refresh_their_ai_examples(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    # 예시에는 To-be 라벨이 든다 — 매핑이 남아도 라벨이 새로 읽혔으면 예시를 고친다
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+
+    def rename(parsed: ParsedDocument) -> None:
+        for paragraph in parsed.paragraphs:
+            paragraph.label = paragraph.label.replace("Chapter 3", "Chapter 9")
+
+    _change_rules(monkeypatch, rename)
+    assert _reread(desk, desk.tobe_doc)["mappings_kept"] == 1
+
+    async def _labels(session: AsyncSession) -> set[str]:
+        return set(await session.scalars(select(MappingExample.tobe_label).where(MappingExample.bundle_id == desk.bundle_id)))
+
+    labels = run_in_session(_labels)
+    assert labels and all("9" in label for label in labels), labels

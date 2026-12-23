@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from app.sop.carry_rules import CarriedRow, StoredLine, is_row_carried, match_structure
+from app.sop.carry_rules import CarriedRow, StoredLine, is_row_carried, match_structure, split_rows
 from app.sop.paragraphs import ParsedDocument, ParsedLine, ParsedParagraph
 
 
@@ -105,3 +105,41 @@ def test_rows_look_only_at_the_side_that_was_read_again() -> None:
     assert is_row_carried(_row(("paragraph", 999), ("paragraph", 10)), "tobe", carry)
     assert is_row_carried(_row(("added", 11), ("line", 100)), "tobe", carry)  # 표시도 지금 걸린 대상만 본다
     assert not is_row_carried(_row(("no_row", 10), ("paragraph", 11)), "tobe", carry)
+
+
+def test_a_line_that_stops_being_content_loses_its_mapping() -> None:
+    # 손으로 만든 오브젝트의 캡션 줄 — 다시 읽으면 보통 문단의 캡션이라 더는 보낼 줄이 아니다
+    parsed = _parsed((0, "a", False), (0, "Table 1", False))
+    parsed.lines[1].kind = "caption"
+    old = _stored(parsed)
+
+    assert match_structure(old, parsed).mappable_lines == {100, 101}  # 처음부터 내용이 아니던 줄(오브젝트 시작 줄)은 그대로다
+    assert match_structure([old[0], replace(old[1], object_paragraph=True)], parsed).mappable_lines == {100}
+
+
+def _split_ids(rows: list[CarriedRow], side: str) -> tuple[list[int], list[int]]:
+    parsed = _parsed((0, "a", False), (1, "b", False))
+    kept, lost = split_rows(rows, side, match_structure(_stored(parsed)[:1], parsed))  # 문단 10 · 줄 100만 남는다
+    return [row.id for row in kept], [row.id for row in lost]
+
+
+def test_an_exception_to_a_whole_document_mapping_never_falls_back_to_it() -> None:
+    whole = replace(_row(("document", 5), ("deleted", None)), id=1)
+    stays = replace(_row(("paragraph", 10), ("paragraph", 70)), id=2, source_document_id=5)
+    changed = replace(_row(("paragraph", 11), ("paragraph", 71)), id=3, source_document_id=5)
+
+    assert _split_ids([whole, stays], "asis") == ([1, 2], [])
+    assert _split_ids([whole, stays, changed], "asis") == ([2], [1, 3])
+
+
+def test_a_lost_target_takes_what_would_cover_for_it_but_nothing_below() -> None:
+    def build(mapping_id: int, source: tuple[str, int], target: int, paragraph: int | None, document: int | None) -> CarriedRow:
+        return replace(_row(source, ("paragraph", target)), id=mapping_id, source_paragraph_id=paragraph, source_document_id=document)
+
+    beside = [build(1, ("paragraph", 7), 10, None, 5), build(2, ("paragraph", 7), 11, None, 5)]
+    above = [build(1, ("document", 5), 10, None, None), build(2, ("paragraph", 7), 10, None, 5), build(3, ("line", 8), 11, 7, 5)]
+    below = [build(1, ("paragraph", 7), 11, None, 5), build(2, ("line", 8), 10, 7, 5)]
+
+    assert _split_ids(beside, "tobe") == ([], [1, 2])
+    assert _split_ids(above, "tobe") == ([], [1, 2, 3])
+    assert _split_ids(below, "tobe") == ([2], [1])

@@ -184,7 +184,7 @@ type DocumentWarning =
 | 409 | `document_not_ready` | 읽지 못한 문서(rejected · failed)를 다시 읽으려 함 | — |
 | 409 | `reread_old_extraction` | 추출기 11 전 추출 — 다시 올려야 한다 | — |
 
-**다시 읽기(두 쪽, 한 문단 모델 §7)** — 원본을 다시 올리지 않고 저장된 추출로 업로드와 같은 파서(`paragraphs.parse_document`)를 다시 돌린다. 줄 · 문단 · 표 읽기를 새로 짓고 구조 조작 기록을 지운다. **똑같이 나온 줄(원문 자리와 글이 같음) · 문단(든 줄이 차례까지 모두 같음)은 옛 id와 매핑을 지키고, 나머지의 매핑만 지운다**(사용자 결정 2026-12-23) — 비슷한 문단으로 짐작해 옮기지 않는다. 줄로 보낸 매핑은 그 줄이 그대로면, 문서째 보낸 As-is 매핑은 늘 남는다. 새 규칙이 숨긴 줄 · 보이는 줄이 없어진 문단과 손으로 만든 표 · 그림 오브젝트의 매핑은 지운다. 숨김(Hide)은 견주지 않는다 — 풀리지만 매핑은 남는다. 화면은 `reread-impact`의 수로 먼저 묻는다. 묶음 쓰기(revision 대조 → +1 → `bundle_events` `document.reread` `{document_id, side, mappings(지운 수), mappings_kept, edits}`), To-be 문서면 지운 매핑의 As-is 대상이 문서 지우기와 같은 꼴(`removed_sources` · `document_name`)로 실려 Target removed(5절)가 보인다. 출력 언어 경고는 새 줄로 다시 본다. 다시 읽은 뒤 되돌릴 조작은 없다.
+**다시 읽기(두 쪽, 한 문단 모델 §7)** — 원본을 다시 올리지 않고 저장된 추출로 업로드와 같은 파서(`paragraphs.parse_document`)를 다시 돌린다. 줄 · 문단 · 표 읽기를 새로 짓고 구조 조작 기록을 지운다. **똑같이 나온 줄(원문 자리와 글이 같음) · 문단(든 줄이 차례까지 모두 같음)은 옛 id와 매핑을 지키고, 나머지의 매핑만 지운다**(사용자 결정 2026-12-23) — 비슷한 문단으로 짐작해 옮기지 않는다. 줄로 보낸 매핑은 그 줄이 그대로면, 문서째 보낸 As-is 매핑은 예외로 보낸 것을 잃지 않으면 남는다. 매핑 하나를 잃으면 그 자리를 조용히 채울 이 문서의 매핑(같은 출발의 다른 대상 · 물려주는 문단 · 문서째 행)도 함께 지워 할 일로 돌아오게 한다(`carry_rules.split_rows`). 새 규칙이 숨긴 줄 · 보이는 줄이 없어진 문단과 손으로 만든 표 · 그림 오브젝트의 매핑은 지운다. 숨김(Hide)은 견주지 않는다 — 풀리지만 매핑은 남는다. 화면은 `reread-impact`의 수로 먼저 묻는다. 묶음 쓰기(revision 대조 → +1 → `bundle_events` `document.reread` `{document_id, side, mappings(지운 수), mappings_kept, edits}`), To-be 문서면 지운 매핑의 As-is 대상이 문서 지우기와 같은 꼴(`removed_sources` · `document_name`)로 실려 Target removed(5절)가 보인다. 출력 언어 경고는 새 줄로 다시 본다. 다시 읽은 뒤 되돌릴 조작은 없다.
 
 ### 2.1 공식 템플릿 — `/api/admin/templates`
 

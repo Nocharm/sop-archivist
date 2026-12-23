@@ -1710,10 +1710,16 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
 
 async def list_document_rows(session: AsyncSession, document: Document) -> list[CarriedRow]:
     """그 문서를 가리키는 매핑 행(표시까지) — 다시 읽기가 남는지 가르는 재료(carry_rules.split_rows)."""
+    is_line, is_paragraph = Mapping.source_kind == SOURCE_LINE, Mapping.source_kind == SOURCE_PARAGRAPH
     return [
         CarriedRow(*row)
         for row in await session.execute(
-            select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.target_line_id)
+            select(
+                Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.target_line_id,
+                DocLine.paragraph_id, func.coalesce(DocLine.document_id, DocParagraph.document_id),
+            )
+            .join(DocLine, and_(is_line, DocLine.id == Mapping.source_id), isouter=True)
+            .join(DocParagraph, and_(is_paragraph, DocParagraph.id == Mapping.source_id), isouter=True)
             .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id)).order_by(Mapping.id)
         )
     ]

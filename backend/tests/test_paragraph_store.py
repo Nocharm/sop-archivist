@@ -242,6 +242,31 @@ def test_reread_keeps_the_ids_of_what_comes_out_the_same_and_never_reuses_the_re
     assert [paragraph_id for paragraph_id in new_paragraphs if paragraph_id not in old_paragraphs] == [max(changed) + 1]
 
 
+def test_reread_clears_what_people_added_to_a_kept_row(client: TestClient) -> None:
+    # id를 지키는 행이라도 사람이 붙인 이름 · 손질 흔적은 새로 지은 행처럼 비운다
+    bundle = create_bundle(client)
+    document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")
+
+    async def _touch(session: AsyncSession) -> None:
+        await session.execute(update(DocParagraph).where(DocParagraph.document_id == document["id"]).values(name="Mine", level=5))
+        await session.execute(update(DocLine).where(DocLine.document_id == document["id"]).values(edited_from=[1], hidden=True))
+        await session.commit()
+
+    async def _read(session: AsyncSession) -> tuple[set, set, set, set]:
+        paragraphs = list(await session.scalars(select(DocParagraph).where(DocParagraph.document_id == document["id"])))
+        lines = list(await session.scalars(select(DocLine).where(DocLine.document_id == document["id"])))
+        return {item.name for item in paragraphs}, {item.level for item in paragraphs}, {str(item.edited_from) for item in lines}, {item.hidden for item in lines}
+
+    before = run_in_session(_read)
+    run_in_session(_touch)
+    out = client.post(
+        f"/api/documents/{document['id']}/reread", json={"revision": get_bundle(client, bundle["id"])["revision"]}, headers=OWNER,
+    )
+
+    assert out.status_code == 200, out.text
+    assert run_in_session(_read) == before
+
+
 def test_reread_refuses_an_old_extraction(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")
