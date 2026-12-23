@@ -118,26 +118,39 @@ export function answerSideQuestion(documentId: number, body: { revision: number;
   return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 다시 읽기 · 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록(셋 모두 지운다) */
+/** 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록 */
 export interface DocumentImpact {
   mappings: number;
   edits: number;
 }
 
-/** 다시 읽기를 썼다 - 지운 수 · 새 revision · 다시 읽은 문서 줄 */
+/** 다시 읽으면 남는 매핑과 지워지는 것의 수 - 똑같이 나온 문단 · 줄의 매핑은 남는다(서버가 한 번 파싱해 센다) */
+export interface RereadImpact {
+  mappings_kept: number;
+  mappings_removed: number;
+  edits: number;
+}
+
+/** 다시 읽기를 썼다 - 남긴 수 · 지운 수 · 새 revision · 다시 읽은 문서 줄 */
 export interface RereadResult {
+  mappings_kept: number;
   mappings_removed: number;
   edits_removed: number;
   bundle_revision: number;
   document: SopDocument;
 }
 
-/** 다시 읽기(두 쪽 같다, 한 문단 모델 §7) - 저장된 추출로 업로드와 같은 파서를 다시 돌려 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 getDocumentImpact가 먼저 낸다 */
+/** 다시 읽기(두 쪽 같다, 한 문단 모델 §7) - 저장된 추출로 업로드와 같은 파서를 다시 돌려 줄 · 문단을 새로 짓고 조작 기록을 지운다. 똑같이 나온 문단의 매핑은 남는다 - 수는 getRereadImpact가 먼저 낸다 */
 export function rereadDocument(documentId: number, body: { revision: number }): Promise<RereadResult> {
   return apiFetch<RereadResult>(`/documents/${documentId}/reread`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 지우거나 다시 읽으면 함께 지워지는 수 - 화면이 먼저 묻는다 */
+/** 다시 읽기 전에 남고 지워질 수 - 긴 문서는 몇 초 걸린다 */
+export function getRereadImpact(documentId: number): Promise<RereadImpact> {
+  return apiFetch<RereadImpact>(`/documents/${documentId}/reread-impact`);
+}
+
+/** 지우면 함께 지워지는 수 - 화면이 먼저 묻는다 */
 export function getDocumentImpact(documentId: number): Promise<DocumentImpact> {
   return apiFetch<DocumentImpact>(`/documents/${documentId}/impact`);
 }

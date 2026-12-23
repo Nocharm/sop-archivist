@@ -24,14 +24,15 @@ import {
   deleteDocument,
   DOC_SIDES,
   getDocumentImpact,
+  getRereadImpact,
   rereadDocument,
   updateDocument,
   uploadDocument,
   type DocSide,
   type SideAnswer,
   type DocumentUpdateInput,
-  type DocumentImpact,
   type DocumentWrite,
+  type RereadImpact,
   type SopDocument,
 } from "@/lib/api-documents";
 import { listAxisValues } from "@/lib/api-axis";
@@ -56,10 +57,10 @@ interface PendingDelete {
   mappings: number;
 }
 
-/** 다시 읽기 확인 - 그 문서와 함께 지워질 수(impact) */
+/** 다시 읽기 확인 - 그 문서와 남고 지워질 수. 세는 중이면 null(서버가 한 번 파싱해 세어 긴 문서는 몇 초 걸린다) */
 interface PendingReread {
   document: SopDocument;
-  impact: DocumentImpact;
+  impact: RereadImpact | null;
 }
 
 export function DocumentsBoard({ bundleId }: { bundleId: number }) {
@@ -184,12 +185,16 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
-  /** 다시 읽기 - 함께 지워질 매핑 · 문단 조작 수를 먼저 세어 확인 창에 보인다(0이어도 묻는다 - 줄 · 문단을 새로 짓는다) */
+  /** 다시 읽기 - 확인 창을 바로 열고, 남고 지워질 수를 세어 채운다(0이어도 묻는다 - 줄 · 문단을 새로 짓는다). 세는 사이 창을 닫았으면 버린다 */
   async function handleReread(document: SopDocument) {
+    const asked: PendingReread = { document, impact: null };
+    setPendingReread(asked);
     try {
-      setPendingReread({ document, impact: await getDocumentImpact(document.id) });
+      const impact = await getRereadImpact(document.id);
+      setPendingReread((now) => (now === asked ? { document, impact } : now));
     } catch (error) {
-      handleWriteError(error);
+      setPendingReread((now) => (now === asked ? null : now));
+      void handleWriteError(error);
     }
   }
 
@@ -281,17 +286,27 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
           summary={
             <>
               <p data-testid="documents-reread-body">{t("documents.reread.body")}</p>
-              <p className={pendingReread.impact.mappings > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-mappings">
-                {t("documents.reread.mappings", { n: pendingReread.impact.mappings })}
-              </p>
-              <p className={pendingReread.impact.edits > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-edits">
-                {t("documents.reread.edits", { n: pendingReread.impact.edits })}
-              </p>
+              {pendingReread.impact === null ? (
+                <p className="text-ink-3" role="status" data-testid="documents-reread-counting">{t("documents.reread.counting")}</p>
+              ) : (
+                <>
+                  <p className={pendingReread.impact.mappings_kept > 0 ? "font-semibold text-ink" : undefined} data-testid="documents-reread-kept">
+                    {t("documents.reread.kept", { n: pendingReread.impact.mappings_kept })}
+                  </p>
+                  <p className={pendingReread.impact.mappings_removed > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-mappings">
+                    {t("documents.reread.mappings", { n: pendingReread.impact.mappings_removed })}
+                  </p>
+                  <p className={pendingReread.impact.edits > 0 ? "font-semibold text-warn" : undefined} data-testid="documents-reread-edits">
+                    {t("documents.reread.edits", { n: pendingReread.impact.edits })}
+                  </p>
+                </>
+              )}
             </>
           }
           confirmLabel={t("documents.reread")}
           confirmIcon={RotateCw}
-          danger={pendingReread.impact.mappings > 0 || pendingReread.impact.edits > 0}
+          danger={pendingReread.impact !== null && (pendingReread.impact.mappings_removed > 0 || pendingReread.impact.edits > 0)}
+          confirmDisabled={pendingReread.impact === null}
           busy={isRereading}
           testId="documents-reread-confirm"
           onConfirm={() => void rereadNow(pendingReread.document)}
