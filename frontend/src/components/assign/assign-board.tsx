@@ -47,7 +47,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
+import { ADVANCE_DWELL_MS, ADVANCE_DWELL_REDUCED_MS, isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type ResolvedTarget, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
@@ -148,7 +148,7 @@ import { hasNoModel } from "@/lib/ai-model-choice";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useLineRecommendations, type LinePick } from "@/lib/use-line-recommendations";
 import { useRecommendations } from "@/lib/use-recommendations";
-import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
+import { keepRowPlace, useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import {
   AI_RANK_WAIT_MS,
   filterSuggestPage,
@@ -218,6 +218,8 @@ interface AdvancePlan {
   targetId: number;
   from: number | null;
   justSent: readonly SourceRef[];
+  /** 여럿을 보냈다 - 확정 표시만 하고 고름을 둔 채 머문다(사용자 요청 2026-12-29) */
+  isStaying: boolean;
   /** 머무는 시간(ms) - 줄 아래 띠가 이 시간 동안 차오른다 */
   dwellMs: number;
   /** 보낼 때 읽은 매핑 revision - 머무는 동안 추천은 이 값으로 둔다(머무는 사이 온 응답으로 보낸 문단의 덩이를 한 번 더 묻지 않게 - 넘어간 뒤 한 번만) */
@@ -252,7 +254,6 @@ interface PairAsk {
   targets: readonly TargetInput[];
   mode: "set" | "add";
   origin: MappingOrigin;
-  cursorId: number | null;
   isObjectPicked: boolean;
   asis: PairSendEntry[];
   tobe: PairSendEntry[];
@@ -479,6 +480,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showToast(t("assign.redo.none"), "info");
     },
     async onRefused(error, command) {
+      sentMulti.current = null;
       showRefusal(error);
       noteMarkRefused(command);
       // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
@@ -595,10 +597,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const sources = listPickSources(pick, (lineId) => sentLineIds.includes(lineId));
   const selectedAsis = useMemo(() => new Set(pick.paragraphs), [pick.paragraphs]);
   // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - 확정 표시를 잠깐 보인 뒤 다음 미배정으로. 그 사이 고름이 바뀌었으면(누르기 · 찾기 · J/K) 넘어가지 않는다
-  const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));
+  const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (!plan.isStaying && isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));
   const advancePlan = advanceMotion.pending;
   const isDwelling = isAdvanceLive(advancePlan, rawPick);
   const confirmedParagraphs = useMemo(() => (advancePlan === null ? NO_IDS : new Set(advancePlan.paragraphIds)), [advancePlan]);
+  // 여럿을 보낸 고름 그대로(객체가 같은지로 본다) - 고름이 남으니 Enter를 한 번 더 눌러도 같은 보내기가 또 나가지 않게. 되돌리기 · 풀기 같은 다른 쓰기나 거절이 있으면 잊는다
+  const sentMulti = useRef<{ pick: PickState; targetId: number | null; multi: PickState; lines: PickState } | null>(null);
   // Send 탭의 머리는 고른 것 가운데 첫 문단이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headInfo = pick.cursor === null ? undefined : asisIndex.get(pick.paragraphs[0] ?? pick.cursor);
   // 추천은 고른 것 가운데 첫 문단의 것 - 그 문단이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
@@ -996,6 +1000,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     reclickFold.current = null;
     // 그냥 누르기만 아래를 편다 - Shift · Ctrl은 고름을 넓히는 중이라 줄 차례를 바꾸지 않는다
     if (!mods.shift && !mods.ctrl) {
+      keepRowPlace(`[data-testid="assign-para-${paragraphId}"]`);
       unfoldUnder("asis", paragraphId, true);
       autoOpenLines("asis", paragraphId, true);
     }
@@ -1027,6 +1032,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }
     setArmed({ paragraphId, lineId });
     if (pick.cursor !== paragraphId) {
+      keepRowPlace(`[data-testid="assign-line-${lineId}"]`);
       unfoldUnder("asis", paragraphId, true);
       autoOpenLines("asis", paragraphId, true);
     }
@@ -1165,24 +1171,39 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       targets,
       mode,
       origin,
-      cursorId: to[0]?.kind === "paragraph" ? to[0].id : pick.cursor,
       isObjectPicked: shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)]),
       asis: to.map(describeSourceEntry),
       tobe: targets.map(describeTargetEntry),
     });
   }
 
-  /** 창의 Send - 짝이면 op pairs 하나(저장 한 번 · Ctrl+Z 한 번), 모두에게면 지금 보내기 그대로(게이트도). 보냈으면 고름을 풀고 첫 As-is에 선다 */
+  /** 여럿을 보냈다 - 고름은 두고 보낸 문단에 확정 표시만(그동안의 보내는 글쇠는 버려진다, lib/advance-motion.ts) */
+  function stayAfterSend(sent: readonly SourceRef[], targetId: number, isAllSent = true) {
+    setPointer(null);
+    setAiAsked(null);
+    if (isAllSent) sentMulti.current = { pick: rawPick, targetId: rawPickedTargetId, multi: tobeMulti, lines: tobeLinePick };
+    const dwellMs = isReducedMotion() ? ADVANCE_DWELL_REDUCED_MS : ADVANCE_DWELL_MS;
+    const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
+    advanceMotion.start({ pick: rawPick, paragraphIds, targetId, from: null, justSent: sent, isStaying: true, dwellMs, revision: view.revision }, dwellMs);
+  }
+
+  /** 방금 보낸 여럿 고름 그대로인가 - 다음 사유를 새로 썼으면 다시 보낼 까닭이 있다 */
+  function isSentAlready(): boolean {
+    const sent = sentMulti.current;
+    return sent !== null && extraDraft === "" && sent.pick === rawPick && sent.targetId === rawPickedTargetId && sent.multi === tobeMulti && sent.lines === tobeLinePick;
+  }
+
+  /** 창의 Send - 짝이면 op pairs 하나(저장 한 번 · Ctrl+Z 한 번), 모두에게면 지금 보내기 그대로(게이트도). 고름은 그대로 둔다 */
   function sendPairAsk(ask: PairAsk, result: PairSendResult) {
     setPairAsk(null);
-    const finish = () => {
-      clearPicks();
-      if (ask.cursorId !== null) moveTo(ask.cursorId);
-    };
+    // 짝 없이 남기거나 건너뛴 것이 있으면 그 고름으로 창을 다시 열 수 있게 둔다(보낸 것에만 확정 표시)
+    const sent = result.way === "every" ? result.sources : result.items.flatMap((item) => item.sources);
+    const finish = () => stayAfterSend(sent, pickedTargetId ?? RECHECK_POINT, sent.length === ask.sources.length);
     if (result.way === "every") {
       if (sendNow(result.sources, ask.targets, result.mode, ask.origin, finish)) finish();
       return;
     }
+    sentMulti.current = null;
     queue.enqueue(buildPairSendCommand({ items: result.items, mode: result.mode, justificationExtra: extraDraft, justificationBase: extraBases.current.get(extraDraft), origin: ask.origin }));
     if (extraDraft !== "") setExtraDraft("");
     finish();
@@ -1203,6 +1224,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       showStuckToast(t("assign.needSource"));
       return false;
     }
+    sentMulti.current = null;
     queue.enqueue(buildSendCommand({ sources: to, ...draft }));
     if (extraDraft !== "") setExtraDraft("");
     return true;
@@ -1234,6 +1256,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       setGate({ asis: plan.asis, tobe: plan.tobe, refusals: plan.refusals, picked, save: command, extra: draft.justificationExtra });
       return;
     }
+    sentMulti.current = null;
     queue.enqueue(command);
     if (plan.kind === "refused") showRefusedGate(plan.refusals);
     onSent?.();
@@ -1286,12 +1309,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   function enqueue(command: AssignCommand, options?: { asRedo?: boolean }) {
-    if (canWrite && !gateAsking.current) queue.enqueue(command, options);
+    if (!canWrite || gateAsking.current) return;
+    sentMulti.current = null;
+    queue.enqueue(command, options);
   }
 
   /** Ctrl+Y · Redo - Ctrl+Z로 되돌린 것을 그 차례로 다시 보낸다(사용자 결정 2026-12-14). 다시 할 것이 없으면 알림만 */
   function redo() {
     if (!canWrite || gateAsking.current) return;
+    sentMulti.current = null;
     if (!queue.redo()) showToast(t("assign.redo.none"), "info");
   }
 
@@ -1467,6 +1493,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (!suggestLoading && !isAiWaiting) askForTarget();
       return;
     }
+    if (multiShape !== null && chosen === undefined && isSentAlready()) {
+      showStuckToast(t("assign.sentAlready"));
+      return;
+    }
     // 보낸 뒤 할 일은 누른 때의 값으로 - 게이트를 물은 뒤 줄로 보냈을 때도 같다(그새 고름이 바뀌었으면 isAdvanceLive가 넘어가지 않는다)
     const sentPick = rawPick;
     const nLines = pick.lines.length;
@@ -1474,6 +1504,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const revision = view.revision;
     const sent = sources;
     const afterSent = () => {
+      if (multiShape !== null) return stayAfterSend(sent, target.paragraphId);
       // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
       setPointer(null);
       setAiAsked(null); // 청한 문단도 보낸 뒤에는 보던 목록을 그대로 둔다(다시 받는 동안 점으로 돌아가지 않게)
@@ -1481,7 +1512,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const dwellMs = readAdvanceDwell({ advance, nLines, isReduced: isReducedMotion() });
       if (dwellMs === null) return;
       const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
-      advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, dwellMs, revision }, dwellMs);
+      advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, isStaying: false, dwellMs, revision }, dwellMs);
     };
     if (restored !== null && headParagraphId !== null) {
       enqueue(buildRestoreCommand(headParagraphId, restored));
@@ -1637,13 +1668,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       setTobeMulti(next);
       return;
     }
-    if (paragraphId === rawPickedTargetId && !isDwelling) {
+    if (paragraphId === rawPickedTargetId && (!isDwelling || advancePlan?.isStaying === true)) {
       // → · ←도 다시 이 문단의 줄 - 마지막으로 누른 Tree가 To-be다
       setTargetKeysPick(rawPick);
       toggleOnReclick("tobe", paragraphId, mods.count);
       return;
     }
     reclickFold.current = null;
+    keepRowPlace(`[data-testid="assign-para-${paragraphId}"]`);
     handlePickTarget(paragraphId);
   });
 
@@ -1719,14 +1751,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 
-  // 받은 곳 용지의 문단을 눌렀다 - 고름은 그대로 두고 그 Tree만 그 자리로. 걸러져 안 보이면 그 틈으로, 접혔으면 펼친다
+  // 받은 곳 용지의 문단을 눌렀다 - 고름은 그대로 두고 그 Tree만 그 자리로 가서 그 줄이 한 번 반짝인다(사용자 요청 2026-12-29). 걸러져 안 보이면 그 틈으로, 접혔으면 펼친다
   const handleShowReceived = useLatestCallback((side: Side, paragraphId: number) => {
     const isAsis = side === "asis";
     const at = findTobeAnchor(paragraphId, readIndex(side), isAsis ? asisShown : tobeShown);
     const anchor = at?.kind === "gap" ? at : { kind: "paragraph" as const, id: paragraphId };
     if (anchor.kind === "paragraph") (isAsis ? setAsisFolds : setTobeFolds)((prev) => revealInFolds(prev, readIndex(side), paragraphId));
     (isAsis ? setAsisRevealKey : setTobeRevealKey)(getAnchorKey(anchor));
-    (isAsis ? setScrollTo : setTobeScrollTo)({ selector: selectTreeRow(side, anchor), block: "reveal" });
+    (isAsis ? setScrollTo : setTobeScrollTo)({ selector: selectTreeRow(side, anchor), block: "reveal", onShown: flashRow });
   });
 
   // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 문단으로 커서(줄이 저절로 열린다), To-be는 그 후보가 갈 문단을 펼쳐(접힌 문서 · 윗문단) 줄을 열고 굴러 간다.

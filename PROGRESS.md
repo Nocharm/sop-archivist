@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — Assign 손질 넷(`feat/assign-polish`, v2.6.15)
+
+- 운영에 올리기 전 사용자가 더한 것: 여럿 보낸 뒤 고름 유지, 받은 곳에서 누른 줄 반짝임, 같은 문서는 용지 한 장, 위 내용이 닫힐 때 고른 줄 높이 유지. 용지 시안은 https://claude.ai/artifact/82ENkwdNtaVsibBf4RbViH 에서 "이대로".
+- 결정: 고름이 남아 Enter가 또 보낼 수 있어(`Ctrl+Enter` 뒤 Enter면 앞서 더한 곳이 바뀐다), 같은 고름의 재전송은 막고 알린다. 되돌리기 · 다른 쓰기 · 새 사유가 있으면 푼다.
+- 줄이 밀린 까닭: 펼친 내용이 화면에 걸치면 브라우저의 스크롤 앵커링이 그 내용을 붙든다(278px 밀림). 여닫는 동안만 끄고 고른 줄을 붙든다(`use-scroll-into-view.ts` `keepRowPlace`). 스크롤이 맨 위에 닿으면 더 못 맞춰 조금 움직이지만 화면 안이다.
+
 ## 2026-12-29 — 고친 파일로 바꾸기(`feat/replace-document`, v2.6.14)
 
 - 검토하며 조금 고친 Word를 다시 올리면 매핑을 처음부터 다시 해야 했다. 이제 글이 같은 문단은 매핑 · 글 · 손질을 지키고 바뀐 문단만 Recheck로 돌아온다. 시안과 답은 https://claude.ai/artifact/Ufq4J5zJCPY7LHfaEZBBDi, 결정은 명세 §2.3.

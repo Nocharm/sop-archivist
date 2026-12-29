@@ -30,6 +30,13 @@ describe("planReceived", () => {
     expect(plan?.links.map((link) => [link.key, link.isMain])).toEqual([["5>21", false], ["2>12", true], ["5>12", true]]);
   });
 
+  it("keeps a place in the same document on the picked sheet, marked apart, and stacks only other documents below", () => {
+    const plan = planReceived([12], new Map([state(2, 12, 11), state(5, 12, 21)]), ASIS, TOBE);
+    expect(plan?.tobe.map((sheet) => [sheet.docNo, sheet.at, sheet.rows.flatMap((row) => (row.kind === "mark" ? [[row.id, row.isAlso]] : []))])).toEqual([["SOP-C", [1, 2], [[11, true], [12, false]]]]);
+    expect(plan?.also.map((sheet) => sheet.docNo)).toEqual(["WI-D"]);
+    expect(plan?.links.filter((link) => !link.isMain).map((link) => link.key).sort()).toEqual(["2>11", "5>21"]);
+  });
+
   it("puts line ends at the middle of the mapped rows", () => {
     const link = planReceived([12], STATES, ASIS, TOBE)?.links.find((item) => item.key === "2>12");
     const middle = SHEET_PX.caption + SHEET_PX.head + SHEET_PX.pad + SHEET_PX.bar + SHEET_PX.mark / 2;

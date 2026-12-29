@@ -17,6 +17,8 @@ export interface SheetMark {
   id: number;
   label: string;
   title: string;
+  /** 고른 To-be 문단과 같은 용지에 든, 함께 간 다른 문단(점선) - 고른 문단과 구분한다 */
+  isAlso: boolean;
 }
 export interface SheetBar {
   kind: "bar";
@@ -27,7 +29,7 @@ export interface SheetBar {
 export interface DocSheet {
   key: string;
   side: "asis" | "tobe";
-  /** also - 받은 As-is가 함께 간 다른 To-be 문단의 문서(점선 용지) */
+  /** also - 받은 As-is가 함께 간 다른 To-be 문서(점선 용지). 고른 문단과 같은 문서면 따로 두지 않고 main 용지 안의 제자리에(isAlso) */
   tone: "source" | "main" | "also";
   docNo: string;
   title: string;
@@ -68,7 +70,7 @@ function thinOut(run: readonly Paragraph[], n: number): Paragraph[] {
   return Array.from({ length: n }, (_, at) => run[Math.floor((at * run.length) / n)]);
 }
 
-function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>, isCompact: boolean): DocSheet["rows"] {
+function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>, isCompact: boolean, alsoIds: ReadonlySet<number>): DocSheet["rows"] {
   const rows: DocSheet["rows"] = [];
   const nBars = paragraphs.length - marked.size;
   let run: Paragraph[] = [];
@@ -82,7 +84,7 @@ function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>
       continue;
     }
     flush();
-    rows.push({ kind: "mark", id: paragraph.id, label: paragraph.label || (paragraph.name ?? ""), title: paragraph.title });
+    rows.push({ kind: "mark", id: paragraph.id, label: paragraph.label || (paragraph.name ?? ""), title: paragraph.title, isAlso: alsoIds.has(paragraph.id) });
   }
   flush();
   return rows;
@@ -90,16 +92,18 @@ function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>
 
 const heightOf = (row: SheetMark | SheetBar) => (row.kind === "mark" ? SHEET_PX.mark : SHEET_PX.bar);
 
-/** 문서마다 용지 한 장, 위에서부터 쌓는다. 표시할 문단이 없는 문서는 뺀다 */
-function stackSheets(documents: readonly SideDocument[], ids: ReadonlySet<number>, tone: DocSheet["tone"], from: number): { sheets: DocSheet[]; end: number } {
+const NO_IDS: ReadonlySet<number> = new Set();
+
+/** 문서마다 용지 한 장, 위에서부터 쌓는다. 표시할 문단이 없는 문서는 뺀다. alsoIds는 그 용지에 함께 표시할 문단(이것만 있는 문서는 뺀다) */
+function stackSheets(documents: readonly SideDocument[], ids: ReadonlySet<number>, tone: DocSheet["tone"], from: number, alsoIds = NO_IDS): { sheets: DocSheet[]; end: number } {
   const sheets: DocSheet[] = [];
   let top = from;
   for (const document of documents) {
-    const marked = new Set(document.paragraphs.filter((paragraph) => ids.has(paragraph.id)).map((paragraph) => paragraph.id));
-    if (marked.size === 0) continue;
+    if (!document.paragraphs.some((paragraph) => ids.has(paragraph.id))) continue;
+    const marked = new Set(document.paragraphs.filter((paragraph) => ids.has(paragraph.id) || alsoIds.has(paragraph.id)).map((paragraph) => paragraph.id));
     // 숨은 문단은 세지 않는다(Tree와 같다) - 매핑된 것은 숨었어도 보인다
     const shown = document.paragraphs.filter((paragraph) => !paragraph.hidden || marked.has(paragraph.id));
-    const rows = buildRows(shown, marked, tone === "also" || sheets.length >= FULL_SHEETS);
+    const rows = buildRows(shown, marked, tone === "also" || sheets.length >= FULL_SHEETS, alsoIds);
     const height = SHEET_PX.head + SHEET_PX.pad * 2 + rows.reduce((sum, row) => sum + heightOf(row), 0) + SHEET_PX.foot;
     sheets.push({
       key: `${tone}-${document.id}`,
@@ -141,10 +145,12 @@ export function planReceived(targetIds: readonly number[], states: ReadonlyMap<n
   }
   const left = stackSheets(asis, new Set(sentBy.keys()), "source", SHEET_PX.caption);
   if (left.sheets.length === 0) return null;
-  const main = stackSheets(tobe, picked, "main", SHEET_PX.caption);
+  // 고른 문단과 같은 문서로 함께 간 곳은 그 용지 안의 제자리에, 다른 문서만 아래 점선 용지로(사용자 요청 2026-12-29 - 같은 문서가 두 장이었다)
   const others = new Set([...sentBy.values()].flat().filter((id) => !picked.has(id)));
+  const main = stackSheets(tobe, picked, "main", SHEET_PX.caption, others);
   const alsoTop = main.end + SHEET_PX.gap;
-  const also = stackSheets(tobe, others, "also", alsoTop + SHEET_PX.caption);
+  const mainKeys = new Set(main.sheets.map((sheet) => sheet.key));
+  const also = stackSheets(tobe.filter((document) => !mainKeys.has(`main-${document.id}`)), others, "also", alsoTop + SHEET_PX.caption);
   const starts = listMarkMiddles(left.sheets);
   const stops = listMarkMiddles([...main.sheets, ...also.sheets]);
   const links: SheetLink[] = [];
