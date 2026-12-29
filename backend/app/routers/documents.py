@@ -3,7 +3,7 @@
 묶음 아래의 문서는 그 묶음의 구성원(쓰기는 owner · editor)만 연다 — 아니면 있는 문서도 404다.
 """
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, File, Form, Header, Path, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -11,6 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
+from app.sop.document_replace import (
+    ReplacePreviewOut,
+    ReplaceResult,
+    RevertImpactOut,
+    RevertResult,
+    SameNumberOut,
+    count_revert_impact,
+    find_same_numbers,
+    preview_replacement,
+    replace_document,
+    revert_document,
+)
 from app.sop.documents import (
     DocumentContext,
     DocumentOut,
@@ -33,6 +45,8 @@ from app.sop.documents import (
 from app.sop.drawings import DrawingOut, list_drawings, render_drawing
 from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
+from app.sop.models import Bundle, Document
+from app.sop.paragraph_store import count_structure_edits
 from app.sop.schemas import NO_NUL
 from app.sop.side_question import answer_side_question
 
@@ -149,6 +163,92 @@ async def post_side_answer(
     await answer_side_question(session, ctx, revision=body.revision, answer=body.answer, actor=ctx.login_id)
     await session.commit()
     return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
+
+
+class ReplaceOut(ReplaceResult):
+    bundle_revision: int
+    document: DocumentOut
+
+
+@router.post("/documents/{document_id}/replace-preview", response_model=ReplacePreviewOut)
+async def post_replace_preview(
+    file: UploadFile = File(),
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> ReplacePreviewOut:
+    """고친 파일로 바꾸면 무엇이 남고 돌아오는지 — 새 파일을 읽어 셈만 하고 저장하지 않는다."""
+    data = await file.read(get_max_file_bytes() + 1)
+    return await preview_replacement(session, ctx, file_name=file.filename or "", data=data)
+
+
+@router.post("/documents/{document_id}/replace", response_model=ReplaceOut)
+async def post_replace(
+    file: UploadFile = File(),
+    revision: Revision = Form(),
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> ReplaceOut:
+    """같은 문서에 고친 파일을 넣는다 — 글이 같은 문단의 매핑 · 글 · 손질은 그대로, 바뀐 문단은 다시 확인할 것으로 돌아온다."""
+    data = await file.read(get_max_file_bytes() + 1)
+    document_id = ctx.document.id
+    result = await replace_document(session, ctx, revision=revision, file_name=file.filename or "", data=data, actor=ctx.login_id)
+    await session.commit()
+    return ReplaceOut(**result.model_dump(), **await _read_written(session, document_id))
+
+
+class RevertIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+
+
+class RevertOut(RevertResult):
+    bundle_revision: int
+    document: DocumentOut
+
+
+@router.get("/documents/{document_id}/revert-impact", response_model=RevertImpactOut)
+async def get_revert_impact(
+    ctx: DocumentContext = Depends(_require_writer), session: AsyncSession = Depends(get_session)
+) -> RevertImpactOut:
+    return await count_revert_impact(session, ctx.document, await count_structure_edits(session, ctx.document.id))
+
+
+@router.post("/documents/{document_id}/revert", response_model=RevertOut)
+async def post_revert(
+    body: RevertIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> RevertOut:
+    """바꾸기 바로 앞의 파일 · 구조 · 매핑으로 — 바꾼 뒤에 이 문서로 한 일은 없어진다."""
+    document_id = ctx.document.id
+    result = await revert_document(session, ctx, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    return RevertOut(**result.model_dump(), **await _read_written(session, document_id))
+
+
+async def _read_written(session: AsyncSession, document_id: int) -> dict[str, Any]:
+    """쓴 뒤의 문서 줄과 묶음 revision."""
+    document = await session.get_one(Document, document_id)
+    bundle = await session.get_one(Bundle, document.bundle_id)
+    return {"document": await load_document_out(session, document), "bundle_revision": bundle.revision}
+
+
+class SameNumberIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    side: Literal["asis", "tobe"]
+    file_names: Annotated[list[Annotated[str, StringConstraints(max_length=1000), NO_NUL]], Field(min_length=1, max_length=200)]
+
+
+@router.post("/bundles/{bundle_id}/documents/same-number", response_model=list[SameNumberOut])
+async def post_same_number(
+    body: SameNumberIn,
+    ctx: BundleContext = Depends(_require_bundle_writer),
+    session: AsyncSession = Depends(get_session),
+) -> list[SameNumberOut]:
+    """올리려는 파일 이름마다 이미 있는 같은 번호의 문서 — 읽기만 한다(파일 이름이 주소에 남지 않게 POST다)."""
+    return await find_same_numbers(session, ctx.bundle.id, body.side, body.file_names)
 
 
 class RereadIn(BaseModel):

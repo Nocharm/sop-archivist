@@ -7,7 +7,8 @@ paragraphs.build_head_context · read_paragraph_head를 그대로 부른다.
 """
 
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Mapping as MappingOf
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -33,7 +34,7 @@ from app.sop.segment import build_unit_text
 READY_STATUS = "ready"
 DELETE_CHUNK = 500  # 지울 id를 한 문장에 싣는 수 — sqlite · postgres의 매개변수 상한 아래
 # ParsedLine의 칸 가운데 doc_lines에 같은 이름으로 담는 것 — paragraph_index만 문단 id(paragraph_id)로 바뀐다
-PARSED_LINE_FIELDS = tuple(field.name for field in fields(ParsedLine) if field.name != "paragraph_index")
+PARSED_LINE_FIELDS = tuple(item.name for item in fields(ParsedLine) if item.name != "paragraph_index")
 _LINE_COLUMNS = tuple(getattr(DocLine, name) for name in PARSED_LINE_FIELDS)
 
 
@@ -102,7 +103,21 @@ async def load_stored_lines(session: AsyncSession, document_id: int) -> list[Sto
     ]
 
 
-async def rewrite_structure(session: AsyncSession, document_id: int, parsed: ParsedDocument, carry: Carry) -> int:
+@dataclass(frozen=True)
+class KeptEdits:
+    """새 구조로 옮긴 손질 가운데 줄 · 문단 글에 드러나지 않는 것(고친 파일로 바꾸기) — 다시 읽기는 손질을 지우므로 비어 있다."""
+
+    names: MappingOf[int, str] = field(default_factory=dict)  # 남는 문단 id → 이름
+    edited_from: MappingOf[int, list[int]] = field(default_factory=dict)  # 남는 줄 id → 원래 줄 id
+    read_as: MappingOf[int, str] = field(default_factory=dict)  # 새 표 순번 → 사람이 고른 읽는 방식
+
+
+NO_KEPT_EDITS = KeptEdits()
+
+
+async def rewrite_structure(
+    session: AsyncSession, document_id: int, parsed: ParsedDocument, carry: Carry, edits_kept: KeptEdits = NO_KEPT_EDITS
+) -> int:
     """다시 읽기 — 그 문서의 줄 · 문단 · 표 읽기를 파서 결과로 바꾸고 조작 기록을 지운다. 지운 조작 기록 수를 돌려준다.
 
     똑같이 나온 줄 · 문단(carry)은 행을 지우지 않고 제자리에서 고쳐 옛 id를 지킨다 — 매핑 · 되돌리기 기록 · AI 제안이 그 id를 가리킨다.
@@ -121,12 +136,12 @@ async def rewrite_structure(session: AsyncSession, document_id: int, parsed: Par
     paragraph_ids = [id_of[index] for index in range(len(parsed.paragraphs))]
     if carry.paragraph_ids:
         await session.execute(update(DocParagraph), [
-            {"id": paragraph_id, "name": "", **_build_paragraph_values(parsed.paragraphs[index])}
+            {"id": paragraph_id, "name": edits_kept.names.get(paragraph_id, ""), **_build_paragraph_values(parsed.paragraphs[index])}
             for index, paragraph_id in carry.paragraph_ids.items()
         ])
     if carry.line_ids:
         await session.execute(update(DocLine), [
-            {"id": line_id, "edited_from": None, **_build_line_values(parsed.lines[index], paragraph_ids)}
+            {"id": line_id, "edited_from": edits_kept.edited_from.get(line_id), **_build_line_values(parsed.lines[index], paragraph_ids)}
             for index, line_id in carry.line_ids.items()
         ])
     await _delete_ids(session, DocParagraph, [paragraph_id for paragraph_id in old_paragraphs if paragraph_id not in kept_paragraphs])
@@ -134,6 +149,51 @@ async def rewrite_structure(session: AsyncSession, document_id: int, parsed: Par
         session, document_id, [line for index, line in enumerate(parsed.lines) if index not in carry.line_ids], paragraph_ids,
     )
     await _insert_tables(session, document_id, parsed.tables)
+    for table_index, read_as in edits_kept.read_as.items():
+        await session.execute(
+            update(LineTable).where(LineTable.document_id == document_id, LineTable.table_index == table_index).values(read_as=read_as)
+        )
+    return edits
+
+
+_PARAGRAPH_FIELDS = ("order_index", "level", "label", "label_kind", "name")
+_TABLE_FIELDS = ("table_index", "parent_index", "depth", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame")
+
+
+async def dump_structure(session: AsyncSession, document_id: int) -> dict[str, list[dict[str, Any]]]:
+    """그 문서의 문단 · 줄 · 표 읽기를 id까지 그대로 — 고친 파일로 바꾸기 전의 한 벌(document_previous)에 담는다."""
+    async def read(model: Any, names: Sequence[str]) -> list[dict[str, Any]]:  # noqa: ANN401 -- 모델
+        rows = await session.execute(
+            select(*(getattr(model, name) for name in names)).where(model.document_id == document_id).order_by(model.id)
+        )
+        return [dict(row._mapping) for row in rows]
+
+    return {
+        "paragraphs": await read(DocParagraph, ("id", *_PARAGRAPH_FIELDS)),
+        "lines": await read(DocLine, ("id", "paragraph_id", "edited_from", *PARSED_LINE_FIELDS)),
+        "tables": await read(LineTable, _TABLE_FIELDS),
+    }
+
+
+async def restore_structure(session: AsyncSession, document_id: int, state: MappingOf[str, list[dict[str, Any]]]) -> int:
+    """dump_structure의 한 벌로 되돌린다 — 지금도 있는 줄 · 문단은 제자리에서 고치고 없는 것은 제 id로 다시 넣는다. 지운 조작 기록 수를
+    돌려준다. 사라질 문단을 가리키는 매핑은 부르는 쪽이 먼저 지운다."""
+    edits = await clear_structure_edits(session, document_id)
+    await session.execute(delete(LineTable).where(LineTable.document_id == document_id))
+    lines_now = set(await session.scalars(select(DocLine.id).where(DocLine.document_id == document_id)))
+    paragraphs_now = set(await session.scalars(select(DocParagraph.id).where(DocParagraph.document_id == document_id)))
+    wanted_lines, wanted_paragraphs = {row["id"] for row in state["lines"]}, {row["id"] for row in state["paragraphs"]}
+    await _delete_ids(session, DocLine, sorted(lines_now - wanted_lines))
+    for model, now_ids, rows in ((DocParagraph, paragraphs_now, state["paragraphs"]), (DocLine, lines_now, state["lines"])):
+        kept = [row for row in rows if row["id"] in now_ids]
+        gone = [{"document_id": document_id, **row} for row in rows if row["id"] not in now_ids]
+        if kept:
+            await session.execute(update(model), kept)
+        if gone:
+            await session.execute(insert(model), gone)
+    await _delete_ids(session, DocParagraph, sorted(paragraphs_now - wanted_paragraphs))
+    if state["tables"]:
+        await session.execute(insert(LineTable), [{"document_id": document_id, **row} for row in state["tables"]])
     return edits
 
 

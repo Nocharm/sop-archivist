@@ -47,7 +47,7 @@ from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TOBE_SIDE
 from app.sop.examples import Example, find_examples, load_example_index_checked, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
-from app.sop.mappings import EVENT_DOCUMENT_REREAD
+from app.sop.mappings import STRUCTURE_EVENTS
 from app.sop.models import AiSuggestion, Bundle, BundleEvent, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
 from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
@@ -256,7 +256,7 @@ async def _read_side_hash(session: AsyncSession, bundle_id: int, side: str) -> t
         select(func.max(DocLine.id)).join(Document, Document.id == DocLine.document_id).where(is_bundle_side)
     )
     last_reread = await session.scalar(
-        select(func.max(BundleEvent.id)).where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind == EVENT_DOCUMENT_REREAD)
+        select(func.max(BundleEvent.id)).where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_(STRUCTURE_EVENTS))
     )
     digest = hashlib.sha256(
         repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids), ("lines", max_line_id), ("reread", last_reread)]).encode()

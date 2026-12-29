@@ -146,12 +146,11 @@ async def ingest_upload(
         raise_rule(422, "invalid_file_name")
     bundle_id, output_lang = bundle.id, bundle.output_lang  # rollback 뒤에는 만료된 속성을 읽을 수 없다
     sha256 = hashlib.sha256(data).hexdigest()
-    await _ensure_new_file(session, bundle_id, side, sha256)
+    await ensure_new_file(session, bundle_id, side, sha256)
     await session.rollback()  # 파싱하는 동안 DB 연결을 붙잡지 않는다
 
-    outcome = await _extract(data, file_name)
-    missing = await _find_missing(outcome)
-    analysis = await _analyze(outcome, output_lang)
+    read = await read_upload(data, file_name, output_lang)
+    outcome, analysis = read.outcome, read.analysis
 
     # --- 쓰기 트랜잭션: 파싱하는 동안 바뀌었을 수 있어 묶음을 잠그고 다시 검사한다 ---
     locked = await session.get(Bundle, bundle_id, with_for_update=True, populate_existing=True)
@@ -160,7 +159,7 @@ async def ingest_upload(
     # 파싱하는 동안 구성원에서 빠졌거나 퇴직했을 수 있다 — 라우터가 처음에 본 판정(활성 계정 · owner · editor)을 같은 함수로 다시 본다
     await ensure_active_account(session, actor)
     await resolve_bundle_role(session, bundle_id, actor, MEMBER_ROLES)
-    await _ensure_new_file(session, bundle_id, side, sha256)
+    await ensure_new_file(session, bundle_id, side, sha256)
     document = _build_document(
         outcome, analysis, bundle_id=bundle_id, output_lang=output_lang, side=side, file_name=file_name, data=data,
         sha256=sha256, actor=actor, templates=await load_active_templates(session),
@@ -175,7 +174,7 @@ async def ingest_upload(
     block_count = 0
     if outcome.result is not None:
         session.add(DocumentFile(document_id=document.id, content=data))
-        block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
+        block_count = await write_extraction(session, document.id, outcome.result, outcome.aux_error, read.missing)
         await apply_auto_axis(session, document)  # 공장 · 기기 — To-be는 표 + 제목, As-is는 제목 짐작(N7-R3 · R4)
     if analysis.parsed is not None:  # 두 쪽 모두 Ready가 되는 이 트랜잭션에서 줄 · 문단이 생긴다
         await write_parsed(session, document.id, analysis.parsed)
@@ -191,6 +190,21 @@ async def ingest_upload(
         len(analysis.parsed.lines) if analysis.parsed is not None else 0, outcome.aux_error or "-", outcome.error_class or "-",
     )
     return IngestResult(document=document, bundle_revision=locked.revision)
+
+
+@dataclass(frozen=True)
+class UploadRead:
+    """파일 하나를 읽은 결과 — 쓰기 전에 셈한 것 전부."""
+
+    outcome: WorkerResult
+    missing: list[MissingText]
+    analysis: Analysis
+
+
+async def read_upload(data: bytes, file_name: str, output_lang: str) -> UploadRead:
+    """추출 · 누락 대조 · 파싱 — 업로드와 고친 파일로 바꾸기(document_replace)가 같은 길로 읽는다. DB 연결을 쥐지 않고 부른다."""
+    outcome = await _extract(data, file_name)
+    return UploadRead(outcome=outcome, missing=await _find_missing(outcome), analysis=await _analyze(outcome, output_lang))
 
 
 async def _analyze(outcome: WorkerResult, output_lang: str) -> Analysis:
@@ -212,10 +226,10 @@ def parse_extract_result(
 ) -> ParsedDocument:
     """추출 결과 → 파서 결과 — 업로드 · 다시 읽기(documents.reread_document) · 표 읽기(paragraph_edit)가 같은 입력을 짓는 한 자리.
     read_as는 표마다 사람이 고른 읽는 방식(없으면 자동)."""
-    return parse_document(result.blocks, result.tables, lang_layout, _map_figure_md5s(result), output_lang, read_as=read_as)
+    return parse_document(result.blocks, result.tables, lang_layout, map_figure_md5s(result), output_lang, read_as=read_as)
 
 
-def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
+def map_figure_md5s(result: ExtractResult) -> dict[int, str]:
     """그림 블록 seq → 그림 파일 MD5 — 그림 행(doc_images)이 생기는 그림만(도형 그림 · 파일에 없는 그림은 없다)."""
     md5s = {image.part: image.md5 for image in result.images}
     return {
@@ -223,6 +237,19 @@ def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
         for block in result.blocks
         if block.kind == "figure" and block.image_part != DRAWING_IMAGE_PART and block.image_part in md5s
     }
+
+
+def build_document_warnings(result: ExtractResult, analysis: Analysis, output_lang: str) -> list[dict[str, object]]:
+    """화면에 칩으로 보이는 문서 경고 — 변경 내용 추적을 받아들임 · 출력 언어 줄 없음."""
+    warnings: list[dict[str, object]] = [
+        {"kind": warning.kind, "detail": dict(warning.detail)}
+        for warning in result.warnings
+        if warning.kind == WARNING_TRACKED_CHANGES_ACCEPTED
+    ]
+    language_warning = find_output_language_warning(analysis.lang_layout, output_lang, analysis.parsed)
+    if language_warning is not None:
+        warnings.append(language_warning)
+    return warnings
 
 
 def _build_document(
@@ -241,16 +268,7 @@ def _build_document(
     else:
         kind = read_kind_from_file_name(file_name)
     header = detect_header_fields(result.blocks) if result is not None else HeaderFields(None, None)
-    warnings: list[dict[str, object]] = []
-    if result is not None:
-        warnings = [
-            {"kind": warning.kind, "detail": dict(warning.detail)}
-            for warning in result.warnings
-            if warning.kind == WARNING_TRACKED_CHANGES_ACCEPTED
-        ]
-        language_warning = find_output_language_warning(analysis.lang_layout, output_lang, analysis.parsed)
-        if language_warning is not None:
-            warnings.append(language_warning)
+    warnings = build_document_warnings(result, analysis, output_lang) if result is not None else []
     return Document(
         bundle_id=bundle_id, side=side, kind=kind, kind_source="guess", template_facts=facts,
         template_score=score_template(facts, kind, templates, icon_dictionary) if facts is not None else None,
@@ -261,7 +279,7 @@ def _build_document(
     )
 
 
-async def _ensure_new_file(session: AsyncSession, bundle_id: int, side: str, sha256: str) -> None:
+async def ensure_new_file(session: AsyncSession, bundle_id: int, side: str, sha256: str) -> None:
     """같은 묶음 같은 쪽에 같은 내용의 파일이 있으면 409 duplicate_document — 거절 · 실패로 남은 행도 같은 파일로 본다.
     다른 쪽(As-is ↔ To-be)의 같은 파일은 받는다(드물지만 막을 까닭이 없다)."""
     taken = await session.scalar(
@@ -305,7 +323,7 @@ async def _find_missing(outcome: WorkerResult) -> list[MissingText]:
     return await asyncio.to_thread(find_missing_text, texts, outcome.aux_markdown)
 
 
-async def _write_extraction(
+async def write_extraction(
     session: AsyncSession, document_id: int, result: ExtractResult, aux_error: str | None,
     missing: Sequence[MissingText],
 ) -> int:

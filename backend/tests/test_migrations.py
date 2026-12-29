@@ -218,9 +218,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     notices = {"notices", "notice_reads"}  # 0026
     ai_models = {"ai_model_settings", "ai_feature_models"}  # 0027
     ai_health = {"ai_model_events"}  # 0032
+    replaced = {"document_previous", "mapping_rechecks"}  # 0034
     assert tables == (
         baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity | notices
-        | ai_models | ai_health
+        | ai_models | ai_health | replaced
     )
 
 
@@ -1416,3 +1417,27 @@ def test_0029_and_0030_downgrade_drops_only_what_the_older_code_cannot_hold(tmp_
             ))
     finally:
         engine.dispose()
+
+
+def test_0034_only_adds_tables(tmp_path: pathlib.Path) -> None:
+    # 고친 파일로 바꾸기의 표 둘을 더하기만 한다 — 다른 표의 정의와 행은 그대로이고, 내려가면 그 둘만 사라진다
+    db_path = tmp_path / "document_replace.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    read_tables = text("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE '%document_previous%' AND name NOT LIKE '%mapping_rechecks%' ORDER BY name")
+    seen = []
+    for revision in ("0033", "0034", "0033"):
+        (command.downgrade if len(seen) == 2 else command.upgrade)(config, revision)
+        engine = _create_fk_engine(db_path)
+        try:
+            with engine.begin() as conn:
+                if not seen:
+                    conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+                    conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+                added = {"document_previous", "mapping_rechecks"} & set(inspect(conn).get_table_names())
+                seen.append((conn.execute(read_tables).all(), conn.execute(text("SELECT * FROM documents")).all(), added))
+        finally:
+            engine.dispose()
+    assert [added for *_, added in seen] == [set(), {"document_previous", "mapping_rechecks"}, set()]
+    assert seen[0][:2] == seen[1][:2] == seen[2][:2]

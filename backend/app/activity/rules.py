@@ -73,6 +73,8 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("document.upload", ("POST", f"{_B}/documents")),
     **_write("document.edit", ("PATCH", _D), ("POST", f"{_D}/side-answer")),
     **_write("document.reread", ("POST", f"{_D}/reread")),
+    **_write("document.replace", ("POST", f"{_D}/replace"), ("POST", f"{_D}/revert")),
+    **_read("document.replace_check", ("POST", f"{_D}/replace-preview"), ("POST", f"{_B}/documents/same-number")),
     **_write("document.delete", ("DELETE", _D)),
     **_write("paragraph.edit", ("POST", f"{_B}/paragraph-edits"), ("POST", f"{_B}/paragraph-edits/undo")),
     **_write("object.send", ("POST", f"{_B}/object-sends"), ("POST", f"{_B}/object-sends/undo")),
