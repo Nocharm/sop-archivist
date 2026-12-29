@@ -58,8 +58,18 @@ const KEEP_SHOWN_MAX_MS = 1500;
 const keepers = new WeakMap<Element, () => void>();
 
 /**
+ * 줄이 밀린 까닭이 줄 높이가 아니라 다른 굴림인가 - 굴린 만큼(moved) 줄이 거꾸로 갔다(gap). 줄 창 · 핀이 높이를 되맞춘 굴림은 줄이 제자리라 아니고,
+ * 내용이 짧아져 끝에 걸린 것(브라우저가 줄인 scrollTop)도 아니다
+ */
+function isScrolledAway(pane: HTMLElement, moved: number, gap: number): boolean {
+  if (Math.abs(moved) < 1) return false;
+  const isClamped = moved < 0 && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
+  return !isClamped && Math.abs(gap + moved) < Math.abs(moved) / 2;
+}
+
+/**
  * Tree의 줄을 지금 화면 높이에 붙든다 - 앞서 저절로 연 내용이 닫히고 새 내용이 열리는 동안 프레임마다 굴려 맞춘다. 고르기 처리의 상태를 바꾸기 전이나 굴린 바로 뒤에 부른다.
- * 브라우저의 스크롤 앵커링은 펼친 내용이 화면에 걸쳐 있으면 그 내용을 붙들어 고른 줄을 놓치므로 그동안 끈다. 칸마다 하나, 사람이 굴리면 놓는다.
+ * 브라우저의 스크롤 앵커링은 펼친 내용이 화면에 걸쳐 있으면 그 내용을 붙들어 고른 줄을 놓치므로 그동안 끈다. 칸마다 하나, 사람이나 다른 굴림(굴림 막대 · 보낸 곳으로 가기)이 칸을 옮기면 놓는다.
  * isShownOnly - 붙들지 않고, 굴림과 움직임이 멎은 뒤 줄이 화면 밖이면 한 번 더 보이게 한다(부드럽게 넘어가는 중이라 높이를 못 박을 수 없을 때)
  */
 export function keepRowPlace(selector: string, isShownOnly = false): () => void {
@@ -74,6 +84,7 @@ export function keepRowPlace(selector: string, isShownOnly = false): () => void 
   let frame = requestAnimationFrame(place);
   const anchorBefore = pane.style.overflowAnchor;
   if (!isShownOnly) pane.style.overflowAnchor = "none";
+  let keptScrollTop = pane.scrollTop;
 
   function place() {
     const el = pane?.querySelector(selector) ?? null;
@@ -81,7 +92,9 @@ export function keepRowPlace(selector: string, isShownOnly = false): () => void 
     const now = performance.now();
     if (!isShownOnly) {
       const gap = el.getBoundingClientRect().top - pane.getBoundingClientRect().top - top;
+      if (isScrolledAway(pane, pane.scrollTop - keptScrollTop, gap)) return stop();
       if (Math.abs(gap) >= 0.5) pane.scrollTop += gap;
+      keptScrollTop = pane.scrollTop;
       if (now >= until) return stop();
     } else {
       const isStill = pane.scrollTop === lastScrollTop;

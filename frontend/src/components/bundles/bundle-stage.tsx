@@ -5,12 +5,12 @@
 "use client";
 
 import { Loader2, Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { BundleLoadError } from "@/components/bundle-load-error";
 import { IconNamesHost } from "@/components/icons/icon-names-modal";
 import { EmptyState } from "@/components/ui/empty-state";
-import { useBundle } from "@/lib/bundle-store";
+import { useBundle, useMappingResets } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { useRouteBundleId } from "@/lib/use-route-bundle-id";
 
@@ -27,6 +27,7 @@ export function BundleStage({ testId, children, fill = false, readsContent = fal
   const { t } = useI18n();
   const bundleId = useRouteBundleId();
   const { bundle, error, reload } = useBundle(bundleId);
+  const resets = useMappingResets(bundleId);
 
   if (bundle === null) {
     if (error !== null) return <BundleLoadError error={error} onRetry={reload} testId={testId} />;
@@ -41,7 +42,7 @@ export function BundleStage({ testId, children, fill = false, readsContent = fal
   return (
     <div className={`dense bg-surface ${fill ? "stage-fill" : "min-h-full"}`} data-testid={testId}>
       <h1 className="sr-only">{bundle.title}</h1>
-      {readsContent && !bundle.can_read ? <EmptyState icon={Lock} testId={`${testId}-no-content`} title={t("stage.noContent.title")} body={t("stage.noContent.body")} /> : children}
+      {readsContent && !bundle.can_read ? <EmptyState icon={Lock} testId={`${testId}-no-content`} title={t("stage.noContent.title")} body={t("stage.noContent.body")} /> : <Fragment key={resets}>{children}</Fragment>}
       <IconNamesHost bundleId={bundleId} canWrite={bundle.my_role != null} />
     </div>
   );

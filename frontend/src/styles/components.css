@@ -1267,6 +1267,23 @@
   .bundle-info-label { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); }
   .bundle-info-text { max-height: 240px; margin: 0; overflow: auto; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
   .bundle-info-text[data-empty] { color: var(--ink-3); }
+
+  /* 매핑 초기화 창(components/bundles/bundle-reset-modal.tsx) - 지움(위험색 띠) · 유지 · 되돌리기 세 덩이. 바탕은 중립, 색은 왼쪽 띠와 아이콘에만 */
+  .reset-part { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; }
+  .reset-part[data-tone="danger"] { border-left: 3px solid var(--danger-fill); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .reset-head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--ink); }
+  .reset-part[data-tone="danger"] .reset-head { color: var(--danger-ink); }
+  .reset-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; }
+  .reset-count { display: grid; align-content: start; justify-items: center; gap: 2px; padding: 10px 4px 8px; border-radius: 6px; background: var(--sunken); text-align: center; }
+  .reset-count > svg { color: var(--danger-ink); }
+  .reset-count dd { display: grid; place-items: center; min-height: var(--lh-head); margin: 0; font-size: var(--fs-head); line-height: var(--lh-head); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .reset-count dt { font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--ink-2); }
+  .reset-count[data-empty] > svg, .reset-count[data-empty] dd { color: var(--ink-3); }
+  .reset-kept { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 28px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); }
+  .reset-kept li { display: flex; align-items: flex-start; gap: 7px; }
+  .reset-part:not([data-tone]) .reset-head > svg { color: var(--accent); }
+  .reset-kept svg, .reset-undo svg { flex: none; margin-top: 2px; color: var(--accent); }
+  .reset-undo { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 6px; background: var(--sunken); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); }
 }
 
 /* ---- 문서 화면(2026-11-09): 언어 배치 그림, 구분 표, 링크 제목, 미리보기 종이 ---- */

@@ -97,6 +97,24 @@ export function deleteBundle(bundleId: number, revision: number): Promise<void> 
   return apiFetch<void>(`/bundles/${bundleId}?revision=${revision}`, { method: "DELETE" });
 }
 
+/** 매핑 초기화가 지우는 수 - 서버가 센다. revision은 센 때의 값이라 그대로 되돌려 보낸다 */
+export interface MappingResetCounts {
+  revision: number;
+  mappings: number;
+  change_summaries: number;
+  justifications: number;
+  new_marks: number;
+  rechecks: number;
+}
+
+export function getMappingResetCounts(bundleId: number): Promise<MappingResetCounts> {
+  return apiFetch<MappingResetCounts>(`/bundles/${bundleId}/mappings/reset`);
+}
+
+export function resetMappings(bundleId: number, revision: number): Promise<MappingResetCounts> {
+  return apiFetch<MappingResetCounts>(`/bundles/${bundleId}/mappings/reset`, { method: "POST", body: JSON.stringify({ revision }) });
+}
+
 /** 구성원을 더하거나, 이미 있으면 역할을 바꾼다 */
 export function putBundleMember(bundleId: number, body: { revision: number; login_id: string; role: MemberRole }): Promise<Bundle> {
   return apiFetch<Bundle>(`/bundles/${bundleId}/members`, { method: "POST", body: JSON.stringify(body) });
