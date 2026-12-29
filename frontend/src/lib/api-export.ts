@@ -43,6 +43,8 @@ export interface PreviewRowMeta {
   /** 고칠 수 있는 칸 · "글이 같은 행 채우기"가 채울 빈 칸(cells 자리 0부터) */
   edit_cols?: number[];
   fill_cols?: number[];
+  /** 써야 하는데 빈 칸(cells 자리 0부터, 서버 판정) - 주황 점 · "빈 칸만" · Enter가 갈 다음 칸 */
+  missing_cols?: number[];
 }
 
 /** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
@@ -88,9 +90,17 @@ export interface Fillable {
   justification: number;
 }
 
+/** 표에서 바로 쓸 빈 칸 수 - 미리보기에 안 실린 행까지. locked_rows는 문서째 보내 여기서 못 쓰는 행 */
+export interface MissingTexts {
+  change_summary: number;
+  justification: number;
+  locked_rows: number;
+}
+
 export interface ExportPreview {
   revision: number;
   fillable: Fillable;
+  missing: MissingTexts;
   file_name: string;
   /** 남은 일 수(알림 항목 제외) */
   remaining: number;
@@ -109,6 +119,16 @@ function buildVersionQuery(extra: Record<string, string> = {}): string {
 export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundParagraph?: number): Promise<ExportPreview> {
   const extra: Record<string, string> = aroundParagraph === undefined ? {} : { around_paragraph: String(aroundParagraph) };
   return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery(extra)}`, { signal });
+}
+
+const KEEP_MAX = 100; // 서버가 받는 keep_card 수(routers/export.py) - 넘으면 먼저 쓴 행부터 빠진다
+
+/** 쓸 칸이 빈 행만 - 500행이 넘어 앞부분만 실린 묶음의 "빈 칸만". keepCards는 방금 쓴 행(채워졌어도 남긴다) */
+export function getMissingPreview(bundleId: number, keepCards: readonly number[], signal?: AbortSignal): Promise<ExportPreview> {
+  const params = new URLSearchParams({ only_missing: "true" });
+  if (APP_VERSION) params.set("app_version", APP_VERSION);
+  for (const id of keepCards.slice(-KEEP_MAX)) params.append("keep_card", String(id));
+  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview?${params.toString()}`, { signal });
 }
 
 /** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */

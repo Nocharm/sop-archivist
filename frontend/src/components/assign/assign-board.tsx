@@ -41,6 +41,7 @@ import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TreeSearchBar, type TreeEmpty } from "@/components/assign/tree-search-bar";
 import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
+import type { SaveTexts } from "@/components/export/use-text-edit";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -133,7 +134,7 @@ import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useNewTab } from "@/lib/use-new-tab";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useSpreadLinks, useTobeLinks } from "@/lib/use-link-lines";
-import { hasAsisLines, listPickedCards } from "@/lib/row-card-model";
+import { buildRowEditCommand, hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { buildMarkCommands } from "@/lib/tobe-only-model";
 import { isSearchEmpty, readAsisEmptyCause, stepSearchScope } from "@/lib/tree-search";
@@ -462,6 +463,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
       noteMarkWritten(command);
       tellMarksRemoved(write.marks_removed);
+      if (settleSheetText(command, write.revision)) {
+        const saved = queue.peekUndoEntry();
+        showToast(t("export.edit.saved"), "ok", { action: { label: t("assign.undo"), run: () => enqueue({ type: "undo", expect: saved }) } });
+      }
     },
     async onConflict() {
       await reload();
@@ -482,8 +487,33 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
       if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
       restoreRefusedTexts(command);
+      settleSheetText(command, null);
     },
   });
+  // 바닥 시트의 칸에서 쓴 글 - 쓰기 줄이 받아들였는지(그 뒤의 revision) 거절했는지(null)를 그 칸에 돌려준다
+  const sheetTexts = useRef(new Map<AssignCommand, (revision: number | null) => void>());
+
+  function settleSheetText(command: AssignCommand, revision: number | null): boolean {
+    const settle = sheetTexts.current.get(command);
+    sheetTexts.current.delete(command);
+    settle?.(revision);
+    return settle !== undefined;
+  }
+
+  const saveSheetText: SaveTexts = (target, change) => {
+    if (!canWrite || gateAsking.current) return Promise.resolve(null);
+    const command = buildRowEditCommand(target.cardId, change);
+    return new Promise((resolve) => {
+      sheetTexts.current.set(command, resolve);
+      enqueue(command);
+    });
+  };
+
+  /** 멈춘 줄을 버린다 - 버린 글은 그 칸에 다시 선다 */
+  function dropQueue() {
+    queue.drop();
+    for (const command of [...sheetTexts.current.keys()]) settleSheetText(command, null);
+  }
 
   const asisIndex = useMemo(() => buildParagraphIndex(asis), [asis]);
   const tobeIndex = useMemo(() => buildParagraphIndex(tobe), [tobe]);
@@ -1870,7 +1900,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       return;
     }
     // 플라이아웃이 열린 동안 보내는 글쇠는 쉰다 - 글을 고르다 다른 곳으로 보내지 않게(되돌리기는 듣는다)
-    if (cardPanels.isPanelOpen && isWriteKey(hit.id) && !isUndoKey(hit.id)) return;
+    // (바닥 시트의 칸이 연 Pick list도 같다)
+    if ((cardPanels.isPanelOpen || document.querySelector(".fly") !== null) && isWriteKey(hit.id) && !isUndoKey(hit.id)) return;
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
     // 보낸 뒤 머무는 동안 - 보내는 글쇠는 바로 넘어가기만 하고 버린다(두 번 보내기 방지), 커서를 옮기는 글쇠 · 되돌리기는 넘어가기를 버리고 그대로 듣는다
@@ -2155,7 +2186,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                   onRedo={redo}
                   hidden={hiddenView}
                   onRetry={queue.retry}
-                  onDrop={queue.drop}
+                  onDrop={dropQueue}
                 />
               }
             />
@@ -2397,6 +2428,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         pickedTargetId={pickedTargetId}
         onMoveTo={moveTo}
         onShowTarget={handleShowTarget}
+        outputLang={bundle?.output_lang ?? "en"}
+        canWrite={canWrite}
+        onSaveTexts={saveSheetText}
         linked={hover.links.sheet}
       />
       {cardPanels.nodes}
@@ -2480,7 +2514,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
           danger
           testId="assign-leave-confirm"
           onConfirm={() => {
-            queue.drop();
+            dropQueue();
             navigate(leaveHref, { immediate: true });
           }}
           onClose={() => setLeaveHref(null)}

@@ -58,14 +58,67 @@
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
-  /* 고칠 수 있는 두 칸(Export 화면만) - 올리거나 포커스가 가면 오른쪽 위에 단추. 글 위에 겹치니 종이 바탕을 채운다 */
-  .sv-t td[data-edit] { position: relative; }
-  .sv-edit { position: absolute; top: 2px; right: 2px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity var(--dur-fast); }
-  .sv-t td[data-edit]:hover > .sv-edit, .sv-edit:focus-visible { opacity: 1; }
-  .sv-edit:hover { background: var(--sheet-picked); }
-  @media (hover: none) { .sv-edit { opacity: 1; } }
-  /* "글이 같은 행 채우기"의 대상 칸 - 넣기 전까지만 */
-  .sv-t tbody tr > td[data-fill], .exp-fill-note i { background: var(--sheet-over-limit); box-shadow: inset 0 0 0 1px var(--sheet-warn); }
+  /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 칸 전체가 누를 자리. 단추는 올리거나 포커스가 가면: 글이 있으면 오른쪽 위, 빈 칸이면 가운데 */
+  .sv-t td[data-edit] { position: relative; cursor: text; }
+  .sv-t td[data-edit]:hover { box-shadow: inset 0 0 0 1px var(--sheet-accent); }
+  .sv-tools { position: absolute; top: 2px; right: 2px; z-index: 2; display: inline-flex; gap: 2px; white-space: nowrap; opacity: 0; }
+  .sv-tools[data-mid] { top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); }
+  .sv-t td[data-edit]:hover > .sv-tools, .sv-tools:focus-within { opacity: 1; }
+  .sv-t[data-writing] .sv-tools { visibility: hidden; }
+  .sv-tool { display: inline-grid; place-items: center; width: 22px; height: 18px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); cursor: pointer; }
+  .sv-tool[data-wide] { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 10px; font-size: 11px; font-weight: 600; line-height: 16px; }
+  .sv-tool:hover { background: var(--sheet-picked); }
+  @media (hover: none) { .sv-tools[data-mid] { opacity: 1; } }
+  /* 써야 하는 빈 칸의 점(서버의 missing_cols) */
+  .sv-todo { display: inline-block; width: 7px; height: 7px; margin: 4px 0 0 1px; border-radius: 50%; background: var(--sheet-warn); }
+  /* 쓰는 칸 - 행 높이를 바꾸지 않고 칸 위에 뜬다. 낮은 표에서도 입력과 추천이 보이게 틀이 자란다 */
+  .sv-t td[data-active] { z-index: 6; box-shadow: none; }
+  .sv-frame:has(.sv-ed) { min-height: 280px; }
+  .sv-frame:has(.edt-sug) { min-height: 400px; }
+  .sv-ed { position: absolute; inset: 0 0 auto 0; z-index: 7; scroll-margin: 60px 0 8px 240px; border: 2px solid var(--accent); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); white-space: normal; cursor: default; }
+  .sv-ed-area { display: block; width: 100%; min-height: 44px; max-height: 180px; padding: 3px 4px; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; line-height: 1.45; field-sizing: content; cursor: text; }
+  .sv-ed-area::placeholder { color: var(--ink-4); }
+  .sv-ed { container-type: inline-size; }
+  @container (max-width: 270px) { .sv-ed-bar:lang(en) button[data-tip] > span { display: none; } } /* 좁은 칸의 긴 영어 - 비교는 아이콘과 툴팁으로 */
+  @container (max-width: 215px) { .sv-ed-bar button[data-tip] > span { display: none; } }
+  .sv-ed-bar { display: flex; align-items: center; gap: 3px; padding: 3px 4px; border-top: 1px solid var(--line); background: var(--sunken); }
+  .sv-ed-bar button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .sv-ed-bar button:hover, .sv-ed-bar button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  .sv-ed-bar button[data-next] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .sv-ed-place { padding: 0 3px; color: var(--ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sv-ed-sug { scroll-margin-bottom: 40px; } /* 아래 한 줄까지 보이게 */
+  .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sv-ed-sug > .edt-sug { border: 0; border-top: 1px solid var(--line); border-radius: 0; font-size: 12px; line-height: 17px; }
+  .sv-ed-sug .edt-sug-item { padding: 4px 8px; }
+  .sv-ed-sug :is(.edt-sug-h, .edt-sug-foot) { padding: 3px 8px; }
+  .sv-ed-sug > .edt-sug-back { padding: 3px 4px; border-top: 1px solid var(--line); }
+  /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
+  .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }
+  .sv-t tbody tr[data-here] > td:first-child { box-shadow: inset 5px 0 0 var(--sheet-accent); }
+  .sv-t tbody tr[data-here] > td:nth-child(3) { color: var(--sheet-accent); font-weight: 700; }
+  .sv-t th.sv-head[data-here] { border-bottom-color: var(--hl); color: var(--hl); }
+  /* 글이 같은 행 채우기(components/export/fill-unchanged.tsx) - 머리 바로 아래 줄에서 글을 정하고, 대상 행은 행째로, 글이 들어갈 칸은 더 진하게. 나머지 행은 흐리게 */
+  .sv-fill > td { padding: 5px; border-bottom: 2px solid var(--sheet-accent); background: var(--sheet-band-tobe); vertical-align: middle; }
+  .sv-fill-lead { display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
+  .sv-fill-lead b { position: sticky; left: 5px; }
+  .sv-fill-field { display: flex; height: 26px; border: 1px solid var(--accent); border-radius: var(--r-1); background: var(--surface); }
+  .sv-fill-field:focus-within { box-shadow: 0 0 0 2px var(--accent-line); }
+  .sv-fill-field input { flex: 1; min-width: 0; padding: 0 7px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 12px; }
+  .sv-fill-field input::placeholder { color: var(--ink-4); }
+  .sv-fill-field button { display: grid; flex: none; place-items: center; width: 28px; border-left: 1px solid var(--line); color: var(--accent); cursor: pointer; }
+  .sv-fill-field button:hover { background: var(--accent-tint); }
+  .sv-t[data-filling] tbody tr { scroll-margin-top: 96px; }
+  .sv-t[data-filling] tbody tr:not([data-target]) > td { color: var(--sheet-repeat-ink); }
+  .sv-t[data-filling] tbody tr[data-target] > td { background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-ink); }
+  .sv-t[data-filling] tbody tr[data-target] > td[data-fill] { background: color-mix(in oklab, var(--sheet-accent) 20%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
+  /* 표 위의 "빈 칸만 n" */
+  .sv-missing { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .sv-missing i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn-ink); }
+  .sv-missing[data-zero] i { background: var(--accent); }
+  .sv-missing b { font-variant-numeric: tabular-nums; }
+  .sv-missing:hover:not(:disabled) { border-color: var(--accent); }
+  .sv-missing:disabled { color: var(--ink-3); cursor: default; }
+  .sv-missing[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
   /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
@@ -97,13 +150,6 @@
   .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-  /* 글이 같은 행 채우기 띠(components/export/fill-unchanged-bar.tsx) - 표 바로 위. 노란 네모가 표의 대상 칸 색을 알린다 */
-  .exp-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); font-size: var(--fs-ui); }
-  .exp-fill-note { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
-  .exp-fill-note i { flex: none; width: 14px; height: 12px; border-radius: 2px; }
-  .exp-fill-field { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
-  .exp-fill-field .asg-field { width: 180px; font-weight: 400; }
-  .exp-fill-acts { display: flex; gap: 8px; margin-left: auto; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-legend i { width: 14px; height: 10px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--sheet-paper); }
 

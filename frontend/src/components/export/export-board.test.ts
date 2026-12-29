@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExportBoard } from "@/components/export/export-board";
 import { ApiError } from "@/lib/api";
 import type { ExportPreview } from "@/lib/api-export";
+import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { LangProvider } from "@/lib/i18n";
 
-const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
+const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), getMissingPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
 
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
@@ -17,12 +18,13 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const PREVIEW: ExportPreview = {
   revision: 7,
   fillable: { rows: 0, change_summary: 0, justification: 0 },
+  missing: { change_summary: 0, justification: 0, locked_rows: 0 },
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
@@ -50,6 +52,25 @@ const PREVIEW: ExportPreview = {
   ],
 };
 
+const [FIRST, ...REST] = PREVIEW.sheets;
+const textRow = (cardId: number, cells: string[], meta: { edit_cols?: number[]; fill_cols?: number[]; missing_cols?: number[] }) => ({ cells: ["7.1", ...cells], meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, edit_cols: [1, 2], shared_cols: [], ...meta } });
+const TEXT_SHEET = { ...FIRST, headers: ["Step No.", "Change summary", "Justification"], column_keys: ["step_no", "change", "justification"] };
+/** 쓸 칸 셋 - 카드 3은 둘 다, 카드 4는 글이 있고, 카드 5는 Change summary만 */
+const WRITING: ExportPreview = {
+  ...PREVIEW,
+  missing: { change_summary: 2, justification: 1, locked_rows: 1 },
+  sheets: [{ ...TEXT_SHEET, total: 3, rows: [textRow(3, ["", ""], { missing_cols: [1, 2] }), textRow(4, ["Kept.", "Kept."], {}), textRow(5, ["", "Kept."], { missing_cols: [1] })] }, ...REST],
+};
+const cell = (row: number, column: number) => find(`export-restructuring-row-${row}-cell-${column}`);
+const readInput = () => find("sheet-cell-input") as HTMLTextAreaElement;
+async function type(text: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(readInput(), text);
+    readInput().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const press = (key: string, options: KeyboardEventInit = {}) => act(async () => void readInput().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })));
+
 let host: HTMLDivElement;
 let root: Root;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -66,7 +87,9 @@ async function mount() {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  for (const mock of Object.values(api)) mock.mockReset();
+  for (const mock of [...Object.values(api), ...Object.values(assign)]) mock.mockReset();
+  store.role = "owner";
+  Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -128,38 +151,97 @@ describe("ExportBoard", () => {
     expect(find("export-restructuring-row-0")?.querySelectorAll("td")[0].hasAttribute("data-rich")).toBe(false);
   });
 
-  it("offers the text buttons and the fill only to members, and fills once Fill is pressed", async () => {
-    const [first, ...rest] = PREVIEW.sheets;
-    const textSheet = {
-      ...first, headers: ["Change summary", "Justification"], column_keys: ["change", "justification"], total: 2,
-      rows: [
-        { cells: ["", "Kept."], meta: { paragraph_id: 9, mapping_id: 3, card_id: 3, edit_cols: [0, 1], fill_cols: [0], shared_cols: [] } },
-        { cells: ["", ""], meta: { paragraph_id: 11, mapping_id: 4, card_id: 4, edit_cols: [1], fill_cols: [], shared_cols: [] } },
-      ],
-    };
-    api.getExportPreview.mockResolvedValue({ ...PREVIEW, fillable: { rows: 3, change_summary: 3, justification: 1 }, sheets: [textSheet, ...rest] });
+  it("lets only members write in the table, and Fill shows what goes in before it saves", async () => {
+    const rows = [textRow(3, ["", "Kept."], { fill_cols: [1] }), textRow(4, ["", ""], { edit_cols: [2] })];
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, fillable: { rows: 3, change_summary: 3, justification: 1 }, sheets: [{ ...TEXT_SHEET, rows, total: 2 }, ...REST] });
     assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
     assign.fillUnchanged.mockResolvedValue({ revision: 8 });
-    Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
     store.role = null;
     await mount();
     expect(find("export-fill")).toBeNull();
-    expect(find("export-restructuring-row-0-edit-0")).toBeNull();
+    expect(cell(0, 1)).toBeNull();
     await act(async () => root.unmount());
     root = createRoot(host);
     store.role = "owner";
     await mount();
 
-    expect([0, 1].map((row) => [0, 1].map((column) => find(`export-restructuring-row-${row}-edit-${column}`)?.textContent ?? null))).toEqual([["Write", "Edit"], [null, "Write"]]);
-    expect(host.querySelectorAll("td[data-fill]")).toHaveLength(0);
+    // 빈 칸이면 가운데에 쓰기까지, 글이 있으면 아이콘 둘, Deleted 행의 Change summary는 없다
+    expect([0, 1].map((row) => [1, 2].map((column) => cell(row, column)?.querySelectorAll("button").length ?? null))).toEqual([[3, 2], [null, 3]]);
     await act(async () => find("export-fill")?.click());
-    expect(host.querySelectorAll("td[data-fill]")).toHaveLength(1);
+    expect([0, 1].map((row) => find(`export-restructuring-row-${row}`)?.dataset.target)).toEqual(["", undefined]);
+    expect([...host.querySelectorAll("td[data-fill]")].map((item) => item.textContent)).toEqual(["N/A"]);
     expect(assign.fillUnchanged).not.toHaveBeenCalled(); // 넣기를 눌러야 저장한다
     expect(find("export-fill-save")?.textContent).toBe("Fill 3 rows");
     await act(async () => find("export-fill-save")?.click());
 
     expect(assign.fillUnchanged.mock.calls).toEqual([[4, { revision: 7, change_summary: "N/A", justification: "N/A" }]]);
     expect(find("export-fill-bar")).toBeNull();
+  });
+
+  it("writes down one column with Enter, then the next column, showing each text at once", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    assign.saveMappings.mockResolvedValueOnce({ revision: 8 }).mockResolvedValueOnce({ revision: 9 });
+    await mount();
+
+    await act(async () => cell(0, 1)?.click());
+    expect(find("sheet-cell-place")?.textContent).toBe("1 / 2");
+    await type("Reworded.");
+    await press("Enter", { isComposing: true }); // 한글을 맞추는 Enter는 넘어가지 않는다
+    expect(assign.saveMappings).not.toHaveBeenCalled();
+    await press("Enter");
+    expect(cell(0, 1)?.textContent).toContain("Reworded.");
+    expect(cell(2, 1)?.contains(readInput())).toBe(true);
+    expect(find("sheet-cell-place")?.textContent).toBe("2 / 2"); // 채운 칸도 세어 전체가 줄지 않는다
+    expect(find("export-missing-only")?.textContent).toBe("Empty only2");
+    await press("Enter"); // 비운 채면 건너뛴다
+    expect(cell(0, 2)?.contains(readInput())).toBe(true);
+    await type("New rule.");
+    await press("Enter");
+
+    expect(find("sheet-cell-input")).toBeNull();
+    expect(find("export-restructuring-row-0")?.dataset.here).toBe(""); // 다 쓰고도 마지막 자리가 남는다
+    expect(assign.saveMappings.mock.calls).toEqual([
+      [4, { revision: 7, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Reworded." } }] }],
+      [4, { revision: 8, ops: [{ op: "edit_row", mapping_id: 3, justification_extra: "New rule." }] }],
+    ]);
+  });
+
+  it("keeps the typed text when the save is refused, and never writes over what someone else just wrote there", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    const conflict = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    assign.saveMappings.mockRejectedValue(conflict);
+    assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards: [{ id: 3, change_summary: { text: "Theirs.", source: "manual", lang: "en" }, justification: "" }] }] });
+    await mount();
+
+    await act(async () => cell(0, 1)?.click());
+    await type("Mine.");
+    await act(async () => readInput().blur());
+    await act(async () => { await Promise.resolve(); });
+
+    expect(assign.saveMappings).toHaveBeenCalledTimes(1);
+    expect(readInput().value).toBe("Mine.");
+    await press("Escape");
+    expect(find("sheet-cell-input")).toBeNull();
+    expect(cell(0, 1)?.textContent).not.toContain("Mine.");
+  });
+
+  it("opens the first empty cell from the card instead of leaving, and asks for only the empty rows when the table is cut", async () => {
+    const card = { key: "changedNoSummary", count: 3, href: "/bundles/4/assign?paragraph=3", notice: false, paragraphs_truncated: false, paragraphs: [] };
+    const cutSheet = { ...WRITING.sheets[0], rows: [WRITING.sheets[0].rows[1]], total: 900 };
+    api.getExportPreview.mockResolvedValue({ ...WRITING, unresolved: [card], sheets: [cutSheet, ...REST] });
+    api.getMissingPreview.mockResolvedValue({ ...WRITING, unresolved: [card] });
+    nav.navigate.mockReset();
+    await mount();
+
+    expect(find("export-remaining-kind-changedNoSummary")?.textContent).toContain("Write here ↓");
+    await act(async () => find("export-remaining-kind-changedNoSummary")?.click());
+    await act(async () => { await Promise.resolve(); });
+
+    expect(nav.navigate).not.toHaveBeenCalled();
+    expect(api.getMissingPreview).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(2); // 글이 다 있는 행은 빠진다
+    expect(cell(0, 1)?.contains(readInput())).toBe(true);
+    expect(find("export-missing-locked")?.textContent).toContain("1");
   });
 
   it("draws one Tree row per group with the chip and the verb link, and plain items as a count with Go", async () => {

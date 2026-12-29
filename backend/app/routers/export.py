@@ -20,16 +20,23 @@ XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
 # 배정 화면 바닥 시트(D23)가 커서 문단 둘레의 행을 받는다 — 없으면 시트마다 앞 500행(Export 화면 그대로)
 AroundParagraph = Annotated[int | None, Query(ge=1)]
+# "빈 칸만"을 켠 동안 방금 쓴 행 — 채워졌어도 눈앞에서 사라지지 않게 남긴다
+KeepCards = Annotated[list[int] | None, Query(max_length=100)]
 
 
 @router.get("/{bundle_id}/export/preview", response_model=ExportPreviewOut)
 async def get_export_preview(
     app_version: AppVersion = "",
     around_paragraph: AroundParagraph = None,
+    only_missing: bool = False,
+    keep_card: KeepCards = None,
     ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> ExportPreviewOut:
-    return await load_export_preview(session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_paragraph_id=around_paragraph)
+    return await load_export_preview(
+        session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_paragraph_id=around_paragraph,
+        only_missing=only_missing, keep_cards=keep_card or (),
+    )
 
 
 @router.get("/{bundle_id}/export.xlsx")

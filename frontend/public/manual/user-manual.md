@@ -426,11 +426,11 @@ As-is Tree 머리에는 진행 수(보낸 문단 / 문단, 예 `4 / 23`, 앞의 
 
 ### 바닥 시트 {#assign-sheet}
 
-화면 아래에서 올라오는 시트로 지금 As-is 문서가 Excel에 어떻게 나가는지, 문단마다 어디로 갔는지를 봅니다. 읽기만 하는 시트입니다.
+화면 아래에서 올라오는 시트로 지금 As-is 문서가 Excel에 어떻게 나가는지, 문단마다 어디로 갔는지를 봅니다. **Result preview**에서는 `Change summary`와 `Justification`을 바로 쓸 수 있습니다.
 
 ![바닥 시트 Result preview — 고른 문단의 행이 진하고 Change summary가 색으로 보이는 모습](img/assign-sheet.png)
 
-- **Result preview**(`Space`) — 내려받는 첫 시트와 같은 9열 가운데 커서 문단이 든 As-is 문서의 행만 보입니다. 고른 문단의 행은 진하게 칠해지고 시트가 그 행으로 따라갑니다. 3단계 Export의 미리보기와 같은 표입니다 — 칸 폭 · 끌어 옮기기 · **Fit to width** · 긴 칸의 **Show more**도 같습니다([결과 Excel](#export-sheets)). 긴 Bundle이면 고른 문단 둘레 500행이 실리고(시트 아래에 알립니다), 그 밖의 문단으로 옮기면 그 둘레를 다시 받습니다. 보내기 · 문단 조작은 시트에 바로 반영되고, 다시 받는 잠깐 동안은 앞의 표가 흐려지고 그 위에 **반영하는 중…** 이 돕니다. **Download Excel**로 파일을 받습니다.
+- **Result preview**(`Space`) — 내려받는 첫 시트와 같은 9열 가운데 커서 문단이 든 As-is 문서의 행만 보입니다. 고른 문단의 행은 진하게 칠해지고 시트가 그 행으로 따라갑니다. 3단계 Export의 미리보기와 같은 표입니다 — 칸 폭 · 끌어 옮기기 · **Fit to width** · 긴 칸의 **Show more**도 같습니다([결과 Excel](#export-sheets)). `Change summary` · `Justification` 칸을 누르면 Export와 똑같이 그 자리에서 쓰고(`Enter`로 다음 빈 칸 — [두 칸 고치기](#export-edit)), 쓰는 행이 위 Tree에서도 함께 골라집니다. **Empty only**는 이 문서의 행만 거릅니다. 긴 Bundle이면 고른 문단 둘레 500행이 실리고(시트 아래에 알립니다), 그 밖의 문단으로 옮기면 그 둘레를 다시 받습니다. 보내기 · 문단 조작은 시트에 바로 반영되고, 다시 받는 잠깐 동안은 앞의 표가 흐려지고 그 위에 **반영하는 중…** 이 돕니다. **Download Excel**로 파일을 받습니다.
 - **Paragraphs**(`A` — 닫혀 있으면 열고, 다른 탭을 보다가면 그 탭으로, 이 탭을 보던 중이면 닫습니다) — 한 문서를 문단 Excel과 같은 줄 차례 · 들여쓰기로 봅니다. 머리의 **As-is** · **To-be**로 쪽을 바꿉니다 — As-is는 커서 문단이 든 문서, To-be는 To-be Tree에서 고른 문단이 든 문서(고른 것이 없으면 그 쪽 첫 문서)입니다. 칸은 `Paragraph` · `Section No.` · `Text` · `Lang` 넷이고 숨은 줄은 보이지 않습니다. 고른 문단의 줄이 진하게 칠해지고, 윗줄과 같은 칸은 흐리게 합친 칸처럼 보입니다. 읽기만 합니다 — 시트 오른쪽의 **Download Excel**로 보던 문서의 문단 Excel을 받습니다(1단계 Documents의 "문단 Excel"과 같은 파일). 이 탭에서 `Space`를 누르면 **Result preview**로, `M`이면 **Match**로 갑니다.
 - **Match**(`M`) — 한 행이 보낸 곳 카드 하나, 곧 결과 Excel의 한 행입니다. 왼쪽은 그 카드가 덮는 As-is 줄의 글(대표 줄은 번호 뺀 제목), 오른쪽은 간 To-be 섹션의 경로 · 제목 · 첫 줄입니다 — 줄로 보냈으면 경로 끝에 그 줄 표지(`… › 1.1 · 1)`)가 붙고 글도 그 줄입니다. 문단의 줄을 여러 곳으로 나눠 보냈으면 둘째 행부터 번호 대신 ↳로 이어지고(같은 줄을 두 곳으로 보냈으면 "the same lines as above"), 아직 안 보낸 줄 · 문단은 "— not assigned yet"입니다. 칸 오른쪽에는 Send 탭 카드와 같은 **Same text** · **Changed**(사람이 뒤집었으면 "set by hand")와, Change summary나 Justification이 빈 카드면 Tree 칩 안과 같은 주황 점이 섭니다 — 점에 올리면 무엇이 비었는지 뜹니다. 문서 전체로 보내 물려받은 행은 흐리게 "from document"로 보이고 점이 없습니다(여기서 고치지 않습니다). 보낸 곳의 To-be 문서가 지워진 문단에는 Tree와 같은 **Target removed**가 붙습니다.
 - `Space`를 누르고 있으면 누르는 동안만 보이고, 짧게 누르면 열어 둡니다. 열어 둔 시트에서 `Space`를 다시 짧게 누르거나 `Esc`를 누르면 닫힙니다. 보다가 `M`이면 **Match**로, **Match**를 보다가 `Space`면 **Result preview**로 갑니다. 닫혀 있을 때 `M`을 누르면 **Match**로 열리고, **Match**를 보다가 `M`을 다시 누르면 닫힙니다.
@@ -583,7 +583,7 @@ Assign에서 누른 것이 되지 않으면 화면 오른쪽 위에 까닭을 �
 
 ## 3단계 Export {#export}
 
-남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 맨 위 한 줄에 남은 수("n left before the file is complete"), **Name icons**(아이콘 이름 창 — 이름 있는 종류도 여기서 고칩니다), **Show the list**와 **Download Excel**이 있고, 그 아래에 남은 일이 종류마다 카드 하나로 가로로 놓입니다 — 카드는 큰 수, 짧은 이름(**Unassigned** · **No plant** · **No Change summary** … — 올리면 긴 이름), 가는 곳(**Assign →** · **Write the texts →** · **Choose plants →** · **Name icons →** · **Open Documents →** · **Open New →**)이고, 카드를 누르면 그 자리로 갑니다. 문단마다의 목록은 접혀 있어 **Show the list**로 펴고 **Hide the list**로 접습니다. 그 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 범례(흐린 칸 = 윗행과 같은 값), 미리보기가 있습니다.
+남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 맨 위 한 줄에 남은 수("n left before the file is complete"), **Name icons**(아이콘 이름 창 — 이름 있는 종류도 여기서 고칩니다), **Show the list**와 **Download Excel**이 있고, 그 아래에 남은 일이 종류마다 카드 하나로 가로로 놓입니다 — 카드는 큰 수, 짧은 이름(**Unassigned** · **No plant** · **No Change summary** … — 올리면 긴 이름), 가는 곳(**Assign →** · **Write here ↓**(아래 표의 첫 빈 칸을 엽니다) · **Choose plants →** · **Name icons →** · **Open Documents →** · **Open New →**)이고, 카드를 누르면 그 자리로 갑니다. 문단마다의 목록은 접혀 있어 **Show the list**로 펴고 **Hide the list**로 접습니다. 그 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 범례(흐린 칸 = 윗행과 같은 값), 미리보기가 있습니다.
 
 ![Export 화면 — 남은 일 카드와 Restructuring 시트 미리보기](img/export.png)
 
@@ -598,8 +598,21 @@ Assign에서 누른 것이 되지 않으면 화면 오른쪽 위에 까닭을 �
 
 미리보기에서 바로 `Change summary`와 `Justification`을 씁니다(Owner · Editor).
 
-- 칸에 마우스를 올리면 단추가 뜹니다 — 빈 칸은 **Write**, 글이 있으면 **Edit**. 누르면 Assign과 같은 **Edit texts** 창이 열리고, **Save**하면 표에 바로 보입니다. 보내지 않은 행과 문서 전체로 보낸 행에는 단추가 없고, **Deleted** 행은 `Justification`만 씁니다.
-- **Fill unchanged rows** — 글이 바뀌지 않은 행(**Same text**)의 빈 칸을 한 번에 채웁니다. 누르면 채울 칸이 노랗게 보이고, 표 위에서 칸마다 넣을 글을 정합니다(처음은 둘 다 `N/A`, 직접 쓰거나 **Pick list**에서 고릅니다. 비우면 그 칸은 채우지 않습니다). `Fill 3 rows` 단추를 눌러야 저장합니다. 이미 쓴 칸은 그대로 둡니다. 미리보기에 다 보이지 않는 긴 Bundle도 모든 행을 채웁니다.
+- **칸을 누르면 그 자리에서 씁니다.** 주황 점이 있는 칸이 바뀐 행인데 아직 비어 있는, 써야 하는 칸입니다. 지금 쓰는 행은 행 전체가 칠해지고, 왼쪽에 굵은 막대가 섭니다.
+
+| 글쇠 | 하는 일 |
+|---|---|
+| `Enter` | 저장하고 같은 칸(열)의 다음 빈 칸으로. 비운 채면 건너뜁니다. `Change summary`가 끝나면 `Justification`으로 갑니다 |
+| `Shift+Enter` | 줄바꿈 |
+| `Tab` · `Shift+Tab` | 저장하고 같은 행의 옆 칸으로 |
+| `Esc` | 쓰던 글을 버리고 닫기 |
+
+- 다른 곳을 눌러 칸을 떠나도 저장합니다. 저장이 거절되면 쓴 글이 그 칸에 그대로 남습니다.
+- 입력 칸 아래에 **Pick list**, **Compare**(비교를 보며 쓰는 **Edit texts** 창 — 쓰던 글을 가져갑니다), 몇 번째 빈 칸인지(`3 / 10`), **Next**가 있습니다. 칸이 좁으면 **Compare**는 아이콘만 보입니다. 칸에 마우스를 올렸을 때 뜨는 단추로도 바로 엽니다. **Compare**에서 넣은 색 있는 글은 누르면 창이 열립니다.
+- 한글로 쓰면 Assign의 창처럼 아래에 영문 문구가 뜹니다. `↓`로 가리킨 뒤 `Enter`면 그 문구로 바뀌고, 가리키지 않은 `Enter`는 다음 칸입니다.
+- **Empty only** — 써야 하는 칸이 있는 행만 봅니다. 쓴 행은 끌 때까지 그 자리에 있습니다. 위 카드 **No Change summary** · **No Justification**의 **Write here ↓**는 이것을 켜고 첫 빈 칸을 엽니다.
+- 보내지 않은 행과 문서 전체로 보낸 행은 여기서 쓰지 못하고, **Deleted** 행은 `Justification`만 씁니다. 문서 전체로 보낸 행은 카드 수에는 들어, **Empty only**를 켜면 몇 행인지 알립니다.
+- **Fill unchanged rows** — 글이 바뀌지 않은 행(**Same text**)의 빈 칸을 한 번에 채웁니다. 누르면 표 머리 아래에 넣을 글을 정하는 줄이 서고(처음은 둘 다 `N/A`, 직접 쓰거나 **Pick list**에서 고릅니다. 비우면 그 칸은 채우지 않습니다), 채울 행이 행째로 칠해지며 들어갈 글이 그 칸에 미리 보입니다. `Fill 3 rows` 단추나 `Enter`를 눌러야 저장하고, `Esc`로 닫습니다. 이미 쓴 칸은 그대로 둡니다. 미리보기에 다 보이지 않는 긴 Bundle도 모든 행을 채웁니다.
 - 저장 뒤 뜨는 알림의 **Undo**로 한 번에 되돌립니다. Assign의 `Ctrl+Z`로도 됩니다.
 
 ### 결과 Excel {#export-sheets}

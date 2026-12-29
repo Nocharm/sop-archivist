@@ -31,7 +31,7 @@ export interface CardPanel {
 }
 
 /** 플라이아웃이 붙는 단추를 찾는 이름 - 단추의 data-fly 값 */
-export function getFlyAnchor(card: CardRef | "dialog" | "fill", kind: CardPanelKind): string {
+export function getFlyAnchor(card: CardRef | "dialog" | "fill" | "cell", kind: CardPanelKind): string {
   return `${card}:${kind}`;
 }
 
@@ -291,20 +291,27 @@ function buildTypedSummary(draft: TextDraft): SummaryInput {
   return { source: "manual", text, ...(text === "" || base === null ? {} : { base }) };
 }
 
+export type RowTextChange = Omit<RowEditOp, "op" | "mapping_id">;
+
+/** 한 칸에 쓴 글을 저장할 꼴로 - 고른 글 그대로면 어디서 온 글인지, 고쳤으면 고친 글로(창과 표의 칸이 함께 쓴다) */
+export function buildTextChange(field: PickField, draft: TextDraft): RowTextChange {
+  const { text, picked } = draft;
+  if (field === "change_summary") return { change_summary: picked !== null && picked.text === text ? buildSummaryInput(picked) : buildTypedSummary(draft) };
+  const base = readPickedBase(picked);
+  return {
+    justification_extra: text.trim(),
+    ...(picked !== null && picked.section === "ai" ? { justification_from: "ai" as const } : {}), // 고쳤어도 - 원문이 남아 있을 수 있어 Pick list 후보로 모으지 않는다
+    ...(base === null ? {} : { justification_base: base }),
+  };
+}
+
 /** 창의 Save - 바뀐 칸만 싣는다. 둘 다 그대로면 null. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
-export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | null; justification: TextDraft }, together: readonly RowCard[] = []): Omit<RowEditOp, "op" | "mapping_id"> | null {
-  const change: Omit<RowEditOp, "op" | "mapping_id"> = {};
-  if (drafts.summary !== null) {
-    const { text, picked } = drafts.summary;
-    if (text.trim() !== (card.change_summary?.text ?? "")) change.change_summary = picked !== null && picked.text === text ? buildSummaryInput(picked) : buildTypedSummary(drafts.summary);
-  }
-  const { text, picked } = drafts.justification;
-  if ([card, ...together].some((item) => text.trim() !== item.justification)) {
-    change.justification_extra = text.trim();
-    if (picked !== null && picked.section === "ai") change.justification_from = "ai"; // 고쳤어도 - 원문이 남아 있을 수 있어 Pick list 후보로 모으지 않는다
-    const base = readPickedBase(picked);
-    if (base !== null) change.justification_base = base;
-  }
+export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | null; justification: TextDraft }, together: readonly RowCard[] = []): RowTextChange | null {
+  const { summary, justification } = drafts;
+  const change: RowTextChange = {
+    ...(summary !== null && summary.text.trim() !== (card.change_summary?.text ?? "") ? buildTextChange("change_summary", summary) : {}),
+    ...([card, ...together].some((item) => justification.text.trim() !== item.justification) ? buildTextChange("justification", justification) : {}),
+  };
   return Object.keys(change).length === 0 ? null : change;
 }
 
