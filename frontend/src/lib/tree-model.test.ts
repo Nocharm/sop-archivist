@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
-import { findHiddenSeam, foldEmptyDocuments, listGapRows, listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
+import { findHiddenSeam, foldEmptyDocuments, listGapRows, listPickAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
 // 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
 const DOCS = [
@@ -188,10 +188,11 @@ describe("listSelectedAncestors", () => {
     expect([...listSelectedAncestors(4, (id) => INDEX.get(id)?.parentId)]).toEqual([3]);
   });
 
-  it("puts the cursor paragraph itself in the lower tone when a line inside it is picked, not when the paragraph is (P8)", () => {
-    expect([...listAsisSelectedAncestors(3, [31], readParent)]).toEqual([3, 2, 1]);
-    expect([...listAsisSelectedAncestors(3, [], readParent)]).toEqual([2, 1]);
-    expect(listAsisSelectedAncestors(null, [31], readParent).size).toBe(0);
+  it("puts paragraphs picked only by their lines in the lower tone, not the ones picked themselves (P8)", () => {
+    expect([...listPickAncestors({ cursor: 3, paragraphs: [3], titles: [] }, readParent)]).toEqual([3, 2, 1]);
+    expect([...listPickAncestors({ cursor: 3, paragraphs: [3], titles: [3] }, readParent)]).toEqual([2, 1]);
+    expect([...listPickAncestors({ cursor: 3, paragraphs: [3, 9], titles: [3] }, readParent)]).toEqual([9, 2, 1]); // 9는 줄만 골랐다
+    expect(listPickAncestors({ cursor: null, paragraphs: [], titles: [] }, readParent).size).toBe(0);
   });
 });
 

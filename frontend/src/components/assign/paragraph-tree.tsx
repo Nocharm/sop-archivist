@@ -36,7 +36,7 @@ import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
 import { readReasonReach } from "@/lib/suggest-model";
 import { buildRowIndex, getAnchorKey, listSentTargetIds, listSpaceMarks, type LinkEnd, type SpaceMark, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -137,9 +137,8 @@ export interface ParagraphTreeProps {
   selected: ReadonlySet<number>;
   /** 커서(고른) 문단의 조상 - 한 단계 낮은 선택 톤(P5) */
   ancestors: ReadonlySet<number>;
-  /** 고른 줄 · 겨눈 줄 - linePickParagraphId(없으면 커서 문단) 안의 것. As-is는 보낼 줄, To-be는 문단 메뉴의 대상만(보낼 곳은 바꾸지 않는다) */
-  pickedLines: readonly number[];
-  linePickParagraphId?: number | null;
+  /** 고른 줄(문단마다) - 줄은 여러 문단에 걸칠 수 있다(assign-model groupPickedLines). 겨눈 줄은 커서 문단 안의 것 */
+  pickedLines: ReadonlyMap<number, readonly number[]>;
   armedLineId: number | null;
   /** 그 줄 둘레를 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
@@ -191,12 +190,19 @@ function isPickedItem(item: DrawnItem | undefined, selected: ReadonlySet<number>
   return item !== undefined && item.type === "paragraph" && item.info !== undefined && selected.has(item.info.paragraph.id);
 }
 
-function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>): SelEdge | null {
-  if (selected.size < 2 || !isPickedItem(items[index], selected)) return null;
-  const isFirst = !isPickedItem(items[index - 1], selected);
-  let count = 0;
-  if (isFirst) while (isPickedItem(items[index + count], selected)) count += 1;
-  return { isFirst, isLast: !isPickedItem(items[index + 1], selected), count };
+/** 그 안의 줄도 따로 고른 문단 - 제목 행이 제 상자로 닫히고(고른 줄이 제 상자를 가진다) 이웃 문단과 잇지 않는다 */
+function hasOwnLines(item: DrawnItem | undefined, pickedLines: ReadonlyMap<number, readonly number[]>): boolean {
+  return item?.info !== undefined && pickedLines.has(item.info.paragraph.id);
+}
+
+function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>, pickedLines: ReadonlyMap<number, readonly number[]>): SelEdge | null {
+  if (selected.size + pickedLines.size < 2 || !isPickedItem(items[index], selected)) return null;
+  const isClosed = (at: number) => !isPickedItem(items[at], selected) || hasOwnLines(items[at], pickedLines);
+  const isFirst = isClosed(index - 1) || hasOwnLines(items[index], pickedLines);
+  const isLast = isClosed(index + 1) || hasOwnLines(items[index], pickedLines);
+  let count = isFirst ? 1 : 0;
+  if (isFirst && !isLast) while (!isClosed(index + count)) count += 1;
+  return { isFirst, isLast, count };
 }
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
@@ -299,7 +305,6 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const isParagraphLinked = (id: number) => (linkedAnchors === undefined ? linkedIds.has(id) : linkedAnchors.has(getAnchorKey({ kind: "paragraph", id })));
   const isGapLinked = (ids: readonly number[]) => (linkedAnchors === undefined ? ids.some((id) => linkedIds.has(id)) : linkedAnchors.has(getAnchorKey({ kind: "gap", id: ids[0] })));
   const nLinked = linkedAnchors?.size ?? items.reduce((n, item) => n + ((item.type === "paragraph" && linkedIds.has(item.info.paragraph.id)) || (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) ? 1 : 0), 0);
-  const linePickId = props.linePickParagraphId === undefined ? props.cursorId : props.linePickParagraphId;
   // 빈 칸 속 자리 표지 - 선의 끝과 호버로 짚힌 줄(As-is는 문단 id, To-be는 그려진 자리의 열쇠). 빈 칸이 없으면(짧은 Tree) 만들지 않는다
   const marks = rows.segments.some((segment) => segment.kind === "space")
     ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds), props.originKeys)
@@ -368,13 +373,13 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               showHidden={props.showHidden}
               isCursor={props.cursorId === item.info.paragraph.id}
               isSelected={props.selected.has(item.info.paragraph.id)}
-              selEdge={readSelEdge(items, index, props.selected)}
+              selEdge={readSelEdge(items, index, props.selected, props.pickedLines)}
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
               lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
-              pickedLines={linePickId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
-              armedLineId={linePickId === item.info.paragraph.id ? props.armedLineId : null}
+              pickedLines={props.pickedLines.get(item.info.paragraph.id) ?? NO_LINES}
+              armedLineId={props.cursorId === item.info.paragraph.id ? props.armedLineId : null}
               menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
               asisState={props.asis?.states.get(item.info.paragraph.id)}
               asisPending={props.asis?.pending.get(`paragraph:${item.info.paragraph.id}`)}
@@ -865,6 +870,15 @@ function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean;
   );
 }
 
+interface PickEdge {
+  isFirst: boolean;
+  isLast: boolean;
+}
+
+function readChunkLine(chunk: LineChunk | undefined): ParagraphLine | undefined {
+  return chunk?.type === "line" ? chunk.line : undefined;
+}
+
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
 
 const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
@@ -891,7 +905,15 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
   // 여럿 고른 줄의 수 뱃지 - 문단 안 줄 차례로 첫 고른 줄에 하나(사이가 떨어져도 모두 센 수)
   const firstPickedLineId = props.pickedLines.length < 2 ? null : (info.lines.find((line) => props.pickedLines.includes(line.id))?.id ?? null);
-  const renderLine = (line: ParagraphLine) => (
+  // 문단째 고른 여럿 · 섞은 고름에서 펼친 줄의 테두리 - 줄을 따로 고르지 않았으면 제목과 한 상자(통째로 간다), 골랐으면 나머지 줄에 옅은 상자
+  const hasLinesShown = isOpen || shown.isHitView;
+  const isSelWrapping = props.selEdge !== null && props.pickedLines.length === 0 && hasLinesShown;
+  const linesTone = props.selEdge === null || !hasLinesShown ? undefined : isSelWrapping ? "whole" : "rest";
+  const pickedSet = new Set(props.pickedLines);
+  // 고른 줄의 상자 - 위아래로 이어진 고른 줄이 상자 하나를 나눠 갖는다
+  const readPickEdge = (line: ParagraphLine | undefined, prev: ParagraphLine | undefined, next: ParagraphLine | undefined): PickEdge | null =>
+    line === undefined || !pickedSet.has(line.id) ? null : { isFirst: prev === undefined || !pickedSet.has(prev.id), isLast: next === undefined || !pickedSet.has(next.id) };
+  const renderLine = (line: ParagraphLine, edge: PickEdge | null = null) => (
     <LineRow
       key={line.id}
       side={side}
@@ -900,7 +922,9 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       state={props.asisState}
       pending={props.linePending.get(`line:${line.id}`)}
       tobeIndex={tobeIndex}
-      isSelected={props.pickedLines.includes(line.id)}
+      isSelected={pickedSet.has(line.id)}
+      isBoxFirst={edge?.isFirst}
+      isBoxLast={edge?.isLast}
       selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
       isReason={props.reasonLines.includes(line.id)}
@@ -966,7 +990,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-selected={isAsis && props.isSelected ? "" : undefined}
         data-sel-block={props.selEdge === null ? undefined : ""}
         data-sel-first={props.selEdge?.isFirst ? "" : undefined}
-        data-sel-last={props.selEdge?.isLast ? "" : undefined}
+        data-sel-last={props.selEdge?.isLast && !isSelWrapping ? "" : undefined}
         badge={props.selEdge !== null && props.selEdge.count >= 2 ? t(isAsis ? "assign.multi.badge.paragraphs" : "assign.multi.badge.sections", { n: formatCount(props.selEdge.count) }) : undefined}
         data-linked={props.isLinked ? "" : undefined}
         data-hidden={paragraph.hidden ? "" : undefined}
@@ -1083,10 +1107,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         }
         more={<MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
       />
-      {(isOpen || shown.isHitView) && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-find-miss={props.isFindMiss ? "" : undefined} data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
-          {planLineChunks(shown.rows, info.document.tables).map((chunk) => {
-            if (chunk.type === "line") return renderLine(chunk.line);
+      {hasLinesShown && (
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-find-miss={props.isFindMiss ? "" : undefined} data-search-lines={shown.isHitView ? "" : undefined} data-sel={linesTone} data-sel-last={isSelWrapping && props.selEdge?.isLast ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
+          {planLineChunks(shown.rows, info.document.tables).map((chunk, at, chunks) => {
+            if (chunk.type === "line") return renderLine(chunk.line, readPickEdge(chunk.line, readChunkLine(chunks[at - 1]), readChunkLine(chunks[at + 1])));
             const key = `${paragraph.id}:${chunk.box.tableIndex}`;
             // 머리 누르기 = 그 표의 고를 줄 전부(문단 행 누르기와 같은 손놀림, 사용자 요청 2026-12-10), 두 번 = Preview의 그 표로
             const pickIds = chunk.lines.filter((line) => !line.hidden && isPickableLine(line)).map((line) => line.id);
@@ -1099,7 +1123,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 box={chunk.box}
                 lines={chunk.lines}
                 isBare={isObject}
-                isPicked={pickIds.length > 0 && pickIds.every((id) => props.pickedLines.includes(id))}
+                isPicked={pickIds.length > 0 && pickIds.every((id) => pickedSet.has(id))}
                 onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : () => props.onPickLines?.(paragraph.id, pickIds)}
                 onReveal={jump === null ? undefined : () => props.onJump(jump, true)}
                 menu={renderBoxMenu(chunk.box.tableIndex)}
@@ -1108,7 +1132,12 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 isFolded={props.foldedBoxes.has(key)}
                 t={t}
                 onToggle={() => props.onToggleBox(key)}
-                renderLine={renderLine}
+                // 칸 격자의 칸 줄은 옆으로 이어져 상자를 잇지 않는다 - 행 줄 · 목록으로 그린 표만
+                renderLine={(line) => {
+                  if (!pickedSet.has(line.id) || (chunk.box.grid && line.cells == null)) return renderLine(line);
+                  const row = chunk.lines.indexOf(line);
+                  return renderLine(line, readPickEdge(line, chunk.lines[row - 1], chunk.lines[row + 1]));
+                }}
               />
             );
           })}
@@ -1278,6 +1307,9 @@ interface LineRowProps {
   isSelected: boolean;
   /** 여럿 고른 줄의 첫 줄에만 - 수 뱃지 */
   selBadge?: string;
+  /** 고른 줄 상자의 위 · 아래 끝인가 - 상자로 그리지 않는 줄(칸 격자의 칸)이면 undefined */
+  isBoxFirst?: boolean;
+  isBoxLast?: boolean;
   isArmed: boolean;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
   isReason: boolean;
@@ -1299,7 +1331,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isBoxFirst, isBoxLast, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1340,6 +1372,9 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selB
       data-struck={chip?.tone === "deleted" ? "" : undefined}
       data-selected={isSelected ? "" : undefined}
       data-sel-badge={selBadge === undefined ? undefined : ""}
+      data-box={isBoxFirst === undefined ? undefined : ""}
+      data-box-first={isBoxFirst ? "" : undefined}
+      data-box-last={isBoxLast ? "" : undefined}
       data-armed={isArmed ? "" : undefined}
       data-reason={isReason ? "" : undefined}
       data-reason-hot={reasonTag !== null ? "" : undefined}

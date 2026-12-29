@@ -212,7 +212,7 @@
   .asg-col-body:focus-visible:has(.tree-row:is([data-cursor], [data-picked])) { outline: none; }
   .asg-col-body:focus-visible .tree-row:is([data-cursor], [data-picked]):not([data-ancestor-of-selected], [data-sel-block]) { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
   /* 줄을 골랐으면 키보드 테두리도 고른 줄에(P8 - 묶음 줄은 조상 톤) */
-  .asg-col-body:focus-visible .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
+  .asg-col-body:focus-visible .asg-line[data-selected]:not([data-box]) { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
 
   /* 판 머리의 작은 도구 단추(숨은 줄 보기) */
   .asg-tool { display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: var(--r-2); color: var(--ink-3); cursor: pointer; }
@@ -257,11 +257,21 @@
   .asg-more[aria-expanded="true"] { opacity: 1; }
 
   /* 펼친 묶음의 줄 - 번호 칸 아래에서 시작한다(시안 .ln: 묶음 깊이만큼 더 들어간다) */
-  .asg-lines { display: grid; gap: 1px; padding: 2px 6px 6px calc(30px + var(--d, 0) * var(--ind)); border-bottom: 1px solid var(--line); background: var(--sunken); }
-  .asg-line { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: start; column-gap: 8px; padding: 3px 6px; border-radius: 0 var(--r-1) var(--r-1) 0; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
+  .asg-lines { display: grid; padding: 2px 6px 6px calc(30px + var(--d, 0) * var(--ind)); border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .asg-line { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: start; column-gap: 8px; padding: 3px 6px 4px; border-radius: 0 var(--r-1) var(--r-1) 0; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
   .asg-line:hover { background: var(--row-hover); }
   .asg-line[data-selected] { background: var(--accent-tint); }
   .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
+  /* 고른 줄의 상자(두 Tree 같게, 사용자 결정 2026-12-29) - 여럿 고른 문단(.tree-row[data-sel-block])과 같은 굵은 테. 이어진 고른 줄은 상자 하나를 나눠 갖고,
+     오른쪽 끝은 문단 행과 같은 자리까지 가서 테두리가 곧다. 줄 사이는 틈 없이 붙는다(틈이 있으면 옆 테가 끊긴다) */
+  .asg-line[data-box] { --sel-t: 0px; --sel-b: 0px; border-radius: 0; box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 var(--sel-t) 0 var(--accent), inset 0 calc(-1 * var(--sel-b)) 0 var(--accent); }
+  .asg-line[data-box-first] { --sel-t: 2px; }
+  .asg-line[data-box-last] { --sel-b: 2px; }
+  .asg-lines > .asg-line[data-box] { margin-right: -6px; padding-right: 12px; }
+  /* 문단째 고른 줄들 - whole은 제목과 한 상자(그 문단이 통째로 간다), rest는 줄을 따로 고른 문단의 나머지(문단 매핑이 맡는 줄)라 옅은 테 */
+  .asg-lines[data-sel="whole"] { --sel-b: 0px; border-bottom-color: transparent; box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent), inset 0 calc(-1 * var(--sel-b)) 0 var(--accent); }
+  .asg-lines[data-sel="whole"][data-sel-last] { --sel-b: 2px; }
+  .asg-lines[data-sel="rest"] { box-shadow: inset 0 0 0 1px var(--accent-line); }
   .asg-line[data-dim] { cursor: default; color: var(--ink-3); }
   /* 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기는 묶음을 고르고 그 줄을 겨눈다: 누른 줄과 잡힌 묶음 줄이 함께 한 번 부드럽게 반짝이고(data-flash, assign-board flashArmedLine),
      겨눈 줄은 점선 테와 "한 번 더 누르면 이 줄만" 글로 남는다 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보이지 않게 */
@@ -279,6 +289,8 @@
   /* 번호는 줄 글 앞에 - 오른쪽이나 위에 두면 연 메뉴와 표 상자가 가린다. 고른 수 배지는 같은 자리라 그동안 뺀다 */
   .asg-line[data-cut] > .asg-line-text { padding-left: 76px; }
   .asg-line[data-cut] > .tree-sel-badge { visibility: hidden; }
+  /* 줄의 수 표 - 줄은 위 여백이 좁아 가운데에 걸치면 첫 줄 글자에 닿는다. 제목 행과의 틈으로 올린다 */
+  .asg-line > .tree-sel-badge { transform: translateY(-75%); }
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
   .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
@@ -321,7 +333,7 @@
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 표 상자(설계 2026-12-10 T-range) - 같은 상자 표(서버 box_index)의 이어진 줄을 중립 얇은 테로 감싸고, 머리 "Table · n rows"를 누르면 머리 한 줄로 접힌다.
      격자 표(서버 grid)는 칸마다 가는 테, 열 폭은 --tbl-cols(칸 글 길이 비례, 열마다 최소 7em - paragraph-model formatGridColumns). 열이 많아 넘치면 상자 몸만 옆으로 굴린다(F5) */
-  .asg-tbox { margin: 2px 0; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); }
+  .asg-tbox { margin: 2px 0 3px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); }
   .asg-tbox-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 6px; font-size: var(--fs-micro); color: var(--ink-3); text-align: left; cursor: pointer; }
   .asg-tbox-head:hover { background: var(--row-hover); color: var(--ink-2); }
   .asg-tbox-top { display: flex; align-items: center; }
@@ -332,7 +344,10 @@
   .asg-tbox-fold { display: inline-grid; place-items: center; width: 22px; height: 20px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
   .asg-tbox-fold:hover { background: var(--row-hover); color: var(--ink-2); }
   /* 표의 고를 줄을 모두 골랐다 - 머리에 고른 톤(줄 칠과 같은 색, 막대 쪽은 직각) */
-  .asg-tbox[data-picked] { border-color: var(--accent); }
+  .asg-tbox[data-picked] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  /* 표 전체를 고르면 상자는 표의 테 하나 - 행마다 또 긋지 않는다. 수 뱃지는 굴리는 표 몸에 잘려 표 안에 두지 않는다 */
+  .asg-tbox[data-picked] .asg-line[data-box] { box-shadow: none; }
+  .asg-tbox .tree-sel-badge { display: none; }
   .asg-tbox[data-picked] > .asg-tbox-top { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
   .asg-tbox[data-picked] > .asg-tbox-top > .asg-tbox-head { color: var(--accent); }
   /* 오브젝트 안 표 - 머리 없이 칸만(행이 이미 이름을 그린다) */
@@ -342,7 +357,7 @@
   .asg-empties { position: relative; display: block; width: calc(100% - 12px); height: 24px; margin: 4px 6px 7px; padding: 0 10px; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: var(--surface); box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 0 var(--doc-empty-line); font: 500 11px / 22px var(--font-ui); color: var(--doc-empty-ink); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   .asg-empties:hover { border-style: solid; color: var(--ink-2); }
   .asg-empties:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .asg-tbox-body { display: grid; gap: 1px; padding: 0 4px 4px; overflow-x: auto; overscroll-behavior-x: contain; }
+  .asg-tbox-body { display: grid; padding: 0 4px 4px; overflow-x: auto; overscroll-behavior-x: contain; }
   .asg-tgrid { display: grid; grid-template-columns: var(--tbl-cols); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
   .asg-tcell, .asg-trow { min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .asg-trow { grid-column: 1 / -1; }
@@ -588,6 +603,7 @@
   .asg-mh-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
   .asg-mh-col { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--chrome-line); border-radius: var(--r-2); }
   .asg-mh-col > h4 { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; font-weight: 600; }
+  .asg-mh-col > h4 > span:first-child { flex: none; }
   .asg-mh-col > h4 > b { flex: none; font-variant-numeric: tabular-nums; }
   .asg-mh-doc { min-width: 0; font-weight: 400; color: var(--chrome-ink-2); }
   /* 목록은 띠 안에서 굴린다 - 많이 골라도 아래 몸통을 밀어내지 않게(아홉 줄 높이) */
@@ -597,6 +613,12 @@
   .asg-mh-item > code { flex: none; font: 500 11.5px var(--font-mono); }
   .asg-mh-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asg-mh-item > em { flex: none; padding: 0 5px; border: 1px solid var(--chrome-line); border-radius: 8px; font-size: 10.5px; font-style: normal; line-height: 15px; color: var(--chrome-ink-2); }
+  /* 섞어 고름(문단 + 줄) - 줄은 한 칸 들이고 왼쪽 가는 막대, 여러 문단에 걸치면 앞에 그 문단 번호 */
+  .asg-mh-item[data-kind="line"] { margin-left: 2px; padding-left: 8px; border-left: 2px solid var(--chrome-line); }
+  .asg-mh-item > small { flex: none; font-size: 11px; color: var(--chrome-ink-2); }
+  .asg-mh-item > .asg-mh-within { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+  .asg-mh-item > .asg-mh-rest { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asg-mh-item[data-kind="paragraph"] > span { flex: 0 1 auto; min-width: 3ch; }
   .asg-mh-more, .asg-mh-none { font-size: 12px; color: var(--chrome-ink-2); }
   /* 글쇠는 글 안에 - 긴 문단 이름으로 줄이 넘어가도 글쇠가 혼자 한 줄을 차지하지 않는다 */
   .asg-mh-note { font-size: 12.5px; line-height: 22px; color: var(--chrome-ink-2); }
@@ -609,10 +631,8 @@
   .asg-ps-ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .asg-ps-way { display: grid; gap: 2px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--raised); text-align: left; font-size: 13px; color: var(--ink); }
   .asg-ps-way span { font-size: var(--fs-cap); color: var(--ink-3); }
-  .asg-ps-way:hover:not(:disabled) { border-color: var(--line-2); }
+  .asg-ps-way:hover { border-color: var(--line-2); }
   .asg-ps-way[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-tint); }
-  .asg-ps-way:disabled { cursor: not-allowed; }
-  .asg-ps-way:disabled b { color: var(--ink-3); }
   .asg-ps-sent { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; border-radius: var(--r-2); background: var(--warn-tint); color: var(--warn-ink); font-size: 13px; font-weight: 600; }
   .asg-ps-seg { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--raised); overflow: hidden; }
   .asg-ps-seg button { padding: 2px 10px; font-size: 12px; font-weight: 500; color: var(--ink-2); }
@@ -634,6 +654,7 @@
   .asg-ps-cell > * { max-width: 100%; }
   .asg-ps-cell[data-empty] { align-self: stretch; }
   .asg-ps-text { display: flex; width: 100%; align-items: baseline; gap: 6px; min-width: 0; font-size: 13px; line-height: 22px; color: var(--ink); }
+  .asg-ps-text > small { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px var(--font-mono); color: var(--ink-3); }
   .asg-ps-text b { flex: none; font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
   .asg-ps-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asg-ps-gap { display: block; height: 22px; padding-inline: 8px; border: 1px dashed var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: 20px; color: var(--ink-4); }

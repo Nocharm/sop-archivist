@@ -27,6 +27,8 @@ export interface PairSendEntry {
   key: string;
   label: string;
   title: string;
+  /** 줄이 든 문단 - 고름이 여러 문단에 걸쳤을 때만, 아니면 "" */
+  within: string;
   now: string | null;
 }
 
@@ -37,8 +39,6 @@ interface PairSendDialogProps {
   targets: readonly TargetInput[];
   /** 창을 연 단추 - Send/Enter면 set, Also to…/Ctrl+Enter면 add(이미 보냄의 기본, P5) */
   buttonMode: "set" | "add";
-  /** 고른 줄에 표 · 그림이 있다 - 짝은 끄고 모두에게만(게이트는 그대로 묻는다, 사용자 결정 A) */
-  isObjectPicked: boolean;
   onSend: (result: PairSendResult) => void;
   onClose: () => void;
 }
@@ -69,7 +69,7 @@ function readGroupShape(rows: readonly PairRow[], at: number): string | null {
   return nAsis > 1 || row.tobe.length > 1 ? `${nAsis}:${row.tobe.length}` : null;
 }
 
-export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObjectPicked, onSend, onClose }: PairSendDialogProps) {
+export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, onSend, onClose }: PairSendDialogProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const tableRef = useRef<HTMLDivElement>(null);
@@ -79,7 +79,7 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     tableRef.current = element;
     element?.focus({ preventScroll: true });
   }, []);
-  const [way, setWay] = useState<Way>(isObjectPicked ? "every" : "pairs");
+  const [way, setWay] = useState<Way>("pairs");
   const [rows, setRows] = useState<PairRow[]>(() => buildPairRows(asis.length, tobe.length));
   const [history, setHistory] = useState<RowHistory>(EMPTY_ROW_HISTORY);
   const [cursor, setCursor] = useState(0);
@@ -297,6 +297,7 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
     const entry = (side === "asis" ? asis : tobe)[cell];
     return (
       <span className="asg-ps-text" key={cell} data-flip-key={`${side}-${cell}`} data-testid={`assign-pair-${side}-${cell}`}>
+        {entry.within !== "" && <small>{entry.within}</small>}
         {entry.label !== "" && <b>{entry.label}</b>}
         <span className="asg-ps-title" data-tip={entry.title} data-tip-clip="">
           {entry.title}
@@ -493,6 +494,7 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
           <div key={entry.key} className="asg-ps-row asg-ps-every">
             <div className="asg-ps-cell" data-side="asis">
               <span className="asg-ps-text">
+                {entry.within !== "" && <small>{entry.within}</small>}
                 {entry.label !== "" && <b>{entry.label}</b>}
                 <span className="asg-ps-title" data-tip={entry.title} data-tip-clip="">
                   {entry.title}
@@ -547,13 +549,12 @@ export function PairSendDialog({ asis, tobe, sources, targets, buttonMode, isObj
             type="button"
             role="radio"
             aria-checked={way === "pairs"}
-            disabled={isObjectPicked}
             className="asg-ps-way"
             data-testid="assign-pair-way-pairs"
             onClick={() => setWay("pairs")}
           >
             <b>{t("assign.pair.way.pairs")}</b>
-            <span>{isObjectPicked ? t("assign.pair.way.objectBlocked") : pairsSub}</span>
+            <span>{pairsSub}</span>
           </button>
           <button type="button" role="radio" aria-checked={way === "every"} className="asg-ps-way" data-testid="assign-pair-way-every" onClick={() => setWay("every")}>
             <b>{t("assign.pair.way.every")}</b>

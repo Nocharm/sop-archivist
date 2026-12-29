@@ -19,10 +19,7 @@ import {
   buildParagraphChip,
   buildParagraphChips,
   buildSendCommand,
-  clickLine,
-  isLineBeyondParagraph,
   extendLines,
-  clickParagraph,
   buildSendTargets,
   countChangedCards,
   countDocumentProgress,
@@ -46,7 +43,13 @@ import {
   listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
+  dropPickedLines,
+  groupPickedLines,
+  isWholeObjectPick,
+  listPickRows,
   listPickSources,
+  pickLines,
+  pressRow,
   moveCursor,
   pickAlsoTarget,
   pickAssignTarget,
@@ -60,7 +63,7 @@ import {
   readOriginalPick,
   readPreviewPickedTargetId,
   readStartView,
-  readTargetSelection,
+  readShownTargets,
   sortChips,
   type AssignCommand,
   type TodoTone,
@@ -170,6 +173,109 @@ describe("listParagraphInfos · filters", () => {
   });
 });
 
+// 섞어 고르기 시험 자료 - 문단 셋: 줄 둘 / 표 상자(행 둘) + 줄 / 그림 + 줄
+const MIXED_DOC: SideDocument = (() => {
+  const doc = buildDoc(
+    70, "asis", "SOP-QA-0700",
+    [
+      { id: 1, level: 1, label: "1", title: "One", lines: [10, 11, 12] },
+      { id: 2, level: 1, label: "2", title: "Two", lines: [20, 21, 22, 23] },
+      { id: 3, level: 1, label: "3", title: "Three", lines: [30, 31, 32] },
+    ],
+    { 10: "1 One", 11: "a", 12: "b", 20: "2 Two", 21: "row 1", 22: "row 2", 23: "c", 30: "3 Three", 31: "", 32: "d" },
+  );
+  const table = { index: 4, parent_index: null, n_rows: 2, n_cols: 1, read_as: "rows" as const, read_as_auto: "rows" as const, is_frame: false, head_line_id: 21, box_index: 4 };
+  const lines = doc.lines.map((line) => {
+    if (line.id === 21 || line.id === 22) return { ...line, table_index: 4 };
+    if (line.id === 31) return { ...line, kind: "figure" as const, is_content: false, object: { kind: "figure" as const, can_make: true, refusal: null, can_pick: true } as unknown as NonNullable<typeof line.object> };
+    return line;
+  });
+  return { ...doc, lines, tables: [table] };
+})();
+const MIXED_INDEX = buildParagraphIndex([MIXED_DOC]);
+const MIXED_ROWS = listPickRows([1, 2, 3], MIXED_INDEX, new Set([1, 2, 3]));
+const readOwner = (id: number) => Math.floor(id / 10);
+const CTRL = { shift: false, ctrl: true };
+const SHIFT = { shift: true, ctrl: false };
+const press = (pick: ReturnType<typeof pickParagraph>, paragraphId: number, lineId: number | null, mods: { shift: boolean; ctrl: boolean }) => pressRow(pick, MIXED_ROWS, paragraphId, lineId, mods);
+const sourceIds = (pick: ReturnType<typeof pickParagraph>) => listPickSources(pick, readOwner).map((source) => `${source.kind === "line" ? "l" : "p"}${source.id}`);
+
+describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
+  it("lists paragraphs and their pickable lines in Tree order, keying boxed tables and figures", () => {
+    expect(MIXED_ROWS.map((row) => [row.paragraphId, row.lineId, row.objectKey])).toEqual([
+      [1, null, null], [1, 11, null], [1, 12, null],
+      [2, null, null], [2, 21, "table:70:4"], [2, 22, "table:70:4"], [2, 23, null],
+      [3, null, null], [3, 31, "object:31"], [3, 32, null],
+    ]);
+  });
+
+  it("treats the rows of a table that is the document's skeleton as plain lines", () => {
+    const doc = { ...MIXED_DOC, tables: MIXED_DOC.tables?.map((table) => ({ ...table, box_index: null })) };
+    expect(listPickRows([2], buildParagraphIndex([doc]), new Set([2])).every((row) => row.objectKey === null)).toBe(true);
+  });
+
+  it("Ctrl adds a paragraph or a line of any paragraph, and takes it out again", () => {
+    let pick = press(pickParagraph(1), 1, 12, CTRL).pick;
+    expect(pick).toMatchObject({ cursor: 1, paragraphs: [1], titles: [1], lines: [12] }); // 제목과 그 줄이 함께 남는다
+    pick = press(pick, 3, 32, CTRL).pick;
+    pick = press(pick, 1, 11, CTRL).pick;
+    expect(sourceIds(pick)).toEqual(["p1", "l11", "l12", "l32"]); // 누른 차례가 아니라 Tree 차례
+    pick = press(pick, 1, null, CTRL).pick;
+    expect(pick).toMatchObject({ paragraphs: [1, 3], titles: [] });
+    expect([...groupPickedLines(pick.lines, readOwner)]).toEqual([[1, [11, 12]], [3, [32]]]);
+    pick = [11, 12].reduce((prev, id) => press(prev, 1, id, CTRL).pick, pick);
+    expect(pick).toMatchObject({ cursor: 3, paragraphs: [3], lines: [32] });
+    expect(press(pick, 3, 32, CTRL).pick).toEqual(EMPTY_PICK);
+  });
+
+  it("Shift takes paragraphs between two paragraphs, and paragraphs with lines once an end is a line", () => {
+    expect(sourceIds(press(pickParagraph(1), 3, null, SHIFT).pick)).toEqual(["p1", "p2", "p3"]);
+    const mixed = press(pickLines(1, [12]), 2, 23, SHIFT);
+    expect(sourceIds(mixed.pick)).toEqual(["l12", "p2", "l23"]);
+    expect(mixed.note).toBe("skipped"); // 가운데 표는 뺀다
+    expect(sourceIds(press(mixed.pick, 1, 11, SHIFT).pick)).toEqual(["l11", "l12"]); // 닻은 그대로
+  });
+
+  it("leaves the lines of a closed paragraph out of a range", () => {
+    const rows = listPickRows([1, 2, 3], MIXED_INDEX, new Set([1, 3]));
+    expect(sourceIds(pressRow(pickLines(1, [12]), rows, 3, 32, SHIFT).pick)).toEqual(["l12", "p2", "p3", "l32"]);
+  });
+
+  it("keeps tables and figures out of a mixed pick, but lets rows of one table go together", () => {
+    const text = pickLines(1, [11]);
+    expect(press(text, 2, 21, CTRL)).toEqual({ pick: text, note: "alone" });
+    expect(press(text, 3, 31, SHIFT)).toEqual({ pick: text, note: "alone" });
+    const row = pickLines(2, [21]);
+    expect(press(row, 2, 23, CTRL)).toEqual({ pick: row, note: "alone" });
+    expect(press(row, 2, 22, CTRL).pick.lines).toEqual([21, 22]);
+    expect(press(row, 2, 22, SHIFT)).toMatchObject({ pick: { titles: [], lines: [21, 22] }, note: null });
+    expect(press(row, 1, 11, { shift: false, ctrl: false }).pick).toEqual(text); // 그냥 누르면 옮겨 간다
+  });
+
+  it("reads a whole table or one figure as one object, not some of its rows", () => {
+    expect(isWholeObjectPick(pickLines(2, [21, 22]), MIXED_INDEX)).toBe(true);
+    expect(isWholeObjectPick(pickLines(2, [21]), MIXED_INDEX)).toBe(false);
+    expect(isWholeObjectPick(pickLines(3, [31]), MIXED_INDEX)).toBe(true);
+    expect(isWholeObjectPick(pickLines(1, [11]), MIXED_INDEX)).toBe(false);
+    expect(isWholeObjectPick(pickParagraph(2), MIXED_INDEX)).toBe(false);
+    // 첫 행이 문단 제목인 표(WI 정보 표) - 제목 행은 고를 수 없으니 표 전체가 아니다
+    const headed = { ...MIXED_DOC, lines: MIXED_DOC.lines.map((line) => (line.id === 20 ? { ...line, table_index: 4 } : line)) };
+    expect(isWholeObjectPick(pickLines(2, [21, 22]), buildParagraphIndex([headed]))).toBe(false);
+  });
+
+  it("falls back to the picked paragraphs when an edit took the lines away", () => {
+    expect(dropPickedLines(press(pickParagraph(1), 3, 32, CTRL).pick)).toEqual(pickParagraph(1));
+    expect(dropPickedLines(pickLines(1, [11]))).toEqual(pickParagraph(1));
+    const same = pickParagraph(1);
+    expect(dropPickedLines(same)).toBe(same);
+  });
+
+  it("drops a hidden paragraph's lines with it", () => {
+    const pick = press(press(pickLines(1, [11]), 2, 23, CTRL).pick, 3, null, CTRL).pick;
+    expect(keepVisiblePick(pick, [2, 3], readOwner)).toMatchObject({ paragraphs: [2, 3], titles: [3], lines: [23] });
+  });
+});
+
 describe("pick", () => {
   it("J and K move one paragraph and stop at the ends", () => {
     expect(moveCursor(EMPTY_PICK, ORDER, 1).cursor).toBe(101);
@@ -193,7 +299,7 @@ describe("pick", () => {
 
   it("Shift+J/K on picked lines grows and shrinks the line range from the line anchor, inside the paragraph", () => {
     const lines = [1, 2, 3, 4];
-    let pick = clickLine(EMPTY_PICK, 9, lines, 2, { shift: false, ctrl: false });
+    let pick = pickLines(9, [2]);
     pick = extendLines(extendLines(pick, lines, 1), lines, 1);
     expect(pick).toMatchObject({ cursor: 9, lines: [2, 3, 4], lineAnchor: 2 });
     expect(extendLines(pick, lines, 1).lines).toEqual([2, 3, 4]); // 끝에서 멈춘다
@@ -208,46 +314,29 @@ describe("pick", () => {
     let pick = pickParagraph(1);
     for (let step = 0; step < 4; step += 1) pick = extendPick(pick, order, 1);
 
-    expect(listPickSources(pick)).toEqual([1, 2, 3, 4, 5].map((id) => ({ kind: "paragraph", id })));
+    expect(listPickSources(pick, readOwner)).toEqual([1, 2, 3, 4, 5].map((id) => ({ kind: "paragraph", id })));
   });
 
   it("click picks one, Shift+click a range, Ctrl+click toggles one", () => {
-    const none = { shift: false, ctrl: false };
-    let pick = clickParagraph(EMPTY_PICK, ORDER, 102, none);
+    const rows = listPickRows(ORDER, ASIS_INDEX, new Set());
+    let pick = pressRow(EMPTY_PICK, rows, 102, null, { shift: false, ctrl: false }).pick;
     expect(pick).toEqual(pickParagraph(102));
-    pick = clickParagraph(pick, ORDER, 201, { shift: true, ctrl: false });
+    pick = pressRow(pick, rows, 201, null, SHIFT).pick;
     expect(pick.paragraphs).toEqual([102, 103, 201]);
-    pick = clickParagraph(pickParagraph(103), ORDER, 101, { shift: false, ctrl: true });
-    expect(pick).toMatchObject({ cursor: 101, paragraphs: [101, 103] }); // 목록 차례로
-    pick = clickParagraph(pick, ORDER, 101, { shift: false, ctrl: true });
+    pick = pressRow(pickParagraph(103), rows, 101, null, CTRL).pick;
+    expect(pick).toMatchObject({ cursor: 101, paragraphs: [101, 103], titles: [101, 103] }); // 목록 차례로
+    pick = pressRow(pick, rows, 101, null, CTRL).pick;
     expect(pick).toMatchObject({ cursor: 103, paragraphs: [103] });
-    expect(clickParagraph(pick, ORDER, 103, { shift: false, ctrl: true })).toEqual(EMPTY_PICK);
+    expect(pressRow(pick, rows, 103, null, CTRL).pick).toEqual(EMPTY_PICK);
   });
 
-  it("clicking lines picks lines of one paragraph, and they become the sources", () => {
-    const lines = [1002, 1003];
-    let pick = clickLine(pickParagraph(101), 102, lines, 1002, { shift: false, ctrl: false });
-    expect(pick).toMatchObject({ cursor: 102, paragraphs: [102], lines: [1002] });
-    expect(listPickSources(pick)).toEqual([{ kind: "line", id: 1002 }]);
+  it("picked lines become the sources, except the ones the server does not count as content", () => {
+    const pick = pickLines(102, [1002, 1003]);
+    expect(listPickSources(pick, readOwner)).toEqual([{ kind: "line", id: 1002 }, { kind: "line", id: 1003 }]);
     // 고를 수 있어도 내용 줄이 아닌 줄(그림 · 캡션)은 보내지 않는다(L-objline)
-    expect(listPickSources({ ...pick, lines: [1002, 1003] }, (id) => id !== 1003)).toEqual([{ kind: "line", id: 1002 }]);
-    expect(listPickSources({ ...pick, lines: [1003] }, (id) => id !== 1003)).toEqual([]);
-    pick = clickLine(pick, 102, lines, 1003, { shift: true, ctrl: false });
-    expect(pick.lines).toEqual([1002, 1003]);
-    pick = clickLine(pick, 102, lines, 1002, { shift: false, ctrl: true });
-    expect(pick.lines).toEqual([1003]);
+    expect(listPickSources(pick, readOwner, (id) => id !== 1003)).toEqual([{ kind: "line", id: 1002 }]);
     // 문단을 옮기면 줄 고름은 비고 문단이 대상이다
-    expect(listPickSources(moveCursor(pick, ORDER, 1))).toEqual([{ kind: "paragraph", id: 103 }]);
-  });
-
-  it("keeps the picked lines when a line of another paragraph is added - lines are picked within one paragraph", () => {
-    const pick = clickLine(pickParagraph(101), 102, [1002, 1003], 1002, { shift: false, ctrl: false });
-
-    expect(isLineBeyondParagraph(pick, 103, { shift: false, ctrl: true })).toBe(true);
-    expect(isLineBeyondParagraph(pick, 103, { shift: true, ctrl: false })).toBe(true);
-    expect(isLineBeyondParagraph(pick, 103, { shift: false, ctrl: false })).toBe(false); // 그냥 누르면 그 줄로 옮긴다
-    expect(isLineBeyondParagraph(pick, 102, { shift: false, ctrl: true })).toBe(false);
-    expect(isLineBeyondParagraph(pickParagraph(101), 103, { shift: false, ctrl: true })).toBe(false); // 골라 둔 줄이 없다
+    expect(listPickSources(moveCursor(pick, ORDER, 1), readOwner)).toEqual([{ kind: "paragraph", id: 103 }]);
   });
 
   it("picks a line on the second press - the first picks its paragraph and aims at the line", () => {
@@ -278,11 +367,11 @@ describe("pick", () => {
   });
 
   it("drops what a filter hid from the pick", () => {
-    const pick = { ...pickParagraph(102), paragraphs: [101, 102, 103] };
+    const pick = { ...pickParagraph(102), paragraphs: [101, 102, 103], titles: [101, 102, 103] };
 
-    expect(keepVisiblePick(pick, [102, 103]).paragraphs).toEqual([102, 103]);
-    expect(keepVisiblePick(pick, [101, 103])).toEqual(EMPTY_PICK);
-    expect(keepVisiblePick(pick, ORDER)).toBe(pick);
+    expect(keepVisiblePick(pick, [102, 103], readOwner).paragraphs).toEqual([102, 103]);
+    expect(keepVisiblePick(pick, [101, 103], readOwner)).toEqual(EMPTY_PICK);
+    expect(keepVisiblePick(pick, ORDER, readOwner)).toBe(pick);
   });
 });
 
@@ -770,14 +859,14 @@ describe("readOriginalPick", () => {
   });
 
   it("paints only the picked lines when lines are picked", () => {
-    expect(readOriginalPick({ ...pickParagraph(102), lines: [1003], lineAnchor: 1003 }, ASIS_INDEX)).toEqual({ document: DOCS[0], lineIds: [1003] });
+    expect(readOriginalPick(pickLines(102, [1003]), ASIS_INDEX)).toEqual({ document: DOCS[0], lineIds: [1003] });
   });
 
   it("puts the cursor paragraph first among several paragraphs and leaves out paragraphs of other documents", () => {
     // Shift로 101부터 201까지 넓혔다 - 커서는 다른 문서의 201이다
-    const wide = { cursor: 201, anchor: 101, paragraphs: [101, 102, 103, 201], lines: [], lineAnchor: null };
+    const wide = { cursor: 201, anchor: 101, paragraphs: [101, 102, 103, 201], titles: [101, 102, 103, 201], lines: [], lineAnchor: null };
     expect(readOriginalPick(wide, ASIS_INDEX)).toEqual({ document: DOCS[1], lineIds: [2001] });
-    const back = { cursor: 101, anchor: 103, paragraphs: [101, 102, 103], lines: [], lineAnchor: null };
+    const back = { cursor: 101, anchor: 103, paragraphs: [101, 102, 103], titles: [101, 102, 103], lines: [], lineAnchor: null };
     expect(readOriginalPick({ ...back, cursor: 103, anchor: 101 }, ASIS_INDEX)?.lineIds).toEqual([1004, 1001, 1002, 1003]);
   });
 
@@ -1012,18 +1101,17 @@ describe("hasRevisionGap", () => {
   });
 });
 
-describe("readTargetSelection", () => {
-  const multi = { cursor: 3, anchor: 1, paragraphs: [1, 2, 3], lines: [], lineAnchor: null };
+describe("readShownTargets", () => {
+  const multi = { cursor: 3, anchor: 1, paragraphs: [1, 2, 3], titles: [1, 2, 3], lines: [], lineAnchor: null };
 
-  it("is the picked paragraphs while the picked target is one of them, minus the ones not shown", () => {
-    expect(readTargetSelection(multi, 3, [1, 2, 3, 4])).toEqual([1, 2, 3]);
-    expect(readTargetSelection(multi, 3, [1, 3])).toEqual([1, 3]);
+  it("is the picked To-be minus the ones not shown, and the cursor paragraph even when it is folded away", () => {
+    expect(readShownTargets(multi, 3, [1, 2, 3, 4], readOwner)).toBe(multi);
+    expect(readShownTargets(multi, 3, [1, 3], readOwner).titles).toEqual([1, 3]);
+    expect(readShownTargets(multi, 3, [], readOwner).titles).toEqual([3]);
   });
 
-  it("falls back to the picked target alone, or nothing", () => {
-    expect(readTargetSelection(multi, 7, [1, 2, 3, 7])).toEqual([7]);
-    expect(readTargetSelection({ ...multi, paragraphs: [3] }, 3, [3])).toEqual([3]);
-    expect(readTargetSelection(multi, null, [1, 2, 3])).toEqual([]);
+  it("is nothing while a find hides the picked target", () => {
+    expect(readShownTargets(multi, null, [1, 2, 3], readOwner)).toEqual(EMPTY_PICK);
   });
 });
 
