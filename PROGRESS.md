@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 고르는 목록 폭(`fix/pick-list-width`, v2.6.21)
+
+- 문구가 두세 줄로 꺾여 훑기 어렵다는 지적. Pick list를 560px로, 표의 영문 추천은 단추 줄에서 떼어 440px 상자로 했다. 단추 줄은 앞서 고른 대로 칸 폭 두 줄이다.
+- 비교(Compare) 판은 420px 그대로 - 고르는 목록만 넓힌다. `1 / 4`는 뜻을 알기 어려워 올리면 설명이 뜨게 했다.
+
 ## 2026-12-29 — Bundle 초기화 세 단계(`feat/reset-bundle`, v2.6.20)
 
 - 매핑만 비우던 Reset mappings를 매핑 → 문단 손질까지 → 숨긴 줄까지의 누적 단계로 넓혔다(시안 https://claude.ai/artifact/PZfuhNNpFCTAFLtqykFSV3 "이대로"). 따로 고르게 하지 않은 까닭: 매핑이 문단에 걸려 있어 문단만 되돌리면 매핑이 일부만 남는다.
