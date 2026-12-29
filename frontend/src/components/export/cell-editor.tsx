@@ -8,6 +8,7 @@ import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } f
 import { flushSync } from "react-dom";
 
 import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
+import { Tooltip } from "@/components/ui/tooltip";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
 import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -189,9 +190,11 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
             </button>
             <span className="flex-1" />
             {place !== null && (
-              <span className="sv-ed-place" role="img" aria-label={t("export.cell.place", place)} data-testid={`${testId}-place`}>
-                {place.n} / {place.total}
-              </span>
+              <Tooltip label={t("export.cell.place", place)}>
+                <span className="sv-ed-place" role="img" aria-label={t("export.cell.place", place)} data-testid={`${testId}-place`}>
+                  {place.n} / {place.total}
+                </span>
+              </Tooltip>
             )}
           </div>
           <div className="sv-ed-line">
@@ -203,9 +206,9 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
             </button>
           </div>
         </div>
-        <div key={String(hasList)} ref={revealBelow} className="sv-ed-sug">
-          <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
-        </div>
+      </div>
+      <div key={String(hasList)} ref={revealBelow} className="sv-ed-sug">
+        <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
       </div>
     </div>
   );

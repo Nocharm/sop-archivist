@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 
 import { useFlyout } from "@/lib/use-flyout";
 
-const WIDTH = 420; // 폭(px) - 늘리면 오른쪽 칸을 넘어 나무를 더 덮는다
+const WIDTH = 420; // 기본 폭(px) - 늘리면 오른쪽 칸을 넘어 나무를 더 덮는다
 
 interface FlyoutProps {
   /** 붙을 단추의 data-fly 값 */
@@ -18,15 +18,17 @@ interface FlyoutProps {
   /** 머리 오른쪽 끝(언어 바꾸기 등) */
   headEnd?: ReactNode;
   footer?: ReactNode;
+  /** 폭(px) - 긴 글을 고르는 목록만 넓힌다 */
+  width?: number;
   onClose: () => void;
   testId: string;
   /** 본문을 그린다 - skipRestore는 항목을 골라 닫을 때 초점을 단추로 돌리지 않게 */
   children: (control: { skipRestore: () => void }) => ReactNode;
 }
 
-export function Flyout({ anchor, title, hint, headEnd, footer, onClose, testId, children }: FlyoutProps) {
-  const { ref, pos, skipRestore } = useFlyout(anchor, WIDTH, onClose);
-  const style = pos === null ? { visibility: "hidden" as const, width: WIDTH } : { left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.side === "below" ? { top: pos.offset } : { bottom: pos.offset }) };
+export function Flyout({ anchor, title, hint, headEnd, footer, width = WIDTH, onClose, testId, children }: FlyoutProps) {
+  const { ref, pos, skipRestore } = useFlyout(anchor, width, onClose);
+  const style = pos === null ? { visibility: "hidden" as const, width } : { left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.side === "below" ? { top: pos.offset } : { bottom: pos.offset }) };
   return createPortal(
     <div ref={ref} role="dialog" aria-label={title} tabIndex={-1} className="fly" data-side={pos?.side} data-testid={testId} style={style}>
       <header className="fly-head">
