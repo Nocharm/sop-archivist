@@ -1,6 +1,6 @@
 // 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 문단 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
 // 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - sent-card.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
-// → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
+// → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알리고, To-be만 골랐으면 받은 곳을 보인다(received-panel.tsx).
 // 문단 안 줄을 골랐으면 머리 · 글 상자도 그 줄의 것이다(사용자 결정 2026-12-14 안 A - 추천은 줄을 따르는데 위쪽이 문단 그대로라 엇갈렸다): 문단은 경로 줄로
 // 물러나고, 큰 제목은 고른 첫 줄 글(+ 외 n줄), 알약은 그 줄의 상태, 글 상자는 고른 줄만 + 문단의 다른 줄 수. 줄을 놓으면 문단 그대로.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
@@ -12,6 +12,7 @@ import { useState } from "react";
 import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
 import { MultiPickHead } from "@/components/assign/multi-pick-head";
+import { ReceivedPanel } from "@/components/assign/received-panel";
 import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -26,6 +27,7 @@ import { formatAssignKey } from "@/lib/assign-keys";
 import type { MultiPick } from "@/lib/multi-pick-model";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { ReceivedPlan } from "@/lib/received-model";
 import type { SuggestPart } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
@@ -54,6 +56,9 @@ interface PickPanelProps {
   /** 고른 것이 없을 때 할 일 - 다음 Unassigned로(G). 남은 것이 없으면 null */
   onNextUnassigned: (() => void) | null;
   subject: PanelSubject | null;
+  /** As-is 없이 고른 To-be 문단이 받은 것(components/assign/received-panel.tsx) - 없으면 null */
+  received: { targets: readonly ParagraphInfo[]; plan: ReceivedPlan } | null;
+  onShowReceived: (side: "asis" | "tobe", paragraphId: number) => void;
   /** 여럿 고름(한쪽이라도 둘 이상) - 머리를 진한 띠로 바꾼다(lib/multi-pick-model.ts). 아니면 null */
   multi: MultiPick | null;
   tobeIndex: ParagraphIndex;
@@ -159,6 +164,9 @@ export function PickPanel(props: PickPanelProps) {
   const isSingle = subject !== null && subject.nParagraphs === 1 && subject.nLines <= 1;
   const hasSent = subject !== null && subject.nParagraphs === 1 && (subject.cards.length > 0 || subject.inherited.length > 0);
 
+  if (subject === null && props.received !== null) {
+    return <ReceivedPanel targets={props.received.targets} plan={props.received.plan} onShow={props.onShowReceived} onNextUnassigned={props.onNextUnassigned} />;
+  }
   if (subject === null) {
     return (
       <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>

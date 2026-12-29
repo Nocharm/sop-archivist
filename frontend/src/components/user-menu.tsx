@@ -2,7 +2,7 @@
 // 레이아웃 하위 메뉴는 호버나 →로 열리고, 화면 오른쪽에 자리가 없으면 왼쪽으로 뒤집혀 열린다(pickFlyoutSide).
 "use client";
 
-import { BookOpen, ChevronDown, ChevronRight, Clock3, LogOut, MessageSquare, Moon, PanelLeft, PanelTop, Shield, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Clock3, LogOut, MessageSquare, Moon, PanelLeft, PanelTop, Shield, Square, SquareEqual, Sun, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -35,6 +35,7 @@ function LayoutFlyout({ side }: { side: "right" | "left" }) {
   const { t } = useI18n();
   const shell = useUiPref("shell");
   const theme = useUiPref("theme");
+  const sentRows = useUiPref("sentRows");
   return (
     <div className="menu flyout" data-side={side} role="menu" aria-label={t("layout.button")} data-testid="user-menu-layout-flyout">
       <div role="group" aria-label={t("layout.navigation")}>
@@ -53,6 +54,15 @@ function LayoutFlyout({ side }: { side: "right" | "left" }) {
         </IconRadio>
         <IconRadio icon={Moon} checked={theme === "dark"} testId="layout-menu-theme-dark" onSelect={() => setUiPref("theme", "dark")}>
           {t("layout.dark")}
+        </IconRadio>
+      </div>
+      <div role="group" aria-label={t("layout.sentRows")}>
+        <div className="menu-label">{t("layout.sentRows")}</div>
+        <IconRadio icon={Square} checked={sentRows === "soft"} testId="layout-menu-sent-soft" onSelect={() => setUiPref("sentRows", "soft")}>
+          {t("layout.sentSoft")}
+        </IconRadio>
+        <IconRadio icon={SquareEqual} checked={sentRows === "gray"} testId="layout-menu-sent-gray" onSelect={() => setUiPref("sentRows", "gray")}>
+          {t("layout.sentGray")}
         </IconRadio>
       </div>
     </div>
