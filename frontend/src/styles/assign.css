@@ -275,11 +275,11 @@
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
   .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
-  .tree-row[data-flash] { outline: 2px solid transparent; outline-offset: -2px; animation: asg-flash-row 640ms var(--ease-move) both; }
+  :is(.tree-row, .tree-skip)[data-flash] { outline: 2px solid transparent; outline-offset: -2px; animation: asg-flash-row 640ms var(--ease-move) both; }
   @keyframes asg-flash { 30% { background-color: color-mix(in oklab, var(--accent) 22%, var(--surface)); } }
   @keyframes asg-flash-row { 30% { background-color: color-mix(in oklab, var(--accent) 30%, var(--surface)); outline-color: var(--accent); } }
   @media (prefers-reduced-motion: reduce) {
-    :is(.asg-line, .tree-row)[data-flash], .asg-line-armed, .asg-line[data-reason-tag]::after { animation: none; }
+    :is(.asg-line, .tree-row, .tree-skip)[data-flash], .asg-line-armed, .asg-line[data-reason-tag]::after { animation: none; }
     .asg-line[data-reason][data-reason-hot], .asg-tsend { transition: none; }
   }
   /* 숨은 문단이 빠진 틈(lib/seam-flash.ts) - 원본 종이에서 숨은 곳을 누르면 이웃 줄의 위나 아래 선이 한 번 빛난다. 흐린 줄(거름 · 추천 밖)이어도 보이게 잠깐 또렷이.
@@ -493,6 +493,10 @@
   .asg-rcv-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark { background-color: var(--accent); font-weight: 600; color: var(--on-accent); }
   .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark code { color: inherit; }
+  /* 고른 문단과 같은 용지에 든 함께 간 문단 - 점선 테두리로 고른 문단(칠)과 가른다 */
+  .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark[data-also] { background-color: transparent; outline: 1px dashed var(--ink-4); outline-offset: -3px; font-weight: 400; color: var(--ink-2); }
+  .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark[data-also]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .asg-rcv-mark em { flex: none; margin-left: auto; font: 500 10.5px / 16px var(--font-ui); color: var(--ink-3); }
   .asg-rcv-sheet[data-tone="also"] { outline: 1px dashed var(--line-2); background: transparent; box-shadow: none; }
   .asg-rcv-sheet[data-tone="also"]::after { content: none; }
   .asg-rcv-sheet[data-tone="also"] .asg-rcv-mark { background-color: var(--surface); color: var(--ink-2); }

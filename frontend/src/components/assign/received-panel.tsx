@@ -1,5 +1,5 @@
 // Send 탭 - As-is 없이 To-be만 골랐을 때(사용자 결정 2026-12-29). 머리(문서 · 번호 + 제목 · 받은 수 · 문서 수) 아래에 As-is 문서 용지를 왼쪽에 쌓고, 고른 To-be 문서 용지로
-// 선을 모은다. 받은 As-is가 다른 To-be로도 갔으면 오른쪽 아래 "Also sent to" 점선 용지. 용지 속 문단을 누르면 그 Tree가 그 자리로 간다(고름은 그대로), 올리면 호버 연결이 짚는다.
+// 선을 모은다. 받은 As-is가 다른 To-be로도 갔으면 같은 문서는 그 용지 안의 점선 줄, 다른 문서는 오른쪽 아래 "Also sent to" 점선 용지. 용지 속 문단을 누르면 그 Tree가 그 자리로 간다(고름은 그대로), 올리면 호버 연결이 짚는다.
 // 무엇을 어디에 그릴지는 lib/received-model.ts.
 "use client";
 
@@ -25,6 +25,7 @@ interface ReceivedPanelProps {
 }
 
 function Sheet({ sheet, onShow }: { sheet: DocSheet; onShow: ReceivedPanelProps["onShow"] }) {
+  const { t } = useI18n();
   return (
     <article className="asg-rcv-sheet" data-tone={sheet.tone} data-testid={`assign-received-${sheet.key}`} style={{ top: sheet.top, height: sheet.height }}>
       <header className="asg-rcv-head">
@@ -34,9 +35,10 @@ function Sheet({ sheet, onShow }: { sheet: DocSheet; onShow: ReceivedPanelProps[
       <div className="asg-rcv-rows">
         {sheet.rows.map((row, at) =>
           row.kind === "mark" ? (
-            <button key={row.id} type="button" className="asg-rcv-mark" data-hv={`${sheet.side === "asis" ? "g" : "n"}:${row.id}`} data-testid={`assign-received-mark-${row.id}`} onClick={() => onShow(sheet.side, row.id)}>
+            <button key={row.id} type="button" className="asg-rcv-mark" data-also={row.isAlso ? "" : undefined} data-hv={`${sheet.side === "asis" ? "g" : "n"}:${row.id}`} data-testid={`assign-received-mark-${row.id}`} onClick={() => onShow(sheet.side, row.id)}>
               {row.label !== "" && <code>{row.label}</code>}
               <span className="asg-ellipsis" data-tip={row.title} data-tip-clip="">{row.title}</span>
+              {row.isAlso && <em>{t("assign.received.alsoTag")}</em>}
             </button>
           ) : (
             <i key={`bar-${at}`} className="asg-rcv-bar" data-top={row.level === 1 ? "" : undefined} style={{ marginLeft: (row.level - 1) * 8, width: `${row.width}%` }} aria-hidden />

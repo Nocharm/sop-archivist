@@ -2,13 +2,16 @@
 // 처음 여는 문서(Documents에서 온 `?doc=`)는 그 머리를 칸 위로. 보낸 뒤 넘어가기(smooth)는 가까우면 부드럽게, 멀면 바로(lib/advance-motion.ts readScrollBehavior).
 // 섹션을 펼쳐 보일 때(reveal - 추천 가리키기 · Batch 줄)는 머리를 판 가운데 조금 위에 두고 펼친 내용이 보이게(자리는 lib/link-lines.ts planRevealScroll) -
 // 내용 줄을 받아 오거나 아코디언이 열리며 높이가 바뀌는 동안 다시 맞추고, 사람이 무엇이든 누르거나 굴리면 멈춘다.
+// Tree의 줄은 자리를 잡은 뒤에도 잠깐 붙든다(keepRowPlace) - 위에 길게 펼친 내용이 닫히면 고른 줄이 그만큼 끌려 올라가 화면 밖으로 나갔다(사용자 요청 2026-12-29).
 "use client";
 
 import { useEffect } from "react";
 
 import { readScrollBehavior } from "@/lib/advance-motion";
 import { planRevealScroll } from "@/lib/link-lines";
+import { readPinMotion } from "@/lib/tree-pin";
 import { isReducedMotion } from "@/lib/use-advance-motion";
+import { TREE_MOTION_EVENT } from "@/lib/use-tree-fold-motion";
 
 export interface ScrollTarget {
   selector: string;
@@ -24,6 +27,8 @@ export interface ScrollTarget {
   focusEnd?: string;
   /** 부드럽게 굴려도 되나(보낸 뒤 넘어가기) - 칸 높이의 두 배보다 멀면 그래도 바로 간다 */
   smooth?: boolean;
+  /** reveal이 자리를 잡고 멎은 뒤 그 줄로 부른다(받은 곳에서 온 줄의 반짝임) - 그 전에 사람이 다른 것을 누르거나 굴리면 부르지 않는다 */
+  onShown?: (row: HTMLElement) => void;
 }
 
 /** 요소를 품은 가장 가까운 세로 굴림 칸 - 없으면 null(창이 굴린다) */
@@ -45,6 +50,69 @@ function measureScroll(el: Element): { distance: number; viewport: number } {
   return { distance, viewport };
 }
 
+const ROW_LIST = "[data-fold-motion]"; // 두 Tree의 줄 목록(굴리는 칸)
+/** 여닫는 움직임이 끝난 뒤 더 붙드는 시간(ms) - 닫힌 줄이 실제로 빠지는 커밋까지 덮는다. 줄이면 느린 PC에서 끝에 한 번 튀고, 늘리면 스크롤 막대를 바로 잡을 때 다툰다 */
+const KEEP_SLACK_MS = 150;
+/** 부드러운 굴림이 멎기를 기다리는 가장 긴 시간(ms) */
+const KEEP_SHOWN_MAX_MS = 1500;
+const keepers = new WeakMap<Element, () => void>();
+
+/**
+ * Tree의 줄을 지금 화면 높이에 붙든다 - 앞서 저절로 연 내용이 닫히고 새 내용이 열리는 동안 프레임마다 굴려 맞춘다. 고르기 처리의 상태를 바꾸기 전이나 굴린 바로 뒤에 부른다.
+ * 브라우저의 스크롤 앵커링은 펼친 내용이 화면에 걸쳐 있으면 그 내용을 붙들어 고른 줄을 놓치므로 그동안 끈다. 칸마다 하나, 사람이 굴리면 놓는다.
+ * isShownOnly - 붙들지 않고, 굴림과 움직임이 멎은 뒤 줄이 화면 밖이면 한 번 더 보이게 한다(부드럽게 넘어가는 중이라 높이를 못 박을 수 없을 때)
+ */
+export function keepRowPlace(selector: string, isShownOnly = false): () => void {
+  const row = document.querySelector(selector);
+  const pane = row?.closest<HTMLElement>(ROW_LIST) ?? null;
+  if (row === null || pane === null) return () => {};
+  keepers.get(pane)?.();
+  const top = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  const startedAt = performance.now();
+  let until = startedAt + (readPinMotion()?.ms ?? 0) + KEEP_SLACK_MS;
+  let lastScrollTop = Number.NaN;
+  let frame = requestAnimationFrame(place);
+  const anchorBefore = pane.style.overflowAnchor;
+  if (!isShownOnly) pane.style.overflowAnchor = "none";
+
+  function place() {
+    const el = pane?.querySelector(selector) ?? null;
+    if (pane === null || el === null) return stop();
+    const now = performance.now();
+    if (!isShownOnly) {
+      const gap = el.getBoundingClientRect().top - pane.getBoundingClientRect().top - top;
+      if (Math.abs(gap) >= 0.5) pane.scrollTop += gap;
+      if (now >= until) return stop();
+    } else {
+      const isStill = pane.scrollTop === lastScrollTop;
+      lastScrollTop = pane.scrollTop;
+      if (now >= until && (isStill || now - startedAt >= KEEP_SHOWN_MAX_MS)) {
+        if (measureScroll(el).distance > 0) el.scrollIntoView({ block: "nearest", behavior: isReducedMotion() ? "auto" : "smooth" });
+        return stop();
+      }
+    }
+    frame = requestAnimationFrame(place);
+  }
+  function extend(event: Event) {
+    const ms = event instanceof CustomEvent ? Number((event.detail as { ms?: number } | null)?.ms ?? 0) : 0;
+    until = Math.max(until, performance.now() + ms + KEEP_SLACK_MS);
+  }
+  function stop() {
+    cancelAnimationFrame(frame);
+    if (pane === null || keepers.get(pane) !== stop) return;
+    keepers.delete(pane);
+    if (!isShownOnly) pane.style.overflowAnchor = anchorBefore;
+    pane.removeEventListener(TREE_MOTION_EVENT, extend);
+    pane.removeEventListener("wheel", stop);
+    pane.removeEventListener("touchmove", stop);
+  }
+  keepers.set(pane, stop);
+  pane.addEventListener(TREE_MOTION_EVENT, extend);
+  pane.addEventListener("wheel", stop, { passive: true });
+  pane.addEventListener("touchmove", stop, { passive: true });
+  return stop;
+}
+
 /** reveal 맞추기를 이어 가는 가장 긴 시간(ms) - 내용 줄 받기 · 아코디언(약 160ms)이 이 안에 끝난다. 늘리면 느린 받기도 따라가지만 늦은 굴림이 튈 수 있다 */
 const REVEAL_FOLLOW_MS = 3000;
 /** 사람이 다른 것을 하려는 입력 - 그 뒤로는 reveal 맞추기가 굴리지 않는다(따라 굴리기 · 찾기 굴림 · 사람 굴림과 다투지 않게) */
@@ -53,7 +121,11 @@ const REVEAL_STOP_EVENTS = ["pointerdown", "keydown", "wheel", "touchmove"] as c
 /** 섹션 머리를 판 가운데 조금 위로, 펼친 내용이 보이게 굴리고 높이가 자리를 잡을 때까지 다시 맞춘다. 정리 함수를 돌려준다 */
 function followReveal(head: Element, target: ScrollTarget): () => void {
   const pane = findScrollParent(head);
-  if (pane === null) return () => {};
+  if (pane === null) {
+    if (head instanceof HTMLElement) target.onShown?.(head); // 굴릴 것이 없는 짧은 Tree
+    return () => {};
+  }
+  keepers.get(pane)?.();
   let frame: number | null = null;
   let isDone = false;
   const canHearScrollEnd = "onscrollend" in pane;
@@ -84,8 +156,15 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
     // 긴 Tree는 굴러가는 길의 그리지 않은 구간이 어림 높이라(lib/use-row-window.ts) 멎은 자리에 줄이 붙으며 머리가 밀릴 수 있다 - 굴림이 멎으면 한 번 더 재서 맞춘다.
     // scrollend가 없는 브라우저는 줄이 붙는 것(MutationObserver)으로만 다시 맞춘다
     else if (next !== null && canHearScrollEnd) pane.addEventListener("scrollend", schedule, { once: true });
-    else if (target.pending === undefined || pane.querySelector(target.pending) === null) stop();
+    else if (target.pending === undefined || pane.querySelector(target.pending) === null) settle();
   };
+  /** 자리를 잡았다 - 멈추고 그 줄을 알린다 */
+  function settle() {
+    if (isDone) return;
+    stop();
+    const row = pane?.querySelector<HTMLElement>(target.selector) ?? null;
+    if (row !== null) target.onShown?.(row);
+  }
   const schedule = () => {
     if (!isDone && frame === null) frame = requestAnimationFrame(place);
   };
@@ -93,7 +172,7 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
   const rows = new MutationObserver(schedule);
   rows.observe(pane, { childList: true, subtree: true });
   for (const name of REVEAL_STOP_EVENTS) window.addEventListener(name, stop, { capture: true, passive: true });
-  const timer = setTimeout(stop, REVEAL_FOLLOW_MS);
+  const timer = setTimeout(settle, REVEAL_FOLLOW_MS);
   function stop() {
     if (isDone) return;
     isDone = true;
@@ -117,9 +196,10 @@ export function useScrollIntoView(target: ScrollTarget | null): void {
     if (target.block === "reveal") return followReveal(el, target);
     if (target.smooth !== true) {
       el.scrollIntoView({ block: target.block });
-      return;
+      return keepRowPlace(target.selector);
     }
     const { distance, viewport } = measureScroll(el);
     el.scrollIntoView({ block: target.block, behavior: readScrollBehavior(distance, viewport, isReducedMotion()) });
+    return keepRowPlace(target.selector, distance > 0);
   }, [target]);
 }

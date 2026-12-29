@@ -1686,9 +1686,64 @@ export async function run() {
       const sent = asisIds.map((id) => mappings.rows.filter((row) => row.source_kind === "paragraph" && row.source_id === id).map((row) => row.target_paragraph_id));
       check("each As-is went to its partner in Tree order", JSON.stringify(sent) === JSON.stringify(tobeIds.map((id) => [id])), JSON.stringify({ sent, tobeIds }));
       check("three pairs went in one save", mappings.revision === before + 1, String(mappings.revision - before));
+      // 보낸 뒤에도 고름은 그대로(사용자 요청 2026-12-29) - 그래서 Enter를 더 눌러도 창이 다시 뜨거나 또 저장되지 않는다
+      await page.locator('[data-testid^="assign-para-"][data-confirmed]').first().waitFor({ state: "detached", timeout: T });
+      check("the picks stay after sending", (await getText(page, "assign-multi-count")).replace(/\s+/g, "") === "3→3" && (await page.locator('[data-testid="assign-asis"] [data-testid^="assign-para-"][data-selected]').count()) === 3);
+      await page.keyboard.press("Enter");
+      await page.getByText("Already sent - change the pick to send again.").waitFor({ timeout: T });
+      check("a second Enter on the same picks sends nothing", (await page.locator('[data-testid="assign-pair"]').count()) === 0 && (await readMappings(page, bundleId)).revision === before + 1);
       await page.keyboard.press("Control+z");
       for (const id of asisIds) await waitChip(page, id, "unassigned");
       check("one Ctrl+Z brought all three back", (await readMappings(page, bundleId)).rows.every((row) => !asisIds.includes(row.source_id)));
+    });
+  });
+
+  // 받은 곳 용지(사용자 요청 2026-12-29) - 같은 문서로 함께 간 문단은 고른 문단의 용지 안에 점선으로, 누르면 그 Tree의 줄이 반짝이고 고름은 그대로.
+  // 이어서 위에 펼친 내용이 닫혀도 고른 줄의 화면 높이가 그대로인지(두 Tree의 같은 부품이라 As-is에서)
+  await runStep("assign: a received place in the same document shares one sheet, pressing it flashes the row and keeps the pick - a picked row keeps its height while the one above closes", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      await clickAsis(page, groups["7.2"].id);
+      await clickTobe(page, nodes["ch1/1.1"]);
+      await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] });
+      await page.keyboard.press("Enter");
+      await waitChip(page, groups["7.2"].id, "node");
+      await page.keyboard.press("Escape");
+      await clickTobe(page, nodes["ch1/1.1"]);
+      await wait(page, "assign-received-links");
+      const also = page.locator(`[data-testid="assign-received-mark-${nodes["ch1/1.2"]}"]`);
+      check("the other place in the same document is on the picked sheet, dashed", (await also.getAttribute("data-also")) === "" && (await also.locator("xpath=ancestor::*[contains(@class,'asg-rcv-sheet')]").getAttribute("data-tone")) === "main");
+      await takeShot("assign-received-one-sheet.png");
+      for (const [name, id] of [["As-is", groups["7.2"].id], ["To-be", nodes["ch1/1.2"]]]) {
+        const flashed = page.locator(`[data-testid="assign-para-${id}"][data-flash]`);
+        await page.locator(`[data-testid="assign-received-mark-${id}"]`).click();
+        await flashed.waitFor({ timeout: T });
+        check(`the ${name} row flashes and is not picked`, (await page.locator('[data-testid="assign-asis"] [data-cursor]').count()) === 0 && (await page.locator(`[data-testid="assign-para-${nodes["ch1/1.1"]}"][data-picked]`).count()) === 1);
+        await flashed.waitFor({ state: "detached", timeout: T });
+      }
+
+      await page.setViewportSize({ width: 1280, height: 460 }); // 낮은 창 - 짧은 시험 문서도 굴러가게
+      await clickAsis(page, groups["7.1"].id);
+      await wait(page, `assign-para-${groups["7.1"].id}-lines`);
+      await page.waitForTimeout(500);
+      const readTop = () => page.evaluate((id) => {
+        const row = document.querySelector(`[data-testid="assign-para-${id}"]`);
+        const list = row.closest("[data-fold-motion]");
+        return { top: row.getBoundingClientRect().top - list.getBoundingClientRect().top, scroll: list.scrollTop };
+      }, groups["7.2"].id);
+      // 7.1의 펼친 줄이 화면 위 끝에 걸치게 굴려 둔다 - 브라우저가 스스로 보정하지 못하는 자리다
+      await page.evaluate((id) => {
+        const row = document.querySelector(`[data-testid="assign-para-${id}"]`);
+        const list = row.closest("[data-fold-motion]");
+        list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - 50;
+      }, groups["7.2"].id);
+      await page.waitForTimeout(200);
+      const beforeTop = await readTop();
+      await page.locator(`[data-testid="assign-para-${groups["7.2"].id}"] .tree-tx`).click();
+      await page.locator(`[data-testid="assign-para-${groups["7.1"].id}-lines"]`).waitFor({ state: "detached", timeout: T });
+      await page.waitForTimeout(400);
+      const afterTop = await readTop();
+      check("the picked row keeps its height while the lines above close", afterTop.scroll < beforeTop.scroll && (Math.abs(afterTop.top - beforeTop.top) <= 2 || afterTop.scroll === 0), JSON.stringify({ beforeTop, afterTop }));
     });
   });
 
