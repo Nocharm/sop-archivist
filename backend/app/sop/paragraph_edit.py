@@ -99,6 +99,7 @@ class EditPayload(_StrictModel):
     table_index: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
     read_as: Literal["paragraphs", "rows", "heading"] | None = None
     name: ParagraphName | None = None  # make_object · rename — 오브젝트 · 번호 없는 문단 이름, 앞뒤 빈칸은 떼고 80자까지
+    each: bool = False  # new_paragraph — 고른 줄마다 새 문단 하나씩(없으면 고른 첫 줄에서 하나)
 
 
 class EditRequest(_StrictModel):
@@ -129,6 +130,8 @@ class EditRequest(_StrictModel):
                 raise ValueError("cuts must be ascending without repeats")
         elif payload.at is not None or payload.cuts is not None:
             raise ValueError("at and cuts are only for split_line")
+        if payload.each and self.op != OP_NEW:
+            raise ValueError("each is only for new_paragraph")
         if (self.op in NAMED_OPS) != (payload.name is not None):
             raise ValueError("make_object and rename take payload.name; other ops do not")
         if self.op == OP_MAKE_OBJECT and not payload.name:
@@ -915,22 +918,26 @@ async def _drop_paragraph(state: _State, paragraph: DocParagraph) -> None:
 
 
 async def _apply_new_paragraph(state: _State, request: EditRequest) -> None:
-    """고른 첫 줄부터 문단 끝까지를 바로 뒤 새 문단으로 — 새 문단은 매핑이 없고 label은 그 첫 줄에서 읽는다."""
+    """고른 첫 줄부터 문단 끝까지를 바로 뒤 새 문단으로 — 새 문단은 매핑이 없고 label은 그 첫 줄에서 읽는다. payload.each면 고른 줄마다
+    하나씩 열고, 고르지 않은 사이의 줄은 바로 위 새 문단에 든다(사용자 결정 2026-12-29 — 문단은 문서 차례로 이어진 줄이다)."""
     picked = pick_lines(state, request.line_ids)
     _check_paragraph_op(state, OP_NEW, picked)
     paragraph = state.find_paragraph(picked[0].paragraph_id)
     members = state.members(paragraph.id)
-    start = members.index(picked[0])
-    made = DocParagraph(
-        document_id=state.document.id, order_index=paragraph.order_index + 1, level=paragraph.level, label="", label_kind=KIND_NONE,
-    )
-    state.session.add(made)
-    await state.session.flush()
-    state.paragraph_added.append(made)
-    state.paragraphs.insert(state.paragraphs.index(paragraph) + 1, made)
-    state.reread.add(made.id)
-    for line in members[start:]:
-        state.move_line(line, made.id)
+    starts = [members.index(line) for line in (picked if request.payload.each else picked[:1])]
+    place = state.paragraphs.index(paragraph) + 1
+    for start, end in zip(starts, [*starts[1:], len(members)], strict=True):
+        made = DocParagraph(
+            document_id=state.document.id, order_index=paragraph.order_index + 1, level=paragraph.level, label="", label_kind=KIND_NONE,
+        )
+        state.session.add(made)
+        await state.session.flush()
+        state.paragraph_added.append(made)
+        state.paragraphs.insert(place, made)
+        place += 1
+        state.reread.add(made.id)
+        for line in members[start:end]:
+            state.move_line(line, made.id)
 
 
 def _is_below_title(state: _State, line_ids: Sequence[int]) -> bool:
@@ -1668,7 +1675,8 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     document = await load_edit_document(session, bundle, request.document_id)
     check_revision("bundle", bundle.id, request.base_revision, bundle.revision)
     state = await load_state(session, bundle, document, actor)
-    takes_title = request.op == OP_NEW and _is_below_title(state, request.line_ids)
+    # 줄마다 여는 일괄은 제목을 대체하지 않는다 — 제목 바로 아래 줄도 제 문단이 되고 기록은 하나다(사용자 결정 2026-12-29)
+    takes_title = request.op == OP_NEW and not request.payload.each and _is_below_title(state, request.line_ids)
     await _APPLY[request.op](state, request)
     result = await _finish(state, request.op, confirm=request.confirm)
     if not takes_title or result.edit_id is None:

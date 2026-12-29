@@ -272,6 +272,13 @@
   /* 카드의 근거 줄에 올린 동안(시안 2) - 테두리를 띄우고 첫 근거 줄 끝에 카드와 같은 꼬리표 */
   .asg-line[data-reason][data-reason-hot] { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px color-mix(in oklab, var(--accent) 40%, transparent); transition: box-shadow var(--dur-base) var(--ease-enter); }
   .asg-line[data-reason-tag]::after { content: attr(data-reason-tag); align-self: center; padding: 0 6px; border-radius: var(--r-1); background: var(--accent); color: var(--on-accent); font-size: var(--fs-micro); font-weight: 600; line-height: 18px; white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
+  /* 고른 줄마다 새 문단에 올린 동안(paragraph-tree TreeMenu) - 새 문단이 시작할 줄 위의 점선과 번호 */
+  .asg-line[data-cut] { position: relative; }
+  .asg-line[data-cut]::before { content: ""; position: absolute; top: -2px; right: 0; left: 0; border-top: 2px dashed var(--accent); }
+  .asg-line[data-cut]::after { content: attr(data-cut); position: absolute; top: 4px; left: 8px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: var(--fs-micro); font-weight: 600; line-height: 18px; white-space: nowrap; }
+  /* 번호는 줄 글 앞에 - 오른쪽이나 위에 두면 연 메뉴와 표 상자가 가린다. 고른 수 배지는 같은 자리라 그동안 뺀다 */
+  .asg-line[data-cut] > .asg-line-text { padding-left: 76px; }
+  .asg-line[data-cut] > .tree-sel-badge { visibility: hidden; }
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
   /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
   .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }

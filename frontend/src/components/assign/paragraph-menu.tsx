@@ -4,7 +4,7 @@
 // As-is 줄 · 문단 · 문서 메뉴는 앞에 보내기 항목(components/assign/source-menu.tsx)이 오고 그 뒤에 이 항목들이 붙는다 - 두 쪽 차이는 그 보내기 항목뿐이다.
 "use client";
 
-import { ArrowDownToLine, ArrowUpToLine, Check, CornerUpLeft, Eye, EyeClosed, Merge, PencilLine, Pilcrow, Scissors, Table2, X, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Check, CornerUpLeft, Eye, EyeClosed, Merge, PencilLine, Pilcrow, Rows3, Scissors, Table2, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Modal } from "@/components/modal";
@@ -12,11 +12,12 @@ import type { TFunc } from "@/lib/api-errors";
 import type { LineTable, ParagraphEditInput, ParagraphEditOp, TableReadAs } from "@/lib/api-paragraphs";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { canSplitAt, listReadChoices, listSplitPieces, menuItemsFor, readLineTable, type MenuSubject } from "@/lib/paragraph-model";
+import { canSplitAt, listNewStarts, listReadChoices, listSplitPieces, menuItemsFor, readLineTable, type MenuItemId, type MenuSubject } from "@/lib/paragraph-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, INPUT_FIELD } from "@/lib/ui-classes";
 
-const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
+const OP_ICON: Record<MenuItemId, LucideIcon> = {
   new_paragraph: Pilcrow,
+  new_each: Rows3,
   attach_up: ArrowUpToLine,
   send_down: ArrowDownToLine,
   hide: EyeClosed,
@@ -31,11 +32,11 @@ const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
 
 // 글쇠가 있는 항목(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄 · 문단에 같은 조작
 // 오브젝트 만들기는 글쇠 표시가 없다 - 그림 · 캡션 · 표 자리 줄은 내용 줄이 아니라 고르지 못해 Shift+N이 닿지 않는다(메뉴로만)
-const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
+const OP_KEY: Partial<Record<MenuItemId, AssignKeyId>> = { new_paragraph: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
 
 /** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기 · 오브젝트 이름(만들기 · 바꾸기)은 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
 export type ParagraphMenuPick =
-  | { kind: "edit"; op: ParagraphEditOp }
+  | { kind: "edit"; op: ParagraphEditOp; payload?: ParagraphEditInput["payload"] }
   | { kind: "split" }
   | { kind: "read_table"; table: LineTable }
   | { kind: "object"; mode: "create" | "rename" };
@@ -46,13 +47,16 @@ interface ParagraphMenuItemsProps {
   testId: string;
   t: TFunc;
   onPick: (pick: ParagraphMenuPick) => void;
+  /** 고른 줄마다 새 문단에 올린 동안 - 새 문단이 시작할 줄들(Tree가 그 위에 선을 긋는다), 벗어나면 빈 목록 */
+  onPreviewStarts: (lineIds: readonly number[]) => void;
 }
 
 /** 문단 메뉴 항목 - Menu 안에 그린다(앞에 보내기 항목이 있으면 그 뒤에) */
-export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenuItemsProps) {
+export function ParagraphMenuItems({ subject, testId, t, onPick, onPreviewStarts }: ParagraphMenuItemsProps) {
   const items = menuItemsFor(subject);
   const lineItems = items.filter((item) => item.section === "line");
-  const pick = (op: ParagraphEditOp) => {
+  const pick = (op: MenuItemId) => {
+    if (op === "new_each") return onPick({ kind: "edit", op: "new_paragraph", payload: { each: true } });
     if (op === "split_line") return onPick({ kind: "split" });
     if (op === "make_object") return onPick({ kind: "object", mode: "create" });
     if (op === "rename") return onPick({ kind: "object", mode: "rename" });
@@ -64,6 +68,9 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
   };
   const renderItem = (item: (typeof items)[number]) => {
     const Icon = OP_ICON[item.id];
+    const isEach = item.id === "new_each" && item.enabled;
+    const showStarts = isEach ? () => onPreviewStarts(listNewStarts(subject).map((line) => line.id)) : undefined;
+    const hideStarts = isEach ? () => onPreviewStarts([]) : undefined;
     // 꺼진 까닭은 서버가 보낸 사유 하나(오브젝트 만들기) - 호버 툴팁
     const reason = !item.enabled && item.disabledReasonKey !== undefined ? t(item.disabledReasonKey) : undefined;
     return (
@@ -77,12 +84,16 @@ export function ParagraphMenuItems({ subject, testId, t, onPick }: ParagraphMenu
         aria-disabled={!item.enabled ? "true" : undefined}
         data-tip={reason}
         data-testid={`${testId}-para-${item.id}`}
+        onMouseEnter={showStarts}
+        onMouseLeave={hideStarts}
+        onFocus={showStarts}
+        onBlur={hideStarts}
         onClick={() => {
           if (item.enabled) pick(item.id);
         }}
       >
         <Icon size={14} strokeWidth={1.5} aria-hidden />
-        <span className="flex-1">{t(item.labelKey)}</span>
+        <span className="flex-1">{t(item.labelKey, item.count === undefined ? undefined : { n: item.count })}</span>
         {OP_KEY[item.id] !== undefined && <kbd>{formatAssignKey(OP_KEY[item.id] ?? "new_paragraph")}</kbd>}
       </button>
     );

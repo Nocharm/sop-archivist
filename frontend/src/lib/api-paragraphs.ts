@@ -157,14 +157,14 @@ export function getSentenceCuts(bundleId: number, lineId: number): Promise<{ cut
 export const PARAGRAPH_EDIT_OPS = ["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table", "make_object", "release_object", "rename"] as const;
 export type ParagraphEditOp = (typeof PARAGRAPH_EDIT_OPS)[number];
 
-/** 조작 한 번 - 줄은 문서 차례가 아니어도 된다(서버가 정렬한다). payload는 줄 손질의 값(split_line {cuts} · read_table {table_index, read_as} · make_object · rename {name}) */
+/** 조작 한 번 - 줄은 문서 차례가 아니어도 된다(서버가 정렬한다). payload는 줄 손질의 값(split_line {cuts} · read_table {table_index, read_as} · make_object · rename {name} · new_paragraph {each} - 고른 줄마다 하나씩) */
 export interface ParagraphEditInput {
   op: ParagraphEditOp;
   document_id: number;
   line_ids: number[];
   /** 문단이 지워져 매핑이 지워지는 조작을 확인하고 보낸다 */
   confirm?: boolean;
-  payload?: { cuts?: number[]; table_index?: number; read_as?: TableReadAs; name?: string };
+  payload?: { cuts?: number[]; table_index?: number; read_as?: TableReadAs; name?: string; each?: true };
 }
 
 export interface ParagraphEditResult {

@@ -185,6 +185,17 @@ describe("menuItemsFor", () => {
     expect(readJumpTable({ ...document, tables: [{ ...document.tables![0], xml_path: "" }] }, second.id)).toBeNull();
   });
 
+  it("offers one new paragraph per picked line only for lines the server lets start one", () => {
+    const document = doc("asis");
+    document.lines.splice(2, 0, line(12, 1, { can_start: true }), line(13, 1, { can_start: true, hidden: true }));
+    const info = buildParagraphIndex([document]).get(1)!;
+    const each = (lines: ParagraphLine[]) => menuItemsFor({ kind: "line", info, line: lines[0], lines }).find((item) => item.id === "new_each");
+    expect(each([info.lines[1]])).toBeUndefined(); // one line - New paragraph here is enough
+    expect(each(info.lines.slice(0, 2))).toMatchObject({ enabled: false, count: 1 }); // the first line already heads the paragraph
+    expect(each([...info.lines])).toMatchObject({ enabled: true, count: 2 });
+    expect(buildEditInput("new_paragraph", { kind: "line", info, line: info.lines[0], lines: info.lines }, { each: true })).toEqual({ op: "new_paragraph", document_id: 1, line_ids: [11, 12], payload: { each: true } });
+  });
+
   it("reads the range end for Attach up and the range start for Send down", () => {
     const info = buildParagraphIndex([doc("asis")]).get(1)!;
     const [head, second] = info.lines;

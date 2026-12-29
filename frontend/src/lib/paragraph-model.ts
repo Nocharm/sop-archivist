@@ -422,12 +422,15 @@ function readGroup(subject: MenuSubject): readonly ParagraphInfo[] | null {
   return subject.kind === "paragraph" && subject.selection !== undefined && subject.selection.length > 1 ? subject.selection : null;
 }
 
-export type MenuItemId = ParagraphEditOp;
+/** new_each는 서버 조작 new_paragraph의 payload.each다 - 메뉴에서만 따로 선 항목 */
+export type MenuItemId = ParagraphEditOp | "new_each";
 
 export interface ParagraphMenuItem {
   id: MenuItemId;
   /** i18n 열쇠 */
   labelKey: string;
+  /** 이름의 {n} - 고른 줄마다 새 문단이 여는 수 */
+  count?: number;
   enabled: boolean;
   /** 위 칸(문단 조작) · 아래 칸(줄 손질) - 사이에 가름줄 */
   section: "paragraph" | "line";
@@ -440,6 +443,11 @@ function readSubjectLines(subject: MenuSubject): readonly ParagraphLine[] {
   if (subject.kind === "line") return subject.lines.length > 0 ? subject.lines : [subject.line];
   const head = subject.info.head ?? subject.info.lines[0];
   return head === undefined ? [] : [head];
+}
+
+/** 고른 줄마다 새 문단(사용자 결정 2026-12-29)이 여는 줄 - 고른 줄 가운데 서버가 열 수 있다고 한 보이는 줄(can_start) */
+export function listNewStarts(subject: MenuSubject): ParagraphLine[] {
+  return subject.kind === "line" ? readSubjectLines(subject).filter((line) => line.can_start === true && !line.hidden) : [];
 }
 
 /**
@@ -501,6 +509,10 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
     { id: "send_down", labelKey: "assign.para.sendDown", enabled: isRow ? paragraph.can_send_down : first?.can_send_down === true, section: "paragraph" },
     hideItem,
   ];
+  if (!isRow && lines.length > 1) {
+    const count = listNewStarts(subject).length;
+    items.splice(1, 0, { id: "new_each", labelKey: "assign.para.newEach", count, enabled: count > 1, section: "paragraph" });
+  }
   const single = lines.length === 1 ? first : undefined;
   items.push(
     { id: "split_line", labelKey: "assign.para.split", enabled: single?.can_split === true && single.text.trim() !== "", section: "line" },
@@ -522,7 +534,7 @@ export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payloa
   const group = readGroup(subject);
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
   // 오브젝트 만들기는 줄 하나(범위는 서버가 그 줄에서 고른다 - api-contract make_object)
-  const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : op === "make_object" ? readSubjectLines(subject).slice(0, 1) : readSubjectLines(subject);
+  const lines = op === "read_table" ? [] : payload?.each === true ? listNewStarts(subject) : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : op === "make_object" ? readSubjectLines(subject).slice(0, 1) : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
 }
 
@@ -540,7 +552,8 @@ export function buildKeySubject(info: ParagraphInfo | undefined, pickedLineIds: 
 
 /** 글쇠의 조작 - 그 대상의 메뉴에서 켜진 항목만(메뉴와 같은 판정). ops 중 메뉴에 있고 켜진 것, 없으면 null */
 export function pickKeyEdit(subject: MenuSubject, ops: readonly ParagraphEditOp[]): ParagraphEditOp | null {
-  return menuItemsFor(subject).find((item) => ops.includes(item.id) && item.enabled)?.id ?? null;
+  const enabled = new Set(menuItemsFor(subject).filter((item) => item.enabled).map((item) => item.id));
+  return ops.find((op) => enabled.has(op)) ?? null;
 }
 
 /** 메뉴를 연 줄의 대상 줄들 - 고른 줄 위에서 열었으면(같은 문단) 고른 줄 전부(문서 차례), 아니면 그 줄 하나 */

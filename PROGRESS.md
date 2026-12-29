@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 고른 줄마다 새 문단(`feat/bulk-new-paragraphs`, v2.6.25)
+
+- 섹션 아래 줄을 한꺼번에 각각 새 문단으로(사용자 요청, 2차 시안 답). 고르지 않은 사이의 줄은 위 새 문단에 둔다 - 따로 묶으면 고르지 않은 문단이 더 생긴다.
+- 조작 종류를 더하지 않고 `new_paragraph`의 `payload.each`로 했다 - `structure_edits.op` CHECK를 넓히는 리비전이 필요 없고 되돌리기도 그대로 하나다.
+
 ## 2026-12-29 — Next를 Enter 키로(`feat/enter-key-next`, v2.6.22)
 
 - `1 / 4`는 표 위 Empty only와 겹치는 정보라 뺐다(사용자). 설명을 달기보다 없애는 쪽이다. 그 자리까지 써서 Next를 키보드의 Enter 모양으로 바꿨다. 아래가 넓고 Enter 글자까지 넣은 첫 모양은 과하다는 답이라, v2.6.23에서 네모난 `↵` 키의 위 절반만 왼쪽으로 8px 나오게 했다(5 · 12px과 견줌). v2.6.24에서 `↵` 아래에 Next 글자를 넣고(Enter는 화살표와 같은 말이라 뺌) 올리면 1px 떠오르게 했다. 하는 일은 그대로다.

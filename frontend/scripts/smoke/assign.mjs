@@ -3835,6 +3835,41 @@ export async function run() {
     });
   });
 
+  // 고른 줄마다 새 문단(사용자 결정 2026-12-29) - 두 쪽 같게, 올리면 나뉠 자리가 보이고 되돌리기 한 번에 돌아온다
+  await runStep("assign: Each line as a new paragraph opens one per picked line on both sides, and one undo takes all back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      await openAssign(page, bundleId);
+      for (const [side, documents, click] of [["asis", asis, clickAsis], ["tobe", tobe, clickTobe]]) {
+        const group = documents.flatMap((document) => document.paragraphs).find((paragraph) => !paragraph.hidden && bodyLinesOf(paragraph).filter((line) => line.can_start && !line.hidden && line.is_content).length >= 2);
+        check(`${side}: a paragraph has two lines that can start one`, group !== undefined);
+        const [first, second] = bodyLinesOf(group).filter((line) => line.can_start && !line.hidden && line.is_content);
+        const readShape = async () => JSON.stringify((await readSide(page, bundleId, side)).flatMap((document) => document.paragraphs).map((paragraph) => [paragraph.id, paragraph.head_line_id]));
+        const before = await readShape();
+        await click(page, group.id);
+        const row = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+        await row(first).waitFor({ timeout: T });
+        await row(first).click();
+        if ((await row(first).getAttribute("aria-selected")) !== "true") await row(first).click();
+        await row(second).click({ modifiers: ["ControlOrMeta"] });
+        await row(second).hover();
+        await page.locator(`[data-testid="assign-line-${second.id}-menu"]`).click();
+        const item = page.locator(`[data-testid="assign-menu-line-${second.id}-para-new_each"]`);
+        check(`${side}: the item counts the picked lines`, (await item.textContent()).includes("(2)"), await item.textContent());
+        await item.hover();
+        check(`${side}: pointing at it marks where the paragraphs start`, (await row(first).getAttribute("data-cut")) === "New 1" && (await row(second).getAttribute("data-cut")) === "New 2");
+        await takeShot(`assign-new-each-${side}.png`);
+        await item.click();
+        const heads = async () => (await readSide(page, bundleId, side)).flatMap((document) => document.paragraphs).map((paragraph) => paragraph.head_line_id);
+        const made = await readUntil(heads, (ids) => ids.includes(first.id) && ids.includes(second.id));
+        check(`${side}: both lines head a paragraph of their own`, made.includes(first.id) && made.includes(second.id));
+        check(`${side}: the marks are gone`, (await page.locator("[data-cut]").count()) === 0);
+        await page.locator(`[data-testid="assign-para-${group.id}"]`).waitFor({ timeout: T });
+        await page.keyboard.press("Control+z");
+        check(`${side}: one undo takes all back`, (await readUntil(readShape, (shape) => shape === before)) === before);
+      }
+    });
+  });
+
   // 번호 없는 문단 이름(줄 단위 매핑 설계 L-name) - 새로 연 문단의 번호 자리 · 를 눌러 이름 → ✎ 이름, Export As-is Step No. "Sample prep (7.1)", F2는 같은 입력을 연다
   await runStep("assign: a numberless paragraph takes a name at its number spot (· then ✎), Export reads it, F2 opens the same input", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
