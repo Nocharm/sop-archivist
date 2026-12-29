@@ -20,6 +20,7 @@ import {
   buildParagraphChips,
   buildSendCommand,
   clickLine,
+  isLineBeyondParagraph,
   extendLines,
   clickParagraph,
   buildSendTargets,
@@ -237,6 +238,16 @@ describe("pick", () => {
     expect(pick.lines).toEqual([1003]);
     // 문단을 옮기면 줄 고름은 비고 문단이 대상이다
     expect(listPickSources(moveCursor(pick, ORDER, 1))).toEqual([{ kind: "paragraph", id: 103 }]);
+  });
+
+  it("keeps the picked lines when a line of another paragraph is added - lines are picked within one paragraph", () => {
+    const pick = clickLine(pickParagraph(101), 102, [1002, 1003], 1002, { shift: false, ctrl: false });
+
+    expect(isLineBeyondParagraph(pick, 103, { shift: false, ctrl: true })).toBe(true);
+    expect(isLineBeyondParagraph(pick, 103, { shift: true, ctrl: false })).toBe(true);
+    expect(isLineBeyondParagraph(pick, 103, { shift: false, ctrl: false })).toBe(false); // 그냥 누르면 그 줄로 옮긴다
+    expect(isLineBeyondParagraph(pick, 102, { shift: false, ctrl: true })).toBe(false);
+    expect(isLineBeyondParagraph(pickParagraph(101), 103, { shift: false, ctrl: true })).toBe(false); // 골라 둔 줄이 없다
   });
 
   it("picks a line on the second press - the first picks its paragraph and aims at the line", () => {

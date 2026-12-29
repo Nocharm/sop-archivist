@@ -71,6 +71,9 @@ class RowMeta(BaseModel):
     paragraph_id: int | None  # As-is 문단(doc_paragraphs.id) — To-be에만 있는 행은 None
     mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
     tobe_paragraph_id: int | None = None  # To-be에만 있는 행의 To-be 문단 — 눌러서 그 자리로 간다. As-is가 있는 행은 None
+    card_id: int | None = None  # 두 칸을 고칠 때 부르는 매핑 행(edit_row · 비교 보기의 mapping_id) — 고칠 수 없는 행(미배정 · 문서째 매핑)은 None
+    edit_cols: list[int] = []  # 사람이 고칠 수 있는 칸(cells 자리 0부터) — Deleted는 Change summary가 없어 Justification만, card_id가 없으면 빈 목록
+    fill_cols: list[int] = []  # "바뀌지 않은 행 채우기"가 채울 빈 칸(cells 자리 0부터, 판정 unchanged_rules.list_fill_fields)
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
 
 

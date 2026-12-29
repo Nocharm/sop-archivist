@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Protocol
 
+from app.sop.constants import PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION
 from app.sop.icon_rules import build_compare_text, name_tokens
 from app.sop.identity_text import (
     fold_blanks,
@@ -358,6 +359,14 @@ def is_changed_without_justification(effective_state: str | None, justification:
 def is_changed_without_summary(effective_state: str | None, summary: str) -> bool:
     """바뀐 행인데 사람이 넣은 Change summary가 없는가 — 카드 · 진행 띠 칩 · 남은 일이 함께 쓴다(is_changed_without_justification과 같은 꼴)."""
     return effective_state == STATE_CHANGED and not summary.strip()
+
+
+def list_fill_fields(effective_state: str | None, summary: str, justification: str) -> tuple[str, ...]:
+    """글이 같은 행에서 "바뀌지 않은 행 채우기"가 채울 빈 칸(change_summary · justification) — 미리보기의 표시와 채우기가 함께 쓴다(G15).
+    바뀐 행 · Deleted · 미배정은 없다(사람이 쓴다)."""
+    if effective_state != STATE_SAME:
+        return ()
+    return tuple(name for name, text in ((PICK_CHANGE_SUMMARY, summary), (PICK_JUSTIFICATION, justification)) if not text.strip())
 
 
 # --- 줄 맞추기 ---

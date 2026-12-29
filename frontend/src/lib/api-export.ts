@@ -38,6 +38,11 @@ export interface PreviewRowMeta {
   tobe_paragraph_id?: number | null;
   /** 같은 묶음의 윗행과 같은 칸(cells 자리 0부터) - 흐리게 그린다 */
   shared_cols: number[];
+  /** 두 칸을 고칠 때 부르는 카드(RowCard.id) - 고칠 수 없는 행은 null */
+  card_id?: number | null;
+  /** 고칠 수 있는 칸 · "글이 같은 행 채우기"가 채울 빈 칸(cells 자리 0부터) */
+  edit_cols?: number[];
+  fill_cols?: number[];
 }
 
 /** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
@@ -76,7 +81,16 @@ export interface PreviewSheet {
   column_keys: string[] | null;
 }
 
+/** "글이 같은 행 채우기"가 채울 자료 행 수 - 미리보기에 안 실린 행까지 */
+export interface Fillable {
+  rows: number;
+  change_summary: number;
+  justification: number;
+}
+
 export interface ExportPreview {
+  revision: number;
+  fillable: Fillable;
   file_name: string;
   /** 남은 일 수(알림 항목 제외) */
   remaining: number;

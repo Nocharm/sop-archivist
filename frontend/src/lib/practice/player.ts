@@ -39,6 +39,8 @@ export interface Player {
 const PASS_THROUGH: ReadonlySet<string> = new Set(["/me", "/notices"]);
 /** 연습 중에도 상단 바의 설명서에 묻기는 서버가 답한다 - 묶음 자료를 싣지도 쓰지도 않는다 */
 const MANUAL_ASK = "/manual/ask";
+const PICK_SUGGEST = "/pick-lists/suggest";
+const NO_PICKS = { items: [], can_translate: false };
 /**
  * 고를 AI 모델 - 연습이 정한 목록이다(서버로 묻지 않는다). 모델 칩을 보이는 스텝이 있어 켠 것으로 두되 하나만 둔다: 하나면 칩은 고를 것이 없는
  * 글자다(ai-model-chip.tsx isChoosable) - 글쇠(Alt+↓)로도 목록을 열 수 없어 그 사람이 이 탭에 고른 모델(sessionStorage)을 덮을 길이 없다.
@@ -133,6 +135,7 @@ export function createPlayer(recording: Recording): Player {
       if (method === "GET" && path === "/ai/jobs/recent") return answerJson(NO_AI_JOBS);
       if (method === "POST" && NOTICE_READ.test(path)) return null;
       if (method === "POST" && path === MANUAL_ASK) return null;
+      if (method === "POST" && path === PICK_SUGGEST) return answerJson(NO_PICKS); // 연습은 녹화한 답만 - 영문 문구 추천은 쉰다
       if (!writePaths.has(path)) return answerRead(method, path, body);
       const next = recording.writes[state];
       if (next === undefined || next.path !== path || !isSameWrite(next.body, body, new Set(next.free))) {

@@ -141,7 +141,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
   if (isFieldPanelOpen && !isUnfolded) setIsUnfolded(true);
   const isForcedOpen = isFieldPanelOpen || summary?.stale === true;
   const isFolded = isFoldable && !isUnfolded && !isForcedOpen;
-  const foldLabel = card.state === "changed" ? `${t("assign.card.summary")} · ${t("assign.extra.title")}` : t("assign.extra.title");
+  const foldLabel = card.state !== null ? `${t("assign.card.summary")} · ${t("assign.extra.title")}` : t("assign.extra.title");
   const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
   return (
     <li
@@ -230,7 +230,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
             {isFolded && hasEmptyField && <span className="asg-tcard-fold-todo" role="img" aria-label={t("assign.card.notWritten")} data-testid={`${testId}-fold-todo`} />}
           </button>
         )}
-        {!isFolded && card.state === "changed" && (
+        {!isFolded && card.state !== null && (
           <TextBlock
             card={card.id}
             field="change_summary"

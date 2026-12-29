@@ -268,12 +268,12 @@ def _segments(row) -> list[tuple[str, str]]:  # noqa: ANN001 -- SheetRow
 
 
 def test_change_summary_shows_only_the_text_a_person_entered_on_a_changed_row() -> None:
-    # 1 같음(글을 넣어도 빈칸) · 2 바뀜+직접 넣은 글 · 3 바뀜+비교에서 넣은 서식 조각 · 4 바뀜인데 넣은 글 없음(기계 비교 · "Revised" 없이 빈칸)
+    # 1 같음(사람이 쓴 글은 보인다, 사용자 결정 2026-12-29) · 2 바뀜+직접 넣은 글 · 3 바뀜+비교에서 넣은 서식 조각 · 4 바뀜인데 넣은 글 없음(기계 비교 · "Revised" 없이 빈칸)
     # · 5 바뀜+글 · 6 Deleted(빈칸). 1:다(7.5)는 덮는 매핑 행마다 제 글이다
     pieces = (ChangeSegment(kind="same", text="Zero the balance "), ChangeSegment(kind="add", text="after warm-up"))
     base = _with_states("same", "changed", "changed", "changed", "changed", None)
     mappings = (
-        replace(base[0], change_summary="Ignored on a same row."),
+        replace(base[0], change_summary="N/A"),
         replace(base[1], change_summary="Warm-up added."),
         replace(base[2], change_summary="Zero the balance after warm-up", change_summary_segments=pieces),
         base[3],
@@ -283,7 +283,7 @@ def test_change_summary_shows_only_the_text_a_person_entered_on_a_changed_row() 
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
-    assert [row.cells[7].text for row in rows] == ["", "Warm-up added.", "Zero the balance after warm-up", "", "Kept for 5 years.", "", ""]
+    assert [row.cells[7].text for row in rows] == ["N/A", "Warm-up added.", "Zero the balance after warm-up", "", "Kept for 5 years.", "", ""]
     assert [_segments(row) for row in rows] == [[], [], [("same", "Zero the balance "), ("add", "after warm-up")], [], [], [], []]
     assert rows[1].cells[7].segments is None  # 직접 넣은 평문은 조각이 없다
 
@@ -321,13 +321,28 @@ def test_a_run_mixing_a_paragraph_row_and_a_line_row_judges_the_justification_li
     assert count("") == ("1", "1")
 
 
-def test_a_same_row_leaves_the_summary_out_even_if_a_text_was_entered() -> None:
-    # 사람이 "바뀌지 않음"으로 되돌렸으면(실효 상태 same) 넣어 둔 글이 있어도 빈칸이다(U4)
-    mappings = tuple(replace(item, change_summary="Entered before.") for item in _with_states("changed", "changed", "changed", "changed", "same", None))
+def test_a_same_row_leaves_out_the_summary_taken_from_the_comparison() -> None:
+    # 바뀌었을 때 비교에서 넣어 둔 글(조각이 남은 글)은 글이 같아지면 맞지 않는다 — 빈칸이고, 채우기의 대상이다
+    pieces = (ChangeSegment(kind="add", text="Entered before."),)
+    states = _with_states("changed", "changed", "changed", "changed", "same", None)
+    mappings = tuple(replace(item, change_summary="Entered before.", change_summary_segments=pieces) for item in states)
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
     assert rows[4].cells[7].text == "" and rows[4].cells[7].segments is None
+    assert rows[4].meta.fill_cols == [7, 8]
+
+
+def test_meta_tells_which_cells_a_person_can_edit_and_which_the_fill_takes() -> None:
+    base = _with_states("same", "changed", "changed", "same", "same", None)
+    mappings = (replace(base[0], justification_extra="Kept."), *base[1:4], replace(base[4], source_kind="document", source_id=ASIS.id), base[5])
+
+    metas = [row.meta for row in build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))]
+
+    # 같음 + 사유 있음 · 바뀜 둘 · 같음 · Deleted(사유만). 문서째 매핑뿐인 행(8.1)은 고치지 못한다
+    assert [(meta.card_id, meta.edit_cols, meta.fill_cols) for meta in metas] == [
+        (1, [7, 8], [7]), (2, [7, 8], []), (3, [7, 8], []), (4, [7, 8], [7, 8]), (6, [8], []), (None, [], []),
+    ]
 
 
 def test_info_counts_changed_rows_and_those_without_a_justification() -> None:
@@ -590,7 +605,7 @@ def test_added_row_cells() -> None:
         "-", "-", "-", "-", "WI-QA-0201", "Balance Operation", "C (Chapter 1, 1.1)", "Wipe the pump.", "New step.",
     ]
     assert list(row.cells[7].segments) == list(pieces) and row.kind == "group_start"
-    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "shared_cols": []}
+    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "edit_cols": [7, 8], "fill_cols": [], "shared_cols": []}
 
 
 def test_info_counts_added_rows() -> None:

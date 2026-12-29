@@ -58,6 +58,14 @@
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
+  /* 고칠 수 있는 두 칸(Export 화면만) - 올리거나 포커스가 가면 오른쪽 위에 단추. 글 위에 겹치니 종이 바탕을 채운다 */
+  .sv-t td[data-edit] { position: relative; }
+  .sv-edit { position: absolute; top: 2px; right: 2px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity var(--dur-fast); }
+  .sv-t td[data-edit]:hover > .sv-edit, .sv-edit:focus-visible { opacity: 1; }
+  .sv-edit:hover { background: var(--sheet-picked); }
+  @media (hover: none) { .sv-edit { opacity: 1; } }
+  /* "글이 같은 행 채우기"의 대상 칸 - 넣기 전까지만 */
+  .sv-t tbody tr > td[data-fill], .exp-fill-note i { background: var(--sheet-over-limit); box-shadow: inset 0 0 0 1px var(--sheet-warn); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
   /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
@@ -89,6 +97,13 @@
   .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  /* 글이 같은 행 채우기 띠(components/export/fill-unchanged-bar.tsx) - 표 바로 위. 노란 네모가 표의 대상 칸 색을 알린다 */
+  .exp-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); font-size: var(--fs-ui); }
+  .exp-fill-note { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+  .exp-fill-note i { flex: none; width: 14px; height: 12px; border-radius: 2px; }
+  .exp-fill-field { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+  .exp-fill-field .asg-field { width: 180px; font-weight: 400; }
+  .exp-fill-acts { display: flex; gap: 8px; margin-left: auto; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-legend i { width: 14px; height: 10px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--sheet-paper); }
 

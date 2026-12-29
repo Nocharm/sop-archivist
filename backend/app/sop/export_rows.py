@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import PurePath
 
-from app.sop.change_summary import cap_cell_text, join_summaries
-from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.change_summary import cap_cell_text, join_shown_summaries
+from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, PICK_CHANGE_SUMMARY, PICK_FIELDS, PICK_JUSTIFICATION, SOURCE_DOCUMENT, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.mapping_rules import (
@@ -58,8 +58,10 @@ from app.sop.unchanged_rules import (
     STATE_CHANGED,
     is_changed_without_justification,
     is_changed_without_summary,
+    list_fill_fields,
 )
 
+_TEXT_COLUMNS = {name: R_COLUMN_KEYS.index("justification" if name == PICK_JUSTIFICATION else "change") for name in PICK_FIELDS}  # 두 칸의 자리(cells 0부터)
 NO_ASIS_TEXT = "-"  # To-be에만 있는 행의 As-is 네 칸(사용자 결정 2026-12-11)
 DELETED_TEXT = "Deleted"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
 
@@ -459,11 +461,26 @@ class RowSource:
 
     @property
     def change_summary(self) -> tuple[str, list[ChangeSegment]]:
-        """Change summary 칸 — 사람이 넣은 글만(사용자 결정 2026-12-11). 바뀐 행이면 덮는 행의 다른 글을 줄바꿈으로 잇고, 비교에서 넣어 서식이 남은
-        글이 있으면 조각으로 낸다(없으면 빈 목록 — 평문, change_summary.join_summaries). 같은 행 · Deleted · 미배정은 빈칸이다."""
-        if self.state != STATE_CHANGED:
-            return "", []
-        return join_summaries((item.change_summary, item.change_summary_segments) for item in self.covering)
+        """Change summary 칸 — 사람이 넣은 글만(사용자 결정 2026-12-11). 덮는 행의 다른 글을 줄바꿈으로 잇고, 비교에서 넣어 서식이 남은 글이 있으면
+        조각으로 낸다(없으면 빈 목록 — 평문). 상태마다 무엇을 보이는지는 change_summary.join_shown_summaries."""
+        return join_shown_summaries(self.state, ((item.change_summary, item.change_summary_segments) for item in self.covering))
+
+    @property
+    def card_id(self) -> int | None:
+        """이 행의 카드를 부르는 매핑 행(row_groups.RowCard.id와 같은 값) — 문서째 매핑뿐이면 문서 전체가 바뀌어 고치지 못하니 None."""
+        return min((item.id for item in self.covering if item.source_kind != SOURCE_DOCUMENT), default=None)
+
+    @property
+    def edit_fields(self) -> tuple[str, ...]:
+        """사람이 고칠 수 있는 칸 — Deleted(상태 없음)는 Change summary가 없다."""
+        if self.card_id is None:
+            return ()
+        return (PICK_JUSTIFICATION,) if self.state is None else (PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION)
+
+    @property
+    def fill_fields(self) -> tuple[str, ...]:
+        """바뀌지 않은 행 채우기가 채울 빈 칸(판정 unchanged_rules.list_fill_fields)."""
+        return list_fill_fields(self.state, self.change_summary[0], self.justification) if self.card_id is not None else ()
 
     @property
     def lacks_change_summary(self) -> bool:
@@ -535,7 +552,7 @@ def _build_added_row(mark: SnapMark, places: StepPlaces) -> SheetRow:
     target = RowTarget(kind=TARGET_PARAGRAPH, paragraph_id=mark.paragraph_id, line_ids=(), mapping_id=mark.mapping_id)
     texts = [*[NO_ASIS_TEXT] * 4, *_build_target_cells(target, places, {}), mark.change_summary, mark.justification]
     row = make_row("group_start", texts, segments={R_COLUMN_KEYS.index("change") + 1: list(mark.change_summary_segments)})
-    return row.model_copy(update={"meta": RowMeta(paragraph_id=None, mapping_id=mark.mapping_id, tobe_paragraph_id=mark.paragraph_id)})
+    return row.model_copy(update={"meta": RowMeta(paragraph_id=None, mapping_id=mark.mapping_id, tobe_paragraph_id=mark.paragraph_id, card_id=mark.mapping_id, edit_cols=sorted(_TEXT_COLUMNS.values()))})
 
 
 def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph] | None = None) -> list[SheetRow]:
@@ -582,6 +599,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         shared = find_shared_cols(shown, previous, (col - 1 for col in R_SHARED_COLUMNS))
         rows.append(row.model_copy(update={"meta": RowMeta(
             paragraph_id=paragraph_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
+            card_id=source.card_id, fill_cols=[_TEXT_COLUMNS[name] for name in source.fill_fields], edit_cols=[_TEXT_COLUMNS[name] for name in source.edit_fields],
         )}))
         previous = shown
     return insert_added_rows(rows, snapshot)

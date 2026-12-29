@@ -468,6 +468,11 @@ export function replaceJustifications(bundleId: number, body: { revision: number
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/justifications/replace`, { method: "POST", body: JSON.stringify(body) });
 }
 
+/** 글이 같은 행의 빈 칸을 한꺼번에 - 이미 쓴 칸은 그대로, 빈 글인 칸은 채우지 않는다. 한 번의 저장, 되돌리기 한 번. 채울 것이 없으면 404 fill_nothing */
+export function fillUnchanged(bundleId: number, body: { revision: number; change_summary: string; justification: string }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/fill-unchanged`, { method: "POST", body: JSON.stringify(body) });
+}
+
 /** 카드의 AI 제안 상태 - 읽기만 한다 */
 export function getSummaryState(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<SummaryState> {
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
@@ -483,6 +488,23 @@ export function requestSummary(bundleId: number, mappingId: number, force: boole
 
 export function getPickLists(signal?: AbortSignal): Promise<PickLists> {
   return apiFetch<PickLists>("/pick-lists", { signal });
+}
+
+export interface PickSuggestions {
+  /** 뜻이 가까운 차례 - 임베딩이 꺼졌으면 빈 목록 */
+  items: PickText[];
+  /** 사내 모델이 켜져 있어 영문으로 바꿀 수 있다 */
+  can_translate: boolean;
+}
+
+/** 한글로 쓴 글에 맞는 등록된 영문 문구 */
+export function suggestPicks(body: { field: PickField; text: string }, signal?: AbortSignal): Promise<PickSuggestions> {
+  return apiFetch<PickSuggestions>("/pick-lists/suggest", { method: "POST", body: JSON.stringify(body), signal });
+}
+
+/** 쓴 글을 사내 모델이 영문으로 - 실패하면 text가 null이고 failure에 코드 */
+export function translatePick(body: { text: string; model?: string }): Promise<{ text: string | null; failure: string | null }> {
+  return apiFetch<{ text: string | null; failure: string | null }>("/pick-lists/translate", { method: "POST", body: JSON.stringify(body) });
 }
 
 export function listAdminPicks(signal?: AbortSignal): Promise<{ items: AdminPick[] }> {

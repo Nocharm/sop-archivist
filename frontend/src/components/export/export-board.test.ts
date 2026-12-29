@@ -14,7 +14,15 @@ vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOrigina
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/nav-buffer")>()), ...nav }));
 
+const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
+vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
+
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn() }));
+vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
+
 const PREVIEW: ExportPreview = {
+  revision: 7,
+  fillable: { rows: 0, change_summary: 0, justification: 0 },
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
@@ -118,6 +126,40 @@ describe("ExportBoard", () => {
       ["same", "."],
     ]);
     expect(find("export-restructuring-row-0")?.querySelectorAll("td")[0].hasAttribute("data-rich")).toBe(false);
+  });
+
+  it("offers the text buttons and the fill only to members, and fills once Fill is pressed", async () => {
+    const [first, ...rest] = PREVIEW.sheets;
+    const textSheet = {
+      ...first, headers: ["Change summary", "Justification"], column_keys: ["change", "justification"], total: 2,
+      rows: [
+        { cells: ["", "Kept."], meta: { paragraph_id: 9, mapping_id: 3, card_id: 3, edit_cols: [0, 1], fill_cols: [0], shared_cols: [] } },
+        { cells: ["", ""], meta: { paragraph_id: 11, mapping_id: 4, card_id: 4, edit_cols: [1], fill_cols: [], shared_cols: [] } },
+      ],
+    };
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, fillable: { rows: 3, change_summary: 3, justification: 1 }, sheets: [textSheet, ...rest] });
+    assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+    assign.fillUnchanged.mockResolvedValue({ revision: 8 });
+    Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
+    store.role = null;
+    await mount();
+    expect(find("export-fill")).toBeNull();
+    expect(find("export-restructuring-row-0-edit-0")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    store.role = "owner";
+    await mount();
+
+    expect([0, 1].map((row) => [0, 1].map((column) => find(`export-restructuring-row-${row}-edit-${column}`)?.textContent ?? null))).toEqual([["Write", "Edit"], [null, "Write"]]);
+    expect(host.querySelectorAll("td[data-fill]")).toHaveLength(0);
+    await act(async () => find("export-fill")?.click());
+    expect(host.querySelectorAll("td[data-fill]")).toHaveLength(1);
+    expect(assign.fillUnchanged).not.toHaveBeenCalled(); // 넣기를 눌러야 저장한다
+    expect(find("export-fill-save")?.textContent).toBe("Fill 3 rows");
+    await act(async () => find("export-fill-save")?.click());
+
+    expect(assign.fillUnchanged.mock.calls).toEqual([[4, { revision: 7, change_summary: "N/A", justification: "N/A" }]]);
+    expect(find("export-fill-bar")).toBeNull();
   });
 
   it("draws one Tree row per group with the chip and the verb link, and plain items as a count with Go", async () => {

@@ -95,6 +95,7 @@ EXAMPLE_SOURCES = ("bundle",)
 SUMMARY_SOURCES = ("compare", "ai", "picklist", "edited", "manual")
 SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_PICKLIST, SUMMARY_EDITED, SUMMARY_MANUAL = SUMMARY_SOURCES
 SUMMARY_STYLES = ("brief", "itemized", "standard")  # AI 글의 세 꼴
+NOT_APPLICABLE_TEXT = "N/A"  # 바뀌지 않은 행 채우기의 기본 글(사용자 결정 2026-12-29) — 말이 아니라 표시라 Pick list 후보 · AI 본보기로 모으지 않는다
 # Pick list가 어느 칸의 것인가
 PICK_FIELDS = ("justification", "change_summary")
 PICK_JUSTIFICATION, PICK_CHANGE_SUMMARY = PICK_FIELDS

@@ -175,8 +175,9 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     }
     if (!canWrite) return;
     const isSummary = id === "ai_summary" || id === "pick_summary" || id === "edit_summary";
-    if (isSummary && activeCard.state !== "changed") {
-      input.onStuck(t("assign.card.sameNoSummary"));
+    // Deleted는 Change summary 칸이 없고, 글이 같은 행은 직접 쓰거나 고르기만 한다(물을 것이 없다)
+    if (isSummary && (activeCard.state === null || (id === "ai_summary" && activeCard.state !== "changed"))) {
+      input.onStuck(t(activeCard.state === null ? "assign.card.deletedNoSummary" : "assign.card.sameNoSummary"));
       return;
     }
     const field: PickField = isSummary ? "change_summary" : "justification";

@@ -6,13 +6,13 @@
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
 "use client";
 
-import { FoldHorizontal } from "lucide-react";
+import { FoldHorizontal, Pencil } from "lucide-react";
 import { useCallback, type CSSProperties, type ReactNode } from "react";
 
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
-import type { PreviewSheet } from "@/lib/api-export";
+import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { buildColumnWidths, buildReadableColumns, ID_COLUMN_KEYS, listFrozenOffsets, splitBandsAt, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 import { readSheetLeft, setSheetFit, useSheetFit, writeSheetLeft } from "@/lib/sheet-view-prefs";
@@ -77,9 +77,13 @@ interface SheetPreviewProps {
   linkedGroups?: ReadonlySet<number>;
   /** As-is가 없는 행("-")의 To-be 문단 열기 - 주면 그 행의 첫 글 칸이 단추가 된다 */
   onOpenTobe?: (paragraphId: number) => void;
+  /** 고칠 수 있는 칸(서버의 meta.edit_cols)의 단추를 눌렀다 - 주면 그 칸에 올릴 때 단추가 뜬다(Export 화면만) */
+  onEdit?: (row: PreviewRow, column: number) => void;
+  /** "글이 같은 행 채우기"의 대상 칸(서버의 meta.fill_cols)을 노랗게 보인다 */
+  isFillShown?: boolean;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, onEdit, isFillShown = false }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -171,9 +175,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     const segments = readCellSegments(row, column);
                     const indent = readCellIndent(row, column);
                     const isOverLimit = row.over_limit?.includes(column) === true; // 서버가 한계에서 자른 칸 - 파일에도 같은 경고 바탕
+                    const isEditable = onEdit !== undefined && row.meta?.edit_cols?.includes(column) === true;
                     return (
                       <td
                         key={column}
+                        data-edit={isEditable ? "" : undefined}
+                        data-fill={isFillShown && row.meta?.fill_cols?.includes(column) === true ? "" : undefined}
                         data-band={bandTones[column] ?? undefined}
                         data-shared={isSharedCell(row, column) ? "" : undefined}
                         data-rich={segments === null ? undefined : ""}
@@ -194,6 +201,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                           </button>
                         ) : (
                           renderCellText(text, segments)
+                        )}
+                        {isEditable && (
+                          <button type="button" className="sv-edit" aria-label={`${t(text === "" ? "export.edit.write" : "common.edit")} - ${sheet.headers[column]}`} data-testid={`${testId}-row-${index}-edit-${column}`} onClick={() => onEdit(row, column)}>
+                            <Pencil size={11} strokeWidth={1.75} aria-hidden />
+                            {t(text === "" ? "export.edit.write" : "common.edit")}
+                          </button>
                         )}
                       </td>
                     );

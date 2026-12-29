@@ -104,6 +104,12 @@ export function RecommendList(props: RecommendListProps) {
     </div>
   );
   const keys = ["pick_1", "pick_2", "pick_3"] as const;
+  // 한 번 누르고 멈춘 사람에게만 - CSS가 0.5초 뒤에 펼친다(빠른 두 번 누르기에는 보이지 않는다, 사용자 결정 2026-12-29)
+  const againHint = (
+    <span className="asg-again" data-testid="assign-recommend-again">
+      {t("assign.recommend.again")}
+    </span>
+  );
   let body;
   // 추천은 읽기만 하니 쓸 수 없는 사람도 받는다(disabled를 따르지 않는다)
   if (askNeeded)
@@ -195,6 +201,7 @@ export function RecommendList(props: RecommendListProps) {
                           tag
                         );
                       })}
+                      {index === armed && !loading && !isLinesPointed && againHint}
                       {isPointed && !loading && !isLinesPointed && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
                     {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
@@ -231,6 +238,7 @@ export function RecommendList(props: RecommendListProps) {
                     >
                       <CornerDownRight size={13} strokeWidth={1.5} aria-hidden />
                       <span className="asg-tsend-t">{slot.from === slot.to ? t("assign.recommend.sendLine", { n: slot.from }) : t("assign.recommend.sendLines", { lines: slot.span })}</span>
+                      {isLinesPointed && !loading && againHint}
                       {isLinesPointed && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </button>
                   )}

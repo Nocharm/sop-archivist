@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.models import BundleEvent, DocLine, Mapping
 from tests.access_helpers import run_in_session
-from tests.sop_helpers import OWNER
+from tests.sop_helpers import ADMIN, OUTSIDER, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
 
 TARGET = "Chapter 1/1.1"
@@ -109,14 +109,50 @@ def test_an_empty_text_clears_the_entry(desk: Desk) -> None:
     assert saved["change_summary"] is None and saved["no_change_summary"] is True
 
 
-def test_an_unchanged_row_takes_no_change_summary(desk: Desk) -> None:
+def test_an_unchanged_row_takes_only_a_typed_change_summary(desk: Desk) -> None:
+    # 사용자 결정 2026-12-29 — 글이 같은 행에도 사람이 쓴 글(N/A)은 넣는다. 비교 글은 넣을 것이 없어 거절한다
     _send_lines(desk)
     (card,) = _cards(desk)
     desk.save(_edit(card, unchanged_override="unchanged"))
 
-    response = desk.post([_edit(card, change_summary={"source": "manual", "text": "x"})])
+    compared = desk.post([_edit(card, change_summary={"source": "compare"})])
+    (typed,) = _cards(desk, body=desk.save(_edit(card, change_summary={"source": "manual", "text": "N/A"})))
 
-    assert response.status_code == 422 and response.json()["detail"]["code"] == "change_summary_same"
+    assert compared.status_code == 422 and compared.json()["detail"]["code"] == "change_summary_same"
+    assert typed["change_summary"]["text"] == "N/A" and typed["state"] == "same"
+
+
+def _fill(desk: Desk, headers: dict[str, str] = OWNER, **texts: str):  # noqa: ANN202 -- httpx 응답
+    body = {"revision": desk.revision, **texts}
+    return desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/fill-unchanged", json=body, headers=headers)
+
+
+def test_fill_writes_only_the_empty_cells_of_unchanged_rows_in_one_undo(desk: Desk) -> None:
+    for key in ("7.4", "7.4.1", "7.5"):
+        _send(desk, [desk.source(key)])
+    (kept,), (changed,), (empty,) = (_cards(desk, key) for key in ("7.4", "7.4.1", "7.5"))
+    desk.save(_edit(kept, unchanged_override="unchanged", justification_extra="Moved as is."), _edit(empty, unchanged_override="unchanged"))
+
+    filled = _fill(desk, change_summary="N/A", justification="N/A")
+    assert filled.status_code == 200, filled.text
+    texts = {key: _cards(desk, key)[0] for key in ("7.4", "7.4.1", "7.5")}
+    again = _fill(desk, change_summary="N/A")
+    undone = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+
+    assert [(texts[key]["change_summary"] or {}).get("text") for key in texts] == ["N/A", None, "N/A"]
+    assert [texts[key]["justification"] for key in texts] == ["Moved as is.", "", "N/A"]
+    assert (again.status_code, again.json()["detail"]["code"]) == (404, "fill_nothing")
+    assert undone.status_code == 200
+    assert [(card["change_summary"], card["justification"]) for card in _cards(desk, "7.5")] == [(None, "")]
+    assert _cards(desk, "7.4")[0]["justification"] == "Moved as is."
+    # N/A는 말이 아니라 표시라 Pick list 후보로 모으지 않는다
+    picks = desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"]
+    assert "N/A" not in [pick["text"] for pick in picks]
+
+
+def test_fill_is_for_members_and_needs_a_text(desk: Desk) -> None:
+    assert _fill(desk, OUTSIDER, change_summary="N/A").status_code == 404
+    assert _fill(desk, change_summary=" ").status_code == 422
 
 
 def test_a_source_change_marks_the_entry_stale_until_kept(desk: Desk) -> None:

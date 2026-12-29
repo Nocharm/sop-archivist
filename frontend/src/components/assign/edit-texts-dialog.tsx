@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 
 import { CompareView } from "@/components/assign/compare-view";
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
+import { PickSuggestList, usePickSuggest } from "@/components/assign/pick-suggest";
 import { Modal } from "@/components/modal";
 import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
@@ -50,7 +51,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   }));
   const [openList, setOpenList] = useState<PickField | null>(null);
   const areas = useRef<Partial<Record<PickField, HTMLTextAreaElement | null>>>({});
-  const hasSummary = card !== null && card.state === "changed";
+  const hasSummary = card !== null && card.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
   // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
   const savedText = { change_summary: card?.change_summary?.text ?? "", justification: card === null ? props.nextText : card.justification };
@@ -61,6 +62,15 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   function setDraft(field: PickField, draft: TextDraft) {
     setDrafts((prev) => ({ ...prev, [field]: draft }));
   }
+
+  function updateDraft(field: PickField, update: (draft: TextDraft) => TextDraft) {
+    setDrafts((prev) => ({ ...prev, [field]: update(prev[field]) }));
+  }
+
+  const suggests = {
+    change_summary: usePickSuggest("change_summary", hasSummary ? drafts.change_summary.text : "", (update) => updateDraft("change_summary", update)),
+    justification: usePickSuggest("justification", drafts.justification.text, (update) => updateDraft("justification", update)),
+  };
 
   function save() {
     if (card === null) props.onSaveNext(drafts.justification.text.trim(), readPickedBase(drafts.justification.picked));
@@ -121,9 +131,14 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
               event.preventDefault();
               save();
+              return;
             }
+            if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            const { selectionStart, selectionEnd, value } = event.currentTarget;
+            if (suggests[field].handleKey({ key: event.key, atEnd: selectionStart === value.length && selectionEnd === value.length })) event.preventDefault();
           }}
         />
+        <PickSuggestList suggest={suggests[field]} testId={`assign-edit-${field}-suggest`} />
         {findBlank(draft.text) !== null && (
           <p className="text-xs text-ink-3" data-testid={`assign-edit-${field}-blank`}>
             {t("assign.edit.blankLeft")}

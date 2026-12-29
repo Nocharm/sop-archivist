@@ -1768,7 +1768,8 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("same");
     expect(find("assign-target-202-unchanged")?.textContent).toBe("Same text");
     expect(find("assign-progress-changed")?.textContent).toBe("Changed rows0");
-    expect(find("assign-target-202-summary")).toBeNull(); // 같은 글이면 Change summary가 없다
+    expect(find("assign-target-202-summary-empty")).not.toBeNull(); // 글이 같은 행도 쓸 수 있다(사용자 결정 2026-12-29) - 남은 일로는 세지 않는다
+    expect(find("assign-progress-noSummary")?.textContent).toBe("No Change summary0");
     expect(find("assign-target-202-justification-empty")).not.toBeNull();
 
     await click("assign-target-202-compare");
