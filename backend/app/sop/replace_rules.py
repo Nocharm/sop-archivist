@@ -20,6 +20,8 @@ from app.sop.paragraphs import (
 TABLE_KIND = "table"  # 표 자리 줄 — 글이 없다
 MIN_LINK_RATIO = 0.5  # 바뀐 두 줄을 같은 줄의 앞뒤로 보는 글자 겹침 하한 — 낮추면 지운 문단과 새 문단이 "바뀐 문단"으로 이어져 보인다
 MAX_GAP_PAIRS = 2_000  # 한 틈에서 견주는 줄 짝 수 상한 — 통째로 바뀐 문서에서 글 견주기가 제곱으로 늘지 않게
+MAX_LIKENESS_CHARS = 2_000  # 두 줄의 겹침을 볼 때 읽는 앞 글자 수 — 아주 긴 줄 하나가 바꾸기를 붙들지 않게
+MAX_LIKENESS_COST = 40_000_000  # 문서 하나에서 글자끼리 견주는 수(왼쪽 × 오른쪽)의 합 상한 — 넘으면 남은 줄은 잇지 않는다(제안만 줄고 매핑은 같다)
 
 Key = Hashable | None  # None은 그 줄 · 문단만으로는 맞추지 않는다는 뜻
 Place = tuple[int, int]  # (블록 seq, 그 안 시작 자리)
@@ -164,7 +166,7 @@ def match_parses(
     }
     # 바뀐 문단 안의 그대로인 줄 — 이은 문단의 줄을 뺀 나머지끼리
     matched_new = set(lines.values())
-    def is_twin(plain: Hashable) -> bool:  # 양쪽에 다 있는데 어느 것인지 모르는 문단
+    def is_twin(plain: tuple[Hashable, ...]) -> bool:  # 양쪽에 다 있는데 어느 것인지 모르는 문단
         return old_count[plain] > 0 and new_count[plain] > 0
 
     rest_old = [at for at, line in enumerate(old.lines) if at not in lines and not is_twin(old_plain[line.paragraph_index])]
@@ -183,6 +185,7 @@ def _link_changed_lines(old: Sequence[ParsedLine], new: Sequence[ParsedLine], li
     back = {right: left for left, right in lines.items()}
     links: dict[int, int] = {}
     taken: set[int] = set()
+    cost = MAX_LIKENESS_COST  # 문서 전체에 하나 — 틈이 많아도 합이 넘지 않는다
     at = 0
     while at < len(old):
         if at in lines:
@@ -207,9 +210,10 @@ def _link_changed_lines(old: Sequence[ParsedLine], new: Sequence[ParsedLine], li
         for index in range(at, end):
             best, best_ratio = -1, MIN_LINK_RATIO
             for position in range(start, len(candidates)):
-                if budget <= 0:
+                if budget <= 0 or cost <= 0:
                     break
                 budget -= 1
+                cost -= min(len(old[index].text), MAX_LIKENESS_CHARS) * min(len(new[candidates[position]].text), MAX_LIKENESS_CHARS)
                 ratio = _read_likeness(old[index], new[candidates[position]])
                 if ratio > best_ratio:
                     best, best_ratio = position, ratio
@@ -228,7 +232,7 @@ def _read_likeness(old: ParsedLine, new: ParsedLine) -> float:
     right = normalize_identity(new.text, new.number_hidden_len)
     if left == right:
         return 1.0
-    matcher = SequenceMatcher(None, left, right, autojunk=False)
+    matcher = SequenceMatcher(None, left[:MAX_LIKENESS_CHARS], right[:MAX_LIKENESS_CHARS], autojunk=False)
     if matcher.real_quick_ratio() <= MIN_LINK_RATIO or matcher.quick_ratio() <= MIN_LINK_RATIO:
         return 0.0
     return matcher.ratio()

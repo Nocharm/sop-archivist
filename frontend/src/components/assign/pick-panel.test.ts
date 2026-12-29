@@ -48,7 +48,7 @@ async function render(subject: PanelSubject) {
         createElement(PickPanel, {
           subject, multi: null,
     received: null,
-    onShowReceived: () => {}, tobeIndex: TOBE_INDEX, tobeDocuments: [TOBE], tobeFilter: [], pickedTargetId: null, candidates: [], recommendFailed: false, suggestByLines: true, recommendLoading: false, askNeeded: false,
+    onShowReceived: () => {}, tobeIndex: TOBE_INDEX, tobeDocuments: [TOBE], tobeFilter: [], pickedTargetId: null, recheck: null, recheckPointed: false, recheckArmed: false, onPressRecheck: vi.fn(), candidates: [], recommendFailed: false, suggestByLines: true, recommendLoading: false, askNeeded: false,
           onAsk: vi.fn(), pointed: null, armed: null, armedLines: false, onReasonHover: vi.fn(), revealMs: 0, deletedHint: false, aiPending: false, aiWaiting: false, onSkipAiWait: null, aiModelChoice: null, aiModel: "", aiSwitchedFrom: "", extraDraft: "", rows: new Map(),
           cardActions: {} as CardActions, canWrite: false, onTobeFilter: vi.fn(), onPressCandidate: vi.fn(), onDeletedHint: vi.fn(), onNextUnassigned: null, onScanNext: null,
         }),

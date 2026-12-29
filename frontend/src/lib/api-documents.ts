@@ -68,8 +68,20 @@ export interface SopDocument {
   ask_side: boolean;
   /** 공장 · 기기(N07) - 읽은 문서만(받지 않았거나 실패한 문서는 null) */
   axis: DocumentAxis | null;
+  /** 되돌아갈 이전 파일(고친 파일로 바꾼 문서만, 한 벌) */
+  previous?: PreviousFile | null;
+  /** 파일이 바뀌어 다시 확인할 As-is 문단 수 - 이 문서를 바꿔 생긴 것만 */
+  recheck?: number;
   /** 수 - Ready인 To-be 문서는 `{nodes}`(섹션 나무의 마디 수), 그 밖에는 null(As-is 줄 · 묶음 · 아이콘 수는 그 모듈이 더한다) */
   counts: Record<string, unknown> | null;
+}
+
+/** 고친 파일로 바꾸기 전의 파일 */
+export interface PreviousFile {
+  file_name: string;
+  replaced_at: string;
+  /** 바꾼 사람의 로그인 ID */
+  replaced_by: string;
 }
 
 export interface DocumentList {
@@ -148,6 +160,82 @@ export function rereadDocument(documentId: number, body: { revision: number }): 
 /** 다시 읽기 전에 남고 지워질 수 - 긴 문서는 몇 초 걸린다 */
 export function getRereadImpact(documentId: number): Promise<RereadImpact> {
   return apiFetch<RereadImpact>(`/documents/${documentId}/reread-impact`);
+}
+
+export interface ReplaceParagraph {
+  /** 번호나 오브젝트 이름 - 없으면 "" */
+  label: string;
+  title: string;
+}
+
+/** 고친 파일로 바꾸면 남고 돌아오고 빠지는 것 - 이름은 앞의 몇 개만, 수는 전부. 판정은 서버(replace_rules) */
+export interface ReplacePreview {
+  file_name: string;
+  version: string;
+  mappings_kept: number;
+  mappings_removed: number;
+  paragraphs_same: number;
+  paragraphs_renumbered: number;
+  recheck: number;
+  recheck_paragraphs: ReplaceParagraph[];
+  removed: number;
+  removed_paragraphs: ReplaceParagraph[];
+  added: number;
+  added_paragraphs: ReplaceParagraph[];
+  /** 파일 이름의 문서 번호가 이 문서와 다르면 그 번호 */
+  doc_no_differs: string | null;
+  /** 남는 것이 절반이 안 된다 - 다른 문서를 올렸을 수 있다 */
+  is_mostly_different: boolean;
+}
+
+export interface ReplaceResult {
+  mappings_kept: number;
+  mappings_removed: number;
+  recheck: number;
+  bundle_revision: number;
+  document: SopDocument;
+}
+
+/** 이전 파일로 되돌리면 잃는 것 - 바꾼 뒤에 한 일 */
+export interface RevertImpact {
+  file_name: string;
+  replaced_at: string;
+  replaced_by: string;
+  mappings_removed: number;
+  mappings_restored: number;
+  edits: number;
+}
+
+function buildFileForm(input: { bytes: ArrayBuffer; fileName: string }): FormData {
+  const form = new FormData();
+  form.append("file", new Blob([input.bytes]), input.fileName);
+  return form;
+}
+
+/** 고친 파일로 바꾸기 전에 세어 보기 - 쓰지 않는다. 파일을 한 번 읽어 긴 문서는 몇 초 걸린다 */
+export function previewReplace(documentId: number, input: { bytes: ArrayBuffer; fileName: string }): Promise<ReplacePreview> {
+  return apiFetch<ReplacePreview>(`/documents/${documentId}/replace-preview`, { method: "POST", body: buildFileForm(input) });
+}
+
+/** 고친 파일로 바꾼다(사용자 결정 2026-12-29) - 글이 같은 문단은 매핑 · 글 · 손질을 지니고, 바뀐 문단은 Recheck로 돌아온다 */
+export function replaceDocument(documentId: number, input: { bytes: ArrayBuffer; fileName: string; revision: number }): Promise<ReplaceResult> {
+  const form = buildFileForm(input);
+  form.append("revision", String(input.revision));
+  return apiFetch<ReplaceResult>(`/documents/${documentId}/replace`, { method: "POST", body: form });
+}
+
+export function getRevertImpact(documentId: number): Promise<RevertImpact> {
+  return apiFetch<RevertImpact>(`/documents/${documentId}/revert-impact`);
+}
+
+/** 이전 파일로 되돌리기 - 바꾸기 바로 앞의 파일 · 매핑 · 손질 한 벌로 */
+export function revertDocument(documentId: number, body: { revision: number }): Promise<{ mappings_removed: number; mappings_restored: number; bundle_revision: number; document: SopDocument }> {
+  return apiFetch(`/documents/${documentId}/revert`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 올리려는 파일마다 같은 쪽에 이미 있는 같은 번호의 문서(받은 차례 그대로) - 없거나 여럿이면 null */
+export function findSameNumbers(bundleId: number, body: { side: DocSide; file_names: string[] }): Promise<{ file_name: string; document_id: number | null }[]> {
+  return apiFetch(`/bundles/${bundleId}/documents/same-number`, { method: "POST", body: JSON.stringify(body) });
 }
 
 /** 지우면 함께 지워지는 수 - 화면이 먼저 묻는다 */

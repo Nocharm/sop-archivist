@@ -839,12 +839,13 @@ async def _restore_rechecks(session: AsyncSession, bundle: Bundle, document: Doc
         (MappingRecheck.event_id == state["event_id"])
         | ((MappingRecheck.document_id == document.id) & (MappingRecheck.event_id > state["event_id"])),
     ))
+    documents = set(await session.scalars(select(Document.id).where(Document.bundle_id == bundle.id)))
     session.add_all([
         MappingRecheck(
             bundle_id=bundle.id, event_id=event_id, created_at=datetime.fromisoformat(row["created_at"]),
             **{name: row[name] for name in _RECHECK_FIELDS},
         )
-        for row in state["rechecks"]
+        for row in state["rechecks"] if row["document_id"] in documents  # 그 사이 지운 문서가 남긴 것은 되살리지 않는다
     ])
     await session.flush()
 

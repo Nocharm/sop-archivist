@@ -314,6 +314,19 @@ def test_reverting_a_tobe_file_restores_its_senders(desk: Desk) -> None:
     assert desk.side("tobe") == before and _strip(desk.rows()) == _strip(rows) and desk.rechecks() == {}
 
 
+def test_reverting_skips_a_recheck_whose_document_is_gone(desk: Desk) -> None:
+    # As-is를 바꿔 생긴 다시 확인을 To-be를 바꾸며 옮긴 뒤 As-is 문서를 지웠다 — 되돌리기가 없는 문서의 것을 되살리려 하지 않는다
+    desk.replace("asis", _changed(ASIS, 0, 2, "Mark the balance as out of use today."))
+    desk.replace("tobe", _changed(TOBE, 0, 1, "Center the bubble before every use."))
+    gone = desk.client.delete(f"/api/documents/{desk.docs['asis']}", params={"revision": desk.revision}, headers=OWNER)
+    assert gone.status_code == 200, gone.text
+
+    response = desk.revert("tobe")
+
+    assert response.status_code == 200, response.text
+    assert desk.rows() == []
+
+
 def test_replacing_twice_keeps_the_first_recheck_and_only_one_previous_file(desk: Desk) -> None:
     first = _changed(ASIS, 0, 1, "Turn both feet until the bubble is centered.")
     desk.replace("asis", first)

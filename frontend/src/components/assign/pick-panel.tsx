@@ -13,6 +13,7 @@ import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
 import { MultiPickHead } from "@/components/assign/multi-pick-head";
 import { ReceivedPanel } from "@/components/assign/received-panel";
+import { RecheckCard, RecheckDiff } from "@/components/assign/recheck-card";
 import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -20,7 +21,7 @@ import { MultiSelect } from "@/components/ui/multi-select";
 import { ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { TFunc } from "@/lib/api-errors";
-import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
+import type { MappingRow, ParagraphState, Recheck, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { buildLineChip, formatFollowTip, type Chip } from "@/lib/assign-model";
 import { formatAssignKey } from "@/lib/assign-keys";
@@ -70,6 +71,12 @@ interface PickPanelProps {
   /** 고른 To-be 문서(비어 있으면 전부) */
   tobeFilter: readonly string[];
   pickedTargetId: number | null;
+  /** 파일이 바뀌어 다시 확인할 문단이면 까닭과 이전에 보낸 곳 - 그 밖에는 null */
+  recheck: Recheck | null;
+  /** Enter가 이전에 보낸 곳으로 간다 · 사람이 그 카드를 가리켰다 */
+  recheckPointed: boolean;
+  recheckArmed: boolean;
+  onPressRecheck: (isDouble: boolean) => void;
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
@@ -135,7 +142,8 @@ function ScanNext({ onScan, t }: { onScan: () => void; t: TFunc }) {
 
 /** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다.
  *  그 줄이 문단 · 문서의 보낸 곳을 따르면(lineChip.inherited - Tree 줄 칩과 같은 판정) Tree 칩처럼 ↳ + 점선 테, 툴팁은 무엇을 따르는지 */
-function StatePill({ state, lineTargets, lineChip, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; lineChip: Chip | null; t: TFunc }) {
+function StatePill({ state, lineTargets, lineChip, isRecheck, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; lineChip: Chip | null; isRecheck: boolean; t: TFunc }) {
+  if (isRecheck) return <span className="asg-pill" data-tone="warn" data-testid="assign-panel-state" data-state="recheck">{t("assign.chip.recheck")}</span>;
   const name = lineTargets !== null ? (lineTargets.length === 0 ? "unassigned" : "assigned") : (state?.state ?? "unassigned");
   if (name === "unassigned") return <span className="asg-pill" data-testid="assign-panel-state" data-state={name}>{t("assign.inspector.notSent")}</span>;
   if (name !== "assigned") return <span className="asg-pill" data-tone={name === "empty" ? undefined : "acc"} data-testid="assign-panel-state" data-state={name}>{t(`assign.chip.${name}`)}</span>;
@@ -281,7 +289,7 @@ export function PickPanel(props: PickPanelProps) {
           </div>
         )}
         <div className="asg-imeta">
-          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} lineChip={lineChip} t={t} />}
+          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} lineChip={lineChip} isRecheck={props.recheck !== null} t={t} />}
           <span className="asg-pill" data-testid="assign-panel-count">
             {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nParagraphs > 1 ? t("assign.panel.paragraphs", { n: subject.nParagraphs }) : t("assign.panel.lineCount", { n: paragraph.counts.lines })}
           </span>
@@ -293,9 +301,14 @@ export function PickPanel(props: PickPanelProps) {
 
       <div className="asg-ibd">
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
-        {quote}
+        {props.recheck !== null && <RecheckDiff recheck={props.recheck} />}
+        {/* As-is 글이 바뀐 문단은 위 상자가 그 글을 이미 보인다 - To-be가 바뀐 것이면 As-is 글도 함께 */}
+        {(props.recheck === null || props.recheck.side === "tobe" || props.recheck.segments.length === 0) && quote}
 
         {sentSection}
+        {props.recheck !== null && (
+          <RecheckCard recheck={props.recheck} tobeIndex={tobeIndex} pointed={props.recheckPointed} armed={props.recheckArmed} disabled={!canWrite} onPress={props.onPressRecheck} />
+        )}
         {/* 읽기만 하는 사람에게는 추천 칸이 없다 - 추천은 구성원만 묻는다 */}
         {canWrite && (
           <RecommendList

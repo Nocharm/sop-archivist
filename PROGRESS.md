@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 고친 파일로 바꾸기(`feat/replace-document`, v2.6.14)
+
+- 검토하며 조금 고친 Word를 다시 올리면 매핑을 처음부터 다시 해야 했다. 이제 글이 같은 문단은 매핑 · 글 · 손질을 지키고 바뀐 문단만 Recheck로 돌아온다. 시안과 답은 https://claude.ai/artifact/Ufq4J5zJCPY7LHfaEZBBDi, 결정은 명세 §2.3.
+- 결정: 비슷한 문단 짐작은 제안(이전에 보낸 곳)에만 쓴다. 이전 상태는 문서마다 하나. 리비전 0034는 표 둘을 더하기만 한다.
+- 확인: 시연 문서 9개 × 고친 꼴 8가지를 바꾸고 되돌려 견줬다. 실사례 문서로는 :4444에서 본다.
+
 ## 2026-12-29 — v2.6.8 피드백 반영(`feat/feedback-1229`, v2.6.12)
 
 - 사용자 피드백 여덟 가운데 시안(https://claude.ai/artifact/63CDGo67yXhSYhL5KX4hQ1)에서 확정한 다섯: Export에서 두 칸 쓰기 · 글이 같은 행 채우기 · 한글 → 영문 문구 · To-be 먼저 고르기 · 추천 카드 누름 표시. 여럿 숨기기(`Shift+H`)와 하위까지 Deleted(`Shift`+클릭 뒤 `Del`)는 이미 있어 그대로 둔다.

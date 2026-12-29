@@ -6,7 +6,7 @@
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
 "use client";
 
-import { FileSpreadsheet, FileText, ListTree, RotateCw, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
+import { FileSpreadsheet, FileText, FileUp, History, ListTree, RotateCw, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Select } from "@/components/ui/select";
@@ -18,6 +18,7 @@ import { AxisCell } from "@/components/documents/axis-cell";
 import { TemplateCell } from "@/components/documents/template-cell";
 import type { AxisValue } from "@/lib/api-axis";
 import { DOC_KINDS, DOC_NO_MAX, DOC_TITLE_MAX, DOC_VERSION_MAX, type DocKind, type DocumentUpdateInput, type SopDocument } from "@/lib/api-documents";
+import { formatKst, formatKstShort } from "@/lib/datetime";
 import { getReasonKey, getWarningChip, listRowActions } from "@/lib/document-model";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
@@ -46,6 +47,10 @@ interface DocumentRowProps {
   onOriginal: () => void;
   /** 다시 읽기(두 쪽) - 저장된 추출로 다시 파싱한다, 지워지는 수를 먼저 묻는다 */
   onReread: () => void;
+  /** 고친 파일로 바꾸기(두 쪽) - 파일을 고른 뒤 남고 돌아올 수를 먼저 보인다 */
+  onReplace: () => void;
+  /** 이전 파일로 되돌리기 - 바꾼 문서만, 잃을 것을 먼저 묻는다 */
+  onRevert: () => void;
 }
 
 /** 줄 끝 단추 하나 - 자리(아이콘 폭)를 지키고, 올리면 단추만 떠서 펼쳐진다 */
@@ -57,7 +62,7 @@ function RowAction(props: { icon: LucideIcon; label: string; testId: string; ton
   );
 }
 
-export function DocumentRow({ document, assignHref, canWrite, canRead, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
+export function DocumentRow({ document, assignHref, canWrite, canRead, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread, onReplace, onRevert }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
@@ -128,6 +133,20 @@ export function DocumentRow({ document, assignHref, canWrite, canRead, axisValue
         ) : (
           <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
         )}
+        {isReady && (document.recheck ?? 0) > 0 && (
+          <Tooltip label={t("documents.replace.recheckTip", { n: document.recheck ?? 0 })}>
+            <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-recheck`}>
+              Recheck <span className="tabular-nums">{document.recheck}</span>
+            </span>
+          </Tooltip>
+        )}
+        {isReady && document.previous && (
+          <Tooltip label={t("documents.replace.whenTip", { name: document.previous.file_name, at: formatKst(document.previous.replaced_at), actor: document.previous.replaced_by })}>
+            <span className="text-xs tabular-nums text-ink-3" tabIndex={0} data-testid={`documents-row-${id}-replaced`}>
+              {t("documents.replace.when", { at: formatKstShort(document.previous.replaced_at) })}
+            </span>
+          </Tooltip>
+        )}
         {isReady && document.side === "tobe" && <TemplateCell document={document} />}
       </div>
       {isReady && (
@@ -167,6 +186,8 @@ export function DocumentRow({ document, assignHref, canWrite, canRead, axisValue
           <RowAction icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
         )}
         {actions.has("reread") && <RowAction icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />}
+        {actions.has("replace") && <RowAction icon={FileUp} label={t("documents.replace")} testId={`documents-row-${id}-replace`} onClick={onReplace} />}
+        {actions.has("revert") && <RowAction icon={History} label={t("documents.revert")} testId={`documents-row-${id}-revert`} onClick={onRevert} />}
         {actions.has("delete") && <RowAction icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>
       {isReady && <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />}

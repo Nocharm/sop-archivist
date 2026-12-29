@@ -57,10 +57,10 @@ const NO_IDS: ReadonlySet<number> = new Set();
 const PARAGRAPH_SIDES: readonly Side[] = ["asis", "tobe"];
 const chipOf = (tone: ChipTone): Chip => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
-/** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값, 어느 문서를 언제 누가는 툴팁 */
+/** 할 일로 돌아온 까닭 - 보낸 곳의 To-be 문서가 지워졌거나(D25) 파일이 바뀌었다(Recheck). 줄의 칩과 같은 서버 값, 어느 문서를 언제 누가는 툴팁 */
 function RemovedChip({ row, t }: { row: MatchRow; t: TFunc }) {
-  if (row.removal === null) return null;
-  const chip: Chip = { ...chipOf("targetRemoved"), removal: row.removal };
+  if (row.removal === null && row.recheck === undefined) return null;
+  const chip: Chip = row.removal !== null ? { ...chipOf("targetRemoved"), removal: row.removal } : { ...chipOf("recheck"), recheck: row.recheck };
   return (
     <Tooltip label={formatChipTip(chip, t)}>
       <StatusChip chip={chip} testId={`assign-sheet-match-${row.paragraphId}-removed`} t={t} withTip={false} />

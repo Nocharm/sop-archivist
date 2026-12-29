@@ -24,6 +24,7 @@ const TONE_LABEL: Partial<Record<ChipTone, string>> = {
   noSummary: "assign.chip.noSummary",
   noJustification: "assign.chip.noJustification",
   targetRemoved: "assign.chip.targetRemoved",
+  recheck: "assign.chip.recheck",
 };
 
 /** 보낸 곳 칩의 호버 연결 - 짚을 섹션(`n:3,4`)과 온 경로 툴팁(lib/hover-links.ts formatNodePaths) */
@@ -33,7 +34,7 @@ export interface NodeHover {
 }
 
 /** 할 일을 툴팁으로 싣는 칩(hv7) - 보낸 곳(node)은 경로를, 미배정은 줄에 그리지 않는다(D7) */
-const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noSummary", "noJustification", "split", "partial", "deleted", "empty"]);
+const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "recheck", "noSummary", "noJustification", "split", "partial", "deleted", "empty"]);
 
 /** 칩의 툴팁 - 보낸 곳은 온 경로(없으면 띄우지 않는다), 나머지는 할 일 */
 function readChipTip(chip: Chip, t: TFunc, nodeHover: NodeHover | undefined): string | undefined {
@@ -67,6 +68,7 @@ export function formatChipTip(chip: Chip, t: TFunc): string {
   if (chip.removal !== undefined) {
     return t("assign.chip.tip.targetRemovedBy", { doc: chip.removal.document_name, at: formatKst(chip.removal.at), actor: chip.removal.actor });
   }
+  if (chip.recheck !== undefined) return t("assign.chip.tip.recheckBy", { doc: chip.recheck.document_name, at: formatKst(chip.recheck.at), actor: chip.recheck.actor });
   return t(`assign.chip.tip.${chip.tone}`);
 }
 

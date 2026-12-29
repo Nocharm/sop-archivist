@@ -5,6 +5,8 @@ from dataclasses import replace
 
 import pytest
 
+from app.sop import rechecks, replace_rules
+
 from app.sop.doc_meta import detect_language_layout
 from app.sop.extract.types import ExtractResult
 from app.sop.extract.worker import run_extraction
@@ -98,6 +100,25 @@ def test_align_keys_leaves_a_contested_place_open() -> None:
     assert align_keys(["a", "x", "x", "b"], ["a", "x", "b"], {}) == {0: 0, 3: 2}
     assert align_keys(["x", "x"], ["x", "x"], {}) == {0: 0, 1: 1}
     assert align_keys([None, "x"], ["x", None], {}) == {1: 0}
+
+
+def test_long_lines_stop_the_comparing_not_the_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 상한을 넘기면 바뀐 줄의 제안만 줄고, 글이 같은 문단은 그대로 이어진다
+    old = _docx("7.1 First", "Same line.", "7.2 Long", "word " * 40, "7.3 Next", "other " * 40)
+    new = _docx("7.1 First", "Same line.", "7.2 Long", "word " * 39 + "edited", "7.3 Next", "other " * 39 + "edited")
+    _, _, full = _plan(old, new)
+    monkeypatch.setattr(replace_rules, "MAX_LIKENESS_COST", 1)
+    _, _, capped = _plan(old, new)
+    assert len(capped.line_links) < len(full.line_links)
+    assert capped.carry.paragraph_ids == full.carry.paragraph_ids
+
+
+def test_shown_changes_stop_at_the_line_limit_and_do_not_word_diff_huge_lines() -> None:
+    huge = "word " * 1_000
+    assert [item.kind for item in rechecks.build_recheck_segments(["same", huge], ["same", huge + "x"])] == ["del", "add"]
+    shown = rechecks.build_recheck_segments([], [f"line {at}" for at in range(5_000)])
+    assert "".join(item.text for item in shown).count("line") == rechecks.MAX_SHOWN_LINES and shown[-1].text.endswith("…")
+    assert rechecks.build_recheck_segments(["a", "b"], ["a", "b"]) == []
 
 
 def test_a_table_object_moves_only_when_no_row_changed() -> None:

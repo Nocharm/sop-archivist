@@ -962,7 +962,7 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(infos, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, textsToWrite: 0, breaks: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, recheck: 0, split: 2, deleted: 1, changed: 0, textsToWrite: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(infos, mixed, filter, null).order.length);
     }

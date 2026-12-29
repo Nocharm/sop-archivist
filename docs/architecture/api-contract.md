@@ -87,7 +87,7 @@ interface Member {
 | 404 | `member_not_found` | 빼려는 사람이 구성원이 아님 | — |
 
 - `POST /bundles`에 권한이 없으면 403이고 `detail`은 문자열 `missing permission: bundle.create`다(권한 의존성의 공통 꼴).
-- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete` · `document.reread` · `document.side_answer` · `mappings.save` · `mappings.undo`, `payload`에는 ID와 대상만). 기록을 읽는 API는 없다 — 매핑 되돌리기(5절)가 `mappings.save` 줄을 재료로 쓴다.
+- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete` · `document.reread` · `document.replace` · `document.revert` · `document.side_answer` · `mappings.save` · `mappings.undo`, `payload`에는 ID와 대상만). 기록을 읽는 API는 없다 — 매핑 되돌리기(5절)가 `mappings.save` 줄을 재료로 쓴다.
 
 ## 2. 문서 — `/api/bundles/{id}/documents` · `/api/documents/{id}`
 
@@ -100,6 +100,11 @@ interface Member {
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?, axis_plants?: id[], axis_instruments?: id[]}` (하나는 있어야 한다, 모르는 칸은 422). 공장 · 기기(N07)는 값 목록의 id이고 빈 목록은 "공통"(거르지 않음) — 없는 값 · 종류가 다른 값 · 꺼진 새 값은 422 `axis_value_unknown`, 저장하면 `axis.source`가 `human`이 되고 날값이 비워진다 | `{document, bundle_revision}` |
 | `POST /documents/{id}/side-answer` | owner · editor | `{revision, answer: "keep" \| "move"}` | `{document, bundle_revision}` — 옛 꼴 물음의 답(N5-R6, 아래). 읽은 To-be가 아니면 409 `document_not_tobe` |
 | `POST /documents/{id}/reread` | owner · editor | `{revision}` | `{mappings_kept, mappings_removed, edits_removed, bundle_revision, document}` — 저장된 추출로 다시 파싱한다(두 쪽, 아래 "다시 읽기"). 읽은 문서가 아니면 409 `document_not_ready`, 추출기 11 전 추출이면 409 `reread_old_extraction`(다시 올리기) |
+| `POST /documents/{id}/replace-preview` | owner · editor | multipart `file` | 고친 파일로 바꾸면 남고 돌아오고 빠지는 것 — `{file_name, version, mappings_kept, …}`(문단 이름은 앞의 몇 개만, 수는 전부). 쓰지 않는다(아래 "고친 파일로 바꾸기") |
+| `POST /documents/{id}/replace` | owner · editor | multipart `file` · `revision` | 바꾼 문서 줄 · 남긴 수 · 다시 확인할 수 · `bundle_revision` |
+| `GET /documents/{id}/revert-impact` | owner · editor | — | 되돌리면 사라지는 매핑 · 조작 수와 돌아오는 매핑 수. 이전 파일이 없으면 409 `no_previous_file` |
+| `POST /documents/{id}/revert` | owner · editor | `{revision}` | 바꾸기 직전의 파일 · 구조 · 매핑으로 — 이전 상태는 쓰고 나면 없어진다 |
+| `POST /bundles/{id}/documents/same-number` | owner · editor | `{side, file_names}` | 올리려는 파일 이름마다 그 쪽에 이미 있는 같은 번호의 문서. 읽기만 한다(파일 이름이 주소에 남지 않게 POST) |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n, edits: n}` — 지우기 · 쪽 바꾸기로 함께 지워지는 매핑 수와 구조 조작 기록 수 |
 | `GET /documents/{id}/reread-impact` | owner · editor | — | `{mappings_kept: n, mappings_removed: n, edits: n}` — 다시 읽으면 남는 매핑 · 지워지는 매핑 · 지워지는 조작 기록 수. 쓰지 않고 한 번 파싱해 센다(긴 문서는 몇 초). 거절은 `reread`와 같다(409 `document_not_ready` · `reread_old_extraction`) |
 | `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · 줄 · 문단 · 표 읽기 · 조작 기록, 그 문서를 가리키는 매핑까지(CASCADE). To-be 문서면 함께 지운 매핑의 As-is 대상이 기록에 남아 그 묶음에 Target removed(5절)가 보인다 |
@@ -183,8 +188,15 @@ type DocumentWarning =
 | 409 | `document_not_tobe` | 읽은 To-be가 아닌 문서에 옛 꼴 물음의 답을 보냄 | — |
 | 409 | `document_not_ready` | 읽지 못한 문서(rejected · failed)를 다시 읽으려 함 | — |
 | 409 | `reread_old_extraction` | 추출기 11 전 추출 — 다시 올려야 한다 | — |
+| 409 | `replace_same_file` | 바꿀 파일이 지금 파일과 같다 | — |
+| 422 | `replace_unreadable` | 바꿀 파일을 읽지 못했다 — 문서는 그대로다 | `reason` |
+| 409 | `replace_old_extraction` | 지금 문서가 옛 추출이라 견줄 수 없다 — 새 문서로 올려야 한다 | `min_version` |
+| 409 | `duplicate_document` | 같은 쪽의 다른 문서와 같은 파일이다(바꾸기 · 되돌리기) | — |
+| 409 | `no_previous_file` | 되돌릴 이전 파일이 없다 | — |
 
 **다시 읽기(두 쪽, 한 문단 모델 §7)** — 원본을 다시 올리지 않고 저장된 추출로 업로드와 같은 파서(`paragraphs.parse_document`)를 다시 돌린다. 줄 · 문단 · 표 읽기를 새로 짓고 구조 조작 기록을 지운다. **똑같이 나온 줄(원문 자리와 글이 같음) · 문단(든 줄이 차례까지 모두 같음)은 옛 id와 매핑을 지키고, 나머지의 매핑만 지운다**(사용자 결정 2026-12-23) — 비슷한 문단으로 짐작해 옮기지 않는다. 줄로 보낸 매핑은 그 줄이 그대로면, 문서째 보낸 As-is 매핑은 예외로 보낸 것을 잃지 않으면 남는다. 매핑 하나를 잃으면 그 자리를 조용히 채울 이 문서의 매핑(같은 출발의 다른 대상 · 물려주는 문단 · 문서째 행)도 함께 지워 할 일로 돌아오게 한다(`carry_rules.split_rows`). 새 규칙이 숨긴 줄 · 보이는 줄이 없어진 문단과 손으로 만든 표 · 그림 오브젝트의 매핑은 지운다. 숨김(Hide)은 견주지 않는다 — 풀리지만 매핑은 남는다. 화면은 `reread-impact`의 수로 먼저 묻는다. 묶음 쓰기(revision 대조 → +1 → `bundle_events` `document.reread` `{document_id, side, mappings(지운 수), mappings_kept, edits}`), To-be 문서면 지운 매핑의 As-is 대상이 문서 지우기와 같은 꼴(`removed_sources` · `document_name`)로 실려 Target removed(5절)가 보인다. 출력 언어 경고는 새 줄로 다시 본다. 다시 읽은 뒤 되돌릴 조작은 없다. 매핑 되돌리기는 이어진다 — 다시 읽기로 되돌릴 수 없게 된 저장(지워진 매핑을 건드렸거나 없어진 문단 · 줄을 되살려야 하는 것, 그 문서의 표 · 그림 보내기)만 차례에서 빠지고 그 앞의 저장으로 간다.
+
+**고친 파일로 바꾸기(두 쪽, 사용자 결정 2026-12-29)** — 문서는 그대로 두고 파일만 바꾼다. 옛 추출을 다시 파싱한 것과 새 파일을 파싱한 것의 글을 맞춰(`replace_rules.plan_replacement` 하나, 미리 보기와 쓰기가 같다) **글이 같은 문단 · 줄은 id · 매핑 · 글 · 손질을 지키고**, 바뀐 문단의 매핑은 지워 할 일로 돌려보내며 재료를 `mapping_rechecks`에 남긴다. 번호만 바뀐 것은 같은 글이다. 같은 글이 여럿이면 앞뒤로만 가리고, 모르면 잇지 않는다. 비슷한 글끼리의 연결은 "이전에 보낸 곳"을 보이는 제안일 뿐 매핑을 옮기지 않는다. 문서 번호 · 제목 · 종류 · 공장 · 기기는 그대로, 파일 이름과 판은 새 파일의 것. 바꾸기 앞의 파일 · 구조 · 매핑 한 벌은 `document_previous`(문서마다 하나)에 남아 `revert`가 되살린다. 문서 줄의 `previous`(`{file_name, replaced_at, replaced_by}`)와 `recheck`(남은 수)가 그 상태다. 기록은 `document.replace` · `document.revert`(원문 글 없음). 바꾸기 앞의 조작은 되돌릴 수 없고, 매핑 되돌리기는 다시 읽기와 같은 규칙으로 이어진다.
 
 ### 2.1 공식 템플릿 — `/api/admin/templates`
 
@@ -507,7 +519,8 @@ type MappingOp =
   | { op: "edit_row"; mapping_id: number; justification_extra?: string; justification_from?: "ai"; justification_base?: string; unchanged_override?: "changed" | "unchanged" | null;
       change_summary?: { source: "compare" | "ai" | "picklist" | "edited" | "manual"; text?: string; base?: string; style?: "brief" | "itemized" | "standard"; lang?: "ko" | "en" };
       keep_change_summary?: boolean }
-  | { op: "mark"; mark: "added" | "no_row"; paragraph_ids: number[] };   // To-be 문단을 Excel에 싣기 · 빼기(새로 더함, 0023)
+  | { op: "mark"; mark: "added" | "no_row"; paragraph_ids: number[] }   // To-be 문단을 Excel에 싣기 · 빼기(새로 더함, 0023)
+  | { op: "restore"; recheck_ids: number[] };   // 다시 확인할 문단을 이전에 보낸 곳 · 글 그대로(0034). 없거나 끝난 것이면 409 recheck_gone
 ```
 
 - `set`: 그 대상의 대상 목록을 `targets`로 바꾼다. 목록에 없는 행은 지우고 새 대상은 더하며 차례(`position`)는 목록 차례다. **이미 있던 대상의 행은 남긴다**(그 행의 사유 · 요약이 그대로다 — 1:다에서 대상 하나를 뺄 때 쓴다). 남는 행의 `origin`은 이번 요청의 값으로 바뀐다(마지막으로 무엇을 눌러 골랐는지). `justification_extra`를 보내면 그 대상의 모든 행에 쓴다.
@@ -707,6 +720,7 @@ interface SummaryState {
 - **문단 상태**는 그 As-is 문단의 내용 줄(숨지 않은 글 있는 제목 · 문장 · 칸 줄, 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도 — `paragraphs.is_content_line`, 다른 언어 · 잡음은 줄 숨김 하나로 이미 걸렀다)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 보이는 내용 줄이 없음(그림만 · 모두 숨음 — 진행 수와 Excel에서 빠진다). 줄이 모두 숨은 문단(`hidden`)은 상태와 상관없이 진행 수에서 빠진다(묶음 목록 · 개요의 `progress: {paragraphs, assigned}`도 같다).
 - **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 To-be 문단 · As-is 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다. 문서를 지우거나 다시 읽거나 As-is로 옮겨 되돌릴 수 없게 된 저장은 그때 차례에서 빠져, 되돌리기는 그 앞의 저장으로 간다(남은 것이 없으면 422 `nothing_to_undo`).
 - 쓰기마다 `bundles.revision`이 하나 오르고 `bundle_events`에 `mappings.save`(건드린 대상의 행 앞뒤 값, 원문 글 없음) · `mappings.undo` 한 줄이 남는다. 0016 뒤의 매핑 쓰기 · 문서 지우기 · 다시 읽기 기록은 `payload.schema = 3`을 싣고, 되돌리기 · Target removed는 이 값이 있는 기록만 읽는다 — 0016이 문서 이하를 비워 옛 기록의 묶음 · 마디 · 줄 id는 가리킬 것이 없다(새 줄 id와 겹쳐도 잘못 읽지 않는다).
+- **Recheck**(사용자 결정 2026-12-29, `rechecks.load_rechecks` · 살아 있는지는 Target removed와 같은 판정): 고친 파일로 바꾸며 할 일로 돌아온 문단의 `paragraphs[].recheck` — `{ids, side, document_name, at, actor, segments, targets}`. `segments`는 바뀐 줄의 낱말 차이(앞 여섯 줄), `targets`는 이전에 보낸 곳과 그 글. 매핑이 아니라 진행 수 · Excel에는 없고, 그 문단을 새로 보내거나 비우면 사라진다.
 - **Target removed**(D25, `mapping_rules.find_target_removal` 하나): To-be 문서를 지우거나 다시 읽거나 As-is로 옮기면(`DELETE /documents/{id}` · `POST /documents/{id}/reread` · `POST /documents/{id}/side-answer` `move`) 함께 지운 매핑의 As-is 대상(`[종류, id]`)과 문서 이름이 그 `document.delete` · `document.reread` · `document.side_answer` 기록의 `removed_sources` · `document_name`에 남는다(As-is 문서에는 없다). 읽을 때(`GET /mappings` · 저장 · 되돌리기 응답의 `paragraphs`) 문단이 할 일(`unassigned` · `partial`)이고 그 문단에 닿는 대상(문단 · 그 문서 · 그 안 줄) 가운데 지우기로 행을 잃은 뒤 매핑 쓰기(`mappings.save` · `mappings.undo` — set · add · clear · 되돌리기 모두)가 그 대상을 한 번도 건드리지 않은(지금 행도 없는) 것이 있으면 가장 나중의 지우기를 `target_removed`로 싣는다. 새로 보내면 사라지고, 그 뒤 Clear하거나 되돌려 할 일로 돌아가도 옛 까닭은 다시 뜨지 않는다. 열쇠 단위라 문서째 대상을 다시 보냈다 비워도 그 문서의 다른 묶음에는 옛 까닭이 붙지 않고, 손대지 않은 묶음 · 줄 자신의 대상이 잃은 까닭은 남는다. 다른 묶음의 저장은 까닭을 끝내지 않는다. 묶음을 지우면 기록도 함께 지워진다. 저장하는 값은 기록뿐이다(스키마 · 기존 행 그대로).
 
 거절 코드:

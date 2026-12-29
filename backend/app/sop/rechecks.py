@@ -3,11 +3,13 @@
 (mapping_rules.find_target_removal: 할 일이고, 그 뒤로 사람이 그 대상을 건드리지 않았다)이다. 매핑이 아니라 Excel · 진행 수에는 없다.
 """
 
+import asyncio
 from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Mapping as MappingOf
 from dataclasses import dataclass
 from datetime import datetime
 from difflib import SequenceMatcher
+from itertools import zip_longest
 from typing import Any
 
 from pydantic import BaseModel
@@ -22,6 +24,8 @@ from app.sop.models import DocLine, DocParagraph, Document, MappingRecheck
 from app.sop.sheet_model import ChangeSegment
 
 MAX_SHOWN_LINES = 6  # 바뀐 글로 보이는 줄 수 — 통째로 고친 문단이 Send 칸을 덮지 않게
+MAX_DIFF_LINES = 300  # 앞에서부터 견주는 줄 수 · 낱말로 견주는 줄의 글자 수 — 넘는 줄은 통째로 빠짐 · 더함(읽을 때마다 세는 값이라 묶어 둔다)
+MAX_DIFF_CHARS = 1_500
 _ID_CHUNK = 500
 
 
@@ -97,23 +101,30 @@ async def _find_existing(session: AsyncSession, column: Any, ids: Iterable[int |
 
 def build_recheck_segments(before: Sequence[str], after: Sequence[str]) -> list[ChangeSegment]:
     """바뀐 줄만 — 짝지은 줄은 낱말 차이(diff_words), 남는 줄은 통째로 빠짐 · 더함. 그대로인 줄은 싣지 않는다."""
-    lines: list[list[ChangeSegment]] = []
-    for tag, a, b, c, d in SequenceMatcher(None, list(before), list(after), autojunk=False).get_opcodes():
-        if tag == "equal":
-            continue
-        old, new = list(before[a:b]), list(after[c:d])
-        shared = min(len(old), len(new))
-        lines += [diff_words(left, right) for left, right in zip(old[:shared], new[:shared], strict=True)]
-        lines += [[ChangeSegment(kind="del", text=text)] for text in old[shared:]]
-        lines += [[ChangeSegment(kind="add", text=text)] for text in new[shared:]]
+    start = 0
+    while start < min(len(before), len(after)) and before[start] == after[start]:
+        start += 1
+    old_lines, new_lines = list(before[start:start + MAX_DIFF_LINES]), list(after[start:start + MAX_DIFF_LINES])
+    changed: list[tuple[str, str]] = []  # (옛 줄, 새 줄) — 한쪽이 비면 통째로 빠짐 · 더함
+    for tag, a, b, c, d in SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+        if tag != "equal":
+            changed += zip_longest(old_lines[a:b], new_lines[c:d], fillvalue="")
+        if len(changed) > MAX_SHOWN_LINES:
+            break
     out: list[ChangeSegment] = []
-    for at, pieces in enumerate(lines[:MAX_SHOWN_LINES]):
+    for at, (left, right) in enumerate(changed[:MAX_SHOWN_LINES]):
         if at:
             out.append(ChangeSegment(kind="same", text=PARAGRAPH_BREAK))
-        out += pieces
-    if len(lines) > MAX_SHOWN_LINES:
+        out += _diff_line(left, right)
+    if len(changed) > MAX_SHOWN_LINES:
         out.append(ChangeSegment(kind="same", text=f"{PARAGRAPH_BREAK}…"))
     return out
+
+
+def _diff_line(left: str, right: str) -> list[ChangeSegment]:
+    if max(len(left), len(right)) <= MAX_DIFF_CHARS:
+        return diff_words(left, right)
+    return [ChangeSegment(kind=kind, text=text) for kind, text in (("del", left), ("add", right)) if text]
 
 
 async def load_shown_texts(session: AsyncSession, paragraph_ids: Collection[int]) -> dict[int, list[str]]:
@@ -137,6 +148,12 @@ async def build_rechecks_out(
     if not found:
         return {}
     after = await load_shown_texts(session, {item.paragraph_id for items in found.values() for item in items if item.paragraph_id is not None})
+    return await asyncio.to_thread(_build_out, found, line_paragraph, after)  # 낱말 견주기가 다른 요청을 막지 않게
+
+
+def _build_out(
+    found: MappingOf[int, Sequence[Recheck]], line_paragraph: MappingOf[int, int], after: MappingOf[int, list[str]]
+) -> dict[int, RecheckOut]:
     out: dict[int, RecheckOut] = {}
     for paragraph_id, items in found.items():
         last = items[-1]
