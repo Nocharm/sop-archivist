@@ -92,7 +92,7 @@ from app.sop.tobe_marks import (
     load_marks,
 )
 from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
-from app.sop.unchanged_rules import STATE_CHANGED
+from app.sop.unchanged_rules import STATE_CHANGED, list_fill_fields
 
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
@@ -264,6 +264,20 @@ class JustificationReplaceIn(_StrictModel):
     revision: Revision
     from_text: ReplacedText = Field(alias="from")
     to: ExtraText
+
+
+class FillUnchangedIn(_StrictModel):
+    """바뀌지 않은 행 채우기 — 글이 같은 행의 빈 칸마다 넣을 글. 빈 글인 칸은 채우지 않는다."""
+
+    revision: Revision
+    change_summary: SummaryText = ""
+    justification: ExtraText = ""
+
+    @model_validator(mode="after")
+    def check_some_text(self) -> "FillUnchangedIn":
+        if not self.change_summary and not self.justification:
+            raise ValueError("a text to fill is required")
+        return self
 
 
 MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp, Field(discriminator="op")]
@@ -713,6 +727,16 @@ async def load_cards(session: AsyncSession, bundle: Bundle, mapping_ids: Collect
     document_rows = [row.id for row in wanted if row.source_kind == SOURCE_DOCUMENT]
     if document_rows:
         raise_rule(422, "row_not_editable", mapping_ids=document_rows[:10])
+    found.update(await _find_asis_cards(session, bundle, rows, wanted))
+    lost = [row.id for row in wanted if row.id not in found]
+    if lost:
+        raise_rule(422, "row_not_editable", mapping_ids=lost[:10])
+    return {row.id: found[row.id] for row in wanted}
+
+
+async def _find_asis_cards(session: AsyncSession, bundle: Bundle, rows: Sequence[Mapping], wanted: Sequence[Mapping]) -> dict[int, FoundCard]:
+    """wanted의 문단에 있는 카드를 글을 쓸 행마다 — 덮는 줄이 없는 행은 빠진다. rows는 묶음의 As-is 매핑 행 전부."""
+    found: dict[int, FoundCard] = {}
     paragraph_ids = (await _find_affected(session, [(row.source_kind, row.source_id) for row in wanted]))[1]
     views = await _load_paragraph_views(session, [bundle.id], rows, paragraph_ids=paragraph_ids)
     judged = await _list_rows_in_scope(session, rows, set(), paragraph_ids)
@@ -720,10 +744,7 @@ async def load_cards(session: AsyncSession, bundle: Bundle, mapping_ids: Collect
     for view in views:
         for card in context.build_cards(view.list_resolved(), view.targets):
             found.update({mapping_id: FoundCard(card=card, context=context, paragraph_id=view.id) for mapping_id in card.writable_ids})
-    lost = [row.id for row in wanted if row.id not in found]
-    if lost:
-        raise_rule(422, "row_not_editable", mapping_ids=lost[:10])
-    return {row.id: found[row.id] for row in wanted}
+    return found
 
 
 async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> CompareOut:
@@ -1233,8 +1254,8 @@ def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, ac
 
 
 def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, output_lang: str, actor: str) -> dict[str, Any]:
-    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 바뀌지 않은 행(과 Deleted)에는 넣지 않는다(422 change_summary_same —
-    Excel 칸이 비는 행이다)."""
+    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글만 넣는다(사용자 결정 2026-12-29) — 비교 글 ·
+    AI 글과 판정하지 않는 행(Deleted)은 422 change_summary_same."""
     card, context = found.card, found.context
     if op.keep_change_summary:
         return {"change_summary_hash": context.read_hash(card)}
@@ -1243,7 +1264,8 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
         return {}
     if entered.source != SUMMARY_COMPARE and not entered.text:
         return dict(_SUMMARY_DEFAULTS)
-    if context.read_state(card) != STATE_CHANGED:
+    state = context.read_state(card)
+    if state is None or (state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI)):
         raise_rule(422, "change_summary_same")
     text, source = entered.text, entered.source
     style, lang = entered.style or "", entered.lang or ""
@@ -1551,6 +1573,29 @@ async def replace_justification(
     if not rows:
         raise_rule(404, "justification_not_found")
     ops = [EditOp(op="edit", mapping_id=row.id, justification_extra=body.to) for row in rows]
+    return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
+
+
+async def fill_unchanged(session: AsyncSession, bundle: Bundle, body: FillUnchangedIn, *, actor: str) -> MappingWriteOut:
+    """글이 같은 행의 빈 칸을 한꺼번에 채운다(사용자 결정 2026-12-29) — 이미 쓴 칸 · 바뀐 행 · Deleted · 문서째 매핑은 그대로. 매핑 저장 길 한 번이라
+    되돌리기 한 번이다. 채울 행이 없으면 404 fill_nothing(미리보기가 낡았다)."""
+    check_revision("bundle", bundle.id, body.revision, bundle.revision)
+    rows = await _load_rows(session, [bundle.id])
+    found = await _find_asis_cards(session, bundle, rows, [row for row in rows if row.source_kind != SOURCE_DOCUMENT])
+    texts = {PICK_CHANGE_SUMMARY: body.change_summary, PICK_JUSTIFICATION: body.justification}
+    ops: list[EditRowOp] = []
+    for card_id, item in {item.card.id: item for item in found.values()}.items():
+        out = item.context.build_out(item.card)
+        blank = list_fill_fields(out.state, out.change_summary.text if out.change_summary is not None else "", out.justification)
+        fields = [name for name in blank if texts[name]]
+        if fields:
+            ops.append(EditRowOp(
+                op="edit_row", mapping_id=card_id,
+                change_summary=SummaryIn(source=SUMMARY_MANUAL, text=body.change_summary) if PICK_CHANGE_SUMMARY in fields else None,
+                justification_extra=body.justification if PICK_JUSTIFICATION in fields else None,
+            ))
+    if not ops:
+        raise_rule(404, "fill_nothing")
     return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
 
 

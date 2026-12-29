@@ -7,6 +7,7 @@ import type {
   ParagraphState,
   PickField,
   PickLists,
+  PickText,
   RowCard,
   RowEditOp,
   SummaryInput,
@@ -30,7 +31,7 @@ export interface CardPanel {
 }
 
 /** 플라이아웃이 붙는 단추를 찾는 이름 - 단추의 data-fly 값 */
-export function getFlyAnchor(card: CardRef | "dialog", kind: CardPanelKind): string {
+export function getFlyAnchor(card: CardRef | "dialog" | "fill", kind: CardPanelKind): string {
   return `${card}:${kind}`;
 }
 
@@ -225,7 +226,7 @@ export interface PickSources {
 export function listPickItems(field: PickField, sources: PickSources, lang: TextLang): PickItem[] {
   const listed: PickItem[] = (sources.lists?.[field] ?? [])
     .filter((item) => item.lang === lang)
-    .map((item) => ({ ...NO_TAGS, section: "list", text: item.text, lang: item.lang, isBlank: findBlank(item.text) !== null }));
+    .map(buildListItem);
   const own: readonly BundleText[] = field === "justification" ? [...sources.justifications].sort((a, b) => b.rows - a.rows).map((item) => ({ text: item.text, lang: "", rows: item.rows })) : sources.summaries;
   const seen = new Set<string>();
   const keepFirst = (items: PickItem[]) =>
@@ -239,6 +240,21 @@ export function listPickItems(field: PickField, sources: PickSources, lang: Text
     own.filter((item) => item.lang === "" || item.lang === lang).map((item) => ({ ...NO_TAGS, section: "bundle", text: item.text, rows: item.rows, isBlank: false })),
   );
   return [...head, ...bundle.slice(0, BUNDLE_LIMIT)];
+}
+
+/** 관리자가 정한 문구 하나 - 플라이아웃에서 고른 것과 같은 꼴 */
+export function buildListItem(pick: PickText): PickItem {
+  return { ...NO_TAGS, section: "list", text: pick.text, lang: pick.lang, isBlank: findBlank(pick.text) !== null };
+}
+
+const QUOTED = /\([^()]*\)|\[[^[\]]*\]|"[^"]*"|“[^”]*”|‘[^’]*’|'[^']*'|「[^」]*」/g; // backend pick_lists._QUOTED와 같다
+const HANGUL = /[가-힣]/;
+const KO_MIN_CHARS = 2; // 이보다 짧은 한글("수")은 아직 치는 중이다 - 묻지 않는다
+
+/** 한글로 쓴 글인가 - 따옴표 · 괄호 안의 한글 용어를 인용한 영어 글은 아니다(서버 detect_written_lang과 같은 규칙). 추천을 보일지만 정한다 */
+export function isWrittenInKorean(text: string): boolean {
+  const frame = text.replace(QUOTED, " ").trim();
+  return frame.length >= KO_MIN_CHARS && HANGUL.test(frame);
 }
 
 /** 고른 항목을 저장할 꼴로 - AI 글은 쓰는 법 · 언어를 함께 적고, 나머지는 Pick list에서 고른 글이다 */

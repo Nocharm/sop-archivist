@@ -237,18 +237,21 @@ def test_the_human_flips_the_judgement_and_back(desk: Desk) -> None:
     assert back["unchanged"] == {"state": "changed", "matched": 1, "total": 2, "override": None, "no_justification": True}
 
 
-def test_ac4_edit_refuses_a_summary_and_a_same_row_stays_blank(desk: Desk) -> None:
-    # 사용자 결정 2026-12-11: op edit는 Change summary를 받지 않고(422), 글은 edit_row로만 — 같음인 행에는 넣을 수도 없다(422 change_summary_same)
+def test_ac4_edit_refuses_a_summary_and_a_same_row_shows_only_a_typed_one(desk: Desk) -> None:
+    # 사용자 결정 2026-12-11: op edit는 Change summary를 받지 않고(422), 글은 edit_row로만. 같음인 행은 사람이 쓴 글만 받는다(사용자 결정 2026-12-29)
     row = desk.send(desk.line("7.4.1", 0), desk.same_paragraphs["Chapter 1/1.1"])
     assert desk.summary_of("7.4.1") == ""  # 같은 글 행의 Change summary는 빈칸
 
     refused = desk.post_ops({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약을 고쳤다."})
-    same = desk.post_ops({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "합성 요약을 고쳤다."}})
+    same = desk.post_ops({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "compare"}})
 
     assert refused.status_code == 422
     assert (same.status_code, same.json()["detail"]["code"]) == (422, "change_summary_same")
     assert "change_summary" not in desk.rows()[row["id"]] and desk.rows()[row["id"]]["unchanged"]["state"] == "same"
     assert desk.summary_of("7.4.1") == ""
+
+    desk.save({"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "N/A"}})
+    assert desk.summary_of("7.4.1") == "N/A"
 
 
 def test_a_changed_row_leaves_the_summary_blank_until_a_person_enters_it(desk: Desk) -> None:
@@ -327,16 +330,16 @@ def test_a_document_row_counts_in_excel_but_the_go_link_skips_it(desk: Desk) -> 
 
 
 def test_an_entered_summary_does_not_change_the_effective_state(desk: Desk) -> None:
-    # 사람이 넣은 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜) — 같은 글 행은 같음, 글을 넣을 수 없고 Excel 칸은 빈칸
+    # 사람이 넣은 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜) — 같은 글 행은 글을 넣어도 같음
     row = desk.send(desk.line("7.4.1", 0), desk.same_paragraphs["Chapter 1/1.1"])
 
     out = desk.post_ops(
         {"op": "edit_row", "mapping_id": row["id"], "change_summary": {"source": "manual", "text": "합성 요약."}, "unchanged_override": None},
     )
 
-    assert (out.status_code, out.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert out.status_code == 200, out.text
     assert desk.rows()[row["id"]]["unchanged"]["state"] == "same" and desk.rows()[row["id"]]["unchanged_override"] is None
-    assert desk.summary_of("7.4.1") == ""
+    assert desk.summary_of("7.4.1") == "합성 요약."
 
 
 def test_the_compare_view_refuses_a_document_row(desk: Desk) -> None:

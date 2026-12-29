@@ -51,7 +51,7 @@ const STATES = new Map<number, ParagraphState>([
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
-  file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
+  revision: 1, fillable: { rows: 0, change_summary: 0, justification: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
 };
 

@@ -3,16 +3,20 @@
 // 미리보기와 남은 일은 한 응답(GET …/export/preview)이고, 받기는 서버가 지은 파일을 그대로 저장한다.
 "use client";
 
-import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes, TableRowsSplit } from "lucide-react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 
+import { FillUnchangedBar } from "@/components/export/fill-unchanged-bar";
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
 import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
+import { useTextEdit } from "@/components/export/use-text-edit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { downloadExport, getExportPreview, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
+import { useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { buildExportSituation } from "@/lib/manual-situation";
 import { navigate } from "@/lib/nav-buffer";
@@ -45,11 +49,15 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   if (!preview.data.sheets.some((sheet) => sheet.name === "Documents" && sheet.total > 0)) {
     return <EmptyState icon={FileSpreadsheet} testId="export-empty" title={t("stage.export.emptyTitle")} body={t("stage.export.emptyBody")} />;
   }
-  return <ExportDesk bundleId={bundleId} preview={preview.data} />;
+  return <ExportDesk bundleId={bundleId} preview={preview.data} onChanged={preview.reload} />;
 }
 
-function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPreview }) {
+function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; preview: ExportPreview; onChanged: () => void }) {
   const { t } = useI18n();
+  const { bundle } = useBundle(bundleId);
+  const canWrite = bundle?.my_role != null; // 구성원이 아닌 bundle.view는 읽기만
+  const edit = useTextEdit(bundleId, bundle?.output_lang ?? "en", onChanged);
+  const [isFilling, setFilling] = useState(false);
   const [sheetName, setSheetName] = useState(preview.sheets[0]?.name ?? "");
   const [isDownloading, setDownloading] = useState(false);
   const [isListOpen, setListOpen] = useState(false); // 접어 둔 채로 연다 - 시트와 받기가 첫 화면에 들게
@@ -66,6 +74,14 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
     } finally {
       setDownloading(false);
     }
+  }
+
+  const isTextSheet = canWrite && sheet?.column_keys?.includes("justification") === true;
+  const canFill = isTextSheet && preview.fillable.rows > 0;
+
+  function openFill() {
+    flushSync(() => setFilling(true));
+    document.querySelector("td[data-fill]")?.scrollIntoView({ block: "center", inline: "nearest" }); // 대상이 아래쪽에만 있으면 아무 일도 없는 것 같다
   }
 
   return (
@@ -121,6 +137,13 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
             ))}
           </div>
           <span className="flex-1" />
+          {canFill && !isFilling && (
+            <button type="button" className="btn h-7" data-testid="export-fill" onClick={openFill}>
+              <TableRowsSplit size={14} strokeWidth={1.75} aria-hidden />
+              {t("export.fill.open")}
+              <b>{preview.fillable.rows}</b>
+            </button>
+          )}
           <span className="exp-legend" data-testid="export-legend">
             <i aria-hidden />
             {t("export.legend.faint")}
@@ -128,12 +151,21 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
           <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
           {sheet !== undefined && <SheetFitToggle sheet={sheet} viewKey={`export-${sheet.name.toLowerCase()}`} testId="export-fit" />}
         </div>
+        {canFill && isFilling && <FillUnchangedBar bundleId={bundleId} revision={preview.revision} fillable={preview.fillable} onChanged={onChanged} onClose={() => setFilling(false)} />}
         {sheet !== undefined && (
           <div role="tabpanel" data-testid={`export-panel-${sheet.name.toLowerCase()}`}>
-            <SheetPreview key={sheet.name} sheet={sheet} testId={`export-${sheet.name.toLowerCase()}`} onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)} />
+            <SheetPreview
+              key={sheet.name}
+              sheet={sheet}
+              testId={`export-${sheet.name.toLowerCase()}`}
+              onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)}
+              onEdit={isTextSheet ? (row, column) => edit.open(sheet, row, sheet.column_keys?.[column] === "change" ? "change_summary" : "justification") : undefined}
+              isFillShown={canFill && isFilling}
+            />
           </div>
         )}
       </section>
+      {edit.node}
     </div>
   );
 }

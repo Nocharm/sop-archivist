@@ -29,6 +29,8 @@ from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_SAME,
     MIN_CONTENT_RATIO,
+    STATE_CHANGED,
+    STATE_SAME,
     CompareLine,
     Judgement,
     Pair,
@@ -405,6 +407,16 @@ def dump_segments(segments: Iterable[ChangeSegment]) -> list[list[str]]:
 def read_segments(stored: Sequence[Sequence[str]] | None) -> tuple[ChangeSegment, ...]:
     """dump_segments의 거꾸로 — 없으면 빈 목록(평문)."""
     return tuple(ChangeSegment(kind=kind, text=text) for kind, text in stored or ())  # type: ignore[arg-type] -- 서버가 쓴 갈래 글
+
+
+def join_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:
+    """행의 상태에 맞는 Change summary — 바뀐 행은 넣은 글 전부. 글이 같은 행은 사람이 쓴 글만(사용자 결정 2026-12-29 — 채우기의 N/A 등),
+    바뀌었을 때 비교에서 넣어 둔 글(조각이 남은 글)은 보이지 않는다. 판정하지 않는 행(Deleted · 미배정)은 빈칸. Excel 칸과 화면 카드가 함께 쓴다."""
+    if state == STATE_CHANGED:
+        return join_summaries(items)
+    if state == STATE_SAME:
+        return join_summaries((text, ()) for text, segments in items if not segments)
+    return "", []
 
 
 def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:

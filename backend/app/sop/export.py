@@ -47,7 +47,7 @@ from app.sop.template_rules import is_old_format
 from app.sop.models import Bundle, Document, Mapping
 from app.sop.paragraph_store import load_side
 from app.sop import sheet_model
-from app.sop.sheet_model import PreviewSheetOut, Sheet, WorkbookModel, build_preview_sheet
+from app.sop.sheet_model import R_COLUMN_KEYS, PreviewSheetOut, Sheet, SheetRow, WorkbookModel, build_preview_sheet
 from app.sop.tobe_coverage import list_remaining
 from app.sop.tobe_marks import is_asis_row, load_mark_cards
 from app.sop.unchanged import judge_rows
@@ -362,12 +362,30 @@ def count_remaining(items: Sequence[UnresolvedItem]) -> int:
 # --- 시트 짓기 · 미리보기 · 파일 ---
 
 
+class FillableOut(BaseModel):
+    """"바뀌지 않은 행 채우기"가 채울 자료 행 수 — 미리보기에 안 실린 행까지. rows는 두 칸 가운데 하나라도 빈 행."""
+
+    rows: int
+    change_summary: int
+    justification: int
+
+
+def _count_fillable(rows: Sequence[SheetRow]) -> FillableOut:
+    """두 칸의 빈 칸 수 — 행의 meta.fill_cols를 센다(판정은 unchanged_rules.list_fill_fields)."""
+    cols = [row.meta.fill_cols for row in rows if row.meta is not None and row.meta.fill_cols]
+    return FillableOut(
+        rows=len(cols), change_summary=sum(R_COLUMN_KEYS.index("change") in item for item in cols),
+        justification=sum(R_COLUMN_KEYS.index("justification") in item for item in cols),
+    )
+
+
 @dataclass(frozen=True)
 class BuiltExport:
     sheets: list[Sheet]
     resolved: list[ResolvedParagraph]
     snapshot: BundleSnapshot
     n_rows: int
+    fillable: FillableOut
 
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
@@ -377,10 +395,12 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
         build_restructuring_sheet(rows), build_documents_sheet(snapshot),
         build_info_sheet(snapshot, count_export(resolved, rows), stamp),
     ]
-    return BuiltExport(sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows))
+    return BuiltExport(sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows), fillable=_count_fillable(rows))
 
 
 class ExportPreviewOut(BaseModel):
+    revision: int  # 두 칸 고치기 · 바뀌지 않은 행 채우기가 싣는 묶음 revision
+    fillable: FillableOut
     file_name: str
     remaining: int
     unresolved: list[UnresolvedItem]
@@ -401,6 +421,7 @@ async def load_export_preview(
     built = build_export(await load_snapshot(session, bundle), stamp)
     unresolved = list_unresolved(UnresolvedContext(bundle_id=bundle.id, snapshot=built.snapshot, resolved=built.resolved))
     return ExportPreviewOut(
+        revision=bundle.revision, fillable=built.fillable,
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
         unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in built.sheets],
     )

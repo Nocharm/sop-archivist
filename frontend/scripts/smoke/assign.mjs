@@ -3214,8 +3214,8 @@ export async function run() {
         const sameChip = page.locator(`[data-testid="assign-target-${same.id}-unchanged"]`);
         await sameChip.waitFor({ timeout: T });
         check("the same-text row reads Same text", (await sameChip.getAttribute("data-state")) === "same" && (await sameChip.innerText()).trim() === "Same text", await sameChip.innerText());
-        // 같은 글인 행에는 사유만 쓴다 - Change summary는 바뀐 행의 칸이다(사용자 결정 2026-12-11)
-        check("its card has the Justification field and no Change summary field", (await page.locator(`[data-testid="assign-target-${same.id}-justification"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"]`).count()) === 0);
+        // 글이 같은 행도 두 칸을 쓴다(N/A 등) - 남은 일로는 세지 않는다(위의 수, 사용자 결정 2026-12-29)
+        check("its card has both fields, still empty", (await page.locator(`[data-testid="assign-target-${same.id}-summary-empty"], [data-testid="assign-target-${same.id}-justification-empty"]`).count()) === 2);
 
         await clickAsis(page, groups["7.2"].id);
         const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);

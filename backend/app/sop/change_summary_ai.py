@@ -26,6 +26,7 @@ from app.sop.constants import (
     AI_KIND_CHANGE_SUMMARY,
     MARK_ADDED,
     MARK_KINDS,
+    NOT_APPLICABLE_TEXT,
     PICK_JUSTIFICATION,
     SUMMARY_COMPARE,
 )
@@ -88,10 +89,10 @@ async def _load_bundle_texts(session: AsyncSession, bundle_id: int, *, is_added:
                Mapping.source_kind)
         .where(Mapping.bundle_id == bundle_id)
     )).all()
-    counts = Counter(text for row in rows if (text := normalize_justification(row.justification_extra)))
+    counts = Counter(text for row in rows if (text := normalize_justification(row.justification_extra)) and text != NOT_APPLICABLE_TEXT)
     written = [
         row for row in rows
-        if row.change_summary and row.change_summary_source != SUMMARY_COMPARE and (row.source_kind == MARK_ADDED if is_added else row.source_kind not in MARK_KINDS)
+        if row.change_summary and row.change_summary != NOT_APPLICABLE_TEXT and row.change_summary_source != SUMMARY_COMPARE and (row.source_kind == MARK_ADDED if is_added else row.source_kind not in MARK_KINDS)
     ]
     written.sort(key=lambda row: row.change_summary_at.isoformat() if row.change_summary_at is not None else "", reverse=True)
     return [text for text, _ in counts.most_common()], list(dict.fromkeys(row.change_summary for row in written))[:MAX_EXAMPLES]

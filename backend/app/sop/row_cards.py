@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel
 
 from app.routers.admin import KstDatetime
-from app.sop.change_summary import hash_compare_lines, join_summaries, read_segments
+from app.sop.change_summary import hash_compare_lines, join_shown_summaries, read_segments
 from app.sop.mapping_rules import Target
 from app.sop.models import Mapping as MappingModel
 from app.sop.paragraph_store import LinePlace
@@ -82,7 +82,7 @@ class CardContext:
     def build_out(self, card: RowCard) -> RowCardOut:
         rows, states, state = self.list_rows(card), self._list_states(card), self.read_state(card)
         justification = join_justifications((row.source_kind, row.justification_extra) for row in rows)
-        text, segments = join_summaries((row.change_summary, read_segments(row.change_summary_segments)) for row in rows)
+        text, segments = join_shown_summaries(state, ((row.change_summary, read_segments(row.change_summary_segments)) for row in rows))
         return RowCardOut(
             id=card.id, mapping_ids=list(card.mapping_ids), line_ids=list(card.line_ids), target_kind=card.target.kind,
             target_paragraph_id=card.target.paragraph_id, target_line_ids=list(card.target.line_ids), editable=card.is_editable,

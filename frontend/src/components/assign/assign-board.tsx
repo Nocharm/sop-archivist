@@ -67,6 +67,7 @@ import {
   armLineParagraph,
   clickParagraph,
   clickLine,
+  isLineBeyondParagraph,
   isParagraphReclick,
   matchesParagraphFilter,
   readLineClick,
@@ -910,6 +911,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeLineKeysPick(null);
   }
 
+  // To-be를 먼저 여럿(문단 · 줄) 골라 두고 As-is를 누르면 그 고름을 새 커서에 옮겨 매어 둔다(사용자 결정 2026-12-29) - 하나만 고른 To-be는 지금처럼 풀린다.
+  // 누르기에서만 한다: 보낸 뒤 다음 문단으로 넘어갈 때는 풀려야 다음 Enter가 앞 고름으로 가지 않는다
+  function keepTobePicks(paragraphId: number) {
+    if (tobeSendLines.length > 1 || pickedTargetIds.length > 1) setPickedFor(paragraphId);
+  }
+
   const handleParagraphClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     advanceMotion.cancel();
     setRepeating(false);
@@ -926,6 +933,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       unfoldUnder("asis", paragraphId, true);
       autoOpenLines("asis", paragraphId, true);
     }
+    keepTobePicks(clickParagraph(pick, order, paragraphId, mods).cursor ?? paragraphId);
     setPick((prev) => clickParagraph(prev, order, paragraphId, mods));
   });
   // 문단 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 문단을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시).
@@ -933,6 +941,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
     const info = asisIndex.get(paragraphId);
     const lineOrder = info === undefined ? [] : listPickableLines(info);
+    if (isLineBeyondParagraph(pick, paragraphId, mods)) {
+      showStuckToast(t("assign.pick.linesOneParagraph"));
+      return;
+    }
     advanceMotion.cancel();
     setRepeating(false);
     reclickFold.current = null;
@@ -941,6 +953,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
     // 하위 문단 모드 - 이 문단에서 줄을 골라 둔 동안은 같은 문단의 다른 줄로 한 번에 옮긴다(사용자 요청 2026-12-08, 다른 문단의 줄은 두 번)
     const inLineMode = pick.cursor === paragraphId && pick.lines.length > 0;
+    keepTobePicks(paragraphId);
     if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
       setArmed(null);
       setPick((prev) => clickLine(prev, paragraphId, lineOrder, lineId, mods));
@@ -959,6 +972,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods, how?: LineClickHow) => {
     const info = tobeIndex.get(paragraphId);
     const isPicked = tobeLinePick.lines.includes(lineId);
+    if (tobeLinePick.cursor === rawPickedTargetId && isLineBeyondParagraph(tobeLinePick, paragraphId, mods)) {
+      showStuckToast(t("assign.pick.linesOneParagraph"));
+      return;
+    }
     reclickFold.current = null; // 남기면 이 줄의 두 번 누르기가 앞서 여닫은 문단을 되돌려 줄이 접힌다
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
     const inLineMode = tobeLinePick.cursor === paragraphId && tobeLinePick.lines.length > 0;

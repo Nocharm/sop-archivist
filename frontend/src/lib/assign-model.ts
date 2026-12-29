@@ -302,6 +302,11 @@ export function clickParagraph(pick: PickState, order: readonly number[], paragr
   return pickParagraph(paragraphId);
 }
 
+/** 줄을 골라 둔 채 다른 문단의 줄을 Shift · Ctrl로 더하려 했다 - 줄은 한 문단 안에서만 고른다. 앞서 고른 줄이 말없이 풀리지 않게 부르는 쪽이 막고 알린다(사용자 결정 2026-12-29) */
+export function isLineBeyondParagraph(pick: PickState, paragraphId: number, mods: ClickMods): boolean {
+  return (mods.shift || mods.ctrl) && pick.lines.length > 0 && pick.cursor !== paragraphId;
+}
+
 /** 줄을 눌렀다 - 그 줄의 문단이 커서가 되고, 줄은 그냥이면 하나, Shift면 범위, Ctrl이면 낱개. lineOrder는 그 문단에서 고를 수 있는 줄(내용 줄) 차례 */
 export function clickLine(pick: PickState, paragraphId: number, lineOrder: readonly number[], lineId: number, mods: ClickMods): PickState {
   const base = pick.cursor === paragraphId ? pick : { ...pickParagraph(paragraphId) };
