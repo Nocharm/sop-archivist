@@ -48,9 +48,9 @@ interface CellEditorProps {
 const LOW_CELL_PX = 36; // 두 줄이 안 되는 칸 - 그 크기로는 쓰기 어려워 세 줄 높이로 띄운다
 const NARROW_CELL_PX = 220; // 폭에 맞추기로 좁아진 칸 - 아래 단추 줄이 다 들어가지 않아 240px로 띄운다(styles/sheet.css .sv-ed-box)
 
-// 키보드의 Enter 키 모양 - 위는 좁고 아래는 왼쪽으로 넓다. 두 줄 높이(44px)에 턱 3px을 뺀 키 윗면의 윤곽이다(사용자 요청 2026-12-29)
-const KEY_SIZE = { width: 78, height: 44 };
-const KEY_PATH = "M40 0H74a4 4 0 0 1 4 4V37a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4H33a3 3 0 0 0 3-3V4a4 4 0 0 1 4-4Z";
+// 키보드의 Enter 키 모양 - 네모난 키의 위 절반만 왼쪽으로 조금 나온다. 두 줄 높이(44px)에서 턱 3px을 뺀 키 윗면의 윤곽이다(사용자 결정 2026-12-29)
+const KEY_SIZE = { width: 50, height: 44 };
+const KEY_PATH = "M4 0H46a4 4 0 0 1 4 4V37a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V22a3 3 0 0 0-3-3H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z";
 
 /** 글 칸을 표의 칸에 맞춘다 - 작은 칸이면 키우고, 칸보다 커진 동안(글이 늘 때도)은 떠 있는 모양으로 */
 function fitToCell(box: HTMLElement | null) {
@@ -199,8 +199,7 @@ export function CellEditor({ ref, field, start, hasSide, hasBack, isListOpen, te
               <path className="sv-key-side" d={KEY_PATH} transform="translate(0 3)" />
               <g className="sv-key-top">
                 <path d={KEY_PATH} />
-                <CornerDownLeft x={49} y={3} width={16} height={16} strokeWidth={2.25} />
-                <text x={39} y={35.5}>Enter</text>
+                <CornerDownLeft x={20} y={11.5} width={18} height={18} strokeWidth={2} />
               </g>
             </svg>
           </button>

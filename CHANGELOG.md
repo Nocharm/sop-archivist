@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.6.23 — 2026-12-29: The blue key that saves a cell of the result table is quieter (user feedback): a square `↵` key again, with only its upper half reaching a little to the left as on a keyboard, and without the word Enter. It does the same as before.
 - v2.6.22 — 2026-12-29: Writing in the result table (**Export**, bottom sheet; user request). **Next** is now a blue key shaped like `Enter` on a keyboard, across the two lines of buttons; it still saves and goes to the next empty cell. The count (`1 / 4`) is gone: **Empty only** above the table shows how many are left.
 
 ## v2.6.21 — 2026-12-29
