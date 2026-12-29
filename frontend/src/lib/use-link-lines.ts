@@ -22,6 +22,7 @@ import {
   readLinkTone,
   selectTobeAnchor,
   selectTobeLine,
+  selectTreeRow,
   type Band,
   type LinkEnd,
   type LinkPaint,
@@ -31,6 +32,7 @@ import {
   type TobeLinkView,
   shouldFollow,
 } from "@/lib/link-lines";
+import { buildTailPath, getOriginRowKey, planSpreadEnds, planSpreadPaint, readTailX, TAIL_DOTS_PX, type LinkTail, type SpreadInput } from "@/lib/link-spread";
 import { TREE_MOTION_EVENT } from "@/lib/use-tree-fold-motion";
 
 /** 마우스를 올린 뒤 짚기(호버 연결 · 회색 점선)까지(ms) - 지나가는 마우스에 선 · 칠이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
@@ -65,6 +67,17 @@ export function useTobeLinks({ cursorParagraphId, cursorKey, state, candidates, 
   );
 }
 
+/** 펼친 보기(As-is 여럿 · To-be만 고름)면 그 끝으로 바꾼 보이기, 아니면 view 그대로 - 받는 값이 같으면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
+export function useSpreadLinks(view: TobeLinkView, { paragraphIds, targetIds, states, asisIndex, asisShown, index, shown, openParagraphs, nextTargetId }: SpreadInput): TobeLinkView {
+  return useMemo(
+    () =>
+      paragraphIds.length < 2 && targetIds.length === 0
+        ? view
+        : { ...view, isSpread: true, ends: planSpreadEnds({ paragraphIds, targetIds, states, asisIndex, asisShown, index, shown, openParagraphs, nextTargetId }) },
+    [view, paragraphIds, targetIds, states, asisIndex, asisShown, index, shown, openParagraphs, nextTargetId],
+  );
+}
+
 /** 선 띠 옆의 두 판(굴리는 칸) - Trees 틀 안에서 testid로 찾는다 */
 export function findTreeBodies(gutter: HTMLElement | null): { asis: HTMLElement | null; tobe: HTMLElement | null } {
   const trees = gutter?.closest(".asg-trees") ?? null;
@@ -80,7 +93,51 @@ const middleOf = (el: Element | null, top: number): number | null => {
   return rect.top + rect.height / 2 - top;
 };
 
-function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height: number) {
+/** 화면 밖 끝으로 가는 꼬리 - 짧은 선 + 점 셋. 누르는 자리(data-go-*)는 선 띠가 한 번에 듣는다(components/assign/link-gutter.tsx) */
+function buildTailNode(tail: LinkTail, width: number, tip: string): SVGElement {
+  const group = document.createElementNS(SVG_NS, "g");
+  group.setAttribute("class", "lnk-tail");
+  group.setAttribute("data-kind", tail.kind);
+  group.setAttribute("data-dir", tail.dir);
+  group.setAttribute("data-side", tail.side);
+  group.setAttribute("data-count", String(tail.n));
+  group.setAttribute("data-go-side", tail.side === "asis" ? "tobe" : "asis");
+  group.setAttribute("data-go-key", tail.goKey);
+  group.setAttribute("data-tip", tip);
+  const x = readTailX(tail, width);
+  const sign = tail.dir === "up" ? -1 : 1;
+  const reach = TAIL_DOTS_PX[TAIL_DOTS_PX.length - 1] + 4;
+  const hit = document.createElementNS(SVG_NS, "rect");
+  const x0 = tail.side === "asis" ? 0 : width;
+  hit.setAttribute("x", String(Math.min(x0, x - 9)));
+  hit.setAttribute("y", String(sign < 0 ? tail.y - reach : tail.y));
+  hit.setAttribute("width", String(Math.abs(x - x0) + 9));
+  hit.setAttribute("height", String(reach));
+  // 점 뒤의 바탕 - 겹쳐 지나가는 선에 점이 묻히지 않게
+  const back = document.createElementNS(SVG_NS, "rect");
+  back.setAttribute("class", "lnk-tail-back");
+  back.setAttribute("x", String(x - 4));
+  back.setAttribute("y", String(sign < 0 ? tail.y - reach : tail.y + TAIL_DOTS_PX[0] - 4));
+  back.setAttribute("width", "8");
+  back.setAttribute("height", String(reach - TAIL_DOTS_PX[0] + 4));
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", buildTailPath(tail, width));
+  path.setAttribute("class", `lnk-${tail.kind}`);
+  path.setAttribute("data-depth", tail.depth);
+  const dots = TAIL_DOTS_PX.map((at) => {
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", x.toFixed(1));
+    dot.setAttribute("cy", (tail.y + sign * at).toFixed(1));
+    dot.setAttribute("r", "1.5");
+    dot.setAttribute("class", `lnk-${tail.kind}`);
+    dot.setAttribute("data-depth", tail.depth);
+    return dot;
+  });
+  group.append(hit, back, path, ...dots);
+  return group;
+}
+
+function writePaths(svg: SVGSVGElement, paint: Pick<LinkPaint, "lines">, tails: readonly LinkTail[], readTailTip: (tail: LinkTail) => string, width: number, height: number) {
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const nodes: SVGElement[] = [];
   for (const line of paint.lines) {
@@ -106,6 +163,7 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     dot.setAttribute("data-depth", line.depth);
     nodes.push(path, dot);
   }
+  for (const tail of tails) nodes.push(buildTailNode(tail, width, readTailTip(tail)));
   svg.replaceChildren(...nodes);
 }
 
@@ -113,10 +171,11 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
  * ends를 그린다(found - 찾는 동안 To-be에서 걸린 문단, 그 문단으로 가는 선만 - planLinkPaint) - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 문단 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
  * 화면 밖 끝의 수는 상태로 돌려준다(바뀔 때만 다시 그린다)
  */
-export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[], found: ReadonlySet<number> | null = null): LinkBadges {
+export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[], found: ReadonlySet<number> | null, isSpread: boolean, readTailTip: (tail: LinkTail) => string): LinkBadges {
   const [badges, setBadges] = useState<LinkBadges>(NO_BADGES);
   const endsRef = useRef(ends);
   const foundRef = useRef(found);
+  const spreadRef = useRef({ isSpread, readTailTip });
   const frameRef = useRef<number | null>(null);
   // 펼치기 · 접기 움직임(lib/use-tree-fold-motion.ts)이 끝나는 때(performance.now 기준) - 그때까지는 프레임마다 다시 잰다
   const motionUntilRef = useRef(0);
@@ -144,7 +203,8 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
           // 줄에서 나가는 끝은 그 문단 줄도 - 줄이 그려지지 않았으면 문단 줄에서 나간다(planLinkPaint)
           for (const origin of end.origin.kind === "line" ? [end.origin, { kind: "paragraph" as const, id: end.paragraphId }] : [end.origin]) {
             const originKey = getAsisAnchorKey(origin);
-            if (!found.origins.has(originKey)) found.origins.set(originKey, asis.querySelector(selectAsisAnchor(origin)));
+            // 그리지 않은 구간의 As-is 줄은 그 자리 표지(펼친 보기만 둔다 - paragraph-tree originKeys)
+            if (!found.origins.has(originKey)) found.origins.set(originKey, asis.querySelector(selectAsisAnchor(origin)) ?? (origin.kind === "line" ? null : asis.querySelector(selectSpaceMark(getOriginRowKey(end)))));
           }
           const key = getAnchorKey(end.anchor);
           // 그리지 않은 구간(빈 칸)의 끝은 그 자리 표지를 잰다 - 위 빈 칸의 끝을 아래로 세지 않게
@@ -163,9 +223,18 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
       const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
       const asisBand: Band = { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top };
-      const plan = planLinkPaint(list, { origins, ends: at, asis: asisBand, tobe: tobeBand }, foundRef.current);
+      const measure = { origins, ends: at, asis: asisBand, tobe: tobeBand };
+      const { isSpread, readTailTip } = spreadRef.current;
+      if (isSpread) {
+        const spread = planSpreadPaint(list, measure, foundRef.current);
+        writePaths(svg, spread, spread.tails, readTailTip, gutter.clientWidth, gutter.clientHeight);
+        setBadges(NO_BADGES);
+        if (performance.now() < motionUntilRef.current) schedule();
+        return;
+      }
+      const plan = planLinkPaint(list, measure, foundRef.current);
       // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
-      writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
+      writePaths(svg, plan, [], readTailTip, gutter.clientWidth, gutter.clientHeight);
       // ↑ · ↓는 선이 나가는 As-is 줄 곁에(사용자 요청 2026-12-06) - 그 줄을 모르면 띠 끝
       const chips = placeLinkChips(plan.originSpan, asisBand, tobeBand, { up: plan.up > 0, down: plan.down > 0 });
       const next: LinkBadges = { up: plan.up, down: plan.down, upY: chips.upY, downY: chips.downY, upKey: plan.upKey, downKey: plan.downKey, upTone: plan.upTone, downTone: plan.downTone };
@@ -217,8 +286,9 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
   useEffect(() => {
     endsRef.current = ends;
     foundRef.current = found;
+    spreadRef.current = { isSpread, readTailTip };
     paintRef.current();
-  }, [ends, found]);
+  }, [ends, found, isSpread, readTailTip]);
 
   return badges;
 }
@@ -228,30 +298,34 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
  * 줄이 그리지 않은 구간(빈 칸)에 있으면 그 자리 표지로 굴리고(굴린 자리에 줄이 붙는다), jump에서 표지도 없으면(끝 표지 뒤) 끝까지 굴려 다음 문단을 붙이게 한다
  */
 export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mode: "follow" | "jump"): void {
-  const { tobe } = findTreeBodies(gutter);
+  scrollTreeTo(gutter, "tobe", key, mode);
+}
+
+function scrollTreeTo(gutter: HTMLElement | null, side: "asis" | "tobe", key: string | null, mode: "follow" | "jump"): void {
+  const body = findTreeBodies(gutter)[side];
   // 틈 열쇠(g)도 제 줄로 - 예전에는 n이 아니면 모두 문서 머리로 읽어 틈으로 간 끝이 엉뚱한 문서 머리(또는 아무 데도 아닌 곳)로 굴렀다(P5)
   const anchor = key === null ? null : parseAnchorKey(key);
-  if (tobe === null || anchor === null) return;
-  const row = tobe.querySelector(selectTobeAnchor(anchor)) ?? (key === null ? null : tobe.querySelector(selectSpaceMark(key)));
+  if (body === null || anchor === null) return;
+  const row = body.querySelector(selectTreeRow(side, anchor)) ?? (key === null ? null : body.querySelector(selectSpaceMark(key)));
   if (row === null) {
-    if (mode === "jump") tobe.scrollTop = tobe.scrollHeight;
+    if (mode === "jump") body.scrollTop = body.scrollHeight;
     return;
   }
   const rowBox = row.getBoundingClientRect();
-  const viewBox = tobe.getBoundingClientRect();
-  const next = planRowScroll({ top: rowBox.top, bottom: rowBox.bottom }, { top: viewBox.top, bottom: viewBox.bottom }, tobe.scrollTop, mode === "jump");
-  if (next !== null) tobe.scrollTop = next;
+  const viewBox = body.getBoundingClientRect();
+  const next = planRowScroll({ top: rowBox.top, bottom: rowBox.bottom }, { top: viewBox.top, bottom: viewBox.bottom }, body.scrollTop, mode === "jump");
+  if (next !== null) body.scrollTop = next;
 }
 
 /**
- * 선 띠의 ↑ · ↓ 칩 - 그 줄을 판 가운데로. 줄이 아직 붙이지 않은 구간에 있으면 먼저 revealRow로 Tree가 그 줄까지 그리게 하고(그 자리에서 그려야 같은 누르기에서
+ * 선 띠의 ↑ · ↓ 칩 · 꼬리(어느 쪽 Tree든) - 그 줄을 판 가운데로. 줄이 아직 붙이지 않은 구간에 있으면 먼저 revealRow로 Tree가 그 줄까지 그리게 하고(그 자리에서 그려야 같은 누르기에서
  * 굴릴 수 있다 - flushSync) 굴린다. 전에는 판 끝까지 굴려 한 묶음씩만 붙어, 먼 줄은 여러 번 눌러야 닿았다(검토 R13)
  */
-export function jumpTobeTo(gutter: HTMLElement | null, key: string | null, revealRow: (key: string) => void): void {
-  const { tobe } = findTreeBodies(gutter);
+export function jumpTreeTo(gutter: HTMLElement | null, side: "asis" | "tobe", key: string | null, revealRow: (key: string) => void): void {
+  const body = findTreeBodies(gutter)[side];
   const anchor = key === null ? null : parseAnchorKey(key);
-  if (key !== null && tobe !== null && anchor !== null && tobe.querySelector(selectTobeAnchor(anchor)) === null) flushSync(() => revealRow(key));
-  scrollTobeTo(gutter, key, "jump");
+  if (key !== null && body !== null && anchor !== null && body.querySelector(selectTreeRow(side, anchor)) === null) flushSync(() => revealRow(key));
+  scrollTreeTo(gutter, side, key, "jump");
 }
 
 /**

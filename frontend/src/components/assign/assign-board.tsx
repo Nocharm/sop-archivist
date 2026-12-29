@@ -130,14 +130,16 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useNewTab } from "@/lib/use-new-tab";
 import { useHoverLinks } from "@/lib/use-hover-links";
-import { useTobeLinks } from "@/lib/use-link-lines";
+import { useSpreadLinks, useTobeLinks } from "@/lib/use-link-lines";
 import { hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { buildMarkCommands } from "@/lib/tobe-only-model";
 import { isSearchEmpty, readAsisEmptyCause, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { buildTobeShown, getAnchorKey, listHoverEnds } from "@/lib/link-lines";
+import { buildTobeShown, findTobeAnchor, getAnchorKey, listHoverEnds, selectTreeRow } from "@/lib/link-lines";
+import { getOriginRowKey } from "@/lib/link-spread";
+import { planReceived } from "@/lib/received-model";
 import { useLoaded } from "@/lib/use-loaded";
 import { hasNoModel } from "@/lib/ai-model-choice";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
@@ -173,6 +175,8 @@ import { formatSendBlock } from "@/components/assign/multi-pick-head";
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_LINE_IDS: readonly number[] = [];
+const NO_PARAGRAPHS: readonly number[] = [];
+const NO_KEYS: readonly string[] = [];
 const NO_CARDS: readonly RowCard[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
@@ -392,6 +396,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(() => (startView.tobeParagraphId === null ? null : revealParagraph(startView.tobeParagraphId)));
   // 선 띠의 ↑ · ↓가 간 To-be 줄(열쇠 link-lines getAnchorKey) - 아직 붙이지 않은 구간이면 To-be Tree가 그 줄까지 그린다. 고르거나 펼치지 않는다(굴림은 칩이 한다)
   const [tobeRevealKey, setTobeRevealKey] = useState<string | null>(null);
+  // 같은 것의 As-is 쪽 - To-be만 고른 때의 꼬리를 눌렀다
+  const [asisRevealKey, setAsisRevealKey] = useState<string | null>(null);
   // 원본 종이에서 누른 숨은 줄(사용자 요청 2026-12-11) - 누른 때의 고름에 매인다: 고름이 바뀌거나 숨은 줄 보기를 켜면 상자가 걷힌다(shownSpot)
   const [hiddenSpot, setHiddenSpot] = useState<{ side: Side; paragraphId: number; lineId: number; pick: PickState; targetId: number | null } | null>(null);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
@@ -707,7 +713,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const cursorCandidates = cursorParagraphId !== null && headParagraphId === cursorParagraphId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
   // 줄을 펼친 문단에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
-  const links = useTobeLinks({
+  const cursorLinks = useTobeLinks({
     cursorParagraphId,
     cursorKey,
     state: cursorState,
@@ -728,6 +734,27 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       : isReasonHot && enterTarget.paragraphId === pointedTargetId ? pointedReasonIds
       : tobeLinePick.cursor === enterTarget.paragraphId ? tobeLinePick.lines : NO_LINE_IDS,
   });
+  // As-is를 여럿 골랐거나 To-be만 골랐으면 저장된 짝마다 선(사용자 결정 2026-12-29, lib/link-spread.ts) - 짝 창이 정하는 여럿:여럿은 Enter 선이 없다
+  const asisShown = useMemo(() => buildTobeShown(asisPlan.items, isSearching), [asisPlan.items, isSearching]);
+  const links = useSpreadLinks(cursorLinks, {
+    paragraphIds: pick.paragraphs.length > 1 ? pick.paragraphs : NO_PARAGRAPHS,
+    targetIds: pick.paragraphs.length === 0 ? pickedTargetIds : NO_PARAGRAPHS,
+    states: view.paragraphs,
+    asisIndex,
+    asisShown,
+    index: tobeIndex,
+    shown: tobeShown,
+    openParagraphs: openAsis,
+    nextTargetId: pickedTargetIds.length === 1 ? (enterTarget?.paragraphId ?? null) : null,
+  });
+  const originKeys = useMemo(() => (links.isSpread ? [...new Set(links.ends.map(getOriginRowKey))] : NO_KEYS), [links]);
+  // To-be만 골랐을 때 오른쪽 칸의 받은 곳
+  const received = useMemo(() => {
+    if (pick.paragraphs.length > 0 || pickedTargetIds.length === 0) return null;
+    const targets = pickedTargetIds.flatMap((id) => tobeIndex.get(id) ?? []);
+    const plan = targets.length === 0 ? null : planReceived(pickedTargetIds, view.paragraphs, asis, tobe);
+    return plan === null ? null : { targets, plan };
+  }, [pick.paragraphs, pickedTargetIds, view.paragraphs, asis, tobe, tobeIndex]);
   // 고른 줄이 하위 문단이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 문단(그 안 줄을 골랐으면 커서 문단 자신도 - P8), To-be는 나무에서 고른 문단.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다).
   // 고름이 그대로면 같은 집합 - 그릴 때마다 새 집합이면 사유 타자 · 호버 같은 상관없는 그리기에도 memo된 두 Tree가 통째로 다시 그려진다
@@ -1614,6 +1641,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 
+  // 받은 곳 용지의 문단을 눌렀다 - 고름은 그대로 두고 그 Tree만 그 자리로. 걸러져 안 보이면 그 틈으로, 접혔으면 펼친다
+  const handleShowReceived = useLatestCallback((side: Side, paragraphId: number) => {
+    const isAsis = side === "asis";
+    const at = findTobeAnchor(paragraphId, readIndex(side), isAsis ? asisShown : tobeShown);
+    const anchor = at?.kind === "gap" ? at : { kind: "paragraph" as const, id: paragraphId };
+    if (anchor.kind === "paragraph") (isAsis ? setAsisFolds : setTobeFolds)((prev) => revealInFolds(prev, readIndex(side), paragraphId));
+    (isAsis ? setAsisRevealKey : setTobeRevealKey)(getAnchorKey(anchor));
+    (isAsis ? setScrollTo : setTobeScrollTo)({ selector: selectTreeRow(side, anchor), block: "reveal" });
+  });
+
   // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 문단으로 커서(줄이 저절로 열린다), To-be는 그 후보가 갈 문단을 펼쳐(접힌 문서 · 윗문단) 줄을 열고 굴러 간다.
   // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 문단으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
   const handleBatchPick = useLatestCallback((focus: BatchFocus) => {
@@ -2095,6 +2132,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               pickedLines={pick.lines}
               armedLineId={armed?.lineId ?? null}
               linkedIds={hover.links.asis}
+              revealKey={asisRevealKey}
+              originKeys={originKeys}
               asis={asisDecor}
               onParagraphClick={handleParagraphClick}
               onBlankClick={clearPicks}
@@ -2108,7 +2147,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               namingId={naming?.side === "asis" ? naming.paragraphId : null}
               onNaming={handleNaming}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} found={search.tobeHitIds} onBlankClick={clearPicks} onRevealRow={setTobeRevealKey} />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} found={search.tobeHitIds} onBlankClick={clearPicks} onRevealRow={setTobeRevealKey} onRevealAsisRow={setAsisRevealKey} />
             <ParagraphTree
               side="tobe"
               documents={tobe}
@@ -2233,6 +2272,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             send={
               <PickPanel
                 subject={subject}
+                received={received}
+                onShowReceived={handleShowReceived}
                 multi={multiPick}
                 tobeIndex={tobeIndex}
                 confirmedTargetId={advancePlan !== null && headParagraphId !== null && confirmedParagraphs.has(headParagraphId) ? advancePlan.targetId : null}

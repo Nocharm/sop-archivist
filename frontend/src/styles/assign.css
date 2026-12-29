@@ -104,6 +104,13 @@
   .asg-gut { position: relative; min-width: 0; border-right: 1px solid var(--line); background: var(--sunken); }
   .asg-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .asg-links path { fill: none; stroke-width: 1.6; }
+  /* 꼬리(lib/link-spread.ts) - 화면 밖 끝으로 가는 짧은 선 + 점 셋. 선 띠에서 꼬리만 마우스를 받는다 */
+  .asg-links .lnk-tail { cursor: pointer; pointer-events: auto; }
+  .asg-links .lnk-tail rect { fill: transparent; }
+  .asg-links .lnk-tail .lnk-tail-back { fill: var(--sunken); }
+  .asg-links .lnk-tail path[data-depth] { stroke-dasharray: none; }
+  .asg-links .lnk-tail:hover path { stroke: var(--accent); }
+  .asg-links .lnk-tail:hover circle { fill: var(--accent); }
   /* 흐름은 As-is(왼쪽 끝) → To-be(오른쪽 끝) - 대시 한 마디(6 + 4 = 10px)만큼 offset을 줄이면 무늬가 길을 따라 앞으로 간다, 1.2초 한 바퀴 */
   .asg-links path[data-flow] { stroke-width: 2; stroke-dasharray: 6 4; animation: asg-link-flow 1.2s linear infinite; }
   .asg-links path.lnk-to { stroke: var(--lnk-saved); stroke-width: 2; }
@@ -195,6 +202,9 @@
   .asg-col[data-side="asis"] { margin-left: 6px; border-left: 1px solid var(--line); }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  /* 위에 붙어 다니는 문서 머리(.tree-doc 높이 = lib/link-lines.ts STICKY_HEAD_PX) - 위로 굴려 찾아간 줄이 그 밑에 가려지지 않게. 머리 자신은 칸 맨 위로 */
+  .asg-trees .asg-col-body { scroll-padding-top: 32px; }
+  .asg-trees .tree-doc { scroll-margin-top: -32px; }
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* Tree rows are position: relative and paint over the list's inset outline, so only fragments showed in gaps and document seams — while the list holds a cursor or picked row, ring that row instead. */
   .asg-col-body:focus-visible:has(.tree-row:is([data-cursor], [data-picked])) { outline: none; }
@@ -231,6 +241,13 @@
   .asg-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
   .asg-para[data-state="empty"] .tree-tx { color: var(--ink-3); }
+  /* 보낸 곳이 하나라도 있는 As-is 줄은 가라앉힌다(사용자 결정 2026-12-29) - 아직 할 줄이 먼저 보이게. 보낸 곳 글 · 주황 점 · 상태 칩은 그대로, 올리거나 고르면 원래대로.
+     tree-row.css가 이 파일 뒤에 온다 - 기본 줄만 이기고 커서 · 고름 · 조상 · 호버의 칠(.tree-row[…])에는 지는 세기 */
+  :root { --sent-row: var(--sunken); --sent-ink: color-mix(in oklab, var(--ink-3) 40%, var(--ink-4)); }
+  /* 화면 설정 sentRows(lib/ui-prefs.ts) - 바탕이 진한 만큼 글도 조금 진하게(대비 4.5) */
+  :root[data-sent-rows="gray"] { --sent-row: color-mix(in oklab, var(--ink-4) 11%, var(--surface)); --sent-ink: color-mix(in oklab, var(--ink-3) 80%, var(--ink-4)); }
+  .tree-row.asg-para:where([data-state="assigned"], [data-state="split"], [data-state="partial"]) { background: var(--sent-row); }
+  .asg-para:where([data-state="assigned"], [data-state="split"], [data-state="partial"]):where(:not(:hover, :focus-within, [data-cursor], [data-picked], [data-sel-block], [data-linked])) :is(.tree-no, .tree-tx) { color: var(--sent-ink); }
 
   /* 문서 머리 · 표 머리 · 숨은 줄의 ⋯ - 제자리에 흐리게 두고 올리거나 포커스가 가면 진하게(자리를 비우지도 글을 덮지도 않는다) */
   .asg-more { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; opacity: 0.35; transition: opacity var(--dur-fast); }
@@ -446,6 +463,35 @@
   .asg-ittl-more { margin-left: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
   .asg-pill[data-inherited] { border-style: dashed; } /* Tree의 물려받은 칩(.asg-chip[data-inherited])과 같은 뜻 */
   .asg-quote > p[data-other] { margin-top: 2px; font-size: 12px; color: var(--ink-4); }
+  /* To-be만 고른 때의 문서 용지(components/assign/received-panel.tsx) - 높이(--rcv-*)는 lib/received-model.ts SHEET_PX가 정하고 선의 자리도 거기서 셈한다 */
+  .asg-rcv { position: relative; display: grid; }
+  .asg-rcv-col { position: relative; min-width: 0; }
+  .asg-rcv-col > h4 { position: absolute; top: 0; left: 0; margin: 0; font: 600 11px / 16px var(--font-ui); color: var(--ink-3); }
+  .asg-rcv-sheet { position: absolute; left: 0; right: 0; border-radius: var(--r-1); background: var(--surface); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-1); }
+  /* 접힌 모서리 - 종이로 읽히게 */
+  .asg-rcv-sheet::after { content: ""; position: absolute; top: -1px; right: -1px; width: 14px; height: 14px; background: linear-gradient(to top right, var(--line-2) 50%, var(--sunken) 50%); }
+  .asg-rcv-head { display: grid; align-content: center; height: var(--rcv-head); padding: 0 20px 0 10px; border-bottom: 1px solid var(--line); }
+  .asg-rcv-head b { font: 600 11.5px / 16px var(--font-mono); color: var(--ink); }
+  .asg-rcv-head span { font-size: 11px; line-height: 15px; color: var(--ink-3); }
+  .asg-rcv-rows { padding: var(--rcv-pad) 0; }
+  .asg-rcv-bar { display: block; box-sizing: border-box; height: var(--rcv-bar); border: solid transparent; border-width: 1px 0 2px 10px; background: var(--line-2) padding-box; }
+  .asg-rcv-bar[data-top] { background-color: var(--ink-4); }
+  .asg-rcv-mark { display: flex; align-items: center; gap: 6px; width: 100%; height: var(--rcv-mark); padding: 0 8px 0 10px; border: solid transparent; border-width: 2px 0; background: var(--accent-tint) padding-box; font-size: 12px; line-height: 18px; text-align: left; color: var(--ink); cursor: pointer; }
+  .asg-rcv-mark code { flex: none; font: 600 11.5px / 18px var(--font-mono); color: var(--accent); }
+  .asg-rcv-mark:hover { text-decoration: underline; }
+  .asg-rcv-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark { background-color: var(--accent); font-weight: 600; color: var(--on-accent); }
+  .asg-rcv-sheet[data-tone="main"] .asg-rcv-mark code { color: inherit; }
+  .asg-rcv-sheet[data-tone="also"] { outline: 1px dashed var(--line-2); background: transparent; box-shadow: none; }
+  .asg-rcv-sheet[data-tone="also"]::after { content: none; }
+  .asg-rcv-sheet[data-tone="also"] .asg-rcv-mark { background-color: var(--surface); color: var(--ink-2); }
+  .asg-rcv-sheet[data-tone="also"] .asg-rcv-mark code { color: var(--ink-2); }
+  .asg-rcv-foot { height: var(--rcv-foot); text-align: center; font: 10.5px / 16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+  .asg-rcv-lane { position: relative; z-index: 1; display: block; overflow: visible; pointer-events: none; }
+  .asg-rcv-lane path { fill: none; stroke: var(--ink-4); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .asg-rcv-lane circle { fill: var(--ink-4); }
+  .asg-rcv-lane [data-main] path { stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+  .asg-rcv-lane [data-main] circle { fill: var(--accent); }
   .asg-ish-basis { font: 500 11px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--accent); }
   .asg-isec { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   /* 머리 글은 줄바꿈하지 않는다 - 맨 글자 노드가 flex로 줄어들면 한국어는 글자마다 끊겨 "추/천"처럼 세로로 선다(모델 칩이 들어와 좁아진 뒤, 사용자 2026-12-14). 좁으면 힌트(.asg-ish-hint)가 말줄임으로 줄어든다 */

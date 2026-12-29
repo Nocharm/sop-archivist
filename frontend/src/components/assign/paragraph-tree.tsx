@@ -143,8 +143,10 @@ export interface ParagraphTreeProps {
   /** 그 줄 둘레를 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
   focusParagraphId?: number | null;
-  /** 이 열쇠(link-lines getAnchorKey)의 줄 둘레를 그려 둔다 - 선 띠의 ↓ n이 아직 그리지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때(To-be만) */
+  /** 이 열쇠(link-lines getAnchorKey)의 줄 둘레를 그려 둔다 - 선 띠의 ↓ n · 꼬리가 아직 그리지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때 */
   revealKey?: string | null;
+  /** 선이 나가는 줄의 열쇠(As-is만, 펼친 보기 - lib/link-spread.ts) - 그리지 않은 구간에 있으면 자리 표지를 둔다 */
+  originKeys?: readonly string[];
   /** 다른 판에서 짚은 것과 이어진 것(호버 연결) - As-is는 문단 id, To-be는 그려진 자리의 열쇠(link-lines getAnchorKey) */
   linkedIds?: ReadonlySet<number>;
   linkedAnchors?: ReadonlySet<string>;
@@ -299,7 +301,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const linePickId = props.linePickParagraphId === undefined ? props.cursorId : props.linePickParagraphId;
   // 빈 칸 속 자리 표지 - 선의 끝과 호버로 짚힌 줄(As-is는 문단 id, To-be는 그려진 자리의 열쇠). 빈 칸이 없으면(짧은 Tree) 만들지 않는다
   const marks = rows.segments.some((segment) => segment.kind === "space")
-    ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds))
+    ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds), props.originKeys)
     : NO_MARKS;
   // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
   const menuSubject: MenuSubject | null =
