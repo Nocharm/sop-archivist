@@ -17,6 +17,7 @@ import { listPickItems, splitBlanks, type PickItem, type PickSection, type PickS
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
 const LANGS: readonly TextLang[] = ["en", "ko"];
+const LIST_WIDTH = 560; // 문구 대부분이 한 줄에 들어가는 폭(px, 사용자 요청 2026-12-29)
 const MAX_NUMBERED = 9; // 글쇠 1~9 - 그 뒤 항목은 번호 없이
 
 /** 카드의 AI 제안과 그것을 청하는 길 - 다음에 실을 사유처럼 견줄 글이 없으면 없다 */
@@ -102,6 +103,7 @@ export function PickFlyout({ anchor, field, sources, ai, lang, onLang, onPick, o
           ))}
         </span>
       }
+      width={LIST_WIDTH}
       onClose={onClose}
       testId="assign-fly-pick"
     >

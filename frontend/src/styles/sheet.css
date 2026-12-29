@@ -87,7 +87,7 @@
   .sv-ed-box[data-float] { border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); } /* 종이색 테 4px - 아래 줄과의 틈으로 밑의 글이 비치지 않게 */
   .sv-ed-area { flex: 1; min-width: 0; max-height: max(180px, var(--sv-cell-h, 0px)); padding: 3px 5px; scroll-margin-top: 60px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 15px; field-sizing: content; cursor: text; }
   .sv-ed-area::placeholder { color: var(--sheet-faint); }
-  /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래에 붙어, 떠도 단추 자리가 움직이지 않는다 */
+  /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래의 넓은 상자라, 떠도 단추 자리가 움직이지 않는다 */
   .sv-ed-panel { flex: none; width: 100%; margin-top: 4px; overflow: hidden; scroll-margin: 120px 0 8px 240px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); }
   .sv-ed-box[data-narrow] + .sv-ed-panel { width: 240px; }
   .sv-ed-bar { display: grid; gap: 4px; padding: 4px; background: var(--sunken); }
@@ -100,7 +100,8 @@
   .sv-ed-bar button[data-next], .sv-ed-bar button[data-next]:hover { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
   .sv-ed-place { padding: 0 3px; color: var(--ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sv-ed-sug > .edt-sug { border: 0; border-top: 1px solid var(--line); border-radius: 0; font-size: 12px; line-height: 17px; }
+  .sv-ed-sug { flex: none; scroll-margin: 120px 0 8px 240px; }
+  .sv-ed-sug > .edt-sug { width: 440px; margin-top: 4px; /* 칸 폭을 따르면 문구가 두세 줄로 꺾인다 */ box-shadow: var(--shadow-2); font-size: 12px; line-height: 17px; }
   .sv-ed-sug .edt-sug-item { padding: 4px 8px; }
   .sv-ed-sug .edt-sug-h { padding: 3px 8px; }
   /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
