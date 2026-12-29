@@ -1,7 +1,7 @@
 // Smoke steps for the bundle list, the New bundle window and the frame every bundle screen shares (the top bar's bundle place, three-step strip).
 // Run through ../pw-smoke-sop.mjs (ONLY="bundles:"). The seeded bundles are read only; what a step creates it deletes again.
 
-import { BASE, SEED_KO_TITLE, T, callApi, check, getText, koBundleId, runStep, wait } from "./common.mjs";
+import { BASE, SEED_KO_TITLE, T, callApi, check, enBundleId, getText, koBundleId, runStep, wait } from "./common.mjs";
 
 const SMOKE_TITLE = "SYNTHETIC smoke bundle";
 const SMOKE_JUSTIFICATION = "Synthetic: made by the smoke run.";
@@ -99,7 +99,8 @@ export async function run() {
 
     await page.locator('[data-testid="top-bar-bundle-title"]').click();
     await wait(page, "bundle-info");
-    check("the owner's title menu has Members, Edit bundle and Delete bundle", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-delete"]').count()) === 1);
+    const items = await page.locator('[data-testid="bundle-info"] [role="menuitem"], [data-testid="bundle-info"] [role="separator"]').evaluateAll((els) => els.map((el) => el.dataset.testid?.replace("bundle-info-", "") ?? "|"));
+    check("the owner's title menu is Members, Edit, Reset mappings and Delete, the last two each behind a line", items.join(" ") === "| members edit | reset | delete", items.join(" "));
     await takeShot("bundle-title-menu.png");
     await page.locator('[data-testid="bundle-info-edit"]').click();
     await wait(page, "bundle-edit-window");
@@ -165,6 +166,58 @@ export async function run() {
     }
   });
 
+  await runStep("bundles: Reset mappings empties the open Assign, and one Ctrl+Z brings every mapping back", {}, async ({ page, takeShot }) => {
+    // 시드의 영어 묶음(매핑이 있다)에서 하고 되돌려 놓는다
+    const path = `/bundles/${enBundleId}/mappings`;
+    const read = async () => {
+      const { rows, coverage } = await (await callApi(page, "GET", path)).json();
+      return JSON.stringify([rows.map(({ id, source_kind, source_id, target_paragraph_id, justification_extra, change_summary }) => [id, source_kind, source_id, target_paragraph_id, justification_extra, change_summary]), coverage.marks]);
+    };
+    await page.setViewportSize({ width: 1440, height: 720 });
+    await page.goto(`${BASE}/bundles/${enBundleId}/assign`);
+    await wait(page, "assign-asis-list");
+    const before = await read();
+    const counts = await (await callApi(page, "GET", `${path}/reset`)).json();
+    check("the seeded bundle has something to reset", counts.mappings > 0 && counts.justifications > 0, JSON.stringify(counts));
+    const chips = page.locator('[data-testid="assign-asis"] [data-state="assigned"]');
+    let isReset = false;
+    try {
+      await page.locator('[data-testid="top-bar-bundle-title"]').click();
+      await wait(page, "bundle-info-reset");
+      await page.locator('[data-testid="bundle-info-reset"]').click();
+      await wait(page, "bundle-reset-window");
+      for (const key of ["mappings", "change_summaries", "justifications", "new_marks", "rechecks"]) {
+        const shown = page.locator(`[data-testid="bundle-reset-count-${key}"] dd`);
+        await page.waitForFunction(([id, want]) => document.querySelector(`[data-testid="${id}"] dd`)?.textContent === want, [`bundle-reset-count-${key}`, String(counts[key])], { timeout: T }).catch(() => undefined);
+        check(`the window counts ${key} as the server does`, (await shown.textContent()) === String(counts[key]), String(await shown.textContent()));
+      }
+      const confirm = page.locator('[data-testid="bundle-reset-confirm"]');
+      check("Reset is off until the title is typed", await confirm.isDisabled());
+      await page.locator('[data-testid="bundle-reset-type"]').fill((await getText(page, "top-bar-bundle-title")).slice(0, 9));
+      check("a part of the title does not turn Reset on", await confirm.isDisabled());
+      const { title } = await (await callApi(page, "GET", `/bundles/${enBundleId}`)).json();
+      await page.locator('[data-testid="bundle-reset-type"]').fill(title);
+      check("the whole title turns Reset on", await confirm.isEnabled());
+      await takeShot("bundle-reset-window.png");
+      isReset = true;
+      await confirm.click();
+      await page.locator('[data-testid="bundle-reset-window"]').waitFor({ state: "detached", timeout: T });
+      await wait(page, "assign-asis-list");
+      check("no mapping is left on the server", (await (await callApi(page, "GET", path)).json()).rows.length === 0);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="assign-asis"] [data-state="assigned"]').length === 0, null, { timeout: T }).catch(() => undefined);
+      check("the open Assign shows every paragraph as not sent", (await chips.count()) === 0, String(await chips.count()));
+      await takeShot("bundle-reset-assign.png");
+      await page.keyboard.press("Control+z");
+      const deadline = Date.now() + T;
+      while (Date.now() < deadline && (await read()) !== before) await page.waitForTimeout(100);
+      isReset = (await read()) !== before;
+      check("one Ctrl+Z brings back every mapping, text and mark", !isReset);
+      await chips.first().waitFor({ timeout: T });
+    } finally {
+      if (isReset) await callApi(page, "POST", `${path}/undo`, { data: { revision: (await (await callApi(page, "GET", path)).json()).revision } });
+    }
+  });
+
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto(`${BASE}/bundles/${koBundleId}`);
@@ -173,7 +226,7 @@ export async function run() {
     await wait(page, "bundle-info");
     check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
     check("the title menu has Members but no Edit bundle for an editor", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 0);
-    check("no Delete bundle for an editor", (await page.locator('[data-testid="bundle-info-delete"]').count()) === 0);
+    check("no Reset mappings or Delete bundle for an editor", (await page.locator('[data-testid="bundle-info-reset"], [data-testid="bundle-info-delete"]').count()) === 0);
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");

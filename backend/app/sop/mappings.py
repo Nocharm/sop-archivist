@@ -711,6 +711,11 @@ async def list_live_recheck_ids(session: AsyncSession, bundle_id: int) -> set[in
     return {item.id for items in (await _load_live_rechecks(session, bundle_id)).values() for item in items}
 
 
+async def count_recheck_paragraphs(session: AsyncSession, bundle_id: int) -> int:
+    """다시 확인할 As-is 문단 수 — 매핑 초기화의 확인 창."""
+    return len(await _load_live_rechecks(session, bundle_id))
+
+
 async def count_document_rechecks(session: AsyncSession, bundle_id: int) -> dict[int, int]:
     """파일을 바꾼 문서마다 다시 확인할 As-is 문단 수 — 문서 줄의 알약."""
     counts: dict[int, int] = {}
@@ -1187,10 +1192,10 @@ async def _load_source_rows(
     found: list[Mapping] = []
     for kind in MAPPING_SOURCE_KINDS:
         ids = [source_id for source_kind, source_id in keys if source_kind == kind]
-        if ids:
+        for start in range(0, len(ids), MAX_IN_PARAMS):  # 초기화를 되돌릴 때는 묶음의 대상 전부다
             found.extend(await session.scalars(
                 select(Mapping)
-                .where(Mapping.bundle_id == bundle_id, Mapping.source_kind == kind, Mapping.source_id.in_(ids))
+                .where(Mapping.bundle_id == bundle_id, Mapping.source_kind == kind, Mapping.source_id.in_(ids[start:start + MAX_IN_PARAMS]))
                 .execution_options(populate_existing=True)
             ))
     return {key: [] for key in keys} | index_rows(found)

@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 매핑 초기화(`feat/reset-mappings`, v2.6.16)
+
+- 묶음의 매핑을 처음부터 다시 하고 싶다는 요청. 시안(https://claude.ai/artifact/82ENkwdNtaVsibBf4RbViH)은 "이대로"에 "아이콘을 넣고 더 눈에 띄게" - 창을 지움 · 유지 · 되돌리기 세 덩이로 나누고 칸마다 아이콘을 넣었다.
+- 결정: 새 표나 새 되돌리기 없이 저장 기록 하나로 쓴다. 그래서 `Ctrl+Z` 한 번에 글 · New · Recheck까지 돌아온다(5,140행 묶음에서 초기화 0.16초 · 되돌리기 1.5초). 한계는 명세 §2.3.
+- v2.6.15의 고른 줄 붙들기가 고른 직후의 다른 굴림까지 되돌리던 것을 전체 Assign 스모크가 잡아 함께 고쳤다(`use-scroll-into-view.ts` `isScrolledAway`).
+
 ## 2026-12-29 — Assign 손질 넷(`feat/assign-polish`, v2.6.15)
 
 - 운영에 올리기 전 사용자가 더한 것: 여럿 보낸 뒤 고름 유지, 받은 곳에서 누른 줄 반짝임, 같은 문서는 용지 한 장, 위 내용이 닫힐 때 고른 줄 높이 유지. 용지 시안은 https://claude.ai/artifact/82ENkwdNtaVsibBf4RbViH 에서 "이대로".

@@ -23,6 +23,7 @@ from app.sop.bundles import (
 )
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.errors import check_revision
+from app.sop.mapping_reset import MappingResetCounts, MappingResetIn, count_reset, reset_mappings
 from app.sop.membership import BundleContext, ensure_active_account, lock_bundle, require_bundle_role
 from app.sop.schemas import NO_NUL
 
@@ -127,6 +128,25 @@ async def delete_bundle(
     await session.delete(bundle)  # 묶음 아래 표는 DB의 ON DELETE CASCADE가 지운다
     await session.commit()
     return Response(status_code=204)
+
+
+# 매핑 초기화는 매핑 쓰기지만 권한이 묶음 지우기와 같아 여기 둔다(사용자 결정 2026-12-29) — 응답은 수뿐이라 내용을 못 읽는 `bundle.admin`에게도 연다
+@router.get("/{bundle_id}/mappings/reset", response_model=MappingResetCounts)
+async def get_mappings_reset(
+    ctx: BundleContext = Depends(_require_owner_or_admin), session: AsyncSession = Depends(get_session)
+) -> MappingResetCounts:
+    return await count_reset(session, ctx.bundle)
+
+
+@router.post("/{bundle_id}/mappings/reset", response_model=MappingResetCounts)
+async def post_mappings_reset(
+    body: MappingResetIn,
+    ctx: BundleContext = Depends(_require_owner_or_admin),
+    session: AsyncSession = Depends(get_session),
+) -> MappingResetCounts:
+    out = await reset_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    return out
 
 
 @router.get("/{bundle_id}/members", response_model=list[MemberOut])
