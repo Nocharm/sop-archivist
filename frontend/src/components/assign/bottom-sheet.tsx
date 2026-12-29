@@ -97,11 +97,12 @@ interface BottomSheetProps {
   canWrite: boolean;
   /** 표에서 쓴 글을 쓰기 줄로 보낸다 */
   onSaveTexts: SaveTexts;
+  onUndo: () => void;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 그 행을 칠한다 */
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, onUndo, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet(isSpaceTaken);
   const [height, setHeight] = useState(readSheetHeight);
@@ -152,6 +153,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
     revision: preview.data?.revision ?? 0,
     canWrite,
     save: onSaveTexts,
+    onUndo,
     onChanged: preview.reload,
     // 쓰는 행을 위 Tree에서도 고른다(사용자 결정 2026-12-29). Space를 누르는 동안 칸을 눌렀으면 열어 둔다 - 뗄 때 닫히면 쓰던 칸이 사라진다
     onEnter: ({ meta }) => {

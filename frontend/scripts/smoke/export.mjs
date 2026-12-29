@@ -200,7 +200,16 @@ export async function run() {
     check("one cell fewer is left", after.missing.change_summary === before.missing.change_summary - 1, JSON.stringify(after.missing));
     const hasNext = before.missing.change_summary + before.missing.justification > 1;
     check("Enter opens the next empty cell, empty", !hasNext || (await input.inputValue()) === "");
-    if (hasNext) await page.keyboard.press("Escape");
+    if (hasNext) {
+      // 넘어간 빈 칸에서 바로 누른 Ctrl+Z도 방금 저장한 칸을 되돌린다(2026-12-29)
+      const [undone] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/undo"), { timeout: T }), page.keyboard.press("Control+z")]);
+      check("Ctrl+Z in the next, still empty cell takes the last text back and leaves the cell open", undone.status() === 200 && (await readPreview()).missing.change_summary === before.missing.change_summary && (await input.count()) === 1);
+      await page.keyboard.press("Escape");
+      await page.locator("td[data-edit]:has(.sv-todo)").first().click();
+      await page.keyboard.type("Smoke text.");
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
+      await page.keyboard.press("Escape");
+    }
     check("Esc closes the cell and the row stays marked", (await input.count()) === 0 && (await page.locator("tr[data-here]").count()) === 1);
     await page.locator(".toast-action").last().click();
     await page.waitForFunction((n) => document.querySelector('[data-testid="export-remaining-kind-changedNoSummary"]')?.getAttribute("data-count") === String(n), before.unresolved.find((item) => item.key === "changedNoSummary").count, { timeout: T });

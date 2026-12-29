@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 칸 쓰기의 되돌리기 검토(`fix/cell-undo`, v2.6.18)
+
+- Export와 바닥 시트에서 같은 열여섯 가지를 실제로 눌러 봤다. 둘을 고쳤다: Enter로 넘어간 빈 칸의 `Ctrl+Z`가 아무 일도 안 하던 것(두 화면), Export에서 저장이 가는 중에 누르면 그 앞 칸이 되돌려지던 것.
+- Export의 저장과 되돌리기를 한 줄로 세웠다(`lib/export-undo.ts` `sendExportWrite`). 거절된 저장 뒤의 되돌리기가 앞 저장으로 넘어가지 않는다.
+- 두고 가는 것: Export에는 다시 하기가 없다. 바닥 시트에서 쓴 것은 Export의 Undo가 아니라 Assign의 `Ctrl+Z`로 되돌린다.
+
 ## 2026-12-29 — 고른 줄 제자리 · Export 되돌리기(`fix/hidden-pin-fill-undo`, v2.6.17)
 
 - 숨은 줄을 켜고 끌 때 문단 행만 붙들어, 문단 안에서 고른 줄은 100 ~ 340px 밀렸다. 고른 줄을 먼저 붙들고, 표 상자가 줄을 새로 그려도 id로 다시 찾는다(`tree-pin.ts`). 고른 것이 화면 밖이면 따라가지 않는 것은 그대로(사용자 확인).

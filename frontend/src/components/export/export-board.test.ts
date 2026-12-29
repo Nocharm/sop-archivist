@@ -75,9 +75,10 @@ let host: HTMLDivElement;
 let root: Root;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
-async function mount() {
+/** 저장 줄은 묶음마다 화면 밖에 남는다(lib/export-undo.ts) - 되돌리기 시험은 묶음을 따로 쓴다 */
+async function mount(bundleId = 4) {
   await act(async () => {
-    root.render(createElement(LangProvider, null, createElement(ExportBoard, { bundleId: 4 })));
+    root.render(createElement(LangProvider, null, createElement(ExportBoard, { bundleId })));
   });
   await act(async () => {
     await Promise.resolve();
@@ -183,7 +184,7 @@ describe("ExportBoard", () => {
     assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
     assign.fillUnchanged.mockResolvedValueOnce({ revision: 8, event_id: 51 }).mockResolvedValueOnce({ revision: 10, event_id: 53 });
     assign.undoMappings.mockResolvedValue({ revision: 9 });
-    await mount();
+    await mount(5);
     const undo = () => find("export-undo") as HTMLButtonElement;
     const fill = async () => {
       await act(async () => find("export-fill")?.click());
@@ -195,13 +196,47 @@ describe("ExportBoard", () => {
     expect(undo().disabled).toBe(true);
     await fill();
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true })));
-    expect(assign.undoMappings.mock.calls).toEqual([[4, 8, 51], [4, 10, 53]]);
+    expect(assign.undoMappings.mock.calls).toEqual([[5, 8, 51], [5, 10, 53]]);
+  });
+
+  it("sends undo after the save still on its way, one at a time, and never the one before a refused save", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    let accept: (write: { revision: number; event_id: number }) => void = () => {};
+    assign.saveMappings.mockReset();
+    assign.undoMappings.mockReset();
+    assign.saveMappings
+      .mockResolvedValueOnce({ revision: 8, event_id: 61 })
+      .mockImplementationOnce(() => new Promise((resolve) => { accept = resolve; }))
+      .mockRejectedValueOnce(new ApiError(422, "refused"));
+    assign.undoMappings.mockResolvedValueOnce({ revision: 10 }).mockResolvedValueOnce({ revision: 11 });
+    await mount(6);
+    const undoKey = () => press("z", { code: "KeyZ", ctrlKey: true });
+
+    await act(async () => cell(0, 1)?.click());
+    await type("First.");
+    await press("Enter");
+    await type("Second.");
+    await undoKey(); // 쓰던 칸에서는 그 칸의 글만 - 저장을 되돌리지 않는다
+    expect(assign.undoMappings).not.toHaveBeenCalled();
+    await press("Enter"); // 저장이 가는 중
+    await undoKey();
+    expect(assign.undoMappings).not.toHaveBeenCalled();
+    await act(async () => accept({ revision: 9, event_id: 62 }));
+    expect(assign.undoMappings.mock.calls).toEqual([[6, 9, 62]]);
+
+    await type("Refused.");
+    await press("Enter");
+    await act(async () => { await Promise.resolve(); });
+    expect((find("export-undo") as HTMLButtonElement).disabled).toBe(false); // 첫 저장은 남아 있다
+    await act(async () => find("export-undo")?.click());
+    expect(assign.undoMappings.mock.calls).toEqual([[6, 9, 62], [6, 10, 61]]);
+    expect((find("export-undo") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("writes down one column with Enter, then the next column, showing each text at once", async () => {
     api.getExportPreview.mockResolvedValue(WRITING);
     assign.saveMappings.mockResolvedValueOnce({ revision: 8 }).mockResolvedValueOnce({ revision: 9 });
-    await mount();
+    await mount(7);
 
     await act(async () => cell(0, 1)?.click());
     expect(find("sheet-cell-place")?.textContent).toBe("1 / 2");
@@ -221,8 +256,8 @@ describe("ExportBoard", () => {
     expect(find("sheet-cell-input")).toBeNull();
     expect(find("export-restructuring-row-0")?.dataset.here).toBe(""); // 다 쓰고도 마지막 자리가 남는다
     expect(assign.saveMappings.mock.calls).toEqual([
-      [4, { revision: 7, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Reworded." } }] }],
-      [4, { revision: 8, ops: [{ op: "edit_row", mapping_id: 3, justification_extra: "New rule." }] }],
+      [7, { revision: 7, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Reworded." } }] }],
+      [7, { revision: 8, ops: [{ op: "edit_row", mapping_id: 3, justification_extra: "New rule." }] }],
     ]);
   });
 

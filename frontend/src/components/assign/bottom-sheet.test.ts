@@ -60,6 +60,7 @@ let host: HTMLElement;
 const onMoveTo = vi.fn();
 const onShowTarget = vi.fn();
 const onSaveTexts = vi.fn();
+const onUndo = vi.fn();
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
   await Promise.resolve();
@@ -90,7 +91,7 @@ async function mount(pick = pickParagraph(101), pickedTargetId: number | null = 
         null,
         createElement(BottomSheet, {
           bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES,
-          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts,
+          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts, onUndo,
         }),
       ),
     );

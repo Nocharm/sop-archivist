@@ -35,6 +35,8 @@ interface SheetWriterInput {
   revision: number;
   canWrite: boolean;
   save: SaveTexts;
+  /** 화면의 되돌리기(Ctrl+Z) - 저장하고 넘어온 칸에 아직 아무것도 쓰지 않았을 때 */
+  onUndo: () => void;
   /** 표를 다시 읽는다 */
   onChanged: () => void;
   /** 칸을 열었다 - 바닥 시트가 위 Tree의 고름을 맞춘다 */
@@ -182,6 +184,19 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     showToast(left <= 0 ? t("export.cell.none") : t("export.cell.last", { n: left }), "info");
   }
 
+  /** 쓰지 않은 칸의 Ctrl+Z - 여기서 쓴 것이 있을 때만 그 마지막 저장을 되돌린다. 연 칸이 여기서 쓴 칸이면 닫는다(되돌린 글이 떠날 때 다시 저장되지 않게) */
+  function undoWritten(cell: CellRef): boolean {
+    if (texts.size === 0) return false;
+    const row = sheet === null ? null : findRow(sheet, cell.row);
+    const isOwn = row !== null && texts.has(readKey(row, cell.column));
+    if (isOwn) {
+      setActive(null);
+      setListOpen(false);
+    }
+    input.onUndo();
+    return isOwn;
+  }
+
   function setFiltered(isOn: boolean) {
     setKept(isOn ? [] : null);
     setWanted(null);
@@ -222,6 +237,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
             setActive(null);
             setListOpen(false);
           }}
+          onUndo={() => undoWritten(active.cell)}
           onWindow={(draft) => open(active.cell, "window", draft)}
         />
       ),

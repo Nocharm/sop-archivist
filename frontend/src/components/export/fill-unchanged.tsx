@@ -12,9 +12,11 @@ import { showToast } from "@/components/ui/toast";
 import { fillUnchanged, getPickLists, PICK_FIELDS, type PickField, type TextLang } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import type { Fillable, PreviewSheet } from "@/lib/api-export";
+import { sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { getFlyAnchor } from "@/lib/row-card-model";
 import { readTextField } from "@/lib/sheet-edit-model";
+import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
 
 const FILL_TEXT = "N/A"; // 처음 들어 있는 글(사용자 결정 2026-12-29) - backend constants.NOT_APPLICABLE_TEXT와 같다
@@ -60,7 +62,8 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
   const [isSaving, setSaving] = useState(false);
   const inputs = useRef<Partial<Record<PickField, HTMLInputElement | null>>>({});
   const lists = useLoaded((signal) => getPickLists(signal), isOpen ? "" : null);
-  const showSaved = useSavedToast(bundleId, undo);
+  const showSaved = useSavedToast(undo);
+  const readRevision = useLatestCallback(() => revision);
   const n = countRows(fillable, texts);
 
   function close() {
@@ -72,8 +75,10 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
     if (n === 0 || isSaving) return;
     setSaving(true);
     try {
-      const write = await fillUnchanged(bundleId, { revision, change_summary: texts.change_summary.trim(), justification: texts.justification.trim() });
-      showSaved(t("export.fill.done", { n }), write);
+      await sendExportWrite(bundleId, readRevision, (base) =>
+        fillUnchanged(bundleId, { revision: base, change_summary: texts.change_summary.trim(), justification: texts.justification.trim() }),
+      );
+      showSaved(t("export.fill.done", { n }));
       close();
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
