@@ -15,8 +15,8 @@ import {
   listBundleJustifications,
   PICK_FIELDS,
   saveMappings,
-  undoMappings,
   type BundleJustification,
+  type MappingWrite,
   type PickField,
   type PickLists,
   type RowCard,
@@ -26,6 +26,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { getToBeOnly } from "@/lib/api-tobe-only";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
+import { noteExportSave } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { listBundleSummaries, readTextLang, saveTextLang, type BundleText, type RowTextChange, type TextDraft } from "@/lib/row-card-model";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
@@ -68,20 +69,17 @@ export interface TextEdit {
   node: ReactNode;
 }
 
-/** 저장 알림 - Export에는 Ctrl+Z가 없어 알림의 단추가 되돌린다 */
-export function useSavedToast(bundleId: number, onChanged: () => void): (text: string, revision: number) => void {
+/** 저장을 차례 기억에 적고 알린다 - 알림의 Undo는 표 위의 Undo와 같은 것이다(lib/export-undo.ts) */
+export function useSavedToast(bundleId: number, undo: () => void): (text: string, write: MappingWrite) => void {
   const { t } = useI18n();
-  return (text, revision) => {
+  return (text, write) => {
+    noteExportSave(bundleId, write);
     // 되돌리는 것은 마지막 저장 하나다 - 앞 저장의 알림이 남아 있으면 누를 때 충돌(409)만 나니 걷는다
     for (const toast of listToasts()) if (toast.action?.label === t("assign.undo")) dismissToast(toast.id);
     showToast(text, "ok", {
       action: {
         label: t("assign.undo"),
-        run: () => {
-          undoMappings(bundleId, revision)
-            .catch((error: unknown) => showToast(humanizeApiError(error, t), "error"))
-            .finally(onChanged);
-        },
+        run: undo,
       },
     });
   };
@@ -106,9 +104,9 @@ function isTakenOver(card: RowCard, { seen }: TextTarget): boolean {
 }
 
 /** Export의 저장 - 빨리 이어 써도 한 번에 하나씩 보낸다. 다른 곳의 저장과 어긋나면 새로 읽어, 이 칸이 그대로일 때만 한 번 더 보낸다 */
-export function useTextSaver(bundleId: number, revision: number, onChanged: () => void): SaveTexts {
+export function useTextSaver(bundleId: number, revision: number, onChanged: () => void, undo: () => void): SaveTexts {
   const { t } = useI18n();
-  const showSaved = useSavedToast(bundleId, onChanged);
+  const showSaved = useSavedToast(bundleId, undo);
   const line = useRef<Promise<unknown>>(Promise.resolve());
   const written = useRef(0); // 표를 다시 읽기 전에 이어 보내는 저장이 싣는 revision
   const readRevision = useLatestCallback(() => Math.max(written.current, revision));
@@ -124,7 +122,7 @@ export function useTextSaver(bundleId: number, revision: number, onChanged: () =
         return post(fresh.revision);
       });
       written.current = write.revision;
-      showSaved(t("export.edit.saved"), write.revision);
+      showSaved(t("export.edit.saved"), write);
       return write.revision;
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");

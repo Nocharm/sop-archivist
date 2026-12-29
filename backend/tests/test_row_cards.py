@@ -150,6 +150,26 @@ def test_fill_writes_only_the_empty_cells_of_unchanged_rows_in_one_undo(desk: De
     assert "N/A" not in [pick["text"] for pick in picks]
 
 
+def test_undo_of_one_save_never_takes_another_one_back(desk: Desk) -> None:
+    for key in ("7.4", "7.5"):
+        _send(desk, [desk.source(key)])
+    desk.save(*(_edit(_cards(desk, key)[0], unchanged_override="unchanged") for key in ("7.4", "7.5")))
+
+    def undo(event_id: int):  # noqa: ANN202 -- httpx 응답
+        body = {"revision": desk.revision, "event_id": event_id}
+        return desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json=body, headers=OWNER)
+
+    filled = _fill(desk, justification="N/A").json()["event_id"]
+    later = desk.save(_edit(_cards(desk, "7.5")[0], justification_extra="Moved."))["event_id"]
+    early = undo(filled)
+    assert (early.status_code, early.json()["detail"]["code"], early.json()["detail"]["reason"]) == (409, "undo_conflict", "other_save")
+    assert [_cards(desk, key)[0]["justification"] for key in ("7.4", "7.5")] == ["N/A", "Moved."]
+
+    assert [undo(event_id).status_code for event_id in (later, filled)] == [200, 200]
+    assert [_cards(desk, key)[0]["justification"] for key in ("7.4", "7.5")] == ["", ""]
+    assert undo(filled).status_code == 409  # 이미 되돌렸다 — 그 앞의 저장(unchanged)은 그대로
+
+
 def test_fill_is_for_members_and_needs_a_text(desk: Desk) -> None:
     assert _fill(desk, OUTSIDER, change_summary="N/A").status_code == 404
     assert _fill(desk, change_summary=" ").status_code == 422

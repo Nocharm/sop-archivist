@@ -144,7 +144,7 @@ async def post_mappings_undo(
     ctx: BundleContext = Depends(_require_member),
     session: AsyncSession = Depends(get_session),
 ) -> MappingWriteOut:
-    out = await undo_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
+    out = await undo_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id, event_id=body.event_id)
     await session.commit()
     return out
 

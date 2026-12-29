@@ -312,6 +312,8 @@ class MappingSaveIn(_StrictModel):
 
 class MappingUndoIn(_StrictModel):
     revision: Revision
+    # 되돌리려는 저장(MappingWriteOut.event_id) — 그 뒤에 내 저장이 더 있거나 이미 되돌렸으면 다른 것을 되돌리지 않고 거절한다. 없으면 마지막 저장
+    event_id: int | None = None
 
 
 # --- 응답 ---
@@ -412,6 +414,7 @@ class MappingWriteOut(BaseModel):
     # 그 쓰기가 닿은 문서 · 문단의 행마다 다시 계산한 바뀌지 않음(바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다) — 열쇠는 매핑 id
     unchanged: dict[int, UnchangedOut | None] = Field(default_factory=dict)
     coverage: CoverageOut
+    event_id: int | None = None  # 이 저장의 기록 id — 되돌리기가 이 저장만 되돌리게 싣는다(MappingUndoIn). 바뀐 것이 없거나 되돌리기면 null
     marks_removed: int = 0  # As-is를 받아 "새로 더함"이 지워진 To-be 문단 수(뺀 것은 세지 않는다) — 화면이 알린다
 
 
@@ -1623,7 +1626,7 @@ async def apply_mapping_ops(
     for (field, text), may_add in _list_written_texts(ops, row_values, after_rows).items():
         await note_pick(session, field, text, output_lang=bundle.output_lang, actor=actor, may_add=may_add)
     bundle.revision += 1
-    record_event(
+    saved = record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_SAVE,
         payload={
             "sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False,
@@ -1633,7 +1636,7 @@ async def apply_mapping_ops(
     await session.flush()
     await _refresh_touched_examples(session, bundle.id, all_keys)
     out = await _build_write_out(session, bundle, all_keys, before, after_rows)
-    return out.model_copy(update={"marks_removed": marks_removed})
+    return out.model_copy(update={"marks_removed": marks_removed, "event_id": saved.id})
 
 
 async def _refresh_touched_examples(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> None:
@@ -1790,7 +1793,7 @@ async def _is_object_send_save(session: AsyncSession, bundle_id: int, actor: str
 
 
 async def undo_mappings(
-    session: AsyncSession, bundle: Bundle, *, revision: int, actor: str, inside_object_send: bool = False
+    session: AsyncSession, bundle: Bundle, *, revision: int, actor: str, event_id: int | None = None, inside_object_send: bool = False
 ) -> MappingWriteOut:
     """부른 사람의 마지막 저장을 되돌린다(N9-R5) — 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다.
 
@@ -1803,6 +1806,8 @@ async def undo_mappings(
     event = await find_last_save(session, bundle.id, actor)
     if event is None:
         raise_rule(422, "nothing_to_undo")
+    if event_id is not None and event.id != event_id:
+        raise_rule(409, "undo_conflict", reason="other_save", event_id=event.id)  # 그 저장은 이미 되돌렸거나 뒤에 내 저장이 더 있다
     if not inside_object_send and await _is_object_send_save(session, bundle.id, actor, event.id):
         raise_rule(409, "undo_conflict", reason="object_send", event_id=event.id)  # 화면은 게이트 되돌리기(POST /object-sends/undo)로 넘긴다
     payload = event.payload

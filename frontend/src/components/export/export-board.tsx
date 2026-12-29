@@ -3,7 +3,7 @@
 // 미리보기와 남은 일은 한 응답(GET …/export/preview)이고, 받기는 서버가 지은 파일을 그대로 저장한다.
 "use client";
 
-import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes, TableRowsSplit } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes, TableRowsSplit, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -15,16 +15,20 @@ import { useTextSaver } from "@/components/export/use-text-edit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { PickField } from "@/lib/api-assign";
 import { downloadExport, getExportPreview, getMissingPreview, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
+import { findAssignKey, formatAssignKey, isTypingTarget } from "@/lib/assign-keys";
 import { useBundle } from "@/lib/bundle-store";
+import { useExportUndo } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { isSheetCut } from "@/lib/bottom-sheet-model";
 import { buildExportSituation } from "@/lib/manual-situation";
 import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
 import { openIconNames, useOnIconNamesSaved } from "@/lib/use-icon-names";
+import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLoaded } from "@/lib/use-loaded";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
@@ -83,18 +87,27 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
   const hasList = hasUnresolvedList(preview.unresolved);
   const picked = preview.sheets.find((item) => item.name === sheetName) ?? preview.sheets[0];
   const textSheet = preview.sheets.find((item) => item.column_keys?.includes("justification") === true) ?? null;
+  const undoing = useExportUndo(bundleId, preview.revision, onChanged);
+  const undo = () => void undoing.undo();
+  // 칸에 쓰는 중이면 그 칸의 되돌리기, 창 · 메뉴가 떠 있으면 그 층의 것이다
+  useKeyHandler((event) => {
+    if (event.defaultPrevented || event.repeat || findAssignKey(event)?.id !== "undo") return;
+    if (isTypingTarget(event.target) || document.querySelector('[aria-modal="true"], .menu') !== null) return;
+    event.preventDefault();
+    undo();
+  }, canWrite && undoing.canUndo);
   const writer = useSheetWriter({
     bundleId,
     outputLang: bundle?.output_lang ?? "en",
     sheet: textSheet,
     revision: preview.revision,
     canWrite,
-    save: useTextSaver(bundleId, preview.revision, onChanged),
+    save: useTextSaver(bundleId, preview.revision, onChanged, undo),
     onChanged,
     onFilter,
     total: preview.missing.change_summary + preview.missing.justification,
   });
-  const filling = useFillUnchanged({ bundleId, revision: preview.revision, fillable: preview.fillable, sheet: textSheet, onChanged });
+  const filling = useFillUnchanged({ bundleId, revision: preview.revision, fillable: preview.fillable, sheet: textSheet, onChanged, undo });
   const isTextSheet = picked !== undefined && picked === textSheet;
   const sheet = isTextSheet ? (writer.sheet ?? picked) : picked;
 
@@ -192,6 +205,14 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
               {t("export.fill.open")}
               <b>{preview.fillable.rows}</b>
             </button>
+          )}
+          {canWrite && isTextSheet && (
+            <Tooltip label={undoing.canUndo ? `${t("assign.undo")} · ${formatAssignKey("undo")}` : t("export.undo.none")}>
+              <button type="button" className="btn h-7" disabled={!undoing.canUndo} data-testid="export-undo" onClick={undo}>
+                <Undo2 size={14} strokeWidth={1.75} aria-hidden />
+                {t("assign.undo")}
+              </button>
+            </Tooltip>
           )}
           <span className="exp-legend" data-testid="export-legend">
             <i aria-hidden />

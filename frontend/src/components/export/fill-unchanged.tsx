@@ -32,6 +32,7 @@ interface FillUnchangedInput {
   fillable: Fillable;
   sheet: PreviewSheet | null;
   onChanged: () => void;
+  undo: () => void;
 }
 
 export interface FillUnchanged {
@@ -50,7 +51,7 @@ function countRows(fillable: Fillable, texts: Record<PickField, string>): number
   return filled.length === 0 ? 0 : fillable[filled[0]];
 }
 
-export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChanged }: FillUnchangedInput): FillUnchanged {
+export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChanged, undo }: FillUnchangedInput): FillUnchanged {
   const { t } = useI18n();
   const [isOpen, setOpen] = useState(false);
   const [texts, setTexts] = useState<Record<PickField, string>>({ change_summary: FILL_TEXT, justification: FILL_TEXT });
@@ -59,7 +60,7 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
   const [isSaving, setSaving] = useState(false);
   const inputs = useRef<Partial<Record<PickField, HTMLInputElement | null>>>({});
   const lists = useLoaded((signal) => getPickLists(signal), isOpen ? "" : null);
-  const showSaved = useSavedToast(bundleId, onChanged);
+  const showSaved = useSavedToast(bundleId, undo);
   const n = countRows(fillable, texts);
 
   function close() {
@@ -72,7 +73,7 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
     setSaving(true);
     try {
       const write = await fillUnchanged(bundleId, { revision, change_summary: texts.change_summary.trim(), justification: texts.justification.trim() });
-      showSaved(t("export.fill.done", { n }), write.revision);
+      showSaved(t("export.fill.done", { n }), write);
       close();
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");

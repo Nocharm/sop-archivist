@@ -18,7 +18,7 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const PREVIEW: ExportPreview = {
@@ -176,6 +176,26 @@ describe("ExportBoard", () => {
 
     expect(assign.fillUnchanged.mock.calls).toEqual([[4, { revision: 7, change_summary: "N/A", justification: "N/A" }]]);
     expect(find("export-fill-bar")).toBeNull();
+  });
+
+  it("takes a fill back with the Undo above the table or Ctrl+Z, naming that save", async () => {
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, fillable: { rows: 1, change_summary: 1, justification: 1 }, sheets: [{ ...TEXT_SHEET, rows: [textRow(3, ["", ""], { fill_cols: [1, 2] })], total: 1 }, ...REST] });
+    assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+    assign.fillUnchanged.mockResolvedValueOnce({ revision: 8, event_id: 51 }).mockResolvedValueOnce({ revision: 10, event_id: 53 });
+    assign.undoMappings.mockResolvedValue({ revision: 9 });
+    await mount();
+    const undo = () => find("export-undo") as HTMLButtonElement;
+    const fill = async () => {
+      await act(async () => find("export-fill")?.click());
+      await act(async () => find("export-fill-save")?.click());
+    };
+    expect(undo().disabled).toBe(true);
+    await fill();
+    await act(async () => undo().click());
+    expect(undo().disabled).toBe(true);
+    await fill();
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true })));
+    expect(assign.undoMappings.mock.calls).toEqual([[4, 8, 51], [4, 10, 53]]);
   });
 
   it("writes down one column with Enter, then the next column, showing each text at once", async () => {

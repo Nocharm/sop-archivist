@@ -9,6 +9,8 @@ from app.sop.models import BundleEvent
 
 def record_event(
     session: AsyncSession, *, bundle_id: int, actor: str, kind: str, payload: Mapping[str, object] | None = None
-) -> None:
-    """행만 추가한다 — 커밋은 호출부가 해서 변경과 기록이 한 트랜잭션으로 묶이게 한다."""
-    session.add(BundleEvent(bundle_id=bundle_id, actor=actor, kind=kind, payload=dict(payload or {})))
+) -> BundleEvent:
+    """행만 추가한다 — 커밋은 호출부가 해서 변경과 기록이 한 트랜잭션으로 묶이게 한다. id는 flush 뒤에 생긴다."""
+    event = BundleEvent(bundle_id=bundle_id, actor=actor, kind=kind, payload=dict(payload or {}))
+    session.add(event)
+    return event
