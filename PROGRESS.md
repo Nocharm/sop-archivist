@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 고친 파일로 바꾸기(`feat/replace-document`, v2.6.14)
+
+- 검토하며 조금 고친 Word를 다시 올리면 매핑을 처음부터 다시 해야 했다. 이제 글이 같은 문단은 매핑 · 글 · 손질을 지키고 바뀐 문단만 Recheck로 돌아온다. 시안과 답은 https://claude.ai/artifact/Ufq4J5zJCPY7LHfaEZBBDi, 결정은 명세 §2.3.
+- 결정: 비슷한 문단 짐작은 제안(이전에 보낸 곳)에만 쓴다. 이전 상태는 문서마다 하나. 리비전 0034는 표 둘을 더하기만 한다.
+- 확인: 시연 문서 9개 × 고친 꼴 8가지를 바꾸고 되돌려 견줬다. 실사례 문서로는 :4444에서 본다.
+
 ## 2026-12-29 — 결과 표의 칸에서 바로 쓰기(`feat/sheet-inline-edit`, v2.6.13)
 
 - "Export에서 빈 Change summary를 하나씩 내려가며 채우고 Enter로 다음 것"이라는 요청. 창에서 이어 쓰는 안이 아니라 표의 칸에서 바로 쓰고 필요할 때만 창을 여는 것으로 사용자가 정했고, 바닥 시트도 같은 부품을 쓴다. 시안 https://claude.ai/artifact/BeYxV6yZpM3Gjw3Sz3Fw31.

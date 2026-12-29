@@ -34,13 +34,14 @@ from app.sop.mappings import (
     MAPPING_EVENT_SCHEMA,
     close_broken_undo,
     count_document_mappings,
+    count_document_rechecks,
     delete_document_mappings,
     delete_mapping_rows,
     list_document_rows,
     refresh_reread_examples,
 )
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
-from app.sop.models import Bundle, DocImage, Document, DocumentFile
+from app.sop.models import Bundle, DocImage, Document, DocumentFile, DocumentPrevious
 from app.sop.paragraph_store import (
     count_structure, count_structure_edits, load_extract_result, load_stored_lines, rewrite_structure,
 )
@@ -78,6 +79,14 @@ class TemplateScoreOut(BaseModel):
     old_format: bool  # 옛 꼴 점수(template_rules.is_old_format) — 화면의 Old format? 칩. 화면은 이 판정을 다시 하지 않는다
 
 
+class PreviousFileOut(BaseModel):
+    """고친 파일로 바꾸기 앞의 파일(document_previous) — 있으면 되돌릴 수 있다."""
+
+    file_name: str
+    replaced_at: KstDatetime
+    replaced_by: str
+
+
 class DocumentOut(BaseModel):
     """문서 줄(N2-R7). template은 읽은 To-be 문서의 템플릿 점수(N05, As-is · 읽지 못한 문서는 null), ask_side는 "To-be가 맞나요?"를
     물을 문서(N5-R6). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는 null). counts는 읽은 문서의 {lines, paragraphs}(두 쪽
@@ -101,6 +110,8 @@ class DocumentOut(BaseModel):
     ask_side: bool = False
     axis: AxisOut | None = None
     counts: dict[str, object] | None = None
+    previous: PreviousFileOut | None = None
+    recheck: int = 0  # 이 문서의 파일을 바꾸며 돌아와 아직 다시 정하지 않은 As-is 문단 수
 
 
 class ImpactOut(BaseModel):
@@ -179,7 +190,8 @@ def _read_score(document: Document) -> int | None:
 
 
 def build_document_out(
-    document: Document, counts: dict[str, object] | None = None, axis_names: dict[int, str] | None = None
+    document: Document, counts: dict[str, object] | None = None, axis_names: dict[int, str] | None = None,
+    previous: PreviousFileOut | None = None, recheck: int = 0,
 ) -> DocumentOut:
     return DocumentOut(
         id=document.id, side=document.side, kind=document.kind, doc_no=document.doc_no, version=document.version,
@@ -191,13 +203,26 @@ def build_document_out(
         ask_side=should_ask_side(
             side=document.side, status=document.status, score=_read_score(document), side_asked=document.side_asked
         ),
+        previous=previous, recheck=recheck,
     )
+
+
+async def _load_previous(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, PreviousFileOut]:
+    return {
+        row.document_id: PreviousFileOut(file_name=row.file_name, replaced_at=row.replaced_at, replaced_by=row.replaced_by)
+        for row in await session.execute(
+            select(DocumentPrevious.document_id, DocumentPrevious.file_name, DocumentPrevious.replaced_at, DocumentPrevious.replaced_by)
+            .where(DocumentPrevious.document_id.in_(list(document_ids)))
+        )
+    }
 
 
 async def load_document_out(session: AsyncSession, document: Document) -> DocumentOut:
     """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts · axis를 싣는다."""
     counts = (await load_document_counts(session, [document])).get(document.id)
-    return build_document_out(document, counts, await load_axis_names(session))
+    previous = (await _load_previous(session, [document.id])).get(document.id)
+    recheck = (await count_document_rechecks(session, document.bundle_id)).get(document.id, 0)
+    return build_document_out(document, counts, await load_axis_names(session), previous, recheck)
 
 
 async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
@@ -208,7 +233,12 @@ async def list_documents(session: AsyncSession, bundle_id: int) -> list[Document
     await refresh_template_refs(session, rows)
     counts = await load_document_counts(session, rows)
     names = await load_axis_names(session)
-    return [build_document_out(document, counts.get(document.id), names) for document in rows]
+    previous = await _load_previous(session, [document.id for document in rows])
+    rechecks = await count_document_rechecks(session, bundle_id)
+    return [
+        build_document_out(document, counts.get(document.id), names, previous.get(document.id), rechecks.get(document.id, 0))
+        for document in rows
+    ]
 
 
 async def update_document(
@@ -274,7 +304,7 @@ async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_DELETE, payload=payload)
 
 
-def _is_old_extractor(version: str) -> bool:
+def is_old_extractor(version: str) -> bool:
     try:
         return int(version) < MIN_REREAD_EXTRACTOR
     except ValueError:
@@ -299,7 +329,7 @@ async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document)
     if document.status != READY_STATUS:
         raise_rule(409, "document_not_ready")
     result, version = await load_extract_result(session, document.id)
-    if _is_old_extractor(version):
+    if is_old_extractor(version):
         raise_rule(409, "reread_old_extraction")
     stored = await load_stored_lines(session, document.id)
     rows = await list_document_rows(session, document)

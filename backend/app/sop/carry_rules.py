@@ -78,13 +78,19 @@ def _match_lines(stored: Sequence[StoredLine], parsed: Sequence[ParsedLine]) -> 
 
 
 def match_structure(stored: Sequence[StoredLine], parsed: ParsedDocument) -> Carry:
-    """똑같이 나온 줄과 문단 — 문단은 든 줄이 차례까지 모두 같을 때만(숨김은 견주지 않는다 — 사람의 Hide는 다시 읽기가 푼다).
+    """다시 읽기의 판정 — 자리와 글이 같은 줄을 잇고(_match_lines), 나머지는 build_carry가 정한다."""
+    return build_carry(stored, parsed, _match_lines(stored, parsed.lines))
+
+
+def build_carry(stored: Sequence[StoredLine], parsed: ParsedDocument, line_ids: dict[int, int]) -> Carry:
+    """이은 줄(새 줄의 차례 → 옛 id)에서 똑같이 나온 문단과 매핑이 남는 것을 정한다 — 다시 읽기와 고친 파일로 바꾸기(replace_rules)가 함께 쓴다.
+
+    똑같이 나온 줄과 문단 — 문단은 든 줄이 차례까지 모두 같을 때만(숨김은 견주지 않는다 — 사람의 Hide는 다시 읽기가 푼다).
 
     매핑은 줄 · 문단이 같아도 새로 숨으면 남지 않는다(숨기기가 매핑을 지우는 것과 같다 — paragraph_edit._apply_visibility). 처음부터
     모두 숨어 있던 문단은 그대로라 남는다. 사람이 만든 오브젝트는 다시 읽기가 풀므로 그 문단의 매핑과, 더는 내용이 아닌 줄(캡션 · 표
     자리)의 매핑도 남지 않는다.
     """
-    line_ids = _match_lines(stored, parsed.lines)
     by_id = {line.id: line for line in stored}
     old_members: dict[int, list[StoredLine]] = defaultdict(list)
     for line in stored:
@@ -133,7 +139,7 @@ def is_row_carried(row: CarriedRow, side: str, carry: Carry) -> bool:
     return row.target_kind != TARGET_LINE or row.target_line_id in carry.mappable_lines
 
 
-def _list_covering_keys(row: CarriedRow) -> set[tuple[str, int]]:
+def list_covering_keys(row: CarriedRow) -> set[tuple[str, int]]:
     """그 행을 잃으면 그 자리를 조용히 채우는 출발들 — 같은 출발(나란히 보낸 다른 곳)과 물려주는 윗 출발(문단 · 문서)."""
     keys = {(row.source_kind, row.source_id)}
     if row.source_paragraph_id is not None:
@@ -154,7 +160,7 @@ def split_rows(rows: Sequence[CarriedRow], side: str, carry: Carry) -> tuple[lis
     covering: set[tuple[str, int]] = set()
     for row in rows:
         if row.id in lost_ids:
-            covering |= _list_covering_keys(row)
+            covering |= list_covering_keys(row)
     lost_ids |= {row.id for row in rows if (row.source_kind, row.source_id) in covering and row.source_kind in ASIS_SOURCE_KINDS}
     return [row for row in rows if row.id not in lost_ids], [row for row in rows if row.id in lost_ids]
 

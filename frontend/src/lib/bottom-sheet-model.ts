@@ -1,7 +1,7 @@
 // 배정 화면 바닥 시트(사용자 결정 2026-12-05 D23)의 순수 셈 - Space 누르고 있기 · 탁 · M · Esc 상태 기계, 시트 높이 한계와 기억,
 // 지금 As-is 문서로 거른 결과 행(서버가 지은 Export 미리보기 행을 보이기만 거른다 - 판정을 새로 하지 않는다), Match 행(서버가 보낸 카드 = Excel 행을 문서 차례로 편다).
 // 화면은 components/assign/bottom-sheet.tsx, 글쇠를 받는 훅은 lib/use-bottom-sheet.ts.
-import type { ParagraphState, RowCard, TargetRemoved } from "./api-assign";
+import type { ParagraphState, RowCard, Recheck, TargetRemoved } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
 import { findAssignKey } from "./assign-keys";
 import { formatLineTargetLabel, listCardTodos, type TodoTone } from "./assign-model";
@@ -209,6 +209,8 @@ export interface MatchRow {
   isEmpty: boolean;
   /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 문단의 첫 행만, 줄의 Target removed 칩과 같은 서버 값 */
   removal: TargetRemoved | null;
+  /** 파일이 바뀌어 다시 확인할 문단(ParagraphState.recheck) - 문단의 첫 행만 */
+  recheck?: Recheck;
 }
 
 /** To-be 문단의 문서 번호부터 그 문단까지의 라벨 - `WI-QA-0201 › Chapter 1 › 1.2`(번호 없는 문단은 제목) */
@@ -329,6 +331,7 @@ export function buildMatchRows(infos: readonly ParagraphInfo[], documentId: numb
           isInherited,
           isEmpty: card === null && state?.state === "empty",
           removal: at === 0 ? (state?.target_removed ?? null) : null,
+          ...(at === 0 && state?.recheck ? { recheck: state.recheck } : {}),
         };
       });
     });

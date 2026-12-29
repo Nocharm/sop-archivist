@@ -455,6 +455,9 @@ MAPPING_READERS = {
     ("app/sop/mappings.py", "list_document_rows"),
     ("app/sop/bundles.py", "build_bundle_out"),
     ("app/sop/change_summary_ai.py", "_load_bundle_texts"),
+    # 표시까지 — 파일을 바꾸거나 되돌리면 그 문서에 닿는 행을 표시까지 옮기고 되살린다
+    ("app/sop/document_replace.py", "_load_rows_of"),
+    ("app/sop/document_replace.py", "_plan_revert"),
     # 표시까지 — 문단 조작은 사라지는 문단 · 줄의 표시도 지우고 되살린다
     ("app/sop/paragraph_edit.py", "_load_line_targets"),
     ("app/sop/paragraph_edit.py", "_drop_paragraph"),

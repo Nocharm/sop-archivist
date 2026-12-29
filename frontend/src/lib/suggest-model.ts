@@ -17,6 +17,9 @@ export interface SuggestPointer {
   lines?: boolean;
 }
 
+/** 이전에 보낸 곳 카드(Recheck)를 사람이 가리켰다 - 실제 To-be 문단 id와 겹치지 않는 SuggestPointer.targetId */
+export const RECHECK_POINT = 0;
+
 /** 카드의 어디를 눌렀나 - 카드 · 근거 줄의 줄 보내기 단추 · 숫자 글쇠(가리킨 그대로 보낸다) */
 export type SuggestPart = "card" | "lines" | "key";
 

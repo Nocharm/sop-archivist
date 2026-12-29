@@ -26,7 +26,7 @@ function show(document: SopDocument, canWrite: boolean, handlers: { onOriginal?:
         null,
         createElement(DocumentRow, {
           document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite, canRead: canWrite, axisValues: null, canManageAxis: false, onSave: async () => true,
-          onDelete: () => undefined, onOriginal: handlers.onOriginal ?? vi.fn(), onReread: handlers.onReread ?? vi.fn(), onParagraphExcel: handlers.onParagraphExcel ?? vi.fn(),
+          onDelete: () => undefined, onOriginal: handlers.onOriginal ?? vi.fn(), onReread: handlers.onReread ?? vi.fn(), onReplace: vi.fn(), onRevert: vi.fn(), onParagraphExcel: handlers.onParagraphExcel ?? vi.fn(),
         }),
       ),
     );
@@ -54,7 +54,18 @@ describe("DocumentRow row buttons", () => {
     await show({ ...READY, side: "tobe", kind: "WI" }, true);
 
     expect(listActions()).toEqual(asis);
-    expect(asis).toEqual(["open-assign", "original", "paragraph-excel", "reread", "delete"].map((name) => `documents-row-7-${name}`));
+    expect(asis).toEqual(["open-assign", "original", "paragraph-excel", "reread", "replace", "delete"].map((name) => `documents-row-7-${name}`));
+  });
+
+  it("offers the way back and the paragraphs to check again only on a document whose file was replaced", async () => {
+    await show(READY, true);
+    expect([find("documents-row-7-revert"), find("documents-row-7-recheck"), find("documents-row-7-replaced")]).toEqual([null, null, null]);
+
+    await show({ ...READY, previous: { file_name: "SYNTHETIC_old.docx", replaced_at: "2026-12-29T14:20:00+09:00", replaced_by: "qa.member" }, recheck: 2 }, true);
+
+    expect(find("documents-row-7-revert")).not.toBeNull();
+    expect(find("documents-row-7-recheck")?.textContent).toBe("Recheck 2");
+    expect(find("documents-row-7-replaced")?.textContent).toContain("12-29 14:20");
   });
 
   it("calls the handler of the pressed button on either side", async () => {

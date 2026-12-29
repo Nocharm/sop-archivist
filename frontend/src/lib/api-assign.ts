@@ -143,6 +143,30 @@ export interface ParagraphState {
   cards: RowCard[];
   /** 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) - 서버가 계산한 값(mapping_rules.find_target_removal), 없으면 null */
   target_removed?: TargetRemoved | null;
+  /** 파일이 바뀌어 할 일로 돌아온 까닭과 이전에 보낸 곳(사용자 결정 2026-12-29) - 이 값이 있으면 target_removed는 null이다 */
+  recheck?: Recheck | null;
+}
+
+/** 이전에 보낸 곳 하나와 그 행의 글 - 그대로 보내면 글까지 되살린다 */
+export interface RecheckTarget {
+  kind: TargetKind;
+  paragraph_id: number | null;
+  line_id: number | null;
+  justification: string;
+  change_summary: string;
+}
+
+export interface Recheck {
+  /** 그대로 보내기(op restore)에 싣는 id */
+  ids: number[];
+  /** 파일이 바뀐 문서의 쪽과 이름 */
+  side: "asis" | "tobe";
+  document_name: string;
+  at: string;
+  actor: string;
+  /** 바뀐 줄의 낱말 차이 - 글은 그대로인데 함께 돌아온 문단이면 빈 목록 */
+  segments: TextSegment[];
+  targets: RecheckTarget[];
 }
 
 /** 어느 To-be 문서를 언제 누가 지웠나 - 문서 행은 이미 없어 이름은 지울 때의 번호(없으면 제목 · 파일 이름) */
@@ -214,6 +238,8 @@ export type MappingOp =
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }
+  /** 다시 확인할 문단을 이전에 보낸 곳 그대로 - 글까지 되살린다(ParagraphState.recheck) */
+  | { op: "restore"; recheck_ids: number[] }
   /** To-be에만 있는 문단을 싣기 · 빼기 - 저장 하나에 혼자(lib/tobe-only-model.ts buildMarkCommands) */
   | { op: "mark"; mark: ToBeOnlyMark; paragraph_ids: number[] }
   | RowEditOp;

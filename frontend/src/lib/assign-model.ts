@@ -23,6 +23,7 @@ import type {
   TargetInput,
   TargetKind,
   TargetRemoved,
+  Recheck,
 } from "./api-assign";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
@@ -32,11 +33,11 @@ import type { ScrollTarget } from "./use-scroll-into-view";
 // --- 거름 ---
 
 // 이름은 화면 언어와 상관없이 영어(i18n-messages.test "state filter labels"). 빈 글은 Change summary · Justification을 한 거름으로 - 칩 안 주황 점과 같은 기준(사용자 결정 2026-12-15)
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "recheck", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
-/** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
-export const HIDDEN_WHEN_EMPTY: ReadonlySet<StateFilter> = new Set<StateFilter>(["breaks"]);
+/** 띠에서 수가 0이면 숨기는 거름 칩 - 다시 확인 · 번호 튐(P6, 걸려 있는 동안에는 둔다) */
+export const HIDDEN_WHEN_EMPTY: ReadonlySet<StateFilter> = new Set<StateFilter>(["recheck", "breaks"]);
 
 function hasDeleted(state: ParagraphState): boolean {
   if (state.line_targets !== null) return Object.values(state.line_targets).some((targets) => targets.some((target) => target.kind === "deleted"));
@@ -59,6 +60,7 @@ export function matchesStateFilter(state: ParagraphState | undefined, filter: St
   if (filter === "breaks") return false;
   if (state === undefined || state.state === "empty" || state.hidden) return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
+  if (filter === "recheck") return state.recheck != null;
   if (filter === "split") return state.state === "split" || state.state === "partial";
   const matchesCard = CARD_FILTERS[filter];
   if (matchesCard !== undefined) return state.cards.some((card) => card.editable && matchesCard(card));
@@ -147,7 +149,7 @@ export function findAsisMatches(
  * 내용 줄이 없는 문단(empty) · 숨은 문단은 상태 거름의 수에 들지 않는다 - All은 진행 수의 문단 수와 같다. 번호 튐은 서버가 짚은 문단 전부
  */
 export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, recheck: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
   for (const info of infos) {
     if (info.paragraph.order_break) counts.breaks += 1;
     const state = states.get(info.paragraph.id);
@@ -411,14 +413,15 @@ function findStartAfter(order: readonly number[], from: number | null, allOrder:
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noSummary" | "noJustification" | "targetRemoved";
+export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noSummary" | "noJustification" | "targetRemoved" | "recheck";
 
 /**
  * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 고장 › 상태 › 할 일(사용자 결정 2026-12-11): Target removed › 보낸 곳 · Split · Partial · Deleted · N/A ›
  * No change summary · No justification. 할 일은 보통 상태 칩 안의 주황 점이고(Chip.todos), 상태 칩이 없을 때만 칩으로 남는다.
+ * 고장 자리에는 Recheck(파일이 바뀐 문단 - ParagraphState.recheck)도 선다.
  * Target removed는 서버가 보낸 ParagraphState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
-export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, split: 1, partial: 1, node: 1, deleted: 1, empty: 1, noSummary: 2, noJustification: 2, unassigned: 3 };
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, recheck: 0, split: 1, partial: 1, node: 1, deleted: 1, empty: 1, noSummary: 2, noJustification: 2, unassigned: 3 };
 
 /** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
 export function sortChips(chips: readonly Chip[]): Chip[] {
@@ -437,6 +440,8 @@ export interface Chip {
   isPending: boolean;
   /** Target removed 칩만: 어느 문서를 언제 누가 지웠나(서버 값 그대로 - 툴팁이 읽는다) */
   removal?: TargetRemoved;
+  /** Recheck 칩만: 어느 문서의 파일이 언제 누가 바꿨나(서버 값) */
+  recheck?: Pick<Recheck, "document_name" | "at" | "actor">;
   /** 보낸 행에 아직 빈 칸(Change summary · Justification) - 칩 따로가 아니라 이 칩 안의 주황 점 하나(사용자 결정 2026-12-11). 없으면 빈 칸 없음 */
   todos?: readonly TodoTone[];
 }
@@ -599,6 +604,7 @@ export function buildParagraphChips(state: ParagraphState | undefined, pending: 
   const chips: Chip[] = [];
   const removal = state?.target_removed ?? null;
   if (removal !== null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "targetRemoved", removal });
+  if (state?.recheck != null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "recheck", recheck: state.recheck });
   const main = buildParagraphChip(state, pending, index);
   if (main.tone !== "unassigned") chips.push(todos.length > 0 ? { ...main, todos } : main);
   else for (const tone of todos) chips.push({ ...NO_CHIP, tone });
@@ -832,6 +838,16 @@ export function buildPairSendCommand({ items, mode, justificationExtra, justific
     ...(extra === "" ? {} : { justification_extra: extra, ...(justificationBase === undefined ? {} : { justification_base: justificationBase }) }),
   };
   return { type: "save", ops: [op], sources: items.flatMap((item) => item.sources), pick: null };
+}
+
+/** 다시 확인할 문단을 이전에 보낸 곳 그대로 보낸다(op restore) - 글까지 서버가 되살린다. 칩의 낙관 표시는 이전 대상 */
+export function buildRestoreCommand(paragraphId: number, recheck: Pick<Recheck, "ids" | "targets">): AssignCommand {
+  const targets = recheck.targets.flatMap((target): TargetInput[] => {
+    if (target.kind === "deleted") return [{ kind: "deleted" }];
+    const id = target.kind === "line" ? target.line_id : target.paragraph_id;
+    return id === null ? [] : [{ kind: target.kind, id }];
+  });
+  return { type: "save", ops: [{ op: "restore", recheck_ids: recheck.ids }], sources: [{ kind: "paragraph", id: paragraphId }], pick: { mode: "set", targets } };
 }
 
 export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand {

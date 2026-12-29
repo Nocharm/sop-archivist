@@ -2932,6 +2932,20 @@
   }
 
   /* 읽은 문서의 파일 이름 - 그 문서를 연 Assign으로 가는 링크(고치지 않는 칸이라 글처럼 두고 호버 때만 링크로 보인다) */
+  /* 고친 파일로 바꾸기 창(components/documents/replace-modal.tsx) - 파일 이름 둘, 센 수(이름 왼쪽 · 수 오른쪽 · 문단 이름은 아래 흐리게), 경고 줄 */
+  .doc-rp-files { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: var(--fs-cap); line-height: 20px; }
+  .doc-rp-files dt { color: var(--ink-3); }
+  .doc-rp-files dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .doc-rp { padding: 10px 12px; border-radius: var(--r-2); background: var(--sunken); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+  .doc-rp > p:last-child { padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--ink-3); }
+  .doc-rp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .doc-rp > p + .doc-rp-row { margin-top: 8px; }
+  .doc-rp-row > span { font-weight: 600; color: var(--ink); }
+  .doc-rp-row > b { font-size: 15px; color: var(--ink); }
+  .doc-rp-row[data-warn] > b { color: var(--warn-ink); }
+  .doc-rp-row > small { grid-column: 1 / -1; font-size: var(--fs-cap); line-height: 18px; color: var(--ink-3); overflow-wrap: anywhere; }
+  .doc-rp-warn { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 20px; color: var(--warn-ink); }
+  .doc-rp-warn > svg { flex: none; margin-top: 3px; }
   .doc-file-link { display: inline-flex; color: var(--ink-3); border-radius: var(--r-1); }
   .doc-file-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 

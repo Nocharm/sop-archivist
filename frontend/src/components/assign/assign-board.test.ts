@@ -140,6 +140,10 @@ const row = (paragraphId: number, targetId: number | null): MappingRow => ({
 /** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 문단마다 그 대상으로 */
 function answer(revision: number, ops: MappingOp[]): MappingWrite {
   const op = ops[0];
+  if (op.op === "restore") {
+    const kept = sentTo(102, { kind: "paragraph", paragraph_id: 4 });
+    return { revision: revision + 1, changed: true, rows_deleted: [], documents: [], unchanged: {}, coverage: NO_COVERAGE, marks_removed: 0, rows_changed: [row(102, 4)], paragraphs: [kept] };
+  }
   if (op.op !== "set") throw new Error("the fake server only answers set");
   const target = op.targets[0];
   const targetId = target.kind === "paragraph" ? target.id : null;
@@ -302,6 +306,59 @@ function setWindowWidth(width: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
   window.dispatchEvent(new Event("resize"));
 }
+
+describe("AssignBoard paragraphs to check again after a file was replaced", () => {
+  const RECHECK: ParagraphState = {
+    ...unassigned(102),
+    recheck: {
+      ids: [31], side: "asis", document_name: "SOP-QA-0101", at: "2026-12-29T14:20:00+09:00", actor: "qa.member",
+      segments: [{ kind: "same", text: "Second " }, { kind: "del", text: "line." }, { kind: "add", text: "line, edited." }],
+      targets: [{ kind: "paragraph", paragraph_id: 4, line_id: null, justification: "Moved to the WI.", change_summary: "" }],
+    },
+  };
+  beforeEach(() => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, PARA_IDS.map((id) => (id === 102 ? RECHECK : unassigned(id)))));
+    api.getRecommendations.mockResolvedValue(suggest([2]));
+  });
+
+  it("shows what changed and the previous target, and Enter sends it as before instead of the first suggestion", async () => {
+    await mount("102");
+
+    expect(chip(102).tone).toBe("recheck");
+    expect(find("assign-filter-recheck")?.textContent).toContain("1");
+    expect(find("assign-recheck-diff")?.textContent).toContain("line, edited.");
+    expect(find("assign-recheck-card")?.textContent).toContain("Moved to the WI.");
+
+    await press("Enter", "Enter");
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "restore", recheck_ids: [31] }] }]);
+    await flush();
+    expect(chip(102).tone).toBe("node");
+    expect(find("assign-recheck-card")).toBeNull();
+    await waitAdvance();
+    expect(cursor()).toBe(103);
+  });
+
+  it("sends to the suggestion or the tree section a person points at, and needs a second 0 to restore", async () => {
+    await mount("102");
+
+    await press("Digit0", "0");
+    expect(saveCalls()).toEqual([]);
+    await press("Digit1", "1");
+    expect(find("assign-recheck-card")?.dataset.pointed).toBeUndefined();
+    await press("ArrowUp", "ArrowUp");
+    expect(find("assign-recheck-card")?.dataset.pointed).toBe("");
+    await press("ArrowDown", "ArrowDown");
+    await press("Enter", "Enter");
+    expect(saveCalls().map(({ ops }) => ops[0])).toEqual([{ op: "set", sources: [{ kind: "paragraph", id: 102 }], targets: [{ kind: "paragraph", id: 2 }], origin: "recommended" }]);
+  });
+
+  it("restores on the second 0", async () => {
+    await mount("102");
+    await press("Digit0", "0");
+    await press("Digit0", "0");
+    expect(saveCalls().map(({ ops }) => ops[0].op)).toEqual(["restore"]);
+  });
+});
 
 describe("AssignBoard", () => {
   it("paints from the three reads sent side by side and draws every visible To-be paragraph", async () => {

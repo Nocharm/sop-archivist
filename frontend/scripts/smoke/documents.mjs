@@ -64,9 +64,10 @@ async function sendParagraphToChapter3(page, bundleId) {
 }
 
 export async function run() {
-  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청 하나만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다)
+  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다) - 같은 번호의 문서라 바꾸기가 먼저 같은 파일이라 거절하고(v2.6.14), 이어 업로드가 거절한다
+  const sameFileReplace = { method: "POST", path: /^\/api\/documents\/\d+\/replace-preview$/, status: 409, count: 1 };
   const duplicateUpload = { method: "POST", path: /^\/api\/bundles\/\d+\/documents$/, status: 409, count: 1 };
-  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload] }, async ({ page, takeShot }) => {
+  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload, sameFileReplace] }, async ({ page, takeShot }) => {
     let bundleId = null;
     const dir = writeSmokeFiles();
     try {

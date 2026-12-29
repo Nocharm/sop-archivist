@@ -6,7 +6,7 @@
 매핑 · 기록 수를 impact로 먼저 묻는다. 커밋은 라우터가 한다.
 """
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.axis import apply_auto_axis
@@ -17,7 +17,7 @@ from app.sop.events import record_event
 from app.sop.ingest import read_kind_from_file_name
 from app.sop.mappings import EVENT_DOCUMENT_SIDE_ANSWER, MAPPING_EVENT_SCHEMA, count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
-from app.sop.models import Document
+from app.sop.models import Document, DocumentPrevious, MappingRecheck
 from app.sop.paragraph_store import clear_structure_edits
 from app.sop.templates import rescore_document
 
@@ -41,6 +41,9 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str
     if removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]
         payload["document_name"] = document.doc_no or document.title or document.file_name
+    # 이전 한 벌에는 To-be로 받은 매핑이 들어 있다 — 쪽을 바꾼 뒤 되돌리면 그 매핑이 되살아나 두 쪽이 뒤섞인다
+    await session.execute(delete(DocumentPrevious).where(DocumentPrevious.document_id == document.id))
+    await session.execute(delete(MappingRecheck).where(MappingRecheck.document_id == document.id))
     document.side = ASIS_SIDE
     await apply_auto_axis(session, document)  # As-is는 제목에서 짐작한다(사람이 고른 값은 덮지 않는다)
     if document.kind_source == "guess":  # 짐작한 종류는 As-is 업로드처럼 파일 이름에서 다시 읽고, 점수도 그 종류로 매겨 둔다

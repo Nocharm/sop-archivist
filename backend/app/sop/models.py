@@ -35,6 +35,7 @@ from app.sop.constants import (
     AI_JOB_KINDS,
     AI_JOB_STATUSES,
     AI_PRIORITY_USER,
+    ASIS_SOURCE_KINDS,
     AXIS_KINDS,
     AXIS_RAW_MAX,
     AXIS_SOURCES,
@@ -185,7 +186,7 @@ class Document(Base):
 
 
 class DocumentFile(Base):
-    """원본 파일 바이트 — 만든 뒤 바꾸지 않는다. 목록 조회가 바이트를 끌고 오지 않게 documents와 나눴다."""
+    """원본 파일 바이트 — 고친 파일로 바꾸기 · 되돌리기만 갈아 끼운다(document_replace). 목록 조회가 바이트를 끌고 오지 않게 documents와 나눴다."""
 
     __tablename__ = "document_files"
 
@@ -466,6 +467,46 @@ class Mapping(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_by: Mapped[str] = mapped_column(String(100))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class MappingRecheck(Base):
+    """다시 확인할 As-is 대상 하나(0034) — 고친 파일로 바꾸며(document_replace) 글이 바뀐 문단의 매핑을 지울 때, 이전에 보낸 곳과 써 둔 글을 남긴다.
+
+    매핑이 아니다(G9) — Excel · 진행 수 · 추천은 읽지 않고, 사람이 되살릴 때(op restore)만 매핑이 된다. 아직 살아 있는지는 읽을 때 정한다
+    (rechecks.py — 그 뒤로 그 대상을 건드렸으면 끝난 것이다). source_id는 매핑처럼 FK가 아니다.
+    """
+
+    __tablename__ = "mapping_rechecks"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("source_kind", ASIS_SOURCE_KINDS), name="source_kind"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)  # 파일을 바꾼 문서(어느 쪽이든)
+    event_id: Mapped[int] = mapped_column(Integer)  # 그 바꾸기의 bundle_events.id — 뒤의 매핑 쓰기와 차례를 견준다
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_id: Mapped[int] = mapped_column(Integer)
+    paragraph_id: Mapped[int | None] = mapped_column(Integer, default=None)  # 글이 바뀐 새 문단(As-is면 그 문단, To-be면 보낸 곳) — FK 없음
+    before_lines: Mapped[list] = mapped_column(JSON, default=list)  # 그 문단의 이전 글(보이던 줄마다) — 바뀐 낱말을 읽을 때 셈한다
+    rows: Mapped[list] = mapped_column(JSON, default=list)  # 되살릴 매핑 행의 값(mappings._snapshot 꼴, 대상은 새 구조의 id)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentPrevious(Base):
+    """고친 파일로 바꾸기 바로 앞의 한 벌(0034) — 원본 파일과, 그때의 문서 칸 · 구조 · 매핑(state, gzip JSON). 문서마다 하나이고 다시 바꾸면
+    갈아 끼운다. 목록 조회가 끌고 오지 않게 documents와 나눴다. 이전 추출은 extractions에 그대로 남아 있다(가장 최근 것의 바로 앞)."""
+
+    __tablename__ = "document_previous"
+
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    replaced_by: Mapped[str] = mapped_column(String(100))
+    replaced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class JustificationPhrase(Base):

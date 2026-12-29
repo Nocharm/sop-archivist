@@ -56,6 +56,7 @@ import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-
 import { readBatchResult, type BatchFocus, type BatchResult } from "@/lib/batch-model";
 import {
   buildClearCommand,
+  buildRestoreCommand,
   canClearSource,
   buildExactSendCommand,
   buildJustificationReplaceCommand,
@@ -159,6 +160,7 @@ import {
   readPointedLines,
   readReasonLine,
   type SuggestPart,
+  RECHECK_POINT,
   readRevealDelay,
   readReasonReach,
   readShownPointer,
@@ -182,7 +184,7 @@ const NO_KEYS: readonly string[] = [];
 const NO_CARDS: readonly RowCard[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
-const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "row_not_editable", "change_summary_same", "mark_not_tobe", "mark_nothing"]); // row_not_editable · change_summary_same은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것, mark_*는 싣거나 뺄 것이 그새 없어진 것
+const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "recheck_gone", "row_not_editable", "change_summary_same", "mark_not_tobe", "mark_nothing"]); // row_not_editable · change_summary_same은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것, mark_*는 싣거나 뺄 것이 그새 없어진 것
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 문단(planParagraphRows keep). 접는 움직임이 이 줄은 닫지 않는다
 const PLAIN_CLICK: ClickMods = { shift: false, ctrl: false };
 const SHIFT_CLICK: ClickMods = { shift: true, ctrl: false }; // 표 머리로 고를 때 - 첫 줄을 닻으로 끝 줄까지
@@ -714,9 +716,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
   // 사람이 가리킨 줄 칸의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q4 A) - 있으면 Enter · 숫자 글쇠 · Also가 그 줄로 보내고, Enter 선도 그 줄로 간다
   const pointedLines = readPointedLines(pointer, subjectKey, candidates);
-  const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
+  // 다시 확인할 문단(고친 파일로 바꿈, 사용자 결정 2026-12-29) - 문단째 고른 동안만. Enter는 추천 카드나 나무에서 따로 고르지 않았으면 이전에 보낸 곳이다(추천 · AI 순위를 기다리지 않는다)
+  const recheck = headParagraphId !== null && multiShape === null && pick.lines.length === 0 && !pending.has(`paragraph:${headParagraphId}`) ? (view.paragraphs.get(headParagraphId)?.recheck ?? null) : null;
+  const isRecheckArmed = recheck !== null && pointer !== null && pointer.subject === subjectKey && pointer.targetId === RECHECK_POINT;
+  const isRecheckPointed = recheck !== null && armedIndex === null && (isRecheckArmed || !pickedForSubject);
+  const recheckTarget = isRecheckPointed ? recheck.targets.find((target) => target.paragraph_id !== null) : undefined;
+  const recheckTargetId = recheckTarget?.paragraph_id ?? null;
+  const shownPointer = isRecheckPointed ? null : readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
   // To-be Tree가 따로 칠하는 가리킨 문단(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 문단(pickedTargetId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
-  const pointedTargetId = shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
+  const pointedTargetId = isRecheckPointed ? recheckTargetId : shownPointer === null ? null : (candidates[shownPointer]?.paragraph_id ?? null);
   // 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) - To-be Tree와 Preview가 그 줄을 옅게 짚는다. 응답의 배열 그대로라 같은 답이면 같은 값이다
   const pointedReasonIds = (shownPointer === null ? undefined : candidates[shownPointer]?.reason_line_ids) ?? NO_REASON_LINES;
   // 가리킨 카드의 근거 줄에 올렸거나 그 줄 보내기를 가리켰다(시안 2) - To-be Tree의 근거 줄에 꼬리표 · 테두리, Enter 선 끝이 섹션 머리 대신 그 줄로
@@ -733,7 +741,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const isBatchShown = shownBatch !== null;
   const batchLineIds = useMemo(() => (batchFocus === null ? NO_REASON_LINES : batchFocus.targets.flatMap((target) => target.lineIds)), [batchFocus]);
   const batchParagraphIds = useMemo(() => new Set(batchFocus === null ? [] : batchFocus.targets.map((target) => target.paragraphId)), [batchFocus]);
-  const enterTarget = isBatchTab ? null : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
+  const enterTarget = isBatchTab ? null : isRecheckPointed ? (recheckTargetId === null ? null : { paragraphId: recheckTargetId, origin: "human" as const }) : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeSearching), [tobePlan.items, isTobeSearching]);
   const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
@@ -760,6 +768,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     batchTargets: shownBatch?.targets,
     enterTobeLines:
       enterTarget === null ? NO_LINE_IDS
+      : recheckTarget !== undefined ? (recheckTarget.line_id === null ? NO_LINE_IDS : [recheckTarget.line_id])
       : pointedLines !== null && enterTarget.paragraphId === pointedCandidate?.paragraph_id ? pointedLines
       // 근거 줄에 올린 동안은 선이 그 줄을 미리 보인다 - Enter는 그대로 섹션째(줄로 보내기는 단추를 누른 뒤)
       : isReasonHot && enterTarget.paragraphId === pointedTargetId ? pointedReasonIds
@@ -1442,8 +1451,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate, chosenLines: readonly number[] | null = pointedLines) {
     if (chosen !== undefined && suggestLoading) return;
+    // 다시 확인할 문단은 이전에 보낸 곳 그대로가 먼저다(글까지) - 카드나 나무에서 따로 골랐으면 그 대상으로
+    const restored = mode === "set" && chosen === undefined && isRecheckPointed ? recheck : null;
+    if (restored !== null && (!canWrite || gateAsking.current)) return;
     const target =
-      mode === "set"
+      restored !== null
+        ? { paragraphId: recheckTargetId ?? RECHECK_POINT, origin: "human" as const }
+      : mode === "set"
         ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject })
         : chosen !== undefined
           ? { paragraphId: chosen.paragraph_id, origin: getCandidateOrigin(chosen) }
@@ -1469,6 +1483,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const paragraphIds = sent.flatMap((source) => (source.kind === "paragraph" ? [source.id] : []));
       advanceMotion.start({ pick: sentPick, paragraphIds, targetId: target.paragraphId, from, justSent: sent, dwellMs, revision }, dwellMs);
     };
+    if (restored !== null && headParagraphId !== null) {
+      enqueue(buildRestoreCommand(headParagraphId, restored));
+      afterSent();
+      return;
+    }
     // 줄 칸으로 보내면 근거 줄이 줄 대상이다(저장은 To-be 줄 고름과 같은 줄 대상 매핑)
     const targets = chosenLines !== null && chosen !== undefined && target.paragraphId === chosen.paragraph_id ? buildSendTargets(target.paragraphId, chosenLines) : listSendTargets(target.paragraphId);
     if (send(sources, targets, mode, target.origin, afterSent)) afterSent();
@@ -1552,6 +1571,18 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading, part, isDouble);
     if (press.action === "point") pointAt(press.pointer);
     else if (press.action === "send") assign("set", true, press.candidate, press.lineIds);
+  }
+
+  /** 이전에 보낸 곳 카드 · 0 - 첫 누르기는 가리키고, 두 번 누르기 · 한 번 더면 그대로 보내고 다음 미배정으로(추천 카드와 같은 손) */
+  function pressRecheck(isSend: boolean) {
+    if (recheck === null || subjectKey === null) return;
+    if (isRecheckArmed && isSend) {
+      assign("set", true);
+      return;
+    }
+    setPointer({ subject: subjectKey, targetId: RECHECK_POINT });
+    const targetId = recheck.targets.find((target) => target.paragraph_id !== null)?.paragraph_id ?? null;
+    if (targetId !== null) revealFromNew(targetId);
   }
 
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
@@ -1942,6 +1973,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       case "new_find":
         if (!event.repeat && canWrite) newTab.setFindFor(newTab.findFor === null ? newTab.cursor : null);
         break;
+      case "pick_0":
+        pressRecheck(true);
+        break;
       case "pick_1":
       case "pick_2":
       case "pick_3":
@@ -1949,7 +1983,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         break;
       case "point_next":
       case "point_prev": {
-        const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, suggestLoading);
+        // 이전에 보낸 곳 카드는 추천 위의 한 칸이다
+        if (hit.id === "point_prev" && recheck !== null && (isRecheckPointed || shownPointer === 0)) {
+          if (!isRecheckPointed) pressRecheck(false);
+          break;
+        }
+        const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject || isRecheckPointed, suggestLoading);
         if (next !== null) pointAt(next);
         break;
       }
@@ -2248,7 +2287,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={sendBlock === null && (isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null)}
+            canAssign={sendBlock === null && (isRecheckPointed || (isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedTargetId !== null))}
             canAlso={sendBlock === null && (pointedCandidate !== undefined || pickAlsoTarget(pickedTargetId, pickedForSubject) !== null)}
             canDelete={sendBlock?.kind !== "asis_over"}
             onAssign={() => assign("set", false)}
@@ -2329,6 +2368,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 tobeDocuments={tobe}
                 tobeFilter={tobeFilter}
                 pickedTargetId={pickedTargetId}
+                recheck={recheck}
+                recheckPointed={isRecheckPointed}
+                recheckArmed={isRecheckArmed}
+                onPressRecheck={pressRecheck}
                 candidates={candidates}
                 recommendFailed={headSuggest.failed}
                 recommendLoading={suggestLoading}
