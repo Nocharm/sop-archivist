@@ -53,19 +53,21 @@ function Sheet({ sheet, onShow }: { sheet: DocSheet; onShow: ReceivedPanelProps[
 export function ReceivedPanel({ targets, plan, onShow, onNextUnassigned }: ReceivedPanelProps) {
   const { t } = useI18n();
   const [first] = targets;
+  const isMany = targets.length > 1;
+  // 여럿이면 고른 문단들의 문서 번호를 나란히, 제목은 수로 - 첫 문단 제목만 크면 하나만 고른 것처럼 읽힌다
+  const documents = [...new Set(targets.map((target) => target.document.doc_no || target.document.title))].join(" · ");
   const tip = useDelegatedTip();
   return (
     <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send">
       <header className="asg-ihd" data-testid="assign-received-head">
         <div className="asg-icrumb">
-          <span className="asg-ellipsis asg-icrumb-doc">{first.document.doc_no || first.document.title}</span>
+          <span className="asg-ellipsis asg-icrumb-doc">{documents}</span>
         </div>
         <div className="asg-ittl">
-          <span className="asg-ino">{first.paragraph.label}</span>
-          <span className="asg-clamp">{first.paragraph.title}</span>
+          {!isMany && <span className="asg-ino">{first.paragraph.label}</span>}
+          <span className="asg-clamp">{isMany ? t("assign.received.many", { n: targets.length }) : first.paragraph.title}</span>
         </div>
         <div className="asg-imeta">
-          {targets.length > 1 && <span className="asg-pill">{t("assign.panel.paragraphs", { n: targets.length })}</span>}
           <span className="asg-pill" data-tone="acc" data-testid="assign-received-count">{t("assign.received.count", { n: plan.nReceived })}</span>
           <span className="asg-pill" data-testid="assign-received-documents">{t("assign.received.documents", { n: plan.nDocuments })}</span>
         </div>
