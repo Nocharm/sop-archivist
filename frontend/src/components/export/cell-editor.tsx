@@ -3,11 +3,12 @@
 // 무엇을 저장하고 어디로 갈지는 use-sheet-writer.tsx가 정한다. Pick list 플라이아웃도 그쪽이 그린다(표의 끌기 · 칸 누르기로 새지 않게).
 "use client";
 
-import { Columns2, CornerDownLeft, ListChecks, PenLine } from "lucide-react";
+import { Columns2, CornerDownLeft, ListChecks } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 
 import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
+import { TextTools, type TextTool } from "@/components/assign/text-tools";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
 import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -222,23 +223,17 @@ interface CellToolsProps {
   onOpen: (how: OpenHow) => void;
 }
 
-/** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것뿐이다. 글이 있으면 오른쪽 위에 아이콘으로, 빈 칸이면 가운데에(사용자 결정 2026-12-29) */
+const TOOLS: readonly TextTool[] = ["list", "write", "compare"];
+
+/** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것뿐이다(사용자 결정 2026-12-29). 인스펙터의 카드와 같은 단추고, 여기서 Write는 창 대신 칸에서 바로 쓴다 */
 export function CellTools({ column, header, isEmpty, testId, onOpen }: CellToolsProps) {
-  const { t } = useI18n();
-  const editLabel = t(isEmpty ? "export.edit.write" : "assign.card.edit");
   return (
-    // 누르는 순간 포커스가 옮겨 가면 쓰던 칸이 닫히며 행 높이가 바뀌어, 단추가 포인터 밑에서 빠져나간다 - 닫는 것은 click에서(use-sheet-writer.tsx onOpen)
-    <span className="sv-tools" data-mid={isEmpty ? "" : undefined} onMouseDown={(event) => event.preventDefault()}>
-      <button type="button" className="sv-tool" data-tip={t("assign.card.pickList")} aria-label={`${t("assign.card.pickList")} - ${header}`} data-testid={`${testId}-list-${column}`} onClick={() => onOpen("list")}>
-        <ListChecks size={12} strokeWidth={1.75} aria-hidden />
-      </button>
-      <button type="button" className="sv-tool" data-wide={isEmpty ? "" : undefined} data-tip={isEmpty ? undefined : editLabel} aria-label={`${editLabel} - ${header}`} data-testid={`${testId}-edit-${column}`} onClick={() => onOpen("write")}>
-        <PenLine size={12} strokeWidth={1.75} aria-hidden />
-        {isEmpty && editLabel}
-      </button>
-      <button type="button" className="sv-tool" data-tip={t("export.cell.window")} aria-label={`${t("export.cell.window")} - ${header}`} data-testid={`${testId}-window-${column}`} onClick={() => onOpen("window")}>
-        <Columns2 size={12} strokeWidth={1.75} aria-hidden />
-      </button>
-    </span>
+    <TextTools
+      field={header}
+      isEmpty={isEmpty}
+      tools={TOOLS}
+      testIds={{ list: `${testId}-list-${column}`, write: `${testId}-edit-${column}`, compare: `${testId}-window-${column}` }}
+      onTool={(tool) => onOpen(tool === "compare" ? "window" : tool)}
+    />
   );
 }

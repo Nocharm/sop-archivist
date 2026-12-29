@@ -1604,7 +1604,8 @@ export async function run() {
       const twoText = await nodeChipText(page, groups["7.1"].id);
       await page.mouse.move(0, 0);
       check("the chip shortens to the first section and +1", twoText.replace(/\s+/g, "").endsWith("1.1+1"), twoText);
-      check("both targets are listed in the panel", (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 2);
+      // 한 행에 모이는 두 곳은 카드 하나에 선다(사용자 결정 2026-12-30)
+      check("both targets are listed in the panel, in one card", (await page.locator('[data-testid^="assign-place-"]').count()) === 2 && (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 1);
 
       // 다음에 보낼 사유 - 보낸 카드에 실리고, 다른 카드의 Pick list에서 "이 묶음에서 쓴 글"로 다시 고를 수 있다(N9-AC6)
       const note = `SYNTHETIC smoke note ${Date.now()}`;
@@ -3419,11 +3420,10 @@ export async function run() {
         const button = page.locator(`[data-testid="assign-target-${changed.id}-compare"]`);
         await button.click();
         await wait(page, `assign-compare-${changed.id}`);
-        const fly = await getBox(page, "assign-fly-compare");
-        const anchor = await button.boundingBox();
-        // 아래에 자리가 모자라면(이 창은 720px 높이) 단추 바로 위로 뒤집힌다
-        const gap = fly.y >= anchor.y ? fly.y - (anchor.y + anchor.height) : anchor.y - (fly.y + fly.height);
-        check("Compare opens right next to its button, right edges in line", gap >= 0 && gap <= 12 && Math.abs(fly.x + fly.width - (anchor.x + anchor.width)) <= 2, JSON.stringify({ fly, anchor }));
+        // 비교는 글쓰기 창의 왼쪽에 선다(사용자 결정 2026-12-30) - 쓰는 칸과 저장이 낮은 창에서도 함께 보인다
+        const [compareBox, areaBox, saveBox] = [await getBox(page, `assign-compare-${changed.id}`), await getBox(page, "assign-edit-change_summary"), await getBox(page, "assign-edit-save")];
+        const view = page.viewportSize();
+        check("Compare opens beside the text to write, with Save in view", compareBox.x + compareBox.width <= areaBox.x && saveBox.y + saveBox.height <= view.height && saveBox.x + saveBox.width <= view.width, JSON.stringify({ compareBox, areaBox, saveBox }));
         const readKinds = () => page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.kind));
         const short = await readKinds();
         check("Compare shows only the changed lines first", short.length >= 1 && !short.includes("same"), JSON.stringify(short));
@@ -3434,12 +3434,59 @@ export async function run() {
         check("All lines adds the same lines", all.length > short.length && all.includes("same"), JSON.stringify(all));
 
         await page.locator('[data-testid="assign-compare-mark-unchanged"]').click();
+        check("the flip waits for Save", (await readMappings(page, bundleId)).rows.find((row) => row.id === changed.id)?.unchanged_override === null);
+        await page.locator('[data-testid="assign-edit-save"]').click();
         await page.locator(`[data-testid="assign-target-${changed.id}-unchanged"][data-state="same"]`).waitFor({ timeout: T });
-        check("the flyout closes after the flip", (await page.locator('[data-testid="assign-fly-compare"]').count()) === 0);
+        check("the window closes after the flip", (await page.locator('[data-testid="assign-edit-texts"]').count()) === 0);
         check("the flipped chip is marked as set by hand", (await page.locator(`[data-testid="assign-target-${changed.id}-unchanged-human"]`).count()) === 1);
         check("the strip has no changed row left", (await count(page, "changed")) === 0);
         const flipped = (await readMappings(page, bundleId)).rows.find((row) => row.id === changed.id);
         check("the flip is saved as the human's override", flipped?.unchanged_override === "unchanged", JSON.stringify(flipped));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 여러 To-be로 간 As-is(사용자 결정 2026-12-30) - 인스펙터는 카드 하나, 창에서 한 글로 쓰거나 To-be마다 따로 쓰고, 저장 한 번 · 되돌리기 한 번이다
+  await runStep("assign: one As-is sent to two places is one card, written together or apart", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const source = groups["7.2"].id;
+        await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: source }], targets: [{ kind: "paragraph", id: nodes["ch1/1.1"] }, { kind: "paragraph", id: nodes["ch1/1.2"] }] }] },
+        });
+        const cards = await readCards(page, bundleId, source);
+        check("the server gives both places one row", cards.length === 2 && cards[0].row_id === cards[1].row_id, JSON.stringify(cards));
+        const [first, second] = cards;
+        await openAssign(page, bundleId);
+        await clickAsis(page, source);
+        await wait(page, `assign-place-${second.id}`);
+        check("both places are in one card with one pair of texts", (await page.locator('[data-testid="assign-targets"] > li').count()) === 1 && (await page.locator('[data-testid="assign-targets"] .asg-tf').count()) === 2);
+
+        const revision = (await readMappings(page, bundleId)).revision;
+        await page.keyboard.press("e");
+        await page.locator('[data-testid="assign-edit-change_summary"]').fill("SYNTHETIC one text");
+        await page.keyboard.press("Control+Enter");
+        await page.locator(`[data-testid="assign-target-${first.id}-summary-text"]`).filter({ hasText: "SYNTHETIC one text" }).waitFor({ timeout: T });
+        const together = await readCards(page, bundleId, source);
+        check("one Save writes the text for both", (await readMappings(page, bundleId)).revision === revision + 1 && together.every((card) => card.change_summary?.text === "SYNTHETIC one text"));
+
+        await page.keyboard.press("e");
+        await page.locator('[data-testid="assign-edit-mode-each"]').click();
+        await page.locator(`[data-testid="assign-edit-change_summary-${second.id}"]`).fill("SYNTHETIC second only");
+        await takeShot("assign-edit-each.png");
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await page.locator(`[data-testid="assign-target-${first.id}-summary-text"] dt`).nth(1).waitFor({ timeout: T });
+        const apart = await readCards(page, bundleId, source);
+        check("a separate text changes only its place", apart[0].change_summary.text === "SYNTHETIC one text" && apart[1].change_summary.text === "SYNTHETIC second only", JSON.stringify(apart.map((card) => card.change_summary)));
+        await page.keyboard.press("Control+z");
+        await page.locator(`[data-testid="assign-target-${first.id}-summary-text"] dt`).first().waitFor({ state: "detached", timeout: T });
+
+        await page.locator(`[data-testid="assign-place-${second.id}"]`).hover();
+        await page.locator(`[data-testid="assign-target-${second.id}-remove"]`).click();
+        await page.locator(`[data-testid="assign-place-${second.id}"]`).waitFor({ state: "detached", timeout: T });
+        check("a place is taken out on its own", (await readCards(page, bundleId, source)).length === 1);
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -3538,6 +3585,8 @@ export async function run() {
         // Compare를 글로 - 서식이 남고, 되돌리면 앞 글이 온다
         await page.keyboard.press("c");
         await page.locator('[data-testid="assign-compare-enter"]').click();
+        check("the entered comparison is shown with its colours before Save", (await page.locator('[data-testid="assign-edit-change_summary-colored"] .sv-seg:is([data-kind="add"], [data-kind="del"])').count()) >= 1 && (await readSummary()).text === filled);
+        await page.locator('[data-testid="assign-edit-save"]').click();
         await card("summary-text").locator('.sv-seg[data-kind="add"], .sv-seg[data-kind="del"]').first().waitFor({ timeout: T });
         check("the comparison is entered with its colours", (await readSummary()).source === "compare");
         await takeShot("assign-card-texts.png");

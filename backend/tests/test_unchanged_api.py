@@ -184,7 +184,7 @@ def test_ac2_one_changed_word_is_changed_and_compare_pairs_it_in_order(desk: Des
     row = desk.send(desk.line("7.4.1", 1), desk.changed_paragraphs["Chapter 1/1.1/A"])
 
     assert row["unchanged"] == {"state": "changed", "matched": 0, "total": 1, "override": None, "no_justification": True}
-    compare = desk.compare(row["id"]).json()
+    compare = desk.compare(row["id"]).json()["places"][0]
     assert (compare["state"], compare["override"], compare["counts"]) == ("changed", None, {"changed": 1, "added": 0, "removed": 0, "same": 0})
     [only] = compare["lines"]
     assert only["kind"] == "changed" and "".join(piece["text"] for piece in only["segments"]).count("남긴다") == 1
@@ -196,7 +196,7 @@ def test_a_paragraph_target_compares_its_own_visible_lines_with_the_title_line(d
     row = desk.send(desk.paragraph("7.4.1"), desk.changed_paragraphs["Chapter 1/1.1"])
 
     assert (row["unchanged"]["state"], row["unchanged"]["matched"], row["unchanged"]["total"]) == ("changed", 1, 2)
-    compare = desk.compare(row["id"]).json()
+    compare = desk.compare(row["id"]).json()["places"][0]
     # 비교 보기는 그 행이 덮는 줄을 한 줄씩 — 첫 줄은 같음, 1.1에 없는 둘째 줄은 빠짐. 맺은 줄 앞의 제목 줄은 더함으로 싣지 않는다(그 행의 글이 아니다)
     assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [
         ("same", FIRST), ("removed", SECOND),
@@ -217,7 +217,7 @@ def test_a_letter_paragraph_target_compares_only_its_own_line(desk: Desk) -> Non
     row = desk.send(desk.line("7.4.1", 1), desk.same_paragraphs["Chapter 1/1.1/A"])
 
     assert row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
-    compare = desk.compare(row["id"]).json()
+    compare = desk.compare(row["id"]).json()["places"][0]
     # 글자 문단 A의 줄만 견준다 — 같은 한 줄, 첫 줄(FIRST) · 덧줄(EXTRA_LINE)은 이 행의 글이 아니다
     assert compare["counts"] == {"changed": 0, "added": 0, "removed": 0, "same": 1}
     assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [("same", SECOND)]
@@ -318,7 +318,7 @@ def test_ac5_a_split_paragraph_compares_only_the_lines_that_went_there(desk: Des
     line_row = out["rows_changed"][0]
     assert line_row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     # 문단 행의 비교 보기는 그 행이 덮는 줄(첫 줄)만 — 둘째 줄은 제 행으로 갔다
-    compare = desk.compare(row["id"]).json()
+    compare = desk.compare(row["id"]).json()["places"][0]
     assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]] == [("same", FIRST)]
 
 
@@ -327,7 +327,7 @@ def test_deleted_and_na_rows_are_not_judged(desk: Desk) -> None:
     row = out["rows_changed"][0]
 
     assert row["unchanged"] is None and out["unchanged"][str(row["id"])] is None
-    compare = desk.compare(row["id"]).json()
+    compare = desk.compare(row["id"]).json()["places"][0]
     assert (compare["state"], compare["lines"], compare["counts"]) == (None, [], {"changed": 0, "added": 0, "removed": 0, "same": 0})
 
 
@@ -381,7 +381,7 @@ def test_unchanged_line_target_compares_lines(desk: Desk) -> None:
 
     assert same["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     assert (other["unchanged"]["state"], other["unchanged"]["matched"]) == ("changed", 0)
-    compare = desk.compare(same["id"]).json()
+    compare = desk.compare(same["id"]).json()["places"][0]
     # 두 As-is 줄이 같은 To-be 줄로 갔으니 한 Excel 행 — 비교는 그 행의 줄 둘을 고른 To-be 줄(FIRST)과 견준다(제목 줄 · 아래 글자 문단은 싣지 않는다)
     assert [(line["kind"], "".join(piece["text"] for piece in line["segments"])) for line in compare["lines"]][0] == ("same", FIRST)
     assert compare["state"] == "changed" and compare["counts"]["same"] == 1 and compare["counts"]["added"] == 0

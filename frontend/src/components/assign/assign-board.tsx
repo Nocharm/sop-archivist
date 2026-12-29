@@ -40,7 +40,7 @@ import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TreeSearchBar, type TreeEmpty } from "@/components/assign/tree-search-bar";
-import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
+import { isCardKey, useCardPanels, type CardPath } from "@/components/assign/use-card-panels";
 import type { SaveTexts } from "@/components/export/use-text-edit";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -121,7 +121,7 @@ import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge"
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, formatParagraphLabelWithDoc, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -137,7 +137,8 @@ import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useNewTab } from "@/lib/use-new-tab";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useSpreadLinks, useTobeLinks } from "@/lib/use-link-lines";
-import { buildRowEditCommand, hasAsisLines, listPickedCards } from "@/lib/row-card-model";
+import { readPlaceLabel } from "@/lib/place-label";
+import { buildRowEditCommands, hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { buildMarkCommands } from "@/lib/tobe-only-model";
 import { isSearchEmpty, readAsisEmptyCause, stepSearchScope } from "@/lib/tree-search";
@@ -500,13 +501,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     return settle !== undefined;
   }
 
-  const saveSheetText: SaveTexts = (target, change) => {
-    if (!canWrite || gateAsking.current) return Promise.resolve(null);
-    const command = buildRowEditCommand(target.cardId, change, target.alsoIds);
-    return new Promise((resolve) => {
-      sheetTexts.current.set(command, resolve);
-      enqueue(command);
-    });
+  const saveSheetText: SaveTexts = async (_target, edits) => {
+    if (!canWrite || gateAsking.current) return null;
+    const saves = buildRowEditCommands(edits).map(
+      (command) =>
+        new Promise<number | null>((resolve) => {
+          sheetTexts.current.set(command, resolve);
+          enqueue(command);
+        }),
+    );
+    const revisions = await Promise.all(saves);
+    return revisions.includes(null) ? null : (revisions.at(-1) ?? null);
   };
 
   /** 멈춘 줄을 버린다 - 버린 글은 그 칸에 다시 선다 */
@@ -1872,13 +1877,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     onStuck: showStuckToast,
   });
 
-  /** 창 제목 옆 한 줄 - As-is 문단 → To-be 문단. 다음에 실을 사유는 갈 곳이 아직 없다 */
-  function describeCardPath(card: RowCard | null): string {
-    const from = headInfo === undefined ? "" : `${headInfo.paragraph.label} ${headInfo.paragraph.title}`.trim();
-    if (card === null) return from;
-    const to = card.target_kind === "deleted" ? t("assign.deleted") : card.target_paragraph_id === null ? "" : formatParagraphLabelWithDoc(card.target_paragraph_id, tobeIndex);
-    if (!hasAsisLines(card)) return to;
-    return to === "" ? from : `${from} → ${to}`;
+  /** 창 머리 - As-is 문단 → 보낸 곳들. 다음에 실을 사유는 갈 곳이 아직 없고, 새로 더한 카드는 As-is가 없다 */
+  function describeCardPath(cards: readonly RowCard[]): CardPath {
+    const isAdded = cards.length > 0 && !cards.some(hasAsisLines);
+    return {
+      from: isAdded || headInfo === undefined ? "" : `${headInfo.paragraph.label} ${headInfo.paragraph.title}`.trim(),
+      places: cards.map((card) => readPlaceLabel(card, tobeIndex, t("assign.deleted"))),
+    };
   }
 
   useKeyHandler((event) => {

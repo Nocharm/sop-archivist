@@ -318,7 +318,7 @@ def _record_suggested_lines(rec: Recorder) -> None:
     # The scene then opens Compare on the card: one line the same, one with words changed (the title is not in those two lines)
     state = next(item for item in rec.get("/mappings")["paragraphs"] if item["id"] == rec.targets["asis_5_7"])
     rec.targets["card_5_7"] = state["cards"][0]["id"]
-    counts = rec.get(f"/mappings/{rec.targets['card_5_7']}/compare")["counts"]
+    counts = rec.get(f"/mappings/{rec.targets['card_5_7']}/compare")["places"][0]["counts"]
     if (counts["same"], counts["changed"]) != (1, 1):
         raise RuntimeError(f"Compare of 5.7 is not one line the same and one changed: {counts} — the scene reads out struck-through and green words")
 

@@ -153,7 +153,7 @@ def test_line_suggestion_scene_sends_to_the_two_lines_the_first_card_names() -> 
     assert first["reason_line_ids"] == body[3:5], "the card must read Lines 4–5 (the guide says so)"
     (op,) = recording["writes"][sent]["body"]["ops"]
     assert op["targets"] == [line_kind | {"id": line_id} for line_id in body[3:5]]
-    compare = _read(recording, sent + 1, f"GET {{b}}/mappings/{targets['card_5_7']}/compare")
+    compare = _read(recording, sent + 1, f"GET {{b}}/mappings/{targets['card_5_7']}/compare")["places"][0]
     assert (compare["counts"]["same"], compare["counts"]["changed"]) == (1, 1), "practice.lineSuggestion.compareRead reads out the changed words"
 
 

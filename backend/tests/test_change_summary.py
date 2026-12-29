@@ -5,9 +5,12 @@ from app.sop import change_summary
 from app.sop.change_summary import (
     ELLIPSIS, build_change_paragraphs, build_change_segments, diff_words, dump_segments, join_summaries, read_segments, shorten_segments, build_added_segments,
 )
+from app.sop.constants import TARGET_PARAGRAPH
 from app.sop.excel_export import CELL_TEXT_LIMIT
 from app.sop.segment import NEUTRAL
 from app.sop.sheet_model import ChangeSegment
+from app.sop.row_groups import RowCard, RowTarget
+from app.sop.unchanged import compare_row
 from app.sop.unchanged_rules import CompareLine, make_compare_line
 
 
@@ -123,6 +126,31 @@ def test_an_order_pair_sharing_only_function_words_is_not_paired() -> None:
     segments = build_change_segments(_asis("Report the result to the supervisor."), _tobe("Close the cover of the box."))
 
     assert _pieces(segments) == [("del", "Report the result to the supervisor.")]
+
+
+def test_a_line_kept_in_another_place_of_the_row_is_not_missing() -> None:
+    """As-is 하나가 두 곳으로 나뉘어 갔다 — 한 곳에라도 있는 줄은 빠진 것이 아니고, 어느 곳에도 없는 줄만 앞에 한 번 선다."""
+    asis = [
+        make_compare_line(1, "en", "Wear nitrile gloves before opening."), make_compare_line(2, "en", "Rinse the vessel with purified water."),
+        make_compare_line(3, "en", "Sign the logbook page after cleaning."),
+    ]
+    tobe = {10: _tobe("Wear nitrile gloves before opening."), 11: _tobe("Rinse the vessel with purified water twice.")}
+    cards = [
+        RowCard(id=at, mapping_ids=(at,), writable_ids=(at,), line_ids=(1, 2, 3), target=RowTarget(TARGET_PARAGRAPH, at, (), at)) for at in tobe
+    ]
+
+    class Inputs:
+        def collect_card_lines(self, card: RowCard) -> tuple[list[CompareLine], list[CompareLine]]:
+            return asis, tobe[card.id]
+
+    row = compare_row(Inputs(), cards, output_lang="en")
+
+    assert ["".join(piece.text for piece in item.segments) for item in row.missing] == ["Sign the logbook page after cleaning."]
+    assert {card_id: [item.kind for item in items] for card_id, items in row.places.items()} == {10: ["same"], 11: ["changed"]}
+    assert row.elsewhere == {10: 1, 11: 1}
+    assert [item.kind for item in row.list_changes([10, 11]) if item.kind != "same"] == ["removed", "changed"]
+    alone = compare_row(Inputs(), cards[:1], output_lang="en")
+    assert alone.missing == () and [item.kind for item in alone.places[10]] == ["same", "removed", "removed"]
 
 
 def test_neutral_asis_lines_compare_with_the_output_language_only() -> None:

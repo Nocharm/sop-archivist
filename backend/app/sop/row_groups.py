@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Generic, Protocol, TypeVar
 
-from app.sop.constants import SOURCE_DOCUMENT, TARGET_LINE
+from app.sop.constants import SOURCE_DOCUMENT, TARGET_DELETED, TARGET_LINE
 from app.sop.mapping_rules import Target
 
 LineT = TypeVar("LineT")
@@ -120,6 +120,14 @@ class RowCard:
     @property
     def is_editable(self) -> bool:
         return bool(self.writable_ids)
+
+
+def list_row_siblings(card: RowCard, cards: Iterable[RowCard]) -> list[RowCard]:
+    """한 문단의 카드 가운데 card와 한 행에 모이는 것(자신도, 차례대로) — 같은 As-is 줄을 덮는 카드다(사용자 결정 2026-12-30). Deleted는 늘 제 행이다.
+    글을 나눠 갖는 구간들은 이미 카드 하나라, 덮는 줄이 같은 것과 결과 표에서 한 행인 것(export_rows.list_row_sources)은 같은 말이다."""
+    if card.target.kind == TARGET_DELETED:
+        return [card]
+    return [item for item in cards if item.target.kind != TARGET_DELETED and item.line_ids == card.line_ids]
 
 
 def build_row_cards(

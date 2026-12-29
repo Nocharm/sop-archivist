@@ -33,7 +33,7 @@ const tobeIndex = buildParagraphIndex([tobe]);
 
 function makeCard(patch: Partial<RowCard>): RowCard {
   return {
-    id: 1, mapping_ids: [1], line_ids: [21], target_kind: "paragraph", target_paragraph_id: 12, target_line_ids: [], editable: true, state: "changed", matched: 0, total: 1, override: null,
+    id: 1, row_id: 1, mapping_ids: [1], line_ids: [21], target_kind: "paragraph", target_paragraph_id: 12, target_line_ids: [], editable: true, state: "changed", matched: 0, total: 1, override: null,
     justification: "", no_justification: false, change_summary: null, no_change_summary: false, ...patch,
   };
 }

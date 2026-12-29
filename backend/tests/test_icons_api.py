@@ -410,7 +410,7 @@ def test_compare_shows_the_named_icons_it_judged_with(client: TestClient) -> Non
     )
     mapping_id = saved.json()["rows_changed"][0]["id"]
 
-    compare = client.get(f"/api/bundles/{bundle['id']}/mappings/{mapping_id}/compare", headers=OWNER).json()
+    compare = client.get(f"/api/bundles/{bundle['id']}/mappings/{mapping_id}/compare", headers=OWNER).json()["places"][0]
 
     # 비교 보기는 줄 글 한 줄씩이라 아이콘은 판정이 견준 `[이름]` 글로 실린다(N6-R8) — 아이콘 토큰 목록은 없다
     assert compare["state"] == "same" and compare["counts"] == {"changed": 0, "added": 0, "removed": 0, "same": 3}

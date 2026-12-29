@@ -290,7 +290,33 @@ def test_one_edit_writes_every_card_of_a_row_and_one_undo_takes_it_back(desk: De
     assert [(card["change_summary"], card["justification"]) for card in _cards(desk)] == [(None, "")] * 2
 
 
-def test_the_other_cards_get_their_own_comparison_and_same_ones_are_left_alone(desk: Desk) -> None:
+def test_cards_of_one_row_share_a_row_id_and_one_comparison(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    assert first["row_id"] == second["row_id"] == first["id"]
+
+    row = desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings/{second['id']}/compare", headers=OWNER).json()
+    assert [place["card_id"] for place in row["places"]] == [first["id"], second["id"]]
+    assert all(line["kind"] != "removed" for place in row["places"] for line in place["lines"])
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "compare"}))
+    texts = [card["change_summary"]["text"] for card in _cards(desk)]
+    assert texts[0] == texts[1] != ""
+
+
+def test_a_text_joined_from_a_comparison_beside_an_empty_card_is_no_candidate(desk: Desk) -> None:
+    """한 행에 이어 보이던 글을 고쳐 모두에 쓴다 — 한쪽이 비교 글이었으면 원문이 남아 있을 수 있어, 빈 카드가 앞이어도 다른 묶음에 보일 후보로 모으지 않는다."""
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, change_summary={"source": "compare"}, justification_extra="From the source.", justification_from="ai"))
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "manual", "text": "Source words, fixed."}, justification_extra="Source reason, fixed."))
+    desk.save(_edit(first, change_summary={"source": "manual", "text": "Source words, fixed twice."}))
+
+    assert desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"] == []
+
+
+def test_a_comparison_entered_for_the_row_leaves_the_same_text_card_alone(desk: Desk) -> None:
     desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1"]}], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
     first, second = _cards(desk)
     desk.save(_edit(second, unchanged_override="unchanged"))

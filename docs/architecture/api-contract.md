@@ -481,7 +481,7 @@ interface IconDismissed {
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
 | `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
-| `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행이 든 카드(Excel 행)의 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
+| `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `RowCompare` — 그 행이 든 카드와 한 행에 모이는 카드(`row_id`가 같은 것) 전부의 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `GET /bundles/{id}/mappings/{mapping_id}/change-summary` | owner · editor | — | `SummaryState` — 그 카드의 AI 제안 상태(아래 "AI 제안") |
 | `POST /bundles/{id}/mappings/{mapping_id}/change-summary/suggest` | owner · editor | `{force?, model?}` | `SummaryState` — 작업만 쌓는다. AI 꺼짐 503 `ai_off`, 같은 글 422 `change_summary_same`. 켜진 모델이 하나도 없으면 503 `ai_no_model`(그때 상태 읽기는 `off`). `model`은 사람이 고른 모델 선택자(7.7) — 꺼졌거나 env가 몰라도 거절하지 않는다: 돌 때 차례의 다음 모델이 쓰고 제안의 `switched_from`에 남는다(쌓은 뒤 꺼져도 같다). 같은 물음의 제안이 있으면(force가 아니면) 모델과 상관없이 그 제안 |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
@@ -627,6 +627,7 @@ interface ParagraphState {
 
 interface RowCard {                    // Excel 행 하나 — 묶기 · 바뀜 · 낡음 · 빈칸을 서버가 정한다(화면은 그리기만, G15)
   id: number;                          // 카드를 부르는 매핑 행(edit_row · compare · change-summary의 mapping_id)
+  row_id: number;                      // 같은 As-is 줄을 덮는 카드끼리 같은 값(그 첫 카드의 id) — 화면은 카드 하나로 합쳐 그린다. Deleted는 늘 저 하나, 행 묶기(row_layout)와 상관없다
   mapping_ids: number[];               // 이 행을 덮는 매핑 행
   line_ids: number[];                  // 이 행의 As-is 내용 줄
   target_kind: "paragraph" | "line" | "deleted";
@@ -663,12 +664,21 @@ interface MappingWrite {
   marks_removed: number;               // As-is를 받아 "새로 더함"이 지워진 To-be 문단 수(뺀 것은 세지 않는다)
 }
 
-interface Compare {
+interface RowCompare {                 // 한 행(카드 하나 이상)의 비교
+  missing: CompareLine[];              // To-be가 여럿일 때 어느 곳에도 없는 As-is 줄(하나뿐이면 그 곳의 removed로 든다)
+  summary: Segment[];                  // 바뀐 To-be 모두에 넣을 글 하나의 조각 — 넣을 것이 없으면 빈 목록
+  places: PlaceCompare[];              // 카드마다, 카드 차례
+}
+
+interface PlaceCompare {
+  card_id: number;
   state: "same" | "changed" | null;    // 실효 상태 — Deleted 행은 null(목록도 빈다)
   override: "changed" | "unchanged" | null;
   counts: { changed: number; added: number; removed: number; same: number };
-  lines: { kind: "same" | "changed" | "added" | "removed"; segments: Segment[]; short: Segment[] }[];   // 맺은 문단마다 한 줄, 보일 차례.
+  lines: CompareLine[];                // {kind: "same" | "changed" | "added" | "removed"; segments: Segment[]; short: Segment[]} — 맺은 문단마다 한 줄, 보일 차례.
   // Segment = {kind: "same" | "del" | "add"; text}. segments는 글 전부, short는 바뀐 곳 둘레만(같은 줄은 빈 목록) — Enter as Change summary로 넣는 글과 같은 계산이다
+  summary: Segment[];                  // 이 To-be 하나에만 넣을 때의 조각(어느 곳에도 없는 줄 + 여기의 바뀐 줄)
+  elsewhere: number;                   // 여기에는 없지만 같은 행의 다른 To-be에 있는 As-is 줄 수
 }
 
 interface ExactMatches {

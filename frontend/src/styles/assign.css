@@ -787,25 +787,40 @@
   .asg-tcard-from { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); }
   .asg-tcard-from b { flex: none; color: var(--ink-3); font-weight: 600; }
   .asg-tcard-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-cap); }
-  .asg-tf { min-width: 0; margin: 0 -6px; padding: 4px 6px 5px; border-top: 1px solid var(--accent-line); }
+  .asg-tf { position: relative; min-width: 0; margin: 0 -6px; padding: 4px 6px 5px; border-top: 1px solid var(--accent-line); }
   .asg-tf:is(:hover, :focus-within, [data-open]) { border-top-color: transparent; border-radius: var(--r-2); background: var(--surface); box-shadow: 0 0 0 1px var(--accent-line); }
   .asg-ihd .asg-tf { margin: 0; border: 1px solid var(--line); border-radius: var(--r-2); }
   .asg-tf-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 26px; }
   .asg-tf-name { font-size: var(--fs-cap); font-weight: 600; line-height: var(--lh-cap); color: var(--ink-2); }
   .asg-tf-none { font-size: var(--fs-cap); color: var(--ink-3); }
   .asg-tf-ai { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-micro); font-weight: 600; color: var(--st-ai-ink); }
-  .asg-tf-acts { display: flex; gap: 4px; margin-left: auto; opacity: 0; transition: opacity var(--dur-fast); }
-  .asg-tf:is(:hover, :focus-within, [data-open], [data-empty]) .asg-tf-acts { opacity: 1; }
-  /* 글쇠 칸은 두 글자(⇧I) 자리로 - Change summary(I · E)와 사유(⇧I · ⇧E)의 단추가 같은 폭으로 위아래 맞는다. 여백을 줄여 맞춘 것은 넓히면 1440 폭에서 다음 줄로 밀려서다 */
-  .asg-tf-acts kbd { min-width: calc(2ch + 6px); padding: 0 2px; }
-  /* 글이 든 칸의 단추는 호버 때만 보인다 - 좁은 칸에서 다음 줄로 밀리면 이름과 글 사이가 빈 줄로 남아, 그 폭에서는 이름을 접는다 */
-  .asg-tf { container: asg-tf / inline-size; }
-  @container asg-tf (width < 350px) { .asg-tf:not([data-empty]) .asg-tf-acts [data-clip] { display: none; } }
+  /* 단추 셋(text-tools.tsx)의 자리 - 결과 표의 칸과 같다: 글이 있으면 올렸을 때 오른쪽 위(이름 줄), 빈 칸이면 늘 가운데 */
+  .asg-tf[data-empty] { min-height: 58px; }
+  .asg-tf > .sv-tools { top: 4px; right: 6px; }
+  .asg-tf[data-empty] > .sv-tools { top: auto; right: auto; bottom: 6px; left: 50%; transform: translateX(-50%); }
+  .asg-tf:is(:hover, :focus-within, [data-open], [data-empty]) > .sv-tools { opacity: 1; }
+  .asg-tf .sv-tool { height: 22px; min-width: 24px; }
+  .asg-tf .sv-tool[data-key] { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; padding: 0 5px; }
+  .asg-tf .sv-tool kbd { height: 15px; min-width: 15px; padding: 0 2px; font-size: 10px; line-height: 13px; }
+  @media (hover: none) { .asg-tf > .sv-tools { opacity: 1; } }
   .asg-tf-v { max-height: 124px; overflow-y: auto; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
+  /* To-be마다 다른 글 - 문서 번호와 그 글 */
+  .asg-tf-each { display: grid; gap: 4px; white-space: normal; }
+  .asg-tf-each > div { padding-left: 8px; border-left: 2px solid var(--accent-line); }
+  .asg-tf-each dt { font: 600 11px / 16px var(--font-mono); color: var(--accent); }
+  .asg-tf-each dd { margin: 0; white-space: pre-line; }
   .asg-tf-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--warn-ink); }
+  /* 간 곳이 여럿인 카드 - 문서마다 경로, 그 아래 제목과 첫 줄은 들여 세로 막대로 */
+  .asg-tcard-many { font-size: var(--fs-ui); font-weight: 600; line-height: 18px; color: var(--accent); }
+  .asg-tcard-places { grid-column: 2 / -1; display: grid; gap: 8px; min-width: 0; margin: 4px 0 6px; }
+  .asg-place { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px; align-items: center; min-width: 0; }
+  .asg-place-b { grid-column: 1 / -1; display: grid; min-width: 0; margin-left: 4px; padding-left: 10px; border-left: 2px solid var(--accent-line); font-size: 12.5px; line-height: 18px; }
+  .asg-place-b > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asg-place-b b { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .asg-place-b span { color: var(--ink-3); }
 
   /* 빠진 글 · 더한 글의 색 - 시트 토큰은 늘 흰 종이의 색이라, 화면 바탕 위에서는 테마를 따르는 색으로 */
-  :is(.asg-tf, .cmp) { --sheet-del: var(--danger-ink); --sheet-add: var(--lang-en-ink); }
+  :is(.asg-tf, .cmp, .edt-colored) { --sheet-del: var(--danger-ink); --sheet-add: var(--lang-en-ink); }
 
   /* ---- 플라이아웃(ui/flyout.tsx) - 단추 바로 아래. 머리 · 아래 단추는 남고 가운데만 굴린다. 층은 메뉴와 같다(모달 위) ---- */
   .fly { position: fixed; z-index: 55; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--raised); box-shadow: var(--shadow-2); color: var(--ink); font-size: var(--fs-ui); line-height: var(--lh-ui); outline: none; animation: menu-in var(--dur-fast) var(--ease-enter); }
@@ -837,32 +852,62 @@
   .fly-info:hover { background: var(--hover); color: var(--ink); }
   .fly-evidence { display: grid; gap: 4px; margin: 0 12px 6px; padding: 6px 8px; border-radius: var(--r-2); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: pre-line; }
 
-  /* ---- 비교(compare-view.tsx) - 맺은 문단마다 한 줄, 표시(~ + −)와 빠진 글 · 더한 글(.sv-seg) ---- */
-  .cmp { display: grid; align-content: start; min-width: 0; padding-bottom: 6px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
-  .cmp-head { position: sticky; top: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 7px 12px; background: var(--raised); }
-  .cmp-counts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-cap); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  /* ---- 비교(compare-view.tsx, 글쓰기 창의 왼쪽) - 문서마다 묶음 하나, 맺은 문단마다 한 줄: 표시(~ + −)와 빠진 글 · 더한 글(.sv-seg) ---- */
+  .cmp { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 0 16px 16px; font-size: var(--fs-body); line-height: 23px; }
+  .cmp-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; margin: 0 -16px -12px; padding: 0 16px; background: var(--sunken); }
+  .cmp-head h3 { font-size: var(--fs-ui); font-weight: 600; color: var(--ink-2); }
+  .cmp-g { min-width: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--surface); }
+  .cmp-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: var(--fs-cap); font-weight: 400; line-height: 20px; color: var(--ink-3); }
+  .cmp-gh b { font: 600 13px / 20px var(--font-mono); color: var(--ink); }
+  .cmp-g[data-missing] { border-color: color-mix(in oklab, var(--danger-ink) 40%, var(--surface)); }
+  .cmp-g[data-missing] .cmp-gh b { font-family: var(--font-ui); color: var(--danger-ink); }
+  .cmp-counts { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-left: auto; font-size: var(--fs-cap); color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .cmp-counts [data-kind="changed"] { color: var(--warn-ink); }
   .cmp-counts [data-kind="added"] { color: var(--sheet-add); }
   .cmp-counts [data-kind="removed"] { color: var(--sheet-del); }
-  .cmp-seg button { padding: 1px 8px; font-size: var(--fs-cap); line-height: 18px; }
-  .cmp-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; padding: 4px 12px; border-top: 1px solid var(--line); }
+  .cmp-seg button { padding: 1px 10px; font-size: var(--fs-cap); line-height: 20px; }
+  .cmp-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 7px 12px; color: var(--ink); }
+  .cmp-row + .cmp-row, .cmp-fold + .cmp-row, .cmp-row + .cmp-fold { border-top: 1px solid var(--line); }
   .cmp-row p { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
   .cmp-row[data-kind="same"] { color: var(--ink-3); }
-  .cmp-mark { font: 600 var(--fs-ui) / var(--lh-ui) var(--font-mono); text-align: center; color: var(--ink-3); }
+  .cmp-mark { font: 600 var(--fs-body) / 23px var(--font-mono); text-align: center; color: var(--ink-3); }
   .cmp-row[data-kind="changed"] .cmp-mark { color: var(--warn-ink); }
   .cmp-row[data-kind="added"] .cmp-mark { color: var(--sheet-add); }
   .cmp-row[data-kind="removed"] .cmp-mark { color: var(--sheet-del); }
-  .cmp-fold { padding: 2px 12px 2px 34px; border-top: 1px solid var(--line); background: var(--sunken); text-align: left; font-size: var(--fs-cap); line-height: 20px; color: var(--ink-3); cursor: pointer; }
+  .cmp-fold { display: block; width: 100%; padding: 3px 12px 3px 36px; background: var(--sunken); text-align: left; font-size: var(--fs-cap); line-height: 20px; color: var(--ink-3); cursor: pointer; }
   .cmp-fold:hover { color: var(--accent); }
-  .cmp-none { padding: 4px 12px 8px; font-size: var(--fs-cap); color: var(--ink-3); }
+  .cmp-none { padding: 7px 12px; font-size: var(--fs-cap); line-height: 20px; color: var(--ink-3); }
 
-  /* ---- 글 고치기 창(edit-texts-dialog.tsx) - 왼쪽 비교, 오른쪽 두 칸 ---- */
-  .edt { display: grid; gap: 16px; min-width: 0; }
-  .edt[data-compare] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .edt-compare { min-width: 0; max-height: min(56vh, 560px); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-2); }
-  .edt-fields { display: grid; align-content: start; gap: 14px; min-width: 0; }
-  .edt-field { display: grid; gap: 5px; min-width: 0; }
-  .edt-h { display: flex; align-items: center; gap: 6px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  /* ---- 글쓰기 창(edit-texts-dialog.tsx) - 왼쪽 비교(옅은 바탕 위 문서 묶음), 오른쪽 글. 두 쪽이 따로 굴러 비교를 보며 쓴다. 비교가 없으면 글 칸만 ---- */
+  .edw { min-width: 0; }
+  .edw[data-compare] { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+  .edw[data-read] { grid-template-columns: minmax(0, 1fr); }
+  .edw-l { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunken); }
+  .edw[data-compare]:not([data-read]) .edw-l { border-right: 1px solid var(--line); }
+  .edw-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .edw-acts { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+  .edw-mark[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+  .edw-why { font-size: var(--fs-cap); color: var(--ink-3); }
+  .edw-r { display: grid; align-content: start; gap: 16px; min-width: 0; min-height: 0; }
+  .edw[data-compare] .edw-r { padding: 14px 16px 16px; overflow-y: auto; overscroll-behavior: contain; }
+  .edw-r .edt-field:has(+ .edt-field) .edt-area { min-height: 192px; } /* Change summary - 여러 줄이 드는 칸 */
+  .edw-place .edt-field:has(+ .edt-field) .edt-area { min-height: 96px; }
+  .edw-place .edt-field:last-child .edt-area { min-height: 72px; }
+  .edt-colored { display: flex; align-items: flex-start; text-align: left; font-weight: 400; white-space: pre-line; overflow-y: auto; cursor: text; }
+  .edw-mode { justify-self: start; }
+  .edw-mode button { padding: 3px 14px; font-size: var(--fs-ui); line-height: 22px; }
+  .edw-place { display: grid; gap: 12px; min-width: 0; padding: 0 14px 14px; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--surface); }
+  .edw-place h4 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 -14px; padding: 8px 14px; border-bottom: 1px solid var(--line); border-radius: var(--r-3) var(--r-3) 0 0; background: var(--sunken); font-size: var(--fs-cap); font-weight: 400; color: var(--ink-3); }
+  .edw-place h4 b { font: 600 13px / 20px var(--font-mono); color: var(--ink); }
+  .edw-step { flex: none; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); font-size: var(--fs-cap); line-height: 18px; color: var(--ink-2); }
+  .edw-path { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .edw-path > svg { flex: none; color: var(--ink-3); }
+  .edw-from { flex: 0 1 auto; font-weight: 600; color: var(--ink); }
+  .edw-to { display: inline-flex; flex: 0 1 auto; gap: 6px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); line-height: 22px; white-space: nowrap; }
+  .edw-to > * { overflow: hidden; text-overflow: ellipsis; }
+  .edw-to b { flex: none; font: 600 12px / 22px var(--font-mono); color: var(--ink); }
+  .edt-field { display: grid; gap: 6px; min-width: 0; }
+  .edt-h { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
   /* 한글로 쓴 글의 영문 추천(components/assign/pick-suggest.tsx) - 글 칸에 붙어 선다. 가리킨 것은 왼쪽 막대(그 쪽 모서리 직각) */
   .edt-h > button:first-of-type { margin-left: auto; }
   .edt-sug { border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--raised); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); }
@@ -870,7 +915,7 @@
   .edt-sug-keys { flex: none; }
   .edt-sug-item { display: block; width: 100%; padding: 5px 10px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; white-space: pre-line; cursor: pointer; }
   .edt-sug-item:is(:hover, :focus-visible, [data-active]) { background: var(--menu-hover); box-shadow: inset 3px 0 0 var(--accent); outline: none; }
-  .edt-area { width: 100%; height: auto; min-height: 92px; max-height: 40vh; padding: 7px 9px; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; resize: vertical; }
+  .edt-area { width: 100%; height: auto; min-height: 96px; max-height: 60vh; padding: 9px 12px; font-size: 15px; line-height: 24px; field-sizing: content; overflow-wrap: anywhere; resize: vertical; }
 
   /* ---- New 탭(새로 더함 설계 2026-12-11, 시안 .dev/mock-n4) - Batch와 같은 머리 · 옅은 몸. 칸 하나가 Excel 한 행이 된다 ---- */
   .asg-new { container: asg-new / inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }

@@ -1,198 +1,368 @@
-// 두 칸 고치기 창 - 왼쪽에 비교를 두고 오른쪽에서 Change summary · Justification을 쓴다. 칸마다 Pick list 단추가 같은 플라이아웃을 열어 글을 칸에 넣는다.
-// Save를 누를 때까지 아무것도 저장하지 않고, 저장은 바뀐 칸만 한 번에(되돌리기 한 번). 누른 칸에 초점이 가고 빈칸(`__`)이 있으면 그 자리를 고른 채 연다.
-// card가 null이면 다음에 보낼 것에 실을 사유 한 칸만이다(비교가 없다).
+// 글쓰기 창 - 왼쪽에 비교를 두고 오른쪽에서 Change summary · Justification을 쓴다. 인스펙터의 카드와 결과 표의 칸이 같은 창을 연다(사용자 결정 2026-12-30).
+// 간 곳이 여럿이면 한 글을 모두에 쓰거나(처음) To-be마다 따로 쓴다 - 글이 이미 다르면 따로로 연다. 비교를 그대로 글로 넣는 것도, 바뀜 표시도 Save에서 함께 저장한다(되돌리기 한 번).
+// 누른 칸에 초점이 가고 빈칸(`__`)이 있으면 그 자리를 고른 채 연다. cards가 비면 다음에 보낼 것에 실을 사유 한 칸만이다. 읽기만 하는 사람에게는 비교만 보인다.
 "use client";
 
-import { Check, ListChecks, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { ArrowDownToLine, ArrowRight, Check, Equal, EqualNot, ListChecks, X } from "lucide-react";
+import { useState } from "react";
 import { flushSync } from "react-dom";
 
 import { CompareView } from "@/components/assign/compare-view";
+import { Segments } from "@/components/assign/text-block";
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
 import { Modal } from "@/components/modal";
 import { useDiscardGuard } from "@/components/ui/discard-guard";
-import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
+import { CHANGE_SUMMARY_MAX, getMappingCompare, JUSTIFICATION_EXTRA_MAX, PICK_FIELDS, type PickField, type RowCard, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import { buildDialogChange, findBlank, getFlyAnchor, hasAsisLines, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
+import type { PlaceLabel } from "@/lib/place-label";
+import {
+  buildCompareDraft,
+  buildDialogEdits,
+  findBlank,
+  hasAsisLines,
+  mergeRowCards,
+  openDialogDraft,
+  readPickedBase,
+  switchDialogMode,
+  type DialogDraft,
+  type PickItem,
+  type PickSources,
+  type RowEdit,
+  type TextDraft,
+} from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
+import { useLoaded } from "@/lib/use-loaded";
 
-/** 창을 여는 때의 글 - Pick list의 빈칸 문구나 거절된 저장의 글이면 그 칸에 미리 넣는다 */
+/** 창을 여는 때의 글 - Pick list의 빈칸 문구나 표의 칸에서 쓰던 글이면 그 칸에 미리 넣는다. saved는 거절된 저장의 글(그대로 다시 연다) */
 export interface EditStart {
   field: PickField;
   drafts: Partial<Record<PickField, TextDraft>>;
+  saved?: DialogDraft;
 }
+
+const PLACES_SHOWN = 3; // 창 머리에 적는 To-be 수 - 넘으면 +n
 
 interface EditTextsDialogProps {
   bundleId: number;
   revision: number;
-  card: RowCard | null;
-  /** 사유가 함께 들어갈 고른 카드(card도 든다) - New 탭의 정한 것, 없으면 빈 목록 */
+  /** 글을 쓸 카드들 - 한 행에 모이는 To-be 전부. 빈 목록이면 다음에 보낼 것에 실을 사유 */
+  cards: readonly RowCard[];
+  /** 사유가 함께 들어갈 고른 카드(cards도 든다) - New 탭의 정한 것, 없으면 빈 목록 */
   together: readonly RowCard[];
-  /** 제목 아래 한 줄 - 어디에서 어디로 */
-  path: string;
-  /** card가 null일 때 적어 둔 사유 */
+  /** 어디에서 어디로 - places는 cards와 같은 차례 */
+  from: string;
+  places: readonly PlaceLabel[];
+  /** cards가 비었을 때 적어 둔 사유 */
   nextText: string;
   start: EditStart;
   sources: Omit<PickSources, "suggestion">;
   ai: PickAi | null;
   lang: TextLang;
+  canWrite?: boolean;
   onLang: (lang: TextLang) => void;
-  onSave: (change: Omit<RowEditOp, "op" | "mapping_id"> | null, drafts: Record<PickField, TextDraft>) => void;
+  onSave: (edits: RowEdit[], draft: DialogDraft) => void;
   onSaveNext: (text: string, base: string | null) => void;
   onClose: () => void;
 }
 
-export function EditTextsDialog(props: EditTextsDialogProps) {
-  const { card, start, sources, ai, lang } = props;
+interface TextFieldProps {
+  id: string;
+  field: PickField;
+  draft: TextDraft;
+  label: string;
+  note?: string;
+  autoFocus: boolean;
+  isListOpen: boolean;
+  onList: () => void;
+  onChange: (update: (draft: TextDraft) => TextDraft) => void;
+  onSave: () => void;
+}
+
+function TextField({ id, field, draft, label, note, autoFocus, isListOpen, onList, onChange, onSave }: TextFieldProps) {
   const { t } = useI18n();
-  const [drafts, setDrafts] = useState<Record<PickField, TextDraft>>(() => ({
-    change_summary: start.drafts.change_summary ?? { text: card?.change_summary?.text ?? "", picked: null },
-    justification: start.drafts.justification ?? { text: card === null ? props.nextText : card.justification, picked: null },
-  }));
-  const [openList, setOpenList] = useState<PickField | null>(null);
-  const areas = useRef<Partial<Record<PickField, HTMLTextAreaElement | null>>>({});
-  const hasSummary = card !== null && card.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
-  const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
-  // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
-  const savedText = { change_summary: card?.change_summary?.text ?? "", justification: card === null ? props.nextText : card.justification };
-  const isDirty = fields.some((field) => drafts[field].text !== savedText[field] && drafts[field].text !== start.drafts[field]?.picked?.text);
-  const guard = useDiscardGuard(isDirty, props.onClose);
-  const hasCompare = card !== null && card.state !== null && hasAsisLines(card);
-
-  function setDraft(field: PickField, draft: TextDraft) {
-    setDrafts((prev) => ({ ...prev, [field]: draft }));
-  }
-
-  function updateDraft(field: PickField, update: (draft: TextDraft) => TextDraft) {
-    setDrafts((prev) => ({ ...prev, [field]: update(prev[field]) }));
-  }
-
-  const suggests = {
-    change_summary: usePickSuggest("change_summary", hasSummary ? drafts.change_summary.text : "", (update) => updateDraft("change_summary", update)),
-    justification: usePickSuggest("justification", drafts.justification.text, (update) => updateDraft("justification", update)),
-  };
-
-  function save() {
-    if (card === null) props.onSaveNext(drafts.justification.text.trim(), readPickedBase(drafts.justification.picked));
-    else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }, props.together), drafts);
-  }
-
-  function renderField(field: PickField) {
-    const label = t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title");
-    const draft = drafts[field];
-    return (
-      <div key={field} className="edt-field">
-        <div className="edt-h">
-          <label htmlFor={`assign-edit-${field}`}>{label}</label>
-          {field === "justification" && props.together.length > 1 && (
-            <span className="mr-auto text-xs font-normal text-ink-3" data-testid="assign-edit-justification-rows">
-              {t("assign.edit.forSelected", { n: props.together.length })}
-            </span>
-          )}
-          <button
-            type="button"
-            className="btn asg-mini"
-            aria-expanded={openList === field}
-            aria-haspopup="dialog"
-            data-fly={getFlyAnchor("dialog", field)}
-            data-testid={`assign-edit-${field}-pick`}
-            onClick={() => setOpenList(openList === field ? null : field)}
-          >
-            <ListChecks size={13} strokeWidth={1.75} aria-hidden />
-            {t("assign.card.pickList")}
-          </button>
-          <TranslateButton suggest={suggests[field]} testId={`assign-edit-${field}-suggest`} />
-        </div>
-        <textarea
-          id={`assign-edit-${field}`}
-          ref={(area) => {
-            areas.current[field] = area;
+  const suggest = usePickSuggest(field, draft.text, onChange);
+  const [opened, setOpened] = useState<TextDraft["segments"]>(undefined); // 눌러서 고치기 시작한 색 있는 글
+  const segments = draft.segments === opened ? undefined : draft.segments;
+  return (
+    <div className="edt-field">
+      <div className="edt-h">
+        <label htmlFor={id}>{label}</label>
+        {note !== undefined && (
+          <span className="mr-auto text-xs font-normal text-ink-3" data-testid={`${id}-rows`}>
+            {note}
+          </span>
+        )}
+        <button type="button" className="btn asg-mini" aria-expanded={isListOpen} aria-haspopup="dialog" data-fly={id} data-testid={`${id}-pick`} onClick={onList}>
+          <ListChecks size={13} strokeWidth={1.75} aria-hidden />
+          {t("assign.card.pickList")}
+        </button>
+        <TranslateButton suggest={suggest} testId={`${id}-suggest`} />
+      </div>
+      {segments !== undefined ? (
+        // 비교 글 - 지운 말과 새 말이 이어진 글이라 색이 없으면 읽을 수 없다. 누르면 글로 열린다
+        <button
+          type="button"
+          id={id}
+          className="asg-field edt-area edt-colored"
+          autoFocus={autoFocus}
+          data-testid={`${id}-colored`}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+            event.preventDefault();
+            onSave();
           }}
+          onClick={() => {
+            flushSync(() => setOpened(draft.segments));
+            document.getElementById(id)?.focus();
+          }}
+        >
+          <span>
+            <Segments segments={segments} />
+          </span>
+        </button>
+      ) : (
+        <textarea
+          id={id}
           className="asg-field edt-area"
-          rows={field === "change_summary" ? 8 : 4}
+          rows={field === "change_summary" ? 7 : 4}
           value={draft.text}
           maxLength={field === "change_summary" ? CHANGE_SUMMARY_MAX : JUSTIFICATION_EXTRA_MAX}
           placeholder={field === "justification" ? t("assign.extra.placeholder") : t("assign.edit.summaryPlaceholder")}
-          autoFocus={field === start.field}
-          data-testid={`assign-edit-${field}`}
-          // 창이 열리며 초점이 올 때 한 번 - 빈칸이 있으면 그 자리를 고른다
+          autoFocus={autoFocus}
+          data-testid={id}
+          // 처음 초점이 올 때 한 번 - 빈칸이 있으면 그 자리를, 창이 연 칸이면 글 끝을. 그 밖에는 사람이 고른 범위를 두고 지나간다
           onFocus={(event) => {
-            if (event.currentTarget.dataset.seen === undefined) selectBlank(event.currentTarget);
+            if (event.currentTarget.dataset.seen === undefined && (autoFocus || findBlank(draft.text) !== null)) selectBlank(event.currentTarget);
             event.currentTarget.dataset.seen = "";
           }}
-          onChange={(event) => setDraft(field, { text: event.target.value, picked: draft.picked })}
+          onChange={(event) => {
+            const text = event.target.value;
+            onChange((prev) => ({ text, picked: prev.picked }));
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              save();
+              onSave();
               return;
             }
             if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
             const { selectionStart, selectionEnd, value } = event.currentTarget;
-            if (suggests[field].handleKey({ key: event.key, atEnd: selectionStart === value.length && selectionEnd === value.length })) event.preventDefault();
+            if (suggest.handleKey({ key: event.key, atEnd: selectionStart === value.length && selectionEnd === value.length })) event.preventDefault();
           }}
         />
-        <PickSuggestList suggest={suggests[field]} testId={`assign-edit-${field}-suggest`} />
-        {findBlank(draft.text) !== null && (
-          <p className="text-xs text-ink-3" data-testid={`assign-edit-${field}-blank`}>
-            {t("assign.edit.blankLeft")}
-          </p>
-        )}
-      </div>
+      )}
+      <PickSuggestList suggest={suggest} testId={`${id}-suggest`} />
+      {segments !== undefined && (
+        <p className="text-xs text-ink-3" data-testid={`${id}-from-compare`}>
+          {t("assign.compare.entered")}
+        </p>
+      )}
+      {findBlank(draft.text) !== null && (
+        <p className="text-xs text-ink-3" data-testid={`${id}-blank`}>
+          {t("assign.edit.blankLeft")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 글 칸 하나 - card가 null이면 모든 To-be의 글이다 */
+interface FieldRef {
+  card: number | null;
+  field: PickField;
+}
+
+function getFieldId({ card, field }: FieldRef): string {
+  return card === null ? `assign-edit-${field}` : `assign-edit-${field}-${card}`;
+}
+
+export function EditTextsDialog(props: EditTextsDialogProps) {
+  const { cards, places, start, sources, ai, lang, canWrite = true } = props;
+  const { t } = useI18n();
+  const merged = mergeRowCards(cards);
+  const [initial] = useState<DialogDraft>(() => start.saved ?? openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: props.nextText, picked: null } } : start.drafts));
+  const [draft, setDraft] = useState(initial);
+  const [openList, setOpenList] = useState<FieldRef | null>(null);
+  const hasSummary = merged !== null && merged.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
+  const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
+  const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
+  const compare = useLoaded((signal) => getMappingCompare(props.bundleId, merged?.id ?? 0, signal), hasCompare ? `${merged.id}@${props.revision}` : null);
+  const edits = buildDialogEdits(cards, draft, props.together);
+  // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
+  const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
+  const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.length > 0);
+  const guard = useDiscardGuard(canWrite && isDirty, props.onClose);
+  const isChanged = merged?.state === "changed";
+  // 비교에서 넣을 글 - 표를 To-be마다 한 행으로 두고 열었으면(카드 하나) 그 To-be의 것
+  const whole = compare.data === null ? [] : cards.length === 1 ? (compare.data.places.find((place) => place.card_id === cards[0].id)?.summary ?? []) : compare.data.summary;
+
+  function update(ref: FieldRef, change: (draft: TextDraft) => TextDraft) {
+    setDraft((prev) =>
+      ref.card === null
+        ? { ...prev, one: { ...prev.one, [ref.field]: change(prev.one[ref.field]) } }
+        : { ...prev, each: { ...prev.each, [ref.card]: { ...prev.each[ref.card], [ref.field]: change(prev.each[ref.card][ref.field]) } } },
     );
   }
+
+  function save() {
+    if (merged === null) props.onSaveNext(draft.one.justification.text.trim(), readPickedBase(draft.one.justification.picked));
+    else props.onSave(edits, draft);
+  }
+
+  function focusField(ref: FieldRef) {
+    const area = document.getElementById(getFieldId(ref));
+    area?.focus();
+    if (area instanceof HTMLTextAreaElement) selectBlank(area);
+  }
+
+  /** 비교를 그대로 Change summary로 - 따로 쓰는 중이면 To-be마다 제 바뀐 줄 */
+  function enterCompare() {
+    const data = compare.data;
+    if (data === null) return;
+    const filled = data.places.filter((place) => place.summary.length > 0 && draft.each[place.card_id] !== undefined);
+    const target: FieldRef = { card: draft.mode === "one" ? null : (filled[0]?.card_id ?? null), field: "change_summary" };
+    flushSync(() => {
+      if (draft.mode === "one") update(target, () => buildCompareDraft(whole));
+      else for (const place of filled) update({ card: place.card_id, field: "change_summary" }, () => buildCompareDraft(place.summary));
+    });
+    focusField(target);
+  }
+
+  function pick(ref: FieldRef, item: PickItem) {
+    // 고른 글이 칸에 들어간 뒤에 그 칸으로 - 이어서 고칠 수 있게
+    flushSync(() => {
+      update(ref, () => ({ text: item.text, picked: item }));
+      setOpenList(null);
+    });
+    focusField(ref);
+  }
+
+  function renderFields(card: number | null) {
+    return fields.map((field) => {
+      const ref = { card, field };
+      const id = getFieldId(ref);
+      const isOpen = openList !== null && getFieldId(openList) === id;
+      return (
+        <TextField
+          key={id}
+          id={id}
+          field={field}
+          draft={card === null ? draft.one[field] : draft.each[card][field]}
+          label={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
+          note={field === "justification" && props.together.length > 1 ? t("assign.edit.forSelected", { n: props.together.length }) : undefined}
+          autoFocus={draft === initial && field === start.field && (card === null || card === cards[0].id)}
+          isListOpen={isOpen}
+          onList={() => setOpenList(isOpen ? null : ref)}
+          onChange={(change) => update(ref, change)}
+          onSave={save}
+        />
+      );
+    });
+  }
+
+  const override = isChanged ? ("unchanged" as const) : ("changed" as const);
+  const enterStop = !isChanged ? t("assign.compare.enterSame") : compare.data !== null && whole.length === 0 ? t("assign.compare.enterNone") : null;
+  const subtitle = (
+    <span className="edw-path">
+      {props.from !== "" && <span className="asg-ellipsis edw-from">{props.from}</span>}
+      {props.from !== "" && places.length > 0 && <ArrowRight size={14} strokeWidth={1.75} aria-hidden />}
+      {places.slice(0, PLACES_SHOWN).map((place) => (
+        <span key={place.cardId} className="edw-to">
+          {place.docNo !== "" && <b>{place.docNo}</b>}
+          <span>{place.step}</span>
+        </span>
+      ))}
+      {places.length > PLACES_SHOWN && <span className="edw-to">+{places.length - PLACES_SHOWN}</span>}
+    </span>
+  );
 
   return (
     <>
       <Modal
-        title={t("assign.edit.texts")}
-        subtitle={<span className="asg-ellipsis block">{props.path}</span>}
-        size={hasCompare ? "board" : "lg"}
+        title={t(canWrite ? "assign.edit.texts" : "assign.compare.open")}
+        subtitle={subtitle}
+        size={hasCompare ? "desk" : "lg"}
         testId="assign-edit-texts"
         onClose={guard.requestClose}
         footer={
-          <>
-            <button type="button" className="btn" data-testid="assign-edit-cancel" onClick={guard.requestClose}>
-              <X size={16} strokeWidth={1.5} aria-hidden />
-              {t("common.cancel")}
-            </button>
-            <button type="button" className="btn pri" data-testid="assign-edit-save" onClick={save}>
-              <Check size={16} strokeWidth={1.5} aria-hidden />
-              {t("common.save")}
-              <kbd>Ctrl+Enter</kbd>
-            </button>
-          </>
+          !canWrite ? undefined : (
+            <>
+              <button type="button" className="btn" data-testid="assign-edit-cancel" onClick={guard.requestClose}>
+                <X size={16} strokeWidth={1.5} aria-hidden />
+                {t("common.cancel")}
+              </button>
+              <button type="button" className="btn pri" data-testid="assign-edit-save" onClick={save}>
+                <Check size={16} strokeWidth={1.5} aria-hidden />
+                {t("common.save")}
+                <kbd>Ctrl+Enter</kbd>
+              </button>
+            </>
+          )
         }
       >
-        <div className="edt" data-compare={hasCompare ? "" : undefined}>
+        <div className="edw" data-compare={hasCompare ? "" : undefined} data-read={canWrite ? undefined : ""}>
           {hasCompare && (
-            <div className="edt-compare">
-              <CompareView bundleId={props.bundleId} cardId={card.id} revision={props.revision} />
-            </div>
+            <section className="edw-l" aria-label={t("assign.compare.open")}>
+              <div className="edw-scroll">
+                <CompareView loaded={compare} places={places} testId={`assign-compare-${merged.id}`} />
+              </div>
+              {canWrite && (
+                <div className="edw-acts">
+                  <button type="button" className="btn" disabled={compare.data === null || enterStop !== null} data-testid="assign-compare-enter" onClick={enterCompare}>
+                    <ArrowDownToLine size={14} strokeWidth={1.5} aria-hidden />
+                    {t("assign.compare.enter")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn edw-mark"
+                    aria-pressed={draft.override !== null}
+                    data-testid={isChanged ? "assign-compare-mark-unchanged" : "assign-compare-mark-changed"}
+                    onClick={() => setDraft({ ...draft, override: draft.override === null ? override : null })}
+                  >
+                    {draft.override !== null ? <Check size={14} strokeWidth={2} aria-hidden /> : isChanged ? <Equal size={14} strokeWidth={1.5} aria-hidden /> : <EqualNot size={14} strokeWidth={1.5} aria-hidden />}
+                    {t(isChanged ? "assign.unchanged.markUnchanged" : "assign.unchanged.markChanged")}
+                  </button>
+                  {enterStop !== null && <span className="edw-why">{enterStop}</span>}
+                </div>
+              )}
+            </section>
           )}
-          <div className="edt-fields">{fields.map(renderField)}</div>
+          {canWrite && (
+            <section className="edw-r" aria-label={t("assign.edit.texts")}>
+              {cards.length > 1 && (
+                <div className="view-seg edw-mode" role="group" aria-label={t("assign.edit.mode")}>
+                  {(["one", "each"] as const).map((mode) => (
+                    <button key={mode} type="button" aria-pressed={draft.mode === mode} data-testid={`assign-edit-mode-${mode}`} onClick={() => setDraft(switchDialogMode(draft, mode, cards, compare.data))}>
+                      {t(`assign.edit.mode.${mode}`, { n: cards.length })}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {draft.mode === "one"
+                ? renderFields(null)
+                : places.map((place) => (
+                    <section key={place.cardId} className="edw-place" aria-label={place.path} data-testid={`assign-edit-place-${place.cardId}`}>
+                      <h4>
+                        <b>{place.docNo}</b>
+                        {place.step !== "" && <span className="edw-step">{place.step}</span>}
+                        <span className="asg-ellipsis">{place.docTitle}</span>
+                      </h4>
+                      {renderFields(place.cardId)}
+                    </section>
+                  ))}
+            </section>
+          )}
         </div>
         {openList !== null && (
           <PickFlyout
-            anchor={getFlyAnchor("dialog", openList)}
-            field={openList}
+            anchor={getFieldId(openList)}
+            field={openList.field}
             sources={sources}
             ai={ai}
             lang={lang}
             onLang={props.onLang}
-            onPick={(item) => {
-              const field = openList;
-              // 고른 글이 칸에 들어간 뒤에 그 칸으로 - 이어서 고칠 수 있게
-              flushSync(() => {
-                setDraft(field, { text: item.text, picked: item });
-                setOpenList(null);
-              });
-              const area = areas.current[field];
-              if (!area) return;
-              area.focus();
-              selectBlank(area);
-            }}
+            onPick={(item) => pick(openList, item)}
             onClose={() => setOpenList(null)}
           />
         )}

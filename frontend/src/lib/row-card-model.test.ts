@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
 import { makeCard } from "./paragraph-test-data";
-import { buildCardEditCommands, buildDialogChange, buildPickChange, describeCardState, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
+import { buildCardEditCommands, buildCompareDraft, buildDialogEdits, buildPickChange, describeCardState, findBlank, groupRowCards, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, openDialogDraft, pickActiveGroup, splitBlanks, switchDialogMode, type PickItem, type PickSources, type TextDraft } from "./row-card-model";
 
 const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
 const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
@@ -20,9 +20,10 @@ describe("which cards a pick shows", () => {
   });
 
   it("gives the keys to the card touched last, else the top one", () => {
-    expect(pickActiveCard(cards, 2)?.id).toBe(2);
-    expect(pickActiveCard(cards, 99)?.id).toBe(1);
-    expect(pickActiveCard([], 1)).toBeNull();
+    const groups = groupRowCards(cards);
+    expect(pickActiveGroup(groups, 2)?.id).toBe(2);
+    expect(pickActiveGroup(groups, 99)?.id).toBe(1);
+    expect(pickActiveGroup([], 1)).toBeNull();
   });
 
   it("takes out only the picked lines' own rows, and nothing that came with the document", () => {
@@ -147,23 +148,54 @@ describe("what Save in the window sends", () => {
   const picked: PickItem = { section: "ai", text: "Print is removed.", style: "brief", lang: "en", rows: 0, numbers: [], isFromOther: false, isBlank: false };
   const card = makeCard(1, { justification: "Old.", change_summary: summary("Before.") });
 
+  const change = (change_summary: TextDraft, justification: TextDraft) => buildDialogEdits([card], openDialogDraft([card], { change_summary, justification }))[0]?.change;
+
   it("sends only the changed fields, and nothing when both stay", () => {
-    expect(buildDialogChange(card, { summary: { text: "Before. ", picked: null }, justification: { text: "Old.", picked: null } })).toBeNull();
-    expect(buildDialogChange(card, { summary: { text: "After.", picked: null }, justification: { text: "Old.", picked: null } })).toEqual({ change_summary: { source: "manual", text: "After." } });
-    expect(buildDialogChange(card, { summary: null, justification: { text: "", picked: null } })).toEqual({ justification_extra: "" });
+    expect(change({ text: "Before. ", picked: null }, { text: "Old.", picked: null })).toBeUndefined();
+    expect(change({ text: "After.", picked: null }, { text: "Old.", picked: null })).toEqual({ change_summary: { source: "manual", text: "After." } });
+    expect(change({ text: "Before.", picked: null }, { text: "", picked: null })).toEqual({ justification_extra: "" });
   });
 
   it("keeps where a picked text came from, also after it is edited", () => {
-    const save = (text: string) => buildDialogChange(card, { summary: { text, picked }, justification: { text: "Old.", picked: null } });
+    const save = (text: string) => change({ text, picked }, { text: "Old.", picked: null });
     expect(save("Print is removed.")).toEqual({ change_summary: { source: "ai", text: "Print is removed.", style: "brief", lang: "en" } });
     expect(save("Print is removed here.")).toEqual({ change_summary: { source: "edited", text: "Print is removed here.", style: "brief", lang: "en" } });
   });
 
   it("sends the text of this bundle an edit started from, so the server can tell whether that one came from the AI", () => {
     const own: PickItem = { ...picked, section: "bundle", text: "Split by task.", style: null, lang: null };
-    const save = (text: string) => buildDialogChange(card, { summary: { text: "Before.", picked: null }, justification: { text, picked: own } });
+    const save = (text: string) => change({ text: "Before.", picked: null }, { text, picked: own });
     expect(save("Split by task.")).toEqual({ justification_extra: "Split by task.", justification_base: "Split by task." });
     expect(save("Split by role.")).toEqual({ justification_extra: "Split by role.", justification_base: "Split by task." });
-    expect(buildDialogChange(card, { summary: { text: "Split here.", picked: own }, justification: { text: "Old.", picked: null } })).toEqual({ change_summary: { source: "manual", text: "Split here.", base: "Split by task." } });
+    expect(change({ text: "Split here.", picked: own }, { text: "Old.", picked: null })).toEqual({ change_summary: { source: "manual", text: "Split here.", base: "Split by task." } });
+  });
+});
+
+describe("writing for several To-be at once", () => {
+  const cards = [makeCard(1, { state: "same" }), makeCard(2, { row_id: 1, change_summary: summary("Moved.") }), makeCard(3, { row_id: 1, change_summary: summary("Reworded.") })];
+  const place = (card_id: number, text: string) => ({ card_id, state: "changed" as const, override: null, counts: { changed: 1, added: 0, removed: 0, same: 0 }, lines: [], summary: text === "" ? [] : [{ kind: "add" as const, text }], elsewhere: 0 });
+  const whole = [{ kind: "add" as const, text: "a\nb" }];
+  const compare = { missing: [], summary: whole, places: [place(1, ""), place(2, "a"), place(3, "b")] };
+
+  it("gathers the cards of one row and starts apart only when their texts differ", () => {
+    expect(groupRowCards(cards).map((group) => [group.id, group.cards.length, group.merged.id])).toEqual([[1, 3, 2]]);
+    expect(openDialogDraft(cards, {}).mode).toBe("each");
+    expect(openDialogDraft(cards.slice(0, 2), {}).mode).toBe("one"); // 빈 글은 다른 글이 아니다
+    expect(buildDialogEdits(cards, openDialogDraft(cards, {}))).toEqual([]);
+  });
+
+  it("joins the texts into one for every card, the changed card first", () => {
+    const one = switchDialogMode(openDialogDraft(cards, {}), "one", cards, compare);
+    expect(buildDialogEdits(cards, one)).toEqual([{ cardIds: [2, 3, 1], change: { change_summary: { source: "manual", text: "Moved.\nReworded." } } }]);
+  });
+
+  it("gives each To-be its own changes when an entered comparison is taken apart, and one text again", () => {
+    const start = openDialogDraft(cards.slice(0, 2), {});
+    const entered = { ...start, one: { ...start.one, change_summary: buildCompareDraft(whole) } };
+    const apart = switchDialogMode(entered, "each", cards.slice(0, 2), compare);
+    expect([apart.each[1].change_summary.text, apart.each[2].change_summary.text]).toEqual(["", "a"]);
+    expect(buildDialogEdits(cards.slice(0, 2), apart)).toEqual([{ cardIds: [2], change: { change_summary: { source: "compare" } } }]);
+    const edited = { ...entered, one: { ...entered.one, change_summary: { ...entered.one.change_summary, text: "a, fixed" } } };
+    expect(buildDialogEdits(cards.slice(0, 2), edited)[0].change).toEqual({ change_summary: { source: "edited", text: "a, fixed" } }); // 원문이 남아 있을 수 있다
   });
 });

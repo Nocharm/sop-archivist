@@ -100,7 +100,7 @@ const sendToLines = (send) => async (page) => {
   await page.locator(`[data-testid="assign-para-${targets.asis_5_7}"][data-state="assigned"]`).waitFor({ timeout: T });
 };
 
-/** Compare - 보낸 줄과 견준 창은 보기만 한다(창의 단추는 듣지 않는다). C를 한 번 더 누르면 닫힌다 */
+/** Compare - 보낸 줄과 견준 창은 보기만 한다(창의 단추는 듣지 않는다). 취소를 누르면 닫힌다 */
 async function lookAtCompare(page) {
   await wait(page, `assign-compare-${targets.card_5_7}`);
   // 줄은 받은 뒤에 선다 - 낱말이 바뀐 줄 하나에 뺀 말(del)과 더한 말(add)이 함께 있다
@@ -109,8 +109,11 @@ async function lookAtCompare(page) {
   check("practice: Compare shows the changed words", (await changed.count()) === 1 && /닫은 뒤/.test(await changed.first().innerText()));
   await at(page, "assign-compare-enter").click({ force: true });
   check("practice: the compare window is only shown", (await page.locator('[data-testid="practice-coach"][data-scene="lineSuggestion"][data-step="6"]').count()) === 1);
-  await page.keyboard.press("c");
-  await page.locator('[data-testid="assign-fly-compare"]').waitFor({ state: "detached", timeout: T });
+  await page.keyboard.type("xyz"); // 쓰는 칸에 초점이 있어도 글자는 들어가지 않는다
+  check("practice: nothing is typed in the window", (await at(page, "assign-edit-change_summary").inputValue()) === "");
+  if (process.env.PRACTICE_SHOT) await page.screenshot({ path: process.env.PRACTICE_SHOT });
+  await at(page, "assign-edit-cancel").click({ timeout: T });
+  await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached", timeout: T });
 }
 
 /** Texts to write 필터 - 글을 쓸 문단만 남는다 */

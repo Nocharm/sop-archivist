@@ -39,7 +39,6 @@ from app.sop.exact_match import (
 from app.sop.export import find_fillable_cards
 from app.sop.unchanged_rules import CONTAINED_MIN_CHARS
 from app.sop.mappings import (
-    CompareOut,
     FillUnchangedIn,
     JustificationListOut,
     JustificationReplaceIn,
@@ -56,6 +55,7 @@ from app.sop.mappings import (
     undo_mappings,
 )
 from app.sop.membership import BundleContext, ensure_active_account, require_bundle_role
+from app.sop.unchanged import RowCompareOut
 from app.sop.pick_lists import (
     PickAdminListOut,
     PickAdminOut,
@@ -88,13 +88,13 @@ async def get_bundle_mappings(
     return await load_bundle_mappings(session, ctx.bundle)
 
 
-@router.get("/bundles/{bundle_id}/mappings/{mapping_id}/compare", response_model=CompareOut)
+@router.get("/bundles/{bundle_id}/mappings/{mapping_id}/compare", response_model=RowCompareOut)
 async def get_mapping_compare(
     mapping_id: MappingIdPath,
     ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
-) -> CompareOut:
-    """그 매핑 행이 든 Excel 행의 비교 보기(N10-R5) — 맺은 문단마다 한 줄과 갈래별 수."""
+) -> RowCompareOut:
+    """그 매핑 행이 든 행의 비교 보기(N10-R5) — 어느 To-be에도 없는 줄, 그다음 To-be마다 맺은 문단 한 줄씩과 갈래별 수."""
     return await load_mapping_compare(session, ctx.bundle, mapping_id)
 
 
