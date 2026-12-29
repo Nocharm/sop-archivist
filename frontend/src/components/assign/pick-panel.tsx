@@ -247,7 +247,7 @@ export function PickPanel(props: PickPanelProps) {
       <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
         <MultiPickHead pick={props.multi} isNoteShown={isNoteShown} onToggleNote={() => setIsNoteOpen(!isNoteShown)} t={t} />
         <div className="asg-ibd">
-          <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
+          <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPick("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
           {isOneAsis && quote}
           {isOneAsis && sentSection}
           <p className="asg-mh-empty" data-testid="assign-multi-empty">
@@ -296,7 +296,7 @@ export function PickPanel(props: PickPanelProps) {
           {/* 숨은 줄 수는 문단의 것 - 줄을 고른 동안은 뺀다 */}
           {nHidden > 0 && !isLineHead && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
-        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
+        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPick("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
       </header>
 
       <div className="asg-ibd">

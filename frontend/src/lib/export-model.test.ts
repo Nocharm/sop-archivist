@@ -67,7 +67,7 @@ describe("buildRemainingModel", () => {
 
 describe("To-be places in one row", () => {
   it("gives each document a line and marks the first of its group", () => {
-    const doc = (id: number) => ({ document_id: id, doc_no: `WI-${id}`, title: "" });
+    const doc = (id: number) => ({ document_id: id, doc_no: `WI-${id}`, title: "", paragraph_ids: [] });
     const groups = [{ docs: [doc(1), doc(2)], steps: [{ text: "1.2", paragraph_ids: [5, 6] }] }, { docs: [doc(3)], steps: [{ text: "6.1", paragraph_ids: [7] }] }];
     const together = { ...row(7), meta: { paragraph_id: 7, mapping_id: 1, shared_cols: [], groups } };
 

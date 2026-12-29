@@ -137,7 +137,7 @@ describe("BottomSheet writing", () => {
     });
     await key("keydown", "Enter", "Enter", undefined, input);
 
-    expect(onSaveTexts.mock.calls).toEqual([[{ cardId: 9, alsoIds: [], isAdded: false, seen: { change_summary: "" } }, { change_summary: { source: "manual", text: "Reworded." } }]]);
+    expect(onSaveTexts.mock.calls).toEqual([[{ cardIds: [9], isAdded: false, seen: { change_summary: "" } }, [{ cardIds: [9], change: { change_summary: { source: "manual", text: "Reworded." } } }]]]);
     expect(find("assign-sheet-result-row-0")?.textContent).toContain("Reworded."); // 다시 받기 전에도 보인다
     expect(find("assign-sheet-result-row-1")?.querySelector("textarea")).not.toBeNull();
     expect(onMoveTo.mock.calls).toEqual([[102]]);

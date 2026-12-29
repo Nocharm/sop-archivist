@@ -278,6 +278,7 @@ class ChangeParagraph:
 
     kind: ChangeKind
     segments: tuple[ChangeSegment, ...]
+    asis_index: int | None = None  # 통째로 빠진 As-is 줄의 자리(견준 줄 목록에서) — 한 행의 다른 To-be에 있는 줄인지 가른다(unchanged.compare_row)
 
 
 def _read_paragraph_kind(segments: Sequence[ChangeSegment]) -> ChangeKind:
@@ -310,10 +311,10 @@ def build_change_paragraphs(
     used: set[int] = set()
     found: list[ChangeParagraph] = []
 
-    def add_paragraph(segments: Sequence[ChangeSegment]) -> None:
+    def add_paragraph(segments: Sequence[ChangeSegment], asis_index: int | None = None) -> None:
         merged = _merge(segments)
         if merged:
-            found.append(ChangeParagraph(kind=_read_paragraph_kind(merged), segments=tuple(merged)))
+            found.append(ChangeParagraph(kind=_read_paragraph_kind(merged), segments=tuple(merged), asis_index=asis_index))
 
     def add_extra(at: int | None) -> None:
         """짝 없는 To-be 줄 — 맺은 줄들 사이에 끼었고 아직 쓰지 않았으면 더함."""
@@ -340,11 +341,11 @@ def build_change_paragraphs(
             continue
         if pair.tobe_index is not None and pair.tobe_index in used:
             if old:
-                add_paragraph([_make(KIND_DEL, old)])
+                add_paragraph([_make(KIND_DEL, old)], pair.asis_index)
         elif pair.asis_index is None:
             add_extra(pair.tobe_index)
         elif pair.tobe_index is None:
-            add_paragraph([_make(KIND_DEL, old)] if old else [])
+            add_paragraph([_make(KIND_DEL, old)] if old else [], pair.asis_index)
         else:
             used.add(pair.tobe_index)
             new = _get_tobe_text(index, pair.tobe_index)

@@ -12,7 +12,7 @@ import { showToast } from "@/components/ui/toast";
 import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
-import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowTextChange, type TextDraft } from "@/lib/row-card-model";
+import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -100,14 +100,15 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const sources = useLoaded((signal) => readTextSources(bundleId, signal), isListOpen ? `${bundleId}|${revision}` : null);
   const dialog = useTextEdit({ bundleId, outputLang: input.outputLang, onSave: store, onChanged: input.onChanged });
 
-  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. leadId는 창이 견준 카드(비교 글 · AI 글이 온 곳), 나머지는 함께 쓴다 */
-  async function store(row: PreviewRow, change: RowTextChange, leadId = row.meta?.card_id ?? null): Promise<number | null> {
+  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다 */
+  async function store(row: PreviewRow, edits: readonly RowEdit[]): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
-    if (sheet === null || cardId === null || leadId === null) return null;
-    const next = { change_summary: change.change_summary?.text, justification: change.justification_extra };
+    if (sheet === null || cardId === null) return null;
+    const [change] = edits;
+    const next = edits.length === 1 && change.cardIds.length === listRowCards(row).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
     const items = row.cells.flatMap((before, column) => {
       const field = readTextField(sheet, column);
-      const text = field === null ? undefined : next[field];
+      const text = field === null ? undefined : (next as Partial<Record<PickField, string>>)[field];
       return field === null || text === undefined ? [] : [{ field, before, key: getTextKey(row, column), item: { text, since: null } as Written }];
     });
     const put = (update: (item: Written) => Written | null) =>
@@ -126,7 +127,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
     }
-    const request = input.save({ cardId: leadId, alsoIds: listRowCards(row).filter((id) => id !== leadId), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, change);
+    const request = input.save({ cardIds: listRowCards(row), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, edits);
     saving.current = request;
     const since = await request;
     put((item) => (since === null ? null : { ...item, since }));
@@ -154,7 +155,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   async function write(cell: CellRef, row: PreviewRow, field: PickField, draft: TextDraft) {
     const key = getTextKey(row, cell.column);
     refused.current.delete(key);
-    if ((await store(row, buildTextChange(field, draft))) !== null) return;
+    if ((await store(row, [{ cardIds: listRowCards(row), change: buildTextChange(field, draft) }])) !== null) return;
     refused.current.set(key, draft);
     setHere((now) => now ?? cell);
     setActive((now) => now ?? { cell, start: draft }); // 다른 칸을 쓰는 중이면 그대로 두고, 이 칸을 다시 열 때 글이 돌아온다

@@ -80,12 +80,26 @@ export interface CompareLine {
   short: TextSegment[];
 }
 
-/** 비교 보기 - 넣는 Change summary와 같은 계산이다. Deleted는 견주지 않아 state가 null이고 줄이 없다 */
-export interface MappingCompare {
+/** To-be 하나의 비교 - Deleted는 견주지 않아 state가 null이고 줄이 없다 */
+export interface PlaceCompare {
+  card_id: number;
   state: "same" | "changed" | null;
   override: UnchangedOverride;
   counts: { changed: number; added: number; removed: number; same: number };
   lines: CompareLine[];
+  /** 이 To-be 하나에만 넣을 때의 글 조각 - 넣을 것이 없으면 빈 목록 */
+  summary: TextSegment[];
+  /** 여기에는 없지만 같은 행의 다른 To-be에 있는 As-is 줄 수 */
+  elsewhere: number;
+}
+
+/** 한 행(To-be 하나 이상)의 비교 보기 - 넣는 Change summary와 같은 계산이다 */
+export interface MappingCompare {
+  /** To-be가 여럿일 때 어느 곳에도 없는 As-is 줄(하나뿐이면 그 비교에 빠짐으로 든다) */
+  missing: CompareLine[];
+  /** 바뀐 To-be 모두에 넣을 글 하나의 조각 */
+  summary: TextSegment[];
+  places: PlaceCompare[];
 }
 
 export const SUMMARY_STYLES = ["brief", "itemized", "standard"] as const;
@@ -109,6 +123,8 @@ export interface CardSummary {
 export interface RowCard {
   /** 카드를 부르는 매핑 행(edit_row · compare · AI 요청의 mapping_id) */
   id: number;
+  /** 결과 표에서 한 행에 모이는 카드끼리 같은 값 - 화면이 카드 하나로 합쳐 그린다 */
+  row_id: number;
   mapping_ids: number[];
   /** 덮는 As-is 내용 줄 - 내용 줄 없는 문단은 빈 목록 */
   line_ids: number[];

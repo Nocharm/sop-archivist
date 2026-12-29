@@ -37,7 +37,8 @@ def group_targets(places: Iterable[TargetPlace]) -> list[TargetGroup]:
     by_document: dict[int, tuple[TargetDoc, dict[str, list[int]]]] = {}
     for place in sorted(places, key=lambda item: item.order):
         doc = TargetDoc(document_id=place.document_id, doc_no=place.doc_no, title=place.title)
-        steps = by_document.setdefault(place.document_id, (doc, {}))[1]
+        doc, steps = by_document.setdefault(place.document_id, (doc, {}))
+        doc.paragraph_ids.append(place.paragraph_id)
         steps.setdefault(place.step_no, []).append(place.paragraph_id)
     groups: dict[tuple[str, ...], TargetGroup] = {}
     for doc, steps in by_document.values():

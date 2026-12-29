@@ -5,7 +5,7 @@
 import { CircleOff, SquareCheckBig } from "lucide-react";
 
 import { NewMark } from "@/components/assign/new-mark";
-import { SentCard, type CardActions } from "@/components/assign/sent-card";
+import { SentCard, type CardActions, type CardPlace } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import type { AddedItem } from "@/lib/api-tobe-only";
@@ -43,9 +43,12 @@ export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: Ne
   }
 
   const picked = new Set(state.pickedCards);
-  const describe = (item: AddedItem) => ({
+  const describe = (item: AddedItem): CardPlace => ({
+    cardId: item.card.id,
+    removable: item.card.mapping_ids,
     paragraphId: item.paragraph_id,
-    label: formatParagraphLabelWithDoc(item.paragraph_id, tobeIndex),
+    path: formatParagraphLabelWithDoc(item.paragraph_id, tobeIndex),
+    docNo: "",
     title: item.title,
     firstText: item.n_lines > 0 ? t("assign.new.newLines", { n: item.n_lines }) : item.text,
   });
@@ -56,10 +59,9 @@ export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: Ne
           {list.visible.map((item) => (
             <SentCard
               key={item.card.id}
-              card={item.card}
-              target={describe(item)}
+              group={{ id: item.card.id, cards: [item.card], merged: item.card }}
+              places={[describe(item)]}
               from={null}
-              removable={item.card.mapping_ids}
               isConfirmed={false}
               canWrite={canWrite}
               actions={actions}

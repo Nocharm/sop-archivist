@@ -56,6 +56,8 @@ export interface TargetDoc {
   document_id: number;
   doc_no: string;
   title: string;
+  /** 이 행이 그 문서에서 간 문단 - 글쓰기 창이 카드마다 어느 문서인지 찾는다 */
+  paragraph_ids: number[];
 }
 
 /** Step No.가 모두 같은 문서끼리의 묶음 - 서버가 묶는다. 묶음이 둘 이상이면 화면은 구분선을, Excel은 ① ②를 둔다 */

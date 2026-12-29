@@ -1,51 +1,91 @@
-// 카드의 비교(바뀌지 않음) - 맺은 문단마다 한 줄(~ 바뀜 · + 더함 · − 빠짐), 빠진 글 빨강 취소선 · 더한 글 초록. 큰 문단에서도 바뀐 것만 보이게 처음엔 바뀐 줄의
-// 바뀐 곳 둘레만, All lines면 온 글에 이어진 같은 줄을 접어서(사용자 결정 2026-12-11 "비교는 좀더 압축"). 줄과 조각은 서버가 계산한다(넣는 Change summary와 같은 계산, G15).
-// Compare 플라이아웃(CompareFlyout)과 글 고치기 창의 왼쪽(edit-texts-dialog.tsx)이 같은 보기를 쓴다.
+// 한 행의 비교(글쓰기 창의 왼쪽) - 어느 문서에도 없는 줄이 맨 앞, 그다음 To-be마다 맺은 문단 한 줄씩(~ 바뀜 · + 더함 · − 빠짐), 빠진 글 빨강 취소선 · 더한 글 초록.
+// 큰 문단에서도 바뀐 것만 보이게 처음엔 바뀐 줄의 바뀐 곳 둘레만, All lines면 온 글에 이어진 같은 줄을 접어서(사용자 결정 2026-12-11 "비교는 좀더 압축").
+// 줄과 조각은 서버가 계산한다(넣는 Change summary와 같은 계산, G15).
 "use client";
 
-import { ArrowDownToLine, Equal, EqualNot } from "lucide-react";
 import { useState } from "react";
 
 import { Segments } from "@/components/assign/text-block";
-import { Flyout } from "@/components/ui/flyout";
 import { LoadError } from "@/components/ui/load-error";
-import { getMappingCompare, type CompareLine, type RowCard } from "@/lib/api-assign";
+import type { CompareLine, MappingCompare, PlaceCompare } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import { getFlyAnchor, listCompareItems } from "@/lib/row-card-model";
-import { useLoaded } from "@/lib/use-loaded";
+import type { PlaceLabel } from "@/lib/place-label";
+import { listCompareItems } from "@/lib/row-card-model";
+import type { Loaded } from "@/lib/use-loaded";
 
 const MARKS: Record<CompareLine["kind"], string> = { changed: "~", added: "+", removed: "−", same: "" };
 const COUNT_KINDS = ["changed", "added", "removed", "same"] as const;
 
-interface CompareViewProps {
-  bundleId: number;
-  cardId: number;
-  /** 매핑을 읽은(쓴) 때의 revision - 바뀌면 다시 받는다 */
-  revision: number;
+/** 줄들 - 접은 같은 줄은 눌러 편다 */
+function CompareRows({ lines, showAll, testId }: { lines: readonly CompareLine[]; showAll: boolean; testId: string }) {
+  const { t } = useI18n();
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const items = listCompareItems(lines, showAll, opened);
+  if (items.length === 0) return <p className="cmp-none">{t(lines.length === 0 ? "assign.compare.empty" : "assign.compare.noChange")}</p>;
+  return items.map((item) =>
+    item.type === "fold" ? (
+      <button key={item.at} type="button" className="cmp-fold" data-testid={`${testId}-fold-${item.at}`} onClick={() => setOpened(new Set(opened).add(item.at))}>
+        {t("assign.compare.sameLines", { n: item.n })}
+      </button>
+    ) : (
+      <div key={item.at} className="cmp-row" data-kind={item.kind} data-testid={`${testId}-row-${item.at}`}>
+        <span className="cmp-mark" aria-label={t(`assign.compare.kind.${item.kind}`)}>
+          {MARKS[item.kind]}
+        </span>
+        <p>
+          <Segments segments={item.segments} />
+        </p>
+      </div>
+    ),
+  );
 }
 
-export function CompareView({ bundleId, cardId, revision }: CompareViewProps) {
+interface CompareViewProps {
+  loaded: Loaded<MappingCompare>;
+  /** 창이 쓰는 To-be - 결과 표를 To-be마다 한 행으로 두었으면 그 하나 */
+  places: readonly PlaceLabel[];
+  testId: string;
+}
+
+export function CompareView({ loaded, places, testId }: CompareViewProps) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
-  const loaded = useLoaded((signal) => getMappingCompare(bundleId, cardId, signal), `${cardId}@${revision}`);
-  const testId = `assign-compare-${cardId}`;
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={testId} compact />;
-    return <span className="sk h-12" aria-hidden data-testid={`${testId}-loading`} />;
+    return <span className="sk m-3 h-12" aria-hidden data-testid={`${testId}-loading`} />;
   }
-  const { counts, lines } = loaded.data;
-  const items = listCompareItems(lines, showAll, opened);
+  const { missing } = loaded.data;
+  const found = places.flatMap((label) => {
+    const compare = loaded.data?.places.find((item) => item.card_id === label.cardId);
+    return compare === undefined ? [] : [{ label, compare }];
+  });
+
+  function renderPlace({ label, compare }: { label: PlaceLabel; compare: PlaceCompare }) {
+    const id = found.length === 1 ? testId : `${testId}-${label.cardId}`;
+    return (
+      <section key={label.cardId} className="cmp-g" aria-label={label.path} data-testid={`${testId}-place-${label.cardId}`}>
+        <h4 className="cmp-gh">
+          <b>{label.docNo}</b>
+          {label.step !== "" && <span className="edw-step">{label.step}</span>}
+          <span className="asg-ellipsis">{label.docTitle}</span>
+          <span className="cmp-counts" data-testid={`${id}-counts`}>
+            {COUNT_KINDS.filter((kind) => compare.counts[kind] > 0).map((kind) => (
+              <span key={kind} data-kind={kind}>
+                {t(`assign.compare.count.${kind}`, { n: compare.counts[kind] })}
+              </span>
+            ))}
+          </span>
+        </h4>
+        {(compare.lines.length > 0 || compare.elsewhere === 0) && <CompareRows lines={compare.lines} showAll={showAll} testId={id} />}
+        {compare.elsewhere > 0 && <p className="cmp-none">{t("assign.compare.elsewhere", { n: compare.elsewhere })}</p>}
+      </section>
+    );
+  }
+
   return (
     <div className="cmp" data-testid={testId}>
       <div className="cmp-head">
-        <p className="cmp-counts" data-testid={`${testId}-counts`}>
-          {COUNT_KINDS.filter((kind) => counts[kind] > 0).map((kind) => (
-            <span key={kind} data-kind={kind}>
-              {t(`assign.compare.count.${kind}`, { n: counts[kind] })}
-            </span>
-          ))}
-        </p>
+        <h3>{t("assign.compare.title")}</h3>
         <div className="view-seg cmp-seg" role="group" aria-label={t("assign.compare.show")}>
           <button type="button" aria-pressed={!showAll} data-testid={`${testId}-changed-only`} onClick={() => setShowAll(false)}>
             {t("assign.compare.changedOnly")}
@@ -55,56 +95,18 @@ export function CompareView({ bundleId, cardId, revision }: CompareViewProps) {
           </button>
         </div>
       </div>
-      {items.length === 0 && <p className="cmp-none">{t(lines.length === 0 ? "assign.compare.empty" : "assign.compare.noChange")}</p>}
-      {items.map((item) =>
-        item.type === "fold" ? (
-          <button key={item.at} type="button" className="cmp-fold" data-testid={`${testId}-fold-${item.at}`} onClick={() => setOpened(new Set(opened).add(item.at))}>
-            {t("assign.compare.sameLines", { n: item.n })}
-          </button>
-        ) : (
-          <div key={item.at} className="cmp-row" data-kind={item.kind} data-testid={`${testId}-row-${item.at}`}>
-            <span className="cmp-mark" aria-label={t(`assign.compare.kind.${item.kind}`)}>
-              {MARKS[item.kind]}
+      {missing.length > 0 && (
+        <section className="cmp-g" data-missing="" data-testid={`${testId}-missing`}>
+          <h4 className="cmp-gh">
+            <b>{t("assign.compare.missing")}</b>
+            <span className="cmp-counts">
+              <span data-kind="removed">{t("assign.compare.count.removed", { n: missing.length })}</span>
             </span>
-            <p>
-              <Segments segments={item.segments} />
-            </p>
-          </div>
-        ),
+          </h4>
+          <CompareRows lines={missing} showAll={showAll} testId={`${testId}-missing`} />
+        </section>
       )}
+      {found.map(renderPlace)}
     </div>
-  );
-}
-
-interface CompareFlyoutProps extends Omit<CompareViewProps, "cardId"> {
-  card: RowCard;
-  canWrite: boolean;
-  /** 비교 글을 그대로 Change summary로 */
-  onEnter: () => void;
-  onOverride: (override: "changed" | "unchanged") => void;
-  onClose: () => void;
-}
-
-export function CompareFlyout({ bundleId, card, revision, canWrite, onEnter, onOverride, onClose }: CompareFlyoutProps) {
-  const { t } = useI18n();
-  const isChanged = card.state === "changed";
-  const footer = !canWrite ? undefined : (
-    <>
-      {isChanged && (
-        <button type="button" className="btn pri" data-testid="assign-compare-enter" onClick={onEnter}>
-          <ArrowDownToLine size={14} strokeWidth={1.5} aria-hidden />
-          {t("assign.compare.enter")}
-        </button>
-      )}
-      <button type="button" className="btn" data-testid={isChanged ? "assign-compare-mark-unchanged" : "assign-compare-mark-changed"} onClick={() => onOverride(isChanged ? "unchanged" : "changed")}>
-        {isChanged ? <Equal size={14} strokeWidth={1.5} aria-hidden /> : <EqualNot size={14} strokeWidth={1.5} aria-hidden />}
-        {t(isChanged ? "assign.unchanged.markUnchanged" : "assign.unchanged.markChanged")}
-      </button>
-    </>
-  );
-  return (
-    <Flyout anchor={getFlyAnchor(card.id, "compare")} title={t("assign.compare.open")} hint={t("assign.compare.title")} footer={footer} onClose={onClose} testId="assign-fly-compare">
-      {() => <CompareView bundleId={bundleId} cardId={card.id} revision={revision} />}
-    </Flyout>
   );
 }

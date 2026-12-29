@@ -71,6 +71,7 @@ class TargetDoc(BaseModel):
     document_id: int
     doc_no: str
     title: str
+    paragraph_ids: list[int] = []  # 이 행이 그 문서에서 간 문단 — 글쓰기 창이 카드마다 어느 문서인지 찾는다
 
 
 class TargetStep(BaseModel):

@@ -27,14 +27,15 @@ import { getToBeOnly } from "@/lib/api-tobe-only";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { dismissUndoToasts, sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
-import { buildRowEditOp, listBundleSummaries, mergeRowCards, readTextLang, saveTextLang, type BundleText, type RowTextChange, type TextDraft } from "@/lib/row-card-model";
+import { readRowPlace } from "@/lib/place-label";
+import { chunkRowEdits, listBundleSummaries, mergeRowCards, readTextLang, saveTextLang, type BundleText, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { listRowCards } from "@/lib/sheet-edit-model";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useSummaryAi } from "@/lib/use-summary-ai";
 
 interface Opened {
-  card: RowCard;
+  cards: RowCard[];
   revision: number;
   lists: PickLists;
   justifications: readonly BundleJustification[];
@@ -43,28 +44,25 @@ interface Opened {
   field: PickField;
   /** 표의 칸에서 쓰다 연 창 - 쓰던 글 */
   draft: TextDraft | null;
-  path: string;
+  from: string;
 }
 
 export interface TextTarget {
-  cardId: number;
-  /** 한 행에 모인 다른 To-be의 카드 - 같은 글을 쓴다 */
-  alsoIds: readonly number[];
+  /** 그 행의 카드 - 한 행에 모인 To-be 전부 */
+  cardIds: readonly number[];
   /** To-be에만 있는 행(새로 더함) */
   isAdded: boolean;
   /** 고치기 전에 표가 보이던 글 - 그사이 남이 고친 칸을 덮지 않게 견준다 */
   seen: Partial<Record<PickField, string>>;
 }
 
-/** 행 하나(카드 하나, 한 행에 모인 것이면 그 카드 전부)에 쓴다 - 받아들여지면 그 뒤의 revision, 거절되면 null(까닭은 이미 알렸다) */
-export type SaveTexts = (target: TextTarget, change: RowTextChange) => Promise<number | null>;
+/** 행 하나에 쓴다(카드 전부에 한 글, 또는 To-be마다 따로) - 받아들여지면 그 뒤의 revision, 거절되면 null(까닭은 이미 알렸다) */
+export type SaveTexts = (target: TextTarget, edits: readonly RowEdit[]) => Promise<number | null>;
 
-/** 이 행의 한 줄 - As-is 문서 · 단계 → To-be 문서 · 단계 */
-function describeRow(sheet: PreviewSheet, row: PreviewRow): string {
+/** 이 행의 As-is 문서 · 단계 - 새로 더한 행은 없다 */
+function describeAsis(sheet: PreviewSheet, row: PreviewRow): string {
   const read = (key: string) => row.cells[sheet.column_keys?.indexOf(key) ?? -1] ?? "";
-  const join = (...parts: string[]) => parts.filter((part) => part !== "" && part !== "-").join(" ");
-  const places = (row.meta?.groups ?? []).map((group) => join(group.docs.map((doc) => doc.doc_no).join(", "), group.steps.map((step) => step.text).join(", "))).join(" · ");
-  return [join(read("sop_no"), read("step_no")), places || join(read("doc_no"), read("to_step_no"))].filter((part) => part !== "").join(" → ");
+  return [read("sop_no"), read("step_no")].filter((part) => part !== "" && part !== "-").join(" ");
 }
 
 export interface TextEdit {
@@ -81,12 +79,12 @@ export function useSavedToast(undo: () => void): (text: string) => void {
   };
 }
 
-/** 행의 카드 - 여럿이면 하나로 합친 것(mergeRowCards). 하나라도 사라졌으면 null */
-async function readCard(bundleId: number, cardIds: readonly number[], isAdded: boolean) {
+/** 행의 카드들 - 하나라도 사라졌으면 null */
+async function readCards(bundleId: number, cardIds: readonly number[], isAdded: boolean) {
   const [mappings, added] = await Promise.all([getBundleMappings(bundleId), isAdded ? getToBeOnly(bundleId) : null]);
   const cards = added === null ? mappings.paragraphs.flatMap((paragraph) => paragraph.cards) : added.added.map((item) => item.card);
   const found = cardIds.flatMap((id) => cards.find((card) => card.id === id) ?? []);
-  return { card: found.length === cardIds.length ? mergeRowCards(found) : null, revision: mappings.revision, summaries: listBundleSummaries(mappings.paragraphs) };
+  return { cards: found.length === cardIds.length ? found : null, revision: mappings.revision, summaries: listBundleSummaries(mappings.paragraphs) };
 }
 
 /** 이 묶음에서 고를 글 - Pick list와 이미 쓴 글 */
@@ -96,8 +94,9 @@ export async function readTextSources(bundleId: number, signal?: AbortSignal) {
 }
 
 /** 고치려는 칸을 그사이 남이 바꿨나 */
-function isTakenOver(card: RowCard, { seen }: TextTarget): boolean {
-  const now = { change_summary: card.change_summary?.text ?? "", justification: card.justification };
+function isTakenOver(cards: readonly RowCard[], { seen }: TextTarget): boolean {
+  const card = mergeRowCards(cards);
+  const now = { change_summary: card?.change_summary?.text ?? "", justification: card?.justification ?? "" };
   return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
 }
 
@@ -107,14 +106,20 @@ export function useTextSaver(bundleId: number, revision: number, onChanged: () =
   const showSaved = useSavedToast(undo);
   const readRevision = useLatestCallback(() => revision);
 
-  return async (target, change) => {
-    const post = (base: number) => saveMappings(bundleId, { revision: base, ops: [buildRowEditOp(target.cardId, target.alsoIds, change)] });
+  return async (target, edits) => {
+    // 한 저장에 다 들어가지 않으면(To-be가 아주 많은 행을 따로 썼다) 이어서 보낸다
+    const post = async (base: number) => {
+      const [first, ...rest] = chunkRowEdits(edits);
+      let write = await saveMappings(bundleId, { revision: base, ops: first });
+      for (const ops of rest) write = await saveMappings(bundleId, { revision: write.revision, ops });
+      return write;
+    };
     try {
       const write = await sendExportWrite(bundleId, readRevision, (base) =>
         post(base).catch(async (error: unknown) => {
           if (!(error instanceof ApiError) || error.rule?.code !== REVISION_CONFLICT) throw error;
-          const fresh = await readCard(bundleId, [target.cardId, ...target.alsoIds], target.isAdded);
-          if (fresh.card === null || isTakenOver(fresh.card, target)) throw error;
+          const fresh = await readCards(bundleId, target.cardIds, target.isAdded);
+          if (fresh.cards === null || isTakenOver(fresh.cards, target)) throw error;
           return post(fresh.revision);
         }),
       );
@@ -133,7 +138,7 @@ interface TextEditInput {
   bundleId: number;
   outputLang: TextLang;
   /** 창의 Save - 거절되면(null) 창과 쓴 글을 그대로 둔다 */
-  onSave: (row: PreviewRow, change: RowTextChange, cardId: number) => Promise<number | null>;
+  onSave: (row: PreviewRow, edits: readonly RowEdit[], cards: readonly RowCard[]) => Promise<number | null>;
   /** 표를 다시 읽는다 - 연 행이 그사이 사라졌다 */
   onChanged: () => void;
 }
@@ -144,7 +149,8 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
   // AI 제안은 바뀐 카드만(배정 화면의 창과 같다)
-  const askedId = opened?.card.state === "changed" ? opened.card.id : null;
+  const openedCard = opened === null ? null : mergeRowCards(opened.cards);
+  const askedId = openedCard?.state === "changed" ? openedCard.id : null;
   const summaryAi = useSummaryAi(bundleId, askedId, opened?.revision ?? 0);
   const model = useAiModelChoice("change_summary");
   const ai: PickAi | null =
@@ -167,14 +173,14 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
     if (cardIds.length === 0 || isBusy) return;
     setBusy(true);
     try {
-      const [read, lists, own] = await Promise.all([readCard(bundleId, cardIds, row.meta?.paragraph_id === null), getPickLists(), listBundleJustifications(bundleId)]);
-      if (read.card === null) {
+      const [read, lists, own] = await Promise.all([readCards(bundleId, cardIds, row.meta?.paragraph_id === null), getPickLists(), listBundleJustifications(bundleId)]);
+      if (read.cards === null) {
         // 표를 읽은 뒤 다른 곳에서 이 행이 바뀌었다
         showToast(t("export.edit.gone"), "info");
         onChanged();
         return;
       }
-      setOpened({ card: read.card, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, path: describeRow(sheet, row) });
+      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {
@@ -182,21 +188,21 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
     }
   }
 
-  async function save(target: Opened, change: RowTextChange | null) {
+  async function save(target: Opened, edits: readonly RowEdit[]) {
     if (isBusy) return;
-    if (change === null) {
+    if (edits.length === 0) {
       setOpened(null);
       return;
     }
     setBusy(true);
     try {
-      if ((await onSave(target.row, change, target.card.id)) !== null) {
+      if ((await onSave(target.row, edits, target.cards)) !== null) {
         setOpened(null);
         return;
       }
       // 거절됐다 - 쓴 글은 창에 그대로 두고 비교만 지금 것으로
-      const read = await readCard(bundleId, listRowCards(target.row), target.row.meta?.paragraph_id === null).catch(() => null);
-      if (read !== null && read.card !== null) setOpened({ ...target, card: read.card, revision: read.revision });
+      const read = await readCards(bundleId, listRowCards(target.row), target.row.meta?.paragraph_id === null).catch(() => null);
+      if (read !== null && read.cards !== null) setOpened({ ...target, cards: read.cards, revision: read.revision });
     } finally {
       setBusy(false);
     }
@@ -208,9 +214,10 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
       <EditTextsDialog
         bundleId={bundleId}
         revision={opened.revision}
-        card={opened.card}
+        cards={opened.cards}
         together={[]}
-        path={opened.path}
+        from={opened.from}
+        places={opened.cards.map((card) => readRowPlace(card, opened.row.meta?.groups ?? [], t("assign.deleted")))}
         nextText=""
         start={{ field: opened.field, drafts: opened.draft === null ? {} : { [opened.field]: opened.draft } }}
         sources={opened}
@@ -220,7 +227,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
           setLangChoice(next);
           saveTextLang(bundleId, next);
         }}
-        onSave={(change) => void save(opened, change)}
+        onSave={(edits) => void save(opened, edits)}
         onSaveNext={() => setOpened(null)}
         onClose={() => setOpened(null)}
       />

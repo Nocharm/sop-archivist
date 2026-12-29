@@ -21,7 +21,7 @@ from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
 from app.sop.carry_rules import CarriedRow, DocumentLoss, find_broken_undo
-from app.sop.change_summary import build_change_segments, dump_segments
+from app.sop.change_summary import dump_segments, join_change_paragraphs
 from app.sop.constants import (
     ASIS_SIDE,
     ASIS_SOURCE_KINDS,
@@ -81,7 +81,7 @@ from app.sop.paragraphs import OBJECT_CONTENT_KINDS, is_content_line, is_object_
 from app.sop.pick_lists import note_pick
 from app.sop.rechecks import Recheck, RecheckOut, build_rechecks_out, load_rechecks, read_target_key
 from app.sop.row_cards import CardContext, RowCardOut, make_card_context
-from app.sop.row_groups import RowCard, build_row_cards
+from app.sop.row_groups import RowCard, build_row_cards, list_row_siblings
 from app.sop.schemas import NO_NUL
 from app.sop.sheet_model import ChangeSegment
 from app.sop.tobe_coverage import CoverageOut, ParagraphCoverage, list_paragraph_coverage, load_coverage
@@ -94,7 +94,7 @@ from app.sop.tobe_marks import (
     load_mark_cards,
     load_marks,
 )
-from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
+from app.sop.unchanged import CompareInputs, RowCompareOut, UnchangedOut, UnchangedState, build_row_compare, compare_row, load_compare_inputs
 from app.sop.unchanged_rules import STATE_CHANGED
 
 READY_STATUS = "ready"
@@ -571,7 +571,7 @@ def _build_paragraph_out(
             else TargetRemovedOut(document_name=removal.document_name, at=removal.at, actor=removal.actor)
         ),
         recheck=recheck,
-        cards=[cards.build_out(card) for card in cards.build_cards(view.list_resolved(), view.targets)],
+        cards=cards.build_outs(cards.build_cards(view.list_resolved(), view.targets)),
     )
 
 
@@ -807,6 +807,7 @@ class FoundCard:
     card: RowCard
     context: CardContext
     paragraph_id: int  # 그 카드의 As-is 문단(실은 카드면 To-be 문단)
+    siblings: tuple[RowCard, ...] = ()  # 한 행에 모이는 카드 전부(자신도) — 실은 카드는 비었다
     is_mark: bool = False  # 실은 To-be 카드 — 견줄 As-is가 없다
 
 
@@ -846,20 +847,21 @@ async def _find_asis_cards(session: AsyncSession, bundle: Bundle, rows: Sequence
     judged = await _list_rows_in_scope(session, rows, set(), paragraph_ids)
     context = await load_card_context(session, bundle, rows, judged)
     for view in views:
-        for card in context.build_cards(view.list_resolved(), view.targets):
-            found.update({mapping_id: FoundCard(card=card, context=context, paragraph_id=view.id) for mapping_id in card.writable_ids})
+        cards = context.build_cards(view.list_resolved(), view.targets)
+        for card in cards:
+            item = FoundCard(card=card, context=context, paragraph_id=view.id, siblings=tuple(list_row_siblings(card, cards)))
+            found.update(dict.fromkeys(card.writable_ids, item))
     return found
 
 
-async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> CompareOut:
-    """매핑 행이 든 카드(Excel 행)의 비교 보기(N10-R5). 실은 To-be 카드는 견줄 As-is가 없어 422 row_not_editable."""
+async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> RowCompareOut:
+    """매핑 행이 든 카드와 한 행에 모이는 카드 전부의 비교 보기(N10-R5, 사용자 결정 2026-12-30). 실은 To-be 카드는 견줄 As-is가 없어 422 row_not_editable."""
     found = (await load_cards(session, bundle, [mapping_id]))[mapping_id]
     if found.is_mark:
         raise_rule(422, "row_not_editable", mapping_ids=[mapping_id])
-    return build_compare(
-        found.context.inputs, found.card, state=found.context.read_state(found.card), override=found.context.read_override(found.card),
-        output_lang=bundle.output_lang,
-    )
+    context = found.context
+    states = {card.id: (context.read_state(card), context.read_override(card)) for card in found.siblings}
+    return build_row_compare(context.inputs, found.siblings, states, output_lang=bundle.output_lang)
 
 
 # --- 쓰기: 저장 ---
@@ -1399,10 +1401,29 @@ def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, ac
     }
 
 
-def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, is_also: bool, output_lang: str, actor: str) -> dict[str, Any]:
+def _list_same_row(op: EditRowOp, cards: MappingOf[int, FoundCard]) -> list[Mapping]:
+    """op이 고치는 카드와 그 카드들과 한 행에 모이는 카드의 매핑 행 전부 — 한 행에는 다른 To-be의 글이 이어져 보이니, 그 가운데 AI · 비교 글이 하나라도
+    있으면 새로 쓴 글에도 원문이 남아 있을 수 있다. 글이 어디서 왔는지는 이 행들로 본다(Pick list 후보는 다른 묶음에도 보인다)."""
+    found = [cards[card_id] for card_id in _list_card_ids(op)]
+    return list({row.id: row for item in found for card in (item.siblings or (item.card,)) for row in item.context.list_rows(card)}.values())
+
+
+def _build_compare_pieces(op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], *, output_lang: str) -> list[ChangeSegment]:
+    """비교에서 넣을 조각 — op이 함께 고치는 같은 행의 바뀐 카드는 모두 같은 글이다: 어느 곳에도 없는 줄과 곳마다의 바뀐 줄(unchanged.compare_row)."""
+    context = found.context
+    if found.is_mark:
+        return build_mark_segments(context.inputs, found.card, output_lang=output_lang)
+    written = {cards[card_id].card.id for card_id in _list_card_ids(op)}
+    ids = [card.id for card in found.siblings if card.id in written and context.read_state(card) == STATE_CHANGED]
+    return join_change_paragraphs(compare_row(context.inputs, found.siblings, output_lang=output_lang).list_changes(ids))
+
+
+def _build_summary_values(
+    op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], derived: Collection[str], *, is_also: bool, output_lang: str, actor: str,
+) -> dict[str, Any]:
     """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글만 넣는다(사용자 결정 2026-12-29) — 비교 글 ·
     AI 글과 판정하지 않는 행(Deleted)은 422 change_summary_same. 함께 고치는 카드(is_also)가 글이 같으면 거절하지 않는다 — 비교 글은 카드마다
-    제 것이라 넣을 것이 없고, AI 글은 고친 글로 적는다."""
+    바뀐 곳의 것이라 넣을 것이 없고, AI 글은 고친 글로 적는다."""
     card, context = found.card, found.context
     if op.keep_change_summary:
         return {"change_summary_hash": context.read_hash(card)}
@@ -1421,16 +1442,13 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
     text, source = entered.text, entered.source
     style, lang = entered.style or "", entered.lang or ""
     if source == SUMMARY_COMPARE:
-        pieces = (
-            build_mark_segments(context.inputs, card, output_lang=output_lang) if found.is_mark
-            else build_change_segments(*context.inputs.collect_card_lines(card), output_lang=output_lang)
-        )
+        pieces = _build_compare_pieces(op, found, cards, output_lang=output_lang)
         if not pieces:
             raise_rule(422, "change_summary_same")
         return _build_compare_values(pieces, context.read_hash(card), actor=actor)
     if source == SUMMARY_MANUAL:
         # 넣어 둔 글을 고쳤다 — 어디서 온 글인지는 남긴다. 함께 묶인 행마다 글이 다를 수 있어 전부 본다
-        before = next((row for row in context.list_rows(card) if row.change_summary and row.change_summary_source != SUMMARY_MANUAL), None)
+        before = next((row for row in _list_same_row(op, cards) if row.change_summary and row.change_summary_source != SUMMARY_MANUAL), None)
         if before is not None:
             source, style, lang = SUMMARY_EDITED, before.change_summary_style, before.change_summary_lang
     if source in (SUMMARY_MANUAL, SUMMARY_PICKLIST) and (text in derived or entered.base in derived):
@@ -1447,15 +1465,16 @@ def _list_card_ids(op: EditRowOp) -> list[int]:
 
 
 def _build_row_values(
-    op: EditRowOp, card_id: int, found: FoundCard, derived: dict[str, set[str]], *, output_lang: str, actor: str
+    op: EditRowOp, card_id: int, cards: MappingOf[int, FoundCard], derived: dict[str, set[str]], *, output_lang: str, actor: str
 ) -> dict[str, Any]:
+    found = cards[card_id]
     if found.is_mark and "unchanged_override" in op.model_fields_set:
         raise_rule(422, "row_not_editable", mapping_ids=[card_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
     values = _build_summary_values(
-        op, found, derived[PICK_CHANGE_SUMMARY], is_also=card_id != op.mapping_id, output_lang=output_lang, actor=actor
+        op, found, cards, derived[PICK_CHANGE_SUMMARY], is_also=card_id != op.mapping_id, output_lang=output_lang, actor=actor
     )
     if op.justification_extra is not None:
-        was_derived = any(row.justification_derived for row in found.context.list_rows(found.card))
+        was_derived = any(row.justification_derived for row in _list_same_row(op, cards))
         values["justification_extra"] = op.justification_extra
         values["justification_derived"] = _is_derived_text(op, derived[PICK_JUSTIFICATION], was_derived=was_derived)
     if "unchanged_override" in op.model_fields_set:
@@ -1494,7 +1513,8 @@ async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequen
 def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[RowCard, dict[str, Any]]]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
     """Pick list에 적을 (칸, 글) → 새 후보로 더해도 되는가. 사람이 쓴 글만 더한다 — AI 글과 비교 글은 고친 것(edited)도 원문이 남아 있을 수 있는데
     후보는 다른 묶음에도 보인다. 출처는 화면이 보낸 것이 아니라 서버가 정해 행에 적은 것(rows — 쓴 뒤의 행)으로 본다. 나머지는 있던 문구의 수만 는다."""
-    by_hand = {row.justification_extra for row in rows if not row.justification_derived}
+    written = [(row.justification_extra, row.justification_derived) for row in rows]
+    by_hand = {text for text, is_derived in written if not is_derived} - {text for text, is_derived in written if is_derived}
     texts: dict[tuple[str, str], bool] = {}
     for at, op in enumerate(ops):
         if isinstance(op, RemoveOp | ClearOp | MarkOp):
@@ -1503,7 +1523,8 @@ def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[
             texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
         for _, values in row_values.get(at, []):
             if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
-                texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = values["change_summary_source"] == SUMMARY_MANUAL
+                key = (PICK_CHANGE_SUMMARY, values["change_summary"])
+                texts[key] = texts.get(key, True) and values["change_summary_source"] == SUMMARY_MANUAL
     return texts
 
 
@@ -1573,7 +1594,7 @@ async def apply_mapping_ops(
     derived = await _find_derived_texts(session, bundle.id, ops)
     row_values = {  # 쓰기 앞의 글로 한 번에 정한다 — 화면은 누른 한 번에 op 하나를 보낸다
         at: [
-            (cards[card_id].card, _build_row_values(op, card_id, cards[card_id], derived, output_lang=bundle.output_lang, actor=actor))
+            (cards[card_id].card, _build_row_values(op, card_id, cards, derived, output_lang=bundle.output_lang, actor=actor))
             for card_id in _list_card_ids(op)
         ]
         for at, op in enumerate(ops) if isinstance(op, EditRowOp)

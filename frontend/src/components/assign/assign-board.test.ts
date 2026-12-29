@@ -277,7 +277,7 @@ beforeEach(() => {
   serveSides(ASIS);
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.getPickLists.mockResolvedValue({ change_summary: [], justification: [] });
-  api.getMappingCompare.mockResolvedValue({ state: "changed", override: null, counts: { changed: 0, added: 0, removed: 0, same: 0 }, lines: [] });
+  api.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
   api.getSummaryState.mockResolvedValue({ state: "none", ahead: null, error: "", suggestion: null });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
@@ -1816,9 +1816,9 @@ describe("assign board - unchanged (N10)", () => {
       paragraphs: [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }],
     }));
 
-  it("shows the sent card for reading, opens Compare beside its button, and flips through edit_row", async () => {
+  it("shows the sent card for reading, opens Compare in the writing window, and flips on Save", async () => {
     serveCard({ state: "same", matched: 2 });
-    api.getMappingCompare.mockResolvedValue({ state: "same", override: null, counts: { changed: 0, added: 0, removed: 0, same: 2 }, lines: [{ kind: "same", segments: [{ text: "Synthetic step.", kind: "same" }], short: [] }, { kind: "same", segments: [{ text: "Second line.", kind: "same" }], short: [] }] });
+    api.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [{ card_id: 202, state: "same", override: null, summary: [], elsewhere: 0, counts: { changed: 0, added: 0, removed: 0, same: 2 }, lines: [{ kind: "same", segments: [{ text: "Synthetic step.", kind: "same" }], short: [] }, { kind: "same", segments: [{ text: "Second line.", kind: "same" }], short: [] }] }] });
     await mount();
     await click("assign-para-101");
 
@@ -1836,13 +1836,16 @@ describe("assign board - unchanged (N10)", () => {
     await click("assign-compare-202-all");
     expect(document.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(2);
 
-    // 뒤집기 - 서버가 사람이 고친 바뀜으로 돌려준다
+    // 글이 같으면 넣을 비교가 없다. 뒤집기는 Save와 함께 - 서버가 사람이 고친 바뀜으로 돌려준다
+    expect((find("assign-compare-enter") as HTMLButtonElement).disabled).toBe(true);
     answerCard({ state: "changed", override: "changed" });
     await click("assign-compare-mark-changed");
+    expect(saveCalls()).toEqual([]);
+    await click("assign-edit-save");
     await flush();
 
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, unchanged_override: "changed" }]);
-    expect(find("assign-fly-compare")).toBeNull();
+    expect(find("assign-edit-texts")).toBeNull();
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("changed");
     expect(find("assign-target-202-unchanged-human")).not.toBeNull();
     expect(find("assign-progress-noSummary")?.textContent).toBe("No Change summary1");

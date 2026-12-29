@@ -617,7 +617,7 @@ def test_objects_compare_and_batch_by_caption_and_cells(client: TestClient) -> N
     table_row = next(row for row in rows if row["cells"][2] == "Table 1 (6.1)")
     assert figure_row["cells"][7] == "" and table_row["cells"][7] == ""
     figure_id = figure_row["meta"]["mapping_id"]
-    compare = client.get(f"/api/bundles/{desk.bundle_id}/mappings/{figure_id}/compare", headers=OWNER).json()
+    compare = client.get(f"/api/bundles/{desk.bundle_id}/mappings/{figure_id}/compare", headers=OWNER).json()["places"][0]
     assert compare["state"] == "changed" and compare["counts"]["changed"] >= 1  # 비교 보기는 바뀐 캡션 줄을 낱말 조각으로 보인다
     entered = client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", headers=OWNER, json={
         "revision": desk.revision, "ops": [{"op": "edit_row", "mapping_id": figure_id, "change_summary": {"source": "compare"}}],

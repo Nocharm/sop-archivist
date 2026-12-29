@@ -1,10 +1,10 @@
-// Send 탭 인스펙터의 ✓ SENT TO 칸 - 고른 줄이 든 보낸 곳 카드(Excel 행 하나에 하나, 서버가 묶어 보낸다 - RowCard): 경로 · 제목 · 첫 줄, 바뀌지 않음 칩과
-// Compare, 그 아래 Excel에 나가는 두 칸 Change summary · Justification(text-block.tsx - 읽는 글, 고르기는 플라이아웃 · 쓰기는 창). 줄 하나 · 여럿 · 문단 어느 것을
-// 골라도 같은 카드다(사용자 결정 2026-12-11). 카드가 둘 이상이면 어느 As-is 줄의 것인지 적고, 글쇠는 마지막으로 만진 카드(없으면 맨 위)가 듣는다.
-// 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 판정은 모두 서버 값이다(G15).
+// Send 탭 인스펙터의 ✓ SENT TO 칸 - 고른 줄이 든 보낸 곳 카드. 결과 표의 한 행처럼 같은 줄이 간 To-be는 카드 하나에 모은다(사용자 결정 2026-12-30, 표의 줄 나누기
+// 설정과 상관없이 늘): To-be마다 경로 · 제목 · 첫 줄과 × 빼기, 그 아래 Excel에 나가는 두 칸 Change summary · Justification(text-block.tsx - 읽는 글, 고르기는 플라이아웃 ·
+// 쓰기와 비교는 창). To-be마다 글이 다르면 어느 문서의 글인지 앞에 적는다. 카드가 둘 이상이면(줄을 나눠 보냈다) 어느 As-is 줄의 것인지 적고, 글쇠는 마지막으로 만진 카드
+// (없으면 맨 위)가 듣는다. 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 판정은 모두 서버 값이다(G15).
 "use client";
 
-import { Check, ChevronDown, ChevronRight, Columns2, Sparkles, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { PathText } from "@/components/assign/path-text";
@@ -13,13 +13,12 @@ import { Segments, TextBlock } from "@/components/assign/text-block";
 import { MorphButton } from "@/components/ui/morph-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingRow, PickField, ResolvedTarget, RowCard } from "@/lib/api-assign";
-import type { TFunc } from "@/lib/api-errors";
-import { formatShortKey } from "@/lib/assign-keys";
-import { describeTargets, formatLineTargetLabel } from "@/lib/assign-model";
+import { describeTargets } from "@/lib/assign-model";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
-import { findLineOwner, formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
-import { describeCardState, getFlyAnchor, listRemovableIds, type CardPanel, type CardPanelKind, type CardRef } from "@/lib/row-card-model";
+import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
+import { readPlaceLabel, type PlaceLabel } from "@/lib/place-label";
+import { describeCardState, groupRowCards, hasAsisLines, listPlaceTexts, listRemovableIds, type CardGroup, type CardPanel, type CardRef } from "@/lib/row-card-model";
 
 /** 카드가 여는 것들 - 플라이아웃과 창은 배정 판이 하나씩 그린다(assign-board.tsx) */
 export interface CardActions {
@@ -27,8 +26,10 @@ export interface CardActions {
   /** 글쇠가 듣는 카드 */
   activeCardId: number | null;
   onTouch: (cardId: number) => void;
-  onPanel: (card: CardRef, kind: CardPanelKind) => void;
+  onPick: (card: CardRef, field: PickField) => void;
   onEdit: (card: CardRef, field: PickField) => void;
+  /** 비교를 보며 쓰는 창 - 읽기만 하는 사람에게는 비교만 */
+  onCompare: (cardId: number, field: PickField) => void;
   /** ⚠ - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
   onKeep: (cardId: number) => void;
   onRemove: (mappingIds: number[]) => void;
@@ -50,28 +51,7 @@ interface SentCardsProps {
   actions: CardActions;
 }
 
-interface CardTarget {
-  paragraphId: number | null;
-  label: string;
-  title: string;
-  firstText: string;
-}
-
-/** 카드가 그리는 대상 - 문단 대상은 그 문단, 줄 대상은 그 줄들의 지금 문단과 그 줄(경로 끝 ` · 1)`). 문단 표를 다시 읽는 사이 아직 없는 대상은 #id(Deleted로 읽히지 않게) */
-function readCardTarget(card: RowCard, tobeIndex: ParagraphIndex, t: TFunc): CardTarget {
-  if (card.target_kind === "deleted") return { paragraphId: null, label: t("assign.deleted"), title: "", firstText: "" };
-  const owned = card.target_line_ids.flatMap((id) => findLineOwner(tobeIndex, id) ?? []);
-  const info = card.target_kind === "line" ? owned[0]?.info : card.target_paragraph_id === null ? undefined : tobeIndex.get(card.target_paragraph_id);
-  if (info === undefined) return { paragraphId: card.target_paragraph_id, label: `#${card.target_line_ids[0] ?? card.target_paragraph_id ?? ""}`, title: "", firstText: "" };
-  const path = formatParagraphLabelWithDoc(info.paragraph.id, tobeIndex);
-  const lines = owned.map((owner) => owner.line);
-  return {
-    paragraphId: info.paragraph.id,
-    label: card.target_kind === "line" ? formatLineTargetLabel(path, lines) : path,
-    title: info.paragraph.title,
-    firstText: lines[0]?.text ?? listBodyLines(info, false).find((line) => line.is_content)?.text ?? "",
-  };
-}
+export type CardPlace = Pick<PlaceLabel, "paragraphId" | "path" | "docNo" | "title" | "firstText"> & { cardId: number; removable: number[] };
 
 export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, confirmedTargetId = null, canWrite, actions }: SentCardsProps) {
   const { t } = useI18n();
@@ -85,17 +65,17 @@ export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, 
       </div>
     );
   }
+  const groups = groupRowCards(cards);
   return (
     <ul className="grid gap-1.5" data-testid="assign-targets" data-hv-pane="send">
-      {cards.map((card) => (
+      {groups.map((group) => (
         <SentCard
-          key={card.id}
-          card={card}
-          target={readCardTarget(card, tobeIndex, t)}
-          from={cards.length < 2 ? null : describeCardLines(card, source)}
-          isFoldable={cards.length > 1}
-          removable={listRemovableIds(card, rows, lineIds)}
-          isConfirmed={confirmedTargetId !== null && card.target_paragraph_id === confirmedTargetId}
+          key={group.id}
+          group={group}
+          places={group.cards.map((card) => ({ ...readPlaceLabel(card, tobeIndex, t("assign.deleted")), removable: listRemovableIds(card, rows, lineIds) }))}
+          from={groups.length < 2 ? null : describeCardLines(group.merged, source)}
+          isFoldable={groups.length > 1}
+          isConfirmed={confirmedTargetId !== null && group.cards.some((card) => card.target_paragraph_id === confirmedTargetId)}
           canWrite={canWrite}
           actions={actions}
         />
@@ -119,30 +99,86 @@ interface SentCardProps {
   onTouch?: () => void;
   /** 카드가 여럿인 Send 칸 - Change summary · Justification 두 칸을 접어 두고 볼 때만 편다(극단 자료 점검 2026-12-12, 1080에서 카드 1장 → 3장) */
   isFoldable?: boolean;
-  card: RowCard;
-  target: CardTarget;
+  group: CardGroup;
+  /** 보낸 곳들 - group.cards와 같은 차례 */
+  places: readonly CardPlace[];
   from: { text: string; more: number } | null;
-  removable: number[];
   isConfirmed: boolean;
   canWrite: boolean;
   actions: CardActions;
 }
 
-export function SentCard({ card, target, from, removable, isConfirmed, canWrite, actions, pick, tag, onTouch, isFoldable = false }: SentCardProps) {
+export function SentCard({ group, places, from, isConfirmed, canWrite, actions, pick, tag, onTouch, isFoldable = false }: SentCardProps) {
   const { t } = useI18n();
-  const testId = `assign-target-${card.id}`;
+  const card = group.merged;
+  const testId = `assign-target-${group.id}`;
   const chip = describeCardState(card);
-  const hasKeys = actions.activeCardId === card.id;
-  const isCompareOpen = actions.panel?.card === card.id && actions.panel.kind === "compare";
+  const hasKeys = actions.activeCardId === group.id;
+  const isOne = places.length === 1;
   const summary = card.change_summary;
   const [isUnfolded, setIsUnfolded] = useState(false);
   // 이 카드의 두 칸 플라이아웃이 열리면(글쇠로도 연다 - 붙을 자리가 있어야 한다) 편 채로 둔다 - 고른 글이 닫힌 뒤에도 보이게. 요약이 낡았다는 알림이 있으면 접지 않는다
-  const isFieldPanelOpen = actions.panel?.card === card.id && actions.panel.kind !== "compare";
+  const isFieldPanelOpen = actions.panel?.card === group.id;
   if (isFieldPanelOpen && !isUnfolded) setIsUnfolded(true);
   const isForcedOpen = isFieldPanelOpen || summary?.stale === true;
   const isFolded = isFoldable && !isUnfolded && !isForcedOpen;
   const foldLabel = card.state !== null ? `${t("assign.card.summary")} · ${t("assign.extra.title")}` : t("assign.extra.title");
   const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
+  const onCompare = (field: PickField) => (card.state === null || !hasAsisLines(card) ? undefined : () => actions.onCompare(group.id, field));
+
+  /** × - To-be마다 하나씩 뺀다 */
+  function renderRemove(place: CardPlace) {
+    if (!canWrite || place.removable.length === 0) return null;
+    const label = isOne ? t("assign.targets.remove") : `${t("assign.targets.remove")} - ${place.path}`;
+    return <MorphButton icon={X} label={label} tone="danger" testId={`assign-target-${place.cardId}-remove`} onClick={() => actions.onRemove(place.removable)} />;
+  }
+
+  /** 문서 번호 - 한 문서의 두 곳이면 번호만으로 갈리지 않아 경로까지 */
+  function readPlaceName(cardId: number): string {
+    const place = places.find((item) => item.cardId === cardId);
+    if (place === undefined) return "";
+    return places.some((item) => item !== place && item.docNo === place.docNo) ? place.path : place.docNo;
+  }
+
+  /** 두 칸의 글 - To-be마다 다르면 문서 번호를 앞에 단다 */
+  function renderText(field: PickField): ReactNode | null {
+    const texts = listPlaceTexts(group.cards, field);
+    if (texts.length === 0) return null;
+    const read = (item: (typeof texts)[number]) => (item.segments === null ? item.text : <Segments segments={item.segments} />);
+    if (texts.length === 1) return read(texts[0]);
+    return (
+      <dl className="asg-tf-each">
+        {texts.map((item) => (
+          <div key={item.cardIds[0]}>
+            <dt>{item.cardIds.map(readPlaceName).join(", ")}</dt>
+            <dd>{read(item)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+
+  const status = (chip !== null || tag !== undefined || card.line_ids.length > 1) && (
+      <div className="asg-tcard-st">
+        {tag}
+        {chip !== null && (
+          <span className="asg-chip pill asg-same" data-state={chip.tone} data-testid={`${testId}-unchanged`}>
+            <span className="asg-chip-text">{t(chip.labelKey)}</span>
+            {chip.byHuman && (
+              <span className="asg-chip-from" data-testid={`${testId}-unchanged-human`}>
+                {t("assign.unchanged.byHuman")}
+              </span>
+            )}
+          </span>
+        )}
+        {card.line_ids.length > 1 && (
+          <span className="text-ink-3" data-testid={`${testId}-together`}>
+            {t("assign.card.together", { n: card.line_ids.length })}
+          </span>
+        )}
+      </div>
+    );
+
   return (
     <li
       className="asg-tcard hover-row"
@@ -152,14 +188,14 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
       data-confirmed={isConfirmed ? "" : undefined}
       data-testid={testId}
       // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 To-be 문단을 짚는다
-      data-hv={target.paragraphId === null ? undefined : `n:${target.paragraphId}`}
+      data-hv={isOne && places[0].paragraphId !== null ? `n:${places[0].paragraphId}` : undefined}
       onPointerDown={() => {
         onTouch?.();
-        actions.onTouch(card.id);
+        actions.onTouch(group.id);
       }}
       onFocus={() => {
         if (!hasKeys) onTouch?.();
-        actions.onTouch(card.id);
+        actions.onTouch(group.id);
       }}
     >
       {pick === undefined ? (
@@ -171,14 +207,34 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
           <Check size={11} strokeWidth={3} aria-hidden />
         </button>
       )}
-      <span className="asg-tcard-p" data-testid={`${testId}-label`}>
-        <PathText path={target.label} />
+      <span className={isOne ? "asg-tcard-p" : "asg-tcard-many"} data-testid={`${testId}-label`}>
+        {isOne ? <PathText path={places[0].path} /> : t("assign.card.places", { n: places.length })}
       </span>
-      <span className="asg-tcard-k row-actions">
-        {canWrite && removable.length > 0 && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`${testId}-remove`} onClick={() => actions.onRemove(removable)} />}
-      </span>
-      {target.title !== "" && <span className="asg-tcard-t">{target.title}</span>}
-      {target.firstText !== "" && <span className="asg-tcard-s">{target.firstText}</span>}
+      <span className="asg-tcard-k row-actions">{isOne && renderRemove(places[0])}</span>
+      {isOne ? (
+        <>
+          {places[0].title !== "" && <span className="asg-tcard-t">{places[0].title}</span>}
+          {places[0].firstText !== "" && <span className="asg-tcard-s">{places[0].firstText}</span>}
+        </>
+      ) : (
+        <div className="asg-tcard-places">
+          {status}
+          <ul className="grid gap-2">
+            {places.map((place) => (
+              <li key={place.cardId} className="asg-place hover-row" data-hv={place.paragraphId === null ? undefined : `n:${place.paragraphId}`} data-testid={`assign-place-${place.cardId}`}>
+                <span className="asg-tcard-p">
+                  <PathText path={place.path} />
+                </span>
+                <span className="asg-tcard-k row-actions">{renderRemove(place)}</span>
+                <div className="asg-place-b">
+                  {place.title !== "" && <b>{place.title}</b>}
+                  {place.firstText !== "" && <span>{place.firstText}</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="asg-tcard-more">
         {from !== null && (
           <p className="asg-tcard-from" data-testid={`${testId}-from`}>
@@ -187,42 +243,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
             {from.more > 0 && <span className="flex-none">+{from.more}</span>}
           </p>
         )}
-        {(chip !== null || tag !== undefined || card.line_ids.length > 1) && (
-          <div className="asg-tcard-st">
-            {tag}
-            {chip !== null && (
-              <span className="asg-chip pill asg-same" data-state={chip.tone} data-testid={`${testId}-unchanged`}>
-                <span className="asg-chip-text">{t(chip.labelKey)}</span>
-                {chip.byHuman && (
-                  <span className="asg-chip-from" data-testid={`${testId}-unchanged-human`}>
-                    {t("assign.unchanged.byHuman")}
-                  </span>
-                )}
-              </span>
-            )}
-            {card.line_ids.length > 1 && (
-              <span className="text-ink-3" data-testid={`${testId}-together`}>
-                {t("assign.card.together", { n: card.line_ids.length })}
-              </span>
-            )}
-            <span className="flex-1" />
-            {chip !== null && (
-              <button
-                type="button"
-                className="btn asg-mini"
-                aria-expanded={isCompareOpen}
-                aria-haspopup="dialog"
-                data-fly={getFlyAnchor(card.id, "compare")}
-                data-testid={`${testId}-compare`}
-                onClick={() => actions.onPanel(card.id, "compare")}
-              >
-                <Columns2 size={13} strokeWidth={1.75} aria-hidden />
-                {t("assign.compare.open")}
-                {hasKeys && <kbd>{formatShortKey("compare")}</kbd>}
-              </button>
-            )}
-          </div>
-        )}
+        {isOne && status}
         {isFoldable && !isForcedOpen && (
           <button type="button" className="asg-tcard-fold" aria-expanded={!isFolded} data-testid={`${testId}-fold`} onClick={() => setIsUnfolded((prev) => !prev)}>
             {isFolded ? <ChevronRight size={13} strokeWidth={1.75} aria-hidden /> : <ChevronDown size={13} strokeWidth={1.75} aria-hidden />}
@@ -232,7 +253,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
         )}
         {!isFolded && card.state !== null && (
           <TextBlock
-            card={card.id}
+            card={group.id}
             field="change_summary"
             label={t("assign.card.summary")}
             emptyText={t("assign.card.notWritten")}
@@ -252,7 +273,7 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
                   <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
                   <span>{t("assign.card.stale")}</span>
                   {canWrite && (
-                    <button type="button" className="btn asg-mini" data-testid={`${testId}-keep`} onClick={() => actions.onKeep(card.id)}>
+                    <button type="button" className="btn asg-mini" data-testid={`${testId}-keep`} onClick={() => actions.onKeep(group.id)}>
                       <Check size={13} strokeWidth={1.75} aria-hidden />
                       {t("assign.card.keep")}
                     </button>
@@ -263,27 +284,30 @@ export function SentCard({ card, target, from, removable, isConfirmed, canWrite,
             canWrite={canWrite}
             hasKeys={hasKeys}
             panel={actions.panel}
-            onPick={() => actions.onPanel(card.id, "change_summary")}
-            onEdit={() => actions.onEdit(card.id, "change_summary")}
+            onPick={() => actions.onPick(group.id, "change_summary")}
+            onEdit={() => actions.onEdit(group.id, "change_summary")}
+            onCompare={onCompare("change_summary")}
             testId={`${testId}-summary`}
+            compareTestId={`${testId}-compare`}
           >
-            {summary === null ? null : summary.segments === null ? summary.text : <Segments segments={summary.segments} />}
+            {renderText("change_summary")}
           </TextBlock>
         )}
         {!isFolded && (
           <TextBlock
-            card={card.id}
+            card={group.id}
             field="justification"
             label={t("assign.extra.title")}
             emptyText={t("assign.card.notWritten")}
             canWrite={canWrite}
             hasKeys={hasKeys}
             panel={actions.panel}
-            onPick={() => actions.onPanel(card.id, "justification")}
-            onEdit={() => actions.onEdit(card.id, "justification")}
+            onPick={() => actions.onPick(group.id, "justification")}
+            onEdit={() => actions.onEdit(group.id, "justification")}
+            onCompare={onCompare("justification")}
             testId={`${testId}-justification`}
           >
-            {card.justification === "" ? null : card.justification}
+            {renderText("justification")}
           </TextBlock>
         )}
       </div>
