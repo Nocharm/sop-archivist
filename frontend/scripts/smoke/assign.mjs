@@ -299,7 +299,9 @@ export async function run() {
       await page.locator(`[data-testid="assign-para-${paragraphId}"]`).click();
       await page.keyboard.press("Space");
     }
-    await cell.click();
+    await cell.click({ position: { x: 6, y: 6 } });
+    check("clicking the cell itself opens nothing - the table is for dragging", (await page.locator('[data-testid="sheet-cell-input"]').count()) === 0 && (await cell.evaluate((el) => getComputedStyle(el).cursor)) === "grab");
+    await cell.locator('[data-testid*="-edit-"]').click();
     await wait(page, "sheet-cell-input");
     check("the Tree picks the row being written", (await cursorId(page)) === paragraphId, String(paragraphId));
     await page.keyboard.type("Smoke text j k m.");

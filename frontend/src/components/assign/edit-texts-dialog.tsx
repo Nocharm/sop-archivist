@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 
 import { CompareView } from "@/components/assign/compare-view";
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
-import { PickSuggestList, usePickSuggest } from "@/components/assign/pick-suggest";
+import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
 import { Modal } from "@/components/modal";
 import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
@@ -102,6 +102,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
             <ListChecks size={13} strokeWidth={1.75} aria-hidden />
             {t("assign.card.pickList")}
           </button>
+          <TranslateButton suggest={suggests[field]} testId={`assign-edit-${field}-suggest`} />
         </div>
         <textarea
           id={`assign-edit-${field}`}

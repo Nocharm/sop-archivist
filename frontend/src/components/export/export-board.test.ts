@@ -18,8 +18,11 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
+
+const ai = vi.hoisted(() => ({ getUserAiModels: vi.fn() }));
+vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-ai")>()), ...ai }));
 
 const PREVIEW: ExportPreview = {
   revision: 7,
@@ -62,6 +65,7 @@ const WRITING: ExportPreview = {
   sheets: [{ ...TEXT_SHEET, total: 3, rows: [textRow(3, ["", ""], { missing_cols: [1, 2] }), textRow(4, ["Kept.", "Kept."], {}), textRow(5, ["", "Kept."], { missing_cols: [1] })] }, ...REST],
 };
 const cell = (row: number, column: number) => find(`export-restructuring-row-${row}-cell-${column}`);
+const openCell = (row: number, column: number) => act(async () => find(`export-restructuring-row-${row}-edit-${column}`)?.click());
 const readInput = () => find("sheet-cell-input") as HTMLTextAreaElement;
 async function type(text: string) {
   await act(async () => {
@@ -88,7 +92,8 @@ async function mount(bundleId = 4) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  for (const mock of [...Object.values(api), ...Object.values(assign)]) mock.mockReset();
+  for (const mock of [...Object.values(api), ...Object.values(assign), ...Object.values(ai)]) mock.mockReset();
+  ai.getUserAiModels.mockResolvedValue({ enabled: false, models: [], features: {} });
   store.role = "owner";
   Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
   host = document.createElement("div");
@@ -166,8 +171,10 @@ describe("ExportBoard", () => {
     store.role = "owner";
     await mount();
 
-    // 빈 칸이면 가운데에 쓰기까지, 글이 있으면 아이콘 둘, Deleted 행의 Change summary는 없다
-    expect([0, 1].map((row) => [1, 2].map((column) => cell(row, column)?.querySelectorAll("button").length ?? null))).toEqual([[3, 2], [null, 3]]);
+    // 단추 셋(Pick list · 쓰기 · 비교)은 글이 있어도 같다, Deleted 행의 Change summary는 없다
+    expect([0, 1].map((row) => [1, 2].map((column) => cell(row, column)?.querySelectorAll("button").length ?? null))).toEqual([[3, 3], [null, 3]]);
+    await act(async () => cell(0, 1)?.click());
+    expect(find("sheet-cell-input")).toBeNull(); // 칸을 누르는 것은 표 옮기기다 - 단추로만 연다
     await act(async () => find("export-fill")?.click());
     expect([0, 1].map((row) => find(`export-restructuring-row-${row}`)?.dataset.target)).toEqual(["", undefined]);
     expect([...host.querySelectorAll("td[data-fill]")].map((item) => item.textContent)).toEqual(["N/A"]);
@@ -212,7 +219,7 @@ describe("ExportBoard", () => {
     await mount(6);
     const undoKey = () => press("z", { code: "KeyZ", ctrlKey: true });
 
-    await act(async () => cell(0, 1)?.click());
+    await openCell(0, 1);
     await type("First.");
     await press("Enter");
     await type("Second.");
@@ -238,7 +245,7 @@ describe("ExportBoard", () => {
     assign.saveMappings.mockResolvedValueOnce({ revision: 8 }).mockResolvedValueOnce({ revision: 9 });
     await mount(7);
 
-    await act(async () => cell(0, 1)?.click());
+    await openCell(0, 1);
     expect(find("sheet-cell-place")?.textContent).toBe("1 / 2");
     await type("Reworded.");
     await press("Enter", { isComposing: true }); // 한글을 맞추는 Enter는 넘어가지 않는다
@@ -268,7 +275,7 @@ describe("ExportBoard", () => {
     assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards: [{ id: 3, change_summary: { text: "Theirs.", source: "manual", lang: "en" }, justification: "" }] }] });
     await mount();
 
-    await act(async () => cell(0, 1)?.click());
+    await openCell(0, 1);
     await type("Mine.");
     await act(async () => readInput().blur());
     await act(async () => { await Promise.resolve(); });
@@ -278,6 +285,51 @@ describe("ExportBoard", () => {
     await press("Escape");
     expect(find("sheet-cell-input")).toBeNull();
     expect(cell(0, 1)?.textContent).not.toContain("Mine.");
+  });
+
+  it("always shows Turn into English, on only while the cell holds Korean, then turns it into the way back", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
+    assign.translatePick.mockResolvedValue({ text: "Wording only.", failure: null });
+    await mount();
+    await openCell(0, 1);
+    const translate = () => find("sheet-cell-suggest-translate") as HTMLButtonElement;
+
+    expect(translate().disabled).toBe(true);
+    await type("Wording");
+    expect(translate().disabled).toBe(true);
+    await type("문구만 고침");
+    expect(translate().disabled).toBe(false); // 추천 답을 기다리지 않는다
+    await act(async () => translate().click());
+    expect(readInput().value).toBe("Wording only.");
+    expect(translate()).toBeNull();
+    await act(async () => find("sheet-cell-suggest-restore")?.click());
+    expect(readInput().value).toBe("문구만 고침");
+  });
+
+  it("saves the cell being written and opens another in one press of its button", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 71 });
+    await mount(8);
+    await openCell(0, 1);
+    await type("Reworded.");
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    find("export-restructuring-row-0-edit-2")?.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true); // 누르는 동안 쓰던 칸이 닫히지 않는다
+    await openCell(0, 2);
+
+    expect(assign.saveMappings.mock.calls).toEqual([[8, { revision: 7, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Reworded." } }] }]]);
+    expect(cell(0, 2)?.contains(readInput())).toBe(true);
+    expect(readInput().value).toBe("");
+  });
+
+  it("keeps Turn into English off when no in-house model is on", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    await mount();
+    await openCell(0, 1);
+    await type("문구만 고침");
+
+    expect((find("sheet-cell-suggest-translate") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("opens the first empty cell from the card instead of leaving, and asks for only the empty rows when the table is cut", async () => {
