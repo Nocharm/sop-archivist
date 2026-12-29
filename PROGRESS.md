@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 표의 칸 쓰기 다듬기(`feat/cell-write-polish`, v2.6.19)
+
+- 칸을 누르면 바로 열려 표를 끌어 옮기기 어려웠다. 이제 단추로만 열고, 입력 칸은 칸 크기 그대로다. 시안과 답은 https://claude.ai/artifact/6EEuLp74mB8dnzPqrftmsD, 결정은 명세 §2.3.
+- 답에서 바뀐 것: 올린 칸의 경계선은 남기고, 아래 단추는 두 줄로 좁게. 인스펙터 카드는 창에서 쓰는 것 그대로.
+- 검토가 잡은 것: 꺼진 단추를 누르면 Chrome이 mousedown을 올리지 않아 쓰던 칸이 닫혔다. 누름을 감싼 것이 받게 했다(`sheet.css`).
+
 ## 2026-12-29 — 칸 쓰기의 되돌리기 검토(`fix/cell-undo`, v2.6.18)
 
 - Export와 바닥 시트에서 같은 열여섯 가지를 실제로 눌러 봤다. 둘을 고쳤다: Enter로 넘어간 빈 칸의 `Ctrl+Z`가 아무 일도 안 하던 것(두 화면), Export에서 저장이 가는 중에 누르면 그 앞 칸이 되돌려지던 것.

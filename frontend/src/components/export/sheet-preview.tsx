@@ -4,11 +4,11 @@
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 // 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
-// 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29): 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
+// 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추뿐이고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
 "use client";
 
 import { FoldHorizontal } from "lucide-react";
-import { useCallback, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useCallback, type CSSProperties, type ReactNode } from "react";
 
 import { CellTools } from "@/components/export/cell-editor";
 import type { SheetFill } from "@/components/export/fill-unchanged";
@@ -73,12 +73,6 @@ export function SheetFitToggle({ sheet, viewKey, testId }: { sheet: PreviewSheet
   );
 }
 
-/** 칸을 눌러 쓰기를 여는 누르기인가 - 단추 · 링크와 글을 긁은 것(Alt+끌기)은 아니다 */
-function isCellPress(event: MouseEvent<HTMLElement>): boolean {
-  if (event.target instanceof Element && event.target.closest("button, a") !== null) return false;
-  return window.getSelection()?.isCollapsed !== false;
-}
-
 interface SheetPreviewProps {
   sheet: PreviewSheet;
   testId: string;
@@ -139,7 +133,6 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
-          data-writing={cells?.active == null ? undefined : ""}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
@@ -207,7 +200,6 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         data-active={isActive ? "" : undefined}
                         data-fill={fillText !== "" ? "" : undefined}
                         data-testid={isEditable ? `${testId}-row-${index}-cell-${column}` : undefined}
-                        onClick={isEditable && !isActive ? (event) => { if (isCellPress(event)) cells.onOpen({ row: rowKey, column }, "write"); } : undefined}
                         data-band={bandTones[column] ?? undefined}
                         data-shared={isSharedCell(row, column) ? "" : undefined}
                         data-rich={segments === null ? undefined : ""}

@@ -1,13 +1,13 @@
-// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸 위에 뜨는 글 칸과 아래 한 줄(Pick list · 비교 · 자리 수 · 다음). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
+// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기 · 자리 수 · 다음). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
 // Tab 옆 칸, Esc 취소, 칸을 떠나도 저장. 한글로 쓰면 창과 같은 영문 추천이 아래에 뜨고, ↓로 가리킨 뒤의 Enter만 그 문구를 넣는다.
 // 무엇을 저장하고 어디로 갈지는 use-sheet-writer.tsx가 정한다. Pick list 플라이아웃도 그쪽이 그린다(표의 끌기 · 칸 누르기로 새지 않게).
 "use client";
 
-import { Columns2, CornerDownLeft, ListChecks, Pencil } from "lucide-react";
+import { Columns2, CornerDownLeft, ListChecks, PenLine } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 
-import { PickSuggestList, usePickSuggest } from "@/components/assign/pick-suggest";
+import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
 import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -22,6 +22,8 @@ export type LeaveHow = "next" | "side" | "back" | "close";
 export interface CellEditorHandle {
   /** Pick list에서 고른 글을 넣는다 */
   put: (item: PickItem) => void;
+  /** 쓴 글을 저장하고 닫는다 - 다른 칸의 단추를 눌렀다 */
+  close: () => void;
   focus: () => void;
 }
 
@@ -44,7 +46,34 @@ interface CellEditorProps {
   onWindow: (draft: TextDraft) => void;
 }
 
-const revealNearest = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+const LOW_CELL_PX = 36; // 두 줄이 안 되는 칸 - 그 크기로는 쓰기 어려워 세 줄 높이로 띄운다
+const NARROW_CELL_PX = 220; // 폭에 맞추기로 좁아진 칸 - 아래 단추 줄이 다 들어가지 않아 240px로 띄운다(styles/sheet.css .sv-ed-box)
+
+/** 글 칸을 표의 칸에 맞춘다 - 작은 칸이면 키우고, 칸보다 커진 동안(글이 늘 때도)은 떠 있는 모양으로 */
+function fitToCell(box: HTMLElement | null) {
+  const cell = box?.closest("td");
+  if (!box || !cell) return;
+  const check = () => {
+    box.toggleAttribute("data-low", cell.clientHeight < LOW_CELL_PX);
+    box.toggleAttribute("data-narrow", cell.clientWidth < NARROW_CELL_PX);
+    box.style.setProperty("--sv-cell-h", `${cell.clientHeight}px`);
+    box.toggleAttribute("data-float", box.offsetHeight > cell.clientHeight + 1 || box.offsetWidth > cell.clientWidth + 1);
+  };
+  check();
+  // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다)
+  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+  resize?.observe(box);
+  resize?.observe(cell); // 쓰는 중에 폭 맞추기를 바꾸면 칸이 달라진다
+  return () => resize?.disconnect();
+}
+
+/** 글 칸 아래의 줄 · 추천까지 보이게 민다. 칸이 틀보다 높아 글이 머리 뒤로 밀리면 글이 먼저다 */
+function revealBelow(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const area = element?.closest(".sv-ed")?.querySelector(".sv-ed-area");
+  const head = area?.closest("table")?.tHead;
+  if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
+}
 
 export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
@@ -53,6 +82,7 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
   const isClosing = useRef(false); // 닫히며 오는 blur가 한 번 더 저장하지 않게
   const isSpaceHeld = useRef(true); // 바닥 시트를 Space로 누른 채 칸을 열면 그 키 반복이 글로 들어온다 - 여기서 새로 누를 때까지 막는다
   const suggest = usePickSuggest(field, draft.text, setDraft);
+  const hasList = (suggest.suggestions?.items.length ?? 0) > 0;
   const label = t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title");
 
   useImperativeHandle(ref, () => ({
@@ -61,6 +91,7 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
       area.current?.focus();
       if (area.current !== null) selectBlank(area.current);
     },
+    close: () => leave("close"),
     focus: () => area.current?.focus(),
   }));
 
@@ -95,7 +126,6 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
 
   return (
     <div
-      ref={revealNearest}
       className="sv-ed"
       data-testid={`${testId}-editor`}
       onPointerDown={(event) => event.stopPropagation()} // 표 끌기가 포커스를 가져가지 않게
@@ -115,57 +145,67 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
         leave("close");
       }}
     >
-      <textarea
-        ref={area}
-        className="sv-ed-area"
-        rows={2}
-        value={draft.text}
-        maxLength={field === "change_summary" ? CHANGE_SUMMARY_MAX : JUSTIFICATION_EXTRA_MAX}
-        aria-label={label}
-        placeholder={label}
-        autoFocus={!isListOpen}
-        data-testid={`${testId}-input`}
-        onFocus={(event) => {
-          if (event.currentTarget.dataset.seen === undefined) selectBlank(event.currentTarget);
-          event.currentTarget.dataset.seen = "";
-        }}
-        onChange={(event) => setDraft({ text: event.target.value, picked: draft.picked })}
-        onKeyDown={handleKeyDown}
-      />
-      <div key={String(suggest.suggestions !== null)} ref={revealNearest} className="sv-ed-sug">
-        <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
-      </div>
-      <div className="sv-ed-bar">
-        <button type="button" aria-expanded={isListOpen} aria-haspopup="dialog" data-fly={getFlyAnchor("cell", field)} autoFocus={isListOpen} data-testid={`${testId}-editor-list`} onClick={(event) => {
-          event.currentTarget.focus(); // 글 칸에 초점이 남으면 1~9가 고르기 대신 글로 들어간다
-          onList(!isListOpen);
-        }}>
-          <ListChecks size={12} strokeWidth={1.75} aria-hidden />
-          {t("assign.card.pickList")}
-        </button>
-        <button
-          type="button"
-          aria-label={t("export.cell.window")}
-          data-tip={t("export.cell.window")}
-          data-testid={`${testId}-editor-window`}
-          onClick={() => {
-            isClosing.current = true;
-            onWindow(draft);
+      <div ref={fitToCell} className="sv-ed-box">
+        <textarea
+          ref={area}
+          className="sv-ed-area"
+          rows={1}
+          value={draft.text}
+          maxLength={field === "change_summary" ? CHANGE_SUMMARY_MAX : JUSTIFICATION_EXTRA_MAX}
+          aria-label={label}
+          placeholder={label}
+          autoFocus={!isListOpen}
+          data-testid={`${testId}-input`}
+          onFocus={(event) => {
+            if (event.currentTarget.dataset.seen === undefined) selectBlank(event.currentTarget);
+            event.currentTarget.dataset.seen = "";
           }}
-        >
-          <Columns2 size={12} strokeWidth={1.75} aria-hidden />
-          <span>{t("export.cell.compare")}</span>
-        </button>
-        <span className="flex-1" />
-        {place !== null && (
-          <span className="sv-ed-place" role="img" aria-label={t("export.cell.place", place)} data-testid={`${testId}-place`}>
-            {place.n} / {place.total}
-          </span>
-        )}
-        <button type="button" data-next="" aria-label={t("export.cell.nextTip")} data-testid={`${testId}-next`} onClick={() => leave("next")}>
-          {t("export.cell.next")}
-          <CornerDownLeft size={12} strokeWidth={2} aria-hidden />
-        </button>
+          onChange={(event) => setDraft({ text: event.target.value, picked: draft.picked })}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+      <div ref={revealBelow} className="sv-ed-panel">
+        <div className="sv-ed-bar">
+          <div className="sv-ed-line">
+            <button type="button" aria-expanded={isListOpen} aria-haspopup="dialog" data-fly={getFlyAnchor("cell", field)} autoFocus={isListOpen} data-testid={`${testId}-editor-list`} onClick={(event) => {
+              event.currentTarget.focus(); // 글 칸에 초점이 남으면 1~9가 고르기 대신 글로 들어간다
+              onList(!isListOpen);
+            }}>
+              <ListChecks size={12} strokeWidth={1.75} aria-hidden />
+              {t("assign.card.pickList")}
+            </button>
+            <button
+              type="button"
+              aria-label={t("export.cell.window")}
+              data-tip={t("export.cell.window")}
+              data-testid={`${testId}-editor-window`}
+              onClick={() => {
+                isClosing.current = true;
+                onWindow(draft);
+              }}
+            >
+              <Columns2 size={12} strokeWidth={1.75} aria-hidden />
+              <span>{t("export.cell.compare")}</span>
+            </button>
+            <span className="flex-1" />
+            {place !== null && (
+              <span className="sv-ed-place" role="img" aria-label={t("export.cell.place", place)} data-testid={`${testId}-place`}>
+                {place.n} / {place.total}
+              </span>
+            )}
+          </div>
+          <div className="sv-ed-line">
+            <TranslateButton suggest={suggest} testId={`${testId}-suggest`} />
+            <span className="flex-1" />
+            <button type="button" data-next="" aria-label={t("export.cell.nextTip")} data-testid={`${testId}-next`} onClick={() => leave("next")}>
+              {t("export.cell.next")}
+              <CornerDownLeft size={12} strokeWidth={2} aria-hidden />
+            </button>
+          </div>
+        </div>
+        <div key={String(hasList)} ref={revealBelow} className="sv-ed-sug">
+          <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
+        </div>
       </div>
     </div>
   );
@@ -180,20 +220,20 @@ interface CellToolsProps {
   onOpen: (how: OpenHow) => void;
 }
 
-/** 칸에 올리면 뜨는 단추 - 글이 있으면 오른쪽 위에 아이콘 둘, 빈 칸이면 가운데에 쓰기까지 셋(사용자 결정 2026-12-29) */
+/** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것뿐이다. 글이 있으면 오른쪽 위에 아이콘으로, 빈 칸이면 가운데에(사용자 결정 2026-12-29) */
 export function CellTools({ column, header, isEmpty, testId, onOpen }: CellToolsProps) {
   const { t } = useI18n();
+  const editLabel = t(isEmpty ? "export.edit.write" : "assign.card.edit");
   return (
-    <span className="sv-tools" data-mid={isEmpty ? "" : undefined}>
+    // 누르는 순간 포커스가 옮겨 가면 쓰던 칸이 닫히며 행 높이가 바뀌어, 단추가 포인터 밑에서 빠져나간다 - 닫는 것은 click에서(use-sheet-writer.tsx onOpen)
+    <span className="sv-tools" data-mid={isEmpty ? "" : undefined} onMouseDown={(event) => event.preventDefault()}>
       <button type="button" className="sv-tool" data-tip={t("assign.card.pickList")} aria-label={`${t("assign.card.pickList")} - ${header}`} data-testid={`${testId}-list-${column}`} onClick={() => onOpen("list")}>
         <ListChecks size={12} strokeWidth={1.75} aria-hidden />
       </button>
-      {isEmpty && (
-        <button type="button" className="sv-tool" data-wide="" aria-label={`${t("export.edit.write")} - ${header}`} data-testid={`${testId}-edit-${column}`} onClick={() => onOpen("write")}>
-          <Pencil size={11} strokeWidth={1.75} aria-hidden />
-          {t("export.edit.write")}
-        </button>
-      )}
+      <button type="button" className="sv-tool" data-wide={isEmpty ? "" : undefined} data-tip={isEmpty ? undefined : editLabel} aria-label={`${editLabel} - ${header}`} data-testid={`${testId}-edit-${column}`} onClick={() => onOpen("write")}>
+        <PenLine size={12} strokeWidth={1.75} aria-hidden />
+        {isEmpty && editLabel}
+      </button>
       <button type="button" className="sv-tool" data-tip={t("export.cell.window")} aria-label={`${t("export.cell.window")} - ${header}`} data-testid={`${testId}-window-${column}`} onClick={() => onOpen("window")}>
         <Columns2 size={12} strokeWidth={1.75} aria-hidden />
       </button>

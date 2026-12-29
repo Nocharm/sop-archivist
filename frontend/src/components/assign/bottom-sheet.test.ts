@@ -128,7 +128,7 @@ describe("BottomSheet writing", () => {
     await flush();
     expect(find("assign-sheet-missing-only")?.textContent).toBe("Empty only4"); // 지금 문서의 두 행만
 
-    await act(async () => find("assign-sheet-result-row-0-cell-1")?.click());
+    await act(async () => find("assign-sheet-result-row-0-edit-1")?.click());
     expect(find("assign-sheet")?.dataset.state).toBe("kept"); // 누르고 있던 Space를 떼도 쓰던 칸이 남는다
     const input = find("sheet-cell-input") as HTMLTextAreaElement;
     await act(async () => {
