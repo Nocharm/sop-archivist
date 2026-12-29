@@ -834,16 +834,14 @@
   .edt-compare { min-width: 0; max-height: min(56vh, 560px); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-2); }
   .edt-fields { display: grid; align-content: start; gap: 14px; min-width: 0; }
   .edt-field { display: grid; gap: 5px; min-width: 0; }
-  .edt-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+  .edt-h { display: flex; align-items: center; gap: 6px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
   /* 한글로 쓴 글의 영문 추천(components/assign/pick-suggest.tsx) - 글 칸에 붙어 선다. 가리킨 것은 왼쪽 막대(그 쪽 모서리 직각) */
+  .edt-h > button:first-of-type { margin-left: auto; }
   .edt-sug { border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--raised); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); }
-  .edt-sug-h, .edt-sug-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 3px 10px; font-size: var(--fs-cap); color: var(--ink-3); }
+  .edt-sug-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 3px 10px; font-size: var(--fs-cap); color: var(--ink-3); }
   .edt-sug-keys { flex: none; }
   .edt-sug-item { display: block; width: 100%; padding: 5px 10px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; white-space: pre-line; cursor: pointer; }
   .edt-sug-item:is(:hover, :focus-visible, [data-active]) { background: var(--menu-hover); box-shadow: inset 3px 0 0 var(--accent); outline: none; }
-  .edt-sug-item ~ .edt-sug-foot { border-top: 1px solid var(--line); }
-  .edt-sug-foot > :last-child { margin-left: auto; }
-  .edt-sug-back { display: flex; justify-content: flex-end; }
   .edt-area { width: 100%; height: auto; min-height: 92px; max-height: 40vh; padding: 7px 9px; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; resize: vertical; }
 
   /* ---- New 탭(새로 더함 설계 2026-12-11, 시안 .dev/mock-n4) - Batch와 같은 머리 · 옅은 몸. 칸 하나가 Excel 한 행이 된다 ---- */

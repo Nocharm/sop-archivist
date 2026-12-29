@@ -205,7 +205,7 @@ export async function run() {
       const [undone] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/undo"), { timeout: T }), page.keyboard.press("Control+z")]);
       check("Ctrl+Z in the next, still empty cell takes the last text back and leaves the cell open", undone.status() === 200 && (await readPreview()).missing.change_summary === before.missing.change_summary && (await input.count()) === 1);
       await page.keyboard.press("Escape");
-      await page.locator("td[data-edit]:has(.sv-todo)").first().click();
+      await page.locator('td[data-edit]:has(.sv-todo) [data-testid*="-edit-"]').first().click();
       await page.keyboard.type("Smoke text.");
       await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
       await page.keyboard.press("Escape");

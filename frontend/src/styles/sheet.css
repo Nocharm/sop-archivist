@@ -58,40 +58,51 @@
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
-  /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 칸 전체가 누를 자리. 단추는 올리거나 포커스가 가면: 글이 있으면 오른쪽 위, 빈 칸이면 가운데 */
-  .sv-t td[data-edit] { position: relative; cursor: text; }
-  .sv-t td[data-edit]:hover { box-shadow: inset 0 0 0 1px var(--sheet-accent); }
+  /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 여는 것은 단추뿐이라 칸의 포인터는 표 그대로(잡고 옮기기)다.
+     단추는 칸에 올리거나 포커스가 가면: 글이 있으면 오른쪽 위, 빈 칸이면 가운데. 손가락으로 쓰는 화면에서는 늘 */
+  .sv-t td[data-edit] { position: relative; }
+  .sv-t td[data-edit]:hover { box-shadow: inset 0 0 0 1px var(--sheet-accent); } /* 단추가 여는 칸의 범위(사용자 결정 2026-12-29) */
   .sv-tools { position: absolute; top: 2px; right: 2px; z-index: 2; display: inline-flex; gap: 2px; white-space: nowrap; opacity: 0; }
   .sv-tools[data-mid] { top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); }
   .sv-t td[data-edit]:hover > .sv-tools, .sv-tools:focus-within { opacity: 1; }
-  .sv-t[data-writing] .sv-tools { visibility: hidden; }
   .sv-tool { display: inline-grid; place-items: center; width: 22px; height: 18px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); cursor: pointer; }
   .sv-tool[data-wide] { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 10px; font-size: 11px; font-weight: 600; line-height: 16px; }
   .sv-tool:hover { background: var(--sheet-picked); }
-  @media (hover: none) { .sv-tools[data-mid] { opacity: 1; } }
+  @media (hover: none) {
+    .sv-tools { opacity: 1; }
+    .sv-t td[data-edit]:has(> .sv-tools:not([data-mid])) { padding-top: 23px; } /* 늘 보이는 단추가 첫 줄을 덮지 않게 */
+  }
   /* 써야 하는 빈 칸의 점(서버의 missing_cols) */
   .sv-todo { display: inline-block; width: 7px; height: 7px; margin: 4px 0 0 1px; border-radius: 50%; background: var(--sheet-warn); }
-  /* 쓰는 칸 - 행 높이를 바꾸지 않고 칸 위에 뜬다. 낮은 표에서도 입력과 추천이 보이게 틀이 자란다 */
-  .sv-t td[data-active] { z-index: 6; box-shadow: none; }
+  /* 쓰는 칸 - 행 높이를 바꾸지 않고 칸 위에 얹는다. 낮은 표에서도 입력과 추천이 보이게 틀이 자란다 */
+  .sv-t td[data-active] { z-index: 6; }
   .sv-frame:has(.sv-ed) { min-height: 280px; }
   .sv-frame:has(.edt-sug) { min-height: 400px; }
-  .sv-ed { position: absolute; inset: 0 0 auto 0; z-index: 7; scroll-margin: 60px 0 8px 240px; border: 2px solid var(--accent); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-2); white-space: normal; cursor: default; }
-  .sv-ed-area { display: block; width: 100%; min-height: 44px; max-height: 180px; padding: 3px 4px; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; line-height: 1.45; field-sizing: content; cursor: text; }
-  .sv-ed-area::placeholder { color: var(--ink-4); }
-  .sv-ed { container-type: inline-size; }
-  @container (max-width: 270px) { .sv-ed-bar:lang(en) button[data-tip] > span { display: none; } } /* 좁은 칸의 긴 영어 - 비교는 아이콘과 툴팁으로 */
-  @container (max-width: 215px) { .sv-ed-bar button[data-tip] > span { display: none; } }
-  .sv-ed-bar { display: flex; align-items: center; gap: 3px; padding: 3px 4px; border-top: 1px solid var(--line); background: var(--sunken); }
-  .sv-ed-bar button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-  .sv-ed-bar button:hover, .sv-ed-bar button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-  .sv-ed-bar button[data-next] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  /* 칸 크기 그대로의 자리 - 글 칸이 채우고, 칸보다 넓은 것은 왼쪽으로 자란다(오른쪽 끝 칸에서 표가 넓어지지 않게) */
+  .sv-ed { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; color: var(--ink); white-space: normal; cursor: default; }
+  /* 글 칸 - 여백 · 줄 높이가 표의 칸과 같아 열어도 글이 움직이지 않는다. 작은 칸(data-low · data-narrow)은 키우고, 칸보다 큰 동안(data-float)은 떠 보이게 - 붙이는 것은 cell-editor.tsx fitToCell */
+  .sv-ed-box { display: flex; flex: none; width: 100%; min-height: 100%; background: var(--sheet-paper); color: var(--sheet-ink); box-shadow: 0 0 0 2px var(--sheet-accent) inset; }
+  .sv-ed-box[data-low] { min-height: 54px; }
+  .sv-ed-box[data-narrow] { width: 240px; }
+  .sv-ed-box[data-float] { border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); } /* 종이색 테 4px - 아래 줄과의 틈으로 밑의 글이 비치지 않게 */
+  .sv-ed-area { flex: 1; min-width: 0; max-height: max(180px, var(--sv-cell-h, 0px)); padding: 3px 5px; scroll-margin-top: 60px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 15px; field-sizing: content; cursor: text; }
+  .sv-ed-area::placeholder { color: var(--sheet-faint); }
+  /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래에 붙어, 떠도 단추 자리가 움직이지 않는다 */
+  .sv-ed-panel { flex: none; width: 100%; margin-top: 4px; overflow: hidden; scroll-margin: 120px 0 8px 240px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); }
+  .sv-ed-box[data-narrow] + .sv-ed-panel { width: 240px; }
+  .sv-ed-bar { display: grid; gap: 4px; padding: 4px; background: var(--sunken); }
+  .sv-ed-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .sv-ed-bar button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer; }
+  .sv-ed-bar button:not(:disabled):hover, .sv-ed-bar button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  /* 꺼진 단추는 누름을 감싼 것에 넘긴다 - 단추가 받으면 Chrome이 mousedown을 올리지 않아 포커스가 표로 가고, 쓰던 칸이 닫힌다 */
+  .sv-ed-bar button:disabled { pointer-events: none; }
+  .sv-ed-bar span:has(> button:disabled) { cursor: not-allowed; }
+  .sv-ed-bar button[data-next], .sv-ed-bar button[data-next]:hover { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
   .sv-ed-place { padding: 0 3px; color: var(--ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .sv-ed-sug { scroll-margin-bottom: 40px; } /* 아래 한 줄까지 보이게 */
   .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sv-ed-sug > .edt-sug { border: 0; border-top: 1px solid var(--line); border-radius: 0; font-size: 12px; line-height: 17px; }
   .sv-ed-sug .edt-sug-item { padding: 4px 8px; }
-  .sv-ed-sug :is(.edt-sug-h, .edt-sug-foot) { padding: 3px 8px; }
-  .sv-ed-sug > .edt-sug-back { padding: 3px 4px; border-top: 1px solid var(--line); }
+  .sv-ed-sug .edt-sug-h { padding: 3px 8px; }
   /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
   .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }
   .sv-t tbody tr[data-here] > td:first-child { box-shadow: inset 5px 0 0 var(--sheet-accent); }

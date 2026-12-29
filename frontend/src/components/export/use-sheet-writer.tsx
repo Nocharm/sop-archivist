@@ -80,6 +80,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
   const refused = useRef(new Map<string, TextDraft>()); // 저장이 거절된 글 - 그 칸을 다시 열면 그대로 있다
   const editor = useRef<CellEditorHandle>(null);
+  const saving = useRef<Promise<unknown>>(Promise.resolve()); // 마지막 저장 - 저장은 차례로 가니 이것이 끝나면 앞의 것도 끝났다
 
   const written = useMemo(() => {
     if (input.sheet === null) return null;
@@ -131,7 +132,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
     }
-    const since = await input.save({ cardId, isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, change);
+    const request = input.save({ cardId, isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, change);
+    saving.current = request;
+    const since = await request;
     put((item) => (since === null ? null : { ...item, since }));
     return since;
   }
@@ -147,7 +150,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const isPartial = row.segments?.[cell.column] !== undefined || row.over_limit?.includes(cell.column) === true;
     if (how === "window" || isPartial) {
       setActive(null);
-      dialog.open(sheet, row, field, draft);
+      void saving.current.then(() => dialog.open(sheet, row, field, draft)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
     setActive({ cell, start: refused.current.get(readKey(row, cell.column)) ?? { text: row.cells[cell.column], picked: null } });
@@ -217,7 +220,10 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     cells: !canWrite || sheet === null || sheet.column_keys?.includes("justification") !== true ? undefined : {
       here,
       active: active?.cell ?? null,
-      onOpen: open,
+      onOpen: (cell, how) => {
+        editor.current?.close();
+        open(cell, how);
+      },
       editor: active !== null && activeField !== null && (
         <CellEditor
           key={`${active.cell.row}:${active.cell.column}`}
