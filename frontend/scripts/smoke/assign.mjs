@@ -1213,6 +1213,34 @@ export async function run() {
     check("let go, the hidden lines are gone again and the button is off", isAllHidden(released) && released.filling === false, JSON.stringify(released));
   });
 
+  // 문단 안에서 고른 줄도 제자리(사용자 보고 2026-12-29) - 문단 행만 붙들어, 위에 숨은 줄이 끼면 고른 줄이 화면 밖으로 밀렸다. 읽기만 한다
+  await runStep("assign: a picked line keeps its height on screen when hidden lines come and go, in both Trees", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    for (const side of ["asis", "tobe"]) {
+      const documents = await readSide(page, enBundleId, side);
+      const found = documents.flatMap((document) => document.paragraphs).filter((item) => !item.hidden && item.counts.hidden_lines > 1 && bodyLinesOf(item).length > 1);
+      const paragraph = found.sort((a, b) => b.counts.hidden_lines - a.counts.hidden_lines)[0];
+      check(`the ${side} seed has a paragraph with body lines and hidden lines`, paragraph !== undefined);
+      const row = page.locator(`[data-testid="assign-para-${paragraph.id}"] .tree-tx`);
+      await row.scrollIntoViewIfNeeded();
+      await row.click();
+      const line = page.locator(`[data-testid="assign-line-${bodyLinesOf(paragraph).at(-1).id}"]`);
+      await line.scrollIntoViewIfNeeded();
+      await line.click();
+      await page.waitForTimeout(300);
+      await line.click(); // 줄은 두 번 눌러야 따로 고른다
+      await page.waitForTimeout(500);
+      const readY = async () => Math.round((await line.boundingBox()).y);
+      const places = [await readY()];
+      for (let turn = 0; turn < 2; turn += 1) {
+        await page.locator('[data-testid="assign-hidden"]').click();
+        await page.waitForTimeout(700);
+        places.push(await readY());
+      }
+      check(`the picked ${side} line stays put when hidden lines are shown and hidden`, places.every((y) => Math.abs(y - places[0]) <= 2), JSON.stringify(places));
+    }
+  });
+
   // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다
   await runStep("assign: Preview splits As-is over To-be, O cycles the layout, the handle resizes, ⧉ floats it and ⇥ docks it back", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);

@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.6.17 — 2026-12-29: Two fixes from user feedback. **Hidden lines**: a line picked inside a paragraph now keeps its height on screen when hidden lines are shown or hidden, in both Trees; only the paragraph's own row was held, so the line could be pushed off the screen. With several picks, the one on screen is held. **Export** has an **Undo** button above the table, and `Ctrl+Z` works there: it takes back the last save made in Export (a cell, or all rows filled with N/A in one go), then the one before. Until now the only way there was the notice, gone after 10 seconds. It never takes back a save made in Assign. API: `MappingWrite.event_id`, and `event_id` on `POST /mappings/undo`. No Alembic revision, no new env — 숨은 줄을 켜고 꺼도 고른 줄이 제자리, Export에 되돌리기 단추와 Ctrl+Z(N/A 한꺼번에 채운 것도)
+
 ## v2.6.16 — 2026-12-29
 
 - **범위**: v2.5.66 뒤의 v2.6.0 ~ v2.6.16 전부 — 고친 파일로 바꾸기(v2.6.14), 결과 표의 칸에서 바로 쓰기 · 글이 같은 행 채우기 · 한글로 쓰면 영문 문구(v2.6.12 · 13), 매핑 초기화(v2.6.16), Assign의 선 · 받은 곳 문서 보기 · 보낸 줄 톤 · 여럿 고름 유지(v2.6.9 · 11 · 12 · 15), 전 화면 디자인 검토 반영과 Batch 보내기 하나(v2.6.8), 쓰던 글 지키기(v2.6.6), 다시 읽어도 같은 문단의 매핑은 남음 · 지운 문서 앞의 저장도 되돌리기(v2.6.3 · 4), 긴 Tree 가볍게(v2.6.0 · 1), AI 순위 이어 보이기 · 답 없는 모델 넘기기 · 빠뜨린 문단 다시 묻기(v2.6.2 · 5 · 7), 로그인 연장 뒤 저장 이어 가기 · 배포 직전 덤프(v2.6.0).

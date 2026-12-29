@@ -228,6 +228,8 @@ export interface MappingWrite {
   coverage: Coverage;
   /** 이 저장이 As-is를 보내며 지운 "새로 더함" 문단 수 - 0이 아니면 알린다 */
   marks_removed: number;
+  /** 이 저장의 기록 id - 되돌리기가 이 저장만 되돌리게 함께 보낸다. 바뀐 것이 없거나 되돌리기의 응답이면 null */
+  event_id?: number | null;
 }
 
 export type MappingOp =
@@ -382,8 +384,9 @@ export function saveMappings(bundleId: number, body: { revision: number; ops: Ma
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/save`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function undoMappings(bundleId: number, revision: number): Promise<MappingWrite> {
-  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
+/** 내 마지막 저장을 되돌린다 - eventId를 주면 마지막 저장이 그것일 때만(아니면 409 undo_conflict other_save) */
+export function undoMappings(bundleId: number, revision: number, eventId?: number): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision, event_id: eventId }) });
 }
 
 // --- Batch - 보내면 바뀌지 않음이 되는 곳이 하나인 문단(5절 "Batch") ---

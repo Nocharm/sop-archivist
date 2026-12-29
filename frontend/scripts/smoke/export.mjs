@@ -213,6 +213,16 @@ export async function run() {
       await takeShot("export-fill.png");
       await page.keyboard.press("Escape");
       check("Esc closes Fill", (await page.locator('[data-testid="export-fill-bar"]').count()) === 0);
+      // 채운 것은 알림이 사라진 뒤에도 표 위의 Undo · Ctrl+Z로 되돌린다(사용자 요청 2026-12-29)
+      const undo = page.locator('[data-testid="export-undo"]');
+      check("Undo is off while nothing was saved here", await undo.isDisabled());
+      await page.locator('[data-testid="export-fill"]').click();
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/fill-unchanged"), { timeout: T }), page.locator('[data-testid="export-fill-save"]').click()]);
+      await page.locator('[data-testid="export-undo"]:enabled').waitFor({ timeout: T });
+      check("the fill is saved", (await readPreview()).fillable.rows === 0);
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/undo"), { timeout: T }), page.keyboard.press("Control+z")]);
+      check("Ctrl+Z empties every filled cell again", (await readPreview()).fillable.rows === before.fillable.rows);
+      await page.locator('[data-testid="export-undo"]:disabled').waitFor({ timeout: T });
     }
   });
 
