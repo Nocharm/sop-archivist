@@ -284,6 +284,36 @@ export async function run() {
     check("the stage strip's Export goes to the Export step", true);
   });
 
+  // 바닥 시트의 칸에서 쓰기(사용자 결정 2026-12-29) - 쓴 글은 Undo로 되돌려 시드의 매핑을 그대로 둔다
+  await runStep("assign: a cell of the bottom sheet is written in place - the Tree picks that row, Enter saves, Undo takes it back", {}, async ({ page, takeShot }) => {
+    const readRows = async () => (await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`))).sheets[0].rows;
+    const row = (await readRows()).find((item) => (item.meta?.missing_cols.length ?? 0) > 0 && item.meta.paragraph_id !== null);
+    const { paragraph_id: paragraphId, card_id: cardId, missing_cols: missing } = row.meta;
+    await openAssign(page, enBundleId);
+    await page.keyboard.press("j"); // 다른 문단에 커서를 둔 채 - 칸을 누르면 그 행의 문단으로 간다
+    await page.keyboard.press("Space");
+    await page.locator('[data-testid="assign-sheet-result-sheet"] tbody tr').first().waitFor({ timeout: T });
+    const cell = page.locator(`[data-testid="assign-sheet-result-sheet"] tr[data-hv="g:${paragraphId}"] td[data-edit]:has(.sv-todo)`).first();
+    if ((await cell.count()) === 0) {
+      await page.keyboard.press("Escape");
+      await page.locator(`[data-testid="assign-para-${paragraphId}"]`).click();
+      await page.keyboard.press("Space");
+    }
+    await cell.click();
+    await wait(page, "sheet-cell-input");
+    check("the Tree picks the row being written", (await cursorId(page)) === paragraphId, String(paragraphId));
+    await page.keyboard.type("Smoke text j k m.");
+    await takeShot("assign-sheet-write.png");
+    check("typing letters and spaces stays in the cell", (await page.locator('[data-testid="sheet-cell-input"]').inputValue()) === "Smoke text j k m." && (await page.locator('[data-testid="assign-sheet"]').getAttribute("data-tab")) === "result");
+    const [saved] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
+    check("Enter saves through the write line", saved.status() === 200, String(saved.status()));
+    const readMissing = async () => (await readRows()).find((item) => item.meta?.card_id === cardId).meta.missing_cols.length;
+    check("the cell is filled on the server", (await readMissing()) === missing.length - 1);
+    await page.keyboard.press("Escape");
+    const [undone] = await Promise.all([page.waitForResponse((response) => response.url().includes("/undo"), { timeout: T }), page.locator(".toast-action").last().click()]);
+    check("Undo takes the text back", undone.status() === 200 && (await readMissing()) === missing.length, String(undone.status()));
+  });
+
   // 바닥 시트(D23): 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
   await runStep("assign: the bottom sheet - a Space tap keeps Result preview, M turns to Match, Esc closes, holding Space only peeks", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);

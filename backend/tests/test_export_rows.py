@@ -343,6 +343,8 @@ def test_meta_tells_which_cells_a_person_can_edit_and_which_the_fill_takes() -> 
     assert [(meta.card_id, meta.edit_cols, meta.fill_cols) for meta in metas] == [
         (1, [7, 8], [7]), (2, [7, 8], []), (3, [7, 8], []), (4, [7, 8], [7, 8]), (6, [8], []), (None, [], []),
     ]
+    # 써야 하는 빈 칸은 바뀐 행에만(셋째 행은 사유가 이미 있다) — 같음 · Deleted · 미배정은 없다
+    assert [meta.missing_cols for meta in metas] == [[], [7, 8], [7], [], [], []]
 
 
 def test_info_counts_changed_rows_and_those_without_a_justification() -> None:
@@ -605,7 +607,7 @@ def test_added_row_cells() -> None:
         "-", "-", "-", "-", "WI-QA-0201", "Balance Operation", "C (Chapter 1, 1.1)", "Wipe the pump.", "New step.",
     ]
     assert list(row.cells[7].segments) == list(pieces) and row.kind == "group_start"
-    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "edit_cols": [7, 8], "fill_cols": [], "shared_cols": []}
+    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []}
 
 
 def test_info_counts_added_rows() -> None:

@@ -4,20 +4,23 @@
 "use client";
 
 import { ChevronDown, Download, FileSpreadsheet, Loader2, Shapes, TableRowsSplit } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { FillUnchangedBar } from "@/components/export/fill-unchanged-bar";
+import { useFillUnchanged } from "@/components/export/fill-unchanged";
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
 import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
-import { useTextEdit } from "@/components/export/use-text-edit";
+import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
+import { useTextSaver } from "@/components/export/use-text-edit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
-import { downloadExport, getExportPreview, type ExportPreview } from "@/lib/api-export";
+import type { PickField } from "@/lib/api-assign";
+import { downloadExport, getExportPreview, getMissingPreview, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
 import { useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
+import { isSheetCut } from "@/lib/bottom-sheet-model";
 import { buildExportSituation } from "@/lib/manual-situation";
 import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
@@ -31,7 +34,18 @@ const PREVIEW_LIMIT = 500; // 서버의 MAX_PREVIEW_ROWS와 같다 - 탭 옆 안
 
 export function ExportBoard({ bundleId }: { bundleId: number }) {
   const { t } = useI18n();
-  const preview = useLoaded((signal) => getExportPreview(bundleId, signal), String(bundleId));
+  // "빈 칸만"을 켰는데 표가 앞 500행뿐이다 - 빈 행만 새로 받는다. 방금 쓴 카드는 다시 받을 때 싣는다(쓸 때마다 받지 않게 열쇠에는 넣지 않는다)
+  const [isMissingOnly, setMissingOnly] = useState(false);
+  const kept = useRef<readonly number[]>([]);
+  const preview = useLoaded(
+    (signal) => (isMissingOnly ? getMissingPreview(bundleId, kept.current, signal) : getExportPreview(bundleId, signal)),
+    `${bundleId}${isMissingOnly ? "|missing" : ""}`,
+  );
+  function handleFilter(cards: readonly number[] | null) {
+    kept.current = cards ?? [];
+    if (cards === null) setMissingOnly(false);
+    else if (preview.data !== null && isSheetCut(preview.data.sheets[0])) setMissingOnly(true);
+  }
   // 단계 띠 Export의 배지 · 메뉴(이름 없는 아이콘 · 공장 미지정)는 여기서도 놓는다 - Export를 보면서도 메뉴로 아이콘 이름 창을 연다
   const countOf = (key: string) => preview.data?.unresolved.find((item) => item.key === key)?.count ?? 0;
   usePutStageBadge(buildExportNoticeBadge(bundleId, countOf("undecidedPlants"), countOf("unnamedIcons"), t));
@@ -49,20 +63,40 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   if (!preview.data.sheets.some((sheet) => sheet.name === "Documents" && sheet.total > 0)) {
     return <EmptyState icon={FileSpreadsheet} testId="export-empty" title={t("stage.export.emptyTitle")} body={t("stage.export.emptyBody")} />;
   }
-  return <ExportDesk bundleId={bundleId} preview={preview.data} onChanged={preview.reload} />;
+  return <ExportDesk bundleId={bundleId} preview={preview.data} onChanged={preview.reload} onFilter={handleFilter} />;
 }
 
-function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; preview: ExportPreview; onChanged: () => void }) {
+interface ExportDeskProps {
+  bundleId: number;
+  preview: ExportPreview;
+  onChanged: () => void;
+  onFilter: (kept: readonly number[] | null) => void;
+}
+
+function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null; // 구성원이 아닌 bundle.view는 읽기만
-  const edit = useTextEdit(bundleId, bundle?.output_lang ?? "en", onChanged);
-  const [isFilling, setFilling] = useState(false);
   const [sheetName, setSheetName] = useState(preview.sheets[0]?.name ?? "");
   const [isDownloading, setDownloading] = useState(false);
   const [isListOpen, setListOpen] = useState(false); // 접어 둔 채로 연다 - 시트와 받기가 첫 화면에 들게
   const hasList = hasUnresolvedList(preview.unresolved);
-  const sheet = preview.sheets.find((item) => item.name === sheetName) ?? preview.sheets[0];
+  const picked = preview.sheets.find((item) => item.name === sheetName) ?? preview.sheets[0];
+  const textSheet = preview.sheets.find((item) => item.column_keys?.includes("justification") === true) ?? null;
+  const writer = useSheetWriter({
+    bundleId,
+    outputLang: bundle?.output_lang ?? "en",
+    sheet: textSheet,
+    revision: preview.revision,
+    canWrite,
+    save: useTextSaver(bundleId, preview.revision, onChanged),
+    onChanged,
+    onFilter,
+    total: preview.missing.change_summary + preview.missing.justification,
+  });
+  const filling = useFillUnchanged({ bundleId, revision: preview.revision, fillable: preview.fillable, sheet: textSheet, onChanged });
+  const isTextSheet = picked !== undefined && picked === textSheet;
+  const sheet = isTextSheet ? (writer.sheet ?? picked) : picked;
 
   async function handleDownload() {
     setDownloading(true);
@@ -76,12 +110,21 @@ function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; previe
     }
   }
 
-  const isTextSheet = canWrite && sheet?.column_keys?.includes("justification") === true;
-  const canFill = isTextSheet && preview.fillable.rows > 0;
+  const canFill = canWrite && isTextSheet && preview.fillable.rows > 0;
 
   function openFill() {
-    flushSync(() => setFilling(true));
-    document.querySelector("td[data-fill]")?.scrollIntoView({ block: "center", inline: "nearest" }); // 대상이 아래쪽에만 있으면 아무 일도 없는 것 같다
+    flushSync(() => {
+      if (writer.isFiltered) writer.setFiltered(false); // 빈 칸만에는 글이 같은 행이 없다
+      filling.open();
+    });
+    document.querySelector("tr[data-target]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); // 대상이 아래쪽에만 있으면 아무 일도 없는 것 같다
+  }
+
+  /** 카드의 "여기서 쓰기" - 표의 첫 빈 칸을 연다 */
+  function writeHere(field: PickField) {
+    if (textSheet !== null) setSheetName(textSheet.name);
+    filling.close();
+    writer.openFirst(field);
   }
 
   return (
@@ -112,7 +155,7 @@ function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; previe
           {t("export.download")}
         </button>
         </div>
-        <RemainingCards bundleId={bundleId} items={preview.unresolved} />
+        <RemainingCards bundleId={bundleId} items={preview.unresolved} missing={canWrite ? preview.missing : null} onWrite={writeHere} />
       </section>
       {hasList && isListOpen && (
         <section id="export-remaining-list" className="grid gap-2">
@@ -137,7 +180,13 @@ function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; previe
             ))}
           </div>
           <span className="flex-1" />
-          {canFill && !isFilling && (
+          {isTextSheet && writer.isFiltered && preview.missing.locked_rows > 0 && (
+            <span className="text-xs text-ink-3" data-testid="export-missing-locked">
+              {t("export.missing.locked", { n: preview.missing.locked_rows })}
+            </span>
+          )}
+          {isTextSheet && filling.fill === undefined && <MissingToggle writer={writer} testId="export-missing-only" />}
+          {canFill && filling.fill === undefined && (
             <button type="button" className="btn h-7" data-testid="export-fill" onClick={openFill}>
               <TableRowsSplit size={14} strokeWidth={1.75} aria-hidden />
               {t("export.fill.open")}
@@ -151,7 +200,6 @@ function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; previe
           <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
           {sheet !== undefined && <SheetFitToggle sheet={sheet} viewKey={`export-${sheet.name.toLowerCase()}`} testId="export-fit" />}
         </div>
-        {canFill && isFilling && <FillUnchangedBar bundleId={bundleId} revision={preview.revision} fillable={preview.fillable} onChanged={onChanged} onClose={() => setFilling(false)} />}
         {sheet !== undefined && (
           <div role="tabpanel" data-testid={`export-panel-${sheet.name.toLowerCase()}`}>
             <SheetPreview
@@ -159,13 +207,14 @@ function ExportDesk({ bundleId, preview, onChanged }: { bundleId: number; previe
               sheet={sheet}
               testId={`export-${sheet.name.toLowerCase()}`}
               onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)}
-              onEdit={isTextSheet ? (row, column) => edit.open(sheet, row, sheet.column_keys?.[column] === "change" ? "change_summary" : "justification") : undefined}
-              isFillShown={canFill && isFilling}
+              cells={isTextSheet ? writer.cells : undefined}
+              fill={canFill ? filling.fill : undefined}
             />
           </div>
         )}
       </section>
-      {edit.node}
+      {writer.node}
+      {filling.node}
     </div>
   );
 }

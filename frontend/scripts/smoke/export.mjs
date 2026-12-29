@@ -176,6 +176,46 @@ export async function run() {
     check("Info names the bundle", (await page.locator('[data-testid="export-info-sheet"] tbody').innerText()).includes("BND-"));
   });
 
+  // 결과 표의 칸에서 바로 쓰기(사용자 결정 2026-12-29) - 쓴 글은 알림의 Undo로 되돌려 시드의 매핑을 그대로 둔다
+  await runStep("export: the two text cells are written in the table - Enter goes to the next empty cell, Empty only, Fill shows what goes in", {}, async ({ page, takeShot }) => {
+    const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const before = await readPreview();
+    const [sheet] = before.sheets;
+    const column = sheet.column_keys.indexOf("change");
+    const empties = sheet.rows.filter((row) => row.meta?.missing_cols.includes(column));
+    check("the seed has changed rows without a Change summary", empties.length > 0 && before.missing.change_summary >= empties.length, JSON.stringify(before.missing));
+    await openExport(page);
+    await page.locator('[data-testid="export-remaining-kind-changedNoSummary"]').click();
+    const input = page.locator('[data-testid="sheet-cell-input"]');
+    await input.waitFor({ timeout: T });
+    check("the card opens the first empty cell here, with Empty only on", new URL(page.url()).pathname.endsWith("/export") && (await page.locator('[data-testid="export-missing-only"]').getAttribute("aria-pressed")) === "true");
+    const target = sheet.rows.filter((row) => (row.meta?.missing_cols.length ?? 0) > 0).length;
+    const left = await page.locator('[data-testid="export-restructuring-sheet"] tbody tr').count();
+    check("only the rows with an empty cell are left", left === target, `${left} of ${target}`);
+    await takeShot("export-write-cell.png");
+    await page.keyboard.type("Smoke text.");
+    const [saved] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
+    check("Enter saves the cell", saved.status() === 200, String(saved.status()));
+    const after = await readPreview();
+    check("one cell fewer is left", after.missing.change_summary === before.missing.change_summary - 1, JSON.stringify(after.missing));
+    const hasNext = before.missing.change_summary + before.missing.justification > 1;
+    check("Enter opens the next empty cell, empty", !hasNext || (await input.inputValue()) === "");
+    if (hasNext) await page.keyboard.press("Escape");
+    check("Esc closes the cell and the row stays marked", (await input.count()) === 0 && (await page.locator("tr[data-here]").count()) === 1);
+    await page.locator(".toast-action").last().click();
+    await page.waitForFunction((n) => document.querySelector('[data-testid="export-remaining-kind-changedNoSummary"]')?.getAttribute("data-count") === String(n), before.unresolved.find((item) => item.key === "changedNoSummary").count, { timeout: T });
+    check("Undo takes the text back", (await readPreview()).missing.change_summary === before.missing.change_summary);
+    if (before.fillable.rows > 0) {
+      await page.locator('[data-testid="export-fill"]').click();
+      await wait(page, "export-fill-bar");
+      const cells = await page.locator("td[data-fill]").allInnerTexts();
+      check("Fill shows the text in every cell it goes to, before saving", cells.length > 0 && cells.every((text) => text.trim() === "N/A"), JSON.stringify(cells));
+      await takeShot("export-fill.png");
+      await page.keyboard.press("Escape");
+      check("Esc closes Fill", (await page.locator('[data-testid="export-fill-bar"]').count()) === 0);
+    }
+  });
+
   await runStep("export: download excel", {}, async ({ page }) => {
     const before = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
     await openExport(page);

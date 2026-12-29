@@ -1,6 +1,6 @@
 // 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · Paragraphs(A, 오른쪽에 그 문서의 문단 Excel 받기 - 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 문단이 든 As-is 문서의 행만 보인다 -
-// 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 보낸 카드(ParagraphState.cards = Excel 행)를 문단 차례로 편 표다(lib/bottom-sheet-model.ts).
+// 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. 두 글 칸은 Export와 같은 부품으로 그 자리에서 쓴다(use-sheet-writer.tsx, 사용자 결정 2026-12-29). Match는 서버가 보낸 카드(ParagraphState.cards = Excel 행)를 문단 차례로 편 표다(lib/bottom-sheet-model.ts).
 // Paragraphs는 두 쪽 같은 꼴(한 문단 모델 §7) - As-is | To-be를 고르면 짚은 문단(As-is 커서 · To-be 보낼 곳)이 든 문서의 문단 시트(GET …/paragraph-sheet?side=)를 같은 표로 읽기만 한다.
 // 열어 둔 채 배정 글쇠(Enter · 1/2/3 · J/K)와 줄 누르기가 그대로 듣는다 - 창(aria-modal)이 아니고, 시트는 커서를 따라간다. 글쇠는 lib/use-bottom-sheet.ts.
 // 호버 연결(hv5): 행은 `data-hv`로 짚히고(그 문단의 As-is 줄 · 원본 문단을 칠한다), As-is 줄에 올리면 그 문단의 행이 linked로 칠해진다.
@@ -12,11 +12,13 @@ import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from "re
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
+import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
+import type { SaveTexts } from "@/components/export/use-text-edit";
 import { LoadError } from "@/components/ui/load-error";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
-import type { ParagraphState } from "@/lib/api-assign";
+import type { ParagraphState, TextLang } from "@/lib/api-assign";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
 import { downloadExport, getExportPreview } from "@/lib/api-export";
 import { downloadParagraphExcel, getParagraphSheet, type Side } from "@/lib/api-paragraphs";
@@ -27,6 +29,7 @@ import {
   filterSheetToParagraphs,
   isSheetCut,
   isSheetOpen,
+  isSpaceHeld,
   listDocumentParagraphIds,
   pickSheetDocument,
   readDragHeight,
@@ -90,11 +93,15 @@ interface BottomSheetProps {
   onMoveTo: (paragraphId: number) => void;
   /** Match 오른쪽 To-be 문단 누르기 - To-be Tree가 그 문단을 골라 보인다 */
   onShowTarget: (paragraphId: number) => void;
+  outputLang: TextLang;
+  canWrite: boolean;
+  /** 표에서 쓴 글을 쓰기 줄로 보낸다 */
+  onSaveTexts: SaveTexts;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 그 행을 칠한다 */
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet(isSpaceTaken);
   const [height, setHeight] = useState(readSheetHeight);
@@ -137,7 +144,24 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   const currentTargets = useMemo(() => new Set(pickedTargetId === null ? [] : [pickedTargetId]), [pickedTargetId]);
   const paragraphCurrent = paragraphSide === "asis" ? currentParagraphs : currentTargets;
   const firstSheet = preview.data?.sheets[0];
-  const shownSheet = useMemo(() => (firstSheet === undefined ? null : filterSheetToParagraphs(firstSheet, documentParagraphs)), [firstSheet, documentParagraphs]);
+  const documentSheet = useMemo(() => (firstSheet === undefined ? null : filterSheetToParagraphs(firstSheet, documentParagraphs)), [firstSheet, documentParagraphs]);
+  const writer = useSheetWriter({
+    bundleId,
+    outputLang,
+    sheet: documentSheet,
+    revision: preview.data?.revision ?? 0,
+    canWrite,
+    save: onSaveTexts,
+    onChanged: preview.reload,
+    // 쓰는 행을 위 Tree에서도 고른다(사용자 결정 2026-12-29). Space를 누르는 동안 칸을 눌렀으면 열어 둔다 - 뗄 때 닫히면 쓰던 칸이 사라진다
+    onEnter: ({ meta }) => {
+      if (isSpaceHeld(state)) dispatch({ type: "tab", tab: "result" });
+      if (meta === null) return;
+      if (meta.paragraph_id !== null && meta.paragraph_id !== pick.cursor) onMoveTo(meta.paragraph_id);
+      else if (meta.paragraph_id === null && meta.tobe_paragraph_id != null) onShowTarget(meta.tobe_paragraph_id);
+    },
+  });
+  const shownSheet = writer.sheet;
   const matchRows = useMemo(
     () => (isOpen && state.tab === "match" ? buildMatchRows(asisInfos, documentId, states, tobeIndex) : []),
     [isOpen, state.tab, asisInfos, documentId, states, tobeIndex],
@@ -154,7 +178,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentParagraphs, paragraphCurrent]);
   useScrollIntoView(scrollTarget);
   // Result preview는 저장 · 문단 조작 뒤 다시 받는 동안 받아 둔 표를 그대로 둔다 - 그동안 옛 표인 줄 알게 표 위에 반투명 막(Paragraphs는 받는 동안 뼈대라 따로 없다)
-  const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null;
+  const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null && !writer.isWriting; // 이어 쓰는 동안에는 쓴 글이 이미 겹쳐 보인다
 
   if (!isOpen) return null;
 
@@ -254,6 +278,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
           </span>
         )}
         <span className="bsh-sp" />
+        {state.tab === "result" && <MissingToggle writer={writer} testId="assign-sheet-missing-only" />}
         {state.tab === "result" && <SheetFitToggle sheet={shownSheet} viewKey="assign-sheet-result" testId="assign-sheet-fit" />}
         {state.tab !== "match" && (
           <button
@@ -273,7 +298,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} cells={writer.cells} />
               {isRefreshing && (
                 <div className="bsh-veil" role="status" data-testid="assign-sheet-refreshing">
                   <span className="bsh-veil-pill">
@@ -318,6 +343,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         )}
       </div>
       <HoverEdge scroller={state.tab === "match" ? ".bsh-body" : ".sv-frame"} links={linked} testId="assign-sheet-hover" />
+      {state.tab === "result" && writer.node}
     </section>
   );
 }
