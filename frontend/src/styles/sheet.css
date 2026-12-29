@@ -109,7 +109,6 @@
   .sv-key-top { color: var(--on-accent); }
   .sv-key-top > path { fill: var(--accent); }
   .sv-key-top > :not(path) { pointer-events: none; }
-  .sv-key-top text { fill: currentColor; font-size: 11px; font-weight: 600; text-anchor: middle; }
   .sv-ed-bar button[data-next]:hover .sv-key-top > path { fill: color-mix(in oklab, var(--accent) 88%, black); }
   .sv-ed-bar button[data-next]:active .sv-key-top { transform: translateY(2px); }
   .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
