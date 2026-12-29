@@ -41,6 +41,7 @@ import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useRowWindow } from "@/lib/use-row-window";
+import { useStartMarks } from "@/lib/use-start-marks";
 import { formatCount } from "@/lib/admin-format";
 
 /** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
@@ -312,7 +313,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const closeMenu = () => setMenu(null);
   const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
     setMenu(null);
-    if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, undefined));
+    if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, pick.payload));
     if (pick.kind === "read_table") return setDialog({ kind: "read_table", subject, table: pick.table });
     if (pick.kind === "object") return props.onOpenObject?.(side, subject, pick.mode);
     const line = subject.kind === "line" ? subject.line : subject.info.head;
@@ -521,9 +522,10 @@ function readCanClear(source: SourceRef, subject: MenuSubject | null, asis: Asis
 /** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 맨 끝은 설명서에 묻기(읽기 전용에서는 그것만). 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
 function TreeMenu({ menu, subject, asis, canWrite, t, onClose, onPick, onAsk }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; canWrite: boolean; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void; onAsk: (subject: MenuSubject) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
+  const markStarts = useStartMarks(menu.anchor, t);
   const paragraphItems = subject === null ? null : (
     <>
-      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />}
+      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} onPreviewStarts={markStarts} />}
       {canWrite && <div className="menu-sep" role="separator" />}
       <button type="button" role="menuitem" className="menu-item" data-testid={`${menu.id}-ask`} onClick={() => onAsk(subject)}>
         <MessageCircleQuestion size={14} strokeWidth={1.5} aria-hidden />

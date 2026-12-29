@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.6.25 — 2026-12-29: **Each line as a new paragraph** (user request, mockup answers 2026-12-29), in the line menu of both Trees when several lines of one paragraph are picked. Every picked line opens a paragraph of its own; lines in between that were not picked go into the new paragraph above them. Pointing at the item first shows where the text will be cut (`New 1`, `New 2` …). The section title stays, even when the line right under it is picked, and one `Ctrl+Z` brings everything back. API: `payload.each` on `new_paragraph`. No Alembic revision, no new env — 여러 줄을 골라 줄마다 새 문단으로
 - v2.6.24 — 2026-12-29: The blue `↵` key under a cell of the result table now says **Next** below the arrow (user request, picked from three pictures), and it answers the pointer: it rises a little and darkens when you point at it, and goes down when pressed. Its shape, size and what it does are the same.
 - v2.6.23 — 2026-12-29: The blue key that saves a cell of the result table is quieter (user feedback): a square `↵` key again, with only its upper half reaching a little to the left as on a keyboard, and without the word Enter. It does the same as before.
 - v2.6.22 — 2026-12-29: Writing in the result table (**Export**, bottom sheet; user request). **Next** is now a blue key shaped like `Enter` on a keyboard, across the two lines of buttons; it still saves and goes to the next empty cell. The count (`1 / 4`) is gone: **Empty only** above the table shows how many are left.

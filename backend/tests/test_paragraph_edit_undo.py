@@ -389,6 +389,29 @@ def test_a_numbered_line_right_under_the_title_only_splits(client: TestClient) -
     assert not any(line["hidden"] for line in desk.read()["lines"])
 
 
+@pytest.mark.parametrize("side", ["asis", "tobe"])
+def test_each_picked_line_opens_its_own_paragraph_and_one_undo_takes_all_back(client: TestClient, side: str) -> None:
+    # 사용자 결정 2026-12-29 — 고른 줄마다 하나씩. 제목 바로 아래 줄(Alpha)이 들어도 제목을 대체하지 않고, 사이의 줄(Beta)은 위 새 문단에
+    desk = Desk(client)
+    desk.upload(build_procedure(), side)
+    start = _read_state(desk)
+
+    result = desk.edit("new_paragraph", [desk.line("Gamma"), desk.line("Alpha")], each=True)
+
+    assert result["edits"] == 1 and _count_edits(desk.docs[0]) == 1
+    assert desk.outline()[1:4] == [("2", ["2. Procedure"]), ("", ["Alpha step text.", "Beta step text."]), ("", ["Gamma step text."])]
+    assert [paragraph["order_index"] for paragraph in desk.read()["paragraphs"]] == [0, 1, 2, 3, 4]
+    assert not any(line["hidden"] for line in desk.read()["lines"]) and desk.broken() == []
+    _undo_ok(desk)
+    assert _read_state(desk) == start
+
+
+def test_each_is_refused_with_the_title_and_on_other_edits(client: TestClient) -> None:
+    desk = _procedure(client)
+    assert _code(desk.post("new_paragraph", [desk.line("2. Procedure"), desk.line("Alpha")], each=True))[:2] == (422, "paragraph_edit_head")
+    assert desk.post("hide", [desk.line("Alpha")], each=True).status_code == 422
+
+
 def test_an_edit_that_changes_nothing_writes_no_record(client: TestClient) -> None:
     # 검토 F1 — 바뀐 것이 없는 조작(같은 줄을 빠르게 두 번 숨김)은 기록이 없다고 알린다: 화면 되돌리기 차례가 그 칸을 쌓지 않는다
     desk = _procedure(client)
