@@ -334,6 +334,28 @@ def test_preview_window_around_a_paragraph(ac1: Ac1Bundle, monkeypatch: pytest.M
     assert missing["sheets"] == plain["sheets"]
 
 
+def test_only_missing_leaves_the_rows_to_write_and_those_just_written(ac1: Ac1Bundle) -> None:
+    plain = ac1.preview().json()
+    rows = _sheet(plain, "Restructuring")["rows"]
+    wanted = [row for row in rows if row["meta"]["missing_cols"]]
+    done = next(row for row in rows if row["meta"]["card_id"] is not None and not row["meta"]["missing_cols"])
+    url = f"/api/bundles/{ac1.bundle_id}/export/preview?only_missing=true"
+
+    only = ac1.client.get(url, headers=OWNER).json()
+    kept = ac1.client.get(f"{url}&keep_card={done['meta']['card_id']}", headers=OWNER).json()
+
+    items = {item["key"]: item["count"] for item in plain["unresolved"]}
+    missing = plain["missing"]
+    # 남은 일 = 여기서 쓸 칸 + 문서째 보내 못 쓰는 행
+    assert missing["change_summary"] + missing["locked_rows"] == items["changedNoSummary"] == 2
+    assert missing["change_summary"] == sum(7 in row["meta"]["missing_cols"] for row in rows)
+    assert [row["cells"] for row in _sheet(only, "Restructuring")["rows"]] == [row["cells"] for row in wanted] != []
+    assert _sheet(only, "Restructuring")["total"] == len(wanted) and only["missing"] == missing
+    assert only["sheets"][1:] == plain["sheets"][1:]
+    assert _sheet(only, "Restructuring")["rows"][0]["meta"]["shared_cols"] == []
+    assert len(_sheet(kept, "Restructuring")["rows"]) == len(wanted) + 1
+
+
 def test_preview_window_refuses_a_bad_paragraph_and_outsiders(ac1: Ac1Bundle) -> None:
     url = f"/api/bundles/{ac1.bundle_id}/export/preview"
     paragraph = ac1.paragraphs["7.5"]["id"]

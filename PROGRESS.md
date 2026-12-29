@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 결과 표의 칸에서 바로 쓰기(`feat/sheet-inline-edit`, v2.6.13)
+
+- "Export에서 빈 Change summary를 하나씩 내려가며 채우고 Enter로 다음 것"이라는 요청. 창에서 이어 쓰는 안이 아니라 표의 칸에서 바로 쓰고 필요할 때만 창을 여는 것으로 사용자가 정했고, 바닥 시트도 같은 부품을 쓴다. 시안 https://claude.ai/artifact/BeYxV6yZpM3Gjw3Sz3Fw31.
+- 결정: Enter는 같은 열 아래로 · 바닥 시트에서 쓰는 행은 Tree에서도 고른다 · 지금 행은 행 전체 칠 · 단추는 글이 있으면 오른쪽 위, 비면 가운데 · 글이 같은 행 채우기는 노란 칸 대신 행째 강조와 미리보기. "카드 안에 입력 칸을 두지 않는다"(12-11)는 표만 예외.
+- 써야 하는 칸은 서버가 정한다(`missing_cols`). 500행에서 잘린 묶음의 "빈 칸만"은 서버가 걸러 준다. 문서째 보낸 행은 카드 수에 들지만 표에서 못 써, 그 수를 따로 알린다.
+
 ## 2026-12-29 — v2.6.8 피드백 반영(`feat/feedback-1229`, v2.6.12)
 
 - 사용자 피드백 여덟 가운데 시안(https://claude.ai/artifact/63CDGo67yXhSYhL5KX4hQ1)에서 확정한 다섯: Export에서 두 칸 쓰기 · 글이 같은 행 채우기 · 한글 → 영문 문구 · To-be 먼저 고르기 · 추천 카드 누름 표시. 여럿 숨기기(`Shift+H`)와 하위까지 Deleted(`Shift`+클릭 뒤 `Del`)는 이미 있어 그대로 둔다.

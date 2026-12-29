@@ -488,6 +488,16 @@ class RowSource:
         return is_changed_without_summary(self.state, self.change_summary[0])
 
 
+def list_missing_fields(row: "RowSource | SnapMark") -> tuple[str, ...]:
+    """써야 하는데 빈 칸 — 표의 주황 점 · "빈 칸만" · Enter가 갈 다음 칸이 읽는다. 남은 일의 두 칸과 같은 판정이다."""
+    missing = ((PICK_CHANGE_SUMMARY, row.lacks_change_summary), (PICK_JUSTIFICATION, row.lacks_justification))
+    return tuple(name for name, is_missing in missing if is_missing)
+
+
+def _list_missing_cols(row: "RowSource | SnapMark") -> list[int]:
+    return [_TEXT_COLUMNS[name] for name in list_missing_fields(row)]
+
+
 def list_row_sources(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph]) -> Iterator[RowSource]:
     """자료 행의 재료를 Excel 차례로 — build_restructuring_rows와 같은 차례 · 같은 수."""
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
@@ -552,7 +562,7 @@ def _build_added_row(mark: SnapMark, places: StepPlaces) -> SheetRow:
     target = RowTarget(kind=TARGET_PARAGRAPH, paragraph_id=mark.paragraph_id, line_ids=(), mapping_id=mark.mapping_id)
     texts = [*[NO_ASIS_TEXT] * 4, *_build_target_cells(target, places, {}), mark.change_summary, mark.justification]
     row = make_row("group_start", texts, segments={R_COLUMN_KEYS.index("change") + 1: list(mark.change_summary_segments)})
-    return row.model_copy(update={"meta": RowMeta(paragraph_id=None, mapping_id=mark.mapping_id, tobe_paragraph_id=mark.paragraph_id, card_id=mark.mapping_id, edit_cols=sorted(_TEXT_COLUMNS.values()))})
+    return row.model_copy(update={"meta": RowMeta(paragraph_id=None, mapping_id=mark.mapping_id, tobe_paragraph_id=mark.paragraph_id, card_id=mark.mapping_id, edit_cols=sorted(_TEXT_COLUMNS.values()), missing_cols=_list_missing_cols(mark))})
 
 
 def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph] | None = None) -> list[SheetRow]:
@@ -600,6 +610,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         rows.append(row.model_copy(update={"meta": RowMeta(
             paragraph_id=paragraph_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
             card_id=source.card_id, fill_cols=[_TEXT_COLUMNS[name] for name in source.fill_fields], edit_cols=[_TEXT_COLUMNS[name] for name in source.edit_fields],
+            missing_cols=_list_missing_cols(source) if source.card_id is not None else [],
         )}))
         previous = shown
     return insert_added_rows(rows, snapshot)

@@ -51,7 +51,7 @@ const STATES = new Map<number, ParagraphState>([
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
-  revision: 1, fillable: { rows: 0, change_summary: 0, justification: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
+  revision: 1, fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
 };
 
@@ -59,6 +59,7 @@ let root: Root;
 let host: HTMLElement;
 const onMoveTo = vi.fn();
 const onShowTarget = vi.fn();
+const onSaveTexts = vi.fn();
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
   await Promise.resolve();
@@ -89,7 +90,7 @@ async function mount(pick = pickParagraph(101), pickedTargetId: number | null = 
         null,
         createElement(BottomSheet, {
           bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES,
-          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget,
+          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts,
         }),
       ),
     );
@@ -113,6 +114,33 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   window.localStorage.clear();
+});
+
+describe("BottomSheet writing", () => {
+  it("writes in the cell, sends it to the write line, and picks the row in the Tree as Enter moves down", async () => {
+    const textRow = (paragraphId: number, cardId: number): PreviewRow => ({ cells: ["7", "", ""], meta: { paragraph_id: paragraphId, mapping_id: cardId, card_id: cardId, edit_cols: [1, 2], missing_cols: [1, 2], shared_cols: [] } });
+    const sheet = { ...PREVIEW.sheets[0], headers: ["Step No.", "Change summary", "Justification"], column_keys: ["step_no", "change", "justification"], rows: [textRow(101, 9), textRow(102, 10), textRow(201, 11)], total: 3 };
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [sheet] });
+    onSaveTexts.mockResolvedValue(4);
+    await mount();
+    await key("keydown", "Space", " ", 1000);
+    await flush();
+    expect(find("assign-sheet-missing-only")?.textContent).toBe("Empty only4"); // 지금 문서의 두 행만
+
+    await act(async () => find("assign-sheet-result-row-0-cell-1")?.click());
+    expect(find("assign-sheet")?.dataset.state).toBe("kept"); // 누르고 있던 Space를 떼도 쓰던 칸이 남는다
+    const input = find("sheet-cell-input") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Reworded.");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await key("keydown", "Enter", "Enter", undefined, input);
+
+    expect(onSaveTexts.mock.calls).toEqual([[{ cardId: 9, isAdded: false, seen: { change_summary: "" } }, { change_summary: { source: "manual", text: "Reworded." } }]]);
+    expect(find("assign-sheet-result-row-0")?.textContent).toContain("Reworded."); // 다시 받기 전에도 보인다
+    expect(find("assign-sheet-result-row-1")?.querySelector("textarea")).not.toBeNull();
+    expect(onMoveTo.mock.calls).toEqual([[102]]);
+  });
 });
 
 describe("BottomSheet keys", () => {

@@ -8,7 +8,7 @@ N10 · 이름 없는 아이콘 N06 · 번호 튐 N16 · 공장을 정하지 않�
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,6 +39,7 @@ from app.sop.export_rows import (
     build_restructuring_rows,
     build_restructuring_sheet,
     count_export,
+    list_missing_fields,
     list_row_sources,
     resolve_paragraphs,
 )
@@ -379,6 +380,36 @@ def _count_fillable(rows: Sequence[SheetRow]) -> FillableOut:
     )
 
 
+class MissingOut(BaseModel):
+    """표에서 바로 쓸 빈 칸 수(meta.missing_cols) — 미리보기에 안 실린 행까지. locked_rows는 문서째 보내 여기서 못 쓰는 행(남은 일에는 든다)."""
+
+    change_summary: int
+    justification: int
+    locked_rows: int
+
+
+def _count_missing(rows: Sequence[SheetRow], sources: Iterable[RowSource]) -> MissingOut:
+    cols = [row.meta.missing_cols for row in rows if row.meta is not None and row.meta.missing_cols]
+    return MissingOut(
+        change_summary=sum(R_COLUMN_KEYS.index("change") in item for item in cols),
+        justification=sum(R_COLUMN_KEYS.index("justification") in item for item in cols),
+        locked_rows=sum(1 for source in sources if source.card_id is None and list_missing_fields(source)),
+    )
+
+
+def _keep_missing_rows(sheet: Sheet, keep_cards: Collection[int]) -> Sheet:
+    """쓸 칸이 빈 행만(머리 줄은 그대로) — keep_cards는 화면이 방금 쓴 행이라 채워졌어도 남긴다. 윗행이 빠진 행은 병합된 듯 흐리지 않는다."""
+    rows, is_above_kept = [sheet.rows[0]], False
+    for row in sheet.rows[1:]:
+        meta = row.meta
+        if meta is None or not (meta.missing_cols or meta.card_id in keep_cards):
+            is_above_kept = False
+            continue
+        rows.append(row if is_above_kept else row.model_copy(update={"meta": meta.model_copy(update={"shared_cols": []})}))
+        is_above_kept = True
+    return sheet.model_copy(update={"rows": rows})
+
+
 @dataclass(frozen=True)
 class BuiltExport:
     sheets: list[Sheet]
@@ -386,6 +417,7 @@ class BuiltExport:
     snapshot: BundleSnapshot
     n_rows: int
     fillable: FillableOut
+    missing: MissingOut
 
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
@@ -395,12 +427,16 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
         build_restructuring_sheet(rows), build_documents_sheet(snapshot),
         build_info_sheet(snapshot, count_export(resolved, rows), stamp),
     ]
-    return BuiltExport(sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows), fillable=_count_fillable(rows))
+    return BuiltExport(
+        sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows), fillable=_count_fillable(rows),
+        missing=_count_missing(rows, list_row_sources(snapshot, resolved)),
+    )
 
 
 class ExportPreviewOut(BaseModel):
     revision: int  # 두 칸 고치기 · 바뀌지 않은 행 채우기가 싣는 묶음 revision
     fillable: FillableOut
+    missing: MissingOut
     file_name: str
     remaining: int
     unresolved: list[UnresolvedItem]
@@ -412,18 +448,22 @@ def _make_stamp(actor: str, app_version: str) -> ExportStamp:
 
 
 async def load_export_preview(
-    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, around_paragraph_id: int | None = None
+    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, around_paragraph_id: int | None = None,
+    only_missing: bool = False, keep_cards: Collection[int] = (),
 ) -> ExportPreviewOut:
     """남은 일 목록과 시트 셋의 미리보기(N11-R7 · R8) — 시트마다 앞 MAX_PREVIEW_ROWS행, total은 파일의 행 수.
-    around_paragraph_id(배정 화면 바닥 시트, D23)면 시트마다 그 문단의 첫 행을 가운데로 한 창 — 긴 문서의 뒤쪽 문서도 행이 실린다."""
+    around_paragraph_id(배정 화면 바닥 시트, D23)면 시트마다 그 문단의 첫 행을 가운데로 한 창 — 긴 문서의 뒤쪽 문서도 행이 실린다.
+    only_missing이면 첫 시트는 쓸 칸이 빈 행만(표의 "빈 칸만" — 500행을 넘는 묶음) 싣고 total도 그 수다."""
     max_rows = sheet_model.MAX_PREVIEW_ROWS  # 부를 때 읽는다 - 시험이 상한을 줄여 창을 본다
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
     unresolved = list_unresolved(UnresolvedContext(bundle_id=bundle.id, snapshot=built.snapshot, resolved=built.resolved))
+    first, *others = built.sheets
+    sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
-        revision=bundle.revision, fillable=built.fillable,
+        revision=bundle.revision, fillable=built.fillable, missing=built.missing,
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
-        unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in built.sheets],
+        unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
 
 

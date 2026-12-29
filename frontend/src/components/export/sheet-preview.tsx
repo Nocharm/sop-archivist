@@ -4,18 +4,23 @@
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 // 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
+// 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29): 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
 "use client";
 
-import { FoldHorizontal, Pencil } from "lucide-react";
-import { useCallback, type CSSProperties, type ReactNode } from "react";
+import { FoldHorizontal } from "lucide-react";
+import { useCallback, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
+import { CellTools } from "@/components/export/cell-editor";
+import type { SheetFill } from "@/components/export/fill-unchanged";
+import type { SheetCells } from "@/components/export/use-sheet-writer";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
-import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
+import type { PreviewSheet } from "@/lib/api-export";
 import { buildColumnWidths, buildReadableColumns, ID_COLUMN_KEYS, listFrozenOffsets, splitBandsAt, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 import { readSheetLeft, setSheetFit, useSheetFit, writeSheetLeft } from "@/lib/sheet-view-prefs";
+import { listRowKeys, readTextField } from "@/lib/sheet-edit-model";
 import { useGrabPan } from "@/lib/use-grab-pan";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
@@ -68,6 +73,12 @@ export function SheetFitToggle({ sheet, viewKey, testId }: { sheet: PreviewSheet
   );
 }
 
+/** 칸을 눌러 쓰기를 여는 누르기인가 - 단추 · 링크와 글을 긁은 것(Alt+끌기)은 아니다 */
+function isCellPress(event: MouseEvent<HTMLElement>): boolean {
+  if (event.target instanceof Element && event.target.closest("button, a") !== null) return false;
+  return window.getSelection()?.isCollapsed !== false;
+}
+
 interface SheetPreviewProps {
   sheet: PreviewSheet;
   testId: string;
@@ -77,13 +88,13 @@ interface SheetPreviewProps {
   linkedGroups?: ReadonlySet<number>;
   /** As-is가 없는 행("-")의 To-be 문단 열기 - 주면 그 행의 첫 글 칸이 단추가 된다 */
   onOpenTobe?: (paragraphId: number) => void;
-  /** 고칠 수 있는 칸(서버의 meta.edit_cols)의 단추를 눌렀다 - 주면 그 칸에 올릴 때 단추가 뜬다(Export 화면만) */
-  onEdit?: (row: PreviewRow, column: number) => void;
-  /** "글이 같은 행 채우기"의 대상 칸(서버의 meta.fill_cols)을 노랗게 보인다 */
-  isFillShown?: boolean;
+  /** 두 글 칸을 이 자리에서 쓴다(use-sheet-writer.tsx) - 없으면 읽기만 */
+  cells?: SheetCells;
+  /** "글이 같은 행 채우기"가 열려 있다 - 대상 행(서버의 meta.fill_cols)에 들어갈 글을 미리 보인다. 그동안 칸 쓰기는 쉰다 */
+  fill?: SheetFill;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, onEdit, isFillShown = false }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, cells, fill }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -97,6 +108,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const freezeAt = (column: number) => (column < frozen.length ? { "data-freeze": column === frozen.length - 1 ? "last" : "", style: { left: frozen[column] } } : {});
   const idColumns = sheet.column_keys?.map((key) => ID_COLUMN_KEYS.has(key)) ?? [];
   const bandTones = listBandTones(sheet.bands, columnCount);
+  const rowKeys = listRowKeys(sheet.rows);
+  const here = fill === undefined ? (cells?.here ?? null) : null;
   const tip = useDelegatedTip(); // 말줄임된 문서 번호 · To-be 열기 단추의 설명
   // 지난 가로 자리로 - 표가 이미 그려진 뒤라 넘치는 만큼만 먹는다(다 들면 0). 붙을 때와 표 모양(폭에 맞추기 켬/끔 - 표 폭이 바뀐다)이 바뀔 때만.
   // 렌더마다 새 함수면 React가 매번 다시 붙이며 scrollLeft를 써 배치를 강제한다(배정 화면은 호버마다 다시 그린다)
@@ -125,6 +138,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           className="sv-t"
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
+          data-filling={fill === undefined ? undefined : ""}
+          data-writing={cells?.active == null ? undefined : ""}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
@@ -144,11 +159,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
             )}
             <tr data-testid={`${testId}-headers`}>
               {sheet.headers.map((header, index) => (
-                <th key={index} className="sv-head" scope="col" {...freezeAt(index)}>
+                <th key={index} className="sv-head" scope="col" data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
                   {header}
                 </th>
               ))}
             </tr>
+            {fill?.row}
           </thead>
           <tbody>
             {sheet.rows.length === 0 ? (
@@ -162,9 +178,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                 const paragraphId = row.meta?.paragraph_id ?? null; // To-be에만 있는 행은 As-is 묶음이 없다
                 const tobeId = onOpenTobe === undefined ? null : (row.meta?.tobe_paragraph_id ?? null);
                 const openColumn = tobeId === null ? -1 : row.cells.findIndex((text) => text !== "" && text !== "-");
+                const rowKey = rowKeys[index];
+                // 커서가 다른 문단으로 옮겨 갔으면(바닥 시트) 지난 자리는 지금 자리가 아니다
+                const isHere = here !== null && here.row === rowKey && (currentGroups === undefined || paragraphId === null || currentGroups.has(paragraphId));
                 return (
                 <tr
-                  key={index}
+                  key={rowKey ?? index}
+                  data-here={isHere ? "" : undefined}
+                  data-target={fill !== undefined && (row.meta?.fill_cols?.length ?? 0) > 0 ? "" : undefined}
                   data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
                   data-cur={paragraphId !== null && currentGroups?.has(paragraphId) ? "" : undefined}
                   data-linked={paragraphId !== null && linkedGroups?.has(paragraphId) ? "" : undefined}
@@ -175,12 +196,18 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     const segments = readCellSegments(row, column);
                     const indent = readCellIndent(row, column);
                     const isOverLimit = row.over_limit?.includes(column) === true; // 서버가 한계에서 자른 칸 - 파일에도 같은 경고 바탕
-                    const isEditable = onEdit !== undefined && row.meta?.edit_cols?.includes(column) === true;
+                    const field = readTextField(sheet, column);
+                    const fillText = fill !== undefined && field !== null && row.meta?.fill_cols?.includes(column) === true ? fill.texts[field].trim() : "";
+                    const isEditable = cells !== undefined && fill === undefined && rowKey !== null && row.meta?.edit_cols?.includes(column) === true;
+                    const isActive = isEditable && cells.active?.row === rowKey && cells.active.column === column;
                     return (
                       <td
                         key={column}
                         data-edit={isEditable ? "" : undefined}
-                        data-fill={isFillShown && row.meta?.fill_cols?.includes(column) === true ? "" : undefined}
+                        data-active={isActive ? "" : undefined}
+                        data-fill={fillText !== "" ? "" : undefined}
+                        data-testid={isEditable ? `${testId}-row-${index}-cell-${column}` : undefined}
+                        onClick={isEditable && !isActive ? (event) => { if (isCellPress(event)) cells.onOpen({ row: rowKey, column }, "write"); } : undefined}
                         data-band={bandTones[column] ?? undefined}
                         data-shared={isSharedCell(row, column) ? "" : undefined}
                         data-rich={segments === null ? undefined : ""}
@@ -202,12 +229,9 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         ) : (
                           renderCellText(text, segments)
                         )}
-                        {isEditable && (
-                          <button type="button" className="sv-edit" aria-label={`${t(text === "" ? "export.edit.write" : "common.edit")} - ${sheet.headers[column]}`} data-testid={`${testId}-row-${index}-edit-${column}`} onClick={() => onEdit(row, column)}>
-                            <Pencil size={11} strokeWidth={1.75} aria-hidden />
-                            {t(text === "" ? "export.edit.write" : "common.edit")}
-                          </button>
-                        )}
+                        {fillText}
+                        {cells !== undefined && row.meta?.missing_cols?.includes(column) === true && <i className="sv-todo" role="img" aria-label={t("export.cell.todo")} data-tip={t("export.cell.todo")} />}
+                        {isActive ? cells.editor : isEditable && <CellTools column={column} header={sheet.headers[column]} isEmpty={text === ""} testId={`${testId}-row-${index}`} onOpen={(how) => cells.onOpen({ row: rowKey, column }, how)} />}
                       </td>
                     );
                   })}

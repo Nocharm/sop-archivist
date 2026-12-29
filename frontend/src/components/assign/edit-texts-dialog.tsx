@@ -15,6 +15,7 @@ import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
 import { buildDialogChange, findBlank, getFlyAnchor, hasAsisLines, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
+import { selectBlank } from "@/lib/select-blank";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 거절된 저장의 글이면 그 칸에 미리 넣는다 */
 export interface EditStart {
@@ -75,13 +76,6 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   function save() {
     if (card === null) props.onSaveNext(drafts.justification.text.trim(), readPickedBase(drafts.justification.picked));
     else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }, props.together), drafts);
-  }
-
-  /** 첫 빈칸을 고른 채로 - 바로 치면 채워진다 */
-  function selectBlank(area: HTMLTextAreaElement) {
-    const blank = findBlank(area.value);
-    if (blank === null) area.setSelectionRange(area.value.length, area.value.length);
-    else area.setSelectionRange(blank.start, blank.end);
   }
 
   function renderField(field: PickField) {
