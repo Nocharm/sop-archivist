@@ -96,17 +96,6 @@ export function findFirstMissing(sheet: PreviewSheet, field: PickField): CellRef
   return first === undefined ? null : { row: first.row, column: first.column };
 }
 
-/** 써야 하는 칸 가운데 자리 "3 / 10" - 이 화면에서 채운 칸(filled)도 세어 쓰는 동안 전체 수가 줄지 않는다. 써야 하는 칸이 아니면 null */
-export function readPlace(sheet: PreviewSheet, cell: CellRef, filled: ReadonlySet<string>): { n: number; total: number } | null {
-  const keys = listRowKeys(sheet.rows);
-  const own = keys.filter((_, at) => {
-    const meta = sheet.rows[at].meta;
-    return meta?.missing_cols?.includes(cell.column) === true || filled.has(getTextKey(meta?.card_id ?? -1, cell.column));
-  });
-  const at = own.indexOf(cell.row);
-  return at < 0 ? null : { n: at + 1, total: own.length };
-}
-
 /** 옆 글 칸 - Tab · Shift+Tab. 고칠 수 없으면 null */
 export function findSideCell(sheet: PreviewSheet, cell: CellRef, isBack: boolean): CellRef | null {
   const cols = findRow(sheet, cell.row)?.meta?.edit_cols ?? [];

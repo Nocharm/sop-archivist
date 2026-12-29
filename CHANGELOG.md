@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.6.22 — 2026-12-29: Writing in the result table (**Export**, bottom sheet; user request). **Next** is now a blue key shaped like `Enter` on a keyboard, across the two lines of buttons; it still saves and goes to the next empty cell. The count (`1 / 4`) is gone: **Empty only** above the table shows how many are left.
+
 ## v2.6.21 — 2026-12-29
 
 - **범위**: v2.5.66 뒤의 v2.6.0 ~ v2.6.21 전부 — 고친 파일로 바꾸기(v2.6.14), 결과 표의 칸에서 바로 쓰기 · 글이 같은 행 채우기 · 한글로 쓰면 영문 문구 · 칸 쓰기 되돌리기(v2.6.12 · 13 · 17 ~ 19 · 21), Bundle 초기화 세 단계(v2.6.16 · 20), Assign의 선 · 받은 곳 문서 보기 · 보낸 줄 톤 · 여럿 고름 유지 · 고른 줄 제자리(v2.6.9 · 11 · 12 · 15 · 17), 전 화면 디자인 검토 반영과 Batch 보내기 하나(v2.6.8), 쓰던 글 지키기(v2.6.6), 다시 읽어도 같은 문단의 매핑은 남음 · 지운 문서 앞의 저장도 되돌리기(v2.6.3 · 4), 긴 Tree 가볍게(v2.6.0 · 1), AI 순위 이어 보이기 · 답 없는 모델 넘기기 · 빠뜨린 문단 다시 묻기(v2.6.2 · 5 · 7), 로그인 연장 뒤 저장 이어 가기 · 배포 직전 덤프(v2.6.0).

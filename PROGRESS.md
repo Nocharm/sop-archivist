@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — Next를 Enter 키로(`feat/enter-key-next`, v2.6.22)
+
+- `1 / 4`는 표 위 Empty only와 겹치는 정보라 뺐다(사용자). 설명을 달기보다 없애는 쪽이다. 그 자리까지 써서 Next를 키보드의 Enter 모양(위는 좁고 아래가 왼쪽으로 넓은 키)으로 바꿨다. 하는 일은 그대로다.
+
 ## 2026-12-29 — 정식 업데이트 v2.6.21 준비(`chore/release-v2.6.16` · `chore/release-v2.6.20`)
 
 - 준비 커밋: CHANGELOG `## v2.6.21`(v2.6.0부터의 범위 · 배포 메모 · 검증), 공지 초안, 설명서 버전과 그림, README · 루트 CLAUDE.md. v2.6.16으로 먼저 맞췄다가 v2.6.17 ~ 21을 더해 번호를 옮겼다.

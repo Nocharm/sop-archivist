@@ -13,7 +13,7 @@ import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowTextChange, type TextDraft } from "@/lib/row-card-model";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, readPlace, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useLoaded } from "@/lib/use-loaded";
 
 /** 표(SheetPreview)가 칸을 그릴 때 읽는 것 */
@@ -71,7 +71,6 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const { bundleId, revision, canWrite } = input;
   const { t } = useI18n();
   const [texts, setTexts] = useState<ReadonlyMap<string, Written>>(new Map());
-  const [filled, setFilled] = useState<ReadonlySet<string>>(new Set()); // 이 화면에서 채운 빈 칸 - 자리 수 "3 / 10"의 전체가 줄지 않게
   const [kept, setKept] = useState<readonly number[] | null>(null);
   const [active, setActive] = useState<{ cell: CellRef; start: TextDraft } | null>(null);
   const [here, setHere] = useState<CellRef | null>(null);
@@ -113,7 +112,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const items = row.cells.flatMap((before, column) => {
       const field = readTextField(sheet, column);
       const text = field === null ? undefined : next[field];
-      return field === null || text === undefined ? [] : [{ field, before, key: getTextKey(cardId, column), isMissing: row.meta?.missing_cols?.includes(column) === true, item: { text, since: null } as Written }];
+      return field === null || text === undefined ? [] : [{ field, before, key: getTextKey(cardId, column), item: { text, since: null } as Written }];
     });
     const put = (update: (item: Written) => Written | null) =>
       setTexts((prev) => {
@@ -127,7 +126,6 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
         return map;
       });
     setTexts((prev) => new Map([...prev, ...items.map(({ key, item }) => [key, item] as const)]));
-    setFilled((prev) => new Set([...prev, ...items.filter((item) => item.isMissing).map((item) => item.key)]));
     if (kept !== null) {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
@@ -230,7 +228,6 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           ref={editor}
           field={activeField}
           start={active.start}
-          place={readPlace(sheet, active.cell, filled)}
           hasSide={findSideCell(sheet, active.cell, false) !== null}
           hasBack={findSideCell(sheet, active.cell, true) !== null}
           isListOpen={isListOpen}
