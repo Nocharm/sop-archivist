@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-29 — 정식 업데이트 v2.6.16 준비(`chore/release-v2.6.16`)
+
+- 준비 커밋: CHANGELOG `## v2.6.16`(v2.6.0부터의 범위 · 배포 메모 · 검증), 공지 초안, 설명서 버전과 그림 열다섯 장, README · 루트 CLAUDE.md. Export 그림은 남은 일 목록을 접은 채로 - 바로 쓰는 표가 보이게.
+- 전체 검증에서 나온 둘은 모두 시험 쪽: 가끔 실패하던 연습 스모크의 원인을 찾아 고침(늦게 응답한 클릭으로 이미 열린 메뉴), 기반 스모크는 v2.6.8의 새 안내에 맞춤.
+- 남은 것: 사용자 :4444 확인 → 태그 · main → GitLab 배포(사용자) → 배포일 · 공지 게시 기록, `docs/qa/2026-12-23-v2.6-summary.html`과 docs/README의 그 줄 지우기.
+
 ## 2026-12-29 — 매핑 초기화(`feat/reset-mappings`, v2.6.16)
 
 - 묶음의 매핑을 처음부터 다시 하고 싶다는 요청. 시안(https://claude.ai/artifact/82ENkwdNtaVsibBf4RbViH)은 "이대로"에 "아이콘을 넣고 더 눈에 띄게" - 창을 지움 · 유지 · 되돌리기 세 덩이로 나누고 칸마다 아이콘을 넣었다.

@@ -5,7 +5,7 @@
 **SOP Archivist - SOP Restructuring T/F가 쓰는 사내 웹 서비스**(FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP(As-is)가 새 SOP·WI(To-be)의 어느 섹션으로 갔는지 정리해 첨부 Excel을 낸다: 두 쪽 문서를 같은 파서로 줄 · 문단으로 읽기 → 사람이 As-is 문단마다 To-be 문단 고르기(앱은 추천으로 거든다) → 결과 Excel(첫 시트 9열, 한 언어).
 
 - 제품 명세 [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)(끝난 설계 · 계획의 결정은 §2.3에, 진행 장부는 두지 않는다) · API 계약 `docs/architecture/api-contract.md` · 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md` · 기능 이력 `CHANGELOG.md` · 지금 진행 `PROGRESS.md`. 옛 명세 둘(`2026-11-05-…-e2e-design.md` · `2026-11-04-…-baseline-design.md`)은 v1 기준이고, 인증 · 권한 · 디렉터리 · 배포는 기반 명세가 지금도 맞다.
-- **상태**: 운영(:7777)은 v2.5.66(2026-12-16 배포, 리비전 `0032`), dev는 v2.6.x. 한 문단 모델의 설계 · 문서 이름은 "v3"지만 버전은 2.x다(사용자 결정 2026-12-10). 옛 v1 앱은 태그 `v1-final`(`git show v1-final:<경로>`).
+- **상태**: 운영(:7777)은 v2.5.66(2026-12-16 배포, 리비전 `0032`), dev는 v2.6.16(리비전 `0034`) - 정식 업데이트 준비 끝(2026-12-29), 태그 · main은 사용자의 :4444 확인 뒤. 한 문단 모델의 설계 · 문서 이름은 "v3"지만 버전은 2.x다(사용자 결정 2026-12-10). 옛 v1 앱은 태그 `v1-final`(`git show v1-final:<경로>`).
 - **운영 DB는 다시 지울 수 없는 자료다**(v2 첫 배포 때 한 번 비운 뒤부터, 사용자 결정 2026-12-03). 기존 행을 지우거나 바꾸는 Alembic 리비전은 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다.
 - **DB**: 로컬은 sqlite 파일(연결마다 `PRAGMA foreign_keys=ON`), 서버는 postgres. 스키마는 Alembic(backend 기동 때 head까지, v2 기준선 `0001`).
 
