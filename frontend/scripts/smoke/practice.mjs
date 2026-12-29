@@ -146,7 +146,8 @@ async function showHiddenLines(page) {
 }
 /**
  * 줄 끝 ⋯는 줄에 마우스가 올라 있어야 눌린다(:hover). 안내 상자가 자리를 옮기는 틈에 올리면 줄이 아니라 상자에 올린 셈이 되고, 마우스가 다시
- * 움직이기 전에는 브라우저가 :hover를 다시 보지 않는다 - 안 눌리면 마우스를 뗐다가 다시 올린다(사람 손은 늘 움직인다)
+ * 움직이기 전에는 브라우저가 :hover를 다시 보지 않는다 - 안 눌리면 마우스를 뗐다가 다시 올린다(사람 손은 늘 움직인다).
+ * 바쁜 기계에서는 누른 것이 닿고도 click이 시간을 넘긴다 - 다시 올리기 전에 메뉴가 열렸는지 본다(열린 메뉴가 줄을 덮어 올릴 수 없다)
  */
 async function openRowMenu(page, name) {
   const menu = at(page, `assign-para-${targets[name]}-menu`);
@@ -156,6 +157,8 @@ async function openRowMenu(page, name) {
       await menu.click({ timeout: 2000 });
       return;
     } catch (error) {
+      const isOpen = await at(page, `assign-menu-paragraph-${targets[name]}`).waitFor({ timeout: 1000 }).then(() => true, () => false);
+      if (isOpen) return;
       if (attempt === 5) throw error;
       await page.mouse.move(0, 0);
     }

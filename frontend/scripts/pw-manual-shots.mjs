@@ -232,8 +232,7 @@ const SCENES = [
     name: "export", appOnly: true, app: { width: 1280 }, user: "qa.member", mouseAt: TOP_LEFT,
     path: (s) => `/bundles/${s.id}/export`,
     prep: async (page) => {
-      await page.locator(id("export-remaining-toggle")).click(); // 남은 일 목록은 접혀 있다 - 설명서 그림은 편 모습
-      await page.locator(id("export-remaining")).waitFor({ timeout: T });
+      // 남은 일 목록은 접힌 채로 - 펴면 두 칸을 바로 쓰는 미리보기 표가 그림 밖으로 밀린다
       await page.locator(`${id("export-panel-restructuring")} tbody tr`).first().waitFor({ timeout: T });
     },
   },
