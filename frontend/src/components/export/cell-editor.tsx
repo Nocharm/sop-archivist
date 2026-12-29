@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 
 import { PickSuggestList, usePickSuggest } from "@/components/assign/pick-suggest";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
+import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { getFlyAnchor, type PickItem, type TextDraft } from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
@@ -37,13 +38,15 @@ interface CellEditorProps {
   onList: (isOpen: boolean) => void;
   onLeave: (draft: TextDraft, how: LeaveHow) => void;
   onCancel: () => void;
+  /** 아직 아무것도 쓰지 않은 칸의 Ctrl+Z - 글 칸에는 되돌릴 것이 없으니 마지막 저장을 되돌린다. 이 칸을 닫았으면 true */
+  onUndo: () => boolean;
   /** 쓰던 글을 들고 비교 창으로 */
   onWindow: (draft: TextDraft) => void;
 }
 
 const revealNearest = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onWindow }: CellEditorProps) {
+export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(start);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -73,6 +76,11 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
       return;
     }
     if (event.key === " ") isSpaceHeld.current = false;
+    if (draft === start && findAssignKey(event.nativeEvent)?.id === "undo") {
+      event.preventDefault();
+      if (!event.repeat) isClosing.current = onUndo();
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const { selectionStart, selectionEnd, value } = event.currentTarget;
     if (!event.shiftKey && suggest.handleKey({ key: event.key, atEnd: selectionStart === value.length && selectionEnd === value.length })) event.preventDefault();

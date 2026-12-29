@@ -88,7 +88,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
   const picked = preview.sheets.find((item) => item.name === sheetName) ?? preview.sheets[0];
   const textSheet = preview.sheets.find((item) => item.column_keys?.includes("justification") === true) ?? null;
   const undoing = useExportUndo(bundleId, preview.revision, onChanged);
-  const undo = () => void undoing.undo();
+  const { undo } = undoing;
   // 칸에 쓰는 중이면 그 칸의 되돌리기, 창 · 메뉴가 떠 있으면 그 층의 것이다
   useKeyHandler((event) => {
     if (event.defaultPrevented || event.repeat || findAssignKey(event)?.id !== "undo") return;
@@ -103,6 +103,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
     revision: preview.revision,
     canWrite,
     save: useTextSaver(bundleId, preview.revision, onChanged, undo),
+    onUndo: undo,
     onChanged,
     onFilter,
     total: preview.missing.change_summary + preview.missing.justification,

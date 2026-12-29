@@ -2463,6 +2463,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         outputLang={bundle?.output_lang ?? "en"}
         canWrite={canWrite}
         onSaveTexts={saveSheetText}
+        onUndo={() => enqueue({ type: "undo" })}
         linked={hover.links.sheet}
       />
       {cardPanels.nodes}
