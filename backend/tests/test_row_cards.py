@@ -277,3 +277,25 @@ def test_splitting_a_line_is_not_a_change_of_the_text(desk: Desk) -> None:
     (card,) = _cards(desk)
     assert len(card["line_ids"]) == len(desk.lines["7.4.1"]) + 1
     assert card["change_summary"]["stale"] is False
+
+
+def test_one_edit_writes_every_card_of_a_row_and_one_undo_takes_it_back(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1"]}], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "manual", "text": "Moved."}, justification_extra="New form."))
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Moved.", "New form.")] * 2
+
+    assert desk.undo().status_code == 200
+    assert [(card["change_summary"], card["justification"]) for card in _cards(desk)] == [(None, "")] * 2
+
+
+def test_the_other_cards_get_their_own_comparison_and_same_ones_are_left_alone(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1"]}], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, unchanged_override="unchanged"))
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "compare"}))
+
+    written = _cards(desk)
+    assert written[0]["change_summary"]["source"] == "compare" and written[1]["change_summary"] is None

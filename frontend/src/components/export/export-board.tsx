@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 
 import { useFillUnchanged } from "@/components/export/fill-unchanged";
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
+import { RowLayoutToggle, SheetTitleToggle } from "@/components/export/sheet-toggles";
 import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
 import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
 import { useTextSaver } from "@/components/export/use-text-edit";
@@ -215,11 +216,8 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
               </button>
             </Tooltip>
           )}
-          <span className="exp-legend" data-testid="export-legend">
-            <i aria-hidden />
-            {t("export.legend.faint")}
-          </span>
-          <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
+          {isTextSheet && <RowLayoutToggle bundleId={bundleId} layout={preview.row_layout} canWrite={canWrite} testId="export-layout" onChanged={onChanged} />}
+          {sheet !== undefined && <SheetTitleToggle sheet={sheet} viewKey={`export-${sheet.name.toLowerCase()}`} testId="export-title" />}
           {sheet !== undefined && <SheetFitToggle sheet={sheet} viewKey={`export-${sheet.name.toLowerCase()}`} testId="export-fit" />}
         </div>
         {sheet !== undefined && (
@@ -234,6 +232,13 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
             />
           </div>
         )}
+        <div className="exp-sheet-foot">
+          <span className="exp-legend" data-testid="export-legend">
+            <i aria-hidden />
+            {t("export.legend.faint")}
+          </span>
+          <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
+        </div>
       </section>
       {writer.node}
       {filling.node}

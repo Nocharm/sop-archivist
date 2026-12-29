@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, PreviewSheet } from "./api-export";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findSideCell, listRowKeys } from "./sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findSideCell, getTextKey, listRowKeys } from "./sheet-edit-model";
 
 const row = (cardId: number | null, missing: number[], cells = ["7.1", "", ""]): PreviewRow => ({
   cells,
@@ -28,6 +28,13 @@ describe("sheet editing", () => {
     expect(written.rows[0].segments).toEqual({});
     expect(written.rows.map((item) => item.meta?.missing_cols)).toEqual([[2], [2]]);
     expect(countMissing(written)).toBe(2);
+  });
+
+  it("lays a text only over rows holding the same cards when several To-be places share a row", () => {
+    const together = (...ids: number[]): PreviewRow => ({ ...row(ids[0], [1]), meta: { ...row(ids[0], [1]).meta, card_ids: ids } as PreviewRow["meta"] });
+    const sheet = sheetOf(together(1, 2), together(1, 3));
+
+    expect(applyTexts(sheet, new Map([[getTextKey(sheet.rows[0], 1), "Both."]])).rows.map((item) => item.cells[1])).toEqual(["Both.", ""]);
   });
 
   it("leaves only rows to write and those just written, and drops the faded look when the row above is gone", () => {

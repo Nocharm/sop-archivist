@@ -49,9 +49,21 @@
   /* As-is가 없는 행의 문서 번호 - 누르면 Assign에서 그 To-be 문단을 연다 */
   .sv-open { color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--sheet-faint); text-underline-offset: 2px; cursor: pointer; }
   .sv-open:hover { color: var(--sheet-accent); text-decoration-color: currentColor; }
+  /* 세로줄(파일과 같은 자리 - 서버의 divider_cols): 첫 Step No. 뒤 · To-be 앞 · 둘째 Step No. 앞. 붙은 칸 옆은 그 칸의 선이 대신한다 */
+  .sv-t :is(td, th)[data-divide] { border-left: 1px solid var(--sheet-line-medium); }
+  .sv-t [data-freeze="last"] + [data-divide] { border-left: 0; }
+  /* 한 행에 모인 To-be(components/export/target-cells.tsx) - 문서마다 표의 줄 하나. 같은 묶음 안은 선 없이, 묶음 사이는 점선.
+     마지막 줄만 남는 높이를 받는다 - 옆 칸의 글이 길어도 문서들이 벌어지지 않게 */
+  .sv-t tbody tr[data-more] > td { border-top: 0; }
+  .sv-t tbody tr[data-more] > td[data-part="split"] { border-top: 1px dashed var(--sheet-line-medium); }
+  .sv-t tbody tr[data-lines]:has(+ tr[data-more]) > td:not([rowspan]) { height: 1px; }
+  .sv-t td[data-doc][data-same] { background-image: linear-gradient(var(--sheet-picked), var(--sheet-picked)); }
+  .sv-t td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
+  .sv-steps { display: flex; flex-wrap: wrap; gap: 3px; }
+  .sv-step { padding: 0 5px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); line-height: 13px; }
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
-  .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
+  .sv-t tbody tr[data-cur]:not([data-more]) > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
   /* 윗행과 같은 칸(서버의 shared_cols) - 미리보기에서만 글을 흐리고 위 선을 거의 지워 윗칸과 병합된 듯 보인다(파일에는 값이 그대로 있다).
      묶음 첫 행에는 shared_cols가 없어 굵은 선은 그대로다. 고른 행(data-cur)의 글은 진한 그대로 둔다 */
   .sv-t tbody tr > td[data-shared] { border-top-color: var(--sheet-repeat-line); }
@@ -120,8 +132,8 @@
   .sv-ed-sug .edt-sug-h { padding: 3px 8px; }
   /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
   .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }
-  .sv-t tbody tr[data-here] > td:first-child { box-shadow: inset 5px 0 0 var(--sheet-accent); }
-  .sv-t tbody tr[data-here] > td:nth-child(3) { color: var(--sheet-accent); font-weight: 700; }
+  .sv-t tbody tr[data-here]:not([data-more]) > td:first-child { box-shadow: inset 5px 0 0 var(--sheet-accent); }
+  .sv-t tbody tr[data-here]:not([data-more]) > td:nth-child(3) { color: var(--sheet-accent); font-weight: 700; }
   .sv-t th.sv-head[data-here] { border-bottom-color: var(--hl); color: var(--hl); }
   /* 글이 같은 행 채우기(components/export/fill-unchanged.tsx) - 머리 바로 아래 줄에서 글을 정하고, 대상 행은 행째로, 글이 들어갈 칸은 더 진하게. 나머지 행은 흐리게 */
   .sv-fill > td { padding: 5px; border-bottom: 2px solid var(--sheet-accent); background: var(--sheet-band-tobe); vertical-align: middle; }
@@ -137,6 +149,10 @@
   .sv-t[data-filling] tbody tr:not([data-target]) > td { color: var(--sheet-repeat-ink); }
   .sv-t[data-filling] tbody tr[data-target] > td { background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-ink); }
   .sv-t[data-filling] tbody tr[data-target] > td[data-fill] { background: color-mix(in oklab, var(--sheet-accent) 20%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
+  /* 표 위의 행 묶기(One row | Row each) */
+  .sv-layout { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--ink-3); white-space: nowrap; }
+  .sv-layout button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; font-size: 12px; }
+  .sv-layout button:disabled { cursor: not-allowed; opacity: 0.6; }
   /* 표 위의 "빈 칸만 n" */
   .sv-missing { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .sv-missing i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn-ink); }
@@ -176,6 +192,8 @@
   .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  /* 표 아래 - 흐린 칸의 뜻 · 앞 500행 안내 */
+  .exp-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 16px; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-legend i { width: 14px; height: 10px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--sheet-paper); }
 

@@ -22,10 +22,11 @@ SHEET_RESTRUCTURING = "Restructuring"
 R_HEADERS = (
     "SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification",
 )
-R_COLUMN_WIDTHS = (14, 8, 16, 60, 16, 30, 20, 26, 40)
+R_COLUMN_WIDTHS = (14, 8, 16, 44, 16, 32, 34, 26, 40)
+R_DIVIDER_COLUMNS = (4, 5, 7)  # 왼쪽에 굵은 세로선을 긋는 열(1부터) — As-is Step No. 뒤 · To-be 앞 · To-be Step No. 앞(사용자 결정 2026-12-29)
 # 미리보기 전용 — 아래 셋(R_PREVIEW_WIDTHS·R_BANDS·R_COLUMN_KEYS)은 시트 보기 화면만 읽는다. xlsx(excel_export)는 쓰지 않아 파일 모양은 그대로다.
 # 폭에 맞춘 한 장의 열 비율 — 글 칸(Simple Description · Justification)에 폭을 몰아 준다
-R_PREVIEW_WIDTHS = (64, 34, 76, 330, 72, 120, 92, 110, 170)
+R_PREVIEW_WIDTHS = (64, 34, 76, 262, 84, 124, 142, 112, 170)
 # 머리 위 열 무리 띠 — (라벨, 열 수, 색 갈래). 열 수의 합은 R_HEADERS 길이와 같다
 R_BANDS = (("As-is", 4, "asis"), ("To-be", 5, "tobe"))
 # 열의 뜻(R_HEADERS 순서) — 화면이 머리 글을 읽지 않고 열을 찾는다
@@ -64,6 +65,28 @@ class SheetCell(BaseModel):
     segments: list[ChangeSegment] | None = None
 
 
+class TargetDoc(BaseModel):
+    """To-be 문서 하나 — 화면의 Doc No. 칸이 번호를, 올리면 제목을 보인다."""
+
+    document_id: int
+    doc_no: str
+    title: str
+
+
+class TargetStep(BaseModel):
+    """To-be Step No. 하나 — 화면이 필 하나로 그린다. 같은 번호를 쓰는 문단 · 문서가 여럿이면 paragraph_ids에 모은다."""
+
+    text: str
+    paragraph_ids: list[int]
+
+
+class TargetGroup(BaseModel):
+    """한 행의 To-be 묶음 — Step No.가 모두 같은 문서끼리(docs) 그 번호들(steps)과. Doc No. · Title · Step No. 세 칸이 묶음마다 같은 높이에 선다."""
+
+    docs: list[TargetDoc]
+    steps: list[TargetStep]
+
+
 class RowMeta(BaseModel):
     """Restructuring 자료 줄의 화면 정보 — 미리보기에만 싣고 파일에는 쓰지 않는다(N11-R8). 화면은 칸 글을 읽지 않고 이 값으로
     같은 문단의 줄과 흐린 칸을 맞춘다."""
@@ -72,6 +95,10 @@ class RowMeta(BaseModel):
     mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
     tobe_paragraph_id: int | None = None  # To-be에만 있는 행의 To-be 문단 — 눌러서 그 자리로 간다. As-is가 있는 행은 None
     card_id: int | None = None  # 두 칸을 고칠 때 부르는 매핑 행(edit_row · 비교 보기의 mapping_id) — 고칠 수 없는 행(미배정 · 문서째 매핑)은 None
+    # 이 행이 덮는 카드 전부(card_id가 첫째) — 한 행에 To-be가 여럿이면 글을 모두에 쓴다. 고칠 수 없는 행은 빈 목록이라 키째 뺀다
+    card_ids: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
+    # To-be 세 칸의 묶음 — 화면은 이것으로 그리고(번호 표시 · 쉼표 없이) cells의 글은 Excel 칸 글이다. 미배정 · Deleted는 없다
+    groups: list[TargetGroup] = Field(default_factory=list, exclude_if=lambda value: not value)
     edit_cols: list[int] = []  # 사람이 고칠 수 있는 칸(cells 자리 0부터) — Deleted는 Change summary가 없어 Justification만, card_id가 없으면 빈 목록
     fill_cols: list[int] = []  # "바뀌지 않은 행 채우기"가 채울 빈 칸(cells 자리 0부터, 판정 unchanged_rules.list_fill_fields)
     missing_cols: list[int] = []  # 써야 하는데 빈 칸(cells 자리 0부터) — 남은 일의 두 칸과 같은 판정(RowSource.lacks_*)이고, 고칠 수 없는 행은 빈 목록
@@ -128,6 +155,7 @@ class Sheet(BaseModel):
     fit_widths: list[int] | None = None  # 폭에 맞춘 한 장의 열 비율(Restructuring). None이면 화면이 widths를 비율로 쓴다
     bands: list[SheetBand] = []  # Restructuring의 As-is · To-be
     column_keys: list[str] | None = None  # 열의 뜻(R_COLUMN_KEYS · T_COLUMN_KEYS) — 그 밖의 시트는 None
+    divider_columns: list[int] = []  # 왼쪽에 굵은 세로선을 긋는 열(1부터) — xlsx와 미리보기가 같은 자리에
 
 
 class WorkbookModel(BaseModel):
@@ -182,12 +210,13 @@ def make_sheet(
     fit_widths: Sequence[int] | None = None,
     bands: Sequence[SheetBand] = (),
     column_keys: Sequence[str] | None = None,
+    divider_columns: Sequence[int] = (),
 ) -> Sheet:
     return Sheet(
         name=name, widths=list(widths), rows=rows, freeze=freeze, filter_columns=filter_columns, image_png=None,
         image_row=None, total_rows=len(rows), truncated=False,
         fit_widths=list(fit_widths) if fit_widths is not None else None, bands=list(bands),
-        column_keys=list(column_keys) if column_keys is not None else None,
+        column_keys=list(column_keys) if column_keys is not None else None, divider_columns=list(divider_columns),
     )
 
 
@@ -247,6 +276,7 @@ class PreviewSheetOut(BaseModel):
     widths: list[int]  # 열 비율(미리보기 폭)
     bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
     column_keys: list[str] | None
+    divider_cols: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)  # 왼쪽 세로선 칸(cells 자리 0부터)
 
 
 def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | None) -> PreviewSheetOut:
@@ -267,4 +297,5 @@ def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | 
             for row in body[:max_rows]
         ],
         total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
+        divider_cols=[column - 1 for column in sheet.divider_columns],
     )

@@ -81,8 +81,31 @@ export function describeCardState(card: RowCard): CardStateChip | null {
 // --- 명령 ---
 
 /** 카드의 칸을 고친다 - 칩은 그대로라 낙관 표시가 없다. 저장 한 번 = 되돌리기 한 번 */
-export function buildRowEditCommand(cardId: number, change: Omit<RowEditOp, "op" | "mapping_id">): AssignCommand {
-  return { type: "save", ops: [{ op: "edit_row", mapping_id: cardId, ...change }], sources: [], pick: null };
+export function buildRowEditCommand(cardId: number, change: Omit<RowEditOp, "op" | "mapping_id">, alsoIds: readonly number[] = []): AssignCommand {
+  return { type: "save", ops: [buildRowEditOp(cardId, alsoIds, change)], sources: [], pick: null };
+}
+
+/** 행 하나를 고치는 op - alsoIds는 한 행에 모인 다른 To-be의 카드(같은 글, 되돌리기 한 번) */
+export function buildRowEditOp(cardId: number, alsoIds: readonly number[], change: Omit<RowEditOp, "op" | "mapping_id">): RowEditOp {
+  return { op: "edit_row", mapping_id: cardId, ...(alsoIds.length === 0 ? {} : { also_ids: [...alsoIds] }), ...change };
+}
+
+/** 한 행에 모인 카드들을 창이 읽을 카드 하나로 - 견줄 것이 있는(바뀐) 카드가 먼저고, 글이 다르면 표와 같이 줄바꿈으로 잇는다 */
+export function mergeRowCards(cards: readonly RowCard[]): RowCard | null {
+  const lead = cards.find((card) => card.state === "changed") ?? cards[0];
+  if (lead === undefined || cards.length === 1) return lead ?? null;
+  const text = joinDistinct(cards.map((card) => card.change_summary?.text ?? ""));
+  const summary = lead.change_summary ?? cards.find((card) => card.change_summary !== null)?.change_summary ?? null;
+  return {
+    ...lead,
+    justification: joinDistinct(cards.map((card) => card.justification)),
+    change_summary: summary === null || summary.text === text ? summary : { ...summary, text, segments: null },
+  };
+}
+
+/** 같은 글은 한 번만 - 서버가 한 칸으로 잇는 것과 같은 차례 */
+function joinDistinct(texts: readonly string[]): string {
+  return [...new Set(texts.map((text) => text.trim()).filter((text) => text !== ""))].join("\n");
 }
 
 const EDIT_OPS_MAX = 10; // 저장 하나의 op 상한(서버 MappingSaveIn) - 넘는 카드는 다음 저장으로

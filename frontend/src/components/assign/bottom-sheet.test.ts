@@ -51,7 +51,7 @@ const STATES = new Map<number, ParagraphState>([
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
-  revision: 1, fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
+  revision: 1, row_layout: "one", fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
 };
 
@@ -137,7 +137,7 @@ describe("BottomSheet writing", () => {
     });
     await key("keydown", "Enter", "Enter", undefined, input);
 
-    expect(onSaveTexts.mock.calls).toEqual([[{ cardId: 9, isAdded: false, seen: { change_summary: "" } }, { change_summary: { source: "manual", text: "Reworded." } }]]);
+    expect(onSaveTexts.mock.calls).toEqual([[{ cardId: 9, alsoIds: [], isAdded: false, seen: { change_summary: "" } }, { change_summary: { source: "manual", text: "Reworded." } }]]);
     expect(find("assign-sheet-result-row-0")?.textContent).toContain("Reworded."); // 다시 받기 전에도 보인다
     expect(find("assign-sheet-result-row-1")?.querySelector("textarea")).not.toBeNull();
     expect(onMoveTo.mock.calls).toEqual([[102]]);

@@ -4,22 +4,26 @@
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 // 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
+// To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
 // 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추뿐이고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
 "use client";
 
 import { FoldHorizontal } from "lucide-react";
-import { useCallback, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, type CSSProperties, type ReactNode } from "react";
 
 import { CellTools } from "@/components/export/cell-editor";
 import type { SheetFill } from "@/components/export/fill-unchanged";
+import { markSameDocument, renderOpen, TargetCell } from "@/components/export/target-cells";
 import type { SheetCells } from "@/components/export/use-sheet-writer";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { PreviewSheet } from "@/lib/api-export";
-import { buildColumnWidths, buildReadableColumns, ID_COLUMN_KEYS, listFrozenOffsets, splitBandsAt, isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments } from "@/lib/export-model";
+import {
+  buildColumnWidths, buildReadableColumns, hideBandColumns, ID_COLUMN_KEYS, isGroupStart, isSharedCell, listBandTones, listFrozenOffsets, listTargetLines, readCellIndent, readCellSegments, splitBandsAt, TARGET_COLUMN_KEYS,
+} from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
-import { readSheetLeft, setSheetFit, useSheetFit, writeSheetLeft } from "@/lib/sheet-view-prefs";
+import { readSheetLeft, setSheetFit, useSheetFit, useSheetTitle, writeSheetLeft } from "@/lib/sheet-view-prefs";
 import { listRowKeys, readTextField } from "@/lib/sheet-edit-model";
 import { useGrabPan } from "@/lib/use-grab-pan";
 
@@ -28,11 +32,12 @@ const CELL_PAD_PX = 5; // 칸 왼쪽 여백 - styles/sheet.css의 .sv-t td paddi
 // 열 열쇠마다 최소 폭(px) - 문서 번호 칸은 11px 글꼴로 16자 + 좌우 여백 10px(Q8), Ver.는 머리 글 "Ver."가 한 줄에 들 만큼. 늘리면 Simple Description 칸이 그만큼 준다
 const COLUMN_MIN_PX: Readonly<Record<string, number>> = { sop_no: 115, doc_no: 115, version: 34 };
 const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸) - 파일의 맞춤 indent와 같은 단계 수
-// 열 열쇠마다 읽을 폭(px, H1) - 11px 글꼴로 Simple Description 한 줄 약 45자, Change summary · Justification 약 35자. 합 1,298px - 창이 이보다 좁으면 가로로 굴린다.
+// 열 열쇠마다 읽을 폭(px, H1) - 11px 글꼴로 Simple Description 한 줄 약 45자, Change summary · Justification 약 35자, To-be Step No.는 알약 둘이 한 줄에. 합 1,382px - 창이 이보다 좁으면 가로로 굴린다.
 // 늘리면 1280 창에서도 굴림이 생기고, 줄이면 긴 칸이 다시 길게 늘어진다
-const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 92, change: 220, justification: 220 };
+const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 176, change: 220, justification: 220 };
 const GROW_KEYS = ["change", "justification"]; // 창이 넓으면 남는 폭을 받는 칸(사용자 요청 "뒤 두 칸을 넓게")
 const FROZEN_KEYS = ["sop_no", "version", "step_no"]; // 끌어 옮겨도 왼쪽에 붙어 있는 칸 - 어느 줄인지 보이게(H1). 합 231px
+const NO_COLUMNS: ReadonlySet<number> = new Set();
 const SHOW_MORE_LINES = 4; // 긴 글 칸(LONG_TEXT_CHARS 넘음)을 접어 보일 줄 수
 const SHOW_MORE_OPEN_PX = 200; // 펼친 칸의 최대 높이 - 32,000자 칸을 표에 다 펼치지 않는다
 
@@ -47,8 +52,9 @@ function renderCellText(text: string, segments: ReturnType<typeof readCellSegmen
 }
 
 /** 이 시트에 읽을 폭 배치가 있나 - 없으면 폭에 맞추기 단추도 없다(9열 Restructuring만 있다) */
-function getReadableColumns(sheet: PreviewSheet) {
-  return sheet.headers.length > WIDE_COLUMNS ? buildReadableColumns(sheet.column_keys ?? null, READABLE_PX, GROW_KEYS) : null;
+function getReadableColumns(sheet: PreviewSheet, hidden: ReadonlySet<number> = NO_COLUMNS) {
+  const keys = sheet.column_keys?.filter((_, column) => !hidden.has(column)) ?? null;
+  return sheet.headers.length > WIDE_COLUMNS ? buildReadableColumns(keys, READABLE_PX, GROW_KEYS) : null;
 }
 
 /** 화면 머리 줄 오른쪽에 두는 "폭에 맞추기" 단추 - 표(viewKey = 그 SheetPreview의 testId)와 같은 기억을 읽고 쓴다 */
@@ -93,8 +99,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
   const isFit = useSheetFit(testId);
-  const readable = isFit ? null : getReadableColumns(sheet);
-  const widths = readable?.widths ?? buildColumnWidths(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1), sheet.column_keys, COLUMN_MIN_PX);
+  const isTitleShown = useSheetTitle(testId);
+  const titleColumn = isTitleShown || sheet.column_keys?.includes("to_step_no") !== true ? -1 : sheet.column_keys.indexOf("title"); // To-be Title만 - 문단 시트의 title은 그대로
+  const hidden = titleColumn < 0 ? NO_COLUMNS : new Set([titleColumn]);
+  const columns = sheet.headers.map((_, column) => column).filter((column) => !hidden.has(column));
+  const readable = isFit ? null : getReadableColumns(sheet, hidden);
+  const ratios = sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1);
+  const widths = readable?.widths ?? buildColumnWidths(columns.map((column) => ratios[column]), sheet.column_keys === null ? null : columns.map((column) => sheet.column_keys?.[column] ?? ""), COLUMN_MIN_PX);
+  const dividers = new Set(sheet.divider_cols ?? []);
   const pan = useGrabPan();
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
   const lastFrozen = frozen.length - 1;
@@ -133,6 +145,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
+          onPointerOver={(event) => markSameDocument(event.currentTarget, event.target as EventTarget)}
+          onPointerLeave={(event) => markSameDocument(event.currentTarget, null)}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
@@ -143,7 +157,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           <thead>
             {sheet.bands.length > 0 && (
               <tr>
-                {splitBandsAt(sheet.bands, frozen.length).map((band, index) => (
+                {splitBandsAt(hideBandColumns(sheet.bands, hidden), frozen.length).map((band, index) => (
                   <th key={index} colSpan={band.span} className="sv-band" data-tone={band.tone} data-freeze={band.isFrozen ? "last" : undefined}>
                     <span className="sv-band-label">{band.label}</span>
                   </th>
@@ -151,18 +165,18 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
               </tr>
             )}
             <tr data-testid={`${testId}-headers`}>
-              {sheet.headers.map((header, index) => (
-                <th key={index} className="sv-head" scope="col" data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
-                  {header}
+              {columns.map((index) => (
+                <th key={index} className="sv-head" scope="col" data-divide={dividers.has(index) ? "" : undefined} data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
+                  {sheet.headers[index]}
                 </th>
               ))}
             </tr>
-            {fill?.row}
+            {fill?.renderRow(columns.filter((column) => readTextField(sheet, column) === null).length)}
           </thead>
           <tbody>
             {sheet.rows.length === 0 ? (
               <tr>
-                <td colSpan={Math.max(columnCount, 1)} className="sv-empty" data-testid={`${testId}-no-rows`}>
+                <td colSpan={Math.max(columns.length, 1)} className="sv-empty" data-testid={`${testId}-no-rows`}>
                   {t("export.preview.noRows")}
                 </td>
               </tr>
@@ -174,18 +188,39 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                 const rowKey = rowKeys[index];
                 // 커서가 다른 문단으로 옮겨 갔으면(바닥 시트) 지난 자리는 지금 자리가 아니다
                 const isHere = here !== null && here.row === rowKey && (currentGroups === undefined || paragraphId === null || currentGroups.has(paragraphId));
+                const lines = listTargetLines(row);
+                const rowProps = {
+                  "data-here": isHere ? "" : undefined,
+                  "data-target": fill !== undefined && (row.meta?.fill_cols?.length ?? 0) > 0 ? "" : undefined,
+                  "data-group-start": isGroupStart(sheet.rows, index) ? "" : undefined,
+                  "data-cur": paragraphId !== null && currentGroups?.has(paragraphId) ? "" : undefined,
+                  "data-linked": paragraphId !== null && linkedGroups?.has(paragraphId) ? "" : undefined,
+                  "data-hv": paragraphId !== null && linkedGroups !== undefined ? `g:${paragraphId}` : undefined,
+                  "data-lines": lines.length > 1 ? lines.length : undefined,
+                };
+                const isTarget = (column: number) => lines.length > 0 && TARGET_COLUMN_KEYS.has(sheet.column_keys?.[column] ?? "");
+                const renderTarget = (column: number, at: number) => (
+                  <TargetCell
+                    key={column}
+                    line={lines[at]}
+                    columnKey={sheet.column_keys?.[column] ?? ""}
+                    isSplit={at > 0 && lines[at].isHead}
+                    isTitleHidden={hidden.size > 0}
+                    cellProps={{
+                      "data-band": bandTones[column] ?? undefined,
+                      "data-divide": dividers.has(column) ? "" : undefined,
+                      "data-over-limit": row.over_limit?.includes(column) === true ? "" : undefined,
+                    }}
+                    onOpen={tobeId === null ? undefined : () => onOpenTobe?.(tobeId)}
+                    openTestId={`${testId}-row-${index}-open`}
+                  />
+                );
                 return (
-                <tr
-                  key={rowKey ?? index}
-                  data-here={isHere ? "" : undefined}
-                  data-target={fill !== undefined && (row.meta?.fill_cols?.length ?? 0) > 0 ? "" : undefined}
-                  data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
-                  data-cur={paragraphId !== null && currentGroups?.has(paragraphId) ? "" : undefined}
-                  data-linked={paragraphId !== null && linkedGroups?.has(paragraphId) ? "" : undefined}
-                  data-hv={paragraphId !== null && linkedGroups !== undefined ? `g:${paragraphId}` : undefined}
-                  data-testid={`${testId}-row-${index}`}
-                >
-                  {row.cells.map((text, column) => {
+                <Fragment key={rowKey ?? index}>
+                <tr {...rowProps} data-testid={`${testId}-row-${index}`}>
+                  {columns.map((column) => {
+                    if (isTarget(column)) return renderTarget(column, 0);
+                    const text = row.cells[column] ?? "";
                     const segments = readCellSegments(row, column);
                     const indent = readCellIndent(row, column);
                     const isOverLimit = row.over_limit?.includes(column) === true; // 서버가 한계에서 자른 칸 - 파일에도 같은 경고 바탕
@@ -196,6 +231,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     return (
                       <td
                         key={column}
+                        rowSpan={lines.length > 1 ? lines.length : undefined}
+                        data-divide={dividers.has(column) ? "" : undefined}
                         data-edit={isEditable ? "" : undefined}
                         data-active={isActive ? "" : undefined}
                         data-fill={fillText !== "" ? "" : undefined}
@@ -215,9 +252,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                             {renderCellText(text, segments)}
                           </ShowMore>
                         ) : tobeId !== null && column === openColumn ? (
-                          <button type="button" className="sv-open" data-tip={t("export.preview.openTobe")} data-testid={`${testId}-row-${index}-open`} onClick={() => onOpenTobe?.(tobeId)}>
-                            {text}
-                          </button>
+                          renderOpen(text, t("export.preview.openTobe"), `${testId}-row-${index}-open`, () => onOpenTobe?.(tobeId))
                         ) : (
                           renderCellText(text, segments)
                         )}
@@ -228,6 +263,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     );
                   })}
                 </tr>
+                {lines.slice(1).map((line, at) => (
+                  <tr key={at} {...rowProps} data-more="">
+                    {columns.filter(isTarget).map((column) => renderTarget(column, at + 1))}
+                  </tr>
+                ))}
+                </Fragment>
                 );
               })
             )}

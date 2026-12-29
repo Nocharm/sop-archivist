@@ -10,9 +10,9 @@ import asyncio
 import logging
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +60,7 @@ FAILED_STATUSES = ("rejected", "failed")
 EVENT_EXPORT = "export"
 FILE_NAME_TITLE = "Restructuring"  # 파일 이름 = 묶음 코드 · Restructuring · KST 시각(build_export_file_name)
 WARNING_TRACKED = "tracked_changes_accepted"
+RowLayout = Literal["one", "each"]  # constants.ROW_LAYOUTS
 
 
 # --- 한 번 읽기 ---
@@ -165,7 +166,7 @@ async def _read_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapsho
         ),
         mappings=mappings, icon_names=icon_names,
         unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
-        tobe_line_places=line_places, marks=await _load_marks(session, bundle),
+        tobe_line_places=line_places, marks=await _load_marks(session, bundle), row_layout=bundle.row_layout,
         remaining_tobe=len(await list_remaining(session, bundle)),
     )
 
@@ -289,7 +290,7 @@ def check_tobe_only(ctx: UnresolvedContext) -> UnresolvedItem:
 
 
 def _build_changed_row_item(ctx: UnresolvedContext, key: str, is_missing: Callable[[RowSource | SnapMark], bool]) -> UnresolvedItem:
-    """바뀐 행의 빈 칸 하나 — 칸과 같은 기준(RowSource)으로 센다. 막지 않는다. 수는 Excel 행 전부(문서째 행만 덮는 행도 나간다), 문단 줄 · Go는
+    """바뀐 행의 빈 칸 하나 — 칸과 같은 기준(RowSource)으로 센다. 막지 않는다. 수는 Excel 행 전부(행 묶기를 따른다, 문서째 행만 덮는 행도 나간다), 문단 줄 · Go는
     배정 화면에서 쓸 수 있는 행 — 문단 · 줄 자신의 매핑 행이 덮는 행 — 의 문단이다(문서째 행만 덮으면 문단을 골라도 물려받은 칩만 보여 고칠 칸이
     없다). 실은 To-be 행은 수에 들고 As-is 문단 줄은 없다 — 그런 행만 남았으면 Go가 New 탭의 정한 것이다. 갈 행이 없으면 Go가 없다."""
     missing = [source for source in list_row_sources(ctx.snapshot, ctx.resolved) if is_missing(source)]
@@ -435,6 +436,7 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
 
 class ExportPreviewOut(BaseModel):
     revision: int  # 두 칸 고치기 · 바뀌지 않은 행 채우기가 싣는 묶음 revision
+    row_layout: RowLayout  # 첫 시트의 행 묶기 — Excel도 같다
     fillable: FillableOut
     missing: MissingOut
     file_name: str
@@ -461,10 +463,32 @@ async def load_export_preview(
     first, *others = built.sheets
     sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
-        revision=bundle.revision, fillable=built.fillable, missing=built.missing,
+        revision=bundle.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing,
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
         unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
+
+
+class ExportLayoutIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_layout: RowLayout
+
+
+def set_row_layout(bundle: Bundle, row_layout: str, *, actor: str) -> None:
+    """결과 표 · Excel의 행 묶기 — 매핑과 글을 바꾸지 않아 revision도 기록도 그대로다. 묶음의 값이라 구성원 모두에게 같다."""
+    bundle.row_layout = row_layout
+    logger.info("export: bundle=%d row_layout=%s by=%s", bundle.id, row_layout, actor)
+
+
+async def find_fillable_cards(session: AsyncSession, bundle: Bundle) -> dict[int, tuple[str, ...]]:
+    """"바뀌지 않은 행 채우기"가 채울 카드마다 빈 칸 — 미리보기의 fill_cols · FillableOut과 같은 행이다(To-be를 한 행에 모으면 그 행이 덮는 카드 모두)."""
+    snapshot = await load_snapshot(session, bundle)
+    return {
+        card_id: source.fill_fields
+        for source in list_row_sources(snapshot, resolve_paragraphs(snapshot)) if source.fill_fields
+        for card_id in source.card_ids
+    }
 
 
 async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> tuple[str, bytes]:

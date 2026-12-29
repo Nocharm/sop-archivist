@@ -502,7 +502,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   const saveSheetText: SaveTexts = (target, change) => {
     if (!canWrite || gateAsking.current) return Promise.resolve(null);
-    const command = buildRowEditCommand(target.cardId, change);
+    const command = buildRowEditCommand(target.cardId, change, target.alsoIds);
     return new Promise((resolve) => {
       sheetTexts.current.set(command, resolve);
       enqueue(command);

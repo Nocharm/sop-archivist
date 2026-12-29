@@ -131,6 +131,11 @@ class Ac1Bundle:
             ],
         })
         assert entered.status_code == 200, entered.text
+        # To-be마다 한 행 — 한 행에 모으기(처음 값)는 test_one_row_* 가 본다
+        assert self.set_layout("each").status_code == 200
+
+    def set_layout(self, row_layout: str, headers: dict[str, str] = OWNER):  # noqa: ANN201 -- httpx 응답
+        return self.client.put(f"/api/bundles/{self.bundle_id}/export/layout", json={"row_layout": row_layout}, headers=headers)
 
     def read_side(self, side: str) -> list[dict]:
         response = self.client.get(f"/api/bundles/{self.bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
@@ -354,6 +359,35 @@ def test_only_missing_leaves_the_rows_to_write_and_those_just_written(ac1: Ac1Bu
     assert only["sheets"][1:] == plain["sheets"][1:]
     assert _sheet(only, "Restructuring")["rows"][0]["meta"]["shared_cols"] == []
     assert len(_sheet(kept, "Restructuring")["rows"]) == len(wanted) + 1
+
+
+def test_one_row_puts_every_target_of_a_part_together(ac1: Ac1Bundle) -> None:
+    each = ac1.preview().json()
+    revision = get_bundle(ac1.client, ac1.bundle_id)["revision"]
+
+    assert ac1.set_layout("one").json() == {"row_layout": "one"}
+    preview = ac1.preview().json()
+
+    assert (each["row_layout"], preview["row_layout"], preview["revision"]) == ("each", "one", revision)  # 보는 꼴이라 revision은 그대로
+    sheet, before = _sheet(preview, "Restructuring"), _sheet(each, "Restructuring")
+    assert [row["cells"][2] for row in sheet["rows"]] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.6", "8.1"] and sheet["total"] == 6
+    assert sheet["divider_cols"] == [3, 4, 6]
+    row, first, second = sheet["rows"][3], before["rows"][3]["meta"], before["rows"][4]["meta"]
+    assert [[doc["doc_no"] for doc in group["docs"]] for group in row["meta"]["groups"]] == [["SOP-QA-0101"], ["WI-QA-0201"]]
+    assert [[step["text"] for step in group["steps"]] for group in row["meta"]["groups"]] == [["6.1.1"], ["Chapter 2, 2.1"]]
+    assert sorted(row["meta"]["card_ids"]) == sorted([first["card_id"], second["card_id"]])
+    assert row["cells"][4].startswith("① SOP-QA-0101") and "\n② WI-QA-0201" in row["cells"][4]
+    # 글이 한쪽에만 있으면 그 글이 행의 글이다 — 빈 칸이 아니니 남은 일에서도 빠진다
+    assert row["cells"][7] == SUMMARY and 7 not in row["meta"]["missing_cols"]
+    assert preview["missing"]["change_summary"] == each["missing"]["change_summary"] - 1
+    written = load_workbook(BytesIO(ac1.download().content))["Restructuring"]
+    assert written.max_row == 7 and written.cell(5, 5).value == row["cells"][4]
+
+
+def test_the_row_layout_is_for_members_and_known_values(ac1: Ac1Bundle) -> None:
+    assert ac1.set_layout("one", OUTSIDER).status_code == 404
+    assert ac1.set_layout("merged").status_code == 422
+    assert ac1.preview().json()["row_layout"] == "each"
 
 
 def test_preview_window_refuses_a_bad_paragraph_and_outsiders(ac1: Ac1Bundle) -> None:

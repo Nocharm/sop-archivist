@@ -36,6 +36,7 @@ from app.sop.exact_match import (
     load_exact_matches,
     send_exact_matches,
 )
+from app.sop.export import find_fillable_cards
 from app.sop.unchanged_rules import CONTAINED_MIN_CHARS
 from app.sop.mappings import (
     CompareOut,
@@ -216,7 +217,7 @@ async def post_bundle_fill_unchanged(
     session: AsyncSession = Depends(get_session),
 ) -> MappingWriteOut:
     """글이 같은 행의 빈 Change summary · Justification을 한꺼번에 — 이미 쓴 칸은 그대로, 되돌리기 한 번."""
-    out = await fill_unchanged(session, ctx.bundle, body, actor=ctx.login_id)
+    out = await fill_unchanged(session, ctx.bundle, body, await find_fillable_cards(session, ctx.bundle), actor=ctx.login_id)
     await session.commit()
     return out
 

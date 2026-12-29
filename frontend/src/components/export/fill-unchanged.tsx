@@ -25,7 +25,8 @@ const FILL_MAX = 1000; // Pick list 문구 하나의 상한과 같다
 /** 표가 그릴 것 - 칸마다 들어갈 글과 머리 아래 줄 */
 export interface SheetFill {
   texts: Record<PickField, string>;
-  row: ReactNode;
+  /** lead는 두 글 칸 앞의 열 수 - 숨긴 열은 뺀다 */
+  renderRow: (lead: number) => ReactNode;
 }
 
 interface FillUnchangedInput {
@@ -139,9 +140,9 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
     close,
     fill: !isOpen || fillable.rows === 0 || lead <= 0 ? undefined : {
       texts,
-      row: (
+      renderRow: (shownLead) => (
         <tr className="sv-fill" data-testid="export-fill-bar" onKeyDown={handleKeyDown}>
-          <td colSpan={lead}>
+          <td colSpan={shownLead}>
             <span className="sv-fill-lead">
               <b>{t("export.fill.rows", { n: fillable.rows })}</b>
               <span>{t("export.fill.note")}</span>

@@ -2,6 +2,13 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.60(2026-12-16 태그)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 여러 To-be를 한 행으로(`feat/one-row`, v2.6.27)
+
+- 결과 표 · 바닥 시트 · Excel이 As-is 하나가 간 To-be를 한 행에 모은다(사용자 요청, 시안 여섯 차례). 묶음은 서버가 짓고(`row_targets.py`) 화면은 구분선 · 알약, Excel은 ① ② · 쉼표로 그린다 - 화면에는 표시와 쉼표가 필요 없다는 답(6차).
+- 행 묶기는 묶음의 값(`bundles.row_layout`)이다 - 사람마다 다르면 같은 Bundle의 Excel이 받는 사람마다 달라진다. 처음 값은 한 행이라 이미 있는 Bundle의 Excel 모양도 바뀐다.
+- 한 행에 쓴 글은 op 하나(`also_ids`)로 모든 카드에 간다 - 저장을 나누면 되돌리기도 나뉜다.
+- 다음 스텝: 인스펙터 카드도 같은 단위로 합치고 글 쓰는 창을 하나로(`feat/merged-card`), 그다음 Step No. 단계 고르기.
+
 ## 2026-12-29 — 문단과 줄 섞어 고르기(`feat/mixed-pick`, v2.6.26)
 
 - 서버는 섞인 보내기를 이미 받아, 막던 화면의 고르기 모델만 바꿨다. To-be의 고름 셋(하나 · 여럿 · 줄)을 As-is와 같은 `PickState` 하나로 모아 두 쪽 규칙이 갈라질 자리를 없앴다.

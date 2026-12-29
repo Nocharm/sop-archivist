@@ -9,9 +9,15 @@ export interface CellRef {
   column: number;
 }
 
-/** 저장은 카드에 한다 - 한 카드가 두 행으로 갈려도(사이에 다른 곳으로 보낸 줄) 글은 하나다 */
-export function getTextKey(cardId: number, column: number): string {
-  return `${cardId}:${column}`;
+/** 이 행의 글을 쓸 카드 전부 - 한 행에 To-be가 여럿 모였으면 여럿, 고칠 수 없는 행은 빈 목록 */
+export function listRowCards(row: PreviewRow): readonly number[] {
+  const cardId = row.meta?.card_id ?? null;
+  return cardId === null ? [] : (row.meta?.card_ids ?? [cardId]);
+}
+
+/** 저장은 카드에 한다 - 한 카드가 두 행으로 갈려도(사이에 다른 곳으로 보낸 줄) 글은 하나다. 카드 묶음이 같은 행끼리 같은 열쇠다 */
+export function getTextKey(row: PreviewRow, column: number): string {
+  return `${listRowCards(row).join("+")}:${column}`;
 }
 
 /** 행 열쇠 - 카드 id와 그 카드의 몇 번째 행인가. 거르거나 다시 받아 차례가 바뀌어도 쓰던 칸이 그대로 남는다. 고칠 수 없는 행은 null */
@@ -41,11 +47,10 @@ export function applyTexts(sheet: PreviewSheet, texts: ReadonlyMap<string, strin
   if (texts.size === 0) return sheet;
   const rows = sheet.rows.map((row) => {
     const { meta } = row;
-    const cardId = meta?.card_id ?? null;
-    if (meta === null || cardId === null) return row;
-    const written = (meta.edit_cols ?? []).filter((column) => texts.has(getTextKey(cardId, column)));
+    if (meta === null || listRowCards(row).length === 0) return row;
+    const written = (meta.edit_cols ?? []).filter((column) => texts.has(getTextKey(row, column)));
     if (written.length === 0) return row;
-    const read = (column: number) => texts.get(getTextKey(cardId, column)) ?? "";
+    const read = (column: number) => texts.get(getTextKey(row, column)) ?? "";
     const isFilled = (column: number) => written.includes(column) && read(column) !== "";
     return {
       ...row,
