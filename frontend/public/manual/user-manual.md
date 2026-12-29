@@ -1,6 +1,6 @@
 ---
 title: SOP Archivist 사용 설명서
-version: 2.6.23
+version: 2.6.24
 updated: 2026-12-29
 ---
 
@@ -622,7 +622,7 @@ Assign에서 누른 것이 되지 않으면 화면 오른쪽 위에 까닭을 �
 | `Esc` | 쓰던 글을 버리고 닫기 |
 
 - 다른 곳을 눌러 칸을 떠나도 저장합니다. 저장이 거절되면 쓴 글이 그 칸에 그대로 남습니다.
-- 입력 칸 아래에 **Pick list**, **Compare**(비교를 보며 쓰는 **Edit texts** 창 — 쓰던 글을 가져갑니다), **Turn into English**가 있고, 오른쪽의 파란 엔터 모양 단추는 키보드의 `Enter`처럼 저장하고 다음 빈 칸으로 갑니다. 남은 빈 칸 수는 표 위 **Empty only**에 있습니다. **Pick list**와 **Compare**는 칸에 올렸을 때 뜨는 단추로도 바로 엽니다. **Compare**에서 넣은 색 있는 글은 연필을 누르면 창이 열립니다.
+- 입력 칸 아래에 **Pick list**, **Compare**(비교를 보며 쓰는 **Edit texts** 창 — 쓰던 글을 가져갑니다), **Turn into English**가 있고, 오른쪽의 파란 **Next**(`↵`) 단추는 키보드의 `Enter`처럼 저장하고 다음 빈 칸으로 갑니다. 남은 빈 칸 수는 표 위 **Empty only**에 있습니다. **Pick list**와 **Compare**는 칸에 올렸을 때 뜨는 단추로도 바로 엽니다. **Compare**에서 넣은 색 있는 글은 연필을 누르면 창이 열립니다.
 - 한글로 쓰면 Assign의 창처럼 아래에 영문 문구가 뜹니다. `↓`로 가리킨 뒤 `Enter`면 그 문구로 바뀌고, 가리키지 않은 `Enter`는 다음 칸입니다.
 - **Empty only** — 써야 하는 칸이 있는 행만 봅니다. 쓴 행은 끌 때까지 그 자리에 있습니다. 위 카드 **No Change summary** · **No Justification**의 **Write here ↓**는 이것을 켜고 첫 빈 칸을 엽니다.
 - 보내지 않은 행과 문서 전체로 보낸 행은 여기서 쓰지 못하고, **Deleted** 행은 `Justification`만 씁니다. 문서 전체로 보낸 행은 카드 수에는 들어, **Empty only**를 켜면 몇 행인지 알립니다.

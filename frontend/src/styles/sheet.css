@@ -106,10 +106,12 @@
   .sv-ed-bar button[data-next]:focus-visible .sv-key-top > path { stroke: var(--surface); stroke-width: 2; }
   .sv-ed-bar button[data-next] path { pointer-events: auto; }
   .sv-key-side { fill: color-mix(in oklab, var(--accent) 65%, black); }
-  .sv-key-top { color: var(--on-accent); }
-  .sv-key-top > path { fill: var(--accent); }
+  .sv-key-top { color: var(--on-accent); transition: transform var(--dur-fast); }
+  .sv-key-top > path { fill: var(--accent); transition: fill var(--dur-fast); }
+  .sv-key-top > text { fill: currentColor; text-anchor: middle; }
   .sv-key-top > :not(path) { pointer-events: none; }
   .sv-ed-bar button[data-next]:hover .sv-key-top > path { fill: color-mix(in oklab, var(--accent) 88%, black); }
+  .sv-ed-bar button[data-next]:hover .sv-key-top { transform: translateY(-1px); } /* 올리면 떠오르고 누르면 내려간다 */
   .sv-ed-bar button[data-next]:active .sv-key-top { transform: translateY(2px); }
   .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sv-ed-sug { flex: none; scroll-margin: 120px 0 8px 240px; }

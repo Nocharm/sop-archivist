@@ -199,7 +199,8 @@ export function CellEditor({ ref, field, start, hasSide, hasBack, isListOpen, te
               <path className="sv-key-side" d={KEY_PATH} transform="translate(0 3)" />
               <g className="sv-key-top">
                 <path d={KEY_PATH} />
-                <CornerDownLeft x={20} y={11.5} width={18} height={18} strokeWidth={2} />
+                <CornerDownLeft x={21.5} y={5} width={15} height={15} strokeWidth={2} />
+                <text x={29} y={34}>{t("export.cell.next")}</text>
               </g>
             </svg>
           </button>
