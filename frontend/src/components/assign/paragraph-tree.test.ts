@@ -89,7 +89,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     cursorId: null,
     selected: NO_IDS,
     ancestors: NO_IDS,
-    pickedLines: [],
+    pickedLines: new Map(),
     armedLineId: null,
     onParagraphClick: noop,
     onOpenPreview: noop,
@@ -267,7 +267,7 @@ describe("both columns pick lines and dim only what is not content (step-5 revie
     const onLineClick = vi.fn();
     const withFigure: SideDocument = { ...TOBE, lines: TOBE.lines.map((line) => (line.id === 203 ? { ...line, kind: "figure", text: "", is_content: false } : line)) };
     const index = buildParagraphIndex([withFigure]);
-    await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: [201], linePickParagraphId: 2 });
+    await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: new Map([[2, [201]]]) });
     expect(find("assign-line-201")?.dataset.dim).toBeUndefined();
     expect(find("assign-line-201")?.dataset.selected).toBe("");
     expect(find("assign-line-203")?.dataset.dim).toBe("");

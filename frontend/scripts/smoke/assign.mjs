@@ -1728,6 +1728,86 @@ export async function run() {
     });
   });
 
+  // 섞어 고르기(사용자 결정 2026-12-29) - Ctrl로 문단과 줄을, 여러 문단의 줄을 함께 고르고 모두 보낸다. 두 Tree가 같은 규칙 · 같은 상자이고 오른쪽 끝이 곧다.
+  // 표는 다른 것과 섞이지 않고, 표 하나를 고르면 짝 창이 아니라 이름 창이 선다
+  await runStep("assign: a paragraph, its lines and lines of another paragraph are picked together, sent in one go and undone, and tables stay on their own", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      const isPlain = (line) => line.table_index === null && line.kind !== "figure" && line.object == null;
+      const findPair = (documents) => {
+        const found = documents.flatMap((document) => document.paragraphs).filter((item) => !item.hidden && contentLinesOf(item).some(isPlain));
+        if (found.length < 2) throw new Error("the demo has no two paragraphs with a plain line below the head");
+        return found.slice(0, 2);
+      };
+      const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+      const add = { modifiers: ["ControlOrMeta"] };
+      const readRight = async (locator) => { const box = await locator.boundingBox(); return Math.round(box.x + box.width); };
+      await openAssign(page, bundleId);
+      /** 그 줄이 보이게 - 누른 문단은 저절로 열리니 닫혀 있을 때만 연다 */
+      const openToLine = async (paragraphId, line) => {
+        await page.waitForTimeout(600); // 앞서 저절로 열린 문단이 닫히는 움직임이 끝난 뒤에 본다
+        if ((await lineOf(line).count()) === 0) await page.locator(`[data-testid="assign-para-${paragraphId}-toggle"]`).click();
+        await lineOf(line).waitFor({ timeout: T });
+      };
+      /** 문단 하나 + 그 줄 하나 + 다른 문단의 줄 하나 */
+      const pickMixed = async (side, documents) => {
+        const [first, second] = findPair(documents);
+        const list = page.locator(`[data-testid="assign-${side}"]`);
+        const own = contentLinesOf(first).find(isPlain);
+        const other = contentLinesOf(second).find(isPlain);
+        await (side === "asis" ? clickAsis : clickTobe)(page, first.id);
+        await openToLine(first.id, own);
+        await lineOf(own).click(add);
+        await openToLine(second.id, other);
+        await lineOf(other).click(add);
+        await readUntil(() => list.locator(".asg-line[data-selected]").count(), (n) => n === 2);
+        const title = page.locator(`[data-testid="assign-para-${first.id}"]`);
+        check(`${side}: the paragraph and both lines are picked and boxed`, (await list.locator(".asg-line[data-box-first][data-box-last]").count()) === 2 && (await list.locator(".tree-row[data-sel-block]").count()) === 1 && (await title.getAttribute("data-sel-block")) === "");
+        check(`${side}: the paragraph picked only by its line keeps the lower tone`, (await page.locator(`[data-testid="assign-para-${second.id}"]`).getAttribute("data-ancestor-of-selected")) === "");
+        const rights = [await readRight(title), await readRight(lineOf(own)), await readRight(lineOf(other))];
+        check(`${side}: the boxes end on one straight right edge`, new Set(rights).size === 1, rights.join());
+        return { first, second, own, other };
+      };
+      const from = await pickMixed("asis", asis);
+      check("the band counts paragraphs and lines apart", (await getText(page, "assign-multi-head")).includes("1 paragraph + 2 lines"), await getText(page, "assign-multi-head"));
+      const target = findPair(tobe)[1];
+      await clickTobe(page, target.id);
+      await page.keyboard.press("Enter");
+      const sent = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 3);
+      check("Enter sends the paragraph and the two lines at once, without asking", sent.rows.map((row) => `${row.source_kind}:${row.source_id}`).sort().join() === [`line:${from.own.id}`, `line:${from.other.id}`, `paragraph:${from.first.id}`].sort().join(), JSON.stringify(sent.rows.map((row) => [row.source_kind, row.source_id])));
+      await page.keyboard.press("Control+z");
+      check("one Ctrl+Z takes all three back", (await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0)).rows.length === 0);
+
+      await page.keyboard.press("Escape");
+      await pickMixed("asis", asis);
+      await pickMixed("tobe", tobe);
+      await takeShot("assign-mixed-pick.png");
+      await page.keyboard.press("Enter");
+      await wait(page, "assign-pair");
+      check("mixed picks pair in Tree order", (await page.locator('[data-testid^="assign-pair-row-"]').count()) === 3 && (await page.locator('[data-testid="assign-pair-way-pairs"]').getAttribute("aria-checked")) === "true");
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
+
+      // 표는 따로만 - 고른 줄이 있을 때 더해지지 않고, 표 하나로는 짝 창 없이 이름 창
+      const tableHost = tobe.flatMap((document) => document.paragraphs.map((paragraph) => ({ document, paragraph }))).flatMap(({ document, paragraph }) => {
+        const line = paragraph.hidden ? undefined : contentLinesOf(paragraph).find((one) => one.table_index !== null && document.tables?.find((table) => table.index === one.table_index)?.box_index != null && document.lines.find((head) => head.id === paragraph.head_line_id)?.table_index !== one.table_index);
+        return line === undefined ? [] : [{ paragraph, line, box: document.tables.find((table) => table.index === line.table_index).box_index }];
+      })[0];
+      if (tableHost === undefined) throw new Error("the To-be demo has no table box");
+      await openToLine(tableHost.paragraph.id, tableHost.line);
+      const nPicked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
+      const nBefore = await nPicked();
+      await lineOf(tableHost.line).click(add);
+      await page.getByText("Tables and figures are picked one at a time", { exact: false }).first().waitFor({ timeout: T });
+      check("a table row is not added to other picks", (await nPicked()) === nBefore && (await lineOf(tableHost.line).getAttribute("data-selected")) === null);
+      await page.locator(`[data-testid="assign-table-box-${tableHost.paragraph.id}-${tableHost.box}-head"]`).click();
+      await page.locator(`[data-testid="assign-table-box-${tableHost.paragraph.id}-${tableHost.box}"][data-picked]`).waitFor({ timeout: T });
+      await takeShot("assign-mixed-table.png");
+      await page.keyboard.press("Enter");
+      await page.locator('[data-testid="assign-gate"], [data-testid="assign-pair"]').first().waitFor({ timeout: T });
+      check("several As-is to one table open the name window, not the pair window", (await page.locator('[data-testid="assign-pair"]').count()) === 0);
+    });
+  });
+
   // 받은 곳 용지(사용자 요청 2026-12-29) - 같은 문서로 함께 간 문단은 고른 문단의 용지 안에 점선으로, 누르면 그 Tree의 줄이 반짝이고 고름은 그대로.
   // 이어서 위에 펼친 내용이 닫혀도 고른 줄의 화면 높이가 그대로인지(두 Tree의 같은 부품이라 As-is에서)
   await runStep("assign: a received place in the same document shares one sheet, pressing it flashes the row and keeps the pick - a picked row keeps its height while the one above closes", {}, async ({ page, takeShot }) => {

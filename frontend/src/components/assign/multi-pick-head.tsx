@@ -34,9 +34,14 @@ function readFirstItem(side: MultiPickSide): MultiPickItem | undefined {
   return side.groups[0]?.items[0];
 }
 
+/** 수에 붙는 말 - 문단(섹션)과 줄이 섞였으면 "문단 2 + 줄 3"처럼 둘을 센다 */
 function readWord(side: MultiPickSide, isTobe: boolean, t: TFunc): string {
-  const unit = side.unit === "line" ? "line" : isTobe ? "section" : "paragraph";
-  return t(`assign.multi.word.${unit}${side.n === 1 ? "One" : "Many"}`);
+  const nParagraphs = side.n - side.nLines;
+  const word = (unit: "line" | "section" | "paragraph", n: number) => t(`assign.multi.word.${unit}${n === 1 ? "One" : "Many"}`);
+  const unit = isTobe ? "section" : "paragraph";
+  if (side.nLines === 0) return word(unit, side.n);
+  if (nParagraphs === 0) return word("line", side.n);
+  return t("assign.multi.word.mixed", { paragraphs: formatCount(nParagraphs), paragraphWord: word(unit, nParagraphs), lines: formatCount(side.nLines), lineWord: word("line", side.nLines) });
 }
 
 function readNote(pick: MultiPick, t: TFunc): string {
@@ -70,9 +75,11 @@ function SideList({ side, isTobe, t }: { side: MultiPickSide; isTobe: boolean; t
             <div key={group.documentId} role="group" aria-label={group.documentName}>
               {!isOneGroup && <p className="asg-mh-group asg-ellipsis">{group.documentName}</p>}
               {group.items.map((item) => (
-                <p key={item.id} className="asg-mh-item" data-testid={`assign-multi-${sideKey}-${item.id}`} data-sent={item.isSent ? "" : undefined}>
+                <p key={`${item.kind}${item.id}`} className="asg-mh-item" data-kind={item.kind} data-testid={`assign-multi-${sideKey}-${item.kind === "line" ? "line-" : ""}${item.id}`} data-sent={item.isSent ? "" : undefined}>
+                  {item.within !== "" && <small className="asg-mh-within">{item.within}</small>}
                   {item.label !== "" && <code>{item.label}</code>}
                   <span className="asg-ellipsis">{item.title}</span>
+                  {item.nRest !== null && <small className="asg-mh-rest">{item.nRest === 0 ? t("assign.multi.titleOnly") : t(item.nRest === 1 ? "assign.multi.restOne" : "assign.multi.restMany", { n: formatCount(item.nRest) })}</small>}
                   {item.isSent && <em>{t("assign.multi.sentTag")}</em>}
                 </p>
               ))}

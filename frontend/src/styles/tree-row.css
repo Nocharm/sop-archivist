@@ -162,8 +162,8 @@
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]) { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]):hover { background: var(--row-hover); }
   /* 그 안 줄을 고른 묶음(P8) - 커서 묶음이지만 진한 선택은 고른 줄(.asg-line[data-selected])이 받고, 묶음 줄은 조상과 같은 낮은 톤 */
-  .tree-row[data-cursor][data-ancestor-of-selected] { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
-  .tree-row[data-cursor][data-ancestor-of-selected] .tree-no { color: var(--ink); }
+  .tree-row:is([data-cursor], [data-picked])[data-ancestor-of-selected] { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
+  .tree-row:is([data-cursor], [data-picked])[data-ancestor-of-selected] .tree-no { color: var(--ink); }
   /* 찾기에 맞지 않는데 고름이라 남은 줄(사용자 요청 2026-12-16) - 고름 막대만 옅게 남기고 글 · 칩을 흐린다. 올리면 제 색 */
   .tree-row[data-find-miss]:is([data-cursor], [data-picked]) { background: var(--sunken); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
   .tree-row[data-find-miss]:not(:hover, :focus-within) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
