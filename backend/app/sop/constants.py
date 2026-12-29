@@ -70,6 +70,9 @@ AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상�
 TEMPLATE_KINDS = ("SOP", "WI", "general")  # 관리자가 올리는 공식 템플릿 종류 — 종류마다 가장 최근 것이 활성이다
 # 문서 종류가 어디서 왔는지 — guess(업로드 때 짐작) · human(사람이 고침 — 다시 짐작하지 않는다)
 KIND_SOURCES = ("guess", "human")
+# 결과 표 · Excel의 행 묶기(사용자 결정 2026-12-30) — one: As-is 한 구간이 간 To-be를 한 행에, each: To-be 문단마다 한 행. 보내는 매핑과 글은 그대로다
+ROW_LAYOUTS = ("one", "each")
+ROW_LAYOUT_ONE, ROW_LAYOUT_EACH = ROW_LAYOUTS
 # --- 아이콘 사전(N06) ---
 ICON_ORIGINS = ("template", "admin")  # 사전 행이 어디서 왔는지 — template(공식 템플릿의 작은 그림 씨앗) · admin(관리자가 묶음 이름에서 올림)
 ICON_ORIGIN_TEMPLATE, ICON_ORIGIN_ADMIN = ICON_ORIGINS

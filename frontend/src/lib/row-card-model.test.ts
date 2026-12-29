@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
 import { makeCard } from "./paragraph-test-data";
-import { buildCardEditCommands, buildDialogChange, buildPickChange, describeCardState, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
+import { buildCardEditCommands, buildDialogChange, buildPickChange, describeCardState, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
 
 const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
 const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
@@ -38,6 +38,16 @@ describe("a card without As-is (added to the To-be)", () => {
   it("has no changed chip and nothing to compare", () => {
     expect(describeCardState(makeCard(1, { line_ids: [] }))).toBeNull();
     expect(describeCardState(makeCard(1, { line_ids: [10] }))?.tone).toBe("changed");
+  });
+});
+
+describe("the cards of one row", () => {
+  it("compares the changed card and shows every different text once", () => {
+    const cards = [makeCard(1, { state: "same", justification: "New form." }), makeCard(2, { state: "changed", justification: "New form.", change_summary: summary("Moved.") }), makeCard(3, { state: "changed", justification: "Rule 7.", change_summary: summary("Reworded.") })];
+
+    expect(mergeRowCards(cards)).toMatchObject({ id: 2, justification: "New form.\nRule 7.", change_summary: { text: "Moved.\nReworded.", segments: null } });
+    expect(mergeRowCards(cards.slice(1, 2))).toBe(cards[1]);
+    expect(mergeRowCards([])).toBeNull();
   });
 });
 

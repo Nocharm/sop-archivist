@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
-import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
+import { buildRemainingModel, groupUnresolved, hideBandColumns, isGroupStart, isSharedCell, listTargetLines,
   readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths, buildReadableColumns, listFrozenOffsets, splitBandsAt } from "./export-model";
 
 const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?paragraph=${count}`, notice: false, paragraphs: [], paragraphs_truncated: false, ...extra });
@@ -62,6 +62,24 @@ describe("buildRemainingModel", () => {
     const groups = groupUnresolved([item("changedNoJustification", 2, { href: null }), item("unassignedGroups", 1, { paragraphs: [grp(1, 0)] })]);
 
     expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoJustification"]);
+  });
+});
+
+describe("To-be places in one row", () => {
+  it("gives each document a line and marks the first of its group", () => {
+    const doc = (id: number) => ({ document_id: id, doc_no: `WI-${id}`, title: "" });
+    const groups = [{ docs: [doc(1), doc(2)], steps: [{ text: "1.2", paragraph_ids: [5, 6] }] }, { docs: [doc(3)], steps: [{ text: "6.1", paragraph_ids: [7] }] }];
+    const together = { ...row(7), meta: { paragraph_id: 7, mapping_id: 1, shared_cols: [], groups } };
+
+    expect(listTargetLines(together).map((line) => [line.doc.document_id, line.isHead])).toEqual([[1, true], [2, false], [3, true]]);
+    expect(listTargetLines(row(7))).toEqual([]);
+  });
+
+  it("narrows the band over a hidden column", () => {
+    const bands = [{ label: "As-is", span: 4, tone: "asis" as const }, { label: "To-be", span: 5, tone: "tobe" as const }];
+
+    expect(hideBandColumns(bands, new Set([5])).map((band) => band.span)).toEqual([4, 4]);
+    expect(hideBandColumns(bands, new Set())).toEqual(bands);
   });
 });
 

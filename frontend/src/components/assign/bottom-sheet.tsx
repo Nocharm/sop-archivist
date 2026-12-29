@@ -12,6 +12,7 @@ import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from "re
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
+import { RowLayoutToggle, SheetTitleToggle } from "@/components/export/sheet-toggles";
 import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
 import type { SaveTexts } from "@/components/export/use-text-edit";
 import { LoadError } from "@/components/ui/load-error";
@@ -113,6 +114,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   // Paragraphs 탭이 보는 쪽과 그 창의 가운데 문단 - 결과 시트의 around와 같은 규칙(창 밖 문단으로 옮겼을 때만 바꾼다, 쪽을 바꾸면 비운다)
   const [paragraphSide, setParagraphSide] = useState<Side>("asis");
   const [paragraphAround, setParagraphAround] = useState<number | null>(null);
+  const [layoutChanges, setLayoutChanges] = useState(0); // 행 묶기를 바꾼 수 - revision이 그대로라 열쇠에 싣는다(받아 둔 옛 표가 다시 보이지 않게)
   const sheetRef = useRef<HTMLElement>(null);
   const isOpen = isSheetOpen(state);
   useSheetInset(sheetRef, isOpen ? height : null);
@@ -127,7 +129,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   const paragraphDocument = paragraphSide === "asis" ? asisDocument : pickSheetDocument(pickedTargetId, tobeIndex, tobeInfos);
 
   // 문단 조작도 행을 바꾼다 - 문단을 읽은 판을 열쇠에 함께 싣는다. 닫혀 있으면 받지 않는다(받아 둔 것은 남아 다시 열면 바로 보인다)
-  const loadKey = isOpen ? `${bundleId}|${revision}|${paragraphRevision}|${around ?? ""}` : null;
+  const loadKey = isOpen ? `${bundleId}|${revision}|${paragraphRevision}|${layoutChanges}|${around ?? ""}` : null;
   const preview = useLoaded((signal) => getExportPreview(bundleId, signal, around ?? undefined), loadKey, { cacheSize: 2 });
   const loadedSheet = preview.isLoading ? undefined : preview.data?.sheets[0];
   if (isOpen && loadedSheet !== undefined && shouldMoveWindow(loadedSheet, pick.cursor, around)) setAround(pick.cursor);
@@ -281,6 +283,8 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         )}
         <span className="bsh-sp" />
         {state.tab === "result" && <MissingToggle writer={writer} testId="assign-sheet-missing-only" />}
+        {state.tab === "result" && <RowLayoutToggle bundleId={bundleId} layout={preview.data?.row_layout} canWrite={canWrite} testId="assign-sheet-layout" onChanged={() => setLayoutChanges((n) => n + 1)} />}
+        {state.tab === "result" && <SheetTitleToggle sheet={shownSheet} viewKey="assign-sheet-result" testId="assign-sheet-title" />}
         {state.tab === "result" && <SheetFitToggle sheet={shownSheet} viewKey="assign-sheet-result" testId="assign-sheet-fit" />}
         {state.tab !== "match" && (
           <button

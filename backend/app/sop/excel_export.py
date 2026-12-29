@@ -55,10 +55,14 @@ _SEGMENT_FONTS = {
     "del": InlineFont(color=DELETED_COLOR, strike=True),
     "add": InlineFont(color=ADDED_COLOR),
 }
+_ROW_TOPS = {"group_start": Side("medium", color="FF5F6368"), "in_group": Side("thin", color=FAINT_COLOR)}
+_DIVIDER_SIDE = Side("medium", color="FF5F6368")  # 열 사이 세로선(Sheet.divider_columns) — 묶음 머리 테두리와 같은 굵기 · 색
+# (줄 종류, 세로선이 있는 열인가)마다 테두리 하나 — 칸마다 새로 만들지 않는다
 _ROW_BORDERS = {
-    "group_start": Border(top=Side("medium", color="FF5F6368")),
-    "in_group": Border(top=Side("thin", color=FAINT_COLOR)),
+    (kind, has_divider): Border(top=top, left=_DIVIDER_SIDE if has_divider else None)
+    for kind, top in _ROW_TOPS.items() for has_divider in (False, True)
 }
+_HEADER_BORDERS = {False: _HEADER_BORDER, True: Border(bottom=_HEADER_BORDER.bottom, left=_DIVIDER_SIDE)}
 
 
 class _PreservedRichText(CellRichText):
@@ -189,9 +193,10 @@ def _count_frozen_rows(freeze: str | None) -> int:
 
 def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     """줄마다 칸 글과 모양을 모델 그대로 — 머리 모양은 칸의 head, 접기는 줄의 wrap, 묶음 줄은 줄 종류대로 열 전체에 위 테두리."""
+    dividers = frozenset(model.divider_columns)
     for row_no, row in enumerate(model.rows, start=1):
-        border = _ROW_BORDERS.get(row.kind)
         for column, cell_model in enumerate(row.cells, start=1):
+            border = _ROW_BORDERS.get((row.kind, column in dividers))
             if not cell_model.text and border is None:
                 continue
             cell = sheet.cell(row_no, column)
@@ -208,7 +213,7 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
             if row.wrap:
                 cell.alignment = Alignment(wrap_text=True, vertical="top", indent=cell_model.indent) if cell_model.indent else _WRAP_TOP
             if cell_model.head:
-                cell.font, cell.fill, cell.border = _HEADER_FONT, _HEADER_FILL, _HEADER_BORDER
+                cell.font, cell.fill, cell.border = _HEADER_FONT, _HEADER_FILL, _HEADER_BORDERS[column in dividers]
             elif (font := _get_font(cell_model)) is not None:
                 cell.font = font
             if cell_model.over_limit:

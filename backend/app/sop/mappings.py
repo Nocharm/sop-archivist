@@ -95,7 +95,7 @@ from app.sop.tobe_marks import (
     load_marks,
 )
 from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
-from app.sop.unchanged_rules import STATE_CHANGED, list_fill_fields
+from app.sop.unchanged_rules import STATE_CHANGED
 
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
@@ -122,6 +122,7 @@ MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록�
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
 MAX_SOURCES = 2000  # op 하나의 As-is 대상 수 — 여러 개 고르기의 상한(최악 묶음의 문단 1,300개를 한 번에 고를 수 있게)
 MAX_TARGETS = 20  # op 하나의 To-be 대상 수(1:다)
+MAX_ALSO_CARDS = 200  # 한 행에 모인 To-be 가운데 함께 고칠 카드 수 — 한 As-is를 이보다 많은 곳에 보낸 묶음은 없다
 MAX_PAIR_ROWS = 4_000  # pairs op 하나가 만드는 행(짝마다 출발 × 대상의 합) — 최악 묶음 1,300 문단을 1:2로 이어도 남는다. 넘으면 422 pair_rows_over
 MAX_MARKS = 500  # mark op 하나의 To-be 문단 수 — 최악 묶음에서도 한 문서의 남은 것을 한 번에 싣거나 뺀다
 MAX_EXTRA_CHARS = 1000
@@ -246,10 +247,12 @@ class SummaryIn(_StrictModel):
 
 class EditRowOp(_StrictModel):
     """Excel 행 하나(보낸 곳 카드)를 고친다 — mapping_id가 든 카드를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 값을 쓴다.
-    보낸 칸만. keep_change_summary는 ⚠의 [Keep as is] — 글은 그대로 두고 지금 글을 보고 둔 것으로 적는다."""
+    보낸 칸만. keep_change_summary는 ⚠의 [Keep as is] — 글은 그대로 두고 지금 글을 보고 둔 것으로 적는다.
+    also_ids는 같은 행에 모인 다른 To-be의 카드 — 같은 값을 쓴다(한 행에 글은 하나, 사용자 결정 2026-12-30)."""
 
     op: Literal["edit_row"]
     mapping_id: MappingId
+    also_ids: Annotated[list[MappingId], Field(max_length=MAX_ALSO_CARDS)] = []
     justification_extra: ExtraText | None = None
     justification_from: Literal["ai"] | None = None  # AI 사유 제안을 골랐다(고친 것까지) — Pick list 후보로 모으지 않는다
     justification_base: ExtraText | None = None  # SetOp와 같다
@@ -1396,9 +1399,10 @@ def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, ac
     }
 
 
-def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, output_lang: str, actor: str) -> dict[str, Any]:
+def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, is_also: bool, output_lang: str, actor: str) -> dict[str, Any]:
     """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글만 넣는다(사용자 결정 2026-12-29) — 비교 글 ·
-    AI 글과 판정하지 않는 행(Deleted)은 422 change_summary_same."""
+    AI 글과 판정하지 않는 행(Deleted)은 422 change_summary_same. 함께 고치는 카드(is_also)가 글이 같으면 거절하지 않는다 — 비교 글은 카드마다
+    제 것이라 넣을 것이 없고, AI 글은 고친 글로 적는다."""
     card, context = found.card, found.context
     if op.keep_change_summary:
         return {"change_summary_hash": context.read_hash(card)}
@@ -1408,6 +1412,10 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
     if entered.source != SUMMARY_COMPARE and not entered.text:
         return dict(_SUMMARY_DEFAULTS)
     state = context.read_state(card)
+    if is_also and state is not None and state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI):
+        if entered.source == SUMMARY_COMPARE:
+            return {}
+        entered = entered.model_copy(update={"source": SUMMARY_EDITED})
     if state is None or (state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI)):
         raise_rule(422, "change_summary_same")
     text, source = entered.text, entered.source
@@ -1434,10 +1442,18 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
     }
 
 
-def _build_row_values(op: EditRowOp, found: FoundCard, derived: dict[str, set[str]], *, output_lang: str, actor: str) -> dict[str, Any]:
+def _list_card_ids(op: EditRowOp) -> list[int]:
+    return list(dict.fromkeys([op.mapping_id, *op.also_ids]))
+
+
+def _build_row_values(
+    op: EditRowOp, card_id: int, found: FoundCard, derived: dict[str, set[str]], *, output_lang: str, actor: str
+) -> dict[str, Any]:
     if found.is_mark and "unchanged_override" in op.model_fields_set:
-        raise_rule(422, "row_not_editable", mapping_ids=[op.mapping_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
-    values = _build_summary_values(op, found, derived[PICK_CHANGE_SUMMARY], output_lang=output_lang, actor=actor)
+        raise_rule(422, "row_not_editable", mapping_ids=[card_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
+    values = _build_summary_values(
+        op, found, derived[PICK_CHANGE_SUMMARY], is_also=card_id != op.mapping_id, output_lang=output_lang, actor=actor
+    )
     if op.justification_extra is not None:
         was_derived = any(row.justification_derived for row in found.context.list_rows(found.card))
         values["justification_extra"] = op.justification_extra
@@ -1475,7 +1491,7 @@ async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequen
     return derived
 
 
-def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, Any]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
+def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[RowCard, dict[str, Any]]]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
     """Pick list에 적을 (칸, 글) → 새 후보로 더해도 되는가. 사람이 쓴 글만 더한다 — AI 글과 비교 글은 고친 것(edited)도 원문이 남아 있을 수 있는데
     후보는 다른 묶음에도 보인다. 출처는 화면이 보낸 것이 아니라 서버가 정해 행에 적은 것(rows — 쓴 뒤의 행)으로 본다. 나머지는 있던 문구의 수만 는다."""
     by_hand = {row.justification_extra for row in rows if not row.justification_derived}
@@ -1485,9 +1501,9 @@ def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, A
             continue
         if op.justification_extra:
             texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
-        values = row_values.get(at, {})
-        if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
-            texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = values["change_summary_source"] == SUMMARY_MANUAL
+        for _, values in row_values.get(at, []):
+            if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
+                texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = values["change_summary_source"] == SUMMARY_MANUAL
     return texts
 
 
@@ -1553,10 +1569,13 @@ async def apply_mapping_ops(
     check_revision("bundle", bundle.id, revision, bundle.revision)
     requested, restored = await _expand_restore_ops(session, bundle.id, requested)
     ops, unflushed = _expand_pair_ops(requested)
-    cards = await load_cards(session, bundle, [op.mapping_id for op in ops if isinstance(op, EditRowOp)])
+    cards = await load_cards(session, bundle, [card_id for op in ops if isinstance(op, EditRowOp) for card_id in _list_card_ids(op)])
     derived = await _find_derived_texts(session, bundle.id, ops)
     row_values = {  # 쓰기 앞의 글로 한 번에 정한다 — 화면은 누른 한 번에 op 하나를 보낸다
-        at: _build_row_values(op, cards[op.mapping_id], derived, output_lang=bundle.output_lang, actor=actor)
+        at: [
+            (cards[card_id].card, _build_row_values(op, card_id, cards[card_id], derived, output_lang=bundle.output_lang, actor=actor))
+            for card_id in _list_card_ids(op)
+        ]
         for at, op in enumerate(ops) if isinstance(op, EditRowOp)
     }
     wanted = {op.mapping_id for op in ops if isinstance(op, EditOp)}
@@ -1599,7 +1618,8 @@ async def apply_mapping_ops(
         elif isinstance(op, RemoveOp):
             await writer.remove([edited[mapping_id] for mapping_id in op.mapping_ids])
         elif isinstance(op, EditRowOp):
-            writer.write_row([edited[mapping_id] for mapping_id in cards[op.mapping_id].card.writable_ids], row_values[at])
+            for card, values in row_values[at]:
+                writer.write_row([edited[mapping_id] for mapping_id in card.writable_ids], values)
         elif isinstance(op, MarkOp):
             to_fill = await writer.mark(op, plan)
             if to_fill:
@@ -1721,17 +1741,15 @@ async def replace_justification(
     return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
 
 
-async def fill_unchanged(session: AsyncSession, bundle: Bundle, body: FillUnchangedIn, *, actor: str) -> MappingWriteOut:
+async def fill_unchanged(
+    session: AsyncSession, bundle: Bundle, body: FillUnchangedIn, blanks: MappingOf[int, Sequence[str]], *, actor: str
+) -> MappingWriteOut:
     """글이 같은 행의 빈 칸을 한꺼번에 채운다(사용자 결정 2026-12-29) — 이미 쓴 칸 · 바뀐 행 · Deleted · 문서째 매핑은 그대로. 매핑 저장 길 한 번이라
-    되돌리기 한 번이다. 채울 행이 없으면 404 fill_nothing(미리보기가 낡았다)."""
+    되돌리기 한 번이다. blanks는 카드마다 채울 빈 칸으로, 결과 표의 행으로 센다(export.find_fillable_cards). 채울 행이 없으면 404 fill_nothing."""
     check_revision("bundle", bundle.id, body.revision, bundle.revision)
-    rows = await _load_rows(session, [bundle.id])
-    found = await _find_asis_cards(session, bundle, rows, [row for row in rows if row.source_kind != SOURCE_DOCUMENT])
     texts = {PICK_CHANGE_SUMMARY: body.change_summary, PICK_JUSTIFICATION: body.justification}
     ops: list[EditRowOp] = []
-    for card_id, item in {item.card.id: item for item in found.values()}.items():
-        out = item.context.build_out(item.card)
-        blank = list_fill_fields(out.state, out.change_summary.text if out.change_summary is not None else "", out.justification)
+    for card_id, blank in blanks.items():
         fields = [name for name in blank if texts[name]]
         if fields:
             ops.append(EditRowOp(

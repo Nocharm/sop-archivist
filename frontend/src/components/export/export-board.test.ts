@@ -26,6 +26,7 @@ vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<ty
 
 const PREVIEW: ExportPreview = {
   revision: 7,
+  row_layout: "one",
   fillable: { rows: 0, change_summary: 0, justification: 0 },
   missing: { change_summary: 0, justification: 0, locked_rows: 0 },
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",

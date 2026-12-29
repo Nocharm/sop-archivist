@@ -45,7 +45,7 @@
   .bsh-mt tbody tr:hover > td { background: var(--row-hover); }
   .bsh-mt tr[data-cur] > td { background: var(--accent-tint); }
   /* 호버 연결(hv5) - As-is 줄 · 원본 문단에서 짚은 묶음의 행: 점선 테 + 아주 옅은 칠(고른 행 칠 위에 얹는다) */
-  :is(.bsh-mt, .bsh .sv-t) tr[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; }
+  :is(.bsh-mt, .bsh .sv-t) tr[data-linked]:not([data-lines]) { outline: 1px dashed var(--accent); outline-offset: -2px; }
   :is(.bsh-mt, .bsh .sv-t) tr[data-linked] > td { background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
   .bsh-mt tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   /* 한 문단의 카드 행끼리는 옅은 점선 - 문단 경계만 실선이라 문단 덩어리가 보인다 */

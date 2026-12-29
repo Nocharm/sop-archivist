@@ -8,13 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
-from app.sop.export import ExportPreviewOut, create_export_file, load_export_preview
+from app.sop.export import ExportLayoutIn, ExportPreviewOut, create_export_file, load_export_preview, set_row_layout
 from app.sop.membership import BundleContext, require_bundle_role
 
 router = APIRouter(prefix="/api/bundles", tags=["export"])
 
 # 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 읽기만 하는 경로다
 _require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
+_require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # 화면 빌드의 앱 버전(상단 바와 같은 값) — Info 시트에 적는다. backend는 앱 버전을 모르므로 화면이 싣는다
 AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
@@ -37,6 +38,16 @@ async def get_export_preview(
         session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_paragraph_id=around_paragraph,
         only_missing=only_missing, keep_cards=keep_card or (),
     )
+
+
+@router.put("/{bundle_id}/export/layout", response_model=ExportLayoutIn)
+async def put_export_layout(
+    body: ExportLayoutIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ExportLayoutIn:
+    """결과 표와 Excel의 행 묶기(To-be를 한 행에 · To-be마다 한 행) — 묶음마다 하나, 매핑과 글은 그대로."""
+    set_row_layout(ctx.bundle, body.row_layout, actor=ctx.login_id)
+    await session.commit()
+    return body
 
 
 @router.get("/{bundle_id}/export.xlsx")

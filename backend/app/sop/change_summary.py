@@ -412,11 +412,16 @@ def read_segments(stored: Sequence[Sequence[str]] | None) -> tuple[ChangeSegment
 def join_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:
     """행의 상태에 맞는 Change summary — 바뀐 행은 넣은 글 전부. 글이 같은 행은 사람이 쓴 글만(사용자 결정 2026-12-29 — 채우기의 N/A 등),
     바뀌었을 때 비교에서 넣어 둔 글(조각이 남은 글)은 보이지 않는다. 판정하지 않는 행(Deleted · 미배정)은 빈칸. Excel 칸과 화면 카드가 함께 쓴다."""
+    return join_summaries(list_shown_summaries(state, items))
+
+
+def list_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> list[tuple[str, Sequence[ChangeSegment]]]:
+    """join_shown_summaries가 이을 글들 — 한 행에 To-be가 여럿이면 To-be마다의 상태로 따로 고른 뒤 한꺼번에 잇는다(export_rows.RowSource)."""
     if state == STATE_CHANGED:
-        return join_summaries(items)
+        return list(items)
     if state == STATE_SAME:
-        return join_summaries((text, ()) for text, segments in items if not segments)
-    return "", []
+        return [(text, ()) for text, segments in items if not segments]
+    return []
 
 
 def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:

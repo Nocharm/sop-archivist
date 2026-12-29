@@ -40,12 +40,32 @@ export interface PreviewRowMeta {
   shared_cols: number[];
   /** 두 칸을 고칠 때 부르는 카드(RowCard.id) - 고칠 수 없는 행은 null */
   card_id?: number | null;
+  /** 한 행에 모인 To-be의 카드 전부(card_id가 첫째) - 글을 쓰면 모두에 쓴다 */
+  card_ids?: number[];
+  /** To-be 세 칸(Doc No. · Title · Step No.)을 그릴 묶음 - 없으면 cells의 글 그대로(미배정 · Deleted) */
+  groups?: TargetGroup[];
   /** 고칠 수 있는 칸 · "글이 같은 행 채우기"가 채울 빈 칸(cells 자리 0부터) */
   edit_cols?: number[];
   fill_cols?: number[];
   /** 써야 하는데 빈 칸(cells 자리 0부터, 서버 판정) - 주황 점 · "빈 칸만" · Enter가 갈 다음 칸 */
   missing_cols?: number[];
 }
+
+/** 결과 표의 To-be 문서 하나 */
+export interface TargetDoc {
+  document_id: number;
+  doc_no: string;
+  title: string;
+}
+
+/** Step No.가 모두 같은 문서끼리의 묶음 - 서버가 묶는다. 묶음이 둘 이상이면 화면은 구분선을, Excel은 ① ②를 둔다 */
+export interface TargetGroup {
+  docs: TargetDoc[];
+  steps: { text: string; paragraph_ids: number[] }[];
+}
+
+/** 한 As-is가 여러 To-be로 간 것을 한 행에 모을지(one), To-be마다 한 행으로 둘지(each) - 묶음마다 하나, 표와 Excel이 함께 쓴다 */
+export type RowLayout = "one" | "each";
 
 /** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
 export interface ChangeSegment {
@@ -81,6 +101,8 @@ export interface PreviewSheet {
   widths: number[];
   bands: PreviewBand[];
   column_keys: string[] | null;
+  /** 왼쪽에 굵은 세로줄을 긋는 열(0부터) */
+  divider_cols?: number[];
 }
 
 /** "글이 같은 행 채우기"가 채울 자료 행 수 - 미리보기에 안 실린 행까지 */
@@ -99,6 +121,7 @@ export interface MissingTexts {
 
 export interface ExportPreview {
   revision: number;
+  row_layout: RowLayout;
   fillable: Fillable;
   missing: MissingTexts;
   file_name: string;
@@ -119,6 +142,11 @@ function buildVersionQuery(extra: Record<string, string> = {}): string {
 export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundParagraph?: number): Promise<ExportPreview> {
   const extra: Record<string, string> = aroundParagraph === undefined ? {} : { around_paragraph: String(aroundParagraph) };
   return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery(extra)}`, { signal });
+}
+
+/** 표와 Excel의 행 묶기를 바꾼다 - 보기만 바뀌고 배정과 글은 그대로라 revision도 되돌리기도 없다 */
+export function setRowLayout(bundleId: number, rowLayout: RowLayout): Promise<{ row_layout: RowLayout }> {
+  return apiFetch<{ row_layout: RowLayout }>(`/bundles/${bundleId}/export/layout`, { method: "PUT", body: JSON.stringify({ row_layout: rowLayout }) });
 }
 
 const KEEP_MAX = 100; // 서버가 받는 keep_card 수(routers/export.py) - 넘으면 먼저 쓴 행부터 빠진다

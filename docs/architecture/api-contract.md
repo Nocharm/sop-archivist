@@ -520,7 +520,7 @@ type MappingOp =
   | { op: "clear"; sources: Source[] }
   | { op: "remove"; mapping_ids: number[] }
   | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: "changed" | "unchanged" | null }
-  | { op: "edit_row"; mapping_id: number; justification_extra?: string; justification_from?: "ai"; justification_base?: string; unchanged_override?: "changed" | "unchanged" | null;
+  | { op: "edit_row"; mapping_id: number; also_ids?: number[]; justification_extra?: string; justification_from?: "ai"; justification_base?: string; unchanged_override?: "changed" | "unchanged" | null;
       change_summary?: { source: "compare" | "ai" | "picklist" | "edited" | "manual"; text?: string; base?: string; style?: "brief" | "itemized" | "standard"; lang?: "ko" | "en" };
       keep_change_summary?: boolean }
   | { op: "mark"; mark: "added" | "no_row"; paragraph_ids: number[] }   // To-be 문단을 Excel에 싣기 · 빼기(새로 더함, 0023)
@@ -533,7 +533,7 @@ type MappingOp =
 - `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(문단 · 문서)에서 물려받는다.
 - `remove`: 그 매핑 행들을 지운다 — 보낸 곳 카드의 ×(카드가 덮는 행 가운데 고른 As-is가 대상인 행만).
 - `edit`: 매핑 행 하나의 사유 · 뒤집은 값(Batch 사유 바꾸기가 안에서 쓴다). 화면의 카드는 `edit_row`를 쓴다. `change_summary`는 더는 받지 않는다(422).
-- `edit_row`(사용자 결정 2026-12-11): `mapping_id`가 든 **카드(= Excel 행)**를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 글을 쓴다. 보낸 칸만 바뀌고, 두 칸을 함께 보내도 저장 한 번 = 되돌리기 한 번이다. 문서째 매핑뿐이면 422 `row_not_editable`. `change_summary.source`: `compare`는 글을 보내지 않는다 — 서버가 비교 글과 조각을 채운다(같은 글이면 422 `change_summary_same`). 글이 같은 행은 사람이 쓴 글(`manual` · `picklist`)만 받는다(사용자 결정 2026-12-29). `ai`는 `text` · `style` · `lang`이 다 있어야 한다. 넣어 둔 비교 · AI 글을 `manual`로 고치면 서버가 `edited`로 적는다. 빈 글이면 지운다. `keep_change_summary`는 낡음 표시(⚠)의 **Keep as is** — 글은 두고 지금 글을 본 것으로 적는다. `justification_from: "ai"`는 AI 사유를 그대로 넣었다는 뜻(Pick list 후보로 모으지 않는다).
+- `edit_row`(사용자 결정 2026-12-11): `mapping_id`가 든 **카드(= Excel 행)**를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 글을 쓴다. 보낸 칸만 바뀌고, 두 칸을 함께 보내도 저장 한 번 = 되돌리기 한 번이다. 문서째 매핑뿐이면 422 `row_not_editable`. `also_ids`(200개까지, 사용자 결정 2026-12-30)는 한 행에 모인 다른 To-be의 카드 — 같은 글을 쓰고 저장 · 되돌리기는 그대로 한 번이다. 그 가운데 글이 같은 카드는 `compare`면 건너뛰고(비교 글은 카드마다 제 것), `ai`면 고친 글(`edited`)로 적는다. `change_summary.source`: `compare`는 글을 보내지 않는다 — 서버가 비교 글과 조각을 채운다(같은 글이면 422 `change_summary_same`). 글이 같은 행은 사람이 쓴 글(`manual` · `picklist`)만 받는다(사용자 결정 2026-12-29). `ai`는 `text` · `style` · `lang`이 다 있어야 한다. 넣어 둔 비교 · AI 글을 `manual`로 고치면 서버가 `edited`로 적는다. 빈 글이면 지운다. `keep_change_summary`는 낡음 표시(⚠)의 **Keep as is** — 글은 두고 지금 글을 본 것으로 적는다. `justification_from: "ai"`는 AI 사유를 그대로 넣었다는 뜻(Pick list 후보로 모으지 않는다).
 - `mark`(새로 더함, 사용자 결정 2026-12-11): To-be에만 있는 문단을 Excel에 싣거나(`added`) 뺀다(`no_row`). 화면은 문단만 보내고, 문단째인지 어느 새 줄인지는 서버가 정한다 — As-is를 받지 않은 문단은 문단째, 받은 문단은 아직 표시하지 않은 새 줄 전부. 다시 보내면 그 사이 생긴 새 줄을 더하고, 다른 쪽으로 보내면 바꾼다(쓴 글은 물려받는다). 실으면 To-be 글(출력 언어)이 Change summary로 들어간다(출처 `compare`, 사람이 고치거나 고른 글이면 그대로 둔다). 되돌려 남은 것으로 보내는 것은 `remove`다. 실은 행의 글은 `edit_row`로 쓴다 — `unchanged_override`와 비교 보기는 422 `row_not_editable`. `mark`는 **저장 하나에 혼자** 보낸다(다른 op와 함께면 422 검증 오류 — 무엇을 표시할지를 저장 앞의 상태로 정한다). 남의 저장 뒤의 되돌리기나 문단 붙이기로 어긋난 표시가 남으면 읽을 때 가른다: 받은 문단은 줄 표시만, 받지 않은 문단은 나중에 건 문단째 하나가 힘이 있다.
 - `set` · `add`로 As-is가 **새로** 온 문단의 표시는 같은 저장에서 지운다(쓴 글도 함께 — Ctrl+Z 한 번에 모두 돌아온다). 응답 `marks_removed`가 지운 "실은 것"의 문단 수다.
 - op는 차례대로 적용된다 — 한 요청의 여러 op가 같은 As-is 대상을 건드려도 된다(뒤 op가 앞 op의 결과 위에서 돈다).
@@ -773,7 +773,7 @@ interface SummaryState {
 
 구성원(owner · editor)과 `bundle.view`만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin`만으로는 열지 않는다, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
-- **한 행 = As-is 문단 하나의 구간 하나 × 대상 문단 하나**: 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 제외, 그림 · 캡션 · 표 자리 줄은 오브젝트 문단에서만 내용)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
+- **한 행 = As-is 문단 하나의 구간 하나**(사용자 결정 2026-12-30): 묶음의 `row_layout`이 `one`(처음 값)이면 그 구간이 간 To-be를 한 행에 모으고, `each`면 대상 문단마다 한 행이다(아래 설명의 "대상 문단 하나에 한 행"). Deleted는 늘 제 행이다. 한 행에 모으면 Step No.들이 똑같은 문서끼리 묶어 문서는 한 줄에 하나 · Step No.는 쉼표로 잇고, 묶음이 둘 이상이면 Excel의 세 칸에 같은 번호 표시(`①` `②`)를 달고 줄 수를 맞춘다(`row_targets.format_target_cells`). 칸은 병합하지 않는다. 두 글 칸은 그 카드들의 다른 글을 줄바꿈으로 잇고, 써야 하는 칸(`missing_cols`)은 이은 글이 비었을 때다. 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 제외, 그림 · 캡션 · 표 자리 줄은 오브젝트 문단에서만 내용)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
 - **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 줄이지 않는다 — 사용자 결정 2026-12-15) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10). **줄 대상**은 같은 To-be 문단의 줄끼리 한 행(첫 등장 차례, 줄은 문서 차례 — 다른 문단의 줄 · 문단 대상은 따로 행)이고 `export_rows.format_line_step_no`로 번호 있는 줄의 표지를 쉼표로 이은 뒤 문단의 자리를 쉼표 꼴로 괄호에(`1), 2) (B, Chapter 2, 2.1)`, 표지가 없으면 문단의 Step No. — 사용자 결정 2026-12-10). 다른 To-be 줄로 간 As-is 줄은 다른 구간이다 · `Deleted` · `Change summary` **사람이 넣은 글**(사용자 결정 2026-12-11 — 저절로 채우지 않는다): 그 행을 덮는 매핑 행들의 다른 글을 줄바꿈으로 잇는다(카드의 `change_summary`와 같다). 비교에서 넣고 고치지 않은 글만 서식이 있다(빠진 글 빨강 취소선 · 더한 글 초록). 바뀐 행인데 넣은 글이 없으면 빈칸이고 남은 일 `changedNoSummary`로 센다. 넣는 비교 글은 `change_summary.build_change_segments`(바뀐 문단만, 문단마다 바뀐 곳 앞뒤 두 낱말만 남기고 `…`, 범위 밖 To-be 줄은 싣지 않는다). 같음 · Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다. 평문 칸이 Excel 칸 한계(32,767 UTF-16)를 넘으면 줄임표 없이 한계까지 싣고(`sheet_model.make_row`) 칸에 `over_limit` — 파일은 그 칸에 경고 바탕(`excel_export.OVER_LIMIT_COLOR`), 미리보기 행은 `over_limit: [칸 자리]`(없으면 키째 뺀다)를 싣고 화면이 같은 바탕을 칠한다(사용자 결정 2026-12-15).
 
 `GET /api/bundles/{id}/export/preview?app_version=&around_paragraph=&only_missing=&keep_card=` → 200
@@ -781,7 +781,7 @@ interface SummaryState {
 ```json
 {
   "file_name": "BND-0004_Restructuring_20261204-0930.xlsx",
-  "revision": 12, "fillable": {"rows": 3, "change_summary": 3, "justification": 1},
+  "revision": 12, "row_layout": "one", "fillable": {"rows": 3, "change_summary": 3, "justification": 1},
   "missing": {"change_summary": 4, "justification": 9, "locked_rows": 1},
   "remaining": 6,
   "unresolved": [
@@ -798,24 +798,30 @@ interface SummaryState {
       "headers": ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"],
       "rows": [
         {"cells": ["SOP-QA-0101", "3", "7.5", "Record the result.", "WI-QA-0201", "Balance", "Chapter 2, 2.1", "Record the result in the logbook.", "…"],
-         "meta": {"paragraph_id": 812, "mapping_id": 40, "card_id": 40, "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []},
+         "meta": {"paragraph_id": 812, "mapping_id": 40, "card_id": 40, "card_ids": [40],
+                  "groups": [{"docs": [{"document_id": 7, "doc_no": "WI-QA-0201", "title": "Balance"}], "steps": [{"text": "Chapter 2, 2.1", "paragraph_ids": [901]}]}],
+                  "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []},
          "segments": {"7": [{"kind": "same", "text": "Record the result "}, {"kind": "add", "text": "in the logbook"}, {"kind": "same", "text": "."}]}}
       ],
       "total": 1466,
       "widths": [64, 34, 76, 330, 72, 120, 92, 110, 170],
       "bands": [{"label": "As-is", "span": 4, "tone": "asis"}, {"label": "To-be", "span": 5, "tone": "tobe"}],
-      "column_keys": ["sop_no", "version", "step_no", "description", "doc_no", "title", "to_step_no", "change", "justification"]
+      "column_keys": ["sop_no", "version", "step_no", "description", "doc_no", "title", "to_step_no", "change", "justification"],
+      "divider_cols": [3, 4, 6]
     }
   ]
 }
 ```
 
 - `segments`(서식 있는 칸이 있는 행만 — 없으면 키째 빠진다): 칸 자리(`cells` 0부터 — JSON 열쇠는 글) → `{kind: "same" | "del" | "add"; text: string}[]`. 지금은 Change summary 칸(7)만 싣는다. 비교에서 넣고 고치지 않은 글이 든 행에만 있다. 그 칸의 `cells` 글은 조각 글을 이은 것과 같고, 파일의 서식 있는 글(빠짐 빨강 취소선 `FFD93025` · 더함 초록 `FF188038`)과 같은 조각이다 — 화면은 계산하지 않고 이 조각을 같은 색으로 그린다(G15).
-- `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `paragraph_id`는 As-is 문단 — **To-be에만 있는 행**(새로 더함)은 `null`이고 `tobe_paragraph_id`가 그 To-be 문단이다(As-is가 있는 행은 `null`), `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 As-is 문단의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다. `card_id`는 `edit_row`에 실을 매핑 행(고칠 수 없는 행은 `null`), `edit_cols`는 고칠 수 있는 칸(7 · 8), `fill_cols`는 바뀌지 않은 행 채우기가 채울 빈 칸, `missing_cols`는 바뀐 행인데 비어 써야 하는 칸(7 · 8 — 남은 일 `changedNoSummary` · `changedNoJustification`과 같은 기준, 고칠 수 없는 행은 `[]`)이다. `missing`은 그 칸의 수를 파일 전체에서 센 것이고 `locked_rows`는 써야 하지만 표에서 고칠 수 없는 행(문서째 보낸 행) 수다. `fillable`은 그 행 · 칸의 수를 파일 전체에서 센 것, `revision`은 두 쓰기에 싣는 값이다.
+- `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `paragraph_id`는 As-is 문단 — **To-be에만 있는 행**(새로 더함)은 `null`이고 `tobe_paragraph_id`가 그 To-be 문단이다(As-is가 있는 행은 `null`), `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 As-is 문단의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다. `card_id`는 `edit_row`에 실을 매핑 행(고칠 수 없는 행은 `null`), `card_ids`는 한 행에 모인 카드 전부(`card_id`가 첫째 — 글을 쓰면 나머지를 `also_ids`로 함께 보낸다), `groups`는 To-be 세 칸의 묶음(화면은 `cells`의 글 대신 이것을 그린다 — 미배정 · Deleted는 없다), `edit_cols`는 고칠 수 있는 칸(7 · 8), `fill_cols`는 바뀌지 않은 행 채우기가 채울 빈 칸, `missing_cols`는 바뀐 행인데 비어 써야 하는 칸(7 · 8 — 남은 일 `changedNoSummary` · `changedNoJustification`과 같은 기준, 고칠 수 없는 행은 `[]`)이다. `missing`은 그 칸의 수를 파일 전체에서 센 것이고 `locked_rows`는 써야 하지만 표에서 고칠 수 없는 행(문서째 보낸 행) 수다. `fillable`은 그 행 · 칸의 수를 파일 전체에서 센 것, `revision`은 두 쓰기에 싣는 값이다.
+- `divider_cols`는 왼쪽에 세로줄을 긋는 열(`cells` 자리 0부터 — 첫 Step No. 뒤 · To-be 앞 · 둘째 Step No. 앞)이고 파일도 같은 자리에 긋는다.
 - **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`)와 `paragraphs`(문단 단위 항목 — `unassignedParagraphs` · `partialParagraphs` · `orderBreaks` · `changedNoJustification` · `changedNoSummary` — 만 채운다. 그 As-is 문단들을 Excel 차례로 앞 200개까지: `paragraph_id` · `position`(Excel 차례 0부터 — 여러 항목에 든 문단을 화면이 한 줄로 합친다) · `label` 문단 번호 글 · `doc_no` · `title` Assign 문단 행과 같은 대표 줄 글(번호를 뺀 글, `paragraph_store.ParagraphView.title`) 160자까지. 상한에서 잘렸으면 `paragraphs_truncated: true`(화면은 이 값만 본다). `changedNoJustification`은 문단 · 줄 자신의 매핑 행이 덮는 행의 문단만 — 문서째 행만 덮는 행은 수에만 든다. 다른 항목은 `[]`). 화면은 Export 남은 일을 문단마다 줄로 그린다(U13). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 문단 · 일부만 배정한 문단(Go = 배정 화면 `?paragraph=<Excel 차례의 첫 문단>`), 싣지도 빼지도 않은 To-be에만 있는 문단(`tobeOnly`, Go = `/assign?tab=new`), 거절 · 실패 문서, 바뀐 행인데 Justification 칸이 빈 Restructuring 행(`changedNoJustification`)과 Change summary가 빈 행(`changedNoSummary` — 사용자 결정 2026-12-11, 같은 꼴. 칸과 같은 기준: 그 행을 덮는 매핑 행 가운데 하나라도 바뀜이고 그 행들의 사유를 모은 글이 비었나 — `export_rows.RowSource.lacks_justification`, 판정 `unchanged_rules.is_changed_without_justification`. 수는 Excel 행 수(문서째 행만 덮는 행까지), 실은 To-be 행(`added`)도 함께 센다. 문단 줄 · Go는 문단 · 줄 자신의 매핑 행이 덮는 행의 문단이고, 그런 문단이 없이 실은 행만 남았으면 Go = `/assign?tab=decided`(New 탭의 정한 것), 그것도 없으면 `null`), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — `href: null`, 화면이 아이콘 이름 창을 연다. 페이지는 없다(2026-12-11)), 번호가 튄 As-is 문단(`orderBreaks` — `paragraphs.find_label_breaks`, 짚기만 하고 끄는 길은 없다. 숨은 문단은 빠진다. Go = 배정 화면 `?paragraph=<첫 자리의 문단>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다.
 - `around_paragraph`(선택, As-is 문단 id ≥ 1 — 배정 화면 바닥 시트 D23)이면 시트마다 `rows`가 앞 500행 대신 그 문단의 첫 행(`meta.paragraph_id`)을 가운데로 한 500행 창이다(`sheet_model.limit_window`). `total`은 그대로 파일의 자료 행 수, 응답 꼴은 같다. 그 문단의 행이 없는 시트(`Documents` · `Info`)와 이 묶음에 없는 id는 앞에서부터 — 인자 없는 응답과 같다. 숫자가 아니거나 0 이하면 422.
 - `only_missing=true`이면 첫 시트의 `rows` · `total`이 `missing_cols`가 있는 행만이고(그 안에서 앞 500행), `keep_card`(여러 번, 100개까지)로 준 `card_id`의 행은 이미 채웠어도 남긴다 — 화면의 "빈 칸만"이 500행 넘는 묶음에서 방금 쓴 행을 잃지 않게. `missing` · `fillable` · 남은 일은 그대로 파일 전체의 수다.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
+
+`PUT /api/bundles/{id}/export/layout` `{row_layout: "one" | "each"}` → 200 같은 꼴. 구성원(owner · editor)만. 표와 Excel의 행 묶기만 바꾼다 — 매핑과 글은 그대로라 `revision`도 되돌리기 기록도 없다.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.
 

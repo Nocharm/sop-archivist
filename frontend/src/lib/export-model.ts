@@ -2,7 +2,7 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
+import type { ChangeSegment, PreviewBand, PreviewRow, TargetDoc, TargetGroup, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
@@ -71,6 +71,33 @@ export function groupUnresolved(items: readonly UnresolvedItem[]): UnresolvedGro
 /** 같은 묶음의 윗행과 같아 흐리게 그리는 칸인가 - 서버가 보낸 shared_cols만 본다(파일에는 값이 그대로 있다) */
 export function isSharedCell(row: PreviewRow, column: number): boolean {
   return row.meta?.shared_cols.includes(column) ?? false;
+}
+
+/** To-be 세 칸의 열 열쇠 - 묶음(meta.groups)으로 그린다 */
+export const TARGET_COLUMN_KEYS: ReadonlySet<string> = new Set(["doc_no", "title", "to_step_no"]);
+
+/** 표의 한 행 안에서 To-be 문서 하나가 차지하는 줄 */
+export interface TargetLine {
+  doc: TargetDoc;
+  group: TargetGroup;
+  /** 묶음의 첫 문서 - Step No.는 이 줄에만 그린다(덮는 칸으로 두면 브라우저가 남는 높이를 그 줄에 주어 문서들이 벌어진다) */
+  isHead: boolean;
+}
+
+/** 행을 To-be 문서마다 한 줄로 - 문서 번호와 제목이 나란하고 세 칸의 묶음 높이가 같다. 묶음이 없는 행은 빈 목록 */
+export function listTargetLines(row: PreviewRow): TargetLine[] {
+  return (row.meta?.groups ?? []).flatMap((group) => group.docs.map((doc, at) => ({ doc, group, isHead: at === 0 })));
+}
+
+/** 숨긴 열만큼 좁힌 띠 */
+export function hideBandColumns(bands: readonly PreviewBand[], hidden: ReadonlySet<number>): PreviewBand[] {
+  let at = 0;
+  return bands.flatMap((band) => {
+    const from = at;
+    at += band.span;
+    const span = band.span - [...hidden].filter((column) => column >= from && column < from + band.span).length;
+    return span > 0 ? [{ ...band, span }] : [];
+  });
 }
 
 /** 칸 안 들여쓰기 단계(서버가 보낸 값 - 문단 시트의 Text 칸), 없으면 0 */

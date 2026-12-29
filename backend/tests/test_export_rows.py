@@ -569,14 +569,14 @@ def mark(paragraph_id: int, mapping_id: int = 90, **fields: object) -> SnapMark:
     return SnapMark(mapping_id=mapping_id, paragraph_id=paragraph_id, **fields)
 
 
-def list_places(sent: dict[str, list[int]], *marks: SnapMark) -> list[str]:
+def list_places(sent: dict[str, list[int]], *marks: SnapMark, row_layout: str = "each") -> list[str]:
     """시트 차례 — As-is 행은 그 label, To-be에만 있는 행은 "+<To-be 문단>"."""
     sources = {"A": A, "B": B, "C": C}
     mappings = tuple(
         SnapMapping(at * 10 + offset, "paragraph", sources[label].id, "paragraph", target, offset)
         for at, (label, targets) in enumerate(sent.items(), 1) for offset, target in enumerate(targets)
     )
-    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), marks=marks))
+    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), marks=marks, row_layout=row_layout))
     return [f"+{row.meta.tobe_paragraph_id}" if row.meta.paragraph_id is None else row.cells[2].text for row in rows]
 
 
@@ -594,6 +594,36 @@ def test_added_rows_follow_the_row_before_them(sent: dict[str, list[int]], marke
     assert list_places(sent, *(mark(paragraph_id, 90 + at) for at, paragraph_id in enumerate(marked))) == expected
 
 
+def test_added_rows_find_any_target_of_a_row_that_holds_several() -> None:
+    # 한 행에 모으면 매핑 행 하나로는 받은 문단을 다 알 수 없다 — 둘째 To-be(404)도 닻이 된다
+    assert list_places({"A": [401, 404], "B": [402]}, mark(403), row_layout="one") == ["A", "B", "+403", "C"]
+    assert list_places({"A": [501, 402]}, mark(403), row_layout="one") == ["A", "+403", "B", "C"]
+
+
+def test_one_row_holds_every_target_and_joins_their_texts() -> None:
+    mappings = (
+        SnapMapping(1, "paragraph", A.id, "paragraph", 501, 0, justification_extra="Moved.", change_summary="Steps split.", unchanged_state="changed"),
+        SnapMapping(2, "paragraph", A.id, "paragraph", 401, 1, justification_extra="Moved.", change_summary="", unchanged_state="changed"),
+        SnapMapping(
+            3, "paragraph", A.id, "paragraph", 403, 2, justification_extra="Own reason.", change_summary="Hidden.",
+            change_summary_segments=(ChangeSegment(kind="add", text="Hidden."),), unchanged_state="same",
+        ),
+        SnapMapping(4, "paragraph", B.id, "paragraph", 401, 0),
+        SnapMapping(5, "paragraph", B.id, "deleted", None, 1),
+    )
+    shot = replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), row_layout="one")
+
+    rows = build_restructuring_rows(shot)
+
+    assert [row.cells[2].text for row in rows] == ["A", "B", "B", "C"]  # Deleted는 제 행이다
+    first = rows[0]
+    assert first.meta.card_ids == [1, 2, 3] and first.meta.card_id == 1 and first.meta.mapping_id == 1
+    # 글이 같은 쪽(403)에 비교에서 넣어 둔 글은 행이 바뀌었어도 보이지 않는다 — To-be마다의 상태로 고른다
+    assert (first.cells[7].text, first.cells[8].text) == ("Steps split.", "Moved.\nOwn reason.")
+    assert [[step.paragraph_ids for step in group.steps] for group in first.meta.groups] == [[[401], [403]], [[501]]]  # 문서 · 문단 차례
+    assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (1, 0)
+
+
 def test_added_row_cells() -> None:
     pieces = (ChangeSegment(kind="add", text="Wipe the pump."),)
     shot = replace(
@@ -607,7 +637,7 @@ def test_added_row_cells() -> None:
         "-", "-", "-", "-", "WI-QA-0201", "Balance Operation", "C (Chapter 1, 1.1)", "Wipe the pump.", "New step.",
     ]
     assert list(row.cells[7].segments) == list(pieces) and row.kind == "group_start"
-    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []}
+    assert row.meta.model_dump(exclude={"groups"}) == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "card_ids": [90], "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []}
 
 
 def test_info_counts_added_rows() -> None:

@@ -260,6 +260,8 @@ export interface SummaryInput {
 export interface RowEditOp {
   op: "edit_row";
   mapping_id: number;
+  /** 한 행에 모인 다른 To-be의 카드 - 같은 글을 쓴다 */
+  also_ids?: number[];
   justification_extra?: string;
   /** AI 사유 제안을 골랐다(고친 것까지) - Pick list 후보로 모으지 않는다 */
   justification_from?: "ai";

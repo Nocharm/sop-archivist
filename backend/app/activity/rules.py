@@ -100,6 +100,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
         ("GET", f"{_D}/drawings"),
         ("GET", f"{_D}/drawings/{{key}}.png"),
     ),
+    **_write("export.layout", ("PUT", f"{_B}/export/layout")),
     **_read("export.preview", ("GET", f"{_B}/export/preview")),
     # 덤프(대외비)를 누가 받았는지 사용 현황에 이름으로 남긴다
     **_read("admin.backup_download", ("GET", "/api/admin/backups/{name}")),

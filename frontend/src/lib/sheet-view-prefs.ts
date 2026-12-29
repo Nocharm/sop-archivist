@@ -53,6 +53,20 @@ export function setSheetFit(viewKey: string, isFit: boolean): void {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+function titleKey(viewKey: string): string {
+  return `sopa.sheet.${viewKey}.title`;
+}
+
+/** To-be Title 열을 보이나 - 처음에는 보인다. 표에서만이고 Excel에는 늘 있다(사용자 결정 2026-12-30) */
+export function useSheetTitle(viewKey: string): boolean {
+  return useSyncExternalStore(subscribe, () => readValue(titleKey(viewKey)) !== "0", () => true);
+}
+
+export function setSheetTitle(viewKey: string, isShown: boolean): void {
+  writeValue(titleKey(viewKey), isShown ? "1" : "0");
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
 /** 지난번 가로 굴림 자리(px) - 없으면 0 */
 export function readSheetLeft(viewKey: string): number {
   const value = Number(readValue(leftKey(viewKey)));

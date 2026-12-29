@@ -96,7 +96,9 @@ export async function run() {
     const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
     const legend = await page.locator('[data-testid="export-legend"]').boundingBox();
     const table = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
-    check("tabs · legend sit in one strip above the table", strip !== null && tab !== null && legend !== null && table !== null && tab.y >= strip.y - 1 && legend.y + legend.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
+    // 범례는 행 묶기 · Title 단추에 자리를 내주고 표 바로 아래로 갔다(2026-12-30) - 단추들은 한 줄에 선다
+    const controls = await page.locator(".exp-sheet-strip button:visible").evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return box.top + box.height / 2; }));
+    check("tabs and buttons sit in one line above the table, the legend right below it", strip !== null && tab !== null && legend !== null && table !== null && tab.y >= strip.y - 1 && strip.y + strip.height <= table.y + 1 && legend.y >= table.y + table.height - 1 && Math.max(...controls) - Math.min(...controls) <= 8, JSON.stringify({ controls, legend, table }));
     check("the legend explains the faint cells", (await getText(page, "export-legend")).length > 0);
     check("the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
     await takeShot("export-remaining-rows.png");
@@ -176,6 +178,39 @@ export async function run() {
     check("Info names the bundle", (await page.locator('[data-testid="export-info-sheet"] tbody').innerText()).includes("BND-"));
   });
 
+  // 여러 To-be를 한 행으로(사용자 결정 2026-12-30) - 묶음의 값이라 끝에 처음 값으로 되돌리고, 보낸 것도 되돌린다
+  await runStep("export: one As-is sent to two places is one row, or a row each", {}, async ({ page, takeShot }) => {
+    const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const before = await readPreview();
+    const sent = before.sheets[0].rows.filter((row) => row.meta?.paragraph_id != null && (row.meta.groups?.length ?? 0) > 0);
+    const places = [...new Set(sent.flatMap((row) => row.meta.groups.flatMap((group) => group.steps.flatMap((step) => step.paragraph_ids))))].slice(0, 2);
+    const paragraph = sent[0]?.meta.paragraph_id ?? 0;
+    const save = await callApi(page, "POST", `/bundles/${enBundleId}/mappings/save`, {
+      data: { revision: before.revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: paragraph }], targets: places.map((id) => ({ kind: "paragraph", id })) }] },
+    });
+    check("one As-is goes to two places", places.length === 2 && save.status() === 200, String(save.status()));
+    const readRows = async () => (await readPreview()).sheets[0].rows.filter((row) => row.meta?.paragraph_id === paragraph);
+    const together = await readRows();
+    await openExport(page);
+    const rows = page.locator('[data-testid^="export-restructuring-row-"]:is(tr)');
+    const drawn = await rows.count();
+    check("both places stand in one row", together.some((row) => row.meta.card_ids.length === 2) && (await page.locator('[data-testid="export-layout-one"]').getAttribute("aria-pressed")) === "true");
+    const lines = together.flatMap((row) => row.meta.groups ?? []).length;
+    check("the screen draws no number marks", lines > 0 && !/[①②]/.test(await page.locator('[data-testid="export-restructuring-sheet"] tbody').innerText()));
+    await takeShot("export-one-row.png");
+    await Promise.all([page.waitForResponse((response) => response.url().includes("/export/layout") && response.status() === 200, { timeout: T }), page.locator('[data-testid="export-layout-each"]').click()]);
+    await page.waitForFunction((n) => document.querySelectorAll('tr[data-testid^="export-restructuring-row-"]').length > n, drawn, { timeout: T });
+    check("Row each gives every place its own row", (await readRows()).every((row) => row.meta.card_ids.length <= 1));
+    await Promise.all([page.waitForResponse((response) => response.url().includes("/export/layout") && response.status() === 200, { timeout: T }), page.locator('[data-testid="export-layout-one"]').click()]);
+    await page.waitForFunction((n) => document.querySelectorAll('tr[data-testid^="export-restructuring-row-"]').length === n, drawn, { timeout: T });
+    const headers = await readHeaders(page, "restructuring");
+    await page.locator('[data-testid="export-title"]').click();
+    check("Title takes its column off the screen", (await readHeaders(page, "restructuring")).length === headers.length - 1);
+    await page.locator('[data-testid="export-title"]').click();
+    const undo = await callApi(page, "POST", `/bundles/${enBundleId}/mappings/undo`, { data: { revision: (await readPreview()).revision } });
+    check("the send is taken back", undo.status() === 200, String(undo.status()));
+  });
+
   // 결과 표의 칸에서 바로 쓰기(사용자 결정 2026-12-29) - 쓴 글은 알림의 Undo로 되돌려 시드의 매핑을 그대로 둔다
   await runStep("export: the two text cells are written in the table - Enter goes to the next empty cell, Empty only, Fill shows what goes in", {}, async ({ page, takeShot }) => {
     const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
@@ -190,7 +225,7 @@ export async function run() {
     await input.waitFor({ timeout: T });
     check("the card opens the first empty cell here, with Empty only on", new URL(page.url()).pathname.endsWith("/export") && (await page.locator('[data-testid="export-missing-only"]').getAttribute("aria-pressed")) === "true");
     const target = sheet.rows.filter((row) => (row.meta?.missing_cols.length ?? 0) > 0).length;
-    const left = await page.locator('[data-testid="export-restructuring-sheet"] tbody tr').count();
+    const left = await page.locator('[data-testid="export-restructuring-sheet"] tbody tr:not([data-more])').count();
     check("only the rows with an empty cell are left", left === target, `${left} of ${target}`);
     await takeShot("export-write-cell.png");
     await page.keyboard.type("Smoke text.");

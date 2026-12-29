@@ -32,6 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
 from app.sop.constants import (
+    ROW_LAYOUT_ONE,
     AI_JOB_KINDS,
     AI_JOB_STATUSES,
     AI_PRIORITY_USER,
@@ -94,6 +95,8 @@ class Bundle(Base):
     output_lang: Mapped[str] = mapped_column(String(2))
     # 묶음 사유(Justification) — 줄마다의 덧붙임은 매핑이 지닌다
     default_justification: Mapped[str] = mapped_column(Text, default="")
+    # 결과 표 · Excel의 행 묶기(constants.ROW_LAYOUTS) — 보는 꼴이라 바꿔도 revision을 올리지 않는다
+    row_layout: Mapped[str] = mapped_column(String(4), default=ROW_LAYOUT_ONE, server_default=ROW_LAYOUT_ONE)
     # 낙관적 동시성 — 묶음 아래의 쓰기마다 +1, 쓰기 요청은 읽은 값을 싣는다(errors.check_revision)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(100))

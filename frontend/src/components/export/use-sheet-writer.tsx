@@ -13,7 +13,7 @@ import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowTextChange, type TextDraft } from "@/lib/row-card-model";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useLoaded } from "@/lib/use-loaded";
 
 /** 표(SheetPreview)가 칸을 그릴 때 읽는 것 */
@@ -100,19 +100,15 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const sources = useLoaded((signal) => readTextSources(bundleId, signal), isListOpen ? `${bundleId}|${revision}` : null);
   const dialog = useTextEdit({ bundleId, outputLang: input.outputLang, onSave: store, onChanged: input.onChanged });
 
-  function readKey(row: PreviewRow, column: number): string {
-    return getTextKey(row.meta?.card_id ?? -1, column);
-  }
-
-  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다 */
-  async function store(row: PreviewRow, change: RowTextChange): Promise<number | null> {
+  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. leadId는 창이 견준 카드(비교 글 · AI 글이 온 곳), 나머지는 함께 쓴다 */
+  async function store(row: PreviewRow, change: RowTextChange, leadId = row.meta?.card_id ?? null): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
-    if (sheet === null || cardId === null) return null;
+    if (sheet === null || cardId === null || leadId === null) return null;
     const next = { change_summary: change.change_summary?.text, justification: change.justification_extra };
     const items = row.cells.flatMap((before, column) => {
       const field = readTextField(sheet, column);
       const text = field === null ? undefined : next[field];
-      return field === null || text === undefined ? [] : [{ field, before, key: getTextKey(cardId, column), item: { text, since: null } as Written }];
+      return field === null || text === undefined ? [] : [{ field, before, key: getTextKey(row, column), item: { text, since: null } as Written }];
     });
     const put = (update: (item: Written) => Written | null) =>
       setTexts((prev) => {
@@ -130,7 +126,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
     }
-    const request = input.save({ cardId, isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, change);
+    const request = input.save({ cardId: leadId, alsoIds: listRowCards(row).filter((id) => id !== leadId), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, change);
     saving.current = request;
     const since = await request;
     put((item) => (since === null ? null : { ...item, since }));
@@ -151,12 +147,12 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       void saving.current.then(() => dialog.open(sheet, row, field, draft)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
-    setActive({ cell, start: refused.current.get(readKey(row, cell.column)) ?? { text: row.cells[cell.column], picked: null } });
+    setActive({ cell, start: refused.current.get(getTextKey(row, cell.column)) ?? { text: row.cells[cell.column], picked: null } });
     setListOpen(how === "list");
   }
 
   async function write(cell: CellRef, row: PreviewRow, field: PickField, draft: TextDraft) {
-    const key = readKey(row, cell.column);
+    const key = getTextKey(row, cell.column);
     refused.current.delete(key);
     if ((await store(row, buildTextChange(field, draft))) !== null) return;
     refused.current.set(key, draft);
@@ -173,7 +169,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const text = draft.text.trim();
     const isChanged = text !== row.cells[cell.column].trim();
     if (isChanged) void write(cell, row, field, draft);
-    else refused.current.delete(readKey(row, cell.column));
+    else refused.current.delete(getTextKey(row, cell.column));
     if (how === "close") return;
     const next = how === "next" ? findNextMissing(sheet, cell) : findSideCell(sheet, cell, how === "back");
     if (next !== null) {
@@ -189,7 +185,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   function undoWritten(cell: CellRef): boolean {
     if (texts.size === 0) return false;
     const row = sheet === null ? null : findRow(sheet, cell.row);
-    const isOwn = row !== null && texts.has(readKey(row, cell.column));
+    const isOwn = row !== null && texts.has(getTextKey(row, cell.column));
     if (isOwn) {
       setActive(null);
       setListOpen(false);
@@ -236,7 +232,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           onLeave={(draft, how) => leave(active.cell, draft, how)}
           onCancel={() => {
             const row = findRow(sheet, active.cell.row);
-            if (row !== null) refused.current.delete(readKey(row, active.cell.column));
+            if (row !== null) refused.current.delete(getTextKey(row, active.cell.column));
             setActive(null);
             setListOpen(false);
           }}

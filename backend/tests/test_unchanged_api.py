@@ -94,6 +94,11 @@ class Desk:
         self.same_paragraphs = _list_paths(tobe[same["id"]])
         self.changed_paragraphs = _list_paths(tobe[changed["id"]])
         self.asis_document = asis["id"]
+        self.set_layout("each")
+
+    def set_layout(self, row_layout: str) -> None:
+        response = self.client.put(f"/api/bundles/{self.bundle_id}/export/layout", json={"row_layout": row_layout}, headers=OWNER)
+        assert response.status_code == 200, response.text
 
     def read_side(self, side: str) -> list[dict]:
         response = self.client.get(f"/api/bundles/{self.bundle_id}/paragraphs", params={"side": side}, headers=OWNER)
@@ -226,6 +231,22 @@ def test_two_paragraphs_of_one_chapter_are_two_excel_rows(desk: Desk) -> None:
 
     rows = desk.restructuring_rows("7.4.1")
     assert [(row["cells"][4], row["cells"][6]) for row in rows] == [("WI-QA-0201", "A (Chapter 1, 1.1)"), ("WI-QA-0201", "B (Chapter 1, 1.1)")]
+
+
+def test_one_row_fills_only_when_every_target_reads_same(desk: Desk) -> None:
+    # 한 행에 바뀐 To-be가 하나라도 있으면 바뀐 행 — 채우기가 글이 같은 쪽 카드에만 N/A를 넣어 행에 N/A와 진짜 글이 함께 서지 않게
+    desk.set_layout("one")
+    desk.save({"op": "set", "sources": [desk.paragraph("7.4.1")], "targets": [
+        {"kind": "paragraph", "id": desk.same_paragraphs["Chapter 1/1.1"]}, {"kind": "paragraph", "id": desk.changed_paragraphs["Chapter 1/1.1"]},
+    ]})
+
+    row = desk.restructuring_rows("7.4.1")[0]
+    filled = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/fill-unchanged", headers=OWNER, json={
+        "revision": get_bundle(desk.client, desk.bundle_id)["revision"], "change_summary": "N/A", "justification": "N/A",
+    })
+
+    assert len(row["meta"]["card_ids"]) == 2 and row["meta"]["fill_cols"] == [] and row["meta"]["missing_cols"] == [7, 8]
+    assert (filled.status_code, filled.json()["detail"]["code"]) == (404, "fill_nothing")
 
 
 def test_the_human_flips_the_judgement_and_back(desk: Desk) -> None:
