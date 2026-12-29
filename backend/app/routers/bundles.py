@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.auth import get_current_user
 from app.db import get_session
+from app.sop.bundle_reset import (
+    BundleResetCounts, BundleResetIn, BundleResetResult, BundleResetUndoIn, count_reset, reset_bundle, undo_reset,
+)
 from app.sop.bundles import (
     BundleListItem,
     BundleOut,
@@ -23,7 +26,6 @@ from app.sop.bundles import (
 )
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.errors import check_revision
-from app.sop.mapping_reset import MappingResetCounts, MappingResetIn, count_reset, reset_mappings
 from app.sop.membership import BundleContext, ensure_active_account, lock_bundle, require_bundle_role
 from app.sop.schemas import NO_NUL
 
@@ -130,21 +132,32 @@ async def delete_bundle(
     return Response(status_code=204)
 
 
-# 매핑 초기화는 매핑 쓰기지만 권한이 묶음 지우기와 같아 여기 둔다(사용자 결정 2026-12-29) — 응답은 수뿐이라 내용을 못 읽는 `bundle.admin`에게도 연다
-@router.get("/{bundle_id}/mappings/reset", response_model=MappingResetCounts)
-async def get_mappings_reset(
+# 초기화의 권한은 묶음 지우기와 같다(사용자 결정 2026-12-29) — 응답은 수뿐이라 내용을 못 읽는 `bundle.admin`에게도 연다
+@router.get("/{bundle_id}/reset", response_model=BundleResetCounts)
+async def get_bundle_reset(
     ctx: BundleContext = Depends(_require_owner_or_admin), session: AsyncSession = Depends(get_session)
-) -> MappingResetCounts:
+) -> BundleResetCounts:
     return await count_reset(session, ctx.bundle)
 
 
-@router.post("/{bundle_id}/mappings/reset", response_model=MappingResetCounts)
-async def post_mappings_reset(
-    body: MappingResetIn,
+@router.post("/{bundle_id}/reset", response_model=BundleResetResult)
+async def post_bundle_reset(
+    body: BundleResetIn,
     ctx: BundleContext = Depends(_require_owner_or_admin),
     session: AsyncSession = Depends(get_session),
-) -> MappingResetCounts:
-    out = await reset_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
+) -> BundleResetResult:
+    out = await reset_bundle(session, ctx.bundle, revision=body.revision, level=body.level, actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.post("/{bundle_id}/reset/undo", response_model=BundleResetResult)
+async def post_bundle_reset_undo(
+    body: BundleResetUndoIn,
+    ctx: BundleContext = Depends(_require_owner_or_admin),
+    session: AsyncSession = Depends(get_session),
+) -> BundleResetResult:
+    out = await undo_reset(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
     await session.commit()
     return out
 

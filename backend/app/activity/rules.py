@@ -79,7 +79,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("paragraph.edit", ("POST", f"{_B}/paragraph-edits"), ("POST", f"{_B}/paragraph-edits/undo")),
     **_write("object.send", ("POST", f"{_B}/object-sends"), ("POST", f"{_B}/object-sends/undo")),
     **_write("mapping.save", ("POST", f"{_B}/mappings/save")),
-    **_write("mapping.reset", ("POST", f"{_B}/mappings/reset")),
+    **_write("mapping.reset", ("POST", f"{_B}/reset"), ("POST", f"{_B}/reset/undo")),
     **_write("mapping.undo", ("POST", f"{_B}/mappings/undo")),
     **_write("batch.send", ("POST", f"{_B}/exact-matches/send")),
     **_write("justification.replace", ("POST", f"{_B}/justifications/replace")),

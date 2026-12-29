@@ -449,7 +449,7 @@ MAPPING_READERS = {
     ("app/sop/tobe_marks.py", "load_marks"),
     ("app/sop/tobe_marks.py", "load_live_marks"),
     ("app/sop/mappings.py", "_load_source_rows"),
-    ("app/sop/mapping_reset.py", "_load_all_rows"),
+    ("app/sop/bundle_reset.py", "_load_all_rows"),
     ("app/sop/mappings.py", "_load_rows_by_id"),
     ("app/sop/mappings.py", "count_document_mappings"),
     ("app/sop/mappings.py", "delete_document_mappings"),

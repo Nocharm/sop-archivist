@@ -69,6 +69,7 @@ from app.sop.membership import lock_bundle
 from app.sop.models import (
     Bundle,
     BundleEvent,
+    BundleResetState,
     DocLine,
     DocParagraph,
     Document,
@@ -107,8 +108,11 @@ EVENT_DOCUMENT_REREAD = "document.reread"
 # 고친 파일로 바꾸기 · 이전 파일로 되돌리기 기록(document_replace) — 이을 새 문단이 없는 To-be로 보낸 매핑의 As-is 대상을 같은 꼴로 싣는다
 EVENT_DOCUMENT_REPLACE = "document.replace"
 EVENT_DOCUMENT_REVERT = "document.revert"
+# 문단까지 처음으로 돌린 Bundle 초기화 · 그 되돌리기 기록(bundle_reset) — 매핑만 비운 초기화는 저장 기록뿐이다
+EVENT_BUNDLE_RESET = "bundle.reset"
+EVENT_BUNDLE_RESET_UNDO = "bundle.reset_undo"
 # 줄 · 문단을 id를 지키며 다시 쓴 기록 — 추천 색인이 마지막 것을 보고 다시 짓는다(recommend._read_side_hash)
-STRUCTURE_EVENTS = (EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_REPLACE, EVENT_DOCUMENT_REVERT)
+STRUCTURE_EVENTS = (EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_REPLACE, EVENT_DOCUMENT_REVERT, EVENT_BUNDLE_RESET, EVENT_BUNDLE_RESET_UNDO)
 # 쪽 바꾸기 기록(side_question.answer_side_question, Move) — To-be 문서를 As-is로 옮기며 지운 매핑의 As-is 대상을 같은 꼴로 싣는다
 EVENT_DOCUMENT_SIDE_ANSWER = "document.side_answer"
 # 매핑 쓰기 · 문서 지우기 · 다시 읽기 기록의 payload["schema"] — 0016 앞의 기록(묶음 · 마디 id)은 이 값이 없어 되돌리기 · Target removed가
@@ -715,7 +719,7 @@ async def list_live_recheck_ids(session: AsyncSession, bundle_id: int) -> set[in
 
 
 async def count_recheck_paragraphs(session: AsyncSession, bundle_id: int) -> int:
-    """다시 확인할 As-is 문단 수 — 매핑 초기화의 확인 창."""
+    """다시 확인할 As-is 문단 수 — Bundle 초기화의 확인 창."""
     return len(await _load_live_rechecks(session, bundle_id))
 
 
@@ -1828,6 +1832,8 @@ async def undo_mappings(
     restored = [restore_mapping(bundle.id, snapshot, actor=actor) for snapshot in before]
     session.add_all(restored)
     event.payload = {**payload, "undone": True}
+    if payload.get("reset"):  # 초기화를 Ctrl+Z로 되돌렸다 — 초기화 창에서 한 번 더 되돌릴 것이 없다
+        await session.execute(delete(BundleResetState).where(BundleResetState.bundle_id == bundle.id, BundleResetState.event_id == event.id))
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_UNDO,

@@ -97,22 +97,45 @@ export function deleteBundle(bundleId: number, revision: number): Promise<void> 
   return apiFetch<void>(`/bundles/${bundleId}?revision=${revision}`, { method: "DELETE" });
 }
 
-/** 매핑 초기화가 지우는 수 - 서버가 센다. revision은 센 때의 값이라 그대로 되돌려 보낸다 */
-export interface MappingResetCounts {
+/** 어디까지 초기화하나 - 뒤의 것이 앞의 것을 품는다(매핑 → 문단 손질까지 → 숨김까지) */
+export type ResetLevel = "mappings" | "edits" | "all";
+
+/** 되돌릴 수 있는 마지막 초기화와, 되돌리면 잃는 것(초기화한 뒤에 한 일) */
+export interface ResetPrevious {
+  level: ResetLevel;
+  reset_at: string;
+  reset_by: string;
+  mappings_removed: number;
+  edits_removed: number;
+  mappings_missing: number;
+}
+
+/** 초기화가 지우는 수 - 서버가 센다. revision은 센 때의 값이라 그대로 되돌려 보낸다 */
+export interface BundleResetCounts {
   revision: number;
   mappings: number;
   change_summaries: number;
   justifications: number;
   new_marks: number;
   rechecks: number;
+  edits: number;
+  hidden_lines: number;
+  /** 손질했지만 옛 방식으로 읽어 처음으로 돌리지 못하는 문서 */
+  documents_kept: number;
+  previous: ResetPrevious | null;
 }
 
-export function getMappingResetCounts(bundleId: number): Promise<MappingResetCounts> {
-  return apiFetch<MappingResetCounts>(`/bundles/${bundleId}/mappings/reset`);
+export function getBundleResetCounts(bundleId: number): Promise<BundleResetCounts> {
+  return apiFetch<BundleResetCounts>(`/bundles/${bundleId}/reset`);
 }
 
-export function resetMappings(bundleId: number, revision: number): Promise<MappingResetCounts> {
-  return apiFetch<MappingResetCounts>(`/bundles/${bundleId}/mappings/reset`, { method: "POST", body: JSON.stringify({ revision }) });
+export function resetBundle(bundleId: number, revision: number, level: ResetLevel): Promise<{ revision: number }> {
+  return apiFetch<{ revision: number }>(`/bundles/${bundleId}/reset`, { method: "POST", body: JSON.stringify({ revision, level }) });
+}
+
+/** 마지막 초기화 바로 앞으로 */
+export function undoBundleReset(bundleId: number, revision: number): Promise<{ revision: number }> {
+  return apiFetch<{ revision: number }>(`/bundles/${bundleId}/reset/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
 /** 구성원을 더하거나, 이미 있으면 역할을 바꾼다 */
