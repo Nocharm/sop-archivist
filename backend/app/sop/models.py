@@ -62,6 +62,7 @@ from app.sop.constants import (
     OUTPUT_LANGS,
     PICK_FIELDS,
     PICK_JUSTIFICATION,
+    RESET_LEVELS,
     SUMMARY_SOURCES,
     SUMMARY_STYLES,
     PARAGRAPH_LABEL_KINDS,
@@ -507,6 +508,21 @@ class DocumentPrevious(Base):
     state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     replaced_by: Mapped[str] = mapped_column(String(100))
     replaced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class BundleResetState(Base):
+    """Bundle 초기화 바로 앞의 한 벌(0035) — 매핑 전부와 초기화가 바꾼 문서의 구조(state, gzip JSON). 묶음마다 하나이고 다시 초기화하면 갈아 끼운다.
+    event_id는 그 초기화의 저장 기록(bundle_events) — 그 기록을 Ctrl+Z로 되돌리면 이 한 벌도 지운다."""
+
+    __tablename__ = "bundle_reset_states"
+    __table_args__ = (CheckConstraint(_build_in_check("level", RESET_LEVELS), name="level"),)
+
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), primary_key=True)
+    level: Mapped[str] = mapped_column(String(10))
+    event_id: Mapped[int] = mapped_column(Integer)
+    state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    reset_by: Mapped[str] = mapped_column(String(100))
+    reset_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class JustificationPhrase(Base):

@@ -1,4 +1,4 @@
-"""매핑 초기화(사용자 결정 2026-12-29) — 그 묶음의 매핑 · 글 · New · Recheck만 비우고, 되돌리기 한 번에 전부 돌아온다."""
+"""Bundle 초기화(사용자 결정 2026-12-29) — 고른 단계까지만 비우고(매핑 → 문단 손질 → 숨김), 되돌리면 전부 돌아온다."""
 
 import asyncio
 import json
@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.ai.runner import run_jobs_until_idle
-from app.sop.models import AiJob, BundleEvent, ChangeSummarySuggestion
+from app.sop.models import AiJob, BundleEvent, BundleResetState, ChangeSummarySuggestion
 from tests.access_helpers import run_in_session
 from tests.fake_ai import install_fake_ai
 from tests.sop_helpers import ADMIN, EDITOR, OUTSIDER, OWNER, add_member, get_bundle
@@ -29,7 +29,7 @@ def desk(client: TestClient) -> Desk:
 
 
 def _path(desk: Desk) -> str:
-    return f"/api/bundles/{desk.bundle_id}/mappings/reset"
+    return f"/api/bundles/{desk.bundle_id}/reset"
 
 
 def _count(desk: Desk, headers: dict[str, str] = OWNER) -> dict:
@@ -38,8 +38,22 @@ def _count(desk: Desk, headers: dict[str, str] = OWNER) -> dict:
     return response.json()
 
 
-def _reset(desk: Desk, headers: dict[str, str] = OWNER, revision: int | None = None):  # noqa: ANN202 -- httpx 응답
-    return desk.client.post(_path(desk), json={"revision": revision or desk.revision}, headers=headers)
+def _reset(desk: Desk, headers: dict[str, str] = OWNER, revision: int | None = None, level: str = "mappings"):  # noqa: ANN202 -- httpx 응답
+    return desk.client.post(_path(desk), json={"revision": revision or desk.revision, "level": level}, headers=headers)
+
+
+def _go_back(desk: Desk, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답
+    return desk.client.post(f"{_path(desk)}/undo", json={"revision": desk.revision}, headers=headers)
+
+
+def _read_structure(desk: Desk) -> list[tuple[list, list]]:
+    return [(doc["paragraphs"], doc["lines"]) for doc in (desk.side("asis"), desk.side("tobe"))]
+
+
+def _read_shape(desk: Desk, side: str) -> list[list[tuple[str, bool]]]:
+    """문단마다 (글, 숨김) — id가 달라도 견줄 수 있게."""
+    doc = desk.side(side)
+    return [[(line["text"], line["hidden"]) for line in doc["lines"] if line["paragraph_id"] == item["id"]] for item in doc["paragraphs"]]
 
 
 def _code(response) -> tuple[int, str]:  # noqa: ANN001 -- httpx 응답
@@ -74,17 +88,25 @@ def test_reset_empties_the_bundle_and_one_undo_brings_everything_back(desk: Desk
     revision = desk.revision
     out = _reset(desk)
     assert out.status_code == 200, out.text
-    assert out.json() == {**counts, "revision": revision + 1}
+    assert out.json() == {"revision": revision + 1}
 
     after = desk.read()
     assert after["rows"] == [] and after["coverage"]["marks"] == [] and desk.rechecks() == {}
     assert set(desk.states().values()) == {"unassigned"}
-    assert _count(desk) == {
-        "revision": revision + 1, "mappings": 0, "change_summaries": 0, "justifications": 0, "new_marks": 0, "rechecks": 0,
-    }
+    left = _count(desk)
+    assert {key: left[key] for key in ("mappings", "change_summaries", "justifications", "new_marks", "rechecks")} == dict.fromkeys(
+        ("mappings", "change_summaries", "justifications", "new_marks", "rechecks"), 0,
+    )
+    assert left["previous"]["level"] == "mappings" and left["previous"]["mappings_removed"] == 0
     assert _code(_reset(desk)) == (422, "reset_nothing")
 
     desk.undo()
+    assert _read_all(desk) == before
+    assert _count(desk)["previous"] is None  # Ctrl+Z로 이미 돌아왔다
+    assert _code(_go_back(desk)) == (409, "no_previous_reset")
+
+    assert _reset(desk).status_code == 200
+    assert _go_back(desk).status_code == 200  # 창의 되돌리기도 같은 자리로
     assert _read_all(desk) == before
 
 
@@ -122,9 +144,10 @@ def test_only_who_can_delete_the_bundle_resets_it(desk: Desk) -> None:
     for headers, status in ((EDITOR, 403), (OUTSIDER, 404)):
         assert desk.client.get(_path(desk), headers=headers).status_code == status
         assert _reset(desk, headers).status_code == status
+        assert _go_back(desk, headers).status_code == status
     assert len(desk.rows()) == 4
     # 구성원이 아닌 bundle.admin도 지우기처럼 한다 — 답은 수뿐이다
-    assert all(isinstance(value, int) for value in _count(desk, ADMIN).values())
+    assert all(isinstance(value, int) or value is None for value in _count(desk, ADMIN).values())
     assert _reset(desk, ADMIN).status_code == 200
     assert desk.rows() == []
 
@@ -195,3 +218,105 @@ def test_the_event_is_an_ordinary_save(desk: Desk) -> None:
     event = run_in_session(read)
     assert event.kind == "mappings.save" and event.payload["after"] == [] and len(event.payload["before"]) == 4
     assert "bubble" not in str(event.payload)  # 원문은 싣지 않는다
+
+
+# --- 문단 손질 · 숨김까지 ---
+
+
+def _rework(desk: Desk) -> None:
+    """두 쪽에 손질과 숨김 — 7.1의 셋째 줄로 새 문단, 1.4를 1.3에 붙이기, 7.3의 끝 줄 숨김."""
+    desk.edit("asis", "new_paragraph", desk.lines("asis", "7.1")[2:])
+    desk.edit("tobe", "attach_up", desk.lines("tobe", "1.4"))
+    desk.edit("asis", "hide", desk.lines("asis", "7.3")[2:])
+
+
+def test_paragraph_edits_go_and_hidden_lines_stay(desk: Desk) -> None:
+    first = [_read_shape(desk, side) for side in ("asis", "tobe")]
+    _rework(desk)
+    counts = _count(desk)
+    assert (counts["hidden_lines"], counts["documents_kept"]) == (1, 0)
+    assert counts["edits"] == 3  # 7.1에서 나뉜 둘, 붙은 1.3
+    before = (_read_all(desk), _read_structure(desk))
+
+    assert _reset(desk, level="edits").status_code == 200
+    assert desk.rows() == []
+    first[0][2][2] = (first[0][2][2][0], True)
+    assert [_read_shape(desk, side) for side in ("asis", "tobe")] == first
+    left = _count(desk)
+    assert (left["edits"], left["hidden_lines"]) == (0, 1)  # 조작 기록이 지워져도 숨긴 줄은 센다
+    assert _code(_reset(desk, level="edits")) == (422, "reset_nothing")
+
+    assert _go_back(desk).status_code == 200
+    assert (_read_all(desk), _read_structure(desk)) == before
+    assert _count(desk)["previous"] is None and _count(desk)["edits"] == 3
+
+
+def test_everything_goes_back_to_the_first_reading(desk: Desk) -> None:
+    first = [_read_shape(desk, side) for side in ("asis", "tobe")]
+    _fill(desk)
+    first[0][1][1] = ("Switch the balance on for sixty minutes.", False)  # 파일 바꾸기는 초기화가 되돌리지 않는다
+    _rework(desk)
+    before = (_read_all(desk), _read_structure(desk))
+    assert _reset(desk, level="all").status_code == 200
+    assert [_read_shape(desk, side) for side in ("asis", "tobe")] == first
+    assert desk.rows() == [] and desk.rechecks() == {}
+    counts = _count(desk)
+    assert not any(counts[key] for key in ("mappings", "edits", "hidden_lines", "rechecks", "new_marks"))
+    undo = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+    assert undo.status_code == 422  # 되돌릴 저장이 없다 — 문단까지 바꾼 초기화는 Ctrl+Z가 아니라 창에서 되돌린다
+
+    assert _go_back(desk).status_code == 200
+    assert (_read_all(desk), _read_structure(desk)) == before
+    assert set(desk.rechecks()) == {"7.2"}
+
+
+def test_a_replaced_title_is_a_paragraph_edit_not_a_hidden_line(desk: Desk) -> None:
+    first = _read_shape(desk, "asis")
+    desk.edit("asis", "new_paragraph", desk.lines("asis", "7.2")[1:])
+    assert _read_shape(desk, "asis")[1][0] == (first[1][0][0], True)
+    counts = _count(desk)
+    assert (counts["edits"], counts["hidden_lines"]) == (1, 0)
+    assert _reset(desk, level="edits").status_code == 200
+    assert _read_shape(desk, "asis") == first
+
+
+def test_going_back_tells_what_it_drops(desk: Desk) -> None:
+    _rework(desk)
+    before = (_read_all(desk), _read_structure(desk))
+    assert _reset(desk, level="all").status_code == 200
+    desk.save(_set([desk.at("asis", "7.4")], [desk.at("tobe", "1.3")]))
+    desk.edit("asis", "hide", desk.lines("asis", "7.2")[1:])
+    previous = _count(desk)["previous"]
+    assert (previous["level"], previous["mappings_removed"], previous["edits_removed"], previous["mappings_missing"]) == ("all", 1, 1, 0)
+    assert _go_back(desk).status_code == 200
+    assert (_read_all(desk), _read_structure(desk)) == before
+
+
+def test_going_back_leaves_out_what_no_longer_exists(desk: Desk) -> None:
+    _rework(desk)
+    n_rows = len(desk.rows())
+    assert _reset(desk, level="all").status_code == 200
+    desk.replace("asis", _changed(ASIS, 1, 1, "Switch the balance on for sixty minutes."))
+    now = _read_shape(desk, "asis")
+    previous = _count(desk)["previous"]
+    assert _go_back(desk).status_code == 200
+    assert _read_shape(desk, "asis") == now  # 파일을 바꾼 문서의 문단은 지금 것
+    assert len(desk.rows()) == n_rows - previous["mappings_missing"] and previous["mappings_missing"] > 0
+    assert len(_read_shape(desk, "tobe")) == 3  # 그대로인 문서는 손질이 돌아온다
+
+    assert _reset(desk).status_code == 200
+    gone = desk.client.delete(f"/api/documents/{desk.docs['tobe']}?revision={desk.revision}", headers=OWNER)
+    assert gone.status_code in (200, 204), gone.text
+    assert _go_back(desk).status_code == 200
+    assert desk.rows() == []
+
+
+def test_the_state_goes_with_its_bundle(desk: Desk) -> None:
+    assert _reset(desk).status_code == 200
+    gone = desk.client.delete(f"/api/bundles/{desk.bundle_id}?revision={desk.revision}", headers=OWNER)
+    assert gone.status_code in (200, 204), gone.text
+
+    async def count(session: AsyncSession) -> int:
+        return await session.scalar(select(func.count()).select_from(BundleResetState).where(BundleResetState.bundle_id == desk.bundle_id)) or 0
+
+    assert run_in_session(count) == 0

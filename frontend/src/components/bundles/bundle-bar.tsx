@@ -1,5 +1,5 @@
 // 상단 막대의 묶음 자리(사용자 결정 2026-12-11 Q2 - 옛 묶음 머리 줄을 세 단계 모두 여기로) - 제목 단추와 출력 언어 꼬리표.
-// 제목을 누르면 메뉴 하나: 코드 · 출력 언어 · 내 역할 · 전체 제목 · 메모 아래 Members · Edit bundle(owner) · Reset mappings · Delete bundle(둘은 서버 can_delete). 네 창도 여기서 연다(사용자 결정 2026-12-15 —
+// 제목을 누르면 메뉴 하나: 코드 · 출력 언어 · 내 역할 · 전체 제목 · 메모 아래 Members · Edit bundle(owner) · Reset bundle · Delete bundle(둘은 서버 can_delete). 네 창도 여기서 연다(사용자 결정 2026-12-15 —
 // 막대의 연필 아이콘을 걷고 지우기를 편집 창 밖으로). 막대의 Members(수) 단추는 오른쪽 무리 앞 bundle-members-button.tsx. 화면 본문 위에 줄을 두지 않아 Assign의 높이를 지킨다.
 "use client";
 

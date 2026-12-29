@@ -3,6 +3,7 @@
 
 import { BASE, SEED_KO_TITLE, T, callApi, check, enBundleId, getText, koBundleId, runStep, wait } from "./common.mjs";
 
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const SMOKE_TITLE = "SYNTHETIC smoke bundle";
 const SMOKE_JUSTIFICATION = "Synthetic: made by the smoke run.";
 
@@ -100,7 +101,7 @@ export async function run() {
     await page.locator('[data-testid="top-bar-bundle-title"]').click();
     await wait(page, "bundle-info");
     const items = await page.locator('[data-testid="bundle-info"] [role="menuitem"], [data-testid="bundle-info"] [role="separator"]').evaluateAll((els) => els.map((el) => el.dataset.testid?.replace("bundle-info-", "") ?? "|"));
-    check("the owner's title menu is Members, Edit, Reset mappings and Delete, the last two each behind a line", items.join(" ") === "| members edit | reset | delete", items.join(" "));
+    check("the owner's title menu is Members, Edit, Reset bundle and Delete, the last two each behind a line", items.join(" ") === "| members edit | reset | delete", items.join(" "));
     await takeShot("bundle-title-menu.png");
     await page.locator('[data-testid="bundle-info-edit"]').click();
     await wait(page, "bundle-edit-window");
@@ -166,7 +167,7 @@ export async function run() {
     }
   });
 
-  await runStep("bundles: Reset mappings empties the open Assign, and one Ctrl+Z brings every mapping back", {}, async ({ page, takeShot }) => {
+  await runStep("bundles: Reset bundle empties the open Assign, and one Ctrl+Z brings every mapping back", {}, async ({ page, takeShot }) => {
     // 시드의 영어 묶음(매핑이 있다)에서 하고 되돌려 놓는다
     const path = `/bundles/${enBundleId}/mappings`;
     const read = async () => {
@@ -177,7 +178,7 @@ export async function run() {
     await page.goto(`${BASE}/bundles/${enBundleId}/assign`);
     await wait(page, "assign-asis-list");
     const before = await read();
-    const counts = await (await callApi(page, "GET", `${path}/reset`)).json();
+    const counts = await (await callApi(page, "GET", `/bundles/${enBundleId}/reset`)).json();
     check("the seeded bundle has something to reset", counts.mappings > 0 && counts.justifications > 0, JSON.stringify(counts));
     const chips = page.locator('[data-testid="assign-asis"] [data-state="assigned"]');
     let isReset = false;
@@ -218,6 +219,92 @@ export async function run() {
     }
   });
 
+  await runStep("bundles: Reset bundle down to the first reading, and Go back in the same window", {}, async ({ page, takeShot }) => {
+    // 새로 만든 묶음에서 한다 - 되돌린 뒤에는 문단 조작의 되돌리기 기록이 없어 시드 묶음을 처음대로 돌려 둘 수 없다
+    const title = "SYNTHETIC smoke reset";
+    const bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title, output_lang: "en" } })).json()).id;
+    const readRevision = async () => (await (await callApi(page, "GET", `/bundles/${bundleId}`)).json()).revision;
+    const readDocument = async (side) => (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=${side}`)).json()).documents[0];
+    const readCounts = async () => (await callApi(page, "GET", `/bundles/${bundleId}/reset`)).json();
+    const read = async () => {
+      const { rows } = await (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json();
+      const { paragraphs, lines } = await readDocument("asis");
+      return JSON.stringify([rows.map((row) => [row.id, row.source_id, row.target_paragraph_id, row.justification_extra]), paragraphs.map(({ id, label }) => [id, label]), lines.map((line) => [line.id, line.paragraph_id, line.hidden])]);
+    };
+    const edit = async (op, lineIds) => {
+      const { id } = await readDocument("asis");
+      const answer = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, { data: { base_revision: await readRevision(), document_id: id, op, line_ids: lineIds, confirm: true, payload: {} } });
+      check(`${op} is saved`, answer.ok(), (await answer.text()).slice(0, 200));
+    };
+    const readNumber = async (testId) => Number((await page.locator(`[data-testid="${testId}"] dd`).textContent()).replace(/\D/g, ""));
+    const openWindow = async () => {
+      await page.locator('[data-testid="top-bar-bundle-title"]').click();
+      await wait(page, "bundle-info-reset");
+      await page.locator('[data-testid="bundle-info-reset"]').click();
+      await wait(page, "bundle-reset-window");
+      await page.waitForFunction(() => /\d/.test(document.querySelector('[data-testid="bundle-reset-count-mappings"] dd')?.textContent ?? ""), null, { timeout: T });
+    };
+    const waitClosed = () => page.locator('[data-testid="bundle-reset-window"]').waitFor({ state: "detached", timeout: T });
+    try {
+      const { documents } = await (await callApi(page, "GET", `/bundles/${enBundleId}/documents`)).json();
+      for (const side of ["asis", "tobe"]) {
+        const document = documents.find((item) => item.side === side);
+        const buffer = await (await callApi(page, "GET", `/documents/${document.id}/file`)).body();
+        const sent = await page.request.post(`${BASE}/api/bundles/${bundleId}/documents`, {
+          headers: { "X-Dev-User": "qa.member" },
+          multipart: { side, file: { name: document.file_name, mimeType: DOCX_TYPE, buffer } },
+        });
+        check(`the ${side} document is uploaded`, sent.status() === 201, (await sent.text()).slice(0, 200));
+      }
+      const [asis, tobe] = [await readDocument("asis"), await readDocument("tobe")];
+      const linesOf = (document, paragraph) => document.lines.filter((line) => line.paragraph_id === paragraph.id).map((line) => line.id);
+      const pickShown = (document) => document.paragraphs.filter((paragraph) => document.lines.some((line) => line.paragraph_id === paragraph.id && !line.hidden));
+      const shown = pickShown(asis);
+      const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        data: { revision: await readRevision(), ops: [{ op: "set", sources: [{ kind: "paragraph", id: shown[0].id }], targets: [{ kind: "paragraph", id: pickShown(tobe)[0].id }], justification_extra: "Synthetic: smoke." }] },
+      });
+      check("a mapping is saved", saved.ok(), (await saved.text()).slice(0, 200));
+      await edit("attach_up", linesOf(asis, shown.at(-1)));
+      await edit("hide", linesOf(asis, shown[1]));
+      const before = await read();
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "top-bar-bundle-title");
+      await openWindow();
+      check("the first level is picked", await page.locator('[data-testid="bundle-reset-level-mappings"] input').isChecked());
+      check("paragraph edits and hidden lines are among the kept", (await page.locator('[data-testid="bundle-reset-kept"] li').count()) === 5 && (await page.locator('[data-testid="bundle-reset-count-edits"]').count()) === 0);
+      await page.locator('[data-testid="bundle-reset-level-edits"]').click();
+      check("the second level still keeps hidden lines", (await readNumber("bundle-reset-count-edits")) > 0 && (await page.locator('[data-testid="bundle-reset-kept"] li').count()) === 4);
+      await page.locator('[data-testid="bundle-reset-level-all"]').click();
+      const counts = await readCounts();
+      check("the last level counts edits and hidden lines as the server does", counts.hidden_lines > 0 && (await readNumber("bundle-reset-count-edits")) === counts.edits && (await readNumber("bundle-reset-count-hidden_lines")) === counts.hidden_lines, JSON.stringify(counts));
+      const cut = await page.locator(".reset-count").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+      check("no count label is wider than its tile", cut.length === 0, cut.join(", "));
+      await page.locator('[data-testid="bundle-reset-type"]').fill(title);
+      await takeShot("bundle-reset-all.png");
+      await page.locator('[data-testid="bundle-reset-confirm"]').click();
+      await waitClosed();
+      const left = await readCounts();
+      check("nothing is left to reset", left.mappings + left.edits + left.hidden_lines === 0, JSON.stringify(left));
+
+      // 초기화한 뒤 한 일이 있으면 잃는 수를 보이고 한 번 더 묻는다
+      await edit("hide", linesOf(await readDocument("asis"), pickShown(await readDocument("asis"))[2]));
+      await openWindow();
+      check("the window says what going back drops", (await getText(page, "bundle-reset-back-lost")).includes("lost: 1"), await getText(page, "bundle-reset-back-lost"));
+      await page.locator('[data-testid="bundle-reset-back"]').click();
+      await wait(page, "bundle-reset-back-confirm");
+      await takeShot("bundle-reset-back.png");
+      await page.locator('[data-testid="bundle-reset-back-confirm"]').click();
+      await waitClosed();
+      check("the mapping, the paragraph edits and the hidden lines are back", (await read()) === before);
+      await openWindow();
+      check("there is no second step back", (await page.locator('[data-testid="bundle-reset-previous"]').count()) === 0);
+    } finally {
+      await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${await readRevision()}`);
+    }
+  });
+
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 720 });
     await page.goto(`${BASE}/bundles/${koBundleId}`);
@@ -226,7 +313,7 @@ export async function run() {
     await wait(page, "bundle-info");
     check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
     check("the title menu has Members but no Edit bundle for an editor", (await page.locator('[data-testid="bundle-info-members"]').count()) === 1 && (await page.locator('[data-testid="bundle-info-edit"]').count()) === 0);
-    check("no Reset mappings or Delete bundle for an editor", (await page.locator('[data-testid="bundle-info-reset"], [data-testid="bundle-info-delete"]').count()) === 0);
+    check("no Reset bundle or Delete bundle for an editor", (await page.locator('[data-testid="bundle-info-reset"], [data-testid="bundle-info-delete"]').count()) === 0);
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="bundle-members"]').click();
     await wait(page, "members");

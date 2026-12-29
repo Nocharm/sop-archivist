@@ -1,4 +1,5 @@
-"""최악 합성 묶음(G17)에서 매핑 초기화와 그 되돌리기 — 문단과 줄이 모두 매핑된 5,140행이 한 번에 비고 그대로 돌아온다. 질의 매개변수 상한도 여기서 넘는지 본다."""
+"""최악 합성 묶음(G17)에서 Bundle 초기화와 그 되돌리기 — 문단과 줄이 모두 매핑된 5,140행이 한 번에 비고 그대로 돌아온다. 질의 매개변수 상한도 여기서 넘는지 본다.
+문단까지 돌리는 단계는 손질한 문서를 다시 파싱한다."""
 
 import time
 
@@ -18,6 +19,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 RESET_SECONDS = scale_budget(1.0)  # 맥 0.16초(2026-12-29)
 UNDO_SECONDS = scale_budget(5.0)  # 맥 1.5초
+STRUCTURE_SECONDS = scale_budget(10.0)
 
 
 def _read_rows(bundle_id: int) -> list[tuple[object, ...]]:
@@ -61,13 +63,13 @@ def test_reset_and_undo_on_the_worst_bundle(client: TestClient) -> None:
 
     path = f"/api/bundles/{bundle_id}/mappings"
     started = start_clock()
-    counts = client.get(f"{path}/reset", headers=OWNER)
+    counts = client.get(f"/api/bundles/{bundle_id}/reset", headers=OWNER)
     count_seconds = time.perf_counter() - started
     started = start_clock()
-    done = client.post(f"{path}/reset", json={"revision": counts.json()["revision"]}, headers=OWNER)
+    done = client.post(f"/api/bundles/{bundle_id}/reset", json={"revision": counts.json()["revision"], "level": "mappings"}, headers=OWNER)
     reset_seconds = time.perf_counter() - started
     assert done.status_code == 200, done.text
-    assert done.json()["mappings"] == len(before) and _read_rows(bundle_id) == []
+    assert counts.json()["mappings"] == len(before) and _read_rows(bundle_id) == []
 
     started = start_clock()
     undone = client.post(f"{path}/undo", json={"revision": done.json()["revision"]}, headers=OWNER)
@@ -76,3 +78,29 @@ def test_reset_and_undo_on_the_worst_bundle(client: TestClient) -> None:
     assert _read_rows(bundle_id) == before
     print(f"reset worst: rows={len(before)} count={count_seconds:.3f}s reset={reset_seconds:.3f}s undo={undo_seconds:.3f}s")  # noqa: T201 — 보고에 적을 숫자
     assert reset_seconds < RESET_SECONDS and undo_seconds < UNDO_SECONDS
+
+    # 문단까지 — 두 쪽 첫 문서의 문단 하나씩을 앞에 붙이고(두 문서를 다시 파싱하게) 모두 되돌린다
+    for side in ("asis", "tobe"):
+        document = client.get(f"/api/bundles/{bundle_id}/paragraphs?side={side}", headers=OWNER).json()["documents"][0]
+        joined = document["paragraphs"][3]["id"]
+        edit = client.post(f"/api/bundles/{bundle_id}/paragraph-edits", headers=OWNER, json={
+            "base_revision": client.get(f"/api/bundles/{bundle_id}", headers=OWNER).json()["revision"], "document_id": document["id"],
+            "op": "attach_up", "line_ids": [line["id"] for line in document["lines"] if line["paragraph_id"] == joined], "confirm": True,
+            "payload": {},
+        })
+        assert edit.status_code == 200 and edit.json()["applied"], edit.text
+    kept = _read_rows(bundle_id)
+    seconds = []
+    counts = client.get(f"/api/bundles/{bundle_id}/reset", headers=OWNER).json()
+    assert counts["edits"] >= 2
+    for path, body in (("reset", {"level": "all"}), ("reset/undo", {})):
+        revision = client.get(f"/api/bundles/{bundle_id}", headers=OWNER).json()["revision"]
+        started = start_clock()
+        out = client.post(f"/api/bundles/{bundle_id}/{path}", json={"revision": revision, **body}, headers=OWNER)
+        seconds.append(time.perf_counter() - started)
+        assert out.status_code == 200, out.text
+        if path == "reset":
+            assert _read_rows(bundle_id) == []
+    assert _read_rows(bundle_id) == kept
+    print(f"reset worst, structure too: reset={seconds[0]:.3f}s undo={seconds[1]:.3f}s")  # noqa: T201
+    assert max(seconds) < STRUCTURE_SECONDS

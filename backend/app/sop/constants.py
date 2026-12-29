@@ -36,6 +36,8 @@ STRUCTURE_EDIT_OPS = (
     "rename",
 )
 OBJECT_NAME_MAX = 80  # doc_paragraphs.name 글자 수 — "Table 12 (Reagent list)"처럼 번호 뒤 짧은 설명까지
+# Bundle 초기화의 단계(bundle_reset) — 뒤의 것이 앞의 것을 품는다: 매핑 → 문단 손질까지 → 숨김까지. 값을 더하면 CHECK를 넓히는 리비전도
+RESET_LEVELS = ("mappings", "edits", "all")
 # --- 매핑(N09) ---
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 문단 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터. 값을 바꾸면 CHECK 리비전도
 # 뒤의 둘은 As-is가 아니라 To-be 문단에 건 표시다(0023, 새로 더함 설계 §4) — added는 Excel에 실은 것, no_row는 뺀 것. 매핑을 읽는 곳은
