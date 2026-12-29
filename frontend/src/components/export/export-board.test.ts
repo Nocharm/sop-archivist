@@ -246,14 +246,12 @@ describe("ExportBoard", () => {
     await mount(7);
 
     await openCell(0, 1);
-    expect(find("sheet-cell-place")?.textContent).toBe("1 / 2");
     await type("Reworded.");
     await press("Enter", { isComposing: true }); // 한글을 맞추는 Enter는 넘어가지 않는다
     expect(assign.saveMappings).not.toHaveBeenCalled();
     await press("Enter");
     expect(cell(0, 1)?.textContent).toContain("Reworded.");
     expect(cell(2, 1)?.contains(readInput())).toBe(true);
-    expect(find("sheet-cell-place")?.textContent).toBe("2 / 2"); // 채운 칸도 세어 전체가 줄지 않는다
     expect(find("export-missing-only")?.textContent).toBe("Empty only2");
     await press("Enter"); // 비운 채면 건너뛴다
     expect(cell(0, 2)?.contains(readInput())).toBe(true);

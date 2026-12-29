@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, PreviewSheet } from "./api-export";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findSideCell, listRowKeys, readPlace } from "./sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findSideCell, listRowKeys } from "./sheet-edit-model";
 
 const row = (cardId: number | null, missing: number[], cells = ["7.1", "", ""]): PreviewRow => ({
   cells,
@@ -18,14 +18,6 @@ describe("sheet editing", () => {
     expect(findNextMissing(SHEET, { row: "1#1", column: 1 })).toEqual({ row: "1#0", column: 2 });
     expect(findNextMissing(SHEET, { row: "1#0", column: 2 })).toBeNull();
     expect(findFirstMissing(SHEET, "justification")).toEqual({ row: "1#0", column: 2 });
-  });
-
-  it("keeps the total while cells get filled", () => {
-    const written = applyTexts(SHEET, new Map([["3:1", "Reworded."]]));
-
-    expect(readPlace(SHEET, { row: "3#0", column: 1 }, new Set())).toEqual({ n: 2, total: 3 });
-    expect(readPlace(written, { row: "1#1", column: 1 }, new Set(["3:1"]))).toEqual({ n: 3, total: 3 });
-    expect(readPlace(SHEET, { row: "2#0", column: 1 }, new Set())).toBeNull();
   });
 
   it("lays the written text over every row of the card, as plain text, and an emptied cell stays to be written", () => {

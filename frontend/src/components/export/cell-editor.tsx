@@ -1,4 +1,4 @@
-// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기 · 자리 수 · 다음). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
+// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기, 오른쪽에 두 줄 높이의 Enter 키). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
 // Tab 옆 칸, Esc 취소, 칸을 떠나도 저장. 한글로 쓰면 창과 같은 영문 추천이 아래에 뜨고, ↓로 가리킨 뒤의 Enter만 그 문구를 넣는다.
 // 무엇을 저장하고 어디로 갈지는 use-sheet-writer.tsx가 정한다. Pick list 플라이아웃도 그쪽이 그린다(표의 끌기 · 칸 누르기로 새지 않게).
 "use client";
@@ -8,7 +8,6 @@ import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } f
 import { flushSync } from "react-dom";
 
 import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
-import { Tooltip } from "@/components/ui/tooltip";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
 import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -32,7 +31,6 @@ interface CellEditorProps {
   ref: Ref<CellEditorHandle>;
   field: PickField;
   start: TextDraft;
-  place: { n: number; total: number } | null;
   /** Tab · Shift+Tab으로 갈 칸이 있나 - 없으면 Tab은 아래 단추로 간다 */
   hasSide: boolean;
   hasBack: boolean;
@@ -76,7 +74,7 @@ function revealBelow(element: HTMLElement | null) {
   if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
-export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
+export function CellEditor({ ref, field, start, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(start);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -188,23 +186,13 @@ export function CellEditor({ ref, field, start, place, hasSide, hasBack, isListO
               <Columns2 size={12} strokeWidth={1.75} aria-hidden />
               <span>{t("export.cell.compare")}</span>
             </button>
-            <span className="flex-1" />
-            {place !== null && (
-              <Tooltip label={t("export.cell.place", place)}>
-                <span className="sv-ed-place" role="img" aria-label={t("export.cell.place", place)} data-testid={`${testId}-place`}>
-                  {place.n} / {place.total}
-                </span>
-              </Tooltip>
-            )}
           </div>
           <div className="sv-ed-line">
             <TranslateButton suggest={suggest} testId={`${testId}-suggest`} />
-            <span className="flex-1" />
-            <button type="button" data-next="" aria-label={t("export.cell.nextTip")} data-testid={`${testId}-next`} onClick={() => leave("next")}>
-              {t("export.cell.next")}
-              <CornerDownLeft size={12} strokeWidth={2} aria-hidden />
-            </button>
           </div>
+          <button type="button" data-next="" aria-label={t("export.cell.nextTip")} data-tip={t("export.cell.nextTip")} data-testid={`${testId}-next`} onClick={() => leave("next")}>
+            <CornerDownLeft size={18} strokeWidth={2} aria-hidden />
+          </button>
         </div>
       </div>
       <div key={String(hasList)} ref={revealBelow} className="sv-ed-sug">

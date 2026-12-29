@@ -90,15 +90,16 @@
   /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래의 넓은 상자라, 떠도 단추 자리가 움직이지 않는다 */
   .sv-ed-panel { flex: none; width: 100%; margin-top: 4px; overflow: hidden; scroll-margin: 120px 0 8px 240px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); }
   .sv-ed-box[data-narrow] + .sv-ed-panel { width: 240px; }
-  .sv-ed-bar { display: grid; gap: 4px; padding: 4px; background: var(--sunken); }
-  .sv-ed-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .sv-ed-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 4px; background: var(--sunken); }
+  .sv-ed-line { grid-column: 1; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .sv-ed-bar button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer; }
   .sv-ed-bar button:not(:disabled):hover, .sv-ed-bar button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
   /* 꺼진 단추는 누름을 감싼 것에 넘긴다 - 단추가 받으면 Chrome이 mousedown을 올리지 않아 포커스가 표로 가고, 쓰던 칸이 닫힌다 */
   .sv-ed-bar button:disabled { pointer-events: none; }
   .sv-ed-bar span:has(> button:disabled) { cursor: not-allowed; }
-  .sv-ed-bar button[data-next], .sv-ed-bar button[data-next]:hover { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-  .sv-ed-place { padding: 0 3px; color: var(--ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Enter 키 - 두 줄 높이의 키 하나(사용자 결정 2026-12-29). 아래 턱이 키캡으로 보이게 한다 */
+  .sv-ed-bar button[data-next] { grid-area: 1 / 2 / 3 / 3; justify-content: center; width: 42px; height: auto; padding: 0; border-color: var(--accent); background: var(--accent); color: var(--on-accent); box-shadow: inset 0 -3px 0 color-mix(in oklab, var(--accent) 70%, black); }
+  .sv-ed-bar button[data-next]:hover { background: color-mix(in oklab, var(--accent) 88%, black); color: var(--on-accent); }
   .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sv-ed-sug { flex: none; scroll-margin: 120px 0 8px 240px; }
   .sv-ed-sug > .edt-sug { width: 440px; margin-top: 4px; /* 칸 폭을 따르면 문구가 두세 줄로 꺾인다 */ box-shadow: var(--shadow-2); font-size: 12px; line-height: 17px; }
