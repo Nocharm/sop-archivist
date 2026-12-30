@@ -248,9 +248,9 @@
   .sv-t tbody td[data-over-col] { --sv-col: color-mix(in oklab, var(--sheet-ink) 7%, transparent); }
   .sv-t th.sv-head[data-over-col] { background: color-mix(in oklab, var(--sheet-head-ink) 24%, var(--sheet-head-bg)); }
   .sv-t td[data-same="here"] { --sv-doc: color-mix(in oklab, var(--sheet-accent) 16%, transparent); }
-  .sv-t td[data-same="other"] { --sv-doc: color-mix(in oklab, var(--sheet-peer) 15%, transparent); }
+  .sv-t td[data-same="other"] { --sv-doc: color-mix(in oklab, var(--sheet-accent) 8%, transparent); }
   .sv-t.sv-t tbody td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
-  .sv-t.sv-t tbody td[data-id][data-same="other"] { color: var(--sheet-peer); }
+  .sv-t.sv-t tbody td[data-id][data-same="other"] { font-weight: inherit; }
   /* 메뉴로 간 행 - 한 번 반짝인다 */
   .sv-t tbody tr[data-flash] { animation: sv-flash 1400ms var(--ease-enter); }
   .sv-t.sv-t.sv-t tbody tr[data-flash] > td { box-shadow: inset 0 2px 0 var(--sheet-accent), inset 0 -2px 0 var(--sheet-accent); }

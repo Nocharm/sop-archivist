@@ -225,10 +225,10 @@ export async function run() {
     await cell.hover();
     const marks = await page.evaluate(() => {
       const frame = document.querySelector('[data-testid="export-restructuring-sheet"]');
-      const color = (selector) => getComputedStyle(frame.querySelector(selector)).color;
-      return { rows: [...new Set([...frame.querySelectorAll("tr[data-over]")].map((row) => row.dataset.r))], columns: [...new Set([...frame.querySelectorAll("[data-over-col]")].map((item) => item.dataset.c))].length, here: color('td[data-id][data-same="here"]'), other: color('td[data-id][data-same="other"]') };
+      const tone = (selector) => getComputedStyle(frame.querySelector(selector));
+      return { rows: [...new Set([...frame.querySelectorAll("tr[data-over]")].map((row) => row.dataset.r))], columns: [...new Set([...frame.querySelectorAll("[data-over-col]")].map((item) => item.dataset.c))].length, here: tone('td[data-id][data-same="here"]').backgroundImage, other: tone('td[data-id][data-same="other"]').backgroundImage, weights: [Number(tone('td[data-id][data-same="here"]').fontWeight), Number(tone('td[data-id][data-same="other"]').fontWeight)] };
     });
-    check("one row and one column are marked, and the same document elsewhere has another colour", marks.rows.join() === String(at) && marks.columns === 1 && marks.here !== marks.other, JSON.stringify(marks));
+    check("one row and one column are marked, and the same document elsewhere is marked more lightly", marks.rows.join() === String(at) && marks.columns === 1 && marks.here !== marks.other && marks.other !== "none" && marks.weights[0] > marks.weights[1], JSON.stringify(marks));
     check("the document number shows a pointer", (await cell.evaluate((element) => getComputedStyle(element).cursor)) === "pointer");
     await takeShot("export-pointer.png");
 
