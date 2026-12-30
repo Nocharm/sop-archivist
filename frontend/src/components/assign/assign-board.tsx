@@ -1492,7 +1492,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (targetKeysPick === rawPick && pickedTargetId !== null) {
-      const subject = buildKeySubject(tobeIndex.get(pickedTargetId), [], pickedTargets, tobeInfos);
+      // 제목이 잡혀 있지 않으면 고른 줄만이다 - 다른 문단을 더했다 빼면 줄만 남는다
+      const subject = buildKeySubject(tobeIndex.get(pickedTargetId), tobePick.titles.includes(pickedTargetId) ? [] : tobePick.lines, pickedTargets, tobeInfos);
       return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (pick.cursor === null) return null;

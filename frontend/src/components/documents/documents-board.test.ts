@@ -85,6 +85,26 @@ describe("DocumentsBoard uploads", () => {
     expect(uploadDocument).not.toHaveBeenCalled();
   });
 
+  it("asks about the same-number file again after a row's own Replace took its window", async () => {
+    await open();
+    // 파일 고르기 창이 열린 사이에 올리기가 끝나 같은 번호를 묻는 창이 먼저 떴다
+    await act(async () => find("documents-row-5-more")?.click());
+    await act(async () => find("documents-row-5-replace")?.click());
+    await drop(FILE_NAME);
+    await settle();
+    expect(find("documents-replace-new")).not.toBeNull();
+    const input = find("documents-replace-input") as HTMLInputElement;
+    Object.defineProperty(input, "files", { configurable: true, value: [{ name: "SYNTHETIC_row.docx", size: 3, arrayBuffer: async () => new ArrayBuffer(3) }] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await settle();
+    expect([find("documents-replace-file")?.textContent, find("documents-replace-new")]).toEqual(["SYNTHETIC_row.docx", null]);
+
+    await act(async () => find("documents-replace-cancel")?.click());
+    await settle();
+    expect(find("documents-replace-file")?.textContent).toBe(FILE_NAME);
+    expect(find("documents-replace-new")).not.toBeNull();
+  });
+
   it("uploads the file as new without asking when the document is gone by then", async () => {
     await open();
     await drop(FILE_NAME);

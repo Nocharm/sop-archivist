@@ -53,7 +53,7 @@ import { saveBlob } from "@/lib/save-file";
 import { isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { getAssignDocHref } from "@/lib/stages";
 import { pickFiles } from "@/lib/upload-model";
-import { addUploads, answerQuestion, beginReplace, dismissUpload, finishReplace, finishUploadSideQuestion, type ReplaceAnswer, type WaitingFile } from "@/lib/upload-store";
+import { addUploads, answerQuestion, beginReplace, dismissUpload, finishReplace, finishUploadSideQuestion, parkQuestion, type ReplaceAnswer, type WaitingFile } from "@/lib/upload-store";
 import { buildDocumentsSituation } from "@/lib/manual-situation";
 import { useLoaded } from "@/lib/use-loaded";
 import { forgetOriginal } from "@/lib/use-original-render";
@@ -157,6 +157,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       return;
     }
     openReplace({ document, fileName: picked.name, bytes: outcome.bytes, preview: null, refusal: null, fileId: null });
+    // 파일을 고르는 사이 같은 번호를 묻는 창이 열려 있었으면 이 창이 덮는다 - 닫히면 다시 묻는다
+    parkQuestion(bundleId);
   }
 
   /** 확인 창을 열고 남고 돌아올 수를 센다 - 세는 사이 창을 닫았으면 버린다 */

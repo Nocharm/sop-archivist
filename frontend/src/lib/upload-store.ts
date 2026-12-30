@@ -203,6 +203,12 @@ function releaseQuestion(entry: Entry): void {
   void sendQueued(entry);
 }
 
+/** 답을 듣지 못한 채 다른 창이 자리를 가져갔다 - 그 파일은 기다리다가 창이 닫히면 다시 묻는다 */
+export function parkQuestion(bundleId: number): void {
+  const entry = entries.get(bundleId);
+  if (entry !== undefined && entry.asking !== null && !entry.isReplacing) releaseQuestion(entry);
+}
+
 function closeQuestion(entry: Entry, answer: ReplaceAnswer): void {
   const fileId = entry.asking?.fileId;
   const answered = entry.waiting.find((item) => item.file.id === fileId);
@@ -252,8 +258,7 @@ export function registerUploadPage(bundleId: number, page: UploadPage): () => vo
   return () => {
     if (pages.get(bundleId) !== page) return;
     pages.delete(bundleId);
-    const entry = entries.get(bundleId);
-    if (entry !== undefined && entry.asking !== null && !entry.isReplacing) releaseQuestion(entry);
+    parkQuestion(bundleId);
   };
 }
 

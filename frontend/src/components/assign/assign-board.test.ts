@@ -2766,6 +2766,21 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
     expect(editCalls().map(({ op, document_id, line_ids }) => [op, document_id, line_ids])).toEqual([["hide", 1, [1011, 1030, 1031]], ["hide", 50, [21, 40, 41]]]);
   });
 
+  it("Shift+H hides only the To-be line still picked after another paragraph was added and taken away", async () => {
+    paraApi.postParagraphEdit.mockResolvedValue(applied(6));
+    await mount();
+    await click("assign-para-2");
+    await click("assign-line-21");
+    await click("assign-line-21");
+    await click("assign-para-4", { ctrlKey: true });
+    await click("assign-para-4", { ctrlKey: true });
+
+    await press("KeyH", "H", { shiftKey: true });
+    await flush();
+
+    expect(editCalls().map(({ op, document_id, line_ids }) => [op, document_id, line_ids])).toEqual([["hide", 50, [21]]]);
+  });
+
   it("Shift+H across two documents hides nothing, keeps the picks and says why", async () => {
     serveSides([...ASIS, makeDocument(9, "asis", "SOP-QA-0109", [{ id: 201, level: 1, label: "1", title: "Synthetic", lines: [2010, 2011] }])]);
     await mount();
