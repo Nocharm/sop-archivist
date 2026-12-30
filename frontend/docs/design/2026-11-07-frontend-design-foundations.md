@@ -135,7 +135,7 @@ SOP Archivist는 품질 조직의 SOP Restructuring T/F가 옛 GMP SOP를 새 SO
 
 크기는 시안 값이다(1248 × 720 프레임).
 
-**공통 상단 막대 44px**, `--chrome` 배경. 왼쪽부터 워드마크(강조 700, 16/24, `--brand-ink`, 묶음 목록으로 이동), 버전, 구분선, 묶음 제목, Synthetic data 표시, 빈 공간, 사용자 이름과 부서, 배치 버튼, 언어 버튼, 관리, 로그아웃이다.
+**공통 상단 막대 44px**, `--chrome` 배경. 왼쪽부터 로고(높이 17px, 글자 `--chrome-ink` · 책 `--hl`, 묶음 목록으로 이동. `components/brand-mark.tsx`, 2026-12-31), 버전, 구분선, 묶음 제목, Synthetic data 표시, 빈 공간, 사용자 이름과 부서, 배치 버튼, 언어 버튼, 관리, 로그아웃이다.
 
 **왼쪽 레일(기본)** 72px, `--chrome` 배경. 항목은 60 × 54px이고 아이콘이나 번호 위, 11px 라벨 아래다. 순서는 Overview, Documents, 1 Split, 2 To-Be, 3 Classify, 3 Match, 4 Outputs, Review다. 현재 항목은 `--hl` 번호 칸과 `--chrome-hover` 배경으로 표시한다. 묶음 목록 화면에서는 숨긴다. 번호 없는 보는 화면 Map · History는 레일 아래에 모은다(2026-11-17).
 

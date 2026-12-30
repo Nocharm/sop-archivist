@@ -103,9 +103,8 @@
   /* Chrome: top bar and step rail. */
   --chrome: oklch(.27 .008 260);
   --chrome-ink: oklch(.97 .008 255);
-  --brand-ink: var(--hl);
 
-  /* Highlight: wordmark and the current step number. */
+  /* Highlight: the book in the logo and the current step number. */
   --hl: oklch(.86 .088 228);
   --on-hl: oklch(.25 .02 255);
 
