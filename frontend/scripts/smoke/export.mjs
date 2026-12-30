@@ -398,6 +398,40 @@ export async function run() {
     }
   });
 
+  // 빈 칸만을 켜지 않은 Enter와 칸이 미끄러지는 움직임(사용자 결정 2026-12-30) - 고치지 않고 지나가 시드를 바꾸지 않는다
+  await runStep("export: Enter goes down one cell at a time, the box slides there, and an empty cell opens after its dot", {}, async ({ page, takeShot }) => {
+    const { sheets } = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const [sheet] = sheets;
+    const column = sheet.column_keys.indexOf("change");
+    const rows = sheet.rows.map((row, index) => ({ row, index })).filter(({ row }) => row.meta?.edit_cols?.includes(column) && row.segments?.[column] === undefined && !row.over_limit?.includes(column))
+      .filter(({ row }, at, all) => at === 0 || row.meta.card_id !== all[at - 1].row.meta.card_id); // 한 카드가 갈린 두 행은 글이 하나라 지나간다
+    await openExport(page);
+    const cellAt = (index) => page.locator(`[data-testid="export-restructuring-row-${index}-cell-${column}"]`);
+    await cellAt(rows[0].index).dblclick();
+    await wait(page, "sheet-cell-input");
+    const readPlace = () =>
+      page.locator('[data-testid="sheet-cell-editor"]').evaluate((editor) => {
+        const box = editor.querySelector(".sv-ed-box").getBoundingClientRect();
+        const cell = editor.closest("td").getBoundingClientRect();
+        return { row: Number(editor.closest("tr").dataset.r), off: Math.round(Math.abs(box.top - cell.top) + Math.abs(box.right - cell.right)), isGliding: editor.dataset.gliding !== undefined };
+      });
+    const isStill = () => page.waitForFunction(() => document.querySelector('[data-testid="sheet-cell-editor"]')?.dataset.gliding === undefined, null, { timeout: T });
+    const visited = [];
+    const wrong = [];
+    for (const { row, index } of rows.slice(0, 8)) {
+      await isStill();
+      const place = await readPlace();
+      visited.push(place.row);
+      const isMissing = row.meta.missing_cols.includes(column);
+      if (place.off > 1 || (await page.locator('[data-testid="sheet-cell-todo"]').count()) !== (isMissing ? 1 : 0) || (await page.locator('[data-testid="sheet-cell-input"]').inputValue()) !== row.cells[column]) wrong.push({ index, ...place });
+      if (isMissing) await takeShot("export-cell-empty.png");
+      if (visited.length < Math.min(rows.length, 8)) await page.keyboard.press("Enter");
+    }
+    check("Enter visits every cell of the column in order, written or not", JSON.stringify(visited) === JSON.stringify(rows.slice(0, 8).map(({ index }) => index)), JSON.stringify(visited));
+    check("the box stands on its cell with its text, and only an empty cell has the dot", wrong.length === 0, JSON.stringify(wrong));
+    await page.keyboard.press("Escape");
+  });
+
   // 영문으로 바꾸기(사용자 결정 2026-12-30) - 응답을 늦춰, 기다리지 않고 칸을 떠나도 이어지는지 본다. 사내 모델은 가로채 고정 글로 답한다
   await runStep("export: Turn into English goes on after the cell is left, and goes in only when asked", {}, async ({ page, takeShot }) => {
     const ENGLISH = "Merged into 7.3 due to duplicate content.";
@@ -422,6 +456,11 @@ export async function run() {
     check("the row's cards and the field go with the text", asked.field === "change_summary" && asked.mapping_ids.length > 0, JSON.stringify(asked));
     check("the English is shown under its cell with what it follows, and the cell keeps the Korean", (await getText(page, "sheet-cell-mark-card")).includes(ENGLISH) && (await getText(page, "sheet-cell-mark-card-wording")).includes("2") && (await page.locator("td", { hasText: "중복 내용이라" }).count()) === 1);
     await takeShot("export-english.png");
+    // 바깥을 누르면 접히고 표시가 남는다(사용자 결정 2026-12-30)
+    await page.locator('[data-testid="export-restructuring-headers"] th').first().click();
+    check("a press outside folds the English and leaves its mark", (await page.locator('[data-testid="sheet-cell-mark-card"]').count()) === 0 && (await page.locator('[data-testid="sheet-cell-mark"]').count()) === 1);
+    await page.locator('[data-testid="sheet-cell-mark"]').click();
+    await wait(page, "sheet-cell-mark-card");
     const [english] = await Promise.all([waitSave(), page.locator('[data-testid="sheet-cell-mark-card-put"]').click()]);
     check("Put in saves the English", english.status() === 200 && english.request().postDataJSON().ops[0].change_summary.text === ENGLISH);
     for (let left = 2; left > 0; left -= 1) {

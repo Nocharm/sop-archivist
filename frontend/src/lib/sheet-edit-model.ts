@@ -1,4 +1,4 @@
-// 결과 표에서 바로 쓰기의 순수 셈(사용자 결정 2026-12-29) - 쓴 글을 저장이 끝나기 전에 표에 겹쳐 보이기, 다음에 갈 빈 칸, 자리 수, "빈 칸만" 거르기.
+// 결과 표에서 바로 쓰기의 순수 셈(사용자 결정 2026-12-29) - 쓴 글을 저장이 끝나기 전에 표에 겹쳐 보이기, 다음에 갈 칸(바로 아래 · 빈 칸), 자리 수, "빈 칸만" 거르기.
 // 어느 칸이 비어 써야 하는지는 서버가 정한다(meta.missing_cols) - 여기는 그 칸들 사이의 차례와 보이기만이다. 화면은 components/export/use-sheet-writer.tsx.
 import type { PickField } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
@@ -93,6 +93,22 @@ export function findNextMissing(sheet: PreviewSheet, from: CellRef): CellRef | n
   const cardId = sheet.rows[at]?.meta?.card_id;
   const next = listMissing(sheet).find((cell) => (cell.column > from.column || (cell.column === from.column && cell.at > at)) && !(cell.cardId === cardId && cell.column === from.column));
   return next === undefined ? null : { row: next.row, column: next.column };
+}
+
+/** 표의 글이 전부가 아닌 칸 - 색 있는 비교 글과 Excel 한계에서 잘린 글은 온 글이 있는 창에서 고친다 */
+export function isPartialCell(row: PreviewRow, column: number): boolean {
+  return row.segments?.[column] !== undefined || row.over_limit?.includes(column) === true;
+}
+
+/** 바로 아래 행의 같은 칸 - 글이 있어도 간다(사용자 결정 2026-12-30). 여기서 쓸 수 없는 행과 창에서만 고치는 칸, 같은 글이 이어지는 행(한 카드가 갈린 두 행)은 지나간다. 없으면 null */
+export function findCellBelow(sheet: PreviewSheet, from: CellRef): CellRef | null {
+  const keys = listRowKeys(sheet.rows);
+  const at = keys.indexOf(from.row);
+  if (at < 0) return null;
+  const own = getTextKey(sheet.rows[at], from.column);
+  const next = sheet.rows.findIndex((row, index) => index > at && row.meta?.edit_cols?.includes(from.column) === true && !isPartialCell(row, from.column) && getTextKey(row, from.column) !== own);
+  const key = keys[next] ?? null;
+  return key === null ? null : { row: key, column: from.column };
 }
 
 /** 그 글의 첫 빈 칸 - 카드의 "여기서 쓰기"가 연다 */

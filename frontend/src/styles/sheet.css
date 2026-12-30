@@ -168,12 +168,19 @@
   /* 칸 크기 그대로의 자리 - 글 칸이 채우고, 칸보다 넓은 것은 왼쪽으로 자란다(오른쪽 끝 칸에서 표가 넓어지지 않게) */
   .sv-ed { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; color: var(--ink); white-space: normal; cursor: default; }
   /* 글 칸 - 여백 · 줄 높이가 표의 칸과 같아 열어도 글이 움직이지 않는다. 작은 칸(data-low · data-narrow)은 키우고, 칸보다 큰 동안(data-float)은 떠 보이게 - 붙이는 것은 cell-editor.tsx fitToCell */
-  .sv-ed-box { display: flex; flex: none; width: 100%; min-height: 100%; background: var(--sheet-paper); color: var(--sheet-ink); box-shadow: 0 0 0 2px var(--sheet-accent) inset; }
+  .sv-ed-box { position: relative; display: flex; flex: none; width: 100%; min-height: 100%; background: var(--sheet-paper); color: var(--sheet-ink); box-shadow: 0 0 0 2px var(--sheet-accent) inset; }
   .sv-ed-box[data-low] { min-height: 54px; }
   .sv-ed-box[data-narrow] { width: 240px; }
   .sv-ed-box[data-float] { border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); } /* 종이색 테 4px - 아래 줄과의 틈으로 밑의 글이 비치지 않게 */
   .sv-ed-area { flex: 1; min-width: 0; max-height: max(180px, var(--sv-cell-h, 0px)); padding: 3px 5px; scroll-margin-top: 60px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 15px; field-sizing: content; cursor: text; }
   .sv-ed-area::placeholder { color: var(--sheet-faint); }
+  /* 빈 칸이었다는 점 - 표의 점이 글 칸 오른쪽 위로 온다(사용자 결정 2026-12-30). 글을 쓰면 사라지고 다 지우면 돌아온다 */
+  .sv-ed-todo { position: absolute; top: 7px; left: calc(100% - 15px); width: 7px; height: 7px; border-radius: 50%; background: var(--sheet-warn); transition: opacity var(--dur-base), scale var(--dur-base); }
+  .sv-ed-todo[data-off] { opacity: 0; scale: 0.4; pointer-events: none; }
+  .sv-ed-box:has(> .sv-ed-todo:not([data-off])) > .sv-ed-area { padding-right: 18px; }
+  /* 칸에서 칸으로 옮겨 가는 동안(lib/use-cell-glide.ts) - 크기를 프레임마다 정하고, 늘 떠 있는 모양이다 */
+  .sv-ed[data-gliding] { will-change: transform; }
+  .sv-ed[data-gliding] > .sv-ed-box { min-height: 0; overflow: hidden; border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); }
   /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래의 넓은 상자라, 떠도 단추 자리가 움직이지 않는다 */
   .sv-ed-panel { flex: none; width: 100%; margin-top: 4px; overflow: hidden; scroll-margin: 120px 0 8px 240px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); }
   .sv-ed-box[data-narrow] + .sv-ed-panel { width: 240px; }

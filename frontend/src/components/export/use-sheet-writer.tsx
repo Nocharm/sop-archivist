@@ -13,8 +13,9 @@ import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, isPartialCell, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useAiTextOpener } from "@/lib/use-ai-text-watch";
+import { useCellGlide } from "@/lib/use-cell-glide";
 import { dropTranslation, getTranslationKey, readAskedText, settleTranslation, useTranslations, type Translation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -116,10 +117,12 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const [isListOpen, setListOpen] = useState(false);
   const [wanted, setWanted] = useState<PickField | null>(null);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
-  const [openMark, setOpenMark] = useState<string | null>(null); // 펼친 영문의 칸 - null이면 저절로(쓰는 칸이 없을 때 맨 먼저 도착한 것), 빈 글이면 접었다
+  const [openMark, setOpenMark] = useState<string | null>(null); // 펼친 영문의 칸 - null이면 저절로(쓰는 칸이 없을 때 맨 먼저 도착한 것, 접은 것은 빼고)
+  const [folded, setFolded] = useState<ReadonlySet<Translation>>(new Set()); // 접은 영문 - 칸에 표시만 남고 저절로 다시 펼치지 않는다
   const translations = useTranslations();
   const refused = useRef(new Map<string, TextDraft>()); // 저장이 거절된 글 - 그 칸을 다시 열면 그대로 있다
   const editor = useRef<CellEditorHandle>(null);
+  const glide = useCellGlide();
   const saving = useRef<Promise<unknown>>(Promise.resolve()); // 마지막 저장 - 저장은 차례로 가니 이것이 끝나면 앞의 것도 끝났다
 
   const written = useMemo(() => {
@@ -129,7 +132,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const sheet = useMemo(() => (written === null || kept === null ? written : filterMissingRows(written, new Set(kept))), [written, kept]);
   const marks = useMemo(() => listCellTranslations(bundleId, sheet, translations), [bundleId, sheet, translations]);
   // 다른 칸을 쓰는 동안에는 저절로 펼치지 않는다 - 바로 아래 칸을 쓰고 있으면 덮는다
-  const shownMark = openMark ?? (active !== null ? null : ([...marks].find(([, mark]) => mark.translation.english !== null)?.[0] ?? null));
+  const shownMark = openMark ?? (active !== null ? null : ([...marks].find(([, mark]) => mark.translation.english !== null && !folded.has(mark.translation))?.[0] ?? null));
   const missing = written === null || input.sheet === null ? 0 : (input.total ?? countMissing(input.sheet)) - countMissing(input.sheet) + countMissing(written);
 
   // 카드의 "여기서 쓰기" - 그 글의 첫 빈 칸이 실린 표가 오면 연다(긴 묶음은 빈 행만 새로 받는다)
@@ -194,13 +197,12 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     setWanted(null);
     setHere(cell);
     input.onEnter?.(row);
-    // 색 있는 비교 글과 Excel 한계에서 잘린 글은 표의 글이 전부가 아니다 - 온 글이 있는 창에서 고친다
-    const isPartial = row.segments?.[cell.column] !== undefined || row.over_limit?.includes(cell.column) === true;
-    if (how === "window" || isPartial) {
+    if (how === "window" || isPartialCell(row, cell.column)) {
       setActive(null);
       void saving.current.then(() => dialog.open(sheet, row, field, draft)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
+    glide.depart();
     setActive({ cell, start: refused.current.get(getTextKey(row, cell.column)) ?? { text: row.cells[cell.column], picked: null } });
     setListOpen(how === "list");
   }
@@ -227,14 +229,15 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     if (isChanged) void write(cell, row, field, draft);
     else refused.current.delete(getTextKey(row, cell.column));
     if (how === "close") return;
-    const next = how === "next" ? findNextMissing(sheet, cell) : findSideCell(sheet, cell, how === "back");
+    // 빈 칸만을 켰을 때만 빈 칸을 찾아 가고, 아니면 바로 아래로(사용자 결정 2026-12-30)
+    const next = how !== "next" ? findSideCell(sheet, cell, how === "back") : kept === null ? findCellBelow(sheet, cell) : findNextMissing(sheet, cell);
     if (next !== null) {
       open(next, "write");
       return;
     }
     if (how !== "next") return;
     const left = missing - (isChanged && text !== "" && row.meta?.missing_cols?.includes(cell.column) === true ? 1 : 0);
-    showToast(left <= 0 ? t("export.cell.none") : t("export.cell.last", { n: left }), "info");
+    showToast(left <= 0 ? t("export.cell.none") : t(kept === null ? "export.cell.lastRow" : "export.cell.last", { n: left }), "info");
   }
 
   /** 쓰지 않은 칸의 Ctrl+Z - 여기서 쓴 것이 있을 때만 그 마지막 저장을 되돌린다. 연 칸이 여기서 쓴 칸이면 닫는다(되돌린 글이 떠날 때 다시 저장되지 않게) */
@@ -248,6 +251,12 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     }
     input.onUndo();
     return isOwn;
+  }
+
+  /** 펼친 영문을 접는다 - 도착해 있는 것은 모두 접은 것으로 친다(하나를 접자마자 다른 칸의 것이 펼쳐지지 않게) */
+  function foldMarks() {
+    setOpenMark(null);
+    setFolded(new Set([...marks.values()].map((mark) => mark.translation).filter((translation) => translation.english !== null)));
   }
 
   function setFiltered(isOn: boolean) {
@@ -282,7 +291,8 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
             translation={mark.translation}
             isOpen={shownMark === at}
             testId="sheet-cell-mark"
-            onToggle={() => setOpenMark(shownMark === at ? "" : at)}
+            onToggle={() => (shownMark === at ? foldMarks() : setOpenMark(at))}
+            onFold={foldMarks}
             onPut={() => {
               dropTranslation(mark.key);
               setOpenMark(null);
@@ -308,7 +318,10 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           start={active.start}
           hasSide={findSideCell(sheet, active.cell, false) !== null}
           hasBack={findSideCell(sheet, active.cell, true) !== null}
+          isMissing={activeRow?.meta?.missing_cols?.includes(active.cell.column) === true}
+          isMissingOnly={kept !== null}
           isListOpen={isListOpen}
+          onArrive={glide.arrive}
           testId="sheet-cell"
           onList={setListOpen}
           onLeave={(draft, how) => leave(active.cell, draft, how)}

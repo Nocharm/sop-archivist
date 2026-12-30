@@ -12,6 +12,9 @@ import { findSheetKey, isSheetOpen, isSpaceHeld, SHEET_CLOSED, stepSheet, type S
 // 배정 화면 글쇠 처리와 같은 층 판정 - 창이나 메뉴(결과 표의 Step 창 .stw까지)가 떠 있으면 글쇠는 그 층의 것이다
 const LAYER_SELECTOR = '[aria-modal="true"], .menu, .stw';
 
+// 칸 아래 펼친 영문 - Esc는 시트보다 이것이 먼저 접힌다(다른 글쇠는 시트의 것 그대로)
+const FOLD_FIRST_SELECTOR = ".sv-en-box";
+
 function isLayerOpen(): boolean {
   return document.querySelector(LAYER_SELECTOR) !== null;
 }
@@ -59,7 +62,7 @@ export function useBottomSheet(isSpaceTaken = false): BottomSheetControl {
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       // 열어 둔 시트의 Esc는 시트만 닫는다
-      if (!isSheetOpen(sheet) || isTypingTarget(event.target) || isLayerOpen()) return;
+      if (!isSheetOpen(sheet) || isTypingTarget(event.target) || isLayerOpen() || document.querySelector(FOLD_FIRST_SELECTOR) !== null) return;
       event.preventDefault();
       event.stopPropagation();
       dispatch({ type: "escape" });

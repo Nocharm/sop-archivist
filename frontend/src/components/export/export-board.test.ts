@@ -244,18 +244,43 @@ describe("ExportBoard", () => {
     expect((find("export-undo") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("writes down one column with Enter, then the next column, showing each text at once", async () => {
+  it("goes to the cell below with Enter, written or not, and closes after the last row", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    assign.saveMappings.mockResolvedValue({ revision: 8 });
+    await mount(23);
+
+    await openCell(0, 1);
+    expect(find("sheet-cell-todo")?.dataset.off).toBeUndefined(); // 써야 하는 빈 칸
+    await type("Reworded.");
+    expect(find("sheet-cell-todo")?.dataset.off).toBe("");
+    expect(find("sheet-cell-next")?.getAttribute("aria-label")).toBe("Save and go to the cell below (Enter)");
+    await press("Enter");
+    expect(cell(1, 1)?.contains(readInput())).toBe(true);
+    expect(readInput().value).toBe("Kept.");
+    expect(find("sheet-cell-todo")).toBeNull();
+    await press("Enter");
+    expect(cell(2, 1)?.contains(readInput())).toBe(true);
+    await press("Enter");
+
+    expect(find("sheet-cell-input")).toBeNull();
+    expect(find("export-restructuring-row-2")?.dataset.here).toBe("");
+    expect(assign.saveMappings).toHaveBeenCalledTimes(1); // 고치지 않은 칸은 저장하지 않는다
+  });
+
+  it("with Empty only, writes down one column with Enter, then the next column, showing each text at once", async () => {
     api.getExportPreview.mockResolvedValue(WRITING);
     assign.saveMappings.mockResolvedValueOnce({ revision: 8 }).mockResolvedValueOnce({ revision: 9 });
     await mount(7);
 
+    await act(async () => find("export-missing-only")?.click());
     await openCell(0, 1);
+    expect(find("sheet-cell-next")?.getAttribute("aria-label")).toBe("Save and go to the next empty cell (Enter)");
     await type("Reworded.");
     await press("Enter", { isComposing: true }); // 한글을 맞추는 Enter는 넘어가지 않는다
     expect(assign.saveMappings).not.toHaveBeenCalled();
     await press("Enter");
     expect(cell(0, 1)?.textContent).toContain("Reworded.");
-    expect(cell(2, 1)?.contains(readInput())).toBe(true);
+    expect(cell(1, 1)?.contains(readInput())).toBe(true); // 글이 다 있는 행은 빠져 있다
     expect(find("export-missing-only")?.textContent).toBe("Empty only2");
     await press("Enter"); // 비운 채면 건너뛴다
     expect(cell(0, 2)?.contains(readInput())).toBe(true);
@@ -369,6 +394,36 @@ describe("ExportBoard", () => {
 
     expect(assign.saveMappings.mock.calls.at(-1)?.[1].ops).toEqual([{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Wording only." } }]);
     expect(find("sheet-cell-mark")).toBeNull();
+  });
+
+  it("folds the arrived English on a press outside or Esc, keeping its mark, and does not open it again by itself", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
+    assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 71 });
+    let answer: (reply: unknown) => void = () => undefined;
+    assign.translatePick.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await mount(24);
+    await openCell(0, 1);
+    await type("문구만 고침");
+    await act(async () => find("sheet-cell-suggest-translate")?.click());
+    await openCell(0, 2);
+    await press("Escape");
+    await act(async () => answer({ text: "Wording only.", wording: null, failure: null }));
+    expect(find("sheet-cell-mark-card")).not.toBeNull();
+
+    await act(async () => void find("sheet-cell-mark-card")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(find("sheet-cell-mark-card")).not.toBeNull(); // 창 안을 누른 것은 바깥이 아니다
+    await act(async () => void cell(1, 1)?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(find("sheet-cell-mark-card")).toBeNull();
+    await openCell(1, 1);
+    await press("Escape");
+    expect(find("sheet-cell-mark-card")).toBeNull();
+
+    await act(async () => find("sheet-cell-mark")?.click());
+    expect(find("sheet-cell-mark-card")).not.toBeNull();
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(find("sheet-cell-mark-card")).toBeNull();
+    expect(find("sheet-cell-mark")).not.toBeNull();
   });
 
   it("saves the cell being written and opens another in one press of its button", async () => {
