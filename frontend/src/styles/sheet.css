@@ -317,7 +317,7 @@
   .exp-remain-foot { display: flex; align-items: center; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--line); }
   .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
-  .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } /* 1280 창에 스크롤 막대가 있어도(Windows) 영어 단추가 한 줄에 든다 */
   /* 표 아래 - 흐린 칸의 뜻 · 앞 500행 안내 */
   .exp-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 16px; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }

@@ -691,12 +691,81 @@ describe("ExportBoard", () => {
         expect([line(1)?.dataset.part, line(0)?.getAttribute("rowspan"), cell(0, 1)?.getAttribute("rowspan")]).toEqual(["split", null, "2"]);
       });
 
+      const pressTwice = async (at: number) => { await act(async () => line(at)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))); };
+      const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      const writeOp = (id: number, text: string) => ({ op: "edit_row", mapping_id: id, justification_extra: text });
+
+      it("writes a line in place for that To-be only, and Enter goes to the next line before the next row", async () => {
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", ""])).mockResolvedValueOnce(showSplit(8, ["A2", ""])).mockResolvedValue(showSplit(9, ["A2", "B"]));
+        assign.saveMappings.mockResolvedValueOnce({ revision: 8, event_id: 98 }).mockResolvedValue({ revision: 9, event_id: 99 });
+        await mount(70);
+        await pressTwice(0);
+        expect(at("assign-edit-save")).toBeNull();
+        expect([readInput().value, line(0)?.contains(readInput())]).toEqual(["A", true]);
+        await type("A2");
+        await press("Enter");
+        expect([readInput().value, line(1)?.contains(readInput())]).toEqual(["", true]);
+        await type("B");
+        await press("Enter");
+        await settle();
+
+        expect(sentOps()).toEqual([[writeOp(3, "A2")], [writeOp(4, "B")]]);
+        expect([0, 1].map((at) => line(at)?.textContent)).toEqual(["A2", "B"]);
+      });
+
+      it("keeps the lines apart while I write there, and joins them once I leave", async () => {
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValue(show(8, ["", "B"]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(71);
+        await pressTwice(0);
+        await type("B");
+        await press("Enter"); // 저장한 뒤 서버는 한 글로 합쳐 보낸다
+        await settle();
+
+        expect([line(0)?.textContent, readInput().value, line(1)?.contains(readInput())]).toEqual(["B", "B", true]);
+        await press("Escape");
+        expect([line(1), cell(0, 2)?.textContent]).toEqual([null, "B"]);
+      });
+
+      it("takes what I was writing in a line into the window as the text of that To-be", async () => {
+        api.getExportPreview.mockResolvedValue(showSplit(7, ["A", "B"]));
+        serve(7, cardsOf(["A", "B"]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(72);
+        await pressTwice(1);
+        await type("B2");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+
+        expect(each()).toEqual(["A", "B2"]);
+        await tap("assign-edit-save");
+        expect(sentOps().at(-1)).toEqual([writeOp(4, "B2")]);
+      });
+
+      it("keeps a refused line as my text on that line and saves it there only", async () => {
+        for (const toast of listToasts()) dismissToast(toast.id);
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValue(showSplit(12, ["A", "Theirs."]));
+        assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 98 });
+        serve(12, cardsOf(["A", "Theirs."]));
+        await mount(73);
+        await pressTwice(1);
+        await type("Mine.");
+        await press("Tab", { shiftKey: true });
+        await settle();
+        await press("Escape");
+
+        expect([0, 1].map((at) => line(at)?.contains(find("sheet-cell-mine")))).toEqual([false, true]);
+        await tap("sheet-cell-mine-save");
+        expect(sentOps().at(-1)).toEqual([writeOp(4, "Mine.")]);
+        expect(find("sheet-cell-mine")).toBeNull();
+      });
+
       it("starts the window at the pressed To-be and sends only that one, leaving the blank one blank", async () => {
         api.getExportPreview.mockResolvedValue(showSplit(7, ["A", ""]));
         serve(7, cardsOf(["A", ""]));
         assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
         await mount(66);
-        await act(async () => line(1)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+        await tap("export-restructuring-row-0-line-1-window-2");
         await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
 
         expect(document.activeElement).toBe(area("assign-edit-justification-4"));

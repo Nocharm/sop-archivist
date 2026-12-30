@@ -5,7 +5,7 @@
 // 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 차례대로 줄다가(SHRINK_STEPS) 그래도 모자라면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
 // To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
-// To-be마다 글이 다른 칸(서버의 mixed_cols)은 덮지 않고 줄마다 그 To-be의 글을 그린다(meta.places) - 고치는 것은 글쓰기 창이고, 누른 줄의 To-be에서 시작한다(사용자 결정 2026-12-31).
+// To-be마다 글이 다른 칸(서버의 mixed_cols)은 덮지 않고 줄마다 그 To-be의 글을 그린다(meta.places) - 그 줄에서 바로 쓰면 그 To-be의 글만 바뀌고, Compare의 창도 누른 줄의 To-be에서 시작한다(사용자 결정 2026-12-31).
 // 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추와 두 번 누르기(사용자 요청 2026-12-30)고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
 // To-be 띠의 "Excel 모양"(excel-look.tsx)은 지금 보이는 행을 파일의 글과 칸 폭으로 보인다 - 창은 표 틀 밖에 그린다.
 // 마우스가 있는 행 · 열과 같은 To-be 문서는 sheet-pointer.ts가 칠하고, 오른쪽 단추 메뉴(go - sheet-menu.tsx)로 Assign의 그 문단이나 같은 문서의 다른 행으로 간다.
@@ -234,9 +234,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
                   "data-lines": lines.length > 1 ? lines.length : undefined,
                 };
                 const rowTestId = (at: number) => (at === 0 ? `${testId}-row-${index}` : `${testId}-row-${index}-line-${at}`);
-                const isActiveCell = (column: number) => cells !== undefined && fill === undefined && rowKey !== null && cells.active?.row === rowKey && cells.active.column === column;
-                // 쓰는 중에 다시 받아 나뉜 칸이 되었으면 입력을 둔 채로 있는다 - 떠날 때 use-sheet-writer.tsx가 가른다
-                const isSplitText = (column: number) => !isActiveCell(column) && readPlaceText(row, column, 0) !== null;
+                const activeAt = (column: number) => (cells !== undefined && fill === undefined && rowKey !== null && cells.active?.row === rowKey && cells.active.column === column ? cells.active : null);
+                // 칸 하나로 쓰는 중에 다시 받아 나뉜 칸이 되었으면 입력을 둔 채로 있는다 - 떠날 때 use-sheet-writer.tsx가 가른다
+                const isSplitText = (column: number) => {
+                  const active = activeAt(column);
+                  return (active === null || active.card !== undefined) && readPlaceText(row, column, 0) !== null;
+                };
                 const isTarget = (column: number) => lines.length > 0 && TARGET_COLUMN_KEYS.has(sheet.column_keys?.[column] ?? "");
                 const renderTarget = (column: number, at: number) => (
                   <TargetCell
@@ -267,7 +270,9 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
                     const field = readTextField(sheet, column);
                     const fillText = fill !== undefined && field !== null && row.meta?.fill_cols?.includes(column) === true ? fill.texts[field].trim() : "";
                     const isEditable = cells !== undefined && fill === undefined && rowKey !== null && row.meta?.edit_cols?.includes(column) === true && (place === null || place.cardId !== null);
-                    const isActive = isEditable && isActiveCell(column);
+                    const active = activeAt(column);
+                    const isActive = isEditable && active !== null && (place === null || place.cardId === active.card);
+                    const cell = { row: rowKey ?? "", column, card: place?.cardId ?? undefined };
                     const header = place === null ? sheet.headers[column] : [sheet.headers[column], lines[at].doc?.doc_no, lines[at].group.steps[0]?.text].filter(Boolean).join(" ");
                     return (
                       <td
@@ -276,7 +281,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
                         onDoubleClick={
                           isEditable && !isActive
                             ? (event) => {
-                                if (event.target instanceof Element && event.target.closest("button") === null) cells.onOpen({ row: rowKey, column }, "write", place?.cardId ?? undefined);
+                                if (event.target instanceof Element && event.target.closest("button") === null) cells.onOpen(cell, "write");
                               }
                             : undefined
                         }
@@ -310,8 +315,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
                         )}
                         {fillText}
                         {cells !== undefined && row.meta?.missing_cols?.includes(column) === true && <i className="sv-todo" role="img" aria-label={t("export.cell.todo")} data-tip={t("export.cell.todo")} />}
-                        {at === 0 && rowKey !== null && !isActive && row.meta?.edit_cols?.includes(column) === true && fill === undefined && cells?.renderMark({ row: rowKey, column })}
-                        {isActive ? cells.editor : isEditable && <CellTools column={column} header={header} testId={rowTestId(at)} onOpen={(how) => cells.onOpen({ row: rowKey, column }, how, place?.cardId ?? undefined)} />}
+                        {(at === 0 || isEditable) && rowKey !== null && !isActive && row.meta?.edit_cols?.includes(column) === true && fill === undefined && cells?.renderMark(cell, at === 0)}
+                        {isActive ? cells.editor : isEditable && <CellTools column={column} header={header} testId={rowTestId(at)} onOpen={(how) => cells.onOpen(cell, how)} />}
                       </td>
                     );
                 };

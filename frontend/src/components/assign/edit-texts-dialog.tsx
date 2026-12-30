@@ -52,6 +52,8 @@ export interface EditStart {
   drafts: Partial<Record<PickField, TextDraft>>;
   /** 저장되지 않고 표의 칸에 남아 있던 내 글 - 그 칸의 글이 To-be마다 다르면 한 글을 고를 때만 보인다 */
   kept?: Partial<Record<PickField, TextDraft>>;
+  /** 나뉜 칸의 한 줄에서 쓰던 글 - 그 To-be의 칸(field)에만 넣는다 */
+  line?: { card: number; draft: TextDraft };
   saved?: DialogDraft;
   /** 열리자마자 AI에 Change summary를 청한다(Shift+C) */
   asksAi?: boolean;
@@ -246,6 +248,9 @@ function openStartDraft({ cards, start, nextText }: EditTextsDialogProps, lead: 
   if (start.saved !== undefined) return start.saved;
   const opened = openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: nextText, picked: null } } : start.drafts, start.kept);
   const isApart = cards.length > 1 && (start.isApart === true || (start.asksCard !== undefined && start.asksCard !== lead?.id));
+  const { line } = start;
+  if (line !== undefined && cards.length > 1) return { ...opened, mode: "each", each: { ...opened.each, [line.card]: { ...opened.each[line.card], [start.field]: line.draft } } };
+  if (line !== undefined) return { ...opened, one: { ...opened.one, [start.field]: line.draft } };
   return isApart ? { ...opened, mode: "each" } : opened;
 }
 

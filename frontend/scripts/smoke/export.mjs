@@ -272,7 +272,7 @@ export async function run() {
   });
 
   // 글 칸 나누기(사용자 결정 2026-12-31) - 보낸 것과 쓴 글은 끝에 되돌린다
-  await runStep("export: a text that differs by To-be splits its cell, and a split line opens the window at that To-be", {}, async ({ page, takeShot }) => {
+  await runStep("export: a text that differs by To-be splits its cell, a split line is written in place for that To-be, and Excel says a shared line once", {}, async ({ page, takeShot }) => {
     const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const post = async (path, data) => (await callApi(page, "POST", `/bundles/${enBundleId}/mappings/${path}`, { data: { revision: (await readPreview()).revision, ...data } })).status();
     const before = await readPreview();
@@ -329,13 +329,31 @@ export async function run() {
     await lookWindow.waitFor({ state: "detached", timeout: T });
     check("a long press shows it only while held", isHeldOpen);
 
-    await line(1, justification).dblclick();
+    // 나뉜 줄은 그 자리에서 쓰고 그 To-be의 글만 바뀐다(사용자 결정 2026-12-31) - Enter는 같은 행의 다음 줄로
+    const input = page.locator('[data-testid="sheet-cell-input"]');
+    const isAt = async (at) => (await line(at, justification).locator('[data-testid="sheet-cell-input"]').count()) === 1;
+    await line(0, justification).dblclick();
+    await input.waitFor({ timeout: T });
+    check("a double-click writes in that line, without the window", (await isAt(0)) && (await input.inputValue()) === shown[0] && (await page.locator('[data-testid="assign-edit-save"]').count()) === 0);
+    await input.fill(`${shown[1]}\nOnly here.`);
+    const isSaved = page.waitForResponse((response) => response.url().endsWith(`/bundles/${enBundleId}/mappings/save`) && response.request().method() === "POST", { timeout: T });
+    await input.press("Enter");
+    check("Enter goes to the next line of the same row", (await isAt(1)) && (await input.inputValue()) === shown[1]);
+    check("the line is saved", (await isSaved).status() === 200);
+    await takeShot("export-split-write.png");
+    await input.press("Escape");
+    const after = readRow(await readPreview()).row;
+    check("only that To-be changed", JSON.stringify(after.meta.places.map((place) => place.texts[justification])) === JSON.stringify([`${shown[1]}\nOnly here.`, shown[1]]), JSON.stringify(after.meta.places));
+    check("Excel says the shared line once without a name, and names the To-be of the other", after.cells[justification].startsWith(`${shown[1]}\nOnly here. (`) && after.cells[justification].split(shown[1]).length === 2, after.cells[justification]);
+
+    await line(1, justification).hover();
+    await page.locator(`[data-testid="export-restructuring-row-${index}-line-1-window-${justification}"]`).click();
     await wait(page, "assign-edit-save");
     const focused = await page.evaluate(() => document.activeElement?.dataset.testid);
     check("the window starts at the To-be of that line", focused === `assign-edit-justification-${row.meta.places[1].card_id}`, String(focused));
     await takeShot("export-split-window.png");
     await page.locator('[data-testid="assign-edit-cancel"]').click();
-    check("the texts and the sending are taken back", (await post("undo", {})) === 200 && (await post("undo", {})) === 200 && readRow(await readPreview()).row.meta.mixed_cols === undefined);
+    check("the texts and the sending are taken back", (await post("undo", {})) === 200 && (await post("undo", {})) === 200 && (await post("undo", {})) === 200 && readRow(await readPreview()).row.meta.mixed_cols === undefined);
   });
 
   await runStep("export: a Step No. is written shorter - one by its window, several by Shift + drag, all by the header, and Undo takes each back", {}, async ({ page, takeShot }) => {
