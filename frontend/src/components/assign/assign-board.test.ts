@@ -277,6 +277,7 @@ beforeEach(() => {
   serveSides(ASIS);
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.getPickLists.mockResolvedValue({ change_summary: [], justification: [] });
+  tobeOnlyApi.getToBeOnly.mockResolvedValue({ revision: 5, undecided_asis: 0, scanned: 0, remaining: [], added: [], dropped: [] });
   api.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
   api.getSummaryState.mockResolvedValue({ state: "none", ahead: null, error: "", suggestion: null });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
@@ -2598,7 +2599,7 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
 
 describe("the New tab (content only in the To-be)", () => {
   const item = (paragraph_id: number, over: Partial<RemainingItem> = {}): RemainingItem => ({
-    paragraph_id, document_id: 50, label: String(paragraph_id), title: `Title ${paragraph_id}`, kind: "paragraph", lines: [{ id: paragraph_id * 10, text: `Text ${paragraph_id}` }], n_more: 0, n_new: 0, ...over,
+    paragraph_id, document_id: 50, label: String(paragraph_id), title: `Title ${paragraph_id}`, kind: "paragraph", lines: [{ id: paragraph_id * 10, text: `Text ${paragraph_id}` }], n_more: 0, n_new: 0, new_line_ids: [], ...over,
   });
   const addedItem = (paragraph_id: number, cardId: number): AddedItem => ({
     paragraph_id, document_id: 50, label: String(paragraph_id), title: `Title ${paragraph_id}`, n_lines: 0, text: `Text ${paragraph_id}`,
@@ -2636,6 +2637,48 @@ describe("the New tab (content only in the To-be)", () => {
     await endRound();
 
     expect(rows()).toEqual([1, 2, 4]);
+  });
+
+  it("filters the To-be Tree to what is not mapped, keeps where the picked As-is went dimmed, and lets go when pressed again", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "paragraph", paragraph_id: 4 })]));
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [item(2)] }));
+    const shown = () => [1, 2, 4].map((id) => find(`assign-para-${id}`)?.dataset.tone ?? null);
+    await mount();
+    await click("assign-para-102");
+    await click("assign-filter-not-mapped");
+    await flush();
+
+    expect(find("assign-filter-not-mapped")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-filter-not-mapped")?.textContent).toBe("Not mapped1");
+    expect(shown()).toEqual(["ancestor", "match", null]);
+
+    await click("assign-para-101"); // 4로 보낸 As-is
+    expect(shown()).toEqual(["ancestor", "match", "context"]);
+    await click("assign-para-4"); // 누르면 고른 줄로 남는다
+    expect(shown()).toEqual(["ancestor", "match", "kept"]);
+
+    await click("assign-filter-not-mapped");
+    expect(shown()).toEqual([null, null, null]);
+    expect(find("assign-para-4")).not.toBeNull();
+  });
+
+  it("keeps the paragraph just sent in the filtered To-be Tree after the cursor moves on", async () => {
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [item(2), item(4)] }));
+    api.getBundleMappings.mockResolvedValue(mappings(5));
+    api.saveMappings.mockResolvedValue({ ...marked(5), paragraphs: [sentTo(101, { kind: "paragraph", paragraph_id: 4 })] });
+    await mount();
+    await click("assign-para-101");
+    await click("assign-filter-not-mapped");
+    await flush();
+    await click("assign-para-4");
+    tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(2)] }));
+    await press("Enter", "Enter");
+    await flush();
+    await click("assign-para-103");
+    await flush();
+
+    expect(find("assign-filter-not-mapped")?.textContent).toBe("Not mapped1");
+    expect(find("assign-para-4")?.dataset.tone).toBe("context");
   });
 
   it("keeps the band until its round ends with the answer here, and skips it when nothing changed since", async () => {

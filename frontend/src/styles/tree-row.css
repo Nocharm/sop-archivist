@@ -152,12 +152,12 @@
   .tree-similar[data-kind="meaning"] { color: var(--st-ai-ink); }
   /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
   .tree-intext { margin-left: 6px; font: 500 11px / 16px var(--font-ui); color: var(--ink-4); white-space: nowrap; }
-  /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */
+  /* 맞는 줄의 위 조상과, 거름에 안 맞지만 함께 보이는 줄(To-be Not mapped - 간 곳 · 추천 · 방금 보낸 곳) - 톤 다운 */
   /* 고른 · 커서 표시가 이긴다 - 톤 다운 바탕이 덮으면 고른 줄이 안 보인 채 Enter로 덮어쓴다 */
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) { background: var(--sunken); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt > * { opacity: 0.5; }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) { background: var(--sunken); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) .tree-rt > * { opacity: 0.5; }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
   /* 고른 줄의 조상 줄(P5) - 고른 줄이 하위 항목이면 위 줄들은 한 단계 낮은 선택 톤(옅은 칠 + 흐린 막대). 고른 · 커서 줄은 제 칠 그대로 */
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]) { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]):hover { background: var(--row-hover); }

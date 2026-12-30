@@ -1,7 +1,7 @@
 // 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · Meaning n(뜻으로 찾기, 되는지 점으로 - 사용자 결정 2026-12-11) · 범위 Both | As-is | To-be · ↑↓,
 // As-is Tree 머리의 거름이 걸려 있으면 "Filter · Unassigned ✕", 끝에 화면의 도구(숨은 줄 · 되돌리기 · 알림 - components/assign/assign-top-tools.tsx, 사용자 결정 2026-12-11 Q1).
 // / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Shift+/ = 찾을 곳 돌리기, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
-// 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
+// 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts readTreeEmptyCause).
 "use client";
 
 import { ChevronDown, ChevronUp, FilterX, Search, SearchX } from "lucide-react";
@@ -42,7 +42,7 @@ function focusTree(scope: SearchScope) {
   document.querySelector<HTMLElement>(`[data-testid="${scope === "tobe" ? "assign-tobe-list" : "assign-asis-list"}"]`)?.focus();
 }
 
-/** 빈 Tree에 서는 것 - 까닭(tree-search readAsisEmptyCause)과 찾는 글 · 건 거름의 이름 */
+/** 빈 Tree에 서는 것 - 까닭(tree-search readTreeEmptyCause)과 찾는 글 · 건 거름의 이름 */
 export interface TreeEmpty {
   cause: TreeEmptyCause;
   text: string;

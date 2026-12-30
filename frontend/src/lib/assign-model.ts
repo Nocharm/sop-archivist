@@ -1022,6 +1022,19 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
   return pending;
 }
 
+/** 보내는 중인 것들이 가는 To-be 문단(줄로 보내면 그 줄의 문단) */
+export function listPendingTargetIds(pending: ReadonlyMap<string, PendingPick>, readOwner: (lineId: number) => number | undefined): number[] {
+  const ids = new Set<number>();
+  for (const { mode, targets } of pending.values()) {
+    if (mode === "clear") continue;
+    for (const target of targets) {
+      const id = target.kind === "paragraph" ? target.id : target.kind === "line" ? readOwner(target.id) : undefined;
+      if (id !== undefined) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 /** 줄 선 명령이 보낸 문단들 - 다음 미배정을 찾을 때 건너뛴다 */
 export function listPendingParagraphIds(commands: Iterable<AssignCommand>): Set<number> {
   const ids = new Set<number>();

@@ -90,6 +90,8 @@ export interface TobeDecor {
   reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
   coverage: CoverageView;
+  /** Not mapped 거름을 켠 동안 받은 문단의 새 줄 - 문단 줄에 수, 펼치면 그 줄에 띠. 꺼졌으면 비었다 */
+  newLines: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
 /** 줄 누르기의 덧붙인 사정 - 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴는 겨누지 않고 바로 고른다) */
@@ -109,7 +111,7 @@ export interface ParagraphTreeProps {
   total: number;
   /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
-  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름 - components/assign/assign-top-tools.tsx). 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
+  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름, To-be Tree의 Not mapped - components/assign/assign-top-tools.tsx). As-is는 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
   headExtra?: ReactNode;
   /** New 탭이 훑는 중 - 밝은 띠가 목록과 함께 위에서 아래로 지나간다 */
   isScanning?: boolean;
@@ -120,7 +122,7 @@ export interface ParagraphTreeProps {
   /** 비었으면 그 까닭(찾기 없음 · 거름 없음 · 거름 밖) - 문서 머리 대신 빈 상태가 선다. 아니면 null */
   empty: TreeEmpty | null;
   onClearSearch: () => void;
-  /** 빈 상태의 Clear filter · Show all - 상태 거름이 없는 To-be Tree는 넘기지 않는다 */
+  /** 빈 상태의 Clear filter · Show all */
   onClearFilter?: () => void;
   onOpenGap: (firstId: number) => void;
   showHidden: boolean;
@@ -391,6 +393,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
               from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
               mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
+              newLines={props.tobe?.newLines.get(item.info.paragraph.id) ?? NO_LINE_SET}
               isPointed={isPointedRow(item.info.paragraph.id)}
               reasonLines={isReasonRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
               reasonTag={isPointedRow(item.info.paragraph.id) ? (props.tobe?.reasonTag ?? null) : null}
@@ -450,13 +453,15 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     for (let index = segment.start; index < segment.end; index += 1) drawn.push(drawRow(items[index], index));
   }
 
+  // To-be 머리의 수 글은 거름 칩과 함께 둔다 - 칩만 눌린 동안에는 같은 수를 두 번 말하지 않는다
+  const isMetaShown = props.headExtra === undefined || (side === "tobe" && (props.search !== null || props.nMatches === null));
   return (
     <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
       {props.isScanning && <i className="asg-scan-band" aria-hidden />}
       <header className="asg-col-head">
         <TreePanelHead
           title={t(`tree.${side}.title`)}
-          meta={props.headExtra !== undefined ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
+          meta={!isMetaShown ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
           shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
           tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
           extra={props.headExtra}
@@ -777,6 +782,8 @@ interface ParagraphRowProps {
   from: string;
   /** To-be에만 있는 문단을 어떻게 정했나 - 꼬리표 "새로 더함" · "뺌" */
   mark: ToBeOnlyMark | null;
+  /** 새 줄(TobeDecor.newLines) - 없는 문단은 늘 같은 빈 집합 */
+  newLines: ReadonlySet<number>;
   isPointed: boolean;
   /** 가리킨 추천의 근거 줄 - 가리킨 문단만 받는다(나머지 행은 늘 같은 빈 목록) */
   reasonLines: readonly number[];
@@ -928,6 +935,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
       isReason={props.reasonLines.includes(line.id)}
+      isNew={props.newLines.has(line.id)}
       reasonTag={props.reasonTag !== null && props.reasonLines.includes(line.id) ? (line.id === props.reasonLines[0] ? props.reasonTag : "") : null}
       followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
@@ -1094,6 +1102,11 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
             {props.suggestRank !== null && (
               <span className="asg-sug" data-tip={t("assign.links.suggestion", { n: props.suggestRank })} data-testid={`assign-para-${paragraph.id}-suggest`}>
                 {props.suggestRank}
+              </span>
+            )}
+            {props.newLines.size > 0 && (
+              <span className="asg-newlines" data-tip={t("assign.para.newLinesTip")} data-testid={`assign-para-${paragraph.id}-new-lines`}>
+                {t("assign.para.newLines", { n: props.newLines.size })}
               </span>
             )}
             {props.mark !== null && <NewMark mark={props.mark} testId={`assign-para-${paragraph.id}-mark`} />}
@@ -1313,6 +1326,8 @@ interface LineRowProps {
   isArmed: boolean;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
   isReason: boolean;
+  /** Not mapped 거름을 켠 동안의 새 줄(TobeDecor.newLines) */
+  isNew: boolean;
   /** 근거 줄에 올린 동안(시안 2) - null이면 평소, 빈 글이면 테두리만, 글이면 테두리 + 끝 꼬리표(첫 근거 줄) */
   reasonTag: string | null;
   /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
@@ -1331,7 +1346,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isBoxFirst, isBoxLast, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isBoxFirst, isBoxLast, isArmed, isReason, isNew, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1377,6 +1392,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selB
       data-box-last={isBoxLast ? "" : undefined}
       data-armed={isArmed ? "" : undefined}
       data-reason={isReason ? "" : undefined}
+      data-new={isNew ? "" : undefined}
       data-reason-hot={reasonTag !== null ? "" : undefined}
       data-reason-tag={reasonTag || undefined}
       data-jump={jump === null ? undefined : ""}

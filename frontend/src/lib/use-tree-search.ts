@@ -39,6 +39,8 @@ export interface TreeSearchInput {
   tobe: readonly ParagraphInfo[];
   /** Send 탭의 To-be 문서 거름(없으면 전부) */
   tobeDocumentIds: ReadonlySet<number> | null;
+  /** 켜 둔 Not mapped 거름의 문단(use-tobe-left) - To-be Tree의 거름 보기에 찾기와 함께 걸린다. 꺼졌으면 null */
+  tobeLeft: ReadonlySet<number> | null;
   /** 숨은 줄 보기 - 꺼져 있으면 숨은 문단은 찾지 않는다(그리지 않는 문단이 수에 들지 않게) */
   showHidden: boolean;
 }
@@ -58,14 +60,18 @@ export interface TreeSearch {
   tobeHits: ReadonlyMap<number, MatchKind>;
   /** To-be에서 찾기에 걸린 문단 - 찾는 동안 선 띠가 이 문단으로 가는 선만 긋고(link-lines planLinkPaint), 걸리지 않은 고름은 없는 것이다(assign-model readFoundPick). To-be에 찾기가 없으면 null */
   tobeHitIds: ReadonlySet<number> | null;
+  /** To-be 거름 보기의 맞는 문단(Not mapped 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
+  tobeMatches: ReadonlySet<number> | null;
   /** As-is 거름 보기의 맞는 문단(상태 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   asisMatches: ReadonlySet<number> | null;
   /** As-is에서 찾기에 맞은 문단과 종류 - 칠 등급이 이것을 따른다 */
   asisHits: ReadonlyMap<number, MatchKind>;
   /** 거름을 지난 문단 차례 - 다음 미배정이 이 차례에서 찾는다(접힌 곳 안도) */
   asisMatchOrder: readonly number[];
-  /** 거름과 찾기를 함께 지난 것이 없을 때 거름 없이 찾기에만 걸린 As-is 문단 수(빈 상태의 "거름 밖에 n개", tree-search readAsisEmptyCause) - 그 밖에는 null */
+  /** 거름과 찾기를 함께 지난 것이 없을 때 거름 없이 찾기에만 걸린 As-is 문단 수(빈 상태의 "거름 밖에 n개", tree-search readTreeEmptyCause) - 그 밖에는 null */
   asisFoundUnfiltered: number | null;
+  /** 같은 것의 To-be 쪽 */
+  tobeFoundUnfiltered: number | null;
   /** To-be 거름 보기에서 맞은 문단 수와 보낼 수 있는 문단 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
   tobeCount: { matches: number; total: number } | null;
   /** 찾기 줄의 Exact · In order · Similar · Meaning 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
@@ -85,12 +91,19 @@ export interface TreeSearch {
   step: (direction: 1 | -1) => SearchHit | null;
   /** 거름 보기 · 찾기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 돌아간다 */
   viewKey: string;
+  /** To-be Tree의 같은 열쇠 - Not mapped 거름을 켜고 끄는 것까지(As-is Tree는 그대로 있게 따로 둔다) */
+  tobeViewKey: string;
 }
 
-export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocumentIds, showHidden }: TreeSearchInput): TreeSearch {
+/** Not mapped 거름을 지난 찾기 결과 - 거름이 꺼졌으면 그대로 */
+function keepLeft(hits: ReadonlyMap<number, MatchKind>, left: ReadonlySet<number> | null): ReadonlyMap<number, MatchKind> {
+  return left === null ? hits : new Map([...hits].filter(([id]) => left.has(id)));
+}
+
+export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocumentIds, tobeLeft, showHidden }: TreeSearchInput): TreeSearch {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
-  const [opened, setOpened] = useState<{ key: string; asis: ReadonlySet<number>; tobe: ReadonlySet<number> }>({ key: "", asis: NO_GAPS, tobe: NO_GAPS });
+  const [opened, setOpened] = useState<Record<"asis" | "tobe", { key: string; ids: ReadonlySet<number> }>>({ asis: { key: "", ids: NO_GAPS }, tobe: { key: "", ids: NO_GAPS } });
   const [cursor, setCursor] = useState<{ key: string; hit: SearchHit | null }>({ key: "", hit: null });
   // 글자를 칠 때 입력은 바로, 수천 줄의 거름 · 칠은 그 뒤에 - 긴 문서에서 입력이 밀리지 않는다
   const deferred = useDeferredValue(text);
@@ -117,14 +130,21 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
   );
   const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findParagraphHits(tobeShown, tobeQuery)), [tobeShown, tobeQuery]);
   const tobeHitIds = useMemo(() => (tobeQuery === null ? null : new Set(tobeHits.keys())), [tobeQuery, tobeHits]);
+  const tobeMatches = useMemo(
+    () => (tobeLeft === null ? tobeHitIds : new Set(tobeShown.flatMap(({ paragraph: { id } }) => (tobeLeft.has(id) && (tobeHitIds === null || tobeHitIds.has(id)) ? [id] : [])))),
+    [tobeLeft, tobeHitIds, tobeShown],
+  );
+  const tobeFoundUnfiltered = tobeLeft === null || tobeHitIds === null || tobeMatches?.size !== 0 ? null : tobeHitIds.size;
   // To-be Tree는 memo다 - 같은 수면 같은 객체를 넘겨 커서를 옮길 때 다시 그리지 않게 한다
-  const tobeCount = useMemo(() => (tobeQuery === null ? null : { matches: tobeHits.size, total: tobeShown.length }), [tobeQuery, tobeHits, tobeShown]);
-  const hits = useMemo(() => orderSearchHits(asisFound.hits, tobeHits), [asisFound.hits, tobeHits]);
+  const tobeCount = useMemo(() => (tobeMatches === null ? null : { matches: tobeMatches.size, total: tobeShown.length }), [tobeMatches, tobeShown]);
+  // 찾기 줄의 수와 Enter 차례는 거름을 지난 것만 - 두 쪽 같다
+  const hits = useMemo(() => orderSearchHits(asisFound.hits, keepLeft(tobeHits, tobeLeft)), [asisFound.hits, tobeHits, tobeLeft]);
   const counts = useMemo(() => (query === null ? null : countSearchHits(hits, query)), [query, hits]);
 
   const viewKey = `${filter}|${scope}|${query?.similar?.minShare ?? ""}|${query?.phrase ?? ""}`;
+  const tobeViewKey = `${viewKey}|${tobeLeft === null ? "" : "left"}`;
   // 펼친 틈과 Enter가 간 자리는 거름 보기가 바뀌면 버린다 - 상태를 고쳐 쓰지 않고 열쇠가 다르면 비었다고 읽는다
-  const isOpenedHere = opened.key === viewKey;
+  const readOpened = (tree: "asis" | "tobe", key: string) => (opened[tree].key === key ? opened[tree].ids : NO_GAPS);
   return {
     text,
     setText,
@@ -135,10 +155,12 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
     tobeQuery,
     tobeHits,
     tobeHitIds,
+    tobeMatches,
     asisMatches: asisFound.matches,
     asisHits: asisFound.hits,
     asisMatchOrder: asisFound.order,
     asisFoundUnfiltered,
+    tobeFoundUnfiltered,
     tobeCount,
     counts,
     similarLevel,
@@ -149,18 +171,16 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
         const asked = parseSearchQuery(deferred, level);
         if (asked === null) return 0;
         const inAsis = scope === "tobe" ? NO_HITS : findAsisMatches(asisShown, states, filter, asked).hits;
-        const inTobe = scope === "asis" ? NO_HITS : findParagraphHits(tobeShown, asked);
+        const inTobe = scope === "asis" ? NO_HITS : keepLeft(findParagraphHits(tobeShown, asked), tobeLeft);
         return countSearchHits(orderSearchHits(inAsis, inTobe), asked).similar ?? 0;
       };
       return Object.fromEntries(SIMILAR_LEVELS.map((level) => [level, count(level)])) as Record<SimilarLevel, number>;
     },
-    openedAsisGaps: isOpenedHere ? opened.asis : NO_GAPS,
-    openedTobeGaps: isOpenedHere ? opened.tobe : NO_GAPS,
+    openedAsisGaps: readOpened("asis", viewKey),
+    openedTobeGaps: readOpened("tobe", tobeViewKey),
     openGap(tree, firstId) {
-      setOpened((prev) => {
-        const base = prev.key === viewKey ? prev : { key: viewKey, asis: NO_GAPS, tobe: NO_GAPS };
-        return tree === "asis" ? { ...base, asis: new Set([...base.asis, firstId]) } : { ...base, tobe: new Set([...base.tobe, firstId]) };
-      });
+      const key = tree === "asis" ? viewKey : tobeViewKey;
+      setOpened((prev) => ({ ...prev, [tree]: { key, ids: new Set([...(prev[tree].key === key ? prev[tree].ids : NO_GAPS), firstId]) } }));
     },
     step(direction) {
       const hit = stepFromHit(hits, cursor.key === viewKey ? cursor.hit : null, direction);
@@ -168,5 +188,6 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
       return hit;
     },
     viewKey,
+    tobeViewKey,
   };
 }
