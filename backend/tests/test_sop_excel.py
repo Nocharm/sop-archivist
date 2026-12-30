@@ -6,7 +6,7 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 
 from app.clock import KST
-from app.sop.excel_export import CELL_TEXT_LIMIT, OVER_LIMIT_COLOR, build_export_file_name, build_workbook, split_cell_text, write_text_cell
+from app.sop.excel_export import CELL_TEXT_LIMIT, OVER_LIMIT_COLOR, build_export_file_name, build_result_file_name, build_workbook, split_cell_text, write_text_cell
 from app.sop.sheet_model import (
     R_BANDS,
     R_COLUMN_KEYS,
@@ -65,6 +65,13 @@ def test_export_file_name_has_code_title_and_kst_time() -> None:
 
     assert build_export_file_name(4, "SYNTHETIC: a/b", at) == "BND-0004_SYNTHETIC_ a_b_20261203-0905.xlsx"
     assert build_export_file_name(4, "  ", at) == "BND-0004_20261203-0905.xlsx"
+
+
+def test_result_file_name_ends_with_the_bundle_title() -> None:
+    at = datetime(2026, 12, 3, 9, 5, tzinfo=KST)
+
+    assert build_result_file_name("정량 시험: a/b", at) == "Restructuring_20261203-0905_정량 시험_ a_b.xlsx"
+    assert build_result_file_name("  ", at) == "Restructuring_20261203-0905.xlsx"
 
 
 def test_restructuring_columns_line_up() -> None:

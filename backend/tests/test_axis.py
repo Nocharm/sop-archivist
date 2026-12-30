@@ -452,8 +452,8 @@ def test_excel_lists_plants_and_flags_asis_documents_without_a_plant(client: Tes
 
     assert (preview_item()["count"], preview_item()["notice"]) == (1, False)  # (PA)는 제목에서 골라졌고 둘째만 정하지 않았다
     _patch(client, tagged["id"], bundle["id"], {"axis_plants": [plant_a["id"]]})
-    sheet = load_workbook(BytesIO(client.get(f"/api/bundles/{bundle['id']}/export.xlsx", headers=OWNER).content))["Documents"]
-    rows = {(row[0].value, row[1].value): (row[7].value, row[8].value) for row in sheet.iter_rows(min_row=2)}
+    sheet = load_workbook(BytesIO(client.get(f"/api/bundles/{bundle['id']}/export.xlsx", headers=OWNER).content))["Info"]
+    rows = {(row[2].value, row[0].value): (row[6].value, row[7].value) for row in sheet.iter_rows(min_row=2)}
 
     assert rows[("To-be", "SOP-QA-0101")] == ("Plant A", "Instrument X")
     assert rows[("As-is", "SOP-QA-0103")] == ("Plant A", None)

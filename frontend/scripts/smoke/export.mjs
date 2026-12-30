@@ -11,13 +11,13 @@ import { join } from "node:path";
 import { BASE, T, callApi, check, enBundleId, findBackendPython, getText, runStep, wait } from "./common.mjs";
 
 const R_HEADERS = ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"];
-const FILE_NAME = /^BND-\d{4}_Restructuring_\d{8}-\d{4}\.xlsx$/;
-// 받은 xlsx를 읽는다 - 시트 이름과 시트마다 머리 줄(JSON 한 줄)
+const FILE_NAME = /^Restructuring_\d{8}-\d{4}_(.+)\.xlsx$/;
+// 받은 xlsx를 읽는다 - 시트마다 앞 40줄(JSON 한 줄)
 const READ_XLSX = [
   "import json, sys",
   "from openpyxl import load_workbook",
   "book = load_workbook(sys.argv[1], read_only=True)",
-  "print(json.dumps({name: [cell.value for cell in next(book[name].iter_rows(max_row=1))] for name in book.sheetnames}))",
+  "print(json.dumps({name: [[cell.value for cell in row] for row in book[name].iter_rows(max_row=40)] for name in book.sheetnames}))",
 ].join("\n");
 
 const json = async (response) => response.json();
@@ -241,6 +241,7 @@ export async function run() {
     check("Ctrl+Z takes it back", (await save(() => page.keyboard.press("Control+z"))) === 200);
     await isBack();
 
+    await pills.last().evaluate((element) => element.scrollIntoView({ block: "center" })); // 마지막 필이 창 맨 아래에 걸리면 끌기가 닿지 않는다
     const [from, to] = [await pills.first().boundingBox(), await pills.last().boundingBox()];
     await page.keyboard.down("Shift");
     await page.mouse.move(from.x + 4, from.y + 4);
@@ -328,14 +329,16 @@ export async function run() {
     await openExport(page);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="export-download"]').click()]);
     const name = download.suggestedFilename();
-    check("the file is named code · Restructuring · time", FILE_NAME.test(name), name);
+    check("the file is named Restructuring · time · bundle title", FILE_NAME.exec(name)?.[1] === before.title, name);
     const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-export-"));
     try {
       const path = join(dir, name);
       await download.saveAs(path);
       const sheets = JSON.parse(String(execFileSync(findBackendPython(), ["-I", "-c", READ_XLSX, path])));
-      check("the file has the three sheets", JSON.stringify(Object.keys(sheets)) === JSON.stringify(["Restructuring", "Documents", "Info"]), JSON.stringify(Object.keys(sheets)));
-      check("the file's first row is the nine headers", JSON.stringify(sheets.Restructuring) === JSON.stringify(R_HEADERS), JSON.stringify(sheets.Restructuring));
+      check("the file has the two sheets", JSON.stringify(Object.keys(sheets)) === JSON.stringify(["Restructuring", "Info"]), JSON.stringify(Object.keys(sheets)));
+      const headerAt = sheets.Restructuring.findIndex((row) => JSON.stringify(row) === JSON.stringify(R_HEADERS));
+      const documentsAt = sheets.Restructuring.findIndex((row) => row[0] === "Documents");
+      check("the documents stand above the nine headers", sheets.Restructuring[0][0] === before.title && documentsAt > 0 && documentsAt < headerAt, `${documentsAt} · ${headerAt}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

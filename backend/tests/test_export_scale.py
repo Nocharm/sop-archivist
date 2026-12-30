@@ -106,7 +106,7 @@ def test_export_of_the_worst_bundle(client: TestClient) -> None:
         f"preview_bytes={len(preview.content)} xlsx={file_seconds:.3f}s xlsx_bytes={len(download.content)}"
     )
     assert len(restructuring["rows"]) == MAX_PREVIEW_ROWS < restructuring["total"]
-    assert restructuring["total"] >= len(paragraphs) and book["Restructuring"].max_row == restructuring["total"] + 1
+    assert restructuring["total"] >= len(paragraphs) and book["Restructuring"].max_row > restructuring["total"] + 1  # 위에 문서 정보가 얹힌다
 
 
 def _section_line(index: int) -> str:

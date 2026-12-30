@@ -36,8 +36,8 @@ FIXED_TIME = "2026-01-01T09:00:00+09:00"  # every timestamp in the answers, so t
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
 _MINUTE_RE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d$")  # "Exported at" on the information sheet
 FIXED_MINUTE = "2026-01-01 09:00"
-_FILE_STAMP_RE = re.compile(r"_\d{8}-\d{4}\.xlsx$")  # the Excel file name carries the minute it was asked for
-FIXED_FILE_STAMP = "_20260101-0900.xlsx"
+_FILE_STAMP_RE = re.compile(r"Restructuring_\d{8}-\d{4}")
+FIXED_FILE_STAMP = "Restructuring_20260101-0900"
 
 SUMMARY_PICK = "종이 기록지 대신 시스템에 입력하도록 바꿨다."
 JUSTIFICATION_PICK = "종이 기록의 누락과 오기를 줄이기 위해서다."

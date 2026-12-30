@@ -64,8 +64,10 @@ def _texts(desk: Desk) -> list[str]:
 def _excel_texts(desk: Desk) -> list[str]:
     data = desk.client.get(f"/api/bundles/{desk.bundle_id}/export.xlsx", headers=OWNER).content
     sheet = load_workbook(BytesIO(data)).worksheets[0]
-    column = [cell.value for cell in sheet[1]].index("Step No.", 4)
-    return [text for (text,) in sheet.iter_rows(min_row=2, min_col=column + 1, max_col=column + 1, values_only=True) if text]
+    # 결과표는 문서 정보 아래에 있다 — 9열의 끝 칸이 Justification인 줄이 머리 줄
+    head = next(row for row in sheet.iter_rows() if row[-1].value == "Justification")
+    column = [cell.value for cell in head].index("Step No.", 4) + 1
+    return [text for (text,) in sheet.iter_rows(min_row=head[0].row + 1, min_col=column, max_col=column, values_only=True) if text]
 
 
 def _set_all(desk: Desk, rule: str, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답

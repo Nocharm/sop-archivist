@@ -35,11 +35,11 @@ describe("export API addresses", () => {
   });
 
   it("downloads from /api/bundles/<id>/export.xlsx and keeps the server's file name", async () => {
-    const fetchMock = stubFetch(new Response("xlsx", { status: 200, headers: { "Content-Disposition": 'attachment; filename="BND-0004_Restructuring_20261204-0930.xlsx"' } }));
+    const fetchMock = stubFetch(new Response("xlsx", { status: 200, headers: { "Content-Disposition": 'attachment; filename="Restructuring_20261204-0930_SYNTHETIC.xlsx"' } }));
 
     const { fileName } = await downloadExport(4, "fallback.xlsx");
 
     expect(sentUrl(fetchMock)).toMatch(/^\/api\/bundles\/4\/export\.xlsx(\?app_version=[^&]*)?$/);
-    expect(fileName).toBe("BND-0004_Restructuring_20261204-0930.xlsx");
+    expect(fileName).toBe("Restructuring_20261204-0930_SYNTHETIC.xlsx");
   });
 });
