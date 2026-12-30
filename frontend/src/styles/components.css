@@ -2853,7 +2853,7 @@
   .ov-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; }
   /* 떠 있는(fixed) 요소도 이 칸 안에 가둔다 - 올린 문서가 화면 전체를 덮지 못하게 */
   .ov-host { contain: paint; }
-  /* 그리는 동안 배치는 하되(쪽 나누기가 잰다) 보이지 않게, 다 그리면 0.15초 나타남(D8) */
+  /* 그리는 동안 배치는 하되(줄 높이 · 탭을 잰다) 보이지 않게, 다 그리면 0.15초 나타남(D8) */
   .ov-host[data-busy] { visibility: hidden; }
   .ov-host[data-ready] { animation: ov-appear 150ms var(--ease-enter); }
   @keyframes ov-appear { from { opacity: 0; } }
@@ -2872,13 +2872,21 @@
   .ov-sk > .sk::after { background: linear-gradient(90deg, transparent 20%, color-mix(in oklab, var(--ov-paper) 70%, transparent) 50%, transparent 80%); }
   .ov-sk > .ov-sk-title { width: 46cqi; height: 3cqi; margin-top: 11cqi; }
   .ov-sk > .ov-sk-table { height: 17cqi; }
+  /* 머리말 · 꼬리말 아이콘(original-bands.tsx) - 오른쪽 위 구석, 상자는 그 아래 판 폭 안에. 자리는 높이 없는 띠라 위 알림 줄 아래에 선다 */
+  .ov-bands { position: relative; z-index: 3; flex: none; height: 0; }
+  .ov-bands-hold { position: absolute; top: 8px; right: 14px; left: 14px; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+  .ov-bands-btn { display: grid; place-items: center; width: 26px; height: 24px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); box-shadow: var(--shadow-1); color: var(--ink-2); cursor: help; pointer-events: auto; animation: ov-appear 150ms var(--ease-enter); }
+  .ov-bands-btn:hover, .ov-bands-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+  .ov-bands-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; max-width: 660px; overflow: auto; margin-top: -1px; padding: 8px 10px 10px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); pointer-events: auto; animation: ov-appear 120ms var(--ease-enter); }
+  .ov-bands-name { margin: 0 0 3px; font-size: var(--fs-micro); line-height: 16px; color: var(--ink-3); }
+  .ov-bands-paper { overflow: hidden; contain: paint; border: 1px solid var(--line); background: var(--ov-paper); }
   /* 쪽 칩 - 오른쪽 아래, 쪽이 바뀌면 key로 다시 붙어 살짝 커진다 */
   .ov-chip { position: absolute; right: 14px; bottom: 10px; z-index: 2; padding: 1px 8px; border-radius: var(--r-1); background: color-mix(in oklab, var(--ink) 74%, transparent); color: var(--surface); font: 600 11px / 18px var(--font-mono); pointer-events: none; animation: ov-chip-pop 200ms var(--ease-enter); }
   @keyframes ov-chip-pop { from { transform: scale(1.15); } }
   .ov-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: auto; padding: 24px; text-align: center; font-size: 13px; color: var(--ink-2); }
   .ov-empty-actions { display: flex; gap: 8px; }
   @media (prefers-reduced-motion: reduce) {
-    .ov-host[data-ready], .ov-chip, .ov-shimmer, .ov-sk > .sk::after { animation: none; }
+    .ov-host[data-ready], .ov-chip, .ov-bands-btn, .ov-bands-box, .ov-shimmer, .ov-sk > .sk::after { animation: none; }
   }
 
   /* ---- Documents 단계: 두 칸 · 끌어 놓기 상자 · 문서 줄 ---- */

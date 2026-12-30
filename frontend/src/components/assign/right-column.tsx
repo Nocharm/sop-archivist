@@ -164,7 +164,7 @@ export function RightColumn(props: RightColumnProps) {
         </div>
         <div className="asg-right-body">
           <Activity mode={tab === "send" ? "visible" : "hidden"}>{props.send}</Activity>
-          {/* 접은 동안에도 숨긴다 - 그려지지 않는 칸에서는 원본의 쪽 나누기가 잴 것이 없다 */}
+          {/* 접은 동안에도 숨긴다 - 그려지지 않는 칸에서는 원본의 줄 높이를 잴 수 없다 */}
           {props.preview !== null && <Activity mode={tab === "preview" && !isFolded ? "visible" : "hidden"}>{props.preview}</Activity>}
           {/* 접은 동안에도 숨긴다 - 숨긴 판은 목록을 받지 않는다 */}
           {props.batch !== null && <Activity mode={tab === "batch" && !isFolded ? "visible" : "hidden"}>{props.batch}</Activity>}

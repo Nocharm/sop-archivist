@@ -1,4 +1,4 @@
-// 원본 보기의 그리기 - 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 도형 그림 상자 · 서버 번호 · 쪽 나누기)를 문서마다 한 번, 그 뒤 도형 그림 PNG를 채운다.
+// 원본 보기의 그리기 - 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 도형 그림 상자 · 서버 번호 · 이어 붙이기)를 문서마다 한 번, 그 뒤 도형 그림 PNG를 채운다.
 // 자리(places)와 번호(numbers)는 부르는 쪽이 준다 - 서버가 As-is 줄마다 보낸 xml_path · number다(/asis 응답, 따로 묻지 않는다).
 // 그린 뒤 줄이 바뀌면(As-is 손질 · 숨은 줄 보기 · 늦게 온 줄) 다시 그리지 않고 표지를 다시 짝짓고 번호만 다시 건다 - 심지 않은 자리가 생겼을 때만 다시 그린다.
 // host는 React가 자식을 두지 않는 빈 div다 - 그 그림자 뿌리 안에 그린다(그리개 CSS가 앱에 닿지 않게). 같은 문서는 다시 그리지 않는다 - <Activity>로 숨겼다 다시 보여도,
@@ -14,7 +14,6 @@ import {
   createDrawingFill,
   fillDrawingImages,
   openOriginalRoot,
-  paginateRendered,
   placeDrawingBoxes,
   readPartsToMark,
   releaseDrawingFill,
@@ -24,13 +23,15 @@ import {
   stripUnsafeLinks,
   type DrawingFill,
 } from "@/components/original/original-render";
+import { joinSheets, pinHeadRows } from "@/components/original/original-flow";
 import { fitTabs } from "@/components/original/original-tabs";
 import { fitLineHeights } from "@/components/original/original-type";
 import { ApiError } from "@/lib/api";
 import { fetchDocumentFile, fetchDrawingPng, listDrawings, type DrawingPlace } from "@/lib/api-documents";
 import { useI18n } from "@/lib/i18n";
 import { markDrawings } from "@/lib/original-drawing-model";
-import { plantPlaceMarks, remapPlaceMarks, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
+import { dropUndrawnMarks } from "@/lib/original-page-model";
+import { MARK_PREFIX, plantPlaceMarks, remapPlaceMarks, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
 
 /** none = 원본 바이트가 남지 않은 문서(404) */
 export type OriginalRenderStatus = "loading" | "ready" | "none" | "error";
@@ -40,6 +41,7 @@ export interface OriginalRenderState {
   key: string;
   status: OriginalRenderStatus;
   marks: Map<number, PlaceMark[]>;
+  /** Word가 저장해 둔 쪽 수 - 믿을 수 없으면 0(쪽 칩 · 여백 번호가 없다) */
   pageCount: number;
   /** 번호 없이 보이는 자동 번호 문단 수 */
   unnumbered: number;
@@ -254,31 +256,34 @@ export function useOriginalRender(
       const planted = plantPlaceMarks(parts, first.places);
       // 줄 표지를 심은 뒤에 - 줄 표지는 원래 글의 문단 차례로 끼우고, 도형 표지는 run을 나눈다
       const marked = drawings.length === 0 ? planted.parts : markDrawings(planted.parts, drawings).parts;
-      await renderOriginal(file, marked, body, styles);
+      const plan = await renderOriginal(file, marked, body, styles);
       if (job.cancelled) return stop();
       stripUnsafeLinks(body);
       await renderMetafiles(body);
       if (job.cancelled) return stop();
       replaceUnrenderable(body, readEmfLabel());
-      // 쪽 나누기 전에 그림 크기를 박는다 - PNG는 다 그린 뒤에 채운다
+      // 이어 붙이기 전에 그림 크기를 박는다 - PNG는 다 그린 뒤에 채운다
       const hasDrawings = placeDrawingBoxes(body, drawings).length > 0;
       // 그리는 사이 줄이 바뀌었으면 지금 줄로 다시 짝짓는다 - 심지 않은 자리가 생겼으면 처음부터 다시 그린다
       const latest = readLines();
-      const marks = latest.sig === first.sig ? planted.marks : remapPlaceMarks(planted.byPath, latest.places);
-      if (marks === null) {
+      const planned = latest.sig === first.sig ? planted.marks : remapPlaceMarks(planted.byPath, latest.places);
+      if (planned === null) {
         stop();
         dispatch({ type: "retry", key });
         return;
       }
-      // 쪽 나누기 전에 - 번호 글자 폭도 종이 높이 셈에 들고, 복제한 머리말 · 꼬리말이 번호를 함께 가져간다
-      const unnumbered = applyNumbers(body, marks);
+      // 이어 붙이기 전에 - 머리말 · 꼬리말의 사본이 번호를 함께 가져간다
+      const unnumbered = applyNumbers(body, planned);
       fitLineHeights(body);
-      fitTabs(body, "article");
-      const pageCount = paginateRendered(body);
-      fitTabs(body, "header, footer");
+      joinSheets(body, plan);
+      pinHeadRows(body);
+      fitTabs(body);
+      const pageCount = plan.pages;
+      const byPath = dropUndrawnMarks(planted.byPath, new Set([...body.querySelectorAll(`[id^="${MARK_PREFIX}"]`)].map((el) => el.id)));
+      const marks = remapPlaceMarks(byPath, latest.places) ?? planned;
       const fill = createDrawingFill();
-      keepRender(shelf, key, { styles, body, byPath: planted.byPath, pageCount, drawings: fill });
-      drawnRef.current = { runKey, body, byPath: planted.byPath };
+      keepRender(shelf, key, { styles, body, byPath, pageCount, drawings: fill });
+      drawnRef.current = { runKey, body, byPath };
       stop();
       doneRef.current = runKey;
       dispatch({ type: "rendered", key, docId, marks, pageCount, unnumbered });

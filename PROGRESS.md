@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 원본을 쪽 없이 이어 보기(`feat/original-continuous`, v2.6.56)
+
+- 화면에서는 쪽을 나눌 까닭이 없고, 앱이 나눈 쪽은 Word와 어긋났다(사용자 결정, 비교 https://claude.ai/artifact/C9mvG13BQq26QshbPPx3Wo). 쪽 나누기 · 문단 가르기 코드를 걷어내고, 나눔을 XML에서 빼 문단 하나가 요소 하나로 남게 했다.
+- 쪽 번호는 Word가 저장해 둔 나눔을 센 수가 저장된 쪽 수와 같을 때만 보인다 - 틀린 번호보다 없는 것이 낫다. 그래서 데모 시드의 문서 둘에 저장된 쪽을 적었다.
+- 머리말 · 꼬리말은 한 번씩만 나오므로, 머리말이 화면에 없을 때 오른쪽 위 아이콘으로 본다(사용자 요청).
+
 ## 2026-12-30 — 글 수정 창: AI로 쓰기 늘 보이기 · 다른 내용 알림(`feat/edit-ai-check`, v2.6.55)
 
 - 바뀌지 않은 행에서 AI 단추가 사라져 어디 갔는지 모르겠다는 의견. 가리지 않고, 누르면 단추 바로 아래에서 N/A와 AI 가운데 고르게 했다. 시안 https://claude.ai/artifact/WbRZfY2QuouYPM3vwLMQ4r.

@@ -4,10 +4,9 @@ import { createFormatReader, findTabStop, type TabStop } from "./original-format
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const STYLES = `<w:styles ${NS}>
-  <w:docDefaults><w:pPrDefault><w:pPr><w:widowControl w:val="0"/></w:pPr></w:pPrDefault></w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="a"><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Base"><w:basedOn w:val="a"/><w:pPr><w:keepLines/><w:tabs><w:tab w:val="center" w:pos="4500"/></w:tabs></w:pPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Child"><w:basedOn w:val="Base"/><w:pPr><w:keepLines w:val="0"/><w:snapToGrid w:val="0"/><w:tabs><w:tab w:val="clear" w:pos="720"/><w:tab w:val="right" w:pos="9000" w:leader="dot"/></w:tabs></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Base"><w:basedOn w:val="a"/><w:pPr><w:pageBreakBefore/><w:tabs><w:tab w:val="center" w:pos="4500"/></w:tabs></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Child"><w:basedOn w:val="Base"/><w:pPr><w:pageBreakBefore w:val="0"/><w:snapToGrid w:val="0"/><w:tabs><w:tab w:val="clear" w:pos="720"/><w:tab w:val="right" w:pos="9000" w:leader="dot"/></w:tabs></w:pPr></w:style>
 </w:styles>`;
 const TAB = "<w:r><w:tab/></w:r>";
 
@@ -30,8 +29,8 @@ describe("createFormatReader", () => {
   });
 
   it("takes the nearest value of a switch, off included", () => {
-    const { formats } = read(styled("Base") + styled("Child") + styled("Base", "", "<w:widowControl/>"));
-    expect(formats).toEqual([{ isWidowAllowed: true, isKept: true }, { isWidowAllowed: true }, { isKept: true }]);
+    const { formats } = read(styled("Base") + styled("Child") + styled("Child", "", "<w:pageBreakBefore/>"));
+    expect(formats).toEqual([{ startsPage: true }, null, { startsPage: true }]);
   });
 
   it("gives each section its own grid and leaves out cells and paragraphs off the grid", () => {

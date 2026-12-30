@@ -6,7 +6,7 @@
 import { useEffect, type RefObject } from "react";
 
 import type { PlaceMark } from "@/lib/original-place-model";
-import { findMarkTargets, listParts, readRoot } from "@/lib/original-target";
+import { findMarkTarget, readRoot } from "@/lib/original-target";
 
 const LINKED_CLASS = "is-ov-linked";
 const HIDDEN_CLASS = "is-ov-hidden";
@@ -30,13 +30,16 @@ export function isShowHiddenClick(event: Event): boolean {
 function stampLines(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>): void {
   for (const old of root.querySelectorAll<HTMLElement>("[data-hv]")) delete old.dataset.hv;
   for (const [lineId, list] of marks) {
-    for (const mark of list) for (const el of findMarkTargets(root, mark)) el.dataset.hv ??= `l:${lineId}`;
+    for (const mark of list) {
+      const el = findMarkTarget(root, mark);
+      if (el !== null) el.dataset.hv ??= `l:${lineId}`;
+    }
   }
 }
 
 function paintLinked(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, lineIds: readonly number[]): void {
   for (const old of root.querySelectorAll(`.${LINKED_CLASS}`)) old.classList.remove(LINKED_CLASS);
-  for (const lineId of lineIds) for (const mark of marks.get(lineId) ?? []) for (const el of findMarkTargets(root, mark)) el.classList.add(LINKED_CLASS);
+  for (const lineId of lineIds) for (const mark of marks.get(lineId) ?? []) findMarkTarget(root, mark)?.classList.add(LINKED_CLASS);
 }
 
 function clearHidden(root: ShadowRoot | HTMLElement): void {
@@ -45,12 +48,23 @@ function clearHidden(root: ShadowRoot | HTMLElement): void {
 }
 
 function paintHidden(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, hidden: HiddenMark): void {
-  const targets = new Set((marks.get(hidden.lineId) ?? []).flatMap((mark) => findMarkTargets(root, mark)));
+  const targets = new Set((marks.get(hidden.lineId) ?? []).flatMap((mark) => findMarkTarget(root, mark) ?? []));
   for (const el of targets) el.classList.add(HIDDEN_CLASS);
   const [first] = targets;
   if (first === undefined) return;
-  // 두 쪽에 나뉜 문단은 조각마다 - 누른 조각의 꼬리표가 다른 쪽에 있지 않게
-  for (const piece of listParts(root, first)) piece.append(buildHiddenTag(hidden));
+  const tag = buildHiddenTag(hidden);
+  first.append(tag);
+  keepTagInView(root, first, tag);
+}
+
+/** 화면보다 긴 문단 · 칸은 가운데나 아래에 건 꼬리표가 화면 밖이다 - 지금 보이는 부분의 가운데에 */
+function keepTagInView(root: ShadowRoot | HTMLElement, el: HTMLElement, tag: HTMLElement): void {
+  const scroller = (root instanceof ShadowRoot ? root.host : root).closest(".ov-scroll");
+  if (scroller === null) return;
+  const [box, port] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()];
+  if (box.height <= port.height) return;
+  tag.style.top = `${(Math.max(box.top, port.top) + Math.min(box.bottom, port.bottom)) / 2 - box.top}px`;
+  tag.style.transform = "translateY(-50%)";
 }
 
 function buildHiddenTag(hidden: HiddenMark): HTMLElement {

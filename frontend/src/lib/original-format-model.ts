@@ -1,4 +1,4 @@
-// 원본 DOCX의 문단 속성 가운데 그리개(docx-preview)가 버리거나 거꾸로 물려받는 것 - 탭 자리 · 문단 나누기 규칙 · 문서 눈금(줄 격자).
+// 원본 DOCX의 문단 속성 가운데 그리개(docx-preview)가 버리거나 거꾸로 물려받는 것 - 탭 자리 · 앞에서 쪽 나누기 · 문서 눈금(줄 격자).
 // 문단 → 문단 스타일(basedOn 따라) → 문서 기본값의 차례로 직접 읽는다. DOM 없는 순수 모델 - 문단에 다는 것은 components/original/original-render.ts.
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -13,10 +13,8 @@ export type TabStop = { pos: number; align: "left" | "center" | "right"; leader:
 export interface ParagraphFormat {
   /** 이 문단에 탭 글자가 있다 - 멈춤이 없으면 빈 목록(기본 간격만) */
   tabs?: TabStop[];
-  /** 외톨이 줄 막기(w:widowControl)를 껐다 */
-  isWidowAllowed?: true;
-  /** 현재 단락을 나누지 않음(w:keepLines) */
-  isKept?: true;
+  /** 이 문단 앞에서 쪽을 나눈다(w:pageBreakBefore) - 이어 보기에서는 점선 */
+  startsPage?: true;
   /** 줄이 맞추는 격자 간격(px) */
   grid?: number;
 }
@@ -139,8 +137,7 @@ export function createFormatReader(stylesXml: string | undefined, settingsXml: s
       for (const props of [...chain].reverse()) addTabStops(stops, props);
       format.tabs = [...stops.values()].sort((a, b) => a.pos - b.pos);
     }
-    if (!resolve("widowControl", true)) format.isWidowAllowed = true;
-    if (resolve("keepLines", false)) format.isKept = true;
+    if (resolve("pageBreakBefore", false)) format.startsPage = true;
     if (grid !== null && resolve("snapToGrid", true)) format.grid = grid;
     return Object.keys(format).length === 0 ? null : format;
   };

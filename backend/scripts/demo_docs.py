@@ -52,6 +52,7 @@ def build_balance_sop() -> bytes:
     figure = synthetic_docx.draw_figure()
     synthetic_docx.add_picture(document, figure, width_cm=0.8, height_cm=0.8)
     synthetic_docx.add_picture(document, figure, width_cm=5, height_cm=3)
+    synthetic_docx.start_saved_page(document, next(paragraph for paragraph in document.paragraphs if paragraph.text == "3. 절차"))
     return synthetic_docx.save_docx(document)
 
 

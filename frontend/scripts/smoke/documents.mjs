@@ -226,6 +226,16 @@ export async function run() {
     check("the file is drawn as pages inside the shadow root, with a page chip", (await pages.count()) >= 1 && (await pages.evaluateAll((all) => all.every((one) => one.getRootNode() instanceof ShadowRoot))) && (await page.locator('[data-testid="documents-original-page-chip"]').count()) === 1);
     check("the window names the file and paints nothing", (await getText(page, "documents-original-modal")).includes(tobe.file_name) && (await page.locator('[data-testid="documents-original"] .is-ov-picked').count()) === 0);
     await takeShot("documents-original.png");
+
+    // 머리말은 문서 처음에 한 번 - 화면에서 벗어나면 구석 아이콘에 올려 본다(사용자 요청 2026-12-30)
+    const bands = page.locator('[data-testid="documents-original-bands"]');
+    check("the header icon stays away while the header is on screen", (await bands.count()) === 0);
+    await page.locator('[data-testid="documents-original"] .ov-scroll').evaluate((port) => port.scrollTo(0, port.scrollHeight));
+    await bands.waitFor({ timeout: T });
+    await bands.hover();
+    await wait(page, "documents-original-bands-box");
+    const boxText = await page.locator('[data-testid="documents-original-bands-box"]').evaluate((box) => [...box.querySelectorAll("*")].map((el) => el.shadowRoot?.textContent ?? "").join(" "));
+    check("pointing at the icon shows the header of the document", boxText.includes("Work Instruction"), boxText.slice(-120));
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
     check("Esc closes the window", true);
