@@ -29,6 +29,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(getBundle).mockReset().mockResolvedValue(BUNDLE);
   vi.mocked(deleteBundle).mockReset().mockResolvedValue(undefined);
+  Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
   onChanged.mockReset();
   onCard.mockReset();
   host = document.createElement("div");

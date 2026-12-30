@@ -47,7 +47,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("admin.ai_models", ("PUT", "/api/admin/ai/models/{selector:path}"), ("PUT", "/api/admin/ai/features/{feature}"),
              ("POST", "/api/admin/ai/model-check")),
     **_write("ai.retry", ("POST", "/api/ai/jobs/{request_id}/retry")),
-    **_read("pick.translate", ("POST", "/api/pick-lists/translate")),  # 쓴 글은 남기지 않는다 — 경로만
+    **_read("pick.translate", ("POST", "/api/bundles/{bundle_id}/pick-lists/translate")),  # 쓴 글은 남기지 않는다 — 경로만
     **_read("manual.ask", ("POST", "/api/manual/ask")),  # 질문 글은 남기지 않는다 — 경로만(사용자 결정 2026-12-14)
     **_write(
         "admin.reference",

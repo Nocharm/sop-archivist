@@ -324,6 +324,39 @@ export async function run() {
     }
   });
 
+  // 영문으로 바꾸기(사용자 결정 2026-12-30) - 응답을 늦춰, 기다리지 않고 칸을 떠나도 이어지는지 본다. 사내 모델은 가로채 고정 글로 답한다
+  await runStep("export: Turn into English goes on after the cell is left, and goes in only when asked", {}, async ({ page, takeShot }) => {
+    const ENGLISH = "Merged into 7.3 due to duplicate content.";
+    let asked = null;
+    await page.route("**/api/pick-lists/suggest", (route) => route.fulfill({ json: { items: [], can_translate: true } }));
+    await page.route("**/pick-lists/translate", async (route) => {
+      asked = route.request().postDataJSON();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ json: { text: ENGLISH, wording: { used: 2, listed: 1, titles: 1 }, failure: null } });
+    });
+    const waitSave = () => page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T });
+    await openExport(page);
+    await page.locator('[data-testid="export-remaining-kind-changedNoSummary"]').click();
+    const input = page.locator('[data-testid="sheet-cell-input"]');
+    await input.waitFor({ timeout: T });
+    await page.keyboard.type("중복 내용이라 7.3으로 통합함");
+    await page.locator('[data-testid="sheet-cell-suggest-translate"]:not([disabled])').click();
+    const [korean] = await Promise.all([waitSave(), page.keyboard.press("Enter")]);
+    check("leaving the cell saves the Korean and goes on", korean.status() === 200 && (await page.locator('[data-testid="sheet-cell-mark-wait"]').count()) === 1);
+    if ((await input.count()) > 0) await page.keyboard.press("Escape");
+    await wait(page, "sheet-cell-mark-card");
+    check("the row's cards and the field go with the text", asked.field === "change_summary" && asked.mapping_ids.length > 0, JSON.stringify(asked));
+    check("the English is shown under its cell with what it follows, and the cell keeps the Korean", (await getText(page, "sheet-cell-mark-card")).includes(ENGLISH) && (await getText(page, "sheet-cell-mark-card-wording")).includes("2") && (await page.locator("td", { hasText: "중복 내용이라" }).count()) === 1);
+    await takeShot("export-english.png");
+    const [english] = await Promise.all([waitSave(), page.locator('[data-testid="sheet-cell-mark-card-put"]').click()]);
+    check("Put in saves the English", english.status() === 200 && english.request().postDataJSON().ops[0].change_summary.text === ENGLISH);
+    for (let left = 2; left > 0; left -= 1) {
+      const [undone] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/undo"), { timeout: T }), page.keyboard.press("Control+z")]);
+      check("Undo takes one save back", undone.status() === 200);
+      await page.waitForTimeout(300);
+    }
+  });
+
   await runStep("export: download excel", {}, async ({ page }) => {
     const before = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
     await openExport(page);

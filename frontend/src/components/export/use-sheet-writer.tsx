@@ -6,14 +6,15 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PickFlyout } from "@/components/assign/pick-flyout";
-import { CellEditor, type CellEditorHandle, type LeaveHow, type OpenHow } from "@/components/export/cell-editor";
+import { CellEditor, TranslationMark, type CellEditorHandle, type LeaveHow, type OpenHow } from "@/components/export/cell-editor";
 import { readTextSources, useTextEdit, type SaveTexts } from "@/components/export/use-text-edit";
 import { showToast } from "@/components/ui/toast";
 import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { dropTranslation, getTranslationKey, readAskedText, settleTranslation, useTranslations, type Translation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
 
 /** 표(SheetPreview)가 칸을 그릴 때 읽는 것 */
@@ -24,6 +25,8 @@ export interface SheetCells {
   active: CellRef | null;
   editor: ReactNode;
   onOpen: (cell: CellRef, how: OpenHow) => void;
+  /** 떠난 칸에서 이어지는 영문으로 바꾸기의 표시 - 없으면 null */
+  renderMark: (cell: CellRef) => ReactNode;
 }
 
 interface SheetWriterInput {
@@ -67,6 +70,41 @@ interface Written {
   since: number | null;
 }
 
+const NO_MARKS: ReadonlyMap<string, CellTranslation> = new Map();
+
+interface CellTranslation {
+  cell: CellRef;
+  row: PreviewRow;
+  field: PickField;
+  key: string;
+  translation: Translation;
+}
+
+const getCellKey = (cell: CellRef) => `${cell.row}:${cell.column}`;
+
+/** 표의 칸마다 이어지는 영문으로 바꾸기 - 칸의 글이 청한 글 그대로일 때만. 한 카드가 두 행으로 갈리면 첫 행에만 */
+function listCellTranslations(bundleId: number, sheet: PreviewSheet | null, translations: ReadonlyMap<string, Translation>): ReadonlyMap<string, CellTranslation> {
+  if (sheet === null || translations.size === 0) return NO_MARKS;
+  const keys = listRowKeys(sheet.rows);
+  const marks = new Map<string, CellTranslation>();
+  const seen = new Set<string>();
+  sheet.rows.forEach((row, index) => {
+    const rowKey = keys[index];
+    if (rowKey === null) return;
+    for (const column of row.meta?.edit_cols ?? []) {
+      const field = readTextField(sheet, column);
+      if (field === null) continue;
+      const key = getTranslationKey(bundleId, field, listRowCards(row));
+      const translation = translations.get(key);
+      if (translation === undefined || seen.has(key) || translation.source !== readAskedText(row.cells[column])) continue;
+      seen.add(key);
+      const cell = { row: rowKey, column };
+      marks.set(getCellKey(cell), { cell, row, field, key, translation });
+    }
+  });
+  return marks;
+}
+
 export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const { bundleId, revision, canWrite } = input;
   const { t } = useI18n();
@@ -77,6 +115,8 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const [isListOpen, setListOpen] = useState(false);
   const [wanted, setWanted] = useState<PickField | null>(null);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
+  const [openMark, setOpenMark] = useState<string | null>(null); // 펼친 영문의 칸 - null이면 저절로(쓰는 칸이 없을 때 맨 먼저 도착한 것), 빈 글이면 접었다
+  const translations = useTranslations();
   const refused = useRef(new Map<string, TextDraft>()); // 저장이 거절된 글 - 그 칸을 다시 열면 그대로 있다
   const editor = useRef<CellEditorHandle>(null);
   const saving = useRef<Promise<unknown>>(Promise.resolve()); // 마지막 저장 - 저장은 차례로 가니 이것이 끝나면 앞의 것도 끝났다
@@ -86,6 +126,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     return applyTexts(input.sheet, new Map([...texts].filter(([, item]) => item.since === null || item.since > revision).map(([key, item]) => [key, item.text])));
   }, [input.sheet, texts, revision]);
   const sheet = useMemo(() => (written === null || kept === null ? written : filterMissingRows(written, new Set(kept))), [written, kept]);
+  const marks = useMemo(() => listCellTranslations(bundleId, sheet, translations), [bundleId, sheet, translations]);
+  // 다른 칸을 쓰는 동안에는 저절로 펼치지 않는다 - 바로 아래 칸을 쓰고 있으면 덮는다
+  const shownMark = openMark ?? (active !== null ? null : ([...marks].find(([, mark]) => mark.translation.english !== null)?.[0] ?? null));
   const missing = written === null || input.sheet === null ? 0 : (input.total ?? countMissing(input.sheet)) - countMissing(input.sheet) + countMissing(written);
 
   // 카드의 "여기서 쓰기" - 그 글의 첫 빈 칸이 실린 표가 오면 연다(긴 묶음은 빈 행만 새로 받는다)
@@ -168,6 +211,8 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     setListOpen(false);
     if (sheet === null || row === null || field === null) return;
     const text = draft.text.trim();
+    settleTranslation(getTranslationKey(bundleId, field, listRowCards(row)), text);
+    setOpenMark(null);
     const isChanged = text !== row.cells[cell.column].trim();
     if (isChanged) void write(cell, row, field, draft);
     else refused.current.delete(getTextKey(row, cell.column));
@@ -202,6 +247,8 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   }
 
   const activeField = active === null || sheet === null ? null : readTextField(sheet, active.cell.column);
+  const activeRow = active === null || sheet === null ? null : findRow(sheet, active.cell.row);
+  const activeCards = activeRow === null ? [] : listRowCards(activeRow);
   return {
     sheet,
     missing,
@@ -215,6 +262,29 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     cells: !canWrite || sheet === null || sheet.column_keys?.includes("justification") !== true ? undefined : {
       here,
       active: active?.cell ?? null,
+      renderMark: (cell) => {
+        const at = getCellKey(cell);
+        const mark = marks.get(at);
+        if (mark === undefined) return null;
+        const { english } = mark.translation;
+        return (
+          <TranslationMark
+            translation={mark.translation}
+            isOpen={shownMark === at}
+            testId="sheet-cell-mark"
+            onToggle={() => setOpenMark(shownMark === at ? "" : at)}
+            onPut={() => {
+              dropTranslation(mark.key);
+              setOpenMark(null);
+              if (english !== null) void write(mark.cell, mark.row, mark.field, { text: english, picked: null });
+            }}
+            onDismiss={() => {
+              dropTranslation(mark.key);
+              setOpenMark(null);
+            }}
+          />
+        );
+      },
       onOpen: (cell, how) => {
         editor.current?.close();
         open(cell, how);
@@ -224,6 +294,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           key={`${active.cell.row}:${active.cell.column}`}
           ref={editor}
           field={activeField}
+          place={{ bundleId, cardIds: activeCards }}
           start={active.start}
           hasSide={findSideCell(sheet, active.cell, false) !== null}
           hasBack={findSideCell(sheet, active.cell, true) !== null}
@@ -233,7 +304,10 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           onLeave={(draft, how) => leave(active.cell, draft, how)}
           onCancel={() => {
             const row = findRow(sheet, active.cell.row);
-            if (row !== null) refused.current.delete(getTextKey(row, active.cell.column));
+            if (row !== null) {
+              refused.current.delete(getTextKey(row, active.cell.column));
+              settleTranslation(getTranslationKey(bundleId, activeField, listRowCards(row)), row.cells[active.cell.column]);
+            }
             setActive(null);
             setListOpen(false);
           }}

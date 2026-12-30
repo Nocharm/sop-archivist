@@ -3,6 +3,16 @@
 루트 [`CHANGELOG.md`](../../CHANGELOG.md)에서 옮긴 지난 릴리스 항목이다. 정식 업데이트마다 루트에는 `Unreleased (dev)`와 최근 릴리스만 남기고 그 전 항목을 이 파일 맨 위로 옮긴다(`rules/common/git.md` "정식 업데이트 때 문서 정리"). 0.x(v0.1.0~v0.16.0)는 1.0.0 정식 업데이트 뒤 2026-11-14에 옮겼다.
 
 
+## v2.5.66 — 2026-12-16
+
+- **운영 배포 2026-12-16.** 사용자가 사내 GitLab 파이프라인으로 올리고 공지(v2.5.66 기준)도 게시했다. 운영은 v2.4.27에서 이 번호로 바로 왔고, v2.5.64 · v2.5.63 · v2.5.60(태그만)도 이 배포로 함께 나갔다 — 그 배포 메모의 리비전 `0029` ~ `0032`(더하기만)가 이때 적용됐다.
+- **범위**: v2.5.64 뒤의 급한 고침 둘 — 찾기와 고름(v2.5.65: `F`가 To-be 줄도, 안 맞는 고름 흐림, 찾기를 풀면 고른 자리로) · 추천 카드는 두 번 눌러야 보냄(v2.5.66). 운영은 v2.4.27에서 이 번호로 한 번에 갔다 — 아래 `## v2.5.64` · `## v2.5.63`과 `docs/history/CHANGELOG-archive.md` `## v2.5.60`의 범위 · 배포 메모 · 검증이 함께 적용된다.
+- **배포 메모**: v2.5.64에 견주면 프런트만 바뀌었다 — 새 리비전 · 새 env 없음(`alembic_version`은 그대로 `0032`). 게시할 공지 초안은 `docs/notices/2026-12-16-v2.5.66.md`다. 배포 뒤 상단 바는 v2.5.66.
+- **검증과 한계**(2026-12-16): frontend lint · tsc · vitest 1921 · `npm run build` 경고 0, backend ruff · `test_invariants` 33(backend 코드는 v2.5.64와 같아 전체 pytest는 다시 돌리지 않았다). 스모크(AI를 끈 채): `assign:` 전체 710 · `practice:` 70. 연습 스모크의 "invite and all twenty-one scenes"는 가끔 실패한다(v2.5.65 앞 코드에서도 같다, 원인은 안 찾았다 — 이번에는 통과). 스모크 FULL · 감사 넷 · `assign:ai`는 돌리지 않았다.
+
+- v2.5.66 — 2026-12-16: Suggestion cards send on a double click (user request). A click on a suggestion card, or on its line-send button, only points at it, also when it is already pointed at; a double click sends it and moves on. The number keys stay as they were (the same key again sends) and so does `Enter`. A card opened by pointing stays open when another card is clicked, so the clicked card does not slide away between the two clicks. Frontend only — 추천 카드는 한 번 누르면 가리키기만, 두 번 눌러야 보냄
+- v2.5.65 — 2026-12-16: Find and picks (user request). `F` after picking a line inside a To-be section (a table line too) finds that line's text, as it already did in As-is — it used to put in the section title. While finding, an As-is cursor row the find does not hit stays but is dimmed (it is still what `Enter` sends). Clearing the find or the state filter keeps the picked rows and lines and scrolls both Trees to them, opening folds on the way. Frontend only; the manual says so — F는 To-be도 고른 줄의 글로, 안 맞는 고름은 흐리게, 찾기를 풀면 고른 자리로
+
 ## v2.5.64 — 2026-12-16
 
 - **범위**: v2.5.63(태그만 달고 운영에는 올리지 않았다)에 추천 급한 고침 하나 — AI가 다 본 뒤에 목록을 보이고, Batch가 찾은 곳을 맨 앞에 세운다(사용자 보고). 운영은 v2.4.27에서 이 번호로 한 번에 간다 — 아래 `## v2.5.63`과 `docs/history/CHANGELOG-archive.md` `## v2.5.60`의 범위 · 배포 메모 · 검증이 그대로 함께 적용된다.

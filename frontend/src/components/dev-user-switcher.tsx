@@ -4,6 +4,7 @@
 import { Select } from "@/components/ui/select";
 
 import { clearBundleStore } from "@/lib/bundle-store";
+import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
 import { useI18n } from "@/lib/i18n";
 import { getStoredDevUser, LOCAL_USERS, storeDevUser } from "@/lib/dev-auth";
@@ -19,6 +20,7 @@ export function DevUserSwitcher() {
   const handleChange = (loginId: string) => {
     storeDevUser(loginId);
     clearBundleStore();
+    clearTranslations();
     clearDirectoryCache();
     reloadMe();
   };

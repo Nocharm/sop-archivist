@@ -915,6 +915,11 @@
   .edt-sug-keys { flex: none; }
   .edt-sug-item { display: block; width: 100%; padding: 5px 10px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; white-space: pre-line; cursor: pointer; }
   .edt-sug-item:is(:hover, :focus-visible, [data-active]) { background: var(--menu-hover); box-shadow: inset 3px 0 0 var(--accent); outline: none; }
+  /* 도착한 영문 - 넣기를 눌러야 글이 바뀐다(왼쪽 막대, 그 쪽 모서리 직각) */
+  .edt-en { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--raised); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
+  .edt-en > p { font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
+  .edt-en > small { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
+  .edt-en > div { display: flex; gap: 6px; margin-top: 4px; }
   .edt-area { width: 100%; height: auto; min-height: 96px; max-height: 60vh; padding: 9px 12px; font-size: 15px; line-height: 24px; field-sizing: content; overflow-wrap: anywhere; resize: vertical; }
 
   /* ---- New 탭(새로 더함 설계 2026-12-11, 시안 .dev/mock-n4) - Batch와 같은 머리 · 옅은 몸. 칸 하나가 Excel 한 행이 된다 ---- */

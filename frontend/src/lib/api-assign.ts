@@ -551,9 +551,24 @@ export function suggestPicks(body: { field: PickField; text: string }, signal?: 
   return apiFetch<PickSuggestions>("/pick-lists/suggest", { method: "POST", body: JSON.stringify(body), signal });
 }
 
-/** 쓴 글을 사내 모델이 영문으로 - 실패하면 text가 null이고 failure에 코드 */
-export function translatePick(body: { text: string; model?: string }): Promise<{ text: string | null; failure: string | null }> {
-  return apiFetch<{ text: string | null; failure: string | null }>("/pick-lists/translate", { method: "POST", body: JSON.stringify(body) });
+/** 영문으로 바꿀 때 함께 보낸 참고 글의 수 */
+export interface WordingCounts {
+  /** 이 묶음의 같은 칸에 쓴 영문 */
+  used: number;
+  listed: number;
+  /** 간 To-be의 섹션 · 문서 제목 */
+  titles: number;
+}
+
+export interface PickTranslation {
+  text: string | null;
+  wording: WordingCounts | null;
+  failure: string | null;
+}
+
+/** 쓴 글을 사내 모델이 이 묶음의 용어에 맞춰 영문으로 - 실패하면 text가 null이고 failure에 코드. mapping_ids는 글이 들어갈 카드(간 To-be의 제목을 참고한다) */
+export function translatePick(bundleId: number, body: { field: PickField; text: string; mapping_ids: readonly number[]; model?: string }): Promise<PickTranslation> {
+  return apiFetch<PickTranslation>(`/bundles/${bundleId}/pick-lists/translate`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function listAdminPicks(signal?: AbortSignal): Promise<{ items: AdminPick[] }> {

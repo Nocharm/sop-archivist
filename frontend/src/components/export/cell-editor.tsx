@@ -1,19 +1,21 @@
 // 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기, 오른쪽에 두 줄 높이의 Enter 키). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
 // Tab 옆 칸, Esc 취소, 칸을 떠나도 저장. 한글로 쓰면 창과 같은 영문 추천이 아래에 뜨고, ↓로 가리킨 뒤의 Enter만 그 문구를 넣는다.
+// 영문으로 바꾸는 동안 칸을 떠나도 된다 - 떠난 칸에는 작은 표시(TranslationMark)가 남고, 도착하면 그 칸 아래에 영문과 넣기가 뜬다(사용자 결정 2026-12-30).
 // 무엇을 저장하고 어디로 갈지는 use-sheet-writer.tsx가 정한다. Pick list 플라이아웃도 그쪽이 그린다(표의 끌기 · 칸 누르기로 새지 않게).
 "use client";
 
-import { Columns2, CornerDownLeft, ListChecks } from "lucide-react";
+import { ChevronDown, Columns2, CornerDownLeft, ListChecks, Loader2 } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 
-import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
+import { PickSuggestList, TranslateButton, TranslationCard, usePickSuggest, type PickPlace } from "@/components/assign/pick-suggest";
 import { TextTools, type TextTool } from "@/components/assign/text-tools";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField } from "@/lib/api-assign";
 import { findAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { getFlyAnchor, type PickItem, type TextDraft } from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
+import type { Translation } from "@/lib/translations";
 
 /** 칸을 여는 법 - 그 자리에서 쓰기 · Pick list를 편 채 · 비교가 있는 창 */
 export type OpenHow = "write" | "list" | "window";
@@ -31,6 +33,7 @@ export interface CellEditorHandle {
 interface CellEditorProps {
   ref: Ref<CellEditorHandle>;
   field: PickField;
+  place: PickPlace;
   start: TextDraft;
   /** Tab · Shift+Tab으로 갈 칸이 있나 - 없으면 Tab은 아래 단추로 간다 */
   hasSide: boolean;
@@ -79,13 +82,13 @@ function revealBelow(element: HTMLElement | null) {
   if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
-export function CellEditor({ ref, field, start, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
+export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(start);
   const area = useRef<HTMLTextAreaElement>(null);
   const isClosing = useRef(false); // 닫히며 오는 blur가 한 번 더 저장하지 않게
   const isSpaceHeld = useRef(true); // 바닥 시트를 Space로 누른 채 칸을 열면 그 키 반복이 글로 들어온다 - 여기서 새로 누를 때까지 막는다
-  const suggest = usePickSuggest(field, draft.text, setDraft);
+  const suggest = usePickSuggest(field, draft.text, place, setDraft);
   const hasList = (suggest.suggestions?.items.length ?? 0) > 0;
   const label = t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title");
 
@@ -207,10 +210,45 @@ export function CellEditor({ ref, field, start, hasSide, hasBack, isListOpen, te
           </button>
         </div>
       </div>
-      <div key={String(hasList)} ref={revealBelow} className="sv-ed-sug">
+      <div key={`${hasList}${suggest.arrived !== null}`} ref={revealBelow} className="sv-ed-sug">
+        {suggest.arrived !== null && <TranslationCard translation={suggest.arrived} isStale={suggest.isStale} testId={`${testId}-english`} onPut={suggest.put} onDismiss={suggest.dismiss} />}
         <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
       </div>
     </div>
+  );
+}
+
+interface TranslationMarkProps {
+  translation: Translation;
+  isOpen: boolean;
+  testId: string;
+  onToggle: () => void;
+  onPut: () => void;
+  onDismiss: () => void;
+}
+
+/** 떠난 칸의 영문으로 바꾸기 - 기다리는 동안은 도는 표시, 도착하면 누를 수 있는 표시와 그 아래의 영문 */
+export function TranslationMark({ translation, isOpen, testId, onToggle, onPut, onDismiss }: TranslationMarkProps) {
+  const { t } = useI18n();
+  if (translation.english === null)
+    return (
+      <span className="sv-en" role="status" data-tip={t("assign.suggest.translatingTip")} data-testid={`${testId}-wait`}>
+        <Loader2 size={11} strokeWidth={2} className="animate-spin" aria-hidden />
+        {t("export.cell.english")}
+      </span>
+    );
+  return (
+    <>
+      <button type="button" className="sv-en" aria-expanded={isOpen} data-tip={t("export.cell.englishTip")} data-testid={testId} onClick={onToggle}>
+        {t("export.cell.english")}
+        <ChevronDown size={11} strokeWidth={2} aria-hidden />
+      </button>
+      {isOpen && (
+        <div className="sv-en-box" onPointerDown={(event) => event.stopPropagation() /* 표 끌기가 단추 누르기를 가져가지 않게 */}>
+          <TranslationCard translation={translation} testId={`${testId}-card`} onPut={onPut} onDismiss={onDismiss} />
+        </div>
+      )}
+    </>
   );
 }
 
