@@ -147,6 +147,8 @@ export interface PreviewSheet {
   column_keys: string[] | null;
   /** 왼쪽에 굵은 세로줄을 긋는 열(0부터) */
   divider_cols?: number[];
+  /** 받는 파일의 칸 폭(Excel 글자 수) - widths가 화면 비율인 시트(Restructuring)만 */
+  file_widths?: number[];
 }
 
 /** "글이 같은 행 채우기"가 채울 자료 행 수 - 미리보기에 안 실린 행까지 */

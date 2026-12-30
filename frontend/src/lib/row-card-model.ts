@@ -73,7 +73,7 @@ export function listWriteIds(cards: readonly RowCard[]): number[] {
 }
 
 /** To-be마다 글이 다른가 - 쓰지 않은 곳도 다른 것으로 친다(서버의 나누기 판정과 같다) */
-function isWrittenApart(cards: readonly RowCard[], field: PickField): boolean {
+export function isWrittenApart(cards: readonly RowCard[], field: PickField): boolean {
   return new Set(cards.map((card) => readSavedTexts(card)[field].text.trim())).size > 1;
 }
 
@@ -423,6 +423,8 @@ export interface DialogDraft {
   each: Record<number, TextDrafts>;
   /** 바뀜 표시를 뒤집었다 - 저장할 때 함께 */
   override: "changed" | "unchanged" | null;
+  /** 창에서 한 글을 골랐다 - 써야 하는 곳만이 아니라 빈 곳 모두에 그 글을 쓴다 */
+  isJoined?: boolean;
   /** 저장되지 않고 남아 있던 내 글 가운데, To-be마다 글이 달라 한 글 쪽에만 둔 것 - isIn은 지금 보이는 글이 그 글에서 왔는가 */
   kept?: { field: PickField; draft: TextDraft; isIn: boolean };
 }
@@ -524,7 +526,7 @@ export function switchDialogMode(draft: DialogDraft, mode: DialogDraft["mode"], 
       });
       return [card.id, Object.fromEntries(texts) as TextDrafts] as const;
     });
-    return { ...draft, mode, each: Object.fromEntries(each), ...(isKeptIdle ? { kept: { ...kept, isIn: false } } : {}) };
+    return { ...draft, mode, isJoined: false, each: Object.fromEntries(each), ...(isKeptIdle ? { kept: { ...kept, isIn: false } } : {}) };
   }
   const isKeptNext = kept?.isIn === false && cards.every((card) => draft.each[card.id][kept.field].text === readSavedTexts(card)[kept.field].text);
   const one = fields.map((field): [PickField, TextDraft] => {
@@ -535,10 +537,10 @@ export function switchDialogMode(draft: DialogDraft, mode: DialogDraft["mode"], 
     // 이은 글에 비교 · AI 글이 섞였으면 그 출처를 남긴다
     return [field, { text: joinDistinct(drafts.map((item) => item.text)), picked: drafts.find((item) => item.picked?.section === "ai" || item.picked?.section === "compare")?.picked ?? null }];
   });
-  return { ...draft, mode, one: Object.fromEntries(one) as TextDrafts, ...(isKeptNext ? { kept: { ...kept, isIn: true } } : {}) };
+  return { ...draft, mode, isJoined: true, one: Object.fromEntries(one) as TextDrafts, ...(isKeptNext ? { kept: { ...kept, isIn: true } } : {}) };
 }
 
-/** 창의 Save - 바뀐 칸만 싣는다. 한 글이면 고치지 않은 글도 써야 하는데 빈 곳에는 채운다(색 있는 비교 글은 빼고, 사용자 결정 2026-12-30). 바뀐 것이 없으면 빈 목록. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
+/** 창의 Save - 바뀐 칸만 싣는다. 한 글이면 고치지 않은 글도 써야 하는데 빈 곳에는 채운다(색 있는 비교 글은 빼고, 사용자 결정 2026-12-30). 나뉜 칸에서 한 글을 골랐으면(isJoined) 바뀌지 않은 빈 곳에도 - 아니면 칸이 나뉜 채 남는다. 바뀐 것이 없으면 빈 목록. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
 export function buildDialogEdits(cards: readonly RowCard[], draft: DialogDraft, together: readonly RowCard[] = []): RowEdit[] {
   const build = (items: readonly RowCard[], drafts: TextDrafts): RowEdit[] => {
     const merged = mergeRowCards(items);
@@ -552,9 +554,11 @@ export function buildDialogEdits(cards: readonly RowCard[], draft: DialogDraft, 
       ...(isNew("justification") || together.some((item) => drafts.justification.text.trim() !== item.justification) ? buildTextChange("justification", drafts.justification) : {}),
     };
     const fills = PICK_FIELDS.flatMap((field): RowEdit[] => {
+      if (isFieldWritten(change, field) || drafts[field].text.trim() === "" || drafts[field].segments !== undefined) return [];
       const blanks = listBlanks(field);
-      if (blanks.length === 0 || isFieldWritten(change, field) || drafts[field].text.trim() === "" || drafts[field].segments !== undefined) return [];
-      return [{ cardIds: listWriteIds(blanks), change: buildTextChange(field, drafts[field]), isFill: true }];
+      const rest = draft.isJoined !== true ? [] : items.filter((card) => !blanks.includes(card) && readSavedTexts(card)[field].text.trim() === "" && (field === "justification" || card.state !== null));
+      const write = (cards: readonly RowCard[]) => ({ cardIds: listWriteIds(cards), change: buildTextChange(field, drafts[field]) });
+      return [...(blanks.length === 0 ? [] : [{ ...write(blanks), isFill: true as const }]), ...(rest.length === 0 ? [] : [write(rest)])];
     });
     return [...(Object.keys(change).length === 0 ? [] : [{ cardIds: listWriteIds(items), change }]), ...fills];
   };

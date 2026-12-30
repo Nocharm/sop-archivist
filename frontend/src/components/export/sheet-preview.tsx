@@ -7,6 +7,7 @@
 // To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
 // To-be마다 글이 다른 칸(서버의 mixed_cols)은 덮지 않고 줄마다 그 To-be의 글을 그린다(meta.places) - 고치는 것은 글쓰기 창이고, 누른 줄의 To-be에서 시작한다(사용자 결정 2026-12-31).
 // 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추와 두 번 누르기(사용자 요청 2026-12-30)고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
+// To-be 띠의 "Excel 모양"(excel-look.tsx)은 지금 보이는 행을 파일의 글과 칸 폭으로 보인다 - 창은 표 틀 밖에 그린다.
 // 마우스가 있는 행 · 열과 같은 To-be 문서는 sheet-pointer.ts가 칠하고, 오른쪽 단추 메뉴(go - sheet-menu.tsx)로 Assign의 그 문단이나 같은 문서의 다른 행으로 간다.
 // 문단 시트(배정 화면 바닥 시트의 문단 탭)는 문단 하나를 한 덩이로 보인다 - 문단 사이만 진한 선, 제목 줄은 굵게, To-be 쪽 번호는 결과 표와 같은 필(data-paragraphs).
 "use client";
@@ -15,6 +16,7 @@ import { FoldHorizontal } from "lucide-react";
 import { Fragment, useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { CellTools } from "@/components/export/cell-editor";
+import { useExcelLook } from "@/components/export/excel-look";
 import type { SheetFill } from "@/components/export/fill-unchanged";
 import { useSheetMenu, type SheetGo } from "@/components/export/sheet-menu";
 import { StepHead, useStepRange, type SheetSteps } from "@/components/export/step-pills";
@@ -105,9 +107,11 @@ interface SheetPreviewProps {
   fill?: SheetFill;
   /** To-be Step No.를 줄여 쓴다(use-step-levels.tsx) - 없으면 읽기만. 채우기가 열린 동안은 쉰다 */
   steps?: SheetSteps;
+  /** To-be 띠에 "Excel 모양" 단추를 둔다(excel-look.tsx) - 결과 시트만 */
+  hasExcelLook?: boolean;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, readNav, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, readNav, cells, fill, steps: wantedSteps, hasExcelLook = false }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -126,6 +130,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
   const area = useRef<HTMLDivElement>(null);
   const range = useStepRange(steps, area);
   const menu = useSheetMenu({ go, readNav: readNav ?? ((spot) => buildSheetNav(sheet, spot)), testId });
+  const look = useExcelLook({ sheet, isOn: hasExcelLook, testId, onOpen: go?.onEnter });
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
   const lastFrozen = frozen.length - 1;
   const frozenPx = lastFrozen < 0 ? 0 : frozen[lastFrozen] + (READABLE_PX[FROZEN_KEYS[lastFrozen]] ?? 0); // 띠 라벨이 그 오른쪽에 붙는다
@@ -145,6 +150,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
     [panLayout, testId],
   );
   return (
+    <>
     <div className="sv" {...tip.handlers} {...range}>
       {tip.node}
       {menu.node}
@@ -179,7 +185,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
               <tr>
                 {splitBandsAt(hideBandColumns(sheet.bands, hidden), frozen.length).map((band, index) => (
                   <th key={index} colSpan={band.span} className="sv-band" data-tone={band.tone} data-freeze={band.isFrozen ? "last" : undefined}>
-                    <span className="sv-band-label">{band.label}</span>
+                    {band.tone === "tobe" && look.button !== null ? (
+                      <span className="sv-band-row">
+                        <span className="sv-band-label">{band.label}</span>
+                        {look.button}
+                      </span>
+                    ) : (
+                      <span className="sv-band-label">{band.label}</span>
+                    )}
                   </th>
                 ))}
               </tr>
@@ -325,5 +338,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, r
         </p>
       )}
     </div>
+    {look.node}
+    </>
   );
 }

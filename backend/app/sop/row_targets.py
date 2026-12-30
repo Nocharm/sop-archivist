@@ -69,8 +69,10 @@ def label_places(places: Sequence[TargetPlace]) -> list[str]:
         return any(len(documents) > 1 for documents in owners.values())
 
     shown = [place.step_no for place in places]
-    spots = [(place.document_id, place.step_no) for place in places]
-    steps = [place.levels[0] if place.levels and spots.count(spot) > 1 else place.step_no for place, spot in zip(places, spots, strict=True)]
+    steps = shown
+    for _ in places:  # 되돌린 번호가 그대로 줄여 쓴 다른 곳과 또 같을 수 있다 — 갈릴 때까지
+        spots = [(place.document_id, step) for place, step in zip(places, steps, strict=True)]
+        steps = [place.levels[0] if place.levels and spots.count(spot) > 1 else spot[1] for place, spot in zip(places, spots, strict=True)]
     if not is_clash(shown) and not is_clash(steps):
         return [step or place.doc_no for place, step in zip(places, steps, strict=True)]
     documents = [place.document_id for place in places]

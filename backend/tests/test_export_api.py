@@ -411,6 +411,8 @@ def test_one_row_puts_every_target_of_a_part_together(ac1: Ac1Bundle) -> None:
     sheet, before = _sheet(preview, "Restructuring"), _sheet(each, "Restructuring")
     assert [row["cells"][2] for row in sheet["rows"]] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.6", "8.1"] and sheet["total"] == 6
     assert sheet["divider_cols"] == [3, 4, 6]
+    assert sheet["file_widths"] == list(R_COLUMN_WIDTHS) != sheet["widths"]  # 화면 비율과 파일의 폭은 따로다
+    assert all("file_widths" not in other for other in preview["sheets"][1:])
     row, first, second = sheet["rows"][3], before["rows"][3]["meta"], before["rows"][4]["meta"]
     assert [[doc["doc_no"] for doc in group["docs"]] for group in row["meta"]["groups"]] == [["SOP-QA-0101"], ["WI-QA-0201"]]
     assert [[step["text"] for step in group["steps"]] for group in row["meta"]["groups"]] == [["6.1.1"], ["Chapter 2, 2.1"]]

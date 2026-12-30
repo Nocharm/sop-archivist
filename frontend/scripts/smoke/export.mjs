@@ -4,7 +4,7 @@
 // downloading do not bump the bundle revision (the download only adds a bundle_events line), so the seed fingerprint stays.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -153,7 +153,7 @@ export async function run() {
     check("a deleted group reads Deleted", body.includes("Deleted"));
     check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
     // 붙는 앞 세 칸 위에서 As-is 띠가 라벨 몫 · 같은 색 빈 몫으로 갈린다(H1) - 라벨 둘과 아홉 칸을 다 덮는지 본다
-    const bands = await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').evaluateAll((cells) => cells.map((cell) => ({ label: cell.textContent.trim(), span: cell.colSpan, tone: cell.dataset.tone })));
+    const bands = await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').evaluateAll((cells) => cells.map((cell) => ({ label: (cell.querySelector(".sv-band-label")?.textContent ?? "").trim(), span: cell.colSpan, tone: cell.dataset.tone })));
     const labelled = bands.filter((band) => band.label !== "").map((band) => band.label);
     check("the As-is · To-be bands are drawn", JSON.stringify(labelled) === JSON.stringify(["As-is", "To-be"]) && bands.reduce((sum, band) => sum + band.span, 0) === 9 && bands.filter((band) => band.tone === "asis").reduce((sum, band) => sum + band.span, 0) === 4, JSON.stringify(bands));
     // Change summary는 서버가 계산한 조각(segments)을 파일과 같은 색으로 그린다 - 빠진 글 빨강 취소선 · 더한 글 초록(화면은 계산하지 않는다)
@@ -296,6 +296,38 @@ export async function run() {
     check("the same text stays one cell over both lines", (await line(0, summary).getAttribute("rowspan")) === "2" && (await line(1, summary).count()) === 0);
     check("the split is a dashed line", (await line(1, justification).evaluate((cell) => getComputedStyle(cell).borderTopStyle)) === "dashed" || (await line(1, justification).evaluate((cell) => getComputedStyle(cell).backgroundImage)) !== "none");
     await takeShot("export-split.png");
+
+    // Excel look - 보이는 행만, 받은 파일의 글 그대로
+    const look = page.locator('[data-testid="export-restructuring-look"]');
+    const lookWindow = page.locator('[data-testid="export-restructuring-look-window"]');
+    const lookBox = await look.boundingBox();
+    await page.mouse.move(lookBox.x + lookBox.width / 2, lookBox.y + lookBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await lookWindow.waitFor({ timeout: T });
+    const looked = await lookWindow.locator("tbody tr").evaluateAll((rows) => rows.map((element) => ({ index: Number(element.dataset.testid.split("-").pop()), cells: [...element.cells].map((cell) => cell.textContent) })));
+    const dir = mkdtempSync(join(tmpdir(), "smoke-look-"));
+    try {
+      const path = join(dir, "look.xlsx");
+      writeFileSync(path, await (await callApi(page, "GET", `/bundles/${enBundleId}/export.xlsx`)).body());
+      const written = JSON.parse(String(execFileSync(findBackendPython(), ["-I", "-c", READ_XLSX, path]))).Restructuring;
+      const first = written.findIndex((cells) => JSON.stringify(cells) === JSON.stringify(R_HEADERS)) + 1;
+      const differ = looked.filter(({ index: at, cells }) => first + at < written.length && JSON.stringify(cells) !== JSON.stringify(written[first + at].map((value) => (value === null ? "" : String(value)))));
+      check("Excel look shows the rows in view with the texts of the file", first > 0 && looked.length > 0 && looked.some(({ index: at }) => at === index) && differ.length === 0, JSON.stringify(differ.slice(0, 2)));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const ratio = await lookWindow.locator(".xl-letters th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+    check("and the column widths keep the ratio of the file", ratio.every((width, at) => Math.abs(width / ratio[0] - sheet.file_widths[at] / sheet.file_widths[0]) < 0.02), JSON.stringify(ratio));
+    await takeShot("export-excel-look.png");
+    await page.keyboard.press("Escape");
+    check("Esc closes it", (await lookWindow.count()) === 0);
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    const isHeldOpen = await lookWindow.isVisible();
+    await page.mouse.up();
+    await lookWindow.waitFor({ state: "detached", timeout: T });
+    check("a long press shows it only while held", isHeldOpen);
 
     await line(1, justification).dblclick();
     await wait(page, "assign-edit-save");

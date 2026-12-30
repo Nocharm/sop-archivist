@@ -28,7 +28,7 @@ import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { dismissUndoToasts, sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { readRowPlace } from "@/lib/place-label";
-import { chunkRowEdits, isFieldWritten, listBundleSummaries, mergeRowCards, readSavedTexts, readTextLang, saveTextLang, type BundleText, type DialogDraft, type RowEdit, type TextDraft } from "@/lib/row-card-model";
+import { chunkRowEdits, isFieldWritten, isWrittenApart, listBundleSummaries, mergeRowCards, readSavedTexts, readTextLang, saveTextLang, type BundleText, type DialogDraft, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { isSplitCell, listRowCards, readTextField } from "@/lib/sheet-edit-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 
@@ -79,8 +79,8 @@ function describeAsis(sheet: PreviewSheet, row: PreviewRow): string {
 }
 
 export interface TextEdit {
-  /** isKept - draft가 저장되지 않고 칸에 남아 있던 내 글이다. cardId - 나뉜 칸에서 누른 줄의 To-be(없으면 To-be 차례로 첫 곳) */
-  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft, isKept?: boolean, cardId?: number) => void;
+  /** isKept - draft가 저장되지 않고 칸에 남아 있던 내 글이다. cardId - 나뉜 칸에서 누른 줄의 To-be(없으면 To-be 차례로 첫 곳). onParked - 칸에서 쓰던 draft가 To-be마다 다른 글 뒤로 물러났다(창을 닫으면 잃으니 부른 쪽이 남긴다) */
+  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft, isKept?: boolean, cardId?: number, onParked?: () => void) => void;
   /** 청해 둔 AI 글을 보이며 연다 */
   openAsked: (sheet: PreviewSheet, row: PreviewRow, cardId: number) => void;
   node: ReactNode;
@@ -194,7 +194,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
 
-  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, isKept: boolean, { asksCard = null, atCard = null }: { asksCard?: number | null; atCard?: number | null } = {}) {
+  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, isKept: boolean, { asksCard = null, atCard = null, onParked }: { asksCard?: number | null; atCard?: number | null; onParked?: () => void } = {}) {
     const cardIds = listRowCards(row);
     if (cardIds.length === 0 || isBusy) return;
     setBusy(true);
@@ -208,10 +208,10 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
       }
       // 칸에서 글을 들고 왔는데 표가 보이던 글이 그새 바뀌었다 - 창은 지금 글을 읽어 저장 때 어긋나지 않으니 여기서 알린다. To-be마다 달라졌으면 남은 내 글처럼 따로 쓰기로 연다
       const isMoved = draft !== null && isCellMoved(sheet, row, field, read.cards);
-      if (isMoved) {
-        showToast(t("export.edit.takenOver"), "error");
-        onChanged();
-      }
+      const isParked = draft !== null && onParked !== undefined && (isKept || isMoved) && isWrittenApart(read.cards, field);
+      if (isParked) onParked();
+      if (isMoved || isParked) showToast(t("export.edit.takenOver"), "error");
+      if (isMoved) onChanged();
       setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, asksCard, atCard: atCard ?? row.meta?.places?.find((place) => place.card_id !== null)?.card_id ?? null, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
@@ -243,7 +243,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
 
   const asisId = opened?.row.meta?.paragraph_id ?? null;
   return {
-    open: (sheet, row, field, draft, isKept = false, cardId) => void open(sheet, row, field, draft ?? null, isKept, { atCard: cardId }),
+    open: (sheet, row, field, draft, isKept = false, cardId, onParked) => void open(sheet, row, field, draft ?? null, isKept, { atCard: cardId, onParked }),
     openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, false, { asksCard: cardId }),
     node: opened !== null && (
       <EditTextsDialog
