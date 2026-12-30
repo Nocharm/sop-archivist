@@ -90,6 +90,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     selected: NO_IDS,
     ancestors: NO_IDS,
     pickedLines: new Map(),
+    nPicked: 0,
     armedLineId: null,
     onParagraphClick: noop,
     onOpenPreview: noop,

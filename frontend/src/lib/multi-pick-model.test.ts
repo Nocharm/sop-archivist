@@ -95,6 +95,11 @@ describe("buildMultiPick", () => {
     expect(pick?.shape).toBe("many_many");
     expect(pick?.nSent).toBe(1);
   });
+  it("tells which side is a whole table, but not one figure line", () => {
+    const lines = (n: number) => makeGroups(n).map((group) => ({ ...group, items: group.items.map((item) => ({ ...item, kind: "line" as const })) }));
+    expect(buildMultiPick(makeGroups(1), lines(3), { asis: false, tobe: true })?.wholeTable).toEqual({ asis: false, tobe: true });
+    expect(buildMultiPick(lines(1), makeGroups(2), { asis: true, tobe: false })?.wholeTable).toEqual({ asis: false, tobe: false });
+  });
   it("is null for one to one", () => {
     expect(buildMultiPick(makeGroups(1), makeGroups(1))).toBeNull();
   });

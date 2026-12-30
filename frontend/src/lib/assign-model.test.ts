@@ -50,6 +50,7 @@ import {
   listPickSources,
   pickLines,
   pressRow,
+  pressTableHead,
   moveCursor,
   pickAlsoTarget,
   pickAssignTarget,
@@ -201,8 +202,8 @@ const press = (pick: ReturnType<typeof pickParagraph>, paragraphId: number, line
 const sourceIds = (pick: ReturnType<typeof pickParagraph>) => listPickSources(pick, readOwner).map((source) => `${source.kind === "line" ? "l" : "p"}${source.id}`);
 
 describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
-  it("lists paragraphs and their pickable lines in Tree order, keying boxed tables and figures", () => {
-    expect(MIXED_ROWS.map((row) => [row.paragraphId, row.lineId, row.objectKey])).toEqual([
+  it("lists paragraphs and their pickable lines in Tree order, keying boxed tables and figures apart", () => {
+    expect(MIXED_ROWS.map((row) => [row.paragraphId, row.lineId, row.tableKey ?? row.figureKey])).toEqual([
       [1, null, null], [1, 11, null], [1, 12, null],
       [2, null, null], [2, 21, "table:70:4"], [2, 22, "table:70:4"], [2, 23, null],
       [3, null, null], [3, 31, "object:31"], [3, 32, null],
@@ -211,7 +212,7 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
 
   it("treats the rows of a table that is the document's skeleton as plain lines", () => {
     const doc = { ...MIXED_DOC, tables: MIXED_DOC.tables?.map((table) => ({ ...table, box_index: null })) };
-    expect(listPickRows([2], buildParagraphIndex([doc]), new Set([2])).every((row) => row.objectKey === null)).toBe(true);
+    expect(listPickRows([2], buildParagraphIndex([doc]), new Set([2])).every((row) => row.tableKey === null && row.figureKey === null)).toBe(true);
   });
 
   it("Ctrl adds a paragraph or a line of any paragraph, and takes it out again", () => {
@@ -231,8 +232,10 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
   it("Shift takes paragraphs between two paragraphs, and paragraphs with lines once an end is a line", () => {
     expect(sourceIds(press(pickParagraph(1), 3, null, SHIFT).pick)).toEqual(["p1", "p2", "p3"]);
     const mixed = press(pickLines(1, [12]), 2, 23, SHIFT);
-    expect(sourceIds(mixed.pick)).toEqual(["l12", "p2", "l23"]);
-    expect(mixed.note).toBe("skipped"); // 가운데 표는 뺀다
+    expect(sourceIds(mixed.pick)).toEqual(["l12", "p2", "l21", "l22", "l23"]); // 표의 행은 보통 줄이다(사용자 결정 2026-12-30)
+    expect(mixed.note).toBeNull();
+    const over = press(pickLines(1, [12]), 3, 32, SHIFT);
+    expect([sourceIds(over.pick), over.note, over.refused]).toEqual([["l12", "p2", "l21", "l22", "l23", "p3", "l32"], "skipped", [31]]); // 가운데 그림은 뺀다
     expect(sourceIds(press(mixed.pick, 1, 11, SHIFT).pick)).toEqual(["l11", "l12"]); // 닻은 그대로
   });
 
@@ -241,15 +244,27 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
     expect(sourceIds(pressRow(pickLines(1, [12]), rows, 3, 32, SHIFT).pick)).toEqual(["l12", "p2", "p3", "l32"]);
   });
 
-  it("keeps tables and figures out of a mixed pick, but lets rows of one table go together", () => {
+  it("keeps figures out of a mixed pick, and takes table rows like any line", () => {
     const text = pickLines(1, [11]);
-    expect(press(text, 2, 21, CTRL)).toEqual({ pick: text, note: "alone" });
-    expect(press(text, 3, 31, SHIFT)).toEqual({ pick: text, note: "alone" });
-    const row = pickLines(2, [21]);
-    expect(press(row, 2, 23, CTRL)).toEqual({ pick: row, note: "alone" });
-    expect(press(row, 2, 22, CTRL).pick.lines).toEqual([21, 22]);
-    expect(press(row, 2, 22, SHIFT)).toMatchObject({ pick: { titles: [], lines: [21, 22] }, note: null });
-    expect(press(row, 1, 11, { shift: false, ctrl: false }).pick).toEqual(text); // 그냥 누르면 옮겨 간다
+    expect(press(text, 3, 31, SHIFT)).toEqual({ pick: text, note: "alone", refused: [31] });
+    expect(press(text, 3, 31, CTRL)).toEqual({ pick: text, note: "alone", refused: [31] });
+    const withRow = press(text, 2, 21, CTRL);
+    expect([withRow.pick.lines, withRow.note]).toEqual([[11, 21], null]);
+    expect(press(withRow.pick, 2, null, CTRL).pick).toMatchObject({ titles: [2], lines: [11, 21] });
+    expect(press(pickLines(2, [21]), 2, 22, SHIFT)).toMatchObject({ pick: { titles: [], lines: [21, 22] }, note: null });
+    expect(press(pickLines(2, [21]), 1, 11, { shift: false, ctrl: false }).pick).toEqual(text); // 그냥 누르면 옮겨 간다
+  });
+
+  it("keeps a whole table to itself from its head, and tells when it turns into rows", () => {
+    const table = pickLines(2, [21, 22]);
+    expect(press(table, 1, 11, CTRL)).toMatchObject({ pick: { lines: [11, 21, 22] }, note: "rows" });
+    expect(press(table, 2, 23, SHIFT)).toMatchObject({ pick: { lines: [21, 22, 23] }, note: "rows" });
+    expect(press(table, 2, 22, CTRL)).toMatchObject({ pick: { lines: [21] }, note: null });
+    expect(isWholeObjectPick(press(table, 1, 11, CTRL).pick, MIXED_INDEX)).toBe(false);
+    const text = pickLines(1, [11]);
+    expect(pressTableHead(text, 2, [21, 22], CTRL)).toMatchObject({ pick: text, note: "table" });
+    expect(pressTableHead(text, 2, [21, 22], { shift: false, ctrl: false })).toEqual({ pick: table, note: null });
+    expect(pressTableHead(pickLines(2, [21]), 2, [21, 22], CTRL)).toEqual({ pick: table, note: null });
   });
 
   it("keeps a figure in a cell of a layout table to itself too, the way WI templates place figures", () => {
@@ -257,8 +272,8 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
     const index = buildParagraphIndex([doc]);
     const rows = listPickRows([1, 2, 3], index, new Set([1, 2, 3]));
     const figure = pickLines(3, [31]);
-    expect(rows.filter((row) => row.lineId === 31 || row.lineId === 32).map((row) => row.objectKey)).toEqual(["object:31", null]);
-    expect(pressRow(figure, rows, 1, 11, CTRL)).toEqual({ pick: figure, note: "alone" });
+    expect(rows.filter((row) => row.lineId === 31 || row.lineId === 32).map((row) => row.figureKey)).toEqual(["object:31", null]);
+    expect(pressRow(figure, rows, 1, 11, CTRL)).toEqual({ pick: figure, note: "alone", refused: [11] });
     expect(isWholeObjectPick(figure, index)).toBe(true);
   });
 
