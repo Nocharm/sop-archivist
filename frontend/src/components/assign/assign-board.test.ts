@@ -2715,6 +2715,43 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
     expect([sideReads("asis"), sideReads("tobe")]).toEqual([1, 2]);
   });
 
+  it("Shift+H hides everything picked in the last clicked Tree - lines of two paragraphs, or a paragraph with lines - in one edit", async () => {
+    paraApi.postParagraphEdit.mockResolvedValue(applied(6));
+    await mount();
+    const pickLineAnd = async (lineId: number, paragraphId: number) => {
+      await click(`assign-para-${lineId > 1000 ? Math.floor(lineId / 10) : 2}`);
+      await click(`assign-line-${lineId}`);
+      await click(`assign-line-${lineId}`);
+      await click(`assign-para-${paragraphId}`, { ctrlKey: true });
+    };
+
+    await pickLineAnd(1011, 103);
+    await press("KeyH", "H", { shiftKey: true });
+    await flush();
+    await pickLineAnd(21, 4);
+    await click("assign-line-21-menu");
+    const hide = document.querySelector<HTMLElement>('[data-testid="assign-menu-line-21-para-hide"]');
+    expect(hide?.textContent).toContain("Hide everything picked (2)");
+    await act(async () => hide?.click());
+    await flush();
+
+    expect(editCalls().map(({ op, document_id, line_ids }) => [op, document_id, line_ids])).toEqual([["hide", 1, [1011, 1030, 1031]], ["hide", 50, [21, 40, 41]]]);
+  });
+
+  it("Shift+H across two documents hides nothing, keeps the picks and says why", async () => {
+    serveSides([...ASIS, makeDocument(9, "asis", "SOP-QA-0109", [{ id: 201, level: 1, label: "1", title: "Synthetic", lines: [2010, 2011] }])]);
+    await mount();
+    await click("assign-para-101");
+    await click("assign-para-201", { ctrlKey: true });
+
+    await press("KeyH", "H", { shiftKey: true });
+    await flush();
+
+    expect(editCalls()).toEqual([]);
+    expect(listToasts().some((toast) => toast.text === "Hide works inside one document - pick from one document only")).toBe(true);
+    expect([101, 201].map((id) => find(`assign-para-${id}`)?.hasAttribute("data-selected"))).toEqual([true, true]);
+  });
+
   it("Ctrl+Z after a menu edit undoes that edit on its document with the revision the screen now reads, not a mapping save", async () => {
     serveSides(withAttach(ASIS, [102]));
     paraApi.postParagraphEdit.mockResolvedValue(applied(6));

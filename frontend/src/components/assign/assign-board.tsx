@@ -125,7 +125,7 @@ import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge"
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, readHideScope, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -202,6 +202,11 @@ const ASIS_KEPT_ROW = '.asg-para[data-side="asis"][data-cursor]';
 /** 그 문단 줄로 굴린다 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
 function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
   return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
+}
+
+/** 숨기기 · 보이기 글쇠가 닿는 것을 얹는다 - 메뉴와 같은 셈(paragraph-tree widenMenuSubject) */
+function withHides(subject: MenuSubject, { titles, lines }: PickState, infos: readonly ParagraphInfo[]): MenuSubject {
+  return { ...subject, hides: readHideScope(subject, new Set(titles), new Set(lines), infos) };
 }
 
 const NO_REASON_LINES: readonly number[] = [];
@@ -1471,21 +1476,22 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   /**
-   * 글쇠의 문단 조작 대상 - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
+   * 글쇠의 문단 조작 대상(숨기기 · 보이기는 그 Tree에서 고른 것 전부 - hides) - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
    */
   function readKeySubject(): { side: Side; subject: MenuSubject } | null {
     if (tobeLineKeysPick === rawPick && tobePick.lines.length > 0 && tobePick.cursor !== null) {
       const subject = buildKeySubject(tobeIndex.get(tobePick.cursor), tobePick.lines, pickedTargets, tobeInfos);
-      return subject === null ? null : { side: "tobe", subject };
+      return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (targetKeysPick === rawPick && pickedTargetId !== null) {
       const subject = buildKeySubject(tobeIndex.get(pickedTargetId), [], pickedTargets, tobeInfos);
-      return subject === null ? null : { side: "tobe", subject };
+      return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (pick.cursor === null) return null;
     const lineIds = pick.lines.length > 0 ? pick.lines : armed !== null && armed.paragraphId === pick.cursor ? [armed.lineId] : [];
     const subject = buildKeySubject(asisIndex.get(pick.cursor), lineIds, selectedAsis, asisInfos);
-    return subject === null ? null : { side: "asis", subject };
+    // 겨눈 줄만 있으면 그 줄 하나다 - 잡혀 있는 문단으로 넓히지 않는다
+    return subject === null ? null : { side: "asis", subject: pick.lines.length === 0 && lineIds.length > 0 ? subject : withHides(subject, pick, asisInfos) };
   }
 
   /** F2 - 고른 문단의 이름(줄 단위 매핑 설계 L-name): 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 이름을 못 넣는 문단이면 알린다 */
@@ -1505,7 +1511,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const found = readKeySubject();
     const op = found === null ? null : pickKeyEdit(found.subject, ops);
     if (found === null || op === null) {
-      showStuckToast(t("assign.key.editOff"));
+      // 두 문서에 걸친 숨기기 - 숨기지 않고 고름도 그대로 둔다
+      showStuckToast(t(ops.includes("hide") && found?.subject.hides?.isOneDocument === false ? "assign.key.hideOff" : "assign.key.editOff"));
       return;
     }
     // 상자 머리(표 자리 줄) · 상자 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)

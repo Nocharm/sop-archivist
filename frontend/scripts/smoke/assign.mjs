@@ -4738,6 +4738,38 @@ export async function run() {
     });
   });
 
+  // 숨기기는 고른 것 전부에(사용자 결정 2026-12-30) - 한 문단의 줄과 다른 문단을 함께 골라 Shift+H 한 번이 둘 다 숨기고 Ctrl+Z 한 번이 되살린다. 두 Tree가 같다
+  await runStep("assign: Shift+H hides a picked line and another picked paragraph in one edit, and one Ctrl+Z restores both, in both Trees", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      await openAssign(page, bundleId);
+      for (const [side, documents] of [["asis", asis], ["tobe", tobe]]) {
+        const pair = documents.flatMap((document) => {
+          const shown = document.paragraphs.filter((item) => !item.hidden);
+          const first = shown.find((item) => contentLinesOf(item).some((line) => line.table_index === null));
+          const second = shown[shown.indexOf(first) + 1];
+          return first === undefined || second === undefined ? [] : [{ first, second }];
+        })[0];
+        if (pair === undefined) throw new Error(`the ${side} demo has no paragraph with a text line and a paragraph after it`);
+        const line = contentLinesOf(pair.first).find((one) => one.table_index === null);
+        const readHidden = async () => (await readSide(page, bundleId, side)).flatMap((document) => document.lines).filter((one) => one.id === line.id || one.paragraph_id === pair.second.id).map((one) => one.hidden);
+        const before = await readHidden();
+        await page.locator(`[data-testid="assign-para-${pair.first.id}"] .tree-tx`).click();
+        const lineOf = page.locator(`[data-testid="assign-line-${line.id}"]`);
+        await lineOf.click();
+        await lineOf.click();
+        await page.locator(`[data-testid="assign-line-${line.id}"][data-selected]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${pair.second.id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+        await page.keyboard.press("Shift+H");
+        const hidden = await readUntil(readHidden, (value) => value.every(Boolean));
+        check(`${side}: one Shift+H hides the line and the other paragraph`, hidden.every(Boolean), hidden.join());
+        await page.locator(`[data-testid="assign-${side}-list"]`).focus();
+        await page.keyboard.press("Control+z");
+        const back = await readUntil(readHidden, (value) => value.join() === before.join());
+        check(`${side}: one Ctrl+Z brings both back`, back.join() === before.join(), back.join());
+      }
+    });
+  });
+
   const back0 = (mapped) => mapped.rows[0].id;
   // 줄 단위 매핑(설계 2026-12-10-line-target-mapping-design.md) - To-be 줄을 두 번 눌러 고르고 Enter로 그 줄에 보낸다.
   // 칩 · SENT TO 카드가 줄을 말하고 그 줄 끝에 ← 7.2, 줄을 숨기면 묻지 않고 매핑을 지우며 알림의 Undo가 둘 다 되살린다(사용자 결정 2026-12-10)

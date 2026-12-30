@@ -35,7 +35,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { isReasonParagraph, planParagraphLines, readTreeLineLimit } from "@/lib/shown-lines";
 import { buildRowIndex, getAnchorKey, listSentTargetIds, listSpaceMarks, type LinkEnd, type SpaceMark, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, planLineChunks, readHideScope, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -254,6 +254,14 @@ function readGridTable(info: ParagraphInfo, line: ParagraphLine): boolean {
   return info.document.tables?.find((table) => table.index === line.table_index)?.grid === true;
 }
 
+/** 고른 문단 · 줄 위에서 연 메뉴의 숨기기 · 보이기는 이 Tree에서 고른 것 전부에 닿는다(readHideScope) - 고르지 않은 것 위에서 열면 그것 하나다 */
+function widenMenuSubject(subject: MenuSubject, infos: readonly ParagraphInfo[], selected: ReadonlySet<number>, pickedLines: ReadonlyMap<number, readonly number[]>): MenuSubject {
+  const id = subject.info.paragraph.id;
+  const isPicked = subject.kind === "paragraph" ? selected.has(id) : subject.tableBox !== true && pickedLines.get(id)?.includes(subject.line.id) === true;
+  const own: MenuSubject = subject.kind === "paragraph" ? { ...subject, selection: readMenuSelection(subject.info, selected, infos) } : subject;
+  return isPicked ? { ...own, hides: readHideScope(own, selected, new Set([...pickedLines.values()].flat()), infos) } : own;
+}
+
 export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
@@ -326,11 +334,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const marks = rows.segments.some((segment) => segment.kind === "space")
     ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds), props.originKeys)
     : NO_MARKS;
-  // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
-  const menuSubject: MenuSubject | null =
-    menu?.subject?.kind === "paragraph"
-      ? { ...menu.subject, selection: readMenuSelection(menu.subject.info, props.selected, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : []))) }
-      : (menu?.subject ?? null);
+  const menuSubject = menu?.subject == null ? null : widenMenuSubject(menu.subject, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : [])), props.selected, props.pickedLines);
 
   const closeMenu = () => setMenu(null);
   const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
