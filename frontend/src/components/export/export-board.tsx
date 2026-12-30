@@ -234,7 +234,10 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
               key={sheet.name}
               sheet={sheet}
               testId={`export-${sheet.name.toLowerCase()}`}
-              onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)}
+              go={{
+                onAsis: (id) => navigate(`/bundles/${bundleId}/assign?paragraph=${id}`),
+                onTobe: (id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`),
+              }}
               cells={isTextSheet ? writer.cells : undefined}
               fill={canFill ? filling.fill : undefined}
               steps={isTextSheet ? levels.steps : undefined}
@@ -246,6 +249,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
             <i aria-hidden />
             {t("export.legend.faint")}
           </span>
+          {isTextSheet && <span className="text-xs text-ink-3">{t("export.menu.hint")}</span>}
           <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
         </div>
       </section>

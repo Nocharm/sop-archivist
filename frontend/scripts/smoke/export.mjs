@@ -212,6 +212,51 @@ export async function run() {
   });
 
   // Step No. 줄여 쓰기(사용자 결정 2026-12-30) - 하나 · Shift 끌기로 바꾼 것은 Undo로, 보낸 것은 끝에 되돌려 시드의 매핑을 그대로 둔다
+  await runStep("export: the table marks the row, the column and the same document under the pointer, right-click goes places, double-click writes", {}, async ({ page, takeShot }) => {
+    await openExport(page);
+    const sheet = page.locator('[data-testid="export-restructuring-sheet"]');
+    const rows = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`))).sheets[0].rows;
+    const docsOf = (row) => (row.meta?.groups ?? []).flatMap((group) => group.docs);
+    const at = rows.findIndex((row) => row.meta?.paragraph_id != null && docsOf(row).some((doc) => rows.filter((other) => docsOf(other).some((one) => one.document_id === doc.document_id)).length > 1));
+    const doc = docsOf(rows[at]).find((item) => rows.filter((other) => docsOf(other).some((one) => one.document_id === item.document_id)).length > 1);
+    const sameRows = rows.flatMap((row, index) => (docsOf(row).some((one) => one.document_id === doc.document_id) ? [index] : []));
+    const cell = sheet.locator(`tr[data-r="${at}"] td[data-id][data-doc="${doc.document_id}"]`).first();
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    const marks = await page.evaluate(() => {
+      const frame = document.querySelector('[data-testid="export-restructuring-sheet"]');
+      const color = (selector) => getComputedStyle(frame.querySelector(selector)).color;
+      return { rows: [...new Set([...frame.querySelectorAll("tr[data-over]")].map((row) => row.dataset.r))], columns: [...new Set([...frame.querySelectorAll("[data-over-col]")].map((item) => item.dataset.c))].length, here: color('td[data-id][data-same="here"]'), other: color('td[data-id][data-same="other"]') };
+    });
+    check("one row and one column are marked, and the same document elsewhere has another colour", marks.rows.join() === String(at) && marks.columns === 1 && marks.here !== marks.other, JSON.stringify(marks));
+    check("the document number shows a pointer", (await cell.evaluate((element) => getComputedStyle(element).cursor)) === "pointer");
+    await takeShot("export-pointer.png");
+
+    await cell.click({ button: "right" });
+    await wait(page, "export-restructuring-menu");
+    const listed = await page.locator('[data-testid^="export-restructuring-menu-row-"]').evaluateAll((items) => items.map((item) => Number(item.dataset.testid.split("-").pop())));
+    check("the menu lists every row sent to that document", JSON.stringify(listed) === JSON.stringify(sameRows), `${listed} / ${sameRows}`);
+    await takeShot("export-menu.png");
+    const other = sameRows.find((index) => index !== at);
+    await page.locator(`[data-testid="export-restructuring-menu-row-${other}"]`).click();
+    check("picking a row closes the menu and shows that row", (await page.locator('[data-testid="export-restructuring-menu"]').count()) === 0 && (await sheet.locator(`tr[data-r="${other}"]`).first().isVisible()));
+
+    const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined);
+    const text = page.locator(`[data-testid="export-restructuring-row-${editAt}-cell-${rows[editAt].meta.edit_cols[0]}"]`);
+    await text.scrollIntoViewIfNeeded();
+    const box = await text.boundingBox();
+    await page.mouse.click(box.x + 14, box.y + box.height - 3);
+    check("one press of a text cell opens nothing", (await sheet.locator("textarea").count()) === 0);
+    await page.mouse.dblclick(box.x + 14, box.y + box.height - 3);
+    check("a double-click opens the cell to write", (await text.locator("textarea").count()) === 1);
+    await page.keyboard.press("Escape");
+
+    await sheet.locator(`tr[data-r="${at}"] td[data-c="0"]`).click({ button: "right" });
+    await page.locator(`[data-testid="export-restructuring-menu-asis-${rows[at].meta.paragraph_id}"]`).click();
+    await wait(page, "assign-board");
+    check("the menu opens the As-is in Assign", new URL(page.url()).searchParams.get("paragraph") === String(rows[at].meta.paragraph_id), page.url());
+  });
+
   await runStep("export: a Step No. is written shorter - one by its window, several by Shift + drag, all by the header, and Undo takes each back", {}, async ({ page, takeShot }) => {
     const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const listPlaces = (preview) => preview.sheets[0].rows.flatMap((row) => (row.meta?.groups ?? []).flatMap((group) => group.steps.flatMap((step) => step.places)));
@@ -247,7 +292,10 @@ export async function run() {
     await page.mouse.move(from.x + 4, from.y + 4);
     await page.mouse.down();
     await page.mouse.move(to.x + 4, to.y + 4, { steps: 6 });
+    const area = await page.locator('[data-testid="export-restructuring-area"]').boundingBox();
+    check("the dragged area is drawn from the start to the pointer", area !== null && Math.abs(area.y - (from.y + 4)) <= 2 && Math.abs(area.height - (to.y - from.y)) <= 3, JSON.stringify(area));
     await page.mouse.up();
+    check("and goes when the drag ends", await page.locator('[data-testid="export-restructuring-area"]').isHidden());
     await page.keyboard.up("Shift");
     await wait(page, "step-window");
     check("Shift + drag picks every Step in between and no text", (await page.locator("[data-pill][data-picked]").count()) >= start.length && (await page.evaluate(() => String(getSelection()))) === "");

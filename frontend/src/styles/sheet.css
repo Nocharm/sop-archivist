@@ -4,7 +4,7 @@
   .sv { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   /* container-type: 열 폭 식(lib/export-model.ts buildColumnWidths)이 틀의 폭(cqw)으로 SOP No. · Doc No. 칸의 최소 폭을 뺀 나머지를 나눈다 - col의 %는 calc 안에서 먹지 않는다 */
   /* 높이 - 화면에서 위 줄들(상단 막대 · 머리 · 카드 · 시트 탭)을 뺀 나머지. 큰 화면에서 아래가 비지 않게(바닥 시트는 제 높이를 따로 정한다) */
-  .sv-frame { container-type: inline-size; overflow: auto; max-height: max(360px, calc(100dvh - 220px)); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
+  .sv-frame { position: relative; container-type: inline-size; overflow: auto; max-height: max(360px, calc(100dvh - 220px)); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
 
   /* 표 - 열 폭은 비율(%). 9열 시트(data-wide)는 보이는 폭이 1,000px보다 좁으면 가로로 굴려 본다 */
   .sv-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -17,6 +17,9 @@
   .sv-frame[data-pan] { cursor: grab; }
   .sv-frame[data-panning] { cursor: grabbing; user-select: none; }
   .sv-frame[data-pan] :is(button, a) { cursor: pointer; }
+  /* To-be 문서 번호 - 올리면 손가락, 누르면 다른 칸처럼 잡는다(가는 것은 오른쪽 단추 메뉴) */
+  .sv-frame[data-pan] :is(td[data-id][data-doc], .sv-open) { cursor: pointer; }
+  .sv-frame[data-pan] :is(td[data-id][data-doc], .sv-open):active, .sv-frame[data-panning] :is(td, button) { cursor: grabbing; }
   /* 앞 번호 칸(SOP No. · Ver. · Step No.)은 끌어 옮겨도 왼쪽에 붙는다 - 자리(left)는 sheet-preview.tsx가 읽을 폭으로 준다. 바탕을 채워 밑으로 지나가는 글을 가리고, 마지막 칸 오른쪽에 선 */
   .sv-t :is(td, th)[data-freeze] { position: sticky; z-index: 1; }
   .sv-t tbody td[data-freeze] { background-color: var(--sheet-paper); }
@@ -46,9 +49,8 @@
   .sv-seg[data-kind="add"] { color: var(--sheet-add); }
   /* 지운 글 바로 뒤의 새 글은 살짝 띄운다 - 한 낱말로 읽혔다. 시트 칸은 파일과 같은 모양이라 그대로 */
   .sv-seg[data-kind="del"] + .sv-seg[data-kind="add"]:not(.sv-t *) { margin-left: 0.3em; }
-  /* As-is가 없는 행의 문서 번호 - 누르면 Assign에서 그 To-be 문단을 연다 */
-  .sv-open { color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--sheet-faint); text-underline-offset: 2px; cursor: pointer; }
-  .sv-open:hover { color: var(--sheet-accent); text-decoration-color: currentColor; }
+  /* As-is가 없는 행의 문서 번호 - 글쇠로만 누르는 단추라 글처럼 보인다(target-cells.tsx renderOpen) */
+  .sv-open { color: inherit; font: inherit; text-align: left; }
   /* 세로줄(파일과 같은 자리 - 서버의 divider_cols): 첫 Step No. 뒤 · To-be 앞 · 둘째 Step No. 앞. 붙은 칸 옆은 그 칸의 선이 대신한다 */
   .sv-t :is(td, th)[data-divide] { border-left: 1px solid var(--sheet-line-medium); }
   .sv-t [data-freeze="last"] + [data-divide] { border-left: 0; }
@@ -57,8 +59,6 @@
   .sv-t tbody tr[data-more] > td { border-top: 0; }
   .sv-t tbody tr[data-more] > td[data-part="split"] { border-top: 1px dashed var(--sheet-line-medium); }
   .sv-t tbody tr[data-lines]:has(+ tr[data-more]) > td:not([rowspan]) { height: 1px; }
-  .sv-t td[data-doc][data-same] { background-image: linear-gradient(var(--sheet-picked), var(--sheet-picked)); }
-  .sv-t td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
   .sv-steps { display: flex; flex-wrap: wrap; gap: 4px 5px; }
   .sv-step { padding: 0 5px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); line-height: 13px; }
   /* 누르는 필(components/export/step-pills.tsx) - ▾는 올리거나 포커스가 갈 때만(손가락 화면은 늘) 필 오른쪽 끝에 얹는다: 자리를 차지하면 필이 다음 줄로 밀려 포인터 밑에서 달아난다. 윗 단계로 줄여 쓴 필은 파란 글, 윗 단계가 없는 필은 회색 */
@@ -78,6 +78,8 @@
   @keyframes sv-step-in { from { opacity: 0; transform: translateY(5px); } }
   /* Shift를 누르고 있는 동안 - 끌어서 고를 수 있는 필이 점선으로 선다 */
   .sv-t[data-shift] { cursor: crosshair; user-select: none; }
+  /* 끄는 영역(step-pills.tsx drawArea) - 붙은 칸 위, 머리 아래 */
+  .sv-area { position: absolute; z-index: 2; border: 1px solid var(--sheet-accent); background: color-mix(in oklab, var(--sheet-accent) 16%, transparent); pointer-events: none; }
   .sv-t[data-shift] button.sv-step:not([data-picked]) { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; }
   .sv-frame[data-pan] .sv-t[data-shift] button.sv-step { cursor: crosshair; }
   .sv-step-head { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; margin: 0 -3px; border-radius: var(--r-1); color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -239,6 +241,30 @@
   .sv-missing:disabled { color: var(--ink-3); cursor: default; }
   .sv-missing[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
+  /* 마우스가 있는 자리(components/export/sheet-pointer.ts) - 칸의 제 바탕 위에 겹쳐 칠한다: 행은 파랑, 열은 회색, 같은 To-be 문서는 이 행이 파랑 · 다른 행이 자주.
+     .sv-t를 겹쳐 쓴 것은 칸 바탕을 정하는 앞의 규칙(고른 행 · 지금 자리 · 띠)이 무늬를 지우지 않게 */
+  .sv-t.sv-t.sv-t tbody :is(tr[data-over] > td, td[data-over-col], td[data-same]) { background-image: linear-gradient(var(--sv-doc, transparent), var(--sv-doc, transparent)), linear-gradient(var(--sv-row, transparent), var(--sv-row, transparent)), linear-gradient(var(--sv-col, transparent), var(--sv-col, transparent)); }
+  .sv-t tbody tr[data-over] { --sv-row: color-mix(in oklab, var(--sheet-accent) 13%, transparent); }
+  .sv-t tbody td[data-over-col] { --sv-col: color-mix(in oklab, var(--sheet-ink) 7%, transparent); }
+  .sv-t th.sv-head[data-over-col] { background: color-mix(in oklab, var(--sheet-head-ink) 24%, var(--sheet-head-bg)); }
+  .sv-t td[data-same="here"] { --sv-doc: color-mix(in oklab, var(--sheet-accent) 16%, transparent); }
+  .sv-t td[data-same="other"] { --sv-doc: color-mix(in oklab, var(--sheet-peer) 15%, transparent); }
+  .sv-t.sv-t tbody td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
+  .sv-t.sv-t tbody td[data-id][data-same="other"] { color: var(--sheet-peer); }
+  /* 메뉴로 간 행 - 한 번 반짝인다 */
+  .sv-t tbody tr[data-flash] { animation: sv-flash 1400ms var(--ease-enter); }
+  .sv-t.sv-t.sv-t tbody tr[data-flash] > td { box-shadow: inset 0 2px 0 var(--sheet-accent), inset 0 -2px 0 var(--sheet-accent); }
+  @keyframes sv-flash { 0%, 70% { opacity: 1; } 15%, 45% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { @keyframes sv-flash { from { opacity: 1; } } }
+  /* 오른쪽 단추 메뉴(components/export/sheet-menu.tsx) */
+  .sv-menu-at { position: fixed; width: 0; height: 0; }
+  .menu-item.sv-menu-place > small { flex: none; width: 34px; font-size: var(--fs-micro); color: var(--ink-3); }
+  .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > b { flex: none; font-weight: 600; }
+  .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+  .sv-menu-rows { width: 380px; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+  .sv-menu-rows > .menu-item > b { min-width: 40px; }
+  .sv-menu-rows > .menu-item > small { flex: none; max-width: 120px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
+  .sv-menu-rows > .menu-item > small + .check { margin-left: 0; }
 
   /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
      카드는 중립 타일 + 왼쪽 주황 막대(막대 쪽 모서리 직각), 수는 크게 · 이름 · 가는 곳 두 줄. 카드 폭은 내용만큼 - 줄이 넘치면 다음 줄로 */

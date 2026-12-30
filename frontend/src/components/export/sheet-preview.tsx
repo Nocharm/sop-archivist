@@ -5,16 +5,19 @@
 // 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
 // To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
-// 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추뿐이고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
+// 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추와 두 번 누르기(사용자 요청 2026-12-30)고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
+// 마우스가 있는 행 · 열과 같은 To-be 문서는 sheet-pointer.ts가 칠하고, 오른쪽 단추 메뉴(go - sheet-menu.tsx)로 Assign의 그 문단이나 같은 문서의 다른 행으로 간다.
 "use client";
 
 import { FoldHorizontal } from "lucide-react";
-import { Fragment, useCallback, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { CellTools } from "@/components/export/cell-editor";
 import type { SheetFill } from "@/components/export/fill-unchanged";
+import { SheetMenu, type SheetGo, type SheetMenuHandle } from "@/components/export/sheet-menu";
+import { markPointer } from "@/components/export/sheet-pointer";
 import { StepHead, useStepRange, type SheetSteps } from "@/components/export/step-pills";
-import { markSameDocument, renderOpen, TargetCell } from "@/components/export/target-cells";
+import { renderOpen, TargetCell } from "@/components/export/target-cells";
 import type { SheetCells } from "@/components/export/use-sheet-writer";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
@@ -87,8 +90,8 @@ interface SheetPreviewProps {
   currentGroups?: ReadonlySet<number>;
   /** 호버로 짚힌 묶음(배정 화면) - 주면 행이 짚기 자리(data-hv)가 되고, 든 묶음의 행을 칠한다 */
   linkedGroups?: ReadonlySet<number>;
-  /** As-is가 없는 행("-")의 To-be 문단 열기 - 주면 그 행의 첫 글 칸이 단추가 된다 */
-  onOpenTobe?: (paragraphId: number) => void;
+  /** 오른쪽 단추 메뉴로 가는 곳 - 없으면 브라우저의 메뉴 그대로. As-is가 없는 행("-")의 문서 번호는 글쇠로도 연다 */
+  go?: SheetGo;
   /** 두 글 칸을 이 자리에서 쓴다(use-sheet-writer.tsx) - 없으면 읽기만 */
   cells?: SheetCells;
   /** "글이 같은 행 채우기"가 열려 있다 - 대상 행(서버의 meta.fill_cols)에 들어갈 글을 미리 보인다. 그동안 칸 쓰기는 쉰다 */
@@ -97,7 +100,7 @@ interface SheetPreviewProps {
   steps?: SheetSteps;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -112,7 +115,9 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const dividers = new Set(sheet.divider_cols ?? []);
   const pan = useGrabPan();
   const steps = fill === undefined ? wantedSteps : undefined;
-  const range = useStepRange(steps);
+  const area = useRef<HTMLDivElement>(null);
+  const range = useStepRange(steps, area);
+  const menu = useRef<SheetMenuHandle>(null);
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
   const lastFrozen = frozen.length - 1;
   const frozenPx = lastFrozen < 0 ? 0 : frozen[lastFrozen] + (READABLE_PX[FROZEN_KEYS[lastFrozen]] ?? 0); // 띠 라벨이 그 오른쪽에 붙는다
@@ -134,6 +139,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   return (
     <div className="sv" {...tip.handlers}>
       {tip.node}
+      {go !== undefined && <SheetMenu ref={menu} sheet={sheet} go={go} testId={testId} />}
       <div
         ref={restoreLeft}
         className="sv-frame"
@@ -145,15 +151,21 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
         onScroll={isWide ? (event) => writeSheetLeft(testId, event.currentTarget.scrollLeft) : undefined}
         {...(isWide ? pan : {})}
       >
+        <div ref={area} className="sv-area" hidden aria-hidden data-testid={`${testId}-area`} />
         <table
           className="sv-t"
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
-          onPointerOver={(event) => markSameDocument(event.currentTarget, event.target as EventTarget)}
+          onPointerOver={(event) => markPointer(event.currentTarget, event.target)}
           onPointerLeave={(event) => {
-            markSameDocument(event.currentTarget, null);
+            markPointer(event.currentTarget, null);
             event.currentTarget.removeAttribute("data-shift");
+          }}
+          onContextMenu={(event) => {
+            // 글을 긁어 두었거나 입력 칸이면 브라우저의 메뉴(복사 · 붙여 넣기)를 쓴다
+            if (!(event.target instanceof Element) || event.target.closest("textarea, input") !== null || window.getSelection()?.isCollapsed === false) return;
+            if (menu.current?.open(event.currentTarget, event.target, event.clientX, event.clientY) === true) event.preventDefault();
           }}
           {...range}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
@@ -175,7 +187,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
             )}
             <tr data-testid={`${testId}-headers`}>
               {columns.map((index) => (
-                <th key={index} className="sv-head" scope="col" data-divide={dividers.has(index) ? "" : undefined} data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
+                <th key={index} className="sv-head" scope="col" data-c={index} data-divide={dividers.has(index) ? "" : undefined} data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
                   {steps !== undefined && sheet.column_keys?.[index] === "to_step_no" ? <StepHead label={sheet.headers[index]} steps={steps} testId={`${testId}-step-head`} /> : sheet.headers[index]}
                 </th>
               ))}
@@ -192,13 +204,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
             ) : (
               sheet.rows.map((row, index) => {
                 const paragraphId = row.meta?.paragraph_id ?? null; // To-be에만 있는 행은 As-is 묶음이 없다
-                const tobeId = onOpenTobe === undefined ? null : (row.meta?.tobe_paragraph_id ?? null);
+                const tobeId = go === undefined ? null : (row.meta?.tobe_paragraph_id ?? null);
                 const openColumn = tobeId === null ? -1 : row.cells.findIndex((text) => text !== "" && text !== "-");
                 const rowKey = rowKeys[index];
                 // 커서가 다른 문단으로 옮겨 갔으면(바닥 시트) 지난 자리는 지금 자리가 아니다
                 const isHere = here !== null && here.row === rowKey && (currentGroups === undefined || paragraphId === null || currentGroups.has(paragraphId));
                 const lines = listTargetLines(row);
                 const rowProps = {
+                  "data-r": index,
                   "data-here": isHere ? "" : undefined,
                   "data-target": fill !== undefined && (row.meta?.fill_cols?.length ?? 0) > 0 ? "" : undefined,
                   "data-group-start": isGroupStart(sheet.rows, index) ? "" : undefined,
@@ -216,11 +229,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     isSplit={at > 0 && lines[at].isHead}
                     isTitleHidden={hidden.size > 0}
                     cellProps={{
+                      "data-c": String(column),
                       "data-band": bandTones[column] ?? undefined,
                       "data-divide": dividers.has(column) ? "" : undefined,
                       "data-over-limit": row.over_limit?.includes(column) === true ? "" : undefined,
                     }}
-                    onOpen={tobeId === null ? undefined : () => onOpenTobe?.(tobeId)}
+                    onOpen={tobeId === null ? undefined : () => go?.onTobe(tobeId)}
                     openTestId={`${testId}-row-${index}-open`}
                     steps={steps}
                     at={{ row: index, group: row.meta?.groups?.indexOf(lines[at].group) ?? 0 }}
@@ -242,6 +256,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     return (
                       <td
                         key={column}
+                        data-c={column}
+                        onDoubleClick={
+                          isEditable && !isActive
+                            ? (event) => {
+                                if (event.target instanceof Element && event.target.closest("button") === null) cells.onOpen({ row: rowKey, column }, "write");
+                              }
+                            : undefined
+                        }
                         rowSpan={lines.length > 1 ? lines.length : undefined}
                         data-divide={dividers.has(column) ? "" : undefined}
                         data-edit={isEditable ? "" : undefined}
@@ -263,7 +285,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                             {renderCellText(text, segments)}
                           </ShowMore>
                         ) : tobeId !== null && column === openColumn ? (
-                          renderOpen(text, t("export.preview.openTobe"), `${testId}-row-${index}-open`, () => onOpenTobe?.(tobeId))
+                          renderOpen(text, t("export.preview.openTobe"), `${testId}-row-${index}-open`, () => go?.onTobe(tobeId))
                         ) : (
                           renderCellText(text, segments)
                         )}
@@ -276,7 +298,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                   })}
                 </tr>
                 {lines.slice(1).map((line, at) => (
-                  <tr key={at} {...rowProps} data-more="">
+                  <tr key={at} {...rowProps} data-line={at + 1} data-more="">
                     {columns.filter(isTarget).map((column) => renderTarget(column, at + 1))}
                   </tr>
                 ))}
