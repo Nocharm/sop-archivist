@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 받은 곳의 다음 Unassigned를 머리로(`fix/received-next-top`, v2.6.53)
+
+- 용지 아래에 있어 받은 문서가 많으면 굴려야 보였다(사용자 요청). 굴러가지 않는 칸 머리의 칩 줄 오른쪽 끝으로 옮겼다.
+- 스모크의 `assign:ai`는 가짜 AI의 정해진 답을 기대하는 채로 둔다(사용자 결정) - 로컬 Claude로 돌리면 확인 넷이 어긋난다. GitLab은 스모크를 돌리지 않는다.
+
 ## 2026-12-30 — 추천과 보낸 곳에 문서 그림(`feat/doc-picture`, v2.6.52)
 
 - To-be만 골랐을 때의 용지 그림이 잘 보인다는 의견에서 시작했다. 카드마다 그림을 붙인 첫 시안은 그림이 많아 힘이 빠졌고, 가리킨 것 하나만 As-is → To-be로 그리기로 했다. 시안 https://claude.ai/artifact/1EWZABQ4Q1RXm5UAzs3gtx.
