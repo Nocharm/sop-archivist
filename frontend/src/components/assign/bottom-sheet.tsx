@@ -168,16 +168,17 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
       else if (meta.paragraph_id === null && meta.tobe_paragraph_id != null) onShowTarget(meta.tobe_paragraph_id);
     },
   });
+  /** Space를 누르는 동안 창 · 메뉴를 열었으면 시트를 열어 둔다 - 뗄 때 닫히면 고를 것이 사라진다 */
+  function keepOpen() {
+    if (isSpaceHeld(state)) dispatch({ type: "tab", tab: "result" });
+  }
   const levels = useStepLevels({
     sheet: writer.sheet,
     revision: preview.data?.revision ?? 0,
     canWrite,
     save: onSaveLevels,
     all: null,
-    // Space를 누르는 동안 열었으면 시트를 열어 둔다 - 뗄 때 닫히면 고를 필이 사라진다
-    onEnter: () => {
-      if (isSpaceHeld(state)) dispatch({ type: "tab", tab: "result" });
-    },
+    onEnter: keepOpen,
   });
   const shownSheet = levels.sheet;
   const matchRows = useMemo(
@@ -318,7 +319,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} cells={writer.cells} steps={levels.steps} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} go={{ onAsis: onMoveTo, onTobe: onShowTarget, onEnter: keepOpen }} cells={writer.cells} steps={levels.steps} />
               {isRefreshing && (
                 <div className="bsh-veil" role="status" data-testid="assign-sheet-refreshing">
                   <span className="bsh-veil-pill">

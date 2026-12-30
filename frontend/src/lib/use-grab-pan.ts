@@ -8,7 +8,7 @@ import { useRef, type MouseEvent, type PointerEvent } from "react";
 
 import { DRAG_START_PX } from "@/lib/use-pointer-drag";
 
-const NOT_GRAB = "button, a, input, select, textarea, [role=button]";
+const NOT_GRAB = "button:not([data-grab]), a, input, select, textarea, [role=button]"; // data-grab은 글쇠로만 누르는 단추 - 마우스로는 끈다
 
 export interface GrabPanHandlers {
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;

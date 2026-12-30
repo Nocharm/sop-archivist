@@ -225,6 +225,7 @@
   --sheet-add: #188038;
   --sheet-over-limit: #FCE8B2; /* Excel 칸 한계에서 잘린 칸의 바탕 - 파일과 같은 색(backend excel_export OVER_LIMIT_COLOR) */
   --sheet-picked: color-mix(in oklab, var(--sheet-accent) 14%, var(--sheet-paper));
+  --sheet-peer: oklch(.46 .15 330); /* 짚은 To-be 문서와 같은 문서의 다른 행 - 파란 행 하이라이트와 갈리는 색 */
   --sheet-group: color-mix(in oklab, var(--sheet-accent) 7%, var(--sheet-paper));
   --sheet-tobe: color-mix(in oklab, var(--sheet-accent) 4%, var(--sheet-paper));
   --sheet-band-asis: #EEF0F3;

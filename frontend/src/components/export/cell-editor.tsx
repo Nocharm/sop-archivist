@@ -263,7 +263,7 @@ interface CellToolsProps {
 
 const TOOLS: readonly TextTool[] = ["list", "write", "compare"];
 
-/** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것뿐이다(사용자 결정 2026-12-29). 인스펙터의 카드와 같은 단추고, 여기서 Write는 창 대신 칸에서 바로 쓴다 */
+/** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것과 두 번 누르기다(사용자 결정 2026-12-29 · 2026-12-30). 인스펙터의 카드와 같은 단추고, 여기서 Write는 창 대신 칸에서 바로 쓴다 */
 export function CellTools({ column, header, isEmpty, testId, onOpen }: CellToolsProps) {
   return (
     <TextTools

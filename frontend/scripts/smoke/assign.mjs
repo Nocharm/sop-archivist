@@ -2571,13 +2571,16 @@ export async function run() {
         await page.waitForFunction((n) => [...document.querySelectorAll('[data-testid="assign-new-decided"] .asg-tcard')].filter((card) => card.textContent.includes("SYNTHETIC: new requirement.")).length === n, 2, { timeout: T });
         await takeShot("assign-new-decided.png");
 
-        // Export - As-is 네 칸이 "-"이고, 번호를 누르면 그 To-be 문단으로 간다
+        // Export - As-is 네 칸이 "-"이고, 오른쪽 단추 메뉴로 그 To-be 문단에 간다(번호를 누르는 것은 표 끌기 - 사용자 요청 2026-12-30)
         const sheet = (await json(await callApi(page, "GET", `/bundles/${bundleId}/export/preview`))).sheets[0];
         const at = sheet.rows.findIndex((row) => row.meta?.tobe_paragraph_id === first);
         const added = sheet.rows.filter((row) => row.meta !== null && rowParagraphId(row) === null);
         check('Export carries the two added rows with "-" in the As-is cells', added.length === 2 && added.every((row) => row.cells.slice(0, 4).every((cell) => cell === "-") && row.cells[7] !== "" && row.cells[8].includes("SYNTHETIC: new requirement.")), JSON.stringify(added.map((row) => row.cells)));
         await page.goto(`${BASE}/bundles/${bundleId}/export`);
         await page.locator(`[data-testid="export-restructuring-row-${at}-open"]`).click();
+        check("pressing the number stays in the table", new URL(page.url()).pathname.endsWith("/export"));
+        await page.locator(`[data-testid="export-restructuring-row-${at}-open"]`).click({ button: "right" });
+        await page.locator(`[data-testid="export-restructuring-menu-tobe-${first}"]`).click();
         await wait(page, "assign-board");
         await page.locator(`[data-testid="assign-para-${first}"][data-picked]`).waitFor({ timeout: T });
         check("the row opens its To-be paragraph in Assign", new URL(page.url()).searchParams.get("tobe") === String(first), page.url());
