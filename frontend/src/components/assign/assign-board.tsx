@@ -52,7 +52,7 @@ import { ADVANCE_DWELL_MS, ADVANCE_DWELL_REDUCED_MS, isAdvanceLive, readAdvanceD
 import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type ResolvedTarget, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
-import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnListTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isKeyTaken, isSendKeyOnListTab, isUndoKey, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchFocus, type BatchResult } from "@/lib/batch-model";
 import {
@@ -125,7 +125,7 @@ import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge"
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, findLineOwner, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, readHideScope, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -178,6 +178,7 @@ import {
   type SuggestPointer,
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listPickAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
+import { readShownLineIds } from "@/lib/shown-lines";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, openLinesToReach, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 import { buildAssignSituation, narrowToSubject } from "@/lib/manual-situation";
 import { openManualChat, readCurrentAsk } from "@/lib/use-manual-chat";
@@ -201,6 +202,11 @@ const ASIS_KEPT_ROW = '.asg-para[data-side="asis"][data-cursor]';
 /** 그 문단 줄로 굴린다 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
 function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
   return { selector: `[data-testid="assign-para-${paragraphId}"]`, block: "nearest", smooth };
+}
+
+/** 숨기기 · 보이기 글쇠가 닿는 것을 얹는다 - 메뉴와 같은 셈(paragraph-tree widenMenuSubject) */
+function withHides(subject: MenuSubject, { titles, lines }: PickState, infos: readonly ParagraphInfo[]): MenuSubject {
+  return { ...subject, hides: readHideScope(subject, new Set(titles), new Set(lines), infos) };
 }
 
 const NO_REASON_LINES: readonly number[] = [];
@@ -1070,10 +1076,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (tobeTargets.length > 1) setPickedFor(paragraphId);
   }
 
+  /** 그 Tree가 문단마다 지금 그린 줄 - Shift 범위가 보이는 줄만 담게(shown-lines) */
+  function readShownLines(side: Side) {
+    return side === "asis"
+      ? readShownLineIds(asisPlan.items, { openLines: shownOpenAsis, fullLines: asisLines.manual, showHidden, search: search.asisQuery })
+      : readShownLineIds(tobePlan.items, { openLines: shownOpenTobe, fullLines: tobeLines.manual, showHidden, search: search.tobeQuery, tobe: tobeDecor });
+  }
+
   /** 누른 뒤의 고름(assign-model pressRow, 두 Tree 같은 규칙) - 그냥 누르기는 줄 차례를 짓지 않는다(긴 Tree). 못 고르거나 뺀 것 · 표가 행으로 바뀐 것은 알린다 */
   function pressTree(side: Side, base: PickState, paragraphId: number, lineId: number | null, mods: ClickMods): PickState {
     const isExtending = (mods.shift || mods.ctrl) && base.cursor !== null;
-    const rows = !isExtending ? [] : side === "asis" ? listPickRows(order, asisIndex, shownOpenAsis) : listPickRows(tobePlan.order, tobeIndex, shownOpenTobe);
+    const rows = !isExtending ? [] : listPickRows((side === "asis" ? asisPlan : tobePlan).order, readIndex(side), readShownLines(side));
     return tellPick(pressRow(base, rows, paragraphId, lineId, mods));
   }
 
@@ -1471,21 +1484,22 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   /**
-   * 글쇠의 문단 조작 대상 - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
+   * 글쇠의 문단 조작 대상(숨기기 · 보이기는 그 Tree에서 고른 것 전부 - hides) - 마지막으로 누른 Tree의 고른 줄, 없으면 고른 문단(→ · ←와 같은 가름). As-is는 겨눈 줄(첫 누르기)도 고른 줄로 본다
    */
   function readKeySubject(): { side: Side; subject: MenuSubject } | null {
     if (tobeLineKeysPick === rawPick && tobePick.lines.length > 0 && tobePick.cursor !== null) {
       const subject = buildKeySubject(tobeIndex.get(tobePick.cursor), tobePick.lines, pickedTargets, tobeInfos);
-      return subject === null ? null : { side: "tobe", subject };
+      return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (targetKeysPick === rawPick && pickedTargetId !== null) {
       const subject = buildKeySubject(tobeIndex.get(pickedTargetId), [], pickedTargets, tobeInfos);
-      return subject === null ? null : { side: "tobe", subject };
+      return subject === null ? null : { side: "tobe", subject: withHides(subject, tobePick, tobeInfos) };
     }
     if (pick.cursor === null) return null;
     const lineIds = pick.lines.length > 0 ? pick.lines : armed !== null && armed.paragraphId === pick.cursor ? [armed.lineId] : [];
     const subject = buildKeySubject(asisIndex.get(pick.cursor), lineIds, selectedAsis, asisInfos);
-    return subject === null ? null : { side: "asis", subject };
+    // 겨눈 줄만 있으면 그 줄 하나다 - 잡혀 있는 문단으로 넓히지 않는다
+    return subject === null ? null : { side: "asis", subject: pick.lines.length === 0 && lineIds.length > 0 ? subject : withHides(subject, pick, asisInfos) };
   }
 
   /** F2 - 고른 문단의 이름(줄 단위 매핑 설계 L-name): 번호 없는 문단은 번호 자리 입력, 오브젝트는 Rename… 창. 이름을 못 넣는 문단이면 알린다 */
@@ -1505,7 +1519,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const found = readKeySubject();
     const op = found === null ? null : pickKeyEdit(found.subject, ops);
     if (found === null || op === null) {
-      showStuckToast(t("assign.key.editOff"));
+      // 두 문서에 걸친 숨기기 - 숨기지 않고 고름도 그대로 둔다
+      showStuckToast(t(ops.includes("hide") && found?.subject.hides?.isOneDocument === false ? "assign.key.hideOff" : "assign.key.editOff"));
       return;
     }
     // 상자 머리(표 자리 줄) · 상자 밖 그림 · 캡션의 New paragraph here는 오브젝트 만들기 - 이름 창을 거친다(메뉴와 같은 길)
@@ -1992,7 +2007,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   useKeyHandler((event) => {
-    if (event.defaultPrevented || isTypingTarget(event.target)) return;
+    if (event.defaultPrevented || isKeyTaken(event)) return;
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
     const hit = findAssignKey(event);
@@ -2032,9 +2047,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
-      // 그 단추가 다시 눌리지 않게 포커스를 뗀다
+      // 그 단추가 다시 눌리지 않게 포커스를 뗀다. 체크 단추의 글쇠는 Space뿐이라 Enter는 늘 화면의 것이다
       const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
-      if (control !== null && hasKeyboardFocus(control)) return;
+      if (control !== null && control.getAttribute("role") !== "checkbox" && hasKeyboardFocus(control)) return;
       control?.blur();
     }
     event.preventDefault();
@@ -2083,7 +2098,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         // 마지막으로 누른 것이 To-be 줄이면 그 문단 안 줄 범위를 넓힌다(문단 메뉴의 대상 - 보낼 곳은 그대로)
         if (tobeLineKeysPick === rawPick && tobePick.lines.length > 0) {
           const lineInfo = tobePick.anchor === null ? undefined : tobeIndex.get(tobePick.anchor);
-          setTobePick(extendLines(tobePick, lineInfo === undefined ? [] : listPickableLines(lineInfo), delta));
+          // 보이는 줄만 따라간다 - 닻 줄은 그새 접혔어도 남긴다(빠지면 글쇠가 듣지 않는다)
+          const shownLines = lineInfo === undefined ? NO_IDS : readShownLines("tobe")(lineInfo);
+          setTobePick(extendLines(tobePick, lineInfo === undefined ? [] : listPickableLines(lineInfo).filter((id) => shownLines.has(id) || id === tobePick.lineAnchor), delta));
           break;
         }
         const next = extendPick(pick, order, delta);

@@ -69,6 +69,8 @@ function ItemRow({ item, isCursor, isChecked, revealAt, canWrite, isFindOpen, on
         data-testid={`assign-new-check-${item.paragraph_id}`}
         onClick={(event) => {
           event.stopPropagation();
+          // 마우스로 눌렀으면 포커스를 뗀다(배정 판의 단추와 같다 - 여기서 멈춰 판까지 가지 않는다) - 남으면 다음 Space가 커서 칸이 아니라 이 칸을 뒤집는다
+          if (event.detail > 0) event.currentTarget.blur();
           onToggle(event.shiftKey);
         }}
       >

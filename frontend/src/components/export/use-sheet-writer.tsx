@@ -208,8 +208,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   async function store(row: PreviewRow, edits: readonly RowEdit[]): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
     if (sheet === null || cardId === null) return null;
-    const [change] = edits;
-    const next = edits.length === 1 && change.cardIds.length === listRowCards(row).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
+    const typed = edits.filter((item) => item.isFill !== true); // 빈 곳 채우기는 표의 글을 바꾸지 않는다
+    const [change] = typed;
+    const next = typed.length === 1 && change.cardIds.length === listRowCards(row).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
     const items = row.cells.flatMap((before, column) => {
       const field = readTextField(sheet, column);
       const text = field === null ? undefined : (next as Partial<Record<PickField, string>>)[field];

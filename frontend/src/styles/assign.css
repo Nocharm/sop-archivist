@@ -836,7 +836,7 @@
   .asg-tf .sv-tools { --sheet-accent: var(--accent); --sheet-paper: var(--surface); --sheet-picked: var(--accent-tint); }
   @media (hover: none) { .asg-tf > .sv-tools { opacity: 1; } }
   .asg-tf-v { min-height: 30px; max-height: 124px; padding: 5px 8px 6px; overflow-y: auto; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; cursor: default; }
-  .asg-tf-v[data-none] { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-cap); }
+  .asg-tf-v[data-none], .asg-tf-each dd[data-none] { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-cap); }
   .asg-tf-v .sv-todo { flex: none; margin: 0; background: var(--warn-ink); }
   /* To-be마다 다른 글 - 문서 번호와 그 글 */
   .asg-tf-each { display: grid; gap: 4px; white-space: normal; }

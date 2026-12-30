@@ -2596,6 +2596,12 @@ export async function run() {
         await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;
         // Enter는 체크한 것을 한 번에 보낸다 - 커서 문단 하나가 아니라(사용자 결정 2026-12-23). 글쇠 2 · Del은 이 탭에서 쉰다
+        // 체크박스를 누른 바로 뒤에도 그렇다 - Space만 그 체크박스의 것이고 바닥 시트는 열리지 않는다
+        const splitCheck = page.locator(`[data-testid="assign-batch-check-${splitId}"]`);
+        await splitCheck.uncheck();
+        check("unchecking a row leaves one of two checked", (await getText(page, "assign-batch-count")).includes("1/2"), await getText(page, "assign-batch-count"));
+        await page.keyboard.press("Space");
+        check("Space right after the click checks that row again and leaves the bottom sheet shut", (await splitCheck.isChecked()) && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
         await page.keyboard.press("Delete");
         await page.keyboard.press("Enter");
         await waitChip(page, groupId, "node");
@@ -2685,6 +2691,11 @@ export async function run() {
         await page.keyboard.press("Space");
         check("Space checks rows and leaves the bottom sheet shut", (await page.locator('[data-testid^="assign-new-check-"][aria-checked="true"]').count()) === 2 && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
         await takeShot("assign-new.png");
+        // 마우스로 누른 체크 뒤의 Enter도 싣기다 - 그 체크를 풀지 않는다
+        const secondCheck = page.locator(`[data-testid="assign-new-check-${second}"]`);
+        await secondCheck.click();
+        await secondCheck.click();
+        check("the second row is checked again by the mouse", (await secondCheck.getAttribute("aria-checked")) === "true");
         await page.keyboard.press("Enter");
         await waitCount("remaining", nAll - 2);
         await page.locator(`[data-testid="assign-para-${first}-mark"][data-mark="added"]`).waitFor({ timeout: T });
@@ -3730,6 +3741,21 @@ export async function run() {
         await page.locator(`[data-testid="assign-target-${second.id}-remove"]`).click();
         await page.locator(`[data-testid="assign-place-${second.id}"]`).waitFor({ state: "detached", timeout: T });
         check("a place is taken out on its own", (await readCards(page, bundleId, source)).length === 1);
+
+        // 나중에 더 보낸 곳은 글이 비어 있다 - 카드가 그 자리를 짚고, 고치지 않은 한 글의 Save가 그곳만 채운다(사용자 결정 2026-12-30)
+        await clickTobe(page, nodes["ch2/2.1"]);
+        await page.keyboard.press("Control+Enter");
+        const blank = page.locator('[data-testid="assign-targets"] [data-testid$="-change_summary-blank"]');
+        await blank.waitFor({ timeout: T });
+        check("a place sent to later says it has no text yet", (await blank.locator("dt").innerText()).includes("2.1") && (await blank.locator(".sv-todo").count()) === 1, await blank.innerText());
+        await takeShot("assign-card-blank-place.png");
+        const sent = (await readMappings(page, bundleId)).revision;
+        await page.keyboard.press("e");
+        await page.locator('[data-testid="assign-edit-mode-one"][aria-pressed="true"]').waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await blank.waitFor({ state: "detached", timeout: T });
+        const filled = await readCards(page, bundleId, source);
+        check("Save fills the blank place with the one text in one save", (await readMappings(page, bundleId)).revision === sent + 1 && filled.length === 2 && filled.every((card) => card.change_summary?.text === "SYNTHETIC one text"), JSON.stringify(filled.map((card) => card.change_summary)));
       },
       { asisFiles: RECOMMEND_FILES },
     );
@@ -4774,6 +4800,38 @@ export async function run() {
       const back = await readUntil(readTobeHidden, (value) => value.every((one) => !one));
       check("Ctrl+Z undoes the To-be edit", back.every((one) => !one), back.join());
       check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    });
+  });
+
+  // 숨기기는 고른 것 전부에(사용자 결정 2026-12-30) - 한 문단의 줄과 다른 문단을 함께 골라 Shift+H 한 번이 둘 다 숨기고 Ctrl+Z 한 번이 되살린다. 두 Tree가 같다
+  await runStep("assign: Shift+H hides a picked line and another picked paragraph in one edit, and one Ctrl+Z restores both, in both Trees", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      await openAssign(page, bundleId);
+      for (const [side, documents] of [["asis", asis], ["tobe", tobe]]) {
+        const pair = documents.flatMap((document) => {
+          const shown = document.paragraphs.filter((item) => !item.hidden);
+          const first = shown.find((item) => contentLinesOf(item).some((line) => line.table_index === null));
+          const second = shown[shown.indexOf(first) + 1];
+          return first === undefined || second === undefined ? [] : [{ first, second }];
+        })[0];
+        if (pair === undefined) throw new Error(`the ${side} demo has no paragraph with a text line and a paragraph after it`);
+        const line = contentLinesOf(pair.first).find((one) => one.table_index === null);
+        const readHidden = async () => (await readSide(page, bundleId, side)).flatMap((document) => document.lines).filter((one) => one.id === line.id || one.paragraph_id === pair.second.id).map((one) => one.hidden);
+        const before = await readHidden();
+        await page.locator(`[data-testid="assign-para-${pair.first.id}"] .tree-tx`).click();
+        const lineOf = page.locator(`[data-testid="assign-line-${line.id}"]`);
+        await lineOf.click();
+        await lineOf.click();
+        await page.locator(`[data-testid="assign-line-${line.id}"][data-selected]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-para-${pair.second.id}"] .tree-tx`).click({ modifiers: ["ControlOrMeta"] }); // 맥 Control+클릭은 오른쪽 클릭이다
+        await page.keyboard.press("Shift+H");
+        const hidden = await readUntil(readHidden, (value) => value.every(Boolean));
+        check(`${side}: one Shift+H hides the line and the other paragraph`, hidden.every(Boolean), hidden.join());
+        await page.locator(`[data-testid="assign-${side}-list"]`).focus();
+        await page.keyboard.press("Control+z");
+        const back = await readUntil(readHidden, (value) => value.join() === before.join());
+        check(`${side}: one Ctrl+Z brings both back`, back.join() === before.join(), back.join());
+      }
     });
   });
 

@@ -29,14 +29,13 @@ import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
-import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
-import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
-import { readReasonReach } from "@/lib/suggest-model";
+import { isReasonParagraph, planParagraphLines, readTreeLineLimit } from "@/lib/shown-lines";
 import { buildRowIndex, getAnchorKey, listSentTargetIds, listSpaceMarks, type LinkEnd, type SpaceMark, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, planLineChunks, readHideScope, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -255,6 +254,14 @@ function readGridTable(info: ParagraphInfo, line: ParagraphLine): boolean {
   return info.document.tables?.find((table) => table.index === line.table_index)?.grid === true;
 }
 
+/** 고른 문단 · 줄 위에서 연 메뉴의 숨기기 · 보이기는 이 Tree에서 고른 것 전부에 닿는다(readHideScope) - 고르지 않은 것 위에서 열면 그것 하나다 */
+function widenMenuSubject(subject: MenuSubject, infos: readonly ParagraphInfo[], selected: ReadonlySet<number>, pickedLines: ReadonlyMap<number, readonly number[]>): MenuSubject {
+  const id = subject.info.paragraph.id;
+  const isPicked = subject.kind === "paragraph" ? selected.has(id) : subject.tableBox !== true && pickedLines.get(id)?.includes(subject.line.id) === true;
+  const own: MenuSubject = subject.kind === "paragraph" ? { ...subject, selection: readMenuSelection(subject.info, selected, infos) } : subject;
+  return isPicked ? { ...own, hides: readHideScope(own, selected, new Set([...pickedLines.values()].flat()), infos) } : own;
+}
+
 export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
@@ -299,7 +306,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const findRow = (id: number | null | undefined) => (id == null ? -1 : (rowIndex.get(getAnchorKey({ kind: "paragraph", id })) ?? -1));
   const findKeyRow = (key: string | null | undefined) => (key == null ? -1 : (rowIndex.get(key) ?? -1));
   const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
-  const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
+  const isReasonRow = (paragraphId: number) => isReasonParagraph(props.tobe, paragraphId);
   const testIdBase = `assign-${side}`;
   // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
   const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
@@ -327,11 +334,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const marks = rows.segments.some((segment) => segment.kind === "space")
     ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds), props.originKeys)
     : NO_MARKS;
-  // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
-  const menuSubject: MenuSubject | null =
-    menu?.subject?.kind === "paragraph"
-      ? { ...menu.subject, selection: readMenuSelection(menu.subject.info, props.selected, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : []))) }
-      : (menu?.subject ?? null);
+  const menuSubject = menu?.subject == null ? null : widenMenuSubject(menu.subject, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : [])), props.selected, props.pickedLines);
 
   const closeMenu = () => setMenu(null);
   const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
@@ -398,7 +401,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
-              lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
+              lineLimit={readTreeLineLimit(item.info, props)}
               pickedLines={props.pickedLines.get(item.info.paragraph.id) ?? NO_LINES}
               // 줄을 고른 문단만 받는다 - 나머지 행은 고름이 바뀌어도 다시 그리지 않는다
               nPicked={props.pickedLines.has(item.info.paragraph.id) ? props.nPicked : 0}
@@ -926,12 +929,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const label = paragraph.label;
   const isObject = isObjectParagraph(paragraph);
   const marks = search === null || matchKind === null ? null : markSearchFields([label, paragraph.title], search, matchKind);
-  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 lines-open planShownLines
-  const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
+  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 shown-lines planParagraphLines(Shift 범위도 같은 것을 읽는다)
+  const { shown, lineHits } = planParagraphLines(info, { isOpen, lineLimit: props.lineLimit, showHidden, search: matchKind === null ? null : search });
   // Meaning은 칠할 글자가 없다 - 대표 줄이 걸렸으면 "본문에서"를 달지 않는다
   const isHeadMeant = matchKind === "meaning" && paragraph.head_line_id !== null && lineHits?.hits.has(paragraph.head_line_id) === true;
-  const bodyLines = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listBodyLines(info, showHidden) : [];
-  const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
   const keptTip = formatKeptTip(paragraph.kept_by_below, t);

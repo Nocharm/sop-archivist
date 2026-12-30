@@ -336,22 +336,22 @@ export function isParagraphReclick(pick: PickState, paragraphId: number, mods: C
 }
 
 /**
- * Tree에서 누를 수 있는 줄들 - 목록 차례의 문단마다 문단 행과 그 안에서 고를 수 있는 줄. 접힌 문단의 줄도 담되 isShown이 거짓이다(고름의 차례만 정한다).
+ * Tree에서 누를 수 있는 줄들 - 목록 차례의 문단마다 문단 행과 그 안에서 고를 수 있는 줄. 그려지지 않은 줄(접힌 문단 · 찾기로 접힌 줄 · "+ n more")도 담되 isShown이 거짓이다(고름의 차례만 정한다). readShown은 shown-lines.readShownLineIds.
  * 표 상자로 그린 표의 줄은 그 상자, 그림 · 캡션 · 표 자리 줄은 그 줄이 열쇠다 - 문단 뼈대인 표(WI 틀 등)의 줄은 보통 줄이다
  */
-export function listPickRows(order: readonly number[], index: ParagraphIndex, open: ReadonlySet<number>): PickRow[] {
+export function listPickRows(order: readonly number[], index: ParagraphIndex, readShown: (info: ParagraphInfo) => ReadonlySet<number>): PickRow[] {
   const rows: PickRow[] = [];
   for (const paragraphId of order) {
     rows.push({ paragraphId, lineId: null, figureKey: null, tableKey: null, isShown: true });
     const info = index.get(paragraphId);
     if (info === undefined) continue;
     const pickable = new Set(listPickableLines(info));
-    const isShown = open.has(paragraphId);
+    const shown = readShown(info);
     for (const line of info.lines) {
       if (!pickable.has(line.id)) continue;
       const key = readObjectKey(info, line);
       const isTable = readTableBox(info.document, line) !== null;
-      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown });
+      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown: shown.has(line.id) });
     }
   }
   return rows;

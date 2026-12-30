@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExportBoard } from "@/components/export/export-board";
 import { dismissToast, listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import type { RowCard } from "@/lib/api-assign";
 import type { ExportPreview } from "@/lib/api-export";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { LangProvider } from "@/lib/i18n";
@@ -24,7 +25,7 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn(), getMappingCompare: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const ai = vi.hoisted(() => ({ getUserAiModels: vi.fn() }));
@@ -413,6 +414,7 @@ describe("ExportBoard", () => {
       assign.saveMappings.mockRejectedValueOnce(REFUSED).mockResolvedValue({ revision: 13, event_id: 95 });
       assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards }] });
       assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
       assign.listBundleJustifications.mockResolvedValue({ items: [] });
       await mount(bundleId);
       await openCell(0, 1);
@@ -491,6 +493,34 @@ describe("ExportBoard", () => {
       expect(host.querySelectorAll('[data-testid="sheet-cell-mine"]')).toHaveLength(1);
       expect(cell(0, 1)?.contains(find("sheet-cell-mine"))).toBe(true);
     });
+  });
+
+  it("fills a blank To-be again after a 409 only while it is still blank", async () => {
+    const wrote = makeCard(3, { justification: "New form.", change_summary: { text: "Moved.", segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null } });
+    const serve = (blank: RowCard, revision: number) => ({ revision, paragraphs: [{ cards: [{ ...wrote, justification: "" }, blank] }] });
+    const row = textRow(3, ["Moved.", ""], {});
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [{ ...TEXT_SHEET, total: 1, rows: [{ ...row, meta: { ...row.meta, card_ids: [3, 4] }, over_limit: [1] }] }, ...REST] });
+    assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+    assign.listBundleJustifications.mockResolvedValue({ items: [], revision: 7 });
+    assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+    const conflict = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const blank = makeCard(4, { row_id: 3 });
+    const save = async (now: RowCard) => {
+      assign.saveMappings.mockReset();
+      assign.saveMappings.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ revision: 13, event_id: 81 });
+      assign.getBundleMappings.mockReset();
+      assign.getBundleMappings.mockResolvedValueOnce(serve(blank, 7)).mockResolvedValue(serve(now, 12));
+      await openCell(0, 1);
+      await vi.waitFor(() => expect(document.querySelector('[data-testid="assign-edit-save"]')).not.toBeNull());
+      await act(async () => document.querySelector<HTMLElement>('[data-testid="assign-edit-save"]')?.click());
+      await vi.waitFor(() => expect(assign.getBundleMappings.mock.calls.length).toBeGreaterThan(1));
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      return assign.saveMappings.mock.calls.map(([, body]) => [body.revision, body.ops.map((op: { mapping_id: number }) => op.mapping_id)]);
+    };
+    await mount(51);
+
+    expect(await save(blank)).toEqual([[7, [4]], [12, [4]]]);
+    expect(await save(makeCard(4, { row_id: 3, change_summary: { ...wrote.change_summary!, text: "Theirs." } }))).toEqual([[13, [4]]]);
   });
 
   it("always shows Turn into English, on only while the cell holds Korean, and puts the English in only when asked", async () => {

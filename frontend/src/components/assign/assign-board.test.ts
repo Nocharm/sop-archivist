@@ -1026,6 +1026,34 @@ describe("AssignBoard", () => {
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
+  it("while finding, a Shift range takes only the lines on screen in both Trees, and Shift+J follows them", async () => {
+    // 걸린 줄 사이의 줄은 접혀 있다 - 전에는 그 줄까지 골라져 함께 나갔다(2026-12-30)
+    const build = (id: number, side: Side, paragraphId: number, at: number) =>
+      withLines(makeDocument(id, side, `SYN-${id}`, [{ id: paragraphId, level: 1, label: "9.1", title: "Synthetic", lines: [at, at + 1, at + 2, at + 3, at + 4] }]), (line) => ({ text: line.id === at + 1 || line.id === at + 3 || line.id === at + 4 ? "Report the deviation." : "Synthetic text." }));
+    serveSides([build(1, "asis", 101, 1010)], [build(50, "tobe", 2, 20)]);
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "deviation");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    const picked = (side: Side) => [...host.querySelectorAll<HTMLElement>(".asg-line[data-selected]")].map((line) => Number(line.dataset.lineId)).filter((id) => id > 1000 === (side === "asis"));
+
+    for (const id of [1011, 21]) {
+      await click(`assign-line-${id}`);
+      await click(`assign-line-${id}`);
+    }
+    await press("KeyJ", "J", { shiftKey: true });
+    expect(picked("tobe")).toEqual([21, 23]);
+    await click("assign-line-24", { shiftKey: true });
+    await click("assign-line-1013", { shiftKey: true });
+    // 보내기 창의 수가 곧 고른 줄 수다 - 화면에 없는 줄은 [data-selected]로 볼 수 없다
+    await press("Enter", "Enter");
+    expect([picked("asis"), picked("tobe")]).toEqual([[1011, 1013], [21, 23, 24]]);
+    expect(find("assign-pair")?.textContent).toContain("Send 2 As-is → 3 To-be");
+  });
+
   it("a row that matched only in its lines carries an 'in text' tag instead of paint, and the paint grade follows the row's judgment", async () => {
     const typeSearch = async (text: string) => {
       const input = find("assign-tree-search") as HTMLInputElement;
@@ -1871,6 +1899,34 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-target-202-summary-empty")).not.toBeNull();
   });
 
+  it("a place sent to later shows as not written, and Save fills only it without asking on Esc or saying a text was replaced", async () => {
+    const text = (value: string) => ({ text: value, segments: null, source: "manual" as const, style: "" as const, lang: "en" as const, stale: false, by: "qa.member", at: null });
+    const wrote = cardOf(101, TARGET, { state: "changed", justification: "New form.", change_summary: text("Moved.") });
+    const cards = [wrote, { ...cardOf(101, { kind: "paragraph", paragraph_id: 4 }, { state: "changed" }), id: 203, row_id: wrote.row_id, mapping_ids: [203] }];
+    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [{ ...sentTo(101, TARGET), cards }, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2), { ...row(101, 4), id: 203 }] });
+    await mount();
+    await click("assign-para-101");
+    expect(find("assign-target-202-change_summary-blank")?.textContent).toContain("Not written yet");
+    expect(find("assign-target-202-justification-blank")?.querySelector(".sv-todo")).not.toBeNull();
+
+    await press("KeyE", "e");
+    await flush();
+    await press("Escape", "Escape");
+    await flush();
+    expect(find("assign-edit-texts")).toBeNull(); // 쓰던 글이 없으니 묻지 않는다
+    await press("KeyE", "e");
+    await flush();
+    const before = listToasts().length;
+    await click("assign-edit-save");
+    await flush();
+
+    expect(saveCalls().map((call) => call.ops)).toEqual([[
+      { op: "edit_row", mapping_id: 203, change_summary: { source: "manual", text: "Moved." } },
+      { op: "edit_row", mapping_id: 203, justification_extra: "New form." },
+    ]]);
+    expect(listToasts().slice(before).some((toast) => toast.text.startsWith("Replaced"))).toBe(false);
+  });
+
   it("I opens the Change summary list, a number enters that text with one save, and the send keys rest while it is open", async () => {
     serveCard({ state: "changed" });
     api.getPickLists.mockResolvedValue({ justification: [], change_summary: [{ id: 1, text: "Wording is changed.", lang: "en", use_count: 3 }, { id: 2, text: "'__' is added.", lang: "en", use_count: 1 }] });
@@ -2687,6 +2743,43 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
     expect([sideReads("asis"), sideReads("tobe")]).toEqual([1, 2]);
   });
 
+  it("Shift+H hides everything picked in the last clicked Tree - lines of two paragraphs, or a paragraph with lines - in one edit", async () => {
+    paraApi.postParagraphEdit.mockResolvedValue(applied(6));
+    await mount();
+    const pickLineAnd = async (lineId: number, paragraphId: number) => {
+      await click(`assign-para-${lineId > 1000 ? Math.floor(lineId / 10) : 2}`);
+      await click(`assign-line-${lineId}`);
+      await click(`assign-line-${lineId}`);
+      await click(`assign-para-${paragraphId}`, { ctrlKey: true });
+    };
+
+    await pickLineAnd(1011, 103);
+    await press("KeyH", "H", { shiftKey: true });
+    await flush();
+    await pickLineAnd(21, 4);
+    await click("assign-line-21-menu");
+    const hide = document.querySelector<HTMLElement>('[data-testid="assign-menu-line-21-para-hide"]');
+    expect(hide?.textContent).toContain("Hide everything picked (2)");
+    await act(async () => hide?.click());
+    await flush();
+
+    expect(editCalls().map(({ op, document_id, line_ids }) => [op, document_id, line_ids])).toEqual([["hide", 1, [1011, 1030, 1031]], ["hide", 50, [21, 40, 41]]]);
+  });
+
+  it("Shift+H across two documents hides nothing, keeps the picks and says why", async () => {
+    serveSides([...ASIS, makeDocument(9, "asis", "SOP-QA-0109", [{ id: 201, level: 1, label: "1", title: "Synthetic", lines: [2010, 2011] }])]);
+    await mount();
+    await click("assign-para-101");
+    await click("assign-para-201", { ctrlKey: true });
+
+    await press("KeyH", "H", { shiftKey: true });
+    await flush();
+
+    expect(editCalls()).toEqual([]);
+    expect(listToasts().some((toast) => toast.text === "Hide works inside one document - pick from one document only")).toBe(true);
+    expect([101, 201].map((id) => find(`assign-para-${id}`)?.hasAttribute("data-selected"))).toEqual([true, true]);
+  });
+
   it("Ctrl+Z after a menu edit undoes that edit on its document with the revision the screen now reads, not a mapping save", async () => {
     serveSides(withAttach(ASIS, [102]));
     paraApi.postParagraphEdit.mockResolvedValue(applied(6));
@@ -2903,6 +2996,20 @@ describe("the New tab (content only in the To-be)", () => {
     await flush();
     expect(find("assign-new-scanning")).toBeNull();
     expect(find("assign-new-view-decided")?.textContent).toContain("2");
+  });
+
+  it("Enter on a check puts the checked rows in Excel, and a mouse press on a check leaves no focus behind", async () => {
+    await openList();
+    const check = find("assign-new-check-2") as HTMLButtonElement;
+    check.focus();
+    await click("assign-new-check-2", { detail: 1 });
+    expect(document.activeElement).not.toBe(check); // 남으면 다음 Space가 커서 칸이 아니라 이 칸을 뒤집는다
+    const other = find("assign-new-check-4") as HTMLButtonElement;
+    other.focus(); // Tab으로 간 체크
+    await click("assign-new-check-4");
+    await press("Enter", "Enter", {}, other);
+
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "mark", mark: "added", paragraph_ids: [2, 4] }] }]);
   });
 
   it("sends nothing of the As-is while the tab is open, and X leaves the cursor row out", async () => {

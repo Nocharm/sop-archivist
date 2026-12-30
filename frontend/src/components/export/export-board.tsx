@@ -21,7 +21,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { PickField } from "@/lib/api-assign";
 import { downloadExport, getExportPreview, getMissingPreview, type ExportFileBasis, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
-import { findAssignKey, formatAssignKey, isTypingTarget } from "@/lib/assign-keys";
+import { findAssignKey, formatAssignKey, isKeyTaken } from "@/lib/assign-keys";
 import { useBundle } from "@/lib/bundle-store";
 import { isTableBehind } from "@/lib/export-model";
 import { useExportUndo, waitExportWrites } from "@/lib/export-undo";
@@ -98,7 +98,7 @@ function ExportDesk({ bundleId, preview, isLoading, onChanged, onFilter }: Expor
   // 칸에 쓰는 중이면 그 칸의 되돌리기, 창 · 메뉴가 떠 있으면 그 층의 것이다
   useKeyHandler((event) => {
     if (event.defaultPrevented || event.repeat || findAssignKey(event)?.id !== "undo") return;
-    if (isTypingTarget(event.target) || document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
+    if (isKeyTaken(event) || document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
     event.preventDefault();
     undo();
   }, canWrite && undoing.canUndo);
