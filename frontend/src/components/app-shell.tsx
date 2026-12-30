@@ -15,6 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { getPageWidth } from "@/lib/page-width";
 import { parseBundlePath } from "@/lib/stages";
+import { useUploadWatch } from "@/lib/use-uploads";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { bundle, error: bundleError } = useBundle(inBundle?.bundleId ?? null);
   // 못 여는 Bundle(없음·멤버 아님)이면 단계 레일을 그리지 않는다 - 갈 수 있는 단계가 없다
   const isBundleOpen = inBundle !== null && !(isBundleUnavailable(bundleError) && bundle === null);
+  useUploadWatch(inBundle !== null && !isBundleOpen ? inBundle.bundleId : null);
 
   let body: ReactNode;
   if (me) {

@@ -1,6 +1,7 @@
 // 연습(/practice)의 녹화 재생 - backend가 낸 응답(recording.json)을 상태마다 그대로 돌려준다. 아무것도 계산하지 않는다(판정은 서버 한 곳, 제품 명세 §3 G15).
 // 상태는 한 줄로 늘어서고 쓰기 하나가 다음 상태 하나다: 지금 기다리는 쓰기와 같으면 그 응답을 주고 다음으로, 다르면 거절(rule practice_only)하고 그대로.
-// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기와 그 사람의 공지 읽음(NOTICE_READ), 설명서에 묻기(MANUAL_ASK - 묶음 자료 없이 묻기만)뿐이라, 연습 중의 쓰기가 묶음 자료에 닿는 길은 없다.
+// 서버로 놓아 주는 것은 PASS_THROUGH의 읽기와 그 사람의 공지 읽음(NOTICE_READ), 설명서에 묻기(MANUAL_ASK - 묶음 자료 없이 묻기만), 그리고
+// 들어오기 전에 고른 파일의 업로드(UPLOAD - 배정 화면은 보내지 않는다)뿐이라, 연습의 쓰기가 묶음 자료에 닿는 길은 없다.
 // 녹화 밖에서 정한 것은 셋이다 - 모델 칩을 보이려는 AI 모델 목록(PRACTICE_AI_MODELS)과 추천 응답의 AI 상태(PRACTICE_AI_STATE), 그리고 빈 AI 작업 목록(NO_AI_JOBS).
 import type { ApiStandIn } from "../api";
 import type { RecentAiJobs, UserAiModels } from "../api-ai";
@@ -63,6 +64,8 @@ const NO_AI_JOBS: RecentAiJobs = { server_time: "2026-01-01T09:00:00+09:00", req
 const PRACTICE_AI_STATE = { state: "ready" } as const;
 // 공지 읽음 - 연습 자료가 아니라 그 사람의 실제 읽음이라 서버로 보낸다(막히면 중요 공지가 다음에 또 저절로 열린다)
 const NOTICE_READ = /^\/notices\/\d+\/read$/;
+// 들어오기 전 Documents에서 고른 파일은 연습 중에도 이어 올라간다(lib/upload-store.ts) - 막으면 그 파일이 거절된 것으로 남는다
+const UPLOAD = /^\/bundles\/\d+\/documents(\/same-number)?$/;
 /**
  * 사람이 달리 정해도 되는 칸 - revision · base_revision(녹화 때와 다르다) · origin(글쇠냐 단추냐) · name(표 이름 창에서 고친 이름) ·
  * hit · min_chars · meaning(Batch의 조절값 - 사람마다 브라우저에 기억한 값이라 녹화의 기본값과 다를 수 있다. 목록과 응답은 녹화 그대로다)
@@ -135,6 +138,7 @@ export function createPlayer(recording: Recording): Player {
       if (method === "GET" && path === "/ai/jobs/recent") return answerJson(NO_AI_JOBS);
       if (method === "POST" && NOTICE_READ.test(path)) return null;
       if (method === "POST" && path === MANUAL_ASK) return null;
+      if (method === "POST" && UPLOAD.test(path)) return null;
       if (method === "POST" && path === PICK_SUGGEST) return answerJson(NO_PICKS); // 연습은 녹화한 답만 - 영문 문구 추천은 쉰다
       if (!writePaths.has(path)) return answerRead(method, path, body);
       const next = recording.writes[state];

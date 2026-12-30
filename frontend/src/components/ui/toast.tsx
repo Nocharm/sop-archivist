@@ -17,10 +17,11 @@ export interface ToastAction {
   run: () => void;
 }
 
-/** action - 알림 하나에 행동 하나. durationMs - 머무는 시간을 직접 정한다(없으면 getToastMs) */
+/** action - 알림 하나에 행동 하나. durationMs - 머무는 시간을 직접 정한다(없으면 getToastMs). scope - 글이 같아도 행동이 다른 곳을 여는 알림을 가른다(묶음 id) */
 export interface ToastOptions {
   action?: ToastAction;
   durationMs?: number;
+  scope?: string;
 }
 
 export interface Toast {
@@ -30,6 +31,7 @@ export interface Toast {
   /** 오른쪽으로 빠지는 중 - 전환이 끝나면 목록에서 지운다 */
   leaving: boolean;
   action?: ToastAction;
+  scope?: string;
 }
 
 // 실패는 읽을 시간을 더 준다
@@ -59,9 +61,9 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** 새 알림을 맨 위에 넣는다 - 같은 문구는 앞의 것을 지우고, 넘치면 가장 오래된 것부터 버린다 */
+/** 새 알림을 맨 위에 넣는다 - 같은 문구(scope까지 같으면)는 앞의 것을 지우고, 넘치면 가장 오래된 것부터 버린다 */
 export function pushToast(list: Toast[], next: Toast, max = MAX_TOASTS): Toast[] {
-  return [next, ...list.filter((toast) => toast.text !== next.text)].slice(0, max);
+  return [next, ...list.filter((toast) => toast.text !== next.text || toast.scope !== next.scope)].slice(0, max);
 }
 
 function clearFade(id: string): void {
@@ -94,6 +96,7 @@ export function showToast(text: string, tone: ToastTone = "ok", options?: ToastO
   const id = genId();
   const next: Toast = { id, tone, text, leaving: false };
   if (options?.action) next.action = options.action;
+  if (options?.scope !== undefined) next.scope = options.scope;
   const before = toasts;
   toasts = pushToast(toasts, next);
   // 같은 글이나 넘침으로 빠진 알림의 타이머는 거둔다

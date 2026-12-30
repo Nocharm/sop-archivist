@@ -16,6 +16,12 @@ describe("pushToast", () => {
     expect(pushToast([makeToast("a", "Saved"), makeToast("b")], makeToast("c", "Saved")).map((toast) => toast.id)).toEqual(["c", "b"]);
   });
 
+  it("keeps toasts with the same text apart when their actions open different places", () => {
+    const [a, b] = ["1", "2"].map((scope) => ({ ...makeToast(scope, "Files not uploaded: 1"), scope }));
+    expect(pushToast([a], b).map((toast) => toast.id)).toEqual(["2", "1"]);
+    expect(pushToast([a, b], { ...a, id: "3" }).map((toast) => toast.id)).toEqual(["3", "2"]);
+  });
+
   it("drops the oldest past the limit", () => {
     const list = ["d", "c", "b", "a"].map((id) => makeToast(id));
     expect(pushToast(list, makeToast("e")).map((toast) => toast.id)).toEqual(["e", "d", "c", "b"]);

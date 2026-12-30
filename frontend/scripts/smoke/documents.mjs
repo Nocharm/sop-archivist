@@ -355,6 +355,71 @@ export async function run() {
     }
   });
 
+  // 떠난 사이 같은 번호 파일은 기다리고 나머지는 올라간다 - 알림 한 번, 돌아오면 바꾸기 창. 자기 묶음을 만들고 지운다
+  await runStep("documents: a same-number file waits while Documents is closed, and the window opens on return", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    const dialogs = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.dismiss();
+    });
+    let release = () => {};
+    const gate = new Promise((done) => {
+      release = done;
+    });
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke same number", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-drop-asis"]').click({ position: { x: 4, y: 4 } }); // 브라우저는 사람이 한 번이라도 누른 페이지에서만 묻는다
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [first] = await listDocuments(page, bundleId);
+
+      await page.route(`**/api/bundles/${bundleId}/documents`, async (route) => {
+        if (route.request().method() === "POST") await gate;
+        await route.continue();
+      });
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([EDITED_FILES[1], ASIS_FILES[0]].map((name) => join(dir, name)));
+      await page.locator('[data-testid^="documents-upload-"][data-state="sending"]').first().waitFor({ timeout: T });
+      check("no window opens while a file is uploading", (await page.locator('[data-testid="documents-replace"]').count()) === 0);
+      await page.locator(`a[href="/bundles/${bundleId}/assign"]`).first().click();
+      await page.waitForURL(`**/bundles/${bundleId}/assign`, { timeout: T });
+      const notice = page.locator('[data-testid="toast-info"]', { hasText: "Files not uploaded: 1 - check needed" });
+      check("nothing is said while the other file uploads", (await notice.count()) === 0);
+      release();
+      await notice.waitFor({ timeout: UPLOAD_T });
+      await takeShot("documents-upload-left.png");
+      const names = (await listDocuments(page, bundleId)).map((doc) => doc.file_name);
+      check("the other file arrived and the same-number file did not", names.length === 2 && names.includes(ASIS_FILES[0]) && !names.includes(EDITED_FILES[1]), names.join(", "));
+      await page.close({ runBeforeUnload: true });
+      await page.waitForTimeout(500);
+      check("closing the tab on Assign asks while a file waits", dialogs.join() === "beforeunload" && !page.isClosed(), dialogs.join());
+
+      await notice.locator('[data-testid^="toast-action-"]').click();
+      await page.waitForURL(`**/bundles/${bundleId}`, { timeout: T });
+      await wait(page, "documents-replace-summary");
+      check("the window asks about the file picked before leaving", (await getText(page, "documents-replace-file")).trim() === EDITED_FILES[1] && (await page.locator('[data-testid="documents-replace-new"]').count()) === 1);
+      check("its row is still in the column", (await page.locator('[data-testid^="documents-upload-"][data-state="waiting"]').count()) === 1);
+      await takeShot("documents-upload-return.png");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      const after = await listDocuments(page, bundleId);
+      check("Replace puts the file on the same document", after.length === 2 && after.find((doc) => doc.id === first.id)?.file_name === EDITED_FILES[1], JSON.stringify(after.map((doc) => [doc.id, doc.file_name])));
+      check("no row is left", (await page.locator('[data-testid^="documents-upload-"][data-state]').count()) === 0);
+    } finally {
+      release();
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다
   await runStep("documents: plant chips - the template table, the title guess to confirm, choosing one", {}, async ({ page, takeShot }) => {
     let bundleId = null;

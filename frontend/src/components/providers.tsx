@@ -23,6 +23,7 @@ import { clearBundleStore } from "@/lib/bundle-store";
 import { clearAiTextWatches } from "@/lib/ai-text-watch";
 import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
+import { clearUploads } from "@/lib/upload-store";
 import { getStoredDevUser, storeDevUser } from "@/lib/dev-auth";
 import { buildOidcSettings } from "@/lib/keycloak-login";
 import { SessionProvider } from "@/lib/session";
@@ -107,6 +108,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     signingOutRef.current = true;
+    clearUploads(); // 토큰을 지우기 전에 - 남은 파일이 토큰 없이 나가지 않게
     // removeUser는 로컬 토큰만 지우고 Keycloak SSO 세션은 살아 있다 - 로그인 페이지가 바로 되살리지 않게 억제한다
     setAutoLoginSkip();
     // 로그인 페이지의 "모든 세션 종료" 패널이 쓸 id_token - removeUser 뒤에는 사라지므로 먼저 보관한다
@@ -170,6 +172,7 @@ function DevGate({ children }: { children: ReactNode }) {
 
   const signOut = () => {
     storeDevUser(null);
+    clearUploads();
     clearBundleStore();
     clearTranslations();
     clearAiTextWatches();
