@@ -52,7 +52,7 @@ import { ADVANCE_DWELL_MS, ADVANCE_DWELL_REDUCED_MS, isAdvanceLive, readAdvanceD
 import { listBundleJustifications, type MappingOrigin, type MappingWrite, type RecommendCandidate, type ResolvedTarget, type RowCard, type SourceRef, type TargetInput, type ToBeOnlyMark } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
-import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isSendKeyOnListTab, isTypingTarget, isUndoKey, isWriteKey } from "@/lib/assign-keys";
+import { findAssignKey, formatAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isKeyTaken, isSendKeyOnListTab, isUndoKey, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { readBatchResult, type BatchFocus, type BatchResult } from "@/lib/batch-model";
 import {
@@ -1984,7 +1984,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
 
   useKeyHandler((event) => {
-    if (event.defaultPrevented || isTypingTarget(event.target)) return;
+    if (event.defaultPrevented || isKeyTaken(event)) return;
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
     const hit = findAssignKey(event);
@@ -2024,9 +2024,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
-      // 그 단추가 다시 눌리지 않게 포커스를 뗀다
+      // 그 단추가 다시 눌리지 않게 포커스를 뗀다. 체크 단추의 글쇠는 Space뿐이라 Enter는 늘 화면의 것이다
       const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
-      if (control !== null && hasKeyboardFocus(control)) return;
+      if (control !== null && control.getAttribute("role") !== "checkbox" && hasKeyboardFocus(control)) return;
       control?.blur();
     }
     event.preventDefault();

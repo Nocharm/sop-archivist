@@ -2546,6 +2546,12 @@ export async function run() {
         await takeShot("assign-batch.png");
         const before = (await readMappings(page, bundleId)).revision;
         // Enter는 체크한 것을 한 번에 보낸다 - 커서 문단 하나가 아니라(사용자 결정 2026-12-23). 글쇠 2 · Del은 이 탭에서 쉰다
+        // 체크박스를 누른 바로 뒤에도 그렇다 - Space만 그 체크박스의 것이고 바닥 시트는 열리지 않는다
+        const splitCheck = page.locator(`[data-testid="assign-batch-check-${splitId}"]`);
+        await splitCheck.uncheck();
+        check("unchecking a row leaves one of two checked", (await getText(page, "assign-batch-count")).includes("1/2"), await getText(page, "assign-batch-count"));
+        await page.keyboard.press("Space");
+        check("Space right after the click checks that row again and leaves the bottom sheet shut", (await splitCheck.isChecked()) && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
         await page.keyboard.press("Delete");
         await page.keyboard.press("Enter");
         await waitChip(page, groupId, "node");
@@ -2635,6 +2641,11 @@ export async function run() {
         await page.keyboard.press("Space");
         check("Space checks rows and leaves the bottom sheet shut", (await page.locator('[data-testid^="assign-new-check-"][aria-checked="true"]').count()) === 2 && (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
         await takeShot("assign-new.png");
+        // 마우스로 누른 체크 뒤의 Enter도 싣기다 - 그 체크를 풀지 않는다
+        const secondCheck = page.locator(`[data-testid="assign-new-check-${second}"]`);
+        await secondCheck.click();
+        await secondCheck.click();
+        check("the second row is checked again by the mouse", (await secondCheck.getAttribute("aria-checked")) === "true");
         await page.keyboard.press("Enter");
         await waitCount("remaining", nAll - 2);
         await page.locator(`[data-testid="assign-para-${first}-mark"][data-mark="added"]`).waitFor({ timeout: T });

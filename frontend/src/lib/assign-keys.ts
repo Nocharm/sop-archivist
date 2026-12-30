@@ -166,6 +166,23 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
 }
 
+const ARROW_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+
+/** 글을 치지 않는 입력 칸이 스스로 쓰는 글쇠 - 누른 뒤 포커스가 남아도 나머지(Enter · Ctrl+Z …)는 화면의 것이다. 표에 없는 입력 칸은 글을 치는 칸이다 */
+const CONTROL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  checkbox: [" "],
+  radio: [" ", ...ARROW_KEYS],
+  range: [...ARROW_KEYS, "Home", "End", "PageUp", "PageDown"],
+};
+
+/** 누른 글쇠가 포커스가 있는 칸의 것인가 - 설명서에 묻기 창(.mchat)은 모달이 아니라, 그 안에서 누른 Enter가 뒤 화면의 문단을 보내지 않게 모두 창의 것이다 */
+export function isKeyTaken({ key, target }: Pick<KeyboardEvent, "key" | "target">): boolean {
+  if (typeof Element !== "undefined" && target instanceof Element && target.closest(".mchat") !== null) return true;
+  if (!isTypingTarget(target)) return false;
+  const own = target instanceof HTMLInputElement ? CONTROL_KEYS[target.type] : undefined;
+  return own === undefined || own.includes(key);
+}
+
 const KEY_NAMES: Record<string, string> = { enter: "Enter", delete: "Del", escape: "Esc", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };
 
 /** 표의 한 줄을 글쇠 글로 - "J" · "Shift+J" · "Ctrl+Enter" · "?" */

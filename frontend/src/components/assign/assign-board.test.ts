@@ -2905,6 +2905,20 @@ describe("the New tab (content only in the To-be)", () => {
     expect(find("assign-new-view-decided")?.textContent).toContain("2");
   });
 
+  it("Enter on a check puts the checked rows in Excel, and a mouse press on a check leaves no focus behind", async () => {
+    await openList();
+    const check = find("assign-new-check-2") as HTMLButtonElement;
+    check.focus();
+    await click("assign-new-check-2", { detail: 1 });
+    expect(document.activeElement).not.toBe(check); // 남으면 다음 Space가 커서 칸이 아니라 이 칸을 뒤집는다
+    const other = find("assign-new-check-4") as HTMLButtonElement;
+    other.focus(); // Tab으로 간 체크
+    await click("assign-new-check-4");
+    await press("Enter", "Enter", {}, other);
+
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "mark", mark: "added", paragraph_ids: [2, 4] }] }]);
+  });
+
   it("sends nothing of the As-is while the tab is open, and X leaves the cursor row out", async () => {
     await openList();
     await click("assign-para-101");
