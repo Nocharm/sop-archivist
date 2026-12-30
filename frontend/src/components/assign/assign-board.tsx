@@ -41,6 +41,7 @@ import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TreeSearchBar, type TreeEmpty } from "@/components/assign/tree-search-bar";
 import { isCardKey, useCardPanels, type CardPath } from "@/components/assign/use-card-panels";
+import type { SaveLevels } from "@/components/export/use-step-levels";
 import type { SaveTexts } from "@/components/export/use-text-edit";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -327,6 +328,13 @@ export function AssignBoard({ bundleId, start = NO_START }: { bundleId: number; 
   return <AssignDesk bundleId={bundleId} data={data.data} store={data} start={start} />;
 }
 
+/** 바닥 시트의 표에서 보낸 쓰기 - 받아들여지면 그 revision, 거절되면 null을 돌려받는다 */
+interface SheetWrite {
+  settle: (revision: number | null) => void;
+  /** 받아들여졌을 때 알릴 글 */
+  savedKey: "export.edit.saved" | "export.step.saved";
+}
+
 interface AssignDeskProps {
   bundleId: number;
   data: AssignData;
@@ -463,9 +471,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
       noteMarkWritten(command);
       tellMarksRemoved(write.marks_removed);
-      if (settleSheetText(command, write.revision)) {
+      const sheetWrite = settleSheetWrite(command, write.revision);
+      if (sheetWrite !== null) {
         const saved = queue.peekUndoEntry();
-        showToast(t("export.edit.saved"), "ok", { action: { label: t("assign.undo"), run: () => enqueue({ type: "undo", expect: saved }) } });
+        showToast(t(sheetWrite.savedKey), "ok", { action: { label: t("assign.undo"), run: () => enqueue({ type: "undo", expect: saved }) } });
       }
     },
     async onConflict() {
@@ -488,36 +497,41 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
       if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
       restoreRefusedTexts(command);
-      settleSheetText(command, null);
+      settleSheetWrite(command, null);
     },
   });
-  // 바닥 시트의 칸에서 쓴 글 - 쓰기 줄이 받아들였는지(그 뒤의 revision) 거절했는지(null)를 그 칸에 돌려준다
-  const sheetTexts = useRef(new Map<AssignCommand, (revision: number | null) => void>());
+  // 바닥 시트의 표에서 쓴 것(두 글 칸 · Step No. 단계) - 쓰기 줄이 받아들였는지(그 뒤의 revision) 거절했는지(null)를 그 표에 돌려준다
+  const sheetWrites = useRef(new Map<AssignCommand, SheetWrite>());
 
-  function settleSheetText(command: AssignCommand, revision: number | null): boolean {
-    const settle = sheetTexts.current.get(command);
-    sheetTexts.current.delete(command);
-    settle?.(revision);
-    return settle !== undefined;
+  function settleSheetWrite(command: AssignCommand, revision: number | null): SheetWrite | null {
+    const found = sheetWrites.current.get(command) ?? null;
+    sheetWrites.current.delete(command);
+    found?.settle(revision);
+    return found;
+  }
+
+  function sendSheetWrite(command: AssignCommand, savedKey: SheetWrite["savedKey"]): Promise<number | null> {
+    return new Promise((settle) => {
+      sheetWrites.current.set(command, { settle, savedKey });
+      enqueue(command);
+    });
   }
 
   const saveSheetText: SaveTexts = async (_target, edits) => {
     if (!canWrite || gateAsking.current) return null;
-    const saves = buildRowEditCommands(edits).map(
-      (command) =>
-        new Promise<number | null>((resolve) => {
-          sheetTexts.current.set(command, resolve);
-          enqueue(command);
-        }),
-    );
-    const revisions = await Promise.all(saves);
+    const revisions = await Promise.all(buildRowEditCommands(edits).map((command) => sendSheetWrite(command, "export.edit.saved")));
     return revisions.includes(null) ? null : (revisions.at(-1) ?? null);
+  };
+
+  const saveSheetLevels: SaveLevels = async (ops) => {
+    if (!canWrite || gateAsking.current) return null;
+    return sendSheetWrite({ type: "save", ops, sources: [], pick: null }, "export.step.saved");
   };
 
   /** 멈춘 줄을 버린다 - 버린 글은 그 칸에 다시 선다 */
   function dropQueue() {
     queue.drop();
-    for (const command of [...sheetTexts.current.keys()]) settleSheetText(command, null);
+    for (const command of [...sheetWrites.current.keys()]) settleSheetWrite(command, null);
   }
 
   const asisIndex = useMemo(() => buildParagraphIndex(asis), [asis]);
@@ -1889,7 +1903,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
-    if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
+    if (document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
     const hit = findAssignKey(event);
     // New 탭의 남은 것에서 Space는 커서 칸의 체크다(시트의 Space보다 먼저 - bottom-sheet isSpaceTaken). 키보드로 간 단추 위라면 그 단추의 것
     if (hit?.id === "sheet_result" && newTab.isListShown) {
@@ -2474,6 +2488,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         outputLang={bundle?.output_lang ?? "en"}
         canWrite={canWrite}
         onSaveTexts={saveSheetText}
+        onSaveLevels={saveSheetLevels}
         onUndo={() => enqueue({ type: "undo" })}
         linked={hover.links.sheet}
       />

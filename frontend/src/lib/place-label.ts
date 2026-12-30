@@ -42,11 +42,12 @@ export function readPlaceLabel(card: RowCard, tobeIndex: ParagraphIndex, deleted
   };
 }
 
-/** 결과 표의 행에서 - Doc No. · Title · Step No. 칸과 같은 글이다 */
+/** 결과 표의 행에서 - Doc No. · Title 칸과 같은 글이고, Step No.는 표에서 줄여 썼어도 전체 글이다(어디인지 가려야 하는 자리) */
 export function readRowPlace(card: RowCard, groups: readonly TargetGroup[], deleted: string): PlaceLabel {
   const id = card.target_paragraph_id;
   const group = id === null ? undefined : groups.find((item) => item.docs.some((doc) => doc.paragraph_ids.includes(id)));
   const doc = group?.docs.find((item) => id !== null && item.paragraph_ids.includes(id));
-  const step = card.target_kind === "deleted" ? deleted : (group?.steps.find((item) => id !== null && item.paragraph_ids.includes(id))?.text ?? "");
+  const place = groups.flatMap((item) => item.steps.flatMap((step) => step.places)).find((item) => item.card_id === card.id);
+  const step = card.target_kind === "deleted" ? deleted : (place?.levels[0] ?? group?.steps.find((item) => id !== null && item.paragraph_ids.includes(id))?.text ?? "");
   return { cardId: card.id, paragraphId: id, path: [doc?.doc_no ?? "", step].filter((part) => part !== "").join(" › "), docNo: doc?.doc_no ?? "", docTitle: doc?.title ?? "", step, title: "", firstText: "" };
 }

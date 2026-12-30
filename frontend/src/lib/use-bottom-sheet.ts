@@ -9,8 +9,8 @@ import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { hasKeyboardFocus, isTypingTarget } from "./assign-keys";
 import { findSheetKey, isSheetOpen, isSpaceHeld, SHEET_CLOSED, stepSheet, type SheetEvent, type SheetState } from "./bottom-sheet-model";
 
-// 배정 화면 글쇠 처리와 같은 층 판정 - 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
-const LAYER_SELECTOR = '[aria-modal="true"], .menu';
+// 배정 화면 글쇠 처리와 같은 층 판정 - 창이나 메뉴(결과 표의 Step 창 .stw까지)가 떠 있으면 글쇠는 그 층의 것이다
+const LAYER_SELECTOR = '[aria-modal="true"], .menu, .stw';
 
 function isLayerOpen(): boolean {
   return document.querySelector(LAYER_SELECTOR) !== null;

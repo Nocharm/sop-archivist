@@ -9,7 +9,8 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from app.sop.sheet_model import R_COLUMN_KEYS, R_COLUMN_WIDTHS, TargetDoc, TargetGroup, TargetStep
+from app.sop.sheet_model import R_COLUMN_KEYS, R_COLUMN_WIDTHS, StepPlace, TargetDoc, TargetGroup, TargetStep
+from app.sop.step_levels import list_rule_levels
 
 MARK_PAD = "\N{IDEOGRAPHIC SPACE} "  # 묶음의 둘째 줄부터 들여쓰기 — 전각 빈칸이 동그라미 숫자와 폭이 같다
 _FIRST_MARK, _N_MARKS = 0x2460, 20  # ① ~ ⑳ — 더 많으면 (21)
@@ -28,24 +29,32 @@ class TargetPlace:
     document_id: int
     doc_no: str
     title: str
-    step_no: str
+    step_no: str  # 고른 단계의 글 — 묶음은 이 글로 짓는다
     paragraph_id: int
+    card_id: int | None = None  # 단계를 고를 때 부르는 카드 — 문서째 보낸 곳은 None(고를 수 없다)
+    levels: tuple[str, ...] = ()  # 고를 수 있는 글(step_levels.build_step_levels)
+    level: int = 0
 
 
 def group_targets(places: Iterable[TargetPlace]) -> list[TargetGroup]:
     """한 행의 To-be를 묶음으로 — 문서 · 문단 차례로 놓고, Step No.들이 똑같은 문서끼리 묶는다. 같은 문서의 같은 번호는 한 번만."""
-    by_document: dict[int, tuple[TargetDoc, dict[str, list[int]]]] = {}
+    by_document: dict[int, tuple[TargetDoc, dict[str, list[TargetPlace]]]] = {}
     for place in sorted(places, key=lambda item: item.order):
         doc = TargetDoc(document_id=place.document_id, doc_no=place.doc_no, title=place.title)
         doc, steps = by_document.setdefault(place.document_id, (doc, {}))
         doc.paragraph_ids.append(place.paragraph_id)
-        steps.setdefault(place.step_no, []).append(place.paragraph_id)
+        steps.setdefault(place.step_no, []).append(place)
     groups: dict[tuple[str, ...], TargetGroup] = {}
     for doc, steps in by_document.values():
-        group = groups.setdefault(tuple(steps), TargetGroup(docs=[], steps=[TargetStep(text=text, paragraph_ids=[]) for text in steps]))
+        group = groups.setdefault(tuple(steps), TargetGroup(docs=[], steps=[TargetStep(text=text, paragraph_ids=[], places=[]) for text in steps]))
         group.docs.append(doc)
         for step in group.steps:
-            step.paragraph_ids += [item for item in steps[step.text] if item not in step.paragraph_ids]
+            found = steps[step.text]
+            step.paragraph_ids += [item for item in dict.fromkeys(place.paragraph_id for place in found) if item not in step.paragraph_ids]
+            step.places += [
+                StepPlace(card_id=place.card_id, document_id=place.document_id, levels=list(place.levels), level=place.level, rules=list(list_rule_levels(place.levels, place.level)))
+                for place in found if place.levels
+            ]
     return list(groups.values())
 
 

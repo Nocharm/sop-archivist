@@ -260,6 +260,8 @@ export type MappingOp =
   | { op: "restore"; recheck_ids: number[] }
   /** To-be에만 있는 문단을 싣기 · 빼기 - 저장 하나에 혼자(lib/tobe-only-model.ts buildMarkCommands) */
   | { op: "mark"; mark: ToBeOnlyMark; paragraph_ids: number[] }
+  /** 결과 표 · Excel의 To-be Step No.를 그 단계로 줄여 쓴다 - 단계마다 op 하나(lib/step-level-model.ts buildLevelOps) */
+  | { op: "step_level"; mapping_ids: number[]; level: number }
   | RowEditOp;
 
 /** 넣을 Change summary - compare는 글을 보내지 않는다(서버가 채운다). 빈 글이면 지운다 */

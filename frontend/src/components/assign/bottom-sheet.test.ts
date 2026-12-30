@@ -51,7 +51,7 @@ const STATES = new Map<number, ParagraphState>([
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
-  revision: 1, row_layout: "one", fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
+  revision: 1, row_layout: "one", fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, steps: { total: 0, changes: [0, 0, 0, 0] }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
 };
 
@@ -60,6 +60,7 @@ let host: HTMLElement;
 const onMoveTo = vi.fn();
 const onShowTarget = vi.fn();
 const onSaveTexts = vi.fn();
+const onSaveLevels = vi.fn();
 const onUndo = vi.fn();
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
@@ -91,7 +92,7 @@ async function mount(pick = pickParagraph(101), pickedTargetId: number | null = 
         null,
         createElement(BottomSheet, {
           bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES,
-          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts, onUndo,
+          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts, onSaveLevels, onUndo,
         }),
       ),
     );

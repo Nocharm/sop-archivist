@@ -48,7 +48,8 @@ from app.sop.template_rules import is_old_format
 from app.sop.models import Bundle, Document, Mapping
 from app.sop.paragraph_store import load_side
 from app.sop import sheet_model
-from app.sop.sheet_model import R_COLUMN_KEYS, PreviewSheetOut, Sheet, SheetRow, WorkbookModel, build_preview_sheet
+from app.sop.sheet_model import R_COLUMN_KEYS, PreviewSheetOut, Sheet, SheetRow, TargetStep, WorkbookModel, build_preview_sheet
+from app.sop.step_levels import STEP_RULES
 from app.sop.tobe_coverage import list_remaining
 from app.sop.tobe_marks import is_asis_row, load_mark_cards
 from app.sop.unchanged import judge_rows
@@ -79,6 +80,7 @@ async def _load_marks(session: AsyncSession, bundle: Bundle) -> tuple[SnapMark, 
             mapping_id=card.id, paragraph_id=card.target.paragraph_id, justification=cap_cell_text(out.justification),
             change_summary=summary.text if summary is not None else "",
             change_summary_segments=tuple(summary.segments or ()) if summary is not None else (),
+            step_level=context.rows_by_id[card.id].step_level,
         ))
     return tuple(marks)
 
@@ -145,7 +147,7 @@ async def _read_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapsho
             target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
             justification_extra=row.justification_extra, change_summary=row.change_summary,
             change_summary_segments=read_segments(row.change_summary_segments),
-            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
+            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None, step_level=row.step_level,
         )
         for row in rows
     )
@@ -389,6 +391,25 @@ class MissingOut(BaseModel):
     locked_rows: int
 
 
+class StepCountsOut(BaseModel):
+    """표 전체의 To-be Step No. 필 수와 규칙(step_levels.STEP_RULES 차례)마다 글이 바뀔 필 수 — 미리보기에 안 실린 행까지. 긴 묶음의 머리 단추가 쓴다."""
+
+    total: int
+    changes: list[int]
+
+
+def _list_steps(rows: Iterable[SheetRow]) -> list[TargetStep]:
+    return [step for row in rows if row.meta is not None for group in row.meta.groups for step in group.steps if step.text]
+
+
+def _count_steps(rows: Sequence[SheetRow]) -> StepCountsOut:
+    steps = _list_steps(rows)
+    return StepCountsOut(total=len(steps), changes=[
+        sum(any(place.card_id is not None and place.levels[place.rules[at]] != step.text for place in step.places) for step in steps)
+        for at in range(len(STEP_RULES))
+    ])
+
+
 def _count_missing(rows: Sequence[SheetRow], sources: Iterable[RowSource]) -> MissingOut:
     cols = [row.meta.missing_cols for row in rows if row.meta is not None and row.meta.missing_cols]
     return MissingOut(
@@ -419,6 +440,7 @@ class BuiltExport:
     n_rows: int
     fillable: FillableOut
     missing: MissingOut
+    steps: StepCountsOut
 
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
@@ -430,7 +452,7 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
     ]
     return BuiltExport(
         sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows), fillable=_count_fillable(rows),
-        missing=_count_missing(rows, list_row_sources(snapshot, resolved)),
+        missing=_count_missing(rows, list_row_sources(snapshot, resolved)), steps=_count_steps(rows),
     )
 
 
@@ -439,6 +461,7 @@ class ExportPreviewOut(BaseModel):
     row_layout: RowLayout  # 첫 시트의 행 묶기 — Excel도 같다
     fillable: FillableOut
     missing: MissingOut
+    steps: StepCountsOut
     file_name: str
     remaining: int
     unresolved: list[UnresolvedItem]
@@ -463,7 +486,7 @@ async def load_export_preview(
     first, *others = built.sheets
     sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
-        revision=bundle.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing,
+        revision=bundle.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing, steps=built.steps,
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
         unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
@@ -489,6 +512,13 @@ async def find_fillable_cards(session: AsyncSession, bundle: Bundle) -> dict[int
         for source in list_row_sources(snapshot, resolve_paragraphs(snapshot)) if source.fill_fields
         for card_id in source.card_ids
     }
+
+
+async def list_rule_cards(session: AsyncSession, bundle: Bundle, rule: str) -> dict[int, int]:
+    """규칙 하나로 바꿀 때 카드마다 설 Step No. 단계 — 결과 표의 행 전부(500행 밖 · 실은 To-be까지). 문서째 보낸 곳은 고를 수 없어 뺀다."""
+    at = STEP_RULES.index(rule)
+    places = (place for step in _list_steps(build_restructuring_rows(await load_snapshot(session, bundle))) for place in step.places)
+    return {place.card_id: place.rules[at] for place in places if place.card_id is not None}
 
 
 async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> tuple[str, bytes]:

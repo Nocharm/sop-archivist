@@ -13,6 +13,7 @@ import { Fragment, useCallback, type CSSProperties, type ReactNode } from "react
 
 import { CellTools } from "@/components/export/cell-editor";
 import type { SheetFill } from "@/components/export/fill-unchanged";
+import { StepHead, useStepRange, type SheetSteps } from "@/components/export/step-pills";
 import { markSameDocument, renderOpen, TargetCell } from "@/components/export/target-cells";
 import type { SheetCells } from "@/components/export/use-sheet-writer";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
@@ -92,9 +93,11 @@ interface SheetPreviewProps {
   cells?: SheetCells;
   /** "글이 같은 행 채우기"가 열려 있다 - 대상 행(서버의 meta.fill_cols)에 들어갈 글을 미리 보인다. 그동안 칸 쓰기는 쉰다 */
   fill?: SheetFill;
+  /** To-be Step No.를 줄여 쓴다(use-step-levels.tsx) - 없으면 읽기만. 채우기가 열린 동안은 쉰다 */
+  steps?: SheetSteps;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, cells, fill }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpenTobe, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -108,6 +111,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
   const widths = readable?.widths ?? buildColumnWidths(columns.map((column) => ratios[column]), sheet.column_keys === null ? null : columns.map((column) => sheet.column_keys?.[column] ?? ""), COLUMN_MIN_PX);
   const dividers = new Set(sheet.divider_cols ?? []);
   const pan = useGrabPan();
+  const steps = fill === undefined ? wantedSteps : undefined;
+  const range = useStepRange(steps);
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
   const lastFrozen = frozen.length - 1;
   const frozenPx = lastFrozen < 0 ? 0 : frozen[lastFrozen] + (READABLE_PX[FROZEN_KEYS[lastFrozen]] ?? 0); // 띠 라벨이 그 오른쪽에 붙는다
@@ -146,7 +151,11 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
           onPointerOver={(event) => markSameDocument(event.currentTarget, event.target as EventTarget)}
-          onPointerLeave={(event) => markSameDocument(event.currentTarget, null)}
+          onPointerLeave={(event) => {
+            markSameDocument(event.currentTarget, null);
+            event.currentTarget.removeAttribute("data-shift");
+          }}
+          {...range}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
@@ -167,7 +176,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
             <tr data-testid={`${testId}-headers`}>
               {columns.map((index) => (
                 <th key={index} className="sv-head" scope="col" data-divide={dividers.has(index) ? "" : undefined} data-here={here?.column === index ? "" : undefined} {...freezeAt(index)}>
-                  {sheet.headers[index]}
+                  {steps !== undefined && sheet.column_keys?.[index] === "to_step_no" ? <StepHead label={sheet.headers[index]} steps={steps} testId={`${testId}-step-head`} /> : sheet.headers[index]}
                 </th>
               ))}
             </tr>
@@ -213,6 +222,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                     }}
                     onOpen={tobeId === null ? undefined : () => onOpenTobe?.(tobeId)}
                     openTestId={`${testId}-row-${index}-open`}
+                    steps={steps}
+                    at={{ row: index, group: row.meta?.groups?.indexOf(lines[at].group) ?? 0 }}
                   />
                 );
                 return (

@@ -14,6 +14,7 @@ import { formatChipTip, formatTodoTip, StatusChip } from "@/components/assign/st
 import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview";
 import { RowLayoutToggle, SheetTitleToggle } from "@/components/export/sheet-toggles";
 import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
+import { useStepLevels, type SaveLevels } from "@/components/export/use-step-levels";
 import type { SaveTexts } from "@/components/export/use-text-edit";
 import { LoadError } from "@/components/ui/load-error";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
@@ -98,12 +99,14 @@ interface BottomSheetProps {
   canWrite: boolean;
   /** 표에서 쓴 글을 쓰기 줄로 보낸다 */
   onSaveTexts: SaveTexts;
+  /** 표에서 고른 To-be Step No.의 단계를 쓰기 줄로 보낸다 */
+  onSaveLevels: SaveLevels;
   onUndo: () => void;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 그 행을 칠한다 */
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, onUndo, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, onSaveLevels, onUndo, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet(isSpaceTaken);
   const [height, setHeight] = useState(readSheetHeight);
@@ -165,7 +168,18 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
       else if (meta.paragraph_id === null && meta.tobe_paragraph_id != null) onShowTarget(meta.tobe_paragraph_id);
     },
   });
-  const shownSheet = writer.sheet;
+  const levels = useStepLevels({
+    sheet: writer.sheet,
+    revision: preview.data?.revision ?? 0,
+    canWrite,
+    save: onSaveLevels,
+    all: null,
+    // Space를 누르는 동안 열었으면 시트를 열어 둔다 - 뗄 때 닫히면 고를 필이 사라진다
+    onEnter: () => {
+      if (isSpaceHeld(state)) dispatch({ type: "tab", tab: "result" });
+    },
+  });
+  const shownSheet = levels.sheet;
   const matchRows = useMemo(
     () => (isOpen && state.tab === "match" ? buildMatchRows(asisInfos, documentId, states, tobeIndex) : []),
     [isOpen, state.tab, asisInfos, documentId, states, tobeIndex],
@@ -182,7 +196,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentParagraphs, paragraphCurrent]);
   useScrollIntoView(scrollTarget);
   // Result preview는 저장 · 문단 조작 뒤 다시 받는 동안 받아 둔 표를 그대로 둔다 - 그동안 옛 표인 줄 알게 표 위에 반투명 막(Paragraphs는 받는 동안 뼈대라 따로 없다)
-  const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null && !writer.isWriting; // 이어 쓰는 동안에는 쓴 글이 이미 겹쳐 보인다
+  const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null && !writer.isWriting && !levels.isAhead; // 이어 쓰거나 Step No.를 고른 뒤에는 새 값이 이미 겹쳐 보인다
 
   if (!isOpen) return null;
 
@@ -304,7 +318,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} cells={writer.cells} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} onOpenTobe={onShowTarget} cells={writer.cells} steps={levels.steps} />
               {isRefreshing && (
                 <div className="bsh-veil" role="status" data-testid="assign-sheet-refreshing">
                   <span className="bsh-veil-pill">
@@ -350,6 +364,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
       </div>
       <HoverEdge scroller={state.tab === "match" ? ".bsh-body" : ".sv-frame"} links={linked} testId="assign-sheet-hover" />
       {state.tab === "result" && writer.node}
+      {state.tab === "result" && levels.node}
     </section>
   );
 }

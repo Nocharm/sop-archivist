@@ -466,6 +466,8 @@ class Mapping(Base):
     change_summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # 비교에서 넣고 고치지 않은 글의 조각 [[갈래, 글], …](change_summary.dump_segments) — Excel이 취소선 · 색으로 쓴다
     change_summary_segments: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # 결과 표 · Excel의 To-be Step No.를 줄여 쓴 단계(0037, step_levels.py) — 0이 전체 글
+    step_level: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     origin: Mapped[str] = mapped_column(String(12))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

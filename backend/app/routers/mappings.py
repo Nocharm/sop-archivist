@@ -36,7 +36,7 @@ from app.sop.exact_match import (
     load_exact_matches,
     send_exact_matches,
 )
-from app.sop.export import find_fillable_cards
+from app.sop.export import find_fillable_cards, list_rule_cards
 from app.sop.unchanged_rules import CONTAINED_MIN_CHARS
 from app.sop.mappings import (
     FillUnchangedIn,
@@ -46,12 +46,14 @@ from app.sop.mappings import (
     MappingsOut,
     MappingUndoIn,
     MappingWriteOut,
+    StepLevelsIn,
     fill_unchanged,
     list_justifications,
     load_bundle_mappings,
     load_mapping_compare,
     replace_justification,
     save_mappings,
+    set_step_levels,
     undo_mappings,
 )
 from app.sop.membership import BundleContext, ensure_active_account, require_bundle_role
@@ -218,6 +220,18 @@ async def post_bundle_fill_unchanged(
 ) -> MappingWriteOut:
     """글이 같은 행의 빈 Change summary · Justification을 한꺼번에 — 이미 쓴 칸은 그대로, 되돌리기 한 번."""
     out = await fill_unchanged(session, ctx.bundle, body, await find_fillable_cards(session, ctx.bundle), actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.post("/bundles/{bundle_id}/mappings/step-levels", response_model=MappingWriteOut)
+async def post_bundle_step_levels(
+    body: StepLevelsIn,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> MappingWriteOut:
+    """묶음의 To-be Step No. 전부를 규칙 하나(전체 · 번호만 · 한 단계 위 · 맨 위)로 줄여 쓴다 — 보낸 곳과 글은 그대로, 되돌리기 한 번."""
+    out = await set_step_levels(session, ctx.bundle, body, await list_rule_cards(session, ctx.bundle, body.rule), actor=ctx.login_id)
     await session.commit()
     return out
 

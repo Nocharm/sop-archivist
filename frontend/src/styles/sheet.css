@@ -59,8 +59,77 @@
   .sv-t tbody tr[data-lines]:has(+ tr[data-more]) > td:not([rowspan]) { height: 1px; }
   .sv-t td[data-doc][data-same] { background-image: linear-gradient(var(--sheet-picked), var(--sheet-picked)); }
   .sv-t td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
-  .sv-steps { display: flex; flex-wrap: wrap; gap: 3px; }
+  .sv-steps { display: flex; flex-wrap: wrap; gap: 4px 5px; }
   .sv-step { padding: 0 5px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); line-height: 13px; }
+  /* 누르는 필(components/export/step-pills.tsx) - ▾는 올리거나 포커스가 갈 때만(손가락 화면은 늘) 필 오른쪽 끝에 얹는다: 자리를 차지하면 필이 다음 줄로 밀려 포인터 밑에서 달아난다. 윗 단계로 줄여 쓴 필은 파란 글, 윗 단계가 없는 필은 회색 */
+  button.sv-step { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: inherit; font: inherit; line-height: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  button.sv-step > svg { position: absolute; top: 50%; right: -10px; z-index: 1; width: 13px; height: 13px; padding: 1px; border-radius: 50%; background: var(--sheet-accent); color: var(--sheet-paper); transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-enter); }
+  button.sv-step:is(:hover, :focus-visible) > svg { opacity: 1; }
+  .sv-t[data-shift] button.sv-step > svg { opacity: 0; }
+  button.sv-step:is(:hover, :focus-visible) { border-color: var(--sheet-accent); }
+  button.sv-step[data-short] { border-color: color-mix(in oklab, var(--sheet-accent) 45%, var(--sheet-paper)); background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
+  button.sv-step[data-fixed] { border-color: var(--sheet-repeat-line); color: var(--sheet-faint); }
+  .sv-frame[data-pan] button.sv-step[data-fixed] { cursor: default; }
+  button.sv-step[data-picked] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--sheet-accent) 45%, var(--sheet-paper)); border-color: var(--sheet-accent); }
+  button.sv-step[data-preview="on"] { border-color: var(--sheet-accent); background: var(--sheet-accent); color: var(--sheet-paper); font-weight: 600; }
+  button.sv-step[data-preview="on"] > span { animation: sv-step-in 160ms var(--ease-enter); }
+  button.sv-step[data-preview="no"] { border-color: var(--sheet-line-thin); background: var(--sheet-rail); color: var(--sheet-faint); font-weight: 400; }
+  button.sv-step[data-preview="no"]::before { content: "="; margin-right: 3px; }
+  @keyframes sv-step-in { from { opacity: 0; transform: translateY(5px); } }
+  /* Shift를 누르고 있는 동안 - 끌어서 고를 수 있는 필이 점선으로 선다 */
+  .sv-t[data-shift] { cursor: crosshair; user-select: none; }
+  .sv-t[data-shift] button.sv-step:not([data-picked]) { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; }
+  .sv-frame[data-pan] .sv-t[data-shift] button.sv-step { cursor: crosshair; }
+  .sv-step-head { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; margin: 0 -3px; border-radius: var(--r-1); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .sv-step-head:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--sheet-head-ink) 18%, var(--sheet-head-bg)); }
+  @media (hover: none) { button.sv-step:not([data-fixed]) > svg { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { button.sv-step[data-preview="on"] > span { animation: none; } }
+
+  /* Step 창(components/export/step-window.tsx) - 폭은 늘 같고 머리를 끌어 옮긴다. 선택지는 표의 필과 같은 꼴이라 --sheet-* 색을 쓴다 */
+  .stw { position: fixed; z-index: 55; display: grid; width: 336px; max-height: calc(100dvh - 16px); overflow: hidden auto; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--raised); box-shadow: var(--shadow-2); color: var(--ink); font-size: var(--fs-ui); line-height: var(--lh-ui); outline: none; }
+  .stw-head { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 6px 0 8px; background: var(--chrome); color: var(--chrome-ink); cursor: grab; touch-action: none; user-select: none; }
+  .stw-head:active { cursor: grabbing; }
+  .stw-head > svg { flex: none; color: var(--chrome-ink-2); }
+  .stw-head > b { flex: none; font-weight: 600; }
+  .stw-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--chrome-ink-2); }
+  .stw-head > button { display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--r-1); color: var(--chrome-ink); cursor: pointer; }
+  .stw-head > button:is(:hover, :focus-visible) { background: var(--chrome-hover); }
+  .stw-doc { display: flex; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); }
+  .stw-doc > b { flex: none; font-weight: 600; }
+  .stw-doc > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+  .stw > .stw-doc { padding: 10px 12px 0; }
+  .stw-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); font-size: 13px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+  .stw-pill:is([data-on], [aria-pressed="true"]) { border-color: var(--sheet-accent); background: var(--sheet-accent); color: var(--sheet-paper); font-weight: 600; }
+  .stw-pill[data-same] { border-style: dashed; background: transparent; color: var(--ink-3); }
+  button.stw-pill { cursor: pointer; }
+  button.stw-pill:is(:hover, :focus-visible):not([aria-pressed="true"]) { border-color: var(--sheet-accent); box-shadow: 0 0 0 1px var(--sheet-accent); }
+  .stw-list { display: grid; gap: 2px; padding: 6px; }
+  .stw-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 4px 8px 4px 6px; border-radius: var(--r-2); text-align: left; cursor: pointer; }
+  .stw-option:is(:hover, :focus-visible) { background: var(--menu-hover); }
+  .stw-option > small { flex: none; font-size: var(--fs-cap); color: var(--ink-3); }
+  .stw-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .stw-all { display: grid; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .stw-all > strong { font-size: var(--fs-cap); font-weight: 600; }
+  .stw-find { height: 30px; margin: 8px 12px 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }
+  .stw-docs { max-height: 208px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px; }
+  .stw-place { display: grid; gap: 4px; padding: 8px 0; }
+  .stw-place + .stw-place { border-top: 1px solid var(--line); }
+  .stw-place > small { font-size: var(--fs-cap); color: var(--ink-3); }
+  /* 규칙 하나 - 바뀌는 몫(파란 칸)과 그대로인 몫(회색 빗금 칸)이 그 수만큼 폭을 나눈다 */
+  .stw-rules { display: grid; gap: 6px; padding: 10px 12px; }
+  .stw-rule { display: flex; min-height: 54px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); text-align: left; cursor: pointer; }
+  .stw-rule:not(:disabled):is(:hover, :focus-visible) { border-color: var(--sheet-accent); box-shadow: 0 0 0 1px var(--sheet-accent); }
+  .stw-rule:disabled { cursor: default; }
+  .stw-share { display: grid; flex: 1 1 0; align-content: center; gap: 3px; min-width: 88px; padding: 5px 8px; }
+  .stw-share > strong { font-size: var(--fs-cap); font-weight: 600; white-space: nowrap; }
+  .stw-share[data-share="on"] { min-width: 206px; background: var(--accent-tint); color: var(--accent); }
+  .stw-share[data-share="off"] { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--line) 5px 6px), var(--sunken); color: var(--ink-3); }
+  .stw-share[data-share="on"] + .stw-share { border-left: 1px solid var(--line-2); }
+  .stw-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+  .stw-swap > svg { flex: none; }
+  .stw-swap > em { font-size: var(--fs-cap); font-style: normal; color: var(--ink-3); }
+  .stw-swap > .stw-pill { padding: 0 5px; font-size: 11px; line-height: 16px; }
+  .stw-foot { min-height: 32px; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
   .sv-t tbody tr[data-cur]:not([data-more]) > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }

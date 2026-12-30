@@ -2,6 +2,7 @@
 // 행 · 흐린 칸 · 남은 일 수는 서버가 지어 보낸다 - 화면은 그 값을 그리고 다시 짓지 않는다.
 
 import { apiFetch, apiFetchBlobWithName } from "./api";
+import type { MappingWrite } from "./api-assign";
 
 /** 화면 빌드의 앱 버전 - backend는 버전을 모르므로 화면이 실어 Info 시트에 적게 한다(상단 바와 같은 값) */
 const APP_VERSION = process.env.APP_VERSION ?? "";
@@ -60,10 +61,39 @@ export interface TargetDoc {
   paragraph_ids: number[];
 }
 
+/** Step No.를 한꺼번에 줄이는 규칙 - StepPlace.rules · StepCounts.changes의 차례(backend step_levels.STEP_RULES) */
+export const STEP_RULES = ["full", "number", "up", "top"] as const;
+export type StepRule = (typeof STEP_RULES)[number];
+
+/** Step No. 필이 가리키는 To-be 하나와 고를 수 있는 단계 - 글은 서버가 짓는다 */
+export interface StepPlace {
+  /** 단계를 바꿀 때 부르는 카드 - 문서째 보낸 곳은 null(고를 수 없다) */
+  card_id: number | null;
+  document_id: number;
+  /** 첫째가 전체 글, 뒤로 갈수록 윗 단계 */
+  levels: string[];
+  /** 지금 단계(levels 자리) */
+  level: number;
+  /** 규칙(STEP_RULES 차례)마다 설 단계 */
+  rules: number[];
+}
+
+export interface TargetStep {
+  text: string;
+  paragraph_ids: number[];
+  places: StepPlace[];
+}
+
+/** 표 전체의 Step No. 필 수와 규칙마다 글이 바뀔 필 수 - 미리보기에 안 실린 행까지 */
+export interface StepCounts {
+  total: number;
+  changes: number[];
+}
+
 /** Step No.가 모두 같은 문서끼리의 묶음 - 서버가 묶는다. 묶음이 둘 이상이면 화면은 구분선을, Excel은 ① ②를 둔다 */
 export interface TargetGroup {
   docs: TargetDoc[];
-  steps: { text: string; paragraph_ids: number[] }[];
+  steps: TargetStep[];
 }
 
 /** 한 As-is가 여러 To-be로 간 것을 한 행에 모을지(one), To-be마다 한 행으로 둘지(each) - 묶음마다 하나, 표와 Excel이 함께 쓴다 */
@@ -126,6 +156,7 @@ export interface ExportPreview {
   row_layout: RowLayout;
   fillable: Fillable;
   missing: MissingTexts;
+  steps: StepCounts;
   file_name: string;
   /** 남은 일 수(알림 항목 제외) */
   remaining: number;
@@ -149,6 +180,11 @@ export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundP
 /** 표와 Excel의 행 묶기를 바꾼다 - 보기만 바뀌고 배정과 글은 그대로라 revision도 되돌리기도 없다 */
 export function setRowLayout(bundleId: number, rowLayout: RowLayout): Promise<{ row_layout: RowLayout }> {
   return apiFetch<{ row_layout: RowLayout }>(`/bundles/${bundleId}/export/layout`, { method: "PUT", body: JSON.stringify({ row_layout: rowLayout }) });
+}
+
+/** 묶음의 To-be Step No. 전부를 규칙 하나로 - 500행이 넘어 표에 다 실리지 않는 묶음의 머리 단추 */
+export function setStepLevels(bundleId: number, revision: number, rule: StepRule): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/step-levels`, { method: "POST", body: JSON.stringify({ revision, rule }) });
 }
 
 const KEEP_MAX = 100; // 서버가 받는 keep_card 수(routers/export.py) - 넘으면 먼저 쓴 행부터 빠진다
