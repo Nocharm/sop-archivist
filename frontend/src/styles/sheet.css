@@ -139,6 +139,12 @@
      묶음 첫 행에는 shared_cols가 없어 굵은 선은 그대로다. 고른 행(data-cur)의 글은 진한 그대로 둔다 */
   .sv-t tbody tr > td[data-shared] { border-top-color: var(--sheet-repeat-line); }
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
+  /* 문단 시트(배정 화면 바닥 시트) - 문단 하나가 한 덩이로: 문단 안은 옅은 선, 문단 사이만 진한 선, 제목 줄은 굵게.
+     고른 문단은 안의 선을 아예 걷는다 - 줄마다 왼쪽 막대가 끊기지 않게(걷은 1px은 여백으로) */
+  .sv-t[data-paragraphs] tbody tr:not([data-group-start]) > td { border-top-color: var(--sheet-repeat-line); }
+  .sv-t[data-paragraphs] tbody tr[data-cur]:not([data-group-start]) > td { padding-top: 4px; border-top: 0; }
+  .sv-t[data-paragraphs] tbody tr[data-title] > td[data-c="2"] { font-weight: 600; }
+  .sv-t td b { font-weight: 600; }
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
   /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 여는 것은 단추뿐이라 칸의 포인터는 표 그대로(잡고 옮기기)다.
