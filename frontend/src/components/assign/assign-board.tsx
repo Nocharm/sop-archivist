@@ -1851,8 +1851,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleShowReceived = useLatestCallback((side: Side, paragraphId: number) => {
     const isAsis = side === "asis";
     const at = findTobeAnchor(paragraphId, readIndex(side), isAsis ? asisShown : tobeShown);
-    const anchor = at?.kind === "gap" ? at : { kind: "paragraph" as const, id: paragraphId };
-    if (anchor.kind === "paragraph") (isAsis ? setAsisFolds : setTobeFolds)((prev) => revealInFolds(prev, readIndex(side), paragraphId));
+    const row = at?.kind === "document" ? (isAsis ? asisPlan : tobePlan).items.find((item) => item.type === "document" && item.document.id === at.id) : undefined;
+    const isFiltered = row?.type === "document" && row.nMatches !== undefined;
+    // 찾기 · 필터로 그 문서째 빠졌으면 갈 줄이 없다 - 대신 풀지 않고 알린다
+    if (at === null || (isFiltered && row.isEmpty === true)) {
+      showStuckToast(t("assign.showHidden"));
+      return;
+    }
+    // 찾는 동안 접어 둔 문서는 펴고 그 머리로 간다 - 그 문단이 줄로 나올지 숨김 줄에 들지는 펴야 안다
+    const anchor = at.kind === "gap" || isFiltered ? at : { kind: "paragraph" as const, id: paragraphId };
+    if (anchor.kind !== "gap") (isAsis ? setAsisFolds : setTobeFolds)((prev) => revealInFolds(prev, readIndex(side), paragraphId));
     (isAsis ? setAsisRevealKey : setTobeRevealKey)(getAnchorKey(anchor));
     (isAsis ? setScrollTo : setTobeScrollTo)({ selector: selectTreeRow(side, anchor), block: "reveal", onShown: flashRow });
   });

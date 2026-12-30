@@ -3634,12 +3634,33 @@ export async function run() {
         await page.locator(`[data-testid="assign-target-${first.id}-summary-text"] dt`).first().waitFor({ state: "detached", timeout: T });
 
         const shown = page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"]`);
-        await page.locator(`[data-testid="assign-place-${second.id}-show"]`).click();
+        const show = page.locator(`[data-testid="assign-target-${second.id}-show"]`);
+        // 한 글자 번호("5")도 가운데를 누르면 보기다 - ×가 덮으면 보려다 뺀다
+        const pressed = await show.evaluate((el) => {
+          const text = el.textContent;
+          el.textContent = "5";
+          const box = el.parentElement.getBoundingClientRect();
+          const hits = [0.25, 0.5, 0.75].map((at) => document.elementFromPoint(box.left + box.width * at, box.top + box.height / 2)?.closest("button") === el);
+          el.textContent = text;
+          return hits;
+        });
+        check("the remove button does not cover a one-letter section number", pressed.every(Boolean), JSON.stringify(pressed));
+        await show.click();
         await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"][data-flash]`).waitFor({ timeout: T });
         check(
           "pressing a section number shows it in the To-be Tree and changes nothing picked or sent",
           (await page.locator(`[data-testid="assign-para-${source}"][data-cursor]`).count()) === 1 && (await shown.getAttribute("data-picked")) === null && (await readCards(page, bundleId, source)).length === 2,
         );
+        // 찾기로 그 문서째 빠졌으면 갈 줄이 없다 - 말없이 있지 않고 알린다
+        await page.keyboard.press("/");
+        await page.keyboard.type("zzqq synthetic nothing");
+        await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"]`).waitFor({ state: "detached", timeout: T });
+        await show.click();
+        await page.locator('[data-testid="toast-info"]').filter({ hasText: "Hidden by the find or a filter" }).waitFor({ timeout: T });
+        check("a section hidden by the find says so when its number is pressed", (await readCards(page, bundleId, source)).length === 2);
+        await page.keyboard.press("/");
+        await page.keyboard.press("Escape");
+        await shown.waitFor({ timeout: T });
 
         await page.locator(`[data-testid="assign-place-${second.id}"]`).hover();
         await page.locator(`[data-testid="assign-target-${second.id}-remove"]`).click();
