@@ -44,7 +44,7 @@ class RemainingOut(_ParagraphOut):
     lines: list[ToBeOnlyLineOut]
     n_more: int  # 보이지 않은 나머지 줄 수
     n_new: int  # lines일 때 새 줄 수, paragraph면 0
-    new_line_ids: list[int]  # lines일 때 새 줄 전부(문서 차례), paragraph면 빈 목록 — To-be Tree의 Not mapped 거름이 펼친 줄에서 짚는다
+    new_line_ids: list[int]  # lines일 때 새 줄 전부(문서 차례), paragraph면 빈 목록 — To-be Tree의 Unassigned 거름이 펼친 줄에서 짚는다
 
 
 class AddedOut(_ParagraphOut):
@@ -92,7 +92,7 @@ def _build_remaining(item: RemainingItem) -> RemainingOut:
 
 async def load_to_be_only(session: AsyncSession, bundle: Bundle) -> ToBeOnlyOut:
     """묶음 전체를 훑는다 — 받은 문단마다 온 As-is를 모두 맺어 새 줄을 찾으므로 최악 묶음에서 0.5초쯤 걸린다(저장마다 부르지
-    않는다 — 화면은 New 탭과 Not mapped 거름이 켜졌을 때, 그리고 손을 멈춘 뒤에만 부른다)."""
+    않는다 — 화면은 New 탭과 To-be Unassigned 거름이 켜졌을 때, 그리고 손을 멈춘 뒤에만 부른다)."""
     shown = await load_shown_paragraphs(session, bundle.id)
     by_id = {paragraph.id: paragraph for paragraph in shown}
     coverage = await list_paragraph_coverage(session, bundle, shown=shown)
