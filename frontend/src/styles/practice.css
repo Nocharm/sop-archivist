@@ -1,5 +1,6 @@
 /* Assign 연습(/practice)의 안내 층 - 흐린 막 45 · 안내 상자 58. 창(50) · 플라이아웃 · 메뉴(55)는 막 위에 뜨되 할 자리가 메뉴 안이면 막이 그 위(56)로 오르고, 안내 상자는 그 위에 남아 창 안에서 할 일도 알린다 */
 @layer components {
+  .prac-desk .asg-tf > .sv-tools { opacity: 1; } /* 안내가 짚는 단추 - 올려야 보이면 빈 자리에 고리가 선다 */
   .prac-veil { position: fixed; inset: 0; z-index: 45; width: 100%; height: 100%; pointer-events: none; }
   .prac-veil[data-over-menu] { z-index: 56; }
   /* 창의 막보다 옅게 - 밝힌 자리 밖의 글도 읽혀야 무엇 사이에서 고르는지 안다 */

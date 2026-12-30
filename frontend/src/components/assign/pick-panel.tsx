@@ -16,6 +16,7 @@ import { ReceivedPanel } from "@/components/assign/received-panel";
 import { RecheckCard, RecheckDiff } from "@/components/assign/recheck-card";
 import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { ShowMore } from "@/components/ui/show-more";
@@ -168,6 +169,7 @@ export function PickPanel(props: PickPanelProps) {
   const { t } = useI18n();
   const { subject, tobeIndex, pickedTargetId, canWrite, cardActions } = props;
   const [isNoteOpen, setIsNoteOpen] = useState(false);
+  const tip = useDelegatedTip(); // 글 칸의 단추 · 섹션 번호
   const isNoteShown = isNoteOpen || props.extraDraft !== "";
   const isSingle = subject !== null && subject.nParagraphs === 1 && subject.nLines <= 1;
   const hasSent = subject !== null && subject.nParagraphs === 1 && (subject.cards.length > 0 || subject.inherited.length > 0);
@@ -244,7 +246,8 @@ export function PickPanel(props: PickPanelProps) {
     // 여럿 고름 - 머리는 진한 띠, 추천 · Selected section · 문서 거름은 쉰다(사용자 결정 2026-12-15). As-is 하나(1:N)면 그 글과 보낸 곳은 남긴다 - Enter가 그 보낸 곳을 바꾼다
     const isOneAsis = props.multi.shape === "one_many";
     return (
-      <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
+      <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined} {...tip.handlers}>
+      {tip.node}
         <MultiPickHead pick={props.multi} isNoteShown={isNoteShown} onToggleNote={() => setIsNoteOpen(!isNoteShown)} t={t} />
         <div className="asg-ibd">
           <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPick("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
@@ -258,7 +261,8 @@ export function PickPanel(props: PickPanelProps) {
     );
   }
   return (
-    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
+    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined} {...tip.handlers}>
+      {tip.node}
       <header className="asg-ihd" data-testid="assign-panel-head">
         <div className="asg-icrumb">
           <span className="asg-ellipsis asg-icrumb-doc">{document.doc_no || document.title}</span>

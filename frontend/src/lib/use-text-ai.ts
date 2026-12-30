@@ -1,0 +1,64 @@
+// 글쓰기 창의 AI 글 - 창이 보는 카드 하나의 제안을 읽고 청한다(사용자 결정 2026-12-30: AI로 쓰기는 Pick list가 아니라 창에 있다). 모델 고르기와 거절 알림도 여기서 한다.
+// 바뀐 카드만 물을 수 있다 - 새로 더한 카드는 늘 바뀐 카드라 같은 길이다. 글쇠(Shift+C)로 연 창은 열리자마자 한 번 청한다.
+"use client";
+
+import { useEffect, useEffectEvent, useRef } from "react";
+
+import { showToast } from "@/components/ui/toast";
+
+import { ApiError } from "./api";
+import type { RowCard, SummaryState } from "./api-assign";
+import { humanizeApiError } from "./api-errors";
+import { useI18n } from "./i18n";
+import { useAiModelChoice, type AiModelChoice } from "./use-ai-model-choice";
+import { useSummaryAi } from "./use-summary-ai";
+
+export interface TextAi {
+  /** AI가 켜져 있다 - 꺼졌거나 아직 모르면 단추를 그리지 않는다 */
+  isOn: boolean;
+  state: SummaryState | null;
+  /** 쓰는 중(차례를 기다리는 것까지) */
+  isWaiting: boolean;
+  isStarting: boolean;
+  model: AiModelChoice;
+  /** 그 카드의 글을 청한다 - 이미 쓴 글이 있으면 그것이 온다. force면 새로 쓴다 */
+  start: (cardId: number, force: boolean) => void;
+}
+
+/** 그 카드의 글을 AI에 물을 수 있나 */
+export function canAskAi(card: RowCard | null): card is RowCard {
+  return card !== null && card.state === "changed";
+}
+
+export function useTextAi(bundleId: number, card: RowCard | null, revision: number, startsAtOnce: boolean): TextAi {
+  const { t } = useI18n();
+  const cardId = canAskAi(card) ? card.id : null;
+  const summary = useSummaryAi(bundleId, cardId, revision);
+  const model = useAiModelChoice("change_summary");
+  const hasStarted = useRef(false);
+
+  function start(target: number, force: boolean) {
+    summary.start(target, force, model.requestModel).catch((error: unknown) => {
+      if (error instanceof ApiError && error.rule?.code === "ai_model_unavailable") model.forget(); // 고른 모델이 그사이 꺼졌다 - 칩은 지정 모델로
+      showToast(humanizeApiError(error, t), "error");
+    });
+  }
+
+  const startOnce = useEffectEvent(() => {
+    if (!startsAtOnce || !model.isReady || cardId === null || hasStarted.current) return;
+    hasStarted.current = true;
+    start(cardId, false);
+  });
+  // 이 탭에 기억한 모델이 있으면 목록을 받은 뒤에 - 그전에 청하면 지정 모델로 나간다
+  useEffect(() => startOnce(), [model.isReady]);
+
+  const { state } = summary;
+  return {
+    isOn: state === null ? model.models?.enabled === true : state.state !== "off",
+    state,
+    isWaiting: summary.isStarting || state?.state === "queued" || state?.state === "running",
+    isStarting: summary.isStarting,
+    model,
+    start,
+  };
+}

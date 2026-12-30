@@ -1817,7 +1817,7 @@ describe("assign board - unchanged (N10)", () => {
       paragraphs: [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }],
     }));
 
-  it("shows the sent card for reading, opens Compare in the writing window, and flips on Save", async () => {
+  it("shows the sent card for reading, opens the comparison in the writing window with C, and flips on Save", async () => {
     serveCard({ state: "same", matched: 2 });
     api.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [{ card_id: 202, state: "same", override: null, summary: [], elsewhere: 0, counts: { changed: 0, added: 0, removed: 0, same: 2 }, lines: [{ kind: "same", segments: [{ text: "Synthetic step.", kind: "same" }], short: [] }, { kind: "same", segments: [{ text: "Second line.", kind: "same" }], short: [] }] }] });
     await mount();
@@ -1830,7 +1830,8 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-progress-noSummary")?.textContent).toBe("No Change summary0");
     expect(find("assign-target-202-justification-empty")).not.toBeNull();
 
-    await click("assign-target-202-compare");
+    expect(find("assign-target-202-compare")).toBeNull(); // 쓰는 사람에게는 쓰기 창이 곧 비교다(사용자 결정 2026-12-30)
+    await press("KeyC", "c");
     await flush();
     expect(api.getMappingCompare).toHaveBeenCalledWith(BUNDLE_ID, 202, expect.anything());
     expect(document.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(0); // 바뀐 것만
@@ -1902,11 +1903,15 @@ describe("assign board - unchanged (N10)", () => {
     await flush();
 
     expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, false, undefined); // 지정 모델 그대로면 model을 싣지 않는다
-    expect(find("assign-fly-item-1")?.textContent).toContain("A step is added.");
-    expect(find("assign-fly-item-1-numbers")?.textContent).toContain("12");
-    await click("assign-fly-lang-ko");
-    expect(find("assign-fly-item-1")?.textContent).toContain("단계가 더해짐.");
-    await click("assign-fly-item-1");
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("A step is added.");
+    expect(find("assign-edit-ai-item-1-numbers")?.textContent).toContain("12");
+    await click("assign-edit-ai-lang-ko");
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("단계가 더해짐.");
+    await click("assign-edit-ai-item-1");
+    expect((find("assign-edit-change_summary") as HTMLTextAreaElement).value).toBe("단계가 더해짐.");
+    expect(saveCalls()).toEqual([]); // 창의 Save까지 저장하지 않는다
+    await click("assign-edit-save");
+    await flush();
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "ai", text: "단계가 더해짐.", style: "brief", lang: "ko" } }]);
   });
 
@@ -1933,10 +1938,10 @@ describe("assign board - unchanged (N10)", () => {
     await flush();
 
     expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
-    expect(find("assign-fly-ai-by")?.textContent).toContain("alt / qwen");
-    await click("assign-fly-ai-model");
-    await click("assign-fly-ai-model-option-main::glm");
-    await click("assign-fly-ai-again");
+    expect(find("assign-edit-ai-by")?.textContent).toContain("alt / qwen");
+    await click("assign-edit-ai-model");
+    await click("assign-edit-ai-model-option-main::glm");
+    await click("assign-edit-ai-again");
     await flush();
     expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, true, undefined); // 지정 모델로 돌아오면 싣지 않고 기억도 지운다
     expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
@@ -2919,7 +2924,9 @@ describe("the New tab (content only in the To-be)", () => {
     await flush();
 
     expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false, undefined);
-    await click("assign-fly-item-1");
+    await click("assign-edit-ai-item-1");
+    await click("assign-edit-save");
+    await flush();
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 91, change_summary: { source: "ai", text: "A weekly check is added.", style: "brief", lang: "en" } }]);
   });
 

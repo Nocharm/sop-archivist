@@ -1,23 +1,22 @@
 // Send 탭 인스펙터의 ✓ SENT TO 칸 - 고른 줄이 든 보낸 곳 카드. 결과 표의 한 행처럼 같은 줄이 간 To-be는 카드 하나에 모은다(사용자 결정 2026-12-30, 표의 줄 나누기
-// 설정과 상관없이 늘): To-be마다 경로 · 제목 · 첫 줄과 × 빼기, 그 아래 Excel에 나가는 두 칸 Change summary · Justification(text-block.tsx - 읽는 글, 고르기는 플라이아웃 ·
-// 쓰기와 비교는 창). To-be마다 글이 다르면 어느 문서의 글인지 앞에 적는다. 카드가 둘 이상이면(줄을 나눠 보냈다) 어느 As-is 줄의 것인지 적고, 글쇠는 마지막으로 만진 카드
-// (없으면 맨 위)가 듣는다. 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 판정은 모두 서버 값이다(G15).
+// 설정과 상관없이 늘): 문서마다 번호 · 제목 한 번, 그 아래 간 섹션 번호를 필로 늘어놓고(올리면 섹션 제목 · × 빼기), 간 곳이 하나면 그 제목과 첫 줄까지. 그 아래 Excel에 나가는
+// 두 칸 Change summary · Justification(text-block.tsx - 결과 표의 칸 모양, 고르기는 플라이아웃 · 쓰기는 비교를 보는 창). To-be마다 글이 다르면 어느 자리의 글인지 앞에 적는다.
+// 카드가 둘 이상이면(줄을 나눠 보냈다) 어느 As-is 줄의 것인지 적고, 글쇠는 마지막으로 만진 카드(없으면 맨 위)가 듣는다. 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로
+// 보인다. 판정은 모두 서버 값이다(G15).
 "use client";
 
 import { Check, ChevronDown, ChevronRight, Sparkles, TriangleAlert, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
-import { PathText } from "@/components/assign/path-text";
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
-import { MorphButton } from "@/components/ui/morph-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingRow, PickField, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import { describeTargets } from "@/lib/assign-model";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
-import { readPlaceLabel, type PlaceLabel } from "@/lib/place-label";
+import { describePlaces, groupPlaces, readPlaceLabel, type PlaceLabel } from "@/lib/place-label";
 import { describeCardState, groupRowCards, hasAsisLines, listPlaceTexts, listRemovableIds, type CardGroup, type CardPanel, type CardRef } from "@/lib/row-card-model";
 
 /** 카드가 여는 것들 - 플라이아웃과 창은 배정 판이 하나씩 그린다(assign-board.tsx) */
@@ -51,7 +50,7 @@ interface SentCardsProps {
   actions: CardActions;
 }
 
-export type CardPlace = Pick<PlaceLabel, "paragraphId" | "path" | "docNo" | "title" | "firstText"> & { cardId: number; removable: number[] };
+export type CardPlace = PlaceLabel & { removable: number[] };
 
 export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, confirmedTargetId = null, canWrite, actions }: SentCardsProps) {
   const { t } = useI18n();
@@ -115,6 +114,7 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
   const chip = describeCardState(card);
   const hasKeys = actions.activeCardId === group.id;
   const isOne = places.length === 1;
+  const docs = groupPlaces(places);
   const summary = card.change_summary;
   const [isUnfolded, setIsUnfolded] = useState(false);
   // 이 카드의 두 칸 플라이아웃이 열리면(글쇠로도 연다 - 붙을 자리가 있어야 한다) 편 채로 둔다 - 고른 글이 닫힌 뒤에도 보이게. 요약이 낡았다는 알림이 있으면 접지 않는다
@@ -126,21 +126,24 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
   const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
   const onCompare = (field: PickField) => (card.state === null || !hasAsisLines(card) ? undefined : () => actions.onCompare(group.id, field));
 
-  /** × - To-be마다 하나씩 뺀다 */
-  function renderRemove(place: CardPlace) {
-    if (!canWrite || place.removable.length === 0) return null;
-    const label = isOne ? t("assign.targets.remove") : `${t("assign.targets.remove")} - ${place.path}`;
-    return <MorphButton icon={X} label={label} tone="danger" testId={`assign-target-${place.cardId}-remove`} onClick={() => actions.onRemove(place.removable)} />;
+  /** 섹션 번호 하나 - 올리거나 포커스가 가면 ×(To-be마다 하나씩 뺀다) */
+  function renderStep(place: CardPlace) {
+    const tip = isOne ? "" : [place.title, place.firstText].filter((text) => text !== "").join(" - ");
+    return (
+      <span className="asg-step" data-tip={tip === "" ? undefined : tip} data-tip-side="below" data-testid={`assign-place-${place.cardId}`} data-hv={isOne || place.paragraphId === null ? undefined : `n:${place.paragraphId}`}>
+        {place.step}
+        {canWrite && place.removable.length > 0 && (
+          <button type="button" className="asg-step-x" aria-label={`${t("assign.targets.remove")} - ${place.path}`} data-tip={t("assign.targets.remove")} data-tip-side="below" data-testid={`assign-target-${place.cardId}-remove`} onClick={() => actions.onRemove(place.removable)}>
+            <X size={11} strokeWidth={2.25} aria-hidden />
+          </button>
+        )}
+      </span>
+    );
   }
 
-  /** 문서 번호 - 한 문서의 두 곳이면 번호만으로 갈리지 않아 경로까지 */
-  function readPlaceName(cardId: number): string {
-    const place = places.find((item) => item.cardId === cardId);
-    if (place === undefined) return "";
-    return places.some((item) => item !== place && item.docNo === place.docNo) ? place.path : place.docNo;
-  }
+  const readPlaceName = (cardIds: readonly number[]) => describePlaces(places.filter((place) => cardIds.includes(place.cardId)), docs.length === 1);
 
-  /** 두 칸의 글 - To-be마다 다르면 문서 번호를 앞에 단다 */
+  /** 두 칸의 글 - To-be마다 다르면 어느 자리의 글인지 앞에 단다 */
   function renderText(field: PickField): ReactNode | null {
     const texts = listPlaceTexts(group.cards, field);
     if (texts.length === 0) return null;
@@ -150,7 +153,7 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
       <dl className="asg-tf-each">
         {texts.map((item) => (
           <div key={item.cardIds[0]}>
-            <dt>{item.cardIds.map(readPlaceName).join(", ")}</dt>
+            <dt>{readPlaceName(item.cardIds)}</dt>
             <dd>{read(item)}</dd>
           </div>
         ))}
@@ -207,34 +210,30 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
           <Check size={11} strokeWidth={3} aria-hidden />
         </button>
       )}
-      <span className={isOne ? "asg-tcard-p" : "asg-tcard-many"} data-testid={`${testId}-label`}>
-        {isOne ? <PathText path={places[0].path} /> : t("assign.card.places", { n: places.length })}
-      </span>
-      <span className="asg-tcard-k row-actions">{isOne && renderRemove(places[0])}</span>
-      {isOne ? (
-        <>
-          {places[0].title !== "" && <span className="asg-tcard-t">{places[0].title}</span>}
-          {places[0].firstText !== "" && <span className="asg-tcard-s">{places[0].firstText}</span>}
-        </>
-      ) : (
-        <div className="asg-tcard-places">
-          {status}
-          <ul className="grid gap-2">
-            {places.map((place) => (
-              <li key={place.cardId} className="asg-place hover-row" data-hv={place.paragraphId === null ? undefined : `n:${place.paragraphId}`} data-testid={`assign-place-${place.cardId}`}>
-                <span className="asg-tcard-p">
-                  <PathText path={place.path} />
-                </span>
-                <span className="asg-tcard-k row-actions">{renderRemove(place)}</span>
-                <div className="asg-place-b">
-                  {place.title !== "" && <b>{place.title}</b>}
-                  {place.firstText !== "" && <span>{place.firstText}</span>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="asg-docs" data-testid={`${testId}-label`}>
+        {docs.map((doc, at) => (
+          <section key={doc.places[0].cardId} className="asg-doc">
+            {(doc.docNo !== "" || (at === 0 && status !== false)) && (
+              <div className="asg-doc-h">
+                {doc.docNo !== "" && <b>{doc.docNo}</b>}
+                {doc.docTitle !== "" && (
+                  <span className="asg-ellipsis" data-tip={doc.docTitle} data-tip-clip="">
+                    {doc.docTitle}
+                  </span>
+                )}
+                {at === 0 && status}
+              </div>
+            )}
+            <div className="asg-steps">
+              {doc.places.map((place) => (
+                <Fragment key={place.cardId}>{renderStep(place)}</Fragment>
+              ))}
+              {isOne && places[0].title !== "" && <b className="asg-step-t">{places[0].title}</b>}
+            </div>
+          </section>
+        ))}
+        {isOne && places[0].firstText !== "" && <span className="asg-tcard-s">{places[0].firstText}</span>}
+      </div>
       <div className="asg-tcard-more">
         {from !== null && (
           <p className="asg-tcard-from" data-testid={`${testId}-from`}>
@@ -243,7 +242,6 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
             {from.more > 0 && <span className="flex-none">+{from.more}</span>}
           </p>
         )}
-        {isOne && status}
         {isFoldable && !isForcedOpen && (
           <button type="button" className="asg-tcard-fold" aria-expanded={!isFolded} data-testid={`${testId}-fold`} onClick={() => setIsUnfolded((prev) => !prev)}>
             {isFolded ? <ChevronRight size={13} strokeWidth={1.75} aria-hidden /> : <ChevronDown size={13} strokeWidth={1.75} aria-hidden />}
@@ -251,64 +249,68 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
             {isFolded && hasEmptyField && <span className="asg-tcard-fold-todo" role="img" aria-label={t("assign.card.notWritten")} data-testid={`${testId}-fold-todo`} />}
           </button>
         )}
-        {!isFolded && card.state !== null && (
-          <TextBlock
-            card={group.id}
-            field="change_summary"
-            label={t("assign.card.summary")}
-            emptyText={t("assign.card.notWritten")}
-            badge={
-              summary?.source === "ai" ? (
-                <Tooltip label={t("assign.card.aiBy", { by: summary.by, at: summary.at === null ? "" : formatKst(summary.at) })}>
-                  <span className="asg-tf-ai" tabIndex={0} data-testid={`${testId}-summary-ai`}>
-                    <Sparkles size={11} strokeWidth={1.75} aria-hidden />
-                    AI
-                  </span>
-                </Tooltip>
-              ) : undefined
-            }
-            note={
-              summary?.stale === true ? (
-                <div className="asg-tf-stale" role="status" data-testid={`${testId}-stale`}>
-                  <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
-                  <span>{t("assign.card.stale")}</span>
-                  {canWrite && (
-                    <button type="button" className="btn asg-mini" data-testid={`${testId}-keep`} onClick={() => actions.onKeep(group.id)}>
-                      <Check size={13} strokeWidth={1.75} aria-hidden />
-                      {t("assign.card.keep")}
-                    </button>
-                  )}
-                </div>
-              ) : undefined
-            }
-            canWrite={canWrite}
-            hasKeys={hasKeys}
-            panel={actions.panel}
-            onPick={() => actions.onPick(group.id, "change_summary")}
-            onEdit={() => actions.onEdit(group.id, "change_summary")}
-            onCompare={onCompare("change_summary")}
-            testId={`${testId}-summary`}
-            compareTestId={`${testId}-compare`}
-          >
-            {renderText("change_summary")}
-          </TextBlock>
-        )}
         {!isFolded && (
-          <TextBlock
-            card={group.id}
-            field="justification"
-            label={t("assign.extra.title")}
-            emptyText={t("assign.card.notWritten")}
-            canWrite={canWrite}
-            hasKeys={hasKeys}
-            panel={actions.panel}
-            onPick={() => actions.onPick(group.id, "justification")}
-            onEdit={() => actions.onEdit(group.id, "justification")}
-            onCompare={onCompare("justification")}
-            testId={`${testId}-justification`}
-          >
-            {renderText("justification")}
-          </TextBlock>
+          <div className="asg-tfs">
+            {card.state !== null && (
+              <TextBlock
+                card={group.id}
+                field="change_summary"
+                label={t("assign.card.summary")}
+                emptyText={t("assign.card.notWritten")}
+                isMissing={card.no_change_summary}
+                badge={
+                  summary?.source === "ai" ? (
+                    <Tooltip label={t("assign.card.aiBy", { by: summary.by, at: summary.at === null ? "" : formatKst(summary.at) })}>
+                      <span className="asg-tf-ai" tabIndex={0} data-testid={`${testId}-summary-ai`}>
+                        <Sparkles size={11} strokeWidth={1.75} aria-hidden />
+                        AI
+                      </span>
+                    </Tooltip>
+                  ) : undefined
+                }
+                note={
+                  summary?.stale === true ? (
+                    <div className="asg-tf-stale" role="status" data-testid={`${testId}-stale`}>
+                      <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
+                      <span>{t("assign.card.stale")}</span>
+                      {canWrite && (
+                        <button type="button" className="btn asg-mini" data-testid={`${testId}-keep`} onClick={() => actions.onKeep(group.id)}>
+                          <Check size={13} strokeWidth={1.75} aria-hidden />
+                          {t("assign.card.keep")}
+                        </button>
+                      )}
+                    </div>
+                  ) : undefined
+                }
+                canWrite={canWrite}
+                hasKeys={hasKeys}
+                panel={actions.panel}
+                onPick={() => actions.onPick(group.id, "change_summary")}
+                onEdit={() => actions.onEdit(group.id, "change_summary")}
+                onCompare={onCompare("change_summary")}
+                testId={`${testId}-summary`}
+                compareTestId={`${testId}-compare`}
+              >
+                {renderText("change_summary")}
+              </TextBlock>
+            )}
+            <TextBlock
+              card={group.id}
+              field="justification"
+              label={t("assign.extra.title")}
+              emptyText={t("assign.card.notWritten")}
+              isMissing={card.no_justification}
+              canWrite={canWrite}
+              hasKeys={hasKeys}
+              panel={actions.panel}
+              onPick={() => actions.onPick(group.id, "justification")}
+              onEdit={() => actions.onEdit(group.id, "justification")}
+              onCompare={onCompare("justification")}
+              testId={`${testId}-justification`}
+            >
+              {renderText("justification")}
+            </TextBlock>
+          </div>
         )}
       </div>
     </li>

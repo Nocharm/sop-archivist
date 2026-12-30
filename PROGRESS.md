@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 인스펙터와 글쓰기 창 정돈(`feat/inspector-tidy`, v2.6.43)
+
+- 1:n이면 문서 번호 · 제목이 자리마다 되풀이됐다(사용자 의견). 카드 · 비교 · 창 모두 문서마다 한 번만 적고 섹션 번호를 그 아래 모은다(`lib/place-label.ts` `groupPlaces`). 서로 다른 문서에 각각 1:n이면 문서마다 한 묶음. 시안 https://claude.ai/artifact/EToWnDGKsZbmbaUp9LSEqA.
+- 카드의 두 칸은 결과 표의 칸 모양. 쓰기와 비교가 한 창이라 카드에는 Pick list · Write 둘만, Compare는 읽기만 하는 사람에게만 남긴다(글쇠 C는 그대로). 결과 표의 빈 칸 단추도 오른쪽 위로.
+- AI로 쓰기를 Pick list에서 글쓰기 창의 칸마다로 옮겼다 - 고른 글은 칸에 들어가고 Save에서 저장한다. 따로 쓰기에서는 그 자리의 카드에 묻는다.
+
 ## 2026-12-30 — Assign Tree의 움직임을 차분하게(`fix/calm-line-fold`, v2.6.40)
 
 - 누르면 새 문단이 펼쳐지는 동시에 앞 문단이 접혀 누른 줄 위아래가 한꺼번에 움직였다(사용자 의견). 마우스로 누를 때만 펼친 뒤 120ms 쉬고 접는다 - 글쇠(`J` · `K`)는 잇달아 누르면 앞 것이 쌓였다 튀어 그대로 함께 여닫는다. 쉬는 동안도 움직임으로 알려 고른 줄 붙들기가 먼저 풀리지 않게 했다.

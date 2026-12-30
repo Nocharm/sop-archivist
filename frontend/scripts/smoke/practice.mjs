@@ -306,7 +306,7 @@ const CLICK_WALK = {
   line: [...WALK.line.slice(0, 4), sendLine(clickOn("assign-do-assign"))],
   lineSuggestion: [
     ...WALK.lineSuggestion.slice(0, 3), sendToLines(clickOn("assign-do-assign")), clickPara("asis_5_7"),
-    (page) => page.locator(`[data-fly="${targets.card_5_7}:compare"]`).first().click(), lookAtCompare,
+    (page) => at(page, `assign-target-${targets.card_5_7}-summary-edit`).click(), lookAtCompare,
   ],
   table: [
     ...WALK.table.slice(0, 3),

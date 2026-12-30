@@ -167,7 +167,6 @@ export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChange
         anchor={getFlyAnchor("fill", openList)}
         field={openList}
         sources={{ lists: lists.data, justifications: [], summaries: [] }}
-        ai={null}
         lang={lang}
         onLang={setLang}
         onPick={(item) => {
