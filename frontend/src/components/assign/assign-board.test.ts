@@ -1674,6 +1674,8 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1")?.dataset.pointed).toBe(""); // 처음엔 1을 가리킨다 - Enter가 갈 곳
     expect(find("assign-recommend-1")?.dataset.armed).toBeUndefined();
     expect(find("assign-para-4")?.dataset.pointed).toBe(""); // 처음 모양도 나무가 따라 칠한다
+    expect(find("assign-picture-mark-4")?.dataset.also).toBeUndefined(); // 카드 아래 그림도 1을 그린다
+    expect(find("assign-picture-mark-101")).not.toBeNull();
 
     await press("Digit2", "2");
     expect(saveCalls()).toHaveLength(0);
@@ -1682,6 +1684,7 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1")?.dataset.pointed).toBeUndefined();
     expect(find("assign-para-2")?.dataset.pointed).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다(고른 섹션과 다른 칠)
     expect(find("assign-para-2")?.dataset.picked).toBeUndefined();
+    expect([find("assign-picture-mark-2") !== null, find("assign-picture-mark-2")?.dataset.also]).toEqual([true, undefined]); // 그림은 하나 - 가리킨 추천으로 바뀐다
 
     await press("Digit1", "1"); // 다른 번호 - 가리킴만 옮긴다
     expect(saveCalls()).toHaveLength(0);

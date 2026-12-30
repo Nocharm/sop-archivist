@@ -1,13 +1,15 @@
 // Send 탭 인스펙터의 ✓ SENT TO 칸 - 고른 줄이 든 보낸 곳 카드. 결과 표의 한 행처럼 같은 줄이 간 To-be는 카드 하나에 모은다(사용자 결정 2026-12-30, 표의 줄 나누기
-// 설정과 상관없이 늘): 문서마다 번호 · 제목 한 번, 그 아래 간 섹션 번호를 필로 늘어놓고(올리면 섹션 제목 · × 빼기), 간 곳이 하나면 그 제목과 첫 줄까지. 그 아래 Excel에 나가는
+// 설정과 상관없이 늘): 문서마다 번호 · 제목 한 번, 그 아래 간 섹션마다 번호 필과 제목 한 줄(올리면 첫 줄 · × 빼기), 간 곳이 하나면 첫 줄까지. 번호를 누르면 To-be Tree가 그 섹션으로
+// 가고 카드 안에 그림(As-is 용지 → 간 곳 모두)이 열린다 - 한 번에 하나, 다시 누르면 닫힌다(사용자 결정 2026-12-30). 그 아래 Excel에 나가는
 // 두 칸 Change summary · Justification(text-block.tsx - 결과 표의 칸 모양, 고르기는 플라이아웃 · 쓰기는 비교를 보는 창). To-be마다 글이 다르면 어느 자리의 글인지 앞에 적는다.
 // 카드가 둘 이상이면(줄을 나눠 보냈다) 어느 As-is 줄의 것인지 적고, 글쇠는 마지막으로 만진 카드(없으면 맨 위)가 듣는다. 보낸 것이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로
 // 보인다. 판정은 모두 서버 값이다(G15).
 "use client";
 
 import { Check, ChevronDown, ChevronRight, Sparkles, TriangleAlert, X } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { DocPicture, type ShowParagraph } from "@/components/assign/doc-picture";
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -17,6 +19,7 @@ import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 import { describePlaces, groupPlaces, readPlaceLabel, type PlaceLabel } from "@/lib/place-label";
+import { planPicture } from "@/lib/received-model";
 import { describeCardState, groupRowCards, hasAsisLines, listPlaceTexts, listRemovableIds, type CardGroup, type CardPanel, type CardRef } from "@/lib/row-card-model";
 
 /** 카드가 여는 것들 - 플라이아웃과 창은 배정 판이 하나씩 그린다(assign-board.tsx) */
@@ -32,8 +35,8 @@ export interface CardActions {
   /** ⚠ - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
   onKeep: (cardId: number) => void;
   onRemove: (mappingIds: number[]) => void;
-  /** 섹션 번호를 눌렀다 - To-be Tree만 그 섹션으로 간다(고른 것과 보낸 것은 그대로) */
-  onShow: (paragraphId: number) => void;
+  /** 섹션 번호나 그림 속 문단을 눌렀다 - 그 Tree만 그 섹션으로 간다(고른 것과 보낸 것은 그대로) */
+  onShow: ShowParagraph;
 }
 
 interface SentCardsProps {
@@ -56,6 +59,8 @@ export type CardPlace = PlaceLabel & { removable: number[] };
 
 export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, confirmedTargetId = null, canWrite, actions }: SentCardsProps) {
   const { t } = useI18n();
+  // 그림을 연 자리(매핑 id) - 카드가 여럿이어도 그림은 하나
+  const [openPlace, setOpenPlace] = useState<number | null>(null);
   if (cards.length === 0) {
     if (inherited.length === 0) return null;
     const via = inherited[0].via === "document" ? "document" : "paragraph";
@@ -79,6 +84,10 @@ export function SentCards({ cards, rows, source, lineIds, inherited, tobeIndex, 
           isConfirmed={confirmedTargetId !== null && group.cards.some((card) => card.target_paragraph_id === confirmedTargetId)}
           canWrite={canWrite}
           actions={actions}
+          source={source}
+          tobeIndex={tobeIndex}
+          openPlace={openPlace}
+          onOpenPlace={setOpenPlace}
         />
       ))}
     </ul>
@@ -107,9 +116,15 @@ interface SentCardProps {
   isConfirmed: boolean;
   canWrite: boolean;
   actions: CardActions;
+  /** 그림의 왼쪽 용지 - New 탭의 카드는 As-is가 없어 그림도 없다 */
+  source?: ParagraphInfo;
+  tobeIndex?: ParagraphIndex;
+  /** 그림을 연 자리 */
+  openPlace?: number | null;
+  onOpenPlace?: (cardId: number | null) => void;
 }
 
-export function SentCard({ group, places, from, isConfirmed, canWrite, actions, pick, tag, onTouch, isFoldable = false }: SentCardProps) {
+export function SentCard({ group, places, from, isConfirmed, canWrite, actions, pick, tag, onTouch, isFoldable = false, source, tobeIndex, openPlace = null, onOpenPlace }: SentCardProps) {
   const { t } = useI18n();
   const card = group.merged;
   const testId = `assign-target-${group.id}`;
@@ -126,17 +141,24 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
   const isFolded = isFoldable && !isUnfolded && !isForcedOpen;
   const foldLabel = card.state !== null ? `${t("assign.card.summary")} · ${t("assign.extra.title")}` : t("assign.extra.title");
   const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
+  const opened = places.find((place) => place.cardId === openPlace);
+  const picture =
+    source === undefined || tobeIndex === undefined || opened === undefined || opened.paragraphId === null ? null
+    : planPicture(source, places.flatMap((place) => (place.paragraphId === null ? [] : (tobeIndex.get(place.paragraphId) ?? []))), opened.paragraphId);
   const onCompare = (field: PickField) => (card.state === null || !hasAsisLines(card) ? undefined : () => actions.onCompare(group.id, field));
 
-  /** 섹션 번호 하나 - 누르면 To-be Tree가 그 섹션으로 가고(New 탭은 카드를 누르면 이미 간다), 올리거나 포커스가 가면 ×(To-be마다 하나씩 뺀다) */
+  /** 섹션 번호 하나 - 누르면 To-be Tree가 그 섹션으로 가고 그림이 열리거나 닫히고(New 탭은 카드를 누르면 이미 간다), 올리거나 포커스가 가면 ×(To-be마다 하나씩 뺀다) */
   function renderStep(place: CardPlace) {
     const { paragraphId } = place;
     const canShow = paragraphId !== null && onTouch === undefined;
-    const tip = !isOne ? [place.title, place.firstText].filter((text) => text !== "").join(" - ") : canShow ? t("assign.targets.show") : "";
+    const tip = !isOne ? place.firstText : canShow ? t("assign.targets.show") : "";
     return (
-      <span className="asg-step" data-tip={tip === "" ? undefined : tip} data-tip-side="below" data-testid={`assign-place-${place.cardId}`} data-hv={isOne || place.paragraphId === null ? undefined : `n:${place.paragraphId}`}>
+      <span className="asg-step" data-tip={tip === "" ? undefined : tip} data-tip-side="below" data-testid={`assign-place-${place.cardId}`} data-open={place.cardId === openPlace ? "" : undefined} data-hv={isOne || place.paragraphId === null ? undefined : `n:${place.paragraphId}`}>
         {canShow ? (
-          <button type="button" className="asg-step-go" aria-label={`${place.step} - ${t("assign.targets.show")}`} data-testid={`assign-target-${place.cardId}-show`} onClick={() => actions.onShow(paragraphId)}>
+          <button type="button" className="asg-step-go" aria-label={`${place.step} - ${t("assign.targets.show")}`} aria-expanded={onOpenPlace === undefined ? undefined : place.cardId === openPlace} data-testid={`assign-target-${place.cardId}-show`} onClick={() => {
+            actions.onShow("tobe", paragraphId);
+            onOpenPlace?.(place.cardId === openPlace ? null : place.cardId);
+          }}>
             {place.step}
           </button>
         ) : (
@@ -234,16 +256,21 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
                 {at === 0 && status}
               </div>
             )}
-            <div className="asg-steps">
-              {doc.places.map((place) => (
-                <Fragment key={place.cardId}>{renderStep(place)}</Fragment>
-              ))}
-              {isOne && places[0].title !== "" && <b className="asg-step-t">{places[0].title}</b>}
-            </div>
+            {doc.places.map((place) => (
+              <div key={place.cardId} className="asg-steps">
+                {renderStep(place)}
+                {place.title !== "" && place.title !== place.step && <b className="asg-step-t">{place.title}</b>}
+              </div>
+            ))}
           </section>
         ))}
         {isOne && places[0].firstText !== "" && <span className="asg-tcard-s">{places[0].firstText}</span>}
       </div>
+      {picture !== null && opened !== undefined && (
+        <div className="asg-tcard-pic">
+          <DocPicture key={opened.cardId} plan={picture} testId="assign-sent-picture" onShow={actions.onShow} line="saved" />
+        </div>
+      )}
       <div className="asg-tcard-more">
         {from !== null && (
           <p className="asg-tcard-from" data-testid={`${testId}-from`}>

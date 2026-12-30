@@ -4,11 +4,16 @@
 import type { ParagraphState } from "@/lib/api-assign";
 import type { Paragraph, SideDocument } from "@/lib/api-paragraphs";
 import { listSentTargetIds } from "@/lib/link-lines";
+import type { ParagraphInfo } from "@/lib/paragraph-model";
 
 /** 용지의 높이(px) - CSS가 같은 값을 쓰게 화면이 --변수로 내려보낸다 */
 export const SHEET_PX = { caption: 22, head: 46, pad: 7, bar: 6, mark: 26, foot: 22, gap: 14 } as const;
 /** 용지 한 장의 회색 줄 수 - 문단이 더 많으면 고르게 솎아 높이를 지킨다(매핑된 줄의 상대 자리는 그대로) */
 const MAX_BARS = 24;
+/** 카드 옆 그림(planPicture)의 회색 줄 수 - 한 문서로 가는 그림이 스크롤 없이 PICTURE_PX.view에 든다 */
+const PICTURE_BARS = 12;
+/** 카드 옆 그림의 보이는 높이와 테두리(1px)까지의 안쪽 여백(px) - 더 길면 안에서 굴린다 */
+export const PICTURE_PX = { view: 288, pad: 9 } as const;
 /** 이 장수부터는 머리와 매핑된 줄만 */
 const FULL_SHEETS = 3;
 
@@ -47,9 +52,8 @@ export interface SheetLink {
   y1: number;
   y2: number;
 }
-export interface ReceivedPlan {
-  nReceived: number;
-  nDocuments: number;
+/** 두 기둥에 그릴 용지와 그 사이의 선(components/assign/doc-picture.tsx) */
+export interface SheetPlan {
   asis: DocSheet[];
   tobe: DocSheet[];
   also: DocSheet[];
@@ -57,6 +61,17 @@ export interface ReceivedPlan {
   alsoTop: number | null;
   links: SheetLink[];
   height: number;
+}
+export interface ReceivedPlan extends SheetPlan {
+  nReceived: number;
+  nDocuments: number;
+}
+/** 카드 옆 그림 - 긴 그림은 안에서 굴리고, 그동안 As-is 용지가 따라 내려와 늘 보인다 */
+export interface PicturePlan extends SheetPlan {
+  /** 열릴 때의 굴림 자리 - 짚은 To-be 줄이 보이게 */
+  scrollTop: number;
+  /** As-is 용지가 따라 내려올 수 있는 만큼 */
+  room: number;
 }
 
 function buildBar(paragraph: Paragraph): SheetBar {
@@ -70,12 +85,12 @@ function thinOut(run: readonly Paragraph[], n: number): Paragraph[] {
   return Array.from({ length: n }, (_, at) => run[Math.floor((at * run.length) / n)]);
 }
 
-function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>, isCompact: boolean, alsoIds: ReadonlySet<number>): DocSheet["rows"] {
+function buildRows(paragraphs: readonly Paragraph[], marked: ReadonlySet<number>, isCompact: boolean, alsoIds: ReadonlySet<number>, maxBars: number): DocSheet["rows"] {
   const rows: DocSheet["rows"] = [];
   const nBars = paragraphs.length - marked.size;
   let run: Paragraph[] = [];
   const flush = () => {
-    if (run.length > 0 && !isCompact) rows.push(...thinOut(run, nBars <= MAX_BARS ? run.length : Math.max(1, Math.round((run.length / nBars) * MAX_BARS))).map(buildBar));
+    if (run.length > 0 && !isCompact) rows.push(...thinOut(run, nBars <= maxBars ? run.length : Math.max(1, Math.round((run.length / nBars) * maxBars))).map(buildBar));
     run = [];
   };
   for (const paragraph of paragraphs) {
@@ -95,7 +110,7 @@ const heightOf = (row: SheetMark | SheetBar) => (row.kind === "mark" ? SHEET_PX.
 const NO_IDS: ReadonlySet<number> = new Set();
 
 /** 문서마다 용지 한 장, 위에서부터 쌓는다. 표시할 문단이 없는 문서는 뺀다. alsoIds는 그 용지에 함께 표시할 문단(이것만 있는 문서는 뺀다) */
-function stackSheets(documents: readonly SideDocument[], ids: ReadonlySet<number>, tone: DocSheet["tone"], from: number, alsoIds = NO_IDS): { sheets: DocSheet[]; end: number } {
+function stackSheets(documents: readonly SideDocument[], ids: ReadonlySet<number>, tone: DocSheet["tone"], from: number, alsoIds = NO_IDS, maxBars = MAX_BARS): { sheets: DocSheet[]; end: number } {
   const sheets: DocSheet[] = [];
   let top = from;
   for (const document of documents) {
@@ -103,7 +118,7 @@ function stackSheets(documents: readonly SideDocument[], ids: ReadonlySet<number
     const marked = new Set(document.paragraphs.filter((paragraph) => ids.has(paragraph.id) || alsoIds.has(paragraph.id)).map((paragraph) => paragraph.id));
     // 숨은 문단은 세지 않는다(Tree와 같다) - 매핑된 것은 숨었어도 보인다
     const shown = document.paragraphs.filter((paragraph) => !paragraph.hidden || marked.has(paragraph.id));
-    const rows = buildRows(shown, marked, tone === "also" || sheets.length >= FULL_SHEETS, alsoIds);
+    const rows = buildRows(shown, marked, tone === "also" || sheets.length >= FULL_SHEETS, alsoIds, maxBars);
     const height = SHEET_PX.head + SHEET_PX.pad * 2 + rows.reduce((sum, row) => sum + heightOf(row), 0) + SHEET_PX.foot;
     sheets.push({
       key: `${tone}-${document.id}`,
@@ -172,5 +187,41 @@ export function planReceived(targetIds: readonly number[], states: ReadonlyMap<n
     alsoTop: also.sheets.length === 0 ? null : alsoTop,
     links,
     height: Math.max(left.end, also.sheets.length === 0 ? main.end : also.end),
+  };
+}
+
+/**
+ * As-is 문단 하나와 그 To-be 자리들의 그림(사용자 결정 2026-12-30) - 추천은 가리킨 것 하나, 보낸 곳은 그 카드의 자리 모두. 저장되지 않은 짝도 그리므로 매핑 상태를 읽지 않는다.
+ * others(같은 목록의 다른 추천)는 같은 문서에 있을 때만 용지 안에 함께 표시한다. 자리가 하나도 없으면 null
+ */
+export function planPicture(source: ParagraphInfo, targets: readonly ParagraphInfo[], focusId: number, others: readonly ParagraphInfo[] = []): PicturePlan | null {
+  if (targets.length === 0) return null;
+  const ids = new Set(targets.map((target) => target.paragraph.id));
+  const otherIds = new Set(others.map((other) => other.paragraph.id).filter((id) => !ids.has(id)));
+  const documents = [...new Map(targets.map((target) => [target.document.id, target.document])).values()];
+  const left = stackSheets([source.document], new Set([source.paragraph.id]), "source", SHEET_PX.caption, NO_IDS, PICTURE_BARS);
+  const right = stackSheets(documents, ids, "main", SHEET_PX.caption, otherIds, PICTURE_BARS);
+  const y1 = listMarkMiddles(left.sheets).get(source.paragraph.id);
+  const stops = listMarkMiddles(right.sheets);
+  if (y1 === undefined) return null;
+  const links = [...ids].flatMap((id): SheetLink[] => {
+    const y2 = stops.get(id);
+    return y2 === undefined ? [] : [{ key: `${source.paragraph.id}>${id}`, isMain: id === focusId, y1, y2 }];
+  });
+  // 짚은 선이 다른 선 위에 오게
+  links.sort((a, b) => Number(a.isMain) - Number(b.isMain));
+  const height = Math.max(left.end, right.end);
+  const focus = stops.get(focusId) ?? 0;
+  const inner = PICTURE_PX.view - PICTURE_PX.pad * 2;
+  const isInView = focus + SHEET_PX.mark <= inner;
+  return {
+    asis: left.sheets,
+    tobe: right.sheets,
+    also: [],
+    alsoTop: null,
+    links,
+    height,
+    scrollTop: isInView ? 0 : Math.max(0, Math.min(Math.round(focus - inner / 2), height - inner)),
+    room: height - left.end,
   };
 }

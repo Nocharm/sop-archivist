@@ -1965,7 +1965,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     onNextText: writeNextText,
     describePath: describeCardPath,
     onCommand: enqueue,
-    onShow: (paragraphId) => handleShowReceived("tobe", paragraphId),
+    onShow: handleShowReceived,
     onOpen: () => advanceMotion.cancel(),
     onStuck: showStuckToast,
   });

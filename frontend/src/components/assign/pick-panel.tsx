@@ -239,7 +239,7 @@ export function PickPanel(props: PickPanelProps) {
         {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
         {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
       </h3>
-      <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
+      <SentCards key={paragraph.id} cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
     </section>
   );
   if (props.multi !== null) {
@@ -326,6 +326,9 @@ export function PickPanel(props: PickPanelProps) {
             armed={props.armed}
             armedLines={props.armedLines}
             revealMs={props.revealMs}
+            source={subject.info}
+            pickedTargetId={props.recheckPointed ? null : pickedTargetId}
+            onShow={props.onShowReceived}
             tobeIndex={tobeIndex}
             disabled={!canWrite}
             deletedHint={props.deletedHint}
