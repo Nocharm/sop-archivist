@@ -136,7 +136,7 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
     return (
       <span className="asg-step" data-tip={tip === "" ? undefined : tip} data-tip-side="below" data-testid={`assign-place-${place.cardId}`} data-hv={isOne || place.paragraphId === null ? undefined : `n:${place.paragraphId}`}>
         {canShow ? (
-          <button type="button" className="asg-step-go" aria-label={`${place.step} - ${t("assign.targets.show")}`} data-testid={`assign-place-${place.cardId}-show`} onClick={() => actions.onShow(paragraphId)}>
+          <button type="button" className="asg-step-go" aria-label={`${place.step} - ${t("assign.targets.show")}`} data-testid={`assign-target-${place.cardId}-show`} onClick={() => actions.onShow(paragraphId)}>
             {place.step}
           </button>
         ) : (
