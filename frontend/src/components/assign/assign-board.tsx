@@ -763,7 +763,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       setTobePick(EMPTY_PICK);
     }
   }
-  // 찾기 · 상태 거름을 풀었다(사용자 요청 2026-12-16) - 고름은 그대로 두고 두 Tree를 고른 문단(줄을 골랐으면 그 줄)으로 굴린다. 거름 보기는 접힘을 듣지 않으니
+  // 찾기 · 상태 거름을 풀었다(사용자 요청 2026-12-16) - 고름은 그대로 두고 두 Tree가 고른 문단(줄을 골랐으면 그 줄)에 바로 선다(굴러가지 않는다, 2026-12-30). 거름 보기는 접힘을 듣지 않으니
   // 접힌 윗문단을 펴고, 걸린 줄로만 보이던 고른 줄이 사라지지 않게 줄도 편다. 찾기 글은 미룬 글이라 글쇠가 아니라 두 Tree가 거르지 않게 된 그림에서 본다
   const narrowing = { find: search.asisQuery !== null, filter: filter !== "all", tobe: isTobeNarrowed };
   if (narrowing.find !== seenNarrowing.find || narrowing.filter !== seenNarrowing.filter || narrowing.tobe !== seenNarrowing.tobe) {
@@ -773,13 +773,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       setAsisFolds((prev) => revealInFolds(prev, asisIndex, cursor));
       const lines = asisPickedLines.get(cursor) ?? NO_LINE_IDS;
       setAsisLines((prev) => openLinesToReach(prev, cursor, readReasonReach(asisIndex.get(cursor), lines)));
-      setScrollTo(revealParagraph(cursor, lines));
+      setScrollTo({ ...revealParagraph(cursor, lines), isInstant: true });
     }
     if (pickedTargetId !== null && seenNarrowing.tobe && !narrowing.tobe) {
       const lines = tobePickedLines.get(pickedTargetId) ?? NO_LINE_IDS;
       setTobeFolds((prev) => revealInFolds(prev, tobeIndex, pickedTargetId));
       setTobeLines((prev) => openLinesToReach(prev, pickedTargetId, readReasonReach(tobeIndex.get(pickedTargetId), lines)));
-      setTobeScrollTo(revealParagraph(pickedTargetId, lines));
+      setTobeScrollTo({ ...revealParagraph(pickedTargetId, lines), isInstant: true });
     }
   }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
@@ -963,8 +963,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     return info === undefined || hasLinesBelow(info, showHidden);
   }
 
-  /** 고른 문단의 줄을 저절로 연다(P3 드릴인) - Tree마다 하나, 앞서 저절로 연 줄은 닫힌다. 사람이 연 줄은 건드리지 않는다 */
-  function autoOpenLines(side: Side, id: number, animate: boolean) {
+  /** 앞서 저절로 연 줄을 접는다 - 기다리는 사이 그 줄을 다시 골랐거나 사람이 열고 닫았으면(더는 closing이 아니다) 그대로 둔다 */
+  const closeWaitingLines = useLatestCallback((side: Side, id: number) => {
+    if ((side === "asis" ? asisLines : tobeLines).closing !== id) return;
+    const update = side === "asis" ? setAsisLines : setTobeLines;
+    foldMotion.close(`[data-testid="assign-para-${id}"]`, "block", () => update((prev) => settleClosing(prev, id)));
+  });
+
+  /** 고른 문단의 줄을 저절로 연다(P3 드릴인) - Tree마다 하나, 앞서 저절로 연 줄은 닫힌다. 사람이 연 줄은 건드리지 않는다.
+   * isCalm - 마우스로 눌렀다: 새것이 펼쳐진 뒤에 앞 것을 접는다. 글쇠로 잇달아 옮기거나 굴려 보일 때는 함께 여닫는다(앞 것이 쌓였다 튀지 않게) */
+  function autoOpenLines(side: Side, id: number, animate: boolean, isCalm = false) {
     const state = side === "asis" ? asisLines : tobeLines;
     const update = side === "asis" ? setAsisLines : setTobeLines;
     // 펼칠 줄이 없는 문단은 열지 않는다 - 고른 줄은 그림자로 떠 보인다(data-leaf, 사용자 요청 2026-12-07)
@@ -978,8 +986,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     const closing = next.closing;
     if (closing === null || closing === state.closing) return;
     const settle = () => update((prev) => settleClosing(prev, closing));
-    if (animate) foldMotion.close(`[data-testid="assign-para-${closing}"]`, "block", settle);
-    else settle();
+    if (!animate) settle();
+    else if (isCalm && next.auto !== null) foldMotion.closeAfterOpen(`[data-testid="assign-para-${id}"]`, () => closeWaitingLines(side, closing));
+    else foldMotion.close(`[data-testid="assign-para-${closing}"]`, "block", settle);
   }
 
   /** 그 As-is 문단으로 간다 - 접힌 윗문단 · 문서 안이면 펼쳐 보이게 하고(커서 문단은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3). 새 고름을 돌려준다 */
@@ -1089,7 +1098,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (!mods.shift && !mods.ctrl) {
       keepRowPlace(`[data-testid="assign-para-${paragraphId}"]`);
       unfoldUnder("asis", paragraphId, true);
-      autoOpenLines("asis", paragraphId, true);
+      autoOpenLines("asis", paragraphId, true, true);
     }
     const next = pressTree("asis", pick, paragraphId, null, mods);
     keepTobePicks(next.cursor ?? paragraphId);
@@ -1118,7 +1127,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (pick.cursor !== paragraphId) {
       keepRowPlace(`[data-testid="assign-line-${lineId}"]`);
       unfoldUnder("asis", paragraphId, true);
-      autoOpenLines("asis", paragraphId, true);
+      autoOpenLines("asis", paragraphId, true, true);
     }
     setPick((prev) => armLineParagraph(prev, paragraphId));
     flashArmedLine(paragraphId, lineId);
@@ -1780,7 +1789,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handlePickTarget = useLatestCallback((paragraphId: number) => {
     pickTargets(pickParagraph(paragraphId));
     unfoldUnder("tobe", paragraphId, true);
-    autoOpenLines("tobe", paragraphId, true);
+    autoOpenLines("tobe", paragraphId, true, true);
   });
 
   /** To-be 문단을 고르고 Tree에서 보이게 한다 - To-be 원본 종이의 문단 누르기(As-is 종이의 moveTo와 짝). 고른 To-be 줄은 푼다(나무에서 문단을 누를 때와 같다) */

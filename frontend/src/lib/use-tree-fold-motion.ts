@@ -14,6 +14,9 @@ import { parseDurationMs } from "@/lib/unwrap-motion";
 export const TREE_MOTION_EVENT = "sopa-tree-motion";
 const BODY_SELECTOR = "[data-fold-motion]";
 
+/** 새로 연 것이 다 펼쳐진 뒤 앞서 연 것을 접기까지 쉬는 시간(ms) - 줄이면 펼침과 접힘이 겹쳐 어수선하고, 늘리면 접힘이 누른 것과 상관없는 일처럼 보인다 */
+const CLOSE_REST_MS = 120;
+
 interface Motion {
   ms: number;
   easing: string;
@@ -155,6 +158,11 @@ export interface TreeFoldMotion {
    * keep - 접힌 곳 안이어도 남는 줄의 선택자(As-is 커서 묶음). 같은 줄이 닫히는 중에 또 부르면 무시한다(두 번 눌러 접힘이 되돌지 않게)
    */
   close: (selector: string, scope: "subtree" | "block", change: () => void, keep?: string) => void;
+  /**
+   * 새로 연 줄(selector)이 다 펼쳐지고 한 박자 쉰 뒤 close를 부른다(사용자 요청 2026-12-30 - 누른 줄 위아래가 한꺼번에 움직여 어수선했다). 움직임이 없으면 바로.
+   * 기다리는 동안 다른 줄을 눌렀을 수 있으니 아직 닫을 것인지는 부른 쪽이 그때 본다
+   */
+  closeAfterOpen: (selector: string, close: () => void) => void;
   /** 문단 조작의 응답 뒤(사용자 요청 2026-12-10 - 시선 유도): leaving(숨어 빠질 줄 · 글 덩이)이 접힌 뒤 change(다시 읽기)를 하고, 그 뒤 새로 생긴 Tree 줄은
    *  열리며 반짝이고, 제목이 바뀐 문단 줄은 새 제목이 retitle 쪽(up: 아래에서 올라옴 · down: 위에서 내려옴)에서 들어온다 */
   playEdit: (leaving: readonly HTMLElement[], change: () => Promise<void>, retitle?: "up" | "down") => Promise<void>;
@@ -247,6 +255,19 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     });
   }
 
+  function closeAfterOpen(selector: string, runClose: () => void): void {
+    const motion = readMotion();
+    if (motion === null) {
+      runClose();
+      return;
+    }
+    const waitMs = motion.ms + CLOSE_REST_MS;
+    // 쉬는 동안도 움직이는 중으로 알린다 - 고른 줄 붙들기(keepRowPlace)가 접기 전에 풀리면 접힐 때 고른 줄이 밀린다
+    const body = root?.querySelector(selector)?.closest<HTMLElement>(BODY_SELECTOR) ?? null;
+    if (body !== null) notifyMotion(body, waitMs + motion.ms);
+    window.setTimeout(runClose, waitMs);
+  }
+
   async function playEdit(leaving: readonly HTMLElement[], change: () => Promise<void>, retitle: "up" | "down" = "up"): Promise<void> {
     const motion = readMotion();
     if (root === null || motion === null) {
@@ -268,5 +289,5 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     }
   }
 
-  return { open, close, playEdit };
+  return { open, close, closeAfterOpen, playEdit };
 }

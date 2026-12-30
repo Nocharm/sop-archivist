@@ -5,7 +5,7 @@
 // Tree의 줄은 자리를 잡은 뒤에도 잠깐 붙든다(keepRowPlace) - 위에 길게 펼친 내용이 닫히면 고른 줄이 그만큼 끌려 올라가 화면 밖으로 나갔다(사용자 요청 2026-12-29).
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { readScrollBehavior } from "@/lib/advance-motion";
 import { planRevealScroll } from "@/lib/link-lines";
@@ -27,6 +27,8 @@ export interface ScrollTarget {
   focusEnd?: string;
   /** 부드럽게 굴려도 되나(보낸 뒤 넘어가기) - 칸 높이의 두 배보다 멀면 그래도 바로 간다 */
   smooth?: boolean;
+  /** reveal에서 굴러가지 않고 그 자리에 바로 선다(찾기 · 거름을 풀 때, 사용자 요청 2026-12-30) - 목록이 통째로 바뀐 순간이라 맨 위부터 훑어 내려가면 길을 잃는다 */
+  isInstant?: boolean;
   /** reveal이 자리를 잡고 멎은 뒤 그 줄로 부른다(받은 곳에서 온 줄의 반짝임) - 그 전에 사람이 다른 것을 누르거나 굴리면 부르지 않는다 */
   onShown?: (row: HTMLElement) => void;
 }
@@ -162,7 +164,7 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
     );
     // 부드럽게 옮긴다(사용자 요청 2026-12-06) - 자리는 지금 scrollTop과 줄 자리로 매번 새로 재니, 받아 온 내용으로 다시 맞출 때 부르는 scrollTo가 굴림의 목표를 새 자리로 바꾼다.
     // 움직임 줄이기 설정이면 바로(아코디언도 없어 한 번에 끝난다)
-    if (next !== null) pane.scrollTo({ top: next, behavior: isReducedMotion() ? "auto" : "smooth" });
+    if (next !== null) pane.scrollTo({ top: next, behavior: target.isInstant === true || isReducedMotion() ? "auto" : "smooth" });
     // 아코디언이 여닫히는 동안 판 높이가 덜 자라 끝에서 덜 굴렀을 수 있다 - 움직임이 끝나면 한 번 더
     const moving = typeof pane.getAnimations === "function" ? pane.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running") : [];
     if (moving.length > 0) void Promise.allSettled(moving.map((animation) => animation.finished)).then(schedule);
@@ -202,8 +204,14 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
 
 /** target이 바뀔 때마다 그에 맞는 첫 요소를 굴린다. null이면 아무것도 하지 않는다 */
 export function useScrollIntoView(target: ScrollTarget | null): void {
+  // 바로 서는 것은 그리기 전에 - 뒤에 하면 바뀐 목록의 맨 위가 한 번 비친다
+  useLayoutEffect(() => {
+    if (target?.isInstant !== true) return;
+    const el = document.querySelector(target.selector);
+    return el === null ? undefined : followReveal(el, target);
+  }, [target]);
   useEffect(() => {
-    if (target === null) return;
+    if (target === null || target.isInstant === true) return;
     const el = document.querySelector(target.selector);
     if (el === null) return;
     if (target.block === "reveal") return followReveal(el, target);
