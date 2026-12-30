@@ -30,7 +30,7 @@ const PREVIEW: ExportPreview = {
   fillable: { rows: 0, change_summary: 0, justification: 0 },
   missing: { change_summary: 0, justification: 0, locked_rows: 0 },
   steps: { total: 0, changes: [0, 0, 0, 0] },
-  file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
+  file_name: "Restructuring_20261204-0930_SYNTHETIC.xlsx",
   remaining: 3,
   unresolved: [
     { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?paragraph=9", notice: false, paragraphs_truncated: false, paragraphs: [{ paragraph_id: 9, position: 0, label: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },

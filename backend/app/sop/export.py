@@ -21,7 +21,8 @@ from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.change_summary import cap_cell_text, read_segments
 from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TOBE_SIDE
 from app.sop.events import record_event
-from app.sop.excel_export import build_export_file_name, build_workbook
+from app.sop.excel_export import build_result_file_name, build_workbook
+from app.sop.export_layout import build_file_sheets
 from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
 from app.sop.export_rows import (
     BundleSnapshot,
@@ -59,7 +60,6 @@ logger = logging.getLogger(__name__)
 READY_STATUS = "ready"
 FAILED_STATUSES = ("rejected", "failed")
 EVENT_EXPORT = "export"
-FILE_NAME_TITLE = "Restructuring"  # 파일 이름 = 묶음 코드 · Restructuring · KST 시각(build_export_file_name)
 WARNING_TRACKED = "tracked_changes_accepted"
 RowLayout = Literal["one", "each"]  # constants.ROW_LAYOUTS
 
@@ -487,7 +487,7 @@ async def load_export_preview(
     sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
         revision=bundle.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing, steps=built.steps,
-        file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
+        file_name=build_result_file_name(bundle.title, stamp.exported_at), remaining=count_remaining(unresolved),
         unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
 
@@ -525,9 +525,10 @@ async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: st
     """결과 Excel(N11-R6) — (파일 이름, .xlsx 바이트). 기록 한 줄을 더하고 커밋은 부르는 쪽이 한다."""
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
-    file_name = build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at)
+    file_name = build_result_file_name(bundle.title, stamp.exported_at)
+    sheets = build_file_sheets(built.sheets, built.snapshot, stamp)
     # 파일 쓰기는 CPU 일이라 이벤트 루프 밖에서(최악 묶음 수천 행)
-    data = await asyncio.to_thread(build_workbook, WorkbookModel(file_name=file_name, sheets=built.sheets))
+    data = await asyncio.to_thread(build_workbook, WorkbookModel(file_name=file_name, sheets=sheets))
     payload: dict[str, Any] = {"rows": built.n_rows, "file_name": file_name}
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_EXPORT, payload=payload)
     logger.info("export: bundle=%d rows=%d bytes=%d", bundle.id, built.n_rows, len(data))

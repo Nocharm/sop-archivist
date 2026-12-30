@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
+from app.sop.documents import build_content_disposition
 from app.sop.export import ExportLayoutIn, ExportPreviewOut, create_export_file, load_export_preview, set_row_layout
 from app.sop.membership import BundleContext, require_bundle_role
 
@@ -58,5 +59,4 @@ async def get_export_file(
 ) -> Response:
     file_name, data = await create_export_file(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)
     await session.commit()
-    # 파일 이름은 묶음 코드 · Restructuring · 시각뿐이라 ASCII다(build_export_file_name)
-    return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+    return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": build_content_disposition(file_name)})

@@ -11,7 +11,9 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import Cell
 from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +58,12 @@ def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
         return worker.run_extraction(data, file_format, limits)
 
     monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+def _read_result_rows(sheet: Worksheet) -> list[tuple[Cell, ...]]:
+    """첫 시트의 결과표 — 문서 정보 아래의 머리 줄부터(머리 줄이 0)."""
+    rows = list(sheet.iter_rows())
+    return rows[next(at for at, row in enumerate(rows) if [cell.value for cell in row] == list(R_HEADERS)):]
 
 
 def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: str) -> dict:
@@ -219,7 +227,7 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     assert ac1.download().status_code == 200  # 남은 일이 있어도 받는다(AC6)
 
 
-def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundle) -> None:
+def test_the_file_puts_the_documents_above_the_result_table(ac1: Ac1Bundle) -> None:
     revision = get_bundle(ac1.client, ac1.bundle_id)["revision"]
 
     response = ac1.download(query="?app_version=1.7.29")
@@ -227,17 +235,24 @@ def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundl
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     disposition = response.headers["content-disposition"]
-    assert disposition.startswith(f'attachment; filename="BND-{ac1.bundle_id:04d}_Restructuring_') and disposition.endswith('.xlsx"')
+    assert disposition.startswith('attachment; filename="Restructuring_') and "filename*=UTF-8''Restructuring_" in disposition
     book = load_workbook(BytesIO(response.content))
-    assert book.sheetnames == ["Restructuring", "Documents", "Info"]
+    assert book.sheetnames == ["Restructuring", "Info"]
     sheet = book["Restructuring"]
-    assert [cell.value for cell in sheet[1]] == list(R_HEADERS) and sheet.cell(1, 1).font.bold
-    assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == "A1:I8" and sheet.max_row == 8
+    head, *body = _read_result_rows(sheet)
+    at = head[0].row
+    assert head[0].font.bold and len(body) == 7
+    assert sheet.freeze_panes == f"A{at + 1}" and sheet.auto_filter.ref == f"A{at}:I{at + 7}" and sheet.print_title_rows == f"${at}:${at}"
+    above = [[cell.value for cell in row] for row in sheet.iter_rows(max_row=at - 1)]
+    assert [row[0] for row in above if row[0] in ("Documents", "Restructuring")] == ["Documents", "Restructuring"]
+    assert ["SOP No.", "Ver.", "Title", None, "Doc No.", "Title", None, "Ver.", "Kind"] in above
+    assert [row[0] for row in above].count("SOP-QA-0101") == 1 and {row[4] for row in above} >= {ac1.wi["doc_no"], ac1.sop["doc_no"]}
     assert [sheet.column_dimensions[letter].width for letter in "ABCDEFGHI"] == list(R_COLUMN_WIDTHS)
-    assert sheet.cell(7, 5).value == "Deleted" and sheet.cell(8, 5).value is None
+    assert body[5][4].value == "Deleted" and body[6][4].value is None
     info = {row[0].value: row[1].value for row in book["Info"].iter_rows(min_row=2)}
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member" and info["Paragraphs"] == "5"
-    assert [cell.value for cell in book["Documents"][1]][:2] == ["Side", "Doc No."]
+    details = [[cell.value for cell in row] for row in book["Info"].iter_rows()]
+    assert ["Doc No.", "Title", "Side", "Ver.", "Kind", "Template score", "Plants", "Instruments", "Warnings"] in details
     # 받기는 기록 한 줄을 남기고 revision은 그대로다(묶음을 바꾸지 않는다)
     assert get_bundle(ac1.client, ac1.bundle_id)["revision"] == revision
 
@@ -251,10 +266,10 @@ def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundl
 
 def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) -> None:
     book = load_workbook(BytesIO(ac1.download().content), rich_text=True)
-    sheet = book["Restructuring"]
+    rows = _read_result_rows(book["Restructuring"])
 
-    assert sheet.cell(2, 8).value is None  # 같은 글 행은 빈칸
-    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜 · 비교에서 넣은 글)
+    assert rows[1][7].value is None  # 같은 글 행은 빈칸
+    cell = rows[2][7].value  # 7.4.2 → 1.2(바뀜 · 비교에서 넣은 글)
     assert isinstance(cell, CellRichText)
     runs = [(run.text, run.font.color.rgb, bool(run.font.strike)) for run in cell if isinstance(run, TextBlock)]
     assert {(rgb, strike) for _, rgb, strike in runs} <= {(DELETED_COLOR, True), (ADDED_COLOR, False)} and runs
@@ -262,8 +277,8 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
     assert [(text, rgb == DELETED_COLOR) for text, rgb, _ in runs] == [
         (piece["text"], piece["kind"] == "del") for piece in preview if piece["kind"] != "same"
     ]  # 파일과 미리보기가 같은 조각
-    assert sheet.cell(4, 8).value is None and sheet.cell(5, 8).value == SUMMARY  # 넣지 않은 바뀐 행은 빈칸, 직접 쓴 글은 평문
-    assert sheet.cell(4, 9).value == EXTRA and sheet.cell(3, 9).value is None  # Justification은 행의 사람 사유만
+    assert rows[3][7].value is None and rows[4][7].value == SUMMARY  # 넣지 않은 바뀐 행은 빈칸, 직접 쓴 글은 평문
+    assert rows[3][8].value == EXTRA and rows[2][8].value is None  # Justification은 행의 사람 사유만
 
 
 def test_a_blank_only_run_keeps_its_line_break() -> None:
@@ -288,9 +303,9 @@ def test_formula_like_text_stays_text(client: TestClient) -> None:
 
     sheet = load_workbook(BytesIO(client.get(f"/api/bundles/{bundle_id}/export.xlsx", headers=OWNER).content))["Restructuring"]
 
-    cell = sheet.cell(2, 4)
-    assert (cell.value, cell.data_type) == ("=SUM(1) stays text in the file.", "s")
-    assert sheet.cell(2, 3).value is None  # 번호 없는 첫 문단의 Step No.는 빈칸
+    row = _read_result_rows(sheet)[1]
+    assert (row[3].value, row[3].data_type) == ("=SUM(1) stays text in the file.", "s")
+    assert row[2].value is None  # 번호 없는 첫 문단의 Step No.는 빈칸
 
 
 def test_a_write_during_the_read_makes_the_export_read_once_more(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -380,8 +395,8 @@ def test_one_row_puts_every_target_of_a_part_together(ac1: Ac1Bundle) -> None:
     # 글이 한쪽에만 있으면 그 글이 행의 글이다 — 빈 칸이 아니니 남은 일에서도 빠진다
     assert row["cells"][7] == SUMMARY and 7 not in row["meta"]["missing_cols"]
     assert preview["missing"]["change_summary"] == each["missing"]["change_summary"] - 1
-    written = load_workbook(BytesIO(ac1.download().content))["Restructuring"]
-    assert written.max_row == 7 and written.cell(5, 5).value == row["cells"][4]
+    written = _read_result_rows(load_workbook(BytesIO(ac1.download().content))["Restructuring"])
+    assert len(written) == 7 and written[4][4].value == row["cells"][4]
 
 
 def test_the_row_layout_is_for_members_and_known_values(ac1: Ac1Bundle) -> None:

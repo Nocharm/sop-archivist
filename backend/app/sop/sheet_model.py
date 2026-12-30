@@ -150,6 +150,25 @@ class SheetBand(BaseModel):
     tone: BandTone
 
 
+LeadKind = Literal["title", "note", "section", "band", "labels", "document", "blank"]
+
+
+class LeadCell(BaseModel):
+    """결과표 위 줄의 칸 — column(1부터)에서 span칸을 합친다. tone은 띠 바탕(As-is · To-be)."""
+
+    text: str
+    column: int
+    span: int = 1
+    tone: BandTone | None = None
+
+
+class LeadRow(BaseModel):
+    kind: LeadKind
+    cells: list[LeadCell] = []
+    lines: int = 1  # 칸 폭에서 접히는 줄 수 — 합친 칸은 Excel이 줄 높이를 맞추지 않는다
+    folds: bool = False  # 왼쪽 +/−로 접는 줄
+
+
 class Sheet(BaseModel):
     name: str
     widths: list[int]
@@ -168,6 +187,10 @@ class Sheet(BaseModel):
     bands: list[SheetBand] = []  # Restructuring의 As-is · To-be
     column_keys: list[str] | None = None  # 열의 뜻(R_COLUMN_KEYS · T_COLUMN_KEYS) — 그 밖의 시트는 None
     divider_columns: list[int] = []  # 왼쪽에 굵은 세로선을 긋는 열(1부터) — xlsx와 미리보기가 같은 자리에
+    # 아래는 받는 파일 전용(export_layout.py) — 미리보기는 읽지 않는다
+    lead: list[LeadRow] = []  # 머리 줄 위에 얹는 줄(문서 정보) — 고정 · 자동 거름은 그만큼 내려간다
+    is_lead_folded: bool = False  # 접는 줄을 접은 채로 연다
+    print_footer: str | None = None  # 있으면 인쇄 설정(A4 가로 · 폭 맞춤 · 머리 줄 반복 · 쪽 번호)과 바닥글 왼쪽 글
 
 
 class WorkbookModel(BaseModel):

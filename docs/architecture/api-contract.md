@@ -783,7 +783,7 @@ interface SummaryState {
 
 ## 6. 결과 Excel — `/api/bundles/{id}/export/preview` · `/api/bundles/{id}/export.xlsx`
 
-구성원(owner · editor)과 `bundle.view`만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin`만으로는 열지 않는다, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
+구성원(owner · editor)과 `bundle.view`만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin`만으로는 열지 않는다, 원문 글이 실린다). 미리보기의 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 파일은 문서 정보를 첫 시트 위에 얹어 시트 둘이다(아래 `export.xlsx`, 사용자 결정 2026-12-30). 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
 - **한 행 = As-is 문단 하나의 구간 하나**(사용자 결정 2026-12-30): 묶음의 `row_layout`이 `one`(처음 값)이면 그 구간이 간 To-be를 한 행에 모으고, `each`면 대상 문단마다 한 행이다(아래 설명의 "대상 문단 하나에 한 행"). Deleted는 늘 제 행이다. 한 행에 모으면 Step No.들이 똑같은 문서끼리 묶어 문서는 한 줄에 하나 · Step No.는 쉼표로 잇고, 묶음이 둘 이상이면 Excel의 세 칸에 같은 번호 표시(`①` `②`)를 달고 줄 수를 맞춘다(`row_targets.format_target_cells`). 칸은 병합하지 않는다. 두 글 칸은 그 카드들의 다른 글을 줄바꿈으로 잇고, 써야 하는 칸(`missing_cols`)은 이은 글이 비었을 때다. 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 제외, 그림 · 캡션 · 표 자리 줄은 오브젝트 문단에서만 내용)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
 - **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 줄이지 않는다 — 사용자 결정 2026-12-15) · `Doc No.` To-be 문서 번호 · `Deleted` · `Title` To-be 문서 제목(삭제는 빈칸 — 숨긴 문단(범위 밖)은 행이 없다) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10). **줄 대상**은 같은 To-be 문단의 줄끼리 한 행(첫 등장 차례, 줄은 문서 차례 — 다른 문단의 줄 · 문단 대상은 따로 행)이고 `export_rows.format_line_step_no`로 번호 있는 줄의 표지를 쉼표로 이은 뒤 문단의 자리를 쉼표 꼴로 괄호에(`1), 2) (B, Chapter 2, 2.1)`, 표지가 없으면 문단의 Step No. — 사용자 결정 2026-12-10). 다른 To-be 줄로 간 As-is 줄은 다른 구간이다 · `Deleted` · `Change summary` **사람이 넣은 글**(사용자 결정 2026-12-11 — 저절로 채우지 않는다): 그 행을 덮는 매핑 행들의 다른 글을 줄바꿈으로 잇는다(카드의 `change_summary`와 같다). 비교에서 넣고 고치지 않은 글만 서식이 있다(빠진 글 빨강 취소선 · 더한 글 초록). 바뀐 행인데 넣은 글이 없으면 빈칸이고 남은 일 `changedNoSummary`로 센다. 넣는 비교 글은 `change_summary.build_change_segments`(바뀐 문단만, 문단마다 바뀐 곳 앞뒤 두 낱말만 남기고 `…`, 범위 밖 To-be 줄은 싣지 않는다). 같음 · Deleted · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다. 평문 칸이 Excel 칸 한계(32,767 UTF-16)를 넘으면 줄임표 없이 한계까지 싣고(`sheet_model.make_row`) 칸에 `over_limit` — 파일은 그 칸에 경고 바탕(`excel_export.OVER_LIMIT_COLOR`), 미리보기 행은 `over_limit: [칸 자리]`(없으면 키째 뺀다)를 싣고 화면이 같은 바탕을 칠한다(사용자 결정 2026-12-15).
@@ -792,7 +792,7 @@ interface SummaryState {
 
 ```json
 {
-  "file_name": "BND-0004_Restructuring_20261204-0930.xlsx",
+  "file_name": "Restructuring_20261204-0930_SYNTHETIC Balance restructuring.xlsx",
   "revision": 12, "row_layout": "one", "steps": {"total": 31, "changes": [0, 22, 27, 27]}, "fillable": {"rows": 3, "change_summary": 3, "justification": 1},
   "missing": {"change_summary": 4, "justification": 9, "locked_rows": 1},
   "remaining": 6,
@@ -835,10 +835,13 @@ interface SummaryState {
 
 `PUT /api/bundles/{id}/export/layout` `{row_layout: "one" | "each"}` → 200 같은 꼴. 구성원(owner · editor)만. 표와 Excel의 행 묶기만 바꾼다 — 매핑과 글은 그대로라 `revision`도 되돌리기 기록도 없다.
 
-`GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.
+`GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…` — 이름은 `Restructuring_<KST yyyymmdd-HHmm>_<묶음 제목>.xlsx`(`excel_export.build_result_file_name` — 파일 이름에 못 쓰는 글자는 `_`, 150자까지, 제목이 비면 시각까지).
 
-- 시트마다 머리 한 줄(굵게), 첫 행 고정(`A2`), `Restructuring` · `Documents`는 머리 줄에 자동 거름. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글), Change summary 칸은 `write_rich_cell`(openpyxl `CellRichText` — 조각마다 글꼴, 같은 규칙).
-- `Documents`: `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
+- **파일의 짜임**(`export_layout.py`, 사용자 결정 2026-12-30): 시트는 `Restructuring` · `Info` 둘이다. `Restructuring`은 위에 묶음 제목 · 한 줄(코드 · 시각 · 사람) · 소제목 `Documents` · 읽은 문서(As-is는 왼쪽 네 열, To-be는 오른쪽 다섯 열에 나란히 — 번호 없는 문서는 제목 칸에 파일 이름), 빈 줄, 소제목 `Restructuring`, 그 아래 결과표다. 결과표의 머리 줄까지 고정하고 문서 줄은 왼쪽 +/−로 접는다(문서 줄이 8줄보다 길면 접은 채 — 접힌 줄은 인쇄에도 나오지 않는다). `Info` 끝에 문서마다의 표(`Doc No.` · `Title` · `Side` · `Ver.` · `Kind` · `Template score` · `Plants` · `Instruments` · `Warnings`)가 붙는다.
+- **인쇄**: 두 시트 모두 A4 가로 · 폭 한 쪽 맞춤 · 바닥글에 묶음과 쪽 번호, `Restructuring`은 쪽마다 결과표의 머리 줄을 되풀이한다.
+
+- 결과표의 머리 한 줄은 굵게, 자동 거름은 그 줄에 건다. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글), Change summary 칸은 `write_rich_cell`(openpyxl `CellRichText` — 조각마다 글꼴, 같은 규칙).
+- `Documents`(미리보기): `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
 - `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · `Bundle note`(묶음 메모 — `default_justification`) · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` 행 수 · `To-be only rows`(As-is 네 칸이 `-`인 행) · `Changed rows`(바뀐 Restructuring 행 — To-be에만 있는 행도 든다) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 

@@ -170,7 +170,7 @@ To-be 줄에는 `Template 83` 꼴의 점수 칩이 붙습니다. 공식 Template
 ![To-be 문서 줄의 Template 점수 칩에 마우스를 올린 모습 — 항목마다 ✓ · ✗](img/documents-template.png)
 
 - 칩에 마우스를 올리면 항목마다 ✓ · ✗와, 참고 값 둘 — Template 스타일을 쓴 문단의 비율과 Template에 없는 아이콘 종류 수 — 이 보입니다. 참고 값은 관리자가 공식 Template을 올렸을 때만 보이고, 없으면 `–`입니다(점수는 Template이 없어도 나옵니다). 관리자가 Template을 바꾸면 문서 화면을 열 때 참고 값만 다시 셉니다.
-- **점수는 알림일 뿐 아무것도 막지 않습니다.** 50점 아래인 To-be는 칩이 흐린 경고색이 되고 **Old format?** 칩이 붙습니다. 결과 Excel의 남은 일과 `Documents` 시트에도 `Old format kept as To-be`로 남습니다.
+- **점수는 알림일 뿐 아무것도 막지 않습니다.** 50점 아래인 To-be는 칩이 흐린 경고색이 되고 **Old format?** 칩이 붙습니다. Export의 남은 일과 받은 Excel의 `Info` 시트에도 `Old format kept as To-be`로 남습니다.
 - 50점 아래인 To-be를 올리면(여러 파일이면 모두 올라간 뒤) 그 문서에 대해 한 번 **Looks like the old format** 창이 열립니다(본문: 공식 Template과 몇 점만 맞는데 To-be 문서가 맞는지). **Keep as To-be**는 그대로 두고, **Move to As-is**는 그 문서를 As-is 칸으로 옮깁니다 — 그 문서를 가리키는 매핑과 그 문서의 문단 조작을 지우고 쪽만 바꿉니다(줄 · 문단은 두 쪽이 같은 규칙이라 그대로이고, 사람이 고치지 않은 종류는 As-is처럼 파일 이름에서 다시 읽습니다). 창을 닫아도 **Keep as To-be**와 같고, 같은 문서를 다시 묻지 않습니다. 같은 파일이 이미 As-is 칸에 있으면 옮기지 않고 거절됩니다.
 
 ### Plant · Instrument {#documents-axis}
@@ -665,9 +665,11 @@ Assign에서 누른 것이 되지 않으면 화면 오른쪽 위에 까닭을 �
 - 긴 글 칸(240자 넘음)은 4줄까지 보이고 **Show more**로 펼칩니다 — 펼쳐도 칸 안에서 굴려 표가 길게 늘어나지 않습니다.
 - 머리 · `Deleted` · 경고 말은 영어 한 벌이고, 내용 글만 출력 언어입니다. `=`로 시작하는 글도 수식이 되지 않고 글로 남습니다.
 
-`Documents` 시트는 올린 문서(As-is 다음 To-be)의 번호 · 판 · 제목 · 종류 · Template 점수(To-be만) · 경고 · Plant · Instrument이고, `Info` 시트는 Bundle 코드 · 제목 · 출력 언어 · Justification, 내보낸 시각 · 사람 · 앱 버전, 문단 수, To-be에만 있는 행 수, 바뀐 행 수와 그 가운데 Justification이 없는 수, 이름 없는 아이콘 종류 수를 적습니다.
+받은 파일은 시트가 둘입니다. 첫 시트 `Restructuring`은 위에 Bundle 제목과 문서 목록(왼쪽 As-is · 오른쪽 To-be), 그 아래에 결과표가 있습니다. 내려가도 결과표의 머리 줄까지는 그대로 보이고, 문서 목록은 왼쪽의 `+` · `−`로 펴고 접습니다 — 문서가 많으면(8줄 넘음) 접힌 채 열리고, 접힌 줄은 인쇄에도 나오지 않습니다. 인쇄는 A4 가로에 모든 칸이 한 쪽 폭으로 들어가고, 쪽마다 머리 줄과 쪽 번호가 나옵니다. 문서의 나머지 값(Template 점수 · Plant · Instrument · 경고)은 둘째 시트 `Info` 아래에 있습니다.
 
-미리보기는 시트마다 앞 500행까지 보이고(파일에는 모든 행이 있습니다), 같은 문단에서 윗행과 같은 칸(`SOP No.` · `Ver.` · `Step No.` · `Simple Description` · `Justification`)은 글이 흐리고 위 선이 거의 지워져 윗칸과 합친 칸처럼 보입니다 — 파일에는 값이 그대로 들어갑니다. 받은 파일 이름은 `BND-0004_Restructuring_<날짜-시각>.xlsx` 꼴입니다.
+미리보기의 `Documents` 탭은 올린 문서(As-is 다음 To-be)의 번호 · 판 · 제목 · 종류 · Template 점수(To-be만) · 경고 · Plant · Instrument이고, `Info` 시트는 Bundle 코드 · 제목 · 출력 언어 · Justification, 내보낸 시각 · 사람 · 앱 버전, 문단 수, To-be에만 있는 행 수, 바뀐 행 수와 그 가운데 Justification이 없는 수, 이름 없는 아이콘 종류 수를 적습니다.
+
+미리보기는 시트마다 앞 500행까지 보이고(파일에는 모든 행이 있습니다), 같은 문단에서 윗행과 같은 칸(`SOP No.` · `Ver.` · `Step No.` · `Simple Description` · `Justification`)은 글이 흐리고 위 선이 거의 지워져 윗칸과 합친 칸처럼 보입니다 — 파일에는 값이 그대로 들어갑니다. 받은 파일 이름은 `Restructuring_<날짜-시각>_<Bundle 제목>.xlsx` 꼴입니다.
 
 ## 계정, 권한, 관리 {#admin}
 
