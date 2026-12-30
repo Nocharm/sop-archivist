@@ -21,7 +21,8 @@ export interface SheetDocRow {
 }
 
 export interface SheetNav {
-  asis: SheetPlace | null;
+  /** 결과 표 · Match는 그 행의 문단 하나까지, 문단 탭의 To-be 쪽은 거기로 온 것 전부 */
+  asis: SheetPlace[];
   tobe: SheetPlace[];
   /** 짚은 To-be 문서로 간 행들 - 문서를 하나로 가릴 수 없거나 이 행뿐이면 null */
   doc: { docNo: string; rows: SheetDocRow[] } | null;
@@ -53,8 +54,8 @@ export function buildSheetNav(sheet: PreviewSheet, spot: SheetSpot): SheetNav | 
   );
   const addedId = row.meta.tobe_paragraph_id ?? null;
   if (tobe.length === 0 && addedId !== null) tobe.push({ paragraphId: addedId, doc: readCell(sheet, spot.row, "doc_no"), step: readCell(sheet, spot.row, "to_step_no") });
-  const asis = asisId === null ? null : { paragraphId: asisId, doc: readCell(sheet, spot.row, "sop_no"), step: readCell(sheet, spot.row, "step_no") };
-  if (asis === null && tobe.length === 0) return null;
+  const asis = asisId === null ? [] : [{ paragraphId: asisId, doc: readCell(sheet, spot.row, "sop_no"), step: readCell(sheet, spot.row, "step_no") }];
+  if (asis.length === 0 && tobe.length === 0) return null;
 
   const [doc] = new Set(pointed.map((line) => line.doc.document_id)).size === 1 ? [pointed[0].doc] : [];
   const rows = doc === undefined ? [] : sheet.rows.flatMap((item, index) => {

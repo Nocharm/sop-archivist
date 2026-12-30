@@ -32,7 +32,7 @@ describe("buildSheetNav", () => {
   it("offers only the pointed document, each place by its full Step No. even when the table shows it shorter", () => {
     const nav = buildSheetNav(sheet, { row: 0, line: 0, column: 3 });
 
-    expect(nav?.asis).toEqual({ paragraphId: 1, doc: "SOP-A", step: "7.1" });
+    expect(nav?.asis).toEqual([{ paragraphId: 1, doc: "SOP-A", step: "7.1" }]);
     expect(nav?.tobe).toEqual([{ paragraphId: 11, doc: "WI-1", step: "A (Chapter 1, 1.1)" }, { paragraphId: 12, doc: "WI-1", step: "B (Chapter 1, 1.1)" }]);
     expect(nav?.doc?.docNo).toBe("WI-1");
     expect(nav?.doc?.rows.map((row) => [row.index, row.isHere])).toEqual([[0, true], [1, false]]);
@@ -46,9 +46,9 @@ describe("buildSheetNav", () => {
   });
 
   it("goes to the As-is of an unassigned row and to the To-be of a row without As-is", () => {
-    expect(buildSheetNav(sheet, { row: 2, line: 0, column: 3 })).toEqual({ asis: { paragraphId: 3, doc: "SOP-A", step: "7.3" }, tobe: [], doc: null });
+    expect(buildSheetNav(sheet, { row: 2, line: 0, column: 3 })).toEqual({ asis: [{ paragraphId: 3, doc: "SOP-A", step: "7.3" }], tobe: [], doc: null });
     const added = buildSheetNav(sheet, { row: 3, line: 0, column: 0 });
-    expect([added?.asis, added?.tobe]).toEqual([null, [{ paragraphId: 22, doc: "SOP-2", step: "6.1" }]]);
+    expect([added?.asis, added?.tobe]).toEqual([[], [{ paragraphId: 22, doc: "SOP-2", step: "6.1" }]]);
   });
 
   it("has nowhere to go on a sheet without row places", () => {

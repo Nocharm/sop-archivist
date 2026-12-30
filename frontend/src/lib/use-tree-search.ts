@@ -10,12 +10,13 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { ParagraphState } from "./api-assign";
 import { findAsisMatches, findParagraphHits, type StateFilter } from "./assign-model";
 import type { ParagraphInfo } from "./paragraph-model";
+import type { OpenedGaps } from "./tree-model";
 import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepFromHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
 import { useMeaningSearch, type MeaningFind } from "./use-meaning-search";
 import { setUiPref, useUiPref } from "./use-ui-pref";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
-const NO_GAPS: ReadonlySet<number> = new Set();
+const NO_GAPS: OpenedGaps = new Map();
 
 /** 받은 줄의 지문 - 줄을 나누거나 붙이거나 문서를 다시 읽으면 바뀐다(서버는 지운 줄 id를 다시 쓰지 않는다) */
 function readLinesKey(infos: readonly ParagraphInfo[]): string {
@@ -83,10 +84,12 @@ export interface TreeSearch {
   meaning: MeaningFind & { isOn: boolean; setOn: (isOn: boolean) => void };
   /** 지금 찾는 글이 수준마다 Similar로 걸릴 수 - 수준 메뉴를 열 때만 센다(세 번 찾는 셈) */
   countSimilarLevels: () => Record<SimilarLevel, number>;
-  openedAsisGaps: ReadonlySet<number>;
-  openedTobeGaps: ReadonlySet<number>;
-  /** "⋯ n hidden"을 눌렀다 - 그 자리만 펼친다(찾는 글 · 거름이 바뀌면 다시 접힌다) */
-  openGap: (tree: "asis" | "tobe", firstId: number) => void;
+  openedAsisGaps: OpenedGaps;
+  openedTobeGaps: OpenedGaps;
+  /** "⋯ n hidden"을 두 번 눌렀다 - 그 자리의 문단(ids)만 펼친다(찾는 글 · 거름이 바뀌면 다시 접힌다) */
+  openGap: (tree: "asis" | "tobe", ids: readonly number[]) => void;
+  /** 그 자리의 "⋯ n unhidden"을 두 번 눌렀다 - 다시 숨긴다(group = 펼 때의 첫 문단 id) */
+  closeGap: (tree: "asis" | "tobe", group: number) => void;
   /** Enter · Shift+Enter - 다음 · 앞 결과(Exact 먼저, 끝에서 처음으로) */
   step: (direction: 1 | -1) => SearchHit | null;
   /** 거름 보기 · 찾기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 돌아간다 */
@@ -103,7 +106,7 @@ function keepLeft(hits: ReadonlyMap<number, MatchKind>, left: ReadonlySet<number
 export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocumentIds, tobeLeft, showHidden }: TreeSearchInput): TreeSearch {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
-  const [opened, setOpened] = useState<Record<"asis" | "tobe", { key: string; ids: ReadonlySet<number> }>>({ asis: { key: "", ids: NO_GAPS }, tobe: { key: "", ids: NO_GAPS } });
+  const [opened, setOpened] = useState<Record<"asis" | "tobe", { key: string; ids: OpenedGaps }>>({ asis: { key: "", ids: NO_GAPS }, tobe: { key: "", ids: NO_GAPS } });
   const [cursor, setCursor] = useState<{ key: string; hit: SearchHit | null }>({ key: "", hit: null });
   // 글자를 칠 때 입력은 바로, 수천 줄의 거름 · 칠은 그 뒤에 - 긴 문서에서 입력이 밀리지 않는다
   const deferred = useDeferredValue(text);
@@ -178,9 +181,12 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
     },
     openedAsisGaps: readOpened("asis", viewKey),
     openedTobeGaps: readOpened("tobe", tobeViewKey),
-    openGap(tree, firstId) {
+    openGap(tree, ids) {
       const key = tree === "asis" ? viewKey : tobeViewKey;
-      setOpened((prev) => ({ ...prev, [tree]: { key, ids: new Set([...(prev[tree].key === key ? prev[tree].ids : NO_GAPS), firstId]) } }));
+      setOpened((prev) => ({ ...prev, [tree]: { key, ids: new Map([...(prev[tree].key === key ? prev[tree].ids : NO_GAPS), ...ids.map((id): [number, number] => [id, ids[0]])]) } }));
+    },
+    closeGap(tree, group) {
+      setOpened((prev) => ({ ...prev, [tree]: { ...prev[tree], ids: new Map([...prev[tree].ids].filter(([, of]) => of !== group)) } }));
     },
     step(direction) {
       const hit = stepFromHit(hits, cursor.key === viewKey ? cursor.hit : null, direction);

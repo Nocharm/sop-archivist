@@ -124,7 +124,10 @@ export interface ParagraphTreeProps {
   onClearSearch: () => void;
   /** 빈 상태의 Clear filter · Show all */
   onClearFilter?: () => void;
-  onOpenGap: (firstId: number) => void;
+  /** "⋯ n hidden"을 두 번 눌렀다 - 그 문단들을 펼친다 */
+  onOpenGap: (ids: readonly number[]) => void;
+  /** "⋯ n unhidden"을 두 번 눌렀다 - 다시 숨긴다 */
+  onCloseGap: (group: number) => void;
   showHidden: boolean;
   canWrite: boolean;
   /** 줄을 펼친 문단 · 사람이 연 문단(→ · 점 - 저절로 연 것은 앞 줄만, lib/lines-open.ts) */
@@ -347,7 +350,10 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
           item.type === "empties" ? (
             <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
           ) : item.type === "gap" ? (
-            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onToggle={() => props.onOpenGap(item.ids)} />
+          ) : item.type === "opened" ? (
+            // 열쇠가 펼치기 전 틈과 같다 - 같은 단추로 남아 글쇠 포커스를 잃지 않는다
+            <TreeSkip key={`g${item.group}`} isOpened depth={item.depth} count={item.count} testId={`${testIdBase}-opened-${item.group}`} onToggle={() => props.onCloseGap(item.group)} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
@@ -615,6 +621,7 @@ function selectRow(item: TreeDrawItem | undefined, testIdBase: string): string |
   if (item === undefined) return null;
   if (item.type === "paragraph") return `[data-testid="assign-para-${item.info.paragraph.id}"]`;
   if (item.type === "document") return `[data-testid="assign-doc-${item.document.id}"]`;
+  if (item.type === "opened") return `[data-testid="${testIdBase}-opened-${item.group}"]`;
   return item.type === "gap" ? `[data-testid="${testIdBase}-gap-${item.ids[0]}"]` : `[data-testid="${testIdBase}-empties-${item.documents[0].id}"]`;
 }
 

@@ -3,7 +3,7 @@
 // <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 다섯이다. 모양은 styles/tree-row.css.
 "use client";
 
-import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
@@ -240,6 +240,8 @@ export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId
 }
 
 interface TreeSkipProps {
+  /** 펼친 자리의 머리 "⋯ n unhidden"인가 - 두 번 누르면 다시 숨긴다 */
+  isOpened?: boolean;
   /** 빠진 첫 줄의 깊이 */
   depth: number;
   /** 빠진 줄 수 */
@@ -249,16 +251,33 @@ interface TreeSkipProps {
   /** 숨은 줄 미리 보기(맡겨 두는 툴팁 data-tip, 머물 때만 뜬다) - 감싼 영역이 useDelegatedTip을 펼쳐 둘 때만 뜬다 */
   tip?: string;
   testId: string;
-  onOpen: () => void;
+  /** 두 번 눌렀다(글쇠는 한 번) - 펼치거나 다시 숨긴다 */
+  onToggle: () => void;
 }
 
-/** 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden", 누르면 그 자리만 펼친다 */
-export function TreeSkip({ depth, count, isLinked = false, tip, testId, onOpen }: TreeSkipProps) {
+/**
+ * 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden". 두 번 누르면 그 자리만 펼치고 이 줄은 "⋯ n unhidden"이 된다(사용자 요청 2026-12-30).
+ * 한 번 누르면 마우스가 벗어날 때까지 줄 안에 안내만(누르면 판이 포커스를 Tree로 옮기니 포커스로 끄지 않는다) - 줄을 따로 끼우면 아래가 밀려 둘째 누르기가 옆 줄에 떨어진다
+ */
+export function TreeSkip({ isOpened = false, depth, count, isLinked = false, tip, testId, onToggle }: TreeSkipProps) {
   const { t } = useI18n();
+  const [isHinted, setIsHinted] = useState(false);
+  const label = t(isOpened ? "tree.skip.opened" : "tree.skip", { n: count });
+  const toggle = () => {
+    setIsHinted(false);
+    onToggle();
+  };
   return (
-    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${t("tree.skip", { n: count })} · ${t("tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} data-tip={tip} data-tip-delay={tip === undefined ? undefined : "slow"} data-tip-rows={tip === undefined ? undefined : ""} onClick={onOpen}>
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${label} · ${t(isOpened ? "tree.skip.close" : "tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} data-tip={tip} data-tip-delay={tip === undefined ? undefined : "slow"} data-tip-rows={tip === undefined ? undefined : ""} onClick={(event) => (event.detail === 0 ? toggle() : setIsHinted(true))} onDoubleClick={toggle} onPointerLeave={() => setIsHinted(false)}>
       <span aria-hidden />
-      <span>{t("tree.skip", { n: count })}</span>
+      <span className="tree-skip-tx">
+        {label}
+        {isHinted && (
+          <span className="asg-again" data-testid="tree-skip-hint">
+            {t(isOpened ? "tree.skip.hint.close" : "tree.skip.hint.open")}
+          </span>
+        )}
+      </span>
     </button>
   );
 }

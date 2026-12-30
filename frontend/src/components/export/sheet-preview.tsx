@@ -7,6 +7,7 @@
 // To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
 // 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추와 두 번 누르기(사용자 요청 2026-12-30)고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
 // 마우스가 있는 행 · 열과 같은 To-be 문서는 sheet-pointer.ts가 칠하고, 오른쪽 단추 메뉴(go - sheet-menu.tsx)로 Assign의 그 문단이나 같은 문서의 다른 행으로 간다.
+// 문단 시트(배정 화면 바닥 시트의 문단 탭)는 문단 하나를 한 덩이로 보인다 - 문단 사이만 진한 선, 제목 줄은 굵게, To-be 쪽 번호는 결과 표와 같은 필(data-paragraphs).
 "use client";
 
 import { FoldHorizontal } from "lucide-react";
@@ -14,8 +15,7 @@ import { Fragment, useCallback, useRef, type CSSProperties, type ReactNode } fro
 
 import { CellTools } from "@/components/export/cell-editor";
 import type { SheetFill } from "@/components/export/fill-unchanged";
-import { SheetMenu, type SheetGo, type SheetMenuHandle } from "@/components/export/sheet-menu";
-import { markPointer } from "@/components/export/sheet-pointer";
+import { useSheetMenu, type SheetGo } from "@/components/export/sheet-menu";
 import { StepHead, useStepRange, type SheetSteps } from "@/components/export/step-pills";
 import { renderOpen, TargetCell } from "@/components/export/target-cells";
 import type { SheetCells } from "@/components/export/use-sheet-writer";
@@ -24,11 +24,12 @@ import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { PreviewSheet } from "@/lib/api-export";
 import {
-  buildColumnWidths, buildReadableColumns, hideBandColumns, ID_COLUMN_KEYS, isGroupStart, isSharedCell, listBandTones, listFrozenOffsets, listTargetLines, readCellIndent, readCellSegments, splitBandsAt, TARGET_COLUMN_KEYS,
+  buildColumnWidths, buildReadableColumns, hideBandColumns, ID_COLUMN_KEYS, isGroupStart, isSharedCell, listBandTones, listFrozenOffsets, listTargetLines, PARAGRAPH_COLUMN_KEYS, readCellIndent, readCellSegments, splitBandsAt, TARGET_COLUMN_KEYS,
 } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 import { readSheetLeft, setSheetFit, useSheetFit, useSheetTitle, writeSheetLeft } from "@/lib/sheet-view-prefs";
 import { listRowKeys, readTextField } from "@/lib/sheet-edit-model";
+import { buildSheetNav, type SheetNav, type SheetSpot } from "@/lib/sheet-nav";
 import { useGrabPan } from "@/lib/use-grab-pan";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
@@ -41,6 +42,7 @@ const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸)
 const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 176, change: 220, justification: 220 };
 const GROW_KEYS = ["change", "justification"]; // 창이 넓으면 남는 폭을 받는 칸(사용자 요청 "뒤 두 칸을 넓게")
 const FROZEN_KEYS = ["sop_no", "version", "step_no"]; // 끌어 옮겨도 왼쪽에 붙어 있는 칸 - 어느 줄인지 보이게(H1). 합 231px
+const PARAGRAPH_WIDTHS = ["72px", "132px", "auto", "56px"]; // 문단 시트 - 남는 폭은 모두 글 칸이
 const NO_COLUMNS: ReadonlySet<number> = new Set();
 const SHOW_MORE_LINES = 4; // 긴 글 칸(LONG_TEXT_CHARS 넘음)을 접어 보일 줄 수
 const SHOW_MORE_OPEN_PX = 200; // 펼친 칸의 최대 높이 - 32,000자 칸을 표에 다 펼치지 않는다
@@ -92,6 +94,8 @@ interface SheetPreviewProps {
   linkedGroups?: ReadonlySet<number>;
   /** 오른쪽 단추 메뉴로 가는 곳 - 없으면 브라우저의 메뉴 그대로. As-is가 없는 행("-")의 문서 번호는 글쇠로도 연다 */
   go?: SheetGo;
+  /** 메뉴가 갈 곳을 따로 센다(문단 탭) - 없으면 결과 표의 것(buildSheetNav) */
+  readNav?: (spot: SheetSpot) => SheetNav | null;
   /** 두 글 칸을 이 자리에서 쓴다(use-sheet-writer.tsx) - 없으면 읽기만 */
   cells?: SheetCells;
   /** "글이 같은 행 채우기"가 열려 있다 - 대상 행(서버의 meta.fill_cols)에 들어갈 글을 미리 보인다. 그동안 칸 쓰기는 쉰다 */
@@ -100,7 +104,7 @@ interface SheetPreviewProps {
   steps?: SheetSteps;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, readNav, cells, fill, steps: wantedSteps }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const isWide = columnCount > WIDE_COLUMNS;
@@ -111,13 +115,14 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
   const columns = sheet.headers.map((_, column) => column).filter((column) => !hidden.has(column));
   const readable = isFit ? null : getReadableColumns(sheet, hidden);
   const ratios = sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1);
-  const widths = readable?.widths ?? buildColumnWidths(columns.map((column) => ratios[column]), sheet.column_keys === null ? null : columns.map((column) => sheet.column_keys?.[column] ?? ""), COLUMN_MIN_PX);
+  const isParagraphs = sheet.column_keys?.[0] === PARAGRAPH_COLUMN_KEYS[0];
+  const widths = isParagraphs ? PARAGRAPH_WIDTHS : readable?.widths ?? buildColumnWidths(columns.map((column) => ratios[column]), sheet.column_keys === null ? null : columns.map((column) => sheet.column_keys?.[column] ?? ""), COLUMN_MIN_PX);
   const dividers = new Set(sheet.divider_cols ?? []);
   const pan = useGrabPan();
   const steps = fill === undefined ? wantedSteps : undefined;
   const area = useRef<HTMLDivElement>(null);
   const range = useStepRange(steps, area);
-  const menu = useRef<SheetMenuHandle>(null);
+  const menu = useSheetMenu({ go, readNav: readNav ?? ((spot) => buildSheetNav(sheet, spot)), testId });
   const frozen = readable === null ? [] : listFrozenOffsets(sheet.column_keys ?? null, READABLE_PX, FROZEN_KEYS);
   const lastFrozen = frozen.length - 1;
   const frozenPx = lastFrozen < 0 ? 0 : frozen[lastFrozen] + (READABLE_PX[FROZEN_KEYS[lastFrozen]] ?? 0); // 띠 라벨이 그 오른쪽에 붙는다
@@ -139,7 +144,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
   return (
     <div className="sv" {...tip.handlers} {...range}>
       {tip.node}
-      {go !== undefined && <SheetMenu ref={menu} sheet={sheet} go={go} testId={testId} />}
+      {menu.node}
       <div
         ref={restoreLeft}
         className="sv-frame"
@@ -157,13 +162,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
           data-wide={isWide ? "" : undefined}
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
-          onPointerOver={(event) => markPointer(event.currentTarget, event.target)}
-          onPointerLeave={(event) => markPointer(event.currentTarget, null)}
-          onContextMenu={(event) => {
-            // 글을 긁어 두었거나 입력 칸이면 브라우저의 메뉴(복사 · 붙여 넣기)를 쓴다
-            if (!(event.target instanceof Element) || event.target.closest("textarea, input") !== null || window.getSelection()?.isCollapsed === false) return;
-            if (menu.current?.open(event.currentTarget, event.target, event.clientX, event.clientY) === true) event.preventDefault();
-          }}
+          data-paragraphs={isParagraphs ? "" : undefined}
+          {...menu.tableProps}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
@@ -211,6 +211,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
                   "data-here": isHere ? "" : undefined,
                   "data-target": fill !== undefined && (row.meta?.fill_cols?.length ?? 0) > 0 ? "" : undefined,
                   "data-group-start": isGroupStart(sheet.rows, index) ? "" : undefined,
+                  "data-title": isParagraphs && isGroupStart(sheet.rows, index) && row.cells[1] !== "" ? "" : undefined,
                   "data-cur": paragraphId !== null && currentGroups?.has(paragraphId) ? "" : undefined,
                   "data-linked": paragraphId !== null && linkedGroups?.has(paragraphId) ? "" : undefined,
                   "data-hv": paragraphId !== null && linkedGroups !== undefined ? `g:${paragraphId}` : undefined,
@@ -282,6 +283,8 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
                           </ShowMore>
                         ) : tobeId !== null && column === openColumn ? (
                           renderOpen(text, t("export.preview.openTobe"), `${testId}-row-${index}-open`, () => go?.onTobe(tobeId))
+                        ) : isParagraphs && column === 1 && bandTones[column] === "tobe" && text !== "" ? (
+                          <span className="sv-step">{text}</span>
                         ) : (
                           renderCellText(text, segments)
                         )}

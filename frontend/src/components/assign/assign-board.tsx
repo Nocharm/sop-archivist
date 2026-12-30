@@ -1881,11 +1881,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (lineId !== undefined) setScrollTo({ selector: `[data-testid="assign-line-${lineId}"]`, block: "nearest" });
   }
 
-  const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
+  const handleOpenAsisGap = useLatestCallback((ids: readonly number[]) => search.openGap("asis", ids));
+  const handleCloseAsisGap = useLatestCallback((group: number) => search.closeGap("asis", group));
   const handleClearSearch = useLatestCallback(() => search.setText(""));
   const handleClearFilter = useLatestCallback(() => setFilter("all"));
   const handleClearLeft = useLatestCallback(() => setLeftOn(false));
-  const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
+  const handleOpenTobeGap = useLatestCallback((ids: readonly number[]) => search.openGap("tobe", ids));
+  const handleCloseTobeGap = useLatestCallback((group: number) => search.closeGap("tobe", group));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
   // Preview 탭을 보는 중의 두 번 누르기는 Send로 돌아간다(사용자 요청 2026-12-16 - 한 번 누르기는 그대로 그 문단으로 간다, use-assign-preview pressRowTwice).
@@ -2331,6 +2333,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onClearSearch={handleClearSearch}
               onClearFilter={handleClearFilter}
               onOpenGap={handleOpenAsisGap}
+              onCloseGap={handleCloseAsisGap}
               showHidden={showHidden}
               canWrite={canWrite}
               openLines={shownOpenAsis}
@@ -2377,6 +2380,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onClearSearch={handleClearSearch}
               onClearFilter={handleClearLeft}
               onOpenGap={handleOpenTobeGap}
+              onCloseGap={handleCloseTobeGap}
               showHidden={showHidden}
               canWrite={canWrite}
               openLines={shownOpenTobe}
