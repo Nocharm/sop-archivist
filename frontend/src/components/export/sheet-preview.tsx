@@ -269,6 +269,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, onOpe
                         )}
                         {fillText}
                         {cells !== undefined && row.meta?.missing_cols?.includes(column) === true && <i className="sv-todo" role="img" aria-label={t("export.cell.todo")} data-tip={t("export.cell.todo")} />}
+                        {isEditable && !isActive && cells.renderMark({ row: rowKey, column })}
                         {isActive ? cells.editor : isEditable && <CellTools column={column} header={sheet.headers[column]} isEmpty={text === ""} testId={`${testId}-row-${index}`} onOpen={(how) => cells.onOpen({ row: rowKey, column }, how)} />}
                       </td>
                     );

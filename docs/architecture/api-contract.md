@@ -497,7 +497,7 @@ interface IconDismissed {
 | `POST /bundles/{id}/justifications/replace` | owner · editor | `{revision, from, to}` | `MappingWrite` — 사유가 `from`과 같은 행 전부를 `to`로(빈 글이면 지우기), 한 번의 저장 · 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/fill-unchanged` | owner · editor | `{revision, change_summary?, justification?}`(둘 가운데 하나는 있어야 한다) | `MappingWrite` — 글이 같은 행(`same`)의 **빈 칸에만** 넣는다(바뀐 행 · Deleted · 미배정 · 문서째 매핑은 뺌). 저장 한 번 = 되돌리기 한 번. 채울 칸이 없으면 404 `fill_nothing` |
 | `POST /pick-lists/suggest` | 로그인(활성 계정) | `{field, text}` | `{items: Pick[], can_translate}` — 켜진 영문 문구를 뜻이 가까운 차례로 셋까지. 임베딩이 꺼졌거나 답하지 않으면 `items`가 빈다(오류 아님). `can_translate`는 사내 모델이 켜졌는지 |
-| `POST /pick-lists/translate` | 로그인(활성 계정) | `{text, model?}` | `{text, failure}` — 사내 모델이 쓴 글을 영문으로 바꾼 것. 저장하지 않는다. 못 하면 `text: null`과 까닭(`off` · `bad_reply` 등) |
+| `POST /bundles/{id}/pick-lists/translate` | owner · editor | `{field, text, mapping_ids?, model?}` | `{text, wording: {used, listed, titles} \| null, failure}` — 사내 모델이 쓴 글을 영문으로 바꾼 것. 이 Bundle의 같은 칸에 쓴 영문(여섯까지) · Pick list의 영문(넷까지) · `mapping_ids`가 간 To-be의 제목을 함께 보내 용어를 맞춘다(뜻이 가까운 차례, 임베딩이 꺼졌으면 많이 쓴 차례). `wording`은 함께 보낸 수. 저장하지 않는다. 못 하면 `text: null`과 까닭(`off` · `bad_reply` 등) |
 | `GET /pick-lists` | 로그인(활성 계정) | — | `{justification: Pick[], change_summary: Pick[]}` — 관리자가 목록에 둔 켜진 문구, 칸마다 최근에 쓴 것부터 200개까지(전사 공용) |
 | `GET /admin/pick-lists` | `reference.manage` | — | `{items: AdminPick[]}` — 꺼진 것 · 후보(`listed: false`)까지 |
 | `POST /admin/pick-lists` | `reference.manage` | `{field, text, lang}` | 201 `AdminPick` — 후보나 꺼 둔 같은 글이면 그 행을 목록에 올린다 |

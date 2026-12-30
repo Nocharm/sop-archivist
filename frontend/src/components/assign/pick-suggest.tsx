@@ -1,5 +1,6 @@
 // 한글로 쓴 글 아래의 영문 추천(사용자 결정 2026-12-29) - 두 칸은 영어로 내는 자리라, 한글로 쓰다 멈추면 등록된 영문 문구를 뜻이 가까운 차례로 셋 보인다.
 // 누르거나 글 끝에서 ↓ · Enter로 넣으면 한글이 그 영문으로 바뀐다. 맞는 문구가 없으면 사내 모델로 바꾼다 - 그 단추(TranslateButton)는 추천과 따로 늘 보인다.
+// 바꾸는 동안 칸을 떠나도 이어지고(lib/translations.ts), 도착한 영문은 TranslationCard로 보여 주기만 한다 - 넣기를 눌러야 글이 바뀐다(사용자 결정 2026-12-30).
 // 차례는 서버가 정한다(임베딩). 임베딩이 꺼졌거나 받지 못하면 조용히 비고, 저장은 어디까지나 창의 Save다.
 "use client";
 
@@ -13,11 +14,21 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n";
 import { buildListItem, isWrittenInKorean, type PickItem, type TextDraft } from "@/lib/row-card-model";
 import { useAiModelChoice } from "@/lib/use-ai-model-choice";
+import { dropTranslation, getTranslationKey, readAskedText, startTranslation, useTranslations, type Translation } from "@/lib/translations";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useLoaded } from "@/lib/use-loaded";
 
 const SETTLE_MS = 450; // 글쇠가 이만큼 멈추면 묻는다 - 줄이면 글자마다 임베딩을 부른다
-const MAX_ASKED = 1000; // 서버가 받는 글자 수(backend pick_suggest.ENTERED_MAX)
+const MAX_CARDS = 200; // 서버가 받는 카드 수(backend pick_suggest.MAX_CARDS)
+
+/** 글이 들어갈 곳 - 카드가 없으면(다음에 보낼 것의 사유) 빈 목록 */
+export interface PickPlace {
+  bundleId: number;
+  cardIds: readonly number[];
+}
+
+/** 사내 모델이 못 바꾼 까닭 - 문구 열쇠의 끝(ai.error.<code>) */
+class TranslateRefused extends Error {}
 
 export interface PickSuggest {
   suggestions: PickSuggestions | null;
@@ -26,27 +37,37 @@ export interface PickSuggest {
   /** 영문으로 바뀌기 전의 한글 - 바뀐 글을 더 고치지 않은 동안만 */
   before: string | null;
   isTranslating: boolean;
+  /** 도착해 넣기를 기다리는 영문 - 한글로 쓴 글이 있는 동안만 */
+  arrived: Translation | null;
+  /** 도착한 영문이 지금 글보다 앞서 쓴 글의 것이다 */
+  isStale: boolean;
   /** 부를 사내 모델이 있다 - 한글을 쓰기 전에는 모델 목록, 쓴 뒤에는 추천 답의 can_translate */
   hasModel: boolean;
   /** 지금 영문으로 바꿀 수 있다 - 모델이 있고 한글로 쓴 글이 있다 */
   canTranslate: boolean;
   pick: (item: PickItem) => void;
   translate: () => void;
+  /** 도착한 영문을 넣는다 */
+  put: () => void;
+  /** 한글을 그대로 둔다 */
+  dismiss: () => void;
   restore: () => void;
   /** 글 칸의 글쇠 - 추천이 받았으면 참 */
   handleKey: (event: { key: string; atEnd: boolean }) => boolean;
 }
 
-export function usePickSuggest(field: PickField, text: string, onChange: (update: (draft: TextDraft) => TextDraft) => void): PickSuggest {
+export function usePickSuggest(field: PickField, text: string, place: PickPlace, onChange: (update: (draft: TextDraft) => TextDraft) => void): PickSuggest {
   const { t } = useI18n();
-  const asked = text.trim().slice(0, MAX_ASKED);
+  const asked = readAskedText(text);
+  const translationKey = getTranslationKey(place.bundleId, field, place.cardIds);
+  const translation = useTranslations().get(translationKey) ?? null;
   const isKorean = isWrittenInKorean(text);
   const isSettled = useDelayedFlag(isKorean, SETTLE_MS, asked);
   const loaded = useLoaded((signal) => suggestPicks({ field, text: asked }, signal), isSettled ? asked : null);
   const model = useAiModelChoice("change_summary");
   const [pointed, setPointed] = useState<{ text: string; index: number } | null>(null);
   const [swap, setSwap] = useState<{ before: string; after: string } | null>(null);
-  const [isTranslating, setTranslating] = useState(false);
+  const arrived = isKorean && translation !== null && translation.english !== null ? translation : null;
   const suggestions = isKorean ? loaded.data : null;
   const hasModel = suggestions?.can_translate ?? (model.models?.enabled === true && model.models.models.length > 0);
   const active = pointed !== null && pointed.text === text && suggestions !== null && pointed.index < suggestions.items.length ? pointed.index : null;
@@ -57,21 +78,14 @@ export function usePickSuggest(field: PickField, text: string, onChange: (update
   }
 
   async function translate() {
-    setTranslating(true);
     try {
-      const reply = await translatePick({ text: asked, model: model.requestModel });
-      const english = reply.text;
-      if (english === null) {
-        showToast(t("assign.suggest.translateFailed", { reason: t(`ai.error.${reply.failure === "off" ? "no_model" : (reply.failure ?? "bad_reply")}`) }), "error");
-        return;
-      }
-      // 기다리는 동안 더 쓴 글은 덮지 않는다
-      onChange((draft) => (draft.text === text ? { text: english, picked: null } : draft));
-      setSwap({ before: text, after: english });
+      await startTranslation(translationKey, asked, async () => {
+        const reply = await translatePick(place.bundleId, { field, text: asked, mapping_ids: place.cardIds.slice(0, MAX_CARDS), model: model.requestModel });
+        if (reply.text === null) throw new TranslateRefused(reply.failure === "off" ? "no_model" : (reply.failure ?? "bad_reply"));
+        return { english: reply.text, wording: reply.wording };
+      });
     } catch (error) {
-      showToast(humanizeApiError(error, t), "error");
-    } finally {
-      setTranslating(false);
+      showToast(error instanceof TranslateRefused ? t("assign.suggest.translateFailed", { reason: t(`ai.error.${error.message}`) }) : humanizeApiError(error, t), "error");
     }
   }
 
@@ -80,11 +94,18 @@ export function usePickSuggest(field: PickField, text: string, onChange: (update
     suggestions,
     active,
     before: swap !== null && swap.after === text ? swap.before : null,
-    isTranslating,
+    isTranslating: translation !== null && translation.english === null,
+    arrived,
+    isStale: arrived !== null && arrived.source !== asked,
     hasModel,
     canTranslate: hasModel && isKorean,
     pick,
     translate: () => void translate(),
+    put: () => {
+      if (arrived?.english != null) replaceWith({ text: arrived.english, picked: null });
+      dropTranslation(translationKey);
+    },
+    dismiss: () => dropTranslation(translationKey),
     restore: () => {
       if (swap !== null) onChange(() => ({ text: swap.before, picked: null }));
       setSwap(null);
@@ -119,12 +140,42 @@ export function TranslateButton({ suggest, testId }: { suggest: PickSuggest; tes
       </button>
     );
   return (
-    <Tooltip label={t(suggest.canTranslate ? "assign.suggest.translateTip" : suggest.hasModel ? "assign.suggest.needKorean" : "assign.suggest.noModel")}>
+    <Tooltip label={t(suggest.isTranslating ? "assign.suggest.translatingTip" : suggest.canTranslate ? "assign.suggest.translateTip" : suggest.hasModel ? "assign.suggest.needKorean" : "assign.suggest.noModel")}>
       <button type="button" className="btn asg-mini" disabled={!suggest.canTranslate || suggest.isTranslating} data-testid={`${testId}-translate`} onClick={suggest.translate}>
         {suggest.isTranslating ? <Loader2 size={13} strokeWidth={1.75} className="animate-spin" aria-hidden /> : <Languages size={13} strokeWidth={1.75} aria-hidden />}
-        {t("assign.suggest.translate")}
+        {t(suggest.isTranslating ? "assign.suggest.translating" : "assign.suggest.translate")}
       </button>
     </Tooltip>
+  );
+}
+
+interface TranslationCardProps {
+  translation: Translation;
+  isStale?: boolean;
+  testId: string;
+  onPut: () => void;
+  onDismiss: () => void;
+}
+
+/** 도착한 영문 - 무엇을 참고했는지 한 줄과 넣기 · 한글 그대로 */
+export function TranslationCard({ translation, isStale = false, testId, onPut, onDismiss }: TranslationCardProps) {
+  const { t } = useI18n();
+  const { wording } = translation;
+  const parts = wording === null ? [] : (["used", "listed", "titles"] as const).filter((kind) => wording[kind] > 0).map((kind) => t(`assign.suggest.wording.${kind}`, { n: wording[kind] }));
+  return (
+    <div className="edt-en" role="status" data-testid={testId}>
+      <p>{translation.english}</p>
+      {isStale && <small>{t("assign.suggest.stale")}</small>}
+      {parts.length > 0 && <small data-testid={`${testId}-wording`}>{t("assign.suggest.wording", { parts: parts.join(" · ") })}</small>}
+      <div>
+        <button type="button" className="btn pri asg-mini" data-testid={`${testId}-put`} onClick={onPut}>
+          {t("assign.suggest.put")}
+        </button>
+        <button type="button" className="btn asg-mini" data-testid={`${testId}-keep`} onClick={onDismiss}>
+          {t("assign.suggest.keep")}
+        </button>
+      </div>
+    </div>
   );
 }
 

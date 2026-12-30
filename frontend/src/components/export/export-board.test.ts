@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import type { ExportPreview } from "@/lib/api-export";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { LangProvider } from "@/lib/i18n";
+import { clearTranslations } from "@/lib/translations";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), getMissingPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
@@ -106,6 +107,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  clearTranslations();
 });
 
 describe("ExportBoard", () => {
@@ -320,10 +322,10 @@ describe("ExportBoard", () => {
     expect(cell(0, 1)?.textContent).not.toContain("Mine.");
   });
 
-  it("always shows Turn into English, on only while the cell holds Korean, then turns it into the way back", async () => {
+  it("always shows Turn into English, on only while the cell holds Korean, and puts the English in only when asked", async () => {
     api.getExportPreview.mockResolvedValue(WRITING);
     ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
-    assign.translatePick.mockResolvedValue({ text: "Wording only.", failure: null });
+    assign.translatePick.mockResolvedValue({ text: "Wording only.", wording: { used: 2, listed: 0, titles: 1 }, failure: null });
     await mount();
     await openCell(0, 1);
     const translate = () => find("sheet-cell-suggest-translate") as HTMLButtonElement;
@@ -334,10 +336,39 @@ describe("ExportBoard", () => {
     await type("문구만 고침");
     expect(translate().disabled).toBe(false); // 추천 답을 기다리지 않는다
     await act(async () => translate().click());
+    expect(readInput().value).toBe("문구만 고침");
+    expect(assign.translatePick.mock.calls.at(-1)).toEqual([4, expect.objectContaining({ field: "change_summary", text: "문구만 고침", mapping_ids: [3] })]);
+    expect(find("sheet-cell-english-wording")?.textContent).toBe("Wording from: this bundle 2 · To-be titles 1");
+    await act(async () => find("sheet-cell-english-put")?.click());
     expect(readInput().value).toBe("Wording only.");
+    expect(find("sheet-cell-english")).toBeNull();
     expect(translate()).toBeNull();
     await act(async () => find("sheet-cell-suggest-restore")?.click());
     expect(readInput().value).toBe("문구만 고침");
+  });
+
+  it("goes on turning into English after the cell is left, and saves the English when it is put in from the cell", async () => {
+    api.getExportPreview.mockResolvedValue(WRITING);
+    ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
+    assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 71 });
+    let answer: (reply: unknown) => void = () => undefined;
+    assign.translatePick.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await mount(21);
+    await openCell(0, 1);
+    await type("문구만 고침");
+    await act(async () => find("sheet-cell-suggest-translate")?.click());
+    await openCell(0, 2); // 기다리지 않고 옆 칸으로
+
+    expect(cell(0, 1)?.textContent).toContain("문구만 고침");
+    expect(cell(0, 1)?.contains(find("sheet-cell-mark-wait"))).toBe(true);
+    await act(async () => answer({ text: "Wording only.", wording: null, failure: null }));
+    expect(find("sheet-cell-mark-card")).toBeNull(); // 다른 칸을 쓰는 동안에는 표시만 바뀐다
+    await act(async () => find("sheet-cell-mark")?.click());
+    expect(cell(0, 1)?.contains(find("sheet-cell-mark-card"))).toBe(true);
+    await act(async () => find("sheet-cell-mark-card-put")?.click());
+
+    expect(assign.saveMappings.mock.calls.at(-1)?.[1].ops).toEqual([{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Wording only." } }]);
+    expect(find("sheet-cell-mark")).toBeNull();
   });
 
   it("saves the cell being written and opens another in one press of its button", async () => {

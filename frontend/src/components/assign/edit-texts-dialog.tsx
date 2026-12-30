@@ -10,7 +10,7 @@ import { flushSync } from "react-dom";
 import { CompareView } from "@/components/assign/compare-view";
 import { Segments } from "@/components/assign/text-block";
 import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
-import { PickSuggestList, TranslateButton, usePickSuggest } from "@/components/assign/pick-suggest";
+import { PickSuggestList, TranslateButton, TranslationCard, usePickSuggest, type PickPlace } from "@/components/assign/pick-suggest";
 import { Modal } from "@/components/modal";
 import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, getMappingCompare, JUSTIFICATION_EXTRA_MAX, PICK_FIELDS, type PickField, type RowCard, type TextLang } from "@/lib/api-assign";
@@ -32,6 +32,7 @@ import {
   type TextDraft,
 } from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
+import { getTranslationKey, settleTranslation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 표의 칸에서 쓰던 글이면 그 칸에 미리 넣는다. saved는 거절된 저장의 글(그대로 다시 연다) */
@@ -69,6 +70,7 @@ interface EditTextsDialogProps {
 interface TextFieldProps {
   id: string;
   field: PickField;
+  place: PickPlace;
   draft: TextDraft;
   label: string;
   note?: string;
@@ -79,9 +81,9 @@ interface TextFieldProps {
   onSave: () => void;
 }
 
-function TextField({ id, field, draft, label, note, autoFocus, isListOpen, onList, onChange, onSave }: TextFieldProps) {
+function TextField({ id, field, place, draft, label, note, autoFocus, isListOpen, onList, onChange, onSave }: TextFieldProps) {
   const { t } = useI18n();
-  const suggest = usePickSuggest(field, draft.text, onChange);
+  const suggest = usePickSuggest(field, draft.text, place, onChange);
   const [opened, setOpened] = useState<TextDraft["segments"]>(undefined); // 눌러서 고치기 시작한 색 있는 글
   const segments = draft.segments === opened ? undefined : draft.segments;
   return (
@@ -152,6 +154,7 @@ function TextField({ id, field, draft, label, note, autoFocus, isListOpen, onLis
           }}
         />
       )}
+      {suggest.arrived !== null && <TranslationCard translation={suggest.arrived} isStale={suggest.isStale} testId={`${id}-english`} onPut={suggest.put} onDismiss={suggest.dismiss} />}
       <PickSuggestList suggest={suggest} testId={`${id}-suggest`} />
       {segments !== undefined && (
         <p className="text-xs text-ink-3" data-testid={`${id}-from-compare`}>
@@ -192,7 +195,18 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
   const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
   const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.length > 0);
-  const guard = useDiscardGuard(canWrite && isDirty, props.onClose);
+  const listFieldCards = (card: number | null) => (card === null ? cards.map((item) => item.id) : [card]);
+
+  /** 창을 닫는다 - 남는 글이 청한 글이 아닌 영문으로 바꾸기는 걷는다. 남는 글이 그대로면 결과 표의 그 칸에서 이어진다 */
+  function settle(left: DialogDraft) {
+    for (const card of left.mode === "one" ? [null] : cards.map((item) => item.id))
+      for (const field of fields) settleTranslation(getTranslationKey(props.bundleId, field, listFieldCards(card)), (card === null ? left.one : left.each[card])[field].text);
+  }
+
+  const guard = useDiscardGuard(canWrite && isDirty, () => {
+    settle(initial);
+    props.onClose();
+  });
   const isChanged = merged?.state === "changed";
   // 비교에서 넣을 글 - 표를 To-be마다 한 행으로 두고 열었으면(카드 하나) 그 To-be의 것
   const whole = compare.data === null ? [] : cards.length === 1 ? (compare.data.places.find((place) => place.card_id === cards[0].id)?.summary ?? []) : compare.data.summary;
@@ -206,6 +220,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   }
 
   function save() {
+    settle(draft);
     if (merged === null) props.onSaveNext(draft.one.justification.text.trim(), readPickedBase(draft.one.justification.picked));
     else props.onSave(edits, draft);
   }
@@ -248,6 +263,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           key={id}
           id={id}
           field={field}
+          place={{ bundleId: props.bundleId, cardIds: listFieldCards(card) }}
           draft={card === null ? draft.one[field] : draft.each[card][field]}
           label={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
           note={field === "justification" && props.together.length > 1 ? t("assign.edit.forSelected", { n: props.together.length }) : undefined}

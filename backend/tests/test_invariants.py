@@ -468,6 +468,7 @@ MAPPING_READERS = {
     ("app/sop/paragraph_edit.py", "_check_undo_mappings"),
     ("app/sop/paragraph_edit.py", "_check_rehidden_mappings"),
     ("app/sop/paragraph_edit.py", "_reverse_edit"),
+    ("app/sop/pick_suggest.py", "_load_target_titles"),  # 부른 카드의 행만 — 새로 더함의 제목도 쓴다
 }
 
 

@@ -69,7 +69,17 @@ from app.sop.pick_lists import (
     load_pick_lists,
     update_pick,
 )
-from app.sop.pick_suggest import PickSuggestIn, PickSuggestOut, PickTranslateIn, PickTranslateOut, rank_picks, translate_entered
+from app.sop.pick_suggest import (
+    PickSuggestIn,
+    PickSuggestOut,
+    PickTranslateIn,
+    PickTranslateOut,
+    WordingCounts,
+    load_wording,
+    pick_wording,
+    rank_picks,
+    translate_entered,
+)
 from app.sop.schemas import AiModelSelector
 from app.sop.tobe_only import ToBeOnlyOut, load_to_be_only
 
@@ -257,18 +267,20 @@ async def post_pick_suggest(
     return PickSuggestOut(items=await rank_picks(picks, body.text, login_id), can_translate=can_translate)
 
 
-@router.post("/pick-lists/translate", response_model=PickTranslateOut)
+@router.post("/bundles/{bundle_id}/pick-lists/translate", response_model=PickTranslateOut)
 async def post_pick_translate(
-    body: PickTranslateIn, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    body: PickTranslateIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
 ) -> PickTranslateOut:
-    """쓴 글을 사내 모델이 영문으로 — 제안이라 저장하지 않는다. 실패는 failure 코드로 알린다."""
-    await ensure_active_account(session, login_id)
+    """쓴 글을 사내 모델이 영문으로 — 이 묶음의 용어에 맞춘다. 제안이라 저장하지 않는다. 실패는 failure 코드로 알린다."""
     if not settings.ai_enabled:
         return PickTranslateOut(text=None, failure="off")
     try:
         plan = await resolve_call_plan(session, CHANGE_SUMMARY_FEATURE, body.model)
+        found = await load_wording(session, ctx.bundle.id, body)
         await session.close()  # AI 호출 동안 연결을 잡지 않는다
-        return PickTranslateOut(text=await translate_entered(body.text, login_id=login_id, plan=plan))
+        wording = await pick_wording(found, body.text, ctx.login_id)
+        text = await translate_entered(body.text, wording, login_id=ctx.login_id, plan=plan)
+        return PickTranslateOut(text=text, wording=WordingCounts(used=len(wording.used), listed=len(wording.listed), titles=len(wording.titles)))
     except AiCallFailed as exc:
         return PickTranslateOut(text=None, failure=exc.code)
 
