@@ -14,6 +14,7 @@ import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { dropTranslation, getTranslationKey, readAskedText, settleTranslation, useTranslations, type Translation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
 
@@ -142,6 +143,15 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const lang = langChoice ?? readTextLang(bundleId, input.outputLang);
   const sources = useLoaded((signal) => readTextSources(bundleId, signal), isListOpen ? `${bundleId}|${revision}` : null);
   const dialog = useTextEdit({ bundleId, outputLang: input.outputLang, onSave: store, onChanged: input.onChanged });
+  // 청해 둔 AI 글의 알림에서 - 이 표에 그 행이 있으면 여기서 연다. 칸에 쓰는 중이면 그 글을 덮지 않는다
+  useAiTextOpener(async (place) => {
+    const row = place.bundleId === bundleId && canWrite ? sheet?.rows.find((item) => listRowCards(item).includes(place.cardId)) : undefined;
+    if (sheet === null || row === undefined) return "none";
+    if (active !== null) return "busy";
+    await saving.current; // 방금 떠난 칸의 글이 저장된 뒤에 읽는다 - 앞 글로 열리지 않게
+    dialog.openAsked(sheet, row, place.cardId);
+    return "opened";
+  });
 
   /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다 */
   async function store(row: PreviewRow, edits: readonly RowEdit[]): Promise<number | null> {

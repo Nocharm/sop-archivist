@@ -3807,6 +3807,8 @@ export async function run() {
         await page.locator('[data-testid="assign-edit-ai-item-3"]').waitFor({ timeout: 4 * T });
         check("the three styles come at once", (await page.locator('[data-testid="assign-edit-ai"] [data-testid^="assign-edit-ai-item-"]:not([data-testid$="-numbers"])').count()) === 3);
         check("a number the documents do not have is called out", (await getText(page, "assign-edit-ai-item-1-numbers")).includes("777"));
+        // 한 번 청한 글이 빈 Justification에도 함께 선다(사용자 결정 2026-12-30) - 모델 · 다시 쓰기는 누른 칸에만
+        check("the empty Justification gets its AI text from the same ask", (await getText(page, "assign-edit-ai-also-item-1")) !== "" && (await page.locator('[data-testid="assign-edit-ai-again"]').count()) === 1);
         await takeShot("assign-ai-texts.png");
         // AI로 쓰기는 글쓰기 창에 있다(사용자 결정 2026-12-30) - 누른 글은 칸에 들어가고 Save까지 저장하지 않는다
         await page.locator('[data-testid="assign-edit-ai-item-3"]').click();
@@ -3815,6 +3817,43 @@ export async function run() {
         await wait(page, `assign-target-${id}-summary-ai`);
         const [card] = await readCards(page, bundleId, groups["7.2"].id);
         check("the text is saved as AI text in its style", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
+
+        // 이미 쓴 글(저장 전도)을 실어 다시 쓰고, 창을 닫아도 끝까지 써서 다 되면 알린다 - 알림의 Open이 그 창을 연다(사용자 요청 2026-12-30)
+        const askAndClose = async (reason, isFirst = false) => {
+          await page.keyboard.press("Shift+C");
+          await page.locator('[data-testid="assign-edit-ai-item-3"]').waitFor({ timeout: 4 * T });
+          await page.locator('[data-testid="assign-edit-justification"]').fill(reason);
+          if (isFirst) await wait(page, "assign-edit-ai-unused"); // 그 뒤로는 받아 둔 제안이 이미 이 칸을 참고한 것이다
+          await page.locator('[data-testid="assign-edit-ai-again"]').click();
+          await wait(page, "assign-edit-ai-waiting");
+          await page.locator('[data-testid="assign-edit-cancel"]').click();
+          await page.locator('[data-testid="discard-text-confirm"]').click();
+          await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached" });
+        };
+        const openFromNotice = async () => {
+          await page.locator('[data-testid="toast-ok"] .toast-action').click({ timeout: 6 * T });
+          await page.locator('[data-testid="assign-edit-ai"][data-state="done"]').waitFor({ timeout: 4 * T });
+        };
+        await askAndClose("Audit finding.", true);
+        await page.locator('[data-testid="toast-ok"] .toast-action').waitFor({ timeout: 6 * T });
+        await takeShot("assign-ai-ready.png");
+        await openFromNotice();
+        check("the AI read the text written in the box", (await getText(page, "assign-edit-ai-item-1")).includes("justification") && (await getText(page, "assign-edit-ai-used")).includes("Justification"));
+        await takeShot("assign-ai-used.png");
+        await page.locator('[data-testid="assign-edit-cancel"]').click();
+        await page.locator('[data-testid="assign-edit-texts"]').waitFor({ state: "detached" });
+        // 다른 화면에 가 있어도 - 결과 표에 그 행이 있으면 거기서, 아니면 배정 화면으로 데려가 연다
+        for (const [step, ready, lands] of [["export", "export-top", "export"], ["documents", "documents-board", "assign"]]) {
+          await openAssign(page, bundleId);
+          await clickAsis(page, groups["7.2"].id);
+          await wait(page, `assign-target-${id}-summary`);
+          await askAndClose(`Audit finding, ${step}.`);
+          await page.locator(`[data-testid="stage-nav-${step}"]`).click();
+          if (step === "export") await page.locator('[data-testid="stage-nav-export-menu-open"]').click(); // 빈 글이 남아 배지 메뉴가 먼저 열린다
+          await wait(page, ready);
+          await openFromNotice();
+          check(`the notice opens the window from ${step}`, new URL(page.url()).pathname.endsWith(`/${lands}`) && (await page.locator('[data-testid="assign-edit-texts"]').count()) === 1, page.url());
+        }
       },
       { asisFiles: RECOMMEND_FILES },
     );

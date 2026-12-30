@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ValidationError, ValidatorFunctionWrapHandler, WrapValidator
 
 from app.sop.ai.llm import AiStr, parse_reply
-from app.sop.constants import OUTPUT_LANGS, SUMMARY_STYLES
+from app.sop.constants import NOT_APPLICABLE_TEXT, OUTPUT_LANGS, PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION, SUMMARY_STYLES
 from app.sop.pick_lists import detect_written_lang
 from app.sop.segment import replace_unstorable_chars
 
@@ -24,6 +24,7 @@ MAX_SIDE_CHARS = 12_000  # 한쪽 글을 프롬프트에 싣는 길이(자) — 
 MAX_CANDIDATES = 12  # 언어마다 보이는 사유 후보 수
 MAX_EXAMPLES = 4  # 이 묶음에서 사람이 넣은 글을 본보기로 보이는 수
 MAX_EXAMPLE_CHARS = 400  # 본보기 글 하나의 길이(자)
+MAX_ENTERED_CHARS = {PICK_CHANGE_SUMMARY: 2000, PICK_JUSTIFICATION: 1000}  # 이 행에 사람이 이미 쓴 글을 싣는 길이(자) — 칸 상한(32,000)째 싣지 않는다
 JUST_MAX = {"en": 120, "ko": 50}  # AI가 쓴 사유의 글자 상한 — 프롬프트와 서버 검사가 함께 쓴다(넘으면 버린다)
 
 FROM_BUNDLE, FROM_BUNDLE_OTHER, FROM_LIST, FROM_WRITTEN = "bundle", "bundle_other", "list", "written"
@@ -75,6 +76,26 @@ ADDED_RULES = (
     "- justification: pick a listed one only if it fits content that is newly added (not one about typos, wording or moved text); otherwise write only "
     "what is newly required or defined."
 )
+# 사람이 이 행에 이미 쓴 글이 있을 때만 붙는다(사용자 결정 2026-12-30) — 없으면 프롬프트가 그대로라 PROMPT_VERSION을 올리지 않는다. 두 문서보다 아래다
+ENTERED_RULES = (
+    "`entered` holds what a person has already written for this row: `change_summary`, `justification` or both. It may be unfinished, out of date "
+    "or wrong. Use it only to see which change the person means and which terms they use. `asis` and `tobe` decide every fact.\n"
+    "- Where `entered` disagrees with the two texts (a number, a name, what was added or removed), follow the two texts and do not mention it.\n"
+    "- Never take a number, name, document number or reason from `entered` unless it also stands in `asis`, `tobe` or `tobe_section`.\n"
+    "- `entered` may also describe parts of the row that are not shown here. Leave out whatever the two texts do not show.\n"
+    "- `entered` may be in Korean or English. That changes nothing in your answer: `en` is always English and `ko` always Korean.\n"
+    "- `__` in `entered` is a blank not filled yet. Put there what the two texts show, or word the sentence without it. Never output `__`.\n"
+    "- Do not quote, correct or comment on `entered`. Still answer every field."
+)
+ENTERED_SUMMARY_RULES = (
+    "- `entered.change_summary` is the person's change summary. Your change summaries are alternatives to it: keep the same main change if the two "
+    "texts confirm it. The justification will stand next to it: fit the main change it names, and do not repeat its details or values."
+)
+ENTERED_JUSTIFICATION_RULES = (
+    "- `entered.justification` is the person's own reason. Never put that reason in a change summary and never extend it. If the two texts show a "
+    "bigger change than it names (it says a typo was fixed but a value changed), still report the bigger change. For the justification, do not "
+    "return the same sentence again: pick a listed one or write one from the two texts only."
+)
 PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
 ADDED_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, ADDED_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
 
@@ -124,6 +145,17 @@ def build_candidates(bundle_texts: Sequence[str], listed: Sequence[tuple[str, st
     return found
 
 
+# --- 이미 쓴 글 ---
+
+
+def clip_entered(texts: Mapping[str, str]) -> dict[str, str]:
+    """이 행에 사람이 이미 쓴 글 가운데 물음에 실을 것 — 빈 칸과 채우기 표시(N/A)는 빼고 길이를 자른다."""
+    return {
+        field: _clean(text, limit) for field, limit in MAX_ENTERED_CHARS.items()
+        if (text := texts.get(field, "").strip()) and text != NOT_APPLICABLE_TEXT
+    }
+
+
 # --- 프롬프트 ---
 
 
@@ -132,10 +164,20 @@ def _clean(text: str, limit: int) -> str:
     return cleaned if len(cleaned) <= limit else cleaned[:limit] + "…"
 
 
+def build_prompts(*, is_added: bool, entered: Mapping[str, str]) -> tuple[str, ...]:
+    """지시 덩이들 — 이미 쓴 글이 있으면 그 칸의 규칙을 답 꼴 앞에 한 덩이로."""
+    prompts = ADDED_PROMPTS if is_added else PROMPTS
+    if not entered:
+        return prompts
+    by_field = {PICK_CHANGE_SUMMARY: ENTERED_SUMMARY_RULES, PICK_JUSTIFICATION: ENTERED_JUSTIFICATION_RULES}
+    rules = "\n".join([ENTERED_RULES, *(rule for field, rule in by_field.items() if field in entered)])
+    return (*prompts[:-1], rules, prompts[-1])
+
+
 def build_summary_payload(
-    *, asis: str, section: str, tobe: str, candidates: Mapping[str, LangCandidates], examples: Sequence[str]
+    *, asis: str, section: str, tobe: str, candidates: Mapping[str, LangCandidates], examples: Sequence[str], entered: Mapping[str, str]
 ) -> dict[str, object]:
-    """데이터 구간(llm.wrap_data) — 글은 모두 replace_unstorable_chars를 거친다."""
+    """데이터 구간(llm.wrap_data) — 글은 모두 replace_unstorable_chars를 거친다. entered는 clip_entered를 거친 것."""
     return {
         "task": TASK_CHANGE_SUMMARY,
         "asis": _clean(asis, MAX_SIDE_CHARS), "tobe_section": _clean(section, 300), "tobe": _clean(tobe, MAX_SIDE_CHARS),
@@ -144,6 +186,7 @@ def build_summary_payload(
         },
         "shared_first_line": {lang: _clean(found.head, 300) for lang, found in candidates.items()},
         "examples": [_clean(text, MAX_EXAMPLE_CHARS) for text in examples],
+        **({"entered": dict(entered)} if entered else {}),
     }
 
 

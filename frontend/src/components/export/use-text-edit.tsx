@@ -41,6 +41,8 @@ interface Opened {
   field: PickField;
   /** 표의 칸에서 쓰다 연 창 - 쓰던 글 */
   draft: TextDraft | null;
+  /** 알림에서 연 창 - 이 카드에 청해 둔 AI 글을 보인다 */
+  asksCard: number | null;
   from: string;
 }
 
@@ -64,6 +66,8 @@ function describeAsis(sheet: PreviewSheet, row: PreviewRow): string {
 
 export interface TextEdit {
   open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft) => void;
+  /** 청해 둔 AI 글을 보이며 연다 */
+  openAsked: (sheet: PreviewSheet, row: PreviewRow, cardId: number) => void;
   node: ReactNode;
 }
 
@@ -146,7 +150,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
 
-  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null) {
+  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, asksCard: number | null = null) {
     const cardIds = listRowCards(row);
     if (cardIds.length === 0 || isBusy) return;
     setBusy(true);
@@ -158,7 +162,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
         onChanged();
         return;
       }
-      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, from: describeAsis(sheet, row) });
+      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, asksCard, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {
@@ -188,6 +192,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
 
   return {
     open: (sheet, row, field, draft) => void open(sheet, row, field, draft ?? null),
+    openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, cardId),
     node: opened !== null && (
       <EditTextsDialog
         bundleId={bundleId}
@@ -197,7 +202,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
         from={opened.from}
         places={opened.cards.map((card) => readRowPlace(card, opened.row.meta?.groups ?? [], t("assign.deleted")))}
         nextText=""
-        start={{ field: opened.field, drafts: opened.draft === null ? {} : { [opened.field]: opened.draft } }}
+        start={{ field: opened.field, drafts: opened.draft === null ? {} : { [opened.field]: opened.draft }, ...(opened.asksCard === null ? {} : { asksAi: true, asksCard: opened.asksCard }) }}
         sources={opened}
         lang={langChoice ?? readTextLang(bundleId, outputLang)}
         onLang={(next) => {

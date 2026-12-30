@@ -5,6 +5,7 @@ AI 층은 매핑을 모른다(G9 — test_invariants) — 카드와 매핑 행�
 """
 
 from collections import Counter
+from collections.abc import Collection, Mapping as TextMapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -19,7 +20,7 @@ from app.clock import now
 from app.routers.admin import KstDatetime
 from app.settings import settings
 from app.sop.ai.jobs import RECENT_HOURS, count_job_ahead
-from app.sop.ai.summary_rules import MAX_EXAMPLES, LangCandidates, build_candidates, compute_question_hash
+from app.sop.ai.summary_rules import MAX_EXAMPLES, LangCandidates, build_candidates, clip_entered, compute_question_hash
 from app.sop.change_summary import build_change_segments, get_display_text, hash_compare_lines
 from app.sop.constants import (
     AI_ACTIVE_STATUSES,
@@ -39,6 +40,9 @@ from app.sop.pick_lists import list_picks
 from app.sop.segment import has_visible_char
 from app.sop.unchanged_rules import STATE_CHANGED
 
+ENTERED_KEY = "entered"  # 작업 payload — 청할 때 이 행에 이미 쓰여 있던 글. 끝나면 지운다(change_summary_job)
+ENTERED_FIELDS_KEY = "entered_fields"  # 그 글이 어느 칸의 것이었나 — 화면이 "참고함"을 알리는 데 쓴다
+
 STATE_OFF, STATE_SAME, STATE_NONE, STATE_DONE, STATE_FAILED = "off", "same", "none", "done", "failed"
 
 
@@ -57,6 +61,7 @@ class SummarySuggestionOut(BaseModel):
     created_at: KstDatetime
     model: str  # 이 제안을 낸 모델 선택자(0027 앞 제안은 빈 값)
     switched_from: str = ""  # 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 답했다 — 넘기지 않았으면 빈 값
+    entered: list[str] = []  # 이 제안을 쓸 때 참고한, 이 행에 이미 쓰여 있던 칸(change_summary · justification) — 글은 싣지 않는다
 
 
 class SummaryStateOut(BaseModel):
@@ -81,14 +86,18 @@ class SummaryQuestion:
     examples: tuple[str, ...]
 
 
-async def _load_bundle_texts(session: AsyncSession, bundle_id: int, *, is_added: bool) -> tuple[list[str], list[str]]:
+async def _load_bundle_texts(
+    session: AsyncSession, bundle_id: int, *, is_added: bool, own_ids: Collection[int]
+) -> tuple[list[str], list[str]]:
     """(이 묶음의 사유 — 많이 쓴 차례, 사람이 넣은 Change summary — 최근 것부터 MAX_EXAMPLES개). 비교에서 넣은 글은 사람의 말이 아니라 뺀다.
-    본보기는 같은 종류의 행에서만 — 옮긴 글을 적은 말("고침")이 새 글의 본보기가 되지 않게. 뺀 행의 글은 어디에도 쓰지 않는다."""
-    rows = (await session.execute(
-        select(Mapping.justification_extra, Mapping.change_summary, Mapping.change_summary_source, Mapping.change_summary_at,
+    본보기는 같은 종류의 행에서만 — 옮긴 글을 적은 말("고침")이 새 글의 본보기가 되지 않게. 뺀 행의 글은 어디에도 쓰지 않는다. 묻는 행의
+    글(own_ids)도 뺀다 — 따라 쓸 본보기가 아니라 이미 쓴 글(entered)로 따로 싣는다."""
+    found = (await session.execute(
+        select(Mapping.id, Mapping.justification_extra, Mapping.change_summary, Mapping.change_summary_source, Mapping.change_summary_at,
                Mapping.source_kind)
         .where(Mapping.bundle_id == bundle_id)
     )).all()
+    rows = [row for row in found if row.id not in own_ids]
     counts = Counter(text for row in rows if (text := normalize_justification(row.justification_extra)) and text != NOT_APPLICABLE_TEXT)
     written = [
         row for row in rows
@@ -105,7 +114,8 @@ async def load_question(session: AsyncSession, bundle: Bundle, mapping_id: int) 
     target_id = found.card.target.paragraph_id
     brief = (await load_paragraph_briefs(session, [target_id], 0)).get(target_id) if target_id is not None else None
     section = " ".join(part for part in (brief.doc_no, brief.label, brief.title) if part) if brief is not None else ""
-    justifications, examples = await _load_bundle_texts(session, bundle.id, is_added=found.is_mark)
+    own_ids = {row_id for card in (found.card, *found.siblings) for row_id in card.writable_ids}
+    justifications, examples = await _load_bundle_texts(session, bundle.id, is_added=found.is_mark, own_ids=own_ids)
     listed = [] if justifications else [(pick.text, pick.lang) for pick in await list_picks(session, PICK_JUSTIFICATION)]
     # 실은 행은 보이는 글이 있으면 물을 수 있다(글 없는 그림 문단을 물으면 모델이 지어낸다). 보통 행은 사람이 "바뀜"으로 뒤집었어도 글이 같으면
     # 물을 것이 없다
@@ -129,11 +139,11 @@ async def find_question(session: AsyncSession, bundle: Bundle, mapping_id: int) 
     return question if question.is_changed else None
 
 
-def _build_suggestion_out(row: ChangeSummarySuggestion) -> SummarySuggestionOut:
+def _build_suggestion_out(row: ChangeSummarySuggestion, job: AiJob | None) -> SummarySuggestionOut:
     flagged = row.number_flags.get("justification", {})
     return SummarySuggestionOut(
         texts=row.texts, kinds=row.kinds, numbers=row.number_flags.get("texts", {}), examples=row.examples, created_at=row.created_at, model=row.model,
-        switched_from=row.switched_from,
+        switched_from=row.switched_from, entered=job.payload.get(ENTERED_FIELDS_KEY, []) if job is not None else [],
         justification={
             lang: None if pick is None else JustificationPickOut(text=pick["text"], origin=pick["from"], numbers=flagged.get(lang, []))
             for lang, pick in row.justification_pick.items()
@@ -167,7 +177,8 @@ async def _read_state(session: AsyncSession, bundle_id: int, question: SummaryQu
     if not question.is_changed:
         return SummaryStateOut(state=STATE_SAME, ahead=None, error="", suggestion=None)
     row = await _find_suggestion(session, bundle_id, question.input_hash)
-    suggestion = _build_suggestion_out(row) if row is not None else None
+    writer = await session.get(AiJob, row.job_id) if row is not None and row.job_id is not None else None
+    suggestion = _build_suggestion_out(row, writer) if row is not None else None
     # 켜진 모델이 하나도 없으면(모두 꺼짐) AI가 꺼진 것과 같다 — 받아 둔 제안은 그대로 보이고 새로 청하는 단추만 없다
     if not settings.ai_enabled or not await has_usable_model(session, AI_KIND_CHANGE_SUMMARY):
         return SummaryStateOut(state=STATE_DONE if suggestion is not None else STATE_OFF, ahead=None, error="", suggestion=suggestion)
@@ -185,12 +196,15 @@ async def load_summary_state(session: AsyncSession, bundle: Bundle, mapping_id: 
 
 
 async def request_summary(
-    session: AsyncSession, bundle: Bundle, mapping_id: int, *, force: bool, actor: str, model: str | None = None
+    session: AsyncSession, bundle: Bundle, mapping_id: int, *, force: bool, actor: str, model: str | None = None,
+    entered: TextMapping[str, str] | None = None,
 ) -> SummaryStateOut:
     """작업 하나를 쌓는다 — 같은 물음의 제안이 있으면(force가 아니면) 그것을, 대기 · 실행 중이면 그 작업을 돌려주고 겹쳐 쌓지 않는다.
 
     model은 사람이 고른 모델 — 작업에 실어 두고 돌 때 load가 판정한다(꺼졌거나 모르면 차례의 다음 모델이 답하고 제안에 남는다).
     켜진 모델이 하나도 없으면 rule.ai_no_model(503).
+    entered는 이 행에 이미 쓰여 있는 글(저장 전 글도) — 작업에만 실어 참고하게 한다. 물음 해시에는 넣지 않는다: 해시는 DB만으로 다시 셈하고,
+    고칠 때마다 새 물음이 되면 같은 답을 두고 다시 부른다. 받아 둔 제안이 있으면 force일 때만 새 글로 다시 묻는다.
     """
     if not settings.ai_enabled:
         raise_rule(503, "ai_off")
@@ -203,9 +217,13 @@ async def request_summary(
     state = await _read_state(session, bundle.id, question)
     if state.state in AI_ACTIVE_STATUSES or (state.state == STATE_DONE and not force):
         return state
+    texts = clip_entered(entered or {})
     session.add(AiJob(
         bundle_id=bundle.id, kind=AI_KIND_CHANGE_SUMMARY, status="queued", paragraph_ids=[question.paragraph_id], requested_by=actor,
-        payload={"mapping_id": mapping_id, "input_hash": question.input_hash, "force": force, **({"model": model} if model else {})},
+        payload={
+            "mapping_id": mapping_id, "input_hash": question.input_hash, "force": force, **({"model": model} if model else {}),
+            **({ENTERED_KEY: texts, ENTERED_FIELDS_KEY: list(texts)} if texts else {}),
+        },
     ))
     await session.flush()
     return await _read_state(session, bundle.id, question)

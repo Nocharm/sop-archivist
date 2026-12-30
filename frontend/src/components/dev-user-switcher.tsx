@@ -4,6 +4,7 @@
 import { Select } from "@/components/ui/select";
 
 import { clearBundleStore } from "@/lib/bundle-store";
+import { clearAiTextWatches } from "@/lib/ai-text-watch";
 import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
 import { useI18n } from "@/lib/i18n";
@@ -21,6 +22,7 @@ export function DevUserSwitcher() {
     storeDevUser(loginId);
     clearBundleStore();
     clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     reloadMe();
   };

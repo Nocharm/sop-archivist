@@ -1,7 +1,7 @@
 // 글쓰기 창 - 왼쪽에 비교를 두고 오른쪽에서 Change summary · Justification을 쓴다. 인스펙터의 카드와 결과 표의 칸이 같은 창을 연다(사용자 결정 2026-12-30).
 // 간 곳이 여럿이면 한 글을 모두에 쓰거나(처음) To-be마다 따로 쓴다 - 글이 이미 다르면 따로로 연다. 따로 쓰는 동안 초점이 있는 칸의 자리를 왼쪽 비교에서 짚는다.
 // 문서 번호와 제목은 왼쪽 비교에 한 번만 적는다 - 머리는 As-is뿐이고, 오른쪽은 섹션 번호뿐이다(문서가 둘 이상일 때만 문서 번호로 나눈다).
-// AI로 쓰기는 칸마다 있다(ai-texts.tsx). 비교를 그대로 글로 넣는 것도, 바뀜 표시도 Save에서 함께 저장한다(되돌리기 한 번).
+// AI로 쓰기는 칸마다 있다(ai-texts.tsx) - 어느 쪽을 눌러도 한 번 청한 글이 빈 칸에도 함께 서고, 이미 쓴 글은 참고로 보낸다(사용자 결정 2026-12-30). 비교를 그대로 글로 넣는 것도, 바뀜 표시도 Save에서 함께 저장한다(되돌리기 한 번).
 // 누른 칸에 초점이 가고 빈칸(`__`)이 있으면 그 자리를 고른 채 연다. cards가 비면 다음에 보낼 것에 실을 사유 한 칸만이다. 읽기만 하는 사람에게는 비교만 보인다.
 "use client";
 
@@ -22,11 +22,14 @@ import { groupPlaces, type PlaceLabel } from "@/lib/place-label";
 import {
   buildCompareDraft,
   buildDialogEdits,
+  buildEntered,
   findBlank,
   hasAsisLines,
+  hasUnusedText,
   mergeRowCards,
   openDialogDraft,
   readPickedBase,
+  readWrittenText,
   switchDialogMode,
   type DialogDraft,
   type PickItem,
@@ -46,6 +49,8 @@ export interface EditStart {
   saved?: DialogDraft;
   /** 열리자마자 AI에 Change summary를 청한다(Shift+C) */
   asksAi?: boolean;
+  /** 물을 카드 - 청해 둔 글을 알림에서 다시 열 때. 없으면 행을 이끄는 카드 */
+  asksCard?: number;
 }
 
 const MODE_ICONS = { one: Merge, each: Split } as const;
@@ -192,6 +197,31 @@ interface FieldRef {
   field: PickField;
 }
 
+/** AI 글을 펼친 칸들 - 한 자리(card)의 것만. 첫째가 이끄는 칸이다(누른 칸, 닫으면 남은 칸) */
+interface AiOpen {
+  card: number | null;
+  fields: readonly PickField[];
+}
+
+const NO_DRAFTS: DialogDraft["one"] = { change_summary: { text: "", picked: null }, justification: { text: "", picked: null } };
+
+/** 그 자리의 두 칸 - card가 null이면 모든 To-be의 글 */
+function readDrafts(draft: DialogDraft, card: number | null): DialogDraft["one"] {
+  return card === null ? draft.one : (draft.each[card] ?? NO_DRAFTS);
+}
+
+/** 누른 칸과 함께 AI 글을 펼칠 칸 - 비어 있을 때만. 이미 쓴 칸은 누를 때만 펼친다 */
+function listAlsoFields(draft: DialogDraft, card: number | null, pressed: PickField): PickField[] {
+  return PICK_FIELDS.filter((field) => field !== pressed && readWrittenText(readDrafts(draft, card)[field]) === "");
+}
+
+/** 창을 연 때의 글 - 알림에서 다시 연 창이 행을 이끄는 카드가 아닌 것을 물었으면 따로 쓰기로 */
+function openStartDraft({ cards, start, nextText }: EditTextsDialogProps, lead: RowCard | null): DialogDraft {
+  if (start.saved !== undefined) return start.saved;
+  const opened = openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: nextText, picked: null } } : start.drafts);
+  return start.asksCard !== undefined && start.asksCard !== lead?.id ? { ...opened, mode: "each" } : opened;
+}
+
 function getFieldId({ card, field }: FieldRef): string {
   return card === null ? `assign-edit-${field}` : `assign-edit-${field}-${card}`;
 }
@@ -200,7 +230,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const { cards, places, start, sources, lang, canWrite = true } = props;
   const { t } = useI18n();
   const merged = mergeRowCards(cards);
-  const [initial] = useState<DialogDraft>(() => start.saved ?? openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: props.nextText, picked: null } } : start.drafts));
+  const [initial] = useState<DialogDraft>(() => openStartDraft(props, merged));
   const [draft, setDraft] = useState(initial);
   const [openList, setOpenList] = useState<FieldRef | null>(null);
   // 초점이 있는(있었던) 자리 - 따로 쓰는 동안 왼쪽 비교에서 짚는다
@@ -210,12 +240,20 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
   const compare = useLoaded((signal) => getMappingCompare(props.bundleId, merged?.id ?? 0, signal), hasCompare ? `${merged.id}@${props.revision}` : null);
   // AI 글이 선 칸 - 한 글이면 한 행을 이끄는 카드에, 따로면 그 자리의 카드에 묻는다
-  const [aiFor, setAiFor] = useState<FieldRef | null>(() => {
+  const [aiOpen, setAiOpen] = useState<AiOpen | null>(() => {
     if (start.asksAi !== true) return null;
-    return { card: initial.mode === "one" ? null : (cards.find(canAskAi)?.id ?? null), field: "change_summary" };
+    const card = initial.mode === "one" ? null : (cards.find((item) => item.id === start.asksCard) ?? cards.find(canAskAi))?.id ?? null;
+    return { card, fields: ["change_summary", ...listAlsoFields(initial, card, "change_summary")] };
   });
   const readAiCard = (card: number | null) => (card === null ? merged : (cards.find((item) => item.id === card) ?? null));
-  const ai = useTextAi(props.bundleId, canWrite ? readAiCard(aiFor?.card ?? null) : null, props.revision, start.asksAi === true);
+  const ai = useTextAi({
+    bundleId: props.bundleId,
+    revision: props.revision,
+    card: canWrite ? readAiCard(aiOpen?.card ?? null) : null,
+    shownIds: cards.map((card) => card.id),
+    place: { isAdded: cards.length > 0 && !cards.some(hasAsisLines), from: props.from, label: props.from === "" ? (places[0]?.path ?? "") : props.from },
+    atOnce: start.asksAi === true ? { entered: buildEntered(readDrafts(initial, aiOpen?.card ?? null)) } : null,
+  });
   const edits = buildDialogEdits(cards, draft, props.together);
   // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
   const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
@@ -274,7 +312,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
     flushSync(() => {
       update(ref, () => ({ text: item.text, picked: item }));
       setOpenList(null);
-      setAiFor(null);
+      closeAi(ref);
     });
     focusField(ref);
   }
@@ -283,11 +321,23 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   function toggleAi(ref: FieldRef, isOpen: boolean) {
     const card = readAiCard(ref.card);
     if (isOpen || card === null) {
-      setAiFor(null);
+      closeAi(ref);
       return;
     }
-    setAiFor(ref);
-    ai.start(card.id, false);
+    const isSamePlace = aiOpen !== null && aiOpen.card === ref.card;
+    const also = isSamePlace ? aiOpen.fields.filter((field) => field !== ref.field) : listAlsoFields(draft, ref.card, ref.field);
+    setAiOpen({ card: ref.card, fields: [ref.field, ...also] });
+    if (isSamePlace && (ai.isWaiting || ai.state?.suggestion)) return; // 다른 칸이 이미 청했다
+    ai.start(card.id, false, buildEntered(readDrafts(draft, ref.card)));
+  }
+
+  /** 그 칸의 AI 글만 닫는다 - 남은 칸이 이끈다. 글이 오기 전에 닫으면 모두 닫는다(기다림이 다른 칸으로 옮겨 가지 않게) */
+  function closeAi(ref: FieldRef) {
+    setAiOpen((prev) => {
+      if (prev === null || prev.card !== ref.card || !prev.fields.includes(ref.field)) return prev;
+      const fields = prev.fields.filter((field) => field !== ref.field);
+      return fields.length === 0 || (!ai.state?.suggestion && prev.fields[0] === ref.field) ? null : { ...prev, fields };
+    });
   }
 
   function renderFields(card: number | null) {
@@ -296,14 +346,18 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
       const id = getFieldId(ref);
       const isOpen = openList !== null && getFieldId(openList) === id;
       const aiCard = readAiCard(card);
-      const isAiOpen = aiFor !== null && getFieldId(aiFor) === id && ai.isOn;
+      const isLead = aiOpen?.card === card && aiOpen.fields[0] === field;
+      const suggestion = ai.state?.suggestion ?? null;
+      // 이끌지 않는 칸은 고를 글이 온 뒤에만 선다
+      const isAiOpen = ai.isOn && aiOpen !== null && aiOpen.card === card && aiOpen.fields.includes(field) && (isLead || suggestion !== null);
+      const drafts = readDrafts(draft, card);
       return (
         <TextField
           key={id}
           id={id}
           field={field}
           place={{ bundleId: props.bundleId, cardIds: listFieldCards(card) }}
-          draft={card === null ? draft.one[field] : draft.each[card][field]}
+          draft={drafts[field]}
           label={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
           note={field === "justification" && props.together.length > 1 ? t("assign.edit.forSelected", { n: props.together.length }) : undefined}
           autoFocus={draft === initial && field === start.field && (card === null || card === cards[0].id)}
@@ -312,10 +366,23 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           onAskAi={ai.isOn && canAskAi(aiCard) ? () => toggleAi(ref, isAiOpen) : null}
           aiTexts={
             isAiOpen && aiCard !== null ? (
-              <AiTexts field={field} ai={ai} lang={lang} onLang={props.onLang} onAgain={() => ai.start(aiCard.id, true)} onPick={(item) => pick(ref, item)} onClose={() => setAiFor(null)} />
+              <AiTexts
+                field={field}
+                isLead={isLead}
+                hasUnused={suggestion !== null && hasUnusedText(drafts, suggestion)}
+                ai={ai}
+                lang={lang}
+                onLang={props.onLang}
+                onAgain={() => ai.start(aiCard.id, true, buildEntered(drafts))}
+                onPick={(item) => pick(ref, item)}
+                onClose={() => closeAi(ref)}
+              />
             ) : null
           }
-          onChange={(change) => update(ref, change)}
+          onChange={(change) => {
+            update(ref, change);
+            if (!isLead && suggestion === null) closeAi(ref); // 기다리는 동안 쓰기 시작한 칸은 펼치지 않는다
+          }}
           onSave={save}
         />
       );
@@ -405,7 +472,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
                         aria-pressed={draft.mode === mode}
                         data-testid={`assign-edit-mode-${mode}`}
                         onClick={() => {
-                          setAiFor(null);
+                          setAiOpen(null);
                           setDraft(switchDialogMode(draft, mode, cards, compare.data));
                         }}
                       >

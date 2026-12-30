@@ -11,6 +11,8 @@ import type { CardActions } from "@/components/assign/sent-card";
 import { showToast } from "@/components/ui/toast";
 import { getPickLists, type BundleJustification, type ParagraphState, type PickField, type RowCard, type TextLang } from "@/lib/api-assign";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
+import { getToBeOnly } from "@/lib/api-tobe-only";
+import type { AiTextPlace, OpenResult } from "@/lib/ai-text-watch";
 import type { AssignCommand } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -35,6 +37,7 @@ import {
   type RowTextChange,
 } from "@/lib/row-card-model";
 import type { PlaceLabel } from "@/lib/place-label";
+import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { useLoaded } from "@/lib/use-loaded";
 
 export const CARD_KEYS = ["compare", "ai_summary", "pick_summary", "pick_justification", "edit_summary", "edit_justification"] as const satisfies readonly AssignKeyId[];
@@ -147,6 +150,20 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     setPanel(null);
     setEditing({ group, path: input.describePath(group?.cards ?? []), start: { field, drafts, asksAi } });
   }
+
+  /** 청해 둔 AI 글의 알림에서 연다 - 지금 고른 것과 상관없이 그 카드의 지금 글로 */
+  async function openAsked(place: AiTextPlace): Promise<OpenResult> {
+    if (place.bundleId !== bundleId || !canWrite) return "none";
+    const pool = place.isAdded ? (await getToBeOnly(bundleId)).added.map((item) => item.card) : [...states.values()].flatMap((state) => state.cards);
+    const asked = pool.find((card) => card.id === place.cardId);
+    const [group] = asked === undefined ? [] : groupRowCards(pool.filter((card) => card.row_id === asked.row_id));
+    if (group === undefined) return "none";
+    input.onOpen();
+    setPanel(null);
+    setEditing({ group, path: { ...input.describePath(group.cards), from: place.from }, start: { field: "change_summary", drafts: {}, asksAi: true, asksCard: place.cardId } });
+    return "opened";
+  }
+  useAiTextOpener(openAsked, { takesLater: true });
 
   function pickItem(ref: CardRef, field: PickField, item: PickItem) {
     setPanel(null);

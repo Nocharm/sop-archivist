@@ -1904,7 +1904,7 @@ describe("assign board - unchanged (N10)", () => {
 
   it("Shift+C asks the AI for that card, and its text is entered as AI text", async () => {
     serveCard({ state: "changed" });
-    const suggestion = { texts: { brief: { en: "A step is added.", ko: "단계가 더해짐." } }, kinds: ["added"], justification: {}, numbers: { brief: { en: ["12"] } }, examples: [], created_at: "2026-12-11T09:00:00+09:00" };
+    const suggestion = { texts: { brief: { en: "A step is added.", ko: "단계가 더해짐." } }, kinds: ["added"], justification: {}, numbers: { brief: { en: ["12"] } }, examples: [], entered: [], created_at: "2026-12-11T09:00:00+09:00" };
     const done = { state: "done", ahead: null, error: "", suggestion };
     api.requestSummary.mockImplementation(async () => {
       api.getSummaryState.mockResolvedValue(done); // 청한 뒤의 읽기는 서버가 만든 제안을 준다
@@ -1915,7 +1915,7 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, false, undefined); // 지정 모델 그대로면 model을 싣지 않는다
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, { force: false }); // 지정 모델 그대로면 model을 싣지 않는다
     expect(find("assign-edit-ai-item-1")?.textContent).toContain("A step is added.");
     expect(find("assign-edit-ai-item-1-numbers")?.textContent).toContain("12");
     await click("assign-edit-ai-lang-ko");
@@ -1926,6 +1926,66 @@ describe("assign board - unchanged (N10)", () => {
     await click("assign-edit-save");
     await flush();
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "ai", text: "단계가 더해짐.", style: "brief", lang: "ko" } }]);
+  });
+
+  it("one ask fills both boxes with AI texts, and what is already written goes along", async () => {
+    serveCard({ state: "changed" });
+    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: { en: { text: "New requirement.", origin: "written", numbers: [] } }, numbers: {}, examples: [], entered: [], created_at: "", model: "main::glm", switched_from: "" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+    await click("assign-edit-ai-lang-en"); // 앞 시험이 고른 언어가 남아 있다
+
+    // 누른 칸이 이끌고, 빈 다른 칸에도 함께 - 모델 · 언어 · 다시 쓰기는 한 번만
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("A step is added.");
+    expect(find("assign-edit-ai-also-item-1")?.textContent).toContain("New requirement.");
+    expect(document.querySelectorAll('[data-testid="assign-edit-ai-again"]')).toHaveLength(1);
+
+    // 하나를 고르면 그 칸만 닫히고 남은 칸이 이끈다
+    await click("assign-edit-ai-item-1");
+    expect(find("assign-edit-ai-also")).toBeNull();
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("New requirement.");
+    expect(find("assign-edit-ai-unused")).toBeNull(); // 이 제안에서 고른 글은 새로 쓴 글이 아니다
+
+    // 사람이 고치면 받은 글이 참고하지 못한 글이다 - 다시 쓰기가 실어 보낸다
+    const area = find("assign-edit-change_summary") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "A weekly step is added.");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(find("assign-edit-ai-unused")).not.toBeNull();
+    await click("assign-edit-ai-again");
+    await flush();
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, { force: true, entered: { change_summary: "A weekly step is added." } });
+  });
+
+  it("a box that already has text does not open AI texts by itself, only when pressed - without asking again", async () => {
+    serveCard({ state: "changed", justification: "Audit finding." });
+    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: { en: { text: "New requirement.", origin: "written", numbers: [] } }, numbers: {}, examples: [], entered: ["justification"], created_at: "", model: "main::glm", switched_from: "" };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, { force: false, entered: { justification: "Audit finding." } });
+    expect(find("assign-edit-ai-also")).toBeNull();
+    expect(find("assign-edit-ai-used")?.textContent).toContain("Justification");
+    await click("assign-edit-ai-lang-en");
+    await click("assign-edit-justification-ai");
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("New requirement.");
+    expect(find("assign-edit-ai-also-item-1")?.textContent).toContain("A step is added.");
+    expect(api.requestSummary).toHaveBeenCalledTimes(1);
   });
 
   it("Shift+C asks with the model picked earlier in this tab, and the chip lets a person switch before asking again", async () => {
@@ -1939,7 +1999,7 @@ describe("assign board - unchanged (N10)", () => {
     });
     sessionStorage.setItem("sopa.aiModel.change_summary", "alt::qwen");
     serveCard({ state: "changed" });
-    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: {}, numbers: {}, examples: [], created_at: "", model: "alt::qwen" };
+    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: {}, numbers: {}, examples: [], entered: [], created_at: "", model: "alt::qwen" };
     const done = { state: "done", ahead: null, error: "", suggestion };
     api.requestSummary.mockImplementation(async () => {
       api.getSummaryState.mockResolvedValue(done);
@@ -1950,13 +2010,13 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, { force: false, model: "alt::qwen" });
     expect(find("assign-edit-ai-by")?.textContent).toContain("alt / qwen");
     await click("assign-edit-ai-model");
     await click("assign-edit-ai-model-option-main::glm");
     await click("assign-edit-ai-again");
     await flush();
-    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, true, undefined); // 지정 모델로 돌아오면 싣지 않고 기억도 지운다
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, { force: true }); // 지정 모델로 돌아오면 싣지 않고 기억도 지운다
     expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
   });
 
@@ -1978,7 +2038,7 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, false, "alt::qwen");
+    expect(api.requestSummary).toHaveBeenLastCalledWith(BUNDLE_ID, 202, { force: false, model: "alt::qwen" });
     expect(sessionStorage.getItem("sopa.aiModel.change_summary")).toBeNull();
     expect(aiApi.getUserAiModels.mock.calls.length).toBeGreaterThan(reads);
   });
@@ -2925,7 +2985,7 @@ describe("the New tab (content only in the To-be)", () => {
 
   it("Shift+C asks the AI about an added row too, though it has no As-is to compare", async () => {
     tobeOnlyApi.getToBeOnly.mockResolvedValue(list(5, { remaining: [], added: [addedItem(1, 91)] }));
-    const suggestion = { texts: { brief: { en: "A weekly check is added." } }, kinds: ["added"], justification: {}, numbers: {}, examples: [], created_at: "2026-12-11T09:00:00+09:00" };
+    const suggestion = { texts: { brief: { en: "A weekly check is added." } }, kinds: ["added"], justification: {}, numbers: {}, examples: [], entered: [], created_at: "2026-12-11T09:00:00+09:00" };
     const done = { state: "done", ahead: null, error: "", suggestion };
     api.requestSummary.mockImplementation(async () => {
       api.getSummaryState.mockResolvedValue(done);
@@ -2936,7 +2996,7 @@ describe("the New tab (content only in the To-be)", () => {
     await press("KeyC", "C", { shiftKey: true });
     await flush();
 
-    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, false, undefined);
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 91, { force: false });
     await click("assign-edit-ai-item-1");
     await click("assign-edit-save");
     await flush();
