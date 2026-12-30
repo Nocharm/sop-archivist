@@ -195,6 +195,21 @@ describe("useHoverEdge", () => {
     restore();
   });
 
+  it("counts a paragraph drawn in two pieces as one", async () => {
+    const surface = document.createElement("div");
+    surface.className = "asg-board";
+    surface.innerHTML = '<section id="pane"><span id="anchor"></span><div class="scroller"><p data-linked data-ov-part="1"></p><p data-linked data-ov-part="1"></p></div></section>';
+    board.append(surface);
+    boxes.set(surface.querySelector("#pane")!, { top: 0, bottom: 800 });
+    boxes.set(surface.querySelector(".scroller")!, { top: 0, bottom: 800 });
+    const [first, rest] = surface.querySelectorAll("p");
+    boxes.set(first, { top: 900, bottom: 940 });
+    boxes.set(rest, { top: 1000, bottom: 1040 });
+    await act(async () => edgeRoot.render(createElement(EdgeProbe, { anchor: surface.querySelector<HTMLElement>("#anchor")! })));
+    await frame();
+    expect(readEdge().down).toBe(1);
+  });
+
   it("counts a pointed row the bottom sheet covers as out of view and stands the count above the sheet, again when the sheet opens or closes", async () => {
     const surface = document.createElement("div");
     surface.className = "asg-board";

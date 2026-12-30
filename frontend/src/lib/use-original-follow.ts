@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
 import { readCssLength, readFollowMotion, type FollowTarget } from "@/lib/original-page-model";
 import type { PlaceMark } from "@/lib/original-place-model";
+import { PART_ATTR, findMarkTargets, readRoot } from "@/lib/original-target";
 
 /** 부드럽게 굴리는 시간(D8 0.25초) */
 const SMOOTH_MS = 250;
@@ -37,25 +38,20 @@ function setZoom(el: HTMLElement, zoom: number): void {
   el.style.setProperty("--ov-zoom", String(zoom));
 }
 
-/** 그린 원본의 뿌리 - 그리개는 host의 그림자 뿌리 안에 그린다 */
-function readRoot(host: HTMLElement): ShadowRoot | HTMLElement {
-  return host.shadowRoot ?? host;
-}
-
 function isReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 칠할 요소들 - 표지가 고른 것(p · td · table)의 가장 가까운 요소. 그린 DOM에 없는 표지는 건너뛴다 */
+/** 칠할 요소들 - 표지가 고른 것(p · td · table)의 가장 가까운 요소와 쪽 경계에서 나뉜 조각. 그린 DOM에 없는 표지는 건너뛴다 */
 function findPaintTargets(root: ShadowRoot | HTMLElement, marks: readonly PlaceMark[]): HTMLElement[] {
-  const found = new Set<HTMLElement>();
-  for (const mark of marks) {
-    if (mark.id === "") continue;
-    const anchor = root instanceof HTMLElement ? root.querySelector(`[id="${mark.id}"]`) : root.getElementById(mark.id);
-    const el = anchor?.closest<HTMLElement>(mark.paint) ?? null;
-    if (el !== null) found.add(el);
-  }
-  return [...found];
+  return [...new Set(marks.flatMap((mark) => findMarkTargets(root, mark)))];
+}
+
+/** 굴려 갈 조각 - 그림을 짚었으면(nonce) 나뉜 조각 가운데 그림이 있는 것, 아니면 첫 조각 */
+function pickLeadPiece(pieces: readonly HTMLElement[], isFigure: boolean): HTMLElement | null {
+  const [first = null] = pieces;
+  if (!isFigure || pieces.length < 2 || !first?.hasAttribute(PART_ATTR)) return first;
+  return pieces.find((piece) => piece.getAttribute(PART_ATTR) === first.getAttribute(PART_ATTR) && piece.querySelector("img, svg, canvas, .sopa-ov-drawing") !== null) ?? first;
 }
 
 /** 스크롤 안에서의 위치 - 배율(zoom)이 걸려도 화면 좌표로 잰다 */
@@ -145,7 +141,7 @@ export function useOriginalFollow(input: {
     for (const el of painted) el.classList.add(PICKED_CLASS);
     for (const el of findPaintTargets(root, current.soft ?? [])) if (!el.classList.contains(PICKED_CLASS)) el.classList.add(SOFT_CLASS);
     // 표지를 못 찾은 줄은 갈 곳이 없다(서버가 줄에 쪽을 싣지 않는다) - 보던 자리에 둔다. 굴려 갈 자리(lead)를 준 따라가기는 문서 맨 위로
-    const goal = current.lead === undefined ? (painted[0] ?? null) : (findPaintTargets(root, current.lead)[0] ?? null);
+    const goal = current.lead === undefined ? (painted[0] ?? null) : pickLeadPiece(findPaintTargets(root, current.lead), current.nonce !== undefined);
     if (goal === null) {
       if (current.lead !== undefined) setScrollTop(scrollEl, 0);
       return;
