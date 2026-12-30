@@ -271,6 +271,18 @@ describe("writing for several To-be at once", () => {
       ]);
     });
 
+    it("writes the one text into the unchanged blank place too once One text is picked, or the cell would stay split", () => {
+      const start = openDialogDraft([wrote, same], {}, { justification: { text: "", picked: null } });
+      const apart = start.mode === "each" ? start : switchDialogMode(start, "each", [wrote, same], null);
+      const one = switchDialogMode({ ...apart, kept: undefined }, "one", [wrote, same], null);
+
+      expect(buildDialogEdits([wrote, same], one)).toEqual([
+        { cardIds: [3], change: { change_summary: { source: "manual", text: "Moved." } } },
+        { cardIds: [3], change: { justification_extra: "New form." } },
+      ]);
+      expect(buildDialogEdits([wrote, same], switchDialogMode(one, "each", [wrote, same], null))).toEqual([]);
+    });
+
     it("fills nothing when the row is turned to unchanged", () => {
       expect(buildDialogEdits(row, { ...openDialogDraft(row, {}), override: "unchanged" })).toEqual([{ cardIds: [1, 2, 3], change: { unchanged_override: "unchanged" } }]);
     });

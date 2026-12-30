@@ -49,9 +49,10 @@ export function buildSheetNav(sheet: PreviewSheet, spot: SheetSpot): SheetNav | 
   if (row === undefined || row.meta === null) return null;
   const asisId = row.meta.paragraph_id;
   const lines = listTargetLines(row);
-  // To-be 칸을 짚었으면 그 문서만, 다른 칸이면 이 행의 문서 전부
-  const isOnTarget = TARGET_COLUMN_KEYS.has(sheet.column_keys?.[spot.column] ?? "");
-  const pointed = isOnTarget && lines[spot.line] !== undefined ? [lines[spot.line]] : lines;
+  // To-be 칸을 짚었으면 그 칸이 덮은 줄만(글이 나뉜 행은 한 문서의 여러 섹션을 문서 번호 · 제목 칸 하나가 덮는다), 다른 칸이면 이 행의 문서 전부
+  const key = sheet.column_keys?.[spot.column] ?? "";
+  const at = lines[spot.line];
+  const pointed = TARGET_COLUMN_KEYS.has(key) && at !== undefined ? lines.slice(spot.line, spot.line + (key === "to_step_no" ? 1 : Math.max(at.docSpan, 1))) : lines;
   const tobe = pointed.flatMap(({ doc, group }) =>
     doc === null ? [] : group.steps.flatMap((step) => {
       const ids = step.paragraph_ids.filter((id) => doc.paragraph_ids.includes(id));

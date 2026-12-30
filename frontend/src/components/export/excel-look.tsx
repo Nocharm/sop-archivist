@@ -6,6 +6,7 @@
 
 import { Sheet } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 
 import { Modal } from "@/components/modal";
 import type { PreviewSheet } from "@/lib/api-export";
@@ -76,6 +77,7 @@ export function useExcelLook({ sheet, isOn, testId, onOpen }: { sheet: PreviewSh
         onMouseDown={(event) => event.preventDefault()}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
+          if (event.pointerType !== "mouse") event.preventDefault(); // 터치는 뗀 뒤에 mousedown을 따로 보낸다 - 막지 않으면 방금 연 창의 바깥을 누른 것이 된다
           event.currentTarget.setPointerCapture?.(event.pointerId); // 창이 단추를 덮어도 떼는 것은 단추가 받는다
           pressedAt.current = event.timeStamp;
           open(event.currentTarget);
@@ -113,7 +115,8 @@ function ExcelLook({ ref, sheet, testId }: { ref: Ref<ExcelLookHandle>; sheet: P
   const rows = sheet.rows.map((row, index) => ({ row, index, key: keys[index] ?? String(index) })).filter(({ key }) => shown.has(key));
   const { widths, total } = readFileWidths(sheet.file_widths ?? []);
   const divide = (column: number) => (sheet.divider_cols?.includes(column) === true ? "" : undefined);
-  return (
+  // body에 그린다 - 바닥 시트 안에서는 떠 있는 원본 미리보기가 창을 덮는다
+  return createPortal(
     <Modal title={t("export.look.open")} subtitle={<span data-testid={`${testId}-count`}>{t("export.look.rows", { n: rows.length })}</span>} size="excel" testId={testId} onClose={() => setShown(null)}>
       <div
         ref={showTargetsWhenNarrow}
@@ -125,6 +128,7 @@ function ExcelLook({ ref, sheet, testId }: { ref: Ref<ExcelLookHandle>; sheet: P
         data-landing={isLanding ? "" : undefined}
         onKeyDown={(event) => {
           if (event.key === "Tab") setLanding(false);
+          if (event.key === " " && event.repeat) event.preventDefault(); // Space를 누른 채 연 바닥 시트에서 왔다 - 창이 저절로 굴러 내려가지 않게
         }}
       >
         <table className="xl-t" style={{ "--xl-total": total } as CSSProperties}>
@@ -158,7 +162,8 @@ function ExcelLook({ ref, sheet, testId }: { ref: Ref<ExcelLookHandle>; sheet: P
           </tbody>
         </table>
       </div>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }
 

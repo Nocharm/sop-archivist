@@ -153,7 +153,7 @@ export async function run() {
     check("a deleted group reads Deleted", body.includes("Deleted"));
     check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
     // 붙는 앞 세 칸 위에서 As-is 띠가 라벨 몫 · 같은 색 빈 몫으로 갈린다(H1) - 라벨 둘과 아홉 칸을 다 덮는지 본다
-    const bands = await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').evaluateAll((cells) => cells.map((cell) => ({ label: cell.textContent.trim(), span: cell.colSpan, tone: cell.dataset.tone })));
+    const bands = await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').evaluateAll((cells) => cells.map((cell) => ({ label: (cell.querySelector(".sv-band-label")?.textContent ?? "").trim(), span: cell.colSpan, tone: cell.dataset.tone })));
     const labelled = bands.filter((band) => band.label !== "").map((band) => band.label);
     check("the As-is · To-be bands are drawn", JSON.stringify(labelled) === JSON.stringify(["As-is", "To-be"]) && bands.reduce((sum, band) => sum + band.span, 0) === 9 && bands.filter((band) => band.tone === "asis").reduce((sum, band) => sum + band.span, 0) === 4, JSON.stringify(bands));
     // Change summary는 서버가 계산한 조각(segments)을 파일과 같은 색으로 그린다 - 빠진 글 빨강 취소선 · 더한 글 초록(화면은 계산하지 않는다)

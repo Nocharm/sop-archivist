@@ -262,7 +262,10 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const start = draft ?? kept;
     if (how === "window" || isPartialCell(row, cell.column)) {
       setActive(null);
-      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined || isSplitCell(row, cell.column), cardId)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
+      // 쓰는 사이 To-be마다 달라진 칸이면 창에는 그 글들이 보인다 - 쓰던 글은 칸에 내 글로 남긴다(leave와 같다)
+      const isTyped = draft !== undefined && draft.text.trim() !== (active?.start.text ?? "").trim();
+      const keepTyped = isTyped ? () => setMine((prev) => new Map([...prev, [getMineKey(listRowCards(row)[0], cell.column), draft]])) : undefined;
+      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined || isSplitCell(row, cell.column), cardId, keepTyped)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
     glide.depart();

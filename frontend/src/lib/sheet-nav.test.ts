@@ -37,6 +37,17 @@ describe("buildSheetNav", () => {
     expect(nav?.docs?.map((doc) => [doc.docNo, doc.rows.map((row) => [row.index, row.isHere])])).toEqual([["WI-1", [[0, true], [1, false]]]]);
   });
 
+  it("offers every section the merged Doc No. cell covers when the texts split the row, and one from its own Step No.", () => {
+    const [row] = sheet.rows;
+    const [group] = row.meta!.groups!;
+    const [doc] = group.docs;
+    const groups = [11, 12].map((id, at) => ({ docs: [{ ...doc, paragraph_ids: [id] }], steps: [{ text: "1.1", paragraph_ids: [id], places: [group.steps[0].places[at]] }] }));
+    const split = { ...sheet, rows: [{ ...row, meta: { ...row.meta!, groups, places: [1, 2].map((card_id) => ({ card_id, texts: {} })) } }] };
+    const read = (line: number, column: number) => buildSheetNav(split, { row: 0, line, column })?.tobe.map((item) => item.paragraphId);
+
+    expect([read(0, 3), read(0, 5), read(1, 5)]).toEqual([[11, 12], [11], [12]]);
+  });
+
   it("offers every document of the row from any other cell, each with its own list of rows", () => {
     const nav = buildSheetNav(sheet, { row: 0, line: 0, column: 2 });
 

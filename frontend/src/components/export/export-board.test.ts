@@ -725,6 +725,27 @@ describe("ExportBoard", () => {
         expect(each()).toEqual(["Theirs.", ""]);
         expect(listToasts().filter((toast) => !toast.leaving && toast.text.startsWith("Someone else"))).toHaveLength(1); // 여는 것만으로 다시 알리지 않는다
       });
+
+      it("also keeps it when the window is opened from the cell and closed again", async () => {
+        for (const toast of listToasts()) dismissToast(toast.id);
+        api.getExportPreview.mockResolvedValueOnce(show(7, ["", ""])).mockResolvedValue(showSplit(12, ["Theirs.", ""]));
+        assign.saveMappings.mockResolvedValue({ revision: 12, event_id: 99 });
+        serve(12, cardsOf(["Theirs.", ""]));
+        await mount(68);
+        await openCell(0, 1);
+        await type("Moved.");
+        await press("Tab");
+        await type("Mine.");
+        await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+
+        expect(each()).toEqual(["Theirs.", ""]);
+        expect(listToasts().filter((toast) => !toast.leaving && toast.text.startsWith("Someone else"))).toHaveLength(1);
+        await tap("assign-edit-cancel");
+        expect(at("assign-edit-save")).toBeNull();
+        expect(find("sheet-cell-mine")).not.toBeNull();
+      });
     });
 
     it("leaves no English of the joined text on a cell whose To-be hold different texts", async () => {
