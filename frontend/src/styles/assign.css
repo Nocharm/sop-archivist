@@ -280,7 +280,7 @@
   /* 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2 · 시안 A) - 가리킨 문단의 옅은 칠과 갈리게 왼쪽 직각 막대 + 진한 칠 + 굵게, 같은 문단의 다른 줄은 흐리게 */
   .asg-line[data-reason]:not([data-selected]) { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); color: var(--ink); font-weight: 600; }
   .asg-lines:has(.asg-line[data-reason]) .asg-line:not([data-reason]):not([data-selected]) { color: var(--ink-3); }
-  /* Not mapped 거름을 켠 동안 받은 문단의 새 줄 - 왼쪽 직각 띠만(칠은 고름 · 근거 줄의 것) */
+  /* To-be Unassigned 거름을 켠 동안 받은 문단의 새 줄 - 왼쪽 직각 띠만(칠은 고름 · 근거 줄의 것) */
   .asg-line[data-new]:not([data-selected], [data-reason]) { box-shadow: inset 3px 0 0 var(--st-hold-fill); color: var(--ink); }
   /* 카드의 근거 줄에 올린 동안(시안 2) - 테두리를 띄우고 첫 근거 줄 끝에 카드와 같은 꼬리표 */
   .asg-line[data-reason][data-reason-hot] { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px color-mix(in oklab, var(--accent) 40%, transparent); transition: box-shadow var(--dur-base) var(--ease-enter); }

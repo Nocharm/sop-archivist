@@ -53,7 +53,7 @@ export function listMeaningLines(hits: readonly { line_id: number; level: Simila
 export type TreeEmptyCause = { kind: "find" } | { kind: "filter" } | { kind: "outside"; nFound: number };
 
 /**
- * 거르는 Tree(As-is의 상태 거름, To-be의 Not mapped)가 빈 까닭(사용자 2026-12-13 F4) - 빈 상태가 까닭을 말하고 그에 맞는 단추(Clear find · Clear filter · Show all)를 둔다. 비지 않았으면 null.
+ * 거르는 Tree(As-is의 상태 거름, To-be의 Unassigned)가 빈 까닭(사용자 2026-12-13 F4) - 빈 상태가 까닭을 말하고 그에 맞는 단추(Clear find · Clear filter · Show all)를 둔다. 비지 않았으면 null.
  * nFoundUnfiltered - 거름 없이 찾기에만 걸린 문단 수(거름 · 찾기가 함께 걸려 맞은 것이 0일 때만 센다, 아니면 null). isPending - 찾기 글을 아직 받는 중이면 기다린다: 받기 전 맞춤은 라벨 · 제목 · 첫 줄뿐이라 "없음"이 잠깐 떴다 사라진다
  */
 export function readTreeEmptyCause(query: SearchQuery | null, nMatches: number | null | undefined, isFiltered: boolean, nFoundUnfiltered: number | null, isPending = false): TreeEmptyCause | null {

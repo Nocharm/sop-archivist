@@ -198,7 +198,7 @@ export interface TreeFilterView {
   openedGaps: ReadonlySet<number>;
   /** 찾기에 맞은 문단과 그 종류 - 상태 거름만이면 비었다 */
   hits?: ReadonlyMap<number, MatchKind>;
-  /** 맞지 않아도 흐리게 함께 보일 문단(To-be의 Not mapped 거름 - 고른 As-is가 간 곳 · 추천 · 방금 보낸 곳) */
+  /** 맞지 않아도 흐리게 함께 보일 문단(To-be의 Unassigned 거름 - 고른 As-is가 간 곳 · 추천 · 방금 보낸 곳) */
   context?: ReadonlySet<number>;
   /** 맞지 않아도 남길 고른 문단들 - 여럿 고름의 커서 아닌 문단 */
   kept?: ReadonlySet<number>;

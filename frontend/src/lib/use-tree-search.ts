@@ -39,7 +39,7 @@ export interface TreeSearchInput {
   tobe: readonly ParagraphInfo[];
   /** Send 탭의 To-be 문서 거름(없으면 전부) */
   tobeDocumentIds: ReadonlySet<number> | null;
-  /** 켜 둔 Not mapped 거름의 문단(use-tobe-left) - To-be Tree의 거름 보기에 찾기와 함께 걸린다. 꺼졌으면 null */
+  /** 켜 둔 To-be Unassigned 거름의 문단(use-tobe-left) - To-be Tree의 거름 보기에 찾기와 함께 걸린다. 꺼졌으면 null */
   tobeLeft: ReadonlySet<number> | null;
   /** 숨은 줄 보기 - 꺼져 있으면 숨은 문단은 찾지 않는다(그리지 않는 문단이 수에 들지 않게) */
   showHidden: boolean;
@@ -60,7 +60,7 @@ export interface TreeSearch {
   tobeHits: ReadonlyMap<number, MatchKind>;
   /** To-be에서 찾기에 걸린 문단 - 찾는 동안 선 띠가 이 문단으로 가는 선만 긋고(link-lines planLinkPaint), 걸리지 않은 고름은 없는 것이다(assign-model readFoundPick). To-be에 찾기가 없으면 null */
   tobeHitIds: ReadonlySet<number> | null;
-  /** To-be 거름 보기의 맞는 문단(Not mapped 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
+  /** To-be 거름 보기의 맞는 문단(To-be Unassigned 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   tobeMatches: ReadonlySet<number> | null;
   /** As-is 거름 보기의 맞는 문단(상태 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   asisMatches: ReadonlySet<number> | null;
@@ -91,11 +91,11 @@ export interface TreeSearch {
   step: (direction: 1 | -1) => SearchHit | null;
   /** 거름 보기 · 찾기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 돌아간다 */
   viewKey: string;
-  /** To-be Tree의 같은 열쇠 - Not mapped 거름을 켜고 끄는 것까지(As-is Tree는 그대로 있게 따로 둔다) */
+  /** To-be Tree의 같은 열쇠 - To-be Unassigned 거름을 켜고 끄는 것까지(As-is Tree는 그대로 있게 따로 둔다) */
   tobeViewKey: string;
 }
 
-/** Not mapped 거름을 지난 찾기 결과 - 거름이 꺼졌으면 그대로 */
+/** To-be Unassigned 거름을 지난 찾기 결과 - 거름이 꺼졌으면 그대로 */
 function keepLeft(hits: ReadonlyMap<number, MatchKind>, left: ReadonlySet<number> | null): ReadonlyMap<number, MatchKind> {
   return left === null ? hits : new Map([...hits].filter(([id]) => left.has(id)));
 }

@@ -104,7 +104,7 @@ function measureChipRow(row: HTMLDivElement | null, filter: StateFilter) {
   };
 }
 
-interface NotMappedPickerProps {
+interface TobeUnassignedPickerProps {
   isOn: boolean;
   /** 남은 문단 수 - 아직 받지 못했으면 null */
   count: number | null;
@@ -114,13 +114,13 @@ interface NotMappedPickerProps {
 }
 
 /** To-be Tree 머리의 거름 칩(사용자 결정 2026-12-30) - As-is의 Unassigned 칩과 같은 모양, 거르는 것은 New 탭의 남은 것과 같다 */
-export function NotMappedPicker({ isOn, count, isStale, onToggle }: NotMappedPickerProps) {
+export function TobeUnassignedPicker({ isOn, count, isStale, onToggle }: TobeUnassignedPickerProps) {
   const { t } = useI18n();
   return (
     <div className="asg-fpick" role="group" aria-label={t("assign.filter.label")}>
-      <Tooltip label={t("assign.filter.tip.notMapped")}>
-        <button type="button" className="chip-toggle asg-fchip" aria-pressed={isOn} data-filter="notMapped" data-testid="assign-filter-not-mapped" onClick={onToggle}>
-          {t("assign.filter.notMapped")}
+      <Tooltip label={t("assign.filter.tip.tobeUnassigned")}>
+        <button type="button" className="chip-toggle asg-fchip" aria-pressed={isOn} data-filter="tobeUnassigned" data-testid="assign-filter-tobe-unassigned" onClick={onToggle}>
+          {t("assign.filter.unassigned")}
           {count !== null ? (
             <b className="tabular-nums" data-stale={isStale ? "" : undefined}>
               {count}

@@ -35,7 +35,7 @@ import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
 import { PreviewSide } from "@/components/assign/preview-side";
 import { PreviewSplit } from "@/components/assign/preview-split";
 import { PreviewTools } from "@/components/assign/preview-tools";
-import { NotMappedPicker, ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/assign/assign-top-tools";
+import { ProgressMeter, SearchRowTools, StateFilterPicker, TobeUnassignedPicker } from "@/components/assign/assign-top-tools";
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
@@ -363,7 +363,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [tobeLines, setTobeLines] = useState<LinesOpen>(NO_LINES_OPEN);
   const openTobe = useMemo(() => listOpenLines(tobeLines), [tobeLines]);
   const [filter, setFilter] = useState<StateFilter>("all");
-  const [isLeftOn, setLeftOn] = useState(false); // To-be의 Not mapped 거름
+  const [isLeftOn, setLeftOn] = useState(false); // To-be의 Unassigned 거름
   const [lastSent, setLastSent] = useState<readonly number[]>(NO_PARAGRAPHS); // 마지막으로 보낸 To-be 문단 - 거름이 켜져 있어도 바로 사라지지 않게
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
   // 아래 문단을 접은 문단 · 문단을 접은 문서(Tree 줄 · 문서 머리의 쉐브론, 두 Tree 같은 꼴) - 처음에는 모두 펼친다
@@ -555,7 +555,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const newTab = useNewTab({ startView: start.tab === "decided" ? "decided" : "remaining", bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
   const isNewDecided = isNewShown && newTab.view === "decided";
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts). 찾기는 받은 줄 안에서(두 쪽 같다)
-  // To-be의 Not mapped 거름(사용자 결정 2026-12-30) - 목록을 받기 전에는 거르지 않은 채 둔다
+  // To-be의 Unassigned 거름(사용자 결정 2026-12-30) - 목록을 받기 전에는 거르지 않은 채 둔다
   const tobeLeft = useTobeLeft({ bundleId, revision: view.revision, canRead: canWrite, isOn: isLeftOn, isBusy: unsettled.length > 0, known: newTab.scan.data });
   const search = useTreeSearch({ bundleId, asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, tobeLeft: isLeftOn ? tobeLeft.ids : null, showHidden });
   const { asisMatches, asisHits, openedAsisGaps, openedTobeGaps } = search;
@@ -575,7 +575,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const tobeEmptyCause = readTreeEmptyCause(search.tobeQuery, search.tobeMatches?.size, isLeftOn, search.tobeFoundUnfiltered, search.meaning.isPending);
   const tobeEmptyKind = tobeEmptyCause?.kind ?? null;
   const nTobeOutside = tobeEmptyCause?.kind === "outside" ? tobeEmptyCause.nFound : 0;
-  const leftName = t("assign.filter.notMapped");
+  const leftName = t("assign.filter.unassigned");
   const tobeEmpty = useMemo(
     (): TreeEmpty | null => (tobeEmptyKind === null ? null : { cause: tobeEmptyKind === "outside" ? { kind: "outside", nFound: nTobeOutside } : { kind: tobeEmptyKind }, text: search.text, filterName: leftName }),
     [tobeEmptyKind, nTobeOutside, search.text, leftName],
@@ -609,7 +609,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (!isLeftOn && tobeLeft.hasFailed) tobeLeft.retry();
     setLeftOn(!isLeftOn);
   });
-  const tobeHeadExtra = useMemo(() => (canWrite ? <NotMappedPicker isOn={isLeftOn} count={nLeft} isStale={isLeftStale} onToggle={toggleLeft} /> : undefined), [canWrite, isLeftOn, nLeft, isLeftStale, toggleLeft]);
+  const tobeHeadExtra = useMemo(() => (canWrite ? <TobeUnassignedPicker isOn={isLeftOn} count={nLeft} isStale={isLeftStale} onToggle={toggleLeft} /> : undefined), [canWrite, isLeftOn, nLeft, isLeftStale, toggleLeft]);
   const documentProgress = useMemo(() => countDocumentProgress(view.paragraphs.values()), [view.paragraphs]);
   const targetCounts = useMemo(() => countSourcesByTarget(view.paragraphs.values()), [view.paragraphs]);
   const isTobeNarrowed = search.tobeMatches !== null;
@@ -702,7 +702,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   if (skippedWait !== null && skippedWait !== waitKey) setSkippedWait(null);
   const isRankWaiting = isSuggestOn && isAiRankWaiting({ ...aiWaitInput, isSkipped: skippedWait === waitKey });
   const isAiWaitLong = useDelayedFlag(isRankWaiting, AI_RANK_WAIT_MS, waitKey);
-  // Not mapped 거름을 켠 채 As-is를 고르면(사용자 결정 2026-12-30) - 거름은 그대로 두고, 그 As-is가 간 곳 · 이전에 보낸 곳 · 추천 · 누른 Batch 행이 갈 곳과 방금 보낸 곳을
+  // To-be Unassigned 거름을 켠 채 As-is를 고르면(사용자 결정 2026-12-30) - 거름은 그대로 두고, 그 As-is가 간 곳 · 이전에 보낸 곳 · 추천 · 누른 Batch 행이 갈 곳과 방금 보낸 곳을
   // 맞지 않아도 흐리게 함께 보인다. 찾기까지 걸렸으면 찾기에 걸린 것만(결과가 먼저)
   const justSent = useMemo(() => listPendingTargetIds(pending, readTobeOwner), [pending, readTobeOwner]);
   if (justSent.length > 0 && justSent !== lastSent) setLastSent(justSent);
