@@ -41,6 +41,11 @@ describe("page counting", () => {
     expect(marks).toEqual(["sopabreak_2"]);
   });
 
+  it("counts a page that holds only a shape drawing", () => {
+    const drawing = '<w:p><w:bookmarkStart w:id="1" w:name="sopadraw_1"/><w:bookmarkEnd w:id="1"/></w:p>';
+    expect(plan(p(t("a") + BREAK) + drawing + p(SAVED + t("b")) + section(), 3).pages).toBe(3);
+  });
+
   it("counts two breaks in a row as a blank page", () => {
     expect(plan(p(t("a") + BREAK) + p(BREAK) + p(SAVED + t("b")) + section(), 3).pages).toBe(3);
   });
@@ -94,12 +99,27 @@ describe("sections and bands", () => {
   });
 });
 
+describe("even page bands", () => {
+  it("reads them only when the file turns them on", () => {
+    const parse = () => new DOMParser().parseFromString(`<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${p(t("a"))}${section(ref("header", "rId1") + ref("header", "rId2", "even"))}</w:body></w:document>`, "application/xml");
+    const input = { startsPage: new Set<Element>(), readBand: (id: string) => id, savedPages: null };
+    expect(planFlow(parse(), input).bands).toHaveLength(1);
+    expect(planFlow(parse(), { ...input, hasEvenBands: true }).sections[0].bands).toMatchObject({ header: 0, evenHeader: 1 });
+  });
+});
+
 describe("readBandKey", () => {
   const key = (inner: string, targets = new Map<string, string>()) => readBandKey(`<w:hdr xmlns:w="${W}" xmlns:r="${R}">${inner}</w:hdr>`, targets);
 
   it("is null for a header with nothing in it", () => {
     expect(key("<w:p/>")).toBeNull();
     expect(key(p(t(" ")))).toBeNull();
+  });
+
+  it("keeps a header that holds only a shape drawing", () => {
+    const drawn = (n: number) => key(`<w:p><w:bookmarkStart w:id="${n}" w:name="sopadraw_${n}"/><w:bookmarkEnd w:id="${n}"/></w:p>`);
+    expect(drawn(1)).not.toBeNull();
+    expect(drawn(1)).not.toBe(drawn(2));
   });
 
   it("tells headers apart by what they show", () => {

@@ -86,8 +86,11 @@ function drawBreaks(root: HTMLElement, isNumbered: boolean): void {
       continue;
     }
     mark.remove();
-    if (hasBefore) p.after(line("div"));
-    else p.before(line("div"));
+    if (hasBefore) {
+      let last: Element = p; // 같은 문단 끝의 앞선 나눔 뒤에
+      while (last.nextElementSibling?.classList.contains(BREAK_CLASS)) last = last.nextElementSibling;
+      last.after(line("div"));
+    } else p.before(line("div"));
     if (!isLead && !hasBefore && !hasAfter && p.querySelector("[id]") === null && !/-num-\d/.test(p.className)) p.remove();
   }
 }
@@ -113,7 +116,9 @@ function gatherNotes(root: HTMLElement): HTMLElement[] {
     const items = [...(own?.children ?? [])] as HTMLElement[];
     for (const ref of refs) {
       // 그리개는 글자 모양이 걸린 참조를 두 번 세기도 한다 - 차례가 아니라 적힌 번호로 짝짓는다
-      const sup = ref.nextElementSibling?.querySelector<HTMLElement>("sup");
+      let run = ref.nextElementSibling;
+      while (run !== null && (run.textContent ?? "") === "") run = run.nextElementSibling; // 쪽 번호 표시가 사이에 낄 수 있다
+      const sup = [...(run?.querySelectorAll<HTMLElement>("sup") ?? [])].find((one) => one.dataset.tip === undefined);
       const item = items[Number(sup?.textContent) - 1];
       if (sup && item !== undefined) {
         all.append(item);
@@ -122,6 +127,8 @@ function gatherNotes(root: HTMLElement): HTMLElement[] {
       }
       ref.remove();
     }
+    // 짝을 못 찾은 각주도 글은 남긴다(두 번 센 것만 버린다)
+    if (own !== undefined) all.append(...[...own.children].filter((item) => ![...all.children].some((one) => one.isEqualNode(item))));
     own?.remove();
     for (const list of lists) {
       list.classList.add(NOTES_CLASS);
@@ -144,7 +151,7 @@ function collectBands(root: HTMLElement, plan: FlowPlan): (HTMLElement | null)[]
     if (band !== null) {
       const slot = root.ownerDocument.createElement("div");
       slot.dataset.ovBand = String(index);
-      slot.dataset.width = String(readCssLength(paper.style.width) - readPad(paper, "Left") - readPad(paper, "Right"));
+      Object.assign(slot.dataset, { width: String(readCssLength(paper.style.width)), left: String(readPad(paper, "Left")), right: String(readPad(paper, "Right")) });
       slot.append(cloneWithoutIds(band));
       store.append(slot);
     }
@@ -162,6 +169,11 @@ function trimMargin(paper: HTMLElement, side: "Top" | "Bottom"): void {
   if (readCssLength(paper.style[`padding${side}`]) > BARE_MARGIN_PX) paper.style[`padding${side}`] = `${BARE_MARGIN_PX}px`;
 }
 
+const SLOTS: readonly BandSlot[] = ["firstHeader", "header", "evenHeader", "footer", "evenFooter", "firstFooter"];
+
+/** 그 자리의 머리말이 실제로 서는 쪽 - 첫 쪽의 것은 구역의 첫 쪽, 짝수 쪽의 것은 짝수 */
+const readBandPage = (slot: BandSlot, start: number, page: number) => (slot.startsWith("first") ? start : slot.startsWith("even") ? page + (page % 2) : page);
+
 /** 한 종이에 이어 갈 덩이 - 구역 하나, 표지가 있는 첫 구역은 둘 */
 type Piece = { paper: HTMLElement; article: HTMLElement; section: FlowSection; header: number | null; footer: number | null; page: number; lastPage: number; isContinuous: boolean; isCover: boolean };
 
@@ -171,7 +183,7 @@ function listPieces(root: HTMLElement, plan: FlowPlan): Piece[] {
     const article = pickKid(paper, "ARTICLE");
     if (article === undefined || section === undefined) return [];
     const { bands, page, lastPage, isContinuous } = section;
-    const whole: Piece = { paper, article, section, header: bands.header ?? bands.firstHeader, footer: bands.footer ?? bands.firstFooter, page, lastPage, isContinuous, isCover: false };
+    const whole: Piece = { paper, article, section, header: bands.header ?? bands.evenHeader ?? bands.firstHeader, footer: bands.footer ?? bands.evenFooter ?? bands.firstFooter, page, lastPage, isContinuous, isCover: false };
     if (index > 0) return [whole];
     if (!section.hasCover) return [whole];
     const cover: Piece = { ...whole, header: bands.firstHeader, footer: bands.firstFooter, lastPage: 1, isCover: true };
@@ -179,7 +191,7 @@ function listPieces(root: HTMLElement, plan: FlowPlan): Piece[] {
     if (cut === undefined) {
       const next = plan.sections[1];
       // 나눔이 없으면 표지가 어디까지인지 모른다 - 첫 쪽 머리말을 문서 처음에 두고 그냥 잇는다
-      return next !== undefined && !next.isContinuous && next.page === 2 ? [cover] : [{ ...whole, header: bands.firstHeader ?? bands.header }];
+      return next !== undefined && !next.isContinuous && next.page === 2 ? [cover] : [{ ...whole, header: bands.firstHeader ?? whole.header }];
     }
     const rest = paper.cloneNode(false) as HTMLElement;
     const restArticle = article.cloneNode(false) as HTMLElement;
@@ -233,9 +245,11 @@ export function joinSheets(root: HTMLElement, plan: FlowPlan): void {
       if (footer) sheet.append(footer);
     }
     if (sheet !== null && isNew && !prev.isCover && pickKid(sheet, "FOOTER") === undefined) trimMargin(sheet, "Bottom");
-    article.setAttribute(BANDS_ATTR, JSON.stringify(piece.section.bands));
+    article.setAttribute(BANDS_ATTR, plan.bands.length === 0 ? "" : JSON.stringify({ ...piece.section.bands, page: piece.section.page }));
     if (piece.section.isCentered && piece.isCover) article.style.margin = "auto 0";
-    const header = piece.header === null || shown.has(piece.header) ? null : take(piece.header, piece.page);
+    // 첫 쪽 가운데의 연속 구역 - 그 쪽에는 첫 쪽 머리말만 있다. 남은 머리말은 끝에 placeRest가 처음으로 옮긴다
+    const isFirstPage = piece.isContinuous && prev !== undefined && prev.section.bands.firstHeader !== null && piece.page === prev.page;
+    const header = piece.header === null || shown.has(piece.header) || isFirstPage ? null : take(piece.header, piece.page);
     if (sheet === null || isNew) {
       sheet = paper;
       // 표지만 종이 높이를 지킨다 - 나머지는 글이 끝나는 데서 종이도 끝난다
@@ -262,10 +276,39 @@ export function joinSheets(root: HTMLElement, plan: FlowPlan): void {
   const end = sheet as HTMLElement | null;
   if (last === undefined || end === null) return;
   end.append(...notes);
+  // 아직 자리가 없는 것(첫 쪽 · 짝수 쪽을 따로 둔 문서의 나머지) - 머리말은 그 구역 처음에, 꼬리말은 끝에 옅게. 그 안의 줄도 고르면 칠해지게 원래 요소를 둔다
+  plan.bands.forEach((kind, index) => {
+    if (shown.has(index) || index === last.footer) return;
+    const uses = (piece: Piece) => SLOTS.some((slot) => piece.section.bands[slot] === index);
+    const piece = kind === "header" ? (pieces.find((one) => uses(one) && !one.isCover) ?? pieces.find(uses)) : pieces.findLast(uses);
+    const slot = SLOTS.find((one) => piece?.section.bands[one] === index);
+    const band = piece === undefined || slot === undefined ? null : take(index, readBandPage(slot, piece.section.page, piece.section.page + (piece.section.bands.firstHeader === null ? 0 : 1)));
+    if (piece === undefined || band === null) return;
+    trimBlank(band);
+    band.classList.add(MID_BAND_CLASS);
+    if (kind === "header") piece.article.before(band);
+    else if (piece === last) end.append(band);
+    else piece.article.after(band);
+  });
   const footer = last.footer === null ? null : take(last.footer, last.lastPage);
   if (footer) end.append(footer);
   else if (!last.isCover) trimMargin(end, "Bottom");
   for (const paper of listPapers(root)) tidyBreaks(paper);
+}
+
+/** 위에 붙은 머리 줄이 이 자리를 가리는 높이(px) - 같은 표의 본문 줄만 */
+export function readPinnedCover(el: HTMLElement): number {
+  if (el.closest(`tr.${PINNED_CLASS}`) !== null || el.closest("tr") === null) return 0;
+  return [...(el.closest("table")?.querySelectorAll(`tr.${PINNED_CLASS}`) ?? [])].reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
+}
+
+/** 붙은 머리 줄 안의 자리를 문서에서의 제자리로 잰다 - 붙어 있는 동안의 좌표로는 늘 화면 안이다 */
+export function readRestRect(el: HTMLElement): DOMRect {
+  const row = el.closest<HTMLElement>(`tr.${PINNED_CLASS}`);
+  if (row !== null) row.style.position = "static";
+  const rect = el.getBoundingClientRect();
+  if (row !== null) row.style.position = "";
+  return rect;
 }
 
 /** 머리 반복 줄은 굴리는 동안 위에 붙는다 - 줄이 여럿이면 앞줄 높이만큼 아래에. 잰 값이라 글꼴 · 줄 높이를 맞춘 뒤에 부른다 */
@@ -287,15 +330,13 @@ export function pinHeadRows(root: HTMLElement): void {
   }
 }
 
-const SLOTS: readonly BandSlot[] = ["firstHeader", "header", "footer", "firstFooter"];
-
-/** 그 구역(BANDS_ATTR 값)의 머리말 · 꼬리말들 - 보일 차례대로, 그려 둔 것만 */
-export function listBands(root: ShadowRoot | HTMLElement, value: string): { slot: BandSlot; source: HTMLElement }[] {
+/** 그 구역(BANDS_ATTR 값)의 머리말 · 꼬리말들 - 보일 차례대로, 그려 둔 것만. page는 지금 보는 쪽 */
+export function listBands(root: ShadowRoot | HTMLElement, value: string, page: number): { slot: BandSlot; source: HTMLElement; page: number }[] {
   if (value === "") return [];
-  const bands = JSON.parse(value) as FlowSection["bands"];
+  const bands = JSON.parse(value) as FlowSection["bands"] & { page: number };
   return SLOTS.flatMap((slot) => {
     const source = bands[slot] === null ? null : root.querySelector<HTMLElement>(`.${BAND_STORE_CLASS} > [data-ov-band="${bands[slot]}"]`);
-    return source === null ? [] : [{ slot, source }];
+    return source === null ? [] : [{ slot, source, page: readBandPage(slot, bands.page, page) }];
   });
 }
 
@@ -314,7 +355,8 @@ export function buildBandPaper(source: HTMLElement, page: number, total: number)
   fillPageTokens(band, page, total);
   const paper = doc.createElement("section");
   paper.className = "sopa-ov";
-  Object.assign(paper.style, { width: `${source.dataset.width}px`, margin: "0 auto", boxShadow: "none" });
+  // 종이의 좌우 여백까지 - 여백으로 나간 표 · 로고가 잘리지 않게
+  Object.assign(paper.style, { width: `${source.dataset.width}px`, paddingLeft: `${source.dataset.left}px`, paddingRight: `${source.dataset.right}px`, margin: "0 auto", boxShadow: "none" });
   paper.append(band);
   const wrapper = doc.createElement("div");
   wrapper.className = "sopa-ov-wrapper";

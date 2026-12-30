@@ -3,6 +3,8 @@
 // 쪽 번호는 Word가 저장해 둔 나눔(w:lastRenderedPageBreak)과 사람이 넣은 나눔으로 세고, 문서에 저장된 쪽 수와 맞을 때만 믿는다.
 // 그린 뒤 종이를 잇는 일은 components/original/original-flow.ts.
 
+import { DRAWING_MARK_PREFIX } from "@/lib/original-drawing-model";
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -14,8 +16,8 @@ export const PAGE_MARK = "sopapage_";
 /** 머리말 · 꼬리말 하나를 그리는 덧붙인 구역 - 뒤에 bands의 차례 */
 export const BAND_MARK = "sopaband_";
 
-/** 머리말 · 꼬리말 자리의 차례 - 첫 쪽 머리말 · 머리말 · 꼬리말 · 첫 쪽 꼬리말 */
-export type BandSlot = "firstHeader" | "header" | "footer" | "firstFooter";
+/** 머리말 · 꼬리말 자리 - 첫 쪽 · 짝수 쪽의 것은 문서가 따로 둘 때만 */
+export type BandSlot = "firstHeader" | "header" | "evenHeader" | "footer" | "evenFooter" | "firstFooter";
 
 export interface FlowSection {
   /** 구역이 시작하는 쪽과 끝나는 쪽 */
@@ -42,6 +44,8 @@ export interface FlowInput {
   startsPage: ReadonlySet<Element>;
   /** 머리말 · 꼬리말 관계 id → 내용의 서명(같으면 같은 머리말). 빈 것 · 없는 것은 null */
   readBand: (relId: string) => string | null;
+  /** 짝수 쪽 머리말 · 꼬리말을 따로 둔 문서인가(settings.xml evenAndOddHeaders) */
+  hasEvenBands?: boolean;
   /** 문서에 저장된 쪽 수(docProps/app.xml Pages) */
   savedPages: number | null;
 }
@@ -58,7 +62,12 @@ const isAtTop = (cursor: Cursor) => cursor.tail !== null && !cursor.isMoved;
 
 /** 글이 아닌 run의 조각 - 나머지(글 · 그림 · 탭 …)는 내용이다 */
 const SILENT_RUN_RE = /^(?:rPr|fldChar|instrText|delText|lastRenderedPageBreak|commentReference|annotationRef)$/;
+/** 그리개가 안의 책갈피를 버리는 것들 - 책갈피는 그 앞에 심는다 */
+export const INLINE_HOLDER_RE = /^(?:hyperlink|fldSimple|smartTag)$/;
 const isFieldRun = (run: Element) => [...run.children].some((part) => part.localName === "fldChar" || part.localName === "instrText");
+
+/** 도형 흐름도 자리(markDrawings가 먼저 바꿔 둔 책갈피) - 그림이라 내용이다 */
+const isDrawingMark = (el: Element) => isW(el, "bookmarkStart") && (el.getAttributeNS(W, "name") ?? "").startsWith(DRAWING_MARK_PREFIX);
 
 export function buildBookmark(doc: Document, name: string, id: number): Element[] {
   const start = doc.createElementNS(W, "w:bookmarkStart");
@@ -114,7 +123,7 @@ class PageWalker {
       if (isW(child, "r")) this.walkRun(child, cursor, isCell);
       else if (isW(child, "sdt")) this.walkInline(pick(child, "sdtContent") ?? child, cursor, isCell);
       else if (/^(?:ins|hyperlink|smartTag|fldSimple)$/.test(child.localName)) this.walkInline(child, cursor, isCell);
-      else if (/^oMath/.test(child.localName)) cursor.tail = null;
+      else if (/^oMath/.test(child.localName) || isDrawingMark(child)) cursor.tail = null;
     }
   }
 
@@ -169,7 +178,7 @@ class PageWalker {
   /** run 가운데의 자리에 책갈피 - 그리개는 책갈피를 문단 바로 아래에서만 그려 run을 앞뒤로 가른다 */
   private plant(run: Element, part: Element, name: string): void {
     let holder = run;
-    while (holder.parentElement !== null && /^(?:hyperlink|fldSimple)$/.test(holder.parentElement.localName)) holder = holder.parentElement;
+    while (holder.parentElement !== null && INLINE_HOLDER_RE.test(holder.parentElement.localName)) holder = holder.parentElement;
     const kids = [...run.childNodes];
     const ahead = kids.slice(0, kids.indexOf(part)).filter((node) => !(node instanceof Element && isW(node, "rPr")));
     if (holder === run && !isFieldRun(run) && ahead.some((node) => node instanceof Element)) {
@@ -186,7 +195,7 @@ class PageWalker {
 const readSize = (section: Element) => ["w", "h"].map((name) => pick(section, "pgSz")?.getAttributeNS(W, name) ?? "").join("x");
 
 /** 구역들의 머리말 · 꼬리말 - 적지 않은 것은 앞 구역의 것을 물려받는다. 같은 내용은 한 번만 bands에 */
-function readBands(sections: readonly Element[], readBand: FlowInput["readBand"]): { bands: { kind: "header" | "footer"; relId: string; section: Element }[]; bySection: FlowSection["bands"][] } {
+function readBands(sections: readonly Element[], { readBand, hasEvenBands = false }: FlowInput): { bands: { kind: "header" | "footer"; relId: string; section: Element }[]; bySection: FlowSection["bands"][] } {
   const bands: { kind: "header" | "footer"; relId: string; section: Element }[] = [];
   const known = new Map<string, number>();
   const inherited = new Map<string, string>();
@@ -195,7 +204,7 @@ function readBands(sections: readonly Element[], readBand: FlowInput["readBand"]
       const kind = isW(ref, "headerReference") ? "header" : isW(ref, "footerReference") ? "footer" : null;
       if (kind !== null) inherited.set(`${kind}/${ref.getAttributeNS(W, "type") ?? "default"}`, ref.getAttributeNS(R, "id") ?? "");
     }
-    const find = (kind: "header" | "footer", type: "default" | "first"): number | null => {
+    const find = (kind: "header" | "footer", type: "default" | "first" | "even"): number | null => {
       const relId = inherited.get(`${kind}/${type}`);
       const content = relId === undefined ? null : readBand(relId);
       if (relId === undefined || content === null) return null;
@@ -208,7 +217,9 @@ function readBands(sections: readonly Element[], readBand: FlowInput["readBand"]
     return {
       firstHeader: isFirstApart ? find("header", "first") : null,
       header: find("header", "default"),
+      evenHeader: hasEvenBands ? find("header", "even") : null,
       footer: find("footer", "default"),
+      evenFooter: hasEvenBands ? find("footer", "even") : null,
       firstFooter: isFirstApart ? find("footer", "first") : null,
     };
   });
@@ -224,7 +235,7 @@ export function planFlow(doc: Document, input: FlowInput): FlowPlan {
     const type = readVal(pick(section, "type"));
     return index > 0 && (type === "continuous" || type === "nextColumn") && readSize(section) === readSize(ends[index - 1]);
   });
-  const { bands, bySection } = readBands(ends, input.readBand);
+  const { bands, bySection } = readBands(ends, input);
   const pages: { page: number; lastPage: number }[] = [{ page: 1, lastPage: 1 }];
   const walker: PageWalker = new PageWalker(doc, input.startsPage, (cursor) => {
     const next = pages.length;
@@ -260,13 +271,13 @@ export function planFlow(doc: Document, input: FlowInput): FlowPlan {
   return { sections, bands: bands.map((band) => band.kind), pages: isTrusted ? cursor.page : 0 };
 }
 
-const NOISE_RE = /\s(?:w:rsid\w*|w14:(?:paraId|textId))="[^"]*"|<w:bookmark(?:Start|End)\b[^>]*\/>|<w:(?:proofErr|lastRenderedPageBreak)\b[^>]*\/>/g;
+const NOISE_RE = /\s(?:w:rsid\w*|w14:(?:paraId|textId))="[^"]*"|<w:bookmark(?:Start(?![^>]*"sopadraw_)|End)\b[^>]*\/>|<w:(?:proofErr|lastRenderedPageBreak)\b[^>]*\/>/g;
 const DRAWN_ID_RE = /(<(?:wp:docPr|pic:cNvPr)\b[^>]*?\s)id="[^"]*"/g;
 const REL_REF_RE = /\br:(?:embed|link|id|pict)="([^"]*)"/g;
 
 /** 머리말 · 꼬리말 내용의 서명 - Word는 구역마다 같은 머리말을 다른 파일로 적는다. 그림은 관계 id가 아니라 파일로 견준다. 글도 그림도 없으면 null */
 export function readBandKey(xml: string, targets: ReadonlyMap<string, string>): string | null {
-  if (!/<w:t(?:\s[^>]*)?>[^<]*[^<\s]|<w:(?:drawing|pict|object)\b/.test(xml)) return null;
+  if (!/<w:t(?:\s[^>]*)?>[^<]*[^<\s]|<w:(?:drawing|pict|object)\b|"sopadraw_/.test(xml)) return null;
   return xml
     .replace(/^[\s\S]*?<w:(?:hdr|ftr)\b[^>]*>/, "")
     .replace(NOISE_RE, "")

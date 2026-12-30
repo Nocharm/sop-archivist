@@ -11,7 +11,7 @@ import type JSZip from "jszip";
 
 import type { DrawingPlace } from "@/lib/api-documents";
 import { DRAWING_MARK_PREFIX } from "@/lib/original-drawing-model";
-import { buildBookmark, planFlow, readBandKey, type FlowInput, type FlowPlan } from "@/lib/original-flow-model";
+import { INLINE_HOLDER_RE, buildBookmark, planFlow, readBandKey, type FlowInput, type FlowPlan } from "@/lib/original-flow-model";
 import { createFormatReader, type FormatReader, type ParagraphFormat } from "@/lib/original-format-model";
 import { findNumberingPart, readNumberedLevels } from "@/lib/original-numbering-model";
 import { MARK_PREFIX, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
@@ -116,10 +116,11 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
   const body = await zip.file(partPath("document"))?.async("string");
   let plan: FlowPlan = { sections: [], bands: [], pages: 0 };
   if (body !== undefined) {
+    const hasEvenBands = /<w:evenAndOddHeaders(?![^>]*w:val="(?:0|false|off)")/.test(docSettings ?? "");
     const [readBand, savedPages] = await Promise.all([createBandReader(zip), readSavedPages(zip)]);
-    const marked = markPaperPlaces(body.includes("tblHeader") ? markHeaderRows(body) : body, { readBand, savedPages }, reader, formats);
+    const marked = markPaperPlaces(fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body), { readBand, savedPages, hasEvenBands }, reader, formats);
     plan = marked.plan;
-    zip.file(partPath("document"), fillPageDefaults(marked.xml));
+    zip.file(partPath("document"), marked.xml);
   }
   const levels = await readListLevels(zip);
   if (docStyles !== undefined && isHangulBreakAllowed(docStyles)) host.style.setProperty(WORD_BREAK_VAR, "normal");
@@ -339,7 +340,10 @@ export function markPaperPlaces(xml: string, input: Omit<FlowInput, "startsPage"
     if (size !== null) p.append(...build(`${BLANK_MARK}${size}_${count}`));
   }
   for (const ref of [...doc.getElementsByTagNameNS(W, "footnoteReference")]) {
-    if (ref.parentElement?.localName === "r") ref.parentElement.before(...build(`${NOTE_MARK}${count}`));
+    let holder = ref.parentElement;
+    if (holder?.localName !== "r") continue;
+    while (holder.parentElement !== null && INLINE_HOLDER_RE.test(holder.parentElement.localName)) holder = holder.parentElement;
+    holder.before(...build(`${NOTE_MARK}${count}`));
   }
   const plan = planFlow(doc, { ...input, startsPage: new Set(paragraphs.filter((_, index) => read[index]?.startsPage)) });
   return { xml: new XMLSerializer().serializeToString(doc), plan };

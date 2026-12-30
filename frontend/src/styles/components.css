@@ -2877,9 +2877,9 @@
   .ov-bands-hold { position: absolute; top: 8px; right: 14px; left: 14px; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
   .ov-bands-btn { display: grid; place-items: center; width: 26px; height: 24px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); box-shadow: var(--shadow-1); color: var(--ink-2); cursor: help; pointer-events: auto; animation: ov-appear 150ms var(--ease-enter); }
   .ov-bands-btn:hover, .ov-bands-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-  .ov-bands-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; max-width: 660px; max-height: min(420px, 60vh); overflow: auto; margin-top: -1px; padding: 8px 10px 10px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); pointer-events: auto; animation: ov-appear 120ms var(--ease-enter); }
+  .ov-bands-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; max-width: 660px; overflow: auto; margin-top: -1px; padding: 8px 10px 10px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); pointer-events: auto; animation: ov-appear 120ms var(--ease-enter); }
   .ov-bands-name { margin: 0 0 3px; font-size: var(--fs-micro); line-height: 16px; color: var(--ink-3); }
-  .ov-bands-paper { overflow: hidden; border: 1px solid var(--line); background: var(--ov-paper); }
+  .ov-bands-paper { overflow: hidden; contain: paint; border: 1px solid var(--line); background: var(--ov-paper); }
   /* 쪽 칩 - 오른쪽 아래, 쪽이 바뀌면 key로 다시 붙어 살짝 커진다 */
   .ov-chip { position: absolute; right: 14px; bottom: 10px; z-index: 2; padding: 1px 8px; border-radius: var(--r-1); background: color-mix(in oklab, var(--ink) 74%, transparent); color: var(--surface); font: 600 11px / 18px var(--font-mono); pointer-events: none; animation: ov-chip-pop 200ms var(--ease-enter); }
   @keyframes ov-chip-pop { from { transform: scale(1.15); } }

@@ -5,7 +5,7 @@ import { buildBandPaper, buildPageToken, joinSheets, listBands } from "./origina
 
 afterEach(() => document.body.replaceChildren());
 
-const NO_BANDS: FlowSection["bands"] = { firstHeader: null, header: null, footer: null, firstFooter: null };
+const NO_BANDS: FlowSection["bands"] = { firstHeader: null, header: null, evenHeader: null, footer: null, evenFooter: null, firstFooter: null };
 const section = (page: number, lastPage: number, more: Partial<FlowSection> = {}): FlowSection => ({ page, lastPage, isContinuous: false, bands: NO_BANDS, hasCover: false, isCentered: false, ...more });
 
 /** 그리개가 구역마다 그린 종이 - bands는 맨 앞에 덧붙인 구역들이다 */
@@ -72,18 +72,46 @@ describe("joinSheets", () => {
   });
 });
 
+describe("footnotes and leftovers", () => {
+  const note = (n: number) => `<span id="sopanote_${n}"></span>`;
+  const run = (n: number) => `<span><sup>${n}</sup></span>`;
+
+  it("numbers footnotes across the document and keeps one it cannot pair", () => {
+    const root = draw([
+      { html: `<p>A${note(1)}${run(1)}</p>`, notes: "<ol><li>One</li></ol>" },
+      { html: `<p>B${note(2)}<span id="sopapage_2_1"></span>${run(1)}</p><p>C${run(2)}</p>`, notes: "<ol><li>Two</li><li>Three</li></ol>" },
+    ]);
+    joinSheets(root, { sections: [section(1, 1), section(1, 2, { isContinuous: true })], bands: [], pages: 2 });
+    expect([...root.querySelectorAll("ol > li")].map((li) => li.textContent)).toEqual(["One", "Two", "Three"]);
+    expect([...root.querySelectorAll<HTMLElement>("sup[data-tip]")].map((sup) => [sup.textContent, sup.dataset.tip])).toEqual([["1", "One"], ["2", "Two"]]);
+  });
+
+  it("puts the running header after the first page one when nothing splits the cover, marks kept", () => {
+    const root = draw([{ html: "<p>One</p>" }], [{ kind: "header", html: "<p>FIRST</p>" }, { kind: "header", html: '<p><span id="sopa_3"></span>RUNNING</p>' }]);
+    joinSheets(root, { sections: [section(1, 2, { hasCover: true, bands: { ...NO_BANDS, firstHeader: 0, header: 1 } })], bands: ["header", "header"], pages: 0 });
+    expect(texts(root)).toEqual(["FIRSTRUNNINGOne"]);
+    expect(root.querySelectorAll("#sopa_3")).toHaveLength(1);
+  });
+
+  it("keeps two breaks at the end of one paragraph in order", () => {
+    const root = draw([{ html: '<p>a<span id="sopabreak_2_1"></span><span id="sopabreak_3_2"></span></p><p>b</p>' }]);
+    joinSheets(root, { sections: [section(1, 3)], bands: [], pages: 3 });
+    expect([...root.querySelectorAll<HTMLElement>(".sopa-ov-break")].map((el) => el.dataset.page)).toEqual(["3"]);
+  });
+});
+
 describe("header and footer box", () => {
   it("lists what the section has and draws one without its trailing blank paragraph", () => {
     const root = draw([{ html: "<p>One</p>" }], [{ kind: "header", html: `<table><tbody><tr><td>${buildPageToken("PAGE", "1")}</td></tr></tbody></table><p></p>` }, { kind: "footer", html: "<p>Foot</p>" }]);
     joinSheets(root, { sections: [section(1, 3, { bands: { ...NO_BANDS, header: 0, footer: 1 } })], bands: ["header", "footer"], pages: 3 });
 
     const value = root.querySelector("article")?.getAttribute("data-ov-bands") ?? "";
-    const listed = listBands(root, value);
+    const listed = listBands(root, value, 2);
 
     expect(listed.map((one) => one.slot)).toEqual(["header", "footer"]);
     const paper = buildBandPaper(listed[0].source, 2, 3);
     expect(paper.textContent).toBe("2");
     expect(paper.querySelectorAll("header > p")).toHaveLength(0);
-    expect(listBands(root, "")).toEqual([]);
+    expect(listBands(root, "", 1)).toEqual([]);
   });
 });

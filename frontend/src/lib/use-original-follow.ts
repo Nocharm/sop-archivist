@@ -6,7 +6,7 @@
 
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
-import { BANDS_ATTR, PAGE_ATTR } from "@/components/original/original-flow";
+import { BANDS_ATTR, PAGE_ATTR, readPinnedCover, readRestRect } from "@/components/original/original-flow";
 import { readCssLength, readFollowMotion, type FollowTarget } from "@/lib/original-page-model";
 import type { PlaceMark } from "@/lib/original-place-model";
 import { findMarkAnchor, findMarkTarget, readRoot } from "@/lib/original-target";
@@ -71,21 +71,21 @@ function readSpot(root: ShadowRoot | HTMLElement, scroller: HTMLElement): Origin
   const middle = port.top + scroller.clientHeight / 2;
   let page = 1;
   for (const mark of root.querySelectorAll(`[${PAGE_ATTR}]`)) if (mark.getBoundingClientRect().top <= middle) page = Number(mark.getAttribute(PAGE_ATTR));
-  let bands = "";
-  for (const article of root.querySelectorAll(`article[${BANDS_ATTR}]`)) if (bands === "" || article.getBoundingClientRect().top <= middle) bands = article.getAttribute(BANDS_ATTR) ?? "";
+  let bands: string | null = null;
+  for (const article of root.querySelectorAll(`article[${BANDS_ATTR}]`)) if (bands === null || article.getBoundingClientRect().top <= middle) bands = article.getAttribute(BANDS_ATTR) ?? "";
   const listShown = (tag: string) => [...root.querySelectorAll(`${PAGE_SELECTOR} > ${tag}`)];
   const headers = listShown("header");
   const isInView = (headers.length > 0 ? headers : listShown("footer")).some((band) => {
     const rect = band.getBoundingClientRect();
     return rect.top + rect.height * BAND_CUT_SHARE >= port.top && rect.top + rect.height * (1 - BAND_CUT_SHARE) <= port.bottom;
   });
-  return { page, bands: isInView ? "" : bands };
+  return { page, bands: isInView ? "" : (bands ?? "") };
 }
 
 /** 스크롤 안에서의 위치/** 스크롤 안에서의 위치 - 배율(zoom)이 걸려도 화면 좌표로 잰다 */
 function measureIn(scroller: HTMLElement, el: HTMLElement): { top: number; bottom: number } {
   const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  const rect = el.getBoundingClientRect();
+  const rect = readRestRect(el);
   return { top: rect.top - base, bottom: rect.bottom - base };
 }
 
@@ -175,10 +175,12 @@ export function useOriginalFollow(input: {
 
     const reduced = isReducedMotion();
     const viewHeight = scrollEl.clientHeight;
-    const { top, bottom } = measureIn(scrollEl, pickSpot(root, goal, current.lead ?? current.marks, viewHeight));
-    const centered = bottom - top > viewHeight ? top - 16 : top - (viewHeight - (bottom - top)) / 2;
+    const spotEl = pickSpot(root, goal, current.lead ?? current.marks, viewHeight);
+    const { top, bottom } = measureIn(scrollEl, spotEl);
+    const cover = readPinnedCover(spotEl);
+    const centered = bottom - top > viewHeight ? top - cover - 16 : top - (viewHeight - (bottom - top)) / 2;
     const destination = Math.max(0, Math.min(centered, scrollEl.scrollHeight - viewHeight));
-    const motion = readFollowMotion({ scrollTop: scrollEl.scrollTop, viewHeight, targetTop: top, targetBottom: bottom, repeating: readRepeating(), reduced });
+    const motion = readFollowMotion({ scrollTop: scrollEl.scrollTop, viewHeight, targetTop: top - cover, targetBottom: bottom, repeating: readRepeating(), reduced });
     const arrive = () => {
       if (!reduced) flash(goal);
     };
