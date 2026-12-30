@@ -753,9 +753,20 @@ export async function run() {
     // 보이는 줄에 붙은 끝만 - 두 줄 사이면 앞 · 뒤 2개씩, 문서 끝이면 그쪽 3개, 사이에 빠진 수는 "⋯ n more" 한 줄
     const previewRows = preview.split("\n");
     check("resting on a gap row shows only the hidden paragraphs next to the shown rows, one per line", previewRows.length <= 5 && previewRows.length >= Math.min(nHidden, 3) && (nHidden <= 3 || previewRows.some((row) => /^⋯ \d+ more$/.test(row))), JSON.stringify({ nHidden, preview }));
+    // 한 번 누르면 줄 안에 안내만, 두 번 누르면 펼치고 그 자리에 다시 숨기는 줄이 남는다(사용자 요청 2026-12-30)
     await firstGap.click();
+    await wait(page, "tree-skip-hint");
+    check("one click on a gap row only says to double-click", (await page.locator('[data-tone="opened"]').count()) === 0 && (await page.locator(`[data-testid="${gapId}"]`).count()) === 1);
+    await page.waitForTimeout(600); // 앞 누르기와 이어져 세 번 누르기가 되지 않게
+    await firstGap.dblclick();
     await page.locator(`[data-testid="${gapId}"]`).waitFor({ state: "detached", timeout: T });
-    check("a gap row opens only its place", (await page.locator('[data-tone="opened"]').count()) >= 1, String(gapId));
+    check("a double-click opens only its place", (await page.locator('[data-tone="opened"]').count()) >= 1, String(gapId));
+    const openedRow = page.locator(`[data-testid="${String(gapId).replace("-gap-", "-opened-")}"]`);
+    check("the opened place keeps a line that says how many it shows", Number(await openedRow.getAttribute("data-count")) === nHidden, String(nHidden));
+    await page.waitForTimeout(600);
+    await openedRow.dblclick();
+    await page.locator(`[data-testid="${gapId}"]`).waitFor({ timeout: T });
+    check("a double-click on that line hides them again", (await page.locator('[data-tone="opened"]').count()) === 0);
 
     await input.focus();
     await input.press("Escape");

@@ -78,6 +78,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     empty: null,
     onClearSearch: noop,
     onOpenGap: noop,
+    onCloseGap: noop,
     showHidden: false,
     canWrite: true,
     openLines: NO_IDS,
@@ -163,7 +164,7 @@ describe("To-be links", () => {
 });
 
 describe("find by paragraph lines (사용자 요청 2026-12-06)", () => {
-  const filter: TreeFilterView = { matches: new Set([2]), openedGaps: new Set(), hits: new Map([[2, "exact"]]) };
+  const filter: TreeFilterView = { matches: new Set([2]), openedGaps: new Map(), hits: new Map([[2, "exact"]]) };
   const searching = (): Partial<ParagraphTreeProps> => ({
     plan: planParagraphRows([TOBE], TOBE_INDEX, { folds: NO_FOLDS, keep: null, showHidden: false, filter }),
     search: parseSearchQuery("tare"),

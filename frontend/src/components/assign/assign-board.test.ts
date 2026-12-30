@@ -989,10 +989,23 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter", { shiftKey: true }, input);
     expect(cursor()).toBe(102);
 
-    // 틈을 누르면 그 자리만 펼친다
-    await click("assign-asis-gap-101");
+    // 틈을 한 번 누르면 안내만, 두 번 누르면 그 자리만 펼치고 다시 숨기는 줄이 남는다(사용자 요청 2026-12-30)
+    const twice = (testId: string) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 })));
+    await click("assign-asis-gap-101", { detail: 1 });
+    expect(find("tree-skip-hint")?.textContent).toBe("Double-click to show");
+    expect(find("assign-para-101")).toBeNull();
+    await twice("assign-asis-gap-101");
     expect(find("assign-para-101")?.dataset.tone).toBe("opened");
     expect(find("assign-asis-gap-103")).not.toBeNull();
+    expect(find("tree-skip-hint")).toBeNull();
+    expect(find("assign-asis-opened-101")?.textContent).toBe("⋯ 1 unhidden");
+    await click("assign-asis-opened-101", { detail: 1 });
+    expect(find("tree-skip-hint")?.textContent).toBe("Double-click to hide again");
+    await twice("assign-asis-opened-101");
+    expect(find("assign-para-101")).toBeNull();
+    // 글쇠(Enter · Space)로 누르면 한 번에 - 누르기의 detail이 0이다
+    await click("assign-asis-gap-101", { detail: 0 });
+    expect(find("assign-para-101")?.dataset.tone).toBe("opened");
 
     // 범위 To-be - As-is는 거르지 않는다
     await click("assign-search-scope-tobe");

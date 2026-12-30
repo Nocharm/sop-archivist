@@ -59,7 +59,7 @@ const shownOf = ({ folded = [], closed = [], only = null, matches = null }: { fo
       ...VIEW,
       folds: { paragraphs: new Set(folded), documents: new Set(closed) },
       documentIds: only === null ? null : new Set(only),
-      ...(matches === null ? {} : { filter: { matches: new Set(matches), openedGaps: new Set<number>() } }),
+      ...(matches === null ? {} : { filter: { matches: new Set(matches), openedGaps: new Map() } }),
     }).items,
     isSearching,
   );
@@ -434,7 +434,7 @@ describe("buildRowIndex", () => {
 
   it("maps a '⋯ n hidden' gap by the first id it hides", () => {
     // 1.1(2)만 맞는 거름 보기 - WI의 1.2(3)부터 2.1(6)까지는 틈 하나(g3)로 빠진다
-    const rows = planParagraphRows([WI, SOP], INDEX, { ...VIEW, filter: { matches: new Set([2]), openedGaps: new Set<number>() } }).items;
+    const rows = planParagraphRows([WI, SOP], INDEX, { ...VIEW, filter: { matches: new Set([2]), openedGaps: new Map() } }).items;
     const at = buildRowIndex(rows).get("g3") ?? -1;
     expect(at).toBeGreaterThan(0);
     expect(rows[at]).toMatchObject({ type: "gap", ids: [3, 4, 5, 6] });
