@@ -98,9 +98,36 @@ def test_batch_scene_has_one_text_on_two_rows() -> None:
 
 def test_new_tab_opens_before_scene_added() -> None:
     recording = _load()
-    to_be_only = _read(recording, len(recording["reads"]) - 2, "GET {b}/to-be-only")
+    marked = next(at for at, write in enumerate(recording["writes"]) if any(op.get("op") == "mark" for op in write["body"].get("ops", [])))
+    to_be_only = _read(recording, marked, "GET {b}/to-be-only")
     assert to_be_only["undecided_asis"] == 0
     assert recording["targets"]["wi_2_4"] in [item["paragraph_id"] for item in to_be_only["remaining"]]
+
+
+def test_notes_scene_makes_one_paragraph_of_each_note() -> None:
+    # Scene "notes": the two notes are lines of 6.6 that already went with it; each becomes an undecided paragraph, then both go to WI 1.4
+    recording = _load()
+    targets = recording["targets"]
+    split = next(at for at, write in enumerate(recording["writes"]) if write["body"].get("payload") == {"each": True})
+    notes = [targets["asis_note_1"], targets["asis_note_2"]]
+    before = {state["id"] for state in _read(recording, split, "GET {b}/mappings")["paragraphs"]}
+    assert not before & set(notes)
+    for at, wanted in ((split + 1, []), (split + 2, [targets["wi_1_4"]])):
+        states = {state["id"]: state for state in _read(recording, at, "GET {b}/mappings")["paragraphs"]}
+        assert [[target["paragraph_id"] for target in states[note]["targets"]] for note in notes] == [wanted, wanted]
+
+
+def test_result_scene_writes_both_places_and_leaves_no_chapter_before_a_number() -> None:
+    # Scene "result": 5.3 is one row of two places, its typed text goes to both, and Number only turns "Chapter 2, 2.3" into "2.3" (practice.result.*)
+    recording = _load()
+    assert recording["writes"][-2]["free"] == ["text"]
+    last = len(recording["reads"]) - 1
+    def read_row(state: int) -> list[str]:
+        sheet = _read(recording, state, "GET {b}/export/preview")["sheets"][0]
+        (row,) = [row for row in sheet["rows"] if row["meta"]["paragraph_id"] == recording["targets"]["asis_5_3"]]
+        return [row["cells"][sheet["column_keys"].index(key)] for key in ("to_step_no", "change")]
+    assert read_row(last - 2) == ["① 4.2\n② Chapter 2, 2.3", ""]
+    assert read_row(last) == ["① 4.2\n② 2.3", recording["writes"][-2]["body"]["ops"][0]["change_summary"]["text"]]
 
 
 def test_pair_scene_keeps_as_is_in_order_and_stacks_one_to_two() -> None:

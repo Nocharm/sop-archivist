@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.practice_docs import (
-    BURIED_TITLE, MISCUT_LINE, MOVED_LINE, PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO,
+    BURIED_TITLE, MISCUT_LINE, MOVED_LINE, NOTE_LINES, PRACTICE_DOCUMENTS, TABLE_CAPTION, TOBE_SOP_DOC_NO, TOBE_WI_DOC_NO,
 )
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "practice" / "recording.json"
@@ -44,11 +44,16 @@ JUSTIFICATION_PICK = "종이 기록의 누락과 오기를 줄이기 위해서�
 # What the "justification" scene suggests typing over JUSTIFICATION_PICK — the person may type anything (the write's `free`), the screen then shows this
 JUSTIFICATION_NEW = "기록의 누락과 오기를 줄이기 위해서다."
 
+# What scene "result" suggests typing in the result table — the person may type anything (the write's `free`), the screen then shows this
+SHEET_SUMMARY = "관리자에게 알리는 일을 SOP로 옮겼다."
+STEP_RULE_NUMBER = 1  # "Number only" in the Step level window (frontend/src/lib/api-export.ts STEP_RULES)
+
 # As-is paragraphs already sent before the practice starts — the New tab (scene "added") opens only when every As-is paragraph is decided
 PRE_SENT: tuple[tuple[str, str, str], ...] = (
     ("1", TOBE_SOP_DOC_NO, "1"), ("3", TOBE_SOP_DOC_NO, "3"),
     ("5.3", TOBE_WI_DOC_NO, "2.3"), ("5.4", TOBE_SOP_DOC_NO, "4.1"), ("5.6", TOBE_SOP_DOC_NO, "4.2"),
     ("6", TOBE_WI_DOC_NO, "Chapter 3"), ("6.1", TOBE_WI_DOC_NO, "1.2"), ("6.2", TOBE_WI_DOC_NO, "3.1"), ("6.3", TOBE_WI_DOC_NO, "3.2"),
+    ("6.6", TOBE_WI_DOC_NO, "1.3"),
 )
 # The As-is paragraph hidden beforehand — the numbers skip from 1 to 3, and scene "hidden" finds it with the hidden lines on, shows it again
 # and sends it (as a paragraph somebody hid, or one read as the other language, looks missing — user request 2026-12-14)
@@ -149,8 +154,8 @@ class Recorder:
         self.read_state()
         return answer
 
-    def save(self, *ops: dict[str, Any]) -> Any:
-        return self.write("/mappings/save", {"ops": list(ops)})
+    def save(self, *ops: dict[str, Any], free: tuple[str, ...] = ()) -> Any:
+        return self.write("/mappings/save", {"ops": list(ops)}, free=free)
 
     def edit(self, op: str, line: dict[str, Any]) -> Any:
         """One paragraph edit that starts at this As-is line (the ⋯ menu of the line or of the paragraph it opens)."""
@@ -218,9 +223,9 @@ def _seed(rec: Recorder) -> None:
     _hide_frame_paragraphs(rec)
     asis = {label: paragraph_id for (_, label), paragraph_id in _find_paragraphs(rec, "asis").items()}
     tobe = _find_paragraphs(rec, "tobe")
-    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "6.1", "6.2", "6.3", "6.4", "6.5")
+    labels = ("1", HIDDEN_BEFOREHAND, "3", "4", "5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6")
     rec.targets = {f"asis_{label.replace('.', '_')}": asis[label] for label in labels} | {
-        "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
+        "wi_1_1": tobe[(TOBE_WI_DOC_NO, "1.1")], "wi_1_4": tobe[(TOBE_WI_DOC_NO, "1.4")], "wi_2_1": tobe[(TOBE_WI_DOC_NO, "2.1")], "wi_2_2": tobe[(TOBE_WI_DOC_NO, "2.2")],
         "wi_2_3": tobe[(TOBE_WI_DOC_NO, "2.3")],
         "wi_2_4": tobe[(TOBE_WI_DOC_NO, "2.4")], "sop_4_2": tobe[(TOBE_SOP_DOC_NO, "4.2")],
         "wi_3_3": tobe[(TOBE_WI_DOC_NO, "3.3")], "sop_4_3": tobe[(TOBE_SOP_DOC_NO, "4.3")], "sop_2": tobe[(TOBE_SOP_DOC_NO, "2")],
@@ -386,6 +391,26 @@ def _record_new_paragraph(rec: Recorder) -> None:
     rec.save({"op": "set", "sources": [_paragraph(rec.targets["asis_buried"])], "targets": [_paragraph(rec.targets["wi_3_3"])]})
 
 
+def _record_notes(rec: Recorder) -> None:
+    """The notes of an old SOP have no number, so they are read as lines of the step above: each picked line opens a paragraph of its own
+    (new_paragraph with payload.each), then both go to WI 1.4 in one save."""
+    lines = [_find_asis_line(rec, text) for text in NOTE_LINES]
+    if any(line["paragraph_id"] != rec.targets["asis_6_6"] or not line["can_start"] for line in lines):
+        raise RuntimeError(f"{NOTE_LINES!r} are not lines of 6.6 that can open a paragraph — scene 'notes' splits them off")
+    (document,) = rec.get("/paragraphs?side=asis")["documents"]
+    for name, line in zip(("note_line_1", "note_line_2"), lines, strict=True):
+        rec.targets[name] = line["id"]
+    rec.write("/paragraph-edits", {
+        "op": "new_paragraph", "document_id": document["id"], "line_ids": [line["id"] for line in lines], "payload": {"each": True},
+    }, revision_key="base_revision")
+    for name, text in zip(("asis_note_1", "asis_note_2"), NOTE_LINES, strict=True):
+        rec.targets[name] = _find_asis_line(rec, text)["paragraph_id"]
+    rec.save({
+        "op": "set", "sources": [_paragraph(rec.targets["asis_note_1"]), _paragraph(rec.targets["asis_note_2"])],
+        "targets": [_paragraph(rec.targets["wi_1_4"])],
+    })
+
+
 def _record_hidden(rec: Recorder) -> None:
     """2 was hidden beforehand, so the numbers skip from 1 to 3: with the hidden lines on, ⋯ → Show paragraph on its row, then send it to SOP 2."""
     (document,) = rec.get("/paragraphs?side=asis")["documents"]
@@ -422,9 +447,35 @@ def _record_new_content(rec: Recorder) -> None:
     rec.save({"op": "mark", "mark": "added", "paragraph_ids": [rec.targets["wi_2_4"]]})
 
 
+def _record_sheet_text(rec: Recorder) -> None:
+    """The last scene writes right in the result table: 5.3 went to two places and stands in one row, so one text goes to both cards."""
+    sheet = rec.get("/export/preview")["sheets"][0]
+    at = sheet["column_keys"].index("change")
+    row = next(row for row in sheet["rows"] if row["meta"]["paragraph_id"] == rec.targets["asis_5_3"])
+    if len(row["meta"]["card_ids"]) != 2 or at not in row["meta"]["missing_cols"]:
+        raise RuntimeError(f"5.3 is not one row of two places with an empty Change summary: {row['meta']} — scene 'result' writes there")
+    first, *others = row["meta"]["card_ids"]
+    rec.save({
+        "op": "edit_row", "mapping_id": first, "also_ids": others, "change_summary": {"source": "manual", "text": SHEET_SUMMARY},
+    }, free=("text",))
+
+
+def _record_sheet_steps(rec: Recorder) -> None:
+    """Number only for every To-be Step No. of the table — what frontend/src/lib/step-level-model.ts buildRuleMap · buildLevelOps sends."""
+    rows = [row for row in rec.get("/export/preview")["sheets"][0]["rows"] if row["meta"].get("groups")]
+    places = [place for row in rows for group in row["meta"]["groups"] for step in group["steps"] for place in step["places"]]
+    by_level: dict[int, list[int]] = {}
+    for place in places:
+        level = place["rules"][STEP_RULE_NUMBER]
+        if place["card_id"] is not None and level != place["level"] and place["card_id"] not in by_level.get(level, []):
+            by_level.setdefault(level, []).append(place["card_id"])
+    rec.save(*({"op": "step_level", "mapping_ids": ids, "level": level} for level, ids in by_level.items()))
+
+
 SCENES = (
     _record_suggestion, _record_own_choice, _record_two_places, _record_pairs, _record_batch, _record_one_line, _record_suggested_lines,
-    _record_table, _record_figure, _record_deleted_undo_redo, _record_attach, _record_new_paragraph, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
+    _record_table, _record_figure, _record_deleted_undo_redo, _record_attach, _record_new_paragraph, _record_notes, _record_hidden, _record_two_texts, _record_justification_everywhere, _record_new_content,
+    _record_sheet_text, _record_sheet_steps,
 )
 
 
