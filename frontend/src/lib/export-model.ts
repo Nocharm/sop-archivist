@@ -150,21 +150,33 @@ export function buildColumnWidths(ratios: readonly number[], keys: readonly stri
 }
 
 export interface ReadableColumns {
-  /** col 폭 - 늘지 않는 칸은 px, 늘어나는 칸은 남는 폭(--sv-w - total)을 똑같이 나눠 더한다 */
+  /** col 폭 - 늘지도 줄지도 않는 칸은 px, 늘어나는 칸은 읽을 폭의 합을 넘는 폭을 똑같이 나눠 더하고, 줄어드는 칸은 모자란 폭만큼 뺀다 */
   widths: string[];
-  /** 칸마다 읽을 폭의 합(px) - 창이 이보다 좁으면 표가 이 폭이 되어 가로로 굴린다 */
+  /** 칸마다 가장 좁은 폭의 합(px) - 창이 이보다 좁으면 표가 이 폭이 되어 가로로 굴린다 */
   total: number;
 }
 
 /** 칸마다 읽을 폭(px)을 지키는 열 폭(사용자 요청 2026-12-12 H1) - 남는 폭은 growKeys 칸(Change summary · Justification)만 나눠 받는다.
+ * 창이 읽을 폭의 합보다 좁으면 shrinkSteps의 차례대로 그 칸들을 적힌 최소 폭까지 줄이고(사용자 결정 2026-12-30), 앞 단계로 다 메우면 뒤의 칸은 그대로다. 한 단계 안에서는 줄 수 있는 만큼에 비례해 나눈다.
  * 열 열쇠가 없거나 읽을 폭이 없는 열이 하나라도 있으면 null(그 시트는 폭에 맞춘 비율 그대로). 폭의 바탕은 --sv-w = max(틀 폭, total) */
-export function buildReadableColumns(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, growKeys: readonly string[]): ReadableColumns | null {
+export function buildReadableColumns(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, growKeys: readonly string[], shrinkSteps: readonly Readonly<Record<string, number>>[] = []): ReadableColumns | null {
   if (keys === null || keys.length === 0 || keys.some((key) => readablePx[key] === undefined)) return null;
-  const total = keys.reduce((sum, key) => sum + readablePx[key], 0);
+  const full = keys.reduce((sum, key) => sum + readablePx[key], 0);
+  const cuts = new Map<string, string>();
+  let total = full;
+  for (const step of shrinkSteps) {
+    const shrinking = keys.filter((key) => step[key] !== undefined);
+    const room = shrinking.reduce((sum, key) => sum + readablePx[key] - step[key], 0);
+    for (const key of shrinking) cuts.set(key, ` - clamp(0px, ${total}px - var(--sv-w), ${room}px) * ${readablePx[key] - step[key]} / ${room}`);
+    total -= room;
+  }
   const growCount = keys.filter((key) => growKeys.includes(key)).length;
-  const widths = keys.map((key) =>
-    growCount > 0 && growKeys.includes(key) ? `calc(${readablePx[key]}px + (var(--sv-w) - ${total}px) / ${growCount})` : `${readablePx[key]}px`,
-  );
+  const spare = total === full ? `(var(--sv-w) - ${full}px)` : `max(0px, var(--sv-w) - ${full}px)`; // 줄어드는 칸이 없으면 --sv-w가 늘 그 합 이상이다
+  const widths = keys.map((key) => {
+    const grown = growKeys.includes(key) ? ` + ${spare} / ${growCount}` : "";
+    const cut = cuts.get(key) ?? "";
+    return grown === "" && cut === "" ? `${readablePx[key]}px` : `calc(${readablePx[key]}px${grown}${cut})`;
+  });
   return { widths, total };
 }
 

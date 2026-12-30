@@ -104,14 +104,20 @@ export async function run() {
     await takeShot("export-remaining-rows.png");
   });
 
-  // 9열 시트는 칸마다 읽을 폭(합 1,298px)을 지키고 창이 좁으면 가로로 굴린다 - 상자를 끌어 옮기고, 그 자리는 다시 열어도 남고, 폭에 맞추기는 창 폭에 담는다(사용자 요청 2026-12-12 H1)
+  // 9열 시트는 창이 좁으면 칸이 차례대로 줄고(합 1,114px까지, 사용자 결정 2026-12-30), 그래도 모자랄 때만 가로로 굴린다 - 상자를 끌어 옮기고, 그 자리는 다시 열어도 남고, 폭에 맞추기는 창 폭에 담는다(사용자 요청 2026-12-12 H1)
   await runStep("export: the wide sheet pans by dragging and Fit to width squeezes it", {}, async ({ page }) => {
     await page.goto(`${BASE}/bundles/${enBundleId}/export`);
     await wait(page, "export-restructuring-sheet");
     const frame = page.locator('[data-testid="export-restructuring-sheet"]');
     const readSizes = () => frame.evaluate((el) => ({ frame: el.clientWidth, table: Math.round(el.querySelector("table").getBoundingClientRect().width), left: el.scrollLeft }));
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const sizes = await readSizes();
+      check(`all nine columns fit a ${width}px window`, sizes.table <= sizes.frame + 1, JSON.stringify(sizes));
+    }
+    await page.setViewportSize({ width: 1100, height: 800 });
     const before = await readSizes();
-    check("the table keeps readable columns and is wider than the frame", before.table >= 1298 && before.table > before.frame, JSON.stringify(before));
+    check("on a narrower window the table keeps its narrowest columns and is wider than the frame", before.table >= 1114 && before.table > before.frame, JSON.stringify(before));
     const box = await frame.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 60);
     await page.mouse.down();

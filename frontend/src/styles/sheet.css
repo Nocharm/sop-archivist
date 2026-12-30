@@ -11,7 +11,7 @@
   .sv-t[data-wide] { min-width: 1000px; }
   .sv-t { --sv-w: 100cqw; }
   .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
-  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 읽을 폭의 합(--sv-total, sheet-preview.tsx READABLE_PX)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
+  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 가장 좁은 폭의 합(--sv-total, sheet-preview.tsx SHRINK_STEPS)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
   .sv-t[data-layout="readable"] { min-width: var(--sv-total); --sv-w: max(100cqw, var(--sv-total)); }
   /* 넓은 표는 상자 어디든 끌어 옮긴다(lib/use-grab-pan.ts) - 끄는 동안은 글이 긁히지 않는다. Alt+끌기는 글 긁기 */
   .sv-frame[data-pan] { cursor: grab; }

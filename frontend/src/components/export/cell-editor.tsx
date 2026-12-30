@@ -58,7 +58,7 @@ interface CellEditorProps {
 }
 
 const LOW_CELL_PX = 36; // 두 줄이 안 되는 칸 - 그 크기로는 쓰기 어려워 세 줄 높이로 띄운다
-const NARROW_CELL_PX = 220; // 폭에 맞추기로 좁아진 칸 - 아래 단추 줄이 다 들어가지 않아 240px로 띄운다(styles/sheet.css .sv-ed-box)
+const NARROW_CELL_PX = 220; // 폭에 맞추기나 좁은 창으로 좁아진 칸 - 아래 단추 줄이 다 들어가지 않아 240px로 띄운다(styles/sheet.css .sv-ed-box)
 
 // 키보드의 Enter 키 모양 - 네모난 키의 위 절반만 왼쪽으로 조금 나온다. 두 줄 높이(44px)에서 턱 3px을 뺀 키 윗면의 윤곽이다(사용자 결정 2026-12-29)
 const KEY_SIZE = { width: 50, height: 44 };
