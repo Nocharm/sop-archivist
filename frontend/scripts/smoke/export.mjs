@@ -299,6 +299,32 @@ export async function run() {
     await page.keyboard.up("Shift");
     await wait(page, "step-window");
     check("Shift + drag picks every Step in between and no text", (await page.locator("[data-pill][data-picked]").count()) >= start.length && (await page.evaluate(() => String(getSelection()))) === "");
+    await page.keyboard.press("Escape");
+    // 필이 없는 행 · 표 머리에서 시작해도 된다(사용자 요청 2026-12-30) - 영역이 닿은 행의 필이 골라진다. 필이 하나도 닿지 않으면 창이 뜨지 않는다
+    const sheetFrame = page.locator('[data-testid="export-restructuring-sheet"]');
+    const dragFrom = async (start, end) => {
+      await page.keyboard.down("Shift");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 6 });
+      const isDrawn = await page.locator('[data-testid="export-restructuring-area"]').isVisible();
+      const picked = await page.locator("[data-pill][data-picked]").count();
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      return { isDrawn, picked };
+    };
+    await sheetFrame.evaluate((element) => { element.scrollTop = 0; });
+    const lastPill = await pills.first().boundingBox();
+    const blank = await sheetFrame.locator("tbody tr:not(:has([data-pill])) td").first().boundingBox();
+    const nothing = await dragFrom({ x: blank.x + 6, y: blank.y + 4 }, { x: blank.x + 40, y: blank.y + 10 });
+    check("a drag over a row without a Step draws the area and opens nothing", nothing.isDrawn && nothing.picked === 0 && (await window_.count()) === 0, JSON.stringify(nothing));
+    for (const [name, start] of [["a row without a Step", { x: blank.x + 6, y: blank.y + 4 }], ["the table head", { x: blank.x + 6, y: (await sheetFrame.boundingBox()).y + 8 }]]) {
+      const drawn = await dragFrom(start, { x: lastPill.x + 4, y: lastPill.y + 4 });
+      await wait(page, "step-window");
+      check(`Shift + drag starts from ${name}`, drawn.isDrawn && drawn.picked >= 1 && (await pills.first().getAttribute("data-picked")) === "", JSON.stringify(drawn));
+      await page.keyboard.press("Escape");
+    }
+    await dragFrom({ x: blank.x + 6, y: blank.y + 4 }, { x: lastPill.x + 4, y: lastPill.y + 4 });
     await page.locator('[data-testid="step-window-rule-number"]').hover();
     await takeShot("export-step-rules.png");
     check("Full is off while every Step is in full", await page.locator('[data-testid="step-window-rule-full"]').isDisabled());

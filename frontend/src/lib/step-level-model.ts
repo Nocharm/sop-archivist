@@ -126,6 +126,31 @@ export function listPillsBetween(ids: readonly string[], from: string, to: strin
   return a < 0 || b < 0 ? [] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
+/** 표에서 필이 있는 줄 - 위아래 자리와 그 필들(왼쪽부터) */
+export interface PillRow {
+  ids: readonly string[];
+  top: number;
+  bottom: number;
+}
+
+/** 끄는 영역의 한 끝 - 필 위면 그 필 */
+export interface AreaEnd {
+  y: number;
+  pill: string | null;
+}
+
+/** 영역이 위아래로 닿은 줄의 필 전부. 끝이 필 위면 그 줄은 그 필까지만 - 한 줄 안에서는 두 끝이 다 필일 때만 자른다 */
+export function listPillsInArea(rows: readonly PillRow[], from: AreaEnd, to: AreaEnd): string[] {
+  const [upper, lower] = to.y >= from.y ? [from, to] : [to, from];
+  const touched = rows.filter((row) => row.bottom > upper.y && row.top <= lower.y);
+  const ids = touched.flatMap((row) => row.ids);
+  if (upper.pill !== null && lower.pill !== null) return listPillsBetween(ids, upper.pill, lower.pill);
+  if (touched.length < 2) return ids;
+  const start = upper.pill === null ? 0 : Math.max(0, ids.indexOf(upper.pill));
+  const end = lower.pill === null ? ids.length : ids.indexOf(lower.pill) + 1 || ids.length;
+  return ids.slice(start, end);
+}
+
 /** 단계의 이름 - 전체 · 번호만 · 맨 위 · 지금에서 n단계 위. 지금보다 아래의 사이 단계는 부르는 말이 없다(null) */
 export function readLevelName(place: StepPlace, level: number): { key: "full" | "number" | "top" | "up"; n: number } | null {
   if (level === 0) return { key: "full", n: 0 };

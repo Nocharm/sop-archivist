@@ -137,7 +137,7 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
     [panLayout, testId],
   );
   return (
-    <div className="sv" {...tip.handlers}>
+    <div className="sv" {...tip.handlers} {...range}>
       {tip.node}
       {go !== undefined && <SheetMenu ref={menu} sheet={sheet} go={go} testId={testId} />}
       <div
@@ -158,16 +158,12 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups, go, c
           data-layout={readable === null ? undefined : "readable"}
           data-filling={fill === undefined ? undefined : ""}
           onPointerOver={(event) => markPointer(event.currentTarget, event.target)}
-          onPointerLeave={(event) => {
-            markPointer(event.currentTarget, null);
-            event.currentTarget.removeAttribute("data-shift");
-          }}
+          onPointerLeave={(event) => markPointer(event.currentTarget, null)}
           onContextMenu={(event) => {
             // 글을 긁어 두었거나 입력 칸이면 브라우저의 메뉴(복사 · 붙여 넣기)를 쓴다
             if (!(event.target instanceof Element) || event.target.closest("textarea, input") !== null || window.getSelection()?.isCollapsed === false) return;
             if (menu.current?.open(event.currentTarget, event.target, event.clientX, event.clientY) === true) event.preventDefault();
           }}
-          {...range}
           style={readable === null ? undefined : ({ "--sv-total": `${readable.total}px`, "--sv-frozen": `${frozenPx}px` } as CSSProperties)}
         >
           <colgroup>
