@@ -19,6 +19,7 @@ from app.sop.ai.summary_rules import (
     ENTERED_RULES,
     ENTERED_SUMMARY_RULES,
     PROMPTS,
+    SAME_PROMPTS,
     LangCandidates,
     break_items,
     build_candidates,
@@ -146,9 +147,50 @@ def test_refusals(desk: Desk, client: TestClient, monkeypatch: pytest.MonkeyPatc
     assert client.post(f"{_url(desk)}/suggest", json={}, headers=OUTSIDER).status_code == 404
     card_id = int(_url(desk).split("/")[-2])
     desk.save({"op": "edit_row", "mapping_id": card_id, "unchanged_override": "unchanged"})
+    assert _state(desk)["state"] == "off"  # 켜진 모델이 없다 — 바뀌지 않은 행에서도 단추를 그리지 않게
+
+
+def test_an_unchanged_row_is_asked_when_a_person_asks(desk: Desk, ai: FakeAi) -> None:
+    """바뀌지 않음으로 표시한 행도 청하면 묻는다(사용자 결정 2026-12-30) — 한 번 더 확인받는 것은 화면이다. AI 글은 그 행에 AI 글로 들어간다."""
+    card_id = int(_url(desk).split("/")[-2])
+    desk.save({"op": "edit_row", "mapping_id": card_id, "unchanged_override": "unchanged"})
+    before = _state(desk)["state"]
+
+    asked = _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+    done = _state(desk)
+    desk.save({"op": "edit_row", "mapping_id": card_id, "change_summary": {"source": "ai", "text": "Nozzle check is reworded.", "style": "brief", "lang": "en"}})
+
+    assert (before, asked.json()["state"], done["state"]) == ("same", "queued", "done")
+    card = next(item for item in desk.read()["paragraphs"] if item["id"] == desk.paragraphs["7.4.1"])["cards"][0]
+    assert (card["state"], card["change_summary"]["source"]) == ("same", "ai")
+
+
+def test_a_row_with_the_same_text_is_asked_without_looking_for_a_change(desk: Desk, ai: FakeAi) -> None:
+    async def copy(session: AsyncSession) -> None:
+        tobe = [line.text for line in await session.scalars(select(DocLine).where(DocLine.paragraph_id == desk.target("Chapter 1/1.1")["id"]).order_by(DocLine.id))]
+        for line_id, text in zip(desk.lines["7.4.1"], tobe[-len(desk.lines["7.4.1"]):], strict=True):
+            await session.execute(update(DocLine).where(DocLine.id == line_id).values(text=text, number_hidden_len=0))
+        await session.commit()
+
+    run_in_session(copy)
     assert _state(desk)["state"] == "same"
-    same = _ask(desk)
-    assert same.status_code == 422 and same.json()["detail"]["code"] == "change_summary_same"
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    assert ai.messages[0][0]["content"] == "\n\n".join(SAME_PROMPTS) and _state(desk)["suggestion"]["match"] is None
+
+
+def test_the_suggestion_says_whether_the_two_texts_belong_together(desk: Desk, ai: FakeAi) -> None:
+    match = {"verdict": "unrelated", "asis": {"en": "Nozzle check", "ko": "노즐 점검"}, "tobe": {"en": "Training plan"}}
+    ai.chat = lambda _data: json.dumps({**REPLY, "match": match})
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    suggestion = _state(desk)["suggestion"]
+
+    assert suggestion["match"] == match
+    assert suggestion["texts"]["brief"]["en"] == "Nozzle check is reworded."  # 글은 그대로 싣는다 — 접어 두는 것은 화면이다
 
 
 def test_the_rows_own_saved_texts_are_not_its_examples(desk: Desk, ai: FakeAi) -> None:
@@ -307,7 +349,7 @@ def test_an_added_row_without_text_is_not_asked(client: TestClient, ai: FakeAi) 
 
     asked = client.post(f"/api/bundles/{desk.bundle_id}{url}/suggest", json={"force": False}, headers=OWNER)
 
-    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_no_text")
     assert desk.get(url)["state"] == "same" and ai.requests == []
 
 
@@ -377,11 +419,11 @@ def test_a_reply_without_any_summary_is_unreadable() -> None:
     assert parse_summary_reply('{"kinds": []}', {}, []) is None
 
 
-@pytest.mark.parametrize("odd", [{"standard": None}, {"kinds": None}, {"justification": {"en": 3}}, {"itemized": {"en": ["a"], "ko": "나"}}])
+@pytest.mark.parametrize("odd", [{"match": {"verdict": "maybe"}}, {"match": "ok"}, {"standard": None}, {"kinds": None}, {"justification": {"en": 3}}, {"itemized": {"en": ["a"], "ko": "나"}}])
 def test_one_odd_field_does_not_throw_the_whole_reply_away(odd: dict) -> None:
     result = parse_summary_reply(json.dumps({"brief": {"en": "Reworded."}, **odd}), {}, [])
 
-    assert result is not None and result.texts["brief"] == {"en": "Reworded."}
+    assert result is not None and result.texts["brief"] == {"en": "Reworded."} and result.match is None
 
 
 def test_numbers_missing_from_the_sources() -> None:

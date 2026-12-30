@@ -756,6 +756,7 @@ class ChangeSummarySuggestion(Base):
 
     texts는 {style: {lang: 글}}, kinds는 바뀐 꼴 이름들, justification_pick은 {lang: {text, from, head} | null}, number_flags는
     {"texts": {style: {lang: [숫자]}}, "justification": {lang: [숫자]}} — 원문에 없는 숫자, examples는 프롬프트에 보인 이 묶음의 글.
+    match는 두 글이 서로 맞는 내용인가의 판정(0038) — {"verdict": ok | partial | unrelated, "asis": {lang: 글}, "tobe": {lang: 글}}, 판정이 없으면 null.
     """
 
     __tablename__ = "change_summary_suggestions"
@@ -772,6 +773,7 @@ class ChangeSummarySuggestion(Base):
     examples: Mapped[list] = mapped_column(JSON, default=list)
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 제안을 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 답하지 못해 넘긴 모델(0032, AiSuggestion과 같다)
+    match: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

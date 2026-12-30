@@ -122,6 +122,19 @@ def test_an_unchanged_row_takes_only_a_typed_change_summary(desk: Desk) -> None:
     assert typed["change_summary"]["text"] == "N/A" and typed["state"] == "same"
 
 
+def test_a_row_flipped_to_changed_takes_the_comparison_in_the_same_save(desk: Desk) -> None:
+    # 창의 바뀜 표시는 누르는 대로 반영된다(사용자 결정 2026-12-30) — 뒤집으며 비교 글을 넣어도 저장 한 번이다
+    _send_lines(desk)
+    (card,) = _cards(desk)
+    desk.save(_edit(card, unchanged_override="unchanged"))
+    compare = desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings/{card['id']}/compare", headers=OWNER).json()
+
+    (saved,) = _cards(desk, body=desk.save(_edit(card, unchanged_override="changed", change_summary={"source": "compare"})))
+
+    assert "".join(piece["text"] for piece in compare["summary"]) == saved["change_summary"]["text"] != ""
+    assert (saved["state"], saved["change_summary"]["source"]) == ("changed", "compare")
+
+
 def _fill(desk: Desk, headers: dict[str, str] = OWNER, **texts: str):  # noqa: ANN202 -- httpx 응답
     body = {"revision": desk.revision, **texts}
     return desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/fill-unchanged", json=body, headers=headers)

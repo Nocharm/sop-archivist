@@ -18,7 +18,7 @@ from app.sop.constants import NOT_APPLICABLE_TEXT, OUTPUT_LANGS, PICK_CHANGE_SUM
 from app.sop.pick_lists import detect_written_lang
 from app.sop.segment import replace_unstorable_chars
 
-PROMPT_VERSION = 2  # 프롬프트 · 응답 꼴을 바꾸면 올린다 — 물음 해시에 들어 옛 제안을 다시 쓰지 않는다
+PROMPT_VERSION = 3  # 프롬프트 · 응답 꼴을 바꾸면 올린다 — 물음 해시에 들어 옛 제안을 다시 쓰지 않는다
 TASK_CHANGE_SUMMARY = "change_summary"  # 데이터 구간의 task — 가짜 AI(frontend/scripts/fake-ai-server.mjs)가 이 값으로 답을 고른다
 MAX_SIDE_CHARS = 12_000  # 한쪽 글을 프롬프트에 싣는 길이(자) — 넘는 뒤쪽은 자른다
 MAX_CANDIDATES = 12  # 언어마다 보이는 사유 후보 수
@@ -29,6 +29,7 @@ JUST_MAX = {"en": 120, "ko": 50}  # AI가 쓴 사유의 글자 상한 — 프롬
 
 FROM_BUNDLE, FROM_BUNDLE_OTHER, FROM_LIST, FROM_WRITTEN = "bundle", "bundle_other", "list", "written"
 JustificationSource = Literal["bundle", "bundle_other", "list", "written"]
+MatchVerdict = Literal["ok", "partial", "unrelated"]  # As-is와 To-be가 맞는 내용인가 — 알리기만 하고 매핑은 사람이 고친다
 CHANGE_KINDS = ("unchanged", "reworded", "value_changed", "added", "removed", "summarized", "split_or_merged")
 
 SYSTEM_PROMPT = (
@@ -52,6 +53,23 @@ STYLE_RULES = (
     "  ko: '뜻은 같고 문장만 고침.' | '절차가 빠짐.' | ''X'가 빠짐.' | ''X'가 더해짐.' | ''A'를 'B'로 바꿈.' | '내용을 요약함.' | '단계를 N개로 나눔.' | '내용을 S로 옮김.'\n"
     "Korean text ends in the terse '~함/~됨' form. Keep document numbers, equipment names and English UI terms as they are."
 )
+# 맞는 곳에 이은 것인가를 먼저 묻는다(사용자 결정 2026-12-30) — 묻지 않으면 전혀 다른 두 글에도 그럴듯한 변경 글을 쓴다. As-is가 없는 실은 행에는 붙지 않는다
+MATCH_RULES = (
+    "First decide whether the two texts belong together at all, and put it in `match`. A person may have mapped the passage to the wrong section.\n"
+    "- 'ok': the To-be section carries this passage's content, even if reworded, translated, shortened, split, merged or with changed values.\n"
+    "- 'partial': only a side point of the passage is there; its main action or requirement is not in this section.\n"
+    "- 'unrelated': the two texts are about different actions, items or requirements. Sharing a document, a department, equipment names or common "
+    "words (check, record, clean) is not enough.\n"
+    "When unsure between 'ok' and 'partial', answer 'ok'. For 'partial' and 'unrelated', `asis` and `tobe` each say in a few words what that text is "
+    "about (en at most 10 words, ko at most 30 characters, a noun phrase such as 'Drying parts at 60 C' / '부품을 60도에서 건조'); for 'ok' leave them null. "
+    "For 'unrelated', still fill the other fields."
+)
+# 글이 같은 행도 사람이 한 번 더 확인하면 묻는다(사용자 결정 2026-12-30) — 없는 변경을 지어내지 않게
+SAME_RULES = (
+    "The two texts of this row read the same. Do not look for a change and never invent one: `kinds` is [\"unchanged\"], and every change summary says "
+    "only that the content is unchanged ('No change.' / '변경 없음.'). For the justification, pick a listed one only if it fits unchanged content; "
+    "otherwise return null."
+)
 JUSTIFICATION_RULES = (
     "For the justification, per language (en, ko): pick the number of a listed justification that fits THIS passage's change. "
     f"If none fits, write one short sentence within the limit: en at most {JUST_MAX['en']} characters, ko at most {JUST_MAX['ko']} characters. "
@@ -59,11 +77,14 @@ JUSTIFICATION_RULES = (
     "renamed, step split or merged, condition added or removed. Never give a reason the texts do not show (plant, equipment, regulation, actual "
     "practice). If a shared first line is given, write only the line that follows it and do not repeat it."
 )
-ANSWER_FORMAT = (
-    'Return JSON: {"kinds": [subset of ' + ",".join(f'"{kind}"' for kind in CHANGE_KINDS) + '], '
+MATCH_FORMAT = '"match": {"verdict": "ok" | "partial" | "unrelated", "asis": {"en": "...", "ko": "..."} or null, "tobe": the same}, '
+_ANSWER_FIELDS = (
+    '"kinds": [subset of ' + ",".join(f'"{kind}"' for kind in CHANGE_KINDS) + '], '
     '"brief": {"en": "...", "ko": "..."}, "itemized": {"en": "...", "ko": "..."}, "standard": {"en": "...", "ko": "..."}, '
     '"justification": {"en": {"pick": <number>} or {"write": "..."} or null, "ko": the same}}'
 )
+ANSWER_FORMAT = "Return JSON: {" + MATCH_FORMAT + _ANSWER_FIELDS
+ANSWER_FORMAT_NO_MATCH = "Return JSON: {" + _ANSWER_FIELDS
 # 실은 행(새로 더함 설계 §11)에만 붙는다 — STYLE_RULES는 옮긴 글만 말하게 해, 그대로 두면 새 글을 말하지 못한다
 ADDED_RULES = (
     "This row has no As-is passage: `asis` is empty, and `tobe` is content that exists only in the To-be section - a new section, or new lines in a "
@@ -96,8 +117,9 @@ ENTERED_JUSTIFICATION_RULES = (
     "bigger change than it names (it says a typo was fixed but a value changed), still report the bigger change. For the justification, do not "
     "return the same sentence again: pick a listed one or write one from the two texts only."
 )
-PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
-ADDED_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, ADDED_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
+PROMPTS = (SYSTEM_PROMPT, MATCH_RULES, STYLE_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT)
+SAME_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, SAME_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT_NO_MATCH)
+ADDED_PROMPTS = (SYSTEM_PROMPT, STYLE_RULES, ADDED_RULES, JUSTIFICATION_RULES, ANSWER_FORMAT_NO_MATCH)
 
 
 def compute_question_hash(text_hash: str, section: str) -> str:
@@ -164,9 +186,9 @@ def _clean(text: str, limit: int) -> str:
     return cleaned if len(cleaned) <= limit else cleaned[:limit] + "…"
 
 
-def build_prompts(*, is_added: bool, entered: Mapping[str, str]) -> tuple[str, ...]:
+def build_prompts(*, is_added: bool, is_same: bool = False, entered: Mapping[str, str]) -> tuple[str, ...]:
     """지시 덩이들 — 이미 쓴 글이 있으면 그 칸의 규칙을 답 꼴 앞에 한 덩이로."""
-    prompts = ADDED_PROMPTS if is_added else PROMPTS
+    prompts = ADDED_PROMPTS if is_added else SAME_PROMPTS if is_same else PROMPTS
     if not entered:
         return prompts
     by_field = {PICK_CHANGE_SUMMARY: ENTERED_SUMMARY_RULES, PICK_JUSTIFICATION: ENTERED_JUSTIFICATION_RULES}
@@ -258,7 +280,14 @@ class _JustificationAnswers(BaseModel):
     ko: Annotated[_JustificationAnswer | None, _Loose] = None
 
 
+class _MatchAnswer(BaseModel):
+    verdict: Annotated[MatchVerdict | None, _Loose] = None
+    asis: Annotated[_LangTexts | None, _Loose] = None
+    tobe: Annotated[_LangTexts | None, _Loose] = None
+
+
 class _Reply(BaseModel):
+    match: Annotated[_MatchAnswer | None, _Loose] = None
     kinds: Annotated[list[str] | None, _Loose] = None
     brief: Annotated[_LangTexts | None, _Loose] = None
     itemized: Annotated[_LangTexts | None, _Loose] = None
@@ -274,6 +303,7 @@ class SummaryResult:
     kinds: list[str]
     justification: dict[str, dict[str, str] | None]
     number_flags: dict[str, object] = field(default_factory=dict)
+    match: dict[str, object] | None = None
 
 
 def _read_justification(answer: _JustificationAnswer | None, lang: str, found: LangCandidates) -> dict[str, str] | None:
@@ -290,6 +320,16 @@ def _read_justification(answer: _JustificationAnswer | None, lang: str, found: L
     return {"text": f"{found.head}\n{written}" if found.head else written, "from": FROM_WRITTEN, "head": found.head}
 
 
+def _read_match(answer: _MatchAnswer | None) -> dict[str, object] | None:
+    """두 글이 맞는 내용인가 — 정한 말이 아니면 판정이 없는 것이다(화면은 평소처럼 글만 보인다)."""
+    if answer is None or answer.verdict is None:
+        return None
+    sides = {"asis": answer.asis, "tobe": answer.tobe}
+    return {"verdict": answer.verdict, **{
+        side: {lang: text for lang in OUTPUT_LANGS if texts is not None and (text := getattr(texts, lang))} for side, texts in sides.items()
+    }}
+
+
 def parse_summary_reply(content: str, candidates: Mapping[str, LangCandidates], sources: Sequence[str]) -> SummaryResult | None:
     """응답 글을 제안 값으로 — 읽지 못하거나 요약이 하나도 없으면 None(invalid_reply)."""
     reply = parse_reply(content, _Reply)
@@ -303,7 +343,7 @@ def parse_summary_reply(content: str, candidates: Mapping[str, LangCandidates], 
     answers = reply.justification or _JustificationAnswers()
     justification = {lang: _read_justification(getattr(answers, lang), lang, candidates.get(lang, LangCandidates())) for lang in OUTPUT_LANGS}
     return SummaryResult(
-        texts=texts, kinds=[kind for kind in CHANGE_KINDS if kind in (reply.kinds or [])], justification=justification,
+        texts=texts, kinds=[kind for kind in CHANGE_KINDS if kind in (reply.kinds or [])], justification=justification, match=_read_match(reply.match),
         number_flags={
             "texts": {style: {lang: find_unknown_numbers(text, sources) for lang, text in by_lang.items()} for style, by_lang in texts.items()},
             "justification": {  # 고른 글은 사람이 쓴 것이라 보지 않는다

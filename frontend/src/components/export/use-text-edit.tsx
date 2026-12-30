@@ -142,9 +142,10 @@ interface TextEditInput {
   onSave: (row: PreviewRow, edits: readonly RowEdit[], cards: readonly RowCard[]) => Promise<number | null>;
   /** 표를 다시 읽는다 - 연 행이 그사이 사라졌다 */
   onChanged: () => void;
+  onRepick: (paragraphId: number) => void;
 }
 
-export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEditInput): TextEdit {
+export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick }: TextEditInput): TextEdit {
   const { t } = useI18n();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [isBusy, setBusy] = useState(false);
@@ -190,6 +191,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
     }
   }
 
+  const asisId = opened?.row.meta?.paragraph_id ?? null;
   return {
     open: (sheet, row, field, draft) => void open(sheet, row, field, draft ?? null),
     openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, cardId),
@@ -211,6 +213,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
         }}
         onSave={(edits) => void save(opened, edits)}
         onSaveNext={() => setOpened(null)}
+        onRepick={asisId === null ? null : () => onRepick(asisId)}
         onClose={() => setOpened(null)}
       />
     ),

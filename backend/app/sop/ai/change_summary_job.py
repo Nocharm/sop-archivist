@@ -71,7 +71,7 @@ class ChangeSummaryHandler:
         )
         reply = await call_llm(
             login_id=loaded.login_id, feature=CHANGE_SUMMARY_FEATURE,
-            messages=build_messages(build_prompts(is_added=question.is_added, entered=loaded.entered), payload),
+            messages=build_messages(build_prompts(is_added=question.is_added, is_same=question.is_same, entered=loaded.entered), payload),
             reasoning="low", plan=loaded.plan, total_seconds=AI_JOB_TOTAL_SECONDS,
         )
         result = parse_summary_reply(reply.content, question.candidates, [question.asis, question.tobe, question.section])
@@ -95,6 +95,6 @@ class ChangeSummaryHandler:
         session.add(ChangeSummarySuggestion(
             bundle_id=job.bundle_id, input_hash=input_hash, job_id=job.id, texts=result.texts, kinds=result.kinds,
             justification_pick=result.justification, number_flags=result.number_flags, examples=list(loaded.question.examples),
-            model=computed.model, switched_from=computed.switched_from,
+            match=result.match, model=computed.model, switched_from=computed.switched_from,
         ))
         return "done"

@@ -67,6 +67,8 @@ interface CardPanelsInput {
   onCommand: (command: AssignCommand) => void;
   /** 카드의 섹션 번호나 그림 속 문단을 눌렀다 - 그 Tree만 그리로 */
   onShow: CardActions["onShow"];
+  /** AI가 다른 내용이라고 본 매핑의 To-be를 다시 고르러 - 그 As-is 문단을 고른 채로 둔다 */
+  onRepick: (paragraphId: number) => void;
   /** 플라이아웃이나 창을 연다 - 보낸 뒤 다음 문단으로 넘어가기를 버린다(연 카드가 사라지거나 누른 번호가 다음 문단의 추천으로 가지 않게) */
   onOpen: () => void;
   /** 글쇠를 눌렀는데 할 수 없다 - 까닭 알림(설명서에 묻는 단추가 달린다) */
@@ -197,9 +199,9 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     }
     if (!canWrite) return;
     const isSummary = id === "ai_summary" || id === "pick_summary" || id === "edit_summary";
-    // Deleted는 Change summary 칸이 없고, 글이 같은 행은 직접 쓰거나 고르기만 한다(물을 것이 없다)
-    if (isSummary && (activeGroup.merged.state === null || (id === "ai_summary" && activeGroup.merged.state !== "changed"))) {
-      input.onStuck(t(activeGroup.merged.state === null ? "assign.card.deletedNoSummary" : "assign.card.sameNoSummary"));
+    // Deleted는 Change summary 칸이 없다. 바뀌지 않은 행에서 AI에 청하면 창이 먼저 묻는다
+    if (isSummary && activeGroup.merged.state === null) {
+      input.onStuck(t("assign.card.deletedNoSummary"));
       return;
     }
     const field: PickField = isSummary ? "change_summary" : "justification";
@@ -230,6 +232,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     onShow: input.onShow,
   };
 
+  const editedAsis = editing?.group == null ? undefined : [...states.values()].find((state) => state.cards.some((card) => card.id === editing.group?.id))?.id;
   const nodes = (
     <>
       {panel !== null && (
@@ -272,6 +275,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
             input.onNextText(text, base);
             setEditing(null);
           }}
+          onRepick={editedAsis === undefined ? null : () => input.onRepick(editedAsis)}
           onClose={() => setEditing(null)}
         />
       )}
