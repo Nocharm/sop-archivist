@@ -141,6 +141,8 @@ export interface ParagraphTreeProps {
   ancestors: ReadonlySet<number>;
   /** 고른 줄(문단마다) - 줄은 여러 문단에 걸칠 수 있다(assign-model groupPickedLines). 겨눈 줄은 커서 문단 안의 것 */
   pickedLines: ReadonlyMap<number, readonly number[]>;
+  /** 이 쪽에서 고른 것 전부(문단째 + 줄)의 수 - 표 하나만 고른 것과 그 행들이 다른 것과 섞인 것을 가른다 */
+  nPicked: number;
   armedLineId: number | null;
   /** 그 줄 둘레를 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
@@ -160,7 +162,7 @@ export interface ParagraphTreeProps {
   /** 줄 고르기(두 쪽 - 누르기 · Shift 범위 · Ctrl 하나씩). 없으면 줄은 읽기만 한다 */
   onLineClick?: LineClickHandler;
   /** 표 상자 머리를 눌렀다 - 그 표의 고를 줄(문서 차례로 이어진 것) 전부를 한 범위로 고른다. 없으면 머리는 접기만 한다 */
-  onPickLines?: (paragraphId: number, lineIds: readonly number[]) => void;
+  onPickLines?: PickLinesHandler;
   /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
   onOpenPreview: (row: "paragraph" | "line") => void;
   /** 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) */
@@ -209,6 +211,9 @@ function readSelEdge(items: readonly DrawnItem[], index: number, selected: Reado
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
 type Dialog = { kind: "split"; subject: MenuSubject; text: string; cuts: readonly number[] | null } | { kind: "read_table"; subject: MenuSubject; table: LineTable };
+
+/** 표 상자 머리를 눌렀다 - head는 누른 상자(고르지 못하면 화면이 그 자리를 짚는다) */
+type PickLinesHandler = (paragraphId: number, lineIds: readonly number[], mods: ClickMods, head: HTMLElement) => void;
 
 function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
@@ -381,6 +386,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isOpen={props.openLines.has(item.info.paragraph.id)}
               lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
               pickedLines={props.pickedLines.get(item.info.paragraph.id) ?? NO_LINES}
+              // 줄을 고른 문단만 받는다 - 나머지 행은 고름이 바뀌어도 다시 그리지 않는다
+              nPicked={props.pickedLines.has(item.info.paragraph.id) ? props.nPicked : 0}
               armedLineId={props.cursorId === item.info.paragraph.id ? props.armedLineId : null}
               menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
               asisState={props.asis?.states.get(item.info.paragraph.id)}
@@ -768,6 +775,8 @@ interface ParagraphRowProps {
   isOpen: boolean;
   lineLimit: number | null;
   pickedLines: readonly number[];
+  /** ParagraphTreeProps.nPicked - 줄을 고르지 않은 문단은 0 */
+  nPicked: number;
   armedLineId: number | null;
   /** 열린 메뉴의 열쇠 - 연 ⋯의 aria-expanded */
   menuId: string | null;
@@ -798,7 +807,7 @@ interface ParagraphRowProps {
   t: TFunc;
   onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
   onLineClick: LineClickHandler | undefined;
-  onPickLines: ((paragraphId: number, lineIds: readonly number[]) => void) | undefined;
+  onPickLines: PickLinesHandler | undefined;
   onToggle: (paragraphId: number) => void;
   onFold: (paragraphId: number) => void;
   onShowAllLines: (paragraphId: number) => void;
@@ -1136,8 +1145,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 box={chunk.box}
                 lines={chunk.lines}
                 isBare={isObject}
-                isPicked={pickIds.length > 0 && pickIds.every((id) => pickedSet.has(id))}
-                onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : () => props.onPickLines?.(paragraph.id, pickIds)}
+                picked={readBoxPick(pickIds, pickedSet, props.nPicked)}
+                onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : (event) => props.onPickLines?.(paragraph.id, pickIds, readMods(event), event.currentTarget.closest<HTMLElement>(".asg-tbox") ?? event.currentTarget)}
                 onReveal={jump === null ? undefined : () => props.onJump(jump, true)}
                 menu={renderBoxMenu(chunk.box.tableIndex)}
                 onContextMenu={readBoxContextMenu(chunk.box.tableIndex)}
@@ -1161,15 +1170,26 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   );
 });
 
+/** 표에서 고른 것 - whole은 표 하나만(하나로 보낸다), 아니면 고른 줄 수(보통 줄처럼 간다) */
+interface BoxPick {
+  isWhole: boolean;
+  n: number;
+}
+
+function readBoxPick(pickIds: readonly number[], picked: ReadonlySet<number>, nPicked: number): BoxPick {
+  const n = pickIds.filter((id) => picked.has(id)).length;
+  return { isWhole: n > 0 && n === pickIds.length && nPicked === n, n };
+}
+
 interface TableBoxViewProps {
   box: TableBox;
   lines: readonly ParagraphLine[];
   /** 오브젝트 안의 표 - 행이 이미 이름을 그리니 머리 없이 칸만(사용자 요청 2026-12-10: 제목이 겹쳐 보였다) */
   isBare: boolean;
-  /** 그 표의 고를 줄을 모두 골랐다 - 머리를 고른 톤으로 */
-  isPicked: boolean;
+  /** 표 전체를 골랐으면 상자 테 하나와 머리를 고른 톤으로, 행만 골랐으면 머리에 그 수만 */
+  picked: BoxPick;
   /** 머리 누르기 - 표의 줄 전부 고르기. 없으면(고를 줄이 없다) 머리 누르기는 접기 */
-  onPick?: () => void;
+  onPick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** 머리 두 번 누르기 - Preview를 열고 그 표로 */
   onReveal?: () => void;
   /** 머리 옆 ⋯(표 자리 줄의 메뉴) - 없으면 그리지 않는다 */
@@ -1187,7 +1207,7 @@ interface TableBoxViewProps {
  * 표 상자(설계 2026-12-10 T-range · 2026-12-11 뼈대 표) - 같은 상자 표(서버 box_index)의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
-function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+function TableBoxView({ box, lines, isBare, picked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const draw = (id: number) => {
     const line = byId.get(id);
@@ -1233,7 +1253,7 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
       data-table-index={box.tableIndex}
       data-folded={isFolded ? "" : undefined}
       data-grid={box.grid ? "" : undefined}
-      data-picked={isPicked ? "" : undefined}
+      data-picked={picked.isWhole ? "" : undefined}
       onContextMenu={
         onContextMenu === undefined
           ? undefined
@@ -1249,6 +1269,7 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
         <button
           type="button"
           className="asg-tbox-head"
+          data-tip={onPick === undefined ? undefined : t("assign.table.headTip")}
           data-testid={`${testId}-head`}
           onMouseDown={preventModifierSelect}
           onClick={onPick ?? onToggle}
@@ -1259,6 +1280,11 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
         >
           <Table2 size={12} strokeWidth={1.5} aria-hidden />
           <span>{t("assign.table.box", { n: box.rows })}</span>
+          {picked.n > 0 && (
+            <span key={picked.isWhole ? "whole" : "part"} className="asg-tbox-pick" data-whole={picked.isWhole ? "" : undefined} data-testid={`${testId}-pick`}>
+              {picked.isWhole ? t("assign.table.whole") : t(`assign.table.${lines.some((line) => line.cells != null) ? "row" : "line"}${picked.n === 1 ? "One" : "Many"}`, { n: picked.n })}
+            </span>
+          )}
         </button>
         <button
           type="button"

@@ -35,7 +35,8 @@ function readFirstItem(side: MultiPickSide): MultiPickItem | undefined {
 }
 
 /** 수에 붙는 말 - 문단(섹션)과 줄이 섞였으면 "문단 2 + 줄 3"처럼 둘을 센다 */
-function readWord(side: MultiPickSide, isTobe: boolean, t: TFunc): string {
+function readWord(side: MultiPickSide, isTobe: boolean, isWholeTable: boolean, t: TFunc): string {
+  if (isWholeTable) return t("assign.multi.word.table");
   const nParagraphs = side.n - side.nLines;
   const word = (unit: "line" | "section" | "paragraph", n: number) => t(`assign.multi.word.${unit}${n === 1 ? "One" : "Many"}`);
   const unit = isTobe ? "section" : "paragraph";
@@ -44,10 +45,18 @@ function readWord(side: MultiPickSide, isTobe: boolean, t: TFunc): string {
   return t("assign.multi.word.mixed", { paragraphs: formatCount(nParagraphs), paragraphWord: word(unit, nParagraphs), lines: formatCount(side.nLines), lineWord: word("line", side.nLines) });
 }
 
+/** 보이는 수 - 표 전체는 하나 */
+function countSide(pick: MultiPick, side: "asis" | "tobe"): number {
+  return pick.wholeTable[side] ? 1 : pick[side].n;
+}
+
 function readNote(pick: MultiPick, t: TFunc): string {
   const keys = { enter: ENTER_MARK, add: ADD_MARK };
-  if (pick.shape === "one_many") return t("assign.multi.note.oneMany", { ...keys, from: formatItemName(readFirstItem(pick.asis)), n: formatCount(pick.tobe.n) });
-  if (pick.shape === "many_one") return t("assign.multi.note.manyOne", { ...keys, n: formatCount(pick.asis.n), to: formatItemName(readFirstItem(pick.tobe)) });
+  const { wholeTable } = pick;
+  const nameOf = (side: "asis" | "tobe") => (wholeTable[side] ? t("assign.multi.word.table") : formatItemName(readFirstItem(pick[side])));
+  if ((wholeTable.asis || wholeTable.tobe) && countSide(pick, "asis") === 1 && countSide(pick, "tobe") === 1) return t("assign.multi.note.table", keys);
+  if (pick.shape === "one_many") return t("assign.multi.note.oneMany", { ...keys, from: nameOf("asis"), n: formatCount(pick.tobe.n) });
+  if (pick.shape === "many_one") return t("assign.multi.note.manyOne", { ...keys, n: formatCount(pick.asis.n), to: nameOf("tobe") });
   if (pick.shape === "many_many") return t("assign.multi.note.manyMany", { ...keys, a: formatCount(pick.asis.n), b: formatCount(pick.tobe.n), rows: formatCount(pick.asis.n * pick.tobe.n) });
   return t("assign.multi.note.manyNone", keys);
 }
@@ -57,14 +66,14 @@ export function formatSendBlock(block: SendBlock, t: TFunc): string {
   return t(`assign.multi.block.${block.kind === "asis_over" ? "asisOver" : "tobeOver"}`, { limit: formatCount(block.limit) });
 }
 
-function SideList({ side, isTobe, t }: { side: MultiPickSide; isTobe: boolean; t: TFunc }) {
+function SideList({ side, count, isTobe, t }: { side: MultiPickSide; count: number; isTobe: boolean; t: TFunc }) {
   const sideKey = isTobe ? "tobe" : "asis";
   const isOneGroup = side.groups.length === 1;
   return (
     <div className="asg-mh-col" data-testid={`assign-multi-${sideKey}`}>
       <h4>
         <span>{isTobe ? "To-be" : "As-is"}</span>
-        <b data-testid={`assign-multi-${sideKey}-count`}>{formatCount(side.n)}</b>
+        <b data-testid={`assign-multi-${sideKey}-count`}>{formatCount(count)}</b>
         {isOneGroup && <span className="asg-ellipsis asg-mh-doc">{side.groups[0].documentName}</span>}
       </h4>
       {side.n === 0 ? (
@@ -79,6 +88,7 @@ function SideList({ side, isTobe, t }: { side: MultiPickSide; isTobe: boolean; t
                   {item.within !== "" && <small className="asg-mh-within">{item.within}</small>}
                   {item.label !== "" && <code>{item.label}</code>}
                   <span className="asg-ellipsis">{item.title}</span>
+                  {item.isTableRow === true && <small className="asg-mh-row">{t("assign.multi.tableRow")}</small>}
                   {item.nRest !== null && <small className="asg-mh-rest">{item.nRest === 0 ? t("assign.multi.titleOnly") : t(item.nRest === 1 ? "assign.multi.restOne" : "assign.multi.restMany", { n: formatCount(item.nRest) })}</small>}
                   {item.isSent && <em>{t("assign.multi.sentTag")}</em>}
                 </p>
@@ -102,17 +112,17 @@ export function MultiPickHead({ pick, isNoteShown, onToggleNote, t }: { pick: Mu
       </div>
       <div className="asg-mh-big">
         <b data-testid="assign-multi-count">
-          {formatCount(pick.asis.n)} → {formatCount(pick.tobe.n)}
+          {formatCount(countSide(pick, "asis"))} → {formatCount(countSide(pick, "tobe"))}
         </b>
         <span>
-          {readWord(pick.asis, false, t)} → {readWord(pick.tobe, true, t)}
+          {readWord(pick.asis, false, pick.wholeTable.asis, t)} → {readWord(pick.tobe, true, pick.wholeTable.tobe, t)}
         </span>
         <span className="flex-1" />
         {pick.nSent > 0 && <small data-testid="assign-multi-sent">{t("assign.multi.sent", { n: pick.nSent })}</small>}
       </div>
       <div className="asg-mh-cols">
-        <SideList side={pick.asis} isTobe={false} t={t} />
-        <SideList side={pick.tobe} isTobe t={t} />
+        <SideList side={pick.asis} count={countSide(pick, "asis")} isTobe={false} t={t} />
+        <SideList side={pick.tobe} count={countSide(pick, "tobe")} isTobe t={t} />
       </div>
       {pick.block !== null && (
         <p className="asg-mh-block" role="status" data-testid="assign-multi-block" data-kind={pick.block.kind}>

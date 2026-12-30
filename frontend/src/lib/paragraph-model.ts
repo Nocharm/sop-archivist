@@ -338,6 +338,12 @@ export function planLineChunks(lines: readonly ParagraphLine[], tables: readonly
   return chunks.map((chunk) => (chunk.type === "box" ? { ...chunk, box: buildTableBox(chunk.box.tableIndex, byIndex.get(chunk.box.tableIndex), chunk.lines) } : chunk));
 }
 
+/** 그 줄이 든 상자 표의 순번(서버 box_index) - 표 줄이 아니거나 뼈대 표(WI 틀 등)의 줄이면 null */
+export function readTableBox(document: Pick<SideDocument, "tables">, line: Pick<ParagraphLine, "table_index">): number | null {
+  if (line.table_index === null || line.table_index === undefined) return null;
+  return document.tables?.find((table) => table.index === line.table_index)?.box_index ?? null;
+}
+
 /** 표 상자 - planLineChunks의 상자만(문서 차례) */
 export function planTableBoxes(lines: readonly ParagraphLine[], tables: readonly LineTable[] | undefined): TableBox[] {
   return planLineChunks(lines, tables).flatMap((chunk) => (chunk.type === "box" ? [chunk.box] : []));

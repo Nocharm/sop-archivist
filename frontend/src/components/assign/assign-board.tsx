@@ -84,6 +84,8 @@ import {
   listPickRows,
   pickLines,
   pressRow,
+  pressTableHead,
+  type PickChange,
   EMPTY_PICK,
   findNextUnassigned,
   findParagraphLineHits,
@@ -1022,17 +1024,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-para-${paragraphId}"]`]) flashRow(document.querySelector<HTMLElement>(selector));
   }
 
-  /** 줄 하나를 한 번 반짝인다(data-flash) - 없는 줄(접힌 곳)이면 아무것도 */
-  function flashRow(element: HTMLElement | null) {
+  /** 줄 하나를 한 번 반짝인다(data-flash - 고르지 못한 자리는 data-refused) - 없는 줄(접힌 곳)이면 아무것도 */
+  function flashRow(element: HTMLElement | null, mark: "data-flash" | "data-refused" = "data-flash") {
     if (element === null) return;
-    element.removeAttribute("data-flash");
+    element.removeAttribute(mark);
     void element.offsetWidth; // 다시 걸기 - 지운 뒤 한 번 재야 같은 애니메이션이 처음부터 돈다
-    element.setAttribute("data-flash", "");
+    element.setAttribute(mark, "");
     // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
     const handleEnd = (event: AnimationEvent) => {
       // 숨은 줄은 나타나는 움직임(asg-hidden-in)이 먼저 끝난다 - 반짝임의 끝만
-      if (event.target !== element || !event.animationName.startsWith("asg-flash")) return;
-      element.removeAttribute("data-flash");
+      if (event.target !== element || !event.animationName.startsWith(mark === "data-flash" ? "asg-flash" : "asg-refused")) return;
+      element.removeAttribute(mark);
       element.removeEventListener("animationend", handleEnd);
     };
     element.addEventListener("animationend", handleEnd);
@@ -1051,12 +1053,18 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (tobeTargets.length > 1) setPickedFor(paragraphId);
   }
 
-  /** 누른 뒤의 고름(assign-model pressRow, 두 Tree 같은 규칙) - 그냥 누르기는 줄 차례를 짓지 않는다(긴 Tree). 표 · 그림이 섞이지 않아 못 고르거나 뺀 것은 알린다 */
+  /** 누른 뒤의 고름(assign-model pressRow, 두 Tree 같은 규칙) - 그냥 누르기는 줄 차례를 짓지 않는다(긴 Tree). 못 고르거나 뺀 것 · 표가 행으로 바뀐 것은 알린다 */
   function pressTree(side: Side, base: PickState, paragraphId: number, lineId: number | null, mods: ClickMods): PickState {
     const isExtending = (mods.shift || mods.ctrl) && base.cursor !== null;
     const rows = !isExtending ? [] : side === "asis" ? listPickRows(order, asisIndex, shownOpenAsis) : listPickRows(tobePlan.order, tobeIndex, shownOpenTobe);
-    const change = pressRow(base, rows, paragraphId, lineId, mods);
-    if (change.note !== null) showStuckToast(t(`assign.pick.${change.note}`));
+    return tellPick(pressRow(base, rows, paragraphId, lineId, mods));
+  }
+
+  /** 고름과 함께 까닭을 알리고, 고르지 못한 자리를 짚는다 - 알림만으로는 어느 줄이 빠졌는지 모른다(사용자 요청 2026-12-30) */
+  function tellPick(change: PickChange, pressed: HTMLElement | null = null): PickState {
+    if (change.note === "rows") showToast(t("assign.pick.rows"), "info");
+    else if (change.note !== null) showStuckToast(t(`assign.pick.${change.note}`));
+    if (change.refused !== undefined) for (const element of [pressed, ...change.refused.map((id) => document.querySelector<HTMLElement>(`[data-testid="assign-line-${id}"]`))]) flashRow(element, "data-refused");
     return change.pick;
   }
 
@@ -1133,21 +1141,31 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeArmed({ paragraphId, lineId });
     flashArmedLine(paragraphId, lineId);
   });
-  // 표 상자 머리 누르기 - 그 표의 고를 줄 전부를 고른다(사용자 요청 2026-12-10). 표는 다른 것과 섞지 않는다. As-is는 보낼 줄, To-be는 보낼 곳 줄
-  const handlePickAsisLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+  // 표 상자 머리 누르기 - 그 표의 고를 줄 전부를 고른다(사용자 요청 2026-12-10). 표 전체는 다른 것과 섞지 않는다(행은 섞인다). As-is는 보낼 줄, To-be는 보낼 곳 줄
+  const handlePickAsisLines = useLatestCallback((paragraphId: number, lineIds: readonly number[], mods: ClickMods, head: HTMLElement) => {
     if (lineIds.length === 0) return;
+    const change = pressTableHead(pick, paragraphId, lineIds, mods);
+    if (change.note !== null) {
+      tellPick(change, head);
+      return;
+    }
     advanceMotion.cancel();
     setRepeating(false);
     reclickFold.current = null;
     setArmed(null);
     takeKeysToAsis();
     keepTobePicks(paragraphId);
-    setPick(pickLines(paragraphId, lineIds));
+    setPick(change.pick);
   });
-  const handlePickTobeLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+  const handlePickTobeLines = useLatestCallback((paragraphId: number, lineIds: readonly number[], mods: ClickMods, head: HTMLElement) => {
     if (lineIds.length === 0) return;
+    const change = pressTableHead(tobePick, paragraphId, lineIds, mods);
+    if (change.note !== null) {
+      tellPick(change, head);
+      return;
+    }
     setTobeArmed(null);
-    pickTargets(pickLines(paragraphId, lineIds));
+    pickTargets(change.pick);
     setTobeLineKeysPick(rawPick);
   });
   // 화살표는 보이는 펼침(숨은 줄 보기가 더한 것 포함)을 뒤집는다 - Tree가 그리는 isOpen과 같은 집합
@@ -2316,6 +2334,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               selected={selectedAsis}
               ancestors={asisAncestors}
               pickedLines={asisPickedLines}
+              nPicked={pick.titles.length + pick.lines.length}
               armedLineId={armed?.lineId ?? null}
               linkedIds={hover.links.asis}
               revealKey={asisRevealKey}
@@ -2361,6 +2380,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               selected={pickedTargets}
               ancestors={tobeAncestors}
               pickedLines={tobePickedLines}
+              nPicked={tobePick.titles.length + tobePick.lines.length}
               armedLineId={tobeArmed?.lineId ?? null}
               focusDocumentId={startView.tobeDocumentId}
               focusParagraphId={tobeFocus}

@@ -1,7 +1,7 @@
 // 여럿 고름 띠의 내용(제품 명세 §2.3 "여럿:여럿 짝 보내기") - 두 쪽에서 고른 것을 문서별로 묶고, 꼴(1:N · N:1 · N:N)과 이미 보낸 수를 센다.
 // 보냈는지는 서버가 푼 값(ParagraphState · line_targets)을 부르는 쪽이 넘긴다 - 여기서 다시 풀지 않는다.
 import type { SourceRef } from "./api-assign";
-import { findLineOwner, type ParagraphInfo, type ParagraphIndex } from "./paragraph-model";
+import { findLineOwner, readTableBox, type ParagraphInfo, type ParagraphIndex } from "./paragraph-model";
 
 /** 띠 목록에 그리는 줄 수의 상한(쪽마다) - 최악 묶음 1,300 문단을 한 번에 골라도 고름이 바뀔 때마다 수천 줄을 그리지 않게. 나머지는 "+ n more" */
 export const MAX_MULTI_ITEMS = 200;
@@ -19,6 +19,8 @@ export interface MultiPickItem {
   /** 문단과 그 문단의 줄을 함께 골랐다 - 따로 고르지 않은 나머지 줄 수(문단 매핑이 맡는 줄). 줄은 고르지 않았으면 null */
   nRest: number | null;
   isSent: boolean;
+  /** 표 상자의 행 - 보통 줄과 갈리게 꼬리표를 단다 */
+  isTableRow?: boolean;
 }
 
 export interface MultiPickGroup {
@@ -69,6 +71,8 @@ export interface MultiPick {
   tobe: MultiPickSide;
   /** 이미 보낸 As-is 수 */
   nSent: number;
+  /** 표 전체를 고른 쪽 - 줄이 여럿이어도 하나로 센다(이름 창을 거쳐 표 하나로 간다) */
+  wholeTable: WholePick;
   /** 서버 상한을 넘은 고름 - 띠가 Enter 안내 대신 빨간 줄로 알린다 */
   block: SendBlock | null;
 }
@@ -113,7 +117,7 @@ export function listPickGroups(picked: readonly SourceRef[], index: ParagraphInd
     const item: MultiPickItem =
       line === undefined
         ? { id: source.id, kind: "paragraph", label: paragraph.label, title: paragraph.title, within: "", nRest: linedParagraphs.has(paragraph.id) ? countRest(info, lineIds) : null, isSent: isSent(source) }
-        : { id: source.id, kind: "line", label: line.marker || (line.number ?? ""), title: line.text, within: isSpread ? paragraph.label || paragraph.title : "", nRest: null, isSent: isSent(source) };
+        : { id: source.id, kind: "line", label: line.marker || (line.number ?? ""), title: line.text, within: isSpread ? paragraph.label || paragraph.title : "", nRest: null, isSent: isSent(source), isTableRow: readTableBox(info.document, line) !== null };
     const last = groups[groups.length - 1];
     if (last !== undefined && last.documentId === info.document.id) last.items.push(item);
     else groups.push({ documentId: info.document.id, documentName: formatDocumentName(info), items: [item] });
@@ -143,5 +147,6 @@ export function buildMultiPick(asisGroups: readonly MultiPickGroup[], tobeGroups
   const shape = readMultiPickShape(asis.n, tobe.n, whole);
   if (shape === null) return null;
   const nSent = asisGroups.reduce((sum, group) => sum + group.items.filter((item) => item.isSent).length, 0);
-  return { shape, asis, tobe, nSent, block: readSendBlock(asis.n, tobe.n) };
+  const wholeTable = { asis: whole?.asis === true && asis.nLines > 1, tobe: whole?.tobe === true && tobe.nLines > 1 };
+  return { shape, asis, tobe, nSent, wholeTable, block: readSendBlock(asis.n, tobe.n) };
 }

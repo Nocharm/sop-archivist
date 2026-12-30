@@ -26,7 +26,7 @@ import type {
   Recheck,
 } from "./api-assign";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
-import { findLineOwner, formatParagraphLabel, isPickableLine, listPickableLines, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
+import { findLineOwner, formatParagraphLabel, isPickableLine, listPickableLines, readTableBox, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
 import { findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
@@ -201,16 +201,23 @@ export const EMPTY_PICK: PickState = { cursor: null, anchor: null, paragraphs: [
 export interface PickRow {
   paragraphId: number;
   lineId: number | null;
-  /** 표 상자 · 그림의 열쇠 - 다른 것과 함께 고르지 않는다(사용자 결정 2026-12-29: 표 · 그림은 하나씩). 아니면 null */
-  objectKey: string | null;
+  /** 그림(캡션 · 표 자리)의 열쇠 - 다른 것과 함께 고르지 않는다(사용자 결정 2026-12-29: 그림은 하나씩). 아니면 null */
+  figureKey: string | null;
+  /** 표 상자의 열쇠 - 행은 보통 줄처럼 섞이고(사용자 결정 2026-12-30), 표 전체를 고른 채 더하면 행으로 바뀐 것을 알리려고 본다. 아니면 null */
+  tableKey: string | null;
   /** 지금 펼쳐져 보이는가 - Shift 범위는 보이는 줄만 담는다 */
   isShown: boolean;
 }
 
-/** 누른 뒤의 고름과 알릴 것 - alone 표 · 그림은 따로만 골라 고름이 그대로다, skipped 범위 안의 표 · 그림을 빼고 골랐다 */
+/** 알릴 것 - alone 그림은 따로만 골라 고름이 그대로다, table 표 전체도 따로만(표 머리), skipped 범위 안의 그림을 빼고 골랐다, rows 표 전체가 행들로 바뀌었다 */
+export type PickNote = "alone" | "table" | "skipped" | "rows";
+
+/** 누른 뒤의 고름 */
 export interface PickChange {
   pick: PickState;
-  note: "alone" | "skipped" | null;
+  note: PickNote | null;
+  /** 고르지 못한 줄 - 눌렀거나 범위에서 빠진 그림. 화면이 그 자리를 짚는다 */
+  refused?: readonly number[];
 }
 
 type LineOwner = (lineId: number) => number | undefined;
@@ -335,22 +342,25 @@ export function isParagraphReclick(pick: PickState, paragraphId: number, mods: C
 export function listPickRows(order: readonly number[], index: ParagraphIndex, open: ReadonlySet<number>): PickRow[] {
   const rows: PickRow[] = [];
   for (const paragraphId of order) {
-    rows.push({ paragraphId, lineId: null, objectKey: null, isShown: true });
+    rows.push({ paragraphId, lineId: null, figureKey: null, tableKey: null, isShown: true });
     const info = index.get(paragraphId);
     if (info === undefined) continue;
     const pickable = new Set(listPickableLines(info));
     const isShown = open.has(paragraphId);
-    for (const line of info.lines) if (pickable.has(line.id)) rows.push({ paragraphId, lineId: line.id, objectKey: readObjectKey(info, line), isShown });
+    for (const line of info.lines) {
+      if (!pickable.has(line.id)) continue;
+      const key = readObjectKey(info, line);
+      const isTable = readTableBox(info.document, line) !== null;
+      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown });
+    }
   }
   return rows;
 }
 
 /** 표 상자 · 그림의 열쇠 - 보통 줄이면 null. 문단 뼈대인 표(WI 틀 등)의 칸에 든 그림도 그림이다 */
 export function readObjectKey(info: ParagraphInfo, line: ParagraphLine): string | null {
-  if (line.table_index !== null && line.table_index !== undefined) {
-    const box = info.document.tables?.find((table) => table.index === line.table_index)?.box_index ?? null;
-    if (box !== null) return `table:${info.document.id}:${box}`;
-  }
+  const box = readTableBox(info.document, line);
+  if (box !== null) return `table:${info.document.id}:${box}`;
   return line.object == null ? null : `object:${line.id}`;
 }
 
@@ -387,7 +397,8 @@ function buildPick(rows: readonly PickRow[], cursor: number, anchor: PickRow): P
 
 /**
  * 문단 행이나 줄을 눌렀다(두 Tree 같은 규칙) - 그냥이면 그것만, Ctrl이면 하나를 더하거나 빼고, Shift면 닻부터 누른 곳까지 보이는 것.
- * Shift의 두 끝이 모두 문단이면 문단만, 한쪽이라도 줄이면 그 사이의 문단과 줄을 함께 고른다. 표 · 그림은 다른 것과 섞지 않는다(같은 표의 행끼리는 된다)
+ * Shift의 두 끝이 모두 문단이면 문단만, 한쪽이라도 줄이면 그 사이의 문단과 줄을 함께 고른다. 표의 행은 보통 줄이고(사용자 결정 2026-12-30), 그림은 다른 것과 섞지 않는다.
+ * 표 전체를 고른 채 다른 것을 더하면 그 표는 행으로 간다 - 막지 않고 알린다(rows)
  */
 export function pressRow(pick: PickState, rows: readonly PickRow[], paragraphId: number, lineId: number | null, mods: ClickMods): PickChange {
   const plain: PickChange = { pick: lineId === null ? pickParagraph(paragraphId) : pickLines(paragraphId, [lineId]), note: null };
@@ -398,11 +409,14 @@ export function pressRow(pick: PickState, rows: readonly PickRow[], paragraphId:
     const from = rows.findIndex((row) => row.paragraphId === pick.anchor && row.lineId === pick.lineAnchor);
     if (from < 0) return plain;
     const anchor = rows[from];
-    if (anchor.objectKey !== target.objectKey) return { pick, note: "alone" };
+    if (anchor.figureKey !== target.figureKey) return refuse(pick, target);
     const isTitlesOnly = anchor.lineId === null && target.lineId === null;
     const between = rows.slice(Math.min(from, at), Math.max(from, at) + 1).filter((row) => row === anchor || row === target || (row.isShown && (row.lineId === null || !isTitlesOnly)));
-    const range = between.filter((row) => row.objectKey === anchor.objectKey);
-    return { pick: buildPick(range, paragraphId, anchor), note: anchor.objectKey === null && range.length < between.length ? "skipped" : null };
+    const range = between.filter((row) => row.figureKey === anchor.figureKey);
+    const left = anchor.figureKey === null ? between.flatMap((row) => (row.figureKey === null || row.lineId === null ? [] : [row.lineId])) : [];
+    const next = buildPick(range, paragraphId, anchor);
+    if (left.length > 0) return { pick: next, note: "skipped", refused: left };
+    return { pick: next, note: isTableOpened(rows, pick, range) ? "rows" : null };
   }
   const held = rows.filter((row) => isRowPicked(pick, row));
   if (held.includes(target)) {
@@ -411,8 +425,27 @@ export function pressRow(pick: PickState, rows: readonly PickRow[], paragraphId:
     const cursor = left.some((row) => row.paragraphId === pick.cursor) ? pick.cursor : left[left.length - 1].paragraphId;
     return { pick: buildPick(left, cursor, target), note: null };
   }
-  if (held.some((row) => row.objectKey !== target.objectKey)) return { pick, note: "alone" };
-  return { pick: buildPick(rows.filter((row) => row === target || isRowPicked(pick, row)), paragraphId, target), note: null };
+  if (held.some((row) => row.figureKey !== target.figureKey)) return refuse(pick, target);
+  const all = rows.filter((row) => row === target || isRowPicked(pick, row));
+  return { pick: buildPick(all, paragraphId, target), note: isTableOpened(rows, pick, all) ? "rows" : null };
+}
+
+function refuse(pick: PickState, target: PickRow): PickChange {
+  return { pick, note: "alone", refused: target.lineId === null ? [] : [target.lineId] };
+}
+
+/** 표 하나 전체를 골랐던 것이 다른 것과 함께 골라졌다 - 이제 표 하나가 아니라 행들로 간다 */
+function isTableOpened(rows: readonly PickRow[], before: PickState, after: readonly PickRow[]): boolean {
+  const held = rows.filter((row) => isRowPicked(before, row));
+  const key = held[0]?.tableKey ?? null;
+  if (key === null || held.length < 2 || held.length !== rows.filter((row) => row.tableKey === key).length || held.some((row) => row.tableKey !== key)) return false;
+  return held.every((row) => after.includes(row)) && after.length > held.length;
+}
+
+/** 표 상자 머리를 눌렀다 - 표 전체는 하나씩이다(사용자 결정 2026-12-30). 그냥이면 그 표만, Shift · Ctrl로 다른 것에 더하려 하면 고름을 두고 알린다(행을 고르면 섞인다) */
+export function pressTableHead(pick: PickState, paragraphId: number, lineIds: readonly number[], mods: ClickMods): PickChange {
+  const isAdding = (mods.shift || mods.ctrl) && (pick.titles.length > 0 || pick.lines.some((id) => !lineIds.includes(id)));
+  return isAdding ? { pick, note: "table", refused: [] } : { pick: pickLines(paragraphId, lineIds), note: null };
 }
 
 /**

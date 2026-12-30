@@ -1790,7 +1790,7 @@ export async function run() {
 
   // 섞어 고르기(사용자 결정 2026-12-29) - Ctrl로 문단과 줄을, 여러 문단의 줄을 함께 고르고 모두 보낸다. 두 Tree가 같은 규칙 · 같은 상자이고 오른쪽 끝이 곧다.
   // 표는 다른 것과 섞이지 않고, 표 하나를 고르면 짝 창이 아니라 이름 창이 선다
-  await runStep("assign: a paragraph, its lines and lines of another paragraph are picked together, sent in one go and undone, and tables stay on their own", {}, async ({ page, takeShot }) => {
+  await runStep("assign: a paragraph, its lines and lines of another paragraph are picked together, sent in one go and undone, table rows join and whole tables stay on their own", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
       const isPlain = (line) => line.table_index === null && line.kind !== "figure" && line.object == null;
       const findPair = (documents) => {
@@ -1847,7 +1847,7 @@ export async function run() {
       await page.keyboard.press("Escape");
       await page.locator('[data-testid="assign-pair"]').waitFor({ state: "detached", timeout: T });
 
-      // 표는 따로만 - 고른 줄이 있을 때 더해지지 않고, 표 하나로는 짝 창 없이 이름 창
+      // 표의 행은 다른 것과 섞이고(사용자 결정 2026-12-30), 표 전체는 따로만 - 고른 것이 있을 때 머리를 Ctrl로 누르면 더해지지 않는다. 표 하나로는 짝 창 없이 이름 창
       const tableHost = tobe.flatMap((document) => document.paragraphs.map((paragraph) => ({ document, paragraph }))).flatMap(({ document, paragraph }) => {
         const line = paragraph.hidden ? undefined : contentLinesOf(paragraph).find((one) => one.table_index !== null && document.tables?.find((table) => table.index === one.table_index)?.box_index != null && document.lines.find((head) => head.id === paragraph.head_line_id)?.table_index !== one.table_index);
         return line === undefined ? [] : [{ paragraph, line, box: document.tables.find((table) => table.index === line.table_index).box_index }];
@@ -1856,11 +1856,19 @@ export async function run() {
       await openToLine(tableHost.paragraph.id, tableHost.line);
       const nPicked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
       const nBefore = await nPicked();
+      const box = `assign-table-box-${tableHost.paragraph.id}-${tableHost.box}`;
       await lineOf(tableHost.line).click(add);
-      await page.getByText("Tables and figures are picked one at a time", { exact: false }).first().waitFor({ timeout: T });
-      check("a table row is not added to other picks", (await nPicked()) === nBefore && (await lineOf(tableHost.line).getAttribute("data-selected")) === null);
+      await readUntil(nPicked, (n) => n === nBefore + 1);
+      check("a table row joins the other picks, and the head counts it", (await lineOf(tableHost.line).getAttribute("data-selected")) === "" && /^1 (row|line) picked$/.test(await getText(page, `${box}-pick`)) && (await page.locator(`[data-testid="${box}"][data-picked]`).count()) === 0, await getText(page, `${box}-pick`));
+      check("the band marks it as a table row", (await page.locator(`[data-testid="assign-multi-tobe-line-${tableHost.line.id}"]`).innerText()).includes("table row"));
+      await takeShot("assign-mixed-table-row.png");
+      await page.locator(`[data-testid="${box}-head"]`).click(add);
+      await page.getByText("A whole table is picked on its own", { exact: false }).first().waitFor({ timeout: T });
+      check("a whole table is not added to other picks", (await nPicked()) === nBefore + 1 && (await page.locator(`[data-testid="${box}"][data-picked]`).count()) === 0);
       await page.locator(`[data-testid="assign-table-box-${tableHost.paragraph.id}-${tableHost.box}-head"]`).click();
       await page.locator(`[data-testid="assign-table-box-${tableHost.paragraph.id}-${tableHost.box}"][data-picked]`).waitFor({ timeout: T });
+      check("the head says the whole table is picked", (await getText(page, `${box}-pick`)) === "Whole table");
+      check("the band counts the table as one", (await getText(page, "assign-multi-tobe-count")) === "1" && (await getText(page, "assign-multi-head")).includes("whole table"), await getText(page, "assign-multi-head"));
       await takeShot("assign-mixed-table.png");
       await page.keyboard.press("Enter");
       await page.locator('[data-testid="assign-gate"], [data-testid="assign-pair"]').first().waitFor({ timeout: T });
