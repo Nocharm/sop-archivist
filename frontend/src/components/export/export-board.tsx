@@ -255,6 +255,7 @@ function ExportDesk({ bundleId, preview, isLoading, onChanged, onFilter }: Expor
               cells={isTextSheet ? writer.cells : undefined}
               fill={canFill ? filling.fill : undefined}
               steps={isTextSheet ? levels.steps : undefined}
+              hasExcelLook
             />
           </div>
         )}

@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-31 — Excel 모양 창(`feat/excel-look-popup`)
+
+- 표는 읽기 좋은 폭과 나뉜 칸으로 보이니, 받을 Excel의 꼴은 따로 볼 길이 필요했다(사용자 결정, 시안 https://claude.ai/artifact/4enRp3bzJ3ynsxo1F52GHq). 지금 보이는 행만 서버의 `cells` 그대로, 파일의 칸 폭(`file_widths`)으로 그린다.
+- 줄이는 배율은 CSS(`cqw`)만으로 내 창 크기를 재는 코드가 없다. 누를 때 열어 두 가지 누르기(짧게 · 길게)를 한 단추로 받는다.
+
 ## 2026-12-31 — 결과 표의 글 칸 나누기(`feat/split-text-cells`)
 
 - To-be마다 다른 글이 한 칸에 이어 나와 어느 글이 어디 것인지 알 수 없었다(사용자 결정, 시안 https://claude.ai/artifact/XpzYmsGTRWQk49SYV7W4z8). 화면은 점선으로 나누고, Excel은 한 칸에 `글 (Step No.)`를 잇는다.

@@ -328,7 +328,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} go={{ onAsis: onMoveTo, onTobe: onShowTarget, onEnter: keepOpen }} cells={writer.cells} steps={levels.steps} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentParagraphs} linkedGroups={linked} go={{ onAsis: onMoveTo, onTobe: onShowTarget, onEnter: keepOpen }} cells={writer.cells} steps={levels.steps} hasExcelLook />
               {isRefreshing && (
                 <div className="bsh-veil" role="status" data-testid="assign-sheet-refreshing">
                   <span className="bsh-veil-pill">

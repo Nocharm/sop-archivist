@@ -325,6 +325,7 @@ class PreviewSheetOut(BaseModel):
     bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
     column_keys: list[str] | None
     divider_cols: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)  # 왼쪽 세로선 칸(cells 자리 0부터)
+    file_widths: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)  # 파일의 칸 폭(Excel 글자 수) — widths가 화면 비율인 시트만. "Excel 모양" 창이 쓴다
 
 
 def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | None) -> PreviewSheetOut:
@@ -346,4 +347,5 @@ def build_preview_sheet(sheet: Sheet, max_rows: int, around_paragraph_id: int | 
         ],
         total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
         divider_cols=[column - 1 for column in sheet.divider_columns],
+        file_widths=list(sheet.widths) if sheet.fit_widths is not None else [],
     )

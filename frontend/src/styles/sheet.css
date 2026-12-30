@@ -48,7 +48,7 @@
   .sv-seg[data-kind="del"] { color: var(--sheet-del); text-decoration: line-through; text-decoration-color: var(--sheet-del); }
   .sv-seg[data-kind="add"] { color: var(--sheet-add); }
   /* 지운 글 바로 뒤의 새 글은 살짝 띄운다 - 한 낱말로 읽혔다. 시트 칸은 파일과 같은 모양이라 그대로 */
-  .sv-seg[data-kind="del"] + .sv-seg[data-kind="add"]:not(.sv-t *) { margin-left: 0.3em; }
+  .sv-seg[data-kind="del"] + .sv-seg[data-kind="add"]:not(.sv-t *, .xl-t *) { margin-left: 0.3em; }
   /* As-is가 없는 행의 문서 번호 - 글쇠로만 누르는 단추라 글처럼 보인다(target-cells.tsx renderOpen) */
   .sv-open { color: inherit; font: inherit; text-align: left; }
   /* 세로줄(파일과 같은 자리 - 서버의 divider_cols): 첫 Step No. 뒤 · To-be 앞 · 둘째 Step No. 앞. 붙은 칸 옆은 그 칸의 선이 대신한다 */
@@ -330,4 +330,25 @@
   .sv-band[data-tone="tobe"] { background: var(--sheet-band-tobe); }
   .sv-band[data-tone="decision"] { background: var(--sheet-band-decision); }
   .sv-band[data-tone="tracking"] { background: var(--sheet-band-tracking); }
+  /* 띠 오른쪽의 "Excel 모양" 단추 - 가로로 굴려도 화면 오른쪽에 붙어 있다. 띠를 높이지 않게 낮고, 누를 자리는 위아래로 넓힌다 */
+  .sv-band-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -1px; }
+  .sv-look { position: sticky; right: 4px; display: inline-flex; align-items: center; gap: 4px; flex: none; height: 18px; padding: 0 7px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .sv-look::after { content: ""; position: absolute; inset: -3px -4px; }
+  .sv-look:is(:hover, :focus-visible) { border-color: var(--sheet-accent); color: var(--sheet-accent); }
+
+  /* "Excel 모양" 창(components/export/excel-look.tsx) - 칸 폭은 파일의 폭(100% 보기의 px) × --xl-u. 창이 좁으면 65%까지 함께 줄고, 그 밑은 가로로 굴린다.
+     글꼴 크기 · 줄 높이도 같은 배율이라 줄이 꺾이는 자리가 100%와 같다. 굴림대가 자리를 차지하는 PC에서도 맞게 틀의 안쪽 폭(cqw)으로 잰다 */
+  .xl-frame { container-type: inline-size; min-height: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; background: var(--sheet-paper); outline-offset: -2px; }
+  .xl-frame[data-landing] { outline: none; }
+  .xl-t { --xl-u: clamp(.65px, calc((100cqw - 1px) / var(--xl-total)), 1px); table-layout: fixed; width: calc(var(--xl-total) * var(--xl-u)); border-collapse: separate; border-spacing: 0; background: var(--sheet-paper); color: var(--sheet-ink); font-family: Calibri, Carlito, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; font-size: calc(14.67 * var(--xl-u)); line-height: calc(20 * var(--xl-u)); }
+  .xl-t :is(td, th) { padding: 0 calc(3 * var(--xl-u)); border-top: 1px solid var(--sheet-line-thin); border-left: 1px solid var(--sheet-rail); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+  .xl-t tr > :first-child { border-left: 0; }
+  .xl-t tr[data-group-start] > td { border-top: 2px solid var(--sheet-line-medium); }
+  .xl-t tbody tr:first-child > td { border-top: 0; }
+  .xl-t tr > [data-divide] { border-left: 2px solid var(--sheet-line-medium); }
+  .xl-t td[data-over-limit] { background: var(--sheet-over-limit); }
+  .xl-t thead { position: sticky; top: 0; z-index: 1; }
+  .xl-letters > th { border-top: 0; background: var(--sheet-band-asis); color: var(--sheet-faint); font-weight: 400; text-align: center; }
+  .xl-t th.xl-head { border-top: 0; border-left-color: var(--sheet-head-bg); border-bottom: 3px solid var(--sheet-line-thick); background: var(--sheet-head-bg); color: var(--sheet-head-ink); font-weight: 700; }
+  .xl-t th.xl-head[data-divide] { border-left-color: var(--sheet-line-medium); }
 }
