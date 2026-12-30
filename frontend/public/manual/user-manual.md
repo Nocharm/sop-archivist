@@ -1,6 +1,6 @@
 ---
 title: SOP Archivist 사용 설명서
-version: 2.6.46
+version: 2.6.56
 updated: 2026-12-30
 ---
 
