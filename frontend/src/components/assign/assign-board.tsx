@@ -2579,6 +2579,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         onSaveTexts={saveSheetText}
         onSaveLevels={saveSheetLevels}
         onUndo={() => enqueue({ type: "undo" })}
+        waitWrites={queue.waitSettled}
         linked={hover.links.sheet}
       />
       {cardPanels.nodes}

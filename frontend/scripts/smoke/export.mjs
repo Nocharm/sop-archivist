@@ -498,5 +498,17 @@ export async function run() {
     }
     const after = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
     check("downloading leaves the bundle revision as it was", after.revision === before.revision && after.updated_at === before.updated_at, `${before.revision} → ${after.revision}`);
+    // 표를 연 사이 행 묶기가 바뀌었다 - 받는 파일은 지금 값이고 표도 그것에 맞춘다(2026-12-30)
+    const notice = page.locator('[data-testid="toast-info"]').filter({ hasText: "reloaded to match the Excel" });
+    check("a file that matches the table says nothing", (await notice.count()) === 0);
+    const setLayout = (layout) => callApi(page, "PUT", `/bundles/${enBundleId}/export/layout`, { data: { row_layout: layout } });
+    check("someone else changes the row layout", (await setLayout("each")).status() === 200);
+    try {
+      await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="export-download"]').click()]);
+      await page.locator('[data-testid="export-layout-each"][aria-pressed="true"]').waitFor({ timeout: T });
+      check("the table follows the file, with one notice", (await notice.count()) === 1);
+    } finally {
+      await setLayout("one");
+    }
   });
 }

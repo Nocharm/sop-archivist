@@ -2,7 +2,7 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { ChangeSegment, PreviewBand, PreviewRow, TargetDoc, TargetGroup, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
+import type { ChangeSegment, ExportFileBasis, PreviewBand, PreviewRow, TargetDoc, TargetGroup, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
@@ -118,6 +118,11 @@ export function readCellSegments(row: PreviewRow, column: number): readonly Chan
 export function isGroupStart(rows: readonly PreviewRow[], index: number): boolean {
   const paragraphId = rows[index]?.meta?.paragraph_id;
   return paragraphId == null || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
+}
+
+/** 받은 파일이 보이는 표보다 새것인가 - 행 묶기는 revision을 올리지 않아 둘 다 본다. 머리가 없는 응답(null)이면 견주지 않는다 */
+export function isTableBehind(shown: ExportFileBasis, file: ExportFileBasis | null): boolean {
+  return file !== null && (file.revision > shown.revision || file.row_layout !== shown.row_layout);
 }
 
 /** 열 비율을 표 폭의 %로 - 합은 100 */

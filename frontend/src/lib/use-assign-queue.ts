@@ -57,6 +57,8 @@ export interface AssignQueue {
   unsettled: readonly AssignCommand[];
   /** asRedo - 다시 하기가 이어 보내는 명령(다시 하기에서 뜬 확인 창의 확인) - 다시 하기 차례를 비우지 않는다 */
   enqueue: (command: AssignCommand, options?: { asRedo?: boolean }) => void;
+  /** 줄이 빌 때까지 기다린다 - 멈췄으면 사람이 고를 때까지 가지 않으니 바로 풀린다 */
+  waitSettled: () => Promise<void>;
   /** 멈춘 명령을 다시 보낸다 */
   retry: () => void;
   /** 멈춘 것과 기다리는 것을 버린다 */
@@ -249,6 +251,17 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       queue.push({ id: genId(), kind: command.type, payload: command });
       void pump();
     },
+    waitSettled: () =>
+      new Promise((resolve) => {
+        const check = () => {
+          const now = queue.getState();
+          if (now.halted === null && listUnsettled(now).length > 0) return;
+          stop();
+          resolve();
+        };
+        const stop = queue.subscribe(check);
+        check();
+      }),
     retry() {
       queue.retry();
       void pump();

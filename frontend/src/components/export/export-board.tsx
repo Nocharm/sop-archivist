@@ -19,11 +19,12 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { PickField } from "@/lib/api-assign";
-import { downloadExport, getExportPreview, getMissingPreview, type ExportPreview } from "@/lib/api-export";
+import { downloadExport, getExportPreview, getMissingPreview, type ExportFileBasis, type ExportPreview } from "@/lib/api-export";
 import { humanizeApiError } from "@/lib/api-errors";
 import { findAssignKey, formatAssignKey, isTypingTarget } from "@/lib/assign-keys";
 import { useBundle } from "@/lib/bundle-store";
-import { useExportUndo } from "@/lib/export-undo";
+import { isTableBehind } from "@/lib/export-model";
+import { useExportUndo, waitExportWrites } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { isSheetCut } from "@/lib/bottom-sheet-model";
 import { buildExportSituation } from "@/lib/manual-situation";
@@ -31,6 +32,7 @@ import { navigate } from "@/lib/nav-buffer";
 import { saveBlob } from "@/lib/save-file";
 import { openIconNames, useOnIconNamesSaved } from "@/lib/use-icon-names";
 import { useKeyHandler } from "@/lib/use-key-handler";
+import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { buildExportNoticeBadge, usePutStageBadge } from "@/lib/use-stage-badge";
@@ -69,17 +71,19 @@ export function ExportBoard({ bundleId }: { bundleId: number }) {
   if (!preview.data.sheets.some((sheet) => sheet.name === "Documents" && sheet.total > 0)) {
     return <EmptyState icon={FileSpreadsheet} testId="export-empty" title={t("stage.export.emptyTitle")} body={t("stage.export.emptyBody")} />;
   }
-  return <ExportDesk bundleId={bundleId} preview={preview.data} onChanged={preview.reload} onFilter={handleFilter} />;
+  return <ExportDesk bundleId={bundleId} preview={preview.data} isLoading={preview.isLoading} onChanged={preview.reload} onFilter={handleFilter} />;
 }
 
 interface ExportDeskProps {
   bundleId: number;
   preview: ExportPreview;
+  /** 표를 다시 받는 중이다 */
+  isLoading: boolean;
   onChanged: () => void;
   onFilter: (kept: readonly number[] | null) => void;
 }
 
-function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps) {
+function ExportDesk({ bundleId, preview, isLoading, onChanged, onFilter }: ExportDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null; // 구성원이 아닌 bundle.view는 읽기만
@@ -122,11 +126,20 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
   const isTextSheet = picked !== undefined && picked === textSheet;
   const sheet = isTextSheet ? (levels.sheet ?? picked) : picked;
 
+  // 파일이 표보다 새것이면(그사이 다른 구성원이 바꿨다) 표를 파일에 맞춘다. 이미 다시 받는 중이면 내가 바꾼 것일 수 있어 알리지 않고, 파일보다 앞선 답일 수 있어 다시 받기는 한다
+  const matchTable = useLatestCallback((basis: ExportFileBasis | null) => {
+    if (!isTableBehind(preview, basis)) return;
+    onChanged();
+    if (!isLoading) showToast(t("export.download.reloaded"), "info");
+  });
+
   async function handleDownload() {
     setDownloading(true);
     try {
-      const { blob, fileName } = await downloadExport(bundleId, preview.file_name);
+      await waitExportWrites(bundleId); // 방금 떠난 칸의 저장이 가는 중이면 끝난 뒤에 - 파일에 그 글이 빠지지 않게
+      const { blob, fileName, basis } = await downloadExport(bundleId, preview.file_name);
       saveBlob(blob, fileName);
+      matchTable(basis);
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {

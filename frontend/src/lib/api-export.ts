@@ -205,8 +205,14 @@ export type ExportFileBasis = Pick<ExportPreview, "revision" | "row_layout">;
 /** ExportFileBasis를 싣는 응답 머리(routers/export.py) - revision은 정수 글, row_layout은 RowLayout 글 */
 export const EXPORT_FILE_HEADERS = { revision: "X-Bundle-Revision", row_layout: "X-Row-Layout" } as const satisfies Record<keyof ExportFileBasis, string>;
 
-/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
-export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
-  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
-  return { blob, fileName: fileName ?? fallbackName };
+function readFileBasis(headers: Headers): ExportFileBasis | null {
+  const revision = Number(headers.get(EXPORT_FILE_HEADERS.revision) ?? Number.NaN);
+  const layout = headers.get(EXPORT_FILE_HEADERS.row_layout);
+  return Number.isInteger(revision) && (layout === "one" || layout === "each") ? { revision, row_layout: layout } : null;
+}
+
+/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName. basis는 파일을 지은 때의 값(머리가 없으면 null) */
+export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string; basis: ExportFileBasis | null }> {
+  const { blob, fileName, headers } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
+  return { blob, fileName: fileName ?? fallbackName, basis: readFileBasis(headers) };
 }

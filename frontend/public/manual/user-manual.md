@@ -624,7 +624,7 @@ Assign에서 누른 것이 되지 않으면 화면 오른쪽 위에 까닭을 �
 - 문단에 걸린 일(Unassigned · Partial · 번호 건너뜀 · Change summary 없음 · Justification 없음)은 Assign의 As-is Tree와 같은 줄로 **문단마다 한 줄**입니다 — 왼쪽에 번호와 첫 줄 글, 오른쪽에 칩(**Partial** · **No Change summary** · **No Justification**, Unassigned은 칩이 없습니다)과 **Assign →**(그 문단을 고른 채 Assign 열기). 글(`Change summary` · Justification)만 비었으면 **Write the texts →** 입니다. 줄은 Excel 차례로 두 칸에 나뉘어 앞 칸부터 읽습니다. 한 항목에 문단이 200개를 넘으면 앞 200개만 보이고 나머지는 Assign에서 봅니다. 목록 아래의 **Go to Assign →** 는 첫 줄의 문단으로 갑니다.
 - 문서 · 아이콘 같은 나머지 항목은 카드만 있습니다. 카드는 그 자리로 갑니다 — 문서 항목은 Documents를 열고, **Unnamed icons**는 아이콘 이름 창을 엽니다(페이지를 떠나지 않습니다). 다 본 뒤 단계 띠의 **Export**로 돌아옵니다.
 - 지금 항목: Unassigned 문단, Partial 문단, 아직 정하지 않은 To-be에만 있는 내용(카드는 Assign의 **New** 탭), As-is 문단의 번호 건너뜀(⚠), 거절되거나 실패한 문서, Plant를 정하지 않은 As-is 문서, 바뀐 행인데 `Change summary`가 없는 행, 바뀐 행인데 Justification이 없는 행(카드는 문단이나 줄에 보낸 첫 그런 행의 문단 — 문서 전체로 보낸 행은 수에만 듭니다. To-be에만 있어 실은 행도 함께 세고, 그런 행만 남으면 카드는 **New** 탭), 옛 양식인데 To-be로 둔 문서(Template 점수 50 미만), 이름 없는 아이콘 종류(카드는 아이콘 이름 창 — 맨 위 줄 **Name icons**도 같은 창). 0인 항목은 한 줄에 ✓로 접히고, 변경 추적을 수락한 문서는 ⓘ 알림으로만 보입니다.
-- **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 맨 위 줄에 그 수가 보일 뿐 **Download Excel**은 언제든 받을 수 있습니다. 남은 일이 없으면 맨 위 줄은 "Nothing left to check."입니다.
+- **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 맨 위 줄에 그 수가 보일 뿐 **Download Excel**은 언제든 받을 수 있습니다. 남은 일이 없으면 맨 위 줄은 "Nothing left to check."입니다. 받는 파일은 늘 지금 값입니다. 표를 열어 둔 사이 다른 구성원이 바꾼 것이 있으면 받을 때 표도 새로 읽고 알립니다.
 
 ### 표에서 찾아가기 {#export-navigate}
 

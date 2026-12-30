@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExportBoard } from "@/components/export/export-board";
+import { dismissToast, listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import type { ExportPreview } from "@/lib/api-export";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
@@ -12,6 +13,9 @@ import { clearTranslations } from "@/lib/translations";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), getMissingPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
+
+const files = vi.hoisted(() => ({ saveBlob: vi.fn() }));
+vi.mock("@/lib/save-file", () => files);
 
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/nav-buffer")>()), ...nav }));
@@ -242,6 +246,48 @@ describe("ExportBoard", () => {
     await act(async () => find("export-undo")?.click());
     expect(assign.undoMappings.mock.calls).toEqual([[6, 9, 62], [6, 10, 61]]);
     expect((find("export-undo") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("reads the table again and says so once when the Excel is newer than the table on screen", async () => {
+    api.getExportPreview.mockResolvedValueOnce(WRITING).mockResolvedValue({ ...WRITING, row_layout: "each" });
+    api.downloadExport.mockResolvedValue({ blob: new Blob(["x"]), fileName: "a.xlsx", basis: { revision: 7, row_layout: "each" } }); // 행 묶기는 revision을 올리지 않는다
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await mount(30);
+    const readNotices = () => listToasts().filter((toast) => toast.tone === "info" && !toast.leaving).map((toast) => toast.text);
+
+    await act(async () => find("export-download")?.click());
+
+    expect(files.saveBlob.mock.calls.at(-1)?.[1]).toBe("a.xlsx");
+    expect(find("export-layout-each")?.getAttribute("aria-pressed")).toBe("true");
+    expect(readNotices()).toEqual(["The table had changed - reloaded to match the Excel"]);
+
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await act(async () => find("export-download")?.click()); // 이제 같다
+    expect(api.getExportPreview).toHaveBeenCalledTimes(2);
+    expect(readNotices()).toEqual([]);
+  });
+
+  it("waits for the save of the cell just left before it downloads, and does not call that save a change in the table", async () => {
+    api.getExportPreview.mockResolvedValueOnce(WRITING).mockReturnValue(new Promise(() => {}));
+    let accept: (write: { revision: number; event_id: number }) => void = () => {};
+    assign.saveMappings.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    let send: (file: unknown) => void = () => {};
+    api.downloadExport.mockReturnValue(new Promise((resolve) => { send = resolve; }));
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await mount(31);
+    await openCell(0, 1);
+    await type("Last words.");
+    await act(async () => readInput().blur());
+
+    await act(async () => find("export-download")?.click());
+    expect(api.downloadExport).not.toHaveBeenCalled();
+    await act(async () => accept({ revision: 8, event_id: 81 }));
+
+    expect(api.downloadExport).toHaveBeenCalledTimes(1);
+    await act(async () => send({ blob: new Blob(["x"]), fileName: "a.xlsx", basis: { revision: 8, row_layout: "one" } }));
+
+    expect(files.saveBlob).toHaveBeenCalled();
+    expect(listToasts().filter((toast) => toast.tone === "info" && !toast.leaving)).toEqual([]);
   });
 
   it("goes to the cell below with Enter, written or not, and closes after the last row", async () => {

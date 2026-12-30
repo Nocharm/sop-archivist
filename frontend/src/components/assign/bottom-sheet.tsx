@@ -21,7 +21,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import type { ParagraphState, TextLang } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import { downloadExport, getExportPreview } from "@/lib/api-export";
+import { downloadExport, getExportPreview, type ExportFileBasis } from "@/lib/api-export";
 import { downloadParagraphExcel, getParagraphSheet, type Side } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import type { PickState } from "@/lib/assign-model";
@@ -42,11 +42,14 @@ import {
   writeSheetHeight,
   type SheetTab,
 } from "@/lib/bottom-sheet-model";
+import { isTableBehind } from "@/lib/export-model";
+import { waitExportWrites } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { buildMatchRows, buildParagraphNav, readStepTexts } from "@/lib/match-model";
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 import { saveBlob } from "@/lib/save-file";
 import { useBottomSheet, useSheetInset } from "@/lib/use-bottom-sheet";
+import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 
@@ -89,11 +92,13 @@ interface BottomSheetProps {
   /** 표에서 고른 To-be Step No.의 단계를 쓰기 줄로 보낸다 */
   onSaveLevels: SaveLevels;
   onUndo: () => void;
+  /** 쓰기 줄이 빌 때까지(멈췄으면 바로) - 받는 Excel에 방금 보낸 것이 들게 */
+  waitWrites: () => Promise<void>;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 그 행을 칠한다 */
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, onSaveLevels, onUndo, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, outputLang, canWrite, onSaveTexts, onSaveLevels, onUndo, waitWrites, linked = NO_IDS, isSpaceTaken }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet(isSpaceTaken);
   const [height, setHeight] = useState(readSheetHeight);
@@ -190,6 +195,13 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
   // Result preview는 저장 · 문단 조작 뒤 다시 받는 동안 받아 둔 표를 그대로 둔다 - 그동안 옛 표인 줄 알게 표 위에 반투명 막(Paragraphs는 받는 동안 뼈대라 따로 없다)
   const isRefreshing = state.tab === "result" && preview.isLoading && shownSheet !== null && !writer.isWriting && !levels.isAhead; // 이어 쓰거나 Step No.를 고른 뒤에는 새 값이 이미 겹쳐 보인다
 
+  // Export의 받기와 같다(export-board.tsx matchTable)
+  const matchTable = useLatestCallback((basis: ExportFileBasis | null) => {
+    if (preview.data === null || !isTableBehind(preview.data, basis)) return;
+    preview.reload();
+    if (!preview.isLoading) showToast(t("export.download.reloaded"), "info");
+  });
+
   if (!isOpen) return null;
 
   function handleGripMove(event: PointerEvent<HTMLElement>) {
@@ -212,9 +224,15 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
     if (state.tab === "result" ? preview.data === null : paragraphDocument === null) return;
     setDownloading(true);
     try {
-      const { blob, fileName } =
-        state.tab === "result" ? await downloadExport(bundleId, preview.data?.file_name ?? "") : await downloadParagraphExcel(bundleId, paragraphSide, paragraphDocument?.id ?? null, "paragraphs.xlsx");
-      saveBlob(blob, fileName);
+      if (state.tab === "result") {
+        await Promise.all([waitWrites(), waitExportWrites(bundleId)]);
+        const { blob, fileName, basis } = await downloadExport(bundleId, preview.data?.file_name ?? "");
+        saveBlob(blob, fileName);
+        matchTable(basis);
+      } else {
+        const { blob, fileName } = await downloadParagraphExcel(bundleId, paragraphSide, paragraphDocument?.id ?? null, "paragraphs.xlsx");
+        saveBlob(blob, fileName);
+      }
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {

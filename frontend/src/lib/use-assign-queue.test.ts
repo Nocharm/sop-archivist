@@ -82,6 +82,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("useAssignQueue waitSettled", () => {
+  it("lets go when every write is answered, and right away when the line has stopped", async () => {
+    const queue = renderQueue(makeHandlers());
+    const answer = makeDeferred<MappingWrite>();
+    saveMappings.mockReturnValueOnce(answer.promise).mockRejectedValueOnce(new Error("offline"));
+    const settled = vi.fn();
+    act(() => queue.current.enqueue(makeSave(1)));
+    void queue.current.waitSettled().then(settled);
+    await flush();
+    expect(settled).not.toHaveBeenCalled();
+    answer.resolve(makeWrite(2));
+    await flush();
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    act(() => queue.current.enqueue(makeSave(2)));
+    void queue.current.waitSettled().then(settled);
+    await flush();
+    expect(queue.current.state.halted).not.toBeNull();
+    expect(settled).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("useAssignQueue redo", () => {
   it("redoes the write an undo still on its way takes back, instead of saying there is nothing to redo", async () => {
     // Arrange - A를 보냈고, 되돌리기는 아직 답이 없다

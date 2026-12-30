@@ -78,6 +78,18 @@ export function sendExportWrite(bundleId: number, readRevision: () => number, se
   return sent;
 }
 
+/** 저장이 아닌 쓰기(행 묶기)도 같은 줄에 세운다 - 끝나기 전에 받은 Excel이 표와 어긋나지 않게 */
+export function joinExportLine<T>(bundleId: number, work: Promise<T>): Promise<T> {
+  const desk = readDesk(bundleId);
+  desk.line = Promise.all([desk.line, work.catch(() => undefined)]);
+  return work;
+}
+
+/** 이 화면에서 보낸 쓰기가 모두 끝날 때까지 - 거절된 것도 끝난 것이다 */
+export async function waitExportWrites(bundleId: number): Promise<void> {
+  await readDesk(bundleId).line;
+}
+
 export interface ExportUndo {
   canUndo: boolean;
   /** 마지막 저장 하나를 되돌린다 - 이어 누르면 그 앞의 것도 차례로 */
