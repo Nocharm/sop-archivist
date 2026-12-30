@@ -123,9 +123,9 @@ describe("where the right-click menu goes", () => {
 
     expect(onStep?.asis).toEqual([{ paragraphId: 71, doc: "SOP-1", step: "7.1" }]);
     expect(onStep?.tobe).toEqual([{ paragraphId: 2, doc: "WI-QA-0201", step: "Chapter 1, 1.2" }]);
-    expect(onStep?.doc?.rows.map((row) => [row.index, row.step, row.isHere])).toEqual([[0, "7.1", true], [1, "7.2", false]]);
+    expect(onStep?.docs?.[0].rows.map((row) => [row.index, row.step, row.isHere])).toEqual([[0, "7.1", true], [1, "7.2", false]]);
     const onText = buildMatchNav(rows, "SOP-1", ASIS_INDEX, { row: 0, line: 0, column: MATCH_COLUMNS.asisText });
-    expect([onText?.tobe.map((place) => place.paragraphId), onText?.doc]).toEqual([[9, 2], null]);
+    expect([onText?.tobe.map((place) => place.paragraphId), onText?.docs?.map((doc) => doc.rows.map((row) => row.index))]).toEqual([[9, 2], [[0], [0, 1]]]);
   });
 
   it("Paragraphs: an As-is paragraph with its To-be, a To-be paragraph with every As-is sent to it", () => {

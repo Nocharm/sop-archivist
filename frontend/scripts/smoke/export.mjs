@@ -234,12 +234,20 @@ export async function run() {
 
     await cell.click({ button: "right" });
     await wait(page, "export-restructuring-menu");
+    check("the list of rows stays folded until its document is pointed at", (await page.locator('[data-testid^="export-restructuring-menu-row-"]').count()) === 0);
+    await page.locator(`[data-testid="export-restructuring-menu-doc-${doc.document_id}"]`).hover();
+    await wait(page, `export-restructuring-menu-doc-${doc.document_id}-list`);
     const listed = await page.locator('[data-testid^="export-restructuring-menu-row-"]').evaluateAll((items) => items.map((item) => Number(item.dataset.testid.split("-").pop())));
     check("the menu lists every row sent to that document", JSON.stringify(listed) === JSON.stringify(sameRows), `${listed} / ${sameRows}`);
     await takeShot("export-menu.png");
     const other = sameRows.find((index) => index !== at);
     await page.locator(`[data-testid="export-restructuring-menu-row-${other}"]`).click();
     check("picking a row closes the menu and shows that row", (await page.locator('[data-testid="export-restructuring-menu"]').count()) === 0 && (await sheet.locator(`tr[data-r="${other}"]`).first().isVisible()));
+    const unsentAt = rows.findIndex((row) => row.meta?.paragraph_id != null && docsOf(row).length === 0);
+    await sheet.locator(`tr[data-r="${unsentAt}"] td[data-c="0"]`).click({ button: "right" });
+    check("a row not sent keeps the same menu, its To-be and its list turned off", (await page.locator('[data-testid="export-restructuring-menu-tobe-none"]').isDisabled()) && (await page.locator('[data-testid="export-restructuring-menu-doc-none"]').isDisabled()));
+    await takeShot("export-menu-unsent.png");
+    await page.keyboard.press("Escape");
 
     const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined);
     const text = page.locator(`[data-testid="export-restructuring-row-${editAt}-cell-${rows[editAt].meta.edit_cols[0]}"]`);
