@@ -199,7 +199,7 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.lineSuggestion.send", focus: [testId("assign-do-assign")], show: [FIRST_CARD_LINES], keys: ["assign"], until: "write" },
       // Enter로 보내면 커서가 다음 문단으로 넘어가 있다 - 어느 쪽으로 와도 5.7의 카드에서 견주게
       { textKey: "practice.lineSuggestion.again", focus: [para("asis_5_7")], keys: [], until: "act" },
-      { textKey: "practice.lineSuggestion.compare", focus: [`[data-fly="{card_5_7}:compare"]`], keys: ["compare"], until: "act" },
+      { textKey: "practice.lineSuggestion.compare", focus: [testId("assign-target-{card_5_7}-summary-edit")], keys: ["compare"], until: "act" },
       // 보기만 - 창의 다른 단추(Change summary로 넣기 · 저장)는 누를 자리로 두지 않는다. Esc는 연습의 것이라 취소로 닫고 끝낸다
       { textKey: "practice.lineSuggestion.compareRead", focus: [testId("assign-edit-cancel")], show: [testId("assign-compare-{card_5_7}")], keys: [], until: "act" },
     ],

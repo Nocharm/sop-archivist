@@ -1,21 +1,24 @@
 // 글쓰기 창 - 왼쪽에 비교를 두고 오른쪽에서 Change summary · Justification을 쓴다. 인스펙터의 카드와 결과 표의 칸이 같은 창을 연다(사용자 결정 2026-12-30).
-// 간 곳이 여럿이면 한 글을 모두에 쓰거나(처음) To-be마다 따로 쓴다 - 글이 이미 다르면 따로로 연다. 비교를 그대로 글로 넣는 것도, 바뀜 표시도 Save에서 함께 저장한다(되돌리기 한 번).
+// 간 곳이 여럿이면 한 글을 모두에 쓰거나(처음) To-be마다 따로 쓴다 - 글이 이미 다르면 따로로 연다. 따로 쓰는 동안 초점이 있는 칸의 자리를 왼쪽 비교에서 짚는다.
+// 문서 번호와 제목은 왼쪽 비교에 한 번만 적는다 - 머리는 As-is뿐이고, 오른쪽은 섹션 번호뿐이다(문서가 둘 이상일 때만 문서 번호로 나눈다).
+// AI로 쓰기는 칸마다 있다(ai-texts.tsx). 비교를 그대로 글로 넣는 것도, 바뀜 표시도 Save에서 함께 저장한다(되돌리기 한 번).
 // 누른 칸에 초점이 가고 빈칸(`__`)이 있으면 그 자리를 고른 채 연다. cards가 비면 다음에 보낼 것에 실을 사유 한 칸만이다. 읽기만 하는 사람에게는 비교만 보인다.
 "use client";
 
-import { ArrowDownToLine, ArrowRight, Check, Equal, EqualNot, ListChecks, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowDownToLine, ArrowRight, Check, Equal, EqualNot, ListChecks, Merge, Sparkles, Split, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
+import { AiTexts } from "@/components/assign/ai-texts";
 import { CompareView } from "@/components/assign/compare-view";
 import { Segments } from "@/components/assign/text-block";
-import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
+import { PickFlyout } from "@/components/assign/pick-flyout";
 import { PickSuggestList, TranslateButton, TranslationCard, usePickSuggest, type PickPlace } from "@/components/assign/pick-suggest";
 import { Modal } from "@/components/modal";
 import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { CHANGE_SUMMARY_MAX, getMappingCompare, JUSTIFICATION_EXTRA_MAX, PICK_FIELDS, type PickField, type RowCard, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import type { PlaceLabel } from "@/lib/place-label";
+import { groupPlaces, type PlaceLabel } from "@/lib/place-label";
 import {
   buildCompareDraft,
   buildDialogEdits,
@@ -34,15 +37,18 @@ import {
 import { selectBlank } from "@/lib/select-blank";
 import { getTranslationKey, settleTranslation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
+import { canAskAi, useTextAi } from "@/lib/use-text-ai";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 표의 칸에서 쓰던 글이면 그 칸에 미리 넣는다. saved는 거절된 저장의 글(그대로 다시 연다) */
 export interface EditStart {
   field: PickField;
   drafts: Partial<Record<PickField, TextDraft>>;
   saved?: DialogDraft;
+  /** 열리자마자 AI에 Change summary를 청한다(Shift+C) */
+  asksAi?: boolean;
 }
 
-const PLACES_SHOWN = 3; // 창 머리에 적는 To-be 수 - 넘으면 +n
+const MODE_ICONS = { one: Merge, each: Split } as const;
 
 interface EditTextsDialogProps {
   bundleId: number;
@@ -58,7 +64,6 @@ interface EditTextsDialogProps {
   nextText: string;
   start: EditStart;
   sources: Omit<PickSources, "suggestion">;
-  ai: PickAi | null;
   lang: TextLang;
   canWrite?: boolean;
   onLang: (lang: TextLang) => void;
@@ -77,11 +82,15 @@ interface TextFieldProps {
   autoFocus: boolean;
   isListOpen: boolean;
   onList: () => void;
+  /** AI로 쓰기 - 물을 수 없으면 null */
+  onAskAi: (() => void) | null;
+  /** 칸 아래에 선 AI 글 */
+  aiTexts: ReactNode;
   onChange: (update: (draft: TextDraft) => TextDraft) => void;
   onSave: () => void;
 }
 
-function TextField({ id, field, place, draft, label, note, autoFocus, isListOpen, onList, onChange, onSave }: TextFieldProps) {
+function TextField({ id, field, place, draft, label, note, autoFocus, isListOpen, onList, onAskAi, aiTexts, onChange, onSave }: TextFieldProps) {
   const { t } = useI18n();
   const suggest = usePickSuggest(field, draft.text, place, onChange);
   const [opened, setOpened] = useState<TextDraft["segments"]>(undefined); // 눌러서 고치기 시작한 색 있는 글
@@ -94,6 +103,12 @@ function TextField({ id, field, place, draft, label, note, autoFocus, isListOpen
           <span className="mr-auto text-xs font-normal text-ink-3" data-testid={`${id}-rows`}>
             {note}
           </span>
+        )}
+        {onAskAi !== null && (
+          <button type="button" className="btn asg-mini edt-ask" aria-expanded={aiTexts !== null} data-testid={`${id}-ai`} onClick={onAskAi}>
+            <Sparkles size={13} strokeWidth={1.75} aria-hidden />
+            {t("assign.fly.ask")}
+          </button>
         )}
         <button type="button" className="btn asg-mini" aria-expanded={isListOpen} aria-haspopup="dialog" data-fly={id} data-testid={`${id}-pick`} onClick={onList}>
           <ListChecks size={13} strokeWidth={1.75} aria-hidden />
@@ -154,6 +169,7 @@ function TextField({ id, field, place, draft, label, note, autoFocus, isListOpen
           }}
         />
       )}
+      {aiTexts}
       {suggest.arrived !== null && <TranslationCard translation={suggest.arrived} isStale={suggest.isStale} testId={`${id}-english`} onPut={suggest.put} onDismiss={suggest.dismiss} />}
       <PickSuggestList suggest={suggest} testId={`${id}-suggest`} />
       {segments !== undefined && (
@@ -181,16 +197,25 @@ function getFieldId({ card, field }: FieldRef): string {
 }
 
 export function EditTextsDialog(props: EditTextsDialogProps) {
-  const { cards, places, start, sources, ai, lang, canWrite = true } = props;
+  const { cards, places, start, sources, lang, canWrite = true } = props;
   const { t } = useI18n();
   const merged = mergeRowCards(cards);
   const [initial] = useState<DialogDraft>(() => start.saved ?? openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: props.nextText, picked: null } } : start.drafts));
   const [draft, setDraft] = useState(initial);
   const [openList, setOpenList] = useState<FieldRef | null>(null);
+  // 초점이 있는(있었던) 자리 - 따로 쓰는 동안 왼쪽 비교에서 짚는다
+  const [activeCard, setActiveCard] = useState<number | null>(null);
   const hasSummary = merged !== null && merged.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
   const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
   const compare = useLoaded((signal) => getMappingCompare(props.bundleId, merged?.id ?? 0, signal), hasCompare ? `${merged.id}@${props.revision}` : null);
+  // AI 글이 선 칸 - 한 글이면 한 행을 이끄는 카드에, 따로면 그 자리의 카드에 묻는다
+  const [aiFor, setAiFor] = useState<FieldRef | null>(() => {
+    if (start.asksAi !== true) return null;
+    return { card: initial.mode === "one" ? null : (cards.find(canAskAi)?.id ?? null), field: "change_summary" };
+  });
+  const readAiCard = (card: number | null) => (card === null ? merged : (cards.find((item) => item.id === card) ?? null));
+  const ai = useTextAi(props.bundleId, canWrite ? readAiCard(aiFor?.card ?? null) : null, props.revision, start.asksAi === true);
   const edits = buildDialogEdits(cards, draft, props.together);
   // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
   const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
@@ -249,8 +274,20 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
     flushSync(() => {
       update(ref, () => ({ text: item.text, picked: item }));
       setOpenList(null);
+      setAiFor(null);
     });
     focusField(ref);
+  }
+
+  /** AI로 쓰기 - 이미 쓴 글이 있으면 그것을 보인다. 열려 있으면 닫는다 */
+  function toggleAi(ref: FieldRef, isOpen: boolean) {
+    const card = readAiCard(ref.card);
+    if (isOpen || card === null) {
+      setAiFor(null);
+      return;
+    }
+    setAiFor(ref);
+    ai.start(card.id, false);
   }
 
   function renderFields(card: number | null) {
@@ -258,6 +295,8 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
       const ref = { card, field };
       const id = getFieldId(ref);
       const isOpen = openList !== null && getFieldId(openList) === id;
+      const aiCard = readAiCard(card);
+      const isAiOpen = aiFor !== null && getFieldId(aiFor) === id && ai.isOn;
       return (
         <TextField
           key={id}
@@ -270,6 +309,12 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           autoFocus={draft === initial && field === start.field && (card === null || card === cards[0].id)}
           isListOpen={isOpen}
           onList={() => setOpenList(isOpen ? null : ref)}
+          onAskAi={ai.isOn && canAskAi(aiCard) ? () => toggleAi(ref, isAiOpen) : null}
+          aiTexts={
+            isAiOpen && aiCard !== null ? (
+              <AiTexts field={field} ai={ai} lang={lang} onLang={props.onLang} onAgain={() => ai.start(aiCard.id, true)} onPick={(item) => pick(ref, item)} onClose={() => setAiFor(null)} />
+            ) : null
+          }
           onChange={(change) => update(ref, change)}
           onSave={save}
         />
@@ -279,17 +324,20 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
 
   const override = isChanged ? ("unchanged" as const) : ("changed" as const);
   const enterStop = !isChanged ? t("assign.compare.enterSame") : compare.data !== null && whole.length === 0 ? t("assign.compare.enterNone") : null;
+  const docs = groupPlaces(places);
+  // 간 곳은 왼쪽 비교가 말한다 - 비교가 없는 창(새로 더함 · Deleted)만 머리에 적는다
   const subtitle = (
     <span className="edw-path">
+      {props.from !== "" && <small>As-is</small>}
       {props.from !== "" && <span className="asg-ellipsis edw-from">{props.from}</span>}
-      {props.from !== "" && places.length > 0 && <ArrowRight size={14} strokeWidth={1.75} aria-hidden />}
-      {places.slice(0, PLACES_SHOWN).map((place) => (
-        <span key={place.cardId} className="edw-to">
-          {place.docNo !== "" && <b>{place.docNo}</b>}
-          <span>{place.step}</span>
-        </span>
-      ))}
-      {places.length > PLACES_SHOWN && <span className="edw-to">+{places.length - PLACES_SHOWN}</span>}
+      {!hasCompare && props.from !== "" && docs.length > 0 && <ArrowRight size={14} strokeWidth={1.75} aria-hidden />}
+      {!hasCompare &&
+        docs.map((doc) => (
+          <span key={doc.places[0].cardId} className="edw-to">
+            {doc.docNo !== "" && <b>{doc.docNo}</b>}
+            <span>{doc.places.map((place) => place.step).join(", ")}</span>
+          </span>
+        ))}
     </span>
   );
 
@@ -321,7 +369,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           {hasCompare && (
             <section className="edw-l" aria-label={t("assign.compare.open")}>
               <div className="edw-scroll">
-                <CompareView loaded={compare} places={places} testId={`assign-compare-${merged.id}`} />
+                <CompareView loaded={compare} places={places} activeCard={draft.mode === "each" ? activeCard : null} testId={`assign-compare-${merged.id}`} />
               </div>
               {canWrite && (
                 <div className="edw-acts">
@@ -347,25 +395,48 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           {canWrite && (
             <section className="edw-r" aria-label={t("assign.edit.texts")}>
               {cards.length > 1 && (
-                <div className="view-seg edw-mode" role="group" aria-label={t("assign.edit.mode")}>
-                  {(["one", "each"] as const).map((mode) => (
-                    <button key={mode} type="button" aria-pressed={draft.mode === mode} data-testid={`assign-edit-mode-${mode}`} onClick={() => setDraft(switchDialogMode(draft, mode, cards, compare.data))}>
-                      {t(`assign.edit.mode.${mode}`, { n: cards.length })}
-                    </button>
-                  ))}
+                <div className="edw-mode" role="group" aria-label={t("assign.edit.mode")}>
+                  {(["one", "each"] as const).map((mode) => {
+                    const Icon = MODE_ICONS[mode];
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={draft.mode === mode}
+                        data-testid={`assign-edit-mode-${mode}`}
+                        onClick={() => {
+                          setAiFor(null);
+                          setDraft(switchDialogMode(draft, mode, cards, compare.data));
+                        }}
+                      >
+                        <Icon size={16} strokeWidth={1.75} aria-hidden />
+                        {t(`assign.edit.mode.${mode}`, { n: cards.length })}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               {draft.mode === "one"
                 ? renderFields(null)
-                : places.map((place) => (
-                    <section key={place.cardId} className="edw-place" aria-label={place.path} data-testid={`assign-edit-place-${place.cardId}`}>
-                      <h4>
-                        <b>{place.docNo}</b>
-                        {place.step !== "" && <span className="edw-step">{place.step}</span>}
-                        <span className="asg-ellipsis">{place.docTitle}</span>
-                      </h4>
-                      {renderFields(place.cardId)}
-                    </section>
+                : docs.map((doc) => (
+                    <div key={doc.places[0].cardId} className="edw-doc">
+                      {docs.length > 1 && <h4>{doc.docNo}</h4>}
+                      {doc.places.map((place) => (
+                        <section
+                          key={place.cardId}
+                          className="edw-place"
+                          aria-label={place.path}
+                          data-active={activeCard === place.cardId ? "" : undefined}
+                          data-testid={`assign-edit-place-${place.cardId}`}
+                          onFocus={() => setActiveCard(place.cardId)}
+                        >
+                          <h5>
+                            <span className="edw-step">{place.step}</span>
+                          </h5>
+                          {renderFields(place.cardId)}
+                        </section>
+                      ))}
+                    </div>
                   ))}
             </section>
           )}
@@ -375,7 +446,6 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
             anchor={getFieldId(openList)}
             field={openList.field}
             sources={sources}
-            ai={ai}
             lang={lang}
             onLang={props.onLang}
             onPick={(item) => pick(openList, item)}

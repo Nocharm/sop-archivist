@@ -6,7 +6,6 @@
 import { useState, type ReactNode } from "react";
 
 import { EditTextsDialog } from "@/components/assign/edit-texts-dialog";
-import type { PickAi } from "@/components/assign/pick-flyout";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import {
@@ -30,9 +29,7 @@ import { useI18n } from "@/lib/i18n";
 import { readRowPlace } from "@/lib/place-label";
 import { chunkRowEdits, listBundleSummaries, mergeRowCards, readTextLang, saveTextLang, type BundleText, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { listRowCards } from "@/lib/sheet-edit-model";
-import { useAiModelChoice } from "@/lib/use-ai-model-choice";
 import { useLatestCallback } from "@/lib/use-latest-callback";
-import { useSummaryAi } from "@/lib/use-summary-ai";
 
 interface Opened {
   cards: RowCard[];
@@ -148,25 +145,6 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
   const [opened, setOpened] = useState<Opened | null>(null);
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
-  // AI 제안은 바뀐 카드만(배정 화면의 창과 같다)
-  const openedCard = opened === null ? null : mergeRowCards(opened.cards);
-  const askedId = openedCard?.state === "changed" ? openedCard.id : null;
-  const summaryAi = useSummaryAi(bundleId, askedId, opened?.revision ?? 0);
-  const model = useAiModelChoice("change_summary");
-  const ai: PickAi | null =
-    askedId === null
-      ? null
-      : {
-          state: summaryAi.state,
-          isStarting: summaryAi.isStarting,
-          model,
-          onStart: (force) => {
-            summaryAi.start(askedId, force, model.requestModel).catch((error: unknown) => {
-              if (error instanceof ApiError && error.rule?.code === "ai_model_unavailable") model.forget();
-              showToast(humanizeApiError(error, t), "error");
-            });
-          },
-        };
 
   async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null) {
     const cardIds = listRowCards(row);
@@ -221,7 +199,6 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged }: TextEdi
         nextText=""
         start={{ field: opened.field, drafts: opened.draft === null ? {} : { [opened.field]: opened.draft } }}
         sources={opened}
-        ai={ai}
         lang={langChoice ?? readTextLang(bundleId, outputLang)}
         onLang={(next) => {
           setLangChoice(next);

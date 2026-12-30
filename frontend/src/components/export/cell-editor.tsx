@@ -256,7 +256,6 @@ interface CellToolsProps {
   column: number;
   /** 칸 머리 - 읽어 주는 이름에 붙는다 */
   header: string;
-  isEmpty: boolean;
   testId: string;
   onOpen: (how: OpenHow) => void;
 }
@@ -264,11 +263,10 @@ interface CellToolsProps {
 const TOOLS: readonly TextTool[] = ["list", "write", "compare"];
 
 /** 칸에 올리면 뜨는 단추 셋 - 칸을 여는 길은 이것과 두 번 누르기다(사용자 결정 2026-12-29 · 2026-12-30). 인스펙터의 카드와 같은 단추고, 여기서 Write는 창 대신 칸에서 바로 쓴다 */
-export function CellTools({ column, header, isEmpty, testId, onOpen }: CellToolsProps) {
+export function CellTools({ column, header, testId, onOpen }: CellToolsProps) {
   return (
     <TextTools
       field={header}
-      isEmpty={isEmpty}
       tools={TOOLS}
       testIds={{ list: `${testId}-list-${column}`, write: `${testId}-edit-${column}`, compare: `${testId}-window-${column}` }}
       onTool={(tool) => onOpen(tool === "compare" ? "window" : tool)}

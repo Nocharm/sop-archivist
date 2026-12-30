@@ -6,12 +6,10 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { EditTextsDialog, type EditStart } from "@/components/assign/edit-texts-dialog";
-import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
+import { PickFlyout } from "@/components/assign/pick-flyout";
 import type { CardActions } from "@/components/assign/sent-card";
 import { showToast } from "@/components/ui/toast";
-import { ApiError } from "@/lib/api";
 import { getPickLists, type BundleJustification, type ParagraphState, type PickField, type RowCard, type TextLang } from "@/lib/api-assign";
-import { humanizeApiError } from "@/lib/api-errors";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import type { AssignCommand } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
@@ -38,8 +36,6 @@ import {
 } from "@/lib/row-card-model";
 import type { PlaceLabel } from "@/lib/place-label";
 import { useLoaded } from "@/lib/use-loaded";
-import { useAiModelChoice } from "@/lib/use-ai-model-choice";
-import { useSummaryAi } from "@/lib/use-summary-ai";
 
 export const CARD_KEYS = ["compare", "ai_summary", "pick_summary", "pick_justification", "edit_summary", "edit_justification"] as const satisfies readonly AssignKeyId[];
 export type CardKeyId = (typeof CARD_KEYS)[number];
@@ -118,19 +114,6 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   const lang = langChoice ?? readTextLang(bundleId, input.outputLang);
   const sources = { lists: lists.data, justifications: input.justifications, summaries };
 
-  // AI 제안은 바뀐 카드의 글 칸을 열었을 때만 읽는다 - 새로 더한 카드는 늘 바뀐 카드라 같은 길이다(서버가 새 글로 묻는다)
-  const aiCard = (editing !== null ? editing.group : panel !== null ? panelGroup : null)?.merged ?? null;
-  const summaryAi = useSummaryAi(bundleId, canWrite && aiCard?.state === "changed" ? aiCard.id : null, revision);
-  const summaryModel = useAiModelChoice("change_summary");
-
-  function startAi(cardId: number, force: boolean) {
-    summaryAi.start(cardId, force, summaryModel.requestModel).catch((error: unknown) => {
-      if (error instanceof ApiError && error.rule?.code === "ai_model_unavailable") summaryModel.forget(); // 고른 모델이 그사이 꺼졌다 - 칩은 지정 모델로
-      showToast(humanizeApiError(error, t), "error");
-    });
-  }
-  const ai: PickAi | null = aiCard?.state !== "changed" ? null : { state: summaryAi.state, isStarting: summaryAi.isStarting, onStart: (force) => startAi(aiCard.id, force), model: summaryModel };
-
   function chooseLang(next: TextLang) {
     setLangChoice(next);
     saveTextLang(bundleId, next);
@@ -155,12 +138,12 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     return group.cards.length > 1 ? buildRowEditCommands([{ cardIds: listWriteIds(group.cards), change }]) : buildCardEditCommands(group.id, input.together ?? [], change);
   }
 
-  function edit(ref: CardRef, field: PickField, drafts: EditStart["drafts"] = {}) {
+  function edit(ref: CardRef, field: PickField, drafts: EditStart["drafts"] = {}, asksAi = false) {
     const group = ref === "next" ? null : (groups.find((item) => item.id === ref) ?? null);
     if (ref !== "next" && group === null) return;
     input.onOpen();
     setPanel(null);
-    setEditing({ group, path: input.describePath(group?.cards ?? []), start: { field, drafts } });
+    setEditing({ group, path: input.describePath(group?.cards ?? []), start: { field, drafts, asksAi } });
   }
 
   function pickItem(ref: CardRef, field: PickField, item: PickItem) {
@@ -202,11 +185,8 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     }
     const field: PickField = isSummary ? "change_summary" : "justification";
     if (id === "edit_summary" || id === "edit_justification") edit(activeGroup.id, field);
-    else if (id === "ai_summary") {
-      input.onOpen();
-      setPanel({ card: activeGroup.id, kind: "change_summary" });
-      startAi(activeGroup.merged.id, false);
-    } else togglePanel(activeGroup.id, field);
+    else if (id === "ai_summary") edit(activeGroup.id, "change_summary", {}, true);
+    else togglePanel(activeGroup.id, field);
   }
 
   function restoreRefused(command: AssignCommand) {
@@ -221,8 +201,8 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     activeCardId: activeGroup?.id ?? null,
     onTouch: setTouched,
     onPick: togglePanel,
-    onEdit: edit,
-    onCompare: edit,
+    onEdit: (ref, field) => edit(ref, field),
+    onCompare: (ref, field) => edit(ref, field),
     onKeep: (cardId) => {
       const stale = groups.find((group) => group.id === cardId)?.cards.filter((card) => card.change_summary?.stale === true) ?? [];
       if (stale.length > 0) input.onCommand(buildRowEditCommand(stale[0].id, { keep_change_summary: true }, stale.slice(1).map((card) => card.id)));
@@ -238,7 +218,6 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
           anchor={getFlyAnchor(panel.card, panel.kind)}
           field={panel.kind}
           sources={sources}
-          ai={ai}
           lang={lang}
           onLang={chooseLang}
           onPick={(item) => pickItem(panel.card, panel.kind, item)}
@@ -257,7 +236,6 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
           nextText={input.nextText}
           start={editing.start}
           sources={sources}
-          ai={ai}
           lang={lang}
           onLang={chooseLang}
           onSave={(edits, draft) => {

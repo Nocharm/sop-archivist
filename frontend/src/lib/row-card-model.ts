@@ -20,9 +20,6 @@ import type {
 import { SUMMARY_STYLES } from "./api-assign";
 import type { AssignCommand } from "./assign-model";
 
-/** 카드의 단추 - Pick list 둘은 플라이아웃, compare는 글쓰기 창을 연다 */
-export type CardPanelKind = "compare" | PickField;
-
 /** 무엇의 칸인가 - 카드 하나, 또는 다음에 보낼 것에 실을 사유("next") */
 export type CardRef = number | "next";
 
@@ -32,7 +29,7 @@ export interface CardPanel {
 }
 
 /** 플라이아웃이 붙는 단추를 찾는 이름 - 단추의 data-fly 값 */
-export function getFlyAnchor(card: CardRef | "dialog" | "fill" | "cell", kind: CardPanelKind): string {
+export function getFlyAnchor(card: CardRef | "dialog" | "fill" | "cell", kind: PickField): string {
   return `${card}:${kind}`;
 }
 

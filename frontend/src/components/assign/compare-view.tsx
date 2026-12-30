@@ -1,4 +1,5 @@
-// 한 행의 비교(글쓰기 창의 왼쪽) - 어느 문서에도 없는 줄이 맨 앞, 그다음 To-be마다 맺은 문단 한 줄씩(~ 바뀜 · + 더함 · − 빠짐), 빠진 글 빨강 취소선 · 더한 글 초록.
+// 한 행의 비교(글쓰기 창의 왼쪽) - 어느 문서에도 없는 줄이 맨 앞, 그다음 문서마다 번호 · 제목 한 번과 그 안의 자리들(맺은 문단 한 줄씩 ~ 바뀜 · + 더함 · − 빠짐), 빠진 글 빨강 취소선 · 더한 글 초록.
+// 오른쪽에서 따로 쓰는 중인 자리(activeCard)는 테를 두르고 보이게 민다(사용자 결정 2026-12-30).
 // 큰 문단에서도 바뀐 것만 보이게 처음엔 바뀐 줄의 바뀐 곳 둘레만, All lines면 온 글에 이어진 같은 줄을 접어서(사용자 결정 2026-12-11 "비교는 좀더 압축").
 // 줄과 조각은 서버가 계산한다(넣는 Change summary와 같은 계산, G15).
 "use client";
@@ -7,9 +8,9 @@ import { useState } from "react";
 
 import { Segments } from "@/components/assign/text-block";
 import { LoadError } from "@/components/ui/load-error";
-import type { CompareLine, MappingCompare, PlaceCompare } from "@/lib/api-assign";
+import type { CompareLine, MappingCompare } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import type { PlaceLabel } from "@/lib/place-label";
+import { groupPlaces, type PlaceLabel } from "@/lib/place-label";
 import { listCompareItems } from "@/lib/row-card-model";
 import type { Loaded } from "@/lib/use-loaded";
 
@@ -44,10 +45,14 @@ interface CompareViewProps {
   loaded: Loaded<MappingCompare>;
   /** 창이 쓰는 To-be - 결과 표를 To-be마다 한 행으로 두었으면 그 하나 */
   places: readonly PlaceLabel[];
+  /** 오른쪽에서 쓰고 있는 자리 - 없으면 null */
+  activeCard?: number | null;
   testId: string;
 }
 
-export function CompareView({ loaded, places, testId }: CompareViewProps) {
+const revealActive = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest" });
+
+export function CompareView({ loaded, places, activeCard = null, testId }: CompareViewProps) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
   if (loaded.data === null) {
@@ -55,19 +60,19 @@ export function CompareView({ loaded, places, testId }: CompareViewProps) {
     return <span className="sk m-3 h-12" aria-hidden data-testid={`${testId}-loading`} />;
   }
   const { missing } = loaded.data;
-  const found = places.flatMap((label) => {
-    const compare = loaded.data?.places.find((item) => item.card_id === label.cardId);
-    return compare === undefined ? [] : [{ label, compare }];
-  });
+  const { places: compared } = loaded.data;
+  const found = places.filter((label) => compared.some((item) => item.card_id === label.cardId));
 
-  function renderPlace({ label, compare }: { label: PlaceLabel; compare: PlaceCompare }) {
+  function renderPlace(label: PlaceLabel) {
+    const compare = compared.find((item) => item.card_id === label.cardId);
+    if (compare === undefined) return null;
     const id = found.length === 1 ? testId : `${testId}-${label.cardId}`;
+    const isActive = activeCard === label.cardId;
     return (
-      <section key={label.cardId} className="cmp-g" aria-label={label.path} data-testid={`${testId}-place-${label.cardId}`}>
-        <h4 className="cmp-gh">
-          <b>{label.docNo}</b>
+      <section key={label.cardId} ref={isActive ? revealActive : undefined} className="cmp-g" aria-label={label.path} data-active={isActive ? "" : undefined} data-testid={`${testId}-place-${label.cardId}`}>
+        <h5 className="cmp-gh">
           {label.step !== "" && <span className="edw-step">{label.step}</span>}
-          <span className="asg-ellipsis">{label.docTitle}</span>
+          <span className="asg-ellipsis">{label.title}</span>
           <span className="cmp-counts" data-testid={`${id}-counts`}>
             {COUNT_KINDS.filter((kind) => compare.counts[kind] > 0).map((kind) => (
               <span key={kind} data-kind={kind}>
@@ -75,7 +80,7 @@ export function CompareView({ loaded, places, testId }: CompareViewProps) {
               </span>
             ))}
           </span>
-        </h4>
+        </h5>
         {(compare.lines.length > 0 || compare.elsewhere === 0) && <CompareRows lines={compare.lines} showAll={showAll} testId={id} />}
         {compare.elsewhere > 0 && <p className="cmp-none">{t("assign.compare.elsewhere", { n: compare.elsewhere })}</p>}
       </section>
@@ -106,7 +111,15 @@ export function CompareView({ loaded, places, testId }: CompareViewProps) {
           <CompareRows lines={missing} showAll={showAll} testId={`${testId}-missing`} />
         </section>
       )}
-      {found.map(renderPlace)}
+      {groupPlaces(found).map((doc) => (
+        <div key={doc.places[0].cardId} className="cmp-doc">
+          <h4>
+            <b>{doc.docNo}</b>
+            <span className="asg-ellipsis">{doc.docTitle}</span>
+          </h4>
+          {doc.places.map(renderPlace)}
+        </div>
+      ))}
     </div>
   );
 }

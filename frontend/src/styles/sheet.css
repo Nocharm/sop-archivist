@@ -148,18 +148,16 @@
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
   /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 여는 것은 단추뿐이라 칸의 포인터는 표 그대로(잡고 옮기기)다.
-     단추는 칸에 올리거나 포커스가 가면: 글이 있으면 오른쪽 위, 빈 칸이면 가운데. 손가락으로 쓰는 화면에서는 늘 */
+     단추는 칸에 올리거나 포커스가 가면 오른쪽 위에(빈 칸도 같다, 사용자 결정 2026-12-30). 손가락으로 쓰는 화면에서는 늘 */
   .sv-t td[data-edit] { position: relative; }
   .sv-t td[data-edit]:hover { box-shadow: inset 0 0 0 1px var(--sheet-accent); } /* 단추가 여는 칸의 범위(사용자 결정 2026-12-29) */
   .sv-tools { position: absolute; top: 2px; right: 2px; z-index: 2; display: inline-flex; gap: 2px; white-space: nowrap; opacity: 0; }
-  .sv-tools[data-mid] { top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); }
   .sv-t td[data-edit]:hover > .sv-tools, .sv-tools:focus-within { opacity: 1; }
   .sv-tool { display: inline-grid; place-items: center; width: 22px; height: 18px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); cursor: pointer; }
-  .sv-tool[data-wide] { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 10px; font-size: 11px; font-weight: 600; line-height: 16px; }
   .sv-tool:hover { background: var(--sheet-picked); }
   @media (hover: none) {
     .sv-tools { opacity: 1; }
-    .sv-t td[data-edit]:has(> .sv-tools:not([data-mid])) { padding-top: 23px; } /* 늘 보이는 단추가 첫 줄을 덮지 않게 */
+    .sv-t td[data-edit]:has(> .sv-tools) { padding-top: 23px; } /* 늘 보이는 단추가 첫 줄을 덮지 않게 */
   }
   /* 써야 하는 빈 칸의 점(서버의 missing_cols) */
   .sv-todo { display: inline-block; width: 7px; height: 7px; margin: 4px 0 0 1px; border-radius: 50%; background: var(--sheet-warn); }

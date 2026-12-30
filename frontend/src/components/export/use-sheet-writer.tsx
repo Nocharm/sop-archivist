@@ -324,7 +324,6 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
             anchor={getFlyAnchor("cell", activeField)}
             field={activeField}
             sources={sources.data ?? { lists: null, justifications: [], summaries: [] }}
-            ai={null}
             lang={lang}
             onLang={(next) => {
               setLangChoice(next);

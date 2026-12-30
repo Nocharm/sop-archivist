@@ -88,7 +88,7 @@ const SCENES = [
   { name: "practice", path: () => "/practice", prep: async (page) => page.waitForTimeout(2500) },
   { name: "not-found", path: () => "/no-such-page" },
   { name: "login", path: () => "/login" },
-  { name: "assign-compare", path: (s) => `/bundles/${s.main}/assign${s.mappedParagraph ? `?paragraph=${s.mappedParagraph}` : ""}`, prep: async (page) => { await waitAssign(page); await page.locator('[data-testid$="-compare"]').first().click({ timeout: T }); await page.waitForTimeout(1200); } },
+  { name: "assign-compare", path: (s) => `/bundles/${s.main}/assign${s.mappedParagraph ? `?paragraph=${s.mappedParagraph}` : ""}`, prep: async (page) => { await waitAssign(page); await page.locator('[data-testid$="-summary-edit"]').first().click({ timeout: T, force: true }); await page.waitForTimeout(1200); } },
   { name: "notices-window", path: () => "/", prep: async (page) => { await click(page, id("notice-button")); await page.waitForTimeout(800); } },
   ...["roles", "grants"].map((sub) => ({ name: `admin-access-${sub}`, user: "dev.admin", path: () => `/admin?tab=access&sub=${sub}` })),
   { name: "admin-role-form", user: "dev.admin", path: () => "/admin?tab=access&sub=roles", prep: async (page) => click(page, id("role-create")) },

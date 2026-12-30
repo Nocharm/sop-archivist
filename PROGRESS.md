@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 인스펙터와 글쓰기 창 정돈(`feat/inspector-tidy`, v2.6.43)
+
+- 1:n이면 문서 번호 · 제목이 자리마다 되풀이됐다(사용자 의견). 카드 · 비교 · 창 모두 문서마다 한 번만 적고 섹션 번호를 그 아래 모은다(`lib/place-label.ts` `groupPlaces`). 서로 다른 문서에 각각 1:n이면 문서마다 한 묶음. 시안 https://claude.ai/artifact/EToWnDGKsZbmbaUp9LSEqA.
+- 카드의 두 칸은 결과 표의 칸 모양. 쓰기와 비교가 한 창이라 카드에는 Pick list · Write 둘만, Compare는 읽기만 하는 사람에게만 남긴다(글쇠 C는 그대로). 결과 표의 빈 칸 단추도 오른쪽 위로.
+- AI로 쓰기를 Pick list에서 글쓰기 창의 칸마다로 옮겼다 - 고른 글은 칸에 들어가고 Save에서 저장한다. 따로 쓰기에서는 그 자리의 카드에 묻는다.
+
 ## 2026-12-30 — 숨김 줄은 두 번 눌러 펼치고 다시 숨기기(`feat/gap-double-click`, v2.6.42)
 
 - 찾기 · 필터의 `⋯ n hidden`이 한 번에 펼쳐지고 되돌릴 길이 없었다(사용자 요청). 한 번은 안내만, 두 번에 펼치고, 그 자리에 남는 `⋯ n unhidden`을 두 번 눌러 다시 숨긴다. 안내는 줄 안에 둔다 - 줄을 끼우면 아래가 밀려 둘째 누르기가 빗나간다.

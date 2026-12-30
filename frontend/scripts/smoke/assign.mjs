@@ -3545,13 +3545,19 @@ export async function run() {
         const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);
         await chip.waitFor({ timeout: T });
         check("the changed row reads Changed and has both fields", (await chip.getAttribute("data-state")) === "changed" && (await page.locator(`[data-testid="assign-target-${changed.id}-summary-empty"], [data-testid="assign-target-${changed.id}-justification-empty"]`).count()) === 2, await chip.innerText());
-        const button = page.locator(`[data-testid="assign-target-${changed.id}-compare"]`);
-        await button.click();
+        // 쓰는 사람에게는 쓰기 창이 곧 비교다(사용자 결정 2026-12-30) - 단추는 올리면 나오고, 글을 두 번 눌러도 열린다
+        const summaryBox = page.locator(`[data-testid="assign-target-${changed.id}-summary"]`);
+        await page.mouse.move(0, 0);
+        const readTools = () => summaryBox.locator(".sv-tools").evaluate((tools) => [getComputedStyle(tools).opacity, tools.querySelectorAll("button").length].join(" "));
+        const rest = await readTools();
+        await summaryBox.hover();
+        check("the Pick list and Write buttons come up on hover", rest === "0 2" && (await readTools()) === "1 2", rest);
+        await page.locator(`[data-testid="assign-target-${changed.id}-summary-empty"]`).dblclick();
         await wait(page, `assign-compare-${changed.id}`);
         // 비교는 글쓰기 창의 왼쪽에 선다(사용자 결정 2026-12-30) - 쓰는 칸과 저장이 낮은 창에서도 함께 보인다
         const [compareBox, areaBox, saveBox] = [await getBox(page, `assign-compare-${changed.id}`), await getBox(page, "assign-edit-change_summary"), await getBox(page, "assign-edit-save")];
         const view = page.viewportSize();
-        check("Compare opens beside the text to write, with Save in view", compareBox.x + compareBox.width <= areaBox.x && saveBox.y + saveBox.height <= view.height && saveBox.x + saveBox.width <= view.width, JSON.stringify({ compareBox, areaBox, saveBox }));
+        check("a double click opens the comparison beside the text to write, with Save in view", compareBox.x + compareBox.width <= areaBox.x && saveBox.y + saveBox.height <= view.height && saveBox.x + saveBox.width <= view.width, JSON.stringify({ compareBox, areaBox, saveBox }));
         const readKinds = () => page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.kind));
         const short = await readKinds();
         check("Compare shows only the changed lines first", short.length >= 1 && !short.includes("same"), JSON.stringify(short));
@@ -3590,6 +3596,8 @@ export async function run() {
         await openAssign(page, bundleId);
         await clickAsis(page, source);
         await wait(page, `assign-place-${second.id}`);
+        const label = page.locator(`[data-testid="assign-target-${first.id}-label"]`);
+        check("one document is named once above its two section numbers", (await label.locator(".asg-doc-h > b").count()) === 1 && (await label.locator(".asg-step").allInnerTexts()).map((text) => text.trim().split(" ").pop()).join() === "1.1,1.2", await label.innerText());
         check("both places are in one card with one pair of texts", (await page.locator('[data-testid="assign-targets"] > li').count()) === 1 && (await page.locator('[data-testid="assign-targets"] .asg-tf').count()) === 2);
 
         const revision = (await readMappings(page, bundleId)).revision;
@@ -3603,6 +3611,9 @@ export async function run() {
         await page.keyboard.press("e");
         await page.locator('[data-testid="assign-edit-mode-each"]').click();
         await page.locator(`[data-testid="assign-edit-change_summary-${second.id}"]`).fill("SYNTHETIC second only");
+        await page.locator('[data-testid="assign-edit-texts"] .cmp-g[data-active]').first().waitFor({ timeout: T }); // 비교는 창이 열린 뒤에 받는다
+        const active = await page.locator('[data-testid="assign-edit-texts"] .cmp-g[data-active]').evaluateAll((items) => items.map((item) => item.dataset.testid));
+        check("the place being written is marked in the comparison", active.length === 1 && active[0].endsWith(`-place-${second.id}`), JSON.stringify(active));
         await takeShot("assign-edit-each.png");
         await page.locator('[data-testid="assign-edit-save"]').click();
         await page.locator(`[data-testid="assign-target-${first.id}-summary-text"] dt`).nth(1).waitFor({ timeout: T });
@@ -3642,7 +3653,8 @@ export async function run() {
         await openAssign(page, bundleId);
         await clickAsis(page, groups["7.2"].id);
         await card("summary-empty").waitFor({ timeout: T });
-        check("the buttons of the card show their keys", (await card("compare").locator("kbd").innerText()) === "C" && (await card("summary-pick").locator("kbd").innerText()) === "I" && (await card("justification-edit").locator("kbd").innerText()) === "⇧E");
+        const tips = await Promise.all(["summary-pick", "summary-edit", "justification-pick", "justification-edit"].map((part) => card(part).getAttribute("data-tip")));
+        check("the buttons of the card tell their keys", ["(I)", "(E)", "(⇧I)", "(⇧E)"].every((key, at) => tips[at].endsWith(key)), JSON.stringify(tips));
 
         await page.keyboard.press("i");
         await item(plain).waitFor({ timeout: T });
@@ -3750,13 +3762,16 @@ export async function run() {
         await clickAsis(page, groups["7.2"].id);
         await wait(page, `assign-target-${id}-summary`);
         await page.keyboard.press("Shift+C");
-        await wait(page, "assign-fly-ai-waiting");
+        await wait(page, "assign-edit-ai-waiting");
         await takeShot("assign-ai-writing.png");
-        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
-        check("the three styles come at once", (await page.locator('[data-testid="assign-fly-ai"] [data-testid^="assign-fly-item-"]:not([data-testid$="-numbers"])').count()) === 3);
-        check("a number the documents do not have is called out", (await getText(page, "assign-fly-item-1-numbers")).includes("777"));
+        await page.locator('[data-testid="assign-edit-ai-item-3"]').waitFor({ timeout: 4 * T });
+        check("the three styles come at once", (await page.locator('[data-testid="assign-edit-ai"] [data-testid^="assign-edit-ai-item-"]:not([data-testid$="-numbers"])').count()) === 3);
+        check("a number the documents do not have is called out", (await getText(page, "assign-edit-ai-item-1-numbers")).includes("777"));
         await takeShot("assign-ai-texts.png");
-        await page.keyboard.press("3");
+        // AI로 쓰기는 글쓰기 창에 있다(사용자 결정 2026-12-30) - 누른 글은 칸에 들어가고 Save까지 저장하지 않는다
+        await page.locator('[data-testid="assign-edit-ai-item-3"]').click();
+        check("the AI text waits in the box for Save", (await page.locator('[data-testid="assign-edit-change_summary"]').inputValue()) !== "" && (await readCards(page, bundleId, groups["7.2"].id))[0].change_summary === null);
+        await page.locator('[data-testid="assign-edit-save"]').click();
         await wait(page, `assign-target-${id}-summary-ai`);
         const [card] = await readCards(page, bundleId, groups["7.2"].id);
         check("the text is saved as AI text in its style", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
@@ -3805,7 +3820,7 @@ export async function run() {
           await clickAsis(page, groups["7.2"].id);
           await wait(page, `assign-target-${id}-summary`);
           await page.keyboard.press("Shift+C");
-          await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 20 * T });
+          await page.locator('[data-testid="assign-edit-ai"][data-state="done"]').waitFor({ timeout: 20 * T });
           const state = await json(await callApi(page, "GET", `/bundles/${bundleId}/mappings/${id}/change-summary`));
           check(
             "another model wrote it and the suggestion names the one that failed",
@@ -3813,13 +3828,13 @@ export async function run() {
             JSON.stringify({ state: state.state, model: state.suggestion?.model, from: state.suggestion?.switched_from }),
           );
           check("no retry window came up", (await page.locator('[data-testid="ai-retry"]').count()) === 0);
-          const note = await getText(page, "assign-fly-ai-switched");
+          const note = await getText(page, "assign-edit-ai-switched");
           check("the window says which model did not answer", note.includes(failModel), note);
           await takeShot("assign-ai-switched.png");
 
           // 켜진 모델이 모두 답하지 않을 때만 창 - 답하는 모델을 꺼 두고 다시 쓰게 한다
           for (const model of working) await switchModel(model.selector, false);
-          await page.locator('[data-testid="assign-fly-ai-again"]').click();
+          await page.locator('[data-testid="assign-edit-ai-again"]').click();
           await page.locator('[data-testid="ai-retry"]').waitFor({ timeout: 20 * T });
           const body = await getText(page, "ai-retry-body");
           check("the window names the model that was tried", body.includes(failModel), body);
@@ -3835,7 +3850,7 @@ export async function run() {
           }
           check("Retry asks in the same order again and the next model answers", again?.state === "done" && again.suggestion?.switched_from === failing.selector, JSON.stringify({ state: again?.state, model: again?.suggestion?.model }));
           // 다시 하기 창은 카드 창 위에 뜬다 - 그 창을 누른 것이 바깥 누르기로 쳐져 카드 창이 닫히면 새 글을 볼 곳이 없었다(재점검 2026-12-15)
-          const shown = await page.locator('[data-testid="assign-fly-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => ((await page.locator('[data-testid="assign-fly-ai"]').count()) === 0 ? "closed" : "not done"));
+          const shown = await page.locator('[data-testid="assign-edit-ai"][data-state="done"]').waitFor({ timeout: 4 * T }).then(() => "done", async () => ((await page.locator('[data-testid="assign-edit-ai"]').count()) === 0 ? "closed" : "not done"));
           check("the card window stays open and shows the new text", shown === "done", shown);
         },
         { asisFiles: RECOMMEND_FILES },
@@ -3870,9 +3885,10 @@ export async function run() {
         await page.locator('[data-testid="assign-new-view-decided"]').click();
         await wait(page, `assign-target-${id}-summary`);
         await page.keyboard.press("Shift+C");
-        await page.locator('[data-testid="assign-fly-item-3"]').waitFor({ timeout: 4 * T });
+        await page.locator('[data-testid="assign-edit-ai-item-3"]').waitFor({ timeout: 4 * T });
         await takeShot("assign-ai-added.png");
-        await page.keyboard.press("3");
+        await page.locator('[data-testid="assign-edit-ai-item-3"]').click();
+        await page.locator('[data-testid="assign-edit-save"]').click();
         await wait(page, `assign-target-${id}-summary-ai`);
         const card = await readCard();
         check("the AI text takes the place of the To-be text", card.change_summary.source === "ai" && card.change_summary.style === "standard", JSON.stringify(card.change_summary));
