@@ -3633,6 +3633,14 @@ export async function run() {
         await page.keyboard.press("Control+z");
         await page.locator(`[data-testid="assign-target-${first.id}-summary-text"] dt`).first().waitFor({ state: "detached", timeout: T });
 
+        const shown = page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"]`);
+        await page.locator(`[data-testid="assign-place-${second.id}-show"]`).click();
+        await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"][data-flash]`).waitFor({ timeout: T });
+        check(
+          "pressing a section number shows it in the To-be Tree and changes nothing picked or sent",
+          (await page.locator(`[data-testid="assign-para-${source}"][data-cursor]`).count()) === 1 && (await shown.getAttribute("data-picked")) === null && (await readCards(page, bundleId, source)).length === 2,
+        );
+
         await page.locator(`[data-testid="assign-place-${second.id}"]`).hover();
         await page.locator(`[data-testid="assign-target-${second.id}-remove"]`).click();
         await page.locator(`[data-testid="assign-place-${second.id}"]`).waitFor({ state: "detached", timeout: T });

@@ -1847,7 +1847,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 
-  // 받은 곳 용지의 문단을 눌렀다 - 고름은 그대로 두고 그 Tree만 그 자리로 가서 그 줄이 한 번 반짝인다(사용자 요청 2026-12-29). 걸러져 안 보이면 그 틈으로, 접혔으면 펼친다
+  // 받은 곳 용지의 문단이나 보낸 곳 카드의 섹션 번호(2026-12-30)를 눌렀다 - 고름은 그대로 두고 그 Tree만 그 자리로 가서 그 줄이 한 번 반짝인다(사용자 요청 2026-12-29). 걸러져 안 보이면 그 틈으로, 접혔으면 펼친다
   const handleShowReceived = useLatestCallback((side: Side, paragraphId: number) => {
     const isAsis = side === "asis";
     const at = findTobeAnchor(paragraphId, readIndex(side), isAsis ? asisShown : tobeShown);
@@ -1957,6 +1957,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     onNextText: writeNextText,
     describePath: describeCardPath,
     onCommand: enqueue,
+    onShow: (paragraphId) => handleShowReceived("tobe", paragraphId),
     onOpen: () => advanceMotion.cancel(),
     onStuck: showStuckToast,
   });

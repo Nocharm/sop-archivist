@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 섹션 번호를 누르면 To-be Tree에서 보기(`feat/step-pill-jump`, v2.6.45)
+
+- 보낸 곳 카드의 섹션 번호는 올리면 설명만 뜨고 눌러도 아무 일이 없었다(사용자가 물어 넣기로 함). 받은 곳 용지와 같은 길(`handleShowReceived`)이라 고른 것 · 보낸 것은 그대로고, 걸러졌으면 그 숨김 줄로 간다. New 탭의 카드는 누르면 이미 가므로 번호에 단추를 두지 않는다.
+
 ## 2026-12-30 — 인스펙터와 글쓰기 창 정돈(`feat/inspector-tidy`, v2.6.43)
 
 - 1:n이면 문서 번호 · 제목이 자리마다 되풀이됐다(사용자 의견). 카드 · 비교 · 창 모두 문서마다 한 번만 적고 섹션 번호를 그 아래 모은다(`lib/place-label.ts` `groupPlaces`). 서로 다른 문서에 각각 1:n이면 문서마다 한 묶음. 시안 https://claude.ai/artifact/EToWnDGKsZbmbaUp9LSEqA.
