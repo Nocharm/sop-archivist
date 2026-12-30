@@ -1,4 +1,4 @@
-// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the twenty-one scenes with the real keys and clicks,
+// Smoke steps for the Assign practice (/practice): the invite on the first visit to Assign, the twenty-two scenes with the real keys and clicks,
 // skipping through every scene, and what the guide holds back (the AI model chip is only shown, and the model chosen in the tab stays). The
 // practice answers from frontend/src/lib/practice/recording.json, so the steps also check that nothing but the allowed reads reaches the
 // server. Run through ../pw-smoke-sop.mjs (ONLY="practice:"). Changes nothing.
@@ -37,6 +37,20 @@ async function lookAtModelChip(page) {
   await page.keyboard.press("ArrowDown");
   check("practice: the AI model chip does not open in the practice", (await page.locator('[data-testid="assign-recommend-ai-model-list"]').count()) === 0);
   await clickNext(page);
+}
+
+/** 추천 아래의 문서 그림 - 첫 추천의 자리가 그려져 있다 */
+async function lookAtPicture(page) {
+  await wait(page, "assign-picture");
+  check("practice: the picture shows where the first suggestion sits", (await page.locator(`[data-testid="assign-picture-mark-${targets.wi_1_1}"]`).count()) === 1);
+  await clickNext(page);
+}
+
+/** To-be의 Unassigned 칩 - 끄고 끝낸다 */
+async function clearTobeFilter(page) {
+  await page.locator('[data-testid="assign-filter-tobe-unassigned"][aria-pressed="true"]').waitFor({ timeout: T });
+  await at(page, "assign-filter-tobe-unassigned").click();
+  await page.locator('[data-testid="assign-filter-tobe-unassigned"][aria-pressed="false"]').waitFor({ timeout: T });
 }
 
 /** 상태 필터를 켜면 남은 문단만 남고 나머지는 "⋯ n hidden" 줄로 접힌다 */
@@ -222,10 +236,64 @@ const fixPairs = (byButtons) => async (page) => {
   await page.locator(`[data-testid="assign-para-${targets.asis_5}"][data-state="assigned"]`).waitFor({ timeout: T });
 };
 
+/** 참고 · 노트 나누기 - 고른 두 줄이 저마다 문단이 되고, 둘을 함께 1.4에 보낸다 */
+const clickNoteLine = (page) => at(page, `assign-line-${targets.note_line_1}`).click();
+const addNoteLine = (page) => at(page, `assign-line-${targets.note_line_2}`).click({ modifiers: ["ControlOrMeta"] });
+async function openNoteMenu(page) {
+  check("practice: both note lines are picked", (await page.locator(`[data-testid="assign-line-${targets.note_line_1}"][data-selected], [data-testid="assign-line-${targets.note_line_2}"][data-selected]`).count()) === 2);
+  await at(page, `assign-line-${targets.note_line_2}`).hover();
+  await at(page, `assign-line-${targets.note_line_2}-menu`).click({ timeout: T });
+}
+const sendNotes = (send) => async (page) => {
+  await send(page);
+  for (const name of ["asis_note_1", "asis_note_2"]) await page.locator(`[data-testid="assign-para-${targets[name]}"][data-state="assigned"]`).waitFor({ timeout: T });
+};
+
+/** 결과 표 - 칸에 바로 쓰고(무엇을 치든 받는다), Step No.를 번호만으로 줄이고, Excel 모양 창을 본다 */
+const SHEET_ROW = `[data-testid="assign-sheet"] tr[data-hv="g:${targets.asis_5_3}"]`;
+async function lookAtSheetRow(page) {
+  await page.locator(SHEET_ROW).first().waitFor({ timeout: T });
+  check("practice: two places stand in one row of the table", (await page.locator(SHEET_ROW).count()) === 2 && (await page.locator(`${SHEET_ROW} [data-testid$="-cell-7"]`).count()) === 1);
+  await clickNext(page);
+}
+async function openSheetCell(page) {
+  await page.locator(`${SHEET_ROW} [data-testid$="-cell-7"]`).first().hover();
+  await page.locator(`${SHEET_ROW} [data-testid$="-edit-7"]`).first().click({ timeout: T });
+  await wait(page, "sheet-cell-input");
+}
+const writeSheetCell = (submit) => async (page) => {
+  await page.keyboard.type("jb1");
+  check("practice: letters that are Assign keys type into the cell", (await at(page, "sheet-cell-input").inputValue()) === "jb1");
+  await submit(page);
+};
+async function openStepWindow(page) {
+  // Enter로 열린 아래 칸에는 글자가 들어가지 않는다 - 들어가면 떠날 때 저장돼 녹화와 어긋난다
+  await page.keyboard.type("zz9");
+  check("practice: nothing types into the cell that opens below", (await page.locator('[data-testid="sheet-cell-input"]').evaluateAll((all) => all.map((one) => one.value).join(""))).includes("zz9") === false);
+  await at(page, "assign-sheet-result-step-head").click({ timeout: T });
+}
+async function pickNumberOnly(page) {
+  await at(page, "step-window-rule-top").click({ force: true });
+  check("practice: other choices of the Step window do nothing", (await page.locator('[data-testid="practice-coach"][data-scene="result"][data-step="5"]').count()) === 1);
+  await at(page, "step-window-rule-number").click({ timeout: T });
+  await waitStep(page, "result", 6);
+  await page.locator(SHEET_ROW).filter({ hasText: /(^|[^,\d ])2\.3/ }).first().waitFor({ timeout: T });
+  check("practice: Step No. is written as the number only", !(await at(page, "assign-sheet").innerText()).includes("Chapter 2, 2.3"));
+}
+async function lookAtExcel(page) {
+  await at(page, "assign-sheet-result-look").click({ timeout: T });
+  await wait(page, "assign-sheet-result-look-window");
+  check("practice: the Excel look shows the example text", (await getText(page, "assign-sheet-result-look-window")).includes("SOP로 옮겼다"));
+}
+async function finishFromExcel(page) {
+  await lookAtExcel(page);
+  await clickNext(page);
+}
+
 // 장면마다 사람이 하는 일 - src/lib/practice/scenes.ts의 스텝과 같은 차례
 const WALK = {
   tour: [clickNext, clickNext, clickNext, clickNext],
-  suggestion: [lookAtModelChip, press("Enter")],
+  suggestion: [lookAtModelChip, lookAtPicture, press("Enter")],
   own: [clickPara("asis_5_2"), clickPara("wi_2_2"), press("Enter")],
   filter: [clickOn("assign-filter-unassigned"), lookAtFilter, clearFilter],
   find: [press("/"), typeFind, clearFind],
@@ -264,6 +332,11 @@ const WALK = {
       await clickNext(page);
     },
   ],
+  notes: [
+    clickPara("asis_6_6"), clickNoteLine, clickNoteLine, addNoteLine, openNoteMenu,
+    (page) => at(page, `assign-menu-line-${targets.note_line_2}-para-new_each`).click({ timeout: T }),
+    clickPara("asis_note_1"), addPara("asis_note_2", "Shift"), clickPara("wi_1_4"), sendNotes(press("Enter")),
+  ],
   hidden: [
     showHiddenLines,
     openHiddenMenu,
@@ -287,9 +360,9 @@ const WALK = {
       await clickNext(page);
     },
   ],
-  added: [press("n"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), press("Enter")],
+  added: [clickOn("assign-filter-tobe-unassigned"), press("n"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), press("Enter"), clearTobeFilter],
   ask: [clickPara("asis_5_6"), openAskMenu, (page) => at(page, `assign-menu-paragraph-${targets.asis_5_6}-ask`).click(), lookAtManualChat],
-  result: [press("Space"), clickNext],
+  result: [press("Space"), lookAtSheetRow, openSheetCell, writeSheetCell(press("Enter")), openStepWindow, pickNumberOnly, finishFromExcel],
 };
 
 const clickPickList = (field) => (page) => page.locator(`[data-fly="${targets.card_5_2}:${field}"]`).first().click();
@@ -297,7 +370,7 @@ const clickPickList = (field) => (page) => page.locator(`[data-fly="${targets.ca
 // 같은 길을 단추로만 - 단추로 보내면 커서가 다음 줄로 넘어가지 않는다
 const CLICK_WALK = {
   ...WALK,
-  suggestion: [lookAtModelChip, clickOn("assign-do-assign")],
+  suggestion: [lookAtModelChip, lookAtPicture, clickOn("assign-do-assign")],
   own: [clickPara("asis_5_2"), clickPara("wi_2_2"), clickOn("assign-do-assign")],
   two: [clickPara("asis_5_3"), clickPara("sop_4_2"), clickOn("assign-do-also")],
   pair: [...WALK.pair.slice(0, 5), clickOn("assign-do-assign"), fixPairs(true)],
@@ -314,6 +387,7 @@ const CLICK_WALK = {
   ],
   figure: [...WALK.figure.slice(0, 4), sendObject((page) => at(page, "assign-do-assign").click())],
   merged: [...WALK.merged.slice(0, 4), clickOn("assign-do-assign"), clickNext],
+  notes: [...WALK.notes.slice(0, 9), sendNotes(clickOn("assign-do-assign"))],
   hidden: [...WALK.hidden.slice(0, 5), clickOn("assign-do-assign")],
   deleted: [clickPara("asis_5_5"), clickOn("assign-do-deleted"), clickOn("assign-undo"), clickOn("assign-redo")],
   texts: [
@@ -327,7 +401,8 @@ const CLICK_WALK = {
     editJustification(clickOn("assign-batch-just-confirm")),
     WALK.justification[4],
   ],
-  added: [clickOn("assign-tab-new"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), clickOn("assign-new-put")],
+  added: [clickOn("assign-filter-tobe-unassigned"), clickOn("assign-tab-new"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), clickOn("assign-new-put"), clearTobeFilter],
+  result: [press("Space"), lookAtSheetRow, openSheetCell, writeSheetCell(clickOn("sheet-cell-next")), openStepWindow, pickNumberOnly, lookAtExcel],
 };
 
 const waitStep = (page, scene, step) => page.locator(`[data-testid="practice-coach"][data-scene="${scene}"][data-step="${step}"]`).waitFor({ timeout: T });
@@ -353,7 +428,7 @@ function watchRequests(page) {
 
 export async function run() {
 
-await runStep("practice: invite and all twenty-one scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
+await runStep("practice: invite and all twenty-two scenes", { showPracticeInvite: true }, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/bundles/${koBundleId}/assign`);
   await wait(page, "practice-invite");
   // 이 탭에 고른 AI 모델 - 연습은 지어낸 모델 둘을 보이지만 이 기억은 건드리지 않는다(sessionStorage라 같은 탭의 이동에도 남는다)
@@ -367,7 +442,7 @@ await runStep("practice: invite and all twenty-one scenes", { showPracticeInvite
     for (const [step, act] of steps.entries()) {
       await waitStep(page, scene, step);
       await waitSpot(page);
-      if (["suggestion", "filter", "find", "batch", "line", "lineSuggestion", "figure", "deleted", "cut", "merged", "hidden", "texts", "justification", "ask"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
+      if (["suggestion", "filter", "find", "batch", "line", "lineSuggestion", "figure", "deleted", "cut", "merged", "notes", "hidden", "texts", "justification", "added", "ask", "result"].includes(scene)) await takeShot(`practice-${scene}-${step}.png`);
       await act(page);
     }
   }
@@ -382,7 +457,7 @@ await runStep("practice: invite and all twenty-one scenes", { showPracticeInvite
   check("practice: Help starts it again", (await getText(page, "practice-count")).startsWith("1 /"));
 });
 
-await runStep("practice: all twenty-one scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
+await runStep("practice: all twenty-two scenes with the buttons", { showPracticeInvite: true }, async ({ page }) => {
   // 접어 둔 오른쪽 칸은 연습 동안만 펴진다 - 저장한 값은 그대로다
   await page.addInitScript(() => localStorage.setItem("sopa.assign.rightFolded", "1"));
   await page.goto(`${BASE}/practice?from=${koBundleId}`);
@@ -393,8 +468,8 @@ await runStep("practice: all twenty-one scenes with the buttons", { showPractice
     for (const [step, act] of steps.entries()) {
       await waitStep(page, scene, step);
       await waitSpot(page);
-      if (scene !== "result" || step === 0) await act(page);
-      else await at(page, "practice-next").dblclick();
+      await act(page);
+      if (scene === "result" && step === steps.length - 1) await at(page, "practice-next").dblclick();
     }
   }
   await page.waitForURL(`**/bundles/${koBundleId}/assign`, { timeout: T });
@@ -416,11 +491,13 @@ await runStep("practice: skip every scene", {}, async ({ page }) => {
   }
   await waitStep(page, "result", 0);
   await waitSpot(page);
-  await page.keyboard.press("Space");
-  await waitStep(page, "result", 1);
-  // 시트의 표는 열린 뒤에 받는다 - 마지막 장면까지의 일(2.4를 새 내용으로 실음)이 그 표에 있다
-  await page.locator('[data-testid="assign-sheet"]').getByText("Chapter 2, 2.4").waitFor({ timeout: T });
-  await clickNext(page);
+  for (const [step, act] of WALK.result.entries()) {
+    await waitStep(page, "result", step);
+    await waitSpot(page);
+    // 시트의 표는 열린 뒤에 받는다 - 마지막 장면까지의 일(2.4를 새 내용으로 실음)이 그 표에 있다
+    if (step === 1) await page.locator('[data-testid="assign-sheet"]').getByText("Chapter 2, 2.4").waitFor({ timeout: T });
+    await act(page);
+  }
   await page.waitForURL(`${BASE}/`, { timeout: T });
   check("practice: skipping reaches the last state and sends nothing either", listLeaks().length === 0, listLeaks().join(", "));
 });
@@ -435,6 +512,8 @@ await runStep("practice: only the step shown goes through", {}, async ({ page })
   await waitSpot(page);
   await clickNext(page);
   await waitStep(page, "suggestion", 1);
+  await clickNext(page);
+  await waitStep(page, "suggestion", 2);
   await waitSpot(page);
   const readCursor = () => page.locator("[data-testid^='assign-para-'][data-cursor]").first().getAttribute("data-para-id");
   const cursor = await readCursor();

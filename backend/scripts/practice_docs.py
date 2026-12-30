@@ -19,6 +19,8 @@
 - 6.2 · "2.5 mL …": 줄이 바뀐 문장의 뒷부분이 숫자로 시작해 문단으로 잘못 열렸다 — 위 문단에 붙인다(cut)
 - 6.3 · "시료 버리기": 번호 없는 제목이라 앞 문단에 묻혔다 — 새 문단으로 나눠 WI 3.3에 보낸다(merged, 나눈 문단의 1번 추천이 WI 3.3이어야 한다)
 - 2: 미리 숨겨 두어 번호가 1에서 3으로 건너뛴다 — 숨은 줄 보기로 찾아 다시 보이게 하고 SOP 2에 보낸다(hidden, 보인 문단의 1번 추천이 SOP 2여야 한다)
+- 6.6의 "참고 1." · "노트 1.": 번호가 없어 6.6에 묻힌 두 줄을 골라 줄마다 새 문단으로 나누고, 둘을 함께 WI 1.4에 보낸다(notes, 구 양식 SOP의
+  참고 · 노트 — 사용자 피드백 49번). 6.6의 나머지는 미리 WI 1.3에 보냈다
 - WI 2.4: 옛 문서에 없던 내용(added)
 """
 
@@ -37,6 +39,8 @@ TABLE_CAPTION = "표 1. 냉장고별 온도 기준"
 MISCUT_LINE = "2.5 mL 보다 적게 남은 시료를 고른다."
 BURIED_TITLE = "시료 버리기"
 MOVED_LINE = "고칠 때까지 시료는 다른 냉장고에 옮겨 둔다."
+# 6.6 안의 참고 · 노트 — 번호로 읽히지 않는 말로 시작해야 6.6에 남는다(scene "notes"가 줄마다 새 문단으로 나눈다)
+NOTE_LINES = ("참고 1. 운반 상자는 하루 전에 차게 해 둔다.", "노트 1. 운반하는 동안에는 상자를 열지 않는다.")
 # 5.7의 두 줄 — 새 SOP 4.4(본문 여섯 줄)의 넷째 · 다섯째 줄과 낱말이 거의 같다(글자까지 같으면 Batch가 Same text로 먼저 보낸다). 제목까지 센 낱말
 # 적중률이 Batch 기본값 80%를 넉넉히 넘어야 Similar로 뜬다 — 제목이나 이 줄을 고치면 dump_practice가 목록을 다시 본다
 DOOR_LINES = ("냉장고 문은 한 번에 1분 넘게 열어 두지 않는다.", "문을 닫으면 표시 값이 기준 안으로 돌아왔는지 본다.")
@@ -99,6 +103,9 @@ def build_practice_asis() -> bytes:
         SAME_TEXTS[0],
         "6.5 손 씻기",
         SAME_TEXTS[1],
+        "6.6 시료 운반",
+        "시료는 흔들리지 않게 상자에 담아 옮긴다.",
+        *NOTE_LINES,
     )
     return synthetic_docx.save_docx(document)
 
@@ -116,6 +123,8 @@ PRACTICE_WI = WiSpec(
                     "시료를 받으면 라벨의 시료 번호를 확인한다.", "Check the sample number on the label.",
                 ),
                 WiStep("라벨 붙이기", "Label the container", "라벨은 용기 옆면에 붙인다.", "Put the label on the side of the container."),
+                WiStep("시료 운반", "Carry the sample", "시료는 상자에 담아 흔들리지 않게 옮긴다.", "Carry the sample in a box without shaking it."),
+                WiStep("운반 상자", "Carrying box", "운반 상자는 하루 전에 차게 해 두고, 옮기는 동안 열지 않는다.", "Cool the box a day before and keep it closed on the way."),
             ),
         ),
         WiChapter(
