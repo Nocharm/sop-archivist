@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.mocked(getBundle).mockReset().mockResolvedValue(BUNDLE);
   vi.mocked(deleteBundle).mockReset().mockResolvedValue(undefined);
   Element.prototype.scrollIntoView = vi.fn(); // jsdom에 없다
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   onChanged.mockReset();
   onCard.mockReset();
   host = document.createElement("div");
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("BundleRowMenu", () => {
@@ -53,6 +55,28 @@ describe("BundleRowMenu", () => {
 
     await show({ ...ITEM, my_role: "editor", can_delete: false });
     expect(find("bundles-menu-7")).toBeNull();
+  });
+
+  // 표 칸(오른쪽 정렬 · 줄바꿈 금지) 안에 그리면 창의 글과 입력 칸이 밖으로 밀린다
+  it("opens the window outside the row, keeps its clicks off the row, and gives focus back on Escape", async () => {
+    await show(ITEM);
+    for (const action of ["edit", "delete"]) {
+      // 묶음을 받는 동안 메뉴가 먼저 닫히며 ⋯로 초점을 돌려준다
+      let answer: (bundle: Bundle) => void = () => undefined;
+      vi.mocked(getBundle).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await click("bundles-menu-7");
+      await click(`bundles-menu-7-${action}`);
+      await act(async () => answer(BUNDLE));
+      const panel = find(`bundle-${action}-window`);
+      expect(panel).not.toBeNull();
+      expect(host.contains(panel)).toBe(false);
+      await click(`bundle-${action}-window`);
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      expect(find(`bundle-${action}-window`)).toBeNull();
+      // 수정 창은 제목 칸이 autoFocus라 연 곳을 기억하지 못한다(Modal) - 초점은 삭제 창으로 본다
+      if (action === "delete") expect(document.activeElement).toBe(find("bundles-menu-7"));
+    }
+    expect(onCard).not.toHaveBeenCalled();
   });
 
   it("deletes with the revision just read, then reloads the list without opening the card", async () => {

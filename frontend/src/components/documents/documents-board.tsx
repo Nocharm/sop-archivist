@@ -1,7 +1,7 @@
 // Documents 단계의 본문 - As-is · To-be 두 칸. 칸마다 끌어 놓기 업로드 상자, 처리 중 줄, 문서 줄.
 // 업로드: 고르거나 놓는 순간 모든 파일을 읽기 시작하고(K3) 읽기가 끝나면 하나씩 차례로 보낸다(lib/upload-model.ts). 여러 번 골라도
-// 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
-// 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
+// 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 줄과 물음은 탭 메모리(lib/upload-store.ts)에 있어 화면을 떠나도 이어진다.
+// 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
 // 올린 To-be가 옛 꼴 점수면(서버의 ask_side) 그 문서에 한 번 "To-be가 맞나요?"를 묻는다(N5-R6, lib/side-question-model.ts).
 // 같은 쪽에 번호가 같은 문서가 이미 있는 파일은 보내기 전에 바꿀지 새로 올릴지 묻는다(사용자 결정 2026-12-29 - 줄의 "고친 파일로 바꾸기"와 같은 창 replace-modal.tsx).
 // 줄 끝 단추는 두 쪽 같다(lib/document-model.listRowActions). Re-read는 지워질 매핑 · 문단 조작 수(impact)를 먼저 보이고, 쓰면 그 줄과 revision만 넣는다.
@@ -25,7 +25,6 @@ import {
   answerSideQuestion,
   deleteDocument,
   DOC_SIDES,
-  findSameNumbers,
   getDocumentImpact,
   getRereadImpact,
   getRevertImpact,
@@ -34,11 +33,9 @@ import {
   rereadDocument,
   revertDocument,
   updateDocument,
-  uploadDocument,
   type DocSide,
   type SideAnswer,
   type DocumentUpdateInput,
-  type DocumentWrite,
   type ReplacePreview,
   type RereadImpact,
   type RevertImpact,
@@ -46,22 +43,23 @@ import {
 } from "@/lib/api-documents";
 import { listAxisValues } from "@/lib/api-axis";
 import { hasPermission } from "@/lib/access";
-import { humanizeApiError } from "@/lib/api-errors";
+import { humanizeApiError, isBundleUnavailable } from "@/lib/api-errors";
 import { downloadParagraphExcel } from "@/lib/api-paragraphs";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
 import { formatKst } from "@/lib/datetime";
-import { useLeaveGuard } from "@/lib/leave-guard";
 import { saveBlob } from "@/lib/save-file";
-import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
+import { isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { getAssignDocHref } from "@/lib/stages";
-import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type PickedFile, type UploadItem, type UploadPatch } from "@/lib/upload-model";
+import { pickFiles } from "@/lib/upload-model";
+import { addUploads, answerQuestion, beginReplace, dismissUpload, finishReplace, finishUploadSideQuestion, type ReplaceAnswer, type WaitingFile } from "@/lib/upload-store";
 import { buildDocumentsSituation } from "@/lib/manual-situation";
-import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
+import { forgetOriginal } from "@/lib/use-original-render";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { useDocuments } from "@/lib/use-documents";
+import { useUploads } from "@/lib/use-uploads";
 import { useMe } from "@/lib/session";
 
 interface PendingDelete {
@@ -77,9 +75,6 @@ interface PendingReread {
 
 const UPLOAD_REFUSALS: ReadonlySet<string> = new Set(["replace_same_file", "duplicate_document", "replace_unreadable"]);
 
-/** 업로드 상자에서 온 바꾸기의 답 - new면 새 문서로 올린다 */
-type ReplaceAnswer = "new" | "closed";
-
 /** 고친 파일로 바꾸기 - 고른 파일과 서버가 센 것. preview · refusal이 둘 다 null이면 세는 중 */
 interface PendingReplace {
   document: SopDocument;
@@ -87,8 +82,8 @@ interface PendingReplace {
   bytes: ArrayBuffer;
   preview: ReplacePreview | null;
   refusal: unknown;
-  /** 업로드 상자에서 같은 번호로 왔을 때만 - 창이 닫히면 답을 알린다 */
-  answer: ((answer: ReplaceAnswer) => void) | null;
+  /** 업로드 상자에서 같은 번호로 왔을 때만 - 답을 기다리는 파일(lib/upload-store.ts)의 id */
+  fileId: string | null;
 }
 
 interface PendingRevert {
@@ -103,10 +98,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const me = useMe();
   // 공장 · 기기 고르는 목록 - 읽지 못해도 문서 줄은 그대로 돈다(고르기만 잠긴다)
   const axisValues = useLoaded((signal) => listAxisValues(signal)).data?.values ?? null;
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [sideQuestions, setSideQuestions] = useState(EMPTY_SIDE_QUESTIONS);
   const [isAnswering, setIsAnswering] = useState(false);
   // 원본 창을 연 문서의 id - 목록에서 사라지면(지움) 창도 닫힌다
   const [originalId, setOriginalId] = useState<number | null>(null);
@@ -119,88 +112,36 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const replaceInput = useRef<HTMLInputElement>(null);
   // 파일 고르기 창을 연 줄의 문서
   const replaceFor = useRef<SopDocument | null>(null);
-  // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
-  const sendQueue = useRef<Promise<void>>(Promise.resolve());
   // 구성원이 아닌 채 보면(bundle.admin · bundle.view) 고치지 않는다. 원본 · 문단 Excel은 내용을 읽는 사람(구성원 · bundle.view - 서버의 can_read)에게
   const canWrite = bundle?.my_role != null;
   const canRead = bundle?.can_read ?? false;
 
-  // 올리는 중에 탭을 닫거나 새로고침하면 아직 안 간 파일이 사라진다 - 브라우저가 한 번 묻는다. 앱 안에서 옮겨 가면 보내기가 이어지니 막지 않는다
-  useLeaveGuard(isUploading(uploads), null);
+  const originalOf = originalId === null ? undefined : docs.documents?.find((document) => document.id === originalId && document.status === "ready");
+  const isWindowOpen = pendingReplace !== null || pendingRevert !== null || pendingReread !== null || pendingDelete !== null || originalOf !== undefined;
+  // 줄과 물음은 탭 메모리에 있다 - 이 화면을 떠나도 보내기가 이어지고, 돌아오면 기다리던 파일을 묻는다
+  const { items: uploads, sideQuestions } = useUploads(bundleId, {
+    onUploaded: (document, isStale) => {
+      // 목록을 읽는 중이면 그 목록에 이 문서가 없을 수 있다
+      if (isStale || docs.isLoading) docs.reload();
+      docs.putDocument(document);
+    },
+    onQuestion: askReplace,
+    canAsk: docs.documents !== null && !docs.isLoading && !isWindowOpen,
+    isGone: isBundleUnavailable(docs.error),
+  });
 
   usePutManualSituation(() => (docs.documents === null || bundle === null ? null : buildDocumentsSituation(docs.documents, canWrite, t)));
 
-  function handleUploadUpdate(id: string, patch: UploadPatch<DocumentWrite>) {
-    if (patch.state === "done" && patch.result) {
-      if (decideUploadRevision(readBundleRevision(bundleId), patch.result.bundle_revision) === "take") {
-        setBundleRevision(bundleId, patch.result.bundle_revision);
-      } else {
-        // 그 사이에 다른 사람이 썼다 - 그 쓰기를 건너뛴 revision으로 고치면 409 없이 덮어쓰게 된다
-        void loadBundle(bundleId);
-        docs.reload();
-      }
-      docs.putDocument(patch.result.document);
-      const uploaded = patch.result.document;
-      setSideQuestions((prev) => enqueueSideQuestion(prev, uploaded));
-      setUploads((prev) => prev.filter((item) => item.id !== id));
-      return;
-    }
-    setUploads((prev) => prev.map((item) => (item.id === id ? { ...item, state: patch.state, error: patch.error ?? null } : item)));
-  }
-
   /** 고르기 · 놓기 이벤트 처리 안에서 부른다 - 읽기를 지금 시작해야 한다(K3) */
   function handlePick(side: DocSide, files: File[]) {
-    const picked = pickFiles(files, side, genId, { maxBytes: docs.maxFileBytes });
-    setUploads((prev) => [...prev, ...buildUploadItems(picked)]);
-    sendQueue.current = sendQueue.current.then(async () => {
-      const existing = await findExisting(side, picked);
-      await sendNew(picked.filter((item) => !existing.has(item.id)));
-      for (const item of picked) {
-        const document = existing.get(item.id);
-        if (document !== undefined) await askReplace(item, document);
-      }
-    });
+    addUploads(bundleId, pickFiles(files, side, genId, { maxBytes: docs.maxFileBytes }));
   }
 
-  // 앞의 보내기가 끝난 뒤에 불린다 - 그때의 목록에서 찾는다
-  const findDocument = useLatestCallback((documentId: number | null) => docs.documents?.find((document) => document.id === documentId));
-
-  function sendNew(items: PickedFile[]): Promise<void> {
-    return sendInOrder(items, ({ bytes, name, side }) => uploadDocument(bundleId, { bytes, fileName: name, side }), handleUploadUpdate);
-  }
-
-  /** 고른 파일 가운데 같은 쪽에 번호가 같은 문서가 이미 있는 것 - 묻지 못하면(서버 오류) 없는 것으로 보고 전처럼 새로 올린다 */
-  async function findExisting(side: DocSide, picked: readonly PickedFile[]): Promise<Map<string, SopDocument>> {
-    const found = new Map<string, SopDocument>();
-    const items = picked.filter((item) => item.bytes !== null);
-    if (items.length === 0) return found;
-    try {
-      const answers = await findSameNumbers(bundleId, { side, file_names: items.map((item) => item.name) });
-      items.forEach((item, index) => {
-        const document = findDocument(answers[index]?.document_id ?? null);
-        if (document !== undefined) found.set(item.id, document);
-      });
-    } catch (error) {
-      console.warn("same-number check failed", error);
-    }
-    return found;
-  }
-
-  /** 같은 번호의 문서가 있는 파일 - 바꿀지 새로 올릴지 물은 뒤에만 보낸다 */
-  async function askReplace(item: PickedFile, document: SopDocument) {
-    const outcome = await item.bytes;
-    if (outcome === null || !outcome.ok) {
-      handleUploadUpdate(item.id, { state: "readError", error: outcome?.error });
-      return;
-    }
-    handleUploadUpdate(item.id, { state: "waiting" });
-    const answer = await new Promise<ReplaceAnswer>((resolve) => openReplace({ document, fileName: item.name, bytes: outcome.bytes, preview: null, refusal: null, answer: resolve }));
-    if (answer === "new") {
-      await sendNew([item]);
-      return;
-    }
-    item.bytes = null;
-    setUploads((prev) => prev.filter((other) => other.id !== item.id));
+  /** 같은 번호의 문서가 있는 파일 - 문서를 지금 목록에서 다시 찾는다. 그 사이 없어졌거나 고칠 수 없게 됐으면 묻지 않고 올린다(거절되면 그 줄에 까닭이 남는다) */
+  function askReplace({ file, bytes, documentId }: WaitingFile) {
+    const document = docs.documents?.find((item) => item.id === documentId && item.side === file.side);
+    if (document === undefined || !canWrite) answerQuestion(bundleId, file.id, "new");
+    else openReplace({ document, fileName: file.name, bytes, preview: null, refusal: null, fileId: file.id });
   }
 
   /** 줄의 "고친 파일로 바꾸기"에서 파일을 골랐다 - 읽기를 이 이벤트 안에서 시작한다(K3) */
@@ -215,7 +156,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       showToast(t(outcome === null ? "documents.state.tooLarge" : "documents.state.readError"), "error");
       return;
     }
-    openReplace({ document, fileName: picked.name, bytes: outcome.bytes, preview: null, refusal: null, answer: null });
+    openReplace({ document, fileName: picked.name, bytes: outcome.bytes, preview: null, refusal: null, fileId: null });
   }
 
   /** 확인 창을 열고 남고 돌아올 수를 센다 - 세는 사이 창을 닫았으면 버린다 */
@@ -226,9 +167,9 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       (preview) => settle({ preview, refusal: null }),
       (error: unknown) => {
         // 업로드 상자에서 온 파일이 바꿀 것이 못 되면(같은 파일 · 읽지 못함) 묻지 않는다 - 새로 올리는 길이 전처럼 그 줄에 까닭을 남긴다
-        if (asked.answer !== null && error instanceof ApiError && UPLOAD_REFUSALS.has(error.rule?.code ?? "")) {
+        if (asked.fileId !== null && error instanceof ApiError && UPLOAD_REFUSALS.has(error.rule?.code ?? "")) {
           setPendingReplace((now) => (now === asked ? null : now));
-          asked.answer("new");
+          answerQuestion(bundleId, asked.fileId, "new");
           return;
         }
         settle({ preview: null, refusal: error });
@@ -236,9 +177,15 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     );
   }
 
+  /** 파일이 바뀌었다 - 그려 둔 옛 원본을 버리고, 그 문서를 보이던 원본 창은 닫는다(열어 두면 새 이름 아래 옛 글이 남는다) */
+  function dropOriginal(documentId: number) {
+    forgetOriginal(documentId);
+    setOriginalId((now) => (now === documentId ? null : now));
+  }
+
   function closeReplace(answer: ReplaceAnswer) {
     setPendingReplace(null);
-    pendingReplace?.answer?.(answer);
+    if (pendingReplace !== null && pendingReplace.fileId !== null) answerQuestion(bundleId, pendingReplace.fileId, answer);
   }
 
   /** 바꾼다 - 그 사이 다른 쓰기가 있었으면(409 revision_conflict) 본 수가 낡았으니 다시 읽고 다시 센다. 그 밖의 거절은 창에 까닭을 보인다 */
@@ -246,13 +193,17 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     const revision = readBundleRevision(bundleId);
     if (revision === null) return;
     setIsReplacing(true);
+    if (asked.fileId !== null) beginReplace(bundleId);
+    let replaced: SopDocument | null = null;
     try {
       const out = await replaceDocument(asked.document.id, { bytes: asked.bytes, fileName: asked.fileName, revision });
       setBundleRevision(bundleId, out.bundle_revision);
       docs.putDocument(out.document);
+      dropOriginal(asked.document.id);
       // 다른 문서에 매인 다시 확인 수도 달라질 수 있다 - 목록을 다시 읽는다
       docs.reload();
-      closeReplace("closed");
+      replaced = out.document;
+      setPendingReplace(null);
       showToast(t("documents.replace.done", { kept: out.mappings_kept, recheck: out.recheck }));
     } catch (error) {
       if (error instanceof ApiError && error.rule?.code === "revision_conflict") {
@@ -262,6 +213,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
         setPendingReplace({ ...asked, refusal: error });
       }
     } finally {
+      if (asked.fileId !== null) finishReplace(bundleId, replaced);
       setIsReplacing(false);
     }
   }
@@ -287,6 +239,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       const out = await revertDocument(document.id, { revision });
       setBundleRevision(bundleId, out.bundle_revision);
       docs.putDocument(out.document);
+      dropOriginal(document.id);
       docs.reload();
       showToast(t("documents.revert.done"));
     } catch (error) {
@@ -352,7 +305,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     } catch (error) {
       handleWriteError(error);
     } finally {
-      setSideQuestions((prev) => finishSideQuestion(prev, document.id));
+      finishUploadSideQuestion(bundleId, document.id);
       setIsAnswering(false);
     }
   }
@@ -413,7 +366,6 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const documents = docs.documents;
   // 올리는 줄이 다 빈 뒤에 묻는다 - 뒤 파일의 업로드가 revision을 올리는 동안 답하면 409가 난다
   const asking = pickSideQuestion(sideQuestions, documents, isUploading(uploads));
-  const originalOf = originalId === null ? undefined : documents.find((document) => document.id === originalId && document.status === "ready");
 
   return (
     <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">
@@ -459,7 +411,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                   />
                 ))}
                 {sideUploads.map((item) => (
-                  <UploadRow key={item.id} item={item} onDismiss={() => setUploads((prev) => prev.filter((other) => other.id !== item.id))} />
+                  <UploadRow key={item.id} item={item} onDismiss={() => dismissUpload(bundleId, item.id)} />
                 ))}
               </ul>
             </section>
@@ -475,7 +427,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
           refusal={pendingReplace.refusal}
           busy={isReplacing}
           onReplace={() => void replaceNow(pendingReplace)}
-          onUploadNew={pendingReplace.answer === null ? null : () => closeReplace("new")}
+          onUploadNew={pendingReplace.fileId === null ? null : () => closeReplace("new")}
           onClose={() => closeReplace("closed")}
         />
       )}

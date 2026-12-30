@@ -125,6 +125,15 @@ describe("practice player", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("lets files picked in Documents before the practice keep uploading", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    setApiStandIn(createPlayer(recording).answer);
+    await apiFetch("/bundles/41/documents/same-number", { method: "POST", body: "{}" });
+    await apiFetch("/bundles/41/documents", { method: "POST", body: new FormData() });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("answers suggestions only for the paragraphs asked about", async () => {
     setApiStandIn(createPlayer(recording).answer);
     const asked = recording.targets.asis_5_2;
