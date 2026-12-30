@@ -323,6 +323,16 @@ def test_numbers_are_left_out_of_the_comparison_and_counted_again() -> None:
     assert join("- A\n- B", "A") == "- A\n- B (6.1)"  # 글머리는 그대로 둔다
     assert join("1. A", "B") == "1. A (6.1)\nB (6.2)"  # 번호가 없는 줄이 섞이면 다시 매기지 않는다
     assert join("1.5 mL", "2.5 mL") == "1.5 mL (6.1)\n2.5 mL (6.2)"
+    assert join("Moved to step 5. Check", "Moved to step 6. Check") == "Moved to step 5. Check (6.1)\nMoved to step 6. Check (6.2)"  # 줄 앞의 번호만 뺀다
+    assert join("2026. 12. 31 A", "2025. 12. 31 A") == "2026. 12. 31 A (6.1)\n2025. 12. 31 A (6.2)"  # 날짜는 번호가 아니다
+    assert join("26. 12. 31 A", "26. 12. 31 B") == "26. 12. 31 A (6.1)\n26. 12. 31 B (6.2)"
+    assert join("1. 3.5 mL", "2. 3.5 mL\n1. B") == "1. 3.5 mL\n2. B (6.2)"
+
+
+def test_a_line_repeated_in_one_text_is_kept() -> None:
+    texts = [("Form A:\nUpdated.\nForm B:\nUpdated.", (), "6.1"), ("Form A:\nUpdated.", (), "6.2")]
+
+    assert join_place_texts(texts)[0] == "Form A:\nUpdated.\nForm B: (6.1)\nUpdated. (6.1)"
 
 
 def test_a_compared_text_is_not_cut_into_lines() -> None:

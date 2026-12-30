@@ -312,7 +312,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   if (aiView === undefined && ai.isWaiting) setAiView({ card: aiPlace, fields: [fields[0], ...listAlsoFields(draft, aiPlace, fields[0])] });
   const edits = buildDialogEdits(cards, draft, props.together);
   // 문구를 골라 연 글(빈칸)과 빈 곳 채우기는 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
-  const isUntouched = draft === initial && start.saved === undefined && start.kept === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
+  const isUntouched = draft === initial && start.saved === undefined && start.kept === undefined && start.line === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
   const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.some((item) => item.isFill !== true));
   const listFieldCards = (card: number | null) => (card === null ? cards.map((item) => item.id) : [card]);
 

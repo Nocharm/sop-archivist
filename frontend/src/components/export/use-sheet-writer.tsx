@@ -11,6 +11,7 @@ import { readTextSources, useTextEdit, type SaveTexts, type WindowSave } from "@
 import { showToast } from "@/components/ui/toast";
 import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
+import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, isFieldWritten, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getShapeKey, getTextKey, holdSplit, isPartialCell, isSplitCell, listCellCards, listRowCards, listRowKeys, readCellText, readTextField, type CellRef, type RowShapes } from "@/lib/sheet-edit-model";
@@ -18,6 +19,7 @@ import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { useCellGlide } from "@/lib/use-cell-glide";
 import { dropTranslation, getTranslationKey, readAskedText, settleTranslation, useTranslations, type Translation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
+import { useFollowAway, useOpenDraft } from "@/lib/use-open-draft";
 
 /** 표(SheetPreview)가 칸을 그릴 때 읽는 것 */
 export interface SheetCells {
@@ -132,7 +134,12 @@ interface MineCell {
 
 /** 행의 카드 묶음은 다시 읽는 사이 달라질 수 있어 카드 하나로 찾는다. 나뉜 칸의 한 줄에 쓴 글(card)은 그 To-be의 것이다 */
 const getMineKey = (row: PreviewRow, cell: Pick<CellRef, "column" | "card">) => (cell.card === undefined ? `${listRowCards(row)[0]}:${cell.column}` : `line:${cell.card}:${cell.column}`);
-const listMineKeys = (row: PreviewRow, cell: Pick<CellRef, "column" | "card">) => (cell.card === undefined ? listRowCards(row).map((id) => `${id}:${cell.column}`) : [getMineKey(row, cell)]);
+const listMineKeys = (row: PreviewRow, cell: Pick<CellRef, "column" | "card">): string[] => {
+  if (cell.card !== undefined) return [getMineKey(row, cell)];
+  const ids = listRowCards(row);
+  const own = ids.map((id) => `${id}:${cell.column}`);
+  return ids.length === 1 ? [...own, getMineKey(row, { column: cell.column, card: ids[0] })] : own; // 줄에 쓰던 To-be가 제 행이 되었다
+};
 const findMine = (mine: ReadonlyMap<string, TextDraft>, row: PreviewRow, cell: Pick<CellRef, "column" | "card">) => listMineKeys(row, cell).map((key) => mine.get(key)).find((draft) => draft !== undefined);
 
 /** 저장되지 않은 내 글이 남은 칸 - 한 카드가 두 행으로 갈리면 첫 행에만. 열쇠는 영문 표시와 겹치지 않는다 */
@@ -176,6 +183,8 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const [mine, setMine] = useState<ReadonlyMap<string, TextDraft>>(new Map()); // 저장이 거절된 내 글(getMineKey) - 칸에 표시로 남고, 그 칸을 다시 열면 그대로 있다
   const editor = useRef<CellEditorHandle>(null);
   const glide = useCellGlide();
+  const typed = useOpenDraft(); // 연 칸에서 쓰던 글
+  const savedHere = useRef(new Set<string>()); // 여기서 저장한 칸(카드마다의 getTextKey) - 되돌리면 그 칸은 닫는다
   const saving = useRef<Promise<unknown>>(Promise.resolve()); // 마지막 저장 - 저장은 차례로 가니 이것이 끝나면 앞의 것도 끝났다
 
   const written = useMemo(() => {
@@ -231,9 +240,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   async function store(row: PreviewRow, edits: readonly RowEdit[], from?: WindowSave, card?: number): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
     if (sheet === null || cardId === null) return null;
-    const typed = edits.filter((item) => item.isFill !== true); // 빈 곳 채우기는 표의 글을 바꾸지 않는다
-    const [change] = typed;
-    const next = typed.length === 1 && change.cardIds.length === listCellCards(row, { card }).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
+    const typedEdits = edits.filter((item) => item.isFill !== true); // 빈 곳 채우기는 표의 글을 바꾸지 않는다
+    const [change] = typedEdits;
+    const next = typedEdits.length === 1 && change.cardIds.length === listCellCards(row, { card }).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
     const items = row.cells.flatMap((_, column) => {
       const field = readTextField(sheet, column);
       const text = field === null ? undefined : (next as Partial<Record<PickField, string>>)[field];
@@ -241,6 +250,11 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     });
     // 모두에 쓴 글은 그 앞에 줄마다 쓴 글을 덮는다
     const covered = new Set(card !== undefined || listRowCards(row).length < 2 ? [] : items.flatMap(({ column }) => listRowCards(row).map((id) => getTextKey(row, column, id))));
+    row.cells.forEach((_, column) => {
+      const field = readTextField(sheet, column);
+      if (field === null) return;
+      for (const item of typedEdits.filter(({ change: written }) => isFieldWritten(written, field))) for (const id of item.cardIds) savedHere.current.add(getTextKey(row, column, id));
+    });
     const put = (update: (item: Written) => Written | null) =>
       setTexts((prev) => {
         const map = new Map(prev);
@@ -265,10 +279,10 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       // 그 칸에 남아 있던 내 글은 그 글을 저장했을 때만 걷는다(창에 들고 가 고친 것도) - 빈 곳 채우기나 창에 보이지 않은 글로는 걷지 않는다
       row.cells.forEach((_, column) => {
         const field = readTextField(sheet, column);
-        const changes = field === null ? [] : typed.filter((item) => isFieldWritten(item.change, field));
+        const changes = field === null ? [] : typedEdits.filter((item) => isFieldWritten(item.change, field));
         if (changes.length === 0) return;
         const read = (items: readonly RowEdit[]) => items.map(({ change }) => (field === "change_summary" ? change.change_summary?.text : change.justification_extra) ?? "");
-        if (card === undefined) dropMine(row, { column }, from?.mine === field ? undefined : read(changes));
+        if (card === undefined) dropMine(row, { column }, from?.mine === field && from.mineCard === undefined ? undefined : read(changes));
         for (const id of listRowCards(row)) {
           const own = changes.filter((item) => item.cardIds.includes(id));
           if (own.length > 0) dropMine(row, { column, card: id }, from?.mine === field && from.mineCard === id ? undefined : read(own));
@@ -348,7 +362,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   function undoWritten(cell: CellRef): boolean {
     if (!input.onUndo()) return false;
     const row = sheet === null ? null : findRow(sheet, cell.row);
-    const isOwn = row !== null && texts.has(getTextKey(row, cell.column, cell.card));
+    const isOwn = row !== null && (texts.has(getTextKey(row, cell.column, cell.card)) || listCellCards(row, cell).some((id) => savedHere.current.has(getTextKey(row, cell.column, id))));
     if (isOwn) {
       setActive(null);
       setListOpen(false);
@@ -417,6 +431,24 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
 
   const activeField = active === null || sheet === null ? null : readTextField(sheet, active.cell.column);
   const activeRow = active === null || sheet === null ? null : findRow(sheet, active.cell.row);
+  const activeCard = active?.cell.card;
+  const isAway = activeCard !== undefined && sheet !== null && (activeRow === null || !listRowCards(activeRow).includes(activeCard));
+  /** 쓰던 줄의 To-be가 그 행을 떠났다(다시 읽는 사이 행 묶기나 매핑이 바뀌었다) - 제 행으로 따라가고, 없어졌으면 쓰던 글을 복사할 수 있게 알린다 */
+  useFollowAway(isAway, () => {
+    if (active === null || activeCard === undefined || sheet === null) return;
+    const at = sheet.rows.findIndex((row) => listRowCards(row).includes(activeCard) && row.meta?.edit_cols?.includes(active.cell.column) === true);
+    const key = listRowKeys(sheet.rows)[at] ?? null;
+    if (key !== null) {
+      const cell = { row: key, column: active.cell.column, ...(listRowCards(sheet.rows[at]).length > 1 ? { card: activeCard } : {}) };
+      setHere(cell);
+      setActive({ cell, start: active.start });
+      return;
+    }
+    const { text } = typed.read(active.start);
+    setActive(null);
+    setListOpen(false);
+    if (text.trim() !== active.start.text.trim()) showToast(t("export.edit.gone"), "info", { action: { label: t("common.copy"), run: () => void copyText(text) } });
+  });
   const activeCards = active === null || activeRow === null ? [] : listCellCards(activeRow, active.cell);
   return {
     sheet,
@@ -430,7 +462,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     },
     cells: !canWrite || sheet === null || sheet.column_keys?.includes("justification") !== true ? undefined : {
       here,
-      active: active?.cell ?? null,
+      active: isAway ? null : (active?.cell ?? null),
       renderMark: (cell, isFirst) => (
         <>
           {[...mineMarks].map(([at, mark]) => isMarkAt(mark.cell, cell, isFirst) && renderMine(at, mark))}
@@ -441,13 +473,14 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
         editor.current?.close();
         open(cell, how);
       },
-      editor: active !== null && activeField !== null && (
+      editor: active !== null && !isAway && activeField !== null && (
         <CellEditor
           key={getCellKey(active.cell)}
           ref={editor}
           field={activeField}
           place={{ bundleId, cardIds: activeCards }}
           start={active.start}
+          typed={typed}
           hasSide={findSideCell(sheet, active.cell, false) !== null}
           hasBack={findSideCell(sheet, active.cell, true) !== null}
           isMissing={activeRow?.meta?.missing_cols?.includes(active.cell.column) === true}

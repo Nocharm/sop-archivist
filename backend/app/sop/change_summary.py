@@ -14,6 +14,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -57,8 +58,8 @@ MIN_CHAR_RATIO = 0.5
 _NUMBER = r"\d+(?:[.,]\d+)*"
 _TOKEN = re.compile(rf"{_NUMBER}(?:[-–~]{_NUMBER})+|\d+(?:[.,]\d+)+|\w+|[^\w\s]")
 _HANGUL = re.compile("[가-힣]")
-_LIST_NUMBER = re.compile(r"\d+([.)])\s+(?=\S)")  # 줄 앞의 차례 번호
-_LIST_MARK = re.compile(r"(?:\d+[.)]|[-•·*])\s+(?=\S)")  # 차례 번호나 글머리
+_LIST_NUMBER = re.compile(r"\d{1,2}([.)])\s+(?=\S)(?!\d+\.(?!\d))")  # 줄 앞의 차례 번호 — 날짜(`2026. 12. 31` · `26. 12. 31`)는 아니다
+_LIST_MARK = re.compile(rf"^(?:{_LIST_NUMBER.pattern}|[-•·*]\s+(?=\S))")  # 차례 번호나 글머리
 
 
 def get_display_text(line: CompareLine) -> str:
@@ -443,14 +444,18 @@ class _PlaceUnit:
 
 
 def _list_place_units(items: Sequence[tuple[str, Sequence[ChangeSegment], str]]) -> list[_PlaceUnit]:
-    """글을 줄로 나눠 같은 줄끼리 모은다 — 모든 To-be에 있는 줄이 먼저, 저마다 To-be 차례 · 줄 차례다."""
+    """글을 줄로 나눠 같은 줄끼리 모은다 — 모든 To-be에 있는 줄이 먼저, 저마다 To-be 차례 · 줄 차례다. 한 글 안에서 되풀이한 줄은 둘째는 둘째끼리
+    견준다(소제목마다 같은 말을 쓴 글에서 줄을 잃지 않게)."""
     coloured = {text.strip(): segments for text, segments, _ in items if segments and text.strip()}
-    found: dict[tuple[bool, str], _PlaceUnit] = {}
+    found: dict[tuple[bool, str, int], _PlaceUnit] = {}
     for at, (text, _, label) in enumerate(items):
         kept = text.strip()
         is_whole = kept in coloured
+        seen: Counter[str] = Counter()
         for line in [kept] if is_whole else filter(None, map(str.strip, kept.split(PARAGRAPH_BREAK))):
-            unit = found.setdefault((is_whole, line if is_whole else _bare_line(line)), _PlaceUnit(line, coloured.get(kept, ()), set(), {}))
+            bare = line if is_whole else _bare_line(line)
+            unit = found.setdefault((is_whole, bare, seen[bare]), _PlaceUnit(line, coloured.get(kept, ()), set(), {}))
+            seen[bare] += 1
             unit.places.add(at)
             if label:
                 unit.labels[label] = None
