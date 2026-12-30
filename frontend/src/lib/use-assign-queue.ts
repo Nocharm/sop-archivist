@@ -65,6 +65,8 @@ export interface AssignQueue {
   drop: () => void;
   /** 지금 Ctrl+Z가 되돌릴 차례 칸 - 알림의 Undo가 그 쓰기만 되돌리도록 undo.expect에 싣는다(같은 칸인지는 객체로 견준다) */
   peekUndoEntry: () => UndoEntry;
+  /** 지금 되돌리기를 세우면 바닥 시트의 표에서 쓴 것이 되돌려지나 - 줄에 남은 쓰기 · 되돌리기까지 셈에 넣는다 */
+  willUndoSheet: () => boolean;
   /** Ctrl+Y - 다시 하기 자리를 줄에 세운다(무엇을 다시 할지는 앞의 쓰기가 끝난 뒤에 고른다). 줄이 비었고 다시 할 것도 없으면 false */
   redo: () => boolean;
   /** 다시 하기에서 뜬 확인 창을 취소했다 - 그 명령을 다시 하기 차례로 돌려 둔다(검토 L8) */
@@ -104,6 +106,9 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   const [redoCount, setRedoCount] = useState(0);
   // 보냈지만 답을 받지 못한 명령(끊김 · 5xx로 멈춤) - 서버에서는 이미 됐을 수 있다. 그 되돌리기를 다시 보내 409면 된 것으로 본다(검토 F7 - 두 번 되돌리지 않게)
   const unanswered = useRef(new Set<string>());
+
+  // 차례 기억에 이미 적혔는데 화면이 다시 읽기를 기다리느라 줄에 남은 명령 - willUndoSheet가 두 번 세지 않게
+  const booked = useRef<string | null>(null);
 
   type Outcome =
     | { kind: "mapping"; write: MappingWrite }
@@ -189,10 +194,17 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       void pump();
       return;
     }
+    // 바닥 시트의 Ctrl+Z - 누른 뒤 앞의 쓰기가 거절되는 등으로 맨 위가 달라졌으면 다른 매핑을 되돌리지 않고 버린다
+    if (payload.type === "undo" && payload.onlySheet === true && !book.willUndoSheet([])) {
+      queue.settle(command.id);
+      void pump();
+      return;
+    }
     try {
       const outcome = await send(payload);
       if (isRedoSlot) book.popRedo();
       remember(payload, outcome);
+      booked.current = command.id;
       const via: WriteVia = payload.type === "undo" ? "undo" : book.isRedo(payload) ? "redo" : "do";
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
       if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, payload, via);
@@ -207,6 +219,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
         // 답을 못 받은 되돌리기를 다시 보냈더니 어긋남 - 처음 것이 이미 됐다. 차례에서 빼고 다시 읽는다(또 보내면 그 앞의 쓰기까지 되돌린다)
         unanswered.current.delete(command.id);
         book.takeUndone(null);
+        booked.current = command.id;
         setRedoCount(book.countRedo());
         await latest.current.onConflict();
         queue.settle(command.id);
@@ -235,6 +248,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
           book.popRedo();
           setRedoCount(book.countRedo());
         }
+        booked.current = command.id;
         await latest.current.onRefused(error, payload);
         queue.settle(command.id);
       }
@@ -270,6 +284,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       queue.drop();
     },
     peekUndoEntry: book.peekUndo,
+    willUndoSheet: () => book.willUndoSheet(listUnsettled(queue.getState()).filter((command) => command.id !== booked.current).map((command) => command.payload)),
     redo() {
       if (listUnsettled(queue.getState()).length === 0 && book.countRedo() === 0) return false;
       queue.push({ id: genId(), kind: "redo", payload: { type: "redo" } });

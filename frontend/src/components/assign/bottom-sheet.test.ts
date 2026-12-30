@@ -61,7 +61,7 @@ const onMoveTo = vi.fn();
 const onShowTarget = vi.fn();
 const onSaveTexts = vi.fn();
 const onSaveLevels = vi.fn();
-const onUndo = vi.fn();
+const onUndo = vi.fn(() => true);
 const waitWrites = vi.fn(async () => undefined);
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
@@ -143,6 +143,16 @@ describe("BottomSheet writing", () => {
     expect(find("assign-sheet-result-row-0")?.textContent).toContain("Reworded."); // 다시 받기 전에도 보인다
     expect(find("assign-sheet-result-row-1")?.querySelector("textarea")).not.toBeNull();
     expect(onMoveTo.mock.calls).toEqual([[102]]);
+
+    // 되돌릴 차례가 여기서 한 저장이 아니면 쓴 칸을 다시 열어 눌러도 열린 채다
+    await act(async () => find("assign-sheet-result-row-0-edit-1")?.click());
+    const undoKey = () => act(async () => void find("sheet-cell-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true })));
+    onUndo.mockReturnValueOnce(false);
+    await undoKey();
+    expect(find("sheet-cell-input")).not.toBeNull();
+    await undoKey();
+    expect(onUndo).toHaveBeenCalledTimes(2);
+    expect(find("sheet-cell-input")).toBeNull();
   });
 });
 

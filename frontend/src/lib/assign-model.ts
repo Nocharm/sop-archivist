@@ -921,9 +921,9 @@ export function countSourcesByTarget(states: Iterable<ParagraphState>): Map<numb
 
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
-  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo) */
-  | { type: "undo"; expect?: UndoEntry }
+  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null; isSheet?: true } // isSheet - 바닥 시트의 표에서 쓴 것
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo), onlySheet면 맨 위가 바닥 시트의 표에서 쓴 것일 때만(그 칸의 Ctrl+Z) */
+  | { type: "undo"; expect?: UndoEntry; onlySheet?: true }
   /** Ctrl+Y의 자리 - 무엇을 다시 할지는 보낼 때 다시 하기 차례에서 고른다. 앞의 되돌리기 · 새 쓰기의 답이 그 차례를 바꾼 뒤에(검토 M1, 되돌리기와 같은 방식) */
   | { type: "redo" }
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */

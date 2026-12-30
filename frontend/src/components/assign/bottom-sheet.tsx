@@ -91,7 +91,7 @@ interface BottomSheetProps {
   onSaveTexts: SaveTexts;
   /** 표에서 고른 To-be Step No.의 단계를 쓰기 줄로 보낸다 */
   onSaveLevels: SaveLevels;
-  onUndo: () => void;
+  onUndo: () => boolean;
   /** 쓰기 줄이 빌 때까지(멈췄으면 바로) - 받는 Excel에 방금 보낸 것이 들게 */
   waitWrites: () => Promise<void>;
   /** 다른 판에서 짚은 것과 이어진 As-is 문단(호버 연결) - 그 행을 칠한다 */

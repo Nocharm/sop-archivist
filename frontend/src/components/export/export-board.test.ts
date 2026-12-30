@@ -344,8 +344,8 @@ describe("ExportBoard", () => {
   it("previews a Step level on the pill, saves it once and shows it before the table is read again", async () => {
     const levels = ["A (Chapter 2, 2.1)", "2.1", "Chapter 2"];
     const row = (cardId: number, texts: string[], rules: number[]) => ({
-      cells: ["7.1", texts[0]],
-      meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, shared_cols: [], groups: [{ docs: [{ document_id: 5, doc_no: "SOP-1", title: "Cleaning", paragraph_ids: [cardId] }], steps: [{ text: texts[0], paragraph_ids: [cardId], places: [{ card_id: cardId, document_id: 5, levels: texts, level: 0, rules }] }] }] },
+      cells: ["7.1", texts[0], ""],
+      meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, edit_cols: [2], shared_cols: [], groups: [{ docs: [{ document_id: 5, doc_no: "SOP-1", title: "Cleaning", paragraph_ids: [cardId] }], steps: [{ text: texts[0], paragraph_ids: [cardId], places: [{ card_id: cardId, document_id: 5, levels: texts, level: 0, rules }] }] }] },
     });
     const steps = { ...FIRST, headers: ["Step No.", "Step No.", "Justification"], column_keys: ["step_no", "to_step_no", "justification"], widths: [1, 1, 1], total: 3, rows: [row(3, levels, [0, 1, 1, 2]), row(4, levels, [0, 1, 1, 2]), row(5, ["7"], [0, 0, 0, 0])] };
     api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [steps, ...REST] });
@@ -372,6 +372,13 @@ describe("ExportBoard", () => {
     expect((at("step-window-rule-full") as HTMLButtonElement).disabled).toBe(false); // 방금 줄인 필을 되돌린다
     await act(async () => at("step-window-rule-top")?.click());
     expect(assign.saveMappings.mock.calls[1]).toEqual([9, { revision: 8, ops: [{ op: "step_level", mapping_ids: [3, 4], level: 2 }] }]);
+
+    // 글을 쓴 적이 없어도 빈 칸의 Ctrl+Z가 이 표에서 한 마지막 저장을 되돌린다
+    assign.undoMappings.mockResolvedValue({ revision: 9 });
+    await openCell(0, 2);
+    await press("z", { code: "KeyZ", ctrlKey: true });
+    expect(assign.undoMappings.mock.calls).toEqual([[9, 8, 91]]);
+    expect(find("sheet-cell-input")).not.toBeNull();
   });
 
   it("keeps the typed text when the save is refused, and never writes over what someone else just wrote there", async () => {

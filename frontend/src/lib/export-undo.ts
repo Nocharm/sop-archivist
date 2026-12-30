@@ -92,8 +92,8 @@ export async function waitExportWrites(bundleId: number): Promise<void> {
 
 export interface ExportUndo {
   canUndo: boolean;
-  /** 마지막 저장 하나를 되돌린다 - 이어 누르면 그 앞의 것도 차례로 */
-  undo: () => void;
+  /** 마지막 저장 하나를 되돌린다 - 이어 누르면 그 앞의 것도 차례로. 되돌릴 것이 없으면 false */
+  undo: () => boolean;
 }
 
 export function useExportUndo(bundleId: number, revision: number, onChanged: () => void): ExportUndo {
@@ -127,13 +127,14 @@ export function useExportUndo(bundleId: number, revision: number, onChanged: () 
     }
   }
 
-  function undo() {
+  function undo(): boolean {
     const desk = readDesk(bundleId); // 알림이 쥔 함수는 옛 그리기의 것이라 지금 기억을 읽는다
     const last = desk.entries.findLast((entry) => !entry.isClaimed);
-    if (last === undefined) return;
+    if (last === undefined) return false;
     last.isClaimed = true;
     notify();
     desk.line = desk.line.then(() => send(desk, last));
+    return true;
   }
 
   return { canUndo, undo };

@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "./api";
 import type { MappingWrite } from "./api-assign";
 import type { AssignCommand } from "./assign-model";
 import { useAssignQueue, type AssignQueue, type AssignQueueHandlers } from "./use-assign-queue";
@@ -101,6 +102,66 @@ describe("useAssignQueue waitSettled", () => {
     await flush();
     expect(queue.current.state.halted).not.toBeNull();
     expect(settled).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useAssignQueue undo from the bottom sheet", () => {
+  const makeSheetSave = (id: number): AssignCommand => ({ ...(makeSave(id) as Extract<AssignCommand, { type: "save" }>), isSheet: true });
+  /** 화면이 하는 그대로 - 되돌릴 차례일 때만 세운다 */
+  const undoSheet = (queue: { current: AssignQueue }) => {
+    const will = queue.current.willUndoSheet();
+    if (will) act(() => queue.current.enqueue({ type: "undo", onlySheet: true }));
+    return will;
+  };
+
+  it("takes back a sheet write, once, and never a send made in the Trees after or before it", async () => {
+    const queue = renderQueue(makeHandlers());
+    saveMappings.mockResolvedValue(makeWrite(2));
+    undoMappings.mockResolvedValue(makeWrite(3));
+    expect(undoSheet(queue)).toBe(false); // 새로 연 화면 - 서버의 내 마지막 저장을 되돌리지 않는다
+
+    act(() => queue.current.enqueue(makeSave(1)));
+    act(() => queue.current.enqueue(makeSheetSave(2)));
+    await flush();
+    expect([undoSheet(queue), undoSheet(queue)]).toEqual([true, false]); // 답이 오기 전에 두 번 눌렀다
+    await flush();
+    expect(undoMappings).toHaveBeenCalledTimes(1);
+
+    act(() => queue.current.enqueue(makeSheetSave(3)));
+    act(() => queue.current.enqueue(makeSave(4)));
+    await flush();
+    expect(undoSheet(queue)).toBe(false);
+    act(() => queue.current.enqueue({ type: "undo" })); // Tree의 Ctrl+Z는 그대로
+    await flush();
+    expect(undoMappings).toHaveBeenCalledTimes(2);
+    expect(undoSheet(queue)).toBe(true);
+  });
+
+  it("takes back the sheet write still on its way, and drops the undo when that write is refused", async () => {
+    const handlers = makeHandlers();
+    const queue = renderQueue(handlers);
+    saveMappings.mockResolvedValueOnce(makeWrite(2));
+    undoMappings.mockResolvedValue(makeWrite(3));
+    act(() => queue.current.enqueue(makeSave(1)));
+    await flush();
+    let refuse: (error: unknown) => void = () => undefined;
+    saveMappings.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    act(() => queue.current.enqueue(makeSheetSave(2)));
+    expect(undoSheet(queue)).toBe(true);
+    refuse(new ApiError(422, "no"));
+    await flush();
+
+    expect(handlers.onRefused).toHaveBeenCalledTimes(1);
+    expect(undoMappings).not.toHaveBeenCalled(); // 앞의 보내기를 대신 되돌리지 않았다
+    expect(queue.current.unsettled).toEqual([]);
+
+    const answer = makeDeferred<MappingWrite>();
+    saveMappings.mockReturnValueOnce(answer.promise);
+    act(() => queue.current.enqueue(makeSheetSave(3)));
+    expect(undoSheet(queue)).toBe(true);
+    answer.resolve(makeWrite(4));
+    await flush();
+    expect(undoMappings).toHaveBeenCalledTimes(1);
   });
 });
 
