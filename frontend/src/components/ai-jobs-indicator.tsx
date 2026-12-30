@@ -12,6 +12,7 @@ import { addRetryAnswer, findNewRetryable, listFailedRequestIds, listRetrySiblin
 import type { RecentAiRequest } from "@/lib/api-ai";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
+import { useAiTextNotices } from "@/lib/use-ai-text-watch";
 import { markFailuresSeen, useAiJobsPolling, useAiJobsSnapshot, useSeenFailures } from "@/lib/use-ai-jobs";
 
 interface AiJobsIndicatorProps {
@@ -29,6 +30,7 @@ export function AiJobsIndicator({ isFolded = false, listRetry, onListRetry }: Ai
   const loginId = me && me.name !== "" ? me.login_id : null;
   useAiJobsPolling(loginId);
   const snapshot = useAiJobsSnapshot();
+  useAiTextNotices(snapshot.data); // 창을 닫아 둔 AI 글이 다 되면 알린다
   const seen = useSeenFailures();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);

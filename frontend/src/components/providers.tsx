@@ -20,6 +20,7 @@ import {
   tryConsumeAuthRetry,
 } from "@/lib/auth-return";
 import { clearBundleStore } from "@/lib/bundle-store";
+import { clearAiTextWatches } from "@/lib/ai-text-watch";
 import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
 import { getStoredDevUser, storeDevUser } from "@/lib/dev-auth";
@@ -115,6 +116,7 @@ function AuthGate({ children }: { children: ReactNode }) {
     await auth.removeUser();
     clearBundleStore();
     clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     router.replace(LOGIN_PATH);
   };
@@ -170,6 +172,7 @@ function DevGate({ children }: { children: ReactNode }) {
     storeDevUser(null);
     clearBundleStore();
     clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     router.replace(LOGIN_PATH);
   };

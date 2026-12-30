@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
 import { makeCard } from "./paragraph-test-data";
-import { buildCardEditCommands, buildCompareDraft, buildDialogEdits, buildPickChange, describeCardState, findBlank, groupRowCards, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, openDialogDraft, pickActiveGroup, splitBlanks, switchDialogMode, type PickItem, type PickSources, type TextDraft } from "./row-card-model";
+import { buildCardEditCommands, buildCompareDraft, buildDialogEdits, buildEntered, buildPickChange, describeCardState, findBlank, groupRowCards, hasUnusedText, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, openDialogDraft, pickActiveGroup, splitBlanks, switchDialogMode, type PickItem, type PickSources, type TextDraft } from "./row-card-model";
 
 const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
 const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
@@ -100,7 +100,7 @@ describe("compare lines", () => {
 
 describe("the Pick list", () => {
   const suggestion: SummarySuggestion = {
-    texts: { brief: { en: "Print is removed.", ko: "출력이 빠짐." }, standard: { en: "Wording is changed." } }, kinds: [], numbers: { brief: { en: ["30"] } }, examples: [], created_at: "", model: "", switched_from: "",
+    texts: { brief: { en: "Print is removed.", ko: "출력이 빠짐." }, standard: { en: "Wording is changed." } }, kinds: [], numbers: { brief: { en: ["30"] } }, examples: [], entered: [], created_at: "", model: "", switched_from: "",
     justification: { en: { text: "Split by task.", origin: "bundle_other", numbers: [] }, ko: null },
   };
   const sources: PickSources = {
@@ -197,5 +197,20 @@ describe("writing for several To-be at once", () => {
     expect(buildDialogEdits(cards.slice(0, 2), apart)).toEqual([{ cardIds: [2], change: { change_summary: { source: "compare" } } }]);
     const edited = { ...entered, one: { ...entered.one, change_summary: { ...entered.one.change_summary, text: "a, fixed" } } };
     expect(buildDialogEdits(cards.slice(0, 2), edited)[0].change).toEqual({ change_summary: { source: "edited", text: "a, fixed" } }); // 원문이 남아 있을 수 있다
+  });
+
+  it("sends what a person wrote to the AI, not a comparison put in as it is, nor N/A", () => {
+    const typed = (text: string): TextDraft => ({ text, picked: null });
+    expect(buildEntered({ change_summary: buildCompareDraft(whole), justification: typed("N/A") })).toBeUndefined();
+    expect(buildEntered({ change_summary: { ...buildCompareDraft(whole), text: "a, fixed", segments: undefined }, justification: typed(" Audit. ") })).toEqual({ change_summary: "a, fixed", justification: "Audit." });
+    expect(buildEntered({ change_summary: typed(""), justification: typed("a".repeat(1200)) })?.justification).toHaveLength(1000); // 여러 To-be의 글을 이은 칸
+  });
+
+  it("says a stored answer has not seen the text written since, unless the text came from it", () => {
+    const suggestion: SummarySuggestion = { texts: { brief: { en: "Print is removed." } }, kinds: [], numbers: {}, examples: [], entered: ["justification"], created_at: "", model: "", switched_from: "", justification: {} };
+    const drafts = (change_summary: string, justification = "") => ({ change_summary: { text: change_summary, picked: null }, justification: { text: justification, picked: null } });
+    expect(hasUnusedText(drafts("", "Audit."), suggestion)).toBe(false);
+    expect(hasUnusedText(drafts("Print is removed."), suggestion)).toBe(false);
+    expect(hasUnusedText(drafts("My own words."), suggestion)).toBe(true);
   });
 });

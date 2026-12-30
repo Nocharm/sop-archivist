@@ -14,12 +14,11 @@ import { humanizeApiError } from "@/lib/api-errors";
 import type { Fillable, PreviewSheet } from "@/lib/api-export";
 import { sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
-import { getFlyAnchor } from "@/lib/row-card-model";
+import { getFlyAnchor, NOT_APPLICABLE } from "@/lib/row-card-model";
 import { readTextField } from "@/lib/sheet-edit-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
 
-const FILL_TEXT = "N/A"; // 처음 들어 있는 글(사용자 결정 2026-12-29) - backend constants.NOT_APPLICABLE_TEXT와 같다
 const FILL_MAX = 1000; // Pick list 문구 하나의 상한과 같다
 
 /** 표가 그릴 것 - 칸마다 들어갈 글과 머리 아래 줄 */
@@ -57,7 +56,7 @@ function countRows(fillable: Fillable, texts: Record<PickField, string>): number
 export function useFillUnchanged({ bundleId, revision, fillable, sheet, onChanged, undo }: FillUnchangedInput): FillUnchanged {
   const { t } = useI18n();
   const [isOpen, setOpen] = useState(false);
-  const [texts, setTexts] = useState<Record<PickField, string>>({ change_summary: FILL_TEXT, justification: FILL_TEXT });
+  const [texts, setTexts] = useState<Record<PickField, string>>({ change_summary: NOT_APPLICABLE, justification: NOT_APPLICABLE });
   const [openList, setOpenList] = useState<PickField | null>(null);
   const [lang, setLang] = useState<TextLang>("en"); // 두 칸은 영어로 내는 자리라 영문 문구부터
   const [isSaving, setSaving] = useState(false);

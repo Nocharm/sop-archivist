@@ -963,6 +963,9 @@
   .edt-ai-item[data-old] { opacity: 0.6; }
   .edt-ai-style { font-size: var(--fs-cap); font-weight: 600; color: var(--ink-3); }
   .edt-ai > .fly-none { padding-top: 6px; }
+  .edt-ai > :is(.edt-ai-by, .edt-ai-unused) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .edt-ai > .edt-ai-unused { padding-top: 0; color: var(--ink-2); }
+  .edt-ai-used { padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-weight: 600; color: var(--ink-2); }
   .edt-sug { border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--raised); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); }
   .edt-sug-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 3px 10px; font-size: var(--fs-cap); color: var(--ink-3); }
   .edt-sug-keys { flex: none; }

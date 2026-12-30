@@ -39,7 +39,7 @@ describe("useSummaryAi", () => {
     let answer: (state: SummaryState) => void = () => undefined;
     api.requestSummary.mockResolvedValue(makeState("queued"));
     api.getSummaryState.mockReturnValueOnce(new Promise((done) => (answer = done)));
-    await act(async () => box.ai?.start(7, false));
+    await act(async () => box.ai?.start(7, { force: false }));
     expect(box.ai?.state?.state).toBe("queued");
     await act(async () => answer(makeState("done")));
     expect(box.ai?.state?.state).toBe("done");

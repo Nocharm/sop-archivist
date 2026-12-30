@@ -337,7 +337,12 @@ export interface SummarySuggestion {
   model: string;
   /** 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 썼다 - 넘기지 않았으면 빈 글 */
   switched_from: string;
+  /** 이 제안을 쓸 때 참고한, 이 행에 이미 쓰여 있던 칸 */
+  entered: PickField[];
 }
+
+/** 이 행의 두 칸에 지금 쓰여 있는 글(저장 전 글도) - AI가 참고한다 */
+export type EnteredTexts = Partial<Record<PickField, string>>;
 
 export interface SummaryState {
   /** off = AI 꺼짐, same = 바뀌지 않은 행(묻지 않는다), none = 아직 청하지 않음 */
@@ -527,11 +532,12 @@ export function getSummaryState(bundleId: number, mappingId: number, signal?: Ab
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
 }
 
-/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 다음 모델이 쓰고 제안의 switched_from에 남는다). 켜진 모델이 없으면 503 ai_no_model */
-export function requestSummary(bundleId: number, mappingId: number, force: boolean, model?: string): Promise<SummaryState> {
+/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 다음 모델이 쓰고 제안의 switched_from에 남는다). 켜진 모델이 없으면 503 ai_no_model.
+ *  entered는 새로 쌓을 때만 쓰인다 - 받아 둔 제안이 오면 그 제안의 entered에 없다 */
+export function requestSummary(bundleId: number, mappingId: number, ask: { force: boolean; model?: string; entered?: EnteredTexts }): Promise<SummaryState> {
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, {
     method: "POST",
-    body: JSON.stringify(model === undefined ? { force } : { force, model }),
+    body: JSON.stringify(ask),
   });
 }
 

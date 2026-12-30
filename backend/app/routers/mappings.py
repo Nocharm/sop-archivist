@@ -39,6 +39,7 @@ from app.sop.exact_match import (
 from app.sop.export import find_fillable_cards, list_rule_cards
 from app.sop.unchanged_rules import CONTAINED_MIN_CHARS
 from app.sop.mappings import (
+    ExtraText,
     FillUnchangedIn,
     JustificationListOut,
     JustificationReplaceIn,
@@ -47,6 +48,7 @@ from app.sop.mappings import (
     MappingUndoIn,
     MappingWriteOut,
     StepLevelsIn,
+    SummaryText,
     fill_unchanged,
     list_justifications,
     load_bundle_mappings,
@@ -110,11 +112,21 @@ async def get_mapping_compare(
     return await load_mapping_compare(session, ctx.bundle, mapping_id)
 
 
+class EnteredTextsIn(BaseModel):
+    """이 행에 이미 쓰여 있는 글 — 창의 두 칸 그대로(저장 전 글도)."""
+
+    model_config = {"extra": "forbid"}
+
+    change_summary: SummaryText = ""
+    justification: ExtraText = ""
+
+
 class SummaryRequestIn(BaseModel):
     model_config = {"extra": "forbid"}
 
     force: bool = False  # 다시 만들기 — 같은 글이어도 새로 묻는다
     model: AiModelSelector | None = None  # 사람이 고른 모델 — 없으면 관리자 지정 · 기본 모델(쌓을 때만 쓴다, 같은 물음의 제안이 있으면 그것)
+    entered: EnteredTextsIn | None = None  # 참고할 글 — 새로 쌓을 때만 쓴다
 
 
 @router.get("/bundles/{bundle_id}/mappings/{mapping_id}/change-summary", response_model=SummaryStateOut)
@@ -135,7 +147,10 @@ async def post_change_summary_suggest(
     session: AsyncSession = Depends(get_session),
 ) -> SummaryStateOut:
     """AI 제안을 만들어 달라고 한다 — 작업 행만 쌓는다. revision은 오르지 않는다(묶음 자료가 바뀌지 않는다)."""
-    out = await request_summary(session, ctx.bundle, mapping_id, force=body.force, actor=ctx.login_id, model=body.model)
+    out = await request_summary(
+        session, ctx.bundle, mapping_id, force=body.force, actor=ctx.login_id, model=body.model,
+        entered=body.entered.model_dump() if body.entered is not None else None,
+    )
     await session.commit()
     return out
 

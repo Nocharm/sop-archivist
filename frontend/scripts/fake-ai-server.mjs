@@ -90,10 +90,12 @@ const TASK_REPLIES = {
     const isAdded = !data.asis; // 실은 To-be(새로 더함) - 견줄 As-is가 없다
     const start = String(data.asis || data.tobe || "").split(/\s+/).slice(0, 4).join(" ");
     const justify = (lang, written) => ((data.justifications?.[lang] ?? []).length > 0 ? { pick: data.justifications[lang][0].number } : { write: written });
+    // 이미 쓴 글을 받았으면 받은 칸을 짧은 글 끝에 적는다 - 실려 갔는지 화면에서 보이게
+    const seen = Object.keys(data.entered ?? {}).length > 0 ? ` (read: ${Object.keys(data.entered).join(", ")})` : "";
     if (isAdded) {
       return {
         kinds: ["added"],
-        brief: { en: `'${start}' is added in 777 words.`, ko: `'${start}' 내용을 777자로 더함.` },
+        brief: { en: `'${start}' is added in 777 words.${seen}`, ko: `'${start}' 내용을 777자로 더함.` },
         itemized: { en: `1) '${start}' is added.\n2) A check is added.`, ko: `1) '${start}' 내용을 더함.\n2) 점검을 더함.` },
         standard: { en: `'${start}' is added.`, ko: `'${start}'가 더해짐.` },
         justification: { en: justify("en", "A new requirement is added."), ko: justify("ko", "새 요구 사항을 더함.") },
@@ -101,7 +103,7 @@ const TASK_REPLIES = {
     }
     return {
       kinds: ["reworded"],
-      brief: { en: `'${start}' is reworded in 777 words.`, ko: `'${start}' 문장을 777자로 고침.` },
+      brief: { en: `'${start}' is reworded in 777 words.${seen}`, ko: `'${start}' 문장을 777자로 고침.` },
       itemized: { en: `1) '${start}' is reworded.\n2) A step is added.`, ko: `1) '${start}' 문장을 고침.\n2) 단계가 더해짐.` },
       standard: { en: "The sentence has been updated without changing its meaning.", ko: "뜻은 같고 문장만 고침." },
       justification: { en: justify("en", "Wording is aligned with the new WI."), ko: justify("ko", "새 WI의 표현에 맞춤.") },

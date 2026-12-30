@@ -3,6 +3,7 @@
 import type {
   BundleJustification,
   CompareLine,
+  EnteredTexts,
   MappingCompare,
   MappingRow,
   ParagraphState,
@@ -17,7 +18,7 @@ import type {
   TextLang,
   TextSegment,
 } from "./api-assign";
-import { SUMMARY_STYLES } from "./api-assign";
+import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, PICK_FIELDS, SUMMARY_STYLES } from "./api-assign";
 import type { AssignCommand } from "./assign-model";
 
 /** 무엇의 칸인가 - 카드 하나, 또는 다음에 보낼 것에 실을 사유("next") */
@@ -429,6 +430,34 @@ export function buildCompareDraft(segments: readonly TextSegment[]): TextDraft {
 
 function isCompareDraft({ text, picked }: TextDraft): boolean {
   return picked?.section === "compare" && picked.text === text;
+}
+
+/** 바뀌지 않은 행 채우기의 기본 글(사용자 결정 2026-12-29) - backend constants.NOT_APPLICABLE_TEXT와 같다. 말이 아니라 표시라 AI에 보내지 않는다 */
+export const NOT_APPLICABLE = "N/A";
+
+/** 칸에 쓰여 있는 글 - AI에 함께 보내고, AI 글을 함께 펼칠 빈 칸인지도 이것으로 본다. 비교를 그대로 넣은 글은 두 문서를 이은 것이라 치지 않는다 */
+export function readWrittenText(draft: TextDraft): string {
+  const text = draft.text.trim();
+  return draft.segments !== undefined || isCompareDraft(draft) || text === NOT_APPLICABLE ? "" : text;
+}
+
+const ENTERED_MAX: Record<PickField, number> = { change_summary: CHANGE_SUMMARY_MAX, justification: JUSTIFICATION_EXTRA_MAX };
+
+/** AI에 참고로 보낼 두 칸의 글 - 쓴 것이 없으면 undefined. 여러 To-be의 글을 이은 칸은 상한을 넘을 수 있어 자른다 */
+export function buildEntered(drafts: TextDrafts): EnteredTexts | undefined {
+  const texts = PICK_FIELDS.flatMap((field) => {
+    const text = readWrittenText(drafts[field]).slice(0, ENTERED_MAX[field]).trim();
+    return text === "" ? [] : [[field, text] as const];
+  });
+  return texts.length === 0 ? undefined : Object.fromEntries(texts);
+}
+
+/** 이 제안이 참고하지 못한 글이 칸에 있나 - 받은 뒤에 썼다. 이 제안에서 고른 글은 치지 않는다 */
+export function hasUnusedText(drafts: TextDrafts, suggestion: SummarySuggestion): boolean {
+  return PICK_FIELDS.some((field) => {
+    const text = readWrittenText(drafts[field]);
+    return text !== "" && !suggestion.entered.includes(field) && !(["en", "ko"] as const).some((lang) => listAiItems(field, suggestion, lang).some((item) => item.text.trim() === text));
+  });
 }
 
 /** 한 글 ↔ 따로 쓰기 - 쓰던 글을 잃지 않는다. 따로로 가면 손대지 않은 칸은 제 글, 비교 글은 그 To-be의 비교, 나머지는 쓴 글 그대로. 한 글로 가면 잇는다 */
