@@ -1966,6 +1966,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     describePath: describeCardPath,
     onCommand: enqueue,
     onShow: handleShowReceived,
+    onRepick: (paragraphId) => {
+      preview.openTab("send");
+      moveTo(paragraphId);
+    },
     onOpen: () => advanceMotion.cancel(),
     onStuck: showStuckToast,
   });

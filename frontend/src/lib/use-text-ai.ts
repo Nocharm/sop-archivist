@@ -1,5 +1,5 @@
 // 글쓰기 창의 AI 글 - 창이 보는 카드 하나의 제안을 읽고 청한다(사용자 결정 2026-12-30: AI로 쓰기는 Pick list가 아니라 창에 있다). 모델 고르기와 거절 알림도 여기서 한다.
-// 바뀐 카드만 물을 수 있다 - 새로 더한 카드는 늘 바뀐 카드라 같은 길이다. 글쇠(Shift+C)로 연 창은 열리자마자 한 번 청한다.
+// Deleted가 아닌 카드는 모두 물을 수 있다 - 바뀌지 않은 카드는 창이 먼저 확인받는다(ai-gate.tsx). 글쇠(Shift+C)로 연 창은 열리자마자 한 번 청한다.
 // 한 번 청하면 두 칸의 글이 함께 온다. 창을 닫아도 서버는 끝까지 쓰고, 다 되면 알림이 온다(ai-text-watch.ts).
 "use client";
 
@@ -27,9 +27,9 @@ export interface TextAi {
   start: (cardId: number, force: boolean, entered: EnteredTexts | undefined) => void;
 }
 
-/** 그 카드의 글을 AI에 물을 수 있나 */
+/** 그 카드의 글을 AI에 물을 수 있나 - Deleted만 물을 것이 없다 */
 export function canAskAi(card: RowCard | null): card is RowCard {
-  return card !== null && card.state === "changed";
+  return card !== null && card.state !== null;
 }
 
 interface TextAiInput {

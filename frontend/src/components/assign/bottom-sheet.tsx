@@ -149,6 +149,7 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
     save: onSaveTexts,
     onUndo,
     onChanged: preview.reload,
+    onRepick: onMoveTo,
     // 쓰는 행을 위 Tree에서도 고른다(사용자 결정 2026-12-29). Space를 누르는 동안 칸을 눌렀으면 열어 둔다 - 뗄 때 닫히면 쓰던 칸이 사라진다
     onEnter: ({ meta }) => {
       if (isSpaceHeld(state)) dispatch({ type: "tab", tab: "result" });

@@ -324,6 +324,14 @@ export interface JustificationPick {
   numbers: string[];
 }
 
+/** AI가 본 두 글의 관계(사용자 결정 2026-12-30) - unrelated는 다른 내용, partial은 일부만 맞음. 알리기만 하고 매핑은 사람이 고친다 */
+export interface SummaryMatch {
+  verdict: "ok" | "partial" | "unrelated";
+  /** 각 글이 무슨 내용인지 한마디 - ok면 빈 것 */
+  asis: Partial<Record<TextLang, string>>;
+  tobe: Partial<Record<TextLang, string>>;
+}
+
 export interface SummarySuggestion {
   texts: Partial<Record<SummaryStyle, Partial<Record<TextLang, string>>>>;
   kinds: string[];
@@ -339,13 +347,15 @@ export interface SummarySuggestion {
   switched_from: string;
   /** 이 제안을 쓸 때 참고한, 이 행에 이미 쓰여 있던 칸 */
   entered: PickField[];
+  /** 두 글이 맞는 내용인가 - 판정이 없으면 null */
+  match?: SummaryMatch | null;
 }
 
 /** 이 행의 두 칸에 지금 쓰여 있는 글(저장 전 글도) - AI가 참고한다 */
 export type EnteredTexts = Partial<Record<PickField, string>>;
 
 export interface SummaryState {
-  /** off = AI 꺼짐, same = 바뀌지 않은 행(묻지 않는다), none = 아직 청하지 않음 */
+  /** off = AI 꺼짐, same = 바뀌지 않은 행이고 아직 청하지 않음, none = 아직 청하지 않음 */
   state: "off" | "same" | "none" | "queued" | "running" | "done" | "failed";
   /** 대기 중일 때 앞에서 먼저 나갈 작업 수 */
   ahead: number | null;

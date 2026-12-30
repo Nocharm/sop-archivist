@@ -44,6 +44,8 @@ interface SheetWriterInput {
   onUndo: () => void;
   /** 표를 다시 읽는다 */
   onChanged: () => void;
+  /** AI가 다른 내용이라고 본 매핑을 고치러 - 배정 화면에서 그 As-is 문단을 고른다 */
+  onRepick: (paragraphId: number) => void;
   /** 칸을 열었다 - 바닥 시트가 위 Tree의 고름을 맞춘다 */
   onEnter?: (row: PreviewRow) => void;
   /** 빈 칸만을 켜고 껐다 · 켠 동안 썼다 - 쓴 카드 목록, 껐으면 null */
@@ -145,7 +147,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
 
   const lang = langChoice ?? readTextLang(bundleId, input.outputLang);
   const sources = useLoaded((signal) => readTextSources(bundleId, signal), isListOpen ? `${bundleId}|${revision}` : null);
-  const dialog = useTextEdit({ bundleId, outputLang: input.outputLang, onSave: store, onChanged: input.onChanged });
+  const dialog = useTextEdit({ bundleId, outputLang: input.outputLang, onSave: store, onChanged: input.onChanged, onRepick: input.onRepick });
   // 청해 둔 AI 글의 알림에서 - 이 표에 그 행이 있으면 여기서 연다. 칸에 쓰는 중이면 그 글을 덮지 않는다
   useAiTextOpener(async (place) => {
     const row = place.bundleId === bundleId && canWrite ? sheet?.rows.find((item) => listRowCards(item).includes(place.cardId)) : undefined;
