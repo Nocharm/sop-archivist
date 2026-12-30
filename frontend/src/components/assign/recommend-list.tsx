@@ -93,7 +93,8 @@ export function RecommendList(props: RecommendListProps) {
   };
   const aiBy = aiModel === "" ? "" : t("ai.chip.by", { model: formatSelectorLabel(aiModelChoice?.models ?? null, aiModel) });
   const cards = candidates.slice(0, SUGGEST_LIMIT);
-  const isWaiting = loading && cards.length === 0;
+  const isWaiting = !askNeeded && loading && cards.length === 0;
+  const isRanking = !askNeeded && aiWaiting;
   const deletedChip = deletedHint && (
     <div className="flex items-center gap-2">
       <Tooltip label={aiBy === "" ? t("assign.recommend.deletedHintTip") : `${t("assign.recommend.deletedHintTip")} · ${aiBy}`} align="start">
@@ -121,7 +122,7 @@ export function RecommendList(props: RecommendListProps) {
         </button>
       </div>
     );
-  else if (aiWaiting)
+  else if (isRanking)
     body = (
       <div className="asg-await" data-testid="assign-recommend-ai-wait">
         <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.aiRanking")} />
@@ -146,7 +147,7 @@ export function RecommendList(props: RecommendListProps) {
     );
   else
     body = (
-      <>
+      <div className="asg-sbody">
         <WaitingDots waiting={false} label={t("assign.recommend.finding")} />
         <div className="asg-sreveal">
           <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined} data-hv-pane="send">
@@ -248,7 +249,7 @@ export function RecommendList(props: RecommendListProps) {
           </ol>
           {deletedChip}
         </div>
-      </>
+      </div>
     );
   return (
     <section className="asg-isec" style={{ "--asg-reveal": `${revealMs}ms` } as CSSProperties} aria-label={t("assign.recommend.title")}>
@@ -262,7 +263,8 @@ export function RecommendList(props: RecommendListProps) {
             {t("assign.recommend.aiPending")}
           </span>
         )}
-        {cards.length > 0 && <span className="asg-ish-hint" data-own-line={aiModelChoice !== null ? "" : undefined}>{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
+        {/* 기다리는 동안은 자리만 - 답이 온 순간 안내 줄이 끼어들어 점 넷이 밀리지 않게. 글은 목록과 함께 나타난다 */}
+        {(cards.length > 0 || isWaiting || isRanking) && <span className="asg-ish-hint" data-reveal="" data-waiting={isWaiting || isRanking ? "" : undefined} data-own-line={aiModelChoice !== null ? "" : undefined}>{t("assign.recommend.hint", { keys: keys.map(formatAssignKey).join(" · "), enter: formatAssignKey("assign") })}</span>}
         {aiModelChoice !== null && (
           <span className="ml-auto inline-flex items-center gap-1">
             {aiModel !== "" && aiSwitchedFrom !== "" && (
