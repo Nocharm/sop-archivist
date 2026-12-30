@@ -214,15 +214,16 @@ export function buildMatchNav(rows: readonly MatchRow[], asisDoc: string, asisIn
   const placed = row.places.filter((place) => place.targetId !== null);
   const at = row.places[spot.line];
   const pointed = TARGET_COLUMNS.has(spot.column) && at !== undefined ? placed.filter((place) => place === at) : placed;
-  const [documentId, ...others] = new Set(pointed.map((place) => place.documentId));
-  const docNo = pointed[0]?.docNo ?? "";
-  const found = documentId == null || others.length > 0 ? [] : rows.flatMap((item, index) =>
-    item.places.some((place) => place.documentId === documentId) ? [{ index, doc: asisDoc, step: readStep(item), text: item.head || item.body, isHere: index === spot.row }] : [],
-  );
+  const docNos = new Map(pointed.flatMap(({ documentId, docNo }) => (documentId === null ? [] : [[documentId, docNo] as const])));
+  const docs = [...docNos].map(([documentId, docNo]) => ({
+    documentId,
+    docNo,
+    rows: rows.flatMap((item, index) => (item.places.some((place) => place.documentId === documentId) ? [{ index, doc: asisDoc, step: readStep(item), text: item.head || item.body, isHere: index === spot.row }] : [])),
+  }));
   return {
     asis: [{ paragraphId: row.paragraphId, doc: asisDoc, step: readStep(row) }],
     tobe: pointed.flatMap(({ targetId, docNo: doc, step }) => (targetId === null ? [] : [{ paragraphId: targetId, doc, step }])),
-    doc: found.length < 2 ? null : { docNo, rows: found },
+    docs,
   };
 }
 
@@ -247,10 +248,10 @@ export function buildParagraphNav(paragraphId: number, { side, states, asisIndex
   if (side === "tobe") {
     const tobe = tobePlace(paragraphId);
     const from = [...asisIndex.keys()].filter((id) => states.get(id)?.cards.some((card) => card.target_paragraph_id === paragraphId) === true);
-    return tobe.length === 0 ? null : { asis: from.flatMap(asisPlace), tobe, doc: null };
+    return tobe.length === 0 ? null : { asis: from.flatMap(asisPlace), tobe, docs: null };
   }
   const asis = asisPlace(paragraphId);
   const order = new Map([...tobeIndex.keys()].map((id, at) => [id, at]));
   const targets = [...new Set((states.get(paragraphId)?.cards ?? []).flatMap((card) => card.target_paragraph_id ?? []))].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-  return asis.length === 0 ? null : { asis, tobe: targets.flatMap((id) => tobePlace(id, steps.byPair.get(pairKey(paragraphId, id)))), doc: null };
+  return asis.length === 0 ? null : { asis, tobe: targets.flatMap((id) => tobePlace(id, steps.byPair.get(pairKey(paragraphId, id)))), docs: null };
 }

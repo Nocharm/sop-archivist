@@ -20,12 +20,19 @@ export interface SheetDocRow {
   isHere: boolean;
 }
 
+/** 한 To-be 문서로 간 행들 - 짚은 행도 든다. 하나뿐이면 갈 다른 행이 없다 */
+export interface SheetNavDoc {
+  documentId: number;
+  docNo: string;
+  rows: SheetDocRow[];
+}
+
 export interface SheetNav {
   /** 결과 표 · Match는 그 행의 문단 하나까지, 문단 탭의 To-be 쪽은 거기로 온 것 전부 */
   asis: SheetPlace[];
   tobe: SheetPlace[];
-  /** 짚은 To-be 문서로 간 행들 - 문서를 하나로 가릴 수 없거나 이 행뿐이면 null */
-  doc: { docNo: string; rows: SheetDocRow[] } | null;
+  /** 짚은 To-be 문서마다 - 아직 보내지 않은 행은 빈 목록(메뉴에 꺼진 자리로 선다), 행으로 세지 않는 문단 탭은 null */
+  docs: SheetNavDoc[] | null;
 }
 
 /** 짚은 자리 - line은 행 안의 문서 줄, column은 cells 자리 */
@@ -57,10 +64,13 @@ export function buildSheetNav(sheet: PreviewSheet, spot: SheetSpot): SheetNav | 
   const asis = asisId === null ? [] : [{ paragraphId: asisId, doc: readCell(sheet, spot.row, "sop_no"), step: readCell(sheet, spot.row, "step_no") }];
   if (asis.length === 0 && tobe.length === 0) return null;
 
-  const [doc] = new Set(pointed.map((line) => line.doc.document_id)).size === 1 ? [pointed[0].doc] : [];
-  const rows = doc === undefined ? [] : sheet.rows.flatMap((item, index) => {
-    if (item.meta?.groups?.some((group) => group.docs.some((one) => one.document_id === doc.document_id)) !== true) return [];
-    return [{ index, doc: readCell(sheet, index, "sop_no"), step: readCell(sheet, index, "step_no"), text: readCell(sheet, index, "description"), isHere: index === spot.row }];
-  });
-  return { asis, tobe, doc: doc === undefined || rows.length < 2 ? null : { docNo: doc.doc_no, rows } };
+  const docs = [...new Map(pointed.map(({ doc }) => [doc.document_id, doc.doc_no]))].map(([documentId, docNo]) => ({
+    documentId,
+    docNo,
+    rows: sheet.rows.flatMap((item, index) => {
+      if (item.meta?.groups?.some((group) => group.docs.some((one) => one.document_id === documentId)) !== true) return [];
+      return [{ index, doc: readCell(sheet, index, "sop_no"), step: readCell(sheet, index, "step_no"), text: readCell(sheet, index, "description"), isHere: index === spot.row }];
+    }),
+  }));
+  return { asis, tobe, docs };
 }

@@ -269,10 +269,18 @@
   @media (prefers-reduced-motion: reduce) { @keyframes sv-flash { from { opacity: 1; } } }
   /* 오른쪽 단추 메뉴(components/export/sheet-menu.tsx) */
   .sv-menu-at { position: fixed; width: 0; height: 0; }
+  .sv-menu-places { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; } /* 하위 메뉴를 품은 메뉴는 제 안에서 굴리지 못한다 - 간 곳이 많은 행만 여기서 굴린다 */
   .menu-item.sv-menu-place > small { flex: none; width: 34px; font-size: var(--fs-micro); color: var(--ink-3); }
   .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > b { flex: none; font-weight: 600; }
   .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
-  .sv-menu-rows { width: 380px; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+  /* 문서마다의 행 목록 - 옆으로 펼친다. ::before는 항목과의 틈을 메우는 투명 다리(components.css .tb-more-ai와 같다) */
+  .menu.flyout.sv-menu-fly { width: 392px; max-height: none; overflow: visible; }
+  .menu.flyout.sv-menu-fly[data-rising] { top: auto; bottom: -5px; }
+  .sv-menu-fly::before { content: ""; position: absolute; top: 0; width: 8px; height: 40px; }
+  .sv-menu-fly[data-rising]::before { top: auto; bottom: 0; }
+  .sv-menu-fly[data-side="right"]::before { right: 100%; }
+  .sv-menu-fly[data-side="left"]::before { left: 100%; }
+  .sv-menu-rows { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
   .sv-menu-rows > .menu-item > b { min-width: 40px; }
   .sv-menu-rows > .menu-item > small { flex: none; max-width: 120px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
   .sv-menu-rows > .menu-item > small + .check { margin-left: 0; }
