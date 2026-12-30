@@ -1960,6 +1960,7 @@ export async function run() {
       await wait(page, "assign-received-links");
       const also = page.locator(`[data-testid="assign-received-mark-${nodes["ch1/1.2"]}"]`);
       check("the other place in the same document is on the picked sheet, dashed", (await also.getAttribute("data-also")) === "" && (await also.locator("xpath=ancestor::*[contains(@class,'asg-rcv-sheet')]").getAttribute("data-tone")) === "main");
+      check("Next Unassigned sits in the head, which does not scroll", (await page.locator('[data-testid="assign-received-head"] [data-testid="assign-received-next-unassigned"]').count()) === 1);
       await takeShot("assign-received-one-sheet.png");
       await also.hover();
       await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"][data-linked]`).waitFor({ timeout: T });
