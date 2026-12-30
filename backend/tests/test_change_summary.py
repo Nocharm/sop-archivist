@@ -3,7 +3,7 @@
 
 from app.sop import change_summary
 from app.sop.change_summary import (
-    ELLIPSIS, build_change_paragraphs, build_change_segments, diff_words, dump_segments, join_summaries, read_segments, shorten_segments, build_added_segments,
+    ELLIPSIS, build_change_paragraphs, build_change_segments, diff_words, dump_segments, join_place_texts, join_summaries, read_segments, shorten_segments, build_added_segments,
 )
 from app.sop.constants import TARGET_PARAGRAPH
 from app.sop.excel_export import CELL_TEXT_LIMIT
@@ -291,6 +291,24 @@ def test_joined_summaries_never_pass_the_excel_cell_limit() -> None:
 
     text, segments = join_summaries([("x" * 20_000, [ChangeSegment(kind="add", text="x" * 20_000)]), *long])
     assert len(text) == CELL_TEXT_LIMIT and text == "".join(piece.text for piece in segments)
+
+
+def test_split_texts_carry_the_name_of_each_place() -> None:
+    compared = [ChangeSegment(kind="del", text="old"), ChangeSegment(kind="add", text="new")]
+
+    assert join_place_texts([("Moved.", (), "6.1"), ("Own.", (), "6.2"), ("Moved. ", (), "2.1 (A)"), ("", (), "7")]) == ("Moved. (6.1, 2.1 (A))\nOwn. (6.2)", [])
+    assert join_place_texts([("One.", (), "Intro"), ("One.", (), "Intro"), ("Two.", (), "")]) == ("One. (Intro)\nTwo.", [])  # 같은 이름은 한 번, 모르면 없이
+    text, segments = join_place_texts([("oldnew", (), "6.1"), ("oldnew", compared, "6.2")])  # 같은 글이면 색이 남은 쪽
+    assert text == "oldnew (6.1, 6.2)" and _pieces(segments) == [("del", "old"), ("add", "new"), ("same", " (6.1, 6.2)")]
+    assert join_place_texts([]) == ("", [])
+
+
+def test_split_texts_are_cut_after_the_names_are_added() -> None:
+    long = "x" * CELL_TEXT_LIMIT
+    plain, _ = join_place_texts([(long[:-3], (), "6.1"), ("Short.", (), "6.2")])
+    text, segments = join_place_texts([(long[:-3], [ChangeSegment(kind="add", text=long[:-3])], "6.1"), ("Short.", (), "6.2")])
+
+    assert len(plain) == len(text) == CELL_TEXT_LIMIT and plain.endswith(ELLIPSIS) and text == "".join(piece.text for piece in segments)
 
 
 def test_build_added_segments() -> None:

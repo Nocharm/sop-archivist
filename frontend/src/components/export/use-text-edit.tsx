@@ -29,7 +29,7 @@ import { dismissUndoToasts, sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { readRowPlace } from "@/lib/place-label";
 import { chunkRowEdits, isFieldWritten, listBundleSummaries, mergeRowCards, readSavedTexts, readTextLang, saveTextLang, type BundleText, type DialogDraft, type RowEdit, type TextDraft } from "@/lib/row-card-model";
-import { listRowCards, readTextField } from "@/lib/sheet-edit-model";
+import { isSplitCell, listRowCards, readTextField } from "@/lib/sheet-edit-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 
 interface Opened {
@@ -46,6 +46,8 @@ interface Opened {
   isKept: boolean;
   /** 알림에서 연 창 - 이 카드에 청해 둔 AI 글을 보인다 */
   asksCard: number | null;
+  /** 나뉜 칸에서 누른 줄의 카드 */
+  atCard: number | null;
   from: string;
 }
 
@@ -77,8 +79,8 @@ function describeAsis(sheet: PreviewSheet, row: PreviewRow): string {
 }
 
 export interface TextEdit {
-  /** isKept - draft가 저장되지 않고 칸에 남아 있던 내 글이다 */
-  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft, isKept?: boolean) => void;
+  /** isKept - draft가 저장되지 않고 칸에 남아 있던 내 글이다. cardId - 나뉜 칸에서 누른 줄의 To-be(없으면 To-be 차례로 첫 곳) */
+  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft, isKept?: boolean, cardId?: number) => void;
   /** 청해 둔 AI 글을 보이며 연다 */
   openAsked: (sheet: PreviewSheet, row: PreviewRow, cardId: number) => void;
   node: ReactNode;
@@ -122,11 +124,15 @@ function isTakenOver(cards: readonly RowCard[], { seen, opened }: TextTarget, ed
   return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
 }
 
-/** 표가 보이던 이 칸의 글이 지금 저장된 글과 다른가 - Excel 한계에서 잘린 칸은 견줄 수 없다 */
+/** 표가 보이던 이 칸의 글이 지금 저장된 글과 다른가 - 나뉜 칸은 To-be마다 견준다(칸 글에는 To-be 이름이 붙어 있다). Excel 한계에서 잘린 칸은 견줄 수 없다 */
 function isCellMoved(sheet: PreviewSheet, row: PreviewRow, field: PickField, cards: readonly RowCard[]): boolean {
   const column = row.cells.findIndex((_, index) => readTextField(sheet, index) === field);
   const card = mergeRowCards(cards);
   if (column < 0 || card === null || row.over_limit?.includes(column) === true) return false;
+  if (isSplitCell(row, column)) {
+    const shown = new Map(row.meta?.places?.map((place) => [place.card_id, place.texts[column] ?? ""]));
+    return cards.some((item) => readSavedTexts(item)[field].text.trim() !== (shown.get(item.id) ?? "").trim());
+  }
   return readSavedTexts(card)[field].text.trim() !== row.cells[column].trim();
 }
 
@@ -188,7 +194,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
 
-  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, isKept: boolean, asksCard: number | null = null) {
+  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, isKept: boolean, { asksCard = null, atCard = null }: { asksCard?: number | null; atCard?: number | null } = {}) {
     const cardIds = listRowCards(row);
     if (cardIds.length === 0 || isBusy) return;
     setBusy(true);
@@ -206,7 +212,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
         showToast(t("export.edit.takenOver"), "error");
         onChanged();
       }
-      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, asksCard, from: describeAsis(sheet, row) });
+      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, asksCard, atCard: atCard ?? row.meta?.places?.find((place) => place.card_id !== null)?.card_id ?? null, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {
@@ -237,8 +243,8 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
 
   const asisId = opened?.row.meta?.paragraph_id ?? null;
   return {
-    open: (sheet, row, field, draft, isKept = false) => void open(sheet, row, field, draft ?? null, isKept),
-    openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, false, cardId),
+    open: (sheet, row, field, draft, isKept = false, cardId) => void open(sheet, row, field, draft ?? null, isKept, { atCard: cardId }),
+    openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, false, { asksCard: cardId }),
     node: opened !== null && (
       <EditTextsDialog
         bundleId={bundleId}
@@ -248,7 +254,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
         from={opened.from}
         places={opened.cards.map((card) => readRowPlace(card, opened.row.meta?.groups ?? [], t("assign.deleted")))}
         nextText=""
-        start={{ field: opened.field, drafts: {}, ...(opened.draft === null ? {} : { [opened.isKept ? "kept" : "drafts"]: { [opened.field]: opened.draft } }), ...(opened.asksCard === null ? {} : { asksAi: true, asksCard: opened.asksCard }) }}
+        start={{ field: opened.field, drafts: {}, ...(opened.draft === null ? {} : { [opened.isKept ? "kept" : "drafts"]: { [opened.field]: opened.draft } }), ...(opened.asksCard === null ? {} : { asksAi: true, asksCard: opened.asksCard }), ...((opened.row.meta?.mixed_cols?.length ?? 0) === 0 ? {} : { isApart: true, atCard: opened.asksCard ?? opened.atCard ?? undefined }) }}
         sources={opened}
         lang={langChoice ?? readTextLang(bundleId, outputLang)}
         onLang={(next) => {

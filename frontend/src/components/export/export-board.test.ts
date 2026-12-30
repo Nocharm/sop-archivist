@@ -670,6 +670,63 @@ describe("ExportBoard", () => {
       expect(sentOps().at(-1)).toEqual([3, 4].map((id) => ({ op: "edit_row", mapping_id: id, change_summary: { source: "manual", text: "Mine." } })));
     });
 
+    describe("a cell split by To-be", () => {
+      const NAMES = ["SOP-1", "WI-2"];
+      /** 두 To-be의 Justification이 다르다 - 칸 글은 Excel 글(괄호까지), 쓴 글은 places */
+      const showSplit = (revision: number, texts: string[], summary = ""): ExportPreview => {
+        const excel = texts.flatMap((text, at) => (text === "" ? [] : [`${text} (${NAMES[at]})`])).join("\n");
+        const base = show(revision, [summary, excel], [2]);
+        const [sheet, ...others] = base.sheets;
+        const groups = NAMES.map((doc_no, at) => ({ docs: [{ document_id: at + 1, doc_no, title: "", paragraph_ids: [at + 31] }], steps: [{ text: "6.1", paragraph_ids: [at + 31], places: [] }] }));
+        return { ...base, sheets: [{ ...sheet, rows: [{ ...sheet.rows[0], meta: { ...sheet.rows[0].meta!, groups, places: texts.map((text, at) => ({ card_id: at + 3, texts: { "2": text } })) } }] }, ...others] };
+      };
+      const line = (at: number) => find(`export-restructuring-row-0${at === 0 ? "" : `-line-${at}`}-cell-2`);
+      const each = () => [3, 4].map((id) => area(`assign-edit-justification-${id}`).value);
+
+      it("shows each To-be's own text without the Excel names, and one cell over both where the texts agree", async () => {
+        api.getExportPreview.mockResolvedValue(showSplit(7, ["A", ""], "Same."));
+        await mount(65);
+
+        expect([0, 1].map((at) => line(at)?.textContent)).toEqual(["A", ""]);
+        expect([line(1)?.dataset.part, line(0)?.getAttribute("rowspan"), cell(0, 1)?.getAttribute("rowspan")]).toEqual(["split", null, "2"]);
+      });
+
+      it("starts the window at the pressed To-be and sends only that one, leaving the blank one blank", async () => {
+        api.getExportPreview.mockResolvedValue(showSplit(7, ["A", ""]));
+        serve(7, cardsOf(["A", ""]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(66);
+        await act(async () => line(1)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+
+        expect(document.activeElement).toBe(area("assign-edit-justification-4"));
+        expect(each()).toEqual(["A", ""]);
+        await typeIn("assign-edit-justification-3", "B");
+        await tap("assign-edit-save");
+        expect(sentOps().at(-1)).toEqual([{ op: "edit_row", mapping_id: 3, justification_extra: "B" }]);
+      });
+
+      it("keeps what I was writing when the cell is split under me, instead of one text over both", async () => {
+        api.getExportPreview.mockResolvedValueOnce(show(7, ["", ""])).mockResolvedValue(showSplit(12, ["Theirs.", ""]));
+        assign.saveMappings.mockResolvedValue({ revision: 12, event_id: 99 });
+        serve(12, cardsOf(["Theirs.", ""]));
+        await mount(67);
+        await openCell(0, 1);
+        await type("Moved.");
+        await press("Tab"); // 저장한 뒤 표가 다시 온다
+        await type("Mine.");
+        await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+        const sent = assign.saveMappings.mock.calls.length;
+        await press("Enter");
+
+        expect(assign.saveMappings.mock.calls.length).toBe(sent);
+        expect([0, 1].map((at) => line(at)?.dataset.active)).toEqual([undefined, undefined]);
+        await tap("sheet-cell-mine-save");
+        expect(each()).toEqual(["Theirs.", ""]);
+        expect(listToasts().filter((toast) => !toast.leaving && toast.text.startsWith("Someone else"))).toHaveLength(1); // 여는 것만으로 다시 알리지 않는다
+      });
+    });
+
     it("leaves no English of the joined text on a cell whose To-be hold different texts", async () => {
       ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
       assign.translatePick.mockResolvedValue({ text: "English joined.", wording: null, failure: null });

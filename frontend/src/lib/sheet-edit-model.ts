@@ -52,11 +52,12 @@ export function applyTexts(sheet: PreviewSheet, texts: ReadonlyMap<string, strin
     if (written.length === 0) return row;
     const read = (column: number) => texts.get(getTextKey(row, column)) ?? "";
     const isFilled = (column: number) => written.includes(column) && read(column) !== "";
+    const dropWritten = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([column]) => !written.includes(Number(column))));
     return {
       ...row,
       cells: row.cells.map((text, column) => (written.includes(column) ? read(column) : text)),
-      segments: Object.fromEntries(Object.entries(row.segments ?? {}).filter(([column]) => !written.includes(Number(column)))),
-      meta: { ...meta, missing_cols: meta.missing_cols?.filter((column) => !isFilled(column)), mixed_cols: meta.mixed_cols?.filter((column) => !written.includes(column)), fill_cols: meta.fill_cols?.filter((column) => !isFilled(column)) },
+      segments: dropWritten(row.segments ?? {}),
+      meta: { ...meta, places: meta.places?.map((place) => ({ ...place, texts: dropWritten(place.texts), segments: dropWritten(place.segments ?? {}) })), missing_cols: meta.missing_cols?.filter((column) => !isFilled(column)), mixed_cols: meta.mixed_cols?.filter((column) => !written.includes(column)), fill_cols: meta.fill_cols?.filter((column) => !isFilled(column)) },
     };
   });
   return { ...sheet, rows };
@@ -95,9 +96,14 @@ export function findNextMissing(sheet: PreviewSheet, from: CellRef): CellRef | n
   return next === undefined ? null : { row: next.row, column: next.column };
 }
 
-/** 표에서 바로 쓰지 않고 창에서 고치는 칸 - 색 있는 비교 글, Excel 한계에서 잘린 글, To-be마다 다른 글(여기서 쓰면 이은 글 하나가 모두를 덮는다 - 서버 판정 mixed_cols) */
+/** 표에서 바로 쓰지 않고 창에서 고치는 칸 - 색 있는 비교 글, Excel 한계에서 잘린 글, 나뉜 칸(isSplitCell) */
 export function isPartialCell(row: PreviewRow, column: number): boolean {
-  return row.segments?.[column] !== undefined || row.over_limit?.includes(column) === true || row.meta?.mixed_cols?.includes(column) === true;
+  return row.segments?.[column] !== undefined || row.over_limit?.includes(column) === true || isSplitCell(row, column);
+}
+
+/** To-be마다 글이 달라 나뉜 칸(서버 판정 mixed_cols) - 여기서 쓰면 글 하나가 모두를 덮고, 칸의 글에는 Excel의 To-be 이름이 붙어 있다 */
+export function isSplitCell(row: PreviewRow, column: number): boolean {
+  return row.meta?.mixed_cols?.includes(column) === true;
 }
 
 /** 바로 아래 행의 같은 칸 - 글이 있어도 간다(사용자 결정 2026-12-30). 여기서 쓸 수 없는 행과 창에서만 고치는 칸, 같은 글이 이어지는 행(한 카드가 갈린 두 행)은 지나간다. 없으면 null */

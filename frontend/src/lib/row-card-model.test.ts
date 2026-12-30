@@ -212,6 +212,13 @@ describe("writing for several To-be at once", () => {
       expect(read(openDialogDraft(apart, { justification: mine }))).toEqual(["one", "Mine.", "Mine.", "Mine."]); // Pick list의 빈칸 문구는 그대로
     });
 
+    it("does not go into the place left blank while another place holds a text", () => {
+      const cards = [apart[0], { ...apart[1], justification: "" }];
+      const start = openDialogDraft(cards, {}, { justification: mine });
+      expect(read(start)).toEqual(["each", "Mine.", "A", ""]);
+      expect(buildDialogEdits(cards, start)).toEqual([]);
+    });
+
     it("gives way to the separate texts once they are edited, and follows into them once it is edited itself", () => {
       const start = openDialogDraft(apart, {}, { justification: mine });
       const edited = { ...start, each: { ...start.each, 1: { ...start.each[1], justification: { text: "C", picked: null } } } };

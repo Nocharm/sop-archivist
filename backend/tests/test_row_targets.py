@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.sop.row_targets import TargetPlace, format_target_cells, group_targets
+from app.sop.row_targets import TargetPlace, format_target_cells, group_targets, label_places
 
 
 def place(doc: str, step: str, *, at: int = 0, paragraph_id: int = 0, title: str | None = None) -> TargetPlace:
@@ -57,6 +57,28 @@ def test_groups_start_on_the_same_line_in_all_three_cells() -> None:
     assert docs[:2] == ["① A,", "\N{IDEOGRAPHIC SPACE} B"] and docs[-1] == "③ D"
     assert len(titles) > 5 and all(len(line) <= 32 for line in titles)  # 긴 제목은 미리 접는다 — Excel이 다시 접으면 묶음이 어긋난다
     assert "② Chapter 2, 2.1, Chapter 2," not in "\n".join(steps)  # Step No. 하나가 두 줄로 갈라지지 않는다
+
+
+def spot(doc: str, *levels: str, level: int = 0) -> TargetPlace:
+    return TargetPlace(order=(ord(doc[0]), 0), document_id=ord(doc[0]), doc_no=doc, title="", step_no=levels[level], paragraph_id=0, levels=levels, level=level)
+
+
+@pytest.mark.parametrize(("places", "expected"), [
+    ([spot("A", "6.1"), spot("B", "Chapter 2, 2.1")], ["6.1", "Chapter 2, 2.1"]),
+    ([spot("A", "a (Chapter 2, 2.1)", "Chapter 2, 2.1", level=1), spot("B", "6.1")], ["Chapter 2, 2.1", "6.1"]),  # 줄여 쓴 단계도 보이는 그대로
+    # 한 문서 안에서 줄인 글이 같아지면 그곳들만 원래 번호
+    ([spot("A", "a (2.1)", "2.1", level=1), spot("A", "b (2.1)", "2.1", level=1), spot("A", "3.1")], ["a (2.1)", "b (2.1)", "3.1"]),
+    # 번호가 같은 다른 문서가 있으면 그 행 모두 문서 번호, 여러 곳인 문서는 번호까지
+    ([spot("A", "6.1"), spot("B", "6.1"), spot("C", "7.1")], ["A", "B", "C"]),
+    ([spot("A", "6.1"), spot("A", "6.2"), spot("B", "6.1")], ["A 6.1", "A 6.2", "B"]),
+    ([spot("A", "a (2.1)", "2.1", level=1), spot("A", "b (2.1)", "2.1", level=1), spot("B", "2.1")], ["A a (2.1)", "A b (2.1)", "B"]),
+    ([spot("A", "a (2.1)", "2.1", level=1), spot("A", "b (2.1)", "2.1", level=1), spot("B", "a (2.1)")], ["A a (2.1)", "A b (2.1)", "B"]),  # 되돌린 원래 번호가 다른 문서와 같다
+    ([spot("A", "Intro"), spot("A", "Intro")], ["Intro", "Intro"]),  # 원래 번호로도 갈리지 않는다
+    ([spot("A", ""), spot("B", "6.1")], ["A", "6.1"]),
+    ([], []),
+])
+def test_names_after_split_texts(places: list[TargetPlace], expected: list[str]) -> None:
+    assert label_places(places) == expected
 
 
 def test_more_groups_than_circled_numbers() -> None:

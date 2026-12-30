@@ -99,6 +99,14 @@ class TargetGroup(BaseModel):
     steps: list[TargetStep]
 
 
+class RowPlace(BaseModel):
+    """나뉜 행의 To-be 한 곳에 쓴 글 — RowMeta.groups의 같은 자리와 짝이다. 나뉜 칸(mixed_cols)만 싣고, 쓴 글 그대로라 Excel 칸의 괄호가 없다."""
+
+    card_id: int | None  # 이 곳의 글을 고칠 카드 — 문서째 보낸 곳은 None
+    texts: dict[int, str]  # 칸 자리(cells 0부터) → 글, 쓰지 않은 곳은 빈 글
+    segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)  # 비교에서 넣은 글의 조각
+
+
 class RowMeta(BaseModel):
     """Restructuring 자료 줄의 화면 정보 — 미리보기에만 싣고 파일에는 쓰지 않는다(N11-R8). 화면은 칸 글을 읽지 않고 이 값으로
     같은 문단의 줄과 흐린 칸을 맞춘다."""
@@ -109,13 +117,16 @@ class RowMeta(BaseModel):
     card_id: int | None = None  # 두 칸을 고칠 때 부르는 매핑 행(edit_row · 비교 보기의 mapping_id) — 고칠 수 없는 행(미배정 · 문서째 매핑)은 None
     # 이 행이 덮는 카드 전부(card_id가 첫째) — 한 행에 To-be가 여럿이면 글을 모두에 쓴다. 고칠 수 없는 행은 빈 목록이라 키째 뺀다
     card_ids: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
-    # To-be 세 칸의 묶음 — 화면은 이것으로 그리고(번호 표시 · 쉼표 없이) cells의 글은 Excel 칸 글이다. 미배정 · Deleted는 없다
+    # To-be 세 칸의 묶음 — 화면은 이것으로 그리고(번호 표시 · 쉼표 없이) cells의 글은 Excel 칸 글이다. 미배정 · Deleted는 없다. 글 칸이 나뉜 행
+    # (mixed_cols)은 To-be 한 곳마다 묶음 하나다(To-be 차례) — 자리를 모르는 곳(읽지 않은 문서)은 docs · steps가 비었다
     groups: list[TargetGroup] = Field(default_factory=list, exclude_if=lambda value: not value)
     edit_cols: list[int] = []  # 사람이 고칠 수 있는 칸(cells 자리 0부터) — Deleted는 Change summary가 없어 Justification만, card_id가 없으면 빈 목록
     fill_cols: list[int] = []  # "바뀌지 않은 행 채우기"가 채울 빈 칸(cells 자리 0부터, 판정 unchanged_rules.list_fill_fields)
     missing_cols: list[int] = []  # 써야 하는데 빈 칸(cells 자리 0부터) — 남은 일의 두 칸과 같은 판정(RowSource.lacks_*)이고, 고칠 수 없는 행은 빈 목록
-    # To-be마다 글이 다른 칸(cells 자리 0부터, 빈 글은 치지 않는다) — 표에서 바로 쓰면 이은 글 하나가 모두를 덮으니 화면은 글쓰기 창을 연다. 없으면 키째 뺀다
+    # To-be마다 글이 달라 나누어 그리는 칸(cells 자리 0부터, 판정 RowSource.mixed_fields — 쓴 곳과 빈 곳이 섞인 것도) — 표에서 바로 쓰면 글 하나가
+    # 모두를 덮으니 화면은 글쓰기 창을 연다. 그 칸의 cells 글은 글 뒤에 To-be 이름을 붙인 Excel 글이고, 쓴 글은 places에 있다. 없으면 키째 뺀다
     mixed_cols: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
+    places: list[RowPlace] = Field(default_factory=list, exclude_if=lambda value: not value)  # 나뉜 행만 — groups와 길이 · 차례가 같다
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
 
 

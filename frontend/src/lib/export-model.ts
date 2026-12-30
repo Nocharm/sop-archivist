@@ -79,9 +79,12 @@ export const TARGET_COLUMN_KEYS: ReadonlySet<string> = new Set(["doc_no", "title
 /** 문단 시트의 열 열쇠(lib/bottom-sheet-model.ts shapeParagraphSheet가 단다) */
 export const PARAGRAPH_COLUMN_KEYS = ["paragraph", "section", "line_text", "lang"] as const;
 
-/** 표의 한 행 안에서 To-be 문서 하나가 차지하는 줄 */
+/** 표의 한 행 안에서 To-be 문서 하나가 차지하는 줄 - 글 칸이 나뉜 행은 To-be 한 곳이 한 줄이다 */
 export interface TargetLine {
-  doc: TargetDoc;
+  /** 자리를 모르는 곳(읽지 않은 문서)은 null */
+  doc: TargetDoc | null;
+  /** 문서 번호 · 제목 칸이 덮는 줄 수 - 바로 윗줄과 같은 문서면 0(윗줄의 칸이 덮는다) */
+  docSpan: number;
   group: TargetGroup;
   /** 묶음의 첫 문서 - Step No.는 이 줄에만 그린다(덮는 칸으로 두면 브라우저가 남는 높이를 그 줄에 주어 문서들이 벌어진다) */
   isHead: boolean;
@@ -89,7 +92,19 @@ export interface TargetLine {
 
 /** 행을 To-be 문서마다 한 줄로 - 문서 번호와 제목이 나란하고 세 칸의 묶음 높이가 같다. 묶음이 없는 행은 빈 목록 */
 export function listTargetLines(row: PreviewRow): TargetLine[] {
-  return (row.meta?.groups ?? []).flatMap((group) => group.docs.map((doc, at) => ({ doc, group, isHead: at === 0 })));
+  const lines = (row.meta?.groups ?? []).flatMap((group) => (group.docs.length === 0 ? [null] : group.docs).map((doc, at) => ({ doc, group, isHead: at === 0 })));
+  const isSameDoc = (at: number) => at > 0 && at < lines.length && lines[at].doc !== null && lines[at].doc?.document_id === lines[at - 1].doc?.document_id;
+  return lines.map((line, at) => {
+    let docSpan = isSameDoc(at) ? 0 : 1;
+    while (docSpan > 0 && isSameDoc(at + docSpan)) docSpan += 1;
+    return { ...line, docSpan };
+  });
+}
+
+/** 나뉜 칸에서 그 줄의 To-be가 쓴 글 - 나뉘지 않은 칸은 null(칸 하나가 줄을 모두 덮는다) */
+export function readPlaceText(row: PreviewRow, column: number, line: number): { cardId: number | null; text: string; segments: readonly ChangeSegment[] | null } | null {
+  const place = row.meta?.mixed_cols?.includes(column) === true ? row.meta.places?.[line] : undefined;
+  return place === undefined ? null : { cardId: place.card_id, text: place.texts[column] ?? "", segments: place.segments?.[column] ?? null };
 }
 
 /** 숨긴 열만큼 좁힌 띠 */

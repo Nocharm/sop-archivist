@@ -53,7 +53,7 @@ export function buildSheetNav(sheet: PreviewSheet, spot: SheetSpot): SheetNav | 
   const isOnTarget = TARGET_COLUMN_KEYS.has(sheet.column_keys?.[spot.column] ?? "");
   const pointed = isOnTarget && lines[spot.line] !== undefined ? [lines[spot.line]] : lines;
   const tobe = pointed.flatMap(({ doc, group }) =>
-    group.steps.flatMap((step) => {
+    doc === null ? [] : group.steps.flatMap((step) => {
       const ids = step.paragraph_ids.filter((id) => doc.paragraph_ids.includes(id));
       const places = step.places.filter((place) => place.document_id === doc.document_id);
       return ids.map((paragraphId, at) => ({ paragraphId, doc: doc.doc_no, step: places.length === ids.length ? (places[at].levels[0] ?? step.text) : step.text }));
@@ -64,7 +64,7 @@ export function buildSheetNav(sheet: PreviewSheet, spot: SheetSpot): SheetNav | 
   const asis = asisId === null ? [] : [{ paragraphId: asisId, doc: readCell(sheet, spot.row, "sop_no"), step: readCell(sheet, spot.row, "step_no") }];
   if (asis.length === 0 && tobe.length === 0) return null;
 
-  const docs = [...new Map(pointed.map(({ doc }) => [doc.document_id, doc.doc_no]))].map(([documentId, docNo]) => ({
+  const docs = [...new Map(pointed.flatMap(({ doc }) => (doc === null ? [] : [[doc.document_id, doc.doc_no] as const])))].map(([documentId, docNo]) => ({
     documentId,
     docNo,
     rows: sheet.rows.flatMap((item, index) => {

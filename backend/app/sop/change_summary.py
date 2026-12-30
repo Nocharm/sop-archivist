@@ -425,6 +425,28 @@ def list_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[
     return []
 
 
+def join_place_texts(items: Iterable[tuple[str, Sequence[ChangeSegment], str]]) -> tuple[str, list[ChangeSegment]]:
+    """To-be마다 다른 글을 Excel 칸 하나로(사용자 결정 2026-12-31) — (글, 조각, To-be 이름)을 받은 차례대로, 글 뒤에 ` (이름)`을 붙여 줄바꿈으로 잇는다.
+    같은 글은 한 번만 적고 괄호에 이름을 모은다. 괄호는 색이 없고, 상한에서 자르는 것은 괄호까지 붙인 뒤다. 이 글은 Excel 칸의 것이다 — 카드와 저장하는
+    글은 join_summaries · join_justifications를 쓴다(괄호가 사람의 글에 섞이지 않게)."""
+    found: dict[str, tuple[Sequence[ChangeSegment], dict[str, None]]] = {}
+    for text, segments, label in items:
+        kept = text.strip()
+        if not kept:
+            continue
+        before, labels = found.get(kept, ((), {}))
+        found[kept] = (before or segments, labels | ({label: None} if label else {}))
+    pieces: list[ChangeSegment] = []
+    for text, (segments, labels) in found.items():
+        if pieces:
+            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
+        pieces += segments or [_make(KIND_SAME, text)]
+        if labels:
+            pieces.append(_make(KIND_SAME, f" ({', '.join(labels)})"))
+    capped = _cap(_merge(pieces))
+    return "".join(piece.text for piece in capped), capped if any(segments for segments, _ in found.values()) else []
+
+
 def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:
     """한 행을 덮는 매핑 행들의 넣은 글을 하나로 — 같은 글은 한 번만 줄바꿈으로 잇는다. 조각이 남은 글이 하나라도 있으면 조각 목록도(평문은 같음
     조각으로) 낸다, 없으면 빈 목록. 이은 글도 칸 글 상한에서 자른다(_cap) — 행마다는 상한 안이어도 여럿을 이으면 넘어 Excel을 못 쓰게 된다.

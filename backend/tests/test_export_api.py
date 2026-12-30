@@ -416,11 +416,15 @@ def test_one_row_puts_every_target_of_a_part_together(ac1: Ac1Bundle) -> None:
     assert [[step["text"] for step in group["steps"]] for group in row["meta"]["groups"]] == [["6.1.1"], ["Chapter 2, 2.1"]]
     assert sorted(row["meta"]["card_ids"]) == sorted([first["card_id"], second["card_id"]])
     assert row["cells"][4].startswith("① SOP-QA-0101") and "\n② WI-QA-0201" in row["cells"][4]
-    # 글이 한쪽에만 있으면 그 글이 행의 글이다 — 빈 칸이 아니니 남은 일에서도 빠진다
-    assert row["cells"][7] == SUMMARY and 7 not in row["meta"]["missing_cols"]
+    # 글이 한쪽에만 있으면 칸이 나뉜다 — Excel 칸은 쓴 글에 그 번호를, 화면은 쓴 글 그대로를 받는다. 빈 칸이 아니니 남은 일에서는 빠진다
+    assert row["cells"][7] == f"{SUMMARY} (Chapter 2, 2.1)" and 7 not in row["meta"]["missing_cols"]
+    assert row["meta"]["mixed_cols"] == [7] and [place["texts"] for place in row["meta"]["places"]] == [{"7": ""}, {"7": SUMMARY}]
+    assert [place["card_id"] for place in row["meta"]["places"]] == [place["card_id"] for group in row["meta"]["groups"] for step in group["steps"] for place in step["places"]]
     assert preview["missing"]["change_summary"] == each["missing"]["change_summary"] - 1
     written = _read_result_rows(load_workbook(BytesIO(ac1.download().content))["Restructuring"])
     assert len(written) == 7 and written[4][4].value == row["cells"][4]
+    assert written[4][7].value == row["cells"][7]  # 미리보기의 칸 글이 받는 파일의 글이다
+    assert ac1.set_layout("each").status_code == 200 and _sheet(ac1.preview().json(), "Restructuring") == before  # 저장된 글은 그대로다
 
 
 def test_the_row_layout_is_for_members_and_known_values(ac1: Ac1Bundle) -> None:
