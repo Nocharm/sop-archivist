@@ -165,6 +165,21 @@ describe("useAssignQueue undo from the bottom sheet", () => {
   });
 });
 
+describe("useAssignQueue save that changed nothing", () => {
+  it("leaves no turn of its own - the next undo takes back the write before it", async () => {
+    const queue = renderQueue(makeHandlers());
+    saveMappings.mockResolvedValueOnce(makeWrite(2)).mockResolvedValueOnce({ ...makeWrite(2), changed: false });
+    act(() => queue.current.enqueue(makeSave(1)));
+    await flush();
+    const before = queue.current.peekUndoEntry();
+    act(() => queue.current.enqueue({ type: "save", ops: [{ op: "edit_row", mapping_id: 9, only_blank: true, justification_extra: "New form." }], sources: [], pick: null }));
+    await flush();
+
+    expect(queue.current.unsettled).toEqual([]);
+    expect(queue.current.peekUndoEntry()).toBe(before);
+  });
+});
+
 describe("useAssignQueue redo", () => {
   it("redoes the write an undo still on its way takes back, instead of saying there is nothing to redo", async () => {
     // Arrange - A를 보냈고, 되돌리기는 아직 답이 없다

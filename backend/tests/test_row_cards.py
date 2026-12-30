@@ -303,6 +303,36 @@ def test_one_edit_writes_every_card_of_a_row_and_one_undo_takes_it_back(desk: De
     assert [(card["change_summary"], card["justification"]) for card in _cards(desk)] == [(None, "")] * 2
 
 
+def test_a_fill_writes_only_the_places_still_blank_each_field_on_its_own(desk: Desk) -> None:
+    """only_blank — 그사이 누가 쓴 글은 카드마다 · 칸마다 그대로 둔다. 같은 저장의 다른 op(사람이 쓴 글)는 그대로 쓰인다."""
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, justification_extra="Theirs."))
+
+    desk.save(
+        _edit(first, also_ids=[second["id"]], only_blank=True, change_summary={"source": "manual", "text": "Moved."}, justification_extra="New form."),
+    )
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Moved.", "New form."), ("Moved.", "Theirs.")]
+
+    desk.save(_edit(first, change_summary={"source": "manual", "text": "Split."}), _edit(second, only_blank=True, justification_extra="New form."))
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Split.", "New form."), ("Moved.", "Theirs.")]
+    picked = {item["text"]: item["use_count"] for item in desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"]}
+    assert picked["New form."] == 1  # 건너뛴 글은 쓴 것으로 세지 않는다
+
+
+def test_a_fill_that_finds_nothing_blank_leaves_no_undo_of_its_own(desk: Desk) -> None:
+    _send_lines(desk)
+    (card,) = _cards(desk)
+    before = desk.save(_edit(card, change_summary={"source": "manual", "text": "Theirs."}, justification_extra="Theirs."))
+
+    filled = desk.save(_edit(card, only_blank=True, change_summary={"source": "manual", "text": "Mine."}, justification_extra="Mine."))
+
+    assert (filled["changed"], filled["event_id"], filled["revision"]) == (False, None, before["revision"])
+    assert desk.undo().status_code == 200  # 앞의 저장이 되돌아간다
+    (card,) = _cards(desk)
+    assert (card["change_summary"], card["justification"]) == (None, "")
+
+
 def test_cards_of_one_row_share_a_row_id_and_one_comparison(desk: Desk) -> None:
     desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
     first, second = _cards(desk)

@@ -487,7 +487,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const sheetWrite = settleSheetWrite(command, write.revision);
       if (sheetWrite !== null) {
         const saved = queue.peekUndoEntry();
-        showToast(t(sheetWrite.savedKey), "ok", { action: { label: t("assign.undo"), run: () => enqueue({ type: "undo", expect: saved }) } });
+        // 바뀐 것이 없는 저장(채우려던 곳에 그새 글이 있다)에는 Undo가 없다 - 맨 위 칸은 그 앞의 쓰기다
+        showToast(t(sheetWrite.savedKey), "ok", write.changed ? { action: { label: t("assign.undo"), run: () => enqueue({ type: "undo", expect: saved }) } } : undefined);
       }
     },
     async onConflict() {

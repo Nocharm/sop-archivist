@@ -7,12 +7,12 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PickFlyout } from "@/components/assign/pick-flyout";
 import { CellEditor, MineMark, TranslationMark, type CellEditorHandle, type LeaveHow, type OpenHow } from "@/components/export/cell-editor";
-import { readTextSources, useTextEdit, type SaveTexts } from "@/components/export/use-text-edit";
+import { readTextSources, useTextEdit, type SaveTexts, type WindowSave } from "@/components/export/use-text-edit";
 import { showToast } from "@/components/ui/toast";
 import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
-import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
+import { buildTextChange, getFlyAnchor, isFieldWritten, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, isPartialCell, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { useCellGlide } from "@/lib/use-cell-glide";
@@ -196,16 +196,18 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     return "opened";
   });
 
-  function dropMine(row: PreviewRow, column: number) {
+  /** 그 칸에 남은 내 글을 걷는다 - texts를 주면 그 글일 때만 */
+  function dropMine(row: PreviewRow, column: number, texts?: readonly string[]) {
     setMine((prev) => {
-      if (findMine(prev, row, column) === undefined) return prev;
+      const kept = findMine(prev, row, column);
+      if (kept === undefined || (texts !== undefined && !texts.includes(kept.text.trim()))) return prev;
       const gone = new Set(listRowCards(row).map((id) => getMineKey(id, column)));
       return new Map([...prev].filter(([key]) => !gone.has(key)));
     });
   }
 
-  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다 */
-  async function store(row: PreviewRow, edits: readonly RowEdit[]): Promise<number | null> {
+  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다. from은 창에서 한 저장 */
+  async function store(row: PreviewRow, edits: readonly RowEdit[], from?: WindowSave): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
     if (sheet === null || cardId === null) return null;
     const typed = edits.filter((item) => item.isFill !== true); // 빈 곳 채우기는 표의 글을 바꾸지 않는다
@@ -232,15 +234,17 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
     }
-    const request = input.save({ cardIds: listRowCards(row), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, edits);
+    const request = input.save({ cardIds: listRowCards(row), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])), ...(from === undefined ? {} : { opened: from.cards }) }, edits);
     saving.current = request;
     const since = await request;
     put((item) => (since === null ? null : { ...item, since }));
     if (since !== null) {
-      // 창에서 한 저장도 그 칸에 남아 있던 내 글을 대신한다
+      // 그 칸에 남아 있던 내 글은 그 글을 저장했을 때만 걷는다(창에 들고 가 고친 것도) - 빈 곳 채우기나 창에 보이지 않은 글로는 걷지 않는다
       row.cells.forEach((_, column) => {
         const field = readTextField(sheet, column);
-        if (field !== null && edits.some(({ change: { change_summary, justification_extra } }) => (field === "change_summary" ? change_summary : justification_extra) !== undefined)) dropMine(row, column);
+        const changes = field === null ? [] : typed.map((item) => item.change).filter((item) => isFieldWritten(item, field));
+        if (changes.length === 0) return;
+        dropMine(row, column, from?.mine === field ? undefined : changes.map((item) => (field === "change_summary" ? item.change_summary?.text : item.justification_extra) ?? ""));
       });
     }
     return since;
@@ -253,10 +257,11 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     setWanted(null);
     setHere(cell);
     input.onEnter?.(row);
-    const start = draft ?? findMine(mine, row, cell.column);
+    const kept = draft === undefined ? findMine(mine, row, cell.column) : undefined;
+    const start = draft ?? kept;
     if (how === "window" || isPartialCell(row, cell.column)) {
       setActive(null);
-      void saving.current.then(() => dialog.open(sheet, row, field, start)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
+      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
     glide.depart();
@@ -327,7 +332,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
         onFold={foldMarks}
         onSave={() => {
           setOpenMark(null);
-          // 창에서만 고치는 칸이면 창에 내 글을 담아 연다 - 그새 To-be마다 달라진 글을 한 글로 덮지 않게
+          // 창에서만 고치는 칸이면 창에 내 글을 들고 연다 - 그새 To-be마다 달라졌으면 따로 쓰기로 열리고, 내 글은 한 글을 고를 때 보인다
           if (isPartialCell(mark.row, cell.column)) open(cell, "window");
           else void write(cell, mark.row, mark.field, mark.draft);
         }}
