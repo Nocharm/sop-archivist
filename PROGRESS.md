@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — v2.6.56 피드백 답변 · 안내 메일 · 공지 글
+
+- 피드백 Excel 49~66번(18건)의 답변과 배포 뒤 보낼 메일을 복사 단추가 있는 HTML 하나로 만들었다(`docs/qa/2026-12-30-v2.6.56-feedback-replies.html`, 사용자 요청 - 회사 PC에서 옮겨 적는다). 코드와 대조해 상태를 정했다: 반영 13 · 확인 중 2(52 임베딩이 운영에서 켜졌는지, 62 바뀐 행의 빈 칸은 일괄로 채우지 않음) · 논의 1(63 CCA 양식) · 제외 2(51 · 64).
+
 ## 2026-12-30 — 원본을 쪽 없이 이어 보기(`feat/original-continuous`, v2.6.56)
 
 - 화면에서는 쪽을 나눌 까닭이 없고, 앱이 나눈 쪽은 Word와 어긋났다(사용자 결정, 비교 https://claude.ai/artifact/C9mvG13BQq26QshbPPx3Wo). 쪽 나누기 · 문단 가르기 코드를 걷어내고, 나눔을 XML에서 빼 문단 하나가 요소 하나로 남게 했다.
