@@ -26,21 +26,16 @@
     height: 30px;
     padding: 0 4px;
     border-radius: var(--r-2);
-    font: var(--fw-accent) 16px/24px var(--font-accent);
-    color: var(--brand-ink);
-    white-space: nowrap;
-    gap: 7px;
     --mark-base: var(--chrome-ink);
     --mark-pop: var(--hl);
   }
-  .tb-brand svg { flex: none; }
-  /* 로그인 카드 제목 - 종이 바탕이라 마크는 본문 잉크와 액센트 */
+  /* 서비스 로고(components/brand-mark.tsx) - 높이만 받고 폭은 비율대로. 색은 놓이는 바탕의 두 변수를 따른다 */
+  .brand-logo { flex: none; width: auto; color: var(--mark-base); --logo-accent: var(--mark-pop); }
+  /* 로그인 카드 제목 - 종이 바탕이라 로고는 본문 잉크와 액센트 */
   .login-brand {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font: var(--fw-accent) 18px/26px var(--font-accent);
-    color: var(--ink);
+    min-height: 28px;
     --mark-base: var(--ink);
     --mark-pop: var(--accent);
   }
