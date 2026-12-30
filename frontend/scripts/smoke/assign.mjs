@@ -563,9 +563,32 @@ export async function run() {
 
       await clickAsis(page, groups["7.1"].id);
       await linesOf(groups["7.1"].id).waitFor({ timeout: T });
+      await settle();
+      // 새것이 펼쳐진 뒤에 앞 것이 접힌다(사용자 요청 2026-12-30) - 두 글 덩이의 보이는 높이가 바뀐 때를 적는다
+      await page.evaluate(([oldId, newId]) => {
+        const read = (id) => {
+          const el = document.querySelector(`[data-testid="assign-para-${id}-lines"]`);
+          return el === null ? 0 : Math.round(el.getBoundingClientRect().height + (Number.parseFloat(getComputedStyle(el).marginBottom) || 0));
+        };
+        const last = { old: read(oldId), new: read(newId) };
+        const seen = { opened: 0, closing: 0 };
+        window.sopaSmokeFold = seen;
+        const startedAt = performance.now();
+        const step = () => {
+          const at = performance.now() - startedAt;
+          const now = { old: read(oldId), new: read(newId) };
+          if (now.new !== last.new) seen.opened = at;
+          if (now.old !== last.old && seen.closing === 0) seen.closing = at;
+          Object.assign(last, now);
+          if (at < 2000) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }, [groups["7.1"].id, groups["7.3"].id]);
       await clickAsis(page, groups["7.3"].id);
       await linesOf(groups["7.3"].id).waitFor({ timeout: T });
       check("picking 7.3 opens its lines and closes the lines 7.1 opened by itself", await isGone(linesOf(groups["7.1"].id)));
+      const fold = await page.evaluate(() => window.sopaSmokeFold);
+      check("the lines of 7.1 close only after the lines of 7.3 have opened", fold.opened > 0 && fold.closing > fold.opened, JSON.stringify(fold));
       await page.keyboard.press("ArrowRight");
       await clickAsis(page, groups["7.5"].id);
       await linesOf(groups["7.5"].id).waitFor({ timeout: T });
@@ -1212,6 +1235,18 @@ export async function run() {
     await line.waitFor({ timeout: T });
     await line.dblclick();
     await page.locator(`[data-testid="assign-line-${target.line.id}"][aria-selected="true"]`).waitFor({ timeout: T });
+    // 푸는 동안 To-be 칸이 거친 높이 - 굴러가지 않고 바로 선다(사용자 요청 2026-12-30)
+    await line.evaluate((el) => {
+      const pane = el.closest(".asg-col-body");
+      const tops = [pane.scrollTop];
+      window.sopaSmokeTops = tops;
+      const startedAt = performance.now();
+      const step = () => {
+        if (pane.scrollTop !== tops.at(-1)) tops.push(pane.scrollTop);
+        if (performance.now() - startedAt < 1500) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="assign-search-counts"]').waitFor({ state: "detached", timeout: T });
     const readInView = () => line.evaluate((el) => {
@@ -1220,6 +1255,9 @@ export async function run() {
       return el.getAttribute("aria-selected") === "true" && box.top >= pane.top && box.bottom <= pane.bottom;
     });
     check("clearing the find keeps the picked To-be line and scrolls to it", await readUntil(readInView, (value) => value));
+    await page.waitForTimeout(700);
+    const tops = await page.evaluate(() => window.sopaSmokeTops);
+    check("clearing the find lands on the pick at once, without gliding through the list", tops.length <= 4, JSON.stringify(tops.slice(0, 12)));
     check("the As-is cursor row is no longer dimmed", (await page.locator("[data-find-miss]").count()) === 0 && (await kept.getAttribute("data-cursor")) === "");
     await page.keyboard.press("f");
     const value = (await input.inputValue()).trim();
