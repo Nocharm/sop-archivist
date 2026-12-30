@@ -60,6 +60,7 @@ import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type Pi
 import { buildDocumentsSituation } from "@/lib/manual-situation";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLoaded } from "@/lib/use-loaded";
+import { forgetOriginal } from "@/lib/use-original-render";
 import { usePutManualSituation } from "@/lib/use-manual-situation";
 import { useDocuments } from "@/lib/use-documents";
 import { useMe } from "@/lib/session";
@@ -236,6 +237,12 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     );
   }
 
+  /** 파일이 바뀌었다 - 그려 둔 옛 원본을 버리고, 그 문서를 보이던 원본 창은 닫는다(열어 두면 새 이름 아래 옛 글이 남는다) */
+  function dropOriginal(documentId: number) {
+    forgetOriginal(documentId);
+    setOriginalId((now) => (now === documentId ? null : now));
+  }
+
   function closeReplace(answer: ReplaceAnswer) {
     setPendingReplace(null);
     pendingReplace?.answer?.(answer);
@@ -250,6 +257,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       const out = await replaceDocument(asked.document.id, { bytes: asked.bytes, fileName: asked.fileName, revision });
       setBundleRevision(bundleId, out.bundle_revision);
       docs.putDocument(out.document);
+      dropOriginal(asked.document.id);
       // 다른 문서에 매인 다시 확인 수도 달라질 수 있다 - 목록을 다시 읽는다
       docs.reload();
       closeReplace("closed");
@@ -287,6 +295,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       const out = await revertDocument(document.id, { revision });
       setBundleRevision(bundleId, out.bundle_revision);
       docs.putDocument(out.document);
+      dropOriginal(document.id);
       docs.reload();
       showToast(t("documents.revert.done"));
     } catch (error) {

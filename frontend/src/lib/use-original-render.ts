@@ -110,6 +110,12 @@ function dropRender(shelf: RenderShelf, key: string): void {
   renders.delete(key);
 }
 
+/** 그 문서의 파일이 바뀌었다(고친 파일로 바꾸기 · 되돌리기 - 문서 id는 그대로다) - 두 선반에 그려 둔 옛 파일을 버려 다음에 열 때 새로 그린다 */
+export function forgetOriginal(docId: number): void {
+  dropRender("asis", String(docId));
+  dropRender("tobe", String(docId));
+}
+
 /** 원본의 도형 흐름도 목록 - 못 받으면 빈 목록(그리개가 그리는 대로 - 도형 그림 전의 원본 보기와 같다. 원본 보기를 멈추지 않는다) */
 async function loadDrawingList(docId: number): Promise<DrawingPlace[]> {
   try {

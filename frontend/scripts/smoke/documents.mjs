@@ -34,6 +34,21 @@ const FLOW_DOCX_PY = [
   "open(sys.argv[1], 'wb').write(build_docx(body))",
 ].join("\n");
 
+// 고친 파일로 바꾸기 - 번호가 같고 글 한 줄만 다른 합성 문서 둘을 단계가 그 자리에서 쓴다(인자: 폴더)
+const EDITED_FILES = ["SYNTHETIC_SOP-QA-0106 Edited file v1.0.docx", "SYNTHETIC_SOP-QA-0106 Edited file v2.0.docx"];
+const EDITED_TEXTS = ["Synthetic sentence of the first file.", "Synthetic sentence of the edited file."];
+const EDITED_DOCX_PY = [
+  "import pathlib, sys",
+  "from tests.docx_factory import build_docx, p",
+  `for name, text in zip(${JSON.stringify(EDITED_FILES)}, ${JSON.stringify(EDITED_TEXTS)}):`,
+  "    body = p('1. Purpose') + p(text) + p('2. Scope') + p('Synthetic sentence both files share.')",
+  "    pathlib.Path(sys.argv[1], name).write_bytes(build_docx(body))",
+].join("\n");
+
+function writeEditedFiles(dir) {
+  execFileSync(findBackendPython(), ["-c", EDITED_DOCX_PY, dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+}
+
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
   const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-docs-"));
@@ -239,6 +254,53 @@ export async function run() {
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
     check("Esc closes the window", true);
+  });
+
+  // 바꾸기 · 되돌리기는 문서 id를 지킨다 - 그려 둔 옛 파일이 새 이름 아래 다시 보이면 안 된다. 자기 묶음을 만들고 지운다
+  await runStep("documents: Original shows the new file after a replace, and the first one after going back", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-edited-"));
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke edited file", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [doc] = await listDocuments(page, bundleId);
+      const checkOriginal = async (at, when) => {
+        await page.locator(`[data-testid="documents-row-${doc.id}-original"]`).click();
+        await page.locator('[data-testid="documents-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+        const text = (await page.locator('[data-testid="documents-original"] section.sopa-ov').allTextContents()).join(" ");
+        check(`Original shows the right file ${when}`, text.includes(EDITED_TEXTS[at]) && !text.includes(EDITED_TEXTS[1 - at]), text.slice(0, 200));
+        check(`its window names that file ${when}`, (await getText(page, "documents-original-modal")).includes(EDITED_FILES[at]));
+        await takeShot(`documents-original-edited-${at}.png`);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
+      };
+      await checkOriginal(0, "after the upload");
+
+      const chooser = page.waitForEvent("filechooser");
+      await pickRowMenu(page, doc.id, "replace");
+      await (await chooser).setFiles(join(dir, EDITED_FILES[1]));
+      await wait(page, "documents-replace-summary");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(1, "after the replace");
+
+      await pickRowMenu(page, doc.id, "revert");
+      await wait(page, "documents-revert-body");
+      await page.locator('[data-testid="documents-revert-confirm-confirm"]').click();
+      await page.locator('[data-testid="documents-revert-confirm"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(0, "after going back");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
   });
 
   // 올리는 중에 탭을 닫으려 하면 브라우저가 묻고, 앱 안에서 옮겨 가면 묻지 않고 보내기가 이어진다(v2.6.7). 자기 묶음을 만들고 지운다
