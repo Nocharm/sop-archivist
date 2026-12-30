@@ -219,6 +219,10 @@
   button.sv-en[aria-expanded="true"] { background: var(--sheet-accent); color: var(--sheet-paper); }
   .sv-en-box { position: absolute; top: calc(100% + 3px); right: 0; z-index: 5; width: 340px; white-space: normal; cursor: default; }
   .sv-en-box > .edt-en { box-shadow: var(--shadow-2); }
+  /* 저장되지 않은 내 글(cell-editor.tsx MineMark) */
+  .sv-en[data-mine] { border-color: var(--sheet-warn); color: var(--sheet-warn); }
+  .sv-en[data-mine][aria-expanded="true"] { background: var(--sheet-warn); color: var(--sheet-paper); }
+  .sv-en-box[data-mine] > .edt-en { border-left-color: var(--sheet-warn); }
   .sv-frame:has(.sv-en-box) { min-height: 200px; }
   /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
   .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }

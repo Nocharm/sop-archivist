@@ -267,6 +267,47 @@ export function TranslationMark({ translation, isOpen, testId, onToggle, onFold,
   );
 }
 
+interface MineMarkProps {
+  text: string;
+  isOpen: boolean;
+  testId: string;
+  onToggle: () => void;
+  onFold: () => void;
+  onSave: () => void;
+  onDiscard: () => void;
+}
+
+/** 저장이 거절된 내 글 - 칸에는 지금 값이 보이고, 내 글은 이 표시 아래에 남는다. 저장할지 버릴지는 두 글을 보고 사람이 정한다 */
+export function MineMark({ text, isOpen, testId, onToggle, onFold, onSave, onDiscard }: MineMarkProps) {
+  const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(box, isOpen, onFold, "button.sv-en");
+  return (
+    <>
+      <button type="button" className="sv-en" data-mine="" aria-expanded={isOpen} data-tip={t("export.cell.mineTip")} data-testid={testId} onClick={onToggle}>
+        {t("export.cell.mine")}
+        <ChevronDown size={11} strokeWidth={2} aria-hidden />
+      </button>
+      {isOpen && (
+        <div ref={box} className="sv-en-box" data-mine="" onPointerDown={(event) => event.stopPropagation() /* 표 끌기가 단추 누르기를 가져가지 않게 */}>
+          <div className="edt-en" role="status" data-testid={`${testId}-card`}>
+            <p>{text}</p>
+            <small>{t("export.cell.mineNote")}</small>
+            <div>
+              <button type="button" className="btn pri asg-mini" data-testid={`${testId}-save`} onClick={onSave}>
+                {t("export.cell.mineSave")}
+              </button>
+              <button type="button" className="btn asg-mini" data-testid={`${testId}-discard`} onClick={onDiscard}>
+                {t("discard.confirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 interface CellToolsProps {
   column: number;
   /** 칸 머리 - 읽어 주는 이름에 붙는다 */

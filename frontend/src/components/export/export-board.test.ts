@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import type { ExportPreview } from "@/lib/api-export";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { LangProvider } from "@/lib/i18n";
+import { makeCard } from "@/lib/paragraph-test-data";
 import { clearTranslations } from "@/lib/translations";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), getMissingPreview: vi.fn(), downloadExport: vi.fn() }));
@@ -23,7 +24,7 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const ai = vi.hoisted(() => ({ getUserAiModels: vi.fn() }));
@@ -398,6 +399,98 @@ describe("ExportBoard", () => {
     await press("Escape");
     expect(find("sheet-cell-input")).toBeNull();
     expect(cell(0, 1)?.textContent).not.toContain("Mine.");
+  });
+
+  describe("a save refused after Enter moved on", () => {
+    const REFUSED = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const [writing, ...others] = WRITING.sheets;
+    const THEIRS: ExportPreview = { ...WRITING, revision: 12, sheets: [{ ...writing, rows: [textRow(3, ["Theirs.", ""], { missing_cols: [2] }), ...writing.rows.slice(1)] }, ...others] };
+    const makeTheirs = (text: string) => makeCard(3, { change_summary: { text, source: "manual", lang: "en", stale: false, segments: null, style: "", by: "", at: null } });
+    /** 카드 3의 칸에 쓰고 Enter - 그사이 남이 그 칸을 바꿔 거절되고, 표는 남의 글로 다시 온다 */
+    async function refuse(bundleId: number, cards: unknown[] = [makeTheirs("Theirs.")], reloaded: ExportPreview = THEIRS) {
+      for (const toast of listToasts()) dismissToast(toast.id);
+      api.getExportPreview.mockResolvedValueOnce(WRITING).mockResolvedValue(reloaded);
+      assign.saveMappings.mockRejectedValueOnce(REFUSED).mockResolvedValue({ revision: 13, event_id: 95 });
+      assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards }] });
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [] });
+      await mount(bundleId);
+      await openCell(0, 1);
+      await type("Mine.");
+      await press("Enter");
+      await act(async () => { await Promise.resolve(); });
+    }
+    const readToasts = () => listToasts().filter((toast) => !toast.leaving);
+
+    it("leaves my text as a mark in that cell, the cursor where it is, and saves it over theirs only when asked", async () => {
+      await refuse(40);
+      expect(cell(1, 1)?.contains(readInput())).toBe(true); // 다음 칸은 그대로
+      expect(cell(0, 1)?.textContent).toContain("Theirs.");
+      expect(cell(0, 1)?.contains(find("sheet-cell-mine"))).toBe(true);
+      expect(find("sheet-cell-mine-card")).toBeNull(); // 다른 칸을 쓰는 동안에는 펼치지 않는다
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+
+      await press("Escape");
+      expect(find("sheet-cell-mine-card")?.textContent).toContain("Mine.");
+      await act(async () => find("sheet-cell-mine-save")?.click());
+
+      expect(assign.saveMappings.mock.calls.at(-1)).toEqual([40, { revision: 12, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Mine." } }] }]);
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("Discard takes the mark away without saving", async () => {
+      await refuse(41);
+      await act(async () => find("sheet-cell-mine")?.click());
+      await act(async () => find("sheet-cell-mine-discard")?.click());
+
+      expect(find("sheet-cell-mine")).toBeNull();
+      expect(assign.saveMappings).toHaveBeenCalledTimes(1);
+      await press("Escape");
+      await openCell(0, 1);
+      expect(readInput().value).toBe("Theirs.");
+    });
+
+    it("carries my text into the window, keeps it there when that save is refused too, and clears the mark once the window saves", async () => {
+      await refuse(44);
+      await press("Escape");
+      await act(async () => find("export-restructuring-row-0-window-1")?.click());
+      await act(async () => { await Promise.resolve(); });
+      const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      const summary = () => at("assign-edit-change_summary") as HTMLTextAreaElement;
+      expect(summary().value).toBe("Mine.");
+
+      for (const toast of listToasts()) dismissToast(toast.id);
+      assign.saveMappings.mockRejectedValueOnce(REFUSED);
+      assign.getBundleMappings.mockResolvedValue({ revision: 14, paragraphs: [{ cards: [makeTheirs("Theirs again.")] }] });
+      await act(async () => at("assign-edit-save")?.click());
+      expect(summary().value).toBe("Mine.");
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+      expect(find("sheet-cell-mine")).not.toBeNull();
+
+      await act(async () => at("assign-edit-save")?.click());
+      expect(summary()).toBeNull();
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("hands my text to a Copy button when the row itself is gone, without saying it was kept", async () => {
+      await refuse(42, [], { ...THEIRS, sheets: [{ ...writing, rows: writing.rows.slice(1), total: 2 }, ...others] });
+
+      expect(find("sheet-cell-mine")).toBeNull();
+      const [toast] = readToasts();
+      expect([toast.text, toast.action?.label]).toEqual(["This row changed in the meantime - the table is reloaded.", "Copy"]);
+      const writeText = vi.fn(async () => undefined);
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      toast.action?.run();
+      vi.unstubAllGlobals();
+      expect(writeText.mock.calls).toEqual([["Mine."]]);
+    });
+
+    it("draws the mark once when one card is split over two rows", async () => {
+      await refuse(43, undefined, { ...THEIRS, sheets: [{ ...writing, rows: [THEIRS.sheets[0].rows[0], THEIRS.sheets[0].rows[0], ...writing.rows.slice(1)], total: 4 }, ...others] });
+
+      expect(host.querySelectorAll('[data-testid="sheet-cell-mine"]')).toHaveLength(1);
+      expect(cell(0, 1)?.contains(find("sheet-cell-mine"))).toBe(true);
+    });
   });
 
   it("always shows Turn into English, on only while the cell holds Korean, and puts the English in only when asked", async () => {
