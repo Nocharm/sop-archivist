@@ -365,8 +365,11 @@
   /* 오브젝트 안 표 - 머리 없이 칸만(행이 이미 이름을 그린다) */
   .asg-tbox[data-bare] > .asg-tbox-body { padding-top: 4px; }
   .asg-tbox[data-folded] .asg-tbox-chev { transform: rotate(-90deg); }
-  /* 이어진 빈 문서 머리를 접은 한 줄(paragraph-tree TreeEmptyDocs) - 빈 문서 카드(styles/tree-row.css .tree-doc[data-empty])와 같은 점선 카드에 아래로 한 장 더 비쳐 포갠 덩이로 읽힌다. 누르면 그 문서 머리들이 선다 */
-  .asg-empties { position: relative; display: block; width: calc(100% - 12px); height: 24px; margin: 4px 6px 7px; padding: 0 10px; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: var(--surface); box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 0 var(--doc-empty-line); font: 500 11px / 22px var(--font-ui); color: var(--doc-empty-ink); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  /* 이어진 빈 문서 머리를 접은 한 줄(paragraph-tree TreeEmptyDocs) - 빈 문서 카드(styles/tree-row.css .tree-doc[data-empty])와 같은 점선 카드에 아래로 한 장 더 비쳐 포갠 덩이로 읽힌다. 두 번 누르면 아래에 그 문서 머리들이 서고, 이 줄은 포갬 없이 남아 다시 접는다 */
+  .asg-empties { position: relative; display: flex; gap: 8px; width: calc(100% - 12px); height: 24px; margin: 4px 6px 7px; padding: 0 10px; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: var(--surface); box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 0 var(--doc-empty-line); font: 500 11px / 22px var(--font-ui); color: var(--doc-empty-ink); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .asg-empties[data-opened] { box-shadow: none; }
+  .asg-empties-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .asg-empties .asg-again { font-size: inherit; line-height: inherit; animation-name: tree-skip-hint; }
   .asg-empties:hover { border-style: solid; color: var(--ink-2); }
   .asg-empties:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .asg-tbox-body { display: grid; padding: 0 4px 4px; overflow-x: auto; overscroll-behavior-x: contain; }

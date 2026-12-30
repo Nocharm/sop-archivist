@@ -834,13 +834,24 @@ export async function run() {
       const name = el.querySelector(".tree-doc-title").getBoundingClientRect();
       return { isEmpty: el.hasAttribute("data-empty"), position: getComputedStyle(el).position, background: getComputedStyle(el).backgroundColor, top: el.getBoundingClientRect().top, nameBottom: name.bottom };
     }));
-    // 둘 이상 이어진 빈 문서는 "⋯ n documents with no match" 한 줄로 접힌다(사용자 2026-12-14) - 누르면 그 문서 머리들이 선다
+    // 둘 이상 이어진 빈 문서는 "⋯ n documents with no match" 한 줄로 접힌다(사용자 2026-12-14) - 두 번 누르면 그 문서 머리들이 서고, 다시 두 번 누르면 접힌다(2026-12-30)
     const nEmpty = documents.length - 1;
     if (nEmpty >= 2) {
       const fold = page.locator('[data-testid="assign-asis-list"] .asg-empties');
       const folded = await readUntil(() => page.evaluate(() => ({ count: [...document.querySelectorAll('[data-testid="assign-asis-list"] .asg-empties')].map((el) => Number(el.dataset.count)), heads: document.querySelectorAll('[data-testid="assign-asis-list"] .tree-doc[data-empty]').length })), (value) => value.count.length === 1);
       check("the documents without a match fold into one row that counts them", folded.count[0] === nEmpty && folded.heads === 0, JSON.stringify(folded));
+      const countHeads = () => page.locator('[data-testid="assign-asis-list"] .tree-doc[data-empty]').count();
       await fold.click();
+      await wait(page, "tree-skip-hint");
+      check("one click on that row only says to double-click", (await countHeads()) === 0);
+      await page.waitForTimeout(600); // 앞 누르기와 이어지지 않게
+      await fold.dblclick();
+      await readUntil(countHeads, (value) => value === nEmpty);
+      await page.waitForTimeout(600);
+      await fold.dblclick();
+      check("a double-click on the row that stays folds them again", (await readUntil(countHeads, (value) => value === 0)) === 0);
+      await page.waitForTimeout(600);
+      await fold.dblclick();
     }
     const heads = await readUntil(read, (value) => value.length === documents.length && value.filter((head) => head.isEmpty).length === nEmpty);
     const empty = heads.filter((head) => head.isEmpty);

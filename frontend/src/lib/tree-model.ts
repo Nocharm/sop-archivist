@@ -152,26 +152,28 @@ export type TreeItem =
   /** 편 틈의 머리 - "⋯ n unhidden", 두 번 누르면 다시 숨긴다 */
   | { type: "opened"; document: SideDocument; group: number; count: number; depth: number };
 
-/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 누르면 그 덩이만 편다) */
-export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[] };
+/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 두 번 누르면 그 덩이만 편다). isOpened면 편 덩이의 머리(두 번 누르면 다시 접는다) */
+export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[]; isOpened?: true };
 
 // 이만큼 이어진 빈 문서부터 한 줄로 접는다 - 하나뿐이면 같은 높이의 줄을 바꿔 그리기만 해 접을 까닭이 없다
 const EMPTY_FOLD_MIN = 2;
 
 /**
  * 거름 보기의 빈 문서 머리(isEmpty)가 이어진 덩이를 한 줄로 접는다(사용자 2026-12-14 F3 - 거름 화면이 빈 문서 이름으로 차지 않게).
- * opened(덩이 첫 문서 id)에 든 덩이와 keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
+ * opened(사람이 편 문서 id)에 든 덩이는 머리를 두고 펴고, keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
  */
 export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlySet<number>, keepDocumentId: number | null): readonly TreeDrawItem[] {
   const out: TreeDrawItem[] = [];
   let run: Extract<TreeItem, { type: "document" }>[] = [];
-  let hasFolded = false;
+  let hasRow = false; // 덩이의 머리 줄이 하나라도 섰나
   const closeRun = () => {
-    const isOpen = run.length < EMPTY_FOLD_MIN || opened.has(run[0].document.id) || run.some((item) => item.document.id === keepDocumentId);
-    if (isOpen) out.push(...run);
+    const documents = run.map((item) => item.document);
+    const isOpened = documents.length >= EMPTY_FOLD_MIN && documents.some((document) => opened.has(document.id));
+    const isPlain = !isOpened && (documents.length < EMPTY_FOLD_MIN || documents.some((document) => document.id === keepDocumentId));
+    if (isPlain) out.push(...run);
     else {
-      out.push({ type: "empties", documents: run.map((item) => item.document) });
-      hasFolded = true;
+      out.push(...(isOpened ? [{ type: "empties" as const, documents, isOpened }, ...run] : [{ type: "empties" as const, documents }]));
+      hasRow = true;
     }
     run = [];
   };
@@ -184,7 +186,7 @@ export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlyS
     out.push(item);
   }
   if (run.length > 0) closeRun();
-  return hasFolded ? out : items;
+  return hasRow ? out : items;
 }
 
 // 틈 툴팁에 보일 문단 수 - 보이는 줄에 붙은 쪽만(한쪽만 붙었으면 그쪽 3개, 두 쪽이면 앞 · 뒤 2개씩). 전부 싣으면 목록을 덮을 만큼 길었다(사용자 2026-12-14)
