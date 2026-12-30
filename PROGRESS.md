@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.66(2026-12-16 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — WI 틀 칸 안의 그림도 하나씩만(`fix/figure-pick`, v2.6.36)
+
+- 배치용 표의 칸에 든 그림이 표 쪽 가지에서 보통 줄로 빠져 여럿 골라졌다(사용자 신고).
+
 ## 2026-12-30 — 결과 표에서 길 찾기(`feat/sheet-hover-menu`, v2.6.35)
 
 - 누르고 끄는 것은 표 옮기기로 두고(사용자), 가는 일은 우클릭 메뉴 하나로 모았다 - To-be 번호를 누르면 Assign으로 가던 것도 메뉴로 옮겼다(글쇠 Enter는 그대로).

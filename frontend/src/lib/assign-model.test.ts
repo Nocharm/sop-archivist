@@ -252,6 +252,16 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
     expect(press(row, 1, 11, { shift: false, ctrl: false }).pick).toEqual(text); // 그냥 누르면 옮겨 간다
   });
 
+  it("keeps a figure in a cell of a layout table to itself too, the way WI templates place figures", () => {
+    const doc: SideDocument = { ...MIXED_DOC, lines: MIXED_DOC.lines.map((line) => (line.id === 31 || line.id === 32 ? { ...line, table_index: 9 } : line)) };
+    const index = buildParagraphIndex([doc]);
+    const rows = listPickRows([1, 2, 3], index, new Set([1, 2, 3]));
+    const figure = pickLines(3, [31]);
+    expect(rows.filter((row) => row.lineId === 31 || row.lineId === 32).map((row) => row.objectKey)).toEqual(["object:31", null]);
+    expect(pressRow(figure, rows, 1, 11, CTRL)).toEqual({ pick: figure, note: "alone" });
+    expect(isWholeObjectPick(figure, index)).toBe(true);
+  });
+
   it("reads a whole table or one figure as one object, not some of its rows", () => {
     expect(isWholeObjectPick(pickLines(2, [21, 22]), MIXED_INDEX)).toBe(true);
     expect(isWholeObjectPick(pickLines(2, [21]), MIXED_INDEX)).toBe(false);
