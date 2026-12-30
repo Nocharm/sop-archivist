@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.axis import apply_auto_axis
 from app.sop.constants import ASIS_SIDE, TOBE_SIDE
-from app.sop.documents import DocumentContext
+from app.sop.documents import DocumentContext, build_edits_left, count_lost_edits
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.ingest import read_kind_from_file_name
@@ -33,9 +33,10 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str
     )
     if taken is not None:  # 같은 파일이 이미 As-is에 있다 — 같은 쪽에 같은 파일은 한 번만
         raise_rule(409, "duplicate_document", document_id=taken)
+    edits_left = await count_lost_edits(session, document)  # 줄 · 문단은 그대로라 지우는 기록만큼 손질이 남는다
     payload: dict[str, object] = {
         "mappings": await count_document_mappings(session, document), "edits": await clear_structure_edits(session, document.id),
-        "schema": MAPPING_EVENT_SCHEMA,
+        "schema": MAPPING_EVENT_SCHEMA, **build_edits_left({document.id: edits_left}),
     }
     removed = await delete_document_mappings(session, document, closed_by=EVENT_DOCUMENT_SIDE_ANSWER)
     if removed:
