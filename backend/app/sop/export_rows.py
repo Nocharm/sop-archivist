@@ -688,7 +688,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 문단 하나의 구간 하나이고, 그 구간이 간 To-be를 한 행에 모을지 대상 문단마다 나눌지는
     snapshot.row_layout(사용자 결정 2026-12-30). To-be에만 있는 행은 다 지은 뒤 끼운다(insert_added_rows).
 
-    To-be마다 글이 다른 칸(RowSource.mixed_fields)은 화면이 나누어 그리고 Excel 칸에는 글마다 To-be 이름을 붙인다(_split_texts, 사용자 결정 2026-12-31).
+    To-be마다 글이 다른 칸(RowSource.mixed_fields)은 화면이 나누어 그리고 Excel 칸에는 공통 줄을 한 번만, 나머지 줄에 To-be 이름을 붙인다(_split_texts, 사용자 결정 2026-12-31).
     Change summary는 사람이 넣은 글만(RowSource.change_summary — 넣은 것이 없으면 빈칸). Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
     (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_paragraphs(없으면 여기서 푼다). meta는 화면만 읽는다: paragraph_id · mapping_id(첫 줄의
     행, 미배정 행은 None) · shared_cols(같은 As-is 문단의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).

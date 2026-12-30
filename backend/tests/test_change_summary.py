@@ -298,9 +298,49 @@ def test_split_texts_carry_the_name_of_each_place() -> None:
 
     assert join_place_texts([("Moved.", (), "6.1"), ("Own.", (), "6.2"), ("Moved. ", (), "2.1 (A)"), ("", (), "7")]) == ("Moved. (6.1, 2.1 (A))\nOwn. (6.2)", [])
     assert join_place_texts([("One.", (), "Intro"), ("One.", (), "Intro"), ("Two.", (), "")]) == ("One. (Intro)\nTwo.", [])  # 같은 이름은 한 번, 모르면 없이
-    text, segments = join_place_texts([("oldnew", (), "6.1"), ("oldnew", compared, "6.2")])  # 같은 글이면 색이 남은 쪽
+    text, segments = join_place_texts([("oldnew", (), "6.1"), ("oldnew", compared, "6.2"), ("", (), "6.3")])  # 같은 글이면 색이 남은 쪽
     assert text == "oldnew (6.1, 6.2)" and _pieces(segments) == [("del", "old"), ("add", "new"), ("same", " (6.1, 6.2)")]
     assert join_place_texts([]) == ("", [])
+
+
+def test_a_line_every_place_has_is_written_once_on_top_without_names() -> None:
+    def join(*texts: str) -> str:
+        return join_place_texts([(text, (), f"6.{at}") for at, text in enumerate(texts, start=1)])[0]
+
+    assert join("Own.\nNew form.", "New form. \n\nOther.") == "New form.\nOwn. (6.1)\nOther. (6.2)"
+    assert join("New form.\nA", "New form.\nB", "New form.\nA") == "New form.\nA (6.1, 6.3)\nB (6.2)"
+    assert join("New form.\nA", "New form.", "") == "New form. (6.1, 6.2)\nA (6.1)"  # 비어 있는 곳이 있으면 모두가 아니다
+    assert join("Moved to a new form.", "Moved to a new page.") == "Moved to a new form. (6.1)\nMoved to a new page. (6.2)"  # 줄 안의 낱말은 견주지 않는다
+    assert join("A\nB", "B\nA") == "A\nB"  # 차례만 다르면 모두 공통이다
+
+
+def test_numbers_are_left_out_of_the_comparison_and_counted_again() -> None:
+    def join(*texts: str) -> str:
+        return join_place_texts([(text, (), f"6.{at}") for at, text in enumerate(texts, start=1)])[0]
+
+    assert join("1. A\n2. B", "1. C\n2. A") == "1. A\n2. B (6.1)\n3. C (6.2)"
+    assert join("1) A\n2) B", "1) A") == "1) A\n2) B (6.1)"
+    assert join("- A\n- B", "A") == "- A\n- B (6.1)"  # 글머리는 그대로 둔다
+    assert join("1. A", "B") == "1. A (6.1)\nB (6.2)"  # 번호가 없는 줄이 섞이면 다시 매기지 않는다
+    assert join("1.5 mL", "2.5 mL") == "1.5 mL (6.1)\n2.5 mL (6.2)"
+    assert join("Moved to step 5. Check", "Moved to step 6. Check") == "Moved to step 5. Check (6.1)\nMoved to step 6. Check (6.2)"  # 줄 앞의 번호만 뺀다
+    assert join("2026. 12. 31 A", "2025. 12. 31 A") == "2026. 12. 31 A (6.1)\n2025. 12. 31 A (6.2)"  # 날짜는 번호가 아니다
+    assert join("26. 12. 31 A", "26. 12. 31 B") == "26. 12. 31 A (6.1)\n26. 12. 31 B (6.2)"
+    assert join("1. 3.5 mL", "2. 3.5 mL\n1. B") == "1. 3.5 mL\n2. B (6.2)"
+
+
+def test_a_line_repeated_in_one_text_is_kept() -> None:
+    texts = [("Form A:\nUpdated.\nForm B:\nUpdated.", (), "6.1"), ("Form A:\nUpdated.", (), "6.2")]
+
+    assert join_place_texts(texts)[0] == "Form A:\nUpdated.\nForm B: (6.1)\nUpdated. (6.1)"
+
+
+def test_a_compared_text_is_not_cut_into_lines() -> None:
+    compared = [ChangeSegment(kind="del", text="old\n"), ChangeSegment(kind="add", text="new")]
+    text, segments = join_place_texts([("Same.\nnew", (), "6.1"), ("old\nnew", compared, "6.2"), ("old\nnew", (), "6.3"), ("Same.", (), "6.4")])
+
+    assert text == "Same. (6.1, 6.4)\nnew (6.1)\nold\nnew (6.2, 6.3)"
+    assert _pieces(segments) == [("same", "Same. (6.1, 6.4)\nnew (6.1)\n"), ("del", "old\n"), ("add", "new"), ("same", " (6.2, 6.3)")]
 
 
 def test_split_texts_are_cut_after_the_names_are_added() -> None:

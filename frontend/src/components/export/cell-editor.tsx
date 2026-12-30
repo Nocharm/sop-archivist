@@ -6,7 +6,7 @@
 "use client";
 
 import { ChevronDown, Columns2, CornerDownLeft, ListChecks, Loader2 } from "lucide-react";
-import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 
 import { PickSuggestList, TranslateButton, TranslationCard, usePickSuggest, type PickPlace } from "@/components/assign/pick-suggest";
@@ -18,6 +18,7 @@ import { getFlyAnchor, type PickItem, type TextDraft } from "@/lib/row-card-mode
 import { selectBlank } from "@/lib/select-blank";
 import type { Translation } from "@/lib/translations";
 import { useDismiss } from "@/lib/use-dismiss";
+import { useDraft, type OpenDraft } from "@/lib/use-open-draft";
 
 /** 칸을 여는 법 - 그 자리에서 쓰기 · Pick list를 편 채 · 비교가 있는 창 */
 export type OpenHow = "write" | "list" | "window";
@@ -37,6 +38,8 @@ interface CellEditorProps {
   field: PickField;
   place: PickPlace;
   start: TextDraft;
+  /** 이 칸에서 쓰던 글 - 표가 다시 와 줄 자리가 옮겨지면 입력 칸이 새로 붙는데, 그때 이어받는다 */
+  typed: OpenDraft;
   /** Tab · Shift+Tab으로 갈 칸이 있나 - 없으면 Tab은 아래 단추로 간다 */
   hasSide: boolean;
   hasBack: boolean;
@@ -90,9 +93,9 @@ function revealBelow(element: HTMLElement | null) {
   if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
-export function CellEditor({ ref, field, place, start, hasSide, hasBack, isMissing, isMissingOnly, isListOpen, onArrive, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
+export function CellEditor({ ref, field, place, start, typed, hasSide, hasBack, isMissing, isMissingOnly, isListOpen, onArrive, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState(start);
+  const [draft, setDraft] = useDraft(start, typed);
   const area = useRef<HTMLTextAreaElement>(null);
   const isClosing = useRef(false); // 닫히며 오는 blur가 한 번 더 저장하지 않게
   const isSpaceHeld = useRef(true); // 바닥 시트를 Space로 누른 채 칸을 열면 그 키 반복이 글로 들어온다 - 여기서 새로 누를 때까지 막는다

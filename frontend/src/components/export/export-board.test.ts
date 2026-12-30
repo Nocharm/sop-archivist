@@ -691,12 +691,188 @@ describe("ExportBoard", () => {
         expect([line(1)?.dataset.part, line(0)?.getAttribute("rowspan"), cell(0, 1)?.getAttribute("rowspan")]).toEqual(["split", null, "2"]);
       });
 
+      const pressTwice = async (at: number) => { await act(async () => line(at)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))); };
+      const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      const writeOp = (id: number, text: string) => ({ op: "edit_row", mapping_id: id, justification_extra: text });
+
+      it("writes a line in place for that To-be only, and Enter goes to the next line before the next row", async () => {
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", ""])).mockResolvedValueOnce(showSplit(8, ["A2", ""])).mockResolvedValue(showSplit(9, ["A2", "B"]));
+        assign.saveMappings.mockResolvedValueOnce({ revision: 8, event_id: 98 }).mockResolvedValue({ revision: 9, event_id: 99 });
+        await mount(70);
+        await pressTwice(0);
+        expect(at("assign-edit-save")).toBeNull();
+        expect([readInput().value, line(0)?.contains(readInput())]).toEqual(["A", true]);
+        await type("A2");
+        await press("Enter");
+        expect([readInput().value, line(1)?.contains(readInput())]).toEqual(["", true]);
+        await type("B");
+        await press("Enter");
+        await settle();
+
+        expect(sentOps()).toEqual([[writeOp(3, "A2")], [writeOp(4, "B")]]);
+        expect([0, 1].map((at) => line(at)?.textContent)).toEqual(["A2", "B"]);
+      });
+
+      it("keeps the lines apart while I write there, and joins them once I leave", async () => {
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValue(show(8, ["", "B"]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(71);
+        await pressTwice(0);
+        await type("B");
+        await press("Enter"); // 저장한 뒤 서버는 한 글로 합쳐 보낸다
+        await settle();
+
+        expect([line(0)?.textContent, readInput().value, line(1)?.contains(readInput())]).toEqual(["B", "B", true]);
+        await press("Escape");
+        expect([line(1), cell(0, 2)?.textContent]).toEqual([null, "B"]);
+      });
+
+      it("takes what I was writing in a line into the window as the text of that To-be", async () => {
+        api.getExportPreview.mockResolvedValue(showSplit(7, ["A", "B"]));
+        serve(7, cardsOf(["A", "B"]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(72);
+        await pressTwice(1);
+        await type("B2");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+
+        expect(each()).toEqual(["A", "B2"]);
+        await tap("assign-edit-save");
+        expect(sentOps().at(-1)).toEqual([writeOp(4, "B2")]);
+      });
+
+      it("keeps a refused line as my text on that line and saves it there only", async () => {
+        for (const toast of listToasts()) dismissToast(toast.id);
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValue(showSplit(12, ["A", "Theirs."]));
+        assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 98 });
+        serve(12, cardsOf(["A", "Theirs."]));
+        await mount(73);
+        await pressTwice(1);
+        await type("Mine.");
+        await press("Tab", { shiftKey: true });
+        await settle();
+        await press("Escape");
+
+        expect([0, 1].map((at) => line(at)?.contains(find("sheet-cell-mine")))).toEqual([false, true]);
+        await tap("sheet-cell-mine-save");
+        expect(sentOps().at(-1)).toEqual([writeOp(4, "Mine.")]);
+        expect(find("sheet-cell-mine")).toBeNull();
+      });
+
+      it("asks before the window drops what I carried from a line", async () => {
+        api.getExportPreview.mockResolvedValue(showSplit(7, ["A", "B"]));
+        serve(7, cardsOf(["A", "B"]));
+        await mount(74);
+        await pressTwice(1);
+        await type("Long typed text.");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-cancel")).not.toBeNull());
+        await tap("assign-edit-cancel");
+
+        expect(at("assign-edit-save")).not.toBeNull();
+        expect(document.querySelector('[role="alertdialog"], [data-testid^="discard"]')).not.toBeNull();
+      });
+
+      it("closes the line when Ctrl+Z takes back what the window saved there, so the text is not saved again", async () => {
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValueOnce(showSplit(8, ["A2", "B"])).mockResolvedValue(showSplit(9, ["A", "B"]));
+        serve(7, cardsOf(["A", "B"]));
+        assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+        await mount(75);
+        await tap("export-restructuring-row-0-window-2");
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+        await typeIn("assign-edit-justification-3", "A2");
+        await tap("assign-edit-save");
+        await settle();
+        const sent = sentOps().length;
+        await pressTwice(0);
+        expect(readInput().value).toBe("A2");
+        await press("z", { ctrlKey: true, code: "KeyZ" });
+
+        expect(find("sheet-cell-input")).toBeNull();
+        expect(sentOps()).toHaveLength(sent);
+      });
+
+      it("shows my refused line text again when that To-be gets a row of its own", async () => {
+        const apart = showSplit(12, ["A", "Theirs."]);
+        const [sheet, ...rest] = apart.sheets;
+        const own = [textRow(3, ["", "A"], {}), textRow(4, ["", "Theirs."], {})];
+        api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockResolvedValue({ ...apart, sheets: [{ ...sheet, total: 2, rows: own }, ...rest] });
+        assign.saveMappings.mockRejectedValueOnce(CONFLICT);
+        serve(12, cardsOf(["A", "Theirs."]));
+        await mount(76);
+        await pressTwice(1);
+        await type("Mine.");
+        await press("Tab", { shiftKey: true });
+        await settle();
+        await press("Escape");
+
+        expect(cell(1, 2)?.contains(find("sheet-cell-mine"))).toBe(true);
+      });
+
+      it("keeps the text I meant for every To-be when the window saves only one line", async () => {
+        await refuseMine(77, cardsOf(["A", "B"]), showSplit(12, ["A", "B"]));
+        await pressTwice(1);
+        await type("B2");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+        await tap("assign-edit-save");
+
+        expect(sentOps().at(-1)).toEqual([writeOp(4, "B2")]);
+        expect(find("sheet-cell-mine")).not.toBeNull();
+      });
+
+      describe("when the row changes while I write in a line", () => {
+        /** 첫 줄을 저장하고 둘째 줄(카드 4)에 쓰는 동안 다시 온 표 */
+        async function writeWhile(bundleId: number, reloaded: ExportPreview) {
+          for (const toast of listToasts()) dismissToast(toast.id);
+          let arrive: (preview: ExportPreview) => void = () => undefined;
+          api.getExportPreview.mockResolvedValueOnce(showSplit(7, ["A", "B"])).mockReturnValueOnce(new Promise((done) => { arrive = done; }));
+          assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
+          await mount(bundleId);
+          await pressTwice(0);
+          await type("A2");
+          await press("Enter");
+          await type("Typed.");
+          await act(async () => { arrive(reloaded); await new Promise((done) => setTimeout(done, 0)); });
+        }
+
+        it("carries what I typed to the new place of that To-be", async () => {
+          const base = showSplit(8, ["A2", "B"]);
+          const [sheet, ...rest] = base.sheets;
+          const meta = sheet.rows[0].meta!;
+          const [places, groups] = [meta.places!, meta.groups!];
+          const more = { ...sheet.rows[0], meta: { ...meta, card_ids: [3, 4, 5], places: [places[0], { card_id: 5, texts: { "2": "C" } }, places[1]], groups: [groups[0], groups[0], groups[1]] } };
+          await writeWhile(78, { ...base, sheets: [{ ...sheet, rows: [more] }, ...rest] });
+
+          expect([readInput().value, line(2)?.contains(readInput())]).toEqual(["Typed.", true]);
+        });
+
+        it("follows the To-be to a row of its own", async () => {
+          const base = showSplit(8, ["A2", "B"]);
+          const [sheet, ...rest] = base.sheets;
+          await writeWhile(79, { ...base, sheets: [{ ...sheet, total: 2, rows: [textRow(3, ["", "A2"], {}), textRow(4, ["", "B"], {})] }, ...rest] });
+          expect([readInput().value, cell(1, 2)?.contains(readInput())]).toEqual(["Typed.", true]);
+          await press("Escape");
+        });
+
+        it("lets me copy the text when that To-be is gone, and never writes it into another", async () => {
+          const base = showSplit(8, ["A2", "B"]);
+          const [sheet, ...rest] = base.sheets;
+          await writeWhile(80, { ...base, sheets: [{ ...sheet, rows: [textRow(3, ["", "A2"], {})] }, ...rest] });
+
+          expect(find("sheet-cell-input")).toBeNull();
+          expect(listToasts().flatMap((toast) => (toast.leaving || toast.action === undefined ? [] : [toast.action.label]))).toContain("Copy");
+          expect(sentOps()).toEqual([[writeOp(3, "A2")]]);
+        });
+      });
+
       it("starts the window at the pressed To-be and sends only that one, leaving the blank one blank", async () => {
         api.getExportPreview.mockResolvedValue(showSplit(7, ["A", ""]));
         serve(7, cardsOf(["A", ""]));
         assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 98 });
         await mount(66);
-        await act(async () => line(1)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+        await tap("export-restructuring-row-0-line-1-window-2");
         await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
 
         expect(document.activeElement).toBe(area("assign-edit-justification-4"));

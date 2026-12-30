@@ -123,8 +123,8 @@ class RowMeta(BaseModel):
     edit_cols: list[int] = []  # 사람이 고칠 수 있는 칸(cells 자리 0부터) — Deleted는 Change summary가 없어 Justification만, card_id가 없으면 빈 목록
     fill_cols: list[int] = []  # "바뀌지 않은 행 채우기"가 채울 빈 칸(cells 자리 0부터, 판정 unchanged_rules.list_fill_fields)
     missing_cols: list[int] = []  # 써야 하는데 빈 칸(cells 자리 0부터) — 남은 일의 두 칸과 같은 판정(RowSource.lacks_*)이고, 고칠 수 없는 행은 빈 목록
-    # To-be마다 글이 달라 나누어 그리는 칸(cells 자리 0부터, 판정 RowSource.mixed_fields — 쓴 곳과 빈 곳이 섞인 것도) — 표에서 바로 쓰면 글 하나가
-    # 모두를 덮으니 화면은 글쓰기 창을 연다. 그 칸의 cells 글은 글 뒤에 To-be 이름을 붙인 Excel 글이고, 쓴 글은 places에 있다. 없으면 키째 뺀다
+    # To-be마다 글이 달라 나누어 그리는 칸(cells 자리 0부터, 판정 RowSource.mixed_fields — 쓴 곳과 빈 곳이 섞인 것도) — 화면은 줄마다 그 곳의
+    # 카드 하나에 쓴다. 그 칸의 cells 글은 공통 줄을 한 번만 적고 나머지에 To-be 이름을 붙인 Excel 글이고, 쓴 글은 places에 있다. 없으면 키째 뺀다
     mixed_cols: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
     places: list[RowPlace] = Field(default_factory=list, exclude_if=lambda value: not value)  # 나뉜 행만 — groups와 길이 · 차례가 같다
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다

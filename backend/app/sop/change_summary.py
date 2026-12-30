@@ -14,6 +14,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -57,6 +58,8 @@ MIN_CHAR_RATIO = 0.5
 _NUMBER = r"\d+(?:[.,]\d+)*"
 _TOKEN = re.compile(rf"{_NUMBER}(?:[-–~]{_NUMBER})+|\d+(?:[.,]\d+)+|\w+|[^\w\s]")
 _HANGUL = re.compile("[가-힣]")
+_LIST_NUMBER = re.compile(r"\d{1,2}([.)])\s+(?=\S)(?!\d+\.(?!\d))")  # 줄 앞의 차례 번호 — 날짜(`2026. 12. 31` · `26. 12. 31`)는 아니다
+_LIST_MARK = re.compile(rf"^(?:{_LIST_NUMBER.pattern}|[-•·*]\s+(?=\S))")  # 차례 번호나 글머리
 
 
 def get_display_text(line: CompareLine) -> str:
@@ -425,26 +428,59 @@ def list_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[
     return []
 
 
-def join_place_texts(items: Iterable[tuple[str, Sequence[ChangeSegment], str]]) -> tuple[str, list[ChangeSegment]]:
-    """To-be마다 다른 글을 Excel 칸 하나로(사용자 결정 2026-12-31) — (글, 조각, To-be 이름)을 받은 차례대로, 글 뒤에 ` (이름)`을 붙여 줄바꿈으로 잇는다.
-    같은 글은 한 번만 적고 괄호에 이름을 모은다. 괄호는 색이 없고, 상한에서 자르는 것은 괄호까지 붙인 뒤다. 이 글은 Excel 칸의 것이다 — 카드와 저장하는
-    글은 join_summaries · join_justifications를 쓴다(괄호가 사람의 글에 섞이지 않게)."""
-    found: dict[str, tuple[Sequence[ChangeSegment], dict[str, None]]] = {}
-    for text, segments, label in items:
+def _bare_line(line: str) -> str:
+    """앞 번호 · 글머리를 뺀 글 — 두 To-be에서 번호만 다른 같은 줄을 알아본다."""
+    return _LIST_MARK.sub("", line, count=1)
+
+
+@dataclass
+class _PlaceUnit:
+    """To-be마다 다른 글에서 함께 견주는 한 덩이 — 보통 한 줄, 색 있는 비교 글은 통째로."""
+
+    text: str
+    segments: Sequence[ChangeSegment]
+    places: set[int]
+    labels: dict[str, None]
+
+
+def _list_place_units(items: Sequence[tuple[str, Sequence[ChangeSegment], str]]) -> list[_PlaceUnit]:
+    """글을 줄로 나눠 같은 줄끼리 모은다 — 모든 To-be에 있는 줄이 먼저, 저마다 To-be 차례 · 줄 차례다. 한 글 안에서 되풀이한 줄은 둘째는 둘째끼리
+    견준다(소제목마다 같은 말을 쓴 글에서 줄을 잃지 않게)."""
+    coloured = {text.strip(): segments for text, segments, _ in items if segments and text.strip()}
+    found: dict[tuple[bool, str, int], _PlaceUnit] = {}
+    for at, (text, _, label) in enumerate(items):
         kept = text.strip()
-        if not kept:
-            continue
-        before, labels = found.get(kept, ((), {}))
-        found[kept] = (before or segments, labels | ({label: None} if label else {}))
+        is_whole = kept in coloured
+        seen: Counter[str] = Counter()
+        for line in [kept] if is_whole else filter(None, map(str.strip, kept.split(PARAGRAPH_BREAK))):
+            bare = line if is_whole else _bare_line(line)
+            unit = found.setdefault((is_whole, bare, seen[bare]), _PlaceUnit(line, coloured.get(kept, ()), set(), {}))
+            seen[bare] += 1
+            unit.places.add(at)
+            if label:
+                unit.labels[label] = None
+    return sorted(found.values(), key=lambda unit: len(unit.places) < len(items))
+
+
+def join_place_texts(items: Iterable[tuple[str, Sequence[ChangeSegment], str]]) -> tuple[str, list[ChangeSegment]]:
+    """To-be마다 다른 글을 Excel 칸 하나로(사용자 결정 2026-12-31) — (글, 조각, To-be 이름)을 줄마다 견준다. 모든 To-be에 있는 줄은 맨 위에 한 번만
+    괄호 없이, 나머지 줄은 그 줄이 든 To-be를 모두 ` (이름, 이름)`으로 붙인다(비어 있는 To-be가 있으면 모두가 아니다). 앞 번호는 빼고 견주고, 모든 줄이
+    번호 글이면 1부터 다시 매긴다. 괄호는 색이 없고, 상한에서 자르는 것은 괄호까지 붙인 뒤다. 이 글은 Excel 칸의 것이다 — 카드와 저장하는 글은
+    join_summaries · join_justifications를 쓴다(괄호가 사람의 글에 섞이지 않게)."""
+    given = list(items)
+    units = _list_place_units(given)
+    marks = [None if unit.segments else _LIST_NUMBER.match(unit.text) for unit in units]
+    is_numbered = None not in marks
     pieces: list[ChangeSegment] = []
-    for text, (segments, labels) in found.items():
-        if pieces:
+    for at, (unit, mark) in enumerate(zip(units, marks, strict=True)):
+        if at:
             pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
-        pieces += segments or [_make(KIND_SAME, text)]
-        if labels:
-            pieces.append(_make(KIND_SAME, f" ({', '.join(labels)})"))
+        text = f"{at + 1}{mark[1]} {_bare_line(unit.text)}" if is_numbered and mark is not None else unit.text
+        pieces += unit.segments or [_make(KIND_SAME, text)]
+        if unit.labels and len(unit.places) < len(given):
+            pieces.append(_make(KIND_SAME, f" ({', '.join(unit.labels)})"))
     capped = _cap(_merge(pieces))
-    return "".join(piece.text for piece in capped), capped if any(segments for segments, _ in found.values()) else []
+    return "".join(piece.text for piece in capped), capped if any(unit.segments for unit in units) else []
 
 
 def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:

@@ -48,6 +48,8 @@ interface Opened {
   asksCard: number | null;
   /** 나뉜 칸에서 누른 줄의 카드 */
   atCard: number | null;
+  /** draft는 그 줄(atCard)의 To-be에 쓰던 글이다 - 아니면 모두에 쓰던 글 */
+  isLine: boolean;
   from: string;
 }
 
@@ -67,6 +69,8 @@ export interface WindowSave {
   cards: readonly RowCard[];
   /** 표의 칸에서 들고 간 글이 저장한 글에 들어간 칸 - 그 칸에 남은 내 글 표시를 걷는다 */
   mine: PickField | null;
+  /** 나뉜 칸의 한 줄에서 들고 간 글이면 그 To-be */
+  mineCard?: number;
 }
 
 /** 행 하나에 쓴다(카드 전부에 한 글, 또는 To-be마다 따로) - 받아들여지면 그 뒤의 revision, 거절되면 null(까닭은 이미 알렸다) */
@@ -78,9 +82,20 @@ function describeAsis(sheet: PreviewSheet, row: PreviewRow): string {
   return [read("sop_no"), read("step_no")].filter((part) => part !== "" && part !== "-").join(" ");
 }
 
+interface OpenOptions {
+  draft?: TextDraft;
+  /** draft가 저장되지 않고 칸에 남아 있던 내 글이다 */
+  isKept?: boolean;
+  /** 나뉜 칸에서 누른 줄의 To-be - 없으면 To-be 차례로 첫 곳 */
+  cardId?: number;
+  /** draft는 그 줄에 쓰던 글이다 - 창에서도 그 To-be에만 넣는다 */
+  isLine?: boolean;
+  /** 칸에서 쓰던 draft가 To-be마다 다른 글 뒤로 물러났다 - 창을 닫으면 잃으니 부른 쪽이 남긴다 */
+  onParked?: () => void;
+}
+
 export interface TextEdit {
-  /** isKept - draft가 저장되지 않고 칸에 남아 있던 내 글이다. cardId - 나뉜 칸에서 누른 줄의 To-be(없으면 To-be 차례로 첫 곳). onParked - 칸에서 쓰던 draft가 To-be마다 다른 글 뒤로 물러났다(창을 닫으면 잃으니 부른 쪽이 남긴다) */
-  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, draft?: TextDraft, isKept?: boolean, cardId?: number, onParked?: () => void) => void;
+  open: (sheet: PreviewSheet, row: PreviewRow, field: PickField, options?: OpenOptions) => void;
   /** 청해 둔 AI 글을 보이며 연다 */
   openAsked: (sheet: PreviewSheet, row: PreviewRow, cardId: number) => void;
   node: ReactNode;
@@ -121,17 +136,17 @@ function isTakenOver(cards: readonly RowCard[], { seen, opened }: TextTarget, ed
   }
   const card = mergeRowCards(cards);
   const now = { change_summary: card?.change_summary?.text ?? "", justification: card?.justification ?? "" };
-  return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
+  return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field].trim() !== now[field].trim());
 }
 
-/** 표가 보이던 이 칸의 글이 지금 저장된 글과 다른가 - 나뉜 칸은 To-be마다 견준다(칸 글에는 To-be 이름이 붙어 있다). Excel 한계에서 잘린 칸은 견줄 수 없다 */
-function isCellMoved(sheet: PreviewSheet, row: PreviewRow, field: PickField, cards: readonly RowCard[]): boolean {
+/** 표가 보이던 이 칸의 글이 지금 저장된 글과 다른가 - 나뉜 칸은 To-be마다(줄에서 왔으면 그 줄만) 견준다(칸 글에는 To-be 이름이 붙어 있다). Excel 한계에서 잘린 칸은 견줄 수 없다 */
+function isCellMoved(sheet: PreviewSheet, row: PreviewRow, field: PickField, cards: readonly RowCard[], line: number | null): boolean {
   const column = row.cells.findIndex((_, index) => readTextField(sheet, index) === field);
   const card = mergeRowCards(cards);
   if (column < 0 || card === null || row.over_limit?.includes(column) === true) return false;
   if (isSplitCell(row, column)) {
     const shown = new Map(row.meta?.places?.map((place) => [place.card_id, place.texts[column] ?? ""]));
-    return cards.some((item) => readSavedTexts(item)[field].text.trim() !== (shown.get(item.id) ?? "").trim());
+    return cards.some((item) => (line === null || item.id === line) && readSavedTexts(item)[field].text.trim() !== (shown.get(item.id) ?? "").trim());
   }
   return readSavedTexts(card)[field].text.trim() !== row.cells[column].trim();
 }
@@ -194,7 +209,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
   const [isBusy, setBusy] = useState(false);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
 
-  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, draft: TextDraft | null, isKept: boolean, { asksCard = null, atCard = null, onParked }: { asksCard?: number | null; atCard?: number | null; onParked?: () => void } = {}) {
+  async function open(sheet: PreviewSheet, row: PreviewRow, field: PickField, { draft = null, isKept = false, cardId, isLine = false, onParked, asksCard = null }: Omit<OpenOptions, "draft"> & { draft?: TextDraft | null; asksCard?: number | null }) {
     const cardIds = listRowCards(row);
     if (cardIds.length === 0 || isBusy) return;
     setBusy(true);
@@ -207,12 +222,12 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
         return;
       }
       // 칸에서 글을 들고 왔는데 표가 보이던 글이 그새 바뀌었다 - 창은 지금 글을 읽어 저장 때 어긋나지 않으니 여기서 알린다. To-be마다 달라졌으면 남은 내 글처럼 따로 쓰기로 연다
-      const isMoved = draft !== null && isCellMoved(sheet, row, field, read.cards);
-      const isParked = draft !== null && onParked !== undefined && (isKept || isMoved) && isWrittenApart(read.cards, field);
+      const isMoved = draft !== null && isCellMoved(sheet, row, field, read.cards, isLine ? (cardId ?? null) : null);
+      const isParked = draft !== null && !isLine && onParked !== undefined && (isKept || isMoved) && isWrittenApart(read.cards, field);
       if (isParked) onParked();
       if (isMoved || isParked) showToast(t("export.edit.takenOver"), "error");
       if (isMoved) onChanged();
-      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, asksCard, atCard: atCard ?? row.meta?.places?.find((place) => place.card_id !== null)?.card_id ?? null, from: describeAsis(sheet, row) });
+      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, isLine, asksCard, atCard: cardId ?? row.meta?.places?.find((place) => place.card_id !== null)?.card_id ?? null, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {
@@ -229,7 +244,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
     setBusy(true);
     try {
       const isMineIn = target.draft !== null && draft.kept?.isIn !== false; // 한 글 쪽에만 두어 보이지 않은 내 글은 저장한 것이 아니다
-      if ((await onSave(target.row, edits, { cards: target.cards, mine: isMineIn ? target.field : null })) !== null) {
+      if ((await onSave(target.row, edits, { cards: target.cards, mine: isMineIn ? target.field : null, ...(target.isLine && target.atCard !== null ? { mineCard: target.atCard } : {}) })) !== null) {
         setOpened(null);
         return;
       }
@@ -243,8 +258,8 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
 
   const asisId = opened?.row.meta?.paragraph_id ?? null;
   return {
-    open: (sheet, row, field, draft, isKept = false, cardId, onParked) => void open(sheet, row, field, draft ?? null, isKept, { atCard: cardId, onParked }),
-    openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", null, false, { asksCard: cardId }),
+    open: (sheet, row, field, options = {}) => void open(sheet, row, field, options),
+    openAsked: (sheet, row, cardId) => void open(sheet, row, "change_summary", { asksCard: cardId }),
     node: opened !== null && (
       <EditTextsDialog
         bundleId={bundleId}
@@ -254,7 +269,7 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
         from={opened.from}
         places={opened.cards.map((card) => readRowPlace(card, opened.row.meta?.groups ?? [], t("assign.deleted")))}
         nextText=""
-        start={{ field: opened.field, drafts: {}, ...(opened.draft === null ? {} : { [opened.isKept ? "kept" : "drafts"]: { [opened.field]: opened.draft } }), ...(opened.asksCard === null ? {} : { asksAi: true, asksCard: opened.asksCard }), ...((opened.row.meta?.mixed_cols?.length ?? 0) === 0 ? {} : { isApart: true, atCard: opened.asksCard ?? opened.atCard ?? undefined }) }}
+        start={{ field: opened.field, drafts: {}, ...(opened.draft === null || opened.isLine ? {} : { [opened.isKept ? "kept" : "drafts"]: { [opened.field]: opened.draft } }), ...(opened.asksCard === null ? {} : { asksAi: true, asksCard: opened.asksCard }), ...(opened.isLine && opened.draft !== null && opened.atCard !== null ? { line: { card: opened.atCard, draft: opened.draft } } : {}), ...((opened.row.meta?.mixed_cols?.length ?? 0) === 0 ? {} : { isApart: true, atCard: opened.asksCard ?? opened.atCard ?? undefined }) }}
         sources={opened}
         lang={langChoice ?? readTextLang(bundleId, outputLang)}
         onLang={(next) => {
