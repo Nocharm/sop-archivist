@@ -517,7 +517,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     return found;
   }
 
-  function sendSheetWrite(command: AssignCommand, savedKey: SheetWrite["savedKey"]): Promise<number | null> {
+  function sendSheetWrite(write: AssignCommand, savedKey: SheetWrite["savedKey"]): Promise<number | null> {
+    const command: AssignCommand = write.type === "save" ? { ...write, isSheet: true } : write;
     return new Promise((settle) => {
       sheetWrites.current.set(command, { settle, savedKey });
       enqueue(command);
@@ -534,6 +535,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (!canWrite || gateAsking.current) return null;
     return sendSheetWrite({ type: "save", ops, sources: [], pick: null }, "export.step.saved");
   };
+
+  /** 바닥 시트의 빈 칸에서 누른 Ctrl+Z - 마지막 쓰기가 위 Tree의 보내기 · 문단 조작이면 보이지 않는 그것을 되돌리지 않는다 */
+  function undoSheetWrite(): boolean {
+    if (!queue.willUndoSheet()) return false;
+    enqueue({ type: "undo", onlySheet: true });
+    return true;
+  }
 
   /** 멈춘 줄을 버린다 - 버린 글은 그 칸에 다시 선다 */
   function dropQueue() {
@@ -2578,7 +2586,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         canWrite={canWrite}
         onSaveTexts={saveSheetText}
         onSaveLevels={saveSheetLevels}
-        onUndo={() => enqueue({ type: "undo" })}
+        onUndo={undoSheetWrite}
+        waitWrites={queue.waitSettled}
         linked={hover.links.sheet}
       />
       {cardPanels.nodes}

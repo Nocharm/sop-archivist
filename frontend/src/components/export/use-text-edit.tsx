@@ -23,6 +23,7 @@ import {
 import { humanizeApiError } from "@/lib/api-errors";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { getToBeOnly } from "@/lib/api-tobe-only";
+import { copyText } from "@/lib/clipboard";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { dismissUndoToasts, sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
@@ -101,6 +102,11 @@ function isTakenOver(cards: readonly RowCard[], { seen }: TextTarget): boolean {
   return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
 }
 
+/** 쓴 글만 - 행이 사라져 저장할 곳이 없을 때 복사해 갈 수 있게 */
+function joinTexts(edits: readonly RowEdit[]): string {
+  return edits.flatMap(({ change }) => [change.change_summary?.text, change.justification_extra]).filter((text) => text !== undefined && text !== "").join("\n\n");
+}
+
 /** Export의 저장 - 빨리 이어 써도 한 번에 하나씩 보낸다. 다른 곳의 저장과 어긋나면 새로 읽어, 이 칸이 그대로일 때만 한 번 더 보낸다 */
 export function useTextSaver(bundleId: number, revision: number, onChanged: () => void, undo: () => void): SaveTexts {
   const { t } = useI18n();
@@ -115,19 +121,22 @@ export function useTextSaver(bundleId: number, revision: number, onChanged: () =
       for (const ops of rest) write = await saveMappings(bundleId, { revision: write.revision, ops });
       return write;
     };
+    let clash: "taken" | "gone" | null = null; // 다시 보내지 않은 까닭 - 남이 그 칸을 먼저 바꿨다 · 그 행이 없어졌다
     try {
       const write = await sendExportWrite(bundleId, readRevision, (base) =>
         post(base).catch(async (error: unknown) => {
           if (!(error instanceof ApiError) || error.rule?.code !== REVISION_CONFLICT) throw error;
           const fresh = await readCards(bundleId, target.cardIds, target.isAdded);
-          if (fresh.cards === null || isTakenOver(fresh.cards, target)) throw error;
+          clash = fresh.cards === null ? "gone" : isTakenOver(fresh.cards, target) ? "taken" : null;
+          if (clash !== null) throw error;
           return post(fresh.revision);
         }),
       );
       showSaved(t("export.edit.saved"));
       return write.revision;
     } catch (error) {
-      showToast(humanizeApiError(error, t), "error");
+      if (clash === "gone") showToast(t("export.edit.gone"), "info", { action: { label: t("common.copy"), run: () => void copyText(joinTexts(edits)) } });
+      else showToast(clash === "taken" ? t("export.edit.takenOver") : humanizeApiError(error, t), "error");
       return null;
     } finally {
       onChanged();

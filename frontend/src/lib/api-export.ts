@@ -50,6 +50,8 @@ export interface PreviewRowMeta {
   fill_cols?: number[];
   /** 써야 하는데 빈 칸(cells 자리 0부터, 서버 판정) - 주황 점 · "빈 칸만" · Enter가 갈 다음 칸 */
   missing_cols?: number[];
+  /** 한 행에 모인 To-be마다 글이 다른 칸(cells 자리 0부터, 서버 판정) - 여기서 한 글로 쓰면 다른 글을 덮는다. 없으면 키가 없다 */
+  mixed_cols?: number[];
 }
 
 /** 결과 표의 To-be 문서 하나 */
@@ -197,8 +199,20 @@ export function getMissingPreview(bundleId: number, keepCards: readonly number[]
   return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview?${params.toString()}`, { signal });
 }
 
-/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
-export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
-  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
-  return { blob, fileName: fileName ?? fallbackName };
+/** 받은 Excel을 지은 때의 Bundle - 미리보기의 revision · row_layout과 같은 뜻이라 보이는 표와 견준다 */
+export type ExportFileBasis = Pick<ExportPreview, "revision" | "row_layout">;
+
+/** ExportFileBasis를 싣는 응답 머리(routers/export.py) - revision은 정수 글, row_layout은 RowLayout 글 */
+export const EXPORT_FILE_HEADERS = { revision: "X-Bundle-Revision", row_layout: "X-Row-Layout" } as const satisfies Record<keyof ExportFileBasis, string>;
+
+function readFileBasis(headers: Headers): ExportFileBasis | null {
+  const revision = Number(headers.get(EXPORT_FILE_HEADERS.revision) ?? Number.NaN);
+  const layout = headers.get(EXPORT_FILE_HEADERS.row_layout);
+  return Number.isInteger(revision) && (layout === "one" || layout === "each") ? { revision, row_layout: layout } : null;
+}
+
+/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName. basis는 파일을 지은 때의 값(머리가 없으면 null) */
+export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string; basis: ExportFileBasis | null }> {
+  const { blob, fileName, headers } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
+  return { blob, fileName: fileName ?? fallbackName, basis: readFileBasis(headers) };
 }

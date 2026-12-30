@@ -2,7 +2,7 @@
 // 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups),
 // 호버 연결이 짚은 묶음의 행은 점선 테(linkedGroups), 그때만 행이 `data-hv`로 짚힌다(Export 화면에는 없다).
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
-// 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
+// 9열 시트(사용자 요청 2026-12-12 H1): 칸마다 읽을 폭을 지키고 창이 좁으면 차례대로 줄다가(SHRINK_STEPS) 그래도 모자라면 가로로 굴린다(남는 폭은 Change summary · Justification이 받는다). 상자 어디든 끌어 옮기고(Alt+끌기는 글 긁기),
 // 가로 자리와 "폭에 맞추기"(옛 모양 - 창 폭에 눌러 담기, SheetFitToggle)는 표마다 기억한다(lib/sheet-view-prefs.ts). 긴 글 칸은 4줄 + Show more(펼쳐도 200px 안에서 굴림).
 // To-be 세 칸은 묶음(meta.groups)으로 그린다 - 문서마다 표의 줄 하나(<tr>)를 두고 나머지 칸은 그 줄들을 덮는다(rowSpan). 그래야 문서 번호 · 제목 · Step No.의 높이가 저절로 맞는다(target-cells.tsx).
 // 두 글 칸은 그 자리에서 쓴다(cells - use-sheet-writer.tsx, 사용자 결정 2026-12-29). 여는 것은 칸의 단추와 두 번 누르기(사용자 요청 2026-12-30)고 칸을 누르고 끄는 것은 표 옮기기 그대로다: 써야 하는 빈 칸에 주황 점, 지금 쓰는 행 · 칸 머리를 진하게. 글이 같은 행 채우기(fill)는 머리 아래 줄과 미리 보이는 글이다.
@@ -37,10 +37,12 @@ const CELL_PAD_PX = 5; // 칸 왼쪽 여백 - styles/sheet.css의 .sv-t td paddi
 // 열 열쇠마다 최소 폭(px) - 문서 번호 칸은 11px 글꼴로 16자 + 좌우 여백 10px(Q8), Ver.는 머리 글 "Ver."가 한 줄에 들 만큼. 늘리면 Simple Description 칸이 그만큼 준다
 const COLUMN_MIN_PX: Readonly<Record<string, number>> = { sop_no: 115, doc_no: 115, version: 34 };
 const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸) - 파일의 맞춤 indent와 같은 단계 수
-// 열 열쇠마다 읽을 폭(px, H1) - 11px 글꼴로 Simple Description 한 줄 약 45자, Change summary · Justification 약 35자, To-be Step No.는 알약 둘이 한 줄에. 합 1,382px - 창이 이보다 좁으면 가로로 굴린다.
-// 늘리면 1280 창에서도 굴림이 생기고, 줄이면 긴 칸이 다시 길게 늘어진다
-const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 176, change: 220, justification: 220 };
-const GROW_KEYS = ["change", "justification"]; // 창이 넓으면 남는 폭을 받는 칸(사용자 요청 "뒤 두 칸을 넓게")
+// 열 열쇠마다 읽을 폭(px, H1) - 11px 글꼴로 Simple Description 한 줄 약 45자, Change summary · Justification 약 35자, To-be Step No.는 알약 둘이 한 줄에. 합 1,382px - 줄이면 긴 칸이 다시 길게 늘어진다
+export const READABLE_PX: Readonly<Record<string, number>> = { sop_no: 115, version: 40, step_no: 76, description: 280, doc_no: 115, title: 140, to_step_no: 176, change: 220, justification: 220 };
+// 창이 좁을 때 줄어드는 차례와 가장 좁은 폭(px, 사용자 결정 2026-12-30) - 합 1,114px이라 1280 창(틀 약 1,150px)까지 아홉 칸이 다 보이고, 더 좁으면 가로로 굴린다.
+// 두 글 칸이 마지막인 것은 220px보다 좁으면 입력 칸이 칸보다 크게 뜨기 때문이다(cell-editor.tsx NARROW_CELL_PX) - 1440 창에서는 앞의 두 칸만 줄어 그대로다
+export const SHRINK_STEPS: readonly Readonly<Record<string, number>>[] = [{ description: 200, title: 96 }, { to_step_no: 92 }, { change: 190, justification: 190 }];
+export const GROW_KEYS = ["change", "justification"]; // 창이 넓으면 남는 폭을 받는 칸(사용자 요청 "뒤 두 칸을 넓게")
 const FROZEN_KEYS = ["sop_no", "version", "step_no"]; // 끌어 옮겨도 왼쪽에 붙어 있는 칸 - 어느 줄인지 보이게(H1). 합 231px
 const PARAGRAPH_WIDTHS = ["72px", "132px", "auto", "56px"]; // 문단 시트 - 남는 폭은 모두 글 칸이
 const NO_COLUMNS: ReadonlySet<number> = new Set();
@@ -60,7 +62,7 @@ function renderCellText(text: string, segments: ReturnType<typeof readCellSegmen
 /** 이 시트에 읽을 폭 배치가 있나 - 없으면 폭에 맞추기 단추도 없다(9열 Restructuring만 있다) */
 function getReadableColumns(sheet: PreviewSheet, hidden: ReadonlySet<number> = NO_COLUMNS) {
   const keys = sheet.column_keys?.filter((_, column) => !hidden.has(column)) ?? null;
-  return sheet.headers.length > WIDE_COLUMNS ? buildReadableColumns(keys, READABLE_PX, GROW_KEYS) : null;
+  return sheet.headers.length > WIDE_COLUMNS ? buildReadableColumns(keys, READABLE_PX, GROW_KEYS, SHRINK_STEPS) : null;
 }
 
 /** 화면 머리 줄 오른쪽에 두는 "폭에 맞추기" 단추 - 표(viewKey = 그 SheetPreview의 testId)와 같은 기억을 읽고 쓴다 */

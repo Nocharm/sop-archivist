@@ -7,7 +7,7 @@
 
 import asyncio
 import zipfile
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Annotated
@@ -31,7 +31,9 @@ from app.sop.ingest import find_output_language_warning, parse_extract_result
 from app.sop.mappings import (
     EVENT_DOCUMENT_DELETE,
     EVENT_DOCUMENT_REREAD,
+    EVENT_DOCUMENT_SIDE_ANSWER,
     MAPPING_EVENT_SCHEMA,
+    STRUCTURE_EVENTS,
     close_broken_undo,
     count_document_mappings,
     count_document_rechecks,
@@ -41,7 +43,7 @@ from app.sop.mappings import (
     refresh_reread_examples,
 )
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
-from app.sop.models import Bundle, DocImage, Document, DocumentFile, DocumentPrevious
+from app.sop.models import Bundle, BundleEvent, DocImage, Document, DocumentFile, DocumentPrevious
 from app.sop.paragraph_store import (
     count_structure, count_structure_edits, load_extract_result, load_stored_lines, rewrite_structure,
 )
@@ -126,7 +128,7 @@ class RereadImpactOut(BaseModel):
 
     mappings_kept: int
     mappings_removed: int
-    edits: int
+    edits: int  # 풀리는 손질 — 조작 기록과, 기록이 먼저 지워지고 남은 손질(count_lost_edits)
 
 
 class RereadResult(BaseModel):
@@ -311,6 +313,29 @@ def is_old_extractor(version: str) -> bool:
         return True
 
 
+def build_edits_left(counts: Mapping[int, int]) -> dict[str, object]:
+    """조작 기록은 지우고 손질은 남기는 쓰기(파일 바꾸기 · 되돌리기 · 초기화 · 쪽 바꾸기)가 제 기록에 더하는 칸 — 문서 id → 남긴 손질 수. 없으면
+    싣지 않는다. 다시 읽을 때 처음 읽은 것과 견줘 세면 그 사이 바뀐 읽기 규칙까지 손질로 세므로, 지우는 때에 세어 둔다."""
+    left = {str(document_id): count for document_id, count in counts.items() if count}
+    return {"edits_left": left} if left else {}
+
+
+async def count_lost_edits(session: AsyncSession, document: Document) -> int:
+    """다시 읽으면 풀릴 손질 수 — 지금 조작 기록 + 기록을 마지막으로 지운 쓰기가 남긴 손질(build_edits_left). 다시 읽은 뒤에는 남긴 것이 없다."""
+    left = 0
+    for payload in await session.scalars(
+        select(BundleEvent.payload)
+        .where(BundleEvent.bundle_id == document.bundle_id, BundleEvent.kind.in_((*STRUCTURE_EVENTS, EVENT_DOCUMENT_SIDE_ANSWER)))
+        .order_by(BundleEvent.id.desc())
+    ):
+        if payload.get("answer") == "keep":  # 옛 꼴 물음에 그대로 둔다고 답한 것 — 아무것도 지우지 않았다
+            continue
+        if payload.get("document_id") == document.id or document.id in payload.get("documents", ()):
+            left = payload.get("edits_left", {}).get(str(document.id), 0)
+            break
+    return await count_structure_edits(session, document.id) + left
+
+
 @dataclass(frozen=True)
 class RereadPlan:
     """다시 읽기의 결과를 쓰기 전에 셈한 것 — 확인 창의 수(count_reread_impact)와 쓰기(reread_document)가 같은 셈을 쓴다."""
@@ -321,6 +346,7 @@ class RereadPlan:
     lost: list[CarriedRow]
     old_paragraph_ids: set[int]
     loss: DocumentLoss
+    edits: int
 
 
 async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document) -> RereadPlan:
@@ -346,15 +372,16 @@ async def plan_reread(session: AsyncSession, bundle: Bundle, document: Document)
         paragraph_ids=frozenset(old_paragraph_ids - carry.mappable_paragraphs),
         line_ids=frozenset({line.id for line in stored} - carry.mappable_lines),
     )
-    return RereadPlan(parsed=parsed, carry=carry, kept=kept, lost=lost, old_paragraph_ids=old_paragraph_ids, loss=loss)
+    return RereadPlan(
+        parsed=parsed, carry=carry, kept=kept, lost=lost, old_paragraph_ids=old_paragraph_ids, loss=loss,
+        edits=await count_lost_edits(session, document),
+    )
 
 
 async def count_reread_impact(session: AsyncSession, bundle: Bundle, document: Document) -> RereadImpactOut:
-    """다시 읽으면 남는 매핑 · 지워지는 매핑 · 지워지는 조작 기록 수 — 실제로 한 번 파싱해 센다(긴 문서는 몇 초 걸린다)."""
+    """다시 읽으면 남는 매핑 · 지워지는 매핑 · 풀리는 손질 수 — 실제로 한 번 파싱해 센다(긴 문서는 몇 초 걸린다)."""
     plan = await plan_reread(session, bundle, document)
-    return RereadImpactOut(
-        mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits=await count_structure_edits(session, document.id),
-    )
+    return RereadImpactOut(mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits=plan.edits)
 
 
 async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> RereadResult:
@@ -368,7 +395,7 @@ async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     check_revision("bundle", bundle.id, revision, bundle.revision)
     plan = await plan_reread(session, bundle, document)
     await delete_mapping_rows(session, [row.id for row in plan.lost])
-    edits = await rewrite_structure(session, document.id, plan.parsed, plan.carry)
+    await rewrite_structure(session, document.id, plan.parsed, plan.carry)
     await close_broken_undo(session, document, plan.loss, closed_by=EVENT_DOCUMENT_REREAD)
     await refresh_reread_examples(session, document, [*plan.kept, *plan.lost], plan.old_paragraph_ids)
     kept = [item for item in document.warnings if item.get("kind") == WARNING_TRACKED_CHANGES_ACCEPTED]
@@ -376,14 +403,14 @@ async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     document.warnings = [*kept, *([language] if language is not None else [])]
     bundle.revision += 1
     payload: dict[str, object] = {
-        "document_id": document.id, "side": document.side, "mappings": len(plan.lost), "mappings_kept": len(plan.kept), "edits": edits,
+        "document_id": document.id, "side": document.side, "mappings": len(plan.lost), "mappings_kept": len(plan.kept), "edits": plan.edits,
         "schema": MAPPING_EVENT_SCHEMA,
     }
     if document.side == TOBE_SIDE and plan.lost:
         payload["removed_sources"] = [list(key) for key in sorted(plan.loss.keys)]
         payload["document_name"] = document.doc_no or document.title or document.file_name
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_REREAD, payload=payload)
-    return RereadResult(mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits_removed=edits)
+    return RereadResult(mappings_kept=len(plan.kept), mappings_removed=len(plan.lost), edits_removed=plan.edits)
 
 
 @dataclass(frozen=True)

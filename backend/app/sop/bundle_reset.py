@@ -24,7 +24,7 @@ from app.sop.carry_rules import StoredLine, match_structure
 from app.sop.constants import (
     MARK_KINDS, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH,
 )
-from app.sop.documents import READY_STATUS, is_old_extractor
+from app.sop.documents import READY_STATUS, build_edits_left, count_lost_edits, is_old_extractor
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.extract.types import ExtractResult
@@ -200,12 +200,15 @@ async def reset_bundle(session: AsyncSession, bundle: Bundle, *, revision: int, 
         *((row.source_kind, row.source_id) for row in rows), *((kind, source_id) for kind, source_id in rechecks),
     ]))
     before = [snapshot_mapping(row) for row in rows]
+    edits = {draft.document.id: await count_lost_edits(session, draft.document) for draft in drafts}
     state = {
         "sides": {str(document_id): side for document_id, side in await session.execute(
             select(Document.id, Document.side).where(Document.bundle_id == bundle.id)
         )},
         "structures": {
-            str(draft.document.id): {"sha256": draft.document.sha256, "structure": await dump_structure(session, draft.document.id)}
+            str(draft.document.id): {
+                "sha256": draft.document.sha256, "structure": await dump_structure(session, draft.document.id), "edits": edits[draft.document.id],
+            }
             for draft in drafts
         },
         "mappings": before,
@@ -226,9 +229,14 @@ async def reset_bundle(session: AsyncSession, bundle: Bundle, *, revision: int, 
         parsed = draft.plan.fresh if level == LEVEL_ALL else draft.plan.with_hidden
         await rewrite_structure(session, draft.document.id, parsed, match_structure(draft.stored, parsed))
     if drafts:
+        # 문단까지인 단계는 사람의 숨김을 남긴다. 손질 없던 문서의 숨김 차이는 읽기 규칙이 바뀐 것이라 세지 않는다
+        left = {} if level == LEVEL_ALL else {draft.document.id: draft.plan.hidden for draft in drafts if edits[draft.document.id]}
         record_event(
             session, bundle_id=bundle.id, actor=actor, kind=EVENT_BUNDLE_RESET,
-            payload={"level": level, "documents": [draft.document.id for draft in drafts], "mappings": len(rows), "schema": MAPPING_EVENT_SCHEMA},
+            payload={
+                "level": level, "documents": [draft.document.id for draft in drafts], "mappings": len(rows), "schema": MAPPING_EVENT_SCHEMA,
+                **build_edits_left(left),
+            },
         )
     await _keep_state(session, bundle.id, state, level=level, event_id=event.id, actor=actor)
     await session.flush()
@@ -265,6 +273,7 @@ async def _keep_state(session: AsyncSession, bundle_id: int, state: dict[str, An
 class _UndoPlan:
     kept: Any  # bundle_reset_states 행
     structures: dict[int, dict[str, Any]]  # 되돌릴 문서 → 구조
+    edits_left: dict[int, int]  # 되돌릴 문서 → 초기화 앞의 손질 수 — 구조만 돌아오고 조작 기록은 없다
     current: list[Mapping]
     restored: list[dict[str, Any]]
     mappings_removed: int
@@ -296,6 +305,7 @@ async def _plan_undo(session: AsyncSession, bundle_id: int) -> _UndoPlan | None:
     current = await _load_all_rows(session, bundle_id)
     return _UndoPlan(
         kept=kept, structures=structures, current=current, restored=restored,
+        edits_left={document_id: state["structures"][str(document_id)].get("edits", 0) for document_id in structures},
         mappings_removed=sum(
             row.id not in snapshots or not is_same_mapping(snapshot_mapping(row), snapshots[row.id]) for row in current
         ),
@@ -360,7 +370,7 @@ async def undo_reset(session: AsyncSession, bundle: Bundle, *, revision: int, ac
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_BUNDLE_RESET_UNDO,
         payload={
             "level": plan.kept.level, "documents": sorted(plan.structures), "mappings": plan.mappings_removed,
-            "mappings_restored": len(plan.restored), "schema": MAPPING_EVENT_SCHEMA,
+            "mappings_restored": len(plan.restored), "schema": MAPPING_EVENT_SCHEMA, **build_edits_left(plan.edits_left),
         },
     )
     await session.execute(delete(BundleResetState).where(BundleResetState.bundle_id == bundle.id))

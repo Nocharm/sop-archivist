@@ -114,6 +114,8 @@ class RowMeta(BaseModel):
     edit_cols: list[int] = []  # 사람이 고칠 수 있는 칸(cells 자리 0부터) — Deleted는 Change summary가 없어 Justification만, card_id가 없으면 빈 목록
     fill_cols: list[int] = []  # "바뀌지 않은 행 채우기"가 채울 빈 칸(cells 자리 0부터, 판정 unchanged_rules.list_fill_fields)
     missing_cols: list[int] = []  # 써야 하는데 빈 칸(cells 자리 0부터) — 남은 일의 두 칸과 같은 판정(RowSource.lacks_*)이고, 고칠 수 없는 행은 빈 목록
+    # To-be마다 글이 다른 칸(cells 자리 0부터, 빈 글은 치지 않는다) — 표에서 바로 쓰면 이은 글 하나가 모두를 덮으니 화면은 글쓰기 창을 연다. 없으면 키째 뺀다
+    mixed_cols: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
 
 

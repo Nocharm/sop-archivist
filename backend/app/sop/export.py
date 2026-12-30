@@ -9,7 +9,7 @@ N10 · 이름 없는 아이콘 N06 · 번호 튐 N16 · 공장을 정하지 않�
 import asyncio
 import logging
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -97,11 +97,11 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
     before = await _read_revision(session, bundle.id)
     snapshot = await _read_snapshot(session, bundle)
     if await _read_revision(session, bundle.id) == before:
-        return snapshot
+        return replace(snapshot, revision=before or bundle.revision)  # bundle 객체의 값은 요청 처음의 것이라 그 사이의 저장만큼 뒤질 수 있다
     logger.info("export: bundle=%d changed while reading, reading once more", bundle.id)
     session.expire_all()  # 이미 읽은 행 객체(매핑 등)는 같은 문장을 다시 돌려도 옛 값을 쥐고 있다
     await session.refresh(bundle)  # 부르는 쪽이 이 객체를 계속 읽는다 — 만료된 채 두면 async 세션에서 읽을 수 없다
-    return await _read_snapshot(session, bundle)
+    return replace(await _read_snapshot(session, bundle), revision=bundle.revision)
 
 
 async def _read_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
@@ -486,7 +486,7 @@ async def load_export_preview(
     first, *others = built.sheets
     sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
-        revision=bundle.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing, steps=built.steps,
+        revision=built.snapshot.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing, steps=built.steps,
         file_name=build_result_file_name(bundle.title, stamp.exported_at), remaining=count_remaining(unresolved),
         unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
@@ -521,8 +521,16 @@ async def list_rule_cards(session: AsyncSession, bundle: Bundle, rule: str) -> d
     return {place.card_id: place.rules[at] for place in places if place.card_id is not None}
 
 
-async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> tuple[str, bytes]:
-    """결과 Excel(N11-R6) — (파일 이름, .xlsx 바이트). 기록 한 줄을 더하고 커밋은 부르는 쪽이 한다."""
+@dataclass(frozen=True)
+class ExportFile:
+    file_name: str
+    data: bytes
+    revision: int  # 파일을 지은 장면의 것 — 화면이 보이는 표와 견준다
+    row_layout: str
+
+
+async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> ExportFile:
+    """결과 Excel(N11-R6). 기록 한 줄을 더하고 커밋은 부르는 쪽이 한다."""
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
     file_name = build_result_file_name(bundle.title, stamp.exported_at)
@@ -532,4 +540,4 @@ async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: st
     payload: dict[str, Any] = {"rows": built.n_rows, "file_name": file_name}
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_EXPORT, payload=payload)
     logger.info("export: bundle=%d rows=%d bytes=%d", bundle.id, built.n_rows, len(data))
-    return file_name, data
+    return ExportFile(file_name=file_name, data=data, revision=built.snapshot.revision, row_layout=built.snapshot.row_layout)

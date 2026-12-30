@@ -316,6 +316,56 @@ export async function run() {
     check("Undo takes the text back", undone.status() === 200 && (await readMissing()) === missing.length, String(undone.status()));
   });
 
+  // 바닥 시트의 빈 칸에서 누른 Ctrl+Z(2026-12-30) - 마지막 쓰기가 Tree의 보내기면 그것을 되돌리지 않는다. 칸 저장이 마지막이면 그 저장을 되돌린다
+  await runStep("assign: Ctrl+Z in an untouched cell of the bottom sheet takes back what the sheet saved, never a send", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      const send = async (key, nodeId) => {
+        await clickAsis(page, groups[key].id);
+        await clickTobe(page, nodeId);
+        await page.locator('[data-testid="assign-do-assign"]').click();
+        await waitChip(page, groups[key].id, "node");
+      };
+      const openCell = async () => {
+        const cell = page.locator(`[data-testid="assign-sheet-result-sheet"] tr[data-hv="g:${groups["7.1"].id}"] td[data-edit]`).last();
+        await cell.hover();
+        await cell.locator('[data-testid*="-edit-"]').click();
+        await wait(page, "sheet-cell-input");
+      };
+      const readText = async () => (await readCards(page, bundleId, groups["7.1"].id))[0].justification;
+      await openAssign(page, bundleId);
+      await send("7.1", nodes["ch1/1.1"]);
+      const before = await readText();
+      await clickAsis(page, groups["7.1"].id);
+      await page.keyboard.press("Space");
+      await openCell();
+      await page.keyboard.type(" Smoke text.");
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
+      const written = await readText();
+      check("the cell is saved", written !== before, written);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-sheet"]').waitFor({ state: "detached", timeout: T });
+      await send("7.2", nodes["ch3"]);
+
+      await clickAsis(page, groups["7.1"].id);
+      await page.keyboard.press("Space");
+      await openCell();
+      const nRows = (await readMappings(page, bundleId)).rows.length;
+      let undos = 0;
+      page.on("request", (request) => (undos += request.url().includes("/undo") ? 1 : 0));
+      await page.keyboard.press("Control+z");
+      await page.waitForTimeout(500);
+      check("the send stays and nothing is undone", undos === 0 && nRows === 2 && (await readMappings(page, bundleId)).rows.length === nRows && (await readText()) === written, String(undos));
+      check("the cell stays open", (await page.locator('[data-testid="sheet-cell-input"]').count()) === 1);
+
+      await page.keyboard.type(" Again.");
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.keyboard.press("Enter")]);
+      if ((await page.locator('[data-testid="sheet-cell-input"]').count()) === 0) await openCell(); // 마지막 행이면 닫혀 있다
+      await Promise.all([page.waitForResponse((response) => response.url().includes("/undo"), { timeout: T }), page.keyboard.press("Control+z")]);
+      check("after a save in the sheet Ctrl+Z takes that save back", (await readText()) === written, await readText());
+    });
+  });
+
   // 바닥 시트의 Step No. 줄여 쓰기(사용자 결정 2026-12-30) - Undo로 되돌려 시드의 매핑을 그대로 둔다
   await runStep("assign: a Step No. of the bottom sheet is written shorter through the write line - Esc closes only the window, Undo takes it back", {}, async ({ page, takeShot }) => {
     const readPlaces = async () => (await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`))).sheets[0].rows.flatMap((row) => (row.meta?.groups ?? []).flatMap((group) => group.steps.flatMap((step) => step.places.map((place) => ({ ...place, paragraphId: row.meta.paragraph_id })))));

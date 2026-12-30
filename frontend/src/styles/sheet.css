@@ -11,7 +11,7 @@
   .sv-t[data-wide] { min-width: 1000px; }
   .sv-t { --sv-w: 100cqw; }
   .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
-  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 읽을 폭의 합(--sv-total, sheet-preview.tsx READABLE_PX)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
+  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 가장 좁은 폭의 합(--sv-total, sheet-preview.tsx SHRINK_STEPS)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
   .sv-t[data-layout="readable"] { min-width: var(--sv-total); --sv-w: max(100cqw, var(--sv-total)); }
   /* 넓은 표는 상자 어디든 끌어 옮긴다(lib/use-grab-pan.ts) - 끄는 동안은 글이 긁히지 않는다. Alt+끌기는 글 긁기 */
   .sv-frame[data-pan] { cursor: grab; }
@@ -219,6 +219,10 @@
   button.sv-en[aria-expanded="true"] { background: var(--sheet-accent); color: var(--sheet-paper); }
   .sv-en-box { position: absolute; top: calc(100% + 3px); right: 0; z-index: 5; width: 340px; white-space: normal; cursor: default; }
   .sv-en-box > .edt-en { box-shadow: var(--shadow-2); }
+  /* 저장되지 않은 내 글(cell-editor.tsx MineMark) */
+  .sv-en[data-mine] { border-color: var(--sheet-warn); color: var(--sheet-warn); }
+  .sv-en[data-mine][aria-expanded="true"] { background: var(--sheet-warn); color: var(--sheet-paper); }
+  .sv-en-box[data-mine] > .edt-en { border-left-color: var(--sheet-warn); }
   .sv-frame:has(.sv-en-box) { min-height: 200px; }
   /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
   .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }

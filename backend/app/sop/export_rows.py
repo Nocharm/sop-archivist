@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import PurePath
 
-from app.sop.change_summary import cap_cell_text, join_summaries, list_shown_summaries
+from app.sop.change_summary import cap_cell_text, join_shown_summaries, join_summaries, list_shown_summaries
 from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, PICK_CHANGE_SUMMARY, PICK_FIELDS, PICK_JUSTIFICATION, ROW_LAYOUT_EACH, ROW_LAYOUT_ONE, SOURCE_DOCUMENT, SOURCE_PARAGRAPH, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
@@ -303,6 +303,7 @@ class BundleSnapshot:
     # 줄 대상의 To-be 줄마다 자리(줄 단위 매핑 설계 §5.6) — 행 묶음 · Step No. 표지 · 문단 채우기. 없는 줄(지워진 줄)은 빠진다
     tobe_line_places: Mapping[int, SnapTargetLine] = field(default_factory=dict)
     marks: tuple[SnapMark, ...] = ()  # Excel에 실은 To-be 문단(새로 더함)
+    revision: int = 0  # 이 장면을 읽은 때의 묶음 revision — 미리보기와 받은 파일이 같은 것인지 화면이 견준다
     row_layout: str = ROW_LAYOUT_EACH  # 행 묶기(constants.ROW_LAYOUTS) — 묶음의 값은 export.py가 싣는다
     remaining_tobe: int = 0  # 싣지도 빼지도 않은 To-be 문단 수(tobe_coverage.list_remaining) — 남은 일
 
@@ -486,6 +487,12 @@ class RowPart:
         """고른 Step No. 단계 — 카드를 부르는 행의 것. 뒤에 같은 곳으로 더 보낸 줄이 이미 고른 표기를 되돌리지 않는다."""
         return next((item.step_level for item in self.covering if item.id == self.card_id), 0)
 
+    def read_text(self, name: str) -> str:
+        """이 To-be의 글(PICK_FIELDS의 칸 하나) — 카드(row_cards.CardContext.build_out)와 같은 셈이라 글쓰기 창이 보이는 글과 같다."""
+        if name == PICK_JUSTIFICATION:
+            return join_justifications((item.source_kind, item.justification_extra) for item in self.covering)
+        return join_shown_summaries(_read_state(self.covering), ((item.change_summary, item.change_summary_segments) for item in self.covering))[0]
+
 
 @dataclass(frozen=True)
 class RowSource:
@@ -545,6 +552,14 @@ class RowSource:
         if self.card_id is None:
             return ()
         return (PICK_JUSTIFICATION,) if self.state is None else (PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION)
+
+    @property
+    def mixed_fields(self) -> tuple[str, ...]:
+        """To-be마다 글이 다른 칸 — 고칠 수 있는 To-be끼리만 견주고 빈 글은 치지 않는다(한쪽에만 있으면 그 글이 행의 글이다)."""
+        parts = [part for part in self.parts if part.card_id is not None]
+        return tuple(
+            name for name in (PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION) if len({text for part in parts if (text := part.read_text(name))}) > 1
+        )
 
     @property
     def fill_fields(self) -> tuple[str, ...]:
@@ -683,7 +698,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         rows.append(row.model_copy(update={"meta": RowMeta(
             paragraph_id=paragraph_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
             card_id=source.card_id, card_ids=source.card_ids, groups=groups, fill_cols=[_TEXT_COLUMNS[name] for name in source.fill_fields], edit_cols=[_TEXT_COLUMNS[name] for name in source.edit_fields],
-            missing_cols=_list_missing_cols(source) if source.card_id is not None else [],
+            missing_cols=_list_missing_cols(source) if source.card_id is not None else [], mixed_cols=[_TEXT_COLUMNS[name] for name in source.mixed_fields],
         )}))
         previous = shown
     return insert_added_rows(rows, snapshot)
