@@ -2,7 +2,7 @@
 // Covered: the seeded bundle's demo mappings and the bottom sheet (Space tap / hold, M → Match, A → As-is paragraphs tab, Esc), tree rows (indent, fold, 2L / 1L, a pick opens its lines, → keeps them),
 // the original view (Preview paints the picked paragraph, 1100px, split / float / side column, figure and table jumps, To-be pane), the one find bar (filter, gap rows, hit lines, Similar, empty state, F),
 // the Hidden lines button and a held H, sending (Enter, undo, 1:n, a note, D, a line of its own, a whole document inherited, filters), section suggestions (1 sends, Prev after the paragraph before),
-// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), the To-be Not mapped filter, unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
+// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), the To-be Unassigned filter, unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
 // the hover links hv1~hv8, the Number jumps chip (a ⚠ is a tooltip only), and the shared paragraph tools:
 // both columns' line menus carry the same paragraph items, New paragraph here, Attach to paragraph above asking before it deletes a paragraph (cancel keeps everything, Ctrl+Z brings it back), Hide line and a held H.
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
@@ -740,8 +740,8 @@ export async function run() {
     check("the pressed chip clears the filter", pressedOff === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all", String(pressedOff));
   });
 
-  // To-be의 Not mapped 거름(사용자 결정 2026-12-30) - 서버의 남은 것만 남기고, 고른 As-is가 간 곳은 거름 밖이어도 흐리게 함께 보인다
-  await runStep("assign: Not mapped leaves the To-be paragraphs nothing came to, and keeps the place the picked As-is went to in view", {}, async ({ page }) => {
+  // To-be의 Unassigned 거름(사용자 결정 2026-12-30) - 서버의 남은 것만 남기고, 고른 As-is가 간 곳은 거름 밖이어도 흐리게 함께 보인다
+  await runStep("assign: To-be Unassigned leaves the To-be paragraphs nothing came to, and keeps the place the picked As-is went to in view", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, tobe, groups, nodes }) => {
       const readLeft = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`))).remaining.map((item) => item.paragraph_id);
       const before = await readLeft();
@@ -749,7 +749,7 @@ export async function run() {
       const target = tobe[0].paragraphs.find((item) => item.title.startsWith("Write the displayed value"));
       check("the To-be step the As-is copied is still not mapped", target !== undefined && before.includes(target.id));
       await openAssign(page, bundleId);
-      const chip = page.locator('[data-testid="assign-filter-not-mapped"]');
+      const chip = page.locator('[data-testid="assign-filter-tobe-unassigned"]');
       const readCount = async () => Number((await chip.innerText()).replace(/\D/g, ""));
       const counted = await readUntil(readCount, (value) => value === before.length);
       check("the chip counts what the server left", counted === before.length, `${counted} / ${before.length}`);

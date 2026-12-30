@@ -90,7 +90,7 @@ export interface TobeDecor {
   reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
   coverage: CoverageView;
-  /** Not mapped 거름을 켠 동안 받은 문단의 새 줄 - 문단 줄에 수, 펼치면 그 줄에 띠. 꺼졌으면 비었다 */
+  /** To-be Unassigned 거름을 켠 동안 받은 문단의 새 줄 - 문단 줄에 수, 펼치면 그 줄에 띠. 꺼졌으면 비었다 */
   newLines: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
@@ -111,7 +111,7 @@ export interface ParagraphTreeProps {
   total: number;
   /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
-  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름, To-be Tree의 Not mapped - components/assign/assign-top-tools.tsx). As-is는 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
+  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름, To-be Tree의 Unassigned - components/assign/assign-top-tools.tsx). As-is는 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
   headExtra?: ReactNode;
   /** New 탭이 훑는 중 - 밝은 띠가 목록과 함께 위에서 아래로 지나간다 */
   isScanning?: boolean;
@@ -1326,7 +1326,7 @@ interface LineRowProps {
   isArmed: boolean;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
   isReason: boolean;
-  /** Not mapped 거름을 켠 동안의 새 줄(TobeDecor.newLines) */
+  /** To-be Unassigned 거름을 켠 동안의 새 줄(TobeDecor.newLines) */
   isNew: boolean;
   /** 근거 줄에 올린 동안(시안 2) - null이면 평소, 빈 글이면 테두리만, 글이면 테두리 + 끝 꼬리표(첫 근거 줄) */
   reasonTag: string | null;

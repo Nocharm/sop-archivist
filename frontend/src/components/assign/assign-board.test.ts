@@ -2645,11 +2645,11 @@ describe("the New tab (content only in the To-be)", () => {
     const shown = () => [1, 2, 4].map((id) => find(`assign-para-${id}`)?.dataset.tone ?? null);
     await mount();
     await click("assign-para-102");
-    await click("assign-filter-not-mapped");
+    await click("assign-filter-tobe-unassigned");
     await flush();
 
-    expect(find("assign-filter-not-mapped")?.getAttribute("aria-pressed")).toBe("true");
-    expect(find("assign-filter-not-mapped")?.textContent).toBe("Not mapped1");
+    expect(find("assign-filter-tobe-unassigned")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-filter-tobe-unassigned")?.textContent).toBe("Unassigned1");
     expect(shown()).toEqual(["ancestor", "match", null]);
 
     await click("assign-para-101"); // 4로 보낸 As-is
@@ -2657,7 +2657,7 @@ describe("the New tab (content only in the To-be)", () => {
     await click("assign-para-4"); // 누르면 고른 줄로 남는다
     expect(shown()).toEqual(["ancestor", "match", "kept"]);
 
-    await click("assign-filter-not-mapped");
+    await click("assign-filter-tobe-unassigned");
     expect(shown()).toEqual([null, null, null]);
     expect(find("assign-para-4")).not.toBeNull();
   });
@@ -2668,7 +2668,7 @@ describe("the New tab (content only in the To-be)", () => {
     api.saveMappings.mockResolvedValue({ ...marked(5), paragraphs: [sentTo(101, { kind: "paragraph", paragraph_id: 4 })] });
     await mount();
     await click("assign-para-101");
-    await click("assign-filter-not-mapped");
+    await click("assign-filter-tobe-unassigned");
     await flush();
     await click("assign-para-4");
     tobeOnlyApi.getToBeOnly.mockResolvedValue(list(6, { remaining: [item(2)] }));
@@ -2677,7 +2677,7 @@ describe("the New tab (content only in the To-be)", () => {
     await click("assign-para-103");
     await flush();
 
-    expect(find("assign-filter-not-mapped")?.textContent).toBe("Not mapped1");
+    expect(find("assign-filter-tobe-unassigned")?.textContent).toBe("Unassigned1");
     expect(find("assign-para-4")?.dataset.tone).toBe("context");
   });
 

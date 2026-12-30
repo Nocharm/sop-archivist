@@ -2,6 +2,10 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.5.66(2026-12-16 배포)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — To-be 필터 이름을 Unassigned로(`fix/tobe-unassigned-name`, v2.6.34)
+
+- 두 Tree의 같은 뜻(아직 남은 것)을 다른 말로 불러 배울 말이 늘었다 - As-is와 같은 이름으로(사용자 결정). `G`와 Export의 Unassigned는 그대로 As-is만 뜻한다.
+
 ## 2026-12-30 — To-be Tree의 Not mapped 필터(`feat/tobe-filter`, v2.6.33)
 
 - 매핑 안 된 To-be를 보는 길이 New 탭뿐이라 Tree에서 거르게 했다(사용자 요청, 시안 답 2026-12-30). 판정은 New 탭 · Export와 같은 서버 하나라 수가 늘 같다.
