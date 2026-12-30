@@ -345,11 +345,11 @@ export function listPickRows(order: readonly number[], index: ParagraphIndex, op
   return rows;
 }
 
-/** 표 상자 · 그림의 열쇠 - 보통 줄이면 null */
+/** 표 상자 · 그림의 열쇠 - 보통 줄이면 null. 문단 뼈대인 표(WI 틀 등)의 칸에 든 그림도 그림이다 */
 export function readObjectKey(info: ParagraphInfo, line: ParagraphLine): string | null {
   if (line.table_index !== null && line.table_index !== undefined) {
     const box = info.document.tables?.find((table) => table.index === line.table_index)?.box_index ?? null;
-    return box === null ? null : `table:${info.document.id}:${box}`;
+    if (box !== null) return `table:${info.document.id}:${box}`;
   }
   return line.object == null ? null : `object:${line.id}`;
 }
