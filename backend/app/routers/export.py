@@ -17,6 +17,8 @@ router = APIRouter(prefix="/api/bundles", tags=["export"])
 # 구성원과 `bundle.view`(구성원이 아니어도 읽기만, 사용자 결정 2026-12-14) — 읽기만 하는 경로다
 _require_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, view=True)
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+# 파일을 지은 장면 — 화면이 보이는 표(미리보기의 revision · row_layout)와 견줘 다르면 표를 다시 읽는다
+REVISION_HEADER, ROW_LAYOUT_HEADER = "X-Bundle-Revision", "X-Row-Layout"
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # 화면 빌드의 앱 버전(상단 바와 같은 값) — Info 시트에 적는다. backend는 앱 버전을 모르므로 화면이 싣는다
 AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
@@ -57,6 +59,8 @@ async def get_export_file(
     ctx: BundleContext = Depends(_require_reader),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    file_name, data = await create_export_file(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)
+    made = await create_export_file(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)
     await session.commit()
-    return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": build_content_disposition(file_name)})
+    return Response(content=made.data, media_type=XLSX_TYPE, headers={
+        "Content-Disposition": build_content_disposition(made.file_name), REVISION_HEADER: str(made.revision), ROW_LAYOUT_HEADER: made.row_layout,
+    })

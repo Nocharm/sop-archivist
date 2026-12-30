@@ -4,6 +4,7 @@
 
 import { MoreHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { BundleActionWindow, BundleMenuItems, canEditBundle, type BundleAction } from "@/components/bundles/bundle-menu-items";
 import { Menu } from "@/components/ui/menu";
@@ -65,7 +66,8 @@ export function BundleRowMenu({ bundle, onChanged }: { bundle: BundleListItem; o
           <BundleMenuItems bundle={bundle} testId={testId} onPick={(next) => void handlePick(next)} />
         </Menu>
       )}
-      {action !== null && <RowWindow bundleId={bundle.id} action={action} onClose={handleClose} />}
+      {/* 창은 body로 - 표 칸 안에 그리면 칸의 오른쪽 정렬 · 줄바꿈 금지를 물려받아 글과 입력 칸이 창 밖으로 밀린다 */}
+      {action !== null && createPortal(<RowWindow bundleId={bundle.id} action={action} onClose={handleClose} />, document.body)}
     </span>
   );
 }

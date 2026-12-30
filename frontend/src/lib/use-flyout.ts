@@ -6,7 +6,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { isTopEscLayer, placeFlyout, popEscLayer, pushEscLayer, type FlyoutPos } from "@/components/ui/floating";
-import { isTypingTarget } from "./assign-keys";
+import { isKeyTaken } from "./assign-keys";
 
 const SCROLL_STEP = 60; // ↑ ↓ 한 번에 굴리는 높이(px)
 
@@ -61,7 +61,7 @@ export function useFlyout(anchor: string, width: number, onClose: () => void): F
         requestClose();
         return;
       }
-      if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || isKeyTaken(event)) return;
       if (/^[1-9]$/.test(event.key)) {
         // 번호가 없는 글쇠도 여기서 거둔다 - 플라이아웃이 열린 동안 추천 1 · 2 · 3이 눌리지 않게
         event.preventDefault();

@@ -251,6 +251,16 @@ def test_paragraph_edits_go_and_hidden_lines_stay(desk: Desk) -> None:
     assert _count(desk)["previous"] is None and _count(desk)["edits"] == 3
 
 
+def test_reread_counts_the_edits_a_reset_or_going_back_kept(desk: Desk) -> None:
+    _rework(desk)
+    assert _reset(desk, level="edits").status_code == 200
+    assert (desk.count_lost_edits("asis"), desk.count_lost_edits("tobe")) == (1, 0)  # 숨긴 줄만 남았다
+    assert _go_back(desk).status_code == 200
+    assert (desk.count_lost_edits("asis"), desk.count_lost_edits("tobe")) == (2, 1)  # 초기화 앞의 조작 수
+    assert _reset(desk, level="all").status_code == 200
+    assert (desk.count_lost_edits("asis"), desk.count_lost_edits("tobe")) == (0, 0)
+
+
 def test_everything_goes_back_to_the_first_reading(desk: Desk) -> None:
     first = [_read_shape(desk, side) for side in ("asis", "tobe")]
     _fill(desk)

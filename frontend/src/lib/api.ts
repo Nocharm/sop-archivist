@@ -133,10 +133,10 @@ export function readDispositionFileName(header: string | null): string | null {
   return plain ? plain[1] : null;
 }
 
-/** 파일과 서버가 지은 저장 이름을 함께 받는다 - 이름 헤더가 없으면 fileName은 null */
-export async function apiFetchBlobWithName(path: string): Promise<{ blob: Blob; fileName: string | null }> {
+/** 파일과 서버가 지은 저장 이름 · 응답 머리를 함께 받는다 - 이름 헤더가 없으면 fileName은 null */
+export async function apiFetchBlobWithName(path: string): Promise<{ blob: Blob; fileName: string | null; headers: Headers }> {
   const response = await sendRequest(path);
-  return { blob: await response.blob(), fileName: readDispositionFileName(response.headers.get("Content-Disposition")) };
+  return { blob: await response.blob(), fileName: readDispositionFileName(response.headers.get("Content-Disposition")), headers: response.headers };
 }
 
 async function sendToServer(path: string, method: string, token: string | null, init?: RequestInit): Promise<Response> {

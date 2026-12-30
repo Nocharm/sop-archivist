@@ -42,4 +42,12 @@ describe("export API addresses", () => {
     expect(sentUrl(fetchMock)).toMatch(/^\/api\/bundles\/4\/export\.xlsx(\?app_version=[^&]*)?$/);
     expect(fileName).toBe("Restructuring_20261204-0930_SYNTHETIC.xlsx");
   });
+
+  it("reads what the file was built from out of the headers, null when a proxy dropped them", async () => {
+    stubFetch(new Response("xlsx", { status: 200, headers: { "X-Bundle-Revision": "12", "X-Row-Layout": "each" } }));
+    expect((await downloadExport(4, "fallback.xlsx")).basis).toEqual({ revision: 12, row_layout: "each" });
+
+    stubFetch(new Response("xlsx", { status: 200 }));
+    expect((await downloadExport(4, "fallback.xlsx")).basis).toBeNull();
+  });
 });

@@ -189,6 +189,12 @@ export async function run() {
       await takeShot("bundles-table-menu.png");
       await page.locator(`[data-testid="bundles-menu-${createdId}-delete"]`).click();
       await wait(page, "bundle-delete-window");
+      // 표 칸의 오른쪽 정렬 · 줄바꿈 금지를 물려받으면 글이 한 줄로 이어지고 입력 칸이 창 밖으로 밀린다
+      const [panel, input] = await Promise.all(["bundle-delete-window", "bundle-delete-type"].map((testId) => page.locator(`[data-testid="${testId}"]`).boundingBox()));
+      check("the title box stays inside the window opened from the table", input.x >= panel.x && input.x + input.width <= panel.x + panel.width, JSON.stringify([panel, input]));
+      const summary = await page.locator('[data-testid="bundle-delete-summary"]').evaluate((el) => [getComputedStyle(el).whiteSpace, getComputedStyle(el).textAlign]);
+      check("its text wraps and starts on the left", summary[0] === "normal" && summary[1] !== "right", summary.join(" · "));
+      await takeShot("bundles-table-delete.png");
       await page.locator('[data-testid="bundle-delete-type"]').fill(`${title} 2`);
       await page.locator('[data-testid="bundle-delete-confirm"]').click();
       await page.locator(`[data-testid="bundles-row-${createdId}"]`).waitFor({ state: "detached", timeout: T });

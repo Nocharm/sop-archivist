@@ -34,6 +34,21 @@ const FLOW_DOCX_PY = [
   "open(sys.argv[1], 'wb').write(build_docx(body))",
 ].join("\n");
 
+// 고친 파일로 바꾸기 - 번호가 같고 글 한 줄만 다른 합성 문서 둘을 단계가 그 자리에서 쓴다(인자: 폴더)
+const EDITED_FILES = ["SYNTHETIC_SOP-QA-0106 Edited file v1.0.docx", "SYNTHETIC_SOP-QA-0106 Edited file v2.0.docx"];
+const EDITED_TEXTS = ["Synthetic sentence of the first file.", "Synthetic sentence of the edited file."];
+const EDITED_DOCX_PY = [
+  "import pathlib, sys",
+  "from tests.docx_factory import build_docx, p",
+  `for name, text in zip(${JSON.stringify(EDITED_FILES)}, ${JSON.stringify(EDITED_TEXTS)}):`,
+  "    body = p('1. Purpose') + p(text) + p('2. Scope') + p('Synthetic sentence both files share.')",
+  "    pathlib.Path(sys.argv[1], name).write_bytes(build_docx(body))",
+].join("\n");
+
+function writeEditedFiles(dir) {
+  execFileSync(findBackendPython(), ["-c", EDITED_DOCX_PY, dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+}
+
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
   const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-docs-"));
@@ -241,6 +256,53 @@ export async function run() {
     check("Esc closes the window", true);
   });
 
+  // 바꾸기 · 되돌리기는 문서 id를 지킨다 - 그려 둔 옛 파일이 새 이름 아래 다시 보이면 안 된다. 자기 묶음을 만들고 지운다
+  await runStep("documents: Original shows the new file after a replace, and the first one after going back", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-edited-"));
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke edited file", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [doc] = await listDocuments(page, bundleId);
+      const checkOriginal = async (at, when) => {
+        await page.locator(`[data-testid="documents-row-${doc.id}-original"]`).click();
+        await page.locator('[data-testid="documents-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+        const text = (await page.locator('[data-testid="documents-original"] section.sopa-ov').allTextContents()).join(" ");
+        check(`Original shows the right file ${when}`, text.includes(EDITED_TEXTS[at]) && !text.includes(EDITED_TEXTS[1 - at]), text.slice(0, 200));
+        check(`its window names that file ${when}`, (await getText(page, "documents-original-modal")).includes(EDITED_FILES[at]));
+        await takeShot(`documents-original-edited-${at}.png`);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
+      };
+      await checkOriginal(0, "after the upload");
+
+      const chooser = page.waitForEvent("filechooser");
+      await pickRowMenu(page, doc.id, "replace");
+      await (await chooser).setFiles(join(dir, EDITED_FILES[1]));
+      await wait(page, "documents-replace-summary");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(1, "after the replace");
+
+      await pickRowMenu(page, doc.id, "revert");
+      await wait(page, "documents-revert-body");
+      await page.locator('[data-testid="documents-revert-confirm-confirm"]').click();
+      await page.locator('[data-testid="documents-revert-confirm"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(0, "after going back");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
   // 올리는 중에 탭을 닫으려 하면 브라우저가 묻고, 앱 안에서 옮겨 가면 묻지 않고 보내기가 이어진다(v2.6.7). 자기 묶음을 만들고 지운다
   await runStep("documents: closing the tab while files upload asks first, moving inside the app keeps sending", {}, async ({ page }) => {
     let bundleId = null;
@@ -282,6 +344,71 @@ export async function run() {
         ready = (await listDocuments(page, bundleId)).filter((doc) => doc.status === "ready").length;
       }
       check("every picked file still arrives after moving away", ready === ASIS_FILES.length, String(ready));
+    } finally {
+      release();
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  // 떠난 사이 같은 번호 파일은 기다리고 나머지는 올라간다 - 알림 한 번, 돌아오면 바꾸기 창. 자기 묶음을 만들고 지운다
+  await runStep("documents: a same-number file waits while Documents is closed, and the window opens on return", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    const dialogs = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.dismiss();
+    });
+    let release = () => {};
+    const gate = new Promise((done) => {
+      release = done;
+    });
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke same number", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-drop-asis"]').click({ position: { x: 4, y: 4 } }); // 브라우저는 사람이 한 번이라도 누른 페이지에서만 묻는다
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [first] = await listDocuments(page, bundleId);
+
+      await page.route(`**/api/bundles/${bundleId}/documents`, async (route) => {
+        if (route.request().method() === "POST") await gate;
+        await route.continue();
+      });
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([EDITED_FILES[1], ASIS_FILES[0]].map((name) => join(dir, name)));
+      await page.locator('[data-testid^="documents-upload-"][data-state="sending"]').first().waitFor({ timeout: T });
+      check("no window opens while a file is uploading", (await page.locator('[data-testid="documents-replace"]').count()) === 0);
+      await page.locator(`a[href="/bundles/${bundleId}/assign"]`).first().click();
+      await page.waitForURL(`**/bundles/${bundleId}/assign`, { timeout: T });
+      const notice = page.locator('[data-testid="toast-info"]', { hasText: "Files not uploaded: 1 - check needed" });
+      check("nothing is said while the other file uploads", (await notice.count()) === 0);
+      release();
+      await notice.waitFor({ timeout: UPLOAD_T });
+      await takeShot("documents-upload-left.png");
+      const names = (await listDocuments(page, bundleId)).map((doc) => doc.file_name);
+      check("the other file arrived and the same-number file did not", names.length === 2 && names.includes(ASIS_FILES[0]) && !names.includes(EDITED_FILES[1]), names.join(", "));
+      await page.close({ runBeforeUnload: true });
+      await page.waitForTimeout(500);
+      check("closing the tab on Assign asks while a file waits", dialogs.join() === "beforeunload" && !page.isClosed(), dialogs.join());
+
+      await notice.locator('[data-testid^="toast-action-"]').click();
+      await page.waitForURL(`**/bundles/${bundleId}`, { timeout: T });
+      await wait(page, "documents-replace-summary");
+      check("the window asks about the file picked before leaving", (await getText(page, "documents-replace-file")).trim() === EDITED_FILES[1] && (await page.locator('[data-testid="documents-replace-new"]').count()) === 1);
+      check("its row is still in the column", (await page.locator('[data-testid^="documents-upload-"][data-state="waiting"]').count()) === 1);
+      await takeShot("documents-upload-return.png");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      const after = await listDocuments(page, bundleId);
+      check("Replace puts the file on the same document", after.length === 2 && after.find((doc) => doc.id === first.id)?.file_name === EDITED_FILES[1], JSON.stringify(after.map((doc) => [doc.id, doc.file_name])));
+      check("no row is left", (await page.locator('[data-testid^="documents-upload-"][data-state]').count()) === 0);
     } finally {
       release();
       rmSync(dir, { recursive: true, force: true });

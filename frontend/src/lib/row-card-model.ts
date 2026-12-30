@@ -131,7 +131,12 @@ export function buildRowEditOp(cardId: number, alsoIds: readonly number[], chang
   return { op: "edit_row", mapping_id: cardId, ...(alsoIds.length === 0 ? {} : { also_ids: [...alsoIds] }), ...change };
 }
 
-/** 한 행에 모인 카드들을 창이 읽을 카드 하나로 - 견줄 것이 있는(바뀐) 카드가 먼저고, 글이 다르면 표와 같이 줄바꿈으로 잇는다 */
+/** 그 칸을 써야 하는데 빈 카드들(서버 판정) - 글이 같은(Same text) 카드의 빈 칸은 두어도 된다 */
+export function listBlankCards(cards: readonly RowCard[], field: PickField): RowCard[] {
+  return cards.filter((card) => (field === "justification" ? card.no_justification : card.no_change_summary));
+}
+
+/** 한 행에 모인 카드들을 창이 읽을 카드 하나로 - 견줄 것이 있는(바뀐) 카드가 먼저고, 글이 다르면 표와 같이 줄바꿈으로 잇는다. 빈 칸 표시는 한 곳이라도 비었으면 */
 export function mergeRowCards(cards: readonly RowCard[]): RowCard | null {
   const lead = cards.find((card) => card.state === "changed") ?? cards[0];
   if (lead === undefined || cards.length === 1) return lead ?? null;
@@ -143,9 +148,9 @@ export function mergeRowCards(cards: readonly RowCard[]): RowCard | null {
     ...lead,
     override: cards.find((card) => card.override !== null)?.override ?? null,
     justification,
-    no_justification: justification === "" && cards.some((card) => card.no_justification),
+    no_justification: listBlankCards(cards, "justification").length > 0,
     change_summary: summary === null ? null : { ...summary, stale, text, segments: summary.text === text ? summary.segments : null },
-    no_change_summary: text === "" && cards.some((card) => card.no_change_summary),
+    no_change_summary: listBlankCards(cards, "change_summary").length > 0,
   };
 }
 
@@ -179,11 +184,13 @@ export function buildCardEditCommands(cardId: number, together: readonly number[
 export interface RowEdit {
   cardIds: readonly number[];
   change: RowTextChange;
+  /** 사람이 고친 글이 아니라 빈 To-be에 이미 있는 글을 채우는 것 - 있던 글을 바꾸지 않는다(서버가 쓸 때 다시 본다, only_blank) */
+  isFill?: true;
 }
 
 /** 저장 하나에 들어가는 만큼씩 나눈 op들 - To-be마다 따로 쓴 글도 되도록 저장 한 번 = 되돌리기 한 번 */
 export function chunkRowEdits(edits: readonly RowEdit[]): RowEditOp[][] {
-  const ops = edits.map(({ cardIds, change }) => buildRowEditOp(cardIds[0], cardIds.slice(1), change));
+  const ops = edits.map(({ cardIds, change, isFill }) => buildRowEditOp(cardIds[0], cardIds.slice(1), isFill === true ? { ...change, only_blank: true } : change));
   return Array.from({ length: Math.ceil(ops.length / EDIT_OPS_MAX) }, (_, at) => ops.slice(at * EDIT_OPS_MAX, (at + 1) * EDIT_OPS_MAX));
 }
 
@@ -383,6 +390,11 @@ function buildTypedSummary(draft: TextDraft): SummaryInput {
 
 export type RowTextChange = Omit<RowEditOp, "op" | "mapping_id">;
 
+/** 이 저장이 그 칸의 글을 쓰나 */
+export function isFieldWritten(change: RowTextChange, field: PickField): boolean {
+  return (field === "justification" ? change.justification_extra : change.change_summary) !== undefined;
+}
+
 /** 한 칸에 쓴 글을 저장할 꼴로 - 고른 글 그대로면 어디서 온 글인지, 고쳤으면 고친 글로(창과 표의 칸이 함께 쓴다) */
 export function buildTextChange(field: PickField, draft: TextDraft): RowTextChange {
   const { text, picked } = draft;
@@ -406,20 +418,47 @@ export interface DialogDraft {
   each: Record<number, TextDrafts>;
   /** 바뀜 표시를 뒤집었다 - 저장할 때 함께 */
   override: "changed" | "unchanged" | null;
+  /** 저장되지 않고 남아 있던 내 글 가운데, To-be마다 글이 달라 한 글 쪽에만 둔 것 - isIn은 지금 보이는 글이 그 글에서 왔는가 */
+  kept?: { field: PickField; draft: TextDraft; isIn: boolean };
 }
 
-function readSavedTexts(card: RowCard): TextDrafts {
+export function readSavedTexts(card: RowCard): TextDrafts {
   const summary = card.change_summary;
   return { change_summary: { text: summary?.text ?? "", picked: null, ...(summary?.segments ? { segments: summary.segments } : {}) }, justification: { text: card.justification, picked: null } };
 }
 
-/** 창을 열 때 - To-be마다 글이 다르면 따로 쓰기로. drafts는 들고 온 글(Pick list의 빈칸 문구 · 표의 칸에서 쓰던 글)이라 모두에 쓰는 글이다 */
-export function openDialogDraft(cards: readonly RowCard[], drafts: Partial<TextDrafts>): DialogDraft {
+/** 창을 열 때 - To-be마다 글이 다르면 따로 쓰기로. 비교 글은 그 To-be의 것이라 다른 빈 곳에 채우지 않으니, 빈 칸이 보이게 이때도 따로다. given은 들고 온 글(Pick list의 빈칸 문구 · 표의 칸에서 쓰던 글)이라 모두에 쓰는 글이다. mine은 저장되지 않고 남아 있던 내 글 - 그 칸의 글이 To-be마다 다르면 따로 쓰기에 저마다의 글을 두고, 내 글은 한 글을 고를 때 보인다 */
+export function openDialogDraft(cards: readonly RowCard[], given: Partial<TextDrafts>, mine: Partial<TextDrafts> = {}): DialogDraft {
   const merged = mergeRowCards(cards);
-  const isSplit = (["change_summary", "justification"] as const).some((field) => drafts[field] === undefined && listPlaceTexts(cards, field).length > 1);
+  const parked = PICK_FIELDS.find((field) => mine[field] !== undefined && listPlaceTexts(cards, field).length > 1);
+  const parkedDraft = parked === undefined ? undefined : mine[parked];
+  const drafts = { ...given, ...mine };
+  if (parked !== undefined) delete drafts[parked];
+  const isSplit =
+    (["change_summary", "justification"] as const).some((field) => drafts[field] === undefined && listPlaceTexts(cards, field).length > 1) ||
+    (drafts.change_summary === undefined && merged?.change_summary?.segments != null && merged.no_change_summary);
   const each = Object.fromEntries(cards.map((card) => [card.id, { ...readSavedTexts(card), ...drafts }]));
   const saved = merged === null ? { change_summary: { text: "", picked: null }, justification: { text: "", picked: null } } : readSavedTexts(merged);
-  return { mode: isSplit ? "each" : "one", one: { ...saved, ...drafts }, each, override: null };
+  const opened: DialogDraft = { mode: isSplit ? "each" : "one", one: { ...saved, ...drafts }, each, override: null };
+  return parked === undefined || parkedDraft === undefined ? opened : { ...opened, one: { ...opened.one, [parked]: parkedDraft }, kept: { field: parked, draft: parkedDraft, isIn: false } };
+}
+
+/** 저장이 거절돼 카드를 다시 읽었다 - 고치지 않은 칸은 새로 저장된 글로 바꾼다(다시 누른 Save가 옛 글을 내가 쓴 글로 보내지 않게). 한 글로 쓰던 중 고치지 않은 칸의 글이 To-be마다 달라졌으면 따로 쓰기로 */
+export function rebaseDialogDraft(draft: DialogDraft, before: readonly RowCard[], after: readonly RowCard[], compare: MappingCompare | null): DialogDraft {
+  const [was, now] = [mergeRowCards(before), mergeRowCards(after)];
+  if (was === null || now === null) return draft;
+  const isUntouched = (drafts: TextDrafts, card: RowCard, field: PickField) => drafts[field].text === readSavedTexts(card)[field].text;
+  const rebase = (drafts: TextDrafts, old: RowCard, fresh: RowCard): TextDrafts => ({
+    change_summary: isUntouched(drafts, old, "change_summary") ? readSavedTexts(fresh).change_summary : drafts.change_summary,
+    justification: isUntouched(drafts, old, "justification") ? readSavedTexts(fresh).justification : drafts.justification,
+  });
+  const each = after.map((card) => {
+    const old = before.find((item) => item.id === card.id);
+    return [card.id, old === undefined ? readSavedTexts(card) : rebase(draft.each[card.id], old, card)] as const;
+  });
+  const next: DialogDraft = { ...draft, one: rebase(draft.one, was, now), each: Object.fromEntries(each) };
+  const isSplit = PICK_FIELDS.some((field) => isUntouched(draft.one, was, field) && listPlaceTexts(before, field).length <= 1 && listPlaceTexts(after, field).length > 1);
+  return draft.mode === "one" && isSplit ? switchDialogMode(next, "each", after, compare) : next;
 }
 
 /** 비교에서 넣은 글 - 고치지 않고 저장하면 서버가 같은 글을 색과 함께 채운다 */
@@ -460,47 +499,58 @@ export function hasUnusedText(drafts: TextDrafts, suggestion: SummarySuggestion)
   });
 }
 
-/** 한 글 ↔ 따로 쓰기 - 쓰던 글을 잃지 않는다. 따로로 가면 손대지 않은 칸은 제 글, 비교 글은 그 To-be의 비교, 나머지는 쓴 글 그대로. 한 글로 가면 잇는다 */
+/** 한 글 ↔ 따로 쓰기 - 쓰던 글을 잃지 않는다. 따로로 가면 손대지 않은 칸은 제 글, 비교 글은 그 To-be의 비교, 나머지는 쓴 글 그대로. 한 글로 가면 잇는다. 한 글 쪽에만 둔 내 글(kept)은 따로 쓴 글을 고치지 않은 동안 한 글을 고를 때마다 그대로 보인다 */
 export function switchDialogMode(draft: DialogDraft, mode: DialogDraft["mode"], cards: readonly RowCard[], compare: MappingCompare | null): DialogDraft {
   const merged = mergeRowCards(cards);
   if (mode === draft.mode || merged === null) return draft;
   const fields = ["change_summary", "justification"] as const;
+  const { kept } = draft;
   if (mode === "each") {
     const saved = readSavedTexts(merged);
+    const isKeptIdle = kept?.isIn === true && draft.one[kept.field].text === kept.draft.text;
     const each = cards.map((card) => {
       const own = readSavedTexts(card);
       const texts = fields.map((field): [PickField, TextDraft] => {
         const one = draft.one[field];
-        if (one.text === saved[field].text) return [field, own[field]];
+        if (one.text === saved[field].text || (isKeptIdle && field === kept.field)) return [field, own[field]];
         const place = compare?.places.find((item) => item.card_id === card.id);
         return [field, isCompareDraft(one) && place !== undefined ? (place.summary.length === 0 ? own[field] : buildCompareDraft(place.summary)) : one];
       });
       return [card.id, Object.fromEntries(texts) as TextDrafts] as const;
     });
-    return { ...draft, mode, each: Object.fromEntries(each) };
+    return { ...draft, mode, each: Object.fromEntries(each), ...(isKeptIdle ? { kept: { ...kept, isIn: false } } : {}) };
   }
+  const isKeptNext = kept?.isIn === false && cards.every((card) => draft.each[card.id][kept.field].text === readSavedTexts(card)[kept.field].text);
   const one = fields.map((field): [PickField, TextDraft] => {
+    if (isKeptNext && field === kept.field) return [field, kept.draft];
     const drafts = cards.map((card) => draft.each[card.id][field]).filter((item) => item.text.trim() !== "");
     if (drafts.length > 0 && drafts.every((item) => item.text === drafts[0].text)) return [field, drafts[0]];
     if (drafts.length > 0 && drafts.every(isCompareDraft) && compare !== null && compare.summary.length > 0) return [field, buildCompareDraft(compare.summary)];
     // 이은 글에 비교 · AI 글이 섞였으면 그 출처를 남긴다
     return [field, { text: joinDistinct(drafts.map((item) => item.text)), picked: drafts.find((item) => item.picked?.section === "ai" || item.picked?.section === "compare")?.picked ?? null }];
   });
-  return { ...draft, mode, one: Object.fromEntries(one) as TextDrafts };
+  return { ...draft, mode, one: Object.fromEntries(one) as TextDrafts, ...(isKeptNext ? { kept: { ...kept, isIn: true } } : {}) };
 }
 
-/** 창의 Save - 바뀐 칸만 싣는다. 바뀐 것이 없으면 빈 목록. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
+/** 창의 Save - 바뀐 칸만 싣는다. 한 글이면 고치지 않은 글도 써야 하는데 빈 곳에는 채운다(색 있는 비교 글은 빼고, 사용자 결정 2026-12-30). 바뀐 것이 없으면 빈 목록. 사유가 함께 들어갈 카드(together) 가운데 하나라도 다른 글이면 싣는다 */
 export function buildDialogEdits(cards: readonly RowCard[], draft: DialogDraft, together: readonly RowCard[] = []): RowEdit[] {
   const build = (items: readonly RowCard[], drafts: TextDrafts): RowEdit[] => {
     const merged = mergeRowCards(items);
     if (merged === null) return [];
-    const isNew = (field: PickField) => drafts[field].text.trim() !== readSavedTexts(merged)[field].text || listPlaceTexts(items, field).length > 1;
+    const listBlanks = (field: PickField) => (draft.override === "unchanged" ? [] : listBlankCards(items, field)); // 바뀌지 않음으로 뒤집으면 쓸 일이 없다
+    const isNew = (field: PickField) =>
+      drafts[field].text.trim() !== readSavedTexts(merged)[field].text || listPlaceTexts(items, field).length > 1 || (isCompareDraft(drafts[field]) && listBlanks(field).length > 0);
     const change: RowTextChange = {
       ...(draft.override === null ? {} : { unchanged_override: draft.override }),
       ...(merged.state !== null && isNew("change_summary") ? buildTextChange("change_summary", drafts.change_summary) : {}),
       ...(isNew("justification") || together.some((item) => drafts.justification.text.trim() !== item.justification) ? buildTextChange("justification", drafts.justification) : {}),
     };
-    return Object.keys(change).length === 0 ? [] : [{ cardIds: listWriteIds(items), change }];
+    const fills = PICK_FIELDS.flatMap((field): RowEdit[] => {
+      const blanks = listBlanks(field);
+      if (blanks.length === 0 || isFieldWritten(change, field) || drafts[field].text.trim() === "" || drafts[field].segments !== undefined) return [];
+      return [{ cardIds: listWriteIds(blanks), change: buildTextChange(field, drafts[field]), isFill: true }];
+    });
+    return [...(Object.keys(change).length === 0 ? [] : [{ cardIds: listWriteIds(items), change }]), ...fills];
   };
   return draft.mode === "one" ? build(cards, draft.one) : cards.flatMap((card) => build([card], draft.each[card.id]));
 }

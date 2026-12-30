@@ -6,13 +6,13 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PickFlyout } from "@/components/assign/pick-flyout";
-import { CellEditor, TranslationMark, type CellEditorHandle, type LeaveHow, type OpenHow } from "@/components/export/cell-editor";
-import { readTextSources, useTextEdit, type SaveTexts } from "@/components/export/use-text-edit";
+import { CellEditor, MineMark, TranslationMark, type CellEditorHandle, type LeaveHow, type OpenHow } from "@/components/export/cell-editor";
+import { readTextSources, useTextEdit, type SaveTexts, type WindowSave } from "@/components/export/use-text-edit";
 import { showToast } from "@/components/ui/toast";
 import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
-import { buildTextChange, getFlyAnchor, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
+import { buildTextChange, getFlyAnchor, isFieldWritten, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
 import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, isPartialCell, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { useCellGlide } from "@/lib/use-cell-glide";
@@ -27,7 +27,7 @@ export interface SheetCells {
   active: CellRef | null;
   editor: ReactNode;
   onOpen: (cell: CellRef, how: OpenHow) => void;
-  /** 떠난 칸에서 이어지는 영문으로 바꾸기의 표시 - 없으면 null */
+  /** 떠난 칸에 남는 표시 - 저장되지 않은 내 글, 이어지는 영문으로 바꾸기 */
   renderMark: (cell: CellRef) => ReactNode;
 }
 
@@ -40,8 +40,8 @@ interface SheetWriterInput {
   revision: number;
   canWrite: boolean;
   save: SaveTexts;
-  /** 화면의 되돌리기(Ctrl+Z) - 저장하고 넘어온 칸에 아직 아무것도 쓰지 않았을 때 */
-  onUndo: () => void;
+  /** 화면의 되돌리기(Ctrl+Z) - 저장하고 넘어온 칸에 아직 아무것도 쓰지 않았을 때. 여기서 저장한 것이 되돌릴 차례가 아니면 아무것도 하지 않고 false */
+  onUndo: () => boolean;
   /** 표를 다시 읽는다 */
   onChanged: () => void;
   /** AI가 다른 내용이라고 본 매핑을 고치러 - 배정 화면에서 그 As-is 문단을 고른다 */
@@ -85,6 +85,7 @@ interface CellTranslation {
 }
 
 const getCellKey = (cell: CellRef) => `${cell.row}:${cell.column}`;
+const getMineMarkKey = (cell: CellRef) => `mine:${getCellKey(cell)}`;
 
 /** 표의 칸마다 이어지는 영문으로 바꾸기 - 칸의 글이 청한 글 그대로일 때만. 한 카드가 두 행으로 갈리면 첫 행에만 */
 function listCellTranslations(bundleId: number, sheet: PreviewSheet | null, translations: ReadonlyMap<string, Translation>): ReadonlyMap<string, CellTranslation> {
@@ -109,6 +110,38 @@ function listCellTranslations(bundleId: number, sheet: PreviewSheet | null, tran
   return marks;
 }
 
+interface MineCell {
+  cell: CellRef;
+  row: PreviewRow;
+  field: PickField;
+  draft: TextDraft;
+}
+
+/** 행의 카드 묶음은 다시 읽는 사이 달라질 수 있어 카드 하나로 찾는다 */
+const getMineKey = (cardId: number, column: number) => `${cardId}:${column}`;
+const findMine = (mine: ReadonlyMap<string, TextDraft>, row: PreviewRow, column: number) => listRowCards(row).map((id) => mine.get(getMineKey(id, column))).find((draft) => draft !== undefined);
+
+/** 저장되지 않은 내 글이 남은 칸 - 한 카드가 두 행으로 갈리면 첫 행에만. 열쇠는 영문 표시와 겹치지 않는다 */
+function listMineMarks(sheet: PreviewSheet | null, mine: ReadonlyMap<string, TextDraft>): ReadonlyMap<string, MineCell> {
+  const marks = new Map<string, MineCell>();
+  if (sheet === null || mine.size === 0) return marks;
+  const keys = listRowKeys(sheet.rows);
+  const seen = new Set<TextDraft>();
+  sheet.rows.forEach((row, index) => {
+    const rowKey = keys[index];
+    if (rowKey === null) return;
+    for (const column of row.meta?.edit_cols ?? []) {
+      const field = readTextField(sheet, column);
+      const draft = findMine(mine, row, column);
+      if (field === null || draft === undefined || seen.has(draft)) continue;
+      seen.add(draft);
+      const cell = { row: rowKey, column };
+      marks.set(getMineMarkKey(cell), { cell, row, field, draft });
+    }
+  });
+  return marks;
+}
+
 export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const { bundleId, revision, canWrite } = input;
   const { t } = useI18n();
@@ -120,9 +153,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   const [wanted, setWanted] = useState<PickField | null>(null);
   const [langChoice, setLangChoice] = useState<TextLang | null>(null);
   const [openMark, setOpenMark] = useState<string | null>(null); // 펼친 영문의 칸 - null이면 저절로(쓰는 칸이 없을 때 맨 먼저 도착한 것, 접은 것은 빼고)
-  const [folded, setFolded] = useState<ReadonlySet<Translation>>(new Set()); // 접은 영문 - 칸에 표시만 남고 저절로 다시 펼치지 않는다
+  const [folded, setFolded] = useState<ReadonlySet<Translation | TextDraft>>(new Set()); // 접은 영문 · 내 글 - 칸에 표시만 남고 저절로 다시 펼치지 않는다
   const translations = useTranslations();
-  const refused = useRef(new Map<string, TextDraft>()); // 저장이 거절된 글 - 그 칸을 다시 열면 그대로 있다
+  const [mine, setMine] = useState<ReadonlyMap<string, TextDraft>>(new Map()); // 저장이 거절된 내 글(getMineKey) - 칸에 표시로 남고, 그 칸을 다시 열면 그대로 있다
   const editor = useRef<CellEditorHandle>(null);
   const glide = useCellGlide();
   const saving = useRef<Promise<unknown>>(Promise.resolve()); // 마지막 저장 - 저장은 차례로 가니 이것이 끝나면 앞의 것도 끝났다
@@ -133,8 +166,13 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
   }, [input.sheet, texts, revision]);
   const sheet = useMemo(() => (written === null || kept === null ? written : filterMissingRows(written, new Set(kept))), [written, kept]);
   const marks = useMemo(() => listCellTranslations(bundleId, sheet, translations), [bundleId, sheet, translations]);
+  const mineMarks = useMemo(() => listMineMarks(sheet, mine), [sheet, mine]);
   // 다른 칸을 쓰는 동안에는 저절로 펼치지 않는다 - 바로 아래 칸을 쓰고 있으면 덮는다
-  const shownMark = openMark ?? (active !== null ? null : ([...marks].find(([, mark]) => mark.translation.english !== null && !folded.has(mark.translation))?.[0] ?? null));
+  const shownMark =
+    openMark ??
+    (active !== null
+      ? null
+      : ([...mineMarks].find(([, mark]) => !folded.has(mark.draft))?.[0] ?? [...marks].find(([, mark]) => mark.translation.english !== null && !folded.has(mark.translation))?.[0] ?? null));
   const missing = written === null || input.sheet === null ? 0 : (input.total ?? countMissing(input.sheet)) - countMissing(input.sheet) + countMissing(written);
 
   // 카드의 "여기서 쓰기" - 그 글의 첫 빈 칸이 실린 표가 오면 연다(긴 묶음은 빈 행만 새로 받는다)
@@ -158,12 +196,23 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     return "opened";
   });
 
-  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다 */
-  async function store(row: PreviewRow, edits: readonly RowEdit[]): Promise<number | null> {
+  /** 그 칸에 남은 내 글을 걷는다 - texts를 주면 그 글일 때만 */
+  function dropMine(row: PreviewRow, column: number, texts?: readonly string[]) {
+    setMine((prev) => {
+      const kept = findMine(prev, row, column);
+      if (kept === undefined || (texts !== undefined && !texts.includes(kept.text.trim()))) return prev;
+      const gone = new Set(listRowCards(row).map((id) => getMineKey(id, column)));
+      return new Map([...prev].filter(([key]) => !gone.has(key)));
+    });
+  }
+
+  /** 저장한다 - 표에는 바로 보이고, 거절되면 겹친 글을 걷는다. To-be마다 따로 쓴 글은 서버가 한 칸으로 이어 다시 보낸다. from은 창에서 한 저장 */
+  async function store(row: PreviewRow, edits: readonly RowEdit[], from?: WindowSave): Promise<number | null> {
     const cardId = row.meta?.card_id ?? null;
     if (sheet === null || cardId === null) return null;
-    const [change] = edits;
-    const next = edits.length === 1 && change.cardIds.length === listRowCards(row).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
+    const typed = edits.filter((item) => item.isFill !== true); // 빈 곳 채우기는 표의 글을 바꾸지 않는다
+    const [change] = typed;
+    const next = typed.length === 1 && change.cardIds.length === listRowCards(row).length ? { change_summary: change.change.change_summary?.text, justification: change.change.justification_extra } : {};
     const items = row.cells.flatMap((before, column) => {
       const field = readTextField(sheet, column);
       const text = field === null ? undefined : (next as Partial<Record<PickField, string>>)[field];
@@ -185,10 +234,19 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
       setKept([...kept, cardId]);
       input.onFilter?.([...kept, cardId]);
     }
-    const request = input.save({ cardIds: listRowCards(row), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])) }, edits);
+    const request = input.save({ cardIds: listRowCards(row), isAdded: row.meta?.paragraph_id === null, seen: Object.fromEntries(items.map((item) => [item.field, item.before])), ...(from === undefined ? {} : { opened: from.cards }) }, edits);
     saving.current = request;
     const since = await request;
     put((item) => (since === null ? null : { ...item, since }));
+    if (since !== null) {
+      // 그 칸에 남아 있던 내 글은 그 글을 저장했을 때만 걷는다(창에 들고 가 고친 것도) - 빈 곳 채우기나 창에 보이지 않은 글로는 걷지 않는다
+      row.cells.forEach((_, column) => {
+        const field = readTextField(sheet, column);
+        const changes = field === null ? [] : typed.map((item) => item.change).filter((item) => isFieldWritten(item, field));
+        if (changes.length === 0) return;
+        dropMine(row, column, from?.mine === field ? undefined : changes.map((item) => (field === "change_summary" ? item.change_summary?.text : item.justification_extra) ?? ""));
+      });
+    }
     return since;
   }
 
@@ -199,23 +257,24 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     setWanted(null);
     setHere(cell);
     input.onEnter?.(row);
+    const kept = draft === undefined ? findMine(mine, row, cell.column) : undefined;
+    const start = draft ?? kept;
     if (how === "window" || isPartialCell(row, cell.column)) {
       setActive(null);
-      void saving.current.then(() => dialog.open(sheet, row, field, draft)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
+      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
     glide.depart();
-    setActive({ cell, start: refused.current.get(getTextKey(row, cell.column)) ?? { text: row.cells[cell.column], picked: null } });
+    setActive({ cell, start: start ?? { text: row.cells[cell.column], picked: null } });
     setListOpen(how === "list");
   }
 
   async function write(cell: CellRef, row: PreviewRow, field: PickField, draft: TextDraft) {
-    const key = getTextKey(row, cell.column);
-    refused.current.delete(key);
+    dropMine(row, cell.column);
     if ((await store(row, [{ cardIds: listRowCards(row), change: buildTextChange(field, draft) }])) !== null) return;
-    refused.current.set(key, draft);
+    setMine((prev) => new Map([...prev, [getMineKey(listRowCards(row)[0], cell.column), draft]]));
     setHere((now) => now ?? cell);
-    setActive((now) => now ?? { cell, start: draft }); // 다른 칸을 쓰는 중이면 그대로 두고, 이 칸을 다시 열 때 글이 돌아온다
+    setActive((now) => now ?? { cell, start: draft }); // 다른 칸을 쓰는 중이면 그대로 두고, 이 칸에는 "내 글" 표시가 남는다
   }
 
   function leave(cell: CellRef, draft: TextDraft, how: LeaveHow) {
@@ -229,7 +288,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     setOpenMark(null);
     const isChanged = text !== row.cells[cell.column].trim();
     if (isChanged) void write(cell, row, field, draft);
-    else refused.current.delete(getTextKey(row, cell.column));
+    else dropMine(row, cell.column);
     if (how === "close") return;
     // 빈 칸만을 켰을 때만 빈 칸을 찾아 가고, 아니면 바로 아래로(사용자 결정 2026-12-30)
     const next = how !== "next" ? findSideCell(sheet, cell, how === "back") : kept === null ? findCellBelow(sheet, cell) : findNextMissing(sheet, cell);
@@ -242,23 +301,72 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     showToast(left <= 0 ? t("export.cell.none") : t(kept === null ? "export.cell.lastRow" : "export.cell.last", { n: left }), "info");
   }
 
-  /** 쓰지 않은 칸의 Ctrl+Z - 여기서 쓴 것이 있을 때만 그 마지막 저장을 되돌린다. 연 칸이 여기서 쓴 칸이면 닫는다(되돌린 글이 떠날 때 다시 저장되지 않게) */
+  /** 쓰지 않은 칸의 Ctrl+Z - 여기서 한 마지막 저장을 되돌린다. 연 칸이 여기서 쓴 칸이면 닫는다(되돌린 글이 떠날 때 다시 저장되지 않게) */
   function undoWritten(cell: CellRef): boolean {
-    if (texts.size === 0) return false;
+    if (!input.onUndo()) return false;
     const row = sheet === null ? null : findRow(sheet, cell.row);
     const isOwn = row !== null && texts.has(getTextKey(row, cell.column));
     if (isOwn) {
       setActive(null);
       setListOpen(false);
     }
-    input.onUndo();
     return isOwn;
   }
 
-  /** 펼친 영문을 접는다 - 도착해 있는 것은 모두 접은 것으로 친다(하나를 접자마자 다른 칸의 것이 펼쳐지지 않게) */
+  /** 펼친 영문 · 내 글을 접는다 - 도착해 있는 것은 모두 접은 것으로 친다(하나를 접자마자 다른 칸의 것이 펼쳐지지 않게) */
   function foldMarks() {
     setOpenMark(null);
-    setFolded(new Set([...marks.values()].map((mark) => mark.translation).filter((translation) => translation.english !== null)));
+    setFolded(new Set([...[...mineMarks.values()].map((mark) => mark.draft), ...[...marks.values()].map((mark) => mark.translation).filter((translation) => translation.english !== null)]));
+  }
+
+  function renderMine(cell: CellRef): ReactNode {
+    const at = getMineMarkKey(cell);
+    const mark = mineMarks.get(at);
+    if (mark === undefined) return null;
+    return (
+      <MineMark
+        text={mark.draft.text}
+        isOpen={shownMark === at}
+        testId="sheet-cell-mine"
+        onToggle={() => (shownMark === at ? foldMarks() : setOpenMark(at))}
+        onFold={foldMarks}
+        onSave={() => {
+          setOpenMark(null);
+          // 창에서만 고치는 칸이면 창에 내 글을 들고 연다 - 그새 To-be마다 달라졌으면 따로 쓰기로 열리고, 내 글은 한 글을 고를 때 보인다
+          if (isPartialCell(mark.row, cell.column)) open(cell, "window");
+          else void write(cell, mark.row, mark.field, mark.draft);
+        }}
+        onDiscard={() => {
+          setOpenMark(null);
+          dropMine(mark.row, cell.column);
+        }}
+      />
+    );
+  }
+
+  function renderTranslation(cell: CellRef): ReactNode {
+    const at = getCellKey(cell);
+    const mark = marks.get(at);
+    if (mark === undefined) return null;
+    const { english } = mark.translation;
+    return (
+      <TranslationMark
+        translation={mark.translation}
+        isOpen={shownMark === at}
+        testId="sheet-cell-mark"
+        onToggle={() => (shownMark === at ? foldMarks() : setOpenMark(at))}
+        onFold={foldMarks}
+        onPut={() => {
+          dropTranslation(mark.key);
+          setOpenMark(null);
+          if (english !== null) void write(mark.cell, mark.row, mark.field, { text: english, picked: null });
+        }}
+        onDismiss={() => {
+          dropTranslation(mark.key);
+          setOpenMark(null);
+        }}
+      />
+    );
   }
 
   function setFiltered(isOn: boolean) {
@@ -283,30 +391,12 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     cells: !canWrite || sheet === null || sheet.column_keys?.includes("justification") !== true ? undefined : {
       here,
       active: active?.cell ?? null,
-      renderMark: (cell) => {
-        const at = getCellKey(cell);
-        const mark = marks.get(at);
-        if (mark === undefined) return null;
-        const { english } = mark.translation;
-        return (
-          <TranslationMark
-            translation={mark.translation}
-            isOpen={shownMark === at}
-            testId="sheet-cell-mark"
-            onToggle={() => (shownMark === at ? foldMarks() : setOpenMark(at))}
-            onFold={foldMarks}
-            onPut={() => {
-              dropTranslation(mark.key);
-              setOpenMark(null);
-              if (english !== null) void write(mark.cell, mark.row, mark.field, { text: english, picked: null });
-            }}
-            onDismiss={() => {
-              dropTranslation(mark.key);
-              setOpenMark(null);
-            }}
-          />
-        );
-      },
+      renderMark: (cell) => (
+        <>
+          {renderMine(cell)}
+          {renderTranslation(cell)}
+        </>
+      ),
       onOpen: (cell, how) => {
         editor.current?.close();
         open(cell, how);
@@ -330,7 +420,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           onCancel={() => {
             const row = findRow(sheet, active.cell.row);
             if (row !== null) {
-              refused.current.delete(getTextKey(row, active.cell.column));
+              dropMine(row, active.cell.column);
               settleTranslation(getTranslationKey(bundleId, activeField, listRowCards(row)), row.cells[active.cell.column]);
             }
             setActive(null);

@@ -410,11 +410,44 @@ export function readRowNumber(paragraph: Pick<Paragraph, "label">): string {
 // --- 문단 메뉴 ---
 
 /** 메뉴를 연 대상 - 문단 행(L = 대표 줄)이거나 펼친 줄 하나(고른 줄 위에서 열었으면 lines는 고른 줄 전부, 문서 차례) */
-export type MenuSubject =
+export type MenuSubject = (
   /** selection - 고른 문단 여럿 위에서 열었으면 그 문단들(목록 차례, 연 문단 포함). 하나면 없다 */
   | { kind: "paragraph"; info: ParagraphInfo; selection?: readonly ParagraphInfo[] }
   /** tableBox - 표 상자 머리 ⋯에서 연 숨은 표 자리 줄: 그 줄의 손질(보이기 · 붙이기)이 아니라 표 오브젝트 만들기만 뜻한다 */
-  | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[]; tableBox?: true };
+  | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[]; tableBox?: true }
+) & {
+  /** 숨기기 · 보이기만 이것에 쓴다 - 고른 것이 연 문단(줄)을 넘을 때만(readHideScope) */
+  hides?: HideScope;
+};
+
+/** 숨기기 · 보이기가 닿는 것(사용자 결정 2026-12-30) - 그 Tree에서 고른 문단과 줄 전부. 나머지 조작은 문단 하나에만 쓴다 */
+export interface HideScope {
+  /** 고른 문단의 줄 전부와 따로 고른 줄(문서 차례) */
+  lines: readonly ParagraphLine[];
+  unit: "Line" | "Paragraph" | "Picked";
+  /** 고른 문단 수 + 그 문단 밖에서 고른 줄 수 - 라벨에 붙여 닿는 곳을 누르기 전에 보인다 */
+  count: number;
+  /** 조작 하나 = 문서 하나(되돌리기 한 번) - 두 문서에 걸치면 숨기지 않는다 */
+  isOneDocument: boolean;
+  isHidden: boolean;
+}
+
+/** 고른 문단(titles) · 줄 위에서 연 subject의 숨기기 범위 - subject 하나를 넘지 않으면 undefined(지금 그대로) */
+export function readHideScope(subject: MenuSubject, titles: ReadonlySet<number>, lineIds: ReadonlySet<number>, infos: readonly ParagraphInfo[]): HideScope | undefined {
+  const paragraphs = infos.filter((info) => titles.has(info.paragraph.id));
+  const loose = infos.flatMap((info) => (titles.has(info.paragraph.id) ? [] : info.lines.filter((line) => lineIds.has(line.id))));
+  const wanted = new Set(loose);
+  const touched = infos.filter((info) => titles.has(info.paragraph.id) || info.lines.some((line) => wanted.has(line)));
+  const lines = touched.flatMap((info) => (titles.has(info.paragraph.id) ? info.lines : info.lines.filter((line) => wanted.has(line))));
+  if (lines.length <= (subject.kind === "line" ? subject.lines : subject.info.lines).length) return undefined;
+  return {
+    lines,
+    unit: loose.length === 0 ? "Paragraph" : paragraphs.length === 0 ? "Line" : "Picked",
+    count: paragraphs.length + loose.length,
+    isOneDocument: touched.every((info) => info.document.id === subject.info.document.id),
+    isHidden: paragraphs.every((info) => info.paragraph.hidden) && loose.every((line) => line.hidden),
+  };
+}
 
 /** 고른 문단 여럿 위에서 연 메뉴의 문단들 - 연 문단이 고름 안이고 고름이 둘 이상일 때만(차례는 받은 infos 차례), 아니면 undefined */
 export function readMenuSelection(info: ParagraphInfo, selected: ReadonlySet<number>, infos: readonly ParagraphInfo[]): ParagraphInfo[] | undefined {
@@ -435,7 +468,7 @@ export interface ParagraphMenuItem {
   id: MenuItemId;
   /** i18n 열쇠 */
   labelKey: string;
-  /** 이름의 {n} - 고른 줄마다 새 문단이 여는 수 */
+  /** 이름의 {n} - 고른 줄마다 새 문단이 여는 수, 이 문단을 넘는 숨기기 · 보이기가 닿는 수 */
   count?: number;
   enabled: boolean;
   /** 위 칸(문단 조작) · 아래 칸(줄 손질) - 사이에 가름줄 */
@@ -462,6 +495,19 @@ export function listNewStarts(subject: MenuSubject): ParagraphLine[] {
  * 숨기기 · 보이기는 늘 켜진다(다 숨으면 문단이 숨는다 - §6.1). 나누기 · 붙이기는 줄 하나일 때, 표 읽기는 표 첫 줄에서 서버가 표 값을 보냈을 때만(틀 표 제외)
  */
 export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
+  const items = listOwnItems(subject);
+  const { hides } = subject;
+  if (hides === undefined) return items;
+  const id = hides.isHidden ? "show" : "hide";
+  const hideItem: ParagraphMenuItem = {
+    id, labelKey: `assign.para.${id}${hides.unit}N`, count: hides.count, enabled: hides.isOneDocument, section: "paragraph",
+    ...(hides.isOneDocument ? {} : { disabledReasonKey: "assign.key.hideOff" }),
+  };
+  return items.map((item) => (item.id === "hide" || item.id === "show" ? hideItem : item));
+}
+
+/** 메뉴를 연 것 하나(또는 고른 문단들)의 항목 - 숨기기 범위(hides)는 menuItemsFor가 얹는다 */
+function listOwnItems(subject: MenuSubject): ParagraphMenuItem[] {
   const group = readGroup(subject);
   if (group !== null) {
     // 숨기기 · 보이기는 한 문서 안에서만 보낸다(조작 하나 = 문서 하나 - 되돌리기도 문서마다)
@@ -533,14 +579,14 @@ const WHOLE_PARAGRAPH_OPS: ReadonlySet<ParagraphEditOp> = new Set(["attach_up", 
 
 /**
  * 조작이 닿을 줄 - 문단 행의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(서버의 행 can_*도 같은 범위로 셈한다), 행의 줄 손질은 대표 줄,
- * 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부)
+ * 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부). 숨기기 · 보이기는 고름이 그 문단을 넘으면 고른 것 전부(hides)
  */
 export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payload?: ParagraphEditInput["payload"]): ParagraphEditInput {
   const isWhole = subject.kind === "paragraph" && WHOLE_PARAGRAPH_OPS.has(op);
   const group = readGroup(subject);
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
   // 오브젝트 만들기는 줄 하나(범위는 서버가 그 줄에서 고른다 - api-contract make_object)
-  const lines = op === "read_table" ? [] : payload?.each === true ? listNewStarts(subject) : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : op === "make_object" ? readSubjectLines(subject).slice(0, 1) : readSubjectLines(subject);
+  const lines = op === "read_table" ? [] : subject.hides !== undefined && (op === "hide" || op === "show") ? subject.hides.lines : payload?.each === true ? listNewStarts(subject) : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : op === "make_object" ? readSubjectLines(subject).slice(0, 1) : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
 }
 

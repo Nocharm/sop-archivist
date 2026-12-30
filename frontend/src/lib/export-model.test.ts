@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { GROW_KEYS, READABLE_PX, SHRINK_STEPS } from "@/components/export/sheet-preview";
 import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
 import { buildRemainingModel, groupUnresolved, hideBandColumns, isGroupStart, isSharedCell, listTargetLines,
   readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths, buildReadableColumns, listFrozenOffsets, splitBandsAt } from "./export-model";
@@ -141,6 +142,29 @@ describe("column layout", () => {
     expect(layout?.widths).toEqual(["100px", "calc(200px + (var(--sv-w) - 600px) / 2)", "calc(300px + (var(--sv-w) - 600px) / 2)"]);
     expect(buildReadableColumns(["sop_no", "kind"], { sop_no: 100 }, ["change"])).toBeNull();
     expect(buildReadableColumns(null, { sop_no: 100 }, [])).toBeNull();
+  });
+  it("narrows the columns in order when the window is short, down to 1,114px, and leaves wide windows as they were", () => {
+    const keys = Object.keys(READABLE_PX);
+    const layout = buildReadableColumns(keys, READABLE_PX, GROW_KEYS, SHRINK_STEPS);
+    /** 식을 그 틀 폭에서 px로 - 브라우저의 calc와 같은 셈 */
+    const measure = (frame: number) => {
+      const shown = Math.max(frame, layout?.total ?? 0);
+      return (layout?.widths ?? []).map((width) => {
+        const [, base] = /^(?:calc\()?(\d+)px/.exec(width)?.map(Number) ?? [];
+        const [, over, share] = / \+ max\(0px, var\(--sv-w\) - (\d+)px\) \/ (\d+)/.exec(width)?.map(Number) ?? [0, 0, 0];
+        const [, under, room, part] = / - clamp\(0px, (\d+)px - var\(--sv-w\), (\d+)px\) \* (\d+) \/ \2\)$/.exec(width)?.map(Number) ?? [0, 0, 0, 0];
+        return Math.round(base + (share === 0 ? 0 : Math.max(0, shown - over) / share) - (room === 0 ? 0 : (Math.min(Math.max(0, under - shown), room) * part) / room));
+      });
+    };
+    const readable = [115, 40, 76, 280, 115, 140, 176, 220, 220];
+
+    expect(layout?.total).toBe(1114);
+    expect(measure(1000)).toEqual([115, 40, 76, 200, 115, 96, 92, 190, 190]); // 이보다 좁으면 가로로 굴린다
+    expect(measure(1150)).toEqual([115, 40, 76, 200, 115, 96, 92, 208, 208]);
+    expect(measure(1310)).toEqual([115, 40, 76, 234, 115, 114, 176, 220, 220]);
+    expect(measure(1382)).toEqual(readable);
+    expect(measure(1600)).toEqual([...readable.slice(0, 7), 329, 329]);
+    for (const frame of [1114, 1150, 1200, 1310, 1382, 1600]) expect(Math.abs(measure(frame).reduce((sum, px) => sum + px, 0) - frame)).toBeLessThanOrEqual(2);
   });
   it("pins the leading number columns and splits the first band over them (H1)", () => {
     expect(listFrozenOffsets(["sop_no", "version", "step_no", "description"], { sop_no: 115, version: 40, step_no: 76 }, ["sop_no", "version", "step_no"])).toEqual([0, 115, 155]);

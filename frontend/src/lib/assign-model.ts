@@ -336,22 +336,22 @@ export function isParagraphReclick(pick: PickState, paragraphId: number, mods: C
 }
 
 /**
- * Tree에서 누를 수 있는 줄들 - 목록 차례의 문단마다 문단 행과 그 안에서 고를 수 있는 줄. 접힌 문단의 줄도 담되 isShown이 거짓이다(고름의 차례만 정한다).
+ * Tree에서 누를 수 있는 줄들 - 목록 차례의 문단마다 문단 행과 그 안에서 고를 수 있는 줄. 그려지지 않은 줄(접힌 문단 · 찾기로 접힌 줄 · "+ n more")도 담되 isShown이 거짓이다(고름의 차례만 정한다). readShown은 shown-lines.readShownLineIds.
  * 표 상자로 그린 표의 줄은 그 상자, 그림 · 캡션 · 표 자리 줄은 그 줄이 열쇠다 - 문단 뼈대인 표(WI 틀 등)의 줄은 보통 줄이다
  */
-export function listPickRows(order: readonly number[], index: ParagraphIndex, open: ReadonlySet<number>): PickRow[] {
+export function listPickRows(order: readonly number[], index: ParagraphIndex, readShown: (info: ParagraphInfo) => ReadonlySet<number>): PickRow[] {
   const rows: PickRow[] = [];
   for (const paragraphId of order) {
     rows.push({ paragraphId, lineId: null, figureKey: null, tableKey: null, isShown: true });
     const info = index.get(paragraphId);
     if (info === undefined) continue;
     const pickable = new Set(listPickableLines(info));
-    const isShown = open.has(paragraphId);
+    const shown = readShown(info);
     for (const line of info.lines) {
       if (!pickable.has(line.id)) continue;
       const key = readObjectKey(info, line);
       const isTable = readTableBox(info.document, line) !== null;
-      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown });
+      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown: shown.has(line.id) });
     }
   }
   return rows;
@@ -921,9 +921,9 @@ export function countSourcesByTarget(states: Iterable<ParagraphState>): Map<numb
 
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
-  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo) */
-  | { type: "undo"; expect?: UndoEntry }
+  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null; isSheet?: true } // isSheet - 바닥 시트의 표에서 쓴 것
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo), onlySheet면 맨 위가 바닥 시트의 표에서 쓴 것일 때만(그 칸의 Ctrl+Z) */
+  | { type: "undo"; expect?: UndoEntry; onlySheet?: true }
   /** Ctrl+Y의 자리 - 무엇을 다시 할지는 보낼 때 다시 하기 차례에서 고른다. 앞의 되돌리기 · 새 쓰기의 답이 그 차례를 바꾼 뒤에(검토 M1, 되돌리기와 같은 방식) */
   | { type: "redo" }
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */

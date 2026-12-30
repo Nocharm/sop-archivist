@@ -9,6 +9,7 @@ import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { humanizeApiError } from "@/lib/api-errors";
 import { setRowLayout, type PreviewSheet, type RowLayout } from "@/lib/api-export";
+import { joinExportLine } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { setSheetTitle, useSheetTitle } from "@/lib/sheet-view-prefs";
 
@@ -37,7 +38,7 @@ export function RowLayoutToggle({ bundleId, layout, canWrite, testId, onChanged 
     if (next === (wanted ?? layout)) return;
     setWanted(next);
     try {
-      await setRowLayout(bundleId, next);
+      await joinExportLine(bundleId, setRowLayout(bundleId, next));
       onChanged();
     } catch (error) {
       setWanted(null);

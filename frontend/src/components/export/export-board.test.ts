@@ -4,14 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExportBoard } from "@/components/export/export-board";
+import { dismissToast, listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import type { RowCard } from "@/lib/api-assign";
 import type { ExportPreview } from "@/lib/api-export";
 import { REVISION_CONFLICT } from "@/lib/command-queue";
 import { LangProvider } from "@/lib/i18n";
+import { makeCard } from "@/lib/paragraph-test-data";
 import { clearTranslations } from "@/lib/translations";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), getMissingPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
+
+const files = vi.hoisted(() => ({ saveBlob: vi.fn() }));
+vi.mock("@/lib/save-file", () => files);
 
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/nav-buffer")>()), ...nav }));
@@ -19,7 +25,7 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn(), getMappingCompare: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const ai = vi.hoisted(() => ({ getUserAiModels: vi.fn() }));
@@ -244,6 +250,48 @@ describe("ExportBoard", () => {
     expect((find("export-undo") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("reads the table again and says so once when the Excel is newer than the table on screen", async () => {
+    api.getExportPreview.mockResolvedValueOnce(WRITING).mockResolvedValue({ ...WRITING, row_layout: "each" });
+    api.downloadExport.mockResolvedValue({ blob: new Blob(["x"]), fileName: "a.xlsx", basis: { revision: 7, row_layout: "each" } }); // 행 묶기는 revision을 올리지 않는다
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await mount(30);
+    const readNotices = () => listToasts().filter((toast) => toast.tone === "info" && !toast.leaving).map((toast) => toast.text);
+
+    await act(async () => find("export-download")?.click());
+
+    expect(files.saveBlob.mock.calls.at(-1)?.[1]).toBe("a.xlsx");
+    expect(find("export-layout-each")?.getAttribute("aria-pressed")).toBe("true");
+    expect(readNotices()).toEqual(["The table had changed - reloaded to match the Excel"]);
+
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await act(async () => find("export-download")?.click()); // 이제 같다
+    expect(api.getExportPreview).toHaveBeenCalledTimes(2);
+    expect(readNotices()).toEqual([]);
+  });
+
+  it("waits for the save of the cell just left before it downloads, and does not call that save a change in the table", async () => {
+    api.getExportPreview.mockResolvedValueOnce(WRITING).mockReturnValue(new Promise(() => {}));
+    let accept: (write: { revision: number; event_id: number }) => void = () => {};
+    assign.saveMappings.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    let send: (file: unknown) => void = () => {};
+    api.downloadExport.mockReturnValue(new Promise((resolve) => { send = resolve; }));
+    for (const toast of listToasts()) dismissToast(toast.id);
+    await mount(31);
+    await openCell(0, 1);
+    await type("Last words.");
+    await act(async () => readInput().blur());
+
+    await act(async () => find("export-download")?.click());
+    expect(api.downloadExport).not.toHaveBeenCalled();
+    await act(async () => accept({ revision: 8, event_id: 81 }));
+
+    expect(api.downloadExport).toHaveBeenCalledTimes(1);
+    await act(async () => send({ blob: new Blob(["x"]), fileName: "a.xlsx", basis: { revision: 8, row_layout: "one" } }));
+
+    expect(files.saveBlob).toHaveBeenCalled();
+    expect(listToasts().filter((toast) => toast.tone === "info" && !toast.leaving)).toEqual([]);
+  });
+
   it("goes to the cell below with Enter, written or not, and closes after the last row", async () => {
     api.getExportPreview.mockResolvedValue(WRITING);
     assign.saveMappings.mockResolvedValue({ revision: 8 });
@@ -298,8 +346,8 @@ describe("ExportBoard", () => {
   it("previews a Step level on the pill, saves it once and shows it before the table is read again", async () => {
     const levels = ["A (Chapter 2, 2.1)", "2.1", "Chapter 2"];
     const row = (cardId: number, texts: string[], rules: number[]) => ({
-      cells: ["7.1", texts[0]],
-      meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, shared_cols: [], groups: [{ docs: [{ document_id: 5, doc_no: "SOP-1", title: "Cleaning", paragraph_ids: [cardId] }], steps: [{ text: texts[0], paragraph_ids: [cardId], places: [{ card_id: cardId, document_id: 5, levels: texts, level: 0, rules }] }] }] },
+      cells: ["7.1", texts[0], ""],
+      meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, edit_cols: [2], shared_cols: [], groups: [{ docs: [{ document_id: 5, doc_no: "SOP-1", title: "Cleaning", paragraph_ids: [cardId] }], steps: [{ text: texts[0], paragraph_ids: [cardId], places: [{ card_id: cardId, document_id: 5, levels: texts, level: 0, rules }] }] }] },
     });
     const steps = { ...FIRST, headers: ["Step No.", "Step No.", "Justification"], column_keys: ["step_no", "to_step_no", "justification"], widths: [1, 1, 1], total: 3, rows: [row(3, levels, [0, 1, 1, 2]), row(4, levels, [0, 1, 1, 2]), row(5, ["7"], [0, 0, 0, 0])] };
     api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [steps, ...REST] });
@@ -326,6 +374,13 @@ describe("ExportBoard", () => {
     expect((at("step-window-rule-full") as HTMLButtonElement).disabled).toBe(false); // 방금 줄인 필을 되돌린다
     await act(async () => at("step-window-rule-top")?.click());
     expect(assign.saveMappings.mock.calls[1]).toEqual([9, { revision: 8, ops: [{ op: "step_level", mapping_ids: [3, 4], level: 2 }] }]);
+
+    // 글을 쓴 적이 없어도 빈 칸의 Ctrl+Z가 이 표에서 한 마지막 저장을 되돌린다
+    assign.undoMappings.mockResolvedValue({ revision: 9 });
+    await openCell(0, 2);
+    await press("z", { code: "KeyZ", ctrlKey: true });
+    expect(assign.undoMappings.mock.calls).toEqual([[9, 8, 91]]);
+    expect(find("sheet-cell-input")).not.toBeNull();
   });
 
   it("keeps the typed text when the save is refused, and never writes over what someone else just wrote there", async () => {
@@ -345,6 +400,292 @@ describe("ExportBoard", () => {
     await press("Escape");
     expect(find("sheet-cell-input")).toBeNull();
     expect(cell(0, 1)?.textContent).not.toContain("Mine.");
+  });
+
+  describe("a save refused after Enter moved on", () => {
+    const REFUSED = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const [writing, ...others] = WRITING.sheets;
+    const THEIRS: ExportPreview = { ...WRITING, revision: 12, sheets: [{ ...writing, rows: [textRow(3, ["Theirs.", ""], { missing_cols: [2] }), ...writing.rows.slice(1)] }, ...others] };
+    const makeTheirs = (text: string) => makeCard(3, { change_summary: { text, source: "manual", lang: "en", stale: false, segments: null, style: "", by: "", at: null } });
+    /** 카드 3의 칸에 쓰고 Enter - 그사이 남이 그 칸을 바꿔 거절되고, 표는 남의 글로 다시 온다 */
+    async function refuse(bundleId: number, cards: unknown[] = [makeTheirs("Theirs.")], reloaded: ExportPreview = THEIRS) {
+      for (const toast of listToasts()) dismissToast(toast.id);
+      api.getExportPreview.mockResolvedValueOnce(WRITING).mockResolvedValue(reloaded);
+      assign.saveMappings.mockRejectedValueOnce(REFUSED).mockResolvedValue({ revision: 13, event_id: 95 });
+      assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards }] });
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [] });
+      await mount(bundleId);
+      await openCell(0, 1);
+      await type("Mine.");
+      await press("Enter");
+      await act(async () => { await Promise.resolve(); });
+    }
+    const readToasts = () => listToasts().filter((toast) => !toast.leaving);
+
+    it("leaves my text as a mark in that cell, the cursor where it is, and saves it over theirs only when asked", async () => {
+      await refuse(40);
+      expect(cell(1, 1)?.contains(readInput())).toBe(true); // 다음 칸은 그대로
+      expect(cell(0, 1)?.textContent).toContain("Theirs.");
+      expect(cell(0, 1)?.contains(find("sheet-cell-mine"))).toBe(true);
+      expect(find("sheet-cell-mine-card")).toBeNull(); // 다른 칸을 쓰는 동안에는 펼치지 않는다
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+
+      await press("Escape");
+      expect(find("sheet-cell-mine-card")?.textContent).toContain("Mine.");
+      await act(async () => find("sheet-cell-mine-save")?.click());
+
+      expect(assign.saveMappings.mock.calls.at(-1)).toEqual([40, { revision: 12, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Mine." } }] }]);
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("Discard takes the mark away without saving", async () => {
+      await refuse(41);
+      await act(async () => find("sheet-cell-mine")?.click());
+      await act(async () => find("sheet-cell-mine-discard")?.click());
+
+      expect(find("sheet-cell-mine")).toBeNull();
+      expect(assign.saveMappings).toHaveBeenCalledTimes(1);
+      await press("Escape");
+      await openCell(0, 1);
+      expect(readInput().value).toBe("Theirs.");
+    });
+
+    it("carries my text into the window, keeps it there when that save is refused too, and clears the mark once the window saves", async () => {
+      await refuse(44);
+      await press("Escape");
+      await act(async () => find("export-restructuring-row-0-window-1")?.click());
+      await act(async () => { await Promise.resolve(); });
+      const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      const summary = () => at("assign-edit-change_summary") as HTMLTextAreaElement;
+      expect(summary().value).toBe("Mine.");
+
+      for (const toast of listToasts()) dismissToast(toast.id);
+      assign.saveMappings.mockRejectedValueOnce(REFUSED);
+      assign.getBundleMappings.mockResolvedValue({ revision: 14, paragraphs: [{ cards: [makeTheirs("Theirs again.")] }] });
+      await act(async () => at("assign-edit-save")?.click());
+      expect(summary().value).toBe("Mine.");
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+      expect(find("sheet-cell-mine")).not.toBeNull();
+
+      await act(async () => at("assign-edit-save")?.click());
+      expect(summary()).toBeNull();
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("says so when the text carried from a cell into the window meets a newer one, and opens on Separate texts when the To-be now differ", async () => {
+      for (const toast of listToasts()) dismissToast(toast.id);
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [] });
+      const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      const carry = async (bundleId: number, row: (typeof writing.rows)[number], cards: unknown[]) => {
+        api.getExportPreview.mockResolvedValue({ ...WRITING, sheets: [{ ...writing, rows: [row, ...writing.rows.slice(1)] }, ...others] });
+        assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards }] });
+        await mount(bundleId);
+        await openCell(0, 1);
+        await type("Mine.");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+      };
+      const [row] = writing.rows;
+
+      await carry(46, row, [makeTheirs("Theirs.")]);
+      expect((at("assign-edit-change_summary") as HTMLTextAreaElement).value).toBe("Mine.");
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+      await act(async () => root.unmount());
+
+      root = createRoot(host);
+      await carry(47, { ...row, meta: { ...row.meta!, card_ids: [3, 4] } }, [makeTheirs("Theirs."), { ...makeTheirs("Other."), id: 4 }]);
+      expect(["3", "4"].map((id) => (at(`assign-edit-change_summary-${id}`) as HTMLTextAreaElement | null)?.value)).toEqual(["Theirs.", "Other."]);
+    });
+
+    it("hands my text to a Copy button when the row itself is gone, without saying it was kept", async () => {
+      await refuse(42, [], { ...THEIRS, sheets: [{ ...writing, rows: writing.rows.slice(1), total: 2 }, ...others] });
+
+      expect(find("sheet-cell-mine")).toBeNull();
+      const [toast] = readToasts();
+      expect([toast.text, toast.action?.label]).toEqual(["This row changed in the meantime - the table is reloaded.", "Copy"]);
+      const writeText = vi.fn(async () => undefined);
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      toast.action?.run();
+      vi.unstubAllGlobals();
+      expect(writeText.mock.calls).toEqual([["Mine."]]);
+    });
+
+    it("draws the mark once when one card is split over two rows", async () => {
+      await refuse(43, undefined, { ...THEIRS, sheets: [{ ...writing, rows: [THEIRS.sheets[0].rows[0], THEIRS.sheets[0].rows[0], ...writing.rows.slice(1)], total: 4 }, ...others] });
+
+      expect(host.querySelectorAll('[data-testid="sheet-cell-mine"]')).toHaveLength(1);
+      expect(cell(0, 1)?.contains(find("sheet-cell-mine"))).toBe(true);
+    });
+  });
+
+  it("sends a fill again after a 409 without asking whose text it is - the server writes only what is still blank - and offers no Undo when nothing was written", async () => {
+    const wrote = makeCard(3, { justification: "New form.", change_summary: { text: "Moved.", segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null } });
+    const serve = (blank: RowCard, revision: number) => ({ revision, paragraphs: [{ cards: [{ ...wrote, justification: "" }, blank] }] });
+    const row = textRow(3, ["Moved.", ""], {});
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [{ ...TEXT_SHEET, total: 1, rows: [{ ...row, meta: { ...row.meta, card_ids: [3, 4] }, over_limit: [1] }] }, ...REST] });
+    assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+    assign.listBundleJustifications.mockResolvedValue({ items: [], revision: 7 });
+    assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+    const conflict = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const blank = makeCard(4, { row_id: 3 });
+    const save = async (now: RowCard) => {
+      assign.saveMappings.mockReset();
+      assign.saveMappings.mockRejectedValueOnce(conflict).mockResolvedValueOnce(now === blank ? { revision: 13, event_id: 81 } : { revision: 13, changed: false, event_id: null });
+      for (const toast of listToasts()) dismissToast(toast.id);
+      assign.getBundleMappings.mockReset();
+      assign.getBundleMappings.mockResolvedValueOnce(serve(blank, 7)).mockResolvedValue(serve(now, 12));
+      await openCell(0, 1);
+      await vi.waitFor(() => expect(document.querySelector('[data-testid="assign-edit-save"]')).not.toBeNull());
+      await act(async () => document.querySelector<HTMLElement>('[data-testid="assign-edit-save"]')?.click());
+      await vi.waitFor(() => expect(assign.getBundleMappings.mock.calls.length).toBeGreaterThan(1));
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      const [toast] = listToasts().filter((item) => !item.leaving);
+      return { sent: assign.saveMappings.mock.calls.map(([, body]) => [body.revision, body.ops.map((op: { mapping_id: number; only_blank?: true }) => [op.mapping_id, op.only_blank])]), toast: [toast.text, toast.action?.label] };
+    };
+    await mount(51);
+
+    expect(await save(blank)).toEqual({ sent: [[7, [[4, true]]], [12, [[4, true]]]], toast: ["Saved", "Undo"] });
+    expect(await save(makeCard(4, { row_id: 3, change_summary: { ...wrote.change_summary!, text: "Theirs." } }))).toEqual({ sent: [[13, [[4, true]]], [12, [[4, true]]]], toast: ["Saved", undefined] });
+  });
+
+  describe("the window of a row sent to two To-be", () => {
+    const CONFLICT = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    const area = (testId: string) => at(testId) as HTMLTextAreaElement;
+    const tap = (testId: string) => act(async () => { at(testId)?.click(); await new Promise((done) => setTimeout(done, 0)); });
+    const typeIn = (testId: string, text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area(testId), text);
+        area(testId).dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const note = (text: string) => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "", at: null }) as const;
+    const cardsOf = (justifications: string[], summaries: string[] = ["", ""]) =>
+      [3, 4].map((id, at) => makeCard(id, { row_id: 3, justification: justifications[at], no_justification: justifications[at] === "", change_summary: summaries[at] === "" ? null : note(summaries[at]) }));
+    const serve = (revision: number, cards: RowCard[]) => assign.getBundleMappings.mockResolvedValue({ revision, paragraphs: [{ cards }] });
+    const show = (revision: number, cells: string[], mixed_cols: number[] = []): ExportPreview => {
+      const row = textRow(3, cells, {});
+      return { ...PREVIEW, revision, sheets: [{ ...TEXT_SHEET, total: 1, rows: [{ ...row, meta: { ...row.meta, card_ids: [3, 4], mixed_cols } }] }, ...REST] };
+    };
+    const sentOps = () => assign.saveMappings.mock.calls.map(([, body]) => body.ops);
+    const openWindow = (column: number) => tap(`export-restructuring-row-0-window-${column}`);
+    beforeEach(() => {
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [], revision: 7 });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+      for (const toast of listToasts()) dismissToast(toast.id);
+    });
+    /** 표의 Justification 칸에 쓴 글이 거절되고 표가 다시 온다 */
+    async function refuseMine(bundleId: number, cards: RowCard[], reloaded: ExportPreview) {
+      api.getExportPreview.mockResolvedValueOnce(show(7, ["", ""])).mockResolvedValue(reloaded);
+      assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 95 });
+      serve(12, cards);
+      await mount(bundleId);
+      await openCell(0, 2);
+      await type("Mine.");
+      await press("Tab", { shiftKey: true }); // 옆 칸에 있는 동안 거절된다
+      await act(async () => { await Promise.resolve(); });
+      await press("Escape");
+      expect(find("sheet-cell-mine")).not.toBeNull();
+    }
+
+    it("keeps my text of the other field when the save only fills that field", async () => {
+      const cards = cardsOf(["New form.", ""]);
+      await refuseMine(60, cards, show(12, ["", "New form."]));
+
+      await openWindow(1);
+      expect(area("assign-edit-justification").value).toBe("New form.");
+      await typeIn("assign-edit-change_summary", "Moved.");
+      await tap("assign-edit-save");
+
+      expect(sentOps().at(-1)).toEqual([
+        { op: "edit_row", mapping_id: 3, also_ids: [4], change_summary: { source: "manual", text: "Moved." } },
+        { op: "edit_row", mapping_id: 4, only_blank: true, justification_extra: "New form." },
+      ]);
+      expect(at("assign-edit-texts")).toBeNull();
+      expect(find("sheet-cell-mine")).not.toBeNull();
+    });
+
+    it("opens my text beside the different texts, not over them, and forgets it only once it is saved", async () => {
+      await refuseMine(61, cardsOf(["A", "B"]), show(12, ["", "A\nB"], [2]));
+      const each = () => [3, 4].map((id) => area(`assign-edit-justification-${id}`).value);
+
+      await tap("sheet-cell-mine-save");
+      expect(at("assign-edit-mode-each")?.getAttribute("aria-pressed")).toBe("true");
+      expect(each()).toEqual(["A", "B"]);
+      await tap("assign-edit-mode-one");
+      expect(area("assign-edit-justification").value).toBe("Mine.");
+      await tap("assign-edit-mode-each");
+      expect(each()).toEqual(["A", "B"]);
+      await typeIn("assign-edit-justification-3", "C");
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([{ op: "edit_row", mapping_id: 3, justification_extra: "C" }]);
+      expect(find("sheet-cell-mine")).not.toBeNull();
+
+      await openWindow(2);
+      await tap("assign-edit-mode-one");
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([{ op: "edit_row", mapping_id: 3, also_ids: [4], justification_extra: "Mine." }]);
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("refuses a separate text when that To-be's text was changed meanwhile, and sends it again when only the other's was", async () => {
+      api.getExportPreview.mockResolvedValue(show(7, ["", "A\nB"], [2]));
+      serve(7, cardsOf(["A", "B"]));
+      await mount(62);
+      const save = async (now: RowCard[]) => {
+        await openWindow(2);
+        await typeIn("assign-edit-justification-3", "Mine.");
+        assign.saveMappings.mockReset();
+        assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 96 });
+        serve(12, now);
+        await tap("assign-edit-save");
+        return assign.saveMappings.mock.calls.length;
+      };
+
+      expect(await save(cardsOf(["Theirs.", "B"]))).toBe(1);
+      expect(area("assign-edit-justification-3").value).toBe("Mine.");
+      await tap("assign-edit-cancel");
+      await tap("discard-text-confirm");
+      serve(7, cardsOf(["A", "B"]));
+      expect(await save(cardsOf(["A", "Theirs."]))).toBe(2);
+    });
+
+    it("after a refused save takes in the texts I did not touch, so Save again sends only mine", async () => {
+      api.getExportPreview.mockResolvedValue(show(7, ["Moved.", "New form."]));
+      serve(7, cardsOf(["New form.", "New form."], ["Moved.", "Moved."]));
+      assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 97 });
+      await mount(63);
+      await openWindow(1);
+      await typeIn("assign-edit-change_summary", "Mine.");
+      serve(12, cardsOf(["New form.", "Theirs."], ["Reworded.", "Moved."]));
+      await tap("assign-edit-save");
+
+      expect([3, 4].map((id) => [area(`assign-edit-change_summary-${id}`).value, area(`assign-edit-justification-${id}`).value])).toEqual([["Mine.", "New form."], ["Mine.", "Theirs."]]);
+      expect(document.activeElement).toBe(area("assign-edit-change_summary-3")); // 쓰던 칸이 사라져도 Ctrl+Enter가 이어진다
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([3, 4].map((id) => ({ op: "edit_row", mapping_id: id, change_summary: { source: "manual", text: "Mine." } })));
+    });
+
+    it("leaves no English of the joined text on a cell whose To-be hold different texts", async () => {
+      ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
+      assign.translatePick.mockResolvedValue({ text: "English joined.", wording: null, failure: null });
+      api.getExportPreview.mockResolvedValue(show(7, ["", "가나\n다라"], [2]));
+      serve(7, cardsOf(["가나", "다라"]));
+      await mount(64);
+      await openWindow(2);
+      await tap("assign-edit-mode-one");
+      await tap("assign-edit-justification-suggest-translate");
+      expect(at("assign-edit-justification-english")).not.toBeNull();
+      await tap("assign-edit-cancel");
+      await tap("discard-text-confirm");
+
+      expect(at("assign-edit-texts")).toBeNull();
+      expect(find("sheet-cell-mark")).toBeNull();
+    });
   });
 
   it("always shows Turn into English, on only while the cell holds Korean, and puts the English in only when asked", async () => {

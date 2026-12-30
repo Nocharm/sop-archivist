@@ -8,7 +8,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop import document_replace, documents, ingest
+from app.sop.ingest import parse_extract_result
 from app.sop.models import BundleEvent, DocumentPrevious, Extraction, MappingRecheck
+from app.sop.paragraphs import ParsedDocument
 from app.sop.recommend import _read_side_hash
 from tests.access_helpers import run_in_session
 from tests.docx_factory import build_docx, p
@@ -115,6 +118,16 @@ class Desk:
             assert preview.json()[field] == out.json()[field], field
         assert out.json()["bundle_revision"] == revision + 1
         return preview.json(), out.json()
+
+    def count_lost_edits(self, side: str) -> int:
+        response = self.client.get(f"/api/documents/{self.docs[side]}/reread-impact", headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()["edits"]
+
+    def reread(self, side: str) -> dict:
+        response = self.client.post(f"/api/documents/{self.docs[side]}/reread", json={"revision": self.revision}, headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()
 
     def revert(self, side: str):  # noqa: ANN201 -- httpx 응답
         return self.client.post(f"/api/documents/{self.docs[side]}/revert", json={"revision": self.revision}, headers=OWNER)
@@ -302,6 +315,50 @@ def test_revert_brings_back_the_file_the_edits_and_the_mappings(desk: Desk) -> N
     assert desk.client.get(f"/api/documents/{desk.docs['asis']}/file", headers=OWNER).content == original
     again = desk.revert("asis")
     assert (again.status_code, again.json()["detail"]["code"]) == (409, "no_previous_file")
+
+
+def test_reread_counts_the_edits_a_replacement_or_a_revert_kept(desk: Desk) -> None:
+    # 바꾸기 · 되돌리기는 숨긴 줄을 남기고 조작 기록만 지운다 — 창은 0이라 했는데 다시 읽으면 숨긴 줄이 돌아왔다
+    desk.edit("asis", "hide", [desk.lines("asis", "7.3")[2]])
+    desk.edit("asis", "attach_up", desk.lines("asis", "7.2"))
+    desk.replace("asis", _changed(ASIS, 3, 1, "Wipe the pan with a wet cloth."))
+    assert desk.count_lost_edits("asis") == 2  # 붙은 7.1과 숨긴 줄
+    desk.edit("asis", "hide", desk.lines("asis", "7.4")[1:])
+    assert desk.count_lost_edits("asis") == 3
+    assert desk.revert("asis").status_code == 200
+    assert desk.count_lost_edits("asis") == 2
+
+    assert desk.reread("asis")["edits_removed"] == 2
+
+    assert not any(line["hidden"] for line in desk.side("asis")["lines"])
+    assert desk.count_lost_edits("asis") == 0
+
+
+def test_changed_reading_rules_are_not_edits_of_a_replaced_file(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    def hide_last(result: object, *args: object) -> ParsedDocument:
+        parsed = parse_extract_result(result, *args)
+        parsed.lines[-1].hidden = True
+        return parsed
+
+    for module in (ingest, document_replace, documents):  # 문서를 올린 뒤 읽기 규칙이 바뀌었다 — 저장된 구조는 옛 규칙의 것
+        monkeypatch.setattr(module, "parse_extract_result", hide_last)
+    desk.replace("asis", _changed(ASIS, 0, 1, "Turn both feet until the bubble is centered."))
+    assert not desk.side("asis")["lines"][-1]["hidden"]
+
+    assert desk.count_lost_edits("asis") == 0
+
+
+def test_reread_counts_the_edits_a_side_move_kept(desk: Desk) -> None:
+    def answer(value: str) -> None:
+        response = desk.client.post(f"/api/documents/{desk.docs['tobe']}/side-answer", json={"revision": desk.revision, "answer": value}, headers=OWNER)
+        assert response.status_code == 200, response.text
+
+    desk.edit("tobe", "hide", [desk.lines("tobe", "1.3")[1]])
+    desk.replace("tobe", _changed(TOBE, 1, 1, "Leave the power on for a full hour."))
+    answer("keep")  # 아무것도 지우지 않는다
+    assert desk.count_lost_edits("tobe") == 1
+    answer("move")
+    assert desk.count_lost_edits("tobe") == 1
 
 
 def test_reverting_a_tobe_file_restores_its_senders(desk: Desk) -> None:

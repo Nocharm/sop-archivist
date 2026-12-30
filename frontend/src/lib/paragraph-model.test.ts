@@ -27,6 +27,7 @@ import {
   planLineChunks,
   planTableBoxes,
   readJumpTable,
+  readHideScope,
   readMenuSelection,
   readLineTable,
   readMenuLines,
@@ -383,6 +384,55 @@ describe("menu on several picked paragraphs (§6.1)", () => {
     const both = buildParagraphIndex([doc("asis"), other]);
     const all = [...both.values()];
     expect(menuItemsFor({ kind: "paragraph", info: both.get(2)!, selection: readMenuSelection(both.get(2)!, new Set([2, 101]), all) })[3].enabled).toBe(false);
+  });
+});
+
+describe("Hide and Show reach everything picked in one document (user decision 2026-12-30)", () => {
+  const index = buildParagraphIndex([doc("asis")]);
+  const infos = [...index.values()];
+  const at = (id: number, lineId: number, picked: number[] = [lineId]): MenuSubject => {
+    const info = index.get(id)!;
+    return { kind: "line", info, line: info.lines.find((line) => line.id === lineId)!, lines: info.lines.filter((line) => picked.includes(line.id)) };
+  };
+  const wide = (own: MenuSubject, titles: number[], lines: number[], all = infos): MenuSubject => ({ ...own, hides: readHideScope(own, new Set(titles), new Set(lines), all) });
+  const hideOf = (subject: MenuSubject) => {
+    const item = menuItemsFor(subject).find((candidate) => candidate.id === "hide");
+    return [item?.labelKey, item?.count, item?.enabled];
+  };
+
+  it("hides the picked lines of two paragraphs in one edit and says how many", () => {
+    const subject = wide(at(3, 31), [], [21, 31]);
+    expect(buildEditInput("hide", subject)).toEqual({ op: "hide", document_id: 1, line_ids: [21, 31] });
+    expect(hideOf(subject)).toEqual(["assign.para.hideLineN", 2, true]);
+  });
+
+  it("takes every line of a picked paragraph next to picked lines, whichever was clicked last", () => {
+    const onLine = wide(at(3, 31), [2], [31]);
+    const onTitle = wide({ kind: "paragraph", info: index.get(2)! }, [2], [31]);
+    for (const subject of [onLine, onTitle]) {
+      expect(buildEditInput("hide", subject).line_ids).toEqual([20, 21, 22, 31]);
+      expect(hideOf(subject)).toEqual(["assign.para.hidePickedN", 2, true]);
+    }
+  });
+
+  it("stays as it was while the pick is this paragraph or these lines only", () => {
+    expect(wide(at(3, 31, [31, 32]), [], [31, 32]).hides).toBeUndefined();
+    expect(wide({ kind: "paragraph", info: index.get(2)! }, [2], []).hides).toBeUndefined();
+  });
+
+  it("keeps every other operation on the one paragraph", () => {
+    const own = at(3, 31);
+    const subject = wide(own, [], [21, 31]);
+    for (const op of ["new_paragraph", "attach_up", "send_down", "split_line"] as const) expect(buildEditInput(op, subject)).toEqual(buildEditInput(op, own));
+    expect(menuItemsFor(subject).filter((item) => item.id !== "hide")).toEqual(menuItemsFor(own).filter((item) => item.id !== "hide"));
+  });
+
+  it("hides nothing across two documents and names the reason", () => {
+    const other: SideDocument = { ...doc("tobe"), id: 2, paragraphs: doc("tobe").paragraphs.map((paragraph) => ({ ...paragraph, id: paragraph.id + 100 })), lines: doc("tobe").lines.map((line) => ({ ...line, id: line.id + 1000, paragraph_id: line.paragraph_id + 100 })) };
+    const subject = wide(at(3, 31), [], [31, 1021], [...buildParagraphIndex([doc("asis"), other]).values()]);
+    expect(hideOf(subject)).toEqual(["assign.para.hideLineN", 2, false]);
+    expect(menuItemsFor(subject).find((item) => item.id === "hide")?.disabledReasonKey).toBe("assign.key.hideOff");
+    expect(pickKeyEdit(subject, ["hide", "show"])).toBeNull();
   });
 });
 

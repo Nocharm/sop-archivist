@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, PreviewSheet } from "./api-export";
-import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findSideCell, getTextKey, listRowKeys } from "./sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findSideCell, getTextKey, isPartialCell, listRowKeys } from "./sheet-edit-model";
 
 const row = (cardId: number | null, missing: number[], cells = ["7.1", "", ""]): PreviewRow => ({
   cells,
@@ -46,6 +46,16 @@ describe("sheet editing", () => {
     const sheet = sheetOf(together(1, 2), together(1, 3));
 
     expect(applyTexts(sheet, new Map([[getTextKey(sheet.rows[0], 1), "Both."]])).rows.map((item) => item.cells[1])).toEqual(["Both.", ""]);
+  });
+
+  it("keeps a cell whose To-be texts differ out of writing in place until one text is written over them", () => {
+    const mixed: PreviewRow = { ...row(4, [], ["7.1", "A\nB", "Same."]), meta: { ...row(4, []).meta, card_ids: [4, 5], mixed_cols: [1] } as PreviewRow["meta"] };
+    const sheet = sheetOf(row(1, [1]), mixed, row(3, [1]));
+
+    expect([1, 2].map((column) => isPartialCell(mixed, column))).toEqual([true, false]);
+    expect(findCellBelow(sheet, { row: "1#0", column: 1 })).toEqual({ row: "3#0", column: 1 });
+    expect(findCellBelow(sheet, { row: "1#0", column: 2 })).toEqual({ row: "4#0", column: 2 });
+    expect(isPartialCell(applyTexts(sheet, new Map([[getTextKey(mixed, 1), "One."]])).rows[1], 1)).toBe(false);
   });
 
   it("leaves only rows to write and those just written, and drops the faded look when the row above is gone", () => {

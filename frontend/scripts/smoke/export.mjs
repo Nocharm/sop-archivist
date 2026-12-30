@@ -104,14 +104,20 @@ export async function run() {
     await takeShot("export-remaining-rows.png");
   });
 
-  // 9열 시트는 칸마다 읽을 폭(합 1,298px)을 지키고 창이 좁으면 가로로 굴린다 - 상자를 끌어 옮기고, 그 자리는 다시 열어도 남고, 폭에 맞추기는 창 폭에 담는다(사용자 요청 2026-12-12 H1)
+  // 9열 시트는 창이 좁으면 칸이 차례대로 줄고(합 1,114px까지, 사용자 결정 2026-12-30), 그래도 모자랄 때만 가로로 굴린다 - 상자를 끌어 옮기고, 그 자리는 다시 열어도 남고, 폭에 맞추기는 창 폭에 담는다(사용자 요청 2026-12-12 H1)
   await runStep("export: the wide sheet pans by dragging and Fit to width squeezes it", {}, async ({ page }) => {
     await page.goto(`${BASE}/bundles/${enBundleId}/export`);
     await wait(page, "export-restructuring-sheet");
     const frame = page.locator('[data-testid="export-restructuring-sheet"]');
     const readSizes = () => frame.evaluate((el) => ({ frame: el.clientWidth, table: Math.round(el.querySelector("table").getBoundingClientRect().width), left: el.scrollLeft }));
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const sizes = await readSizes();
+      check(`all nine columns fit a ${width}px window`, sizes.table <= sizes.frame + 1, JSON.stringify(sizes));
+    }
+    await page.setViewportSize({ width: 1100, height: 800 });
     const before = await readSizes();
-    check("the table keeps readable columns and is wider than the frame", before.table >= 1298 && before.table > before.frame, JSON.stringify(before));
+    check("on a narrower window the table keeps its narrowest columns and is wider than the frame", before.table >= 1114 && before.table > before.frame, JSON.stringify(before));
     const box = await frame.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 60);
     await page.mouse.down();
@@ -249,7 +255,7 @@ export async function run() {
     await takeShot("export-menu-unsent.png");
     await page.keyboard.press("Escape");
 
-    const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined);
+    const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined && row.meta.mixed_cols === undefined);
     const text = page.locator(`[data-testid="export-restructuring-row-${editAt}-cell-${rows[editAt].meta.edit_cols[0]}"]`);
     await text.scrollIntoViewIfNeeded();
     const box = await text.boundingBox();
@@ -411,7 +417,7 @@ export async function run() {
     const { sheets } = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const [sheet] = sheets;
     const column = sheet.column_keys.indexOf("change");
-    const rows = sheet.rows.map((row, index) => ({ row, index })).filter(({ row }) => row.meta?.edit_cols?.includes(column) && row.segments?.[column] === undefined && !row.over_limit?.includes(column))
+    const rows = sheet.rows.map((row, index) => ({ row, index })).filter(({ row }) => row.meta?.edit_cols?.includes(column) && row.segments?.[column] === undefined && !row.over_limit?.includes(column) && !row.meta.mixed_cols?.includes(column))
       .filter(({ row }, at, all) => at === 0 || row.meta.card_id !== all[at - 1].row.meta.card_id); // 한 카드가 갈린 두 행은 글이 하나라 지나간다
     await openExport(page);
     const cellAt = (index) => page.locator(`[data-testid="export-restructuring-row-${index}-cell-${column}"]`);
@@ -498,5 +504,17 @@ export async function run() {
     }
     const after = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
     check("downloading leaves the bundle revision as it was", after.revision === before.revision && after.updated_at === before.updated_at, `${before.revision} → ${after.revision}`);
+    // 표를 연 사이 행 묶기가 바뀌었다 - 받는 파일은 지금 값이고 표도 그것에 맞춘다(2026-12-30)
+    const notice = page.locator('[data-testid="toast-info"]').filter({ hasText: "reloaded to match the Excel" });
+    check("a file that matches the table says nothing", (await notice.count()) === 0);
+    const setLayout = (layout) => callApi(page, "PUT", `/bundles/${enBundleId}/export/layout`, { data: { row_layout: layout } });
+    check("someone else changes the row layout", (await setLayout("each")).status() === 200);
+    try {
+      await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="export-download"]').click()]);
+      await page.locator('[data-testid="export-layout-each"][aria-pressed="true"]').waitFor({ timeout: T });
+      check("the table follows the file, with one notice", (await notice.count()) === 1);
+    } finally {
+      await setLayout("one");
+    }
   });
 }

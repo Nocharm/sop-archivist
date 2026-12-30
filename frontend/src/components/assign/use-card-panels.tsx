@@ -34,6 +34,7 @@ import {
   type CardPanel,
   type CardRef,
   type PickItem,
+  type RowEdit,
   type RowTextChange,
 } from "@/lib/row-card-model";
 import type { PlaceLabel } from "@/lib/place-label";
@@ -127,12 +128,13 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
   }
 
   /** 있던 글을 갈아 끼웠으면 되돌릴 길을 알린다 */
-  function noteReplaced(group: CardGroup, changes: readonly RowTextChange[]) {
+  function noteReplaced(group: CardGroup, edits: readonly RowEdit[]) {
     const together = input.together ?? [];
-    const written = together.includes(group.id) ? cards.filter((card) => together.includes(card.id)) : group.cards;
-    const isReplaced = changes.some(
-      (change) => (change.change_summary !== undefined && group.merged.change_summary !== null) || (change.justification_extra !== undefined && written.some((card) => card.justification !== "")),
-    );
+    const isReplaced = edits.some(({ cardIds, change }) => {
+      const own = group.cards.filter((card) => cardIds.includes(card.id)); // 빈 곳에만 썼으면 갈아 끼운 글이 없다
+      const written = together.includes(group.id) ? cards.filter((card) => together.includes(card.id)) : own;
+      return (change.change_summary !== undefined && own.some((card) => card.change_summary !== null)) || (change.justification_extra !== undefined && written.some((card) => card.justification !== ""));
+    });
     if (isReplaced) showToast(t("assign.card.replaced", { key: formatAssignKey("undo") }), "info");
   }
 
@@ -177,7 +179,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
     else if (panelGroup !== null) {
       const change = buildPickChange(field, item);
       run(buildCommands(panelGroup, change));
-      noteReplaced(panelGroup, [change]);
+      noteReplaced(panelGroup, [{ cardIds: panelGroup.cards.map((card) => card.id), change }]);
     }
   }
 
@@ -266,7 +268,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
             if (group !== null && edits.length > 0) {
               const commands = group.cards.length > 1 ? buildRowEditCommands(edits) : edits.flatMap(({ change }) => buildCommands(group, change));
               run(commands);
-              noteReplaced(group, edits.map((item) => item.change));
+              noteReplaced(group, edits);
               savedDialog.current = { commands, editing: { ...editing, start: { field: editing.start.field, drafts: {}, saved: draft } } };
             }
             setEditing(null);

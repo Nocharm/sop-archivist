@@ -27,7 +27,9 @@ from app.sop.constants import (
     ASIS_SIDE, ASIS_SOURCE_KINDS, MEMBER_ROLES, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE,
 )
 from app.sop.doc_meta import detect_header_fields
-from app.sop.documents import MIN_REREAD_EXTRACTOR, READY_STATUS, DocumentContext, is_old_extractor
+from app.sop.documents import (
+    MIN_REREAD_EXTRACTOR, READY_STATUS, DocumentContext, build_edits_left, count_lost_edits, is_old_extractor,
+)
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.extract.types import ExtractResult
@@ -52,8 +54,9 @@ from app.sop.paragraph_store import (
 )
 from app.sop.paragraphs import ParsedDocument, ParsedLine, ParsedParagraph, is_content_line, is_object_kind, pick_row_head_line
 from app.sop.replace_rules import (
-    BlockFacts, ReplacePlan, StoredStructure, group_lines, list_linked, pick_best_link, plan_replacement,
+    BlockFacts, ReplacePlan, StoredStructure, group_lines, list_linked, list_stored_lines, pick_best_link, plan_replacement,
 )
+from app.sop.reset_rules import plan_document_reset
 from app.sop.segment import has_unstorable_char
 from app.sop.templates import rescore_document
 
@@ -556,7 +559,9 @@ async def replace_document(
     await ensure_new_file(session, bundle_id, document.side, sha256)
     draft = await _draft(session, bundle, document, result, parsed)
     state = await _dump_state(session, document, draft)
-    event_id = await _record_replacement(session, bundle, document, draft, actor=actor)
+    # 손댄 적 없는 문서는 세지 않는다 — 옛 규칙으로 읽은 문서는 다르게 읽힌 곳이 손질처럼 옮겨진다
+    edits_left = await asyncio.to_thread(_count_edits_left, draft.plan, parsed) if state["edits"] else 0
+    event_id = await _record_replacement(session, bundle, document, draft, edits_left=edits_left, actor=actor)
     await _keep_previous(session, document, state | {"event_id": event_id}, actor=actor)
 
     await delete_mapping_rows(session, draft.removed_ids)
@@ -591,10 +596,23 @@ async def replace_document(
     )
 
 
-async def _record_replacement(session: AsyncSession, bundle: Bundle, document: Document, draft: _Draft, *, actor: str) -> int:
+def _count_edits_left(plan: ReplacePlan, fresh: ParsedDocument) -> int:
+    """새 구조로 옮긴 손질 수 — 새 파일을 읽은 그대로와 다른 문단 · 숨김(초기화의 셈과 같다). id는 아직 없어 차례로 부른다."""
+    made = StoredStructure(
+        parsed=plan.parsed, line_ids=range(len(plan.parsed.lines)), paragraph_ids=range(len(plan.parsed.paragraphs)),
+        names={}, edited_from={}, read_as={},
+    )
+    named = {index for index, paragraph_id in plan.carry.paragraph_ids.items() if paragraph_id in plan.names}
+    found = plan_document_reset(list_stored_lines(made), named, fresh)
+    return found.edited + found.hidden
+
+
+async def _record_replacement(
+    session: AsyncSession, bundle: Bundle, document: Document, draft: _Draft, *, edits_left: int, actor: str
+) -> int:
     payload: dict[str, object] = {
         "document_id": document.id, "side": document.side, "mappings": len(draft.removed_ids), "mappings_kept": len(draft.kept),
-        "recheck": len(draft.rechecks), "schema": MAPPING_EVENT_SCHEMA,
+        "recheck": len(draft.rechecks), "schema": MAPPING_EVENT_SCHEMA, **build_edits_left({document.id: edits_left}),
     }
     if document.side == TOBE_SIDE and draft.dropped_keys:  # 이어지는 곳이 없는 것은 문서 지우기와 같은 까닭 표시(Target removed, D25)
         payload["removed_sources"] = [list(key) for key in sorted(draft.dropped_keys)]
@@ -677,6 +695,7 @@ async def _dump_state(session: AsyncSession, document: Document, draft: _Draft) 
             "uploaded_at": document.uploaded_at.isoformat(),
         },
         "structure": await dump_structure(session, document.id),
+        "edits": await count_lost_edits(session, document),
         "images": [dict(row._mapping) for row in images],
         "mappings": [snapshot_mapping(row) for row in await _load_rows_of(session, document.bundle_id, draft.touched_keys)],
         "rechecks": [
@@ -794,7 +813,7 @@ async def revert_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     await rescore_document(session, document)
     event_id = await _record(session, bundle.id, actor, EVENT_DOCUMENT_REVERT, {
         "document_id": document.id, "side": document.side, "mappings": len(plan.removed), "mappings_restored": len(plan.restored),
-        "schema": MAPPING_EVENT_SCHEMA,
+        "schema": MAPPING_EVENT_SCHEMA, **build_edits_left({document.id: state.get("edits", 0)}),
     })
     await _restore_rechecks(session, bundle, document, state, event_id=event_id)
     await session.execute(delete(DocumentPrevious).where(DocumentPrevious.document_id == document.id))

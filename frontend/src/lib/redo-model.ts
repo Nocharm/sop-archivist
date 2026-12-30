@@ -51,6 +51,8 @@ export function planFollow(paragraphIds: readonly number[]): FollowPlan {
 export interface UndoBook {
   /** 지금 Ctrl+Z가 되돌릴 칸 - 비었으면 매핑 칸(서버가 내 마지막 저장을 안다, 다시 할 것은 생기지 않는다) */
   peekUndo: () => UndoEntry;
+  /** 줄에 선 명령들(pending)이 차례로 끝난 뒤의 Ctrl+Z가 바닥 시트의 표에서 쓴 것을 되돌리나 - 답을 기다리지 않고 누른 그 자리에서 알아야 한다 */
+  willUndoSheet: (pending: readonly AssignCommand[]) => boolean;
   /** 받아들여진 쓰기의 칸들(제목 대체는 기록 둘 = 칸 둘) - 명령은 맨 아래 칸에만 적어, 칸을 모두 되돌린 뒤에야 명령째 다시 한다 */
   recordWrite: (entries: readonly UndoEntry[], command: AssignCommand) => void;
   /** 서버가 맨 위 칸을 되돌렸다 - outcome은 실제로 되돌린 종류(null이면 답을 못 받은 되돌리기 - 그 칸으로 본다) */
@@ -69,6 +71,8 @@ export interface UndoBook {
   countRedo: () => number;
 }
 
+const isSheetWrite = (command: AssignCommand | undefined) => command?.type === "save" && command.isSheet === true;
+
 export function createUndoBook(): UndoBook {
   let undo: UndoEntry[] = [];
   let redo: AssignCommand[] = [];
@@ -76,6 +80,25 @@ export function createUndoBook(): UndoBook {
   const redoing = new WeakSet<AssignCommand>();
   return {
     peekUndo: () => peekUndo(undo),
+    willUndoSheet(pending) {
+      const done = undo.map((entry) => ({ entry, isSheet: isSheetWrite(commands.get(entry)) }));
+      const undone = redo.map(isSheetWrite);
+      for (const command of pending) {
+        if (command.type === "undo") {
+          const top = done.at(-1);
+          if (top === undefined || (command.expect !== undefined && command.expect !== top.entry) || (command.onlySheet === true && !top.isSheet)) continue;
+          done.pop();
+          undone.push(top.isSheet);
+        } else if (command.type === "redo") {
+          const isSheet = undone.pop();
+          if (isSheet !== undefined) done.push({ entry: { kind: "mapping" }, isSheet });
+        } else {
+          if (!redoing.has(command)) undone.length = 0;
+          done.push({ entry: { kind: "mapping" }, isSheet: isSheetWrite(command) });
+        }
+      }
+      return done.at(-1)?.isSheet === true;
+    },
     recordWrite(entries, command) {
       if (!redoing.has(command)) redo = [];
       entries.forEach((entry, index) => {

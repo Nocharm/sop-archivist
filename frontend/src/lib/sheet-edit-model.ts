@@ -42,7 +42,7 @@ export function readTextField(sheet: PreviewSheet, column: number): PickField | 
   return key === "change" ? "change_summary" : key === "justification" ? "justification" : null;
 }
 
-/** 쓴 글을 겹친 표 - 글을 쓴 칸은 더 비어 있지 않고, 색 있는 비교 글은 평문이 된다 */
+/** 쓴 글을 겹친 표 - 글을 쓴 칸은 더 비어 있지 않고, 색 있는 비교 글은 평문이 되고, To-be마다 달랐던 글은 하나가 된다 */
 export function applyTexts(sheet: PreviewSheet, texts: ReadonlyMap<string, string>): PreviewSheet {
   if (texts.size === 0) return sheet;
   const rows = sheet.rows.map((row) => {
@@ -56,7 +56,7 @@ export function applyTexts(sheet: PreviewSheet, texts: ReadonlyMap<string, strin
       ...row,
       cells: row.cells.map((text, column) => (written.includes(column) ? read(column) : text)),
       segments: Object.fromEntries(Object.entries(row.segments ?? {}).filter(([column]) => !written.includes(Number(column)))),
-      meta: { ...meta, missing_cols: meta.missing_cols?.filter((column) => !isFilled(column)), fill_cols: meta.fill_cols?.filter((column) => !isFilled(column)) },
+      meta: { ...meta, missing_cols: meta.missing_cols?.filter((column) => !isFilled(column)), mixed_cols: meta.mixed_cols?.filter((column) => !written.includes(column)), fill_cols: meta.fill_cols?.filter((column) => !isFilled(column)) },
     };
   });
   return { ...sheet, rows };
@@ -95,9 +95,9 @@ export function findNextMissing(sheet: PreviewSheet, from: CellRef): CellRef | n
   return next === undefined ? null : { row: next.row, column: next.column };
 }
 
-/** 표의 글이 전부가 아닌 칸 - 색 있는 비교 글과 Excel 한계에서 잘린 글은 온 글이 있는 창에서 고친다 */
+/** 표에서 바로 쓰지 않고 창에서 고치는 칸 - 색 있는 비교 글, Excel 한계에서 잘린 글, To-be마다 다른 글(여기서 쓰면 이은 글 하나가 모두를 덮는다 - 서버 판정 mixed_cols) */
 export function isPartialCell(row: PreviewRow, column: number): boolean {
-  return row.segments?.[column] !== undefined || row.over_limit?.includes(column) === true;
+  return row.segments?.[column] !== undefined || row.over_limit?.includes(column) === true || row.meta?.mixed_cols?.includes(column) === true;
 }
 
 /** 바로 아래 행의 같은 칸 - 글이 있어도 간다(사용자 결정 2026-12-30). 여기서 쓸 수 없는 행과 창에서만 고치는 칸, 같은 글이 이어지는 행(한 카드가 갈린 두 행)은 지나간다. 없으면 null */

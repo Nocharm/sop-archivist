@@ -14,6 +14,7 @@ import { loadBundle, removeBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 import { INPUT_FIELD } from "@/lib/ui-classes";
+import { dropUploads } from "@/lib/upload-store";
 
 interface BundleDeleteModalProps {
   bundle: Bundle;
@@ -44,6 +45,7 @@ export function BundleDeleteModal({ bundle, onClose, onDeleted }: BundleDeleteMo
     showToast(t("bundles.delete.done", { title: bundle.title }));
     if (onDeleted) onDeleted();
     else navigate("/", { immediate: true });
+    dropUploads(bundle.id);
     removeBundle(bundle.id);
   };
 

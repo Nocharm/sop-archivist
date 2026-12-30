@@ -20,7 +20,7 @@ import { useI18n } from "@/lib/i18n";
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 import { describePlaces, groupPlaces, readPlaceLabel, type PlaceLabel } from "@/lib/place-label";
 import { planPicture } from "@/lib/received-model";
-import { describeCardState, groupRowCards, hasAsisLines, listPlaceTexts, listRemovableIds, type CardGroup, type CardPanel, type CardRef } from "@/lib/row-card-model";
+import { describeCardState, groupRowCards, hasAsisLines, listBlankCards, listPlaceTexts, listRemovableIds, type CardGroup, type CardPanel, type CardRef } from "@/lib/row-card-model";
 
 /** 카드가 여는 것들 - 플라이아웃과 창은 배정 판이 하나씩 그린다(assign-board.tsx) */
 export interface CardActions {
@@ -175,12 +175,13 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
 
   const readPlaceName = (cardIds: readonly number[]) => describePlaces(places.filter((place) => cardIds.includes(place.cardId)), docs.length === 1);
 
-  /** 두 칸의 글 - To-be마다 다르면 어느 자리의 글인지 앞에 단다 */
+  /** 두 칸의 글 - To-be마다 다르거나 써야 하는데 빈 곳이 있으면 어느 자리의 글인지 앞에 단다 */
   function renderText(field: PickField): ReactNode | null {
     const texts = listPlaceTexts(group.cards, field);
     if (texts.length === 0) return null;
     const read = (item: (typeof texts)[number]) => (item.segments === null ? item.text : <Segments segments={item.segments} />);
-    if (texts.length === 1) return read(texts[0]);
+    const blanks = listBlankCards(group.cards, field);
+    if (texts.length === 1 && blanks.length === 0) return read(texts[0]);
     return (
       <dl className="asg-tf-each">
         {texts.map((item) => (
@@ -189,6 +190,15 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
             <dd>{read(item)}</dd>
           </div>
         ))}
+        {blanks.length > 0 && (
+          <div data-testid={`${testId}-${field}-blank`}>
+            <dt>{readPlaceName(blanks.map((item) => item.id))}</dt>
+            <dd data-none="">
+              <i className="sv-todo" aria-hidden />
+              {t("assign.card.notWritten")}
+            </dd>
+          </div>
+        )}
       </dl>
     );
   }
