@@ -104,6 +104,36 @@ function measureChipRow(row: HTMLDivElement | null, filter: StateFilter) {
   };
 }
 
+interface NotMappedPickerProps {
+  isOn: boolean;
+  /** 남은 문단 수 - 아직 받지 못했으면 null */
+  count: number | null;
+  /** 지금 매핑의 수가 아직 아니다 */
+  isStale: boolean;
+  onToggle: () => void;
+}
+
+/** To-be Tree 머리의 거름 칩(사용자 결정 2026-12-30) - As-is의 Unassigned 칩과 같은 모양, 거르는 것은 New 탭의 남은 것과 같다 */
+export function NotMappedPicker({ isOn, count, isStale, onToggle }: NotMappedPickerProps) {
+  const { t } = useI18n();
+  return (
+    <div className="asg-fpick" role="group" aria-label={t("assign.filter.label")}>
+      <Tooltip label={t("assign.filter.tip.notMapped")}>
+        <button type="button" className="chip-toggle asg-fchip" aria-pressed={isOn} data-filter="notMapped" data-testid="assign-filter-not-mapped" onClick={onToggle}>
+          {t("assign.filter.notMapped")}
+          {count !== null ? (
+            <b className="tabular-nums" data-stale={isStale ? "" : undefined}>
+              {count}
+            </b>
+          ) : (
+            isOn && <Loader2 size={12} strokeWidth={1.5} className="animate-spin" aria-hidden />
+          )}
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 /** Unassigned 칩 하나 + 나머지 ▾(Q3). ▾는 걸린 거름이 목록 쪽이면 그 이름 · 수를 보이고, 번호 튐이 있으면 ⚠를 단다 */
 export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPickerProps) {
   const { t } = useI18n();

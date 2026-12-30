@@ -60,7 +60,8 @@ def test_new_lines_show_two_and_count_the_rest(client: TestClient) -> None:
 
     assert item["kind"] == "lines" and [line["text"] for line in item["lines"]] == extra[:2]
     assert [line["id"] for line in item["lines"]] == [desk.line("Wear"), desk.line("Keep")]
-    assert (item["n_more"], item["n_new"]) == (3, 5)
+    assert (item["n_more"], item["n_new"], len(item["new_line_ids"])) == (3, 5, 5)
+    assert item["new_line_ids"][:2] == [line["id"] for line in item["lines"]]
 
 
 def test_decided_cards_and_dropped(client: TestClient) -> None:

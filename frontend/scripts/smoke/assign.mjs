@@ -2,7 +2,7 @@
 // Covered: the seeded bundle's demo mappings and the bottom sheet (Space tap / hold, M → Match, A → As-is paragraphs tab, Esc), tree rows (indent, fold, 2L / 1L, a pick opens its lines, → keeps them),
 // the original view (Preview paints the picked paragraph, 1100px, split / float / side column, figure and table jumps, To-be pane), the one find bar (filter, gap rows, hit lines, Similar, empty state, F),
 // the Hidden lines button and a held H, sending (Enter, undo, 1:n, a note, D, a line of its own, a whole document inherited, filters), section suggestions (1 sends, Prev after the paragraph before),
-// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
+// link lines and the Enter line, Batch (exact text and the justification view), New (content only in the To-be), the To-be Not mapped filter, unchanged (Same text / Changed, Compare, Mark as unchanged), a save that follows someone else's change,
 // the hover links hv1~hv8, the Number jumps chip (a ⚠ is a tooltip only), and the shared paragraph tools:
 // both columns' line menus carry the same paragraph items, New paragraph here, Attach to paragraph above asking before it deletes a paragraph (cancel keeps everything, Ctrl+Z brings it back), Hide line and a held H.
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
@@ -738,6 +738,44 @@ export async function run() {
     await chip.click();
     const pressedOff = await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "false");
     check("the pressed chip clears the filter", pressedOff === "false" && (await page.locator('[data-testid="assign-filter-more"]').getAttribute("data-filter")) === "all", String(pressedOff));
+  });
+
+  // To-be의 Not mapped 거름(사용자 결정 2026-12-30) - 서버의 남은 것만 남기고, 고른 As-is가 간 곳은 거름 밖이어도 흐리게 함께 보인다
+  await runStep("assign: Not mapped leaves the To-be paragraphs nothing came to, and keeps the place the picked As-is went to in view", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, tobe, groups, nodes }) => {
+      const readLeft = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/to-be-only`))).remaining.map((item) => item.paragraph_id);
+      const before = await readLeft();
+      // 7.3의 줄 하나와 글이 같은 끝 문단 - 받으면 새 줄이 남지 않아 거름에서 빠진다(글이 다르면 새 줄이 있는 문단으로 남는다)
+      const target = tobe[0].paragraphs.find((item) => item.title.startsWith("Write the displayed value"));
+      check("the To-be step the As-is copied is still not mapped", target !== undefined && before.includes(target.id));
+      await openAssign(page, bundleId);
+      const chip = page.locator('[data-testid="assign-filter-not-mapped"]');
+      const readCount = async () => Number((await chip.innerText()).replace(/\D/g, ""));
+      const counted = await readUntil(readCount, (value) => value === before.length);
+      check("the chip counts what the server left", counted === before.length, `${counted} / ${before.length}`);
+      const row = page.locator(`[data-testid="assign-para-${target.id}"]`);
+      await chip.click();
+      await readUntil(() => chip.getAttribute("aria-pressed"), (value) => value === "true");
+      await clickAsis(page, groups["7.3"].id);
+      await clickTobe(page, target.id);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.3"].id, "node");
+      const after = await readUntil(readLeft, (value) => !value.includes(target.id));
+      check("the server no longer counts the paragraph that was sent to", !after.includes(target.id) && after.length === before.length - 1, `${before.length} → ${after.length}`);
+      check("the chip follows the save", (await readUntil(readCount, (value) => value === after.length)) === after.length);
+      check("the row just sent to stays in view", (await row.count()) === 1);
+      // 다른 As-is를 골라 하나 더 보내면 앞에 보낸 줄은 빠지고, 보낸 As-is를 다시 고르면 흐리게 돌아온다
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, nodes["ch1/1.1"]);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.1"].id, "node");
+      check("an earlier place leaves the filter after the next send", (await readUntil(() => row.count(), (value) => value === 0)) === 0);
+      await clickAsis(page, groups["7.3"].id);
+      const tone = await readUntil(async () => ((await row.count()) === 1 ? row.getAttribute("data-tone") : null), (value) => value === "context");
+      check("picking a sent As-is brings its place back, faded", tone === "context", String(tone));
+      await chip.click();
+      check("pressing the chip again shows every row", (await readUntil(() => page.locator('[data-testid="assign-tobe"] [data-tone="context"]').count(), (value) => value === 0)) === 0 && (await chip.getAttribute("aria-pressed")) === "false");
+    }, { asisFiles: RECOMMEND_FILES });
   });
 
   // 맞는 것 없는 문서들(사용자 요청 2026-12-11) - 이름 줄을 카드처럼 포개고 위에 붙지 않는다(문서마다 붙으면 굴릴수록 같은 자리에 쌓인다). 읽기만 한다

@@ -6,8 +6,7 @@ import {
   countSearchHits,
   findSearchHits,
   isMarked,
-  isSearchEmpty,
-  readAsisEmptyCause,
+  readTreeEmptyCause,
   listMeaningLines,
   markSearchFields,
   matchSearch,
@@ -29,28 +28,18 @@ const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack
 /** 칠한 조각을 [글, 칠] 꼴로 - 칠 없는 조각은 글만 */
 const marks = (fields: string[], raw: string) => markSearchFields(fields, q(raw), matchSearch(buildSearchHaystack(fields), q(raw)) ?? "exact").map((pieces) => pieces.map((piece) => (piece.mark === null ? piece.text : [piece.text, piece.mark])));
 
-describe("isSearchEmpty", () => {
-  it("is true only while finding with no hit at all - not when nothing is searched, and not while the To-be lines are still loading", () => {
-    expect(isSearchEmpty(q("zzz"), 0)).toBe(true);
-    expect(isSearchEmpty(q("zzz"), 2)).toBe(false);
-    expect(isSearchEmpty(null, 0)).toBe(false);
-    expect(isSearchEmpty(q("zzz"), null)).toBe(false);
-    expect(isSearchEmpty(q("zzz"), 0, true)).toBe(false);
-  });
-});
-
-describe("readAsisEmptyCause", () => {
+describe("readTreeEmptyCause", () => {
   it("tells a filter with nothing in it, a find with no hit, and a find whose hits are all outside the filter apart", () => {
-    expect(readAsisEmptyCause(null, 0, true, null)).toEqual({ kind: "filter" });
-    expect(readAsisEmptyCause(q("zzz"), 0, false, null)).toEqual({ kind: "find" });
-    expect(readAsisEmptyCause(q("zzz"), 0, true, 0)).toEqual({ kind: "find" });
-    expect(readAsisEmptyCause(q("zzz"), 0, true, 120)).toEqual({ kind: "outside", nFound: 120 });
+    expect(readTreeEmptyCause(null, 0, true, null)).toEqual({ kind: "filter" });
+    expect(readTreeEmptyCause(q("zzz"), 0, false, null)).toEqual({ kind: "find" });
+    expect(readTreeEmptyCause(q("zzz"), 0, true, 0)).toEqual({ kind: "find" });
+    expect(readTreeEmptyCause(q("zzz"), 0, true, 120)).toEqual({ kind: "outside", nFound: 120 });
   });
 
   it("is null while anything shows, while nothing is filtered or found, and while the find text is still loading", () => {
-    expect(readAsisEmptyCause(q("zzz"), 3, true, null)).toBeNull();
-    expect(readAsisEmptyCause(null, null, false, null)).toBeNull();
-    expect(readAsisEmptyCause(q("zzz"), 0, true, 5, true)).toBeNull();
+    expect(readTreeEmptyCause(q("zzz"), 3, true, null)).toBeNull();
+    expect(readTreeEmptyCause(null, null, false, null)).toBeNull();
+    expect(readTreeEmptyCause(q("zzz"), 0, true, 5, true)).toBeNull();
   });
 });
 

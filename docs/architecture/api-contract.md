@@ -491,7 +491,7 @@ interface IconDismissed {
 | `POST /bundles/{id}/reset/undo` | owner · `bundle.admin` | `{revision}` | `{revision}` — 마지막 초기화 바로 앞으로(매핑 · 글 · 표시 · 문단 · 숨김, id까지). 초기화한 뒤의 매핑과 되돌린 문서의 손질은 없어진다. 되돌릴 것이 없으면 409 `no_previous_reset` |
 | `GET /bundles/{id}/exact-matches?hit=&min_chars=&meaning=` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 Same text · Similar인 것, 조절값 셋(`hit` 50~100 기본 80, `min_chars` 5~40 기본 15, `meaning` `off` · `wide` · `normal` · `narrow` 기본 `normal`, 아래 "Batch") |
 | `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, hit?, min_chars?, meaning?, items: {paragraph_id, target_paragraph_id, split_target_ids?, place_ids?, line_target_ids?}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번, 목록과 같은 조절값으로 다시 판정) |
-| `GET /bundles/{id}/to-be-only` | owner · editor | — | `ToBeOnly` — To-be에만 있는 내용(아래). New 탭에 들어올 때와 매핑이 바뀌었을 때만 부른다 |
+| `GET /bundles/{id}/to-be-only` | owner · editor | — | `ToBeOnly` — To-be에만 있는 내용(아래). New 탭에 들어올 때와 매핑이 바뀌었을 때, To-be Tree의 **Not mapped** 거름을 켠 동안, 그리고 저장이 3초 멈췄을 때(칩의 수)만 부른다 |
 | `GET /bundles/{id}/to-be-only/{paragraph_id}/asis` | owner · editor | — | `{ items: { paragraph_id; basis: "text" \| "meaning" }[]; used_meaning: boolean }` — 남은 것 하나에 맞는 As-is 문단 다섯까지(차례가 순위, 점수는 싣지 않는다). 아래 |
 | `GET /bundles/{id}/justifications` | owner · editor | — | `{items: {text, rows, paragraphs}[], revision}` — 이 묶음 행들의 Justification 고유값(아래 "Justification 고유값 · 일괄 바꾸기") |
 | `POST /bundles/{id}/justifications/replace` | owner · editor | `{revision, from, to}` | `MappingWrite` — 사유가 `from`과 같은 행 전부를 `to`로(빈 글이면 지우기), 한 번의 저장 · 되돌리기 한 번 |
@@ -550,14 +550,14 @@ interface ToBeOnly {
   revision: number;
   undecided_asis: number;   // 미배정 + 일부 배정 As-is 문단 — 0이 아니면 화면은 훑지 않고 먼저 정하라고 알린다
   scanned: number;          // 훑은 To-be 문단 수
-  remaining: (Place & { kind: "paragraph" | "lines"; lines: { id: number; text: string }[]; n_more: number; n_new: number })[];
+  remaining: (Place & { kind: "paragraph" | "lines"; lines: { id: number; text: string }[]; n_more: number; n_new: number; new_line_ids: number[] })[];
   added: (Place & { n_lines: number; text: string; card: RowCard })[];        // Excel에 실을 행 — card는 보낸 곳 카드와 같은 꼴(line_ids는 [])
   dropped: (Place & { n_lines: number; mapping_ids: number[] })[];            // 되돌리기는 op remove에 mapping_ids
 }
 type Place = { paragraph_id: number; document_id: number; label: string; title: string };   // 모두 To-be 문서 · 문단 차례
 ```
 
-- `remaining`의 `paragraph`는 As-is가 오지 않은 문단(`lines`는 제목 아래 첫 줄 하나, `n_more`는 나머지 수), `lines`는 As-is를 받았지만 어느 것과도 맺지 않은 새 줄이 있는 문단(앞의 둘, `n_new`는 새 줄 수). `n_lines`가 0이면 문단째다. 한 문단의 새 줄을 나눠 정했으면 `added`와 `dropped`에 함께 나온다.
+- `remaining`의 `paragraph`는 As-is가 오지 않은 문단(`lines`는 제목 아래 첫 줄 하나, `n_more`는 나머지 수), `lines`는 As-is를 받았지만 어느 것과도 맺지 않은 새 줄이 있는 문단(앞의 둘, `n_new`는 새 줄 수, `new_line_ids`는 새 줄 전부 - To-be Tree의 **Not mapped** 거름이 펼친 줄에서 짚는다). `n_lines`가 0이면 문단째다. 한 문단의 새 줄을 나눠 정했으면 `added`와 `dropped`에 함께 나온다.
 - 맞는 As-is(`…/{paragraph_id}/asis`): 받지 않은 문단이면 문단 글, 받은 문단이면 새 줄의 글로 찾는다. 글자 순위와 저장된 벡터의 뜻 순위를 자리로 섞고(`1 / (60 + 자리)`), `basis`는 더 앞선 쪽(같으면 `text`)이다. 벡터가 아직 없는 문단은 뜻이 먼 것으로 치지 않고 글자 자리를 그대로 쓴다(색인 중에 글자의 첫째가 밀려나지 않게). 임베딩 서버를 부르지 않는다 — 설정이 없거나 벡터가 없으면 `used_meaning: false`로 글자만. 이미 보낸 As-is도 나오고 숨은 문단은 나오지 않는다. 번호 · 제목 · 지금 보낸 곳은 화면이 가진 문단 · 매핑 응답에서 그린다. 남은 것이 아닌 문단이면 422 `mark_nothing`.
 
 **Justification 고유값 · 일괄 바꾸기**(사용자 결정 2026-12-06 — Batch 탭 "사유" 갈래):

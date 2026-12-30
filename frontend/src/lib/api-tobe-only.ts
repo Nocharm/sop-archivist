@@ -23,6 +23,8 @@ export interface RemainingItem extends ToBeOnlyParagraph {
   n_more: number;
   /** lines일 때 새 줄 수, paragraph면 0 */
   n_new: number;
+  /** lines일 때 새 줄 전부(문서 차례), paragraph면 빈 목록 */
+  new_line_ids: number[];
 }
 
 /** Excel에 실을 행 하나 */

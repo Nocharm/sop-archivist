@@ -35,7 +35,7 @@ import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
 import { PreviewSide } from "@/components/assign/preview-side";
 import { PreviewSplit } from "@/components/assign/preview-split";
 import { PreviewTools } from "@/components/assign/preview-tools";
-import { ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/assign/assign-top-tools";
+import { NotMappedPicker, ProgressMeter, SearchRowTools, StateFilterPicker } from "@/components/assign/assign-top-tools";
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
@@ -96,6 +96,7 @@ import {
   listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
+  listPendingTargetIds,
   listPickSources,
   moveCursor,
   isPickedForSubject,
@@ -136,16 +137,17 @@ import { flashSeam } from "@/lib/seam-flash";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useNewTab } from "@/lib/use-new-tab";
+import { useTobeLeft } from "@/lib/use-tobe-left";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useSpreadLinks, useTobeLinks } from "@/lib/use-link-lines";
 import { readPlaceLabel } from "@/lib/place-label";
 import { buildRowEditCommands, hasAsisLines, listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { buildMarkCommands } from "@/lib/tobe-only-model";
-import { isSearchEmpty, readAsisEmptyCause, stepSearchScope } from "@/lib/tree-search";
+import { readTreeEmptyCause, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { buildTobeShown, findTobeAnchor, getAnchorKey, listHoverEnds, selectTreeRow } from "@/lib/link-lines";
+import { buildTobeShown, findTobeAnchor, getAnchorKey, listHoverEnds, listSentTargetIds, selectTreeRow } from "@/lib/link-lines";
 import { getOriginRowKey } from "@/lib/link-spread";
 import { planReceived } from "@/lib/received-model";
 import { useLoaded } from "@/lib/use-loaded";
@@ -200,6 +202,7 @@ function scrollToParagraph(paragraphId: number, smooth = false): ScrollTarget {
 }
 
 const NO_REASON_LINES: readonly number[] = [];
+const NO_NEW_LINES: ReadonlyMap<number, ReadonlySet<number>> = new Map();
 const NO_PARAGRAPH_IDS: ReadonlySet<number> = new Set();
 
 /** To-be 문단의 머리를 판 가운데 조금 위에 두어 펼친 줄이 보이게 굴린다 - focusLineIds(가리킨 추천의 근거 줄)가 있으면 그 줄들을 판 가운데에 */
@@ -360,6 +363,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [tobeLines, setTobeLines] = useState<LinesOpen>(NO_LINES_OPEN);
   const openTobe = useMemo(() => listOpenLines(tobeLines), [tobeLines]);
   const [filter, setFilter] = useState<StateFilter>("all");
+  const [isLeftOn, setLeftOn] = useState(false); // To-be의 Not mapped 거름
+  const [lastSent, setLastSent] = useState<readonly number[]>(NO_PARAGRAPHS); // 마지막으로 보낸 To-be 문단 - 거름이 켜져 있어도 바로 사라지지 않게
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
   // 아래 문단을 접은 문단 · 문단을 접은 문서(Tree 줄 · 문서 머리의 쉐브론, 두 Tree 같은 꼴) - 처음에는 모두 펼친다
   const [asisFolds, setAsisFolds] = useState<TreeFolds>(NO_FOLDS);
@@ -543,15 +548,23 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const readAsisOwner = useCallback((lineId: number) => findLineOwner(asisIndex, lineId)?.info.paragraph.id, [asisIndex]);
   const readTobeOwner = useCallback((lineId: number) => findLineOwner(tobeIndex, lineId)?.info.paragraph.id, [tobeIndex]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
+  const unsettled = queue.unsettled;
+  const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
+  // 정하지 않은 As-is - 0이면 To-be에만 있는 내용을 훑을 차례다
+  const nUndecided = progress.unassigned + progress.partial;
+  const newTab = useNewTab({ startView: start.tab === "decided" ? "decided" : "remaining", bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
+  const isNewDecided = isNewShown && newTab.view === "decided";
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts). 찾기는 받은 줄 안에서(두 쪽 같다)
-  const search = useTreeSearch({ bundleId, asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
+  // To-be의 Not mapped 거름(사용자 결정 2026-12-30) - 목록을 받기 전에는 거르지 않은 채 둔다
+  const tobeLeft = useTobeLeft({ bundleId, revision: view.revision, canRead: canWrite, isOn: isLeftOn, isBusy: unsettled.length > 0, known: newTab.scan.data });
+  const search = useTreeSearch({ bundleId, asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, tobeLeft: isLeftOn ? tobeLeft.ids : null, showHidden });
   const { asisMatches, asisHits, openedAsisGaps, openedTobeGaps } = search;
   // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
   // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
   const pickedTargetId = readFoundPick(rawPickedTargetId, search.tobeHitIds, pickedView === search.viewKey);
-  // 빈 Tree(tree-search readAsisEmptyCause · isSearchEmpty) - 그 Tree 칸에 까닭과 빈 상태(한쪽만 비면 그쪽만). To-be에는 상태 거름이 없어 찾기 없음뿐
+  // 빈 Tree(tree-search readTreeEmptyCause) - 그 Tree 칸에 까닭과 빈 상태(한쪽만 비면 그쪽만)
   const filterName = filter === "all" ? "" : t(`assign.filter.${filter}`);
-  const asisEmptyCause = readAsisEmptyCause(search.asisQuery, asisMatches?.size, filter !== "all", search.asisFoundUnfiltered, search.meaning.isPending);
+  const asisEmptyCause = readTreeEmptyCause(search.asisQuery, asisMatches?.size, filter !== "all", search.asisFoundUnfiltered, search.meaning.isPending);
   // 두 Tree는 memo다 - 까닭이 같으면 같은 객체를 넘긴다
   const asisEmptyKind = asisEmptyCause?.kind ?? null;
   const nFoundOutside = asisEmptyCause?.kind === "outside" ? asisEmptyCause.nFound : 0;
@@ -559,8 +572,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     (): TreeEmpty | null => (asisEmptyKind === null ? null : { cause: asisEmptyKind === "outside" ? { kind: "outside", nFound: nFoundOutside } : { kind: asisEmptyKind }, text: search.text, filterName }),
     [asisEmptyKind, nFoundOutside, search.text, filterName],
   );
-  const isTobeEmpty = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.meaning.isPending);
-  const tobeEmpty = useMemo((): TreeEmpty | null => (isTobeEmpty ? { cause: { kind: "find" }, text: search.text, filterName: "" } : null), [isTobeEmpty, search.text]);
+  const tobeEmptyCause = readTreeEmptyCause(search.tobeQuery, search.tobeMatches?.size, isLeftOn, search.tobeFoundUnfiltered, search.meaning.isPending);
+  const tobeEmptyKind = tobeEmptyCause?.kind ?? null;
+  const nTobeOutside = tobeEmptyCause?.kind === "outside" ? tobeEmptyCause.nFound : 0;
+  const leftName = t("assign.filter.notMapped");
+  const tobeEmpty = useMemo(
+    (): TreeEmpty | null => (tobeEmptyKind === null ? null : { cause: tobeEmptyKind === "outside" ? { kind: "outside", nFound: nTobeOutside } : { kind: tobeEmptyKind }, text: search.text, filterName: leftName }),
+    [tobeEmptyKind, nTobeOutside, search.text, leftName],
+  );
   // 접힌 곳 안이어도 커서 문단은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 문단은 건너뛴다). 거를 때는 거름 보기의 보이는 문단 차례
   const asisPlan = useMemo(
     () => planParagraphRows(asis, asisIndex, { folds: asisFolds, keep: rawPick.cursor, showHidden, filter: asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits } }),
@@ -569,14 +588,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
   const paragraphTodos = useMemo(() => listParagraphTodos(view.paragraphs.values()), [view.paragraphs]);
-  const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
-  const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
-  // 정하지 않은 As-is - 0이면 To-be에만 있는 내용을 훑을 차례다
-  const nUndecided = progress.unassigned + progress.partial;
-  const newTab = useNewTab({ startView: start.tab === "decided" ? "decided" : "remaining", bundleId, revision: view.revision, isShown: isNewShown, undecided: nUndecided, unsettled });
-  const isNewDecided = isNewShown && newTab.view === "decided";
   const changes = useMemo(() => countChangedCards(view.paragraphs.values()), [view.paragraphs]);
   const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs), [asisInfos, view.paragraphs]);
   // As-is Tree 머리의 진행 막대 · 거름 - 그릴 때마다 새 요소를 주면 memo된 As-is Tree가 상관없는 그리기(사유 타자 등)에도 통째로 다시 그려진다
@@ -589,24 +602,19 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     ),
     [progress, changes, filter, filterCounts],
   );
+  // To-be Tree 머리의 거름 - As-is와 같은 모양(사용자 결정 2026-12-30). 이 목록은 구성원만 읽는다
+  const nLeft = tobeLeft.ids?.size ?? null;
+  const isLeftStale = tobeLeft.isStale;
+  const toggleLeft = useLatestCallback(() => {
+    if (!isLeftOn && tobeLeft.hasFailed) tobeLeft.retry();
+    setLeftOn(!isLeftOn);
+  });
+  const tobeHeadExtra = useMemo(() => (canWrite ? <NotMappedPicker isOn={isLeftOn} count={nLeft} isStale={isLeftStale} onToggle={toggleLeft} /> : undefined), [canWrite, isLeftOn, nLeft, isLeftStale, toggleLeft]);
   const documentProgress = useMemo(() => countDocumentProgress(view.paragraphs.values()), [view.paragraphs]);
   const targetCounts = useMemo(() => countSourcesByTarget(view.paragraphs.values()), [view.paragraphs]);
-  const isTobeSearching = search.tobeQuery !== null;
-  // 찾는 동안 남은 고름(readFoundPick을 지난 것 - 지금 보기에서 누른 위 문단 · 펼친 틈의 문단)은 맞지 않아도 남는다 - 찾지 않을 때는 문단을 골라도 줄을 다시 짓지 않는다
-  const tobeKeep = isTobeSearching ? pickedTargetId : null;
-  const tobeHitIds = search.tobeHitIds;
-  const tobeHits = search.tobeHits;
-  const tobePlan = useMemo(
-    () =>
-      planParagraphRows(tobe, tobeIndex, {
-        folds: tobeFolds,
-        keep: tobeKeep,
-        showHidden,
-        documentIds: tobeDocumentIds,
-        filter: tobeHitIds === null ? undefined : { matches: tobeHitIds, openedGaps: openedTobeGaps, hits: tobeHits },
-      }),
-    [tobe, tobeIndex, tobeFolds, tobeKeep, showHidden, tobeDocumentIds, tobeHitIds, openedTobeGaps, tobeHits],
-  );
+  const isTobeNarrowed = search.tobeMatches !== null;
+  // 거르는 동안 남은 고름(readFoundPick을 지난 것 - 지금 보기에서 누른 위 문단 · 펼친 틈의 문단)은 맞지 않아도 남는다 - 찾지 않을 때는 문단을 골라도 줄을 다시 짓지 않는다
+  const tobeKeep = isTobeNarrowed ? pickedTargetId : null;
 
   // 거름이 가린 문단은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = useMemo(() => keepVisiblePick(rawPick, order, readAsisOwner), [rawPick, order, readAsisOwner]);
@@ -694,6 +702,37 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   if (skippedWait !== null && skippedWait !== waitKey) setSkippedWait(null);
   const isRankWaiting = isSuggestOn && isAiRankWaiting({ ...aiWaitInput, isSkipped: skippedWait === waitKey });
   const isAiWaitLong = useDelayedFlag(isRankWaiting, AI_RANK_WAIT_MS, waitKey);
+  // Not mapped 거름을 켠 채 As-is를 고르면(사용자 결정 2026-12-30) - 거름은 그대로 두고, 그 As-is가 간 곳 · 이전에 보낸 곳 · 추천 · 누른 Batch 행이 갈 곳과 방금 보낸 곳을
+  // 맞지 않아도 흐리게 함께 보인다. 찾기까지 걸렸으면 찾기에 걸린 것만(결과가 먼저)
+  const justSent = useMemo(() => listPendingTargetIds(pending, readTobeOwner), [pending, readTobeOwner]);
+  if (justSent.length > 0 && justSent !== lastSent) setLastSent(justSent);
+  const tobeHitIds = search.tobeHitIds;
+  const isLeftFiltering = isLeftOn && isTobeNarrowed;
+  const shownCandidates = isLeftFiltering && isSuggestOn && !isRankWaiting ? headSuggest.candidates : undefined;
+  const tobeContext = useMemo(() => {
+    if (!isLeftFiltering) return NO_IDS;
+    const states = pick.paragraphs.flatMap((id) => view.paragraphs.get(id) ?? []);
+    const ids = [
+      ...states.flatMap((state) => [...listSentTargetIds(state), ...(state.recheck?.targets ?? []).flatMap((target) => target.paragraph_id ?? [])]),
+      ...(shownCandidates ?? []).map((candidate) => candidate.paragraph_id),
+      ...(batchFocus !== null && batchFocus.paragraphId === pick.cursor ? batchFocus.targets.map((target) => target.paragraphId) : []),
+      ...lastSent,
+    ];
+    return new Set(tobeHitIds === null ? ids : ids.filter((id) => tobeHitIds.has(id)));
+  }, [isLeftFiltering, pick, view.paragraphs, shownCandidates, batchFocus, lastSent, tobeHitIds]);
+  const tobeKept = useMemo(() => (isLeftFiltering && tobeHitIds === null ? new Set(rawTobePick.paragraphs) : NO_IDS), [isLeftFiltering, tobeHitIds, rawTobePick.paragraphs]);
+  const { tobeMatches, tobeHits } = search;
+  const tobePlan = useMemo(
+    () =>
+      planParagraphRows(tobe, tobeIndex, {
+        folds: tobeFolds,
+        keep: tobeKeep,
+        showHidden,
+        documentIds: tobeDocumentIds,
+        filter: tobeMatches === null ? undefined : { matches: tobeMatches, openedGaps: openedTobeGaps, hits: tobeHits, context: tobeContext, kept: tobeKept },
+      }),
+    [tobe, tobeIndex, tobeFolds, tobeKeep, showHidden, tobeDocumentIds, tobeMatches, openedTobeGaps, tobeHits, tobeContext, tobeKept],
+  );
   const tobePick = useMemo(() => readShownTargets(rawTobePick, pickedTargetId, tobePlan.order, readTobeOwner), [rawTobePick, pickedTargetId, tobePlan.order, readTobeOwner]);
   // 고름이 닿은 To-be 문단(문단째 · 그 안의 줄) - 받은 곳 · 선이 읽는다. 보낼 대상은 tobeTargets
   const pickedTargetIds = tobePick.paragraphs;
@@ -724,7 +763,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   }
   // 찾기 · 상태 거름을 풀었다(사용자 요청 2026-12-16) - 고름은 그대로 두고 두 Tree를 고른 문단(줄을 골랐으면 그 줄)으로 굴린다. 거름 보기는 접힘을 듣지 않으니
   // 접힌 윗문단을 펴고, 걸린 줄로만 보이던 고른 줄이 사라지지 않게 줄도 편다. 찾기 글은 미룬 글이라 글쇠가 아니라 두 Tree가 거르지 않게 된 그림에서 본다
-  const narrowing = { find: search.asisQuery !== null, filter: filter !== "all", tobe: search.tobeQuery !== null };
+  const narrowing = { find: search.asisQuery !== null, filter: filter !== "all", tobe: isTobeNarrowed };
   if (narrowing.find !== seenNarrowing.find || narrowing.filter !== seenNarrowing.filter || narrowing.tobe !== seenNarrowing.tobe) {
     setSeenNarrowing(narrowing);
     const { cursor } = pick;
@@ -772,7 +811,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const batchParagraphIds = useMemo(() => new Set(batchFocus === null ? [] : batchFocus.targets.map((target) => target.paragraphId)), [batchFocus]);
   const enterTarget = isBatchTab ? null : isRecheckPointed ? (recheckTargetId === null ? null : { paragraphId: recheckTargetId, origin: "human" as const }) : pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedTargetId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 문단의 서버 풀이와 그 문단의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
-  const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeSearching), [tobePlan.items, isTobeSearching]);
+  const tobeShown = useMemo(() => buildTobeShown(tobePlan.items, isTobeNarrowed), [tobePlan.items, isTobeNarrowed]);
   const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
   const cursorParagraphId = cursorInfo?.paragraph.id ?? null;
   const cursorKey = cursorInfo?.paragraph.label ?? "";
@@ -1673,13 +1712,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // New 탭의 남은 것을 보는 동안은 그 커서를 짚는다(가리킨 추천과 같은 칠 - 고른 문단과 다르다)
   const treePointedId = newTab.isListShown ? newTab.cursor : pointedTargetId;
   // New 탭에서는 As-is 커서가 보낸 곳만 남기고 흐리지 않는다 - 지금 살피는 것은 보내지 않은 문단이다
+  const leftNewLines = tobeLeft.newLines;
   const tobeDecor = useMemo<TobeDecor>(
     () => ({
       counts: targetCounts, fromKeys: hover.fromKeys, links: isNewShown && links.bright !== null ? { ...links, bright: null } : links, pointedId: treePointedId,
       pointedLines: newTab.isListShown ? NO_REASON_LINES : isBatchShown ? batchLineIds : pointedReasonIds, reasonTag: newTab.isListShown || isBatchShown ? null : reasonTag,
-      reasonParagraphs: isBatchShown && !newTab.isListShown ? batchParagraphIds : NO_PARAGRAPH_IDS, coverage: view.coverage,
+      reasonParagraphs: isBatchShown && !newTab.isListShown ? batchParagraphIds : NO_PARAGRAPH_IDS, coverage: view.coverage, newLines: isLeftFiltering ? leftNewLines : NO_NEW_LINES,
     }),
-    [targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, isBatchShown, batchLineIds, batchParagraphIds, pointedReasonIds, reasonTag, view.coverage],
+    [isLeftFiltering, leftNewLines, targetCounts, hover.fromKeys, links, isNewShown, treePointedId, newTab.isListShown, isBatchShown, batchLineIds, batchParagraphIds, pointedReasonIds, reasonTag, view.coverage],
   );
 
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
@@ -1817,6 +1857,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
   const handleClearSearch = useLatestCallback(() => search.setText(""));
   const handleClearFilter = useLatestCallback(() => setFilter("all"));
+  const handleClearLeft = useLatestCallback(() => setLeftOn(false));
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 문단이면 To-be만)
@@ -2301,10 +2342,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               nDocuments={tobe.length}
               total={search.tobeCount?.total ?? tobeInfos.length}
               nMatches={search.tobeCount?.matches ?? null}
-              resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
+              headExtra={tobeHeadExtra}
+              resetKey={`${tobeFilter.join(",")}|${search.tobeViewKey}`}
               search={search.tobeQuery}
               empty={tobeEmpty}
               onClearSearch={handleClearSearch}
+              onClearFilter={handleClearLeft}
               onOpenGap={handleOpenTobeGap}
               showHidden={showHidden}
               canWrite={canWrite}

@@ -70,6 +70,15 @@ describe("planParagraphRows", () => {
   });
 });
 
+describe("planParagraphRows with a filter", () => {
+  it("draws the context rows dimmed with their parents, and leaves them out of the key order", () => {
+    const plan = planParagraphRows(DOCS, INDEX, view({ filter: { matches: new Set([2]), openedGaps: new Set(), context: new Set([2, 4]), kept: new Set([7]) } }));
+
+    expect(plan.items.flatMap((item) => (item.type === "paragraph" ? [[item.info.paragraph.id, item.tone]] : []))).toEqual([[2, "match"], [3, "ancestor"], [4, "context"], [7, "kept"]]);
+    expect(plan.order).toEqual([2, 7]);
+  });
+});
+
 describe("planFilterView", () => {
   // Chapter 1(1) › 1.1(2) › 1.1.1(3) · 1.2(4) / Chapter 2(5) › 2.1(6)
   const rows = (matches: number[], kept: number | null = null) =>
