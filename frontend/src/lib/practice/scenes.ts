@@ -1,4 +1,4 @@
-// 연습의 장면 스물하나 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
+// 연습의 장면 스물둘 - 장면마다 시작 · 끝 상태(녹화의 쓰기 차례, recording.json)와 스텝: 밝힐 자리 · 들을 글쇠 · 안내 글 · 넘어가는 때.
 // 문단은 id가 아니라 녹화의 이름({asis_5_1} 등, recording.targets)으로 가리킨다 - 한 장면만 다시 녹화해도 나머지는 그대로다.
 // 표 · 그림 처리가 바뀌면 "table" · "figure" 장면과 scripts/dump_practice.py의 _record_table · _record_figure, practice.table.* · figure.* 문구만 고친다(설계 2026-12-11 P-table).
 // 문단 손질("cut" · "merged")은 줄 · 문단 끝의 ⋯ 메뉴로 한다 - 나머지 경우의 표는 설명서 {#misread}에 있고 "merged"의 끝 스텝이 그리로 잇는다.
@@ -10,11 +10,14 @@
 // "batch"는 Batch 탭의 Same · Similar 목록에서 미리 체크된 Same text 둘만 보내고(Similar인 5.7은 보기만 - 사용자 결정 2026-12-15 q1), S로 Send 탭에 돌아와 끝낸다.
 // "lineSuggestion"은 그 5.7을 첫 추천 카드의 줄 칸(긴 섹션에서 추천이 짚은 줄로만 보내기)으로 보낸다. 줄 칸은 카드의 근거 줄에 올려야 뜬다.
 // 보낸 뒤 그 카드의 Compare(C)를 본다 - 한 줄은 같고 한 줄은 낱말이 바뀌어 줄 그은 말 · 초록 말이 다 나온다(5.2는 글이 통째로 달라 줄만 그어진다).
+// "notes"는 번호가 없어 앞 스텝에 묻힌 참고 · 노트 줄을 골라 줄마다 새 문단으로 나누고(사용자 피드백 49번) 둘을 함께 보낸다.
+// "result"는 바닥 시트를 연 채 표의 칸에 쓰고(5.3 - 두 곳이 한 행이라 글 하나가 두 곳에 간다) Step No.를 번호만으로 줄이고 Excel 모양 창을 본다 - 쓰기 둘. Excel 모양 단추는
+// 누르는 순간 창(aria-modal)이 떠 연습이 그 누르기를 세지 못하니, 끝 스텝은 다음 단추로 넘어간다.
 // "deleted"의 셋째 쓰기는 다시 하기(Ctrl+Y)다 - 되돌린 저장을 그대로 다시 보내니 녹화의 쓰기는 첫째와 같다.
 // "texts"는 필터 ▾의 Texts to write로 글을 쓸 문단만 남기고 두 칸을 채운 뒤 All로 돌려놓고 끝낸다("filter"와 같은 까닭).
 // "ask"는 막힌 문단의 ⋯ 메뉴에서 설명서에 묻기 창을 연다(사용자 요청 2026-12-15 - 막혔을 때 지금 상황을 실어 묻기). 창은 배정 화면 밖(상단 바)에 그려져
 // 연습이 막지 않으니 질문 제안을 누르거나 직접 물을 수 있고(묻기는 서버로 간다 - player.ts MANUAL_ASK), 마지막 스텝을 떠날 때 연습이 창을 닫는다(closesManualChat).
-// 쓰기가 없는 장면("tour" · "filter" · "find" · "ask" · "result")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
+// 쓰기가 없는 장면("tour" · "filter" · "find" · "ask")은 start와 end가 같다. "filter"가 켠 상태 필터는 화면 안의 상태라, 끝 스텝이 다시 눌러 끄고 건너뛰면 화면을 다시 붙여 풀린다.
 import type { AssignKeyId } from "../assign-keys";
 import { MANUAL_PATH } from "../manual";
 
@@ -57,6 +60,10 @@ const ASIS_PARAGRAPH_MENU = "assign-menu-paragraph-{asis_miscut}";
 const testId = (id: string) => `[data-testid="${id}"]`;
 const FILTER_MORE = testId("assign-filter-more");
 const SEARCH = testId("assign-tree-search");
+const TOBE_FILTER = testId("assign-filter-tobe-unassigned");
+// 결과 표에서 5.3의 Change summary 칸(열 7) - 두 곳으로 갔어도 한 행이다
+const SHEET_ROW = `[data-testid="assign-sheet"] tr[data-hv="g:{asis_5_3}"]`;
+const SHEET_CELL = `${SHEET_ROW} [data-testid$="-cell-7"]`;
 const FIRST_CARD_LINES = testId("assign-recommend-1-lines");
 
 export const SCENES: readonly PracticeScene[] = [
@@ -83,6 +90,7 @@ export const SCENES: readonly PracticeScene[] = [
     steps: [
       // 보기만 - show로 둔다. 연습의 모델 목록은 하나라(player.ts PRACTICE_AI_MODELS) 칩은 열 것이 없는 글자이고, 그 사람이 이 탭에 고른 모델은 건드리지 않는다
       { textKey: "practice.suggestion.model", focus: [], show: [testId("assign-recommend-ai-model")], keys: [], until: "next" },
+      { textKey: "practice.suggestion.picture", focus: [], show: [testId("assign-picture-slot")], keys: [], until: "next" },
       { textKey: "practice.suggestion.send", focus: [testId("assign-do-assign")], show: [testId("assign-recommend-1"), para("asis_5_1")], keys: ["assign"], until: "write" },
     ],
   },
@@ -274,10 +282,30 @@ export const SCENES: readonly PracticeScene[] = [
     ],
   },
   {
-    id: "hidden",
-    titleKey: "practice.hidden.title",
+    id: "notes",
+    titleKey: "practice.notes.title",
     start: 15,
     end: 17,
+    cursor: "asis_6_6",
+    steps: [
+      { textKey: "practice.notes.asis", focus: [para("asis_6_6")], keys: [], until: "act" },
+      // 줄은 두 번 눌러 고른다 - 첫 누르기는 겨누기만 한다("line"과 같다)
+      { textKey: "practice.notes.aim", focus: [testId("assign-line-{note_line_1}")], keys: [], until: "act" },
+      { textKey: "practice.notes.pick", focus: [testId("assign-line-{note_line_1}")], keys: [], until: "act" },
+      { textKey: "practice.notes.pickMore", focus: [testId("assign-line-{note_line_2}")], show: [testId("assign-line-{note_line_1}")], keys: [], until: "act", isAddPick: true },
+      { textKey: "practice.notes.menu", focus: [testId("assign-line-{note_line_2}-menu")], show: [testId("assign-line-{note_line_1}"), testId("assign-line-{note_line_2}")], keys: [], until: "act" },
+      { textKey: "practice.notes.each", focus: [testId("assign-menu-line-{note_line_2}-para-new_each")], keys: [], until: "write" },
+      { textKey: "practice.notes.first", focus: [para("asis_note_1")], show: [para("asis_note_2")], keys: [], until: "act" },
+      { textKey: "practice.notes.second", focus: [para("asis_note_2")], show: [para("asis_note_1")], keys: [], until: "act", isAddPick: true },
+      { textKey: "practice.notes.tobe", focus: [para("wi_1_4")], keys: [], until: "act" },
+      { textKey: "practice.notes.send", focus: [testId("assign-do-assign")], show: [para("wi_1_4")], keys: ["assign"], until: "write" },
+    ],
+  },
+  {
+    id: "hidden",
+    titleKey: "practice.hidden.title",
+    start: 17,
+    end: 19,
     cursor: "asis_1",
     steps: [
       { textKey: "practice.hidden.gap", focus: [testId("assign-hidden")], show: [para("asis_1"), para("asis_3")], keys: [], until: "act" },
@@ -291,8 +319,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "texts",
     titleKey: "practice.texts.title",
-    start: 17,
-    end: 19,
+    start: 19,
+    end: 21,
     cursor: "asis_5_1",
     steps: [
       { textKey: "practice.texts.filter", focus: [FILTER_MORE], keys: [], until: "act" },
@@ -310,8 +338,8 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "justification",
     titleKey: "practice.justification.title",
-    start: 19,
-    end: 20,
+    start: 21,
+    end: 22,
     cursor: "asis_5_2",
     steps: [
       { textKey: "practice.justification.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
@@ -333,20 +361,23 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "added",
     titleKey: "practice.added.title",
-    start: 20,
-    end: 21,
+    start: 22,
+    end: 23,
     cursor: "asis_5_2",
     steps: [
+      { textKey: "practice.added.filter", focus: [TOBE_FILTER], show: [testId("assign-tobe")], keys: [], until: "act" },
       { textKey: "practice.added.tab", focus: [testId("assign-tab-new")], keys: ["tab_new"], until: "act" },
       { textKey: "practice.added.pick", focus: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: [], until: "act" },
       { textKey: "practice.added.send", focus: [testId("assign-new-put")], show: [`[data-testid="assign-new-item-{wi_2_4}"]`], keys: ["assign"], until: "write" },
+      // 끄고 끝낸다 - 켠 거름은 화면 안의 상태다("filter"와 같다)
+      { textKey: "practice.added.filterOff", focus: [TOBE_FILTER], keys: [], until: "act" },
     ],
   },
   {
     id: "ask",
     titleKey: "practice.ask.title",
-    start: 21,
-    end: 21,
+    start: 23,
+    end: 23,
     cursor: "asis_5_6",
     steps: [
       { textKey: "practice.ask.asis", focus: [para("asis_5_6")], keys: [], until: "act" },
@@ -359,13 +390,20 @@ export const SCENES: readonly PracticeScene[] = [
   {
     id: "result",
     titleKey: "practice.result.title",
-    start: 21,
-    end: 21,
-    cursor: "asis_5_2",
+    start: 23,
+    end: 25,
+    cursor: "asis_5_3",
     isFresh: true,
     steps: [
-      { textKey: "practice.result.open", focus: [], show: [para("asis_5_2")], keys: ["sheet_result"], until: "act" },
-      { textKey: "practice.result.read", focus: [testId("assign-sheet")], keys: ["sheet_result"], until: "next" },
+      { textKey: "practice.result.open", focus: [], show: [para("asis_5_3")], keys: ["sheet_result"], until: "act" },
+      // Space를 누르고 있다 떼면 시트가 닫힌다 - 시트를 할 자리로 두어 닫히면 여는 스텝으로 돌아간다
+      { textKey: "practice.result.row", focus: [testId("assign-sheet")], show: [SHEET_ROW], keys: ["sheet_result"], until: "next" },
+      { textKey: "practice.result.cell", focus: [`${SHEET_ROW} [data-testid$="-edit-7"]`], show: [SHEET_CELL], keys: [], until: "act" },
+      // 글은 사람이 친다. 빈 채로 Enter나 Tab을 누르면 다른 칸이 열리니 이 칸만 밝힌다(닫히면 여는 스텝으로) - 녹화의 이 쓰기는 text를 비우지만 않으면 받는다(recording.writes[].free)
+      { textKey: "practice.result.write", focus: [`${SHEET_CELL} [data-testid="sheet-cell-input"]`, `${SHEET_CELL} [data-testid="sheet-cell-next"]`], show: [`${SHEET_CELL} [data-testid="sheet-cell-editor"]`], keys: [], until: "write" },
+      { textKey: "practice.result.step", focus: [testId("assign-sheet-result-step-head")], keys: [], until: "act" },
+      { textKey: "practice.result.stepPick", focus: [testId("step-window-rule-number")], keys: [], until: "write" },
+      { textKey: "practice.result.look", focus: [testId("assign-sheet-result-look")], show: [SHEET_ROW, testId("assign-sheet-result-look-window")], keys: [], until: "next" },
     ],
   },
 ];

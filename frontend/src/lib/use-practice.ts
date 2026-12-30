@@ -51,14 +51,16 @@ export interface Practice {
 const MOUSE_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick", "contextmenu"] as const;
 /** 배정 화면이 body로 띄우는 층 - 화면 밖에 그려져도 배정 화면의 것으로 본다 */
 const FLYOUT_SELECTOR = ".fly";
-/** 두 Tree의 ⋯ 메뉴와 상태 필터 ▾ 메뉴 - body에 그려진다. 누르기만 막고 글쇠(↑↓ · Esc로 닫기)는 메뉴의 것으로 둔다 */
-const MENU_SELECTOR = '.menu[data-testid^="assign-menu-"], .menu[data-testid="assign-filter-menu"]';
+/** 두 Tree의 ⋯ 메뉴 · 상태 필터 ▾ 메뉴 · 결과 표의 Step 단계 창 - body에 그려진다. 누르기만 막고 글쇠(↑↓ · Esc로 닫기)는 메뉴의 것으로 둔다 */
+const MENU_SELECTOR = '.menu[data-testid^="assign-menu-"], .menu[data-testid="assign-filter-menu"], [data-testid="step-window"]';
 
 /** 글쓰기 창 - 연습은 그 안의 비교를 보이기만 한다. 쓰는 칸에 치거나 저장하면 녹화와 어긋난다 */
 const TEXT_WINDOW = '[data-testid="assign-edit-texts"]';
 
 /** 누를 자리가 이만큼(프레임) 사라져 있으면 닫힌 것으로 보고 여는 스텝으로 돌아간다 - 다시 그리는 한두 프레임은 넘긴다 */
 const GONE_FRAMES = 12;
+/** 밝힐 자리가 처음 보인 뒤 이만큼(약 1초)은 화면 밖이면 다시 굴린다 */
+const SETTLE_FRAMES = 60;
 
 /** 창(Modal)이 떠 있다 - 그동안의 누르기와 글쇠는 창의 것이다(표 이름 창은 배정 화면 안에 그려진다). 글쓰기 창은 아니다 */
 function isModalOpen(): boolean {
@@ -219,6 +221,12 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     };
   }, [player]);
 
+  /** 밝히지 않은 글 칸(Enter로 넘어가 열린 결과 표의 다음 칸)은 읽기만 - 들어간 글은 떠날 때 저장돼 녹화와 어긋난다. 글쇠를 막는 것으로는 한글 조합과 붙여넣기가 샌다 */
+  const lockField = useEffectEvent(() => {
+    const field = document.activeElement;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && isTypingTarget(field) && isBoardTarget(field)) field.readOnly = !canPress(field);
+  });
+
   // 자리 재기 - 줄이 펼쳐지고 굴러가는 동안에도 밝힘이 따라가게 프레임마다 재고, 바뀐 때만 그린다
   const stepKey = `${place.run}:${scene.id}:${place.step}`;
   const reopen = useEffectEvent(() => {
@@ -228,24 +236,26 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
   useEffect(() => {
     let frame = 0;
     let gone = 0;
-    const scrolled = new Set<string>();
+    const seen = new Map<string, number>();
     const measure = () => {
       frame = requestAnimationFrame(measure);
       const desk = deskRef.current;
       const coach = coachRef.current;
       if (desk === null || coach === null) return;
+      lockField();
       const focus = readFocus();
-      gone = focus.some((selector) => scrolled.has(selector)) && !focus.some((selector) => document.querySelector(selector) !== null) ? gone + 1 : 0;
+      gone = focus.some((selector) => seen.has(selector)) && !focus.some((selector) => document.querySelector(selector) !== null) ? gone + 1 : 0;
       if (gone === GONE_FRAMES) reopen();
       const view = desk.getBoundingClientRect();
       const holes = readSelectors().flatMap((selector) => {
         const element = document.querySelector(selector);
         const rect = element?.getBoundingClientRect();
         if (element === null || rect === undefined || rect.width === 0 || rect.height === 0) return [];
-        if (!scrolled.has(selector)) {
-          scrolled.add(selector); // 스텝마다 한 번만 - 그 뒤의 굴림은 사람의 것이다
-          element.scrollIntoView({ block: "nearest" });
-        }
+        // 스텝마다 처음 잠깐만 - Tree가 줄을 펼치며 제 굴림 자리를 되돌리면 화면 밖에 남는다. 그 뒤의 굴림은 사람의 것이다
+        const frames = seen.get(selector) ?? 0;
+        const isOutside = rect.top < view.top || rect.bottom > view.bottom;
+        if (frames === 0 || (frames < SETTLE_FRAMES && isOutside)) element.scrollIntoView({ block: "nearest" });
+        seen.set(selector, frames + 1);
         const box = clipBox(element.getBoundingClientRect(), view);
         return box === null ? [] : [box];
       });
