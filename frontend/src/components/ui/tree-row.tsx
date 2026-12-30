@@ -256,27 +256,39 @@ interface TreeSkipProps {
 }
 
 /**
- * 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden". 두 번 누르면 그 자리만 펼치고 이 줄은 "⋯ n unhidden"이 된다(사용자 요청 2026-12-30).
- * 한 번 누르면 마우스가 벗어날 때까지 줄 안에 안내만(누르면 판이 포커스를 Tree로 옮기니 포커스로 끄지 않는다) - 줄을 따로 끼우면 아래가 밀려 둘째 누르기가 옆 줄에 떨어진다
+ * 두 번 눌러 펼치고 다시 숨기는 줄(사용자 요청 2026-12-30) - 한 번 누르면 마우스가 벗어날 때까지 줄 안에 안내만, 글쇠(누르기의 detail이 0)는 한 번에.
+ * 누르면 판이 포커스를 Tree로 옮기니 포커스로 안내를 끄지 않는다. 줄을 따로 끼우면 아래가 밀려 둘째 누르기가 옆 줄에 떨어진다
  */
-export function TreeSkip({ isOpened = false, depth, count, isLinked = false, tip, testId, onToggle }: TreeSkipProps) {
+export function useTwicePress(isOpened: boolean, onToggle: () => void): { hint: ReactNode; pressProps: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onDoubleClick" | "onPointerLeave"> } {
   const { t } = useI18n();
   const [isHinted, setIsHinted] = useState(false);
-  const label = t(isOpened ? "tree.skip.opened" : "tree.skip", { n: count });
   const toggle = () => {
     setIsHinted(false);
     onToggle();
   };
+  return {
+    hint: isHinted ? (
+      <span className="asg-again" data-testid="tree-skip-hint">
+        {t(isOpened ? "tree.skip.hint.close" : "tree.skip.hint.open")}
+      </span>
+    ) : null,
+    pressProps: { onClick: (event) => (event.detail === 0 ? toggle() : setIsHinted(true)), onDoubleClick: toggle, onPointerLeave: () => setIsHinted(false) },
+  };
+}
+
+/**
+ * 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden". 두 번 누르면 그 자리만 펼치고 이 줄은 "⋯ n unhidden"이 된다(useTwicePress)
+ */
+export function TreeSkip({ isOpened = false, depth, count, isLinked = false, tip, testId, onToggle }: TreeSkipProps) {
+  const { t } = useI18n();
+  const { hint, pressProps } = useTwicePress(isOpened, onToggle);
+  const label = t(isOpened ? "tree.skip.opened" : "tree.skip", { n: count });
   return (
-    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${label} · ${t(isOpened ? "tree.skip.close" : "tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} data-tip={tip} data-tip-delay={tip === undefined ? undefined : "slow"} data-tip-rows={tip === undefined ? undefined : ""} onClick={(event) => (event.detail === 0 ? toggle() : setIsHinted(true))} onDoubleClick={toggle} onPointerLeave={() => setIsHinted(false)}>
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${label} · ${t(isOpened ? "tree.skip.close" : "tree.skip.open")}`} data-testid={testId} data-count={count} data-linked={isLinked ? "" : undefined} data-tip={tip} data-tip-delay={tip === undefined ? undefined : "slow"} data-tip-rows={tip === undefined ? undefined : ""} {...pressProps}>
       <span aria-hidden />
       <span className="tree-skip-tx">
         {label}
-        {isHinted && (
-          <span className="asg-again" data-testid="tree-skip-hint">
-            {t(isOpened ? "tree.skip.hint.close" : "tree.skip.hint.open")}
-          </span>
-        )}
+        {hint}
       </span>
     </button>
   );

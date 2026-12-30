@@ -139,14 +139,14 @@ describe("foldEmptyDocuments", () => {
   // 문서 1 · 3 · 4 · 6은 맞는 것 없음, 2 · 5는 맞음 - 빈 문서가 둘 이상 이어진 3-4만 접힌다
   const docs = [1, 2, 3, 4, 5, 6].map((id) => makeDocument(id, "asis", `SOP-${id}`, [{ id: id * 10, level: 1, label: "1" }]));
   const plan = planParagraphRows(docs, buildParagraphIndex(docs), view({ filter: { matches: new Set([20, 50]), openedGaps: new Map() } }));
-  const show = (items: ReturnType<typeof foldEmptyDocuments>) => items.map((item) => (item.type === "empties" ? `e${item.documents.map((document) => document.id).join("-")}` : item.type === "paragraph" ? item.info.paragraph.id : `${item.type[0]}${item.document.id}`));
+  const show = (items: ReturnType<typeof foldEmptyDocuments>) => items.map((item) => (item.type === "empties" ? `${item.isOpened === true ? "open" : "e"}${item.documents.map((document) => document.id).join("-")}` : item.type === "paragraph" ? item.info.paragraph.id : `${item.type[0]}${item.document.id}`));
 
   it("folds a run of two or more empty document heads into one row and leaves a lone one as it is", () => {
     expect(show(foldEmptyDocuments(plan.items, new Set(), null))).toEqual(["d1", "d2", 20, "e3-4", "d5", 50, "d6"]);
   });
 
   it("leaves an opened run and the run holding the document to scroll to unfolded", () => {
-    expect(show(foldEmptyDocuments(plan.items, new Set([3]), null))).toEqual(["d1", "d2", 20, "d3", "d4", "d5", 50, "d6"]);
+    expect(show(foldEmptyDocuments(plan.items, new Set([3, 4]), null))).toEqual(["d1", "d2", 20, "open3-4", "d3", "d4", "d5", 50, "d6"]); // 다시 접는 머리가 남는다
     expect(show(foldEmptyDocuments(plan.items, new Set(), 4))).toEqual(["d1", "d2", 20, "d3", "d4", "d5", 50, "d6"]);
   });
 

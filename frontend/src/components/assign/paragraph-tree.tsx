@@ -24,7 +24,7 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
-import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeSpace, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, useTwicePress, TreeSpace, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
@@ -275,7 +275,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setMenu(null);
     setDialog(null);
   }
-  // 편 빈 문서 덩이(첫 문서 id) - 화면만의 보기 상태, 찾기 · 거름이 바뀌면(resetKey) 다시 모두 접힌다
+  // 편 빈 문서들(id) - 화면만의 보기 상태, 찾기 · 거름이 바뀌면(resetKey) 다시 모두 접힌다
   // 열쇠가 같은지만 보면 거름을 바꿨다 돌아왔을 때 옛 펼침이 되살아난다 - 바뀌는 순간 그리는 중에 비운다
   const [openedEmptyIds, setOpenedEmptyIds] = useState<ReadonlySet<number>>(NO_IDS);
   const [seenResetKey, setSeenResetKey] = useState(props.resetKey);
@@ -283,7 +283,15 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setSeenResetKey(props.resetKey);
     setOpenedEmptyIds(NO_IDS);
   }
-  const openEmpties = (firstId: number) => setOpenedEmptyIds((prev) => new Set([...prev, firstId]));
+  const toggleEmpties = (documents: readonly SideDocument[], isOpened: boolean) =>
+    setOpenedEmptyIds((prev) => {
+      const next = new Set(prev);
+      for (const { id } of documents) {
+        if (isOpened) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
   const focusDocumentId = props.focusDocumentId ?? null;
   const items = useMemo(() => (props.empty === null ? foldEmptyDocuments(plan.items, openedEmptyIds, focusDocumentId) : NO_ITEMS), [props.empty, plan.items, openedEmptyIds, focusDocumentId]);
   // 줄 열쇠 → 줄 차례 - 꼭 그릴 줄과 빈 칸 속 자리 표지를 찾는다(줄마다 findIndex를 돌리지 않게)
@@ -348,7 +356,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
 
   const drawRow = (item: TreeDrawItem, index: number) =>
           item.type === "empties" ? (
-            <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
+            <TreeEmptyDocs key={`e${item.documents[0].id}`} isOpened={item.isOpened === true} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onToggle={() => toggleEmpties(item.documents, item.isOpened === true)} />
           ) : item.type === "gap" ? (
             <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onToggle={() => props.onOpenGap(item.ids)} />
           ) : item.type === "opened" ? (
@@ -664,13 +672,15 @@ function readGapEdge(items: readonly TreeDrawItem[], index: number): GapEdge {
   return hasBefore && hasAfter ? "both" : hasBefore ? "after" : "before";
 }
 
-/** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 누르면 그 덩이의 문서 머리가 다시 선다 */
-function TreeEmptyDocs({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+/** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 두 번 누르면 그 아래에 문서 머리가 서고, 다시 두 번 누르면 접힌다(⋯ n hidden과 같은 누르기) */
+function TreeEmptyDocs({ isOpened, count, testId, onToggle }: { isOpened: boolean; count: number; testId: string; onToggle: () => void }) {
   const { t } = useI18n();
-  const label = t("tree.empties", { n: count });
+  const { hint, pressProps } = useTwicePress(isOpened, onToggle);
+  const label = t(isOpened ? "tree.empties.opened" : "tree.empties", { n: count });
   return (
-    <button type="button" className="asg-empties" aria-label={`${label} · ${t("tree.empties.open")}`} data-tip={t("tree.empties.open")} data-testid={testId} data-count={count} onClick={onOpen}>
-      {label}
+    <button type="button" className="asg-empties" aria-label={`${label} · ${t(isOpened ? "tree.empties.close" : "tree.empties.open")}`} data-testid={testId} data-count={count} data-opened={isOpened ? "" : undefined} {...pressProps}>
+      <span className="asg-empties-tx">{label}</span>
+      {hint}
     </button>
   );
 }
