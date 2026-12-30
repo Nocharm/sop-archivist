@@ -50,6 +50,8 @@ export interface PreviewRowMeta {
   fill_cols?: number[];
   /** 써야 하는데 빈 칸(cells 자리 0부터, 서버 판정) - 주황 점 · "빈 칸만" · Enter가 갈 다음 칸 */
   missing_cols?: number[];
+  /** 한 행에 모인 To-be마다 글이 다른 칸(cells 자리 0부터, 서버 판정) - 여기서 한 글로 쓰면 다른 글을 덮는다. 없으면 키가 없다 */
+  mixed_cols?: number[];
 }
 
 /** 결과 표의 To-be 문서 하나 */

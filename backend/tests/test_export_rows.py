@@ -624,6 +624,40 @@ def test_one_row_holds_every_target_and_joins_their_texts() -> None:
     assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (1, 0)
 
 
+@pytest.mark.parametrize(("first", "second", "expected"), [
+    ({"justification_extra": "Form number changed.", "change_summary": "Same."}, {"justification_extra": "Rule 7 applied.", "change_summary": "Same."}, [8]),
+    ({"change_summary": "Steps split."}, {"change_summary": "Steps joined."}, [7]),
+    ({"justification_extra": "Moved."}, {"justification_extra": "Moved."}, []),
+    ({"justification_extra": "Moved."}, {}, []),  # 한쪽에만 있으면 표에서 써도 덮어 잃는 글이 없다
+    # 글이 같은 쪽에 비교에서 넣어 둔 글은 보이지 않는다 — 카드에도 없는 글이라 다르다고 하지 않는다
+    ({"change_summary": "Steps split."}, {"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, []),
+])
+def test_one_row_tells_which_texts_differ_between_its_targets(first: dict, second: dict, expected: list[int]) -> None:
+    mappings = tuple(
+        SnapMapping(at, "paragraph", A.id, "paragraph", target, at, **{"unchanged_state": "changed"} | fields)
+        for at, target, fields in ((1, 401, first), (2, 501, second))
+    )
+    shot = snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings)
+
+    one, each = (build_restructuring_rows(replace(shot, row_layout=layout)) for layout in ("one", "each"))
+
+    assert one[0].meta.card_ids == [1, 2] and one[0].meta.mixed_cols == expected
+    assert not any(row.meta.mixed_cols for row in each)  # To-be마다 한 행이면 글도 제 것이다
+
+
+def test_texts_of_a_whole_document_mapping_are_not_told_apart() -> None:
+    # 문서째 보낸 행은 여기서 고칠 수 없다 — 열 창이 없으니 다르다고 하지 않는다
+    mappings = tuple(
+        SnapMapping(at, "document", PUMP_ASIS.id, "paragraph", target, at, justification_extra=f"Reason {at}.", unchanged_state="changed")
+        for at, target in ((1, 401), (2, 501))
+    )
+
+    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), row_layout="one"))
+
+    assert rows[0].cells[8].text == "Reason 1.\nReason 2." and rows[0].meta.edit_cols == []
+    assert not any("mixed_cols" in row.meta.model_dump() for row in rows)  # 없으면 응답에서 키째 빠진다
+
+
 def test_added_row_cells() -> None:
     pieces = (ChangeSegment(kind="add", text="Wipe the pump."),)
     shot = replace(
