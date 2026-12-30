@@ -289,6 +289,8 @@ export interface RowEditOp {
   change_summary?: SummaryInput;
   /** ⚠의 Keep as is - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
   keep_change_summary?: boolean;
+  /** 빈 곳 채우기 - 두 글을 카드마다 · 칸마다 아직 비었을 때만 쓴다(서버 판정) */
+  only_blank?: true;
 }
 
 // --- Pick list ---

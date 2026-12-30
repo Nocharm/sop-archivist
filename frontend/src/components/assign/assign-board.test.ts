@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AssignBoard } from "@/components/assign/assign-board";
-import { listToasts } from "@/components/ui/toast";
+import { dismissToast, listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { setRightFolded } from "@/lib/assign-layout";
 import { setPreviewDock, setPreviewSplit } from "@/lib/preview-layout";
@@ -55,6 +55,8 @@ vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOri
 // New 탭의 훑기(GET /to-be-only)
 const tobeOnlyApi = vi.hoisted(() => ({ getToBeOnly: vi.fn(), getAsisCandidates: vi.fn() }));
 vi.mock("@/lib/api-tobe-only", () => tobeOnlyApi);
+const exportApi = vi.hoisted(() => ({ getExportPreview: vi.fn() })); // 바닥 시트의 결과 행 - 여는 시험만 답을 준다
+vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...exportApi }));
 // 상단 바 AI 작업 목록 - AI 순위 도착은 이 목록의 묶음 지문이 바뀌어 추천을 다시 묻는 것으로 온다(폴러를 켠 시험에서만 불린다)
 const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn(), getUserAiModels: vi.fn() }));
 vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-ai")>()), ...aiApi }));
@@ -1855,9 +1857,9 @@ describe("assign board - unchanged (N10)", () => {
   const TARGET = { kind: "paragraph" as const, paragraph_id: 2 };
   const serveCard = (over: Partial<RowCard>, revision = 5) =>
     api.getBundleMappings.mockResolvedValue({ ...mappings(revision, [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2)] });
-  const answerCard = (over: Partial<RowCard>) =>
+  const answerCard = (over: Partial<RowCard>, changed = true) =>
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed: true, rows_deleted: [], documents: [], unchanged: {}, rows_changed: [row(101, 2)],
+      revision: body.revision + 1, coverage: NO_COVERAGE, marks_removed: 0, changed, rows_deleted: [], documents: [], unchanged: {}, rows_changed: [row(101, 2)],
       paragraphs: [{ ...sentTo(101, TARGET), cards: [cardOf(101, TARGET, over)] }],
     }));
 
@@ -1921,10 +1923,39 @@ describe("assign board - unchanged (N10)", () => {
     await flush();
 
     expect(saveCalls().map((call) => call.ops)).toEqual([[
-      { op: "edit_row", mapping_id: 203, change_summary: { source: "manual", text: "Moved." } },
-      { op: "edit_row", mapping_id: 203, justification_extra: "New form." },
+      { op: "edit_row", mapping_id: 203, only_blank: true, change_summary: { source: "manual", text: "Moved." } },
+      { op: "edit_row", mapping_id: 203, only_blank: true, justification_extra: "New form." },
     ]]);
     expect(listToasts().slice(before).some((toast) => toast.text.startsWith("Replaced"))).toBe(false);
+  });
+
+  it("offers Undo on a bottom sheet save only when it changed something - else it would take back the write before it", async () => {
+    serveCard({ state: "changed" });
+    const row = { cells: ["7", "", ""], meta: { paragraph_id: 101, mapping_id: 202, card_id: 202, edit_cols: [1, 2], missing_cols: [1, 2], shared_cols: [] } };
+    exportApi.getExportPreview.mockResolvedValue({
+      revision: 5, row_layout: "one", fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 1, justification: 1, locked_rows: 0 }, steps: { total: 0, changes: [0, 0, 0, 0] }, file_name: "a.xlsx", remaining: 0, unresolved: [],
+      sheets: [{ name: "Restructuring", headers: ["Step No.", "Change summary", "Justification"], column_keys: ["step_no", "change", "justification"], rows: [row], total: 1, widths: [], bands: [] }],
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("Space", " ");
+    await flush();
+    const save = async (column: number, changed: boolean) => {
+      for (const toast of listToasts()) dismissToast(toast.id);
+      answerCard({ state: "changed" }, changed);
+      await click(`assign-sheet-result-row-0-edit-${column}`);
+      const input = find("sheet-cell-input") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Reworded.");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await press("Enter", "Enter", {}, input);
+      await flush();
+      return listToasts().filter((toast) => toast.text === "Saved" && !toast.leaving).map((toast) => toast.action?.label);
+    };
+
+    expect(await save(1, true)).toEqual(["Undo"]);
+    expect(await save(2, false)).toEqual([undefined]);
   });
 
   it("I opens the Change summary list, a number enters that text with one save, and the send keys rest while it is open", async () => {

@@ -495,7 +495,7 @@ describe("ExportBoard", () => {
     });
   });
 
-  it("fills a blank To-be again after a 409 only while it is still blank", async () => {
+  it("sends a fill again after a 409 without asking whose text it is - the server writes only what is still blank - and offers no Undo when nothing was written", async () => {
     const wrote = makeCard(3, { justification: "New form.", change_summary: { text: "Moved.", segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null } });
     const serve = (blank: RowCard, revision: number) => ({ revision, paragraphs: [{ cards: [{ ...wrote, justification: "" }, blank] }] });
     const row = textRow(3, ["Moved.", ""], {});
@@ -507,7 +507,8 @@ describe("ExportBoard", () => {
     const blank = makeCard(4, { row_id: 3 });
     const save = async (now: RowCard) => {
       assign.saveMappings.mockReset();
-      assign.saveMappings.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ revision: 13, event_id: 81 });
+      assign.saveMappings.mockRejectedValueOnce(conflict).mockResolvedValueOnce(now === blank ? { revision: 13, event_id: 81 } : { revision: 13, changed: false, event_id: null });
+      for (const toast of listToasts()) dismissToast(toast.id);
       assign.getBundleMappings.mockReset();
       assign.getBundleMappings.mockResolvedValueOnce(serve(blank, 7)).mockResolvedValue(serve(now, 12));
       await openCell(0, 1);
@@ -515,12 +516,148 @@ describe("ExportBoard", () => {
       await act(async () => document.querySelector<HTMLElement>('[data-testid="assign-edit-save"]')?.click());
       await vi.waitFor(() => expect(assign.getBundleMappings.mock.calls.length).toBeGreaterThan(1));
       await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-      return assign.saveMappings.mock.calls.map(([, body]) => [body.revision, body.ops.map((op: { mapping_id: number }) => op.mapping_id)]);
+      const [toast] = listToasts().filter((item) => !item.leaving);
+      return { sent: assign.saveMappings.mock.calls.map(([, body]) => [body.revision, body.ops.map((op: { mapping_id: number; only_blank?: true }) => [op.mapping_id, op.only_blank])]), toast: [toast.text, toast.action?.label] };
     };
     await mount(51);
 
-    expect(await save(blank)).toEqual([[7, [4]], [12, [4]]]);
-    expect(await save(makeCard(4, { row_id: 3, change_summary: { ...wrote.change_summary!, text: "Theirs." } }))).toEqual([[13, [4]]]);
+    expect(await save(blank)).toEqual({ sent: [[7, [[4, true]]], [12, [[4, true]]]], toast: ["Saved", "Undo"] });
+    expect(await save(makeCard(4, { row_id: 3, change_summary: { ...wrote.change_summary!, text: "Theirs." } }))).toEqual({ sent: [[13, [[4, true]]], [12, [[4, true]]]], toast: ["Saved", undefined] });
+  });
+
+  describe("the window of a row sent to two To-be", () => {
+    const CONFLICT = Object.assign(new ApiError(409, "conflict"), { rule: { code: REVISION_CONFLICT } });
+    const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    const area = (testId: string) => at(testId) as HTMLTextAreaElement;
+    const tap = (testId: string) => act(async () => { at(testId)?.click(); await new Promise((done) => setTimeout(done, 0)); });
+    const typeIn = (testId: string, text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area(testId), text);
+        area(testId).dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const note = (text: string) => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "", at: null }) as const;
+    const cardsOf = (justifications: string[], summaries: string[] = ["", ""]) =>
+      [3, 4].map((id, at) => makeCard(id, { row_id: 3, justification: justifications[at], no_justification: justifications[at] === "", change_summary: summaries[at] === "" ? null : note(summaries[at]) }));
+    const serve = (revision: number, cards: RowCard[]) => assign.getBundleMappings.mockResolvedValue({ revision, paragraphs: [{ cards }] });
+    const show = (revision: number, cells: string[], mixed_cols: number[] = []): ExportPreview => {
+      const row = textRow(3, cells, {});
+      return { ...PREVIEW, revision, sheets: [{ ...TEXT_SHEET, total: 1, rows: [{ ...row, meta: { ...row.meta, card_ids: [3, 4], mixed_cols } }] }, ...REST] };
+    };
+    const sentOps = () => assign.saveMappings.mock.calls.map(([, body]) => body.ops);
+    const openWindow = (column: number) => tap(`export-restructuring-row-0-window-${column}`);
+    beforeEach(() => {
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [], revision: 7 });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+      for (const toast of listToasts()) dismissToast(toast.id);
+    });
+    /** 표의 Justification 칸에 쓴 글이 거절되고 표가 다시 온다 */
+    async function refuseMine(bundleId: number, cards: RowCard[], reloaded: ExportPreview) {
+      api.getExportPreview.mockResolvedValueOnce(show(7, ["", ""])).mockResolvedValue(reloaded);
+      assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 95 });
+      serve(12, cards);
+      await mount(bundleId);
+      await openCell(0, 2);
+      await type("Mine.");
+      await press("Tab", { shiftKey: true }); // 옆 칸에 있는 동안 거절된다
+      await act(async () => { await Promise.resolve(); });
+      await press("Escape");
+      expect(find("sheet-cell-mine")).not.toBeNull();
+    }
+
+    it("keeps my text of the other field when the save only fills that field", async () => {
+      const cards = cardsOf(["New form.", ""]);
+      await refuseMine(60, cards, show(12, ["", "New form."]));
+
+      await openWindow(1);
+      expect(area("assign-edit-justification").value).toBe("New form.");
+      await typeIn("assign-edit-change_summary", "Moved.");
+      await tap("assign-edit-save");
+
+      expect(sentOps().at(-1)).toEqual([
+        { op: "edit_row", mapping_id: 3, also_ids: [4], change_summary: { source: "manual", text: "Moved." } },
+        { op: "edit_row", mapping_id: 4, only_blank: true, justification_extra: "New form." },
+      ]);
+      expect(at("assign-edit-texts")).toBeNull();
+      expect(find("sheet-cell-mine")).not.toBeNull();
+    });
+
+    it("opens my text beside the different texts, not over them, and forgets it only once it is saved", async () => {
+      await refuseMine(61, cardsOf(["A", "B"]), show(12, ["", "A\nB"], [2]));
+      const each = () => [3, 4].map((id) => area(`assign-edit-justification-${id}`).value);
+
+      await tap("sheet-cell-mine-save");
+      expect(at("assign-edit-mode-each")?.getAttribute("aria-pressed")).toBe("true");
+      expect(each()).toEqual(["A", "B"]);
+      await tap("assign-edit-mode-one");
+      expect(area("assign-edit-justification").value).toBe("Mine.");
+      await tap("assign-edit-mode-each");
+      expect(each()).toEqual(["A", "B"]);
+      await typeIn("assign-edit-justification-3", "C");
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([{ op: "edit_row", mapping_id: 3, justification_extra: "C" }]);
+      expect(find("sheet-cell-mine")).not.toBeNull();
+
+      await openWindow(2);
+      await tap("assign-edit-mode-one");
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([{ op: "edit_row", mapping_id: 3, also_ids: [4], justification_extra: "Mine." }]);
+      expect(find("sheet-cell-mine")).toBeNull();
+    });
+
+    it("refuses a separate text when that To-be's text was changed meanwhile, and sends it again when only the other's was", async () => {
+      api.getExportPreview.mockResolvedValue(show(7, ["", "A\nB"], [2]));
+      serve(7, cardsOf(["A", "B"]));
+      await mount(62);
+      const save = async (now: RowCard[]) => {
+        await openWindow(2);
+        await typeIn("assign-edit-justification-3", "Mine.");
+        assign.saveMappings.mockReset();
+        assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 96 });
+        serve(12, now);
+        await tap("assign-edit-save");
+        return assign.saveMappings.mock.calls.length;
+      };
+
+      expect(await save(cardsOf(["Theirs.", "B"]))).toBe(1);
+      expect(area("assign-edit-justification-3").value).toBe("Mine.");
+      await tap("assign-edit-cancel");
+      await tap("discard-text-confirm");
+      serve(7, cardsOf(["A", "B"]));
+      expect(await save(cardsOf(["A", "Theirs."]))).toBe(2);
+    });
+
+    it("after a refused save takes in the texts I did not touch, so Save again sends only mine", async () => {
+      api.getExportPreview.mockResolvedValue(show(7, ["Moved.", "New form."]));
+      serve(7, cardsOf(["New form.", "New form."], ["Moved.", "Moved."]));
+      assign.saveMappings.mockRejectedValueOnce(CONFLICT).mockResolvedValue({ revision: 13, event_id: 97 });
+      await mount(63);
+      await openWindow(1);
+      await typeIn("assign-edit-change_summary", "Mine.");
+      serve(12, cardsOf(["New form.", "Theirs."], ["Reworded.", "Moved."]));
+      await tap("assign-edit-save");
+
+      expect([3, 4].map((id) => [area(`assign-edit-change_summary-${id}`).value, area(`assign-edit-justification-${id}`).value])).toEqual([["Mine.", "New form."], ["Mine.", "Theirs."]]);
+      await tap("assign-edit-save");
+      expect(sentOps().at(-1)).toEqual([3, 4].map((id) => ({ op: "edit_row", mapping_id: id, change_summary: { source: "manual", text: "Mine." } })));
+    });
+
+    it("leaves no English of the joined text on a cell whose To-be hold different texts", async () => {
+      ai.getUserAiModels.mockResolvedValue({ enabled: true, models: [{ selector: "m", endpoint: "e", model: "m", display_name: null, dot: "ok" }], features: { change_summary: "m" } });
+      assign.translatePick.mockResolvedValue({ text: "English joined.", wording: null, failure: null });
+      api.getExportPreview.mockResolvedValue(show(7, ["", "가나\n다라"], [2]));
+      serve(7, cardsOf(["가나", "다라"]));
+      await mount(64);
+      await openWindow(2);
+      await tap("assign-edit-mode-one");
+      await tap("assign-edit-justification-suggest-translate");
+      expect(at("assign-edit-justification-english")).not.toBeNull();
+      await tap("assign-edit-cancel");
+      await tap("discard-text-confirm");
+
+      expect(at("assign-edit-texts")).toBeNull();
+      expect(find("sheet-cell-mark")).toBeNull();
+    });
   });
 
   it("always shows Turn into English, on only while the cell holds Korean, and puts the English in only when asked", async () => {

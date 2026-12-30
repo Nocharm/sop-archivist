@@ -33,6 +33,7 @@ import {
   openDialogDraft,
   readPickedBase,
   readWrittenText,
+  rebaseDialogDraft,
   switchDialogMode,
   type DialogDraft,
   type PickItem,
@@ -41,7 +42,7 @@ import {
   type TextDraft,
 } from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
-import { getTranslationKey, settleTranslation } from "@/lib/translations";
+import { dropTranslation, getTranslationKey, settleTranslation } from "@/lib/translations";
 import { useLoaded } from "@/lib/use-loaded";
 import { canAskAi, useTextAi } from "@/lib/use-text-ai";
 
@@ -49,6 +50,8 @@ import { canAskAi, useTextAi } from "@/lib/use-text-ai";
 export interface EditStart {
   field: PickField;
   drafts: Partial<Record<PickField, TextDraft>>;
+  /** 저장되지 않고 표의 칸에 남아 있던 내 글 - 그 칸의 글이 To-be마다 다르면 한 글을 고를 때만 보인다 */
+  kept?: Partial<Record<PickField, TextDraft>>;
   saved?: DialogDraft;
   /** 열리자마자 AI에 Change summary를 청한다(Shift+C) */
   asksAi?: boolean;
@@ -237,7 +240,7 @@ function listAlsoFields(draft: DialogDraft, card: number | null, pressed: PickFi
 /** 창을 연 때의 글 - 알림에서 다시 연 창이 행을 이끄는 카드가 아닌 것을 물었으면 따로 쓰기로 */
 function openStartDraft({ cards, start, nextText }: EditTextsDialogProps, lead: RowCard | null): DialogDraft {
   if (start.saved !== undefined) return start.saved;
-  const opened = openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: nextText, picked: null } } : start.drafts);
+  const opened = openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: nextText, picked: null } } : start.drafts, start.kept);
   return start.asksCard !== undefined && start.asksCard !== lead?.id ? { ...opened, mode: "each" } : opened;
 }
 
@@ -257,6 +260,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const hasSummary = merged !== null && merged.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
   const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
+  const [base, setBase] = useState(cards); // 지금 draft가 견주는 카드
   const compare = useLoaded((signal) => getMappingCompare(props.bundleId, merged?.id ?? 0, signal), hasCompare ? `${merged.id}@${props.revision}` : null);
   const readAiCard = (card: number | null) => (card === null ? merged : (cards.find((item) => item.id === card) ?? null));
   /** 그 카드가 바뀐 행인가 - 머리에서 뒤집었으면 저장 전이라도 그 값 */
@@ -282,15 +286,27 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
     place: { isAdded: cards.length > 0 && !cards.some(hasAsisLines), from: props.from, label: props.from === "" ? (places[0]?.path ?? "") : props.from },
     atOnce: asked !== null && !isGatedStart ? { entered: buildEntered(readDrafts(initial, asked.card)) } : null,
   });
+  // 거절된 저장 뒤 카드를 다시 읽었다 - 렌더 중 상태 맞추기
+  if (base !== cards && cards.length > 0) {
+    const next = rebaseDialogDraft(draft, base, cards, compare.data);
+    setBase(cards);
+    setDraft(next);
+    if (next.mode !== draft.mode) {
+      setAiView(undefined);
+      setGate(null);
+    }
+  }
   if (aiView === undefined && ai.isWaiting) setAiView({ card: aiPlace, fields: [fields[0], ...listAlsoFields(draft, aiPlace, fields[0])] });
   const edits = buildDialogEdits(cards, draft, props.together);
   // 문구를 골라 연 글(빈칸)과 빈 곳 채우기는 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
-  const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
+  const isUntouched = draft === initial && start.saved === undefined && start.kept === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
   const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.some((item) => item.isFill !== true));
   const listFieldCards = (card: number | null) => (card === null ? cards.map((item) => item.id) : [card]);
 
-  /** 창을 닫는다 - 남는 글이 청한 글이 아닌 영문으로 바꾸기는 걷는다. 남는 글이 그대로면 결과 표의 그 칸에서 이어진다 */
+  /** 창을 닫는다 - 남는 글이 청한 글이 아닌 영문으로 바꾸기는 걷는다. 남는 글이 그대로면 결과 표의 그 칸에서 이어진다(To-be마다 다른 글로 남으면 모두에 한 글로 청한 것은 이어 붙인 글의 영문이라 걷는다) */
   function settle(left: DialogDraft) {
+    if (left.mode === "each")
+      for (const field of fields) if (new Set(cards.map((card) => left.each[card.id][field].text.trim())).size > 1) dropTranslation(getTranslationKey(props.bundleId, field, listFieldCards(null)));
     for (const card of left.mode === "one" ? [null] : cards.map((item) => item.id))
       for (const field of fields) settleTranslation(getTranslationKey(props.bundleId, field, listFieldCards(card)), (card === null ? left.one : left.each[card])[field].text);
   }

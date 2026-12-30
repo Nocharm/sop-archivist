@@ -249,7 +249,8 @@ class SummaryIn(_StrictModel):
 class EditRowOp(_StrictModel):
     """Excel 행 하나(보낸 곳 카드)를 고친다 — mapping_id가 든 카드를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 값을 쓴다.
     보낸 칸만. keep_change_summary는 ⚠의 [Keep as is] — 글은 그대로 두고 지금 글을 보고 둔 것으로 적는다.
-    also_ids는 같은 행에 모인 다른 To-be의 카드 — 같은 값을 쓴다(한 행에 글은 하나, 사용자 결정 2026-12-30)."""
+    also_ids는 같은 행에 모인 다른 To-be의 카드 — 같은 값을 쓴다(한 행에 글은 하나, 사용자 결정 2026-12-30).
+    only_blank는 빈 곳 채우기 — 두 글을 카드마다 · 칸마다 아직 비었을 때만 쓴다(화면이 본 뒤에 누가 쓴 글을 덮지 않게)."""
 
     op: Literal["edit_row"]
     mapping_id: MappingId
@@ -260,6 +261,7 @@ class EditRowOp(_StrictModel):
     unchanged_override: Literal["changed", "unchanged"] | None = None
     change_summary: SummaryIn | None = None
     keep_change_summary: bool = False
+    only_blank: bool = False
 
 
 class MarkOp(_StrictModel):
@@ -1488,10 +1490,19 @@ def _list_card_ids(op: EditRowOp) -> list[int]:
     return list(dict.fromkeys([op.mapping_id, *op.also_ids]))
 
 
+def _drop_written_fields(op: EditRowOp, found: FoundCard) -> EditRowOp:
+    """빈 곳 채우기(only_blank)에서 이미 글이 있는 칸을 뺀 op — 비었는지는 화면이 받는 카드의 no_*와 같은 판정이다."""
+    card = found.context.build_out(found.card)
+    filled = {"change_summary": not card.no_change_summary, "justification_extra": not card.no_justification}
+    return op.model_copy(update={name: None for name, is_filled in filled.items() if is_filled})
+
+
 def _build_row_values(
     op: EditRowOp, card_id: int, cards: MappingOf[int, FoundCard], derived: dict[str, set[str]], *, output_lang: str, actor: str
 ) -> dict[str, Any]:
     found = cards[card_id]
+    if op.only_blank:
+        op = _drop_written_fields(op, found)
     if found.is_mark and "unchanged_override" in op.model_fields_set:
         raise_rule(422, "row_not_editable", mapping_ids=[card_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
     values = _build_summary_values(
@@ -1543,9 +1554,10 @@ def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[
     for at, op in enumerate(ops):
         if isinstance(op, RemoveOp | ClearOp | MarkOp | StepLevelOp):
             continue
-        if op.justification_extra:
+        values_of = [values for _, values in row_values.get(at, [])]
+        if op.justification_extra and (at not in row_values or any("justification_extra" in values for values in values_of)):  # 채우기가 건너뛴 글은 뺀다
             texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
-        for _, values in row_values.get(at, []):
+        for values in values_of:
             if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
                 key = (PICK_CHANGE_SUMMARY, values["change_summary"])
                 texts[key] = texts.get(key, True) and values["change_summary_source"] == SUMMARY_MANUAL
