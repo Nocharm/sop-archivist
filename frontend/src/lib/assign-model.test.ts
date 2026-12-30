@@ -71,6 +71,7 @@ import {
 } from "./assign-model";
 import { buildParagraphIndex, formatParagraphLabel, formatParagraphLabelWithDoc, listParagraphInfos, type ParagraphInfo } from "./paragraph-model";
 import { makeCard, makeDocument, makeLine, makeParagraph, type ParagraphSpec } from "./paragraph-test-data";
+import { readShownLineIds } from "./shown-lines";
 import { parseSearchQuery } from "./tree-search";
 
 // 문서를 짓고 줄 글만 합성 글로 바꾼다 - 문단 · 줄 모양은 paragraph-test-data가 채운다
@@ -194,7 +195,9 @@ const MIXED_DOC: SideDocument = (() => {
   return { ...doc, lines, tables: [table] };
 })();
 const MIXED_INDEX = buildParagraphIndex([MIXED_DOC]);
-const MIXED_ROWS = listPickRows([1, 2, 3], MIXED_INDEX, new Set([1, 2, 3]));
+/** 이 문단들을 사람이 열어 줄이 모두 보인다 */
+const drawn = (...open: number[]) => readShownLineIds([], { openLines: new Set(open), fullLines: new Set(open), showHidden: false, search: null });
+const MIXED_ROWS = listPickRows([1, 2, 3], MIXED_INDEX, drawn(1, 2, 3));
 const readOwner = (id: number) => Math.floor(id / 10);
 const CTRL = { shift: false, ctrl: true };
 const SHIFT = { shift: true, ctrl: false };
@@ -212,7 +215,7 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
 
   it("treats the rows of a table that is the document's skeleton as plain lines", () => {
     const doc = { ...MIXED_DOC, tables: MIXED_DOC.tables?.map((table) => ({ ...table, box_index: null })) };
-    expect(listPickRows([2], buildParagraphIndex([doc]), new Set([2])).every((row) => row.tableKey === null && row.figureKey === null)).toBe(true);
+    expect(listPickRows([2], buildParagraphIndex([doc]), drawn(2)).every((row) => row.tableKey === null && row.figureKey === null)).toBe(true);
   });
 
   it("Ctrl adds a paragraph or a line of any paragraph, and takes it out again", () => {
@@ -240,7 +243,7 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
   });
 
   it("leaves the lines of a closed paragraph out of a range", () => {
-    const rows = listPickRows([1, 2, 3], MIXED_INDEX, new Set([1, 3]));
+    const rows = listPickRows([1, 2, 3], MIXED_INDEX, drawn(1, 3));
     expect(sourceIds(pressRow(pickLines(1, [12]), rows, 3, 32, SHIFT).pick)).toEqual(["l12", "p2", "p3", "l32"]);
   });
 
@@ -270,7 +273,7 @@ describe("mixed pick (paragraphs and lines, user decision 2026-12-29)", () => {
   it("keeps a figure in a cell of a layout table to itself too, the way WI templates place figures", () => {
     const doc: SideDocument = { ...MIXED_DOC, lines: MIXED_DOC.lines.map((line) => (line.id === 31 || line.id === 32 ? { ...line, table_index: 9 } : line)) };
     const index = buildParagraphIndex([doc]);
-    const rows = listPickRows([1, 2, 3], index, new Set([1, 2, 3]));
+    const rows = listPickRows([1, 2, 3], index, drawn(1, 2, 3));
     const figure = pickLines(3, [31]);
     expect(rows.filter((row) => row.lineId === 31 || row.lineId === 32).map((row) => row.figureKey)).toEqual(["object:31", null]);
     expect(pressRow(figure, rows, 1, 11, CTRL)).toEqual({ pick: figure, note: "alone", refused: [11] });
@@ -343,7 +346,7 @@ describe("pick", () => {
   });
 
   it("click picks one, Shift+click a range, Ctrl+click toggles one", () => {
-    const rows = listPickRows(ORDER, ASIS_INDEX, new Set());
+    const rows = listPickRows(ORDER, ASIS_INDEX, drawn());
     let pick = pressRow(EMPTY_PICK, rows, 102, null, { shift: false, ctrl: false }).pick;
     expect(pick).toEqual(pickParagraph(102));
     pick = pressRow(pick, rows, 201, null, SHIFT).pick;

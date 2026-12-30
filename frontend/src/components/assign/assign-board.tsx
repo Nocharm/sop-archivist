@@ -178,6 +178,7 @@ import {
   type SuggestPointer,
 } from "@/lib/suggest-model";
 import { findHiddenSeam, listPickAncestors, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds } from "@/lib/tree-model";
+import { readShownLineIds } from "@/lib/shown-lines";
 import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listOpenLines, openLinesByPerson, openLinesToReach, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 import { buildAssignSituation, narrowToSubject } from "@/lib/manual-situation";
 import { openManualChat, readCurrentAsk } from "@/lib/use-manual-chat";
@@ -1062,10 +1063,17 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (tobeTargets.length > 1) setPickedFor(paragraphId);
   }
 
+  /** 그 Tree가 문단마다 지금 그린 줄 - Shift 범위가 보이는 줄만 담게(shown-lines) */
+  function readShownLines(side: Side) {
+    return side === "asis"
+      ? readShownLineIds(asisPlan.items, { openLines: shownOpenAsis, fullLines: asisLines.manual, showHidden, search: search.asisQuery })
+      : readShownLineIds(tobePlan.items, { openLines: shownOpenTobe, fullLines: tobeLines.manual, showHidden, search: search.tobeQuery, tobe: tobeDecor });
+  }
+
   /** 누른 뒤의 고름(assign-model pressRow, 두 Tree 같은 규칙) - 그냥 누르기는 줄 차례를 짓지 않는다(긴 Tree). 못 고르거나 뺀 것 · 표가 행으로 바뀐 것은 알린다 */
   function pressTree(side: Side, base: PickState, paragraphId: number, lineId: number | null, mods: ClickMods): PickState {
     const isExtending = (mods.shift || mods.ctrl) && base.cursor !== null;
-    const rows = !isExtending ? [] : side === "asis" ? listPickRows(order, asisIndex, shownOpenAsis) : listPickRows(tobePlan.order, tobeIndex, shownOpenTobe);
+    const rows = !isExtending ? [] : listPickRows((side === "asis" ? asisPlan : tobePlan).order, readIndex(side), readShownLines(side));
     return tellPick(pressRow(base, rows, paragraphId, lineId, mods));
   }
 
@@ -2075,7 +2083,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         // 마지막으로 누른 것이 To-be 줄이면 그 문단 안 줄 범위를 넓힌다(문단 메뉴의 대상 - 보낼 곳은 그대로)
         if (tobeLineKeysPick === rawPick && tobePick.lines.length > 0) {
           const lineInfo = tobePick.anchor === null ? undefined : tobeIndex.get(tobePick.anchor);
-          setTobePick(extendLines(tobePick, lineInfo === undefined ? [] : listPickableLines(lineInfo), delta));
+          // 보이는 줄만 따라간다 - 닻 줄은 그새 접혔어도 남긴다(빠지면 글쇠가 듣지 않는다)
+          const shownLines = lineInfo === undefined ? NO_IDS : readShownLines("tobe")(lineInfo);
+          setTobePick(extendLines(tobePick, lineInfo === undefined ? [] : listPickableLines(lineInfo).filter((id) => shownLines.has(id) || id === tobePick.lineAnchor), delta));
           break;
         }
         const next = extendPick(pick, order, delta);

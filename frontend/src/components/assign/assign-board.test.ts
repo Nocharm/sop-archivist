@@ -1026,6 +1026,34 @@ describe("AssignBoard", () => {
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
+  it("while finding, a Shift range takes only the lines on screen in both Trees, and Shift+J follows them", async () => {
+    // 걸린 줄 사이의 줄은 접혀 있다 - 전에는 그 줄까지 골라져 함께 나갔다(2026-12-30)
+    const build = (id: number, side: Side, paragraphId: number, at: number) =>
+      withLines(makeDocument(id, side, `SYN-${id}`, [{ id: paragraphId, level: 1, label: "9.1", title: "Synthetic", lines: [at, at + 1, at + 2, at + 3, at + 4] }]), (line) => ({ text: line.id === at + 1 || line.id === at + 3 || line.id === at + 4 ? "Report the deviation." : "Synthetic text." }));
+    serveSides([build(1, "asis", 101, 1010)], [build(50, "tobe", 2, 20)]);
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "deviation");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    const picked = (side: Side) => [...host.querySelectorAll<HTMLElement>(".asg-line[data-selected]")].map((line) => Number(line.dataset.lineId)).filter((id) => id > 1000 === (side === "asis"));
+
+    for (const id of [1011, 21]) {
+      await click(`assign-line-${id}`);
+      await click(`assign-line-${id}`);
+    }
+    await press("KeyJ", "J", { shiftKey: true });
+    expect(picked("tobe")).toEqual([21, 23]);
+    await click("assign-line-24", { shiftKey: true });
+    await click("assign-line-1013", { shiftKey: true });
+    // 보내기 창의 수가 곧 고른 줄 수다 - 화면에 없는 줄은 [data-selected]로 볼 수 없다
+    await press("Enter", "Enter");
+    expect([picked("asis"), picked("tobe")]).toEqual([[1011, 1013], [21, 23, 24]]);
+    expect(find("assign-pair")?.textContent).toContain("Send 2 As-is → 3 To-be");
+  });
+
   it("a row that matched only in its lines carries an 'in text' tag instead of paint, and the paint grade follows the row's judgment", async () => {
     const typeSearch = async (text: string) => {
       const input = find("assign-tree-search") as HTMLInputElement;
