@@ -215,7 +215,7 @@ describe("paragraphs that start a page", () => {
     const opened = openOriginalRoot(host);
     await renderOriginal(file, planted.parts, opened.body, opened.styles);
     const pages = [...opened.body.querySelectorAll("section.sopa-ov")].map((page) => [...page.querySelectorAll("article > p")].map((p) => p.textContent));
-    return { pages, marked: opened.root.getElementById("sopa_0")?.closest("p")?.textContent, leftover: opened.body.querySelectorAll('[id^="sopalead_"]').length, charts: [...opened.body.querySelectorAll("section.sopa-ov")].map((page) => page.querySelectorAll('[id^="sopadraw_"]').length) };
+    return { pages, paragraphs: [...opened.body.querySelectorAll("article > p")], marked: opened.root.getElementById("sopa_0")?.closest("p")?.textContent, leftover: opened.body.querySelectorAll('[id^="sopalead_"]').length, charts: [...opened.body.querySelectorAll("section.sopa-ov")].map((page) => page.querySelectorAll('[id^="sopadraw_"]').length) };
   }
 
   it("leaves no empty copy on the page before a saved page break and marks the text", async () => {
@@ -231,6 +231,20 @@ describe("paragraphs that start a page", () => {
     const manual = '<w:p><w:r><w:t>First</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>';
     const blank = '<w:p><w:r><w:lastRenderedPageBreak/><w:br w:type="page"/></w:r></w:p>';
     expect((await draw(`${manual}${blank}<w:p>${SOFT}</w:p>`, 3)).pages).toEqual([["First"], [""], ["Second"]]);
+  });
+
+  it("takes comments, field codes and deleted text before a saved break for nothing", async () => {
+    for (const before of ['<w:commentRangeStart w:id="3"/>', '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>REF a</w:instrText></w:r>', "<w:del><w:r><w:delText>old</w:delText></w:r></w:del>"]) {
+      expect(await draw(`<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p>${before}${SOFT}</w:p>`, 2)).toMatchObject({ pages: [["First"], ["Second"]], marked: "Second" });
+    }
+  });
+
+  it("joins the two halves of a paragraph that Word broke in the middle", async () => {
+    const drawn = await draw(`<w:p><w:r><w:t>First half</w:t></w:r>${SOFT}</w:p>`, 1);
+    expect(drawn).toMatchObject({ pages: [["First half"], ["Second"]], marked: "First half", leftover: 0 });
+    const [first, rest] = drawn.paragraphs;
+    expect([first.className, rest.className]).toEqual([expect.stringContaining("sopa-ov-cut"), expect.stringContaining("sopa-ov-rest")]);
+    expect(first.getAttribute("data-ov-part")).toBe(rest.getAttribute("data-ov-part"));
   });
 
   it("does not move a flowchart that stands before the break", async () => {

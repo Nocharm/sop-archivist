@@ -23,6 +23,7 @@ import type { Band, TobeShown } from "@/lib/link-lines";
 import type { ParagraphIndex, ParagraphInfo } from "@/lib/paragraph-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { HOVER_DWELL_MS } from "@/lib/use-link-lines";
+import { PART_ATTR } from "@/lib/original-target";
 
 /** 이벤트 길(그림자 뿌리 안까지)에서 가장 안쪽의 data-hv와 그것을 품은 판(data-hv-pane) - 판 밖이거나 짚을 것이 없으면 null.
  * 가장 안쪽이 To-be 문단(`n:` - 보낸 곳 칩)이면 그것을 품은 As-is 문단 줄(`g:`)도 함께 읽는다 - 칩 위에서도 선 띠의 회색 점선은 그 문단 것이다(U3 그대로) */
@@ -250,10 +251,15 @@ export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: strin
       const box = scroller.getBoundingClientRect();
       const sheetTop = sheet === null || sheet.contains(scroller) ? Number.POSITIVE_INFINITY : sheet.getBoundingClientRect().top;
       const band: Band = { top: box.top, bottom: Math.max(box.top, Math.min(box.bottom, sheetTop)) };
-      const rows = listLinked(scroller).map((el) => {
-        const rect = el.getBoundingClientRect();
-        return { top: rect.top, bottom: rect.bottom };
-      });
+      // 두 쪽에 나뉜 문단은 하나로 센다
+      const bands = new Map<unknown, { top: number; bottom: number }>();
+      for (const el of listLinked(scroller)) {
+        const { top, bottom } = el.getBoundingClientRect();
+        const key = el.getAttribute(PART_ATTR) ?? el;
+        const known = bands.get(key);
+        bands.set(key, { top: Math.min(top, known?.top ?? top), bottom: Math.max(bottom, known?.bottom ?? bottom) });
+      }
+      const rows = [...bands.values()];
       const { up, down } = countOffscreen(rows, band, Math.max(expected ?? rows.length, rows.length));
       const next: HoverEdgeState = { up, down, top: Math.round(box.top - paneBox.top + EDGE_GAP_PX), bottom: Math.round(paneBox.bottom - band.bottom + EDGE_GAP_PX) };
       setEdge((prev) => (isSameEdge(prev, next) ? prev : next));

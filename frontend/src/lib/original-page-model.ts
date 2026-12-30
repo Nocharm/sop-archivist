@@ -73,6 +73,33 @@ export function planRowBreaks(rowBottoms: readonly number[], firstRoom: number, 
   return planBreaks(spans, firstRoom, usable, 0, (span) => (span.index + 1 < rowBottoms.length ? span.index + 1 : null));
 }
 
+/**
+ * 쪽 끝에 걸친 문단에서 이 쪽에 둘 줄 수 - 0은 통째로 다음 쪽, bottoms의 길이는 모두 이 쪽. bottoms는 줄마다의 아래(각주까지), room은 남은 자리.
+ * Word의 규칙: 나누지 않는 문단은 통째로, 외톨이 줄 막기가 켜 있으면 양쪽에 두 줄씩(앞 쪽에서 이어진 조각은 뒤쪽만). 쪽 첫머리에서는 늘 한 줄은 둔다.
+ */
+export function planLineSplit(input: { bottoms: readonly number[]; room: number; isStart: boolean; isAtTop: boolean; isWidowAllowed: boolean; isKept: boolean }): number {
+  const { bottoms, isStart, isAtTop } = input;
+  const total = bottoms.length;
+  const over = bottoms.findIndex((bottom) => bottom > input.room);
+  if (over < 0) return total;
+  if (input.isKept && isStart && !isAtTop) return 0;
+  if (!input.isWidowAllowed) {
+    if (isStart && !isAtTop) {
+      const head = total - over === 1 ? over - 1 : over;
+      return head >= 2 ? head : 0;
+    }
+    if (total - over === 1 && over >= (isStart ? 3 : 2)) return over - 1;
+  }
+  return over > 0 || !isAtTop ? over : 1;
+}
+
+/** 격자에 맞춘 한 줄의 높이 - natural은 글꼴의 한 줄. 배수는 격자 간격에 곱하고(글꼴이 격자보다 크면 필요한 칸 수만큼), "최소"는 견준 큰 쪽. Word에서 잰 값의 규칙이다 */
+export function readGridLine(natural: number, grid: number, spacing: { multiple: number } | { least: number }): number {
+  const rows = Math.max(1, Math.ceil(natural / grid - 1e-6)) * grid;
+  if ("multiple" in spacing) return Math.max(spacing.multiple * grid, rows);
+  return spacing.least === 0 ? natural : Math.max(spacing.least, rows);
+}
+
 export type FollowMotion = "none" | "smooth" | "fade" | "instant";
 
 /** 고른 문단으로 갈 움직임(D8) - 화면 안이면 칠만, 한 화면 남짓이면 부드럽게, 멀면 흐렸다 밝힘, 반복 중·움직임 줄이기는 바로 */

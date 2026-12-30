@@ -13,7 +13,7 @@ describe("scaleLineHeights", () => {
 
   it("keeps fixed lines and reads 'at least' as the larger of the two", () => {
     expect(scaleLineHeights("line-height: 14pt;")).toBe("--ov-lines: 0; line-height: 14pt;");
-    expect(scaleLineHeights("line-height: calc(100% + 12pt);")).toBe("--ov-lines: 0; line-height: max(12pt, 1em * var(--ov-line));");
+    expect(scaleLineHeights("line-height: calc(100% + 12pt);")).toBe("--ov-lines: 12pt; line-height: max(12pt, 1em * var(--ov-line));");
   });
 });
 

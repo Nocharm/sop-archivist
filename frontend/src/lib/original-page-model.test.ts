@@ -9,7 +9,7 @@ import {
   planPageBreaks,
   planRowBreaks,
   readCssLength,
-  readFollowMotion,
+  readFollowMotion, planLineSplit, readGridLine,
 } from "./original-page-model";
 
 const stack = (heights: readonly number[], floating: readonly boolean[] = []): FlowBox[] => {
@@ -147,5 +147,41 @@ describe("readCssLength", () => {
     expect(readCssLength("10px")).toBe(10);
     expect(readCssLength("1in")).toBe(96);
     expect(Number.isNaN(readCssLength("auto"))).toBe(true);
+  });
+});
+
+describe("planLineSplit", () => {
+  const split = (total: number, room: number, extra: Partial<Parameters<typeof planLineSplit>[0]> = {}) =>
+    planLineSplit({ bottoms: Array.from({ length: total }, (_, i) => (i + 1) * 20), room, isStart: true, isAtTop: false, isWidowAllowed: false, isKept: false, ...extra });
+
+  it("keeps the lines that fit", () => {
+    expect([split(6, 80), split(6, 120)]).toEqual([4, 6]);
+  });
+
+  it("never leaves one line alone on either page", () => {
+    expect([split(6, 20), split(6, 100), split(3, 40)]).toEqual([0, 4, 0]);
+    expect([split(6, 20, { isWidowAllowed: true }), split(6, 100, { isWidowAllowed: true })]).toEqual([1, 5]);
+  });
+
+  it("moves a paragraph that must stay together, but not from the top of a page", () => {
+    expect([split(6, 80, { isKept: true }), split(6, 80, { isKept: true, isAtTop: true })]).toEqual([0, 4]);
+  });
+
+  it("always leaves a line at the top of a page", () => {
+    expect(split(3, 10, { isStart: false, isAtTop: true })).toBe(1);
+  });
+});
+
+describe("readGridLine", () => {
+  // Word에서 잰 값(18pt 격자) - 맑은 고딕 한 줄은 1.729em, 바탕은 1.3em
+  it("snaps lines to the grid the way Word does", () => {
+    const line = (natural: number, multiple: number) => Number(readGridLine(natural, 18, { multiple }).toFixed(2));
+    expect([line(17.29, 1), line(17.29, 1.08), line(17.29, 1.5)]).toEqual([18, 19.44, 27]);
+    expect([line(18.15, 1), line(18.15, 1.5)]).toEqual([36, 36]);
+    expect([line(15.6, 1), line(18.2, 1.15), line(13.8, 0.8)]).toEqual([18, 36, 18]);
+  });
+
+  it("takes the larger of 'at least' and the grid", () => {
+    expect([12, 20, 0].map((least) => readGridLine(13.8, 18, { least }))).toEqual([18, 20, 13.8]);
   });
 });

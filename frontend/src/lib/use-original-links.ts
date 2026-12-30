@@ -6,6 +6,7 @@
 import { useEffect, type RefObject } from "react";
 
 import type { PlaceMark } from "@/lib/original-place-model";
+import { findMarkTargets, listParts, readRoot } from "@/lib/original-target";
 
 const LINKED_CLASS = "is-ov-linked";
 const HIDDEN_CLASS = "is-ov-hidden";
@@ -24,33 +25,18 @@ export function isShowHiddenClick(event: Event): boolean {
   return event.composedPath().some((node) => node instanceof Element && node.hasAttribute(SHOW_HIDDEN_ATTR));
 }
 
-/** 그린 원본의 뿌리 - 그리개는 host의 그림자 뿌리 안에 그린다 */
-function readRoot(host: HTMLElement): ShadowRoot | HTMLElement {
-  return host.shadowRoot ?? host;
-}
-
-/** 표지 하나가 칠하는 요소(p · td · table) - 그린 DOM에 없으면 null */
-function findMarkTarget(root: ShadowRoot | HTMLElement, mark: PlaceMark): HTMLElement | null {
-  if (mark.id === "") return null;
-  const anchor = root instanceof HTMLElement ? root.querySelector(`[id="${mark.id}"]`) : root.getElementById(mark.id);
-  return anchor?.closest<HTMLElement>(mark.paint) ?? null;
-}
-
 // DOM 바꾸기는 훅 밖 함수로 - 훅 인자(ref)에서 온 값을 훅 안에서 바로 고치면 React 컴파일러 규칙에 걸린다
 /** 줄 자리 문단마다 그 줄 id - 문단 하나에 줄이 여럿이면 앞 줄(같은 묶음 안이 대부분이다) */
 function stampLines(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>): void {
   for (const old of root.querySelectorAll<HTMLElement>("[data-hv]")) delete old.dataset.hv;
   for (const [lineId, list] of marks) {
-    for (const mark of list) {
-      const el = findMarkTarget(root, mark);
-      if (el !== null && el.dataset.hv === undefined) el.dataset.hv = `l:${lineId}`;
-    }
+    for (const mark of list) for (const el of findMarkTargets(root, mark)) el.dataset.hv ??= `l:${lineId}`;
   }
 }
 
 function paintLinked(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, lineIds: readonly number[]): void {
   for (const old of root.querySelectorAll(`.${LINKED_CLASS}`)) old.classList.remove(LINKED_CLASS);
-  for (const lineId of lineIds) for (const mark of marks.get(lineId) ?? []) findMarkTarget(root, mark)?.classList.add(LINKED_CLASS);
+  for (const lineId of lineIds) for (const mark of marks.get(lineId) ?? []) for (const el of findMarkTargets(root, mark)) el.classList.add(LINKED_CLASS);
 }
 
 function clearHidden(root: ShadowRoot | HTMLElement): void {
@@ -59,10 +45,15 @@ function clearHidden(root: ShadowRoot | HTMLElement): void {
 }
 
 function paintHidden(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, hidden: HiddenMark): void {
-  const targets = new Set((marks.get(hidden.lineId) ?? []).flatMap((mark) => findMarkTarget(root, mark) ?? []));
+  const targets = new Set((marks.get(hidden.lineId) ?? []).flatMap((mark) => findMarkTargets(root, mark)));
   for (const el of targets) el.classList.add(HIDDEN_CLASS);
   const [first] = targets;
   if (first === undefined) return;
+  // 두 쪽에 나뉜 문단은 조각마다 - 누른 조각의 꼬리표가 다른 쪽에 있지 않게
+  for (const piece of listParts(root, first)) piece.append(buildHiddenTag(hidden));
+}
+
+function buildHiddenTag(hidden: HiddenMark): HTMLElement {
   // span이면 문서 스타일(p.Title span 등)의 글꼴 · 색 · 높이를 물려받아 글이 묻힌다 - 그리개 규칙이 모르는 이름으로
   const tag = document.createElement("sopa-hidden-tag");
   tag.className = HIDDEN_TAG_CLASS;
@@ -72,7 +63,7 @@ function paintHidden(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, 
   button.setAttribute(SHOW_HIDDEN_ATTR, "");
   button.textContent = hidden.showLabel;
   tag.append(hidden.label, button);
-  first.append(tag);
+  return tag;
 }
 
 export function useOriginalLinks(input: {
