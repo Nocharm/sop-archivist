@@ -32,6 +32,8 @@ export interface CardActions {
   /** ⚠ - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
   onKeep: (cardId: number) => void;
   onRemove: (mappingIds: number[]) => void;
+  /** 섹션 번호를 눌렀다 - To-be Tree만 그 섹션으로 간다(고른 것과 보낸 것은 그대로) */
+  onShow: (paragraphId: number) => void;
 }
 
 interface SentCardsProps {
@@ -126,12 +128,20 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
   const hasEmptyField = card.no_change_summary || card.no_justification; // 서버 판정(G15) - Match 시트의 주황 점과 같은 값
   const onCompare = (field: PickField) => (card.state === null || !hasAsisLines(card) ? undefined : () => actions.onCompare(group.id, field));
 
-  /** 섹션 번호 하나 - 올리거나 포커스가 가면 ×(To-be마다 하나씩 뺀다) */
+  /** 섹션 번호 하나 - 누르면 To-be Tree가 그 섹션으로 가고(New 탭은 카드를 누르면 이미 간다), 올리거나 포커스가 가면 ×(To-be마다 하나씩 뺀다) */
   function renderStep(place: CardPlace) {
-    const tip = isOne ? "" : [place.title, place.firstText].filter((text) => text !== "").join(" - ");
+    const { paragraphId } = place;
+    const canShow = paragraphId !== null && onTouch === undefined;
+    const tip = !isOne ? [place.title, place.firstText].filter((text) => text !== "").join(" - ") : canShow ? t("assign.targets.show") : "";
     return (
       <span className="asg-step" data-tip={tip === "" ? undefined : tip} data-tip-side="below" data-testid={`assign-place-${place.cardId}`} data-hv={isOne || place.paragraphId === null ? undefined : `n:${place.paragraphId}`}>
-        {place.step}
+        {canShow ? (
+          <button type="button" className="asg-step-go" aria-label={`${place.step} - ${t("assign.targets.show")}`} data-testid={`assign-place-${place.cardId}-show`} onClick={() => actions.onShow(paragraphId)}>
+            {place.step}
+          </button>
+        ) : (
+          place.step
+        )}
         {canWrite && place.removable.length > 0 && (
           <button type="button" className="asg-step-x" aria-label={`${t("assign.targets.remove")} - ${place.path}`} data-tip={t("assign.targets.remove")} data-tip-side="below" data-testid={`assign-target-${place.cardId}-remove`} onClick={() => actions.onRemove(place.removable)}>
             <X size={11} strokeWidth={2.25} aria-hidden />

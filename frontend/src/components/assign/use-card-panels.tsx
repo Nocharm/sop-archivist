@@ -62,6 +62,8 @@ interface CardPanelsInput {
   /** 창 머리 - 카드들이 어디에서 어디로 갔나(places는 cards와 같은 차례) */
   describePath: (cards: readonly RowCard[]) => CardPath;
   onCommand: (command: AssignCommand) => void;
+  /** 카드의 섹션 번호를 눌렀다 - To-be Tree만 그리로 */
+  onShow: (paragraphId: number) => void;
   /** 플라이아웃이나 창을 연다 - 보낸 뒤 다음 문단으로 넘어가기를 버린다(연 카드가 사라지거나 누른 번호가 다음 문단의 추천으로 가지 않게) */
   onOpen: () => void;
   /** 글쇠를 눌렀는데 할 수 없다 - 까닭 알림(설명서에 묻는 단추가 달린다) */
@@ -208,6 +210,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
       if (stale.length > 0) input.onCommand(buildRowEditCommand(stale[0].id, { keep_change_summary: true }, stale.slice(1).map((card) => card.id)));
     },
     onRemove: (mappingIds) => input.onCommand(buildRemoveCommand(mappingIds)),
+    onShow: input.onShow,
   };
 
   const nodes = (
