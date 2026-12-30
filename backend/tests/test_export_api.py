@@ -334,6 +334,30 @@ def test_a_write_during_the_read_makes_the_export_read_once_more(ac1: Ac1Bundle,
     assert len(ac1.preview().json()["sheets"]) == 3 and len(calls) == 6  # 사이에 쓰기가 없으면 한 번만 읽는다
 
 
+def test_the_file_says_which_revision_and_layout_it_was_built_from(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
+    def read_basis() -> tuple[str, str]:
+        response = ac1.download()
+        assert response.status_code == 200, response.text
+        return response.headers["X-Bundle-Revision"], response.headers["X-Row-Layout"]
+
+    shown = ac1.preview().json()
+    assert read_basis() == (str(shown["revision"]), "each")
+    ac1.set_layout("one")
+    assert read_basis() == (str(shown["revision"]), "one")  # 행 묶기는 revision을 올리지 않는다
+
+    real_load_snapshot = export.load_snapshot
+
+    async def save_first(session: AsyncSession, bundle: Bundle) -> object:
+        async with SessionLocal() as other:
+            (await other.get(Bundle, bundle.id)).revision += 1
+            await other.commit()
+        return await real_load_snapshot(session, bundle)
+
+    monkeypatch.setattr(export, "load_snapshot", save_first)  # 요청이 묶음을 읽은 뒤 남의 저장이 들어왔다 — 파일에 든 장면의 값이어야 한다
+    assert read_basis() == (str(shown["revision"] + 1), "one")
+    assert ac1.preview().json()["revision"] == shown["revision"] + 2
+
+
 def test_preview_window_around_a_paragraph(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
     # 배정 화면 바닥 시트(D23): around_paragraph이면 시트마다 그 문단의 첫 행을 가운데로 한 창, 없으면 앞에서부터(Export 화면 그대로)
     monkeypatch.setattr("app.sop.sheet_model.MAX_PREVIEW_ROWS", 2)

@@ -199,6 +199,12 @@ export function getMissingPreview(bundleId: number, keepCards: readonly number[]
   return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview?${params.toString()}`, { signal });
 }
 
+/** 받은 Excel을 지은 때의 Bundle - 미리보기의 revision · row_layout과 같은 뜻이라 보이는 표와 견준다 */
+export type ExportFileBasis = Pick<ExportPreview, "revision" | "row_layout">;
+
+/** ExportFileBasis를 싣는 응답 머리(routers/export.py) - revision은 정수 글, row_layout은 RowLayout 글 */
+export const EXPORT_FILE_HEADERS = { revision: "X-Bundle-Revision", row_layout: "X-Row-Layout" } as const satisfies Record<keyof ExportFileBasis, string>;
+
 /** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
 export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
   const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);

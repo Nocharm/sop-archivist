@@ -303,6 +303,7 @@ class BundleSnapshot:
     # 줄 대상의 To-be 줄마다 자리(줄 단위 매핑 설계 §5.6) — 행 묶음 · Step No. 표지 · 문단 채우기. 없는 줄(지워진 줄)은 빠진다
     tobe_line_places: Mapping[int, SnapTargetLine] = field(default_factory=dict)
     marks: tuple[SnapMark, ...] = ()  # Excel에 실은 To-be 문단(새로 더함)
+    revision: int = 0  # 이 장면을 읽은 때의 묶음 revision — 미리보기와 받은 파일이 같은 것인지 화면이 견준다
     row_layout: str = ROW_LAYOUT_EACH  # 행 묶기(constants.ROW_LAYOUTS) — 묶음의 값은 export.py가 싣는다
     remaining_tobe: int = 0  # 싣지도 빼지도 않은 To-be 문단 수(tobe_coverage.list_remaining) — 남은 일
 

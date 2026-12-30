@@ -838,7 +838,7 @@ interface SummaryState {
 
 `PUT /api/bundles/{id}/export/layout` `{row_layout: "one" | "each"}` → 200 같은 꼴. 구성원(owner · editor)만. 표와 Excel의 행 묶기만 바꾼다 — 매핑과 글은 그대로라 `revision`도 되돌리기 기록도 없다.
 
-`GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…` — 이름은 `Restructuring_<KST yyyymmdd-HHmm>_<묶음 제목>.xlsx`(`excel_export.build_result_file_name` — 파일 이름에 못 쓰는 글자는 `_`, 150자까지, 제목이 비면 시각까지).
+`GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…` — 이름은 `Restructuring_<KST yyyymmdd-HHmm>_<묶음 제목>.xlsx`(`excel_export.build_result_file_name` — 파일 이름에 못 쓰는 글자는 `_`, 150자까지, 제목이 비면 시각까지). 응답 머리 `X-Bundle-Revision`(정수) · `X-Row-Layout`(`one` | `each`)은 파일을 지은 장면의 값이다(파일과 같은 읽기) — 화면이 보이는 표의 `revision` · `row_layout`과 견줘 다르면 표를 다시 읽는다. 행 묶기는 `revision`을 올리지 않아 둘 다 본다.
 
 - **파일의 짜임**(`export_layout.py`, 사용자 결정 2026-12-30): 시트는 `Restructuring` · `Info` 둘이다. `Restructuring`은 위에 묶음 제목 · 한 줄(코드 · 시각 · 사람) · 소제목 `Documents` · 읽은 문서(As-is는 왼쪽 네 열, To-be는 오른쪽 다섯 열에 나란히 — 번호 없는 문서는 제목 칸에 파일 이름), 빈 줄, 소제목 `Restructuring`, 그 아래 결과표다. 결과표의 머리 줄까지 고정하고 문서 줄은 왼쪽 +/−로 접는다(문서 줄이 8줄보다 길면 접은 채 — 접힌 줄은 인쇄에도 나오지 않는다). `Info` 끝에 문서마다의 표(`Doc No.` · `Title` · `Side` · `Ver.` · `Kind` · `Template score` · `Plants` · `Instruments` · `Warnings`)가 붙는다.
 - **인쇄**: 두 시트 모두 A4 가로 · 폭 한 쪽 맞춤 · 바닥글에 묶음과 쪽 번호, `Restructuring`은 쪽마다 결과표의 머리 줄을 되풀이한다.
