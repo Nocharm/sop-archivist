@@ -15,6 +15,8 @@ import { findNumberingPart, readNumberedLevels } from "@/lib/original-numbering-
 import { MARK_PREFIX, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
 import { PAGE_SLACK_PX, planPageBreaks, planRowBreaks, readCssLength, type FlowBox } from "@/lib/original-page-model";
 
+import { BLANK_MARK, WORD_BREAK_VAR, buildTypeCss, isHangulBreakAllowed, scaleLineHeights } from "./original-type";
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 /** 그리개 클래스 접두 - 그리개 <style>의 선택자가 모두 이 이름 아래라 앱 CSS와 섞이지 않는다 */
@@ -25,6 +27,14 @@ export const NUMPAGES_TOKEN = "⟦NUMPAGES⟧";
 
 // 표 머리 반복 줄(w:tblHeader)을 그린 뒤에도 알아보게 심는 책갈피 이름 - 그리개가 줄에 표시를 남기지 않는다
 const HEAD_ROW_MARK = "sopahead_";
+// 쪽 나눔으로 시작하는 문단(그리개가 앞 쪽에 빈 껍데기를 남긴다)과 각주 참조에 심는 책갈피 이름
+const SOFT_LEAD_MARK = "sopalead_soft_";
+const HARD_LEAD_MARK = "sopalead_hard_";
+const VOID_LEAD_MARK = "sopalead_void_"; // 일부러 비운 쪽 - 저장해 둔 나눔 바로 뒤가 사람이 넣은 나눔뿐인 문단
+const LEAD_REST_MARK = "sopalead_rest_"; // 나눔 뒤 이어지는 글 쪽 - 껍데기와 번호가 같다
+const NOTE_MARK = "sopanote_";
+// 글 없는 문단의 문단 기호에 글자 속성이 있다(표 사이를 띄우는 작은 빈 줄)
+const BLANK_PROPS_RE = /<\/w:rPr><\/w:pPr>(?:<w:bookmark[^>]*>)*<\/w:p>/;
 const HEAD_ROW_CLASS = `${OV_CLASS}-head-row`;
 const UNRENDERABLE_CLASS = `${OV_CLASS}-unrenderable`;
 const DRAWING_CLASS = `${OV_CLASS}-drawing`;
@@ -77,10 +87,13 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
   );
   const body = await zip.file(partPath("document"))?.async("string");
   if (body !== undefined) {
-    const marked = fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body);
+    const headed = body.includes("tblHeader") ? markHeaderRows(body) : body;
+    const marked = fillPageDefaults(/lastRenderedPageBreak|footnoteReference|type="page"/.test(headed) || BLANK_PROPS_RE.test(headed) ? markPaperPlaces(headed) : headed);
     if (marked !== body) zip.file(partPath("document"), marked);
   }
   const levels = await readListLevels(zip);
+  const docStyles = await zip.file(partPath("styles"))?.async("string");
+  if (docStyles !== undefined && isHangulBreakAllowed(docStyles)) host.style.setProperty(WORD_BREAK_VAR, "normal");
   const repacked = await zip.generateAsync({ type: "blob" });
   // 그리개 <style>은 올린 문서에서 만든 글이다 - 문서에 붙이기 전에(붙이면 @import · url()을 바로 받으러 간다) 떼어 둔 곳에 그려 거른다
   const staging = host.ownerDocument.createElement("div");
@@ -103,7 +116,50 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     mark.closest("tr")?.classList.add(HEAD_ROW_CLASS);
     mark.remove();
   }
+  for (const p of host.querySelectorAll<HTMLElement>("p[style]")) {
+    const css = p.getAttribute("style") ?? "";
+    if (css.includes("line-height")) p.setAttribute("style", scaleLineHeights(css));
+  }
+  joinPageLeads(host);
   markAutoNumbers(host, levels);
+}
+
+function listArticles(page: Element): Element[] {
+  return [...page.children].filter((child) => child.tagName === "ARTICLE");
+}
+
+/**
+ * 쪽 나눔으로 시작하는 문단을 하나로 - 그리개는 나눔 앞(빈 껍데기)을 앞 쪽에, 글을 다음 쪽에 따로 그리고 줄 표지를 껍데기에 남긴다.
+ * 표지를 글이 있는 쪽으로 옮긴다. Word가 저장해 둔 나눔이면 껍데기는 원본에 없는 것이라 지우고, 그래서 빈 쪽이 되면 그 쪽도 지운다(사람이 넣은 나눔 바로 뒤).
+ */
+function joinPageLeads(host: HTMLElement): void {
+  for (const mark of host.querySelectorAll([SOFT_LEAD_MARK, HARD_LEAD_MARK, VOID_LEAD_MARK].map((prefix) => `span[id^="${prefix}"]`).join())) {
+    const isVoid = mark.id.startsWith(VOID_LEAD_MARK);
+    const soft = mark.id.startsWith(SOFT_LEAD_MARK);
+    const restMark = host.querySelector(`span[id="${LEAD_REST_MARK}${mark.id.slice(SOFT_LEAD_MARK.length)}"]`);
+    const shell = mark.closest("p");
+    const rest = restMark?.closest("p");
+    mark.remove();
+    restMark?.remove();
+    const page = shell?.closest(`section.${OV_CLASS}`);
+    const next = rest?.closest(`section.${OV_CLASS}`);
+    if (!shell || !rest || !page || !next || page === next) continue; // 그리개가 나누지 않았다
+    if (isVoid) {
+      rest.remove(); // 껍데기가 빈 쪽을 지킨다 - 나눔 뒤에는 글이 없다
+      continue;
+    }
+    rest.prepend(...shell.querySelectorAll("span[id]"));
+    if (!soft) continue;
+    shell.remove();
+    if (listArticles(page).some((article) => article.childElementCount > 0)) continue;
+    // 머리말 · 꼬리말은 지우는 쪽의 것으로 - 구역 첫 쪽의 것(없음도)이 거기 붙어 있다
+    for (const band of ["HEADER", "FOOTER"]) {
+      const kept = [...page.children].find((child) => child.tagName === band);
+      [...next.children].find((child) => child.tagName === band)?.remove();
+      if (kept) next.insertBefore(kept, band === "HEADER" ? next.firstChild : null);
+    }
+    page.remove();
+  }
 }
 
 /** 번호 형식 수준들(lib/original-numbering-model readNumberedLevels) - numbering 부분이 없으면 빈 표 */
@@ -223,6 +279,74 @@ function readPageToken(code: string): string | null {
   return null;
 }
 
+/** 글이 아닌 표지인가 - 도형 그림 자리(lib/original-drawing-model)는 책갈피여도 내용이다 */
+function isSilent(el: Element): boolean {
+  if (el.localName === "bookmarkStart") return !(el.getAttributeNS(W, "name") ?? "").startsWith(DRAWING_MARK_PREFIX);
+  return /^(?:pPr|rPr|bookmarkEnd|proofErr)$/.test(el.localName);
+}
+
+const isPageBreak = (el: Element) => el.localName === "br" && el.getAttributeNS(W, "type") === "page";
+
+/**
+ * 쪽 나눔으로 시작하고 그 뒤에 내용이 이어지는 문단에 심을 책갈피 - Word가 저장해 둔 나눔(soft) · 사람이 넣은 나눔(hard) · 저장해 둔 나눔 뒤에 사람이 넣은 나눔뿐(void).
+ * run은 나눔이 든 run. 구역을 끝내는 문단은 뺀다 - 앞뒤 쪽의 구역(머리말)이 다르다.
+ */
+function readPageLead(p: Element): { mark: string; run: Element } | null {
+  if ([...p.children].some((child) => child.localName === "pPr" && child.getElementsByTagNameNS(W, "sectPr").length > 0)) return null;
+  const parts = [...p.children]
+    .filter((child) => !isSilent(child))
+    .flatMap((run) => (run.localName === "r" ? [...run.children].filter((part) => !isSilent(part)) : [run]).map((part) => ({ run, part })));
+  if (parts.length < 2) return null;
+  const [first, second] = parts;
+  if (isPageBreak(first.part)) return { mark: HARD_LEAD_MARK, run: first.run };
+  if (first.part.localName !== "lastRenderedPageBreak") return null;
+  if (!isPageBreak(second.part)) return { mark: SOFT_LEAD_MARK, run: first.run };
+  return { mark: parts.length === 2 ? VOID_LEAD_MARK : HARD_LEAD_MARK, run: first.run };
+}
+
+/** 글 없는 문단의 문단 기호 크기(반 포인트) - 적혀 있지 않으면 null */
+function readBlankSize(p: Element): string | null {
+  const pick = (el: Element | undefined, name: string) => [...(el?.children ?? [])].find((child) => child.localName === name);
+  const size = pick(pick(pick(p, "pPr"), "rPr"), "sz")?.getAttributeNS(W, "val") ?? "";
+  return /^\d+$/.test(size) ? size : null;
+}
+
+/**
+ * 그린 뒤 찾을 자리에 책갈피를 심는다 - 쪽 나눔으로 시작하는 본문 문단의 앞뒤(joinPageLeads), 각주 참조(readPageNotes), 글 없는 문단의 문단 기호 크기(fitLineHeights).
+ * 표 안의 쪽 나눔은 그리개가 나누지 않아 뺀다.
+ */
+export function markPaperPlaces(xml: string): string {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  let count = 0;
+  const build = (name: string): Element[] => {
+    const id = String(980_000_000 + count);
+    count += 1;
+    const start = doc.createElementNS(W, "w:bookmarkStart");
+    start.setAttributeNS(W, "w:id", id);
+    start.setAttributeNS(W, "w:name", name);
+    const end = doc.createElementNS(W, "w:bookmarkEnd");
+    end.setAttributeNS(W, "w:id", id);
+    return [start, end];
+  };
+  for (const p of [...doc.getElementsByTagNameNS(W, "p")]) {
+    if ([...p.children].every(isSilent)) {
+      const size = readBlankSize(p);
+      if (size !== null) p.append(...build(`${BLANK_MARK}${size}_${count}`));
+      continue;
+    }
+    if (p.parentElement?.localName === "tc" || p.parentElement?.localName === "txbxContent") continue;
+    const lead = readPageLead(p);
+    if (lead === null) continue;
+    const key = count;
+    lead.run.before(...build(`${lead.mark}${key}`));
+    lead.run.after(...build(`${LEAD_REST_MARK}${key}`));
+  }
+  for (const ref of [...doc.getElementsByTagNameNS(W, "footnoteReference")]) {
+    if (ref.parentElement?.localName === "r") ref.parentElement.before(...build(`${NOTE_MARK}${count}`));
+  }
+  return count > 0 ? new XMLSerializer().serializeToString(doc) : xml;
+}
+
 /** 머리 반복 줄(w:trPr/w:tblHeader가 켜진 줄)의 첫 문단에 책갈피 - 그린 뒤 그 줄에 HEAD_ROW_CLASS를 단다 */
 export function markHeaderRows(xml: string): string {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
@@ -327,7 +451,7 @@ export function scopeRenderedStyles(styleHost: HTMLElement): number {
     }
     const kept = rules.filter(isAllowedRule);
     dropped += rules.length - kept.length;
-    style.textContent = kept.map((rule) => rule.cssText).join("\n");
+    style.textContent = scaleLineHeights(kept.map((rule) => rule.cssText).join("\n"));
   }
   return dropped;
 }
@@ -335,6 +459,7 @@ export function scopeRenderedStyles(styleHost: HTMLElement): number {
 // 그림자 뿌리 안의 앱 모양 - 색은 바깥에서 물려받는 토큰(var(--…))만. 종이는 다크 테마에서도 흰색(--ov-paper)
 const OV_SHADOW_CSS = `
 :host { display: block; }
+${buildTypeCss(OV_CLASS)}
 div.${OV_CLASS}-wrapper { background: transparent; padding: 16px 16px 0; }
 div.${OV_CLASS}-wrapper > section.${OV_CLASS} { background: var(--ov-paper); box-shadow: var(--shadow-1); margin-bottom: 16px; }
 /* 칠은 글자 밖으로 4px 번지고(그림자라 배치 · 쪽 나누기를 흔들지 않는다) 막대는 그 바깥 왼쪽 3px - 안쪽 막대는 첫 글자를 덮었다 */
@@ -611,12 +736,16 @@ function cloneWithoutIds(el: Element): Element {
 }
 
 /** 넘치는 표를 줄에서 자른다 - 잘린 뒤 줄들은 같은 열 폭(colgroup)의 새 표로, 문서가 머리 반복을 켰으면 머리 줄을 되풀이 */
-function splitTable(table: HTMLElement, firstRoom: number, usable: number): HTMLElement | null {
+function splitTable(table: HTMLElement, firstRoom: number, usable: number, notes: PageNotes | null): HTMLElement | null {
   const rows = listRows(table);
   let heads = 0;
   while (heads < rows.length && rows[heads].classList.contains(HEAD_ROW_CLASS)) heads += 1;
+  let noted = 0; // 여기까지의 줄이 부른 각주 높이 - 각주도 그 쪽의 자리를 먹는다
   const [cut] = planRowBreaks(
-    rows.map((row) => row.offsetTop + row.offsetHeight),
+    rows.map((row) => {
+      noted += readNotesHeight(notes, row);
+      return row.offsetTop + row.offsetHeight + noted;
+    }),
     firstRoom,
     usable,
   );
@@ -628,17 +757,57 @@ function splitTable(table: HTMLElement, firstRoom: number, usable: number): HTML
   return carry;
 }
 
+/** 바깥 여백까지 든 높이 */
+function readOuterHeight(el: HTMLElement): number {
+  const style = getComputedStyle(el);
+  return el.offsetHeight + (Number.parseFloat(style.marginTop) || 0) + (Number.parseFloat(style.marginBottom) || 0);
+}
+
+/** 한 장의 각주 - refs(본문의 참조 자리)와 items(아래 목록)는 같은 차례 */
+type PageNotes = { list: HTMLOListElement; refs: Element[]; items: HTMLElement[]; heights: number[] };
+
+function readPageNotes(page: HTMLElement): PageNotes | null {
+  const refs = [...page.querySelectorAll(`:scope > article span[id^="${NOTE_MARK}"]`)];
+  const list = refs.length === 0 ? null : page.querySelector<HTMLOListElement>(":scope > ol");
+  const items = [...(list?.children ?? [])] as HTMLElement[];
+  if (list === null || items.length !== refs.length) return null;
+  return { list, refs, items, heights: items.map(readOuterHeight) };
+}
+
+/** 그 요소 안의 참조가 부른 각주 높이 */
+function readNotesHeight(notes: PageNotes | null, el: Element): number {
+  return notes === null ? 0 : notes.refs.reduce((sum, ref, index) => (el.contains(ref) ? sum + notes.heights[index] : sum), 0);
+}
+
+/** 참조가 다음 장으로 간 각주를 따라 옮긴다 - 번호는 이어서 */
+function moveNotes(notes: PageNotes, next: HTMLElement): void {
+  const first = notes.refs.findIndex((ref) => next.contains(ref));
+  if (first < 0) return;
+  const list = notes.list.cloneNode(false) as HTMLOListElement;
+  list.start = notes.list.start + first;
+  list.append(...notes.items.slice(first));
+  next.append(list);
+  if (first === 0) notes.list.remove();
+}
+
 /** 종이 높이를 넘는 장 하나를 둘로 - 새 장을 돌려준다(나눌 것이 없으면 null) */
 function splitPage(page: HTMLElement): HTMLElement | null {
   const paper = readCssLength(page.style.minHeight);
-  const usable = paper - (readCssLength(page.style.paddingTop) || 0) - (readCssLength(page.style.paddingBottom) || 0);
+  const notes = readPageNotes(page);
+  // 여백보다 큰 머리말 · 꼬리말은 본문을 밀어낸다(그리개가 여백만큼 음수 여백을 줘서, 넘친 만큼만 남는다). 각주 목록의 제 여백도 뺀다
+  const bands = [...page.querySelectorAll<HTMLElement>(":scope > header, :scope > footer")].reduce((sum, band) => sum + Math.max(0, readOuterHeight(band)), 0);
+  const noteGap = notes === null ? 0 : Number.parseFloat(getComputedStyle(notes.list).marginTop) + Number.parseFloat(getComputedStyle(notes.list).marginBottom) || 0;
+  const usable = paper - (readCssLength(page.style.paddingTop) || 0) - (readCssLength(page.style.paddingBottom) || 0) - bands - noteGap;
   if (!(usable > 0)) return null;
-  const kids = [...page.children].filter((child) => child.tagName === "ARTICLE").flatMap((article) => [...article.children]) as HTMLElement[];
+  const kids = listArticles(page).flatMap((article) => [...article.children]) as HTMLElement[];
   // 바깥 여백까지 잰다 - 장 첫 문단의 위 여백(제목 앞 간격)과 끝 문단의 아래 여백도 종이 높이를 먹는다(빼면 장이 한 줄쯤 길어졌다)
+  // 각주는 부른 문단과 같은 장에 서니 그 문단의 높이로 친다 - 뒤 문단은 그만큼 내려간 것으로
+  let noted = 0;
   const boxes: FlowBox[] = kids.map((kid) => {
     const style = getComputedStyle(kid);
-    const top = kid.offsetTop - (Number.parseFloat(style.marginTop) || 0);
-    return { top, bottom: kid.offsetTop + kid.offsetHeight + (Number.parseFloat(style.marginBottom) || 0), floating: isFloating(kid) };
+    const top = kid.offsetTop - (Number.parseFloat(style.marginTop) || 0) + noted;
+    noted += readNotesHeight(notes, kid);
+    return { top, bottom: kid.offsetTop + kid.offsetHeight + (Number.parseFloat(style.marginBottom) || 0) + noted, floating: isFloating(kid) };
   });
   const flow = boxes.filter((box) => !box.floating);
   if (flow.length === 0) return null;
@@ -649,7 +818,7 @@ function splitPage(page: HTMLElement): HTMLElement | null {
   let moving: HTMLElement[] | null = null;
   const overKid = kids[over];
   if (overKid.tagName === "TABLE") {
-    const carry = splitTable(overKid, start + usable - boxes[over].top, usable);
+    const carry = splitTable(overKid, start + usable - boxes[over].top, usable, notes);
     if (carry !== null) {
       overKid.after(carry); // 같은 article 안 - 아래에서 함께 옮긴다
       moving = [carry, ...kids.slice(over + 1)];
@@ -675,6 +844,7 @@ function splitPage(page: HTMLElement): HTMLElement | null {
     }
     (target as Element).append(kid);
   }
+  if (notes !== null) moveNotes(notes, next);
   if (footer) next.append(cloneWithoutIds(footer));
   page.after(next);
   return next;

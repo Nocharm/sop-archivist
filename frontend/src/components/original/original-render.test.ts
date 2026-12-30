@@ -160,6 +160,91 @@ describe("paginateRendered", () => {
   });
 });
 
+describe("page height", () => {
+  it("takes a header taller than its margin out of the room for the text", () => {
+    const page = buildPage(...Array.from({ length: 8 }, (_, i) => el("p", { "data-h": "100" }, `para ${i}`)));
+    const header = page.querySelector("header") as HTMLElement;
+    header.dataset.h = "150"; // 그리개는 여백 몫(-50px)을 음수 여백으로 준다 - 100px이 본문을 밀어낸다
+    header.style.marginTop = "-50px";
+    const root = el("div");
+    root.append(page);
+
+    expect(paginateRendered(root)).toBe(3);
+
+    expect([...root.querySelectorAll("section.sopa-ov")].map((one) => one.querySelectorAll("article > p").length)).toEqual([3, 3, 2]);
+  });
+
+  it("keeps footnotes on the page that calls them and counts their height", () => {
+    const paras = Array.from({ length: 6 }, (_, i) => el("p", { "data-h": "100" }, `para ${i}`));
+    paras[0].append(el("span", { id: "sopanote_0" }), el("sup", {}, "1"));
+    paras[4].append(el("span", { id: "sopanote_1" }), el("sup", {}, "2"));
+    const page = buildPage(...paras);
+    page.querySelector("footer")?.before(el("ol", { "data-h": "160" }, el("li", { "data-h": "80" }, "first"), el("li", { "data-h": "80" }, "second")));
+    const root = el("div");
+    root.append(page);
+
+    expect(paginateRendered(root)).toBe(2);
+
+    const pages = [...root.querySelectorAll("section.sopa-ov")];
+    expect(pages.map((one) => one.querySelectorAll("article > p").length)).toEqual([3, 3]); // 각주 80px이 첫 장의 한 문단 자리를 먹는다
+    expect(pages.map((one) => one.querySelector("ol")?.textContent)).toEqual(["first", "second"]);
+    expect(pages[1].querySelector("ol")?.start).toBe(2);
+    expect(pages[1].lastElementChild?.tagName).toBe("FOOTER");
+  });
+});
+
+describe("paragraphs that start a page", () => {
+  const RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const TYPES = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+  const SOFT = "<w:r><w:lastRenderedPageBreak/><w:t>Second</w:t></w:r>";
+
+  /** 본문을 그리고 쪽마다 문단 글을 돌려준다 - 마지막 문단("Second")에 줄 표지를 심는다 */
+  async function draw(body: string, last: number) {
+    const { default: JSZip } = await import("jszip");
+    const { plantPlaceMarks } = await import("@/lib/original-place-model");
+    const { openOriginalRoot, readPartsToMark, renderOriginal } = await import("./original-render");
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${TYPES}"/></Types>`);
+    zip.file("_rels/.rels", `<Relationships xmlns="${RELS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    zip.file("word/document.xml", `<w:document xmlns:w="${W}"><w:body>${body}<w:sectPr/></w:body></w:document>`);
+    const file = await zip.generateAsync({ type: "blob" });
+    const places = [{ id: 1, paths: [`document/body/p[${last}]`] }];
+    const planted = plantPlaceMarks(await readPartsToMark(file, places), places);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const opened = openOriginalRoot(host);
+    await renderOriginal(file, planted.parts, opened.body, opened.styles);
+    const pages = [...opened.body.querySelectorAll("section.sopa-ov")].map((page) => [...page.querySelectorAll("article > p")].map((p) => p.textContent));
+    return { pages, marked: opened.root.getElementById("sopa_0")?.closest("p")?.textContent, leftover: opened.body.querySelectorAll('[id^="sopalead_"]').length, charts: [...opened.body.querySelectorAll("section.sopa-ov")].map((page) => page.querySelectorAll('[id^="sopadraw_"]').length) };
+  }
+
+  it("leaves no empty copy on the page before a saved page break and marks the text", async () => {
+    expect(await draw(`<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p>${SOFT}</w:p>`, 2)).toMatchObject({ pages: [["First"], ["Second"]], marked: "Second", leftover: 0 });
+  });
+
+  it("does not add a blank page when the saved break follows a manual one", async () => {
+    const manual = '<w:p><w:r><w:t>First</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>';
+    expect(await draw(`${manual}<w:p>${SOFT}</w:p>`, 2)).toMatchObject({ pages: [["First"], ["Second"]], marked: "Second", leftover: 0 });
+  });
+
+  it("keeps a page left blank on purpose", async () => {
+    const manual = '<w:p><w:r><w:t>First</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>';
+    const blank = '<w:p><w:r><w:lastRenderedPageBreak/><w:br w:type="page"/></w:r></w:p>';
+    expect((await draw(`${manual}${blank}<w:p>${SOFT}</w:p>`, 3)).pages).toEqual([["First"], [""], ["Second"]]);
+  });
+
+  it("does not move a flowchart that stands before the break", async () => {
+    const chart = '<w:p><w:bookmarkStart w:id="7" w:name="sopadraw_0"/><w:bookmarkEnd w:id="7"/><w:r><w:br w:type="page"/></w:r></w:p>';
+    const drawn = await draw(`${chart}<w:p><w:r><w:t>Second</w:t></w:r></w:p>`, 2);
+    expect([drawn.pages, drawn.charts]).toEqual([[[""], ["Second"]], [1, 0]]);
+  });
+
+  it("keeps the empty line a manual break leaves but marks the text", async () => {
+    const lead = '<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>Second</w:t></w:r></w:p>';
+    expect(await draw(`<w:p><w:r><w:t>First</w:t></w:r></w:p>${lead}`, 2)).toMatchObject({ pages: [["First", ""], ["Second"]], marked: "Second", leftover: 0 });
+  });
+});
+
 describe("replaceUnrenderable", () => {
   it("swaps metafile pictures for a hatched box of the same size", () => {
     const emf = el("img", { src: "data:image/x-emf;base64,AQAAAA==" });
