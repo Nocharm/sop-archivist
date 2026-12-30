@@ -63,6 +63,7 @@ const SEARCH = testId("assign-tree-search");
 const TOBE_FILTER = testId("assign-filter-tobe-unassigned");
 // 결과 표에서 5.3의 Change summary 칸(열 7) - 두 곳으로 갔어도 한 행이다
 const SHEET_ROW = `[data-testid="assign-sheet"] tr[data-hv="g:{asis_5_3}"]`;
+const SHEET_CELL = `${SHEET_ROW} [data-testid$="-cell-7"]`;
 const FIRST_CARD_LINES = testId("assign-recommend-1-lines");
 
 export const SCENES: readonly PracticeScene[] = [
@@ -395,10 +396,11 @@ export const SCENES: readonly PracticeScene[] = [
     isFresh: true,
     steps: [
       { textKey: "practice.result.open", focus: [], show: [para("asis_5_3")], keys: ["sheet_result"], until: "act" },
-      { textKey: "practice.result.row", focus: [], show: [SHEET_ROW], keys: [], until: "next" },
-      { textKey: "practice.result.cell", focus: [`${SHEET_ROW} [data-testid$="-edit-7"]`], show: [`${SHEET_ROW} [data-testid$="-cell-7"]`], keys: [], until: "act" },
-      // 글은 사람이 친다 - 녹화의 이 쓰기는 text를 비우지만 않으면 받는다(recording.writes[].free)
-      { textKey: "practice.result.write", focus: [testId("sheet-cell-input"), testId("sheet-cell-next")], show: [testId("sheet-cell-editor")], keys: [], until: "write" },
+      // Space를 누르고 있다 떼면 시트가 닫힌다 - 시트를 할 자리로 두어 닫히면 여는 스텝으로 돌아간다
+      { textKey: "practice.result.row", focus: [testId("assign-sheet")], show: [SHEET_ROW], keys: ["sheet_result"], until: "next" },
+      { textKey: "practice.result.cell", focus: [`${SHEET_ROW} [data-testid$="-edit-7"]`], show: [SHEET_CELL], keys: [], until: "act" },
+      // 글은 사람이 친다. 빈 채로 Enter나 Tab을 누르면 다른 칸이 열리니 이 칸만 밝힌다(닫히면 여는 스텝으로) - 녹화의 이 쓰기는 text를 비우지만 않으면 받는다(recording.writes[].free)
+      { textKey: "practice.result.write", focus: [`${SHEET_CELL} [data-testid="sheet-cell-input"]`, `${SHEET_CELL} [data-testid="sheet-cell-next"]`], show: [`${SHEET_CELL} [data-testid="sheet-cell-editor"]`], keys: [], until: "write" },
       { textKey: "practice.result.step", focus: [testId("assign-sheet-result-step-head")], keys: [], until: "act" },
       { textKey: "practice.result.stepPick", focus: [testId("step-window-rule-number")], keys: [], until: "write" },
       { textKey: "practice.result.look", focus: [testId("assign-sheet-result-look")], show: [SHEET_ROW, testId("assign-sheet-result-look-window")], keys: [], until: "next" },

@@ -59,8 +59,8 @@ const TEXT_WINDOW = '[data-testid="assign-edit-texts"]';
 
 /** 누를 자리가 이만큼(프레임) 사라져 있으면 닫힌 것으로 보고 여는 스텝으로 돌아간다 - 다시 그리는 한두 프레임은 넘긴다 */
 const GONE_FRAMES = 12;
-/** 밝힐 자리가 이만큼 이어서 다 보이면 굴림이 잡힌 것이다(약 반 초) */
-const STEADY_FRAMES = 30;
+/** 밝힐 자리가 처음 보인 뒤 이만큼(약 1초)은 화면 밖이면 다시 굴린다 */
+const SETTLE_FRAMES = 60;
 
 /** 창(Modal)이 떠 있다 - 그동안의 누르기와 글쇠는 창의 것이다(표 이름 창은 배정 화면 안에 그려진다). 글쓰기 창은 아니다 */
 function isModalOpen(): boolean {
@@ -174,11 +174,6 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     } else if (!isBoardTarget(target)) return;
     // 밝힌 글 칸(Batch의 새 Justification)에 치는 글 - 글자가 배정 글쇠와 같아도 칸의 것이다. Esc도 칸의 것(고치기를 접으면 여는 스텝으로 돌아간다)
     if (target instanceof Element && isTypingTarget(target) && canPress(target)) return;
-    // 밝히지 않은 글 칸(Enter로 넘어가 열린 결과 표의 다음 칸)에는 글자가 들어가지 않는다 - 들어가면 떠날 때 저장돼 녹화와 어긋난다
-    if (isTypingTarget(target) && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
-      block();
-      return;
-    }
     // Esc는 그만두기를 묻는다 - 찾는 글을 지우는 스텝(clear_find)에서만 배정 화면의 것이다
     if (event.key === "Escape" && !step.keys.includes("clear_find")) {
       block();
@@ -226,6 +221,12 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     };
   }, [player]);
 
+  /** 밝히지 않은 글 칸(Enter로 넘어가 열린 결과 표의 다음 칸)은 읽기만 - 들어간 글은 떠날 때 저장돼 녹화와 어긋난다. 글쇠를 막는 것으로는 한글 조합과 붙여넣기가 샌다 */
+  const lockField = useEffectEvent(() => {
+    const field = document.activeElement;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && isTypingTarget(field) && isBoardTarget(field)) field.readOnly = !canPress(field);
+  });
+
   // 자리 재기 - 줄이 펼쳐지고 굴러가는 동안에도 밝힘이 따라가게 프레임마다 재고, 바뀐 때만 그린다
   const stepKey = `${place.run}:${scene.id}:${place.step}`;
   const reopen = useEffectEvent(() => {
@@ -235,32 +236,26 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
   useEffect(() => {
     let frame = 0;
     let gone = 0;
-    const scrolled = new Set<string>();
-    const steady = new Map<string, number>();
+    const seen = new Map<string, number>();
     const measure = () => {
       frame = requestAnimationFrame(measure);
       const desk = deskRef.current;
       const coach = coachRef.current;
       if (desk === null || coach === null) return;
+      lockField();
       const focus = readFocus();
-      gone = focus.some((selector) => scrolled.has(selector)) && !focus.some((selector) => document.querySelector(selector) !== null) ? gone + 1 : 0;
+      gone = focus.some((selector) => seen.has(selector)) && !focus.some((selector) => document.querySelector(selector) !== null) ? gone + 1 : 0;
       if (gone === GONE_FRAMES) reopen();
       const view = desk.getBoundingClientRect();
       const holes = readSelectors().flatMap((selector) => {
         const element = document.querySelector(selector);
         const rect = element?.getBoundingClientRect();
         if (element === null || rect === undefined || rect.width === 0 || rect.height === 0) return [];
-        if (!scrolled.has(selector)) {
-          scrolled.add(selector);
-          element.scrollIntoView({ block: "nearest" });
-        }
-        // 스텝마다 처음 잠깐만 - Tree가 줄을 펼치며 제 굴림 자리를 되돌리면 화면 밖에 남는다. 자리가 잡힌 뒤의 굴림은 사람의 것이다
-        const frames = steady.get(selector) ?? 0;
-        if (frames < STEADY_FRAMES) {
-          const isWhole = rect.top >= view.top && rect.bottom <= view.bottom;
-          if (!isWhole) element.scrollIntoView({ block: "nearest" });
-          steady.set(selector, isWhole || rect.height > view.height ? frames + 1 : 0);
-        }
+        // 스텝마다 처음 잠깐만 - Tree가 줄을 펼치며 제 굴림 자리를 되돌리면 화면 밖에 남는다. 그 뒤의 굴림은 사람의 것이다
+        const frames = seen.get(selector) ?? 0;
+        const isOutside = rect.top < view.top || rect.bottom > view.bottom;
+        if (frames === 0 || (frames < SETTLE_FRAMES && isOutside)) element.scrollIntoView({ block: "nearest" });
+        seen.set(selector, frames + 1);
         const box = clipBox(element.getBoundingClientRect(), view);
         return box === null ? [] : [box];
       });

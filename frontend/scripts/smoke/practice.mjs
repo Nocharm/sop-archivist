@@ -251,6 +251,18 @@ const sendNotes = (send) => async (page) => {
 
 /** 결과 표 - 칸에 바로 쓰고(무엇을 치든 받는다), Step No.를 번호만으로 줄이고, Excel 모양 창을 본다 */
 const SHEET_ROW = `[data-testid="assign-sheet"] tr[data-hv="g:${targets.asis_5_3}"]`;
+/** Space를 누르고 있다 떼면 시트가 닫힌다 - 막히지 않고 여는 스텝으로 돌아온다 */
+async function holdThenOpenSheet(page) {
+  await page.keyboard.down("Space");
+  await waitStep(page, "result", 1);
+  await waitSpot(page);
+  await page.waitForTimeout(500);
+  await page.keyboard.up("Space");
+  await waitStep(page, "result", 0);
+  check("practice: holding Space and letting go leads back to the opening step", (await page.locator('[data-testid="assign-sheet"]').count()) === 0);
+  await waitSpot(page);
+  await page.keyboard.press("Space");
+}
 async function lookAtSheetRow(page) {
   await page.locator(SHEET_ROW).first().waitFor({ timeout: T });
   check("practice: two places stand in one row of the table", (await page.locator(SHEET_ROW).count()) === 2 && (await page.locator(`${SHEET_ROW} [data-testid$="-cell-7"]`).count()) === 1);
@@ -262,6 +274,12 @@ async function openSheetCell(page) {
   await wait(page, "sheet-cell-input");
 }
 const writeSheetCell = (submit) => async (page) => {
+  // 빈 채로 넘기면 아래 칸이 열린다 - 그 칸은 밝히지 않고 연필 스텝으로 돌아온다
+  await page.keyboard.press("Enter");
+  await waitStep(page, "result", 2);
+  await openSheetCell(page);
+  await waitStep(page, "result", 3);
+  await waitSpot(page);
   await page.keyboard.type("jb1");
   check("practice: letters that are Assign keys type into the cell", (await at(page, "sheet-cell-input").inputValue()) === "jb1");
   await submit(page);
@@ -269,7 +287,8 @@ const writeSheetCell = (submit) => async (page) => {
 async function openStepWindow(page) {
   // Enter로 열린 아래 칸에는 글자가 들어가지 않는다 - 들어가면 떠날 때 저장돼 녹화와 어긋난다
   await page.keyboard.type("zz9");
-  check("practice: nothing types into the cell that opens below", (await page.locator('[data-testid="sheet-cell-input"]').evaluateAll((all) => all.map((one) => one.value).join(""))).includes("zz9") === false);
+  await page.keyboard.insertText("한글"); // 조합한 글과 붙여넣기는 글쇠로 오지 않는다
+  check("practice: nothing types into the cell that opens below", (await page.locator('[data-testid="sheet-cell-input"]').evaluateAll((all) => all.map((one) => one.value).join(""))).trim() === "");
   await at(page, "assign-sheet-result-step-head").click({ timeout: T });
 }
 async function pickNumberOnly(page) {
@@ -402,7 +421,7 @@ const CLICK_WALK = {
     WALK.justification[4],
   ],
   added: [clickOn("assign-filter-tobe-unassigned"), clickOn("assign-tab-new"), (page) => at(page, `assign-new-item-${targets.wi_2_4}`).click(), clickOn("assign-new-put"), clearTobeFilter],
-  result: [press("Space"), lookAtSheetRow, openSheetCell, writeSheetCell(clickOn("sheet-cell-next")), openStepWindow, pickNumberOnly, lookAtExcel],
+  result: [holdThenOpenSheet, lookAtSheetRow, openSheetCell, writeSheetCell(clickOn("sheet-cell-next")), openStepWindow, pickNumberOnly, lookAtExcel],
 };
 
 const waitStep = (page, scene, step) => page.locator(`[data-testid="practice-coach"][data-scene="${scene}"][data-step="${step}"]`).waitFor({ timeout: T });
