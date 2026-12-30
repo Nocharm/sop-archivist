@@ -45,6 +45,14 @@ export function listRowActions(document: Pick<SopDocument, "status" | "previous"
   return ["open-assign", ...(canRead || canWrite ? (["original", "paragraph-excel"] as const) : []), ...writes];
 }
 
+const SHOWN_ACTIONS: ReadonlySet<RowAction> = new Set(["open-assign", "original"]);
+
+/** 줄에 바로 보일 단추와 ⋯에 모을 것(사용자 결정 2026-12-30) - 자주 쓰는 열기 둘만 밖에 둔다. 모을 것이 하나뿐이면 메뉴 없이 그대로 보인다 */
+export function splitRowActions(actions: readonly RowAction[]): { shown: RowAction[]; more: RowAction[] } {
+  const more = actions.filter((action) => !SHOWN_ACTIONS.has(action));
+  return more.length < 2 ? { shown: [...actions], more: [] } : { shown: actions.filter((action) => SHOWN_ACTIONS.has(action)), more };
+}
+
 /** 받지 않았거나 실패한 까닭의 문구 키 - 거절은 rule.<code>(서버 거절 코드와 같은 이름), 실패는 documents.failed.<code>. ready면 null */
 export function getReasonKey(document: Pick<SopDocument, "status" | "reject_code">): string | null {
   if (document.status === "ready" || !document.reject_code) return null;

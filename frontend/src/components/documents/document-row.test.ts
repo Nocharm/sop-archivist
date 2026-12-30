@@ -1,4 +1,4 @@
-// 문서 줄의 줄 끝 단추 - 두 쪽 같은 목록(Assign에서 열기 · 원본 · 문단 Excel · 다시 읽기 · 지우기), 구성원에게만 원본 · 쓰기, 누르면 그 처리기를 부른다(창은 documents-board가 연다).
+// 문서 줄의 줄 끝 단추 - 두 쪽 같은 목록(Assign에서 열기 · 원본, 나머지는 ⋯ 메뉴), 구성원에게만 원본 · 쓰기, 누르면 그 처리기를 부른다(창은 documents-board가 연다).
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ const READY: SopDocument = {
 
 let root: Root;
 let host: HTMLElement;
-const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const find = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const listActions = () => [...host.querySelectorAll<HTMLElement>(".doc-acts [data-testid]")].map((button) => button.dataset.testid);
 
 function show(document: SopDocument, canWrite: boolean, handlers: { onOriginal?: () => void; onReread?: () => void; onParagraphExcel?: () => void } = {}) {
@@ -33,10 +33,18 @@ function show(document: SopDocument, canWrite: boolean, handlers: { onOriginal?:
   });
 }
 
+/** ⋯를 열어 항목을 읽는다 - 메뉴는 body에 그려진다 */
+async function openMenu() {
+  await click(find("documents-row-7-more"));
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.dataset.testid);
+}
+
 const click = (element: HTMLElement | null) => act(async () => element?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom에는 scrollIntoView가 없다 - 메뉴가 자리 잡은 뒤(다음 프레임) 첫 항목을 보이게 할 때 부른다
+  Element.prototype.scrollIntoView = vi.fn();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -54,11 +62,13 @@ describe("DocumentRow row buttons", () => {
     await show({ ...READY, side: "tobe", kind: "WI" }, true);
 
     expect(listActions()).toEqual(asis);
-    expect(asis).toEqual(["open-assign", "original", "paragraph-excel", "reread", "replace", "delete"].map((name) => `documents-row-7-${name}`));
+    expect(asis).toEqual(["open-assign", "original", "more"].map((name) => `documents-row-7-${name}`));
+    expect(await openMenu()).toEqual(["paragraph-excel", "reread", "replace", "delete"].map((name) => `documents-row-7-${name}`));
   });
 
   it("offers the way back and the paragraphs to check again only on a document whose file was replaced", async () => {
     await show(READY, true);
+    await openMenu();
     expect([find("documents-row-7-revert"), find("documents-row-7-recheck"), find("documents-row-7-replaced")]).toEqual([null, null, null]);
 
     await show({ ...READY, previous: { file_name: "SYNTHETIC_old.docx", replaced_at: "2026-12-29T14:20:00+09:00", replaced_by: "qa.member" }, recheck: 2 }, true);
@@ -74,11 +84,14 @@ describe("DocumentRow row buttons", () => {
       await show({ ...READY, side }, true, handlers);
 
       await click(find("documents-row-7-original"));
+      await openMenu();
       await click(find("documents-row-7-paragraph-excel"));
+      expect(find("documents-row-7-menu")).toBeNull();
+      await openMenu();
+      expect(find("documents-row-7-reread")?.textContent).toBe("Re-read");
       await click(find("documents-row-7-reread"));
 
       expect([handlers.onOriginal, handlers.onParagraphExcel, handlers.onReread].map((handler) => handler.mock.calls.length)).toEqual([1, 1, 1]);
-      expect(find("documents-row-7-reread")?.getAttribute("aria-label")).toBe("Re-read");
     }
   });
 
