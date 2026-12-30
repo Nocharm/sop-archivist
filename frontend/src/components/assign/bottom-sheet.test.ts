@@ -367,19 +367,20 @@ describe("BottomSheet tabs", () => {
     expect(find("assign-sheet-result-headers")?.children).toHaveLength(9);
   });
 
-  it("Match lists one row per card - where it went, its state, an orange dot for empty fields, and not assigned yet", async () => {
+  it("Match shows each As-is with where it went, its state and an orange dot for empty fields - an unsent row stays blank", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
 
     const sent = find("assign-sheet-match-101");
     expect(sent?.dataset.cur).toBe("");
-    expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
+    expect(sent?.textContent).toContain("WI-QA-0201");
+    expect(sent?.querySelector(".sv-step")?.textContent).toBe("Chapter 1, 1.2");
     expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("Zero the balance");
     expect(find("assign-sheet-match-101-card-9-state")?.dataset.state).toBe("changed");
-    const dot = find("assign-sheet-match-101-card-9-todo");
+    const dot = find("assign-sheet-match-101-todo");
     expect(dot?.dataset.todo).toBe("noSummary noJustification");
     expect(dot?.getAttribute("aria-label")).toContain("no justification yet");
-    expect(find("assign-sheet-match-102")?.textContent).toContain("not assigned yet");
+    expect(find("assign-sheet-match-102")?.textContent).toBe("7.2Cleaning Wipe the pan.");
     expect(find("assign-sheet-match-201")).toBeNull();
   });
 
@@ -391,6 +392,18 @@ describe("BottomSheet tabs", () => {
 
     expect(onMoveTo.mock.calls).toEqual([[102]]);
     expect(onShowTarget.mock.calls).toEqual([[2]]);
+  });
+
+  it("a right-click on a Match row lists its As-is and To-be, as in the Result preview", async () => {
+    await mount();
+    await key("keydown", "KeyM", "m");
+    await act(async () => find("assign-sheet-match-101")?.querySelector('td[data-c="1"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    const item = document.querySelector<HTMLElement>('[data-testid="assign-sheet-match-menu-tobe-2"]');
+    expect(item?.textContent).toContain("Chapter 1, 1.2");
+    await act(async () => item?.click());
+
+    expect(onShowTarget.mock.calls).toEqual([[2]]);
+    expect(onMoveTo).not.toHaveBeenCalled();
   });
 
   it("clicking a tab while Space is held keeps the sheet open on that tab", async () => {

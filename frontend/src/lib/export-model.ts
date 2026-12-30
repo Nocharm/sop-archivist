@@ -76,6 +76,9 @@ export function isSharedCell(row: PreviewRow, column: number): boolean {
 /** To-be 세 칸의 열 열쇠 - 묶음(meta.groups)으로 그린다 */
 export const TARGET_COLUMN_KEYS: ReadonlySet<string> = new Set(["doc_no", "title", "to_step_no"]);
 
+/** 문단 시트의 열 열쇠(lib/bottom-sheet-model.ts shapeParagraphSheet가 단다) */
+export const PARAGRAPH_COLUMN_KEYS = ["paragraph", "section", "line_text", "lang"] as const;
+
 /** 표의 한 행 안에서 To-be 문서 하나가 차지하는 줄 */
 export interface TargetLine {
   doc: TargetDoc;
