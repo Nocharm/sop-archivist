@@ -107,6 +107,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
     save: useTextSaver(bundleId, preview.revision, onChanged, undo),
     onUndo: undo,
     onChanged,
+    onRepick: (id) => navigate(`/bundles/${bundleId}/assign?paragraph=${id}`),
     onFilter,
     total: preview.missing.change_summary + preview.missing.justification,
   });

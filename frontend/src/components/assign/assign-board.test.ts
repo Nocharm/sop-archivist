@@ -1931,6 +1931,82 @@ describe("assign board - unchanged (N10)", () => {
     expect(saveCalls()[0].ops).toEqual([{ op: "edit_row", mapping_id: 202, change_summary: { source: "ai", text: "단계가 더해짐.", style: "brief", lang: "ko" } }]);
   });
 
+  it("an unchanged row asks first - N/A goes into the empty boxes, or the AI is asked anyway", async () => {
+    serveCard({ state: "same", matched: 2 });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true }); // 글쇠로 열어도 바로 청하지 않는다
+    await flush();
+    expect(find("assign-ai-gate")).not.toBeNull();
+    expect(api.requestSummary).not.toHaveBeenCalled();
+    await click("assign-ai-gate-na");
+    expect((find("assign-edit-change_summary") as HTMLTextAreaElement).value).toBe("N/A");
+    expect((find("assign-edit-justification") as HTMLTextAreaElement).value).toBe("N/A");
+    expect(find("assign-ai-gate")).toBeNull();
+
+    const waiting = { state: "running", ahead: null, error: "", suggestion: null };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(waiting);
+      return waiting;
+    });
+    await click("assign-edit-change_summary-ai");
+    expect((find("assign-ai-gate-na") as HTMLButtonElement).disabled).toBe(true); // 빈 칸이 없다
+    await click("assign-ai-gate-ask");
+    await flush();
+    expect(api.requestSummary).toHaveBeenCalledWith(BUNDLE_ID, 202, { force: false });
+    // 쓰는 동안 두 단추 모두 고리가 돌고 누르지 못한다
+    for (const field of ["change_summary", "justification"]) {
+      expect(find(`assign-edit-${field}-ai`)?.getAttribute("aria-busy")).toBe("true");
+      await click(`assign-edit-${field}-ai`);
+    }
+    expect(find("assign-edit-ai-waiting")).not.toBeNull();
+    expect(api.requestSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("flipping to changed shows in the window at once, and the AI is asked without the question", async () => {
+    serveCard({ state: "same", matched: 2 });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "c");
+    await flush();
+    expect(find("assign-compare-mark-unchanged")?.getAttribute("aria-pressed")).toBe("true");
+    await click("assign-compare-mark-changed");
+    expect(find("assign-compare-mark-changed")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-compare-mark-unsaved")).not.toBeNull();
+    await click("assign-edit-change_summary-ai");
+    await flush();
+    expect(find("assign-ai-gate")).toBeNull();
+    expect(api.requestSummary).toHaveBeenCalledTimes(1);
+    await click("assign-compare-mark-unchanged");
+    expect(find("assign-compare-mark-unsaved")).toBeNull();
+  });
+
+  it("texts for a mapping of different content stay folded behind the warning, and the To-be can be picked again", async () => {
+    serveCard({ state: "changed" });
+    const match = { verdict: "unrelated", asis: { en: "Approving the batch record" }, tobe: { en: "Approving the training plan" } };
+    const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: { en: { text: "New requirement.", origin: "written", numbers: [] } }, numbers: {}, examples: [], entered: [], created_at: "2026-12-30T09:00:00+09:00", model: "", switched_from: "", match };
+    const done = { state: "done", ahead: null, error: "", suggestion };
+    api.requestSummary.mockImplementation(async () => {
+      api.getSummaryState.mockResolvedValue(done);
+      return done;
+    });
+    await mount();
+    await click("assign-para-101");
+    await press("KeyC", "C", { shiftKey: true });
+    await flush();
+    await click("assign-edit-ai-lang-en"); // 앞 시험이 고른 언어가 남아 있다
+    expect(find("assign-edit-ai")?.dataset.match).toBe("unrelated");
+    expect(find("assign-edit-ai-unrelated")?.textContent).toContain("Approving the training plan");
+    expect(find("assign-edit-ai-item-1")).toBeNull();
+    expect(find("assign-edit-ai-also")).toBeNull();
+    await click("assign-edit-ai-show");
+    expect(find("assign-edit-ai-item-1")?.textContent).toContain("A step is added.");
+    expect(find("assign-edit-ai-also-item-1")?.textContent).toContain("New requirement.");
+    await click("assign-edit-ai-repick");
+    expect(find("assign-edit-texts")).toBeNull();
+    expect(cursor()).toBe(101);
+  });
+
   it("one ask fills both boxes with AI texts, and what is already written goes along", async () => {
     serveCard({ state: "changed" });
     const suggestion = { texts: { brief: { en: "A step is added." } }, kinds: [], justification: { en: { text: "New requirement.", origin: "written", numbers: [] } }, numbers: {}, examples: [], entered: [], created_at: "", model: "main::glm", switched_from: "" };

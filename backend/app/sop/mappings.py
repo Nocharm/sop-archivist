@@ -1425,21 +1425,28 @@ def _list_same_row(op: EditRowOp, cards: MappingOf[int, FoundCard]) -> list[Mapp
     return list({row.id: row for item in found for card in (item.siblings or (item.card,)) for row in item.context.list_rows(card)}.values())
 
 
+def _read_saved_state(op: EditRowOp, context: CardContext, card: RowCard) -> str | None:
+    """글을 넣어도 되는가를 볼 상태 — 같은 저장에서 "바뀜"으로 뒤집으면 바뀐 행이다(창의 표시는 누르는 대로 반영된다, 사용자 결정 2026-12-30).
+    "바뀌지 않음"으로 뒤집는 저장은 뒤집기 전의 상태로 본다 — 넣어 둔 비교 글을 잃지 않게."""
+    state = context.read_state(card)
+    return STATE_CHANGED if state is not None and op.unchanged_override == STATE_CHANGED else state
+
+
 def _build_compare_pieces(op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], *, output_lang: str) -> list[ChangeSegment]:
     """비교에서 넣을 조각 — op이 함께 고치는 같은 행의 바뀐 카드는 모두 같은 글이다: 어느 곳에도 없는 줄과 곳마다의 바뀐 줄(unchanged.compare_row)."""
     context = found.context
     if found.is_mark:
         return build_mark_segments(context.inputs, found.card, output_lang=output_lang)
     written = {cards[card_id].card.id for card_id in _list_card_ids(op)}
-    ids = [card.id for card in found.siblings if card.id in written and context.read_state(card) == STATE_CHANGED]
+    ids = [card.id for card in found.siblings if card.id in written and _read_saved_state(op, context, card) == STATE_CHANGED]
     return join_change_paragraphs(compare_row(context.inputs, found.siblings, output_lang=output_lang).list_changes(ids))
 
 
 def _build_summary_values(
     op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], derived: Collection[str], *, is_also: bool, output_lang: str, actor: str,
 ) -> dict[str, Any]:
-    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글만 넣는다(사용자 결정 2026-12-29) — 비교 글 ·
-    AI 글과 판정하지 않는 행(Deleted)은 422 change_summary_same. 함께 고치는 카드(is_also)가 글이 같으면 거절하지 않는다 — 비교 글은 카드마다
+    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글과 확인하고 청한 AI 글만 넣는다(사용자 결정
+    2026-12-29 · 12-30) — 비교 글과 판정하지 않는 행(Deleted)은 422 change_summary_same. 함께 고치는 카드(is_also)가 글이 같으면 거절하지 않는다 — 비교 글은 카드마다
     바뀐 곳의 것이라 넣을 것이 없고, AI 글은 고친 글로 적는다."""
     card, context = found.card, found.context
     if op.keep_change_summary:
@@ -1449,12 +1456,12 @@ def _build_summary_values(
         return {}
     if entered.source != SUMMARY_COMPARE and not entered.text:
         return dict(_SUMMARY_DEFAULTS)
-    state = context.read_state(card)
+    state = _read_saved_state(op, context, card)
     if is_also and state is not None and state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI):
         if entered.source == SUMMARY_COMPARE:
             return {}
         entered = entered.model_copy(update={"source": SUMMARY_EDITED})
-    if state is None or (state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI)):
+    if state is None or (state != STATE_CHANGED and entered.source == SUMMARY_COMPARE):
         raise_rule(422, "change_summary_same")
     text, source = entered.text, entered.source
     style, lang = entered.style or "", entered.lang or ""

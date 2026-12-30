@@ -392,8 +392,10 @@ def build_row_compare(
     row = compare_row(inputs, cards, output_lang=output_lang)
 
     def read_summary(ids: Sequence[int]) -> list[ChangeSegment]:
-        changed = [card_id for card_id in ids if states[card_id][0] == STATE_CHANGED]
-        return join_change_paragraphs(row.list_changes(changed)) if changed else []
+        """넣을 글 — 바뀐 카드가 하나도 없으면 판정하는 카드 전부의 것(창에서 "바뀜"으로 돌려놓고 바로 넣을 수 있게, 사용자 결정 2026-12-30)."""
+        judged = [card_id for card_id in ids if states[card_id][0] is not None]
+        written = [card_id for card_id in judged if states[card_id][0] == STATE_CHANGED] or judged
+        return join_change_paragraphs(row.list_changes(written)) if written else []
 
     return RowCompareOut(
         missing=[_to_line_out(item) for item in row.missing], summary=read_summary([card.id for card in cards]),
