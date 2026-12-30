@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PreviewSheet, StepPlace, TargetStep } from "./api-export";
 import {
-  applyLevels, buildLevelMap, buildLevelOps, buildRuleMap, canPickStep, createStepStore, listPillsBetween, listStepPills, parsePillView, readFixedReason, readLevelName, readPillText, readRuleEffect,
+  applyLevels, buildLevelMap, buildLevelOps, buildRuleMap, canPickStep, createStepStore, listPillsBetween, listPillsInArea, listStepPills, parsePillView, readFixedReason, readLevelName, readPillText, readRuleEffect,
 } from "./step-level-model";
 
 const LEVELS = ["A (Chapter 2, 2.1)", "2.1", "Chapter 2"];
@@ -65,6 +65,19 @@ describe("step levels", () => {
     expect(ids).toEqual(["0:0:0", "0:0:1", "1:0:0"]);
     expect(listPillsBetween(ids, "1:0:0", "0:0:1")).toEqual(["0:0:1", "1:0:0"]);
     expect(listPillsBetween(ids, "gone", "0:0:1")).toEqual([]);
+  });
+
+  it("picks the pills of every row the area touches, wherever the drag starts", () => {
+    const rows = [{ ids: ["a1", "a2"], top: 40, bottom: 60 }, { ids: ["b1"], top: 80, bottom: 100 }, { ids: ["c1", "c2"], top: 100, bottom: 120 }];
+    const pick = (from: number, to: number, fromPill: string | null = null, toPill: string | null = null) => listPillsInArea(rows, { y: from, pill: fromPill }, { y: to, pill: toPill });
+    expect(pick(10, 90)).toEqual(["a1", "a2", "b1"]); // 필이 없는 줄에서 시작
+    expect(pick(110, 65)).toEqual(["b1", "c1", "c2"]); // 위로
+    expect(pick(62, 78)).toEqual([]);
+    expect(pick(50, 50)).toEqual(["a1", "a2"]);
+    expect(pick(50, 110, "a2", "c1")).toEqual(["a2", "b1", "c1"]);
+    expect(pick(110, 50, "c1", "a2")).toEqual(["a2", "b1", "c1"]);
+    expect(pick(50, 90, "a2")).toEqual(["a2", "b1"]);
+    expect(pick(50, 52, "a2")).toEqual(["a1", "a2"]);
   });
 
   it("names a level by what it keeps", () => {

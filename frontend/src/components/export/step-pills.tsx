@@ -7,7 +7,7 @@ import { useRef, useSyncExternalStore, type MouseEvent, type PointerEvent, type 
 
 import type { TargetStep } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
-import { canPickStep, listPillsBetween, parsePillView, readFixedReason, type StepStore } from "@/lib/step-level-model";
+import { canPickStep, listPillsBetween, listPillsInArea, parsePillView, readFixedReason, type PillRow, type StepStore } from "@/lib/step-level-model";
 import { DRAG_START_PX } from "@/lib/use-pointer-drag";
 
 export interface SheetSteps {
@@ -68,69 +68,107 @@ export function StepHead({ label, steps, testId }: { label: string; steps: Sheet
   );
 }
 
-/** 그 자리의 필 - 필 밖이면 그 줄의 필 전부의 두 끝(줄의 어느 칸에서 끌어도 된다) */
-type PillSpan = readonly [first: string, last: string];
-
-function findPillAt(x: number, y: number): PillSpan | null {
-  const element = document.elementFromPoint(x, y);
-  const own = element?.closest<HTMLElement>("[data-pill]");
-  if (own?.dataset.pill !== undefined) return [own.dataset.pill, own.dataset.pill];
-  let row: Element | null = element?.closest(".sv-t tbody tr") ?? null;
-  while (row !== null) {
-    const pills = [...row.querySelectorAll<HTMLElement>("[data-pill]")].map((pill) => pill.dataset.pill ?? "");
-    if (pills.length > 0) return [pills[0], pills[pills.length - 1]];
-    row = row.hasAttribute("data-more") ? row.previousElementSibling : null; // 한 행이 여러 줄이면 필은 앞줄에 있다
-  }
-  return null;
+/** 그 자리의 필 - 필 밖이면 없다 */
+function findPillAt(frame: HTMLElement, x: number, y: number): string | null {
+  const pill = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-pill]") ?? null;
+  return pill !== null && frame.contains(pill) ? (pill.dataset.pill ?? null) : null;
 }
 
-/** 끄는 영역의 상자(.sv-area) - 표의 틀 안에 둬 굴려도 시작한 자리에 붙어 있고, 틀 밖으로 끌면 틀 끝에서 멈춘다. 끝나면 숨긴다 */
-function drawArea(area: HTMLElement | null, from: { x: number; y: number } | null, event?: PointerEvent<HTMLElement>): void {
-  if (area === null) return;
-  const frame = area.parentElement;
-  if (from === null || event === undefined || frame === null) {
-    area.hidden = true;
-    return;
+/** 필이 있는 줄마다 필과 높이(틀 안의 자리) - 끌기를 시작할 때 한 번 잰다. 한 행이 여러 줄이면 필 없는 뒷줄은 앞줄에 잇는다 */
+function listPillRows(frame: HTMLElement): PillRow[] {
+  const shift = frame.scrollTop - frame.getBoundingClientRect().top - frame.clientTop;
+  const rows: PillRow[] = [];
+  let isJoined = false;
+  for (const row of frame.querySelectorAll<HTMLElement>(".sv-t tbody tr")) {
+    const ids = [...row.querySelectorAll<HTMLElement>("[data-pill]")].map((pill) => pill.dataset.pill ?? "");
+    const { top, bottom } = row.getBoundingClientRect();
+    if (ids.length > 0) rows.push({ ids, top: top + shift, bottom: bottom + shift });
+    else if (isJoined && row.hasAttribute("data-more")) rows[rows.length - 1].bottom = bottom + shift;
+    else {
+      isJoined = false;
+      continue;
+    }
+    isJoined = true;
   }
-  const to = readFramePoint(frame, event);
+  return rows;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** 끄는 영역의 상자(.sv-area) - 표의 틀 안에 둬 굴려도 시작한 자리에 붙어 있고, 틀 밖으로 끌면 틀 끝에서 멈춘다 */
+function drawArea(area: HTMLElement, from: Point, to: Point): void {
   Object.assign(area.style, { left: `${Math.min(from.x, to.x)}px`, top: `${Math.min(from.y, to.y)}px`, width: `${Math.abs(to.x - from.x)}px`, height: `${Math.abs(to.y - from.y)}px` });
   area.hidden = false;
 }
 
-/** 틀 안의 자리(굴린 만큼 더한 것) - 보이는 틀을 벗어나지 않는다 */
-function readFramePoint(frame: HTMLElement, event: PointerEvent<HTMLElement>): { x: number; y: number } {
+/** 틀 안의 자리(굴린 만큼 더한 것) - 보이는 틀을 벗어나지 않고, 붙어 있는 머리 위는 그 바로 아래로(머리 밑에 가려진 행이 골라지지 않게) */
+function readFramePoint(frame: HTMLElement, event: PointerEvent<HTMLElement>): Point {
   const rect = frame.getBoundingClientRect();
+  const head = frame.querySelector("thead")?.getBoundingClientRect().height ?? 0;
   const x = Math.max(0, Math.min(event.clientX - rect.left - frame.clientLeft, frame.clientWidth));
-  const y = Math.max(0, Math.min(event.clientY - rect.top - frame.clientTop, frame.clientHeight));
+  const y = Math.max(head, Math.min(event.clientY - rect.top - frame.clientTop, frame.clientHeight));
   return { x: x + frame.scrollLeft, y: y + frame.scrollTop };
 }
 
-/** Shift를 누른 채 끌어 여럿 고르기 · Shift+누르기(앞서 연 필부터) - 표를 끌어 옮기는 것(use-grab-pan.ts)보다 먼저 받는다 */
+/** 끌기를 시작할 자리인가 - 틀 안이면 어디든(빈 행 · 머리 · 표 아래 빈 곳). 쓰는 칸은 글을 긁고, 굴림 막대는 굴린다 */
+function canStartRange(frame: HTMLElement | null, event: PointerEvent<HTMLElement>): frame is HTMLElement {
+  if (frame === null || event.button !== 0 || !(event.target instanceof Element) || !frame.contains(event.target) || event.target.closest("textarea, input") !== null) return false;
+  const rect = frame.getBoundingClientRect();
+  return event.clientX - rect.left - frame.clientLeft < frame.clientWidth && event.clientY - rect.top - frame.clientTop < frame.clientHeight;
+}
+
+interface RangeDrag {
+  frame: HTMLElement;
+  rows: PillRow[];
+  from: Point;
+  /** 필 위에서 눌렀으면 그 필 */
+  pill: string | null;
+  /** 끌지 않고 놓으면 고를 필 - 필 밖을 눌렀으면 그 행의 첫 필, 단추나 필 없는 행이면 없다 */
+  clicked: string | null;
+  /** 누른 자리(창 기준) - 문턱을 잰다 */
+  x: number;
+  y: number;
+  picked: readonly string[];
+  isMoved: boolean;
+}
+
+/**
+ * Shift를 누른 채 끌어 여럿 고르기 · Shift+누르기(앞서 누른 필부터) - 표의 틀을 감싼 상자(.sv)에 걸어 표를 끌어 옮기는 것(use-grab-pan.ts)보다 먼저 받는다.
+ * 끌기는 틀 안 어디서 시작해도 되고 영역이 닿은 행의 필을 고른다(사용자 요청 2026-12-30 - 앞서는 필이 있는 행에서만 시작됐다)
+ */
 export function useStepRange(steps: SheetSteps | undefined, areaRef: RefObject<HTMLDivElement | null>) {
-  const drag = useRef<{ from: PillSpan; to: PillSpan; at: { x: number; y: number } | null; x: number; y: number; isMoved: boolean } | null>(null);
+  const drag = useRef<RangeDrag | null>(null);
   const last = useRef<string | null>(null);
   const isClickSwallowed = useRef(false);
-  if (steps === undefined) return {};
+  if (steps === undefined || steps.ids.length === 0) return {};
 
-  // 끄는 영역에 든 줄은 필 전부 - 위로 끌어도 같다
-  const listSpan = (from: PillSpan, to: PillSpan) => {
-    const isDown = steps.ids.indexOf(to[0]) >= steps.ids.indexOf(from[0]);
-    return isDown ? listPillsBetween(steps.ids, from[0], to[1]) : listPillsBetween(steps.ids, to[0], from[1]);
+  const finish = (box: HTMLElement) => {
+    drag.current = null;
+    if (areaRef.current !== null) areaRef.current.hidden = true;
+    box.removeAttribute("data-shift");
   };
   return {
     onPointerDownCapture(event: PointerEvent<HTMLElement>) {
       isClickSwallowed.current = false;
-      const span = event.button === 0 ? findPillAt(event.clientX, event.clientY) : null;
-      if (!event.shiftKey || span === null) {
-        if (span !== null) last.current = span[0];
+      const frame = areaRef.current?.parentElement ?? null;
+      if (!canStartRange(frame, event)) return;
+      const from = readFramePoint(frame, event);
+      const rows = listPillRows(frame);
+      const pill = findPillAt(frame, event.clientX, event.clientY);
+      const isCell = event.target instanceof Element && event.target.closest("tbody") !== null && event.target.closest("button, a") === null;
+      const clicked = pill ?? (isCell ? (rows.find((row) => row.top <= from.y && row.bottom > from.y)?.ids[0] ?? null) : null);
+      if (!event.shiftKey) {
+        last.current = clicked ?? last.current;
         return;
       }
       event.stopPropagation(); // 표를 끌어 옮기지 않게
+      drag.current = { frame, rows, from, pill, clicked, x: event.clientX, y: event.clientY, picked: [], isMoved: false };
+      if (clicked === null) return;
       steps.onClose();
-      const frame = areaRef.current?.parentElement ?? null;
-      drag.current = { from: span, to: span, at: frame === null ? null : readFramePoint(frame, event), x: event.clientX, y: event.clientY, isMoved: false };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      steps.store.pick([span[0]]);
+      steps.store.pick([clicked]);
     },
     onMouseDownCapture(event: MouseEvent<HTMLElement>) {
       if (drag.current !== null) event.preventDefault(); // Shift+누르기가 앞서 누른 곳부터 글을 긁지 않게
@@ -139,32 +177,45 @@ export function useStepRange(steps: SheetSteps | undefined, areaRef: RefObject<H
       const { current } = drag;
       event.currentTarget.toggleAttribute("data-shift", event.shiftKey || current !== null);
       if (current === null) return;
-      // 손 떨림 몇 px는 Shift+누르기다
-      if (!current.isMoved && Math.hypot(event.clientX - current.x, event.clientY - current.y) <= DRAG_START_PX) return;
-      drawArea(areaRef.current, current.at, event);
-      const span = findPillAt(event.clientX, event.clientY);
-      if (span === null || (current.isMoved && span[0] === current.to[0] && span[1] === current.to[1])) return;
-      current.to = span;
-      current.isMoved = true;
-      steps.store.pick(listSpan(current.from, span));
+      // 창 밖에서 놓아 pointerup이 오지 않았다 - 거기서 끝낸다
+      if (event.buttons === 0) {
+        finish(event.currentTarget);
+        steps.store.clear();
+        return;
+      }
+      if (!current.isMoved) {
+        if (Math.hypot(event.clientX - current.x, event.clientY - current.y) <= DRAG_START_PX) return; // 손 떨림 몇 px는 Shift+누르기다
+        current.isMoved = true;
+        event.currentTarget.setPointerCapture(event.pointerId); // 문턱을 넘은 뒤에 잡는다 - 바로 잡으면 단추를 Shift+누른 click이 상자로 옮겨 간다
+        steps.onClose();
+      }
+      const to = readFramePoint(current.frame, event);
+      if (areaRef.current !== null) drawArea(areaRef.current, current.from, to);
+      const picked = listPillsInArea(current.rows, { y: current.from.y, pill: current.pill }, { y: to.y, pill: findPillAt(current.frame, event.clientX, event.clientY) });
+      if (picked.join() === current.picked.join()) return;
+      current.picked = picked;
+      steps.store.pick(picked);
     },
     onPointerUp(event: PointerEvent<HTMLElement>) {
       const { current } = drag;
       if (current === null) return;
-      drag.current = null;
-      drawArea(areaRef.current, null);
+      finish(event.currentTarget);
+      const { clicked } = current;
+      if (!current.isMoved && clicked === null) return; // 누른 자리의 단추가 받는다
       isClickSwallowed.current = true;
-      event.currentTarget.releasePointerCapture(event.pointerId);
-      event.currentTarget.removeAttribute("data-shift");
-      const [to] = current.to;
-      const ids = current.isMoved ? listSpan(current.from, current.to) : listPillsBetween(steps.ids, last.current ?? to, to);
-      last.current = to;
-      steps.onOpen(ids.length === 0 ? [to] : ids);
+      const between = clicked === null ? [] : listPillsBetween(steps.ids, last.current ?? clicked, clicked);
+      const ids = current.isMoved ? current.picked : between.length > 0 || clicked === null ? between : [clicked];
+      last.current = (current.isMoved ? ids[ids.length - 1] : clicked) ?? last.current;
+      if (ids.length > 0) steps.onOpen(ids);
+      else steps.store.clear();
     },
-    onPointerCancel() {
-      drag.current = null;
-      drawArea(areaRef.current, null);
+    onPointerCancel(event: PointerEvent<HTMLElement>) {
+      if (drag.current === null) return;
+      finish(event.currentTarget);
       steps.store.clear();
+    },
+    onPointerLeave(event: PointerEvent<HTMLElement>) {
+      if (drag.current === null) event.currentTarget.removeAttribute("data-shift");
     },
     onClickCapture(event: MouseEvent<HTMLElement>) {
       if (!isClickSwallowed.current || event.detail === 0) return;

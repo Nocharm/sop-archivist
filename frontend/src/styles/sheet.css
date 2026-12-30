@@ -65,7 +65,7 @@
   button.sv-step { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: inherit; font: inherit; line-height: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
   button.sv-step > svg { position: absolute; top: 50%; right: -10px; z-index: 1; width: 13px; height: 13px; padding: 1px; border-radius: 50%; background: var(--sheet-accent); color: var(--sheet-paper); transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-enter); }
   button.sv-step:is(:hover, :focus-visible) > svg { opacity: 1; }
-  .sv-t[data-shift] button.sv-step > svg { opacity: 0; }
+  .sv[data-shift] button.sv-step > svg { opacity: 0; }
   button.sv-step:is(:hover, :focus-visible) { border-color: var(--sheet-accent); }
   button.sv-step[data-short] { border-color: color-mix(in oklab, var(--sheet-accent) 45%, var(--sheet-paper)); background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
   button.sv-step[data-fixed] { border-color: var(--sheet-repeat-line); color: var(--sheet-faint); }
@@ -76,12 +76,12 @@
   button.sv-step[data-preview="no"] { border-color: var(--sheet-line-thin); background: var(--sheet-rail); color: var(--sheet-faint); font-weight: 400; }
   button.sv-step[data-preview="no"]::before { content: "="; margin-right: 3px; }
   @keyframes sv-step-in { from { opacity: 0; transform: translateY(5px); } }
-  /* Shift를 누르고 있는 동안 - 끌어서 고를 수 있는 필이 점선으로 선다 */
-  .sv-t[data-shift] { cursor: crosshair; user-select: none; }
+  /* Shift를 누르고 있는 동안 - 틀 안 어디서든 끌기를 시작하고(십자), 고를 수 있는 필이 점선으로 선다 */
+  .sv[data-shift] .sv-frame, .sv[data-shift] .sv-frame[data-pan] :is(button, a, td) { cursor: crosshair; }
+  .sv[data-shift] .sv-frame { user-select: none; }
   /* 끄는 영역(step-pills.tsx drawArea) - 붙은 칸 위, 머리 아래 */
   .sv-area { position: absolute; z-index: 2; border: 1px solid var(--sheet-accent); background: color-mix(in oklab, var(--sheet-accent) 16%, transparent); pointer-events: none; }
-  .sv-t[data-shift] button.sv-step:not([data-picked]) { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; }
-  .sv-frame[data-pan] .sv-t[data-shift] button.sv-step { cursor: crosshair; }
+  .sv[data-shift] button.sv-step:not([data-picked]) { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; }
   .sv-step-head { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; margin: 0 -3px; border-radius: var(--r-1); color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .sv-step-head:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--sheet-head-ink) 18%, var(--sheet-head-bg)); }
   @media (hover: none) { button.sv-step:not([data-fixed]) > svg { opacity: 1; } }
