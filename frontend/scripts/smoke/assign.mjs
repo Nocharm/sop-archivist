@@ -1961,6 +1961,8 @@ export async function run() {
       const also = page.locator(`[data-testid="assign-received-mark-${nodes["ch1/1.2"]}"]`);
       check("the other place in the same document is on the picked sheet, dashed", (await also.getAttribute("data-also")) === "" && (await also.locator("xpath=ancestor::*[contains(@class,'asg-rcv-sheet')]").getAttribute("data-tone")) === "main");
       await takeShot("assign-received-one-sheet.png");
+      await also.hover();
+      await page.locator(`[data-testid="assign-para-${nodes["ch1/1.2"]}"][data-linked]`).waitFor({ timeout: T });
       for (const [name, id] of [["As-is", groups["7.2"].id], ["To-be", nodes["ch1/1.2"]]]) {
         const flashed = page.locator(`[data-testid="assign-para-${id}"][data-flash]`);
         await page.locator(`[data-testid="assign-received-mark-${id}"]`).click();
@@ -2305,6 +2307,11 @@ export async function run() {
 
         const last = (await card(3).count()) === 1 ? 3 : 2;
         const target = Number(await card(last).getAttribute("data-node"));
+        // 칸을 바닥까지 굴린 채로 - 카드 아래 그림의 높이가 바뀌면 브라우저가 굴림을 되잡아 카드가 밀린다
+        await page.evaluate(() => { const body = document.querySelector('[data-testid="assign-send"] .asg-ibd'); body.scrollTop = body.scrollHeight; });
+        await page.waitForTimeout(200);
+        const slotHeight = () => page.locator('[data-testid="assign-picture-slot"]').evaluate((el) => el.getBoundingClientRect().height);
+        const slotBefore = await slotHeight();
         const before = await card(last).boundingBox();
         await page.mouse.move(before.x + 40, before.y + before.height - 4);
         await page.mouse.down({ clickCount: 1 });
@@ -2312,6 +2319,8 @@ export async function run() {
         await page.waitForTimeout(120);
         const after = await card(last).boundingBox();
         check("the clicked card does not move between the two clicks", Math.abs(after.y - before.y) < 1, JSON.stringify({ before, after }));
+        const drawn = page.locator(`[data-testid="assign-picture-mark-${target}"]`);
+        check("the one picture below the cards moves to the clicked suggestion and keeps its height", (await page.locator(".asg-pic").count()) === 1 && (await drawn.getAttribute("data-also")) === null && (await page.locator(`[data-testid="assign-picture-mark-${groups["7.1"].id}"]`).count()) === 1 && (await slotHeight()) === slotBefore);
         await takeShot("assign-recommend-double-click.png");
         await page.mouse.down({ clickCount: 2 });
         await page.mouse.up({ clickCount: 2 });
@@ -2352,7 +2361,7 @@ export async function run() {
         check("only the card with reason lines has a line-send button", (await page.locator('[data-testid^="assign-recommend-"][data-testid$="-lines"]').count()) === 1 && (await slot.count()) === 1);
         check("the line-send button hides until the reason line is hovered", (await slot.getAttribute("data-shown")) === null && (await slot.evaluate((el) => getComputedStyle(el).opacity)) === "0");
 
-        await card.click();
+        await card.locator(".asg-tcard-n").click(); // 근거 줄 밖 - 두 줄 카드의 한가운데는 근거 줄이다
         await page.locator(`[data-testid="assign-recommend-${rank}"][data-armed]`).waitFor({ timeout: T });
         const lineIds = reasons.get(nodeId) ?? [];
         const reasonLine = page.locator(`[data-testid="assign-line-${lineIds[0]}"]`);
@@ -3651,6 +3660,9 @@ export async function run() {
           "pressing a section number shows it in the To-be Tree and changes nothing picked or sent",
           (await page.locator(`[data-testid="assign-para-${source}"][data-cursor]`).count()) === 1 && (await shown.getAttribute("data-picked")) === null && (await readCards(page, bundleId, source)).length === 2,
         );
+        const picture = page.locator('[data-testid="assign-sent-picture"]');
+        check("the same press opens one picture with both places, the pressed one in the accent line", (await picture.count()) === 1 && (await picture.locator("svg g").count()) === 2 && (await picture.locator("svg g[data-main]").count()) === 1 && (await show.getAttribute("aria-expanded")) === "true");
+        await takeShot("assign-sent-picture.png");
         // 찾기로 그 문서째 빠졌으면 갈 줄이 없다 - 말없이 있지 않고 알린다
         await page.keyboard.press("/");
         await page.keyboard.type("zzqq synthetic nothing");
@@ -3658,6 +3670,7 @@ export async function run() {
         await show.click();
         await page.locator('[data-testid="toast-info"]').filter({ hasText: "Hidden by the find or a filter" }).waitFor({ timeout: T });
         check("a section hidden by the find says so when its number is pressed", (await readCards(page, bundleId, source)).length === 2);
+        check("pressing the number again closes the picture", (await picture.count()) === 0);
         await page.keyboard.press("/");
         await page.keyboard.press("Escape");
         await shown.waitFor({ timeout: T });

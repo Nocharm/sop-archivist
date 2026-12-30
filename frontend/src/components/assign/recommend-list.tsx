@@ -9,6 +9,8 @@
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 문단에는 Deleted? 칩이 선다
 // (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 문단의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
 // (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 오래 걸리면 "글자 추천 먼저 보기" 단추가 뜨고(사용자 결정 2026-12-16 - 저절로 바뀌지 않는다), 눌러 본 동안은 칸 머리에 작은 표시가 남는다.
+// 카드 아래에는 가리킨 추천 하나의 그림(As-is 용지 → To-be 용지, 사용자 결정 2026-12-30)이 늘 같은 높이의 자리에 선다 - 카드 안에 두면 앞 카드의 그림이 접히며 누른 카드가 밀려
+// 두 번 누르기가 빗나간다. 문서 번호는 문서가 바뀌는 카드 위에 한 번만 적는다.
 // 저장된 대상이 있는 문단은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
 "use client";
 
@@ -16,14 +18,15 @@ import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-
 import { useState, type CSSProperties } from "react";
 
 import { AiModelChip, AiSwitchMark, formatSelectorLabel } from "@/components/ai-model-chip";
-import { PathText } from "@/components/assign/path-text";
+import { DocPicture, type ShowParagraph } from "@/components/assign/doc-picture";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WaitingDots } from "@/components/ui/waiting-dots";
 import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
+import { formatParagraphLabel, listBodyLines, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { PICTURE_PX, planPicture } from "@/lib/received-model";
 import { SUGGEST_LIMIT, hasLineSlot, readReasonLine, type SuggestPart } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
@@ -48,6 +51,12 @@ interface RecommendListProps {
   onReasonHover: (index: number | null) => void;
   /** 목록이 나타나기까지(ms, D19) */
   revealMs: number;
+  /** 고른 As-is 문단 - 그림의 왼쪽 용지 */
+  source: ParagraphInfo;
+  /** To-be Tree에서 고른 문단 - 가리킨 카드가 없으면 Enter가 여기로 가니 그림도 여기를 그린다 */
+  pickedTargetId: number | null;
+  /** 그림 속 문단을 눌렀다 - 그 Tree가 그 자리로 간다 */
+  onShow: ShowParagraph;
   /** To-be 문단 색인 */
   tobeIndex: ParagraphIndex;
   disabled: boolean;
@@ -74,7 +83,7 @@ interface RecommendListProps {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onSkipAiWait, onPress, onDeletedHint, aiModelChoice, aiModel, aiSwitchedFrom, onReasonHover } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, armedLines, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onSkipAiWait, onPress, onDeletedHint, aiModelChoice, aiModel, aiSwitchedFrom, onReasonHover, source, pickedTargetId, onShow } = props;
   const { t } = useI18n();
   // 근거 줄에 올린 카드 - 단추를 띄우는 것은 이 값 하나(부르는 쪽도 같은 값을 받아 Tree를 칠한다). 근거 줄과 그 위에 겹친 단추가 한 구역이라
   // 둘 사이를 오갈 때 꺼졌다 켜지지 않게 pointerover로 구역 안인지 읽는다
@@ -105,6 +114,20 @@ export function RecommendList(props: RecommendListProps) {
     </div>
   );
   const keys = ["pick_1", "pick_2", "pick_3"] as const;
+  // 가리킨 추천의 그림 - 같은 문서의 다른 추천은 그 용지 안에 번호와 함께. 가리킨 카드가 없으면 Tree에서 고른 문단, 그것도 없으면(이전에 보낸 곳을 가리킴) 자리만 둔다
+  const infos = cards.flatMap((candidate) => tobeIndex.get(candidate.paragraph_id) ?? []);
+  const pointedId = pointed === null ? pickedTargetId : cards[pointed]?.paragraph_id;
+  const pointedInfo = pointedId === null || pointedId === undefined ? undefined : tobeIndex.get(pointedId);
+  const picture = pointedInfo === undefined ? null : planPicture(source, [pointedInfo], pointedInfo.paragraph.id, infos);
+  const pictureSlot = cards.length > 0 && (
+    <div className="asg-pic-slot" data-loading={loading ? "" : undefined} data-testid="assign-picture-slot" style={{ height: PICTURE_PX.view }}>
+      {picture === null || pointedInfo === undefined ? (
+        <p>{t("assign.picture.empty")}</p>
+      ) : (
+        <DocPicture key={pointedInfo.paragraph.id} plan={picture} testId="assign-picture" onShow={onShow} line="draft" numbers={new Map(cards.map((candidate, index) => [candidate.paragraph_id, formatAssignKey(keys[index])]))} />
+      )}
+    </div>
+  );
   // 한 번 누르고 멈춘 사람에게만 - CSS가 0.5초 뒤에 펼친다(빠른 두 번 누르기에는 보이지 않는다, 사용자 결정 2026-12-29)
   const againHint = (
     <span className="asg-again" data-testid="assign-recommend-again">
@@ -161,6 +184,9 @@ export function RecommendList(props: RecommendListProps) {
               const slot = reason !== null && hasLineSlot(candidate) ? reason : null;
               const isLinesPointed = slot !== null && index === armed && armedLines;
               const isHot = reason !== null && hovered === index;
+              const isNewDoc = info !== undefined && info.document.id !== (index === 0 ? undefined : tobeIndex.get(cards[index - 1].paragraph_id)?.document.id);
+              const step = formatParagraphLabel(candidate.paragraph_id, tobeIndex);
+              const title = info?.paragraph.title ?? "";
               return (
                 <li
                   key={candidate.paragraph_id}
@@ -168,6 +194,16 @@ export function RecommendList(props: RecommendListProps) {
                   onPointerOver={(event) => setHover(reason !== null && event.target instanceof Element && event.target.closest("[data-reason-zone]") !== null ? index : null)}
                   onPointerLeave={() => setHover(null)}
                 >
+                  {isNewDoc && (
+                    <div className="asg-doc-h" data-testid={`assign-recommend-${index + 1}-doc`}>
+                      <b>{info.document.doc_no || info.document.title}</b>
+                      {info.document.doc_no !== "" && (
+                        <span className="asg-ellipsis" data-tip={info.document.title} data-tip-clip="">
+                          {info.document.title}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="asg-tcard"
@@ -185,7 +221,10 @@ export function RecommendList(props: RecommendListProps) {
                     onDoubleClick={() => onPress(index, "card", true)}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>
-                    <span className="asg-tcard-p"><PathText path={formatParagraphLabelWithDoc(candidate.paragraph_id, tobeIndex)} /></span>
+                    <span className="asg-tcard-name">
+                      {step !== title && <code>{step}</code>}
+                      {title}
+                    </span>
                     <span className="asg-tcard-k">
                       {candidate.basis.map((basis) => {
                         const tag = (
@@ -205,7 +244,6 @@ export function RecommendList(props: RecommendListProps) {
                       {index === armed && !loading && !isLinesPointed && againHint}
                       {isPointed && !loading && !isLinesPointed && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
                     </span>
-                    {info && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
                     {reason !== null ? (
                       <span className="asg-tcard-s" data-reason="" data-reason-zone="" data-hot={isHot || isLinesPointed ? "" : undefined} data-testid={`assign-recommend-${index + 1}-reason`}>
                         {/* 줄 꼬리표 툴팁 - 근거 줄을 누가 골랐나(AI는 낸 모델까지, 줄까지 고르기를 켠 때만) */}
@@ -248,6 +286,7 @@ export function RecommendList(props: RecommendListProps) {
             })}
           </ol>
           {deletedChip}
+          {pictureSlot}
         </div>
       </div>
     );

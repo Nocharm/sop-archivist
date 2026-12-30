@@ -545,6 +545,16 @@
   .asg-rcv-lane circle { fill: var(--ink-4); }
   .asg-rcv-lane [data-main] path { stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
   .asg-rcv-lane [data-main] circle { fill: var(--accent); }
+  /* 카드 옆 그림(components/assign/doc-picture.tsx, 사용자 결정 2026-12-30) - 추천은 점선(아직 보내지 않음), 보낸 곳은 모두 실선이고 누른 곳만 파랑. 길면 안에서 굴리고
+     As-is 기둥은 따라 내려온다 - 옮긴 기둥이 굴림 길이를 늘리지 않게 높이를 두지 않는다. 높이는 lib/received-model.ts PICTURE_PX */
+  .asg-rcv-lane[data-line="draft"] path { stroke-dasharray: 4 4; }
+  .asg-rcv-lane[data-line="saved"] path { stroke-dasharray: none; }
+  .asg-pic { min-width: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--sunken); }
+  .asg-pic .asg-rcv-col:first-child { align-self: start; height: 0; }
+  .asg-pic-slot { flex: none; min-width: 0; margin-top: 14px; }
+  .asg-pic-slot[data-loading] { opacity: 0.5; }
+  .asg-pic-slot > p { display: grid; place-items: center; height: 100%; padding: 0 16px; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line-2); text-align: center; font-size: var(--fs-cap); color: var(--ink-3); }
+  .asg-tcard-pic { grid-column: 1 / -1; min-width: 0; margin-top: 8px; }
   .asg-ish-basis { font: 500 11px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--accent); }
   .asg-isec { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   /* 머리 글은 줄바꿈하지 않는다 - 맨 글자 노드가 flex로 줄어들면 한국어는 글자마다 끊겨 "추/천"처럼 세로로 선다(모델 칩이 들어와 좁아진 뒤, 사용자 2026-12-14). 좁으면 힌트(.asg-ish-hint)가 말줄임으로 줄어든다 */
@@ -711,6 +721,10 @@
   .asg-path-tail { flex: none; max-width: calc(100% - 3em); overflow: hidden; text-overflow: ellipsis; }
   .asg-tcard-k { display: flex; align-items: center; gap: 4px; min-height: 18px; }
   .asg-tcard-t { grid-column: 2 / -1; min-width: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+  /* 추천의 이름 한 줄 - 번호 경로와 제목. 문서는 카드 위(.asg-doc-h)에 한 번 */
+  .asg-tcard-name { min-width: 0; font-weight: 600; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+  .asg-tcard-name > code { margin-right: 7px; font: 600 11.5px / 18px var(--font-mono); color: var(--accent); }
+  .asg-tcard-li > .asg-doc-h { margin: 2px 0 4px; }
   .asg-tcard-s { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
   .asg-tcard-more { grid-column: 2 / -1; display: grid; gap: 4px; min-width: 0; margin-top: 4px; }
   /* 카드가 여럿일 때 두 칸(Change summary · Justification)을 접은 단추 - 빈 칸이 있으면 Match 시트와 같은 주황 점 */
@@ -836,9 +850,10 @@
   .asg-doc-h { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 18px; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
   .asg-doc-h > b { flex: none; font: 600 12px / 18px var(--font-mono); color: var(--accent); }
   .asg-doc-h > .asg-tcard-st { flex: none; flex-wrap: nowrap; margin-left: auto; }
-  .asg-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
-  .asg-step { position: relative; flex: none; min-width: 28px; max-width: 100%; text-align: center; padding: 0 7px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--surface); font-size: 12.5px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
-  .asg-step:is(:hover, :focus-within, [data-linked]) { border-color: var(--accent); }
+  .asg-steps { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .asg-step { position: relative; flex: none; min-width: 28px; max-width: 70%; text-align: center; padding: 0 7px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--surface); font-size: 12.5px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
+  .asg-step:is(:hover, :focus-within, [data-linked], [data-open]) { border-color: var(--accent); }
+  .asg-step[data-open] { background: var(--accent); color: var(--on-accent); }
   .asg-step-go { color: inherit; font: inherit; text-align: inherit; overflow-wrap: anywhere; cursor: pointer; }
   .asg-step-go::before { content: ""; position: absolute; inset: -1px; } /* 필 전체가 눌린다 - ×는 그 위 */
   .asg-step-x { position: absolute; top: -10px; right: -10px; z-index: 1; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--danger-ink); color: var(--surface); cursor: pointer; opacity: 0; pointer-events: none; }
