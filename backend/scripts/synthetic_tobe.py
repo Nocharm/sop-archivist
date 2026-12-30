@@ -204,7 +204,10 @@ def build_wi(spec: WiSpec) -> bytes:
     _add_doc_info(document, spec)
     _add_wi_contents(document, spec)
     for lang in LANGS:
+        before = len(document.paragraphs)
         _add_wi_set(document, spec, lang, styles)
+        if lang != LANGS[0]:
+            synthetic_docx.start_saved_page(document, next(one for one in document.paragraphs[before:] if one.runs))
     _add_relationships(document, spec)
     return synthetic_docx.save_docx(document)
 

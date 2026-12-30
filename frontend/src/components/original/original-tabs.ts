@@ -1,9 +1,7 @@
 // 원본 보기의 탭 - 그리개는 탭 글자를 늘 같은 폭의 빈칸(em space)으로 그린다. 문서의 탭 멈춤(lib/original-format-model)까지 그 빈칸을 늘린다.
-// 폭은 글자 사이(letter-spacing)로 - 상자로 바꾸면 밑줄 친 탭(서명란)의 줄이 끊긴다. 그린 뒤 쪽을 나누기 전에 부른다.
+// 폭은 글자 사이(letter-spacing)로 - 상자로 바꾸면 밑줄 친 탭(서명란)의 줄이 끊긴다. 이어 붙이고 쪽 번호를 채운 뒤에 부른다.
 
 import { findTabStop, type TabStop } from "@/lib/original-format-model";
-
-import { listLeaves, readRects, readScale } from "./original-split";
 
 /** 문단의 탭 멈춤(JSON) / 종이 뿌리의 기본 탭 간격(px) */
 export const TABS_ATTR = "data-ov-tabs";
@@ -16,6 +14,36 @@ const LEADER_STYLE: Record<NonNullable<TabStop["leader"]>, string> = {
   line: "underline solid 1px",
   middle: "line-through dotted 1px",
 };
+
+/** 문단 안의 글자 노드와 통째로 놓이는 것(그림 · 도형 상자)을 문서 차례로 */
+function listLeaves(p: HTMLElement): Node[] {
+  const leaves: Node[] = [];
+  const visit = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.nodeValue !== "") leaves.push(node);
+    } else if (node instanceof Element) {
+      const isWhole = /^(?:img|svg|canvas|br)$/i.test(node.tagName) || (node !== p && /^(?:inline-|block|flex|table)/.test(getComputedStyle(node).display));
+      if (isWhole) leaves.push(node);
+      else for (const child of node.childNodes) visit(child);
+    }
+  };
+  visit(p);
+  return leaves;
+}
+
+/** 요소의 화면 크기 ÷ 배치 크기 - 창이 커지며 열리는 동안에도 배치 크기로 재게. 배치 크기는 정수로 반올림된 값이라 거의 1이면 1로 본다 */
+function readScale(el: HTMLElement, rect: DOMRect): number {
+  const scale = el.offsetWidth > 0 && rect.width > 0 ? rect.width / el.offsetWidth : 1;
+  return Math.abs(scale - 1) < 0.01 ? 1 : scale;
+}
+
+function readRects(leaf: Node): DOMRect[] {
+  if (leaf instanceof Element) return [leaf.getBoundingClientRect()];
+  const range = (leaf.ownerDocument as Document).createRange();
+  range.selectNodeContents(leaf);
+  // 배치가 없는 환경(jsdom)에는 없다
+  return typeof range.getClientRects === "function" ? [...range.getClientRects()] : [];
+}
 
 /** 그리개가 그린 탭 - run(span) 안의 span에 빈칸 글자 하나 */
 function isTab(leaf: Node): boolean {
@@ -60,12 +88,12 @@ function planTab(job: TabJob, round: number, every: number): { el: HTMLElement; 
 
 /**
  * 탭마다 멈춤까지의 폭을 준다 - 문단들의 n번째 탭을 한꺼번에 재고 한꺼번에 쓴다(탭마다 배치를 다시 하지 않게).
- * 본문(article)은 쪽을 나누기 전에, 머리말 · 꼬리말(header, footer)은 쪽 번호를 채운 뒤에 부른다.
+ * 이어 붙이고 쪽 번호를 채운 뒤에 부른다(joinSheets).
  */
-export function fitTabs(root: HTMLElement, within: "article" | "header, footer"): void {
+export function fitTabs(root: HTMLElement): void {
   const every = Number(root.getAttribute(TAB_EVERY_ATTR));
   const jobs: TabJob[] = [];
-  for (const p of root.querySelectorAll<HTMLElement>(`:is(${within}) p[${TABS_ATTR}]`)) {
+  for (const p of root.querySelectorAll<HTMLElement>(`.sopa-ov-wrapper p[${TABS_ATTR}]`)) {
     const leaves = listLeaves(p);
     const tabs = leaves.flatMap((leaf, index) => (isTab(leaf) ? [index] : []));
     if (tabs.length > 0) jobs.push({ p, stops: JSON.parse(p.getAttribute(TABS_ATTR) ?? "[]") as TabStop[], leaves, tabs, textAlign: p.style.textAlign });

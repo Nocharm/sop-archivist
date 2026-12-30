@@ -431,7 +431,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 번호 자리에서 이름을 넣는 문단(줄 단위 매핑 설계 L-name) - 번호 자리 누르기 · F2가 연다, 한 번에 하나
   const [naming, setNaming] = useState<{ side: Side; paragraphId: number } | null>(null);
   const handleNaming = useLatestCallback((side: Side, paragraphId: number | null) => setNaming(paragraphId === null ? null : { side, paragraphId }));
-  // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
+  // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 줄 높이를 잴 수 없다) 그 뒤로는 그린 원본을 둔다
   const preview = useAssignPreview(start.tab === "new" || start.tab === "decided" ? "new" : "send");
   // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
   const [jump, setJump] = useState<PreviewJump | null>(null);

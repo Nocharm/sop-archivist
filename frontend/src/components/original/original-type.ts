@@ -1,7 +1,7 @@
 // 원본 보기의 글꼴과 줄 높이 - 종이 안의 글은 문서의 글꼴로만 재고, Word처럼 "한 줄"을 글자 크기가 아니라 글꼴의 높이로 센다.
 // 그리개(docx-preview)는 줄 간격 배수(w:line auto)를 글자 크기의 배수로 적고 글자 크기를 span에만 단다 - 그대로 두면 줄이 Word보다 좁고,
 // 배수가 없는 문단은 앱 화면의 글자 크기 · 줄 높이를 물려받는다. 배수를 --ov-line(그 문단 글꼴의 한 줄 높이 ÷ 글자 크기)에 곱하게 바꾸고(scaleLineHeights),
-// 다 그린 뒤 쪽을 나누기 전에 문단마다 그 값을 채운다(fitLineHeights).
+// 다 그린 뒤 종이를 잇기 전에 문단마다 그 값을 채운다(fitLineHeights).
 
 import { readCssLength, readGridLine } from "@/lib/original-page-model";
 
@@ -98,17 +98,6 @@ function readSpacing(p: HTMLElement): { multiple: number } | { least: number } |
   return least > 0 ? { multiple: least } : null;
 }
 
-/** 문단의 줄 상자 높이와, 쪽 끝에서 아래 여백에 걸쳐도 되는 만큼(px) - 배수로 늘어난 간격은 글 아래에 있다고 치고, 격자에서는 위아래로 반씩이다 */
-export function readLineBox(p: HTMLElement): { height: number; hang: number } {
-  const style = getComputedStyle(p);
-  const size = Number.parseFloat(style.fontSize) || 0;
-  const natural = size * (Number.parseFloat(style.getPropertyValue(LINE_VAR)) || FALLBACK_RATIO);
-  const height = Number.parseFloat(style.lineHeight) || natural;
-  const spacing = readSpacing(p);
-  if (spacing === null || !("multiple" in spacing)) return { height, hang: 0 };
-  return { height, hang: Math.max(0, (height - natural) / (p.hasAttribute(GRID_ATTR) ? 2 : 1)) };
-}
-
 function readMultiple(p: HTMLElement): number {
   const spacing = readSpacing(p);
   return spacing !== null && "multiple" in spacing ? spacing.multiple : 0;
@@ -125,7 +114,7 @@ function isCjkRun(text: string, family: string): boolean {
 
 /**
  * 문단마다 가장 긴 글의 크기 · 글꼴과 그 한 줄 높이 비를 단다 - 문단 자체가 앱 글자 크기로 줄을 떠받치지 않고, 자동 번호가 글과 같은 크기이고, 빈 문단도 제 한 줄을 차지한다.
- * 크기를 물려받던 다른 글은 제 크기에 못 박고, 영문 문단에 섞인 한글 글은 그 줄만 키운다. 붙인 뒤 쪽을 나누기 전에 부른다 - 읽기와 쓰기를 번갈아 하지 않는다.
+ * 크기를 물려받던 다른 글은 제 크기에 못 박고, 영문 문단에 섞인 한글 글은 그 줄만 키운다. 이어 붙이기 전에 부른다 - 읽기와 쓰기를 번갈아 하지 않는다.
  */
 export function fitLineHeights(root: HTMLElement): void {
   const doc = root.ownerDocument;

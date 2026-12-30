@@ -24,11 +24,11 @@ vi.mock("@/components/original/original-render", () => ({
   readPartsToMark: async () => ({}),
   renderOriginal: async () => {
     fake.renders += 1;
+    return { sections: [], bands: [], pages: 0 };
   },
   stripUnsafeLinks: () => undefined,
   renderMetafiles: async () => ({ drawn: 0, failed: 0 }),
   replaceUnrenderable: () => 0,
-  paginateRendered: () => 1,
   placeDrawingBoxes: (_body: HTMLElement, drawings: Array<{ key: number }>) => drawings.map((drawing) => drawing.key),
   createDrawingFill: () => ({ urls: [], controller: new AbortController() }),
   releaseDrawingFill: () => {

@@ -17,7 +17,7 @@ import docx
 from docx.document import Document as DocxDocument
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.ns import qn
-from docx.oxml.parser import parse_xml
+from docx.oxml.parser import OxmlElement, parse_xml
 from docx.shared import Cm
 from docx.table import Table
 from docx.text.paragraph import Paragraph
@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw
 FILE_PREFIX = "SYNTHETIC_"
 FIXED_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+_PAGES_RE = re.compile(rb"<Pages>(\d+)</Pages>")
 _CORE_TIME_RE = re.compile(r"(<dcterms:(created|modified)\b[^>]*>)[^<]*(</dcterms:\2>)")
 
 
@@ -58,6 +59,13 @@ def save_docx(document: DocxDocument) -> bytes:
     buffer = BytesIO()
     document.save(buffer)
     return freeze_zip(buffer.getvalue())
+
+
+def start_saved_page(document: DocxDocument, paragraph: Paragraph) -> None:
+    """이 문단에서 새 쪽이 시작한다고 적는다 — Word는 저장할 때 쪽 경계(w:lastRenderedPageBreak)와 쪽 수(docProps/app.xml Pages)를 남긴다."""
+    paragraph.runs[0]._r.insert_element_before(OxmlElement("w:lastRenderedPageBreak"), "w:t")
+    app = next(part for part in document.part.package.iter_parts() if part.partname == "/docProps/app.xml")
+    app._blob = _PAGES_RE.sub(lambda found: b"<Pages>%d</Pages>" % (int(found[1]) + 1), app.blob)
 
 
 def add_paragraphs(document: DocxDocument, *texts: str, style: str | None = None) -> None:
