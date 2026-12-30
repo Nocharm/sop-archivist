@@ -249,7 +249,7 @@ export async function run() {
     await takeShot("export-menu-unsent.png");
     await page.keyboard.press("Escape");
 
-    const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined);
+    const editAt = rows.findIndex((row) => (row.meta?.edit_cols?.length ?? 0) > 0 && row.segments === undefined && row.meta.mixed_cols === undefined);
     const text = page.locator(`[data-testid="export-restructuring-row-${editAt}-cell-${rows[editAt].meta.edit_cols[0]}"]`);
     await text.scrollIntoViewIfNeeded();
     const box = await text.boundingBox();
@@ -411,7 +411,7 @@ export async function run() {
     const { sheets } = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const [sheet] = sheets;
     const column = sheet.column_keys.indexOf("change");
-    const rows = sheet.rows.map((row, index) => ({ row, index })).filter(({ row }) => row.meta?.edit_cols?.includes(column) && row.segments?.[column] === undefined && !row.over_limit?.includes(column))
+    const rows = sheet.rows.map((row, index) => ({ row, index })).filter(({ row }) => row.meta?.edit_cols?.includes(column) && row.segments?.[column] === undefined && !row.over_limit?.includes(column) && !row.meta.mixed_cols?.includes(column))
       .filter(({ row }, at, all) => at === 0 || row.meta.card_id !== all[at - 1].row.meta.card_id); // 한 카드가 갈린 두 행은 글이 하나라 지나간다
     await openExport(page);
     const cellAt = (index) => page.locator(`[data-testid="export-restructuring-row-${index}-cell-${column}"]`);
