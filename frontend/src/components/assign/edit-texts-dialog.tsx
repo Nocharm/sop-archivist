@@ -284,9 +284,9 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   });
   if (aiView === undefined && ai.isWaiting) setAiView({ card: aiPlace, fields: [fields[0], ...listAlsoFields(draft, aiPlace, fields[0])] });
   const edits = buildDialogEdits(cards, draft, props.together);
-  // 문구를 골라 연 글(빈칸)은 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
+  // 문구를 골라 연 글(빈칸)과 빈 곳 채우기는 아직 쓴 글이 아니다. 거절된 저장의 글로 다시 열었으면 저장된 값과 달라 쓴 글이다
   const isUntouched = draft === initial && start.saved === undefined && PICK_FIELDS.every((field) => start.drafts[field] === undefined || start.drafts[field].text === start.drafts[field].picked?.text);
-  const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.length > 0);
+  const isDirty = !isUntouched && (merged === null ? draft.one.justification.text !== props.nextText : edits.some((item) => item.isFill !== true));
   const listFieldCards = (card: number | null) => (card === null ? cards.map((item) => item.id) : [card]);
 
   /** 창을 닫는다 - 남는 글이 청한 글이 아닌 영문으로 바꾸기는 걷는다. 남는 글이 그대로면 결과 표의 그 칸에서 이어진다 */

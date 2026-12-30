@@ -1899,6 +1899,34 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-target-202-summary-empty")).not.toBeNull();
   });
 
+  it("a place sent to later shows as not written, and Save fills only it without asking on Esc or saying a text was replaced", async () => {
+    const text = (value: string) => ({ text: value, segments: null, source: "manual" as const, style: "" as const, lang: "en" as const, stale: false, by: "qa.member", at: null });
+    const wrote = cardOf(101, TARGET, { state: "changed", justification: "New form.", change_summary: text("Moved.") });
+    const cards = [wrote, { ...cardOf(101, { kind: "paragraph", paragraph_id: 4 }, { state: "changed" }), id: 203, row_id: wrote.row_id, mapping_ids: [203] }];
+    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [{ ...sentTo(101, TARGET), cards }, ...PARA_IDS.slice(1).map(unassigned)]), rows: [row(101, 2), { ...row(101, 4), id: 203 }] });
+    await mount();
+    await click("assign-para-101");
+    expect(find("assign-target-202-change_summary-blank")?.textContent).toContain("Not written yet");
+    expect(find("assign-target-202-justification-blank")?.querySelector(".sv-todo")).not.toBeNull();
+
+    await press("KeyE", "e");
+    await flush();
+    await press("Escape", "Escape");
+    await flush();
+    expect(find("assign-edit-texts")).toBeNull(); // 쓰던 글이 없으니 묻지 않는다
+    await press("KeyE", "e");
+    await flush();
+    const before = listToasts().length;
+    await click("assign-edit-save");
+    await flush();
+
+    expect(saveCalls().map((call) => call.ops)).toEqual([[
+      { op: "edit_row", mapping_id: 203, change_summary: { source: "manual", text: "Moved." } },
+      { op: "edit_row", mapping_id: 203, justification_extra: "New form." },
+    ]]);
+    expect(listToasts().slice(before).some((toast) => toast.text.startsWith("Replaced"))).toBe(false);
+  });
+
   it("I opens the Change summary list, a number enters that text with one save, and the send keys rest while it is open", async () => {
     serveCard({ state: "changed" });
     api.getPickLists.mockResolvedValue({ justification: [], change_summary: [{ id: 1, text: "Wording is changed.", lang: "en", use_count: 3 }, { id: 2, text: "'__' is added.", lang: "en", use_count: 1 }] });

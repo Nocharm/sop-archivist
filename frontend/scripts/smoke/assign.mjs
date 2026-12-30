@@ -3691,6 +3691,21 @@ export async function run() {
         await page.locator(`[data-testid="assign-target-${second.id}-remove"]`).click();
         await page.locator(`[data-testid="assign-place-${second.id}"]`).waitFor({ state: "detached", timeout: T });
         check("a place is taken out on its own", (await readCards(page, bundleId, source)).length === 1);
+
+        // 나중에 더 보낸 곳은 글이 비어 있다 - 카드가 그 자리를 짚고, 고치지 않은 한 글의 Save가 그곳만 채운다(사용자 결정 2026-12-30)
+        await clickTobe(page, nodes["ch2/2.1"]);
+        await page.keyboard.press("Control+Enter");
+        const blank = page.locator('[data-testid="assign-targets"] [data-testid$="-change_summary-blank"]');
+        await blank.waitFor({ timeout: T });
+        check("a place sent to later says it has no text yet", (await blank.locator("dt").innerText()).includes("2.1") && (await blank.locator(".sv-todo").count()) === 1, await blank.innerText());
+        await takeShot("assign-card-blank-place.png");
+        const sent = (await readMappings(page, bundleId)).revision;
+        await page.keyboard.press("e");
+        await page.locator('[data-testid="assign-edit-mode-one"][aria-pressed="true"]').waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-edit-save"]').click();
+        await blank.waitFor({ state: "detached", timeout: T });
+        const filled = await readCards(page, bundleId, source);
+        check("Save fills the blank place with the one text in one save", (await readMappings(page, bundleId)).revision === sent + 1 && filled.length === 2 && filled.every((card) => card.change_summary?.text === "SYNTHETIC one text"), JSON.stringify(filled.map((card) => card.change_summary)));
       },
       { asisFiles: RECOMMEND_FILES },
     );

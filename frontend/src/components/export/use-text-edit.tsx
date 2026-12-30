@@ -94,8 +94,11 @@ export async function readTextSources(bundleId: number, signal?: AbortSignal) {
   return { lists, justifications: own.items, summaries: listBundleSummaries(mappings.paragraphs) };
 }
 
-/** 고치려는 칸을 그사이 남이 바꿨나 */
-function isTakenOver(cards: readonly RowCard[], { seen }: TextTarget): boolean {
+/** 고치려는 칸을 그사이 남이 바꿨나 - 빈 곳을 채우는 글은 그 카드가 아직 비었는지 본다 */
+function isTakenOver(cards: readonly RowCard[], { seen }: TextTarget, edits: readonly RowEdit[]): boolean {
+  const isFilled = ({ cardIds, change, isFill }: RowEdit) =>
+    isFill === true && cards.some((item) => cardIds.includes(item.id) && ((change.change_summary !== undefined && item.change_summary !== null) || (change.justification_extra !== undefined && item.justification !== "")));
+  if (edits.some(isFilled)) return true;
   const card = mergeRowCards(cards);
   const now = { change_summary: card?.change_summary?.text ?? "", justification: card?.justification ?? "" };
   return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
@@ -120,7 +123,7 @@ export function useTextSaver(bundleId: number, revision: number, onChanged: () =
         post(base).catch(async (error: unknown) => {
           if (!(error instanceof ApiError) || error.rule?.code !== REVISION_CONFLICT) throw error;
           const fresh = await readCards(bundleId, target.cardIds, target.isAdded);
-          if (fresh.cards === null || isTakenOver(fresh.cards, target)) throw error;
+          if (fresh.cards === null || isTakenOver(fresh.cards, target, edits)) throw error;
           return post(fresh.revision);
         }),
       );

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
 import { makeCard } from "./paragraph-test-data";
-import { buildCardEditCommands, buildCompareDraft, buildDialogEdits, buildEntered, buildPickChange, describeCardState, findBlank, groupRowCards, hasUnusedText, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, openDialogDraft, pickActiveGroup, splitBlanks, switchDialogMode, type PickItem, type PickSources, type TextDraft } from "./row-card-model";
+import { buildCardEditCommands, buildCompareDraft, buildDialogEdits, buildEntered, buildPickChange, describeCardState, findBlank, groupRowCards, hasUnusedText, listBlankCards, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, mergeRowCards, openDialogDraft, pickActiveGroup, splitBlanks, switchDialogMode, type PickItem, type PickSources, type TextDraft } from "./row-card-model";
 
 const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
 const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
@@ -197,6 +197,51 @@ describe("writing for several To-be at once", () => {
     expect(buildDialogEdits(cards.slice(0, 2), apart)).toEqual([{ cardIds: [2], change: { change_summary: { source: "compare" } } }]);
     const edited = { ...entered, one: { ...entered.one, change_summary: { ...entered.one.change_summary, text: "a, fixed" } } };
     expect(buildDialogEdits(cards.slice(0, 2), edited)[0].change).toEqual({ change_summary: { source: "edited", text: "a, fixed" } }); // 원문이 남아 있을 수 있다
+  });
+
+  describe("a place sent to later, still without a text", () => {
+    const wrote = makeCard(1, { justification: "New form.", change_summary: summary("Moved.") });
+    const blank = makeCard(2, { row_id: 1 });
+    const same = makeCard(3, { row_id: 1, state: "same" });
+    const row = [wrote, blank, same];
+
+    it("keeps the row marked as unwritten while one place that needs a text is blank", () => {
+      expect(mergeRowCards(row)).toMatchObject({ justification: "New form.", no_justification: true, no_change_summary: true });
+      expect(mergeRowCards([wrote, same])).toMatchObject({ no_justification: false, no_change_summary: false });
+      expect(listBlankCards(row, "change_summary").map((card) => card.id)).toEqual([2]);
+    });
+
+    it("fills only that place when the one text is saved as it is", () => {
+      const start = openDialogDraft(row, {});
+      expect(start.mode).toBe("one");
+      expect(buildDialogEdits(row, start)).toEqual([
+        { cardIds: [2], change: { change_summary: { source: "manual", text: "Moved." } }, isFill: true },
+        { cardIds: [2], change: { justification_extra: "New form." }, isFill: true },
+      ]);
+    });
+
+    it("writes an edited text to every place and still fills the other field", () => {
+      const start = openDialogDraft(row, {});
+      expect(buildDialogEdits(row, { ...start, one: { ...start.one, change_summary: { text: "Split.", picked: null } } })).toEqual([
+        { cardIds: [1, 2, 3], change: { change_summary: { source: "manual", text: "Split." } } },
+        { cardIds: [2], change: { justification_extra: "New form." }, isFill: true },
+      ]);
+    });
+
+    it("fills nothing when the row is turned to unchanged", () => {
+      expect(buildDialogEdits(row, { ...openDialogDraft(row, {}), override: "unchanged" })).toEqual([{ cardIds: [1, 2, 3], change: { unchanged_override: "unchanged" } }]);
+    });
+
+    it("never fills with the coloured comparison of another place: the window opens apart, and entering it again is sent as a comparison", () => {
+      const coloured = makeCard(1, { justification: "New form.", change_summary: summary("a\nb", { source: "compare", segments: whole }) });
+      const start = openDialogDraft([coloured, blank], {});
+      expect(start.mode).toBe("each");
+      expect(buildDialogEdits([coloured, blank], start)).toEqual([]);
+      const one = switchDialogMode(start, "one", [coloured, blank], compare);
+      expect(buildDialogEdits([coloured, blank], one)).toEqual([{ cardIds: [2], change: { justification_extra: "New form." }, isFill: true }]);
+      const entered = { ...one, one: { ...one.one, change_summary: buildCompareDraft(whole) } };
+      expect(buildDialogEdits([coloured, blank], entered)[0]).toEqual({ cardIds: [1, 2], change: { change_summary: { source: "compare" } } });
+    });
   });
 
   it("sends what a person wrote to the AI, not a comparison put in as it is, nor N/A", () => {
