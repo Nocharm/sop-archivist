@@ -497,6 +497,7 @@ await runStep("admin errors as qa.lead", { devUser: "qa.lead", allowConsoleError
   check("duplicate name hides the status code", !duplicate.includes("409"), duplicate);
   check("form stays open for a retry", await findById(page, "role-form").isVisible());
   await findById(page, "role-form-cancel").click();
+  await findById(page, "discard-text-confirm").click();
   await waitHidden(page, "role-form");
 
   const adminRole = findByPrefix(page, "role-row-", { hasText: "Permission Admin" });
@@ -546,7 +547,9 @@ await runStep("admin without permissions", { devUser: "ghost.user", allowConsole
   await page.waitForURL((url) => url.pathname === "/", { timeout: T });
   await wait(page, "top-bar-user");
   check("redirected to home", new URL(page.url()).pathname === "/", page.url());
-  await wait(page, "bundles-error");
+  // v2.6.8부터 직원 디렉터리에 없는 사람에게는 오류 줄 대신 누구에게 알릴지 적은 안내가 뜬다 - 알릴 로그인 ID도 함께
+  await wait(page, "bundles-inactive");
+  check("the notice names the login id to report", (await getText(page, "bundles-inactive")).includes("ghost.user"));
   check("no admin tabs were rendered", (await countById(page, "admin-tab-access")) === 0);
 });
 

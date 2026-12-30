@@ -1,12 +1,11 @@
 // 배정 화면 바닥 시트(사용자 결정 2026-12-05 D23)의 순수 셈 - Space 누르고 있기 · 탁 · M · Esc 상태 기계, 시트 높이 한계와 기억,
-// 지금 As-is 문서로 거른 결과 행(서버가 지은 Export 미리보기 행을 보이기만 거른다 - 판정을 새로 하지 않는다), Match 행(서버가 보낸 카드 = Excel 행을 문서 차례로 편다).
+// 지금 As-is 문서로 거른 결과 행(서버가 지은 Export 미리보기 행을 보이기만 거른다 - 판정을 새로 하지 않는다), 문단 탭의 표 모양. Match 행은 lib/match-model.ts.
 // 화면은 components/assign/bottom-sheet.tsx, 글쇠를 받는 훅은 lib/use-bottom-sheet.ts.
-import type { ParagraphState, RowCard, TargetRemoved } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
+import type { Side } from "./api-paragraphs";
 import { findAssignKey } from "./assign-keys";
-import { formatLineTargetLabel, listCardTodos, type TodoTone } from "./assign-model";
-import { listBodyLines, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
-import { describeCardState, type CardStateChip } from "./row-card-model";
+import { isGroupStart, PARAGRAPH_COLUMN_KEYS } from "./export-model";
+import type { ParagraphIndex, ParagraphInfo } from "./paragraph-model";
 
 export const TAP_MS = 250; // ms - 이보다 짧게 눌렀다 떼면 "탁"(열어 두기 · 닫기), 길면 "누르고 있기"(뗄 때 닫힘). 늘리면 잠깐 보려던 누름이 열어 두기가 된다
 export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 낮으면 표 머리와 한두 행만 남는다
@@ -171,165 +170,16 @@ export function shouldMoveWindow(sheet: PreviewSheet, cursor: number | null, aro
   return !sheet.rows.some((row) => readRowParagraphId(row) === cursor);
 }
 
-export interface MatchTarget {
-  kind: "paragraph" | "deleted";
-  /** To-be 문단 대상만 */
-  targetId: number | null;
-  /** `WI-QA-0201 › Chapter 1 › 1.2` - 줄 대상이면 끝에 줄 표지(`… › 1.1 · 1), 2)`) */
-  path: string;
-  title: string;
-  /** 문단 대상은 To-be 문단의 첫 내용 줄 글(대표 줄 다음), 줄 대상은 그 줄들의 글 */
-  text: string;
-}
-
-/** Match 한 행 = 보낸 곳 카드 하나(= Excel 행 하나), 또는 아직 보내지 않은 줄 · 문단 */
-export interface MatchRow {
-  paragraphId: number;
-  /** 문단 안 차례(0부터) - 0이 문단의 첫 행(번호 · 문단 testid) */
-  at: number;
-  /** 문단의 마지막 행 - 다음 문단과의 경계 */
-  isLast: boolean;
-  /** 문단 번호(첫 행만, 번호 없는 문단은 빈 칸) */
-  label: string;
-  /** 이 행이 덮는 As-is 줄의 글 - 대표 줄은 제목으로(`Preparation — Switch off …`) */
-  text: string;
-  /** 바로 위 행과 덮는 줄이 같다(같은 줄을 여러 곳으로 보냈다) - 글을 되풀이하지 않고 "위와 같은 줄"로 */
-  isSameLines: boolean;
-  /** 카드(서버 RowCard.id) - 보내지 않은 행은 null */
-  cardId: number | null;
-  /** 간 곳 - 보내지 않은 행은 null */
-  target: MatchTarget | null;
-  /** 카드의 바뀜 · 같음(서버 card.state · override) - 문서째 물려받은 카드와 Deleted는 null */
-  state: CardStateChip | null;
-  /** 카드의 빈 칸(서버 no_change_summary · no_justification) - 나무 칩 안 점과 같은 값(listCardTodos) */
-  todos: readonly TodoTone[];
-  /** 문서째 보내 물려받은 카드(서버 editable: false) */
-  isInherited: boolean;
-  /** 내용 줄이 없는 문단(그림뿐)이고 보낸 곳도 없다 */
-  isEmpty: boolean;
-  /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 문단의 첫 행만, 줄의 Target removed 칩과 같은 서버 값 */
-  removal: TargetRemoved | null;
-}
-
-/** To-be 문단의 문서 번호부터 그 문단까지의 라벨 - `WI-QA-0201 › Chapter 1 › 1.2`(번호 없는 문단은 제목) */
-function formatTargetPath(targetId: number, index: ParagraphIndex): string {
-  const labels: string[] = [];
-  let info = index.get(targetId);
-  const document = info?.document;
-  while (info !== undefined) {
-    labels.unshift(info.paragraph.label || info.paragraph.title);
-    info = info.parentId === null ? undefined : index.get(info.parentId);
-  }
-  const head = document === undefined ? "" : document.doc_no || document.title;
-  return [head, ...labels].filter(Boolean).join(" › ");
-}
-
-/** 펼친 줄 가운데 보이는 내용 줄의 글(대표 줄 뺌) */
-function listBodyTexts(info: ParagraphInfo): string[] {
-  return listBodyLines(info, false)
-    .filter((line) => line.is_content)
-    .map((line) => line.text.trim());
-}
-
-/** 카드의 간 곳 - 서버 카드의 대상 종류 · 문단 · 줄을 To-be 문단 색인으로 읽어 글로 */
-function describeCardTarget(card: RowCard, index: ParagraphIndex): MatchTarget {
-  if (card.target_kind === "deleted" || card.target_paragraph_id === null) return { kind: "deleted", targetId: null, path: "", title: "", text: "" };
-  const info = index.get(card.target_paragraph_id);
-  // 문단 표를 다시 읽는 사이 아직 없는 대상 - 빈 경로(Deleted로 읽히지 않게)
-  if (info === undefined) return { kind: "paragraph", targetId: card.target_paragraph_id, path: "", title: "", text: "" };
-  const id = info.paragraph.id;
-  const picked = new Set(card.target_line_ids);
-  const lines = card.target_kind === "line" ? info.lines.filter((line) => picked.has(line.id)) : [];
-  // 줄 대상 - 경로 끝에 그 줄들의 표지(`… › 2.1 · 1), 2)`), 글은 그 줄들(줄 단위 매핑 설계 §5.7)
-  if (lines.length > 0) return { kind: "paragraph", targetId: id, path: formatLineTargetLabel(formatTargetPath(id, index), lines), title: info.paragraph.title, text: lines.map((line) => line.text.trim()).join(" ") };
-  return { kind: "paragraph", targetId: id, path: formatTargetPath(id, index), title: info.paragraph.title, text: listBodyTexts(info)[0] ?? "" };
-}
-
-/** 문단 글 - 제목(서버가 대표 줄 글에서 번호를 뺀 것) — 내용 줄들 */
-function formatParagraphText(info: ParagraphInfo): string {
-  return joinHeadAndBody(info.paragraph.title.trim(), listBodyTexts(info).join(" "));
-}
-
-function joinHeadAndBody(head: string, body: string): string {
-  if (head === "") return body;
-  return body === "" ? head : `${head} — ${body}`;
-}
-
-/** 줄 몇 개의 글 - 문서 차례로, 대표 줄은 번호 뺀 제목으로 앞에(`Preparation — Switch off …`) */
-function formatLinesText(info: ParagraphInfo, lineIds: readonly number[]): string {
-  const picked = new Set(lineIds);
-  const lines = info.lines.filter((line) => picked.has(line.id));
-  const hasHead = lines.some((line) => line.id === info.paragraph.head_line_id);
-  const body = lines.filter((line) => line.id !== info.paragraph.head_line_id).map((line) => line.text.trim()).filter(Boolean).join(" ");
-  return joinHeadAndBody(hasHead ? info.paragraph.title.trim() : "", body);
-}
-
-function hasSameLines(a: MatchPiece, b: MatchPiece): boolean {
-  return a.lineIds.length === b.lineIds.length && a.lineIds.every((id) => b.lineIds.includes(id));
-}
-
-interface MatchPiece {
-  lineIds: readonly number[];
-  card: RowCard | null;
-}
-
 /**
- * 문단 하나의 행 조각 - 서버 카드마다 하나, 그리고 서버가 대상 없음으로 푼 줄(line_targets의 빈 목록)이 이어진 덩어리마다 하나(Partial).
- * 카드가 없는 문단은 문단째 한 조각. 줄 차례로 늘어놓는다 - 어느 줄이 한 카드인지는 서버가 정했다(G15)
+ * 문단 시트를 결과 표와 같은 꼴로(사용자 결정 2026-12-30) - 문서 번호 띠와 세로줄을 두고, 윗줄과 같은 칸(서버의 shared_cols)은 문단의 첫 줄에만 적는다.
+ * 창이 문단 가운데서 시작하면 그 줄에는 적는다. 파일은 줄마다 값이 그대로다
  */
-function listMatchPieces(info: ParagraphInfo, state: ParagraphState | undefined): MatchPiece[] {
-  const cards = state?.cards ?? [];
-  if (cards.length === 0) return [{ lineIds: [], card: null }];
-  const pieces: MatchPiece[] = cards.map((card) => ({ lineIds: card.line_ids, card }));
-  const lineTargets = state?.line_targets ?? null;
-  if (lineTargets !== null) {
-    let run: number[] = [];
-    for (const line of info.lines) {
-      const resolved = lineTargets[String(line.id)];
-      if (resolved === undefined) continue;
-      if (resolved.length === 0) run.push(line.id);
-      else if (run.length > 0) {
-        pieces.push({ lineIds: run, card: null });
-        run = [];
-      }
-    }
-    if (run.length > 0) pieces.push({ lineIds: run, card: null });
-  }
-  const order = new Map(info.lines.map((line, at) => [line.id, at]));
-  const firstAt = (piece: MatchPiece) => Math.min(...piece.lineIds.map((id) => order.get(id) ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
-  // 줄 없는 카드(그림뿐 문단의 머리 카드)는 맨 앞 - 정렬은 안정적이라 같은 자리끼리는 서버 차례 그대로
-  return pieces.map((piece) => ({ piece, at: piece.lineIds.length === 0 ? -1 : firstAt(piece) })).sort((a, b) => a.at - b.at).map(({ piece }) => piece);
-}
-
-/**
- * Match 탭의 행 - 그 As-is 문서의 문단 차례로, 문단마다 서버가 보낸 카드(= Excel 행) 하나에 한 행: 그 카드가 덮는 As-is 줄 → 간 곳 · 바뀜/같음 · 빈 칸 점.
- * 판정을 하지 않고 받은 값을 편다(카드 묶기 · 바뀜 · 빈 칸은 서버 row_cards.py). 숨은 문단은 빼고, tobeIndex는 To-be 문단 색인
- */
-export function buildMatchRows(infos: readonly ParagraphInfo[], documentId: number | null, states: ReadonlyMap<number, ParagraphState>, tobeIndex: ParagraphIndex): MatchRow[] {
-  return infos
-    .filter((info) => info.document.id === documentId && !info.paragraph.hidden)
-    .flatMap((info) => {
-      const id = info.paragraph.id;
-      const state = states.get(id);
-      const pieces = listMatchPieces(info, state);
-      return pieces.map((piece, at): MatchRow => {
-        const card = piece.card;
-        const isInherited = card !== null && !card.editable;
-        return {
-          paragraphId: id,
-          at,
-          isLast: at === pieces.length - 1,
-          label: at === 0 ? info.paragraph.label : "",
-          text: piece.lineIds.length === 0 ? formatParagraphText(info) : formatLinesText(info, piece.lineIds),
-          isSameLines: at > 0 && hasSameLines(piece, pieces[at - 1]),
-          cardId: card?.id ?? null,
-          target: card === null ? null : describeCardTarget(card, tobeIndex),
-          state: card === null || isInherited ? null : describeCardState(card),
-          todos: card === null ? [] : listCardTodos(card),
-          isInherited,
-          isEmpty: card === null && state?.state === "empty",
-          removal: at === 0 ? (state?.target_removed ?? null) : null,
-        };
-      });
-    });
+export function shapeParagraphSheet(sheet: PreviewSheet, side: Side, label: string): PreviewSheet {
+  const rows = sheet.rows.map((row, index): PreviewRow => {
+    const { meta } = row;
+    if (meta === null) return row;
+    if (isGroupStart(sheet.rows, index)) return { ...row, meta: { ...meta, shared_cols: [] } };
+    return { ...row, cells: row.cells.map((text, column) => (meta.shared_cols.includes(column) ? "" : text)) };
+  });
+  return { ...sheet, rows, bands: [{ label, span: sheet.headers.length, tone: side }], column_keys: [...PARAGRAPH_COLUMN_KEYS], divider_cols: [2, 3] };
 }

@@ -404,9 +404,9 @@ def build_docx(
     )
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("[Content_Types].xml", content_types)
-        for name, content in files.items():
-            archive.writestr(name, content)
+        # 시각을 고정한다 — writestr의 기본은 지금 시각이라, 같은 글도 2초를 넘겨 만들면 다른 파일이 되어 "같은 파일" 시험이 가끔 실패했다
+        for name, content in {"[Content_Types].xml": content_types, **files}.items():
+            archive.writestr(zipfile.ZipInfo(name), content, compress_type=zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
 
 

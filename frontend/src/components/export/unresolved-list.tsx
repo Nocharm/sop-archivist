@@ -7,7 +7,8 @@ import { Check, Info } from "lucide-react";
 import { RemainingRows } from "@/components/export/remaining-rows";
 import { Tooltip } from "@/components/ui/tooltip";
 import { translateOrRaw } from "@/lib/admin-format";
-import type { UnresolvedItem } from "@/lib/api-export";
+import type { PickField } from "@/lib/api-assign";
+import type { MissingTexts, UnresolvedItem } from "@/lib/api-export";
 import { groupUnresolved } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 import { openIconNames } from "@/lib/use-icon-names";
@@ -32,6 +33,15 @@ export function RemainingHeadline({ remaining }: { remaining: number }) {
   );
 }
 
+/** 표에서 바로 쓰는 항목 - 카드가 Assign으로 떠나지 않고 아래 표의 첫 빈 칸을 연다(사용자 결정 2026-12-29) */
+const WRITE_FIELD: Readonly<Record<string, PickField>> = { changedNoSummary: "change_summary", changedNoJustification: "justification" };
+
+/** 여기서 쓸 빈 칸이 남은 글인가 - 문서째 보낸 행만 남았으면 null(Assign으로 간다) */
+function readWriteField(item: UnresolvedItem, missing: MissingTexts | null): PickField | null {
+  const field = WRITE_FIELD[item.key];
+  return field !== undefined && missing !== null && missing[field] > 0 ? field : null;
+}
+
 /** 카드를 누르면 할 일 - 이름 없는 아이콘은 이름 창(페이지가 아니라 창, 사용자 요청 2026-12-11), 나머지는 서버 주소(href). 할 일이 없으면 null */
 function readCardAction(bundleId: number, item: UnresolvedItem): (() => void) | null {
   if (item.key === "unnamedIcons") return () => openIconNames(bundleId);
@@ -39,21 +49,30 @@ function readCardAction(bundleId: number, item: UnresolvedItem): (() => void) | 
   return href === null ? null : () => navigate(href);
 }
 
+interface RemainingCardsProps {
+  bundleId: number;
+  items: readonly UnresolvedItem[];
+  /** 아래 표에서 바로 쓸 빈 칸 - 읽기만 하는 사람이면 null */
+  missing: MissingTexts | null;
+  onWrite: (field: PickField) => void;
+}
+
 /** 수가 있는 종류마다 카드 - 큰 수 · 짧은 이름(긴 이름은 툴팁) · 가는 곳. 할 일이 없으면 누를 수 없는 카드 */
-export function RemainingCards({ bundleId, items }: { bundleId: number; items: readonly UnresolvedItem[] }) {
+export function RemainingCards({ bundleId, items, missing, onWrite }: RemainingCardsProps) {
   const { t } = useI18n();
   const counted = items.filter((item) => !item.notice && item.count > 0);
   if (counted.length === 0) return null;
   return (
     <ul className="exp-cards" data-testid="export-cards">
       {counted.map((item) => {
-        const action = readCardAction(bundleId, item);
+        const field = readWriteField(item, missing);
+        const action = field === null ? readCardAction(bundleId, item) : () => onWrite(field);
         const body = (
           <>
             <b className="exp-card-n">{item.count}</b>
             <span className="exp-card-text">
               <span className="exp-card-name">{translateOrRaw(t, `export.kind.${item.key}`, t(`export.unresolved.${item.key}`))}</span>
-              {action !== null && <span className="exp-card-go">{translateOrRaw(t, `export.card.${item.key}`, t("export.card.go"))}</span>}
+              {action !== null && <span className="exp-card-go">{field !== null ? t("export.card.writeHere") : translateOrRaw(t, `export.card.${item.key}`, t("export.card.go"))}</span>}
             </span>
           </>
         );

@@ -19,9 +19,11 @@ export function findLeaveHref(event: MouseEvent): string | null {
   return next === `${window.location.pathname}${window.location.search}` ? null : next;
 }
 
-/** isDirty인 동안 가드를 건다. 링크를 막으면 onLeave(주소)를 부른다 - 화면이 확인 창을 띄우고 확인되면 직접 이동한다 */
-export function useLeaveGuard(isDirty: boolean, onLeave: (href: string) => void): void {
-  const handleLeave = useEffectEvent((href: string) => onLeave(href));
+/** isDirty인 동안 가드를 건다. 링크를 막으면 onLeave(주소)를 부른다 - 화면이 확인 창을 띄우고 확인되면 직접 이동한다.
+ * onLeave가 null이면 새로고침 · 닫기만 붙잡는다 - 앱 안에서 옮겨 가도 이어지는 일(업로드)에 */
+export function useLeaveGuard(isDirty: boolean, onLeave: ((href: string) => void) | null): void {
+  const handleLeave = useEffectEvent((href: string) => onLeave?.(href));
+  const catchesLinks = onLeave !== null;
   useEffect(() => {
     if (!isDirty) return;
     function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -35,6 +37,7 @@ export function useLeaveGuard(isDirty: boolean, onLeave: (href: string) => void)
       handleLeave(href);
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
+    if (!catchesLinks) return () => window.removeEventListener("beforeunload", handleBeforeUnload);
     document.addEventListener("click", handleClick, true);
     // 버튼 등에서 부르는 navigate()도 같은 확인 창으로 넘긴다
     const unregister = registerLeaveGuard({ onLeave: (href) => handleLeave(href) });
@@ -43,5 +46,5 @@ export function useLeaveGuard(isDirty: boolean, onLeave: (href: string) => void)
       document.removeEventListener("click", handleClick, true);
       unregister();
     };
-  }, [isDirty]);
+  }, [isDirty, catchesLinks]);
 }

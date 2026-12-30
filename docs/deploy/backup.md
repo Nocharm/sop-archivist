@@ -9,13 +9,20 @@
 | 항목 | 값 |
 |------|-----|
 | 대상 | Postgres 전체(`pg_dump -Fc`, 압축 custom 포맷). 앱의 영속 상태는 전부 DB에 있고 backend 컨테이너에는 디스크 영속이 없으므로 DB 덤프 하나로 앱 상태 전부가 커버된다 |
-| 주기 | 매일 **05:00 KST** 이후 하루 1회(같은 서버 bpm의 04:00 덤프와 30분 비켜 선다) + 컨테이너 기동 직후 오늘자 덤프가 없으면 즉시 1회 + 관리 화면 **Back up now**(§2.5, 5초 안에 집는다). 서버에서 손으로 뜨는 덤프는 §3의 안전망 명령 |
+| 주기 | 매일 **05:00 KST** 이후 하루 1회(같은 서버 bpm의 04:00 덤프와 30분 비켜 선다) + 컨테이너 기동 직후 오늘자 덤프가 없으면 즉시 1회 + 관리 화면 **Back up now**(§2.5, 5초 안에 집는다) + **운영 배포 직전 1회**(배포 스크립트가 저절로, 아래 "배포 직전 덤프"). 서버에서 손으로 뜨는 덤프는 §3의 안전망 명령 |
 | 저장 위치 | 호스트 `${BACKUP_DIR}`(기본 `./backups`, 배포 폴더 기준) — 배포 동기화가 지우지 않는 두 항목 중 하나(`.env`와 함께). git 추적 제외(`.gitignore`). 배포 폴더 안의 다른 상대 경로는 배포 스크립트가 거절한다(동기화가 지운다) |
 | 파일명 | `sop-archivist_YYYYMMDD-HHMMSS.dump`(KST 기준) |
 | 보존 | `${BACKUP_RETENTION_DAYS}`(기본 14)일 초과분은 백업 성공 시마다 자동 삭제. `pre-restore-*.dump`처럼 접두가 다른 파일은 지우지 않는다 |
 | 무결성 | 덤프 직후 `pg_restore --list` 검증을 통과해야만 `.dump`로 확정한다. 실패하면 `.tmp`를 지우고 FAIL 로그를 남긴 뒤 60초 뒤 재시도한다(성공할 때까지) |
 | 권한 | 덤프에는 직원 디렉터리를 포함한 **모든 행**이 들어 있고, **SOP 원문 글자와 업로드한 원본 파일(DB에 바이트로 저장)도 들어 있어 덤프 자체가 대외비 자료다**. 사이드카(root)가 `umask 022`로 디렉터리를 `0755`, 덤프를 `0644`로 만든다 — 비root backend가 읽기 전용 마운트로 목록 · 받기를 내고, **서버 계정이면 sudo 없이 읽는다**(사용자 결정 2026-12-12: 백업은 서버 다운 때의 긴급 복구용이고 서버에 들어오는 사람이 곧 관리자다. 그전에는 root 전용 `0700` · `0600`이었고, 새 스크립트가 기동할 때 남은 `sop-archivist_*.dump`를 `0644`로 푼다). 서버 밖으로 옮긴 사본은 여전히 사적으로(§5). 사람이 `sudo`로 만든 `pre-restore-*.dump`는 `0600` 그대로다 |
 | 시간대 | alpine(musl)엔 zoneinfo가 없어 `TZ=KST-9`(POSIX 오프셋)를 쓴다. KST는 DST가 없어 안전하다 |
+
+**배포 직전 덤프**: 운영 배포(`deploy-production` ▶)는 새 코드를 띄우기 전에 `ci/deploy.sh`가 돌고 있는 `db-backup` 컨테이너 안에서 `pg_dump -Fc` → `pg_restore --list` 검증을 한 번 돌려 같은 폴더 · 같은 이름 꼴(`sop-archivist_YYYYMMDD-HHMMSS.dump`)로 남긴다. 사람이 챙길 것은 없다 — 배포가 backend를 다시 띄우면 Alembic이 스키마를 저절로 올리고, 코드를 되돌려도 스키마는 내려가지 않아, 낮 배포를 되돌릴 때 기댈 곳이 새벽 덤프뿐이던 것을 막는다(2026-12-16 검토 R2). 앱은 덤프하는 동안 그대로 돈다.
+
+- 이름은 Job 로그의 `[deploy] pre-deploy dump: <파일> (taken while version <옛 버전> was running)` 줄과 배포 폴더 `.deployed`의 `pre_deploy_dump=` 줄에 남는다. 밤 덤프와 같은 이름 꼴이라 관리 > Batch jobs 목록 · 받기 · 보존(14일) · §3 복구가 그대로 통한다. 그날 05:00 전에 배포하면 이 덤프가 "오늘자"로 세어져 그날 밤 덤프는 건너뛴다.
+- **덤프가 실패하면 배포를 멈춘다**(아무것도 바꾸지 않은 채 — 폴더 동기화 앞이다). `db-backup` 컨테이너가 돌지 않거나, 디스크가 찼거나, DB가 내려가 있을 때다 → [`gitlab-runner.md`](gitlab-runner.md) 6절.
+- 덤프 없이 꼭 올려야 하면(백업 폴더 자체를 고치는 날) ▶를 누를 때 Job 변수 `SOP_PRE_DEPLOY_DUMP=skip`을 준다 — 로그에 `SKIPPED`가 찍히고 `.deployed`에는 `pre_deploy_dump=none`이 남는다. 프로젝트 CI/CD 변수로 걸어 두지 않는다(늘 건너뛰게 된다).
+- 첫 배포(`.deployed` 없음)와 개발 스택(:4444, 사이드카 없음)은 덤프하지 않는다.
 
 **한계(현재 단계)**: 백업이 같은 서버 디스크에만 있다. 서버 디스크 장애·서버 유실 시 백업도 함께 잃는다. 오프서버 사본은 §5.
 
@@ -54,7 +61,7 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 ```bash
 cd <배포 폴더>
-DUMP=backups/sop-archivist_YYYYMMDD-HHMMSS.dump   # ls backups/ 에서 고른다(관리 > Batch jobs의 DB backups 목록과 같다)
+DUMP=backups/sop-archivist_YYYYMMDD-HHMMSS.dump   # ls backups/ 에서 고른다(관리 > Batch jobs의 DB backups 목록과 같다). 방금 배포를 되돌리는 것이면 grep pre_deploy_dump .deployed 가 그 배포 직전 덤프의 이름이다
 docker compose stop backend frontend              # 쓰기 중단 (db는 유지, 그동안 앱은 502)
 
 # 1) 안전망 — 지금 DB를 먼저 덤프한다. 복원이 실패하면 이 파일로 되돌린다

@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.deps import require_permission
 from app.auth import get_current_user
 from app.db import get_session
+from app.sop.bundle_reset import (
+    BundleResetCounts, BundleResetIn, BundleResetResult, BundleResetUndoIn, count_reset, reset_bundle, undo_reset,
+)
 from app.sop.bundles import (
     BundleListItem,
     BundleOut,
@@ -127,6 +130,36 @@ async def delete_bundle(
     await session.delete(bundle)  # 묶음 아래 표는 DB의 ON DELETE CASCADE가 지운다
     await session.commit()
     return Response(status_code=204)
+
+
+# 초기화의 권한은 묶음 지우기와 같다(사용자 결정 2026-12-29) — 응답은 수뿐이라 내용을 못 읽는 `bundle.admin`에게도 연다
+@router.get("/{bundle_id}/reset", response_model=BundleResetCounts)
+async def get_bundle_reset(
+    ctx: BundleContext = Depends(_require_owner_or_admin), session: AsyncSession = Depends(get_session)
+) -> BundleResetCounts:
+    return await count_reset(session, ctx.bundle)
+
+
+@router.post("/{bundle_id}/reset", response_model=BundleResetResult)
+async def post_bundle_reset(
+    body: BundleResetIn,
+    ctx: BundleContext = Depends(_require_owner_or_admin),
+    session: AsyncSession = Depends(get_session),
+) -> BundleResetResult:
+    out = await reset_bundle(session, ctx.bundle, revision=body.revision, level=body.level, actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.post("/{bundle_id}/reset/undo", response_model=BundleResetResult)
+async def post_bundle_reset_undo(
+    body: BundleResetUndoIn,
+    ctx: BundleContext = Depends(_require_owner_or_admin),
+    session: AsyncSession = Depends(get_session),
+) -> BundleResetResult:
+    out = await undo_reset(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    return out
 
 
 @router.get("/{bundle_id}/members", response_model=list[MemberOut])

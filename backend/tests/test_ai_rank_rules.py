@@ -13,6 +13,7 @@ from app.sop.ai.rank_rules import (
     RankResult,
     build_rank_instructions,
     build_rank_payload,
+    compute_basis_hash,
     compute_input_hash,
     format_example_line,
     merge_ai_candidates,
@@ -201,3 +202,13 @@ def test_the_line_mode_changes_the_hash_and_off_keeps_the_old_one() -> None:
 def test_ai_reason_lines_follow_the_body_order_and_drop_lines_gone() -> None:
     assert pick_ai_reason_lines([14, 12, 99], [11, 12, 13, 14]) == (12, 14)
     assert pick_ai_reason_lines([99], [11, 12]) == ()
+
+
+def test_basis_hash_follows_the_text_the_allowed_documents_and_the_ranked_targets_only() -> None:
+    base = compute_basis_hash("Check the level.", [2, 1], [(11, "a"), (12, "b")])
+
+    assert base == compute_basis_hash("Check the level.", [1, 2], [(12, "b"), (11, "a")])  # 차례는 보지 않는다
+    assert base != compute_basis_hash("Check the level!", [1, 2], [(11, "a"), (12, "b")])  # As-is 글
+    assert base != compute_basis_hash("Check the level.", [1], [(11, "a"), (12, "b")])  # To-be 문서 거름
+    assert base != compute_basis_hash("Check the level.", [1, 2], [(11, "a"), (12, "")])  # 답이 가리킨 문단이 사라짐 · 글 바뀜
+    assert base != compute_input_hash("Check the level.", [(11, "a"), (12, "b")], [])  # 입력 해시와 섞이지 않는다

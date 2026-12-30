@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./api";
 import type { OriginalPlace, PlaceMark } from "./original-place-model";
-import { readRenderView, reduceOriginalRender, useOriginalRender, type OriginalRenderState, type OriginalRenderStatus, type RenderShelf } from "./use-original-render";
+import { forgetOriginal, readRenderView, reduceOriginalRender, useOriginalRender, type OriginalRenderState, type OriginalRenderStatus, type RenderShelf } from "./use-original-render";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -24,11 +24,11 @@ vi.mock("@/components/original/original-render", () => ({
   readPartsToMark: async () => ({}),
   renderOriginal: async () => {
     fake.renders += 1;
+    return { sections: [], bands: [], pages: 0 };
   },
   stripUnsafeLinks: () => undefined,
   renderMetafiles: async () => ({ drawn: 0, failed: 0 }),
   replaceUnrenderable: () => 0,
-  paginateRendered: () => 1,
   placeDrawingBoxes: (_body: HTMLElement, drawings: Array<{ key: number }>) => drawings.map((drawing) => drawing.key),
   createDrawingFill: () => ({ urls: [], controller: new AbortController() }),
   releaseDrawingFill: () => {
@@ -263,6 +263,30 @@ describe("original render lines", () => {
     await show(301, new Map(), NO_PLACES, "tobe"); // To-be 선반도 넷까지 - 맨 처음 것은 밀려났다
     await settle();
     expect(fake.renders).toBe(8);
+  });
+
+  // 고친 파일로 바꾸기 · 되돌리기는 문서 id를 지킨다 - 그려 둔 옛 파일이 다시 붙으면 안 된다
+  it("draws the new file on both shelves after the original is forgotten, and keeps the other document", async () => {
+    const shelves: RenderShelf[] = ["asis", "tobe"];
+    const openAll = async (docId: number) => {
+      for (const shelf of shelves) {
+        await show(docId, new Map(), NO_PLACES, shelf);
+        await settle();
+        expect(seen.state).toBe("ready");
+        close();
+      }
+    };
+    await openAll(601);
+    await openAll(602);
+    expect(fake.renders).toBe(4);
+
+    const releasedBefore = fake.released;
+    forgetOriginal(601);
+    expect(fake.released - releasedBefore).toBe(2); // 도형 그림 받기 · 주소도 거둔다
+    await openAll(602);
+    expect(fake.renders).toBe(4);
+    await openAll(601);
+    expect(fake.renders).toBe(6);
   });
 
   it("fills the shape drawings after drawing, and draws the original without them when their list fails", async () => {

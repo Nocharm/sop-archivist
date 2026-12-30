@@ -1,5 +1,5 @@
 // 최근 AI 작업을 앱 전체가 함께 쓰는 저장소와 훅 - 상단 바가 로그인한 동안 켜 둔 폴러 하나가 /ai/jobs/recent를 묻고, 상단 바 표시와
-// 화면(배정 화면 추천 칸)이 같은 답을 읽는다. 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 실패하면 간격을 늘려 다시 묻고(멈추지 않는다),
+// 화면(배정 화면 추천 칸)이 같은 답을 읽는다. 무엇인가 돌면 3초, 조용하면 30초마다 묻고 탭이 숨은 동안은 쉰다. 실패하면 간격을 늘려 다시 묻고(멈추지 않는다),
 // 401 · 403만 다음 요청(poke)이나 다시 켤 때까지 쉰다. 화면은 타이머를 두지 않고 useAiBundleSignature가 바뀔 때 다시 묻는다(N12-R6).
 // 옛 v1 ai-jobs-store · use-ai-jobs(git show v1-final:frontend/src/lib/…)를 v2 API에 맞춰 한 파일로 옮겼다.
 "use client";
@@ -45,7 +45,7 @@ function subscribe(listener: () => void): () => void {
 
 function schedule(ms: number): void {
   clearTimeout(timer);
-  if (holders > 0) timer = setTimeout(() => void poll(), ms);
+  if (holders > 0 && document.visibilityState === "visible") timer = setTimeout(() => void poll(), ms); // 숨긴 탭은 쉬고 다시 보일 때 묻는다
 }
 
 // 다시 물어도 같은 답인 거절(로그인 만료 · 퇴직 계정) - 몰아 묻지 않고 다음 poke까지 쉰다
@@ -85,8 +85,9 @@ async function poll(): Promise<void> {
   }
 }
 
-function handleVisible(): void {
+function handleVisibility(): void {
   if (document.visibilityState === "visible") void poll();
+  else clearTimeout(timer);
 }
 
 function resetStore(): void {
@@ -107,14 +108,14 @@ function startAiJobsPolling(loginId: string): () => void {
   }
   holders += 1;
   if (holders === 1) {
-    document.addEventListener("visibilitychange", handleVisible);
+    document.addEventListener("visibilitychange", handleVisibility);
     void poll();
   }
   return () => {
     holders -= 1;
     if (holders > 0) return;
     clearTimeout(timer);
-    document.removeEventListener("visibilitychange", handleVisible);
+    document.removeEventListener("visibilitychange", handleVisibility);
   };
 }
 

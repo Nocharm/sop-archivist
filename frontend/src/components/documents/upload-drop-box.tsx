@@ -8,7 +8,7 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import type { DocSide } from "@/lib/api-documents";
 import { useI18n } from "@/lib/i18n";
 
-const DOCX_ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCX_ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /** 파일을 끄는 것만 받는다 - 글자나 링크를 끄는 것은 그대로 둔다 */
 function hasFiles(event: DragEvent<HTMLElement>): boolean {

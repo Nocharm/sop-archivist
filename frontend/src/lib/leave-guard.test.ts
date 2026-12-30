@@ -50,7 +50,7 @@ describe("findLeaveHref", () => {
 });
 
 describe("useLeaveGuard", () => {
-  function render(isDirty: boolean, onLeave: (href: string) => void) {
+  function render(isDirty: boolean, onLeave: ((href: string) => void) | null) {
     function Harness() {
       useLeaveGuard(isDirty, onLeave);
       return null;
@@ -82,6 +82,17 @@ describe("useLeaveGuard", () => {
     link.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
     expect(seen).toEqual(["/bundles/1/classify"]);
+    act(() => root.unmount());
+  });
+
+  it("catches only reload and close when there is no onLeave", () => {
+    const root = render(true, null);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    makeLink("/bundles/1/classify").dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
     act(() => root.unmount());
   });
 });

@@ -9,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from app.db import engine
 
 
+@pytest.mark.sqlite_only  # PRAGMA는 sqlite 말이다
 def test_sqlite_foreign_keys_on() -> None:
     async def read_pragma() -> int | None:
         try:

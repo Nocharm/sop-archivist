@@ -80,12 +80,26 @@ export interface CompareLine {
   short: TextSegment[];
 }
 
-/** 비교 보기 - 넣는 Change summary와 같은 계산이다. Deleted는 견주지 않아 state가 null이고 줄이 없다 */
-export interface MappingCompare {
+/** To-be 하나의 비교 - Deleted는 견주지 않아 state가 null이고 줄이 없다 */
+export interface PlaceCompare {
+  card_id: number;
   state: "same" | "changed" | null;
   override: UnchangedOverride;
   counts: { changed: number; added: number; removed: number; same: number };
   lines: CompareLine[];
+  /** 이 To-be 하나에만 넣을 때의 글 조각 - 넣을 것이 없으면 빈 목록 */
+  summary: TextSegment[];
+  /** 여기에는 없지만 같은 행의 다른 To-be에 있는 As-is 줄 수 */
+  elsewhere: number;
+}
+
+/** 한 행(To-be 하나 이상)의 비교 보기 - 넣는 Change summary와 같은 계산이다 */
+export interface MappingCompare {
+  /** To-be가 여럿일 때 어느 곳에도 없는 As-is 줄(하나뿐이면 그 비교에 빠짐으로 든다) */
+  missing: CompareLine[];
+  /** 바뀐 To-be 모두에 넣을 글 하나의 조각 */
+  summary: TextSegment[];
+  places: PlaceCompare[];
 }
 
 export const SUMMARY_STYLES = ["brief", "itemized", "standard"] as const;
@@ -109,6 +123,8 @@ export interface CardSummary {
 export interface RowCard {
   /** 카드를 부르는 매핑 행(edit_row · compare · AI 요청의 mapping_id) */
   id: number;
+  /** 결과 표에서 한 행에 모이는 카드끼리 같은 값 - 화면이 카드 하나로 합쳐 그린다 */
+  row_id: number;
   mapping_ids: number[];
   /** 덮는 As-is 내용 줄 - 내용 줄 없는 문단은 빈 목록 */
   line_ids: number[];
@@ -143,6 +159,30 @@ export interface ParagraphState {
   cards: RowCard[];
   /** 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) - 서버가 계산한 값(mapping_rules.find_target_removal), 없으면 null */
   target_removed?: TargetRemoved | null;
+  /** 파일이 바뀌어 할 일로 돌아온 까닭과 이전에 보낸 곳(사용자 결정 2026-12-29) - 이 값이 있으면 target_removed는 null이다 */
+  recheck?: Recheck | null;
+}
+
+/** 이전에 보낸 곳 하나와 그 행의 글 - 그대로 보내면 글까지 되살린다 */
+export interface RecheckTarget {
+  kind: TargetKind;
+  paragraph_id: number | null;
+  line_id: number | null;
+  justification: string;
+  change_summary: string;
+}
+
+export interface Recheck {
+  /** 그대로 보내기(op restore)에 싣는 id */
+  ids: number[];
+  /** 파일이 바뀐 문서의 쪽과 이름 */
+  side: "asis" | "tobe";
+  document_name: string;
+  at: string;
+  actor: string;
+  /** 바뀐 줄의 낱말 차이 - 글은 그대로인데 함께 돌아온 문단이면 빈 목록 */
+  segments: TextSegment[];
+  targets: RecheckTarget[];
 }
 
 /** 어느 To-be 문서를 언제 누가 지웠나 - 문서 행은 이미 없어 이름은 지울 때의 번호(없으면 제목 · 파일 이름) */
@@ -204,6 +244,8 @@ export interface MappingWrite {
   coverage: Coverage;
   /** 이 저장이 As-is를 보내며 지운 "새로 더함" 문단 수 - 0이 아니면 알린다 */
   marks_removed: number;
+  /** 이 저장의 기록 id - 되돌리기가 이 저장만 되돌리게 함께 보낸다. 바뀐 것이 없거나 되돌리기의 응답이면 null */
+  event_id?: number | null;
 }
 
 export type MappingOp =
@@ -214,8 +256,12 @@ export type MappingOp =
   | { op: "clear"; sources: SourceRef[] }
   /** 보낸 곳 빼기 - 그 매핑 행만 지운다 */
   | { op: "remove"; mapping_ids: number[] }
+  /** 다시 확인할 문단을 이전에 보낸 곳 그대로 - 글까지 되살린다(ParagraphState.recheck) */
+  | { op: "restore"; recheck_ids: number[] }
   /** To-be에만 있는 문단을 싣기 · 빼기 - 저장 하나에 혼자(lib/tobe-only-model.ts buildMarkCommands) */
   | { op: "mark"; mark: ToBeOnlyMark; paragraph_ids: number[] }
+  /** 결과 표 · Excel의 To-be Step No.를 그 단계로 줄여 쓴다 - 단계마다 op 하나(lib/step-level-model.ts buildLevelOps) */
+  | { op: "step_level"; mapping_ids: number[]; level: number }
   | RowEditOp;
 
 /** 넣을 Change summary - compare는 글을 보내지 않는다(서버가 채운다). 빈 글이면 지운다 */
@@ -232,6 +278,8 @@ export interface SummaryInput {
 export interface RowEditOp {
   op: "edit_row";
   mapping_id: number;
+  /** 한 행에 모인 다른 To-be의 카드 - 같은 글을 쓴다 */
+  also_ids?: number[];
   justification_extra?: string;
   /** AI 사유 제안을 골랐다(고친 것까지) - Pick list 후보로 모으지 않는다 */
   justification_from?: "ai";
@@ -241,6 +289,8 @@ export interface RowEditOp {
   change_summary?: SummaryInput;
   /** ⚠의 Keep as is - 글은 그대로 두고 지금 글을 보고 둔 것으로 */
   keep_change_summary?: boolean;
+  /** 빈 곳 채우기 - 두 글을 카드마다 · 칸마다 아직 비었을 때만 쓴다(서버 판정) */
+  only_blank?: true;
 }
 
 // --- Pick list ---
@@ -276,6 +326,14 @@ export interface JustificationPick {
   numbers: string[];
 }
 
+/** AI가 본 두 글의 관계(사용자 결정 2026-12-30) - unrelated는 다른 내용, partial은 일부만 맞음. 알리기만 하고 매핑은 사람이 고친다 */
+export interface SummaryMatch {
+  verdict: "ok" | "partial" | "unrelated";
+  /** 각 글이 무슨 내용인지 한마디 - ok면 빈 것 */
+  asis: Partial<Record<TextLang, string>>;
+  tobe: Partial<Record<TextLang, string>>;
+}
+
 export interface SummarySuggestion {
   texts: Partial<Record<SummaryStyle, Partial<Record<TextLang, string>>>>;
   kinds: string[];
@@ -289,10 +347,17 @@ export interface SummarySuggestion {
   model: string;
   /** 먼저 불렀지만 답하지 못해(또는 고른 모델이 꺼져 있어) model이 대신 썼다 - 넘기지 않았으면 빈 글 */
   switched_from: string;
+  /** 이 제안을 쓸 때 참고한, 이 행에 이미 쓰여 있던 칸 */
+  entered: PickField[];
+  /** 두 글이 맞는 내용인가 - 판정이 없으면 null */
+  match?: SummaryMatch | null;
 }
 
+/** 이 행의 두 칸에 지금 쓰여 있는 글(저장 전 글도) - AI가 참고한다 */
+export type EnteredTexts = Partial<Record<PickField, string>>;
+
 export interface SummaryState {
-  /** off = AI 꺼짐, same = 바뀌지 않은 행(묻지 않는다), none = 아직 청하지 않음 */
+  /** off = AI 꺼짐, same = 바뀌지 않은 행이고 아직 청하지 않음, none = 아직 청하지 않음 */
   state: "off" | "same" | "none" | "queued" | "running" | "done" | "failed";
   /** 대기 중일 때 앞에서 먼저 나갈 작업 수 */
   ahead: number | null;
@@ -322,8 +387,10 @@ export interface RecommendCandidate {
 
 export interface Recommendations {
   /** deleted_hint - AI가 이 문단은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 문단의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다).
-   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록 */
-  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_model: string; ai_switched_from: string }[];
+   *  line_ids - 고른 줄(line_pick)로 낸 항목이면 그 줄, 문단 전체로 낸 항목은 빈 목록.
+   *  ai_stale - 합친 AI 순위가 받아 둔 옛 답이다(앞 문단을 보내 입력이 달라졌지만 새 답을 기다리게 하지 않는다 - 새 답은 서버가 뒤에서 다시 묻는다).
+   *  화면은 그 문단을 보는 동안 새 답으로 바꿔 그리지 않는다(suggest-model.keepStaleFocusItem). 서버는 늘 싣고, 시험의 짧은 항목이 빼도 되게 선택 칸이다 */
+  items: { paragraph_id: number; line_ids: number[]; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean; ai_stale?: boolean; ai_model: string; ai_switched_from: string }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
@@ -354,8 +421,9 @@ export function saveMappings(bundleId: number, body: { revision: number; ops: Ma
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/save`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function undoMappings(bundleId: number, revision: number): Promise<MappingWrite> {
-  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
+/** 내 마지막 저장을 되돌린다 - eventId를 주면 마지막 저장이 그것일 때만(아니면 409 undo_conflict other_save) */
+export function undoMappings(bundleId: number, revision: number, eventId?: number): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision, event_id: eventId }) });
 }
 
 // --- Batch - 보내면 바뀌지 않음이 되는 곳이 하나인 문단(5절 "Batch") ---
@@ -466,21 +534,59 @@ export function replaceJustifications(bundleId: number, body: { revision: number
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/justifications/replace`, { method: "POST", body: JSON.stringify(body) });
 }
 
+/** 글이 같은 행의 빈 칸을 한꺼번에 - 이미 쓴 칸은 그대로, 빈 글인 칸은 채우지 않는다. 한 번의 저장, 되돌리기 한 번. 채울 것이 없으면 404 fill_nothing */
+export function fillUnchanged(bundleId: number, body: { revision: number; change_summary: string; justification: string }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/fill-unchanged`, { method: "POST", body: JSON.stringify(body) });
+}
+
 /** 카드의 AI 제안 상태 - 읽기만 한다 */
 export function getSummaryState(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<SummaryState> {
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary`, { signal });
 }
 
-/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 다음 모델이 쓰고 제안의 switched_from에 남는다). 켜진 모델이 없으면 503 ai_no_model */
-export function requestSummary(bundleId: number, mappingId: number, force: boolean, model?: string): Promise<SummaryState> {
+/** AI 제안을 청한다 - 작업만 쌓인다. 같은 글의 제안이 있으면 그것이 오고, force면 새로 만든다. model은 사람이 고른 모델(꺼졌으면 다음 모델이 쓰고 제안의 switched_from에 남는다). 켜진 모델이 없으면 503 ai_no_model.
+ *  entered는 새로 쌓을 때만 쓰인다 - 받아 둔 제안이 오면 그 제안의 entered에 없다 */
+export function requestSummary(bundleId: number, mappingId: number, ask: { force: boolean; model?: string; entered?: EnteredTexts }): Promise<SummaryState> {
   return apiFetch<SummaryState>(`/bundles/${bundleId}/mappings/${mappingId}/change-summary/suggest`, {
     method: "POST",
-    body: JSON.stringify(model === undefined ? { force } : { force, model }),
+    body: JSON.stringify(ask),
   });
 }
 
 export function getPickLists(signal?: AbortSignal): Promise<PickLists> {
   return apiFetch<PickLists>("/pick-lists", { signal });
+}
+
+export interface PickSuggestions {
+  /** 뜻이 가까운 차례 - 임베딩이 꺼졌으면 빈 목록 */
+  items: PickText[];
+  /** 사내 모델이 켜져 있어 영문으로 바꿀 수 있다 */
+  can_translate: boolean;
+}
+
+/** 한글로 쓴 글에 맞는 등록된 영문 문구 */
+export function suggestPicks(body: { field: PickField; text: string }, signal?: AbortSignal): Promise<PickSuggestions> {
+  return apiFetch<PickSuggestions>("/pick-lists/suggest", { method: "POST", body: JSON.stringify(body), signal });
+}
+
+/** 영문으로 바꿀 때 함께 보낸 참고 글의 수 */
+export interface WordingCounts {
+  /** 이 묶음의 같은 칸에 쓴 영문 */
+  used: number;
+  listed: number;
+  /** 간 To-be의 섹션 · 문서 제목 */
+  titles: number;
+}
+
+export interface PickTranslation {
+  text: string | null;
+  wording: WordingCounts | null;
+  failure: string | null;
+}
+
+/** 쓴 글을 사내 모델이 이 묶음의 용어에 맞춰 영문으로 - 실패하면 text가 null이고 failure에 코드. mapping_ids는 글이 들어갈 카드(간 To-be의 제목을 참고한다) */
+export function translatePick(bundleId: number, body: { field: PickField; text: string; mapping_ids: readonly number[]; model?: string }): Promise<PickTranslation> {
+  return apiFetch<PickTranslation>(`/bundles/${bundleId}/pick-lists/translate`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function listAdminPicks(signal?: AbortSignal): Promise<{ items: AdminPick[] }> {

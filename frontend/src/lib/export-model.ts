@@ -2,7 +2,7 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
+import type { ChangeSegment, ExportFileBasis, PreviewBand, PreviewRow, TargetDoc, TargetGroup, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
@@ -73,6 +73,51 @@ export function isSharedCell(row: PreviewRow, column: number): boolean {
   return row.meta?.shared_cols.includes(column) ?? false;
 }
 
+/** To-be 세 칸의 열 열쇠 - 묶음(meta.groups)으로 그린다 */
+export const TARGET_COLUMN_KEYS: ReadonlySet<string> = new Set(["doc_no", "title", "to_step_no"]);
+
+/** 문단 시트의 열 열쇠(lib/bottom-sheet-model.ts shapeParagraphSheet가 단다) */
+export const PARAGRAPH_COLUMN_KEYS = ["paragraph", "section", "line_text", "lang"] as const;
+
+/** 표의 한 행 안에서 To-be 문서 하나가 차지하는 줄 - 글 칸이 나뉜 행은 To-be 한 곳이 한 줄이다 */
+export interface TargetLine {
+  /** 자리를 모르는 곳(읽지 않은 문서)은 null */
+  doc: TargetDoc | null;
+  /** 문서 번호 · 제목 칸이 덮는 줄 수 - 바로 윗줄과 같은 문서면 0(윗줄의 칸이 덮는다) */
+  docSpan: number;
+  group: TargetGroup;
+  /** 묶음의 첫 문서 - Step No.는 이 줄에만 그린다(덮는 칸으로 두면 브라우저가 남는 높이를 그 줄에 주어 문서들이 벌어진다) */
+  isHead: boolean;
+}
+
+/** 행을 To-be 문서마다 한 줄로 - 문서 번호와 제목이 나란하고 세 칸의 묶음 높이가 같다. 묶음이 없는 행은 빈 목록 */
+export function listTargetLines(row: PreviewRow): TargetLine[] {
+  const lines = (row.meta?.groups ?? []).flatMap((group) => (group.docs.length === 0 ? [null] : group.docs).map((doc, at) => ({ doc, group, isHead: at === 0 })));
+  const isSameDoc = (at: number) => at > 0 && at < lines.length && lines[at].doc !== null && lines[at].doc?.document_id === lines[at - 1].doc?.document_id;
+  return lines.map((line, at) => {
+    let docSpan = isSameDoc(at) ? 0 : 1;
+    while (docSpan > 0 && isSameDoc(at + docSpan)) docSpan += 1;
+    return { ...line, docSpan };
+  });
+}
+
+/** 나뉜 칸에서 그 줄의 To-be가 쓴 글 - 나뉘지 않은 칸은 null(칸 하나가 줄을 모두 덮는다) */
+export function readPlaceText(row: PreviewRow, column: number, line: number): { cardId: number | null; text: string; segments: readonly ChangeSegment[] | null } | null {
+  const place = row.meta?.mixed_cols?.includes(column) === true ? row.meta.places?.[line] : undefined;
+  return place === undefined ? null : { cardId: place.card_id, text: place.texts[column] ?? "", segments: place.segments?.[column] ?? null };
+}
+
+/** 숨긴 열만큼 좁힌 띠 */
+export function hideBandColumns(bands: readonly PreviewBand[], hidden: ReadonlySet<number>): PreviewBand[] {
+  let at = 0;
+  return bands.flatMap((band) => {
+    const from = at;
+    at += band.span;
+    const span = band.span - [...hidden].filter((column) => column >= from && column < from + band.span).length;
+    return span > 0 ? [{ ...band, span }] : [];
+  });
+}
+
 /** 칸 안 들여쓰기 단계(서버가 보낸 값 - 문단 시트의 Text 칸), 없으면 0 */
 export function readCellIndent(row: PreviewRow, column: number): number {
   return row.indents?.[String(column)] ?? 0;
@@ -88,6 +133,11 @@ export function readCellSegments(row: PreviewRow, column: number): readonly Chan
 export function isGroupStart(rows: readonly PreviewRow[], index: number): boolean {
   const paragraphId = rows[index]?.meta?.paragraph_id;
   return paragraphId == null || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
+}
+
+/** 받은 파일이 보이는 표보다 새것인가 - 행 묶기는 revision을 올리지 않아 둘 다 본다. 머리가 없는 응답(null)이면 견주지 않는다 */
+export function isTableBehind(shown: ExportFileBasis, file: ExportFileBasis | null): boolean {
+  return file !== null && (file.revision > shown.revision || file.row_layout !== shown.row_layout);
 }
 
 /** 열 비율을 표 폭의 %로 - 합은 100 */
@@ -115,21 +165,33 @@ export function buildColumnWidths(ratios: readonly number[], keys: readonly stri
 }
 
 export interface ReadableColumns {
-  /** col 폭 - 늘지 않는 칸은 px, 늘어나는 칸은 남는 폭(--sv-w - total)을 똑같이 나눠 더한다 */
+  /** col 폭 - 늘지도 줄지도 않는 칸은 px, 늘어나는 칸은 읽을 폭의 합을 넘는 폭을 똑같이 나눠 더하고, 줄어드는 칸은 모자란 폭만큼 뺀다 */
   widths: string[];
-  /** 칸마다 읽을 폭의 합(px) - 창이 이보다 좁으면 표가 이 폭이 되어 가로로 굴린다 */
+  /** 칸마다 가장 좁은 폭의 합(px) - 창이 이보다 좁으면 표가 이 폭이 되어 가로로 굴린다 */
   total: number;
 }
 
 /** 칸마다 읽을 폭(px)을 지키는 열 폭(사용자 요청 2026-12-12 H1) - 남는 폭은 growKeys 칸(Change summary · Justification)만 나눠 받는다.
+ * 창이 읽을 폭의 합보다 좁으면 shrinkSteps의 차례대로 그 칸들을 적힌 최소 폭까지 줄이고(사용자 결정 2026-12-30), 앞 단계로 다 메우면 뒤의 칸은 그대로다. 한 단계 안에서는 줄 수 있는 만큼에 비례해 나눈다.
  * 열 열쇠가 없거나 읽을 폭이 없는 열이 하나라도 있으면 null(그 시트는 폭에 맞춘 비율 그대로). 폭의 바탕은 --sv-w = max(틀 폭, total) */
-export function buildReadableColumns(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, growKeys: readonly string[]): ReadableColumns | null {
+export function buildReadableColumns(keys: readonly string[] | null, readablePx: Readonly<Record<string, number>>, growKeys: readonly string[], shrinkSteps: readonly Readonly<Record<string, number>>[] = []): ReadableColumns | null {
   if (keys === null || keys.length === 0 || keys.some((key) => readablePx[key] === undefined)) return null;
-  const total = keys.reduce((sum, key) => sum + readablePx[key], 0);
+  const full = keys.reduce((sum, key) => sum + readablePx[key], 0);
+  const cuts = new Map<string, string>();
+  let total = full;
+  for (const step of shrinkSteps) {
+    const shrinking = keys.filter((key) => step[key] !== undefined);
+    const room = shrinking.reduce((sum, key) => sum + readablePx[key] - step[key], 0);
+    for (const key of shrinking) cuts.set(key, ` - clamp(0px, ${total}px - var(--sv-w), ${room}px) * ${readablePx[key] - step[key]} / ${room}`);
+    total -= room;
+  }
   const growCount = keys.filter((key) => growKeys.includes(key)).length;
-  const widths = keys.map((key) =>
-    growCount > 0 && growKeys.includes(key) ? `calc(${readablePx[key]}px + (var(--sv-w) - ${total}px) / ${growCount})` : `${readablePx[key]}px`,
-  );
+  const spare = total === full ? `(var(--sv-w) - ${full}px)` : `max(0px, var(--sv-w) - ${full}px)`; // 줄어드는 칸이 없으면 --sv-w가 늘 그 합 이상이다
+  const widths = keys.map((key) => {
+    const grown = growKeys.includes(key) ? ` + ${spare} / ${growCount}` : "";
+    const cut = cuts.get(key) ?? "";
+    return grown === "" && cut === "" ? `${readablePx[key]}px` : `calc(${readablePx[key]}px${grown}${cut})`;
+  });
   return { widths, total };
 }
 

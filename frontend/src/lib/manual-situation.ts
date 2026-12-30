@@ -145,7 +145,7 @@ export interface AssignSituationInput {
   /** 고른 As-is 문단 수 · To-be 섹션 수 */
   nAsis: number;
   nTobe: number;
-  /** 그 문단 · 섹션 안의 줄을 골랐으면 그 수(줄은 한 문단 안에서만 고른다) */
+  /** 고른 줄 수(문단과 섞거나 여러 문단에서 골랐으면 모두 더한 수) */
   nAsisLines: number;
   nTobeLines: number;
   /** 고른 As-is 문단(여럿이면 첫 문단) */
@@ -211,7 +211,7 @@ export function buildAssignSituation(input: AssignSituationInput, t: TFunc): Man
   if (input.tab === "batch" || input.tab === "new" || input.tab === "preview") codes.push(`tab_${input.tab}`);
 
   const isMany = input.nAsis > 1 || input.nTobe > 1;
-  const countPicks = (n: number, nLines: number) => (nLines > 0 ? t("manualChat.sit.lines", { n: nLines }) : String(n));
+  const countPicks = (n: number, nLines: number) => (nLines === 0 ? String(n) : n > 1 ? t("manualChat.sit.mixed", { p: n, n: nLines }) : t("manualChat.sit.lines", { n: nLines }));
   if (isMany || input.nAsisLines > 0 || input.nTobeLines > 0) rows.push(["picked", `As-is ${countPicks(input.nAsis, input.nAsisLines)} · To-be ${countPicks(input.nTobe, input.nTobeLines)}`]);
   if (isMany) codes.push("many_picked");
 

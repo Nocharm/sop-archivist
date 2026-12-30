@@ -2,15 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DRAWING_DOWNLOAD_ATTR,
-  NUMPAGES_TOKEN,
-  PAGE_TOKEN,
   createDrawingFill,
   fillDrawingImages,
   fillPageDefaults,
   isDrawingDownloadClick,
   markHeaderRows,
   markPageFields,
-  paginateRendered,
   placeDrawingBoxes,
   releaseDrawingFill,
   renderMetafiles,
@@ -31,53 +28,13 @@ vi.mock("emf-converter/lite", () => ({
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-// jsdom에는 배치가 없다 - data-h를 높이로, 앞 형제들(떠 있는 것 빼고)의 높이 합을 offsetTop으로 심는다(복제한 요소도 따라온다)
-const saved = {
-  top: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop"),
-  height: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight"),
-};
-beforeEach(() => {
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get(this: HTMLElement) {
-      return Number(this.dataset.h ?? 0);
-    },
-  });
-  Object.defineProperty(HTMLElement.prototype, "offsetTop", {
-    configurable: true,
-    get(this: HTMLElement) {
-      let top = Number(this.parentElement?.dataset.top ?? 0);
-      for (let el = this.previousElementSibling; el !== null; el = el.previousElementSibling) {
-        if ((el as HTMLElement).style.position !== "absolute") top += Number((el as HTMLElement).dataset.h ?? 0);
-      }
-      return top;
-    },
-  });
-});
-afterEach(() => {
-  if (saved.top) Object.defineProperty(HTMLElement.prototype, "offsetTop", saved.top);
-  if (saved.height) Object.defineProperty(HTMLElement.prototype, "offsetHeight", saved.height);
-  document.body.replaceChildren();
-});
+afterEach(() => document.body.replaceChildren());
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   node.append(...kids);
   return node;
-}
-
-/** 그리개가 만드는 장 하나 - 종이 500px, 위·아래 여백 50px(쓸 높이 400) */
-function buildPage(...kids: HTMLElement[]): HTMLElement {
-  const page = el("section", { class: "sopa-ov" });
-  page.style.minHeight = "375pt"; // 500px
-  page.style.paddingTop = "50px";
-  page.style.paddingBottom = "50px";
-  const header = el("header", {}, el("p", {}, "Head ", el("span", { id: "sopa_9" }), `page ${PAGE_TOKEN} of ${NUMPAGES_TOKEN}`));
-  const article = el("article", { "data-top": "50" }, ...kids);
-  const footer = el("footer", {}, el("p", {}, `- ${PAGE_TOKEN} -`));
-  page.append(header, article, footer);
-  return page;
 }
 
 describe("stripUnsafeLinks", () => {
@@ -95,68 +52,6 @@ describe("stripUnsafeLinks", () => {
     const hrefs = [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([null, null, null, "https://x", "#sec"]);
     expect(root.textContent).toBe("jsfiledatawebinside");
-  });
-});
-
-describe("paginateRendered", () => {
-  it("splits a long page into paper-sized pages with header, footer and page numbers", () => {
-    const root = el("div");
-    root.append(buildPage(...Array.from({ length: 12 }, (_, i) => el("p", { "data-h": "100" }, `para ${i}`))));
-    document.body.append(root);
-
-    const total = paginateRendered(root);
-
-    const pages = [...root.querySelectorAll("section.sopa-ov")];
-    expect(total).toBe(3);
-    expect(pages).toHaveLength(3);
-    expect(pages.map((page) => page.querySelectorAll("article > p").length)).toEqual([4, 4, 4]);
-    expect(pages.map((page) => page.querySelector(":scope > header")?.textContent)).toEqual([
-      "Head page 1 of 3",
-      "Head page 2 of 3",
-      "Head page 3 of 3",
-    ]);
-    expect(pages.map((page) => page.querySelector(":scope > footer")?.textContent)).toEqual(["- 1 -", "- 2 -", "- 3 -"]);
-    // 머리말을 복제해도 표지 id가 겹치지 않는다
-    expect(root.querySelectorAll('[id="sopa_9"]')).toHaveLength(1);
-  });
-
-  it("counts the first paragraph's top margin against the paper", () => {
-    const paras = Array.from({ length: 12 }, (_, i) => el("p", { "data-h": "100" }, `para ${i}`));
-    paras[0].style.marginTop = "30px"; // 장 첫 제목 앞 간격 - 빼고 재면 장이 그만큼 종이보다 길어졌다
-    const root = el("div");
-    root.append(buildPage(...paras));
-
-    expect(paginateRendered(root)).toBe(4);
-
-    expect([...root.querySelectorAll("section.sopa-ov")].map((page) => page.querySelectorAll("article > p").length)).toEqual([3, 4, 4, 1]);
-  });
-
-  it("leaves floating boxes out of the measure", () => {
-    const floating = el("div", { "data-h": "900" });
-    floating.style.position = "absolute";
-    const root = el("div");
-    root.append(buildPage(el("p", { "data-h": "100" }), floating, el("p", { "data-h": "100" })));
-    expect(paginateRendered(root)).toBe(1);
-  });
-
-  it("splits a table by rows with the same columns and repeated header row", () => {
-    const head = el("tr", { "data-h": "50", class: "sopa-ov-head-row" }, el("td", {}, "Head"));
-    const rows = Array.from({ length: 11 }, (_, i) => el("tr", { "data-h": "50" }, el("td", {}, `row ${i}`)));
-    const colgroup = el("colgroup", {}, el("col"), el("col"));
-    const table = el("table", { "data-h": "600" }, colgroup, head, ...rows);
-    const root = el("div");
-    root.append(buildPage(el("p", { "data-h": "250" }, "intro"), table));
-
-    expect(paginateRendered(root)).toBe(3);
-
-    const pages = [...root.querySelectorAll("section.sopa-ov")];
-    const tables = pages.map((page) => page.querySelector("article > table"));
-    expect(tables[0]?.querySelectorAll("tr")).toHaveLength(3); // 머리 줄 + 2줄(250 + 150 = 400)
-    expect(tables[1]?.querySelector("colgroup")?.children).toHaveLength(2);
-    expect(tables[1]?.querySelector("tr")?.textContent).toBe("Head");
-    expect(tables[1]?.querySelectorAll("tr")[1]?.textContent).toBe("row 2");
-    const bodyRows = tables.flatMap((one) => [...(one?.querySelectorAll("tr") ?? [])].filter((row) => row.textContent !== "Head"));
-    expect(bodyRows.map((row) => row.textContent)).toEqual(rows.map((row) => row.textContent));
   });
 });
 
@@ -285,14 +180,14 @@ describe("fillPageDefaults", () => {
 describe("markPageFields", () => {
   const hdr = (inner: string) => `<w:hdr xmlns:w="${W}">${inner}</w:hdr>`;
 
-  it("turns complex PAGE and NUMPAGES field results into tokens", () => {
+  it("turns complex PAGE and NUMPAGES field results into tokens that keep the saved text", () => {
     const field = (code: string, shown: string) =>
       `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> ${code} \\* MERGEFORMAT </w:instrText></w:r>` +
       `<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>${shown}</w:t></w:r><w:r><w:t>x</w:t></w:r>` +
       `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const xml = markPageFields(hdr(`<w:p><w:r><w:t>Page </w:t></w:r>${field("PAGE", "1")}<w:r><w:t> of </w:t></w:r>${field("NUMPAGES", "9")}</w:p>`));
     const text = [...new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS(W, "t")].map((t) => t.textContent).join("");
-    expect(text).toBe(`Page ${PAGE_TOKEN} of ${NUMPAGES_TOKEN}`);
+    expect(text).toBe("Page ⟦PAGE|1x⟧ of ⟦NUMPAGES|9x⟧");
   });
 
   it("turns a simple PAGE field into a plain run the renderer draws", () => {
@@ -302,7 +197,7 @@ describe("markPageFields", () => {
     const run = doc.getElementsByTagNameNS(W, "r")[0];
     expect(run.parentElement?.localName).toBe("p");
     expect(run.getElementsByTagNameNS(W, "b")).toHaveLength(1);
-    expect(run.textContent).toBe(PAGE_TOKEN);
+    expect(run.textContent).toBe("⟦PAGE|3⟧");
   });
 
   it("leaves other fields alone", () => {

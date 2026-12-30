@@ -118,7 +118,7 @@ def read_paragraph_state(resolved_lines: Sequence[Sequence[Target]]) -> str:
 read_group_state = read_paragraph_state  # 옛 이름 — 아직 옮기지 않은 소비처(스텝 3.3 · 3.4)용, 3.5가 지운다
 
 # 까닭을 남기는 문단 상태 — 보낸 곳이 사라져 다시 할 일이 된 문단만(제 곳이 남은 assigned · split에는 까닭이 필요 없다)
-_STATES_TO_DO = frozenset({STATE_UNASSIGNED, STATE_PARTIAL})
+STATES_TO_DO = frozenset({STATE_UNASSIGNED, STATE_PARTIAL})
 
 
 @dataclass(frozen=True)
@@ -144,7 +144,7 @@ def find_target_removal(
     지운 뒤 사람이 그 대상을 건드렸으면 그 지우기는 그 대상에 더는 까닭이 아니다 — 새로 보낸 뒤 Clear해도 옛 까닭이 다시 뜨지 않는다.
     열쇠 단위라 문서째 행을 다시 보내고 비워도 문단 자신의 행이 잃은 까닭은 남는다.
     """
-    if state not in _STATES_TO_DO:
+    if state not in STATES_TO_DO:
         return None
     lost = [key for key in keys if not rows_by_source.get(key)]
     for removal in reversed(removals):

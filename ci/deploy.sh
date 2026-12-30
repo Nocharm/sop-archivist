@@ -40,6 +40,29 @@ HEALTH_INTERVAL="${SOP_HEALTH_INTERVAL:-5}"
 # Probe container for the host-path check. Same image as the job, already on the server.
 PROBE_IMAGE="docker:27-cli"
 DOCKER_SOCKET="unix:///var/run/docker.sock"
+# Production takes one dump right before the new code starts (docs/deploy/backup.md 1). "skip" as a job
+# variable deploys without it: for the day the backup folder itself is the thing being fixed.
+PRE_DEPLOY_DUMP="${SOP_PRE_DEPLOY_DUMP:-required}"
+# Runs inside the db-backup sidecar (PG* env and /backups are already there). Written out here, not
+# called from scripts/db-backup.sh: the running sidecar still has the script of the PREVIOUS deploy.
+# Same name pattern and folder as the nightly dumps, so the admin list, download, retention and the
+# restore runbook treat it as one more dump. Prints the file name only; a broken dump leaves no file.
+PRE_DEPLOY_DUMP_SCRIPT='
+umask 022
+ts=$(TZ=KST-9 date +%Y%m%d-%H%M%S)
+while [ -e "/backups/sop-archivist_$ts.dump" ]; do
+  sleep 1
+  ts=$(TZ=KST-9 date +%Y%m%d-%H%M%S)
+done
+name="sop-archivist_$ts.dump"
+tmp="/backups/$name.pre-deploy.tmp"
+if pg_dump -Fc -f "$tmp" && pg_restore --list "$tmp" > /dev/null && mv "$tmp" "/backups/$name"; then
+  echo "$name"
+else
+  rm -f "$tmp"
+  exit 1
+fi
+'
 
 log() {
   printf '[deploy] %s\n' "$*"
@@ -238,6 +261,52 @@ check_prerequisites() {
     || fail "base image(s) missing on the server:$missing. Bring them in as amd64 tars (deploy.md 0)."
 }
 
+# Container ids of a running service of this stack, found by compose labels: this runs before the
+# sync, when the deploy folder still holds the previous compose file (or none on a first deploy).
+# No pipe here, so a failing `docker ps` reaches the caller.
+list_running_containers() {
+  run_docker ps -q --filter "status=running" \
+    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter "label=com.docker.compose.service=$1"
+}
+
+# A deploy restarts the backend, and the backend upgrades the schema on boot (Alembic). Rolling the
+# code back does not roll the schema back, so the only way back is a dump from before this point;
+# the nightly one can be hours old. No dump, no deploy - except where there is nothing to lose.
+# Sets pre_deploy_dump to the dump's file name, or to "none".
+dump_before_deploy() {
+  pre_deploy_dump="none"
+  if [ "$DEPLOY_ENV" != "production" ]; then
+    return 0   # the dev stack holds throwaway data and has no sidecar
+  fi
+  if [ "$is_first_deploy" = 1 ]; then
+    log "pre-deploy dump: skipped (first deploy, no database yet)"
+    return 0
+  fi
+  case "$PRE_DEPLOY_DUMP" in
+    required) ;;
+    skip)
+      log "pre-deploy dump: SKIPPED by SOP_PRE_DEPLOY_DUMP=skip - this deploy has no dump to roll back to"
+      return 0
+      ;;
+    *) fail "SOP_PRE_DEPLOY_DUMP must be 'skip' or unset." ;;
+  esac
+  sidecars="$(list_running_containers db-backup)" \
+    || fail "pre-deploy dump: cannot list containers. Nothing was changed."
+  sidecar="$(printf '%s\n' "$sidecars" | head -n 1)"
+  [ -n "$sidecar" ] \
+    || fail "pre-deploy dump: the db-backup container is not running, so no dump can be taken. Nothing was changed. Start it or see gitlab-runner.md 6."
+  log "pre-deploy dump: running pg_dump in db-backup (the app stays up)"
+  dump_name="$(run_docker exec "$sidecar" sh -c "$PRE_DEPLOY_DUMP_SCRIPT")" \
+    || fail "pre-deploy dump: pg_dump or its verify failed (disk full? database down?). Nothing was changed. See gitlab-runner.md 6."
+  case "$dump_name" in
+    sop-archivist_[0-9]*-[0-9]*.dump) ;;
+    *) fail "pre-deploy dump: unexpected answer from db-backup. Nothing was changed." ;;
+  esac
+  pre_deploy_dump="$dump_name"
+  log "pre-deploy dump: $pre_deploy_dump (taken while version $(read_deployed_version) was running)"
+}
+
 checksum_of() {
   if [ -f "$1" ]; then cksum < "$1"; else echo "absent"; fi
 }
@@ -268,6 +337,12 @@ read_app_version() {
   sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$SRC_DIR/frontend/package.json" | head -n 1
 }
 
+# Version written by the previous deploy's marker - only for the log line next to the dump name.
+read_deployed_version() {
+  version="$(sed -n 's/^version=//p' "$DEPLOY_DIR/.deployed" 2> /dev/null | head -n 1)"
+  printf '%s' "${version:-unknown}"
+}
+
 write_deploy_marker() {
   {
     echo "commit=${CI_COMMIT_SHA:-unknown}"
@@ -275,6 +350,8 @@ write_deploy_marker() {
     echo "job=${CI_JOB_ID:-unknown}"
     echo "version=$(read_app_version)"
     echo "deployed_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    # the dump to restore when this deploy has to be rolled back past a schema change (backup.md 3)
+    echo "pre_deploy_dump=$pre_deploy_dump"
   } > "$DEPLOY_DIR/.deployed"
 }
 
@@ -329,6 +406,9 @@ main() {
 
   if [ -f "$DEPLOY_DIR/.deployed" ]; then is_first_deploy=0; else is_first_deploy=1; fi
   backup_script_before="$(checksum_of "$DEPLOY_DIR/scripts/db-backup.sh")"
+
+  # Before the sync: a failed dump must leave the folder, the marker and the containers as they were.
+  dump_before_deploy
 
   sync_deploy_dir
   write_deploy_marker

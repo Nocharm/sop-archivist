@@ -5,7 +5,7 @@
   /* ---- 판 머리: 이름(As-is Tree · To-be Tree, D10) · 수 · 도구(2L/1L) ---- */
   .tree-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; }
   .tree-title { flex: none; font-size: 12.5px; font-weight: 600; line-height: 18px; color: var(--ink); white-space: nowrap; }
-  .tree-meta { min-width: 0; overflow: hidden; font: 11.5px / 16px var(--font-mono); color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+  .tree-meta { min-width: 0; overflow: hidden; font: 12px / 16px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
   .tree-meta-short { display: none; }
   .tree-lines { display: inline-grid; place-items: center; height: 24px; min-width: 28px; padding: 0 6px; border-radius: var(--r-2); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-3); cursor: pointer; }
   .tree-lines:hover { background: var(--hover); color: var(--ink); }
@@ -94,6 +94,9 @@
 
   /* ---- 문서: 사이 10px 띠 + 진한 머리 32px(위에 붙어 다닌다, D6) ---- */
   .tree-gap { height: 10px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
+  /* 그리지 않은 구간의 빈 칸(긴 Tree - lib/use-row-window.ts) - 굴려 들어오면 곧 줄이 붙는다. 그 사이 잠깐 보이는 자리는 줄 눈금만(줄 높이는 style의 background-size) */
+  .tree-space { position: relative; overflow: hidden; background-image: linear-gradient(to top, var(--line-2) 1px, transparent 1px); }
+  .tree-space-mark { position: absolute; left: 0; right: 0; visibility: hidden; pointer-events: none; }
   .tree-doc {
     position: sticky;
     top: 0;
@@ -121,7 +124,7 @@
   .tree-no-text { display: block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tree-doc-title { min-width: 0; overflow: hidden; font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tree-doc-count { font: 500 12px / 18px var(--font-ui); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tree-typ { padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-2); }
   /* 글만 흐린다 - 머리째 흐리면 위에 붙은 동안 지나가는 줄이 비친다 */
   .tree-doc[data-faded] > * { opacity: 0.55; }
@@ -148,30 +151,35 @@
   .tree-mark[data-kind="meaning"][data-active] { background: color-mix(in oklab, var(--st-ai-ink) 10%, var(--surface)); }
   .tree-similar[data-kind="meaning"] { color: var(--st-ai-ink); }
   /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
-  .tree-intext { margin-left: 6px; font: 500 10.5px / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
-  /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */
+  .tree-intext { margin-left: 6px; font: 500 11px / 16px var(--font-ui); color: var(--ink-4); white-space: nowrap; }
+  /* 맞는 줄의 위 조상과, 거름에 안 맞지만 함께 보이는 줄(To-be Unassigned - 간 곳 · 추천 · 방금 보낸 곳) - 톤 다운 */
   /* 고른 · 커서 표시가 이긴다 - 톤 다운 바탕이 덮으면 고른 줄이 안 보인 채 Enter로 덮어쓴다 */
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) { background: var(--sunken); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt > * { opacity: 0.5; }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) { background: var(--sunken); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]) .tree-rt > * { opacity: 0.5; }
+  .tree-row:is([data-tone="ancestor"], [data-tone="context"]):not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
   /* 고른 줄의 조상 줄(P5) - 고른 줄이 하위 항목이면 위 줄들은 한 단계 낮은 선택 톤(옅은 칠 + 흐린 막대). 고른 · 커서 줄은 제 칠 그대로 */
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]) { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]):hover { background: var(--row-hover); }
   /* 그 안 줄을 고른 묶음(P8) - 커서 묶음이지만 진한 선택은 고른 줄(.asg-line[data-selected])이 받고, 묶음 줄은 조상과 같은 낮은 톤 */
-  .tree-row[data-cursor][data-ancestor-of-selected] { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
-  .tree-row[data-cursor][data-ancestor-of-selected] .tree-no { color: var(--ink); }
+  .tree-row:is([data-cursor], [data-picked])[data-ancestor-of-selected] { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
+  .tree-row:is([data-cursor], [data-picked])[data-ancestor-of-selected] .tree-no { color: var(--ink); }
   /* 찾기에 맞지 않는데 고름이라 남은 줄(사용자 요청 2026-12-16) - 고름 막대만 옅게 남기고 글 · 칩을 흐린다. 올리면 제 색 */
   .tree-row[data-find-miss]:is([data-cursor], [data-picked]) { background: var(--sunken); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }
   .tree-row[data-find-miss]:not(:hover, :focus-within) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
   .tree-row[data-find-miss]:not(:hover, :focus-within) .tree-rt > * { opacity: 0.5; }
   .asg-lines[data-find-miss]:not(:hover, :focus-within) { opacity: 0.55; }
-  /* 빠진 줄 "⋯ n hidden" - 더 낮은 톤의 얇은 한 줄(20px), 누르면 그 자리만 펼친다 */
-  .tree-skip { display: grid; grid-template-columns: calc(var(--d, 0) * var(--ind) + 30px) minmax(0, 1fr); align-items: center; width: 100%; height: 20px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--sunken); font: 500 11px / 16px var(--font-mono); color: var(--ink-4); text-align: left; opacity: 0.75; cursor: pointer; }
+  /* 빠진 줄 "⋯ n hidden" - 더 낮은 톤의 얇은 한 줄(20px), 두 번 누르면 그 자리만 펼치고 "⋯ n unhidden"으로 남는다 */
+  .tree-skip { display: grid; grid-template-columns: calc(var(--d, 0) * var(--ind) + 30px) minmax(0, 1fr); align-items: center; width: 100%; height: 20px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--sunken); font: 500 11px / 16px var(--font-ui); color: var(--ink-4); text-align: left; opacity: 0.75; cursor: pointer; }
   /* 올리면 누를 수 있는 줄로 읽히게 바탕까지 - 툴팁(숨은 줄 미리 보기)은 머물 때만 뜬다 */
   .tree-skip:hover { opacity: 1; background: var(--row-hover); color: var(--ink-2); }
+  .tree-skip-tx { display: flex; gap: 8px; min-width: 0; white-space: nowrap; }
+  .tree-skip:has(.asg-again) { opacity: 1; }
+  /* 한 번 눌렀을 때의 안내 - 빠른 두 번 누르기에는 보이지 않게 추천 카드와 같은 0.5초 뒤에 */
+  .tree-skip .asg-again { font-size: inherit; line-height: inherit; animation-name: tree-skip-hint; }
+  @keyframes tree-skip-hint { from { opacity: 0; } }
   /* 저절로 연 줄 내용의 끝 "+ n more · show all"(P3) - 글 덩이 안의 흐린 한 줄, 누르면 모두 */
-  .tree-lines-more { justify-self: start; padding: 0 4px; border-radius: var(--r-1); font: 500 11px / 18px var(--font-mono); color: var(--ink-3); cursor: pointer; }
+  .tree-lines-more { justify-self: start; padding: 0 4px; border-radius: var(--r-1); font: 500 11.5px / 18px var(--font-ui); color: var(--ink-3); cursor: pointer; }
   .tree-lines-more:hover { background: var(--hover); color: var(--ink); }
   .tree-lines-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .tree-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; opacity: 1; }

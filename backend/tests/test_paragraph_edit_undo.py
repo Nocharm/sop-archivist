@@ -324,8 +324,9 @@ def test_moving_a_document_to_as_is_clears_its_edits(client: TestClient) -> None
     assert desk.mappings() == []
 
 
-def test_mapping_undo_refuses_a_target_that_is_no_longer_to_be(client: TestClient) -> None:
-    # 검토 M1 — "Is this To-be?"에 Move로 답해 To-be 문서가 As-is가 되면(id 그대로) 그 문단을 대상으로 되살리지 않는다(저장 검사와 같은 조건)
+def test_mapping_undo_never_brings_back_a_target_that_is_no_longer_to_be(client: TestClient) -> None:
+    # 검토 M1 — "Is this To-be?"에 Move로 답해 To-be 문서가 As-is가 되면(id 그대로) 그 문단을 대상으로 되살리지 않는다. 그 저장은
+    # 되돌리기 차례에서 빠지고, 같은 출발의 앞 저장도 함께 빠진다(지금 행과 늘 다르다)
     desk = _procedure(client, "tobe")
     other = desk.upload(GOLDEN["S_STEP_TABLE"](), "tobe", "SYNTHETIC_SOP-QA-0103 Other.docx")
     source = desk.upload(CASES["E_SENTENCES"](), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
@@ -341,7 +342,7 @@ def test_mapping_undo_refuses_a_target_that_is_no_longer_to_be(client: TestClien
 
     undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers={"X-Dev-User": "qa.member"})
 
-    assert _code(undone)[:2] == (409, "undo_conflict")
+    assert _code(undone)[:2] == (422, "nothing_to_undo")
     assert [(kind, target) for _, source_kind, source_id, kind, target in desk.mappings() if source_id == head] == [("paragraph", kept)]
 
 
@@ -386,6 +387,29 @@ def test_a_numbered_line_right_under_the_title_only_splits(client: TestClient) -
     assert result["edits"] == 1 and _count_edits(desk.docs[0]) == 2
     assert desk.outline()[1:] == [("6.1", ["6.1 Prepare"]), ("6.1.1", ["6.1.1 Check", "Check step text."])]
     assert not any(line["hidden"] for line in desk.read()["lines"])
+
+
+@pytest.mark.parametrize("side", ["asis", "tobe"])
+def test_each_picked_line_opens_its_own_paragraph_and_one_undo_takes_all_back(client: TestClient, side: str) -> None:
+    # 사용자 결정 2026-12-29 — 고른 줄마다 하나씩. 제목 바로 아래 줄(Alpha)이 들어도 제목을 대체하지 않고, 사이의 줄(Beta)은 위 새 문단에
+    desk = Desk(client)
+    desk.upload(build_procedure(), side)
+    start = _read_state(desk)
+
+    result = desk.edit("new_paragraph", [desk.line("Gamma"), desk.line("Alpha")], each=True)
+
+    assert result["edits"] == 1 and _count_edits(desk.docs[0]) == 1
+    assert desk.outline()[1:4] == [("2", ["2. Procedure"]), ("", ["Alpha step text.", "Beta step text."]), ("", ["Gamma step text."])]
+    assert [paragraph["order_index"] for paragraph in desk.read()["paragraphs"]] == [0, 1, 2, 3, 4]
+    assert not any(line["hidden"] for line in desk.read()["lines"]) and desk.broken() == []
+    _undo_ok(desk)
+    assert _read_state(desk) == start
+
+
+def test_each_is_refused_with_the_title_and_on_other_edits(client: TestClient) -> None:
+    desk = _procedure(client)
+    assert _code(desk.post("new_paragraph", [desk.line("2. Procedure"), desk.line("Alpha")], each=True))[:2] == (422, "paragraph_edit_head")
+    assert desk.post("hide", [desk.line("Alpha")], each=True).status_code == 422
 
 
 def test_an_edit_that_changes_nothing_writes_no_record(client: TestClient) -> None:

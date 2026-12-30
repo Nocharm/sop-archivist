@@ -8,11 +8,11 @@ N10 · 이름 없는 아이콘 N06 · 번호 튐 N16 · 공장을 정하지 않�
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,8 @@ from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.change_summary import cap_cell_text, read_segments
 from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TOBE_SIDE
 from app.sop.events import record_event
-from app.sop.excel_export import build_export_file_name, build_workbook
+from app.sop.excel_export import build_result_file_name, build_workbook
+from app.sop.export_layout import build_file_sheets
 from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
 from app.sop.export_rows import (
     BundleSnapshot,
@@ -39,6 +40,7 @@ from app.sop.export_rows import (
     build_restructuring_rows,
     build_restructuring_sheet,
     count_export,
+    list_missing_fields,
     list_row_sources,
     resolve_paragraphs,
 )
@@ -47,7 +49,8 @@ from app.sop.template_rules import is_old_format
 from app.sop.models import Bundle, Document, Mapping
 from app.sop.paragraph_store import load_side
 from app.sop import sheet_model
-from app.sop.sheet_model import PreviewSheetOut, Sheet, WorkbookModel, build_preview_sheet
+from app.sop.sheet_model import R_COLUMN_KEYS, PreviewSheetOut, Sheet, SheetRow, TargetStep, WorkbookModel, build_preview_sheet
+from app.sop.step_levels import STEP_RULES
 from app.sop.tobe_coverage import list_remaining
 from app.sop.tobe_marks import is_asis_row, load_mark_cards
 from app.sop.unchanged import judge_rows
@@ -57,8 +60,8 @@ logger = logging.getLogger(__name__)
 READY_STATUS = "ready"
 FAILED_STATUSES = ("rejected", "failed")
 EVENT_EXPORT = "export"
-FILE_NAME_TITLE = "Restructuring"  # 파일 이름 = 묶음 코드 · Restructuring · KST 시각(build_export_file_name)
 WARNING_TRACKED = "tracked_changes_accepted"
+RowLayout = Literal["one", "each"]  # constants.ROW_LAYOUTS
 
 
 # --- 한 번 읽기 ---
@@ -77,11 +80,31 @@ async def _load_marks(session: AsyncSession, bundle: Bundle) -> tuple[SnapMark, 
             mapping_id=card.id, paragraph_id=card.target.paragraph_id, justification=cap_cell_text(out.justification),
             change_summary=summary.text if summary is not None else "",
             change_summary_segments=tuple(summary.segments or ()) if summary is not None else (),
+            step_level=context.rows_by_id[card.id].step_level,
         ))
     return tuple(marks)
 
 
+async def _read_revision(session: AsyncSession, bundle_id: int) -> int | None:
+    """DB의 지금 revision — 세션이 들고 있는 Bundle 객체(요청 처음의 값)를 거치지 않고 칸만 읽는다."""
+    return await session.scalar(select(Bundle.revision).where(Bundle.id == bundle_id))
+
+
 async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
+    """한 장면의 스냅숏 — 읽기는 잠금 없이 문장 열 개 남짓이라, 그 사이에 남의 쓰기(문단 조작 · 다시 읽기 · 저장)가 커밋되면 매핑과
+    문단이 서로 다른 때의 것이 된다(사라진 대상이 조용히 빈칸으로 나간다). 묶음의 쓰기는 모두 revision을 올리니 앞뒤 값이 다르면 한 번
+    다시 읽는다 — 받기를 묶음 잠금 뒤에 세우지 않으려고 잠그지 않는다. 다시 읽는 동안 또 바뀌면 그 읽기를 그대로 쓴다."""
+    before = await _read_revision(session, bundle.id)
+    snapshot = await _read_snapshot(session, bundle)
+    if await _read_revision(session, bundle.id) == before:
+        return replace(snapshot, revision=before or bundle.revision)  # bundle 객체의 값은 요청 처음의 것이라 그 사이의 저장만큼 뒤질 수 있다
+    logger.info("export: bundle=%d changed while reading, reading once more", bundle.id)
+    session.expire_all()  # 이미 읽은 행 객체(매핑 등)는 같은 문장을 다시 돌려도 옛 값을 쥐고 있다
+    await session.refresh(bundle)  # 부르는 쪽이 이 객체를 계속 읽는다 — 만료된 채 두면 async 세션에서 읽을 수 없다
+    return replace(await _read_snapshot(session, bundle), revision=bundle.revision)
+
+
+async def _read_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
     """묶음의 문서 · 두 쪽의 문단과 줄 · 매핑 · 아이콘 이름을 한 번에(값 목록 이름 하나 포함) — 행 짓기는 이 값만 본다(N11-R1).
     문단 · 줄은 두 쪽 같은 읽기(paragraph_store.load_side)로 읽어 대표 줄 제목 · 번호 튐 판정을 화면과 나눠 쓴다(G15)."""
     documents = list(await session.execute(
@@ -124,7 +147,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             target_paragraph_id=row.target_paragraph_id, target_line_id=row.target_line_id, position=row.position,
             justification_extra=row.justification_extra, change_summary=row.change_summary,
             change_summary_segments=read_segments(row.change_summary_segments),
-            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
+            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None, step_level=row.step_level,
         )
         for row in rows
     )
@@ -145,7 +168,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         ),
         mappings=mappings, icon_names=icon_names,
         unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
-        tobe_line_places=line_places, marks=await _load_marks(session, bundle),
+        tobe_line_places=line_places, marks=await _load_marks(session, bundle), row_layout=bundle.row_layout,
         remaining_tobe=len(await list_remaining(session, bundle)),
     )
 
@@ -269,7 +292,7 @@ def check_tobe_only(ctx: UnresolvedContext) -> UnresolvedItem:
 
 
 def _build_changed_row_item(ctx: UnresolvedContext, key: str, is_missing: Callable[[RowSource | SnapMark], bool]) -> UnresolvedItem:
-    """바뀐 행의 빈 칸 하나 — 칸과 같은 기준(RowSource)으로 센다. 막지 않는다. 수는 Excel 행 전부(문서째 행만 덮는 행도 나간다), 문단 줄 · Go는
+    """바뀐 행의 빈 칸 하나 — 칸과 같은 기준(RowSource)으로 센다. 막지 않는다. 수는 Excel 행 전부(행 묶기를 따른다, 문서째 행만 덮는 행도 나간다), 문단 줄 · Go는
     배정 화면에서 쓸 수 있는 행 — 문단 · 줄 자신의 매핑 행이 덮는 행 — 의 문단이다(문서째 행만 덮으면 문단을 골라도 물려받은 칩만 보여 고칠 칸이
     없다). 실은 To-be 행은 수에 들고 As-is 문단 줄은 없다 — 그런 행만 남았으면 Go가 New 탭의 정한 것이다. 갈 행이 없으면 Go가 없다."""
     missing = [source for source in list_row_sources(ctx.snapshot, ctx.resolved) if is_missing(source)]
@@ -343,12 +366,81 @@ def count_remaining(items: Sequence[UnresolvedItem]) -> int:
 # --- 시트 짓기 · 미리보기 · 파일 ---
 
 
+class FillableOut(BaseModel):
+    """"바뀌지 않은 행 채우기"가 채울 자료 행 수 — 미리보기에 안 실린 행까지. rows는 두 칸 가운데 하나라도 빈 행."""
+
+    rows: int
+    change_summary: int
+    justification: int
+
+
+def _count_fillable(rows: Sequence[SheetRow]) -> FillableOut:
+    """두 칸의 빈 칸 수 — 행의 meta.fill_cols를 센다(판정은 unchanged_rules.list_fill_fields)."""
+    cols = [row.meta.fill_cols for row in rows if row.meta is not None and row.meta.fill_cols]
+    return FillableOut(
+        rows=len(cols), change_summary=sum(R_COLUMN_KEYS.index("change") in item for item in cols),
+        justification=sum(R_COLUMN_KEYS.index("justification") in item for item in cols),
+    )
+
+
+class MissingOut(BaseModel):
+    """표에서 바로 쓸 빈 칸 수(meta.missing_cols) — 미리보기에 안 실린 행까지. locked_rows는 문서째 보내 여기서 못 쓰는 행(남은 일에는 든다)."""
+
+    change_summary: int
+    justification: int
+    locked_rows: int
+
+
+class StepCountsOut(BaseModel):
+    """표 전체의 To-be Step No. 필 수와 규칙(step_levels.STEP_RULES 차례)마다 글이 바뀔 필 수 — 미리보기에 안 실린 행까지. 긴 묶음의 머리 단추가 쓴다."""
+
+    total: int
+    changes: list[int]
+
+
+def _list_steps(rows: Iterable[SheetRow]) -> list[TargetStep]:
+    return [step for row in rows if row.meta is not None for group in row.meta.groups for step in group.steps if step.text]
+
+
+def _count_steps(rows: Sequence[SheetRow]) -> StepCountsOut:
+    steps = _list_steps(rows)
+    return StepCountsOut(total=len(steps), changes=[
+        sum(any(place.card_id is not None and place.levels[place.rules[at]] != step.text for place in step.places) for step in steps)
+        for at in range(len(STEP_RULES))
+    ])
+
+
+def _count_missing(rows: Sequence[SheetRow], sources: Iterable[RowSource]) -> MissingOut:
+    cols = [row.meta.missing_cols for row in rows if row.meta is not None and row.meta.missing_cols]
+    return MissingOut(
+        change_summary=sum(R_COLUMN_KEYS.index("change") in item for item in cols),
+        justification=sum(R_COLUMN_KEYS.index("justification") in item for item in cols),
+        locked_rows=sum(1 for source in sources if source.card_id is None and list_missing_fields(source)),
+    )
+
+
+def _keep_missing_rows(sheet: Sheet, keep_cards: Collection[int]) -> Sheet:
+    """쓸 칸이 빈 행만(머리 줄은 그대로) — keep_cards는 화면이 방금 쓴 행이라 채워졌어도 남긴다. 윗행이 빠진 행은 병합된 듯 흐리지 않는다."""
+    rows, is_above_kept = [sheet.rows[0]], False
+    for row in sheet.rows[1:]:
+        meta = row.meta
+        if meta is None or not (meta.missing_cols or meta.card_id in keep_cards):
+            is_above_kept = False
+            continue
+        rows.append(row if is_above_kept else row.model_copy(update={"meta": meta.model_copy(update={"shared_cols": []})}))
+        is_above_kept = True
+    return sheet.model_copy(update={"rows": rows})
+
+
 @dataclass(frozen=True)
 class BuiltExport:
     sheets: list[Sheet]
     resolved: list[ResolvedParagraph]
     snapshot: BundleSnapshot
     n_rows: int
+    fillable: FillableOut
+    missing: MissingOut
+    steps: StepCountsOut
 
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
@@ -358,10 +450,18 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
         build_restructuring_sheet(rows), build_documents_sheet(snapshot),
         build_info_sheet(snapshot, count_export(resolved, rows), stamp),
     ]
-    return BuiltExport(sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows))
+    return BuiltExport(
+        sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows), fillable=_count_fillable(rows),
+        missing=_count_missing(rows, list_row_sources(snapshot, resolved)), steps=_count_steps(rows),
+    )
 
 
 class ExportPreviewOut(BaseModel):
+    revision: int  # 두 칸 고치기 · 바뀌지 않은 행 채우기가 싣는 묶음 revision
+    row_layout: RowLayout  # 첫 시트의 행 묶기 — Excel도 같다
+    fillable: FillableOut
+    missing: MissingOut
+    steps: StepCountsOut
     file_name: str
     remaining: int
     unresolved: list[UnresolvedItem]
@@ -373,28 +473,71 @@ def _make_stamp(actor: str, app_version: str) -> ExportStamp:
 
 
 async def load_export_preview(
-    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, around_paragraph_id: int | None = None
+    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, around_paragraph_id: int | None = None,
+    only_missing: bool = False, keep_cards: Collection[int] = (),
 ) -> ExportPreviewOut:
     """남은 일 목록과 시트 셋의 미리보기(N11-R7 · R8) — 시트마다 앞 MAX_PREVIEW_ROWS행, total은 파일의 행 수.
-    around_paragraph_id(배정 화면 바닥 시트, D23)면 시트마다 그 문단의 첫 행을 가운데로 한 창 — 긴 문서의 뒤쪽 문서도 행이 실린다."""
+    around_paragraph_id(배정 화면 바닥 시트, D23)면 시트마다 그 문단의 첫 행을 가운데로 한 창 — 긴 문서의 뒤쪽 문서도 행이 실린다.
+    only_missing이면 첫 시트는 쓸 칸이 빈 행만(표의 "빈 칸만" — 500행을 넘는 묶음) 싣고 total도 그 수다."""
     max_rows = sheet_model.MAX_PREVIEW_ROWS  # 부를 때 읽는다 - 시험이 상한을 줄여 창을 본다
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
     unresolved = list_unresolved(UnresolvedContext(bundle_id=bundle.id, snapshot=built.snapshot, resolved=built.resolved))
+    first, *others = built.sheets
+    sheets = [_keep_missing_rows(first, frozenset(keep_cards)) if only_missing else first, *others]
     return ExportPreviewOut(
-        file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
-        unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in built.sheets],
+        revision=built.snapshot.revision, row_layout=built.snapshot.row_layout, fillable=built.fillable, missing=built.missing, steps=built.steps,
+        file_name=build_result_file_name(bundle.title, stamp.exported_at), remaining=count_remaining(unresolved),
+        unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_paragraph_id) for sheet in sheets],
     )
 
 
-async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> tuple[str, bytes]:
-    """결과 Excel(N11-R6) — (파일 이름, .xlsx 바이트). 기록 한 줄을 더하고 커밋은 부르는 쪽이 한다."""
+class ExportLayoutIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_layout: RowLayout
+
+
+def set_row_layout(bundle: Bundle, row_layout: str, *, actor: str) -> None:
+    """결과 표 · Excel의 행 묶기 — 매핑과 글을 바꾸지 않아 revision도 기록도 그대로다. 묶음의 값이라 구성원 모두에게 같다."""
+    bundle.row_layout = row_layout
+    logger.info("export: bundle=%d row_layout=%s by=%s", bundle.id, row_layout, actor)
+
+
+async def find_fillable_cards(session: AsyncSession, bundle: Bundle) -> dict[int, tuple[str, ...]]:
+    """"바뀌지 않은 행 채우기"가 채울 카드마다 빈 칸 — 미리보기의 fill_cols · FillableOut과 같은 행이다(To-be를 한 행에 모으면 그 행이 덮는 카드 모두)."""
+    snapshot = await load_snapshot(session, bundle)
+    return {
+        card_id: source.fill_fields
+        for source in list_row_sources(snapshot, resolve_paragraphs(snapshot)) if source.fill_fields
+        for card_id in source.card_ids
+    }
+
+
+async def list_rule_cards(session: AsyncSession, bundle: Bundle, rule: str) -> dict[int, int]:
+    """규칙 하나로 바꿀 때 카드마다 설 Step No. 단계 — 결과 표의 행 전부(500행 밖 · 실은 To-be까지). 문서째 보낸 곳은 고를 수 없어 뺀다."""
+    at = STEP_RULES.index(rule)
+    places = (place for step in _list_steps(build_restructuring_rows(await load_snapshot(session, bundle))) for place in step.places)
+    return {place.card_id: place.rules[at] for place in places if place.card_id is not None}
+
+
+@dataclass(frozen=True)
+class ExportFile:
+    file_name: str
+    data: bytes
+    revision: int  # 파일을 지은 장면의 것 — 화면이 보이는 표와 견준다
+    row_layout: str
+
+
+async def create_export_file(session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str) -> ExportFile:
+    """결과 Excel(N11-R6). 기록 한 줄을 더하고 커밋은 부르는 쪽이 한다."""
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
-    file_name = build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at)
+    file_name = build_result_file_name(bundle.title, stamp.exported_at)
+    sheets = build_file_sheets(built.sheets, built.snapshot, stamp)
     # 파일 쓰기는 CPU 일이라 이벤트 루프 밖에서(최악 묶음 수천 행)
-    data = await asyncio.to_thread(build_workbook, WorkbookModel(file_name=file_name, sheets=built.sheets))
+    data = await asyncio.to_thread(build_workbook, WorkbookModel(file_name=file_name, sheets=sheets))
     payload: dict[str, Any] = {"rows": built.n_rows, "file_name": file_name}
     record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_EXPORT, payload=payload)
     logger.info("export: bundle=%d rows=%d bytes=%d", bundle.id, built.n_rows, len(data))
-    return file_name, data
+    return ExportFile(file_name=file_name, data=data, revision=built.snapshot.revision, row_layout=built.snapshot.row_layout)

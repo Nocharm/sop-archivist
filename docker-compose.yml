@@ -4,6 +4,14 @@
 # docker compose v2는 swarm 없이도 deploy.resources.limits/reservations(memory)를 적용한다.
 name: sop-archivist
 
+# 컨테이너 로그 상한 — 없으면 json-file 로그가 끝없이 자라 백업과 같은 디스크를 채운다. driver를 함께 적는다(서버 기본 드라이버가 다르면
+# 이 옵션을 몰라 컨테이너가 뜨지 않는다). db에는 걸지 않는다 — 로그가 적고, 설정을 바꾸면 배포 때 DB 컨테이너가 새로 만들어진다.
+x-logging: &capped-logs
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   proxy:
     image: nginx:1.27-alpine
@@ -17,6 +25,7 @@ services:
       - backend
     # OOM·서버 재부팅 뒤 자동 복구 — 운영자가 stop한 컨테이너는 그대로 둔다
     restart: unless-stopped
+    logging: *capped-logs
     deploy:
       resources:
         limits:
@@ -33,6 +42,7 @@ services:
     expose:
       - "3000"
     restart: unless-stopped
+    logging: *capped-logs
     deploy:
       resources:
         limits:
@@ -129,6 +139,7 @@ services:
     expose:
       - "8000"
     restart: unless-stopped
+    logging: *capped-logs
     deploy:
       resources:
         limits:
@@ -186,6 +197,7 @@ services:
         condition: service_healthy
     # 백업 루프가 죽으면 조용히 백업이 멈추므로 자동 재기동 (다른 서비스도 같은 정책)
     restart: unless-stopped
+    logging: *capped-logs
     deploy:
       resources:
         limits:

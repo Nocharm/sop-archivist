@@ -15,7 +15,11 @@ from app.sop.ai.jobs import QueuedJob, count_ahead
 from app.sop.ai.runner import claim_next_job, run_jobs_until_idle
 from app.sop.ai.summary_rules import (
     ADDED_RULES,
+    ENTERED_JUSTIFICATION_RULES,
+    ENTERED_RULES,
+    ENTERED_SUMMARY_RULES,
     PROMPTS,
+    SAME_PROMPTS,
     LangCandidates,
     break_items,
     build_candidates,
@@ -58,8 +62,9 @@ def _url(desk: Desk) -> str:
     return f"/api/bundles/{desk.bundle_id}/mappings/{card['id']}/change-summary"
 
 
-def _ask(desk: Desk, *, force: bool = False):  # noqa: ANN202 -- httpx 응답
-    return desk.client.post(f"{_url(desk)}/suggest", json={"force": force}, headers=OWNER)
+def _ask(desk: Desk, *, force: bool = False, **entered: str):  # noqa: ANN202 -- httpx 응답
+    body = {"force": force, **({"entered": entered} if entered else {})}
+    return desk.client.post(f"{_url(desk)}/suggest", json=body, headers=OWNER)
 
 
 def _state(desk: Desk) -> dict:
@@ -142,12 +147,54 @@ def test_refusals(desk: Desk, client: TestClient, monkeypatch: pytest.MonkeyPatc
     assert client.post(f"{_url(desk)}/suggest", json={}, headers=OUTSIDER).status_code == 404
     card_id = int(_url(desk).split("/")[-2])
     desk.save({"op": "edit_row", "mapping_id": card_id, "unchanged_override": "unchanged"})
+    assert _state(desk)["state"] == "off"  # 켜진 모델이 없다 — 바뀌지 않은 행에서도 단추를 그리지 않게
+
+
+def test_an_unchanged_row_is_asked_when_a_person_asks(desk: Desk, ai: FakeAi) -> None:
+    """바뀌지 않음으로 표시한 행도 청하면 묻는다(사용자 결정 2026-12-30) — 한 번 더 확인받는 것은 화면이다. AI 글은 그 행에 AI 글로 들어간다."""
+    card_id = int(_url(desk).split("/")[-2])
+    desk.save({"op": "edit_row", "mapping_id": card_id, "unchanged_override": "unchanged"})
+    before = _state(desk)["state"]
+
+    asked = _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+    done = _state(desk)
+    desk.save({"op": "edit_row", "mapping_id": card_id, "change_summary": {"source": "ai", "text": "Nozzle check is reworded.", "style": "brief", "lang": "en"}})
+
+    assert (before, asked.json()["state"], done["state"]) == ("same", "queued", "done")
+    card = next(item for item in desk.read()["paragraphs"] if item["id"] == desk.paragraphs["7.4.1"])["cards"][0]
+    assert (card["state"], card["change_summary"]["source"]) == ("same", "ai")
+
+
+def test_a_row_with_the_same_text_is_asked_without_looking_for_a_change(desk: Desk, ai: FakeAi) -> None:
+    async def copy(session: AsyncSession) -> None:
+        tobe = [line.text for line in await session.scalars(select(DocLine).where(DocLine.paragraph_id == desk.target("Chapter 1/1.1")["id"]).order_by(DocLine.id))]
+        for line_id, text in zip(desk.lines["7.4.1"], tobe[-len(desk.lines["7.4.1"]):], strict=True):
+            await session.execute(update(DocLine).where(DocLine.id == line_id).values(text=text, number_hidden_len=0))
+        await session.commit()
+
+    run_in_session(copy)
     assert _state(desk)["state"] == "same"
-    same = _ask(desk)
-    assert same.status_code == 422 and same.json()["detail"]["code"] == "change_summary_same"
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    assert ai.messages[0][0]["content"] == "\n\n".join(SAME_PROMPTS) and _state(desk)["suggestion"]["match"] is None
 
 
-def test_the_prompt_carries_the_bundles_own_texts(desk: Desk, ai: FakeAi) -> None:
+def test_the_suggestion_says_whether_the_two_texts_belong_together(desk: Desk, ai: FakeAi) -> None:
+    match = {"verdict": "unrelated", "asis": {"en": "Nozzle check", "ko": "노즐 점검"}, "tobe": {"en": "Training plan"}}
+    ai.chat = lambda _data: json.dumps({**REPLY, "match": match})
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    suggestion = _state(desk)["suggestion"]
+
+    assert suggestion["match"] == match
+    assert suggestion["texts"]["brief"]["en"] == "Nozzle check is reworded."  # 글은 그대로 싣는다 — 접어 두는 것은 화면이다
+
+
+def test_the_rows_own_saved_texts_are_not_its_examples(desk: Desk, ai: FakeAi) -> None:
+    """묻는 행의 글은 따라 쓸 본보기가 아니다 — 화면이 이미 쓴 글(entered)로 싣는다. 다른 행의 글을 본보기로 싣는 것은 아래 실은 행 시험이 본다."""
     card_id = int(_url(desk).split("/")[-2])
     desk.save({"op": "edit_row", "mapping_id": card_id, "justification_extra": "Moved to the WI.",
                "change_summary": {"source": "manual", "text": "Nozzle check is moved."}})
@@ -155,9 +202,70 @@ def test_the_prompt_carries_the_bundles_own_texts(desk: Desk, ai: FakeAi) -> Non
     asyncio.run(run_jobs_until_idle())
 
     (data,) = ai.requests
-    assert data["examples"] == ["Nozzle check is moved."]
-    assert data["justifications"]["en"] == [{"number": 1, "text": "Moved to the WI."}]
+    assert data["examples"] == [] and "Moved to the WI." not in json.dumps(data) and "entered" not in data
     assert "1.1" in data["tobe_section"] and "노즐" in data["asis"]
+
+
+def _read_payloads() -> list[dict]:
+    async def read(session: AsyncSession) -> list[dict]:
+        return [job.payload for job in await session.scalars(select(AiJob).order_by(AiJob.id))]
+
+    return run_in_session(read)
+
+
+def test_texts_already_written_are_sent_along_and_leave_no_copy(desk: Desk, ai: FakeAi, caplog: pytest.LogCaptureFixture) -> None:
+    """저장 전 글도 참고로 싣고, 끝나면 어느 칸이었는지만 남긴다. 그 글에만 있는 숫자는 그대로 알린다."""
+    caplog.set_level(logging.DEBUG)
+    ai.chat = lambda _data: json.dumps({**REPLY, "brief": {"en": "Pressure is 0.87 bar.", "ko": "압력을 고침."}})
+    _ask(desk, justification="Audit finding 0.87.", change_summary="N/A")
+    asyncio.run(run_jobs_until_idle())
+
+    (data,), (messages,) = ai.requests, ai.messages
+    prompt = messages[0]["content"]
+    assert data["entered"] == {"justification": "Audit finding 0.87."}  # 채우기 표시(N/A)는 말이 아니다
+    assert ENTERED_RULES in prompt and ENTERED_JUSTIFICATION_RULES in prompt and ENTERED_SUMMARY_RULES not in prompt
+    suggestion = _state(desk)["suggestion"]
+    assert suggestion["entered"] == ["justification"] and suggestion["numbers"]["brief"]["en"] == ["0.87"]
+    (payload,) = _read_payloads()
+    assert "entered" not in payload and payload["entered_fields"] == ["justification"]
+    assert "Audit finding" not in " ".join(record.getMessage() for record in caplog.records if record.name.startswith("app"))
+
+
+def test_a_stored_answer_is_reused_until_asked_again(desk: Desk, ai: FakeAi) -> None:
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    kept = _ask(desk, change_summary="Nozzle check is reworded.").json()
+    assert (kept["state"], kept["suggestion"]["entered"], len(ai.requests)) == ("done", [], 1)
+
+    _ask(desk, force=True, change_summary="Nozzle check is reworded.", justification=" ")
+    asyncio.run(run_jobs_until_idle())
+    assert ai.requests[1]["entered"] == {"change_summary": "Nozzle check is reworded."}
+    assert _state(desk)["suggestion"]["entered"] == ["change_summary"]
+
+
+def test_a_failed_job_keeps_the_written_text_for_retry_and_a_stale_one_does_not(desk: Desk, ai: FakeAi) -> None:
+    ai.chat = lambda _data: "not json"
+    _ask(desk, change_summary="Nozzle check is reworded.")
+    asyncio.run(run_jobs_until_idle())
+    assert _read_payloads()[0]["entered"] == {"change_summary": "Nozzle check is reworded."}
+
+    _ask(desk, change_summary="Nozzle check is reworded.")
+
+    async def rewrite(session: AsyncSession) -> None:
+        await session.execute(update(DocLine).where(DocLine.id == desk.lines["7.4.1"][1]).values(text="점검 결과를 전자 기록에 적는다."))
+        await session.commit()
+
+    run_in_session(rewrite)
+    asyncio.run(run_jobs_until_idle())
+    assert "entered" not in _read_payloads()[1]
+
+
+def test_written_text_is_clipped_and_a_nul_is_refused(desk: Desk, ai: FakeAi) -> None:
+    assert _ask(desk, change_summary="a\x00b").status_code == 422
+    _ask(desk, change_summary="a" * 5000)
+    asyncio.run(run_jobs_until_idle())
+    assert len(ai.requests[0]["entered"]["change_summary"]) == 2001  # 자른 자리의 … 하나
 
 
 def _mark_card(desk: MarkDesk, label: str) -> dict:
@@ -241,7 +349,7 @@ def test_an_added_row_without_text_is_not_asked(client: TestClient, ai: FakeAi) 
 
     asked = client.post(f"/api/bundles/{desk.bundle_id}{url}/suggest", json={"force": False}, headers=OWNER)
 
-    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_same")
+    assert (asked.status_code, asked.json()["detail"]["code"]) == (422, "change_summary_no_text")
     assert desk.get(url)["state"] == "same" and ai.requests == []
 
 
@@ -311,11 +419,11 @@ def test_a_reply_without_any_summary_is_unreadable() -> None:
     assert parse_summary_reply('{"kinds": []}', {}, []) is None
 
 
-@pytest.mark.parametrize("odd", [{"standard": None}, {"kinds": None}, {"justification": {"en": 3}}, {"itemized": {"en": ["a"], "ko": "나"}}])
+@pytest.mark.parametrize("odd", [{"match": {"verdict": "maybe"}}, {"match": "ok"}, {"standard": None}, {"kinds": None}, {"justification": {"en": 3}}, {"itemized": {"en": ["a"], "ko": "나"}}])
 def test_one_odd_field_does_not_throw_the_whole_reply_away(odd: dict) -> None:
     result = parse_summary_reply(json.dumps({"brief": {"en": "Reworded."}, **odd}), {}, [])
 
-    assert result is not None and result.texts["brief"] == {"en": "Reworded."}
+    assert result is not None and result.texts["brief"] == {"en": "Reworded."} and result.match is None
 
 
 def test_numbers_missing_from_the_sources() -> None:

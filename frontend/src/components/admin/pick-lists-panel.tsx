@@ -10,6 +10,7 @@ import { PanelTitle } from "@/components/admin/panel-title";
 import { PickText } from "@/components/assign/pick-flyout";
 import { InlineNotice } from "@/components/inline-notice";
 import { Modal } from "@/components/modal";
+import { useDiscardGuard } from "@/components/ui/discard-guard";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataList, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -169,6 +170,7 @@ function PickFormDialog({ pick, onSave, onClose }: PickFormDialogProps) {
   const [text, setText] = useState(pick?.text ?? "");
   const [lang, setLang] = useState<TextLang>(pick?.lang ?? "en");
   const [isBusy, setBusy] = useState(false);
+  const guard = useDiscardGuard(text !== (pick?.text ?? ""), onClose);
 
   async function save() {
     setBusy(true);
@@ -177,42 +179,45 @@ function PickFormDialog({ pick, onSave, onClose }: PickFormDialogProps) {
   }
 
   return (
-    <Modal
-      title={t(pick === null ? "admin.picklists.add" : "admin.picklists.edit")}
-      size="lg"
-      testId="picklists-form"
-      isBusy={isBusy}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" disabled={isBusy} data-testid="picklists-form-cancel" onClick={onClose}>
-            <X size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.cancel")}
-          </button>
-          <button type="button" className="btn pri" disabled={isBusy || text.trim() === ""} data-testid="picklists-form-save" onClick={() => void save()}>
-            <Check size={16} strokeWidth={1.5} aria-hidden />
-            {t("common.save")}
-          </button>
-        </>
-      }
-    >
-      <label className="grid gap-1 text-[13px] text-ink-2">
-        {t("admin.picklists.colText")}
-        <textarea className="asg-field edt-area" rows={4} maxLength={PICK_MAX} value={text} autoFocus data-testid="picklists-form-text" onChange={(event) => setText(event.target.value)} />
-      </label>
-      <p className="text-xs text-ink-3">{t("admin.picklists.blankHint")}</p>
-      {pick === null && (
-        <Select
-          testId="picklists-form-lang"
-          ariaLabel={t("admin.picklists.colLang")}
-          value={lang}
-          options={[
-            { value: "en", label: t("bundles.lang.en") },
-            { value: "ko", label: t("bundles.lang.ko") },
-          ]}
-          onChange={(value) => setLang(value === "ko" ? "ko" : "en")}
-        />
-      )}
-    </Modal>
+    <>
+      <Modal
+        title={t(pick === null ? "admin.picklists.add" : "admin.picklists.edit")}
+        size="lg"
+        testId="picklists-form"
+        isBusy={isBusy}
+        onClose={guard.requestClose}
+        footer={
+          <>
+            <button type="button" className="btn" disabled={isBusy} data-testid="picklists-form-cancel" onClick={guard.requestClose}>
+              <X size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.cancel")}
+            </button>
+            <button type="button" className="btn pri" disabled={isBusy || text.trim() === ""} data-testid="picklists-form-save" onClick={() => void save()}>
+              <Check size={16} strokeWidth={1.5} aria-hidden />
+              {t("common.save")}
+            </button>
+          </>
+        }
+      >
+        <label className="grid gap-1 text-[13px] text-ink-2">
+          {t("admin.picklists.colText")}
+          <textarea className="asg-field edt-area" rows={4} maxLength={PICK_MAX} value={text} autoFocus data-testid="picklists-form-text" onChange={(event) => setText(event.target.value)} />
+        </label>
+        <p className="text-xs text-ink-3">{t("admin.picklists.blankHint")}</p>
+        {pick === null && (
+          <Select
+            testId="picklists-form-lang"
+            ariaLabel={t("admin.picklists.colLang")}
+            value={lang}
+            options={[
+              { value: "en", label: t("bundles.lang.en") },
+              { value: "ko", label: t("bundles.lang.ko") },
+            ]}
+            onChange={(value) => setLang(value === "ko" ? "ko" : "en")}
+          />
+        )}
+      </Modal>
+      {guard.confirm}
+    </>
   );
 }

@@ -6,6 +6,7 @@
 import { useEffect, type RefObject } from "react";
 
 import type { PlaceMark } from "@/lib/original-place-model";
+import { findMarkTarget, readRoot } from "@/lib/original-target";
 
 const LINKED_CLASS = "is-ov-linked";
 const HIDDEN_CLASS = "is-ov-hidden";
@@ -24,18 +25,6 @@ export function isShowHiddenClick(event: Event): boolean {
   return event.composedPath().some((node) => node instanceof Element && node.hasAttribute(SHOW_HIDDEN_ATTR));
 }
 
-/** 그린 원본의 뿌리 - 그리개는 host의 그림자 뿌리 안에 그린다 */
-function readRoot(host: HTMLElement): ShadowRoot | HTMLElement {
-  return host.shadowRoot ?? host;
-}
-
-/** 표지 하나가 칠하는 요소(p · td · table) - 그린 DOM에 없으면 null */
-function findMarkTarget(root: ShadowRoot | HTMLElement, mark: PlaceMark): HTMLElement | null {
-  if (mark.id === "") return null;
-  const anchor = root instanceof HTMLElement ? root.querySelector(`[id="${mark.id}"]`) : root.getElementById(mark.id);
-  return anchor?.closest<HTMLElement>(mark.paint) ?? null;
-}
-
 // DOM 바꾸기는 훅 밖 함수로 - 훅 인자(ref)에서 온 값을 훅 안에서 바로 고치면 React 컴파일러 규칙에 걸린다
 /** 줄 자리 문단마다 그 줄 id - 문단 하나에 줄이 여럿이면 앞 줄(같은 묶음 안이 대부분이다) */
 function stampLines(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>): void {
@@ -43,7 +32,7 @@ function stampLines(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, r
   for (const [lineId, list] of marks) {
     for (const mark of list) {
       const el = findMarkTarget(root, mark);
-      if (el !== null && el.dataset.hv === undefined) el.dataset.hv = `l:${lineId}`;
+      if (el !== null) el.dataset.hv ??= `l:${lineId}`;
     }
   }
 }
@@ -63,6 +52,22 @@ function paintHidden(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, 
   for (const el of targets) el.classList.add(HIDDEN_CLASS);
   const [first] = targets;
   if (first === undefined) return;
+  const tag = buildHiddenTag(hidden);
+  first.append(tag);
+  keepTagInView(root, first, tag);
+}
+
+/** 화면보다 긴 문단 · 칸은 가운데나 아래에 건 꼬리표가 화면 밖이다 - 지금 보이는 부분의 가운데에 */
+function keepTagInView(root: ShadowRoot | HTMLElement, el: HTMLElement, tag: HTMLElement): void {
+  const scroller = (root instanceof ShadowRoot ? root.host : root).closest(".ov-scroll");
+  if (scroller === null) return;
+  const [box, port] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()];
+  if (box.height <= port.height) return;
+  tag.style.top = `${(Math.max(box.top, port.top) + Math.min(box.bottom, port.bottom)) / 2 - box.top}px`;
+  tag.style.transform = "translateY(-50%)";
+}
+
+function buildHiddenTag(hidden: HiddenMark): HTMLElement {
   // span이면 문서 스타일(p.Title span 등)의 글꼴 · 색 · 높이를 물려받아 글이 묻힌다 - 그리개 규칙이 모르는 이름으로
   const tag = document.createElement("sopa-hidden-tag");
   tag.className = HIDDEN_TAG_CLASS;
@@ -72,7 +77,7 @@ function paintHidden(root: ShadowRoot | HTMLElement, marks: ReadonlyMap<number, 
   button.setAttribute(SHOW_HIDDEN_ATTR, "");
   button.textContent = hidden.showLabel;
   tag.append(hidden.label, button);
-  first.append(tag);
+  return tag;
 }
 
 export function useOriginalLinks(input: {

@@ -2,6 +2,8 @@
 문단 빼기), 물려받은 풀이(줄 > 문단 > 문서 — AC2 · AC3 · AC5), 문서 · To-be 문단을 지우면 그 매핑도(N2-R10), Justification 고유값 ·
 일괄 바꾸기(사용자 결정 2026-12-06). As-is 대상은 문서 · 문단 · 줄, To-be 대상은 문단 · Deleted · N/A(한 문단 모델)."""
 
+from collections.abc import Callable
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
@@ -569,7 +571,7 @@ def test_undo_touches_only_my_saves_and_another_source_does_not_block_it(client:
     assert desk.undo().json()["detail"]["code"] == "nothing_to_undo"  # 남의 저장은 내 되돌리기가 아니다
 
 
-def test_undo_checks_the_revision_and_is_refused_once_the_target_document_is_gone(client: TestClient, desk: Desk) -> None:
+def test_undo_checks_the_revision_and_has_nothing_left_once_the_target_document_is_gone(client: TestClient, desk: Desk) -> None:
     desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
     desk.save({"op": "clear", "sources": [desk.source("7.4")]})
 
@@ -577,9 +579,9 @@ def test_undo_checks_the_revision_and_is_refused_once_the_target_document_is_gon
 
     response = client.delete(f"/api/documents/{desk.tobe_doc}?revision={desk.revision}", headers=OWNER)
     assert response.status_code == 200, response.text
-    gone = desk.undo()  # 되살릴 행의 To-be 문단이 지워졌다
+    gone = desk.undo()  # 되살릴 행의 To-be 문단이 지워졌다 — 그 저장들은 되돌리기 차례에서 빠진다
 
-    assert (gone.status_code, gone.json()["detail"]["code"]) == (409, "undo_conflict")
+    assert (gone.status_code, gone.json()["detail"]["code"]) == (422, "nothing_to_undo")
 
 
 # --- Pick list(사유 · Change summary 고르는 목록) ---
@@ -793,6 +795,48 @@ def test_moving_a_tobe_document_to_asis_marks_the_paragraphs_that_lost_their_tar
         select(BundleEvent).where(BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "document.side_answer")
     ))
     assert event.payload["schema"] == 3 and event.payload["removed_sources"] == [["paragraph", desk.paragraphs["7.4"]]]
+
+
+def _move_to_asis(client: TestClient, desk: Desk, document_id: int) -> None:
+    body = {"revision": desk.revision, "answer": "move"}
+    response = client.post(f"/api/documents/{document_id}/side-answer", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("take_away", [_delete_document, _move_to_asis])
+def test_undo_goes_past_the_saves_a_gone_tobe_document_broke(
+    client: TestClient, desk: Desk, take_away: Callable[[TestClient, Desk, int], None],
+) -> None:
+    # 되돌릴 수 없게 된 저장이 맨 앞에 남으면 다른 문서로 보낸 그 앞의 멀쩡한 저장까지 늘 409였다
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    clause = {"kind": "paragraph", "id": _tobe_paragraph(client, desk.bundle_id, sop["id"], "6.1")}
+    desk.save(_set([desk.source("7.5")], [clause]))
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+    desk.save(_set([desk.source("7.4.1")], [desk.target("Chapter 2")]))
+    desk.save({"op": "clear", "sources": [desk.source("7.4.1")]})  # 지울 때 행은 없지만 되돌리면 없어진 곳을 가리킨다
+    take_away(client, desk, desk.tobe_doc)
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.read()["rows"] == []
+    assert desk.undo().json()["detail"]["code"] == "nothing_to_undo"
+
+
+def test_undo_goes_past_the_saves_a_gone_asis_document_broke(client: TestClient, desk: Desk) -> None:
+    other = _upload(client, desk.bundle_id, build_step_table_sop(), "SYNTHETIC_SOP-QA-0102.docx", "asis")["id"]
+    whole, deleted = {"kind": "document", "id": desk.asis_doc}, [{"kind": "deleted"}]
+    desk.save(_set([{"kind": "document", "id": other}], deleted))
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+    desk.save(_set([whole], deleted))
+    desk.save({"op": "clear", "sources": [whole]})  # 문서째 보낸 행은 지울 때 이미 없다
+    _delete_document(client, desk, desk.asis_doc)
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.read()["rows"] == []
+    assert desk.undo().json()["detail"]["code"] == "nothing_to_undo"
 
 
 def test_sending_the_paragraph_again_clears_the_mark(client: TestClient, desk: Desk) -> None:

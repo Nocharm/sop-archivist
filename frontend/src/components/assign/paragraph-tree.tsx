@@ -24,23 +24,23 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Collapse } from "@/components/ui/motion";
 import { LONG_TEXT_CHARS, ShowMore } from "@/components/ui/show-more";
-import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeDot, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeMeaning, TreeSimilar, TreeSkip, useTwicePress, TreeSpace, TreeToggle } from "@/components/ui/tree-row";
 import type { ParagraphState, ResolvedTarget, SourceRef, ToBeOnlyMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { getSentenceCuts, type LineTable, type Paragraph, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
 import { isRowDoubleClick } from "@/lib/assign-keys";
-import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, findParagraphLineHits, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, canClearSource, readLineTargets, type ClickMods, type CoverageView, type PendingPick, type TodoTone } from "@/lib/assign-model";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
-import { planShownLines, readLineLimit, stretchLineLimit } from "@/lib/lines-open";
-import { readReasonReach } from "@/lib/suggest-model";
-import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { isReasonParagraph, planParagraphLines, readTreeLineLimit } from "@/lib/shown-lines";
+import { buildRowIndex, getAnchorKey, listSentTargetIds, listSpaceMarks, type LinkEnd, type SpaceMark, type TobeLinkView } from "@/lib/link-lines";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, planLineChunks, readHideScope, readJumpTable, readMenuLines, readMenuSelection, type LineChunk, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import { foldEmptyDocuments, listGapRows, type FilterTone, type GapEdge, type TreeDrawItem, type TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
-import { useProgressiveList } from "@/lib/use-progressive-list";
+import { useRowWindow } from "@/lib/use-row-window";
+import { useStartMarks } from "@/lib/use-start-marks";
 import { formatCount } from "@/lib/admin-format";
 
 /** 빈 칸 없는 문단의 todos - 행마다 새 배열을 만들지 않게(memo 행이 다시 그리지 않는다) */
@@ -51,8 +51,9 @@ const NO_LINE_SET: ReadonlySet<number> = new Set();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_ITEMS: readonly TreeDrawItem[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
-const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
-const PAGE_SIZE = 120; // 처음 그리는 줄 수 - 나머지는 굴리는 만큼 붙인다(최악 문단 1,300개)
+const NO_ENDS: readonly LinkEnd[] = [];
+const NO_MARKS: readonly SpaceMark[] = [];
+const ROW_HEIGHT = 29; // 더 붙이는 자리 · 그리지 않은 구간(빈 칸)의 줄 하나 높이(px) - 문단 행 하나(--row 28 + 테두리). 실제 줄이 더 높아도(2L · 펼친 줄) 붙을 때 보던 자리를 되돌린다
 
 /** As-is 기둥만의 것 - 칩 · 진행 수 · 보내기 메뉴 */
 export interface AsisDecor {
@@ -88,6 +89,8 @@ export interface TobeDecor {
   reasonTag: string | null;
   /** 문서마다 받은 문단 / 셀 문단(머리의 수)과 To-be에만 있는 문단의 꼬리표(서버 coverage) */
   coverage: CoverageView;
+  /** To-be Unassigned 거름을 켠 동안 받은 문단의 새 줄 - 문단 줄에 수, 펼치면 그 줄에 띠. 꺼졌으면 비었다 */
+  newLines: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
 /** 줄 누르기의 덧붙인 사정 - 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴는 겨누지 않고 바로 고른다) */
@@ -107,7 +110,7 @@ export interface ParagraphTreeProps {
   total: number;
   /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
-  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름 - components/assign/assign-top-tools.tsx). 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
+  /** 머리 제목 뒤의 도구(As-is Tree의 진행 막대 · 거름, To-be Tree의 Unassigned - components/assign/assign-top-tools.tsx). As-is는 있으면 수 글을 그리지 않는다(거름 칩 · 문서 머리 · 찾기 줄이 같은 수를 보인다) */
   headExtra?: ReactNode;
   /** New 탭이 훑는 중 - 밝은 띠가 목록과 함께 위에서 아래로 지나간다 */
   isScanning?: boolean;
@@ -118,9 +121,12 @@ export interface ParagraphTreeProps {
   /** 비었으면 그 까닭(찾기 없음 · 거름 없음 · 거름 밖) - 문서 머리 대신 빈 상태가 선다. 아니면 null */
   empty: TreeEmpty | null;
   onClearSearch: () => void;
-  /** 빈 상태의 Clear filter · Show all - 상태 거름이 없는 To-be Tree는 넘기지 않는다 */
+  /** 빈 상태의 Clear filter · Show all */
   onClearFilter?: () => void;
-  onOpenGap: (firstId: number) => void;
+  /** "⋯ n hidden"을 두 번 눌렀다 - 그 문단들을 펼친다 */
+  onOpenGap: (ids: readonly number[]) => void;
+  /** "⋯ n unhidden"을 두 번 눌렀다 - 다시 숨긴다 */
+  onCloseGap: (group: number) => void;
   showHidden: boolean;
   canWrite: boolean;
   /** 줄을 펼친 문단 · 사람이 연 문단(→ · 점 - 저절로 연 것은 앞 줄만, lib/lines-open.ts) */
@@ -135,13 +141,18 @@ export interface ParagraphTreeProps {
   selected: ReadonlySet<number>;
   /** 커서(고른) 문단의 조상 - 한 단계 낮은 선택 톤(P5) */
   ancestors: ReadonlySet<number>;
-  /** 고른 줄 · 겨눈 줄 - linePickParagraphId(없으면 커서 문단) 안의 것. As-is는 보낼 줄, To-be는 문단 메뉴의 대상만(보낼 곳은 바꾸지 않는다) */
-  pickedLines: readonly number[];
-  linePickParagraphId?: number | null;
+  /** 고른 줄(문단마다) - 줄은 여러 문단에 걸칠 수 있다(assign-model groupPickedLines). 겨눈 줄은 커서 문단 안의 것 */
+  pickedLines: ReadonlyMap<number, readonly number[]>;
+  /** 이 쪽에서 고른 것 전부(문단째 + 줄)의 수 - 표 하나만 고른 것과 그 행들이 다른 것과 섞인 것을 가른다 */
+  nPicked: number;
   armedLineId: number | null;
-  /** 처음부터 그 줄까지 그려 둘 것(굴러 갈 자리) */
+  /** 그 줄 둘레를 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
   focusParagraphId?: number | null;
+  /** 이 열쇠(link-lines getAnchorKey)의 줄 둘레를 그려 둔다 - 선 띠의 ↓ n · 꼬리가 아직 그리지 않은 줄(문단 · 틈 · 문서 머리)로 갈 때 */
+  revealKey?: string | null;
+  /** 선이 나가는 줄의 열쇠(As-is만, 펼친 보기 - lib/link-spread.ts) - 그리지 않은 구간에 있으면 자리 표지를 둔다 */
+  originKeys?: readonly string[];
   /** 다른 판에서 짚은 것과 이어진 것(호버 연결) - As-is는 문단 id, To-be는 그려진 자리의 열쇠(link-lines getAnchorKey) */
   linkedIds?: ReadonlySet<number>;
   linkedAnchors?: ReadonlySet<string>;
@@ -153,7 +164,7 @@ export interface ParagraphTreeProps {
   /** 줄 고르기(두 쪽 - 누르기 · Shift 범위 · Ctrl 하나씩). 없으면 줄은 읽기만 한다 */
   onLineClick?: LineClickHandler;
   /** 표 상자 머리를 눌렀다 - 그 표의 고를 줄(문서 차례로 이어진 것) 전부를 한 범위로 고른다. 없으면 머리는 접기만 한다 */
-  onPickLines?: (paragraphId: number, lineIds: readonly number[]) => void;
+  onPickLines?: PickLinesHandler;
   /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
   onOpenPreview: (row: "paragraph" | "line") => void;
   /** 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) */
@@ -185,16 +196,26 @@ function isPickedItem(item: DrawnItem | undefined, selected: ReadonlySet<number>
   return item !== undefined && item.type === "paragraph" && item.info !== undefined && selected.has(item.info.paragraph.id);
 }
 
-function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>): SelEdge | null {
-  if (selected.size < 2 || !isPickedItem(items[index], selected)) return null;
-  const isFirst = !isPickedItem(items[index - 1], selected);
-  let count = 0;
-  if (isFirst) while (isPickedItem(items[index + count], selected)) count += 1;
-  return { isFirst, isLast: !isPickedItem(items[index + 1], selected), count };
+/** 그 안의 줄도 따로 고른 문단 - 제목 행이 제 상자로 닫히고(고른 줄이 제 상자를 가진다) 이웃 문단과 잇지 않는다 */
+function hasOwnLines(item: DrawnItem | undefined, pickedLines: ReadonlyMap<number, readonly number[]>): boolean {
+  return item?.info !== undefined && pickedLines.has(item.info.paragraph.id);
+}
+
+function readSelEdge(items: readonly DrawnItem[], index: number, selected: ReadonlySet<number>, pickedLines: ReadonlyMap<number, readonly number[]>): SelEdge | null {
+  if (selected.size + pickedLines.size < 2 || !isPickedItem(items[index], selected)) return null;
+  const isClosed = (at: number) => !isPickedItem(items[at], selected) || hasOwnLines(items[at], pickedLines);
+  const isFirst = isClosed(index - 1) || hasOwnLines(items[index], pickedLines);
+  const isLast = isClosed(index + 1) || hasOwnLines(items[index], pickedLines);
+  let count = isFirst ? 1 : 0;
+  if (isFirst && !isLast) while (!isClosed(index + count)) count += 1;
+  return { isFirst, isLast, count };
 }
 
 type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
 type Dialog = { kind: "split"; subject: MenuSubject; text: string; cuts: readonly number[] | null } | { kind: "read_table"; subject: MenuSubject; table: LineTable };
+
+/** 표 상자 머리를 눌렀다 - head는 누른 상자(고르지 못하면 화면이 그 자리를 짚는다) */
+type PickLinesHandler = (paragraphId: number, lineIds: readonly number[], mods: ClickMods, head: HTMLElement) => void;
 
 function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
@@ -233,6 +254,14 @@ function readGridTable(info: ParagraphInfo, line: ParagraphLine): boolean {
   return info.document.tables?.find((table) => table.index === line.table_index)?.grid === true;
 }
 
+/** 고른 문단 · 줄 위에서 연 메뉴의 숨기기 · 보이기는 이 Tree에서 고른 것 전부에 닿는다(readHideScope) - 고르지 않은 것 위에서 열면 그것 하나다 */
+function widenMenuSubject(subject: MenuSubject, infos: readonly ParagraphInfo[], selected: ReadonlySet<number>, pickedLines: ReadonlyMap<number, readonly number[]>): MenuSubject {
+  const id = subject.info.paragraph.id;
+  const isPicked = subject.kind === "paragraph" ? selected.has(id) : subject.tableBox !== true && pickedLines.get(id)?.includes(subject.line.id) === true;
+  const own: MenuSubject = subject.kind === "paragraph" ? { ...subject, selection: readMenuSelection(subject.info, selected, infos) } : subject;
+  return isPicked ? { ...own, hides: readHideScope(own, selected, new Set([...pickedLines.values()].flat()), infos) } : own;
+}
+
 export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
@@ -253,7 +282,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setMenu(null);
     setDialog(null);
   }
-  // 편 빈 문서 덩이(첫 문서 id) - 화면만의 보기 상태, 찾기 · 거름이 바뀌면(resetKey) 다시 모두 접힌다
+  // 편 빈 문서들(id) - 화면만의 보기 상태, 찾기 · 거름이 바뀌면(resetKey) 다시 모두 접힌다
   // 열쇠가 같은지만 보면 거름을 바꿨다 돌아왔을 때 옛 펼침이 되살아난다 - 바뀌는 순간 그리는 중에 비운다
   const [openedEmptyIds, setOpenedEmptyIds] = useState<ReadonlySet<number>>(NO_IDS);
   const [seenResetKey, setSeenResetKey] = useState(props.resetKey);
@@ -261,34 +290,56 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setSeenResetKey(props.resetKey);
     setOpenedEmptyIds(NO_IDS);
   }
-  const openEmpties = (firstId: number) => setOpenedEmptyIds((prev) => new Set([...prev, firstId]));
+  const toggleEmpties = (documents: readonly SideDocument[], isOpened: boolean) =>
+    setOpenedEmptyIds((prev) => {
+      const next = new Set(prev);
+      for (const { id } of documents) {
+        if (isOpened) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
   const focusDocumentId = props.focusDocumentId ?? null;
   const items = useMemo(() => (props.empty === null ? foldEmptyDocuments(plan.items, openedEmptyIds, focusDocumentId) : NO_ITEMS), [props.empty, plan.items, openedEmptyIds, focusDocumentId]);
-  const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
-  const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
+  // 줄 열쇠 → 줄 차례 - 꼭 그릴 줄과 빈 칸 속 자리 표지를 찾는다(줄마다 findIndex를 돌리지 않게)
+  const rowIndex = useMemo(() => buildRowIndex(items), [items]);
+  const findRow = (id: number | null | undefined) => (id == null ? -1 : (rowIndex.get(getAnchorKey({ kind: "paragraph", id })) ?? -1));
+  const findKeyRow = (key: string | null | undefined) => (key == null ? -1 : (rowIndex.get(key) ?? -1));
   const isPointedRow = (paragraphId: number) => props.tobe !== undefined && props.tobe.pointedId === paragraphId;
-  const isReasonRow = (paragraphId: number) => isPointedRow(paragraphId) || props.tobe?.reasonParagraphs.has(paragraphId) === true;
-  const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
-  const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
+  const isReasonRow = (paragraphId: number) => isReasonParagraph(props.tobe, paragraphId);
+  const testIdBase = `assign-${side}`;
+  // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
+  const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
+  // 꼭 그릴 줄 - 사람이 부른 곳(고름 · 가리킨 추천 · 찾기 = cursorId · focusParagraphId, ↓ 칩 = revealKey), 커서를 옮기면 굴러 갈 보낸 곳(follow 닻), 메뉴를 연 줄.
+  // 긴 Tree는 이 줄들의 둘레와 화면 둘레만 그리고 나머지는 빈 칸으로 둔다(lib/use-row-window.ts) - 전에는 처음부터 그 줄까지 전부 그렸고 그린 줄은 줄지 않았다(검토 R5).
+  // 가리킨 추천(pointedId)은 넣지 않는다 - 사람이 아무것도 가리키지 않아도 첫 추천이 저절로 가리켜진다. 사람이 가리키면 화면이 revealInTobe로 focusParagraphId를 준다
+  const follow = props.tobe?.links.follow ?? null;
+  const pins = [
+    findRow(props.cursorId),
+    findRow(props.focusParagraphId),
+    findKeyRow(follow === null ? null : getAnchorKey(follow)),
+    findKeyRow(props.revealKey),
+    findKeyRow(focusDocumentId === null ? null : getAnchorKey({ kind: "document", id: focusDocumentId })),
+    findRow(menuParagraphId),
+    findRow(props.namingId),
+  ];
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const rows = useRowWindow(items.length, props.resetKey, scroller, { rowHeight: ROW_HEIGHT, pins, selectRow: (row) => selectRow(items[row], testIdBase), readHoldKey, findRow: findKeyRow });
   const linkedIds = props.linkedIds ?? NO_IDS;
   const linkedAnchors = props.linkedAnchors;
   const isParagraphLinked = (id: number) => (linkedAnchors === undefined ? linkedIds.has(id) : linkedAnchors.has(getAnchorKey({ kind: "paragraph", id })));
   const isGapLinked = (ids: readonly number[]) => (linkedAnchors === undefined ? ids.some((id) => linkedIds.has(id)) : linkedAnchors.has(getAnchorKey({ kind: "gap", id: ids[0] })));
   const nLinked = linkedAnchors?.size ?? items.reduce((n, item) => n + ((item.type === "paragraph" && linkedIds.has(item.info.paragraph.id)) || (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) ? 1 : 0), 0);
-  const testIdBase = `assign-${side}`;
-  const linePickId = props.linePickParagraphId === undefined ? props.cursorId : props.linePickParagraphId;
-  // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
-  const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
-  // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
-  const menuSubject: MenuSubject | null =
-    menu?.subject?.kind === "paragraph"
-      ? { ...menu.subject, selection: readMenuSelection(menu.subject.info, props.selected, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : []))) }
-      : (menu?.subject ?? null);
+  // 빈 칸 속 자리 표지 - 선의 끝과 호버로 짚힌 줄(As-is는 문단 id, To-be는 그려진 자리의 열쇠). 빈 칸이 없으면(짧은 Tree) 만들지 않는다
+  const marks = rows.segments.some((segment) => segment.kind === "space")
+    ? listSpaceMarks(rowIndex, props.tobe?.links.ends ?? NO_ENDS, linkedAnchors ?? listLinkedKeys(items, linkedIds), props.originKeys)
+    : NO_MARKS;
+  const menuSubject = menu?.subject == null ? null : widenMenuSubject(menu.subject, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : [])), props.selected, props.pickedLines);
 
   const closeMenu = () => setMenu(null);
   const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
     setMenu(null);
-    if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, undefined));
+    if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, pick.payload));
     if (pick.kind === "read_table") return setDialog({ kind: "read_table", subject, table: pick.table });
     if (pick.kind === "object") return props.onOpenObject?.(side, subject, pick.mode);
     const line = subject.kind === "line" ? subject.line : subject.info.head;
@@ -306,57 +357,20 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
     setDialog(null);
   };
 
-  return (
-    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
-      {props.isScanning && <i className="asg-scan-band" aria-hidden />}
-      <header className="asg-col-head">
-        <TreePanelHead
-          title={t(`tree.${side}.title`)}
-          meta={props.headExtra !== undefined ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
-          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
-          tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
-          extra={props.headExtra}
-        />
-      </header>
-      <div
-        className="asg-col-body"
-        role="listbox"
-        aria-multiselectable="true"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) props.onBlankClick?.();
-        }}
-        aria-label={t(`assign.${side}.title`)}
-        tabIndex={0}
-        data-testid={`${testIdBase}-list`}
-        data-hv-pane={side}
-        data-fold-motion
-        {...tip.handlers}
-        onDoubleClick={(event) => {
-          if (!isRowDoubleClick(event.target, ".asg-para, .asg-line")) return;
-          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
-        }}
-      >
-        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
-        {items.length === 0 && props.empty === null && (
-          <EmptyState
-            icon={Search}
-            compact
-            testId={`${testIdBase}-empty`}
-            title={t(props.total === 0 ? `assign.${side}.noneTitle` : `assign.${side}.noMatchTitle`)}
-            body={t(props.total === 0 ? `assign.${side}.noneBody` : `assign.${side}.noMatchBody`)}
-          />
-        )}
-        {list.visible.map((item, index) =>
+  const drawRow = (item: TreeDrawItem, index: number) =>
           item.type === "empties" ? (
-            <TreeEmptyDocs key={`e${item.documents[0].id}`} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onOpen={() => openEmpties(item.documents[0].id)} />
+            <TreeEmptyDocs key={`e${item.documents[0].id}`} isOpened={item.isOpened === true} count={item.documents.length} testId={`${testIdBase}-empties-${item.documents[0].id}`} onToggle={() => toggleEmpties(item.documents, item.isOpened === true)} />
           ) : item.type === "gap" ? (
-            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} tip={formatGapTip(item.document, item.ids, readGapEdge(items, index), t)} testId={`${testIdBase}-gap-${item.ids[0]}`} onToggle={() => props.onOpenGap(item.ids)} />
+          ) : item.type === "opened" ? (
+            // 열쇠가 펼치기 전 틈과 같다 - 같은 단추로 남아 글쇠 포커스를 잃지 않는다
+            <TreeSkip key={`g${item.group}`} isOpened depth={item.depth} count={item.count} testId={`${testIdBase}-opened-${item.group}`} onToggle={() => props.onCloseGap(item.group)} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
               side={side}
               document={item.document}
-              hasGap={index > 0 && !isEmptyDocument(item) && !isEmptyDocument(list.visible[index - 1])}
+              hasGap={index > 0 && !isEmptyDocument(item) && !isEmptyDocument(items[index - 1])}
               isFolded={item.isFolded}
               nMatches={item.nMatches}
               isEmpty={isEmptyDocument(item)}
@@ -383,13 +397,15 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               showHidden={props.showHidden}
               isCursor={props.cursorId === item.info.paragraph.id}
               isSelected={props.selected.has(item.info.paragraph.id)}
-              selEdge={readSelEdge(list.visible, index, props.selected)}
+              selEdge={readSelEdge(items, index, props.selected, props.pickedLines)}
               isAncestor={props.ancestors.has(item.info.paragraph.id)}
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
-              lineLimit={stretchLineLimit(readLineLimit(props.fullLines, item.info.paragraph.id), isReasonRow(item.info.paragraph.id) ? readReasonReach(item.info, props.tobe?.pointedLines ?? NO_LINES) : 0)}
-              pickedLines={linePickId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
-              armedLineId={linePickId === item.info.paragraph.id ? props.armedLineId : null}
+              lineLimit={readTreeLineLimit(item.info, props)}
+              pickedLines={props.pickedLines.get(item.info.paragraph.id) ?? NO_LINES}
+              // 줄을 고른 문단만 받는다 - 나머지 행은 고름이 바뀌어도 다시 그리지 않는다
+              nPicked={props.pickedLines.has(item.info.paragraph.id) ? props.nPicked : 0}
+              armedLineId={props.cursorId === item.info.paragraph.id ? props.armedLineId : null}
               menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
               asisState={props.asis?.states.get(item.info.paragraph.id)}
               asisPending={props.asis?.pending.get(`paragraph:${item.info.paragraph.id}`)}
@@ -401,6 +417,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
               from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
               mark={props.tobe?.coverage.marks.get(item.info.paragraph.id) ?? null}
+              newLines={props.tobe?.newLines.get(item.info.paragraph.id) ?? NO_LINE_SET}
               isPointed={isPointedRow(item.info.paragraph.id)}
               reasonLines={isReasonRow(item.info.paragraph.id) ? (props.tobe?.pointedLines ?? NO_LINES) : NO_LINES}
               reasonTag={isPointedRow(item.info.paragraph.id) ? (props.tobe?.reasonTag ?? null) : null}
@@ -426,9 +443,85 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               onNaming={props.onNaming}
               onEdit={props.onEdit}
             />
-          ),
+          );
+  // 줄과 빈 칸을 한 줄로 평평하게 - 구간이 자라고 줄어도 줄의 key가 그대로라 다시 붙지 않는다
+  const drawn: ReactNode[] = [];
+  for (const segment of rows.segments) {
+    if (segment.kind === "space") {
+      drawn.push(<TreeSpace key={`s${segment.start}`} from={segment.start} to={segment.end} rowHeight={ROW_HEIGHT} marks={marks.filter((mark) => mark.row >= segment.start && mark.row < segment.end)} />);
+      continue;
+    }
+    // 빈 칸 뒤에서 시작하는 구간은 그 줄들의 문서 머리가 위 빈 칸에 있다 - 머리를 한 번 더 그려 위에 붙어 다니게 한다(어느 문서인지 잃지 않게)
+    const carried = segment.start > 0 ? findCarriedDocument(items, segment.start) : null;
+    if (carried !== null) {
+      drawn.push(
+        <DocumentRow
+          key={`c${carried.document.id}:${segment.start}`}
+          side={side}
+          document={carried.document}
+          hasGap={false}
+          isFolded={carried.isFolded}
+          nMatches={carried.nMatches}
+          isEmpty={false}
+          isLinked={false}
+          isCarried
+          asis={props.asis}
+          received={props.tobe?.coverage.documents.get(carried.document.id)}
+          canWrite={canWrite}
+          t={t}
+          onFold={props.onFoldDocument}
+          onMenu={setMenu}
+        />,
+      );
+    }
+    for (let index = segment.start; index < segment.end; index += 1) drawn.push(drawRow(items[index], index));
+  }
+
+  // To-be 머리의 수 글은 거름 칩과 함께 둔다 - 칩만 눌린 동안에는 같은 수를 두 번 말하지 않는다
+  const isMetaShown = props.headExtra === undefined || (side === "tobe" && (props.search !== null || props.nMatches === null));
+  return (
+    <section className="asg-col" data-side={side} data-testid={testIdBase} data-scanning={props.isScanning ? "" : undefined} aria-label={t(`assign.${side}.title`)}>
+      {props.isScanning && <i className="asg-scan-band" aria-hidden />}
+      <header className="asg-col-head">
+        <TreePanelHead
+          title={t(`tree.${side}.title`)}
+          meta={!isMetaShown ? "" : props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
+          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
+          tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
+          extra={props.headExtra}
+        />
+      </header>
+      <div
+        className="asg-col-body"
+        role="listbox"
+        aria-multiselectable="true"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) props.onBlankClick?.();
+        }}
+        aria-label={t(`assign.${side}.title`)}
+        tabIndex={0}
+        data-testid={`${testIdBase}-list`}
+        data-hv-pane={side}
+        data-fold-motion
+        ref={setScroller}
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (!isRowDoubleClick(event.target, ".asg-para, .asg-line")) return;
+          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
+        }}
+      >
+        {props.empty !== null && <TreeEmptyState tree={side} empty={props.empty} onClearFind={props.onClearSearch} onClearFilter={props.onClearFilter} />}
+        {items.length === 0 && props.empty === null && (
+          <EmptyState
+            icon={Search}
+            compact
+            testId={`${testIdBase}-empty`}
+            title={t(props.total === 0 ? `assign.${side}.noneTitle` : `assign.${side}.noMatchTitle`)}
+            body={t(props.total === 0 ? `assign.${side}.noneBody` : `assign.${side}.noMatchBody`)}
+          />
         )}
-        {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId={`${testIdBase}-more`} />}
+        {drawn}
+        {rows.tailFrom !== null && <LoadMoreBlock spaceFrom={rows.tailFrom} rowHeight={ROW_HEIGHT} testId={`${testIdBase}-more`} />}
         {tip.node}
       </div>
       <HoverEdge scroller={`[data-testid="${testIdBase}-list"]`} links={linkedAnchors ?? linkedIds} expected={nLinked} testId={`${testIdBase}-hover`} />
@@ -463,9 +556,10 @@ function readCanClear(source: SourceRef, subject: MenuSubject | null, asis: Asis
 /** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 맨 끝은 설명서에 묻기(읽기 전용에서는 그것만). 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
 function TreeMenu({ menu, subject, asis, canWrite, t, onClose, onPick, onAsk }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; canWrite: boolean; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void; onAsk: (subject: MenuSubject) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
+  const markStarts = useStartMarks(menu.anchor, t);
   const paragraphItems = subject === null ? null : (
     <>
-      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />}
+      {canWrite && <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} onPreviewStarts={markStarts} />}
       {canWrite && <div className="menu-sep" role="separator" />}
       <button type="button" role="menuitem" className="menu-item" data-testid={`${menu.id}-ask`} onClick={() => onAsk(subject)}>
         <MessageCircleQuestion size={14} strokeWidth={1.5} aria-hidden />
@@ -533,6 +627,41 @@ function isEmptyDocument(item: TreeDrawItem): boolean {
   return item.type === "empties" || (item.type === "document" && item.isEmpty === true);
 }
 
+/** 그 줄의 요소를 찾는 선택자(굴리는 칸 안) - 긴 Tree가 덩이의 화면 자리를 잴 때(lib/use-row-window.ts) */
+function selectRow(item: TreeDrawItem | undefined, testIdBase: string): string | null {
+  if (item === undefined) return null;
+  if (item.type === "paragraph") return `[data-testid="assign-para-${item.info.paragraph.id}"]`;
+  if (item.type === "document") return `[data-testid="assign-doc-${item.document.id}"]`;
+  if (item.type === "opened") return `[data-testid="${testIdBase}-opened-${item.group}"]`;
+  return item.type === "gap" ? `[data-testid="${testIdBase}-gap-${item.ids[0]}"]` : `[data-testid="${testIdBase}-empties-${item.documents[0].id}"]`;
+}
+
+/** 붙들 줄의 열쇠(lib/use-row-window.ts hold) - 보이는 문단 줄만. 숨은 줄은 숨은 줄 보기를 끄면 빠지니 붙들지 않는다 */
+function readHoldKey(element: HTMLElement): string | null {
+  const id = element.dataset.paraId;
+  return id === undefined || element.dataset.hidden !== undefined ? null : getAnchorKey({ kind: "paragraph", id: Number(id) });
+}
+
+/** 호버로 짚힌 As-is 줄의 열쇠 - 문단 줄과, 짚힌 문단을 품은 "⋯ n hidden" 틈(nLinked와 같은 셈) */
+function listLinkedKeys(items: readonly TreeDrawItem[], linkedIds: ReadonlySet<number>): string[] {
+  if (linkedIds.size === 0) return [];
+  const keys = [...linkedIds].map((id) => getAnchorKey({ kind: "paragraph", id }));
+  for (const item of items) if (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) keys.push(getAnchorKey({ kind: "gap", id: item.ids[0] }));
+  return keys;
+}
+
+/** 그 줄(start)이 든 문서의 머리 - 그 줄이 문서 머리 · 빈 문서 덩이면(제 머리가 있다) null */
+function findCarriedDocument(items: readonly TreeDrawItem[], start: number): Extract<TreeDrawItem, { type: "document" }> | null {
+  const first = items[start];
+  if (first === undefined || first.type === "document" || first.type === "empties") return null;
+  for (let at = start - 1; at >= 0; at -= 1) {
+    const item = items[at];
+    if (item.type === "document") return item;
+    if (item.type === "empties") return null;
+  }
+  return null;
+}
+
 /** "⋯ n hidden"의 툴팁 - 보이는 줄에 붙은 끝의 숨은 문단(lib/tree-model listGapRows), 그 사이에 빠진 수는 가운데 한 줄 */
 function formatGapTip(document: SideDocument, ids: readonly number[], edge: GapEdge, t: TFunc): string {
   const { head, tail, nMore } = listGapRows(document, ids, edge);
@@ -546,13 +675,15 @@ function readGapEdge(items: readonly TreeDrawItem[], index: number): GapEdge {
   return hasBefore && hasAfter ? "both" : hasBefore ? "after" : "before";
 }
 
-/** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 누르면 그 덩이의 문서 머리가 다시 선다 */
-function TreeEmptyDocs({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+/** 이어진 빈 문서 머리를 접은 한 줄(lib/tree-model foldEmptyDocuments) - 빈 문서 카드를 포갠 모양, 두 번 누르면 그 아래에 문서 머리가 서고, 다시 두 번 누르면 접힌다(⋯ n hidden과 같은 누르기) */
+function TreeEmptyDocs({ isOpened, count, testId, onToggle }: { isOpened: boolean; count: number; testId: string; onToggle: () => void }) {
   const { t } = useI18n();
-  const label = t("tree.empties", { n: count });
+  const { hint, pressProps } = useTwicePress(isOpened, onToggle);
+  const label = t(isOpened ? "tree.empties.opened" : "tree.empties", { n: count });
   return (
-    <button type="button" className="asg-empties" aria-label={`${label} · ${t("tree.empties.open")}`} data-tip={t("tree.empties.open")} data-testid={testId} data-count={count} onClick={onOpen}>
-      {label}
+    <button type="button" className="asg-empties" aria-label={`${label} · ${t(isOpened ? "tree.empties.close" : "tree.empties.open")}`} data-testid={testId} data-count={count} data-opened={isOpened ? "" : undefined} {...pressProps}>
+      <span className="asg-empties-tx">{label}</span>
+      {hint}
     </button>
   );
 }
@@ -568,6 +699,8 @@ interface DocumentRowProps {
   /** 맞는 것 없는 문서 - 이름 줄만(P7) */
   isEmpty: boolean;
   isLinked: boolean;
+  /** 빈 칸 뒤 구간의 맨 위에 한 번 더 그린 머리 - 제자리의 머리와 testid가 겹치지 않게 표시만 달리한다(동작은 같다) */
+  isCarried?: boolean;
   asis: AsisDecor | undefined;
   /** To-be 문서의 받은 문단 / 셀 문단 */
   received: { received: number; total: number } | undefined;
@@ -577,7 +710,7 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, asis, received, canWrite, t, onFold, onMenu }: DocumentRowProps) {
+function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLinked, isCarried, asis, received, canWrite, t, onFold, onMenu }: DocumentRowProps) {
   const targets = asis?.documentTargets.get(document.id);
   const pendingPick = asis?.pending.get(`document:${document.id}`);
   const chip = asis === undefined ? null : buildDocumentChip(targets, pendingPick, asis.tobeIndex);
@@ -587,11 +720,12 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
   // 문서 메뉴는 As-is 보내기뿐이다(문단 조작은 문단 · 줄에서)
   const canMenu = canWrite && asis !== undefined;
   const number = document.doc_no || t("assign.asis.noNumber");
+  const docTestId = isCarried ? `assign-doc-carried-${document.id}` : `assign-doc-${document.id}`;
   return (
     <>
       {hasGap && <TreeGap />}
       <TreeDocHead
-        data-testid={`assign-doc-${document.id}`}
+        data-testid={docTestId}
         data-side={side}
         data-folded={isFolded ? "" : undefined}
         data-faded={nMatches === 0 ? "" : undefined}
@@ -603,7 +737,7 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
           event.preventDefault();
           onMenu({ anchor, source, subject: null, id: menuId });
         }}
-        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
+        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`${docTestId}-fold`} onToggle={() => onFold(document.id)} />}
         number={
           // 긴 번호는 말줄임하고 잘렸을 때만 툴팁으로 전체(사용자 2026-12-13 F3, styles/tree-row.css .tree-no-text)
           <span className="tree-no-text" data-tip={number} data-tip-clip="">
@@ -613,26 +747,26 @@ function DocumentRow({ side, document, hasGap, isFolded, nMatches, isEmpty, isLi
         title={document.title}
         right={
           <>
-            {chip !== null && asis !== undefined && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(targets), pendingPick, asis.tobeIndex, t)} />}
+            {chip !== null && asis !== undefined && <StatusChip chip={chip} testId={`${docTestId}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(targets), pendingPick, asis.tobeIndex, t)} />}
             {nMatches !== undefined ? (
-              <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-matches`}>
+              <span className="tree-doc-count" data-testid={`${docTestId}-matches`}>
                 {t("tree.doc.matches", { n: nMatches })}
               </span>
             ) : received !== undefined ? (
-              <span className="tree-doc-count" data-tip={t("assign.new.receivedTip", { n: received.received, m: received.total })} data-testid={`assign-doc-${document.id}-received`}>
+              <span className="tree-doc-count" data-tip={t("assign.new.receivedTip", { n: received.received, m: received.total })} data-testid={`${docTestId}-received`}>
                 {t("assign.new.received", { n: received.received, m: received.total })}
               </span>
             ) : (
               // 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7)
               asis !== undefined && (
-                <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
+                <span className="tree-doc-count" data-testid={`${docTestId}-progress`}>
                   {progress ? `${progress.assigned} / ${progress.paragraphs}` : "0 / 0"}
                 </span>
               )
             )}
           </>
         }
-        more={canMenu && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`assign-doc-${document.id}-menu`} isExpanded={false} onOpen={(event) => onMenu({ anchor: event.currentTarget, source, subject: null, id: menuId })} />}
+        more={canMenu && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`${docTestId}-menu`} isExpanded={false} onOpen={(event) => onMenu({ anchor: event.currentTarget, source, subject: null, id: menuId })} />}
       />
     </>
   );
@@ -661,6 +795,8 @@ interface ParagraphRowProps {
   isOpen: boolean;
   lineLimit: number | null;
   pickedLines: readonly number[];
+  /** ParagraphTreeProps.nPicked - 줄을 고르지 않은 문단은 0 */
+  nPicked: number;
   armedLineId: number | null;
   /** 열린 메뉴의 열쇠 - 연 ⋯의 aria-expanded */
   menuId: string | null;
@@ -675,6 +811,8 @@ interface ParagraphRowProps {
   from: string;
   /** To-be에만 있는 문단을 어떻게 정했나 - 꼬리표 "새로 더함" · "뺌" */
   mark: ToBeOnlyMark | null;
+  /** 새 줄(TobeDecor.newLines) - 없는 문단은 늘 같은 빈 집합 */
+  newLines: ReadonlySet<number>;
   isPointed: boolean;
   /** 가리킨 추천의 근거 줄 - 가리킨 문단만 받는다(나머지 행은 늘 같은 빈 목록) */
   reasonLines: readonly number[];
@@ -689,7 +827,7 @@ interface ParagraphRowProps {
   t: TFunc;
   onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
   onLineClick: LineClickHandler | undefined;
-  onPickLines: ((paragraphId: number, lineIds: readonly number[]) => void) | undefined;
+  onPickLines: PickLinesHandler | undefined;
   onToggle: (paragraphId: number) => void;
   onFold: (paragraphId: number) => void;
   onShowAllLines: (paragraphId: number) => void;
@@ -768,6 +906,15 @@ function NameSpot(props: { paragraphId: number; name: string; isNaming: boolean;
   );
 }
 
+interface PickEdge {
+  isFirst: boolean;
+  isLast: boolean;
+}
+
+function readChunkLine(chunk: LineChunk | undefined): ParagraphLine | undefined {
+  return chunk?.type === "line" ? chunk.line : undefined;
+}
+
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
 
 const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
@@ -782,19 +929,25 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const label = paragraph.label;
   const isObject = isObjectParagraph(paragraph);
   const marks = search === null || matchKind === null ? null : markSearchFields([label, paragraph.title], search, matchKind);
-  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 lines-open planShownLines
-  const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
+  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 shown-lines planParagraphLines(Shift 범위도 같은 것을 읽는다)
+  const { shown, lineHits } = planParagraphLines(info, { isOpen, lineLimit: props.lineLimit, showHidden, search: matchKind === null ? null : search });
   // Meaning은 칠할 글자가 없다 - 대표 줄이 걸렸으면 "본문에서"를 달지 않는다
   const isHeadMeant = matchKind === "meaning" && paragraph.head_line_id !== null && lineHits?.hits.has(paragraph.head_line_id) === true;
-  const bodyLines = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listBodyLines(info, showHidden) : [];
-  const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
   const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
   const keptTip = formatKeptTip(paragraph.kept_by_below, t);
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
   // 여럿 고른 줄의 수 뱃지 - 문단 안 줄 차례로 첫 고른 줄에 하나(사이가 떨어져도 모두 센 수)
   const firstPickedLineId = props.pickedLines.length < 2 ? null : (info.lines.find((line) => props.pickedLines.includes(line.id))?.id ?? null);
-  const renderLine = (line: ParagraphLine) => (
+  // 문단째 고른 여럿 · 섞은 고름에서 펼친 줄의 테두리 - 줄을 따로 고르지 않았으면 제목과 한 상자(통째로 간다), 골랐으면 나머지 줄에 옅은 상자
+  const hasLinesShown = isOpen || shown.isHitView;
+  const isSelWrapping = props.selEdge !== null && props.pickedLines.length === 0 && hasLinesShown;
+  const linesTone = props.selEdge === null || !hasLinesShown ? undefined : isSelWrapping ? "whole" : "rest";
+  const pickedSet = new Set(props.pickedLines);
+  // 고른 줄의 상자 - 위아래로 이어진 고른 줄이 상자 하나를 나눠 갖는다
+  const readPickEdge = (line: ParagraphLine | undefined, prev: ParagraphLine | undefined, next: ParagraphLine | undefined): PickEdge | null =>
+    line === undefined || !pickedSet.has(line.id) ? null : { isFirst: prev === undefined || !pickedSet.has(prev.id), isLast: next === undefined || !pickedSet.has(next.id) };
+  const renderLine = (line: ParagraphLine, edge: PickEdge | null = null) => (
     <LineRow
       key={line.id}
       side={side}
@@ -803,10 +956,13 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
       state={props.asisState}
       pending={props.linePending.get(`line:${line.id}`)}
       tobeIndex={tobeIndex}
-      isSelected={props.pickedLines.includes(line.id)}
+      isSelected={pickedSet.has(line.id)}
+      isBoxFirst={edge?.isFirst}
+      isBoxLast={edge?.isLast}
       selBadge={line.id === firstPickedLineId ? t("assign.multi.badge.lines", { n: formatCount(props.pickedLines.length) }) : undefined}
       isArmed={props.armedLineId === line.id}
       isReason={props.reasonLines.includes(line.id)}
+      isNew={props.newLines.has(line.id)}
       reasonTag={props.reasonTag !== null && props.reasonLines.includes(line.id) ? (line.id === props.reasonLines[0] ? props.reasonTag : "") : null}
       followKey={props.sentLines.has(line.id) ? props.followKey : null}
       pickedLines={props.pickedLines}
@@ -869,7 +1025,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-selected={isAsis && props.isSelected ? "" : undefined}
         data-sel-block={props.selEdge === null ? undefined : ""}
         data-sel-first={props.selEdge?.isFirst ? "" : undefined}
-        data-sel-last={props.selEdge?.isLast ? "" : undefined}
+        data-sel-last={props.selEdge?.isLast && !isSelWrapping ? "" : undefined}
         badge={props.selEdge !== null && props.selEdge.count >= 2 ? t(isAsis ? "assign.multi.badge.paragraphs" : "assign.multi.badge.sections", { n: formatCount(props.selEdge.count) }) : undefined}
         data-linked={props.isLinked ? "" : undefined}
         data-hidden={paragraph.hidden ? "" : undefined}
@@ -975,6 +1131,11 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 {props.suggestRank}
               </span>
             )}
+            {props.newLines.size > 0 && (
+              <span className="asg-newlines" data-tip={t("assign.para.newLinesTip")} data-testid={`assign-para-${paragraph.id}-new-lines`}>
+                {t("assign.para.newLines", { n: props.newLines.size })}
+              </span>
+            )}
             {props.mark !== null && <NewMark mark={props.mark} testId={`assign-para-${paragraph.id}-mark`} />}
             {!isAsis && props.count > 0 && (
               // 받은 문단에만 흐린 ←n, 어느 As-is에서 왔는지는 툴팁 - 0은 그리지 않는다(사용자 결정 2026-12-11 - 줄마다 0이 소음이었다)
@@ -986,10 +1147,10 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         }
         more={<MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
       />
-      {(isOpen || shown.isHitView) && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-find-miss={props.isFindMiss ? "" : undefined} data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
-          {planLineChunks(shown.rows, info.document.tables).map((chunk) => {
-            if (chunk.type === "line") return renderLine(chunk.line);
+      {hasLinesShown && (
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-find-miss={props.isFindMiss ? "" : undefined} data-search-lines={shown.isHitView ? "" : undefined} data-sel={linesTone} data-sel-last={isSelWrapping && props.selEdge?.isLast ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
+          {planLineChunks(shown.rows, info.document.tables).map((chunk, at, chunks) => {
+            if (chunk.type === "line") return renderLine(chunk.line, readPickEdge(chunk.line, readChunkLine(chunks[at - 1]), readChunkLine(chunks[at + 1])));
             const key = `${paragraph.id}:${chunk.box.tableIndex}`;
             // 머리 누르기 = 그 표의 고를 줄 전부(문단 행 누르기와 같은 손놀림, 사용자 요청 2026-12-10), 두 번 = Preview의 그 표로
             const pickIds = chunk.lines.filter((line) => !line.hidden && isPickableLine(line)).map((line) => line.id);
@@ -1002,8 +1163,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 box={chunk.box}
                 lines={chunk.lines}
                 isBare={isObject}
-                isPicked={pickIds.length > 0 && pickIds.every((id) => props.pickedLines.includes(id))}
-                onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : () => props.onPickLines?.(paragraph.id, pickIds)}
+                picked={readBoxPick(pickIds, pickedSet, props.nPicked)}
+                onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : (event) => props.onPickLines?.(paragraph.id, pickIds, readMods(event), event.currentTarget.closest<HTMLElement>(".asg-tbox") ?? event.currentTarget)}
                 onReveal={jump === null ? undefined : () => props.onJump(jump, true)}
                 menu={renderBoxMenu(chunk.box.tableIndex)}
                 onContextMenu={readBoxContextMenu(chunk.box.tableIndex)}
@@ -1011,7 +1172,12 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 isFolded={props.foldedBoxes.has(key)}
                 t={t}
                 onToggle={() => props.onToggleBox(key)}
-                renderLine={renderLine}
+                // 칸 격자의 칸 줄은 옆으로 이어져 상자를 잇지 않는다 - 행 줄 · 목록으로 그린 표만
+                renderLine={(line) => {
+                  if (!pickedSet.has(line.id) || (chunk.box.grid && line.cells == null)) return renderLine(line);
+                  const row = chunk.lines.indexOf(line);
+                  return renderLine(line, readPickEdge(line, chunk.lines[row - 1], chunk.lines[row + 1]));
+                }}
               />
             );
           })}
@@ -1022,15 +1188,26 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   );
 });
 
+/** 표에서 고른 것 - whole은 표 하나만(하나로 보낸다), 아니면 고른 줄 수(보통 줄처럼 간다) */
+interface BoxPick {
+  isWhole: boolean;
+  n: number;
+}
+
+function readBoxPick(pickIds: readonly number[], picked: ReadonlySet<number>, nPicked: number): BoxPick {
+  const n = pickIds.filter((id) => picked.has(id)).length;
+  return { isWhole: n > 0 && n === pickIds.length && nPicked === n, n };
+}
+
 interface TableBoxViewProps {
   box: TableBox;
   lines: readonly ParagraphLine[];
   /** 오브젝트 안의 표 - 행이 이미 이름을 그리니 머리 없이 칸만(사용자 요청 2026-12-10: 제목이 겹쳐 보였다) */
   isBare: boolean;
-  /** 그 표의 고를 줄을 모두 골랐다 - 머리를 고른 톤으로 */
-  isPicked: boolean;
+  /** 표 전체를 골랐으면 상자 테 하나와 머리를 고른 톤으로, 행만 골랐으면 머리에 그 수만 */
+  picked: BoxPick;
   /** 머리 누르기 - 표의 줄 전부 고르기. 없으면(고를 줄이 없다) 머리 누르기는 접기 */
-  onPick?: () => void;
+  onPick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** 머리 두 번 누르기 - Preview를 열고 그 표로 */
   onReveal?: () => void;
   /** 머리 옆 ⋯(표 자리 줄의 메뉴) - 없으면 그리지 않는다 */
@@ -1048,7 +1225,7 @@ interface TableBoxViewProps {
  * 표 상자(설계 2026-12-10 T-range · 2026-12-11 뼈대 표) - 같은 상자 표(서버 box_index)의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
-function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+function TableBoxView({ box, lines, isBare, picked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const draw = (id: number) => {
     const line = byId.get(id);
@@ -1094,7 +1271,7 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
       data-table-index={box.tableIndex}
       data-folded={isFolded ? "" : undefined}
       data-grid={box.grid ? "" : undefined}
-      data-picked={isPicked ? "" : undefined}
+      data-picked={picked.isWhole ? "" : undefined}
       onContextMenu={
         onContextMenu === undefined
           ? undefined
@@ -1110,6 +1287,7 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
         <button
           type="button"
           className="asg-tbox-head"
+          data-tip={onPick === undefined ? undefined : t("assign.table.headTip")}
           data-testid={`${testId}-head`}
           onMouseDown={preventModifierSelect}
           onClick={onPick ?? onToggle}
@@ -1120,6 +1298,11 @@ function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, on
         >
           <Table2 size={12} strokeWidth={1.5} aria-hidden />
           <span>{t("assign.table.box", { n: box.rows })}</span>
+          {picked.n > 0 && (
+            <span key={picked.isWhole ? "whole" : "part"} className="asg-tbox-pick" data-whole={picked.isWhole ? "" : undefined} data-testid={`${testId}-pick`}>
+              {picked.isWhole ? t("assign.table.whole") : t(`assign.table.${lines.some((line) => line.cells != null) ? "row" : "line"}${picked.n === 1 ? "One" : "Many"}`, { n: picked.n })}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -1181,9 +1364,14 @@ interface LineRowProps {
   isSelected: boolean;
   /** 여럿 고른 줄의 첫 줄에만 - 수 뱃지 */
   selBadge?: string;
+  /** 고른 줄 상자의 위 · 아래 끝인가 - 상자로 그리지 않는 줄(칸 격자의 칸)이면 undefined */
+  isBoxFirst?: boolean;
+  isBoxLast?: boolean;
   isArmed: boolean;
   /** 가리킨 추천의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q2) */
   isReason: boolean;
+  /** To-be Unassigned 거름을 켠 동안의 새 줄(TobeDecor.newLines) */
+  isNew: boolean;
   /** 근거 줄에 올린 동안(시안 2) - null이면 평소, 빈 글이면 테두리만, 글이면 테두리 + 끝 꼬리표(첫 근거 줄) */
   reasonTag: string | null;
   /** 커서 As-is 문단이 이 To-be 줄로 보냈으면 그 번호(`← 7.1`) */
@@ -1202,7 +1390,7 @@ interface LineRowProps {
  * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
  * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
  */
-function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isArmed, isReason, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selBadge, isBoxFirst, isBoxLast, isArmed, isReason, isNew, reasonTag, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
   // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
@@ -1243,8 +1431,12 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, selB
       data-struck={chip?.tone === "deleted" ? "" : undefined}
       data-selected={isSelected ? "" : undefined}
       data-sel-badge={selBadge === undefined ? undefined : ""}
+      data-box={isBoxFirst === undefined ? undefined : ""}
+      data-box-first={isBoxFirst ? "" : undefined}
+      data-box-last={isBoxLast ? "" : undefined}
       data-armed={isArmed ? "" : undefined}
       data-reason={isReason ? "" : undefined}
+      data-new={isNew ? "" : undefined}
       data-reason-hot={reasonTag !== null ? "" : undefined}
       data-reason-tag={reasonTag || undefined}
       data-jump={jump === null ? undefined : ""}

@@ -1,6 +1,6 @@
 // 두 Tree(As-is · To-be 문단 나무)의 화면 계산 - 문단의 깊이(서버 level - lib/paragraph-model.ts)와 접기 · 문서 접기를 지난 줄 차례, 그리고 두 Tree가 함께 쓰는 거름 보기(planFilterView).
 // 깊이 · 접기는 들여쓰기와 쉐브론에만 쓰는 보이기 계산이다(docs/design/2026-12-05-v2-ui-base.html 층 2, D3 · D4).
-// 거름 보기(3-1, D15): 찾기 · 거름 칩에 맞는 줄 + 위 조상(톤 다운) + 빠진 줄은 "⋯ n hidden" 한 줄 - 커서 줄은 맞지 않아도 남는다.
+// 거름 보기(3-1, D15): 찾기 · 거름 칩에 맞는 줄 + 위 조상(톤 다운) + 빠진 줄은 "⋯ n hidden" 한 줄(두 번 눌러 펴면 그 자리에 "⋯ n unhidden") - 커서 줄은 맞지 않아도 남는다.
 import type { SideDocument } from "./api-paragraphs";
 import type { ParagraphIndex, ParagraphInfo } from "./paragraph-model";
 import type { MatchKind } from "./tree-search";
@@ -50,40 +50,58 @@ export function listSelectedAncestors(id: number | null, readParent: (id: number
 }
 
 /**
- * As-is에서 한 단계 낮은 선택 톤을 받을 문단(P8, 사용자 승인 2026-12-05) - 커서 문단의 조상, 그리고 커서 문단 안의 줄을 골랐으면 커서 문단 자신도
- * (진한 선택은 고른 줄이 받는다). 문단 자체를 골랐으면(줄 없음) 조상만
+ * 한 단계 낮은 선택 톤을 받을 문단(P8, 사용자 승인 2026-12-05 · 두 Tree 같게 2026-12-29) - 커서 문단의 조상, 그리고 문단째 고르지 않고 그 안의 줄만 고른 문단
+ * (진한 선택은 고른 줄이 받는다)
  */
-export function listAsisSelectedAncestors(cursor: number | null, pickedLines: readonly number[], readParent: (id: number) => number | null | undefined): ReadonlySet<number> {
-  const ancestors = listSelectedAncestors(cursor, readParent);
-  return cursor === null || pickedLines.length === 0 ? ancestors : new Set([cursor, ...ancestors]);
+export function listPickAncestors(pick: { cursor: number | null; paragraphs: readonly number[]; titles: readonly number[] }, readParent: (id: number) => number | null | undefined): ReadonlySet<number> {
+  const titles = new Set(pick.titles);
+  return new Set([...pick.paragraphs.filter((id) => !titles.has(id)), ...listSelectedAncestors(pick.cursor, readParent)]);
 }
 
-/** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 커서 줄 · ancestor 맞는 줄의 위 조상(톤 다운) · opened 누른 "⋯ n hidden"이 편 줄 */
-export type FilterTone = "match" | "kept" | "ancestor" | "opened";
+/** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 고른 줄 · context 맞지 않지만 지금 일에 걸린 줄(간 곳 · 추천 · 방금 보낸 곳, 톤 다운) · ancestor 그 줄들의 위 조상(톤 다운) · opened 두 번 누른 "⋯ n hidden"이 편 줄 */
+export type FilterTone = "match" | "kept" | "context" | "ancestor" | "opened";
 
 export interface FilterRow {
   id: number;
   depth: number;
   isMatch: boolean;
   isKept: boolean;
+  isContext?: boolean;
 }
 
 export type FilterStep =
   | { type: "row"; at: number; tone: FilterTone }
   /** 이어서 빠진 줄 - 이름은 첫 줄 id, 깊이는 첫 줄의 것 */
-  | { type: "gap"; ids: number[]; depth: number };
+  | { type: "gap"; ids: number[]; depth: number }
+  /** 편 틈의 머리 - group은 펼 때의 첫 줄 id, count는 맞지 않는데 펴서 보이는 줄 수 */
+  | { type: "opened"; group: number; count: number; depth: number };
+
+/** 편 틈 - 편 줄 id → 그 틈의 이름(펼 때의 첫 줄 id). 줄마다 들고 있어 편 줄을 눌러 커서가 그 안에 서도 나머지가 도로 숨지 않는다 */
+export type OpenedGaps = ReadonlyMap<number, number>;
+
+/** 줄마다 든 편 틈(없으면 null) - 펼 때 없던 줄(숨은 줄 보기를 켬 · 문단을 나눔)이 같은 틈의 두 줄 사이에 서면 그 틈에 든다 */
+function readOpenedGroups(rows: readonly FilterRow[], openedGaps: OpenedGaps): (number | null)[] {
+  const groups = rows.map((row) => openedGaps.get(row.id) ?? null);
+  let last = -1;
+  for (let at = 0; at < groups.length; at += 1) {
+    if (groups[at] === null) continue;
+    if (last !== -1 && groups[last] === groups[at]) groups.fill(groups[at], last + 1, at);
+    last = at;
+  }
+  return groups;
+}
 
 /**
  * 거름 보기의 줄 계획(두 Tree가 같이 쓴다) - rows는 나무 차례(윗줄이 먼저)와 깊이. 맞는 줄과 남길 줄의 위 조상을 살리고, 이어서 빠진 줄은 하나의 틈으로 묶는다.
- * openedGaps(틈의 첫 줄 id)에 든 틈은 그 자리만 펼친다. 조상은 깊이 쌓기로 한 번에 찾는다 - 긴 문서(수천 줄)에서도 줄 수에 비례한다
+ * openedGaps에 든 틈은 그 자리만 펼치고 첫 줄 위에 머리(opened)를 둔다 - 다시 숨기는 줄. 조상은 깊이 쌓기로 한 번에 찾는다 - 긴 문서(수천 줄)에서도 줄 수에 비례한다
  */
-export function planFilterView(rows: readonly FilterRow[], openedGaps: ReadonlySet<number>): FilterStep[] {
+export function planFilterView(rows: readonly FilterRow[], openedGaps: OpenedGaps): FilterStep[] {
   const tones: (FilterTone | null)[] = rows.map(() => null);
   const stack: number[] = [];
   rows.forEach((row, at) => {
     while (stack.length > 0 && rows[stack[stack.length - 1]].depth >= row.depth) stack.pop();
-    if (row.isMatch || row.isKept) {
-      tones[at] = row.isMatch ? "match" : "kept";
+    if (row.isMatch || row.isKept || row.isContext === true) {
+      tones[at] = row.isMatch ? "match" : row.isKept ? "kept" : "context";
       // 위로 올라가며 조상을 살린다 - 이미 살아 있는 줄을 만나면 그 위도 살아 있다
       for (let up = stack.length - 1; up >= 0 && tones[stack[up]] === null; up -= 1) tones[stack[up]] = "ancestor";
     }
@@ -93,17 +111,27 @@ export function planFilterView(rows: readonly FilterRow[], openedGaps: ReadonlyS
   let run: number[] = [];
   const closeRun = () => {
     if (run.length === 0) return;
-    if (openedGaps.has(rows[run[0]].id)) for (const at of run) steps.push({ type: "row", at, tone: "opened" });
-    else steps.push({ type: "gap", ids: run.map((at) => rows[at].id), depth: rows[run[0]].depth });
+    steps.push({ type: "gap", ids: run.map((at) => rows[at].id), depth: rows[run[0]].depth });
     run = [];
   };
+  const groups = readOpenedGroups(rows, openedGaps);
+  const counts = new Map<number, number>();
+  groups.forEach((group, at) => {
+    if (group !== null && tones[at] !== "match") counts.set(group, (counts.get(group) ?? 0) + 1);
+  });
   tones.forEach((tone, at) => {
-    if (tone === null) {
+    const group = groups[at];
+    if (tone === null && group === null) {
       run.push(at);
       return;
     }
     closeRun();
-    steps.push({ type: "row", at, tone });
+    const count = group === null ? undefined : counts.get(group);
+    if (group !== null && count !== undefined) {
+      steps.push({ type: "opened", group, count, depth: rows[at].depth });
+      counts.delete(group); // 머리는 틈마다 하나
+    }
+    steps.push({ type: "row", at, tone: tone ?? "opened" });
   });
   closeRun();
   return steps;
@@ -119,29 +147,33 @@ export type TreeItem =
   | { type: "document"; document: SideDocument; isFolded: boolean; nMatches?: number; isEmpty?: true }
   /** tone - 거름 보기일 때만. kind - 찾기에 맞은 문단의 판정(칠 등급이 이것을 따른다) */
   | { type: "paragraph"; info: ParagraphInfo; depth: number; hasChildren: boolean; isFolded: boolean; tone?: FilterTone; kind?: MatchKind }
-  /** 거름 보기에서 이어서 빠진 문단 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
-  | { type: "gap"; document: SideDocument; ids: number[]; depth: number };
+  /** 거름 보기에서 이어서 빠진 문단 - "⋯ n hidden", 두 번 누르면 그 자리만 펼친다 */
+  | { type: "gap"; document: SideDocument; ids: number[]; depth: number }
+  /** 편 틈의 머리 - "⋯ n unhidden", 두 번 누르면 다시 숨긴다 */
+  | { type: "opened"; document: SideDocument; group: number; count: number; depth: number };
 
-/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 누르면 그 덩이만 편다) */
-export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[] };
+/** 그려질 줄 - Tree 줄에 더해, 거름 보기에서 이어진 빈 문서 머리를 접은 한 줄("⋯ n documents with no match", 두 번 누르면 그 덩이만 편다). isOpened면 편 덩이의 머리(두 번 누르면 다시 접는다) */
+export type TreeDrawItem = TreeItem | { type: "empties"; documents: SideDocument[]; isOpened?: true };
 
 // 이만큼 이어진 빈 문서부터 한 줄로 접는다 - 하나뿐이면 같은 높이의 줄을 바꿔 그리기만 해 접을 까닭이 없다
 const EMPTY_FOLD_MIN = 2;
 
 /**
  * 거름 보기의 빈 문서 머리(isEmpty)가 이어진 덩이를 한 줄로 접는다(사용자 2026-12-14 F3 - 거름 화면이 빈 문서 이름으로 차지 않게).
- * opened(덩이 첫 문서 id)에 든 덩이와 keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
+ * opened(사람이 편 문서 id)에 든 덩이는 머리를 두고 펴고, keepDocumentId(굴러 갈 문서)가 든 덩이는 편 그대로. 접은 것이 없으면 같은 배열을 돌려준다
  */
 export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlySet<number>, keepDocumentId: number | null): readonly TreeDrawItem[] {
   const out: TreeDrawItem[] = [];
   let run: Extract<TreeItem, { type: "document" }>[] = [];
-  let hasFolded = false;
+  let hasRow = false; // 덩이의 머리 줄이 하나라도 섰나
   const closeRun = () => {
-    const isOpen = run.length < EMPTY_FOLD_MIN || opened.has(run[0].document.id) || run.some((item) => item.document.id === keepDocumentId);
-    if (isOpen) out.push(...run);
+    const documents = run.map((item) => item.document);
+    const isOpened = documents.length >= EMPTY_FOLD_MIN && documents.some((document) => opened.has(document.id));
+    const isPlain = !isOpened && (documents.length < EMPTY_FOLD_MIN || documents.some((document) => document.id === keepDocumentId));
+    if (isPlain) out.push(...run);
     else {
-      out.push({ type: "empties", documents: run.map((item) => item.document) });
-      hasFolded = true;
+      out.push(...(isOpened ? [{ type: "empties" as const, documents, isOpened }, ...run] : [{ type: "empties" as const, documents }]));
+      hasRow = true;
     }
     run = [];
   };
@@ -154,7 +186,7 @@ export function foldEmptyDocuments(items: readonly TreeItem[], opened: ReadonlyS
     out.push(item);
   }
   if (run.length > 0) closeRun();
-  return hasFolded ? out : items;
+  return hasRow ? out : items;
 }
 
 // 틈 툴팁에 보일 문단 수 - 보이는 줄에 붙은 쪽만(한쪽만 붙었으면 그쪽 3개, 두 쪽이면 앞 · 뒤 2개씩). 전부 싣으면 목록을 덮을 만큼 길었다(사용자 2026-12-14)
@@ -194,9 +226,13 @@ export interface TreeFolds {
 /** 거름 보기 - 맞는 문단(상태 거름 · 찾기를 지난 것)과 펼친 틈 */
 export interface TreeFilterView {
   matches: ReadonlySet<number>;
-  openedGaps: ReadonlySet<number>;
+  openedGaps: OpenedGaps;
   /** 찾기에 맞은 문단과 그 종류 - 상태 거름만이면 비었다 */
   hits?: ReadonlyMap<number, MatchKind>;
+  /** 맞지 않아도 흐리게 함께 보일 문단(To-be의 Unassigned 거름 - 고른 As-is가 간 곳 · 추천 · 방금 보낸 곳) */
+  context?: ReadonlySet<number>;
+  /** 맞지 않아도 남길 고른 문단들 - 여럿 고름의 커서 아닌 문단 */
+  kept?: ReadonlySet<number>;
 }
 
 export interface TreeView {
@@ -276,7 +312,7 @@ function planDocument(document: SideDocument, infos: readonly ParagraphInfo[], v
 }
 
 function planFilteredDocument(document: SideDocument, infos: readonly ParagraphInfo[], view: TreeView, filter: TreeFilterView, items: TreeItem[], order: number[]): void {
-  const rows = infos.map((info) => ({ id: info.paragraph.id, depth: info.depth, isMatch: filter.matches.has(info.paragraph.id), isKept: info.paragraph.id === view.keep }));
+  const rows = infos.map(({ paragraph: { id }, depth }) => ({ id, depth, isMatch: filter.matches.has(id), isKept: id === view.keep || filter.kept?.has(id) === true, isContext: filter.context?.has(id) === true }));
   const isFolded = view.folds.documents.has(document.id);
   const nMatches = rows.filter((row) => row.isMatch).length;
   // 접은 문서는 머리만 - 남길 문단은 그래도 남긴다
@@ -292,10 +328,14 @@ function planFilteredDocument(document: SideDocument, infos: readonly ParagraphI
       items.push({ type: "gap", document, ids: step.ids, depth: step.depth });
       continue;
     }
+    if (step.type === "opened") {
+      items.push({ type: "opened", document, group: step.group, count: step.count, depth: step.depth });
+      continue;
+    }
     const info = infos[step.at];
     const id = info.paragraph.id;
     items.push({ type: "paragraph", info, depth: info.depth, hasChildren: info.hasChildren, isFolded: false, tone: step.tone, kind: filter.hits?.get(id) });
-    // 조상은 구조만 보이는 줄이다 - J/K · Shift 범위에 끼면 거름이 숨긴 뜻(이미 보낸 위 문단)까지 골라 덮어쓴다. 누르면 커서(kept)가 되어 차례에 든다
-    if (step.tone !== "ancestor") order.push(id);
+    // 조상과 함께 보이는 줄은 보이기만 한다 - J/K · Shift 범위에 끼면 거름이 숨긴 뜻(이미 보낸 문단)까지 골라 덮어쓴다. 누르면 커서(kept)가 되어 차례에 든다
+    if (step.tone !== "ancestor" && step.tone !== "context") order.push(id);
   }
 }

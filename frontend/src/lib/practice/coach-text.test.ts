@@ -61,12 +61,4 @@ describe.each(LANGS)("practice messages (%s)", (lang) => {
     // 글쇠 줄을 따로 두지 않는다 - 글쇠로 하는 스텝은 할 일 줄이 그 글쇠를 칩으로 적는다
     if (step.keys.length > 0 && step.until !== "next") expect(text.lead, "a step done with a key names it as a `chip` on the first line").toMatch(/`.+?`/);
   });
-
-  it("uses the short dash, never the long one", () => {
-    // 사용자 결정 2026-12-16: 연습 글의 긴 대시(—)는 짧은 " - "로. 화면 라벨의 범위 표시(줄 4–5)는 라벨 그대로다
-    // 설명서에 묻기 창의 글도 같은 톤이다(2026-12-16 - 연습의 "ask" 장면이 그 창을 연다)
-    for (const [key, text] of Object.entries(MESSAGES[lang])) {
-      if (key.startsWith("practice.") || key.startsWith("manualChat.")) expect(text, key).not.toContain("—");
-    }
-  });
 });

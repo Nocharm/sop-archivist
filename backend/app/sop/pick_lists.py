@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.routers.admin import KstDatetime
-from app.sop.constants import PICK_FIELDS
+from app.sop.constants import NOT_APPLICABLE_TEXT, PICK_FIELDS
 from app.sop.errors import raise_rule
 from app.sop.identity_text import fold_blanks
 from app.sop.models import JustificationPhrase
@@ -90,7 +90,7 @@ async def _find_pick(session: AsyncSession, field: str, folded: str) -> Justific
 async def note_pick(session: AsyncSession, field: str, text: str, *, output_lang: str, actor: str, may_add: bool = True) -> None:
     """저장한 글을 적는다 — 있던 문구면 쓰인 수를 늘리고, 새 글이면 후보(listed=false)로 더한다(may_add일 때만). 빈 글 · 너무 긴 글은 적지 않는다."""
     folded = fold_blanks(text)
-    if not folded or len(folded) > MAX_PICK_CHARS:
+    if not folded or folded == NOT_APPLICABLE_TEXT or len(folded) > MAX_PICK_CHARS:
         return
     pick = await _find_pick(session, field, folded)
     if pick is None:

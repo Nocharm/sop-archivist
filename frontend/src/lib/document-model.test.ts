@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SopDocument } from "./api-documents";
-import { getReasonKey, getWarningChip, listRowActions } from "./document-model";
+import { getReasonKey, getWarningChip, listRowActions, splitRowActions } from "./document-model";
 import { interpolateMessage } from "./i18n";
 import { MESSAGES } from "./i18n-messages";
 
@@ -54,6 +54,14 @@ describe("listRowActions", () => {
     expect(listRowActions({ status: "failed" }, false, true)).toEqual(["open-assign"]);
     expect(listRowActions({ status: "failed" }, true)).toEqual(["open-assign", "delete"]);
     expect(listRowActions({ status: "rejected" }, false)).toEqual(["open-assign"]);
+  });
+});
+
+describe("splitRowActions", () => {
+  it("keeps the two ways to open the document and gathers the rest, unless only one is left", () => {
+    expect(splitRowActions(listRowActions({ status: "ready" }, true))).toEqual({ shown: ["open-assign", "original"], more: ["paragraph-excel", "reread", "replace", "delete"] });
+    expect(splitRowActions(listRowActions({ status: "ready" }, false, true)).more).toEqual([]);
+    expect(splitRowActions(listRowActions({ status: "failed" }, true)).shown).toEqual(["open-assign", "delete"]);
   });
 });
 

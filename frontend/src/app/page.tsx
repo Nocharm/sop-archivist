@@ -1,16 +1,18 @@
 // 홈 = 묶음 목록 - 내가 구성원인 묶음을 최근 순으로 보이고(bundle.admin이면 전부), 권한이 있으면 New bundle 창으로 새 묶음을 만든다. 워드마크와 로그인 복귀가 이리로 온다.
 "use client";
 
-import { FolderOpen, Plus, RefreshCw } from "lucide-react";
+import { FolderOpen, Plus, RefreshCw, UserRoundX } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { BundleCards } from "@/components/bundles/bundle-cards";
+import { BundleRowMenu, hasBundleMenu } from "@/components/bundles/bundle-row-menu";
 import { NewBundleModal } from "@/components/bundles/new-bundle-modal";
 import { RoleTag } from "@/components/status";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Truncate } from "@/components/ui/motion";
+import { ApiError } from "@/lib/api";
 import { hasPermission } from "@/lib/access";
 import { listBundles, type Bundle, type BundleListItem, type BundleProgress } from "@/lib/api-bundles";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -26,6 +28,11 @@ import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const SKELETON_ROWS = 3;
 const LIST_KEY = "bundles";
+
+/** 직원 목록에 없거나 떠난 계정(backend sop/membership.py inactive_account) */
+function isInactive(error: unknown): boolean {
+  return error instanceof ApiError && error.rule?.code === "inactive_account";
+}
 
 function ProgressValue({ progress }: { progress: BundleProgress }) {
   if (progress.paragraphs === 0) return <span className="text-ink-4">–</span>;
@@ -132,6 +139,9 @@ export default function BundleListPage() {
       cell: (bundle) => <span className="tabular-nums text-ink-2">{formatKst(bundle.updated_at)}</span>,
     },
   ];
+  if (data?.some(hasBundleMenu)) {
+    columns.push({ key: "menu", header: <span className="sr-only">{t("bundles.menu")}</span>, align: "end", nowrap: true, cell: (bundle) => <BundleRowMenu bundle={bundle} onChanged={reload} /> });
+  }
 
   return (
     <div className="dense min-h-full bg-surface">
@@ -148,7 +158,10 @@ export default function BundleListPage() {
         </div>
       </div>
 
-      {error !== null && data === null ? (
+      {isInactive(error) && data === null ? (
+        // 다시 시도가 소용없는 거절 - 무엇을 기다리고 누구에게 알릴지를 적는다
+        <EmptyState icon={UserRoundX} testId="bundles-inactive" title={t("bundles.inactiveTitle")} body={t("bundles.inactiveBody", { id: me.login_id })} />
+      ) : error !== null && data === null ? (
         <div data-testid="bundles-error" className="flex items-center gap-3 px-[var(--pad)] py-6 text-ink-2">
           {humanizeApiError(error, t)}
           <button type="button" className="btn" data-testid="bundles-retry" onClick={reload}>
@@ -175,6 +188,7 @@ export default function BundleListPage() {
         <BundleCards
           rows={data === null ? null : rows.visible}
           onOpen={(bundle) => navigate(`/bundles/${bundle.id}`)}
+          onChanged={reload}
           more={{ hasMore: rows.hasMore, sentinelRef: rows.sentinelRef, testId: "bundles-more" }}
           testId="bundles-list"
         />

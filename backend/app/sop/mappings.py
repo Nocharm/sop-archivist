@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.axis import count_undecided_asis
-from app.sop.change_summary import build_change_segments, dump_segments
+from app.sop.carry_rules import CarriedRow, DocumentLoss, find_broken_undo
+from app.sop.change_summary import dump_segments, join_change_paragraphs
 from app.sop.constants import (
     ASIS_SIDE,
     ASIS_SOURCE_KINDS,
@@ -45,7 +46,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.examples import refresh_examples
+from app.sop.examples import refresh_document_examples, refresh_examples
 from app.sop.icon_dictionary import count_unnamed_icons
 from app.sop.mapping_rules import (
     STATE_ASSIGNED,
@@ -53,6 +54,7 @@ from app.sop.mapping_rules import (
     STATE_PARTIAL,
     STATE_SPLIT,
     STATE_UNASSIGNED,
+    STATES_TO_DO,
     MappingRow,
     SourceKey,
     SourceRef,
@@ -67,18 +69,22 @@ from app.sop.membership import lock_bundle
 from app.sop.models import (
     Bundle,
     BundleEvent,
+    BundleResetState,
     DocLine,
     DocParagraph,
     Document,
     Mapping,
+    MappingRecheck,
 )
 from app.sop.paragraph_store import LinePlace, load_line_paragraphs, load_line_places
 from app.sop.paragraphs import OBJECT_CONTENT_KINDS, is_content_line, is_object_kind
 from app.sop.pick_lists import note_pick
+from app.sop.rechecks import Recheck, RecheckOut, build_rechecks_out, load_rechecks, read_target_key
 from app.sop.row_cards import CardContext, RowCardOut, make_card_context
-from app.sop.row_groups import RowCard, build_row_cards
+from app.sop.row_groups import RowCard, build_row_cards, list_row_siblings
 from app.sop.schemas import NO_NUL
 from app.sop.sheet_model import ChangeSegment
+from app.sop.step_levels import MAX_STEP_LEVEL
 from app.sop.tobe_coverage import CoverageOut, ParagraphCoverage, list_paragraph_coverage, load_coverage
 from app.sop.tobe_marks import (
     build_mark_segments,
@@ -89,7 +95,7 @@ from app.sop.tobe_marks import (
     load_mark_cards,
     load_marks,
 )
-from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
+from app.sop.unchanged import CompareInputs, RowCompareOut, UnchangedOut, UnchangedState, build_row_compare, compare_row, load_compare_inputs
 from app.sop.unchanged_rules import STATE_CHANGED
 
 READY_STATUS = "ready"
@@ -100,6 +106,14 @@ EVENT_OBJECT_SEND = "objects.send"  # 표 · 그림 게이트 보내기(object_s
 EVENT_DOCUMENT_DELETE = "document.delete"
 # 다시 읽기 기록(documents.reread_document) — To-be 문서면 지운 매핑의 As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 싣는다
 EVENT_DOCUMENT_REREAD = "document.reread"
+# 고친 파일로 바꾸기 · 이전 파일로 되돌리기 기록(document_replace) — 이을 새 문단이 없는 To-be로 보낸 매핑의 As-is 대상을 같은 꼴로 싣는다
+EVENT_DOCUMENT_REPLACE = "document.replace"
+EVENT_DOCUMENT_REVERT = "document.revert"
+# 문단까지 처음으로 돌린 Bundle 초기화 · 그 되돌리기 기록(bundle_reset) — 매핑만 비운 초기화는 저장 기록뿐이다
+EVENT_BUNDLE_RESET = "bundle.reset"
+EVENT_BUNDLE_RESET_UNDO = "bundle.reset_undo"
+# 줄 · 문단을 id를 지키며 다시 쓴 기록 — 추천 색인이 마지막 것을 보고 다시 짓는다(recommend._read_side_hash)
+STRUCTURE_EVENTS = (EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_REPLACE, EVENT_DOCUMENT_REVERT, EVENT_BUNDLE_RESET, EVENT_BUNDLE_RESET_UNDO)
 # 쪽 바꾸기 기록(side_question.answer_side_question, Move) — To-be 문서를 As-is로 옮기며 지운 매핑의 As-is 대상을 같은 꼴로 싣는다
 EVENT_DOCUMENT_SIDE_ANSWER = "document.side_answer"
 # 매핑 쓰기 · 문서 지우기 · 다시 읽기 기록의 payload["schema"] — 0016 앞의 기록(묶음 · 마디 id)은 이 값이 없어 되돌리기 · Target removed가
@@ -109,6 +123,7 @@ MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록�
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
 MAX_SOURCES = 2000  # op 하나의 As-is 대상 수 — 여러 개 고르기의 상한(최악 묶음의 문단 1,300개를 한 번에 고를 수 있게)
 MAX_TARGETS = 20  # op 하나의 To-be 대상 수(1:다)
+MAX_ALSO_CARDS = 200  # 한 행에 모인 To-be 가운데 함께 고칠 카드 수 — 한 As-is를 이보다 많은 곳에 보낸 묶음은 없다
 MAX_PAIR_ROWS = 4_000  # pairs op 하나가 만드는 행(짝마다 출발 × 대상의 합) — 최악 묶음 1,300 문단을 1:2로 이어도 남는다. 넘으면 422 pair_rows_over
 MAX_MARKS = 500  # mark op 하나의 To-be 문단 수 — 최악 묶음에서도 한 문서의 남은 것을 한 번에 싣거나 뺀다
 MAX_EXTRA_CHARS = 1000
@@ -233,16 +248,20 @@ class SummaryIn(_StrictModel):
 
 class EditRowOp(_StrictModel):
     """Excel 행 하나(보낸 곳 카드)를 고친다 — mapping_id가 든 카드를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 값을 쓴다.
-    보낸 칸만. keep_change_summary는 ⚠의 [Keep as is] — 글은 그대로 두고 지금 글을 보고 둔 것으로 적는다."""
+    보낸 칸만. keep_change_summary는 ⚠의 [Keep as is] — 글은 그대로 두고 지금 글을 보고 둔 것으로 적는다.
+    also_ids는 같은 행에 모인 다른 To-be의 카드 — 같은 값을 쓴다(한 행에 글은 하나, 사용자 결정 2026-12-30).
+    only_blank는 빈 곳 채우기 — 두 글을 카드마다 · 칸마다 아직 비었을 때만 쓴다(화면이 본 뒤에 누가 쓴 글을 덮지 않게)."""
 
     op: Literal["edit_row"]
     mapping_id: MappingId
+    also_ids: Annotated[list[MappingId], Field(max_length=MAX_ALSO_CARDS)] = []
     justification_extra: ExtraText | None = None
     justification_from: Literal["ai"] | None = None  # AI 사유 제안을 골랐다(고친 것까지) — Pick list 후보로 모으지 않는다
     justification_base: ExtraText | None = None  # SetOp와 같다
     unchanged_override: Literal["changed", "unchanged"] | None = None
     change_summary: SummaryIn | None = None
     keep_change_summary: bool = False
+    only_blank: bool = False
 
 
 class MarkOp(_StrictModel):
@@ -252,6 +271,23 @@ class MarkOp(_StrictModel):
     op: Literal["mark"]
     mark: Literal["added", "no_row"]
     paragraph_ids: Annotated[list[MappingId], Field(min_length=1, max_length=MAX_MARKS)]
+
+
+class StepLevelOp(_StrictModel):
+    """결과 표 · Excel의 To-be Step No.를 그 단계로 줄여 쓴다(사용자 결정 2026-12-30) — 카드마다 덮는 행 전부에. 단계가 여럿이면 op를 단계마다 하나씩.
+    보낸 곳과 글은 그대로다."""
+
+    op: Literal["step_level"]
+    mapping_ids: Annotated[list[MappingId], Field(min_length=1, max_length=MAX_SOURCES)]
+    level: Annotated[int, Field(ge=0, le=MAX_STEP_LEVEL)]
+
+
+class RestoreOp(_StrictModel):
+    """다시 확인(Recheck)할 As-is를 이전에 보낸 그대로 되살린다 — 보낸 곳 · 사유 · Change summary(사용자 결정 2026-12-29). 무엇을 되살릴지는
+    서버가 든 것(rechecks.py)이라 화면은 id만 보낸다."""
+
+    op: Literal["restore"]
+    recheck_ids: Annotated[list[MappingId], Field(min_length=1, max_length=MAX_SOURCES)]
 
 
 class JustificationReplaceIn(_StrictModel):
@@ -264,7 +300,28 @@ class JustificationReplaceIn(_StrictModel):
     to: ExtraText
 
 
-MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp, Field(discriminator="op")]
+class StepLevelsIn(_StrictModel):
+    """묶음의 To-be Step No. 전부를 규칙 하나로 — 표에 다 실리지 않는 긴 묶음의 머리 단추가 부른다."""
+
+    revision: Revision
+    rule: Literal["full", "number", "up", "top"]  # step_levels.STEP_RULES
+
+
+class FillUnchangedIn(_StrictModel):
+    """바뀌지 않은 행 채우기 — 글이 같은 행의 빈 칸마다 넣을 글. 빈 글인 칸은 채우지 않는다."""
+
+    revision: Revision
+    change_summary: SummaryText = ""
+    justification: ExtraText = ""
+
+    @model_validator(mode="after")
+    def check_some_text(self) -> "FillUnchangedIn":
+        if not self.change_summary and not self.justification:
+            raise ValueError("a text to fill is required")
+        return self
+
+
+MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp | RestoreOp, Field(discriminator="op")]
 
 
 class MappingSaveIn(_StrictModel):
@@ -281,6 +338,8 @@ class MappingSaveIn(_StrictModel):
 
 class MappingUndoIn(_StrictModel):
     revision: Revision
+    # 되돌리려는 저장(MappingWriteOut.event_id) — 그 뒤에 내 저장이 더 있거나 이미 되돌렸으면 다른 것을 되돌리지 않고 거절한다. 없으면 마지막 저장
+    event_id: int | None = None
 
 
 # --- 응답 ---
@@ -334,6 +393,8 @@ class ParagraphStateOut(BaseModel):
     targets: list[TargetOut]
     line_targets: dict[int, list[TargetOut]] | None = None
     target_removed: TargetRemovedOut | None = None
+    # 고친 파일로 바꾸며 글이 바뀌어 할 일로 돌아온 문단 — 이전에 보낸 곳과 바뀐 낱말. 새로 보내거나 되살리면 사라진다
+    recheck: RecheckOut | None = None
     # 보낸 곳 카드 — Excel 행마다 하나(글이 사는 매핑 행을 나눠 가진 행은 한 카드). Change summary · Justification은 여기서 읽는다
     cards: list[RowCardOut] = Field(default_factory=list)
 
@@ -379,6 +440,7 @@ class MappingWriteOut(BaseModel):
     # 그 쓰기가 닿은 문서 · 문단의 행마다 다시 계산한 바뀌지 않음(바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다) — 열쇠는 매핑 id
     unchanged: dict[int, UnchangedOut | None] = Field(default_factory=dict)
     coverage: CoverageOut
+    event_id: int | None = None  # 이 저장의 기록 id — 되돌리기가 이 저장만 되돌리게 싣는다(MappingUndoIn). 바뀐 것이 없거나 되돌리기면 null
     marks_removed: int = 0  # As-is를 받아 "새로 더함"이 지워진 To-be 문단 수(뺀 것은 세지 않는다) — 화면이 알린다
 
 
@@ -514,7 +576,9 @@ async def _load_paragraph_views(
     return views
 
 
-def _build_paragraph_out(view: _ParagraphView, cards: CardContext, removal: TargetRemoval | None = None) -> ParagraphStateOut:
+def _build_paragraph_out(
+    view: _ParagraphView, cards: CardContext, removal: TargetRemoval | None = None, recheck: RecheckOut | None = None
+) -> ParagraphStateOut:
     return ParagraphStateOut(
         id=view.id, document_id=view.document_id, state=view.state, hidden=view.hidden, targets=_build_targets_out(view.targets),
         line_targets=(
@@ -522,10 +586,11 @@ def _build_paragraph_out(view: _ParagraphView, cards: CardContext, removal: Targ
             else {line_id: _build_targets_out(targets) for line_id, targets in view.line_targets.items()}
         ),
         target_removed=(
-            None if removal is None
+            None if removal is None or recheck is not None  # 되살릴 곳이 있으면 그것이 까닭이다
             else TargetRemovedOut(document_name=removal.document_name, at=removal.at, actor=removal.actor)
         ),
-        cards=[cards.build_out(card) for card in cards.build_cards(view.list_resolved(), view.targets)],
+        recheck=recheck,
+        cards=cards.build_outs(cards.build_cards(view.list_resolved(), view.targets)),
     )
 
 
@@ -550,16 +615,17 @@ def _is_current_schema(payload: dict[str, Any]) -> bool:
     return payload.get("schema") == MAPPING_EVENT_SCHEMA
 
 
-async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
-    """그 묶음에서 To-be 문서를 지우거나 다시 읽거나 As-is로 옮기며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가
-    대상마다 남긴 마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다.
+async def _load_target_removals(session: AsyncSession, bundle_id: int) -> list[TargetRemoval]:
+    """그 묶음에서 To-be 문서를 지우거나 다시 읽거나 As-is로 옮기며 매핑을 함께 지운 기록(오래된 것부터) — 묶음의 기록만 읽는다(bundle_id 색인).
     0016 앞의 기록(schema 없음)은 옛 id라 읽지 않는다."""
     events = await session.execute(
         select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
-        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_SIDE_ANSWER)))
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_(
+            (EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_SIDE_ANSWER, EVENT_DOCUMENT_REPLACE)
+        ))
         .order_by(BundleEvent.id)
     )
-    removals = [
+    return [
         TargetRemoval(
             event_id=event_id, keys=frozenset((kind, source_id) for kind, source_id in payload["removed_sources"]),
             document_name=payload.get("document_name", ""), at=at, actor=actor,
@@ -567,33 +633,40 @@ async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[
         for event_id, at, actor, payload in events
         if payload.get("removed_sources") and _is_current_schema(payload)
     ]
-    touched: dict[SourceKey, int] = {}
-    if not removals:
-        return removals, touched
+
+
+async def _load_last_writes(
+    session: AsyncSession, bundle_id: int, *, after_event_id: int, skip_undone: bool = False
+) -> dict[SourceKey, int]:
+    """그 기록 뒤의 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴 마지막 기록 id. 저장 기록을 통째로 읽어 쌓일수록 느리다 — 부르는 쪽이 필요할 때만
+    부른다. skip_undone은 사람이 되돌린 저장과 그 되돌리기를 없던 것으로 본다 — 되살린 뒤 Ctrl+Z를 누르면 Recheck가 돌아온다."""
     writes = await session.execute(
         select(BundleEvent.id, BundleEvent.payload)
-        .where(
-            BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)),
-            BundleEvent.id > removals[0].event_id,
-        )
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)), BundleEvent.id > after_event_id)
         .order_by(BundleEvent.id)
     )
-    for event_id, payload in writes:
-        for kind, source_id in payload.get("sources", ()):
-            touched[(kind, source_id)] = event_id
-    return removals, touched
+    # closed_by는 되돌린 것이 아니라 되돌릴 수 없게 닫은 저장이다(close_broken_undo) — 일어난 일로 센다
+    return {
+        (kind, source_id): event_id for event_id, payload in writes
+        if not (skip_undone and ("event_id" in payload or (payload.get("undone") and not payload.get("closed_by"))))
+        for kind, source_id in payload.get("sources", ())
+    }
 
 
 async def _find_target_removals(
     session: AsyncSession, bundle_id: int, views: Sequence[_ParagraphView], rows: Sequence[Mapping]
 ) -> dict[int, TargetRemoval]:
     """문단마다 Target removed 까닭(D25) — 판정은 find_target_removal 하나. 문단에 닿는 대상은 그 문단 · 그 문서 · 지운 기록에 있는 그 안 줄."""
-    if not views:
-        return {}
-    removals, touched = await _load_target_removals(session, bundle_id)
+    if not any(view.state in STATES_TO_DO for view in views):
+        return {}  # 까닭은 할 일인 문단에만 있다 — 보통의 저장은 여기서 끝나 기록을 읽지 않는다
+    by_source = index_rows(rows)
+    # 행을 잃은 채인 대상이 있는 지우기만 — 다시 보낸 뒤에는 저장 기록을 읽을 까닭이 없다
+    removals = [
+        removal for removal in await _load_target_removals(session, bundle_id) if any(not by_source.get(key) for key in removal.keys)
+    ]
     if not removals:
         return {}
-    by_source = index_rows(rows)
+    touched = await _load_last_writes(session, bundle_id, after_event_id=removals[0].event_id)
     line_ids = sorted({
         source_id for removal in removals for kind, source_id in removal.keys
         if kind == SOURCE_LINE and not by_source.get((kind, source_id)) and touched.get((kind, source_id), 0) < removal.event_id
@@ -615,6 +688,70 @@ async def _find_target_removals(
         if removal is not None:
             marks[view.id] = removal
     return marks
+
+
+async def _find_rechecks(
+    session: AsyncSession, bundle_id: int, views: Sequence[_ParagraphView], rows: Sequence[Mapping]
+) -> dict[int, list[Recheck]]:
+    """문단마다 살아 있는 다시 확인 — 문단에 닿는 대상(문단 · 그 문서 · 그 안 줄)마다 가장 나중 것. 판정은 Target removed와 같은
+    find_target_removal이다."""
+    if not any(view.state in STATES_TO_DO for view in views):
+        return {}
+    by_source = index_rows(rows)
+    latest = {item.key: item for item in await load_rechecks(session, bundle_id) if not by_source.get(item.key)}
+    if not latest:
+        return {}
+    touched = await _load_last_writes(
+        session, bundle_id, after_event_id=min(item.event_id for item in latest.values()), skip_undone=True
+    )
+    line_paragraph = await _map_line_paragraphs(session, sorted(source_id for kind, source_id in latest if kind == SOURCE_LINE))
+    keys_of: dict[int, list[SourceKey]] = {}
+    for line_id, paragraph_id in line_paragraph.items():
+        keys_of.setdefault(paragraph_id, []).append((SOURCE_LINE, line_id))
+    found: dict[int, list[Recheck]] = {}
+    for view in views:
+        for key in [(SOURCE_DOCUMENT, view.document_id), (SOURCE_PARAGRAPH, view.id), *keys_of.get(view.id, ())]:
+            item = latest.get(key)
+            if item is None:
+                continue
+            removal = TargetRemoval(event_id=item.event_id, keys=frozenset({key}), document_name="", at=item.at, actor=item.actor)
+            if find_target_removal([key], view.state, [removal], touched, by_source) is not None:
+                found.setdefault(view.id, []).append(item)
+    return found
+
+
+async def _load_rechecks_out(
+    session: AsyncSession, bundle_id: int, views: Sequence[_ParagraphView], rows: Sequence[Mapping]
+) -> dict[int, RecheckOut]:
+    found = await _find_rechecks(session, bundle_id, views, rows)
+    line_ids = {row["target_line_id"] for items in found.values() for item in items for row in item.rows if row.get("target_line_id") is not None}
+    return await build_rechecks_out(session, found, await load_line_paragraphs(session, line_ids))
+
+
+async def _load_live_rechecks(session: AsyncSession, bundle_id: int) -> dict[int, list[Recheck]]:
+    if await session.scalar(select(MappingRecheck.id).where(MappingRecheck.bundle_id == bundle_id).limit(1)) is None:
+        return {}  # 파일을 바꾼 적 없는 묶음은 문단을 읽지 않는다
+    rows = await _load_rows(session, [bundle_id])
+    return await _find_rechecks(session, bundle_id, await _load_paragraph_views(session, [bundle_id], rows), rows)
+
+
+async def list_live_recheck_ids(session: AsyncSession, bundle_id: int) -> set[int]:
+    """아직 살아 있는 다시 확인 — 되살리기의 검사와, 파일을 다시 바꿀 때 새 구조로 옮길 것(document_replace)."""
+    return {item.id for items in (await _load_live_rechecks(session, bundle_id)).values() for item in items}
+
+
+async def count_recheck_paragraphs(session: AsyncSession, bundle_id: int) -> int:
+    """다시 확인할 As-is 문단 수 — Bundle 초기화의 확인 창."""
+    return len(await _load_live_rechecks(session, bundle_id))
+
+
+async def count_document_rechecks(session: AsyncSession, bundle_id: int) -> dict[int, int]:
+    """파일을 바꾼 문서마다 다시 확인할 As-is 문단 수 — 문서 줄의 알약."""
+    counts: dict[int, int] = {}
+    for items in (await _load_live_rechecks(session, bundle_id)).values():
+        for document_id in {item.document_id for item in items}:
+            counts[document_id] = counts.get(document_id, 0) + 1
+    return counts
 
 
 def _count_progress(views: Iterable[_ParagraphView]) -> ProgressOut:
@@ -672,10 +809,11 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
     views = await _load_paragraph_views(session, [bundle.id], rows)
     cards = await load_card_context(session, bundle, rows, rows)
     removals = await _find_target_removals(session, bundle.id, views, rows)
+    rechecks = await _load_rechecks_out(session, bundle.id, views, rows)
     return MappingsOut(
         revision=bundle.revision, rows=[_build_row_out(row, cards.states) for row in rows],
         documents=await _load_document_targets(session, bundle.id, rows),
-        paragraphs=[_build_paragraph_out(view, cards, removals.get(view.id)) for view in views], progress=_count_progress(views),
+        paragraphs=[_build_paragraph_out(view, cards, removals.get(view.id), rechecks.get(view.id)) for view in views], progress=_count_progress(views),
         axis_undecided_asis=await count_undecided_asis(session, bundle.id),
         unnamed_icons=await count_unnamed_icons(session, bundle), coverage=await load_coverage(session, bundle.id, rows),
     )
@@ -688,6 +826,7 @@ class FoundCard:
     card: RowCard
     context: CardContext
     paragraph_id: int  # 그 카드의 As-is 문단(실은 카드면 To-be 문단)
+    siblings: tuple[RowCard, ...] = ()  # 한 행에 모이는 카드 전부(자신도) — 실은 카드는 비었다
     is_mark: bool = False  # 실은 To-be 카드 — 견줄 As-is가 없다
 
 
@@ -712,28 +851,36 @@ async def load_cards(session: AsyncSession, bundle: Bundle, mapping_ids: Collect
     document_rows = [row.id for row in wanted if row.source_kind == SOURCE_DOCUMENT]
     if document_rows:
         raise_rule(422, "row_not_editable", mapping_ids=document_rows[:10])
-    paragraph_ids = (await _find_affected(session, [(row.source_kind, row.source_id) for row in wanted]))[1]
-    views = await _load_paragraph_views(session, [bundle.id], rows, paragraph_ids=paragraph_ids)
-    judged = await _list_rows_in_scope(session, rows, set(), paragraph_ids)
-    context = await load_card_context(session, bundle, rows, judged)
-    for view in views:
-        for card in context.build_cards(view.list_resolved(), view.targets):
-            found.update({mapping_id: FoundCard(card=card, context=context, paragraph_id=view.id) for mapping_id in card.writable_ids})
+    found.update(await _find_asis_cards(session, bundle, rows, wanted))
     lost = [row.id for row in wanted if row.id not in found]
     if lost:
         raise_rule(422, "row_not_editable", mapping_ids=lost[:10])
     return {row.id: found[row.id] for row in wanted}
 
 
-async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> CompareOut:
-    """매핑 행이 든 카드(Excel 행)의 비교 보기(N10-R5). 실은 To-be 카드는 견줄 As-is가 없어 422 row_not_editable."""
+async def _find_asis_cards(session: AsyncSession, bundle: Bundle, rows: Sequence[Mapping], wanted: Sequence[Mapping]) -> dict[int, FoundCard]:
+    """wanted의 문단에 있는 카드를 글을 쓸 행마다 — 덮는 줄이 없는 행은 빠진다. rows는 묶음의 As-is 매핑 행 전부."""
+    found: dict[int, FoundCard] = {}
+    paragraph_ids = (await _find_affected(session, [(row.source_kind, row.source_id) for row in wanted]))[1]
+    views = await _load_paragraph_views(session, [bundle.id], rows, paragraph_ids=paragraph_ids)
+    judged = await _list_rows_in_scope(session, rows, set(), paragraph_ids)
+    context = await load_card_context(session, bundle, rows, judged)
+    for view in views:
+        cards = context.build_cards(view.list_resolved(), view.targets)
+        for card in cards:
+            item = FoundCard(card=card, context=context, paragraph_id=view.id, siblings=tuple(list_row_siblings(card, cards)))
+            found.update(dict.fromkeys(card.writable_ids, item))
+    return found
+
+
+async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> RowCompareOut:
+    """매핑 행이 든 카드와 한 행에 모이는 카드 전부의 비교 보기(N10-R5, 사용자 결정 2026-12-30). 실은 To-be 카드는 견줄 As-is가 없어 422 row_not_editable."""
     found = (await load_cards(session, bundle, [mapping_id]))[mapping_id]
     if found.is_mark:
         raise_rule(422, "row_not_editable", mapping_ids=[mapping_id])
-    return build_compare(
-        found.context.inputs, found.card, state=found.context.read_state(found.card), override=found.context.read_override(found.card),
-        output_lang=bundle.output_lang,
-    )
+    context = found.context
+    states = {card.id: (context.read_state(card), context.read_override(card)) for card in found.siblings}
+    return build_row_compare(context.inputs, found.siblings, states, output_lang=bundle.output_lang)
 
 
 # --- 쓰기: 저장 ---
@@ -746,8 +893,8 @@ _SUMMARY_DEFAULTS: dict[str, Any] = {
 }
 
 
-# 사람이 그 행에 쓴 글에 딸린 칸 전부(0021의 사유 출처까지)
-_WRITTEN_DEFAULTS: dict[str, Any] = {**_SUMMARY_DEFAULTS, "justification_derived": False}
+# 사람이 그 행에 쓴 글에 딸린 칸 전부(0021의 사유 출처까지)와 고른 Step No. 단계(0037)
+_WRITTEN_DEFAULTS: dict[str, Any] = {**_SUMMARY_DEFAULTS, "justification_derived": False, "step_level": 0}
 
 
 def copy_written_fields(row: Mapping) -> dict[str, Any]:
@@ -784,7 +931,7 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "target_line_id", "position", "justification_extra",
     "unchanged_override", "origin", "change_summary", "change_summary_source", "change_summary_style", "change_summary_lang",
-    "change_summary_hash", "change_summary_segments", "justification_derived",
+    "change_summary_hash", "change_summary_segments", "justification_derived", "step_level",
 )
 
 
@@ -1005,6 +1152,19 @@ class _Writer:
                 if changed:
                     self._touch(row)
 
+    def fill_restored(self, op: SetOp, restored: MappingOf[tuple[SourceKey, tuple[str, int | None]], dict[str, Any]]) -> None:
+        """되살린 행에 이전에 쓴 글을 넣는다 — Change summary는 그때의 두 쪽 글 해시를 지녀 글이 바뀌었으면 기존 ⚠가 붙는다. 뒤집은
+        "바뀌지 않음"은 바뀐 글에 맞는지 모르므로 되살리지 않는다."""
+        for key in _list_keys(op.sources):
+            for row in self.rows.get(key, []):
+                found = restored.get((key, _read_row_target(row)))
+                if found is None or row not in self.added:
+                    continue
+                row.justification_extra, row.origin = found["justification_extra"], found["origin"]
+                for name, default in _WRITTEN_DEFAULTS.items():
+                    setattr(row, name, found.get(name, default))
+                row.change_summary_at = datetime.fromisoformat(at) if (at := found.get("change_summary_at")) else None
+
     def add_targets(self, op: AddOp) -> None:
         wanted = _dedupe_targets(op.targets)
         is_derived = _is_derived_text(op, self.derived)
@@ -1063,10 +1223,10 @@ async def _load_source_rows(
     found: list[Mapping] = []
     for kind in MAPPING_SOURCE_KINDS:
         ids = [source_id for source_kind, source_id in keys if source_kind == kind]
-        if ids:
+        for start in range(0, len(ids), MAX_IN_PARAMS):  # 초기화를 되돌릴 때는 묶음의 대상 전부다
             found.extend(await session.scalars(
                 select(Mapping)
-                .where(Mapping.bundle_id == bundle_id, Mapping.source_kind == kind, Mapping.source_id.in_(ids))
+                .where(Mapping.bundle_id == bundle_id, Mapping.source_kind == kind, Mapping.source_id.in_(ids[start:start + MAX_IN_PARAMS]))
                 .execution_options(populate_existing=True)
             ))
     return {key: [] for key in keys} | index_rows(found)
@@ -1129,13 +1289,14 @@ async def _build_write_out(
     cards = await load_card_context(session, bundle, rows, judged)
     states = cards.states
     removals = await _find_target_removals(session, bundle.id, views, rows)
+    rechecks = await _load_rechecks_out(session, bundle.id, views, rows)
     return MappingWriteOut(
         revision=bundle.revision, changed=bool(changed or deleted),
         # 표시 행은 매핑 목록의 것이 아니다 — 화면은 coverage와 New 탭으로 읽는다
         rows_changed=[_build_row_out(row, states) for row in changed if row.source_kind in ASIS_SOURCE_KINDS],
         rows_deleted=[mapping_id for mapping_id in deleted if before_by_id[mapping_id]["source_kind"] in ASIS_SOURCE_KINDS],
         documents=await _load_document_targets(session, bundle.id, rows, document_ids=document_ids),
-        paragraphs=[_build_paragraph_out(view, cards, removals.get(view.id)) for view in views],
+        paragraphs=[_build_paragraph_out(view, cards, removals.get(view.id), rechecks.get(view.id)) for view in views],
         unchanged={
             row.id: state.to_out(row.unchanged_override, row.justification_extra) if (state := states.get(row.id)) is not None else None
             for row in judged
@@ -1179,8 +1340,9 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
     return await apply_mapping_ops(session, bundle, body.revision, body.ops, actor=actor)
 
 
-SaveOp = SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp
-RequestOp = SaveOp | PairOp  # 저장이 받는 op — pairs는 맨 앞에서 set · add로 펼친다(_expand_pair_ops)
+SaveOp = SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp
+# 저장이 받는 op — restore · pairs는 맨 앞에서 set · add로 펼친다(_expand_restore_ops · _expand_pair_ops)
+RequestOp = SaveOp | PairOp | RestoreOp
 
 
 def _check_pair_op(op: PairOp) -> None:
@@ -1194,6 +1356,33 @@ def _check_pair_op(op: PairOp) -> None:
     rows = sum(len(item.sources) * len(_dedupe_targets(item.targets)) for item in op.items)
     if rows > MAX_PAIR_ROWS:
         raise_rule(422, "pair_rows_over", rows=rows, limit=MAX_PAIR_ROWS)
+
+
+async def _expand_restore_ops(
+    session: AsyncSession, bundle_id: int, ops: Sequence[RequestOp]
+) -> tuple[list[RequestOp], dict[tuple[SourceKey, tuple[str, int | None]], dict[str, Any]]]:
+    """restore를 대상마다 set으로 펼친다 — 뒤의 검사 · 쓰기 · 기록 · 되돌리기가 보통 보내기와 같다. 둘째 값은 (출발, 대상) → 되살릴 행의 값.
+    없거나 그 사이 끝난 것이면 409 recheck_gone."""
+    wanted = {recheck_id for op in ops if isinstance(op, RestoreOp) for recheck_id in op.recheck_ids}
+    if not wanted:
+        return list(ops), {}
+    items = {item.id: item for item in await load_rechecks(session, bundle_id) if item.id in wanted}
+    if set(items) != wanted or not wanted <= await list_live_recheck_ids(session, bundle_id):
+        raise_rule(409, "recheck_gone")
+    out: list[RequestOp] = []
+    values: dict[tuple[SourceKey, tuple[str, int | None]], dict[str, Any]] = {}
+    for op in ops:
+        if not isinstance(op, RestoreOp):
+            out.append(op)
+            continue
+        for item in (items[recheck_id] for recheck_id in dict.fromkeys(op.recheck_ids)):
+            targets = list(dict.fromkeys(read_target_key(row) for row in item.rows))
+            for row in item.rows:
+                values.setdefault((item.key, read_target_key(row)), row)
+            out.append(SetOp(
+                op="set", sources=[SourceIn(kind=item.key[0], id=item.key[1])], targets=[TargetIn(kind=kind, id=target) for kind, target in targets],
+            ))
+    return out, values
 
 
 def _expand_pair_ops(ops: Sequence[RequestOp]) -> tuple[list[SaveOp], set[int]]:
@@ -1219,7 +1408,7 @@ def _expand_pair_ops(ops: Sequence[RequestOp]) -> tuple[list[SaveOp], set[int]]:
 
 def _list_op_keys(op: SaveOp) -> list[SourceKey]:
     """op이 이름으로 가리킨 As-is 대상 — 행 id나 To-be 문단으로 부르는 op는 없다."""
-    return [] if isinstance(op, RemoveOp | EditOp | EditRowOp | MarkOp) else _list_keys(op.sources)
+    return [] if isinstance(op, RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp) else _list_keys(op.sources)
 
 
 def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, actor: str) -> dict[str, Any]:
@@ -1231,9 +1420,36 @@ def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, ac
     }
 
 
-def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[str], *, output_lang: str, actor: str) -> dict[str, Any]:
-    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 바뀌지 않은 행(과 Deleted)에는 넣지 않는다(422 change_summary_same —
-    Excel 칸이 비는 행이다)."""
+def _list_same_row(op: EditRowOp, cards: MappingOf[int, FoundCard]) -> list[Mapping]:
+    """op이 고치는 카드와 그 카드들과 한 행에 모이는 카드의 매핑 행 전부 — 한 행에는 다른 To-be의 글이 이어져 보이니, 그 가운데 AI · 비교 글이 하나라도
+    있으면 새로 쓴 글에도 원문이 남아 있을 수 있다. 글이 어디서 왔는지는 이 행들로 본다(Pick list 후보는 다른 묶음에도 보인다)."""
+    found = [cards[card_id] for card_id in _list_card_ids(op)]
+    return list({row.id: row for item in found for card in (item.siblings or (item.card,)) for row in item.context.list_rows(card)}.values())
+
+
+def _read_saved_state(op: EditRowOp, context: CardContext, card: RowCard) -> str | None:
+    """글을 넣어도 되는가를 볼 상태 — 같은 저장에서 "바뀜"으로 뒤집으면 바뀐 행이다(창의 표시는 누르는 대로 반영된다, 사용자 결정 2026-12-30).
+    "바뀌지 않음"으로 뒤집는 저장은 뒤집기 전의 상태로 본다 — 넣어 둔 비교 글을 잃지 않게."""
+    state = context.read_state(card)
+    return STATE_CHANGED if state is not None and op.unchanged_override == STATE_CHANGED else state
+
+
+def _build_compare_pieces(op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], *, output_lang: str) -> list[ChangeSegment]:
+    """비교에서 넣을 조각 — op이 함께 고치는 같은 행의 바뀐 카드는 모두 같은 글이다: 어느 곳에도 없는 줄과 곳마다의 바뀐 줄(unchanged.compare_row)."""
+    context = found.context
+    if found.is_mark:
+        return build_mark_segments(context.inputs, found.card, output_lang=output_lang)
+    written = {cards[card_id].card.id for card_id in _list_card_ids(op)}
+    ids = [card.id for card in found.siblings if card.id in written and _read_saved_state(op, context, card) == STATE_CHANGED]
+    return join_change_paragraphs(compare_row(context.inputs, found.siblings, output_lang=output_lang).list_changes(ids))
+
+
+def _build_summary_values(
+    op: EditRowOp, found: FoundCard, cards: MappingOf[int, FoundCard], derived: Collection[str], *, is_also: bool, output_lang: str, actor: str,
+) -> dict[str, Any]:
+    """edit_row의 Change summary 칸들 — 글 · 출처 · 해시 · 누가 · 언제. 글이 같은 행에는 사람이 쓴 글과 확인하고 청한 AI 글만 넣는다(사용자 결정
+    2026-12-29 · 12-30) — 비교 글과 판정하지 않는 행(Deleted)은 422 change_summary_same. 함께 고치는 카드(is_also)가 글이 같으면 거절하지 않는다 — 비교 글은 카드마다
+    바뀐 곳의 것이라 넣을 것이 없고, AI 글은 고친 글로 적는다."""
     card, context = found.card, found.context
     if op.keep_change_summary:
         return {"change_summary_hash": context.read_hash(card)}
@@ -1242,21 +1458,23 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
         return {}
     if entered.source != SUMMARY_COMPARE and not entered.text:
         return dict(_SUMMARY_DEFAULTS)
-    if context.read_state(card) != STATE_CHANGED:
+    state = _read_saved_state(op, context, card)
+    if is_also and state is not None and state != STATE_CHANGED and entered.source in (SUMMARY_COMPARE, SUMMARY_AI):
+        if entered.source == SUMMARY_COMPARE:
+            return {}
+        entered = entered.model_copy(update={"source": SUMMARY_EDITED})
+    if state is None or (state != STATE_CHANGED and entered.source == SUMMARY_COMPARE):
         raise_rule(422, "change_summary_same")
     text, source = entered.text, entered.source
     style, lang = entered.style or "", entered.lang or ""
     if source == SUMMARY_COMPARE:
-        pieces = (
-            build_mark_segments(context.inputs, card, output_lang=output_lang) if found.is_mark
-            else build_change_segments(*context.inputs.collect_card_lines(card), output_lang=output_lang)
-        )
+        pieces = _build_compare_pieces(op, found, cards, output_lang=output_lang)
         if not pieces:
             raise_rule(422, "change_summary_same")
         return _build_compare_values(pieces, context.read_hash(card), actor=actor)
     if source == SUMMARY_MANUAL:
         # 넣어 둔 글을 고쳤다 — 어디서 온 글인지는 남긴다. 함께 묶인 행마다 글이 다를 수 있어 전부 본다
-        before = next((row for row in context.list_rows(card) if row.change_summary and row.change_summary_source != SUMMARY_MANUAL), None)
+        before = next((row for row in _list_same_row(op, cards) if row.change_summary and row.change_summary_source != SUMMARY_MANUAL), None)
         if before is not None:
             source, style, lang = SUMMARY_EDITED, before.change_summary_style, before.change_summary_lang
     if source in (SUMMARY_MANUAL, SUMMARY_PICKLIST) and (text in derived or entered.base in derived):
@@ -1268,12 +1486,30 @@ def _build_summary_values(op: EditRowOp, found: FoundCard, derived: Collection[s
     }
 
 
-def _build_row_values(op: EditRowOp, found: FoundCard, derived: dict[str, set[str]], *, output_lang: str, actor: str) -> dict[str, Any]:
+def _list_card_ids(op: EditRowOp) -> list[int]:
+    return list(dict.fromkeys([op.mapping_id, *op.also_ids]))
+
+
+def _drop_written_fields(op: EditRowOp, found: FoundCard) -> EditRowOp:
+    """빈 곳 채우기(only_blank)에서 이미 글이 있는 칸을 뺀 op — 비었는지는 화면이 받는 카드의 no_*와 같은 판정이다."""
+    card = found.context.build_out(found.card)
+    filled = {"change_summary": not card.no_change_summary, "justification_extra": not card.no_justification}
+    return op.model_copy(update={name: None for name, is_filled in filled.items() if is_filled})
+
+
+def _build_row_values(
+    op: EditRowOp, card_id: int, cards: MappingOf[int, FoundCard], derived: dict[str, set[str]], *, output_lang: str, actor: str
+) -> dict[str, Any]:
+    found = cards[card_id]
+    if op.only_blank:
+        op = _drop_written_fields(op, found)
     if found.is_mark and "unchanged_override" in op.model_fields_set:
-        raise_rule(422, "row_not_editable", mapping_ids=[op.mapping_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
-    values = _build_summary_values(op, found, derived[PICK_CHANGE_SUMMARY], output_lang=output_lang, actor=actor)
+        raise_rule(422, "row_not_editable", mapping_ids=[card_id])  # 견줄 As-is가 없어 뒤집을 판정도 없다
+    values = _build_summary_values(
+        op, found, cards, derived[PICK_CHANGE_SUMMARY], is_also=card_id != op.mapping_id, output_lang=output_lang, actor=actor
+    )
     if op.justification_extra is not None:
-        was_derived = any(row.justification_derived for row in found.context.list_rows(found.card))
+        was_derived = any(row.justification_derived for row in _list_same_row(op, cards))
         values["justification_extra"] = op.justification_extra
         values["justification_derived"] = _is_derived_text(op, derived[PICK_JUSTIFICATION], was_derived=was_derived)
     if "unchanged_override" in op.model_fields_set:
@@ -1287,7 +1523,7 @@ async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequen
     texts: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
     bases: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
     for op in ops:
-        if isinstance(op, RemoveOp | ClearOp | MarkOp):
+        if isinstance(op, RemoveOp | ClearOp | MarkOp | StepLevelOp):
             continue
         texts[PICK_JUSTIFICATION].add(op.justification_extra or "")
         bases[PICK_JUSTIFICATION].add(getattr(op, "justification_base", None) or "")
@@ -1309,19 +1545,22 @@ async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequen
     return derived
 
 
-def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, Any]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
+def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[RowCard, dict[str, Any]]]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:
     """Pick list에 적을 (칸, 글) → 새 후보로 더해도 되는가. 사람이 쓴 글만 더한다 — AI 글과 비교 글은 고친 것(edited)도 원문이 남아 있을 수 있는데
     후보는 다른 묶음에도 보인다. 출처는 화면이 보낸 것이 아니라 서버가 정해 행에 적은 것(rows — 쓴 뒤의 행)으로 본다. 나머지는 있던 문구의 수만 는다."""
-    by_hand = {row.justification_extra for row in rows if not row.justification_derived}
+    written = [(row.justification_extra, row.justification_derived) for row in rows]
+    by_hand = {text for text, is_derived in written if not is_derived} - {text for text, is_derived in written if is_derived}
     texts: dict[tuple[str, str], bool] = {}
     for at, op in enumerate(ops):
-        if isinstance(op, RemoveOp | ClearOp | MarkOp):
+        if isinstance(op, RemoveOp | ClearOp | MarkOp | StepLevelOp):
             continue
-        if op.justification_extra:
+        values_of = [values for _, values in row_values.get(at, [])]
+        if op.justification_extra and (at not in row_values or any("justification_extra" in values for values in values_of)):  # 채우기가 건너뛴 글은 뺀다
             texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
-        values = row_values.get(at, {})
-        if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
-            texts[(PICK_CHANGE_SUMMARY, values["change_summary"])] = values["change_summary_source"] == SUMMARY_MANUAL
+        for values in values_of:
+            if values.get("change_summary_source") in (SUMMARY_PICKLIST, SUMMARY_MANUAL):
+                key = (PICK_CHANGE_SUMMARY, values["change_summary"])
+                texts[key] = texts.get(key, True) and values["change_summary_source"] == SUMMARY_MANUAL
     return texts
 
 
@@ -1383,13 +1622,20 @@ async def apply_mapping_ops(
 ) -> MappingWriteOut:
     """저장 길 하나(N9-R4) — 화면의 저장(save_mappings)이 탄다. 묶음 잠금 → revision 대조 →
     op 적용 → revision + 1 → 기록 한 줄(되돌리기 한 번) → 바뀐 문단의 예시 새로 고침(같은 트랜잭션)."""
-    ops, unflushed = _expand_pair_ops(requested)
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
-    cards = await load_cards(session, bundle, [op.mapping_id for op in ops if isinstance(op, EditRowOp)])
+    requested, restored = await _expand_restore_ops(session, bundle.id, requested)
+    ops, unflushed = _expand_pair_ops(requested)
+    cards = await load_cards(session, bundle, [
+        card_id for op in ops if isinstance(op, EditRowOp | StepLevelOp)
+        for card_id in (_list_card_ids(op) if isinstance(op, EditRowOp) else op.mapping_ids)
+    ])
     derived = await _find_derived_texts(session, bundle.id, ops)
     row_values = {  # 쓰기 앞의 글로 한 번에 정한다 — 화면은 누른 한 번에 op 하나를 보낸다
-        at: _build_row_values(op, cards[op.mapping_id], derived, output_lang=bundle.output_lang, actor=actor)
+        at: [
+            (cards[card_id].card, _build_row_values(op, card_id, cards, derived, output_lang=bundle.output_lang, actor=actor))
+            for card_id in _list_card_ids(op)
+        ]
         for at, op in enumerate(ops) if isinstance(op, EditRowOp)
     }
     wanted = {op.mapping_id for op in ops if isinstance(op, EditOp)}
@@ -1424,6 +1670,7 @@ async def apply_mapping_ops(
         writer.added.clear()
         if isinstance(op, SetOp):
             await writer.set_targets(op)
+            writer.fill_restored(op, restored)
         elif isinstance(op, AddOp):
             writer.add_targets(op)
         elif isinstance(op, ClearOp):
@@ -1431,7 +1678,11 @@ async def apply_mapping_ops(
         elif isinstance(op, RemoveOp):
             await writer.remove([edited[mapping_id] for mapping_id in op.mapping_ids])
         elif isinstance(op, EditRowOp):
-            writer.write_row([edited[mapping_id] for mapping_id in cards[op.mapping_id].card.writable_ids], row_values[at])
+            for card, values in row_values[at]:
+                writer.write_row([edited[mapping_id] for mapping_id in card.writable_ids], values)
+        elif isinstance(op, StepLevelOp):
+            for card in {cards[card_id].card.id: cards[card_id].card for card_id in op.mapping_ids}.values():
+                writer.write_row([edited[mapping_id] for mapping_id in card.writable_ids], {"step_level": op.level})
         elif isinstance(op, MarkOp):
             to_fill = await writer.mark(op, plan)
             if to_fill:
@@ -1462,7 +1713,7 @@ async def apply_mapping_ops(
     for (field, text), may_add in _list_written_texts(ops, row_values, after_rows).items():
         await note_pick(session, field, text, output_lang=bundle.output_lang, actor=actor, may_add=may_add)
     bundle.revision += 1
-    record_event(
+    saved = record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_SAVE,
         payload={
             "sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False,
@@ -1472,7 +1723,7 @@ async def apply_mapping_ops(
     await session.flush()
     await _refresh_touched_examples(session, bundle.id, all_keys)
     out = await _build_write_out(session, bundle, all_keys, before, after_rows)
-    return out.model_copy(update={"marks_removed": marks_removed})
+    return out.model_copy(update={"marks_removed": marks_removed, "event_id": saved.id})
 
 
 async def _refresh_touched_examples(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> None:
@@ -1553,6 +1804,42 @@ async def replace_justification(
     return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
 
 
+async def fill_unchanged(
+    session: AsyncSession, bundle: Bundle, body: FillUnchangedIn, blanks: MappingOf[int, Sequence[str]], *, actor: str
+) -> MappingWriteOut:
+    """글이 같은 행의 빈 칸을 한꺼번에 채운다(사용자 결정 2026-12-29) — 이미 쓴 칸 · 바뀐 행 · Deleted · 문서째 매핑은 그대로. 매핑 저장 길 한 번이라
+    되돌리기 한 번이다. blanks는 카드마다 채울 빈 칸으로, 결과 표의 행으로 센다(export.find_fillable_cards). 채울 행이 없으면 404 fill_nothing."""
+    check_revision("bundle", bundle.id, body.revision, bundle.revision)
+    texts = {PICK_CHANGE_SUMMARY: body.change_summary, PICK_JUSTIFICATION: body.justification}
+    ops: list[EditRowOp] = []
+    for card_id, blank in blanks.items():
+        fields = [name for name in blank if texts[name]]
+        if fields:
+            ops.append(EditRowOp(
+                op="edit_row", mapping_id=card_id,
+                change_summary=SummaryIn(source=SUMMARY_MANUAL, text=body.change_summary) if PICK_CHANGE_SUMMARY in fields else None,
+                justification_extra=body.justification if PICK_JUSTIFICATION in fields else None,
+            ))
+    if not ops:
+        raise_rule(404, "fill_nothing")
+    return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
+
+
+async def set_step_levels(session: AsyncSession, bundle: Bundle, body: StepLevelsIn, levels: MappingOf[int, int], *, actor: str) -> MappingWriteOut:
+    """묶음의 Step No. 전부를 한 규칙으로 — 매핑 저장 길 한 번이라 되돌리기 한 번이다. levels는 카드마다 설 단계(export.list_rule_cards)."""
+    check_revision("bundle", bundle.id, body.revision, bundle.revision)
+    by_level: dict[int, list[int]] = {}
+    for card_id, level in levels.items():
+        by_level.setdefault(level, []).append(card_id)
+    ops = [
+        StepLevelOp(op="step_level", mapping_ids=card_ids[start:start + MAX_SOURCES], level=level)
+        for level, card_ids in by_level.items() for start in range(0, len(card_ids), MAX_SOURCES)
+    ]
+    if not ops:  # 문서째 보낸 행뿐이다
+        raise_rule(422, "row_not_editable", mapping_ids=[])
+    return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
+
+
 # --- 쓰기: 되돌리기 ---
 
 
@@ -1606,7 +1893,7 @@ async def _is_object_send_save(session: AsyncSession, bundle_id: int, actor: str
 
 
 async def undo_mappings(
-    session: AsyncSession, bundle: Bundle, *, revision: int, actor: str, inside_object_send: bool = False
+    session: AsyncSession, bundle: Bundle, *, revision: int, actor: str, event_id: int | None = None, inside_object_send: bool = False
 ) -> MappingWriteOut:
     """부른 사람의 마지막 저장을 되돌린다(N9-R5) — 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다.
 
@@ -1619,6 +1906,8 @@ async def undo_mappings(
     event = await find_last_save(session, bundle.id, actor)
     if event is None:
         raise_rule(422, "nothing_to_undo")
+    if event_id is not None and event.id != event_id:
+        raise_rule(409, "undo_conflict", reason="other_save", event_id=event.id)  # 그 저장은 이미 되돌렸거나 뒤에 내 저장이 더 있다
     if not inside_object_send and await _is_object_send_save(session, bundle.id, actor, event.id):
         raise_rule(409, "undo_conflict", reason="object_send", event_id=event.id)  # 화면은 게이트 되돌리기(POST /object-sends/undo)로 넘긴다
     payload = event.payload
@@ -1639,6 +1928,8 @@ async def undo_mappings(
     restored = [restore_mapping(bundle.id, snapshot, actor=actor) for snapshot in before]
     session.add_all(restored)
     event.payload = {**payload, "undone": True}
+    if payload.get("reset"):  # 초기화를 Ctrl+Z로 되돌렸다 — 초기화 창에서 한 번 더 되돌릴 것이 없다
+        await session.execute(delete(BundleResetState).where(BundleResetState.bundle_id == bundle.id, BundleResetState.event_id == event.id))
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_UNDO,
@@ -1677,19 +1968,20 @@ def _build_document_filter(document_id: int) -> Any:
 
 
 async def count_document_mappings(session: AsyncSession, document: Document) -> int:
-    """문서를 지우거나 다시 읽거나 쪽을 바꾸면 함께 지워지는 매핑 수(N2-R10)."""
+    """문서를 지우거나 쪽을 바꾸면 함께 지워지는 매핑 수(N2-R10). 다시 읽기는 남는 행이 있어 따로 센다(documents.plan_reread)."""
     return await session.scalar(
         select(func.count()).select_from(Mapping)
         .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id))
     ) or 0
 
 
-async def delete_document_mappings(session: AsyncSession, document: Document) -> set[SourceKey]:
+async def delete_document_mappings(session: AsyncSession, document: Document, *, closed_by: str) -> set[SourceKey]:
     """그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다(To-be 문단으로 간 행은 FK CASCADE도
     있지만 지운 대상을 기록에 남기려 여기서 먼저 지운다).
 
-    지운 행이 닿던 As-is 문단의 예시도 새로 고친다. 지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 · 다시 읽기 기록이 Target
-    removed 까닭(D25)의 재료로 싣는다.
+    지운 행이 닿던 As-is 문단의 예시도 새로 고친다. 지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 · 쪽 바꾸기 기록이 Target
+    removed 까닭(D25)의 재료로 싣는다. 되돌릴 수 없게 된 저장은 되돌리기 차례에서 뺀다(closed_by는 그 까닭인 기록 종류) — 줄 · 문단이
+    아직 있을 때 부른다.
     """
     keys = {
         (row.source_kind, row.source_id)
@@ -1704,7 +1996,71 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
     if keys:
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
+    loss = DocumentLoss(
+        keys=frozenset({*keys, (SOURCE_DOCUMENT, document.id)}),
+        paragraph_ids=frozenset(await session.scalars(select(DocParagraph.id).where(DocParagraph.document_id == document.id))),
+        line_ids=frozenset(await session.scalars(select(DocLine.id).where(DocLine.document_id == document.id))),
+    )
+    await close_broken_undo(session, document, loss, closed_by=closed_by)
     return keys
+
+
+async def list_document_rows(session: AsyncSession, document: Document) -> list[CarriedRow]:
+    """그 문서를 가리키는 매핑 행(표시까지) — 다시 읽기가 남는지 가르는 재료(carry_rules.split_rows)."""
+    is_line, is_paragraph = Mapping.source_kind == SOURCE_LINE, Mapping.source_kind == SOURCE_PARAGRAPH
+    return [
+        CarriedRow(*row)
+        for row in await session.execute(
+            select(
+                Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.target_line_id,
+                DocLine.paragraph_id, func.coalesce(DocLine.document_id, DocParagraph.document_id),
+            )
+            .join(DocLine, and_(is_line, DocLine.id == Mapping.source_id), isouter=True)
+            .join(DocParagraph, and_(is_paragraph, DocParagraph.id == Mapping.source_id), isouter=True)
+            .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id)).order_by(Mapping.id)
+        )
+    ]
+
+
+async def delete_mapping_rows(session: AsyncSession, mapping_ids: Sequence[int]) -> None:
+    """다시 읽기에서 남지 않는 행을 지운다 — 예시는 줄 · 문단을 다시 쓴 뒤 refresh_reread_examples가 한 번에 맞춘다."""
+    for start in range(0, len(mapping_ids), MAX_IN_PARAMS):
+        await session.execute(delete(Mapping).where(Mapping.id.in_(mapping_ids[start:start + MAX_IN_PARAMS])))
+
+
+async def close_broken_undo(session: AsyncSession, document: Document, loss: DocumentLoss, *, closed_by: str) -> None:
+    """문서를 다시 읽거나 지우거나 쪽을 바꿔 되돌릴 수 없게 된 저장 · 표 그림 보내기를 되돌리기 차례에서 뺀다(모든 사람의 것) — 그대로
+    두면 그 기록이 맨 앞에서 늘 409라 그 앞의 멀쩡한 저장까지 되돌리지 못한다. 되돌린 기록과 같은 표시(undone)에 까닭(closed_by)을 더한다."""
+    events = {
+        event.id: event
+        for event in await session.scalars(
+            select(BundleEvent)
+            .where(BundleEvent.bundle_id == document.bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_OBJECT_SEND)))
+            .execution_options(populate_existing=True)
+        )
+        if not event.payload.get("undone") and (event.kind == EVENT_OBJECT_SEND or _is_current_schema(event.payload))
+    }
+    saves = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_SAVE}
+    sends = {event_id: event.payload for event_id, event in events.items() if event.kind == EVENT_OBJECT_SEND}
+    for event_id in find_broken_undo(saves, sends, document.id, loss):
+        events[event_id].payload = {**events[event_id].payload, "undone": True, "closed_by": closed_by}
+
+
+async def refresh_reread_examples(
+    session: AsyncSession, document: Document, rows: Iterable[CarriedRow], old_paragraph_ids: Collection[int]
+) -> None:
+    """다시 읽은 뒤 AI 순위 예시를 맞춘다(N12-R1) — As-is 문서면 그 문서의 문단 전부와 사라진 문단, To-be 문서면 그 문서로 갔던 매핑의
+    As-is 문단(남은 행도 — 예시에 To-be 라벨 · 첫 줄이 든다)."""
+    if document.side == ASIS_SIDE:
+        await refresh_document_examples(session, document.bundle_id, document.id, old_paragraph_ids)
+        return
+    await refresh_source_examples(session, document.bundle_id, {(row.source_kind, row.source_id) for row in rows})
+
+
+async def refresh_source_examples(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> None:
+    """그 As-is 대상들이 닿는 문단의 예시를 새로 고친다."""
+    if keys:
+        await _refresh_touched_examples(session, bundle_id, keys)
 
 
 # --- 행 스냅숏 (옛 As-is · To-be 손질이 매핑 이동을 기록하고 되돌린다 — 스텝 4가 문단 조작으로 바꾼다) ---

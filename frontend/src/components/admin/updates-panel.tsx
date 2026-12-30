@@ -30,7 +30,7 @@ export function UpdatesPanel() {
     <section data-testid="updates-panel" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelTitle title={t("updates.title")} info={t("updates.intro")} testId="updates-info" />
-        <div className="upd-switch" role="group" aria-label={t("updates.view")} data-testid="updates-view">
+        <div className="view-seg upd-switch" role="group" aria-label={t("updates.view")} data-testid="updates-view">
           <button type="button" aria-pressed={view === "timeline"} data-testid="updates-view-timeline" onClick={() => setView("timeline")}>
             <Rows3 size={14} strokeWidth={1.75} aria-hidden />
             {t("updates.view.timeline")}

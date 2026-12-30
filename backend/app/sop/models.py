@@ -32,9 +32,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
 from app.sop.constants import (
+    ROW_LAYOUT_ONE,
     AI_JOB_KINDS,
     AI_JOB_STATUSES,
     AI_PRIORITY_USER,
+    ASIS_SOURCE_KINDS,
     AXIS_KINDS,
     AXIS_RAW_MAX,
     AXIS_SOURCES,
@@ -53,6 +55,7 @@ from app.sop.constants import (
     MAPPING_ORIGINS,
     MAPPING_SOURCE_KINDS,
     EXAMPLE_TARGET_KINDS,
+    LINE_NUMBER_MAX,
     MAPPING_TARGET_KINDS,
     MEMBER_ROLES,
     NUMBER_SOURCES,
@@ -60,6 +63,7 @@ from app.sop.constants import (
     OUTPUT_LANGS,
     PICK_FIELDS,
     PICK_JUSTIFICATION,
+    RESET_LEVELS,
     SUMMARY_SOURCES,
     SUMMARY_STYLES,
     PARAGRAPH_LABEL_KINDS,
@@ -91,6 +95,8 @@ class Bundle(Base):
     output_lang: Mapped[str] = mapped_column(String(2))
     # 묶음 사유(Justification) — 줄마다의 덧붙임은 매핑이 지닌다
     default_justification: Mapped[str] = mapped_column(Text, default="")
+    # 결과 표 · Excel의 행 묶기(constants.ROW_LAYOUTS) — 보는 꼴이라 바꿔도 revision을 올리지 않는다
+    row_layout: Mapped[str] = mapped_column(String(4), default=ROW_LAYOUT_ONE, server_default=ROW_LAYOUT_ONE)
     # 낙관적 동시성 — 묶음 아래의 쓰기마다 +1, 쓰기 요청은 읽은 값을 싣는다(errors.check_revision)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(100))
@@ -184,7 +190,7 @@ class Document(Base):
 
 
 class DocumentFile(Base):
-    """원본 파일 바이트 — 만든 뒤 바꾸지 않는다. 목록 조회가 바이트를 끌고 오지 않게 documents와 나눴다."""
+    """원본 파일 바이트 — 고친 파일로 바꾸기 · 되돌리기만 갈아 끼운다(document_replace). 목록 조회가 바이트를 끌고 오지 않게 documents와 나눴다."""
 
     __tablename__ = "document_files"
 
@@ -325,7 +331,7 @@ class DocLine(Base):
     kind: Mapped[str] = mapped_column(String(10))
     lang: Mapped[str] = mapped_column(String(7))  # 속의 값 — 화면 꼬리표 없음(원칙 4)
     text: Mapped[str] = mapped_column(Text)
-    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
+    number: Mapped[str | None] = mapped_column(String(LINE_NUMBER_MAX), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
     number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
     number_source: Mapped[str | None] = mapped_column(String(5), default=None)
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 보임 / 숨김 둘뿐 — 까닭은 없다(§1 요점 3)
@@ -460,11 +466,68 @@ class Mapping(Base):
     change_summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # 비교에서 넣고 고치지 않은 글의 조각 [[갈래, 글], …](change_summary.dump_segments) — Excel이 취소선 · 색으로 쓴다
     change_summary_segments: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # 결과 표 · Excel의 To-be Step No.를 줄여 쓴 단계(0037, step_levels.py) — 0이 전체 글
+    step_level: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     origin: Mapped[str] = mapped_column(String(12))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_by: Mapped[str] = mapped_column(String(100))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class MappingRecheck(Base):
+    """다시 확인할 As-is 대상 하나(0034) — 고친 파일로 바꾸며(document_replace) 글이 바뀐 문단의 매핑을 지울 때, 이전에 보낸 곳과 써 둔 글을 남긴다.
+
+    매핑이 아니다(G9) — Excel · 진행 수 · 추천은 읽지 않고, 사람이 되살릴 때(op restore)만 매핑이 된다. 아직 살아 있는지는 읽을 때 정한다
+    (rechecks.py — 그 뒤로 그 대상을 건드렸으면 끝난 것이다). source_id는 매핑처럼 FK가 아니다.
+    """
+
+    __tablename__ = "mapping_rechecks"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("source_kind", ASIS_SOURCE_KINDS), name="source_kind"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)  # 파일을 바꾼 문서(어느 쪽이든)
+    event_id: Mapped[int] = mapped_column(Integer)  # 그 바꾸기의 bundle_events.id — 뒤의 매핑 쓰기와 차례를 견준다
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_id: Mapped[int] = mapped_column(Integer)
+    paragraph_id: Mapped[int | None] = mapped_column(Integer, default=None)  # 글이 바뀐 새 문단(As-is면 그 문단, To-be면 보낸 곳) — FK 없음
+    before_lines: Mapped[list] = mapped_column(JSON, default=list)  # 그 문단의 이전 글(보이던 줄마다) — 바뀐 낱말을 읽을 때 셈한다
+    rows: Mapped[list] = mapped_column(JSON, default=list)  # 되살릴 매핑 행의 값(mappings._snapshot 꼴, 대상은 새 구조의 id)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentPrevious(Base):
+    """고친 파일로 바꾸기 바로 앞의 한 벌(0034) — 원본 파일과, 그때의 문서 칸 · 구조 · 매핑(state, gzip JSON). 문서마다 하나이고 다시 바꾸면
+    갈아 끼운다. 목록 조회가 끌고 오지 않게 documents와 나눴다. 이전 추출은 extractions에 그대로 남아 있다(가장 최근 것의 바로 앞)."""
+
+    __tablename__ = "document_previous"
+
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    replaced_by: Mapped[str] = mapped_column(String(100))
+    replaced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class BundleResetState(Base):
+    """Bundle 초기화 바로 앞의 한 벌(0035) — 매핑 전부와 초기화가 바꾼 문서의 구조(state, gzip JSON). 묶음마다 하나이고 다시 초기화하면 갈아 끼운다.
+    event_id는 그 초기화의 저장 기록(bundle_events) — 그 기록을 Ctrl+Z로 되돌리면 이 한 벌도 지운다."""
+
+    __tablename__ = "bundle_reset_states"
+    __table_args__ = (CheckConstraint(_build_in_check("level", RESET_LEVELS), name="level"),)
+
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), primary_key=True)
+    level: Mapped[str] = mapped_column(String(10))
+    event_id: Mapped[int] = mapped_column(Integer)
+    state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    reset_by: Mapped[str] = mapped_column(String(100))
+    reset_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class JustificationPhrase(Base):
@@ -630,7 +693,7 @@ class AiSuggestion(Base):
 
     line_key는 고른 줄 묶음의 열쇠(recommend.make_line_key — 줄 id 차례 목록의 sha256), 문단 전체면 빈 값(0029 앞 행은 모두 빈 값이다).
     input_hash는 작업이 읽은 입력(문단 · 고른 줄의 점수 글 · 후보 (To-be 문단, 글 해시)의 집합 · 예시 내용의 집합)의 sha256 — 추천을 물을 때
-    같은 값일 때만 쓴다. ranking은 그 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    같으면 맞는 답이고, 다르면 basis_hash가 같을 때만 옛 답으로 쓴다. ranking은 그 후보 가운데 To-be 문단 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
     """
 
     __tablename__ = "ai_suggestions"
@@ -646,6 +709,9 @@ class AiSuggestion(Base):
     ranking: Mapped[list] = mapped_column(JSON, default=list)
     deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     input_hash: Mapped[str] = mapped_column(String(64))
+    # 이 답이 선 바탕(rank_rules.compute_basis_hash — As-is 점수 글 · 고를 수 있던 To-be 문서 · 답이 가리킨 To-be 문단의 글)의 sha256(0033).
+    # input_hash가 달라져도(앞 문단을 보내 후보 차례 · 예시가 바뀜) 이 값이 지금과 같으면 새 답이 올 때까지 이 답을 보인다. 0033 앞 행은 빈 값(쓰지 않는다)
+    basis_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 순위를 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     # 먼저 불렀지만 답하지 못해(또는 사람이 골랐지만 꺼져 있어) model이 대신 답했다(0032) — 넘기지 않았으면 빈 값
     switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")
@@ -690,6 +756,7 @@ class ChangeSummarySuggestion(Base):
 
     texts는 {style: {lang: 글}}, kinds는 바뀐 꼴 이름들, justification_pick은 {lang: {text, from, head} | null}, number_flags는
     {"texts": {style: {lang: [숫자]}}, "justification": {lang: [숫자]}} — 원문에 없는 숫자, examples는 프롬프트에 보인 이 묶음의 글.
+    match는 두 글이 서로 맞는 내용인가의 판정(0038) — {"verdict": ok | partial | unrelated, "asis": {lang: 글}, "tobe": {lang: 글}}, 판정이 없으면 null.
     """
 
     __tablename__ = "change_summary_suggestions"
@@ -706,6 +773,7 @@ class ChangeSummarySuggestion(Base):
     examples: Mapped[list] = mapped_column(JSON, default=list)
     model: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 제안을 낸 모델 선택자(0027 — 그 앞 행은 빈 값)
     switched_from: Mapped[str] = mapped_column(String(200), default="", server_default="")  # 답하지 못해 넘긴 모델(0032, AiSuggestion과 같다)
+    match: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

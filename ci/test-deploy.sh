@@ -44,6 +44,16 @@ case "$1" in
       case "$arg" in type=bind,src=*) src="${arg#type=bind,src=}"; src="${src%%,dst=*}" ;; esac
     done
     [ -f "$src/${last#/probe/}" ]; exit $? ;;
+  ps)
+    # docker ps -q --filter ... : the running db-backup sidecar, looked up by compose labels
+    if [ -f "$CTL/ps-fail" ]; then echo "Error response from daemon: fake ps failure" >&2; exit 1; fi
+    if [ -f "$CTL/no-sidecar" ]; then exit 0; fi
+    echo "sidecar-0123"; exit 0 ;;
+  exec)
+    # docker exec <sidecar> sh -c <dump script>: answers with the dump's file name
+    if [ -f "$CTL/dump-fail" ]; then echo "pg_dump: error: could not write to output file: No space left on device" >&2; exit 1; fi
+    if [ -f "$CTL/dump-answer" ]; then cat "$CTL/dump-answer"; exit 0; fi
+    echo "sop-archivist_20261219-140000.dump"; exit 0 ;;
   compose)
     shift
     if [ "$1" = "-p" ]; then shift 2; fi
@@ -242,6 +252,54 @@ check "DOCKER_HOST forced to the socket" \
   test "$(grep '^DOCKER_HOST=' "$CTL/env.log" | sort -u)" = "DOCKER_HOST=unix:///var/run/docker.sock"
 check "output has no secrets" has_no_secrets
 
+# --- pre-deploy dump: production only, before anything changes --------------
+setup_case
+echo "version=9.8.6" >> "$DEPLOY/.deployed"
+run_deploy
+check "pre-deploy dump runs in the running sidecar" \
+  sh -c "[ $rc = 0 ] && grep -q '^exec sidecar-0123 sh -c ' '$CTL/calls.log'"
+check "sidecar is found by this stack's compose labels" \
+  sh -c "grep -q '^ps -q .*label=com.docker.compose.project=sop-archivist .*label=com.docker.compose.service=db-backup' '$CTL/calls.log'"
+check "dump is taken before compose up" \
+  sh -c "[ \"\$(grep -n '^exec sidecar-0123' '$CTL/calls.log' | head -n 1 | cut -d: -f1)\" -lt \"\$(grep -n ' up -d --build' '$CTL/calls.log' | head -n 1 | cut -d: -f1)\" ]"
+check "dump name and the version it was taken on are logged" \
+  has_output "pre-deploy dump: sop-archivist_20261219-140000.dump (taken while version 9.8.6 was running)"
+check "marker records the pre-deploy dump" grep -qx "pre_deploy_dump=sop-archivist_20261219-140000.dump" "$DEPLOY/.deployed"
+check "dump output has no secrets" has_no_secrets
+
+setup_case
+touch "$CTL/dump-fail"
+expect_guard_failure "pre-deploy dump fails" "pre-deploy dump: pg_dump or its verify failed"
+
+setup_case
+touch "$CTL/no-sidecar"
+expect_guard_failure "db-backup sidecar not running" "the db-backup container is not running"
+
+setup_case
+touch "$CTL/ps-fail"
+expect_guard_failure "containers cannot be listed" "pre-deploy dump: cannot list containers"
+
+setup_case
+echo "pg_dump: warning, not a file name" > "$CTL/dump-answer"
+expect_guard_failure "dump answer is not a dump name" "pre-deploy dump: unexpected answer"
+
+setup_case
+expect_guard_failure "unknown SOP_PRE_DEPLOY_DUMP value" "SOP_PRE_DEPLOY_DUMP must be 'skip' or unset" SOP_PRE_DEPLOY_DUMP=no
+
+setup_case
+touch "$CTL/no-sidecar"
+run_deploy SOP_PRE_DEPLOY_DUMP=skip
+check "SOP_PRE_DEPLOY_DUMP=skip deploys without a dump and says so" \
+  sh -c "[ $rc = 0 ] && grep -qF 'pre-deploy dump: SKIPPED' '$OUT' && ! grep -q '^exec sidecar' '$CTL/calls.log'"
+check "skipped dump is recorded as none" grep -qx "pre_deploy_dump=none" "$DEPLOY/.deployed"
+
+setup_case
+rm "$DEPLOY/.deployed"
+touch "$CTL/no-sidecar"
+run_deploy
+check "first deploy needs no dump" \
+  sh -c "[ $rc = 0 ] && grep -qF 'pre-deploy dump: skipped (first deploy' '$OUT' && ! grep -q '^ps -q' '$CTL/calls.log'"
+
 # --- db-backup recreate only when the script changed or on first deploy -----
 setup_case
 echo "echo backup v1" > "$DEPLOY/scripts/db-backup.sh"
@@ -405,6 +463,7 @@ check "dev: uses SOP_DEV_DEPLOY_DIR, not SOP_DEPLOY_DIR" test -f "$DEPLOY/new-fi
 check "dev: own compose project without the backup sidecar" \
   has_call "compose -p sop-archivist-dev up -d --build proxy frontend backend db"
 check "dev: first deploy does not recreate db-backup" sh -c "! grep -qF -- 'db-backup' '$CTL/calls.log'"
+check "dev: no pre-deploy dump" sh -c "! grep -qE '^(ps -q|exec) ' '$CTL/calls.log' && grep -qx 'pre_deploy_dump=none' '$DEPLOY/.deployed'"
 check "dev: health accepts auth mode dev" has_output "auth mode dev"
 check "dev: output has no secrets" has_no_secrets
 

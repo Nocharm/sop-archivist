@@ -89,6 +89,19 @@ def compute_input_hash(
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def compute_basis_hash(paragraph_text: str, allowed_doc_ids: Collection[int], ranked: Collection[tuple[int, str]]) -> str:
+    """sha256(As-is 문단 점수 글 + 고를 수 있던 To-be 문서 id + 답이 가리킨 (To-be 문단 id, 문단 글 해시)) — 받아 둔 답이 선 바탕.
+
+    입력 해시(compute_input_hash)는 앞 문단을 보낼 때마다(후보 집합의 앞 문단 가산 · 새 예시) 달라져 받아 둔 답이 버려졌다. 이 값은 그런
+    것에는 그대로이고 As-is 글 · To-be 문서 거름 · 답이 가리킨 To-be 문단(지워짐 · 숨김 · 글 바뀜)이 달라질 때만 달라진다 — 같으면 새 답이
+    올 때까지 옛 답을 보인다(사용자 결정 2026-12-19). 후보 전체 · 예시 · 줄까지 고르기 표시는 넣지 않는다.
+    """
+    body = json.dumps(
+        [RANK_PROMPT_VERSION, "basis", paragraph_text, sorted(allowed_doc_ids), sorted([list(pair) for pair in ranked])], ensure_ascii=False,
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def hash_section_text(text: str) -> str:
     """후보 문단 점수 글의 해시 — 색인을 지을 때 한 번 세어 둔다."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

@@ -78,6 +78,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     empty: null,
     onClearSearch: noop,
     onOpenGap: noop,
+    onCloseGap: noop,
     showHidden: false,
     canWrite: true,
     openLines: NO_IDS,
@@ -89,7 +90,8 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
     cursorId: null,
     selected: NO_IDS,
     ancestors: NO_IDS,
-    pickedLines: [],
+    pickedLines: new Map(),
+    nPicked: 0,
     armedLineId: null,
     onParagraphClick: noop,
     onOpenPreview: noop,
@@ -109,7 +111,7 @@ async function render(side: Side, extra: Partial<ParagraphTreeProps> = {}) {
 }
 
 async function renderTobe(links: TobeLinkView, extra: Partial<ParagraphTreeProps> = {}) {
-  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE }, ...extra });
+  await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE, newLines: new Map() }, ...extra });
 }
 
 /** 줄의 ⋯을 눌러 연 메뉴의 문단 항목 - [op, 켜짐] */
@@ -162,7 +164,7 @@ describe("To-be links", () => {
 });
 
 describe("find by paragraph lines (사용자 요청 2026-12-06)", () => {
-  const filter: TreeFilterView = { matches: new Set([2]), openedGaps: new Set(), hits: new Map([[2, "exact"]]) };
+  const filter: TreeFilterView = { matches: new Set([2]), openedGaps: new Map(), hits: new Map([[2, "exact"]]) };
   const searching = (): Partial<ParagraphTreeProps> => ({
     plan: planParagraphRows([TOBE], TOBE_INDEX, { folds: NO_FOLDS, keep: null, showHidden: false, filter }),
     search: parseSearchQuery("tare"),
@@ -188,7 +190,7 @@ describe("find by paragraph lines (사용자 요청 2026-12-06)", () => {
 
 describe("one paragraph menu for both columns", () => {
   it("gives an As-is line and a To-be line the same paragraph items, turned on only by the server's can_*", async () => {
-    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE } });
+    await render("tobe", { openLines: new Set([2]), tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE, newLines: new Map() } });
     const tobeItems = await readLineMenu(201);
     // 다른 기둥은 새 뿌리에 - 앞 메뉴 상태가 이어지지 않게
     await act(async () => root.unmount());
@@ -204,7 +206,7 @@ describe("one paragraph menu for both columns", () => {
   });
 
   it("disables New paragraph here on a paragraph row and reads Attach up from the paragraph's can_attach_up", async () => {
-    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE } });
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE, newLines: new Map() } });
     await act(async () => find("assign-para-2-menu")?.click());
 
     expect(find("assign-menu-paragraph-2-para-new_paragraph")?.hasAttribute("disabled")).toBe(true);
@@ -226,7 +228,7 @@ describe("one paragraph menu for both columns", () => {
 describe("To-be-only marks", () => {
   it("tags a paragraph put in Excel or left out, and counts the received paragraphs on the document row", async () => {
     const coverage: CoverageView = { documents: new Map([[50, { received: 1, total: 3 }]]), marks: new Map([[2, "added" as const]]) };
-    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage } });
+    await render("tobe", { tobe: { counts: new Map(), fromKeys: new Map(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, newLines: new Map(), reasonParagraphs: new Set<number>(), coverage } });
 
     expect(find("assign-para-2-mark")?.dataset.mark).toBe("added");
     expect(find("assign-doc-50-received")?.textContent).toBe("1 / 3 received");
@@ -235,7 +237,7 @@ describe("To-be-only marks", () => {
 
 describe("render cost and stale menus (step-5 review)", () => {
   it("does not draw a row again when the cursor moves between two other rows", async () => {
-    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE };
+    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null, pointedLines: [], reasonTag: null, reasonParagraphs: new Set<number>(), coverage: NO_COVERAGE, newLines: new Map() };
     // 언어 제공자는 화면처럼 한 번만 그린다(다시 그리면 t가 새 함수라 모든 행이 바뀐 것으로 보인다) - 나무만 새 props로
     let setTreeProps: (props: ParagraphTreeProps) => void = noop;
     const first = buildProps("tobe", { tobe: decor, cursorId: 2, selected: new Set([2]) });
@@ -267,7 +269,7 @@ describe("both columns pick lines and dim only what is not content (step-5 revie
     const onLineClick = vi.fn();
     const withFigure: SideDocument = { ...TOBE, lines: TOBE.lines.map((line) => (line.id === 203 ? { ...line, kind: "figure", text: "", is_content: false } : line)) };
     const index = buildParagraphIndex([withFigure]);
-    await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: [201], linePickParagraphId: 2 });
+    await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: new Map([[2, [201]]]) });
     expect(find("assign-line-201")?.dataset.dim).toBeUndefined();
     expect(find("assign-line-201")?.dataset.selected).toBe("");
     expect(find("assign-line-203")?.dataset.dim).toBe("");

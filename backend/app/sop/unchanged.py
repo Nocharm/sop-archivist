@@ -1,5 +1,5 @@
 """바뀌지 않음 서비스 — 매핑 행마다 견줄 줄을 모아(`CompareInputs.collect_compare_lines`) 판정하고(`unchanged_rules.judge_unchanged`,
-G15), 카드 하나의 비교 보기(build_compare)를 낸다. 읽기만 한다 — 판정은 저장하지 않고 읽을 때 계산한다(G9).
+G15), 한 행의 비교 보기(build_row_compare)를 낸다. 읽기만 한다 — 판정은 저장하지 않고 읽을 때 계산한다(G9).
 
 As-is 쪽은 그 매핑의 As-is 대상(문서 · 문단 · 줄) 아래 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외) 가운데
 물려받기(`mapping_rules.resolve_targets`) 결과에 이 매핑의 대상 문단이 든 줄이다 — 갈라진 문단이면 이 대상으로 간 줄만 든다. To-be 쪽은
@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.change_summary import build_change_paragraphs, shorten_segments
+from app.sop.change_summary import ChangeParagraph, build_change_paragraphs, join_change_paragraphs, shorten_segments
 from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_LINE, TARGET_PARAGRAPH
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
@@ -26,6 +26,7 @@ from app.sop.paragraphs import is_content_line, is_object_kind
 from app.sop.row_groups import RowCard
 from app.sop.sheet_model import ChangeSegment
 from app.sop.unchanged_rules import (
+    STATE_CHANGED,
     CompareLine,
     Judgement,
     TobeIndex,
@@ -79,13 +80,24 @@ class CompareCountsOut(BaseModel):
 
 
 class CompareOut(BaseModel):
-    """비교 보기(N10-R5, 사용자 결정 2026-12-11로 한 줄씩) — 계산은 change_summary.build_change_paragraphs 하나라 [Enter as Change summary]로
-    넣는 글과 같은 줄이다. 그 묶음의 글이라 싣는다. Deleted는 견주지 않아 상태가 null이고 목록이 비어 있다."""
+    """To-be 하나(카드)의 비교 보기(N10-R5, 사용자 결정 2026-12-11로 한 줄씩). Deleted는 견주지 않아 상태가 null이고 목록이 비어 있다."""
 
+    card_id: int
     state: str | None
     override: str | None
     counts: CompareCountsOut
     lines: list[CompareLineOut]
+    summary: list[ChangeSegment]  # 이 To-be 하나에만 넣을 때의 조각(어느 곳에도 없는 줄 + 여기의 바뀐 줄) — 넣을 것이 없으면 빈 목록
+    elsewhere: int  # 여기에는 없지만 같은 행의 다른 To-be에 있는 As-is 줄 수 — 줄로는 싣지 않는다
+
+
+class RowCompareOut(BaseModel):
+    """한 행(카드 하나 이상)의 비교 보기 — 계산은 compare_row 하나라 [Enter as Change summary]로 넣는 글과 같은 줄이다. 그 묶음의 글이라 싣는다.
+    missing은 To-be가 여럿일 때 어느 곳에도 없는 As-is 줄(하나뿐이면 그 비교에 빠짐으로 든다)."""
+
+    missing: list[CompareLineOut]
+    summary: list[ChangeSegment]  # 바뀐 To-be 모두에 넣을 글 하나의 조각
+    places: list[CompareOut]
 
 
 @dataclass(frozen=True)
@@ -330,18 +342,69 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
     return states
 
 
-def build_compare(inputs: CompareInputs, card: RowCard, *, state: str | None, override: str | None, output_lang: str) -> CompareOut:
-    """카드 하나의 비교 보기 — 그 Excel 행이 덮는 줄 전부와 보낸 줄을 견준다."""
-    asis, tobe = inputs.collect_card_lines(card)
-    paragraphs = build_change_paragraphs(asis, tobe, output_lang=output_lang) if card.target.kind in JUDGED_KINDS else []
-    counts = Counter(paragraph.kind for paragraph in paragraphs)
-    return CompareOut(
-        state=state, override=override, counts=CompareCountsOut(**counts),
-        lines=[
-            CompareLineOut(
-                kind=paragraph.kind, segments=list(paragraph.segments),
-                short=[] if paragraph.kind == "same" else shorten_segments(paragraph.segments),
+@dataclass(frozen=True)
+class RowCompare:
+    """한 행에 모인 카드들의 비교 — As-is 줄 하나가 한 곳에만 가도 다른 곳에서는 "빠짐"이 된다. 그래서 어느 곳에도 없는 줄(missing)만 빠진 것으로 보고,
+    곳마다의 줄(places)에서는 뺀다. 카드가 하나면 missing 없이 그 비교 그대로다."""
+
+    missing: tuple[ChangeParagraph, ...]
+    places: MappingOf[int, tuple[ChangeParagraph, ...]]
+    elsewhere: MappingOf[int, int]
+
+    def list_changes(self, card_ids: Iterable[int]) -> list[ChangeParagraph]:
+        """그 카드들에 함께 넣을 Change summary의 줄 — 어느 곳에도 없는 줄, 그다음 곳마다의 줄. 같은 줄은 한 번만."""
+        listed = [*self.missing, *(paragraph for card_id in card_ids for paragraph in self.places[card_id])]
+        first: dict[tuple[tuple[str, str], ...], ChangeParagraph] = {}
+        for item in listed:
+            first.setdefault(tuple((piece.kind, piece.text) for piece in item.segments), item)
+        return list(first.values())
+
+
+def compare_row(inputs: CompareInputs, cards: Sequence[RowCard], *, output_lang: str) -> RowCompare:
+    """cards는 한 행에 모이는 카드 전부(row_groups.list_row_siblings — 덮는 As-is 줄이 같아 줄 자리도 같다)."""
+    found = {
+        card.id: build_change_paragraphs(*inputs.collect_card_lines(card), output_lang=output_lang) if card.target.kind in JUDGED_KINDS else []
+        for card in cards
+    }
+    if len(found) == 1:
+        return RowCompare(missing=(), places={card_id: tuple(items) for card_id, items in found.items()}, elsewhere=dict.fromkeys(found, 0))
+    gone = {card_id: {item.asis_index: item for item in items if item.asis_index is not None} for card_id, items in found.items()}
+    nowhere = set.intersection(*(set(items) for items in gone.values()))
+    first = next(iter(gone.values()))
+    return RowCompare(
+        missing=tuple(first[at] for at in sorted(nowhere)),
+        places={card_id: tuple(item for item in items if item.asis_index is None) for card_id, items in found.items()},
+        elsewhere={card_id: len(items) - len(nowhere) for card_id, items in gone.items()},
+    )
+
+
+def _to_line_out(paragraph: ChangeParagraph) -> CompareLineOut:
+    return CompareLineOut(
+        kind=paragraph.kind, segments=list(paragraph.segments),
+        short=[] if paragraph.kind == "same" else shorten_segments(paragraph.segments),
+    )
+
+
+def build_row_compare(
+    inputs: CompareInputs, cards: Sequence[RowCard], states: MappingOf[int, tuple[str | None, str | None]], *, output_lang: str,
+) -> RowCompareOut:
+    """한 행의 비교 보기 — states는 카드마다 (실효 상태, 사람이 뒤집은 값)."""
+    row = compare_row(inputs, cards, output_lang=output_lang)
+
+    def read_summary(ids: Sequence[int]) -> list[ChangeSegment]:
+        """넣을 글 — 바뀐 카드가 하나도 없으면 판정하는 카드 전부의 것(창에서 "바뀜"으로 돌려놓고 바로 넣을 수 있게, 사용자 결정 2026-12-30)."""
+        judged = [card_id for card_id in ids if states[card_id][0] is not None]
+        written = [card_id for card_id in judged if states[card_id][0] == STATE_CHANGED] or judged
+        return join_change_paragraphs(row.list_changes(written)) if written else []
+
+    return RowCompareOut(
+        missing=[_to_line_out(item) for item in row.missing], summary=read_summary([card.id for card in cards]),
+        places=[
+            CompareOut(
+                card_id=card.id, state=states[card.id][0], override=states[card.id][1], elsewhere=row.elsewhere[card.id],
+                summary=read_summary([card.id]),
+                counts=CompareCountsOut(**Counter(item.kind for item in row.places[card.id])), lines=[_to_line_out(item) for item in row.places[card.id]],
             )
-            for paragraph in paragraphs
+            for card in cards
         ],
     )

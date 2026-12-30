@@ -51,7 +51,7 @@ const STATES = new Map<number, ParagraphState>([
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
-  file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
+  revision: 1, row_layout: "one", fillable: { rows: 0, change_summary: 0, justification: 0 }, missing: { change_summary: 0, justification: 0, locked_rows: 0 }, steps: { total: 0, changes: [0, 0, 0, 0] }, file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
 };
 
@@ -59,6 +59,10 @@ let root: Root;
 let host: HTMLElement;
 const onMoveTo = vi.fn();
 const onShowTarget = vi.fn();
+const onSaveTexts = vi.fn();
+const onSaveLevels = vi.fn();
+const onUndo = vi.fn(() => true);
+const waitWrites = vi.fn(async () => undefined);
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
   await Promise.resolve();
@@ -89,7 +93,7 @@ async function mount(pick = pickParagraph(101), pickedTargetId: number | null = 
         null,
         createElement(BottomSheet, {
           bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES,
-          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget,
+          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget, outputLang: "en", canWrite: true, onSaveTexts, onSaveLevels, onUndo, waitWrites,
         }),
       ),
     );
@@ -113,6 +117,62 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   window.localStorage.clear();
+});
+
+describe("BottomSheet writing", () => {
+  it("writes in the cell, sends it to the write line, and picks the row in the Tree as Enter moves down", async () => {
+    const textRow = (paragraphId: number, cardId: number): PreviewRow => ({ cells: ["7", "", ""], meta: { paragraph_id: paragraphId, mapping_id: cardId, card_id: cardId, edit_cols: [1, 2], missing_cols: [1, 2], shared_cols: [] } });
+    const sheet = { ...PREVIEW.sheets[0], headers: ["Step No.", "Change summary", "Justification"], column_keys: ["step_no", "change", "justification"], rows: [textRow(101, 9), textRow(102, 10), textRow(201, 11)], total: 3 };
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [sheet] });
+    onSaveTexts.mockResolvedValue(4);
+    await mount();
+    await key("keydown", "Space", " ", 1000);
+    await flush();
+    expect(find("assign-sheet-missing-only")?.textContent).toBe("Empty only4"); // 지금 문서의 두 행만
+
+    await act(async () => find("assign-sheet-result-row-0-edit-1")?.click());
+    expect(find("assign-sheet")?.dataset.state).toBe("kept"); // 누르고 있던 Space를 떼도 쓰던 칸이 남는다
+    const input = find("sheet-cell-input") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Reworded.");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await key("keydown", "Enter", "Enter", undefined, input);
+
+    expect(onSaveTexts.mock.calls).toEqual([[{ cardIds: [9], isAdded: false, seen: { change_summary: "" } }, [{ cardIds: [9], change: { change_summary: { source: "manual", text: "Reworded." } } }]]]);
+    expect(find("assign-sheet-result-row-0")?.textContent).toContain("Reworded."); // 다시 받기 전에도 보인다
+    expect(find("assign-sheet-result-row-1")?.querySelector("textarea")).not.toBeNull();
+    expect(onMoveTo.mock.calls).toEqual([[102]]);
+
+    // 되돌릴 차례가 여기서 한 저장이 아니면 쓴 칸을 다시 열어 눌러도 열린 채다
+    await act(async () => find("assign-sheet-result-row-0-edit-1")?.click());
+    const undoKey = () => act(async () => void find("sheet-cell-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true })));
+    onUndo.mockReturnValueOnce(false);
+    await undoKey();
+    expect(find("sheet-cell-input")).not.toBeNull();
+    await undoKey();
+    expect(onUndo).toHaveBeenCalledTimes(2);
+    expect(find("sheet-cell-input")).toBeNull();
+  });
+});
+
+describe("BottomSheet download", () => {
+  it("waits for the write line, then reads the table again when the Excel is newer", async () => {
+    let settle: () => void = () => undefined;
+    waitWrites.mockReturnValueOnce(new Promise((resolve) => (settle = () => resolve(undefined))));
+    api.downloadExport.mockResolvedValue({ blob: new Blob(["x"]), fileName: "a.xlsx", basis: { revision: 2, row_layout: "one" } });
+    await mount();
+    await tapSpace();
+    await flush();
+
+    await act(async () => find("assign-sheet-download")?.click());
+    expect(api.downloadExport).not.toHaveBeenCalled();
+    await act(async () => settle());
+    await flush();
+
+    expect(api.downloadExport).toHaveBeenCalledTimes(1);
+    expect(api.getExportPreview).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("BottomSheet keys", () => {
@@ -337,19 +397,20 @@ describe("BottomSheet tabs", () => {
     expect(find("assign-sheet-result-headers")?.children).toHaveLength(9);
   });
 
-  it("Match lists one row per card - where it went, its state, an orange dot for empty fields, and not assigned yet", async () => {
+  it("Match shows each As-is with where it went, its state and an orange dot for empty fields - an unsent row stays blank", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
 
     const sent = find("assign-sheet-match-101");
     expect(sent?.dataset.cur).toBe("");
-    expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
+    expect(sent?.textContent).toContain("WI-QA-0201");
+    expect(sent?.querySelector(".sv-step")?.textContent).toBe("Chapter 1, 1.2");
     expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("Zero the balance");
     expect(find("assign-sheet-match-101-card-9-state")?.dataset.state).toBe("changed");
-    const dot = find("assign-sheet-match-101-card-9-todo");
+    const dot = find("assign-sheet-match-101-todo");
     expect(dot?.dataset.todo).toBe("noSummary noJustification");
     expect(dot?.getAttribute("aria-label")).toContain("no justification yet");
-    expect(find("assign-sheet-match-102")?.textContent).toContain("— not assigned yet");
+    expect(find("assign-sheet-match-102")?.textContent).toBe("7.2Cleaning Wipe the pan.");
     expect(find("assign-sheet-match-201")).toBeNull();
   });
 
@@ -361,6 +422,18 @@ describe("BottomSheet tabs", () => {
 
     expect(onMoveTo.mock.calls).toEqual([[102]]);
     expect(onShowTarget.mock.calls).toEqual([[2]]);
+  });
+
+  it("a right-click on a Match row lists its As-is and To-be, as in the Result preview", async () => {
+    await mount();
+    await key("keydown", "KeyM", "m");
+    await act(async () => find("assign-sheet-match-101")?.querySelector('td[data-c="1"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    const item = document.querySelector<HTMLElement>('[data-testid="assign-sheet-match-menu-tobe-2"]');
+    expect(item?.textContent).toContain("Chapter 1, 1.2");
+    await act(async () => item?.click());
+
+    expect(onShowTarget.mock.calls).toEqual([[2]]);
+    expect(onMoveTo).not.toHaveBeenCalled();
   });
 
   it("clicking a tab while Space is held keeps the sheet open on that tab", async () => {

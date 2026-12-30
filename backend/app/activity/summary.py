@@ -49,7 +49,9 @@ class UsageFeatureOut(BaseModel):
 class UsagePersonOut(BaseModel):
     login_id: str
     name: str
+    korean_name: str
     department: str
+    korean_dept: str
     active_days: int
     saves: int
     last_14: list[int]  # 오늘까지 14칸, 그날 요청 수
@@ -152,22 +154,26 @@ async def _list_people(
     )
     found = rows.all()
     login_ids = [login_id for login_id, *_ in found]
-    employees: dict[str, tuple[str, str]] = {}
+    employees: dict[str, tuple[str, str, str, str]] = {}
     if login_ids:
         employee_rows = await session.execute(
-            select(Employee.login_id, Employee.name, Employee.department).where(Employee.login_id.in_(login_ids))
+            select(Employee.login_id, Employee.name, Employee.korean_name, Employee.department, Employee.korean_dept).where(
+                Employee.login_id.in_(login_ids)
+            )
         )
-        employees = {login_id: (name, department) for login_id, name, department in employee_rows.all()}
+        employees = {login_id: tuple(names) for login_id, *names in employee_rows.all()}
     last_days = [today - timedelta(days=offset) for offset in range(LAST_DAYS - 1, -1, -1)]
     people = []
     for login_id, saves, last_at in found:
         per_day = days_by_person.get(login_id, {})
-        name, department = employees.get(login_id, ("", ""))
+        name, korean_name, department, korean_dept = employees.get(login_id, ("", "", "", ""))
         people.append(
             UsagePersonOut(
                 login_id=login_id,
                 name=name,
+                korean_name=korean_name,
                 department=department,
+                korean_dept=korean_dept,
                 active_days=sum(1 for day in per_day if start <= day <= today),
                 saves=int(saves or 0),
                 last_14=[per_day.get(day, 0) for day in last_days],

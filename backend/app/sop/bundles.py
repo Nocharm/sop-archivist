@@ -62,6 +62,7 @@ class BundleListItem(BaseModel):
     progress: ProgressOut
     updated_at: KstDatetime
     member_names: list[MemberNameOut]  # owner 먼저, 그 안에서는 login_id 순 — Bundle 카드의 멤버 줄
+    can_delete: bool  # 초기화 · 삭제 라우트(owner · `bundle.admin`)와 같은 판정 — 목록과 상단 막대의 메뉴가 이 값으로 두 항목을 연다
 
 
 class BundleOut(BundleListItem):
@@ -69,7 +70,6 @@ class BundleOut(BundleListItem):
     members: list[MemberOut]
     revision: int
     can_manage_members: bool  # owner이거나 `bundle.admin` — 화면은 이 값으로 구성원 고치기를 연다(사용자 결정 2026-12-04)
-    can_delete: bool  # 삭제 라우트(owner · `bundle.admin`)와 같은 판정 — 화면은 이 값으로 묶음 지우기를 연다
     # 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 — 구성원이거나 `bundle.view`(읽기 라우트와 같은 판정). 거짓이면 화면은 Assign · Export 대신 까닭을 보인다
     can_read: bool
     n_documents: int  # 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지) — 확인 창이 알린다
@@ -122,14 +122,19 @@ async def load_member_names(session: AsyncSession, bundle_ids: Collection[int]) 
     return names
 
 
+def _is_manager(my_role: str | None, permissions: Collection[str]) -> bool:
+    """구성원을 고치고 초기화 · 삭제하는 사람 — owner이거나 `bundle.admin`."""
+    return my_role == OWNER_ROLE or BUNDLE_ADMIN in permissions
+
+
 def _build_list_item(
-    bundle: Bundle, my_role: str | None, counts: BundleCounts, member_names: list[MemberNameOut]
+    bundle: Bundle, my_role: str | None, counts: BundleCounts, member_names: list[MemberNameOut], permissions: Collection[str]
 ) -> BundleListItem:
     return BundleListItem(
         id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang, my_role=my_role,
         n_asis_docs=counts.n_asis_docs, n_tobe_docs=counts.n_tobe_docs,
         progress=ProgressOut(paragraphs=counts.paragraphs, assigned=counts.assigned), updated_at=bundle.updated_at,
-        member_names=member_names,
+        member_names=member_names, can_delete=_is_manager(my_role, permissions),
     )
 
 
@@ -151,7 +156,7 @@ async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[Bun
     rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
     member_names = await load_member_names(session, [bundle.id for bundle, _ in rows])
-    return [_build_list_item(bundle, my_role, counts[bundle.id], member_names[bundle.id]) for bundle, my_role in rows]
+    return [_build_list_item(bundle, my_role, counts[bundle.id], member_names[bundle.id], permissions) for bundle, my_role in rows]
 
 
 async def load_members(session: AsyncSession, bundle_id: int) -> list[MemberOut]:
@@ -180,15 +185,14 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
     my_role = next((member.role for member in members if member.login_id == login_id), None)
     counts = (await load_bundle_counts(session, [bundle.id]))[bundle.id]
     permissions = (await get_effective_access(session, login_id)).permissions
-    is_manager = my_role == OWNER_ROLE or BUNDLE_ADMIN in permissions
     n_documents = await session.scalar(select(func.count()).select_from(Document).where(Document.bundle_id == bundle.id)) or 0
     n_mappings = await session.scalar(select(func.count()).select_from(Mapping).where(Mapping.bundle_id == bundle.id)) or 0
     return BundleOut(
         **_build_list_item(
-            bundle, my_role, counts, [MemberNameOut(login_id=m.login_id, name=m.name, korean_name=m.korean_name) for m in members]
+            bundle, my_role, counts, [MemberNameOut(login_id=m.login_id, name=m.name, korean_name=m.korean_name) for m in members], permissions
         ).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
-        can_manage_members=is_manager, can_delete=is_manager, can_read=can_read_bundle(my_role, permissions),
+        can_manage_members=_is_manager(my_role, permissions), can_read=can_read_bundle(my_role, permissions),
         n_documents=n_documents, n_mappings=n_mappings,
     )
 

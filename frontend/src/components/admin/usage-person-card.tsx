@@ -13,6 +13,7 @@ import { getUsagePersonCard, type UsagePerson } from "@/lib/api-usage";
 import { humanizeApiError } from "@/lib/api-errors";
 import { copyText } from "@/lib/clipboard";
 import { formatKstShort } from "@/lib/datetime";
+import { getPersonName } from "@/lib/display-name";
 import { useI18n } from "@/lib/i18n";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useLoaded } from "@/lib/use-loaded";
@@ -55,8 +56,9 @@ export function PersonCardProvider({ people, today, onShowOnly, children }: Pers
   );
 }
 
-export function PersonChip({ loginId, name }: { loginId: string; name: string }) {
-  const { t } = useI18n();
+export function PersonChip({ loginId, person }: { loginId: string; person: { name: string; korean_name: string } }) {
+  const { t, lang } = useI18n();
+  const name = getPersonName(person, lang);
   const open = use(OpenPersonContext);
   return (
     <button type="button" className="adm-person-chip" aria-label={t("usage.card.open", { name: name || loginId })} data-testid={`usage-person-chip-${loginId}`} onClick={() => open(loginId)}>
@@ -81,7 +83,7 @@ function PersonCardModal({ loginId, person, today, onClose, onShowOnly }: Person
   const data = card.data;
   // 화면 언어의 이름이 먼저, 다른 언어 이름은 옆에 작게(비면 다른 쪽으로)
   const english = data?.name || person?.name || "";
-  const korean = data?.korean_name ?? "";
+  const korean = data?.korean_name || person?.korean_name || "";
   const primary = (lang === "ko" ? korean || english : english || korean) || loginId;
   // 다른 언어 이름이 없으면(제목이 이미 그 이름) 부제를 비운다 - 같은 이름이 두 번 서지 않게
   const secondary = lang === "ko" ? (korean ? english : "") : english ? korean : "";

@@ -1,5 +1,5 @@
 // 배정 화면 오른쪽 칸의 탭과 Preview의 상태를 한곳에 - 고른 탭(Send · Preview), 보기(위아래 · As-is만 · To-be만), 서는 자리(탭 · 떠 있는 창 · 2240px부터 옆 칸),
-// 처음 보일 때 붙이기(숨긴 칸에서는 원본의 쪽 나누기가 잴 것이 없다). 판정은 lib/preview-model.ts, 기억은 lib/preview-layout.ts · lib/assign-layout.ts(접힘).
+// 처음 보일 때 붙이기(숨긴 칸에서는 원본의 줄 높이를 잴 수 없다). 판정은 lib/preview-model.ts, 기억은 lib/preview-layout.ts · lib/assign-layout.ts(접힘).
 // 원본 그리개는 늘 한 자리에만 붙는다 - 화면(assign-board)은 dock이 가리키는 한 곳에만 Preview를 그리고, 자리를 옮기면 그려 둔 원본을 옮겨 붙인다(lib/use-original-render.ts keptRenders).
 "use client";
 

@@ -104,14 +104,45 @@ function measureChipRow(row: HTMLDivElement | null, filter: StateFilter) {
   };
 }
 
+interface TobeUnassignedPickerProps {
+  isOn: boolean;
+  /** 남은 문단 수 - 아직 받지 못했으면 null */
+  count: number | null;
+  /** 지금 매핑의 수가 아직 아니다 */
+  isStale: boolean;
+  onToggle: () => void;
+}
+
+/** To-be Tree 머리의 거름 칩(사용자 결정 2026-12-30) - As-is의 Unassigned 칩과 같은 모양, 거르는 것은 New 탭의 남은 것과 같다 */
+export function TobeUnassignedPicker({ isOn, count, isStale, onToggle }: TobeUnassignedPickerProps) {
+  const { t } = useI18n();
+  return (
+    <div className="asg-fpick" role="group" aria-label={t("assign.filter.label")}>
+      <Tooltip label={t("assign.filter.tip.tobeUnassigned")}>
+        <button type="button" className="chip-toggle asg-fchip" aria-pressed={isOn} data-filter="tobeUnassigned" data-testid="assign-filter-tobe-unassigned" onClick={onToggle}>
+          {t("assign.filter.unassigned")}
+          {count !== null ? (
+            <b className="tabular-nums" data-stale={isStale ? "" : undefined}>
+              {count}
+            </b>
+          ) : (
+            isOn && <Loader2 size={12} strokeWidth={1.5} className="animate-spin" aria-hidden />
+          )}
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 /** Unassigned 칩 하나 + 나머지 ▾(Q3). ▾는 걸린 거름이 목록 쪽이면 그 이름 · 수를 보이고, 번호 튐이 있으면 ⚠를 단다 */
 export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPickerProps) {
   const { t } = useI18n();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   // 번호 튐은 서버가 짚은 문단이 있을 때만(걸려 있는 동안에는 0이어도 둔다 - 풀 자리가 남게)
-  const others = STATE_FILTERS.filter((key) => key !== "unassigned" && (!HIDDEN_WHEN_EMPTY.has(key) || counts[key] > 0 || filter === key));
-  const isOther = filter !== "all" && filter !== "unassigned";
+  const others = STATE_FILTERS.filter((key) => key !== "unassigned" && key !== "recheck" && (!HIDDEN_WHEN_EMPTY.has(key) || counts[key] > 0 || filter === key));
+  const isOther = filter !== "all" && filter !== "unassigned" && filter !== "recheck";
+  const hasRecheck = counts.recheck > 0 || filter === "recheck";
   // 거름이 바뀔 때만 다시 붙는다 - 걸린 칩으로 굴리기(measureChipRow)
   const chipRowRef = useCallback((row: HTMLDivElement | null) => measureChipRow(row, filter), [filter]);
   const moreLabel = isOther ? `${t("assign.filter.more")}: ${t(`assign.filter.${filter}`)}` : t("assign.filter.more");
@@ -130,6 +161,22 @@ export function StateFilterPicker({ filter, counts, onFilter }: StateFilterPicke
           <b className="tabular-nums">{counts.unassigned}</b>
         </button>
       </Tooltip>
+      {/* 파일이 바뀌어 다시 확인할 문단 - 있을 때만(걸려 있는 동안에는 0이어도) */}
+      {hasRecheck && (
+        <Tooltip label={t("assign.filter.tip.recheck", { n: counts.recheck })}>
+          <button
+            type="button"
+            className="chip-toggle asg-fchip"
+            aria-pressed={filter === "recheck"}
+            data-filter="recheck"
+            data-testid="assign-filter-recheck"
+            onClick={() => onFilter(filter === "recheck" ? "all" : "recheck")}
+          >
+            {t("assign.filter.recheck")}
+            <b className="tabular-nums">{counts.recheck}</b>
+          </button>
+        </Tooltip>
+      )}
       <Tooltip label={moreLabel} suppressed={isOpen}>
         <button
           ref={anchorRef}

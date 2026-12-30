@@ -29,6 +29,8 @@ from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_SAME,
     MIN_CONTENT_RATIO,
+    STATE_CHANGED,
+    STATE_SAME,
     CompareLine,
     Judgement,
     Pair,
@@ -276,6 +278,7 @@ class ChangeParagraph:
 
     kind: ChangeKind
     segments: tuple[ChangeSegment, ...]
+    asis_index: int | None = None  # 통째로 빠진 As-is 줄의 자리(견준 줄 목록에서) — 한 행의 다른 To-be에 있는 줄인지 가른다(unchanged.compare_row)
 
 
 def _read_paragraph_kind(segments: Sequence[ChangeSegment]) -> ChangeKind:
@@ -308,10 +311,10 @@ def build_change_paragraphs(
     used: set[int] = set()
     found: list[ChangeParagraph] = []
 
-    def add_paragraph(segments: Sequence[ChangeSegment]) -> None:
+    def add_paragraph(segments: Sequence[ChangeSegment], asis_index: int | None = None) -> None:
         merged = _merge(segments)
         if merged:
-            found.append(ChangeParagraph(kind=_read_paragraph_kind(merged), segments=tuple(merged)))
+            found.append(ChangeParagraph(kind=_read_paragraph_kind(merged), segments=tuple(merged), asis_index=asis_index))
 
     def add_extra(at: int | None) -> None:
         """짝 없는 To-be 줄 — 맺은 줄들 사이에 끼었고 아직 쓰지 않았으면 더함."""
@@ -338,11 +341,11 @@ def build_change_paragraphs(
             continue
         if pair.tobe_index is not None and pair.tobe_index in used:
             if old:
-                add_paragraph([_make(KIND_DEL, old)])
+                add_paragraph([_make(KIND_DEL, old)], pair.asis_index)
         elif pair.asis_index is None:
             add_extra(pair.tobe_index)
         elif pair.tobe_index is None:
-            add_paragraph([_make(KIND_DEL, old)] if old else [])
+            add_paragraph([_make(KIND_DEL, old)] if old else [], pair.asis_index)
         else:
             used.add(pair.tobe_index)
             new = _get_tobe_text(index, pair.tobe_index)
@@ -405,6 +408,43 @@ def dump_segments(segments: Iterable[ChangeSegment]) -> list[list[str]]:
 def read_segments(stored: Sequence[Sequence[str]] | None) -> tuple[ChangeSegment, ...]:
     """dump_segments의 거꾸로 — 없으면 빈 목록(평문)."""
     return tuple(ChangeSegment(kind=kind, text=text) for kind, text in stored or ())  # type: ignore[arg-type] -- 서버가 쓴 갈래 글
+
+
+def join_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:
+    """행의 상태에 맞는 Change summary — 바뀐 행은 넣은 글 전부. 글이 같은 행은 사람이 쓴 글만(사용자 결정 2026-12-29 — 채우기의 N/A 등),
+    바뀌었을 때 비교에서 넣어 둔 글(조각이 남은 글)은 보이지 않는다. 판정하지 않는 행(Deleted · 미배정)은 빈칸. Excel 칸과 화면 카드가 함께 쓴다."""
+    return join_summaries(list_shown_summaries(state, items))
+
+
+def list_shown_summaries(state: str | None, items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> list[tuple[str, Sequence[ChangeSegment]]]:
+    """join_shown_summaries가 이을 글들 — 한 행에 To-be가 여럿이면 To-be마다의 상태로 따로 고른 뒤 한꺼번에 잇는다(export_rows.RowSource)."""
+    if state == STATE_CHANGED:
+        return list(items)
+    if state == STATE_SAME:
+        return [(text, ()) for text, segments in items if not segments]
+    return []
+
+
+def join_place_texts(items: Iterable[tuple[str, Sequence[ChangeSegment], str]]) -> tuple[str, list[ChangeSegment]]:
+    """To-be마다 다른 글을 Excel 칸 하나로(사용자 결정 2026-12-31) — (글, 조각, To-be 이름)을 받은 차례대로, 글 뒤에 ` (이름)`을 붙여 줄바꿈으로 잇는다.
+    같은 글은 한 번만 적고 괄호에 이름을 모은다. 괄호는 색이 없고, 상한에서 자르는 것은 괄호까지 붙인 뒤다. 이 글은 Excel 칸의 것이다 — 카드와 저장하는
+    글은 join_summaries · join_justifications를 쓴다(괄호가 사람의 글에 섞이지 않게)."""
+    found: dict[str, tuple[Sequence[ChangeSegment], dict[str, None]]] = {}
+    for text, segments, label in items:
+        kept = text.strip()
+        if not kept:
+            continue
+        before, labels = found.get(kept, ((), {}))
+        found[kept] = (before or segments, labels | ({label: None} if label else {}))
+    pieces: list[ChangeSegment] = []
+    for text, (segments, labels) in found.items():
+        if pieces:
+            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
+        pieces += segments or [_make(KIND_SAME, text)]
+        if labels:
+            pieces.append(_make(KIND_SAME, f" ({', '.join(labels)})"))
+    capped = _cap(_merge(pieces))
+    return "".join(piece.text for piece in capped), capped if any(segments for segments, _ in found.values()) else []
 
 
 def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:

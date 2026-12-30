@@ -6,8 +6,9 @@ import { pickEnterTarget } from "./assign-model";
 import {
   NO_LINKS,
   buildLinkPath,
-  buildTobeRowIndex,
   buildTobeShown,
+  buildRowIndex,
+  listSpaceMarks,
   findTobeAnchor,
   getAnchorKey,
   getAsisAnchorKey,
@@ -58,7 +59,7 @@ const shownOf = ({ folded = [], closed = [], only = null, matches = null }: { fo
       ...VIEW,
       folds: { paragraphs: new Set(folded), documents: new Set(closed) },
       documentIds: only === null ? null : new Set(only),
-      ...(matches === null ? {} : { filter: { matches: new Set(matches), openedGaps: new Set<number>() } }),
+      ...(matches === null ? {} : { filter: { matches: new Set(matches), openedGaps: new Map() } }),
     }).items,
     isSearching,
   );
@@ -425,10 +426,34 @@ describe("buildLinkPath", () => {
   });
 });
 
-describe("buildTobeRowIndex", () => {
-  it("keys document heads and target paragraph rows by their place in the To-be Tree", () => {
-    const index = buildTobeRowIndex(ALL_ROWS);
-    expect([index.get("d50"), index.get("n1"), index.get("n3"), index.get("d51"), index.get("n4"), index.get("n9")]).toEqual([0, 1, 3, 7, 4, undefined]);
+describe("buildRowIndex", () => {
+  it("maps document heads and paragraph rows to their row by anchor key - a key with no row is absent", () => {
+    const index = buildRowIndex(ALL_ROWS);
+    expect(["d50", "n1", "n3", "d51", "n4", "n9"].map((key) => index.get(key) ?? -1)).toEqual([0, 1, 3, 7, 4, -1]);
+  });
+
+  it("maps a '⋯ n hidden' gap by the first id it hides", () => {
+    // 1.1(2)만 맞는 거름 보기 - WI의 1.2(3)부터 2.1(6)까지는 틈 하나(g3)로 빠진다
+    const rows = planParagraphRows([WI, SOP], INDEX, { ...VIEW, filter: { matches: new Set([2]), openedGaps: new Map() } }).items;
+    const at = buildRowIndex(rows).get("g3") ?? -1;
+    expect(at).toBeGreaterThan(0);
+    expect(rows[at]).toMatchObject({ type: "gap", ids: [3, 4, 5, 6] });
+  });
+});
+
+describe("listSpaceMarks", () => {
+  const index = buildRowIndex(ALL_ROWS);
+  const end = (id: number): LinkEnd => ({ kind: "to", paragraphId: 100, origin: { kind: "paragraph", id: 100 }, targetId: id, anchor: { kind: "paragraph", id }, depth: "top" });
+
+  it("lists a mark for each link end and each hovered row, in row order, and skips keys with no row", () => {
+    expect(listSpaceMarks(index, [end(4), end(9)], ["n1", "n77"])).toEqual([
+      { row: 1, key: "n1", isLinked: true },
+      { row: 4, key: "n4", isLinked: false },
+    ]);
+  });
+
+  it("keeps one mark for a row that is both a link end and hovered - it stays counted as hovered", () => {
+    expect(listSpaceMarks(index, [end(3), end(3)], ["n3"])).toEqual([{ row: 3, key: "n3", isLinked: true }]);
   });
 });
 

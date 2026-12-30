@@ -2,7 +2,7 @@
 // 글자 글쇠는 글쇠 자리(code)로 읽는다 - 한글 입력 상태에서도 J · K · D · N이 듣는다. 기호(/ · ? · ])는 찍힌 글자로 읽는다(자판 배열마다 자리가 다르다).
 
 export type AssignKeyId =
-  | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
+  | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_0" | "pick_1" | "pick_2" | "pick_3"
   | "point_next" | "point_prev" | "also" | "deleted" | "undo" | "redo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "tab_new" | "new_drop" | "new_find" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "peek_hidden" | "new_paragraph" | "hide_toggle" | "name" | "clear" | "compare" | "ai_summary" | "pick_summary" | "pick_justification" | "edit_summary" | "edit_justification" | "help";
 
 export interface AssignKey {
@@ -22,6 +22,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "open_lines", key: "arrowright", shift: false, labelKey: "assign.key.lines" },
   { id: "close_lines", key: "arrowleft", shift: false, labelKey: "assign.key.lines" },
   { id: "assign", key: "enter", shift: false, labelKey: "assign.key.assign" },
+  // Recheck 문단의 이전에 보낸 곳 - 추천 카드와 같은 손(한 번은 가리키고 한 번 더면 보낸다)
+  { id: "pick_0", key: "0", shift: false, labelKey: "assign.key.pickPrevious" },
   { id: "pick_1", key: "1", shift: false, labelKey: "assign.key.pick" },
   { id: "pick_2", key: "2", shift: false, labelKey: "assign.key.pick" },
   { id: "pick_3", key: "3", shift: false, labelKey: "assign.key.pick" },
@@ -115,7 +117,7 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
 }
 
 /** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
-const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "redo", "new_drop", "new_paragraph", "hide_toggle", "name", "clear"]);
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_0", "pick_1", "pick_2", "pick_3", "also", "deleted", "undo", "redo", "new_drop", "new_paragraph", "hide_toggle", "name", "clear"]);
 
 export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);
@@ -133,11 +135,11 @@ export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
   return AI_WAIT_HELD_KEYS.has(id);
 }
 
-/** New 탭이 보이는 동안 듣지 않는 글쇠 - As-is를 보내는 것들. Enter는 싣기로, ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
-const NEW_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
+/** New · Batch 탭이 보이는 동안 듣지 않는 글쇠 - 커서 문단 하나를 보내는 것들. Enter는 그 탭의 일(싣기 · 고른 후보 보내기)로, New의 ↑ · ↓는 목록 옮기기로 뜻이 바뀌어 여기 없다 */
+const LIST_TAB_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_0", "pick_1", "pick_2", "pick_3", "also", "deleted", "clear"]);
 
-export function isSendKeyOnNewTab(id: AssignKeyId): boolean {
-  return NEW_TAB_HELD_KEYS.has(id);
+export function isSendKeyOnListTab(id: AssignKeyId): boolean {
+  return LIST_TAB_HELD_KEYS.has(id);
 }
 
 /** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */
@@ -162,6 +164,23 @@ export function isRowDoubleClick(target: EventTarget | null, rowSelector: string
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
+
+const ARROW_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+
+/** 글을 치지 않는 입력 칸이 스스로 쓰는 글쇠 - 누른 뒤 포커스가 남아도 나머지(Enter · Ctrl+Z …)는 화면의 것이다. 표에 없는 입력 칸은 글을 치는 칸이다 */
+const CONTROL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  checkbox: [" "],
+  radio: [" ", ...ARROW_KEYS],
+  range: [...ARROW_KEYS, "Home", "End", "PageUp", "PageDown"],
+};
+
+/** 누른 글쇠가 포커스가 있는 칸의 것인가 - 설명서에 묻기 창(.mchat)은 모달이 아니라, 그 안에서 누른 Enter가 뒤 화면의 문단을 보내지 않게 모두 창의 것이다 */
+export function isKeyTaken({ key, target }: Pick<KeyboardEvent, "key" | "target">): boolean {
+  if (typeof Element !== "undefined" && target instanceof Element && target.closest(".mchat") !== null) return true;
+  if (!isTypingTarget(target)) return false;
+  const own = target instanceof HTMLInputElement ? CONTROL_KEYS[target.type] : undefined;
+  return own === undefined || own.includes(key);
 }
 
 const KEY_NAMES: Record<string, string> = { enter: "Enter", delete: "Del", escape: "Esc", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };

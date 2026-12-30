@@ -33,6 +33,8 @@ export interface BundleListItem {
   updated_at: string;
   /** owner 먼저 - Bundle 카드의 멤버 줄. 이름이 비면 login_id로 보인다 */
   member_names: BundleMemberName[];
+  /** 초기화 · 삭제 라우트와 같은 판정(owner · bundle.admin) - 목록과 상단 막대의 메뉴가 두 항목을 연다 */
+  can_delete: boolean;
 }
 
 export interface BundleMemberName {
@@ -56,8 +58,6 @@ export interface Bundle extends BundleListItem {
   revision: number;
   /** owner이거나 bundle.admin — 구성원 창의 고치기를 연다(서버가 정한다) */
   can_manage_members: boolean;
-  /** 삭제 라우트와 같은 판정(owner · bundle.admin) - 묶음 지우기를 연다 */
-  can_delete: boolean;
   /** 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 - 구성원이거나 bundle.view(서버의 읽기 라우트와 같은 판정). 거짓이면 Assign · Export 대신 까닭을 보인다 */
   can_read: boolean;
   /** 지울 때 함께 사라지는 문서 · 매핑 수(서버가 센다) */
@@ -95,6 +95,47 @@ export function updateBundle(bundleId: number, body: BundleUpdateInput): Promise
 
 export function deleteBundle(bundleId: number, revision: number): Promise<void> {
   return apiFetch<void>(`/bundles/${bundleId}?revision=${revision}`, { method: "DELETE" });
+}
+
+/** 어디까지 초기화하나 - 뒤의 것이 앞의 것을 품는다(매핑 → 문단 손질까지 → 숨김까지) */
+export type ResetLevel = "mappings" | "edits" | "all";
+
+/** 되돌릴 수 있는 마지막 초기화와, 되돌리면 잃는 것(초기화한 뒤에 한 일) */
+export interface ResetPrevious {
+  level: ResetLevel;
+  reset_at: string;
+  reset_by: string;
+  mappings_removed: number;
+  edits_removed: number;
+  mappings_missing: number;
+}
+
+/** 초기화가 지우는 수 - 서버가 센다. revision은 센 때의 값이라 그대로 되돌려 보낸다 */
+export interface BundleResetCounts {
+  revision: number;
+  mappings: number;
+  change_summaries: number;
+  justifications: number;
+  new_marks: number;
+  rechecks: number;
+  edits: number;
+  hidden_lines: number;
+  /** 손질했지만 옛 방식으로 읽어 처음으로 돌리지 못하는 문서 */
+  documents_kept: number;
+  previous: ResetPrevious | null;
+}
+
+export function getBundleResetCounts(bundleId: number): Promise<BundleResetCounts> {
+  return apiFetch<BundleResetCounts>(`/bundles/${bundleId}/reset`);
+}
+
+export function resetBundle(bundleId: number, revision: number, level: ResetLevel): Promise<{ revision: number }> {
+  return apiFetch<{ revision: number }>(`/bundles/${bundleId}/reset`, { method: "POST", body: JSON.stringify({ revision, level }) });
+}
+
+/** 마지막 초기화 바로 앞으로 */
+export function undoBundleReset(bundleId: number, revision: number): Promise<{ revision: number }> {
+  return apiFetch<{ revision: number }>(`/bundles/${bundleId}/reset/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
 /** 구성원을 더하거나, 이미 있으면 역할을 바꾼다 */

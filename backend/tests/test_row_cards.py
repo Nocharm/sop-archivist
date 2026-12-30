@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.models import BundleEvent, DocLine, Mapping
 from tests.access_helpers import run_in_session
-from tests.sop_helpers import OWNER
+from tests.sop_helpers import ADMIN, OUTSIDER, OWNER
 from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
 
 TARGET = "Chapter 1/1.1"
@@ -109,14 +109,83 @@ def test_an_empty_text_clears_the_entry(desk: Desk) -> None:
     assert saved["change_summary"] is None and saved["no_change_summary"] is True
 
 
-def test_an_unchanged_row_takes_no_change_summary(desk: Desk) -> None:
+def test_an_unchanged_row_takes_only_a_typed_change_summary(desk: Desk) -> None:
+    # 사용자 결정 2026-12-29 — 글이 같은 행에도 사람이 쓴 글(N/A)은 넣는다. 비교 글은 넣을 것이 없어 거절한다
     _send_lines(desk)
     (card,) = _cards(desk)
     desk.save(_edit(card, unchanged_override="unchanged"))
 
-    response = desk.post([_edit(card, change_summary={"source": "manual", "text": "x"})])
+    compared = desk.post([_edit(card, change_summary={"source": "compare"})])
+    (typed,) = _cards(desk, body=desk.save(_edit(card, change_summary={"source": "manual", "text": "N/A"})))
 
-    assert response.status_code == 422 and response.json()["detail"]["code"] == "change_summary_same"
+    assert compared.status_code == 422 and compared.json()["detail"]["code"] == "change_summary_same"
+    assert typed["change_summary"]["text"] == "N/A" and typed["state"] == "same"
+
+
+def test_a_row_flipped_to_changed_takes_the_comparison_in_the_same_save(desk: Desk) -> None:
+    # 창의 바뀜 표시는 누르는 대로 반영된다(사용자 결정 2026-12-30) — 뒤집으며 비교 글을 넣어도 저장 한 번이다
+    _send_lines(desk)
+    (card,) = _cards(desk)
+    desk.save(_edit(card, unchanged_override="unchanged"))
+    compare = desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings/{card['id']}/compare", headers=OWNER).json()
+
+    (saved,) = _cards(desk, body=desk.save(_edit(card, unchanged_override="changed", change_summary={"source": "compare"})))
+
+    assert "".join(piece["text"] for piece in compare["summary"]) == saved["change_summary"]["text"] != ""
+    assert (saved["state"], saved["change_summary"]["source"]) == ("changed", "compare")
+
+
+def _fill(desk: Desk, headers: dict[str, str] = OWNER, **texts: str):  # noqa: ANN202 -- httpx 응답
+    body = {"revision": desk.revision, **texts}
+    return desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/fill-unchanged", json=body, headers=headers)
+
+
+def test_fill_writes_only_the_empty_cells_of_unchanged_rows_in_one_undo(desk: Desk) -> None:
+    for key in ("7.4", "7.4.1", "7.5"):
+        _send(desk, [desk.source(key)])
+    (kept,), (changed,), (empty,) = (_cards(desk, key) for key in ("7.4", "7.4.1", "7.5"))
+    desk.save(_edit(kept, unchanged_override="unchanged", justification_extra="Moved as is."), _edit(empty, unchanged_override="unchanged"))
+
+    filled = _fill(desk, change_summary="N/A", justification="N/A")
+    assert filled.status_code == 200, filled.text
+    texts = {key: _cards(desk, key)[0] for key in ("7.4", "7.4.1", "7.5")}
+    again = _fill(desk, change_summary="N/A")
+    undone = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+
+    assert [(texts[key]["change_summary"] or {}).get("text") for key in texts] == ["N/A", None, "N/A"]
+    assert [texts[key]["justification"] for key in texts] == ["Moved as is.", "", "N/A"]
+    assert (again.status_code, again.json()["detail"]["code"]) == (404, "fill_nothing")
+    assert undone.status_code == 200
+    assert [(card["change_summary"], card["justification"]) for card in _cards(desk, "7.5")] == [(None, "")]
+    assert _cards(desk, "7.4")[0]["justification"] == "Moved as is."
+    # N/A는 말이 아니라 표시라 Pick list 후보로 모으지 않는다
+    picks = desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"]
+    assert "N/A" not in [pick["text"] for pick in picks]
+
+
+def test_undo_of_one_save_never_takes_another_one_back(desk: Desk) -> None:
+    for key in ("7.4", "7.5"):
+        _send(desk, [desk.source(key)])
+    desk.save(*(_edit(_cards(desk, key)[0], unchanged_override="unchanged") for key in ("7.4", "7.5")))
+
+    def undo(event_id: int):  # noqa: ANN202 -- httpx 응답
+        body = {"revision": desk.revision, "event_id": event_id}
+        return desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json=body, headers=OWNER)
+
+    filled = _fill(desk, justification="N/A").json()["event_id"]
+    later = desk.save(_edit(_cards(desk, "7.5")[0], justification_extra="Moved."))["event_id"]
+    early = undo(filled)
+    assert (early.status_code, early.json()["detail"]["code"], early.json()["detail"]["reason"]) == (409, "undo_conflict", "other_save")
+    assert [_cards(desk, key)[0]["justification"] for key in ("7.4", "7.5")] == ["N/A", "Moved."]
+
+    assert [undo(event_id).status_code for event_id in (later, filled)] == [200, 200]
+    assert [_cards(desk, key)[0]["justification"] for key in ("7.4", "7.5")] == ["", ""]
+    assert undo(filled).status_code == 409  # 이미 되돌렸다 — 그 앞의 저장(unchanged)은 그대로
+
+
+def test_fill_is_for_members_and_needs_a_text(desk: Desk) -> None:
+    assert _fill(desk, OUTSIDER, change_summary="N/A").status_code == 404
+    assert _fill(desk, change_summary=" ").status_code == 422
 
 
 def test_a_source_change_marks_the_entry_stale_until_kept(desk: Desk) -> None:
@@ -221,3 +290,81 @@ def test_splitting_a_line_is_not_a_change_of_the_text(desk: Desk) -> None:
     (card,) = _cards(desk)
     assert len(card["line_ids"]) == len(desk.lines["7.4.1"]) + 1
     assert card["change_summary"]["stale"] is False
+
+
+def test_one_edit_writes_every_card_of_a_row_and_one_undo_takes_it_back(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1"]}], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "manual", "text": "Moved."}, justification_extra="New form."))
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Moved.", "New form.")] * 2
+
+    assert desk.undo().status_code == 200
+    assert [(card["change_summary"], card["justification"]) for card in _cards(desk)] == [(None, "")] * 2
+
+
+def test_a_fill_writes_only_the_places_still_blank_each_field_on_its_own(desk: Desk) -> None:
+    """only_blank — 그사이 누가 쓴 글은 카드마다 · 칸마다 그대로 둔다. 같은 저장의 다른 op(사람이 쓴 글)는 그대로 쓰인다."""
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, justification_extra="Theirs."))
+
+    desk.save(
+        _edit(first, also_ids=[second["id"]], only_blank=True, change_summary={"source": "manual", "text": "Moved."}, justification_extra="New form."),
+    )
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Moved.", "New form."), ("Moved.", "Theirs.")]
+
+    desk.save(_edit(first, change_summary={"source": "manual", "text": "Split."}), _edit(second, only_blank=True, justification_extra="New form."))
+    assert [(card["change_summary"]["text"], card["justification"]) for card in _cards(desk)] == [("Split.", "New form."), ("Moved.", "Theirs.")]
+    picked = {item["text"]: item["use_count"] for item in desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"]}
+    assert picked["New form."] == 1  # 건너뛴 글은 쓴 것으로 세지 않는다
+
+
+def test_a_fill_that_finds_nothing_blank_leaves_no_undo_of_its_own(desk: Desk) -> None:
+    _send_lines(desk)
+    (card,) = _cards(desk)
+    before = desk.save(_edit(card, change_summary={"source": "manual", "text": "Theirs."}, justification_extra="Theirs."))
+
+    filled = desk.save(_edit(card, only_blank=True, change_summary={"source": "manual", "text": "Mine."}, justification_extra="Mine."))
+
+    assert (filled["changed"], filled["event_id"], filled["revision"]) == (False, None, before["revision"])
+    assert desk.undo().status_code == 200  # 앞의 저장이 되돌아간다
+    (card,) = _cards(desk)
+    assert (card["change_summary"], card["justification"]) == (None, "")
+
+
+def test_cards_of_one_row_share_a_row_id_and_one_comparison(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    assert first["row_id"] == second["row_id"] == first["id"]
+
+    row = desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings/{second['id']}/compare", headers=OWNER).json()
+    assert [place["card_id"] for place in row["places"]] == [first["id"], second["id"]]
+    assert all(line["kind"] != "removed" for place in row["places"] for line in place["lines"])
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "compare"}))
+    texts = [card["change_summary"]["text"] for card in _cards(desk)]
+    assert texts[0] == texts[1] != ""
+
+
+def test_a_text_joined_from_a_comparison_beside_an_empty_card_is_no_candidate(desk: Desk) -> None:
+    """한 행에 이어 보이던 글을 고쳐 모두에 쓴다 — 한쪽이 비교 글이었으면 원문이 남아 있을 수 있어, 빈 카드가 앞이어도 다른 묶음에 보일 후보로 모으지 않는다."""
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, change_summary={"source": "compare"}, justification_extra="From the source.", justification_from="ai"))
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "manual", "text": "Source words, fixed."}, justification_extra="Source reason, fixed."))
+    desk.save(_edit(first, change_summary={"source": "manual", "text": "Source words, fixed twice."}))
+
+    assert desk.client.get("/api/admin/pick-lists", headers=ADMIN).json()["items"] == []
+
+
+def test_a_comparison_entered_for_the_row_leaves_the_same_text_card_alone(desk: Desk) -> None:
+    desk.save({"op": "set", "sources": [{"kind": "paragraph", "id": desk.paragraphs["7.4.1"]}], "targets": [desk.target(TARGET), desk.target("Chapter 2/2.1")]})
+    first, second = _cards(desk)
+    desk.save(_edit(second, unchanged_override="unchanged"))
+
+    desk.save(_edit(first, also_ids=[second["id"]], change_summary={"source": "compare"}))
+
+    written = _cards(desk)
+    assert written[0]["change_summary"]["source"] == "compare" and written[1]["change_summary"] is None

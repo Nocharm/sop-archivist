@@ -36,7 +36,7 @@ export function NoticeWindow({ feed, selectedId, onSelect, onClose }: NoticeWind
       ) : (
         // 접으면 목록 칸은 단추 하나 폭만 남는다
         <div className={`grid gap-4 ${isFolded ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[16rem_minmax(0,1fr)]"}`} data-list={isFolded ? "folded" : "open"} data-testid="notice-panes">
-          <div className="grid content-start gap-1">
+          <div className="grid content-start justify-items-start gap-1">
             <Tooltip label={foldLabel}>
               <button
                 type="button"
@@ -52,7 +52,7 @@ export function NoticeWindow({ feed, selectedId, onSelect, onClose }: NoticeWind
               </button>
             </Tooltip>
             {!isFolded && (
-              <ul id={LIST_ID} className="grid content-start gap-px" aria-label={t("notices.title")}>
+              <ul id={LIST_ID} className="grid w-full content-start gap-px" aria-label={t("notices.title")}>
                 {feed.notices.map((notice) => (
                   <li key={notice.id}>
                     <button
@@ -75,7 +75,8 @@ export function NoticeWindow({ feed, selectedId, onSelect, onClose }: NoticeWind
               </ul>
             )}
           </div>
-          <article className="min-h-60 min-w-0 border-l border-line pl-4" data-testid="notice-body">
+          {/* 처음 초점은 읽을 글에 - 접기 단추에 가면 올리지 않은 툴팁이 뜬다 */}
+          <article className="min-h-60 min-w-0 border-l border-line pl-4 outline-none" tabIndex={-1} data-modal-focus data-testid="notice-body">
             {selected !== null && (
               <>
                 <h3 className="text-base font-semibold text-ink">{selected.title}</h3>

@@ -6,7 +6,7 @@
 // backend는 AI_ENABLED=true AI_BASE_URL=http://localhost:9999/v1 AI_MODEL=fake AI_API_TOKEN=fake AI_ENDPOINTS=""
 //   임베딩까지 쓰면 EMBED_ENABLED=true EMBED_BASE_URL=http://localhost:9999/v1 EMBED_API_TOKEN=fake EMBED_MODEL=fake
 //   (토큰이 비어도 ai_client는 "Bearer " 헤더를 보내 빈 토큰이면 요청 단계에서 실패하니 아무 값이나 넣는다)
-// SOP 작업은 사용자 메시지의 data 구간 task로 답한다 — classify=첫 칸 후보+원문 그대로, translate=`[도착 언어] 원문`, match=as_is, split=조각 하나(나누지 않음), unwrap_order=받은 줄 차례를 거꾸로, table_follow=받은 줄 차례 그대로 + 첫 줄 번호 한 칸, grant=줄마다 ID·코드·한글 낱말과 줄에 든 역할 이름, manual_chat=(실었으면 상황의 문단 줄 +) 첫 절의 첫 문장.
+// SOP 작업은 사용자 메시지의 data 구간 task로 답한다 — classify=첫 칸 후보+원문 그대로, translate=`[도착 언어] 원문`, match=as_is, split=조각 하나(나누지 않음), unwrap_order=받은 줄 차례를 거꾸로, table_follow=받은 줄 차례 그대로 + 첫 줄 번호 한 칸, grant=줄마다 ID·코드·한글 낱말과 줄에 든 역할 이름, pick_translate=고정 영문 글, manual_chat=(실었으면 상황의 문단 줄 +) 첫 절의 첫 문장.
 // FAKE_AI_SPLIT=1이면 classify와 split이 원문을 가운데 빈칸에서 두 문장으로 나눠 답한다 — 화면의 "AI 나눔 제안 확정"·쪼개기 화면의 나누기 제안 경로를 스모크로 밟기 위한 것(기본은 끈다).
 // section_rank(AI 보조 순위, N12)는 묶음마다 받은 후보 id 차례를 거꾸로 셋까지 답한다(첫 후보가 바뀌어 AI 꼬리표가 보인다).
 //   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
@@ -90,10 +90,12 @@ const TASK_REPLIES = {
     const isAdded = !data.asis; // 실은 To-be(새로 더함) - 견줄 As-is가 없다
     const start = String(data.asis || data.tobe || "").split(/\s+/).slice(0, 4).join(" ");
     const justify = (lang, written) => ((data.justifications?.[lang] ?? []).length > 0 ? { pick: data.justifications[lang][0].number } : { write: written });
+    // 이미 쓴 글을 받았으면 받은 칸을 짧은 글 끝에 적는다 - 실려 갔는지 화면에서 보이게
+    const seen = Object.keys(data.entered ?? {}).length > 0 ? ` (read: ${Object.keys(data.entered).join(", ")})` : "";
     if (isAdded) {
       return {
         kinds: ["added"],
-        brief: { en: `'${start}' is added in 777 words.`, ko: `'${start}' 내용을 777자로 더함.` },
+        brief: { en: `'${start}' is added in 777 words.${seen}`, ko: `'${start}' 내용을 777자로 더함.` },
         itemized: { en: `1) '${start}' is added.\n2) A check is added.`, ko: `1) '${start}' 내용을 더함.\n2) 점검을 더함.` },
         standard: { en: `'${start}' is added.`, ko: `'${start}'가 더해짐.` },
         justification: { en: justify("en", "A new requirement is added."), ko: justify("ko", "새 요구 사항을 더함.") },
@@ -101,7 +103,7 @@ const TASK_REPLIES = {
     }
     return {
       kinds: ["reworded"],
-      brief: { en: `'${start}' is reworded in 777 words.`, ko: `'${start}' 문장을 777자로 고침.` },
+      brief: { en: `'${start}' is reworded in 777 words.${seen}`, ko: `'${start}' 문장을 777자로 고침.` },
       itemized: { en: `1) '${start}' is reworded.\n2) A step is added.`, ko: `1) '${start}' 문장을 고침.\n2) 단계가 더해짐.` },
       standard: { en: "The sentence has been updated without changing its meaning.", ko: "뜻은 같고 문장만 고침." },
       justification: { en: justify("en", "Wording is aligned with the new WI."), ko: justify("ko", "새 WI의 표현에 맞춤.") },
@@ -128,6 +130,10 @@ const TASK_REPLIES = {
       docs.push({ code, title, doc_type: docType, parent_code: docType === "wi" ? lastSop : null, is_equipment_sop: false, steps: docType === "wi" ? ["Prepare", "Run"] : [] });
     }
     return { docs: [...docs, { code: "SOP-INVENTED-999", title: "not in the text", doc_type: "sop", parent_code: null, is_equipment_sop: false, steps: [] }] };
+  },
+  // 한글로 쓴 글을 영문으로(두 칸 창) - 뜻을 읽지 않는 고정 글
+  pick_translate() {
+    return { text: "SYNTHETIC: rewritten in English." };
   },
   // 설명서에 묻기 - 받은 첫 절의 첫 본문 문장으로 답하고 그 절에 기댔다고 한다(배선 확인용 - 뜻을 읽지 않는다). FAKE_AI_SUMMARY_DELAY_MS처럼 늦춰 기다림이 보이게
   manual_chat(data) {

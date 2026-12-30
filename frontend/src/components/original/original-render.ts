@@ -1,6 +1,6 @@
 // 원본 DOCX를 그리고 그린 DOM을 다듬는 React 없는 모듈 - 표지 심은 부분 파일로 다시 묶어 docx-preview로 그린 뒤
-// 위험한 링크를 지우고, 종이 높이로 쪽을 나누고, 쪽 번호를 채우고, EMF·WMF 그림은 emf-converter로 PNG를 그리고 못 그린 것만 빗금 상자로 바꾼다.
-// Word 도형 흐름도는 표지(lib/original-drawing-model) 자리에 그림 크기 상자를 쪽 나누기 전에 두고, 서버가 다시 그린 PNG(간이 그림)를 뒤에 넣는다(placeDrawingBoxes · fillDrawingImages).
+// 위험한 링크를 지우고, EMF·WMF 그림은 emf-converter로 PNG를 그리고 못 그린 것만 빗금 상자로 바꾼다. 쪽을 나누지 않고 이어 붙이는 일은 original-flow.ts.
+// Word 도형 흐름도는 표지(lib/original-drawing-model) 자리에 그림 크기 상자를 먼저 두고, 서버가 다시 그린 PNG(간이 그림)를 뒤에 넣는다(placeDrawingBoxes · fillDrawingImages).
 // 목록 번호는 그리개의 카운터를 쓰지 않는다 - 번호 형식 수준의 문단은 그리개 번호를 끄고(sopa-ov-autonum), As-is 줄과 짝지어진 문단에만
 // 서버가 그 줄에서 읽은 번호(/asis 줄의 number)를 같은 ::before 자리에 넣는다(applyServerNumbers). 짝 없는 번호 문단(목차 등)은 번호 없이, 글머리표는 그리개 그대로.
 // 그리개(docx-preview · jszip)는 원본을 처음 열 때 import()로만 불러온다 - 첫 화면 번들에 넣지 않는다.
@@ -11,21 +11,24 @@ import type JSZip from "jszip";
 
 import type { DrawingPlace } from "@/lib/api-documents";
 import { DRAWING_MARK_PREFIX } from "@/lib/original-drawing-model";
+import { INLINE_HOLDER_RE, buildBookmark, planFlow, readBandKey, type FlowInput, type FlowPlan } from "@/lib/original-flow-model";
+import { createFormatReader, type FormatReader, type ParagraphFormat } from "@/lib/original-format-model";
 import { findNumberingPart, readNumberedLevels } from "@/lib/original-numbering-model";
 import { MARK_PREFIX, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
-import { PAGE_SLACK_PX, planPageBreaks, planRowBreaks, readCssLength, type FlowBox } from "@/lib/original-page-model";
+
+import { FLOW_CSS, HEAD_ROW_CLASS, NOTE_MARK, buildPageToken } from "./original-flow";
+import { TABS_ATTR, TAB_EVERY_ATTR } from "./original-tabs";
+import { BLANK_MARK, GRID_ATTR, WORD_BREAK_VAR, buildTypeCss, isHangulBreakAllowed, scaleLineHeights } from "./original-type";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 /** 그리개 클래스 접두 - 그리개 <style>의 선택자가 모두 이 이름 아래라 앱 CSS와 섞이지 않는다 */
 export const OV_CLASS = "sopa-ov";
-/** 쪽 번호 필드 결과를 그리기 전에 바꿔 두는 표지 글자 - 쪽을 나눈 뒤 그 장의 번호·전체 장 수로 채운다 */
-export const PAGE_TOKEN = "⟦PAGE⟧";
-export const NUMPAGES_TOKEN = "⟦NUMPAGES⟧";
-
 // 표 머리 반복 줄(w:tblHeader)을 그린 뒤에도 알아보게 심는 책갈피 이름 - 그리개가 줄에 표시를 남기지 않는다
 const HEAD_ROW_MARK = "sopahead_";
-const HEAD_ROW_CLASS = `${OV_CLASS}-head-row`;
+// 그리개가 버린 문단 속성(lib/original-format-model)을 그린 문단과 짝지을 책갈피 이름 - 뒤에 formats의 차례
+const FORMAT_MARK = "sopaform_";
+const RUN_TAB_RE = /<(?:\w+:)?tab\s*\/>/;
 const UNRENDERABLE_CLASS = `${OV_CLASS}-unrenderable`;
 const DRAWING_CLASS = `${OV_CLASS}-drawing`;
 const DRAWING_TAG_CLASS = `${OV_CLASS}-drawing-tag`;
@@ -61,26 +64,66 @@ export async function readPartsToMark(file: Blob, places: readonly OriginalPlace
   return parts;
 }
 
-/** 표지 심은 부분 파일로 DOCX를 다시 묶어 host에 그린다(그리개 <style>은 걸러서 styleHost에) - 둘 다 openOriginalRoot의 그림자 뿌리 안 */
-export async function renderOriginal(file: Blob, parts: Record<string, string>, host: HTMLElement, styleHost: HTMLElement): Promise<void> {
+const RELATIONSHIP_RE = /<Relationship\b[^>]*>/g;
+const readAttr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "";
+
+/** 부분 파일의 관계 id → 가리키는 파일(word/ 아래면 그 아래 이름만) */
+async function readTargets(zip: JSZip, name: string): Promise<Map<string, string>> {
+  const xml = (await zip.file(`word/_rels/${name}.rels`)?.async("string")) ?? "";
+  return new Map((xml.match(RELATIONSHIP_RE) ?? []).map((tag) => [readAttr(tag, "Id"), readAttr(tag, "Target").replace(/^\/?word\//, "")]));
+}
+
+/** 머리말 · 꼬리말 관계 id로 그 내용의 서명을 읽는다 - 쪽 번호 자리를 바꾼 뒤에 부른다 */
+async function createBandReader(zip: JSZip): Promise<FlowInput["readBand"]> {
+  const targets = await readTargets(zip, "document.xml");
+  const keys = new Map<string, string | null>();
+  await Promise.all(
+    [...targets].map(async ([id, name]) => {
+      const part = HEADER_FOOTER_PART_RE.test(`word/${name}`) ? zip.file(`word/${name}`) : null;
+      if (part !== null) keys.set(id, readBandKey(await part.async("string"), await readTargets(zip, name)));
+    }),
+  );
+  return (relId) => keys.get(relId) ?? null;
+}
+
+/** 문서에 저장된 쪽 수 - 없으면 null */
+async function readSavedPages(zip: JSZip): Promise<number | null> {
+  const saved = /<Pages>(\d+)<\/Pages>/.exec((await zip.file("docProps/app.xml")?.async("string")) ?? "")?.[1];
+  return saved === undefined ? null : Number(saved);
+}
+
+/** 표지 심은 부분 파일로 DOCX를 다시 묶어 host에 그리고(그리개 <style>은 걸러서 styleHost에) 이어 붙일 계획을 돌려준다 - 둘 다 openOriginalRoot의 그림자 뿌리 안 */
+export async function renderOriginal(file: Blob, parts: Record<string, string>, host: HTMLElement, styleHost: HTMLElement): Promise<FlowPlan> {
   const [{ default: JSZip }, docx] = await Promise.all([import("jszip"), import("docx-preview")]);
   const zip = await JSZip.loadAsync(file);
   const names = Object.keys(zip.files);
   for (const [key, xml] of Object.entries(parts)) zip.file(partPath(key), xml);
+  const [docStyles, docSettings] = await Promise.all(["styles", "settings"].map(async (key) => zip.file(partPath(key))?.async("string")));
+  const reader = createFormatReader(docStyles, docSettings);
+  const formats: ParagraphFormat[] = [];
   await Promise.all(
     names
       .filter((name) => HEADER_FOOTER_PART_RE.test(name))
       .map(async (name) => {
         const xml = await zip.files[name].async("string");
-        if (xml.includes("PAGE")) zip.file(name, markPageFields(xml));
+        const paged = xml.includes("PAGE") ? markPageFields(xml) : xml;
+        const marked = RUN_TAB_RE.test(paged) ? markBandTabs(paged, reader, formats) : paged;
+        if (marked !== xml) zip.file(name, marked);
       }),
   );
+  // 스타일의 "앞에서 쪽 나누기"는 reader가 읽었다 - 두면 그리개가 거기서 구역을 가른다
+  if (docStyles?.includes("pageBreakBefore")) zip.file(partPath("styles"), docStyles.replace(/<w:pageBreakBefore\b[^>]*\/>/g, ""));
   const body = await zip.file(partPath("document"))?.async("string");
+  let plan: FlowPlan = { sections: [], bands: [], pages: 0 };
   if (body !== undefined) {
-    const marked = fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body);
-    if (marked !== body) zip.file(partPath("document"), marked);
+    const hasEvenBands = /<w:evenAndOddHeaders(?![^>]*w:val="(?:0|false|off)")/.test(docSettings ?? "");
+    const [readBand, savedPages] = await Promise.all([createBandReader(zip), readSavedPages(zip)]);
+    const marked = markPaperPlaces(fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body), { readBand, savedPages, hasEvenBands }, reader, formats);
+    plan = marked.plan;
+    zip.file(partPath("document"), marked.xml);
   }
   const levels = await readListLevels(zip);
+  if (docStyles !== undefined && isHangulBreakAllowed(docStyles)) host.style.setProperty(WORD_BREAK_VAR, "normal");
   const repacked = await zip.generateAsync({ type: "blob" });
   // 그리개 <style>은 올린 문서에서 만든 글이다 - 문서에 붙이기 전에(붙이면 @import · url()을 바로 받으러 간다) 떼어 둔 곳에 그려 거른다
   const staging = host.ownerDocument.createElement("div");
@@ -88,7 +131,7 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     className: OV_CLASS,
     inWrapper: true,
     breakPages: true,
-    ignoreLastRenderedPageBreak: false,
+    ignoreLastRenderedPageBreak: true, // 구역마다 따로 그린다 - 잇는 것은 joinSheets
     renderHeaders: true,
     renderFooters: true,
     renderFootnotes: true,
@@ -103,7 +146,26 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     mark.closest("tr")?.classList.add(HEAD_ROW_CLASS);
     mark.remove();
   }
+  for (const p of host.querySelectorAll<HTMLElement>("p[style]")) {
+    const css = p.getAttribute("style") ?? "";
+    if (css.includes("line-height")) p.setAttribute("style", scaleLineHeights(css));
+  }
+  stampFormats(host, formats);
+  host.setAttribute(TAB_EVERY_ATTR, String(reader.defaultTab));
   markAutoNumbers(host, levels);
+  return plan;
+}
+
+/** 그리개가 버린 문단 속성을 그린 문단에 단다 */
+function stampFormats(host: HTMLElement, formats: readonly ParagraphFormat[]): void {
+  for (const mark of host.querySelectorAll(`span[id^="${FORMAT_MARK}"]`)) {
+    const p = mark.closest("p");
+    const format = formats[Number(mark.id.slice(FORMAT_MARK.length))];
+    mark.remove();
+    if (p === null || format === undefined) continue;
+    if (format.tabs !== undefined) p.setAttribute(TABS_ATTR, JSON.stringify(format.tabs));
+    if (format.grid !== undefined) p.setAttribute(GRID_ATTR, String(format.grid));
+  }
 }
 
 /** 번호 형식 수준들(lib/original-numbering-model readNumberedLevels) - numbering 부분이 없으면 빈 표 */
@@ -176,39 +238,41 @@ export function fillPageDefaults(xml: string): string {
   return xml.replace(SECTION_RE, fill);
 }
 
-/** 머리말 · 꼬리말의 PAGE · NUMPAGES 필드 결과를 표지 글자로 - 그리개는 저장된 결과(대개 1)를 그리고 fldSimple은 버린다 */
+/** 머리말 · 꼬리말의 PAGE · NUMPAGES 필드 결과를 표지 글자로(저장된 결과를 품는다) - 그리개는 저장된 결과를 그리고 fldSimple은 버린다 */
 export function markPageFields(xml: string): string {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   let changed = false;
   for (const field of [...doc.getElementsByTagNameNS(W, "fldSimple")]) {
-    const token = readPageToken(field.getAttributeNS(W, "instr") ?? "");
-    if (token === null) continue;
+    const name = readPageField(field.getAttributeNS(W, "instr") ?? "");
+    if (name === null) continue;
     const firstRun = field.getElementsByTagNameNS(W, "r").item(0);
     const run = doc.createElementNS(W, "w:r");
     const props = firstRun?.getElementsByTagNameNS(W, "rPr").item(0);
     if (props) run.append(props.cloneNode(true));
     const text = doc.createElementNS(W, "w:t");
-    text.textContent = token;
+    text.textContent = buildPageToken(name, field.textContent ?? "");
     run.append(text);
     field.replaceWith(run);
     changed = true;
   }
   // 복합 필드: begin → instrText(코드) → separate → 결과 글자 → end. 안쪽 필드가 이긴다
-  const stack: { code: string; token: string | null; inResult: boolean; wrote: boolean }[] = [];
+  const stack: { code: string; name: "PAGE" | "NUMPAGES" | null; inResult: boolean; first: Element | null; saved: string }[] = [];
   for (const run of [...doc.getElementsByTagNameNS(W, "r")]) {
     for (let child = run.firstElementChild; child !== null; child = child.nextElementSibling) {
       if (child.namespaceURI !== W) continue;
       const top = stack.at(-1);
       if (child.localName === "fldChar") {
         const kind = child.getAttributeNS(W, "fldCharType");
-        if (kind === "begin") stack.push({ code: "", token: null, inResult: false, wrote: false });
-        else if (kind === "separate" && top) Object.assign(top, { inResult: true, token: readPageToken(top.code) });
+        if (kind === "begin") stack.push({ code: "", name: null, inResult: false, first: null, saved: "" });
+        else if (kind === "separate" && top) Object.assign(top, { inResult: true, name: readPageField(top.code) });
         else if (kind === "end") stack.pop();
       } else if (child.localName === "instrText" && top && !top.inResult) {
         top.code += child.textContent ?? "";
-      } else if (child.localName === "t" && top?.inResult && top.token !== null) {
-        child.textContent = top.wrote ? "" : top.token;
-        top.wrote = true;
+      } else if (child.localName === "t" && top?.inResult && top.name !== null) {
+        top.saved += child.textContent ?? "";
+        child.textContent = "";
+        top.first ??= child;
+        top.first.textContent = buildPageToken(top.name, top.saved);
         changed = true;
       }
     }
@@ -216,11 +280,73 @@ export function markPageFields(xml: string): string {
   return changed ? new XMLSerializer().serializeToString(doc) : xml;
 }
 
-function readPageToken(code: string): string | null {
+function readPageField(code: string): "PAGE" | "NUMPAGES" | null {
   const name = code.trim().split(/\s+/, 1)[0]?.toUpperCase();
-  if (name === "PAGE") return PAGE_TOKEN;
-  if (name === "NUMPAGES") return NUMPAGES_TOKEN;
-  return null;
+  return name === "PAGE" || name === "NUMPAGES" ? name : null;
+}
+
+/** 글이 아닌 표지인가 - 도형 그림 자리(lib/original-drawing-model)는 책갈피여도 내용이다 */
+function isSilent(el: Element): boolean {
+  if (el.localName === "bookmarkStart") return !(el.getAttributeNS(W, "name") ?? "").startsWith(DRAWING_MARK_PREFIX);
+  return /^(?:pPr|rPr|bookmarkEnd|proofErr)$/.test(el.localName);
+}
+
+/** 문단 속성마다 문단 첫머리에 책갈피를 심고 formats에 더한다. 심은 수를 돌려준다 */
+function plantFormats(paragraphs: readonly Element[], read: readonly (ParagraphFormat | null)[], formats: ParagraphFormat[]): number {
+  let planted = 0;
+  paragraphs.forEach((p, index) => {
+    const format = read[index];
+    if (format === null || format === undefined || (format.tabs === undefined && format.grid === undefined)) return;
+    const mark = buildBookmark(p.ownerDocument, `${FORMAT_MARK}${formats.length}`, 990_000_000 + formats.length);
+    formats.push(format);
+    const props = [...p.children].find((child) => child.localName === "pPr");
+    if (props === undefined) p.prepend(...mark);
+    else props.after(...mark);
+    planted += 1;
+  });
+  return planted;
+}
+
+/** 머리말 · 꼬리말의 탭 자리 - 왼쪽 · 가운데 · 오른쪽으로 나눈 꼬리말이 대개 탭이다 */
+function markBandTabs(xml: string, reader: FormatReader, formats: ParagraphFormat[]): string {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const read = reader.readPart(doc, false).map((format) => (format?.tabs === undefined ? null : { tabs: format.tabs }));
+  return plantFormats([...doc.getElementsByTagNameNS(W, "p")], read, formats) > 0 ? new XMLSerializer().serializeToString(doc) : xml;
+}
+
+/** 글 없는 문단의 문단 기호 크기(반 포인트) - 적혀 있지 않으면 null */
+function readBlankSize(p: Element): string | null {
+  const pick = (el: Element | undefined, name: string) => [...(el?.children ?? [])].find((child) => child.localName === name);
+  const size = pick(pick(pick(p, "pPr"), "rPr"), "sz")?.getAttributeNS(W, "val") ?? "";
+  return /^\d+$/.test(size) ? size : null;
+}
+
+/**
+ * 그린 뒤 찾을 자리에 책갈피를 심는다 - 글 없는 문단의 문단 기호 크기(fitLineHeights), 각주 참조(joinSheets), 그리개가 버린 문단 속성(formats에 더한다).
+ * 쪽 나눔을 책갈피로 바꾸고 머리말 · 꼬리말을 떼어 이어 붙일 계획을 세운다(planFlow).
+ */
+export function markPaperPlaces(xml: string, input: Omit<FlowInput, "startsPage">, reader?: FormatReader, formats: ParagraphFormat[] = []): { xml: string; plan: FlowPlan } {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  let count = 0;
+  const build = (name: string): Element[] => {
+    count += 1;
+    return buildBookmark(doc, name, 980_000_000 + count);
+  };
+  const paragraphs = [...doc.getElementsByTagNameNS(W, "p")];
+  const read = reader?.readPart(doc, true) ?? [];
+  plantFormats(paragraphs, read, formats);
+  for (const p of paragraphs) {
+    const size = [...p.children].every(isSilent) ? readBlankSize(p) : null;
+    if (size !== null) p.append(...build(`${BLANK_MARK}${size}_${count}`));
+  }
+  for (const ref of [...doc.getElementsByTagNameNS(W, "footnoteReference")]) {
+    let holder = ref.parentElement;
+    if (holder?.localName !== "r") continue;
+    while (holder.parentElement !== null && INLINE_HOLDER_RE.test(holder.parentElement.localName)) holder = holder.parentElement;
+    holder.before(...build(`${NOTE_MARK}${count}`));
+  }
+  const plan = planFlow(doc, { ...input, startsPage: new Set(paragraphs.filter((_, index) => read[index]?.startsPage)) });
+  return { xml: new XMLSerializer().serializeToString(doc), plan };
 }
 
 /** 머리 반복 줄(w:trPr/w:tblHeader가 켜진 줄)의 첫 문단에 책갈피 - 그린 뒤 그 줄에 HEAD_ROW_CLASS를 단다 */
@@ -327,7 +453,7 @@ export function scopeRenderedStyles(styleHost: HTMLElement): number {
     }
     const kept = rules.filter(isAllowedRule);
     dropped += rules.length - kept.length;
-    style.textContent = kept.map((rule) => rule.cssText).join("\n");
+    style.textContent = scaleLineHeights(kept.map((rule) => rule.cssText).join("\n"));
   }
   return dropped;
 }
@@ -335,9 +461,10 @@ export function scopeRenderedStyles(styleHost: HTMLElement): number {
 // 그림자 뿌리 안의 앱 모양 - 색은 바깥에서 물려받는 토큰(var(--…))만. 종이는 다크 테마에서도 흰색(--ov-paper)
 const OV_SHADOW_CSS = `
 :host { display: block; }
-div.${OV_CLASS}-wrapper { background: transparent; padding: 16px 16px 0; }
+${buildTypeCss(OV_CLASS)}
+${FLOW_CSS}div.${OV_CLASS}-wrapper { background: transparent; padding: 16px 16px 0; }
 div.${OV_CLASS}-wrapper > section.${OV_CLASS} { background: var(--ov-paper); box-shadow: var(--shadow-1); margin-bottom: 16px; }
-/* 칠은 글자 밖으로 4px 번지고(그림자라 배치 · 쪽 나누기를 흔들지 않는다) 막대는 그 바깥 왼쪽 3px - 안쪽 막대는 첫 글자를 덮었다 */
+/* 칠은 글자 밖으로 4px 번지고(그림자라 배치를 흔들지 않는다) 막대는 그 바깥 왼쪽 3px - 안쪽 막대는 첫 글자를 덮었다 */
 .is-ov-picked { background-color: var(--ov-paint) !important; box-shadow: 0 0 0 4px var(--ov-paint), -7px 0 0 0 var(--sheet-accent); }
 /* 옅은 칠(To-be 판의 가리킨 추천 · 고른 섹션, D22) - 막대 없이 바탕만 반쯤. 진한 칠(보낸 곳)과 겹치면 진한 쪽만 */
 .is-ov-soft { background-color: var(--ov-paint-soft) !important; box-shadow: 0 0 0 4px var(--ov-paint-soft); }
@@ -356,7 +483,7 @@ td.is-ov-hidden > .sopa-ov-hidden-tag { top: 100%; right: auto; left: 0; transfo
 .sopa-ov-hidden-tag > button:hover { background: var(--sheet-band-tobe); }
 @keyframes ov-flash { 0%, 30% { outline: 3px solid var(--sheet-accent); outline-offset: 9px; } 100% { outline: 3px solid transparent; outline-offset: 9px; } }
 .${UNRENDERABLE_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; vertical-align: middle; padding: 2px; border: 1px solid var(--sheet-line-thin); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--sheet-rail) 6px 8px); color: var(--sheet-ink); font: 600 10px / 1.2 var(--font-ui); text-align: center; white-space: normal; }
-/* 도형 흐름도(간이 그림) - 크기는 쪽 나누기 전에 박은 그림 크기, 칸이 좁으면 비율대로 줄어든다. 꼬리표는 오른쪽 위에 흐리게(올리면 설명) */
+/* 도형 흐름도(간이 그림) - 크기는 원본에 적힌 그림 크기, 칸이 좁으면 비율대로 줄어든다. 꼬리표는 오른쪽 위에 흐리게(올리면 설명) */
 .${DRAWING_CLASS} { position: relative; display: inline-block; box-sizing: border-box; max-width: 100%; height: auto; overflow: hidden; vertical-align: bottom; }
 .${DRAWING_CLASS}[data-state="loading"] { border: 1px dashed var(--sheet-line-thin); }
 .${DRAWING_CLASS} > img { display: block; width: 100%; height: 100%; }
@@ -472,7 +599,7 @@ export interface DrawingLabels {
 
 /**
  * 그린 원본의 도형 그림 표지(책갈피 span)를 그림 크기(EMU ÷ 9525 px, 칸이 좁으면 비율대로 줄어든다)의 빈 상자로 바꾸고 바꾼 key를 돌려준다.
- * 쪽 나누기(paginateRendered) 전에 부른다 - 그림이 늦게 와도 쪽이 밀리지 않게 크기를 먼저 박는다. 목록에 없는 표지는 지운다.
+ * 이어 붙이기(joinSheets) 전에 부른다 - 그림이 늦게 와도 글이 밀리지 않게 크기를 먼저 박는다. 목록에 없는 표지는 지운다.
  */
 export function placeDrawingBoxes(root: HTMLElement, drawings: readonly DrawingPlace[]): number[] {
   const byKey = new Map(drawings.map((drawing) => [drawing.key, drawing]));
@@ -592,112 +719,4 @@ export function replaceUnrenderable(root: HTMLElement, label: string): number {
     count += 1;
   }
   return count;
-}
-
-function isFloating(el: HTMLElement): boolean {
-  const style = getComputedStyle(el);
-  return style.position === "absolute" || style.position === "fixed" || (style.cssFloat !== "" && style.cssFloat !== "none");
-}
-
-function listRows(table: HTMLElement): HTMLElement[] {
-  return [...table.querySelectorAll<HTMLElement>(":scope > tr, :scope > tbody > tr, :scope > thead > tr")];
-}
-
-/** 복제한 머리말 · 꼬리말의 id를 지운다 - 표지 id가 문서에 하나만 있어야 따라가기가 첫 장으로 간다 */
-function cloneWithoutIds(el: Element): Element {
-  const copy = el.cloneNode(true) as Element;
-  for (const withId of copy.querySelectorAll("[id]")) withId.removeAttribute("id");
-  return copy;
-}
-
-/** 넘치는 표를 줄에서 자른다 - 잘린 뒤 줄들은 같은 열 폭(colgroup)의 새 표로, 문서가 머리 반복을 켰으면 머리 줄을 되풀이 */
-function splitTable(table: HTMLElement, firstRoom: number, usable: number): HTMLElement | null {
-  const rows = listRows(table);
-  let heads = 0;
-  while (heads < rows.length && rows[heads].classList.contains(HEAD_ROW_CLASS)) heads += 1;
-  const [cut] = planRowBreaks(
-    rows.map((row) => row.offsetTop + row.offsetHeight),
-    firstRoom,
-    usable,
-  );
-  if (cut === undefined || cut <= heads) return null;
-  const carry = table.cloneNode(false) as HTMLElement;
-  for (const col of table.querySelectorAll(":scope > colgroup")) carry.append(col.cloneNode(true));
-  for (const head of rows.slice(0, heads)) carry.append(cloneWithoutIds(head));
-  carry.append(...rows.slice(cut));
-  return carry;
-}
-
-/** 종이 높이를 넘는 장 하나를 둘로 - 새 장을 돌려준다(나눌 것이 없으면 null) */
-function splitPage(page: HTMLElement): HTMLElement | null {
-  const paper = readCssLength(page.style.minHeight);
-  const usable = paper - (readCssLength(page.style.paddingTop) || 0) - (readCssLength(page.style.paddingBottom) || 0);
-  if (!(usable > 0)) return null;
-  const kids = [...page.children].filter((child) => child.tagName === "ARTICLE").flatMap((article) => [...article.children]) as HTMLElement[];
-  // 바깥 여백까지 잰다 - 장 첫 문단의 위 여백(제목 앞 간격)과 끝 문단의 아래 여백도 종이 높이를 먹는다(빼면 장이 한 줄쯤 길어졌다)
-  const boxes: FlowBox[] = kids.map((kid) => {
-    const style = getComputedStyle(kid);
-    const top = kid.offsetTop - (Number.parseFloat(style.marginTop) || 0);
-    return { top, bottom: kid.offsetTop + kid.offsetHeight + (Number.parseFloat(style.marginBottom) || 0), floating: isFloating(kid) };
-  });
-  const flow = boxes.filter((box) => !box.floating);
-  if (flow.length === 0) return null;
-  const start = flow[0].top;
-  const over = boxes.findIndex((box) => !box.floating && box.bottom - start > usable + PAGE_SLACK_PX);
-  if (over < 0) return null;
-
-  let moving: HTMLElement[] | null = null;
-  const overKid = kids[over];
-  if (overKid.tagName === "TABLE") {
-    const carry = splitTable(overKid, start + usable - boxes[over].top, usable);
-    if (carry !== null) {
-      overKid.after(carry); // 같은 article 안 - 아래에서 함께 옮긴다
-      moving = [carry, ...kids.slice(over + 1)];
-    }
-  }
-  if (moving === null) {
-    const [cut] = planPageBreaks(boxes, usable);
-    if (cut === undefined) return null;
-    moving = kids.slice(cut);
-  }
-
-  const next = page.cloneNode(false) as HTMLElement;
-  const header = page.querySelector(":scope > header");
-  const footer = page.querySelector(":scope > footer");
-  if (header) next.append(cloneWithoutIds(header));
-  let source: Element | null = null;
-  let target: Element | null = null;
-  for (const kid of moving) {
-    if (kid.parentElement !== source) {
-      source = kid.parentElement;
-      target = (source as Element).cloneNode(false) as Element;
-      next.append(target);
-    }
-    (target as Element).append(kid);
-  }
-  if (footer) next.append(cloneWithoutIds(footer));
-  page.after(next);
-  return next;
-}
-
-function fillPageNumbers(page: Element, number: number, total: number): void {
-  for (const band of page.querySelectorAll(":scope > header, :scope > footer")) {
-    const walker = band.ownerDocument.createTreeWalker(band, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      const text = node.nodeValue ?? "";
-      if (text.includes("⟦")) node.nodeValue = text.replaceAll(PAGE_TOKEN, String(number)).replaceAll(NUMPAGES_TOKEN, String(total));
-    }
-  }
-}
-
-/** 그린 장마다 본문을 종이 높이로 나눠 새 장을 만들고(머리말 · 꼬리말 복제) 쪽 번호를 채운 뒤 전체 장 수를 돌려준다 */
-export function paginateRendered(root: HTMLElement): number {
-  const queue = [...root.querySelectorAll<HTMLElement>(`section.${OV_CLASS}`)];
-  for (let page = queue.shift(); page !== undefined; page = queue.shift()) {
-    const next = splitPage(page);
-    if (next !== null) queue.unshift(next);
-  }
-  const pages = [...root.querySelectorAll(`section.${OV_CLASS}`)];
-  pages.forEach((page, index) => fillPageNumbers(page, index + 1, pages.length));
-  return pages.length;
 }

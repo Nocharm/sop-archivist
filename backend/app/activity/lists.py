@@ -21,6 +21,9 @@ PERMISSION_MANAGE = "permission.manage"
 WriteKind = Literal["activity", "access"]
 
 
+NO_NAMES = {"name": "", "korean_name": ""}
+
+
 class RequestRowOut(BaseModel):
     id: int
     at: KstDatetime
@@ -31,6 +34,7 @@ class RequestRowOut(BaseModel):
     duration_ms: int
     login_id: str | None
     name: str
+    korean_name: str
     request_id: str
 
 
@@ -40,6 +44,7 @@ class WriteRowOut(BaseModel):
     kind: WriteKind
     login_id: str
     name: str
+    korean_name: str
     feature: str | None
     route: str | None
     bundle_id: int | None
@@ -49,11 +54,12 @@ class WriteRowOut(BaseModel):
     detail: dict[str, Any] | None
 
 
-async def _load_names(session: AsyncSession, login_ids: set[str]) -> dict[str, str]:
+async def _load_names(session: AsyncSession, login_ids: set[str]) -> dict[str, dict[str, str]]:
+    """login_id → {name, korean_name} — 어느 쪽을 보일지는 화면 언어가 정한다. 명부에 없으면 결과에 없다(NO_NAMES)."""
     if not login_ids:
         return {}
-    rows = await session.execute(select(Employee.login_id, Employee.name).where(Employee.login_id.in_(login_ids)))
-    return dict(rows.all())
+    rows = await session.execute(select(Employee.login_id, Employee.name, Employee.korean_name).where(Employee.login_id.in_(login_ids)))
+    return {login_id: {"name": name, "korean_name": korean_name} for login_id, name, korean_name in rows.all()}
 
 
 async def list_requests(
@@ -74,7 +80,7 @@ async def list_requests(
     return [
         RequestRowOut(
             id=row.id, at=row.at, method=row.method, route=row.route, feature=row.feature, status=row.status,
-            duration_ms=row.duration_ms, login_id=row.login_id, name=names.get(row.login_id or "", ""),
+            duration_ms=row.duration_ms, login_id=row.login_id, **names.get(row.login_id or "", NO_NAMES),
             request_id=row.request_id,
         )
         for row in rows
@@ -158,7 +164,7 @@ async def list_writes(
         for event in events:
             # at은 모델(KstDatetime)이 KST로 맞춘다 — 두 표의 시각을 같은 기준으로 견주려고 out.at으로 줄 세운다
             out = WriteRowOut(
-                key="", at=event.at, kind="activity", login_id=event.login_id or "", name="", feature=event.feature,
+                key="", at=event.at, kind="activity", login_id=event.login_id or "", **NO_NAMES, feature=event.feature,
                 route=event.route, bundle_id=event.bundle_id,
                 bundle_title=titles.get(event.bundle_id) if event.bundle_id in openable else None,
                 status=event.status, action=None, detail=None,
@@ -179,7 +185,7 @@ async def list_writes(
         ).all()
         for audit in audits:
             out = WriteRowOut(
-                key="", at=audit.occurred_at, kind="access", login_id=audit.actor, name="", feature=ACCESS_FEATURE,
+                key="", at=audit.occurred_at, kind="access", login_id=audit.actor, **NO_NAMES, feature=ACCESS_FEATURE,
                 route=None, bundle_id=None, bundle_title=None, status=None, action=audit.action, detail=audit.detail,
             )
             rows.append(((out.at, "access", audit.id), out))
@@ -188,6 +194,6 @@ async def list_writes(
     picked = rows[:limit]
     names = await _load_names(session, {out.login_id for _, out in picked if out.login_id})
     return [
-        out.model_copy(update={"key": _make_key(at, kind, row_id), "name": names.get(out.login_id, "")})  # type: ignore[arg-type]
+        out.model_copy(update={"key": _make_key(at, kind, row_id), **names.get(out.login_id, NO_NAMES)})  # type: ignore[arg-type]
         for (at, kind, row_id), out in picked
     ]

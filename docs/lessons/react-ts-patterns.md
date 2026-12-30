@@ -4,14 +4,13 @@
 
 ## 1. TDZ — useCallback deps에 "뒤에 정의된" 값 금지
 - `useCallback(..., [x])`의 deps 배열은 **렌더 중(정의 시점) 평가**된다. `x`가 그 콜백보다 **아래에서 `const`로 정의**되면 ReferenceError(TDZ).
-- 해결: ① 콜백을 의존 대상보다 **뒤로 이동**, 또는 ② 의존 대상을 **ref 미러**로 읽고 deps에서 제외. 예: `handleAddItem`이 한참 뒤에 정의되는 `draftState`를 써야 해서 `draftStateRef`(미러 effect)로 읽는다.
+- 해결: ① 콜백을 의존 대상보다 **뒤로 이동**, 또는 ② 의존 대상을 **ref 미러**로 읽고 deps에서 제외. 이 저장소에서는 공용 훅 `lib/use-latest-callback.ts`가 그 미러다.
 
 ## 2. ref 미러로 stale 클로저 회피
-- 이벤트 핸들러/타이머는 최신 state를 `itemsRef`/`draftRef` 같은 ref 미러로 읽는다(`useEffect(() => { ref.current = state }, [state])`). setState 클로저의 stale 값을 피한다.
+- 이벤트 핸들러가 최신 state를 읽어야 하면 `useLatestCallback`(`lib/use-latest-callback.ts`)을 쓴다. 화면 파일에 미러 이펙트를 새로 두지 않는다 - 이펙트 예산(`effect-baseline.json`)이 막는다. 이펙트 안에서 읽을 때는 §7.
 
 ## 3. effect 내 동기 setState 린트
-- `react-hooks/set-state-in-effect` 경고: effect가 동기로 setState. **deps에 자기 state가 없어 cascade 루프가 없으면 안전** → `// eslint-disable-next-line react-hooks/set-state-in-effect` + 이유 주석.
-- disable 대신 **콜백으로 미루는 쪽이 대개 더 낫다**(린트는 "동기" 호출만 잡는다) — 실측→setState는 `requestAnimationFrame` 콜백에서(칩 폭 실측 같은 경우), 마운트 복원처럼 분기가 있어도 `Promise.resolve(...)`/`.then`으로 통일해 콜백에서 setState, 크기 변화는 `ResizeObserver` 콜백에서. 이때 **deps에 매 렌더 새 참조가 되는 배열(예: `filter`로 파생한 목록)을 넣으면 rAF→setState→렌더→rAF 무한 루프** — 파생 목록은 `useMemo`로 고정하고, updater에서 같은 값이면 `prev`를 그대로 돌려준다.
+- `react-hooks/set-state-in-effect`: effect가 동기로 setState하면 오류다. disable하지 않고 **콜백으로 미룬다**(린트는 "동기" 호출만 잡는다) — 실측→setState는 `requestAnimationFrame` 콜백에서(칩 폭 실측 같은 경우), 마운트 복원처럼 분기가 있어도 `Promise.resolve(...)`/`.then`으로 통일해 콜백에서 setState, 크기 변화는 `ResizeObserver` 콜백에서. 이때 **deps에 매 렌더 새 참조가 되는 배열(예: `filter`로 파생한 목록)을 넣으면 rAF→setState→렌더→rAF 무한 루프** — 파생 목록은 `useMemo`로 고정하고, updater에서 같은 값이면 `prev`를 그대로 돌려준다.
 - 마운트 복원 이펙트가 `saved === null`이면 동기로 `setState`하는 식의 **분기 중 한쪽만 동기**인 형태도 린트에 걸린다 — 두 분기 모두 Promise로 감싼다.
 
 ## 4. 큰 상태 모델 변경 — 메인 state 오염 금지

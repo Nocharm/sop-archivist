@@ -165,7 +165,7 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.batch.tab", focus: [testId("assign-tab-batch")], keys: ["tab_batch"], until: "act" },
       // 목록은 셋이다 - Same text 둘(미리 체크)과 Similar 하나(backend tests/test_practice_recording.py가 본다)
       { textKey: "practice.batch.look", focus: [], show: [testId("assign-batch-list")], keys: [], until: "next" },
-      { textKey: "practice.batch.send", focus: [testId("assign-batch-send")], show: [testId("assign-batch-count")], keys: [], until: "write" },
+      { textKey: "practice.batch.send", focus: [testId("assign-batch-send")], show: [testId("assign-batch-count")], keys: ["assign"], until: "write" },
       // Send 탭으로 돌아와 끝낸다 - 다음 장면의 보내기 단추와 추천은 그 탭에 있다
       { textKey: "practice.batch.back", focus: [testId("assign-tab-send")], show: [testId("assign-batch-result")], keys: ["tab_send"], until: "act" },
     ],
@@ -199,9 +199,9 @@ export const SCENES: readonly PracticeScene[] = [
       { textKey: "practice.lineSuggestion.send", focus: [testId("assign-do-assign")], show: [FIRST_CARD_LINES], keys: ["assign"], until: "write" },
       // Enter로 보내면 커서가 다음 문단으로 넘어가 있다 - 어느 쪽으로 와도 5.7의 카드에서 견주게
       { textKey: "practice.lineSuggestion.again", focus: [para("asis_5_7")], keys: [], until: "act" },
-      { textKey: "practice.lineSuggestion.compare", focus: [`[data-fly="{card_5_7}:compare"]`], keys: ["compare"], until: "act" },
-      // 보기만 - 견준 창의 단추(Change summary에 넣기 · 바뀜 표시)는 쓰기라 누를 자리로 두지 않는다. C를 한 번 더 눌러 닫고 끝낸다
-      { textKey: "practice.lineSuggestion.compareRead", focus: [`[data-fly="{card_5_7}:compare"]`], show: [testId("assign-fly-compare")], keys: ["compare"], until: "act" },
+      { textKey: "practice.lineSuggestion.compare", focus: [testId("assign-target-{card_5_7}-summary-edit")], keys: ["compare"], until: "act" },
+      // 보기만 - 창의 다른 단추(Change summary로 넣기 · 저장)는 누를 자리로 두지 않는다. Esc는 연습의 것이라 취소로 닫고 끝낸다
+      { textKey: "practice.lineSuggestion.compareRead", focus: [testId("assign-edit-cancel")], show: [testId("assign-compare-{card_5_7}")], keys: [], until: "act" },
     ],
   },
   {

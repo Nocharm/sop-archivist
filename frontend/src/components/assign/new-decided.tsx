@@ -5,12 +5,14 @@
 import { CircleOff, SquareCheckBig } from "lucide-react";
 
 import { NewMark } from "@/components/assign/new-mark";
-import { SentCard, type CardActions } from "@/components/assign/sent-card";
+import { SentCard, type CardActions, type CardPlace } from "@/components/assign/sent-card";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import type { AddedItem } from "@/lib/api-tobe-only";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, type ParagraphIndex } from "@/lib/paragraph-model";
+import type { ParagraphIndex } from "@/lib/paragraph-model";
+import { readPlaceLabel } from "@/lib/place-label";
 import type { NewTab } from "@/lib/use-new-tab";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -27,6 +29,7 @@ interface NewDecidedProps {
 
 export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: NewDecidedProps) {
   const { t } = useI18n();
+  const tip = useDelegatedTip();
   const { scan, added, dropped } = state;
   const activeAt = added.findIndex((item) => item.card.id === actions.activeCardId);
   const list = useProgressiveList(added, "", { pageSize: PAGE_SIZE, minVisible: activeAt + 1 });
@@ -43,23 +46,23 @@ export function NewDecided({ state, tobeIndex, canWrite, actions, onReveal }: Ne
   }
 
   const picked = new Set(state.pickedCards);
-  const describe = (item: AddedItem) => ({
-    paragraphId: item.paragraph_id,
-    label: formatParagraphLabelWithDoc(item.paragraph_id, tobeIndex),
+  const describe = (item: AddedItem): CardPlace => ({
+    ...readPlaceLabel(item.card, tobeIndex, t("assign.deleted")),
+    removable: item.card.mapping_ids,
     title: item.title,
     firstText: item.n_lines > 0 ? t("assign.new.newLines", { n: item.n_lines }) : item.text,
   });
   return (
-    <div className="asg-new-list" data-testid="assign-new-decided" data-hv-pane="send">
+    <div className="asg-new-list" data-testid="assign-new-decided" data-hv-pane="send" {...tip.handlers}>
+      {tip.node}
       {added.length > 0 && (
         <ul className="grid gap-1.5">
           {list.visible.map((item) => (
             <SentCard
               key={item.card.id}
-              card={item.card}
-              target={describe(item)}
+              group={{ id: item.card.id, cards: [item.card], merged: item.card }}
+              places={[describe(item)]}
               from={null}
-              removable={item.card.mapping_ids}
               isConfirmed={false}
               canWrite={canWrite}
               actions={actions}

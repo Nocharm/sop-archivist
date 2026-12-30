@@ -237,6 +237,7 @@ def test_the_index_is_cached_until_a_row_changes(desk: Desk, monkeypatch: pytest
     assert [example.paragraph_id for example in find_examples(index, text, "en")] == [own]
 
 
+@pytest.mark.slow  # 벽시계로 잰다
 def test_a_stale_index_answers_at_once_and_is_rebuilt_in_the_background(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     # 추천 요청은 예시 색인 짓기를 기다리지 않는다(G16) — 짓기가 0.5초 걸려도 지난 색인으로 바로 답하고 뒤에서 짓는다
     real = examples.build_example_index

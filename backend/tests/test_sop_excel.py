@@ -6,11 +6,12 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 
 from app.clock import KST
-from app.sop.excel_export import CELL_TEXT_LIMIT, OVER_LIMIT_COLOR, build_export_file_name, build_workbook, split_cell_text, write_text_cell
+from app.sop.excel_export import CELL_TEXT_LIMIT, OVER_LIMIT_COLOR, build_export_file_name, build_result_file_name, build_workbook, split_cell_text, write_text_cell
 from app.sop.sheet_model import (
     R_BANDS,
     R_COLUMN_KEYS,
     R_COLUMN_WIDTHS,
+    R_DIVIDER_COLUMNS,
     R_HEADERS,
     R_PREVIEW_WIDTHS,
     SHEET_RESTRUCTURING,
@@ -66,6 +67,13 @@ def test_export_file_name_has_code_title_and_kst_time() -> None:
     assert build_export_file_name(4, "  ", at) == "BND-0004_20261203-0905.xlsx"
 
 
+def test_result_file_name_ends_with_the_bundle_title() -> None:
+    at = datetime(2026, 12, 3, 9, 5, tzinfo=KST)
+
+    assert build_result_file_name("정량 시험: a/b", at) == "Restructuring_20261203-0905_정량 시험_ a_b.xlsx"
+    assert build_result_file_name("  ", at) == "Restructuring_20261203-0905.xlsx"
+
+
 def test_restructuring_columns_line_up() -> None:
     # 머리 · 폭 · 미리보기 폭 · 열의 뜻이 같은 9열을 가리키고, 띠의 열 수 합도 같다
     assert len(R_HEADERS) == len(R_COLUMN_WIDTHS) == len(R_PREVIEW_WIDTHS) == len(R_COLUMN_KEYS) == 9
@@ -83,6 +91,18 @@ def test_workbook_writes_the_model_as_it_is() -> None:
     assert written.auto_filter.ref == "A1:I3"  # 머리 줄(1행)에 건다
     assert written.cell(2, 4).value == "line 0"
     assert written.column_dimensions["D"].width == R_COLUMN_WIDTHS[3]
+
+
+def test_divider_columns_draw_a_left_line_on_every_row() -> None:
+    row = make_row("group_start", ["SOP-QA-0101", "1", "7.1", "Text.", "", "", "", "", ""])
+    sheet = make_sheet(SHEET_RESTRUCTURING, R_COLUMN_WIDTHS, [make_row("header", R_HEADERS), row], divider_columns=R_DIVIDER_COLUMNS)
+
+    written = load_workbook(BytesIO(build_workbook(WorkbookModel(file_name="SYNTHETIC.xlsx", sheets=[sheet]))))[SHEET_RESTRUCTURING]
+
+    for at in (1, 2):
+        assert [cell.column for cell in written[at] if cell.border.left is not None and cell.border.left.style == "medium"] == [4, 5, 7]
+    assert written.cell(1, 4).border.bottom.style == "thick" and written.cell(2, 5).border.top.style == "medium"  # 가로선은 그대로
+    assert build_preview_sheet(sheet, max_rows=10, around_paragraph_id=None).divider_cols == [3, 4, 6]
 
 
 def test_make_row_marks_only_header_cells_with_text() -> None:

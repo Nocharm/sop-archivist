@@ -23,20 +23,21 @@ import type {
   TargetInput,
   TargetKind,
   TargetRemoved,
+  Recheck,
 } from "./api-assign";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
-import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
+import { findLineOwner, formatParagraphLabel, isPickableLine, listPickableLines, readTableBox, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
 import { findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- 거름 ---
 
 // 이름은 화면 언어와 상관없이 영어(i18n-messages.test "state filter labels"). 빈 글은 Change summary · Justification을 한 거름으로 - 칩 안 주황 점과 같은 기준(사용자 결정 2026-12-15)
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "recheck", "split", "deleted", "changed", "textsToWrite", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
-/** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
-export const HIDDEN_WHEN_EMPTY: ReadonlySet<StateFilter> = new Set<StateFilter>(["breaks"]);
+/** 띠에서 수가 0이면 숨기는 거름 칩 - 다시 확인 · 번호 튐(P6, 걸려 있는 동안에는 둔다) */
+export const HIDDEN_WHEN_EMPTY: ReadonlySet<StateFilter> = new Set<StateFilter>(["recheck", "breaks"]);
 
 function hasDeleted(state: ParagraphState): boolean {
   if (state.line_targets !== null) return Object.values(state.line_targets).some((targets) => targets.some((target) => target.kind === "deleted"));
@@ -59,6 +60,7 @@ export function matchesStateFilter(state: ParagraphState | undefined, filter: St
   if (filter === "breaks") return false;
   if (state === undefined || state.state === "empty" || state.hidden) return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
+  if (filter === "recheck") return state.recheck != null;
   if (filter === "split") return state.state === "split" || state.state === "partial";
   const matchesCard = CARD_FILTERS[filter];
   if (matchesCard !== undefined) return state.cards.some((card) => card.editable && matchesCard(card));
@@ -147,7 +149,7 @@ export function findAsisMatches(
  * 내용 줄이 없는 문단(empty) · 숨은 문단은 상태 거름의 수에 들지 않는다 - All은 진행 수의 문단 수와 같다. 번호 튐은 서버가 짚은 문단 전부
  */
 export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, recheck: 0, split: 0, deleted: 0, changed: 0, textsToWrite: 0, breaks: 0 };
   for (const info of infos) {
     if (info.paragraph.order_break) counts.breaks += 1;
     const state = states.get(info.paragraph.id);
@@ -175,19 +177,50 @@ export function readFindLineSeed(info: ParagraphInfo | undefined, lineIds: reado
 
 // --- 고름 ---
 
+/**
+ * 한쪽 Tree의 고름(두 Tree 같은 꼴) - 문단과 그 안의 줄을 섞어 고를 수 있고, 줄은 여러 문단에 걸쳐도 된다(사용자 결정 2026-12-29).
+ * 문단과 그 문단의 줄을 함께 골랐으면 둘 다 보낸다 - 문단 매핑은 나머지 줄의 것이다(서버 규칙)
+ */
 export interface PickState {
-  /** 지금 문단(커서) - Send 탭이 이 문단을 보인다 */
+  /** 지금 문단(커서) - Send 탭이 이 문단을 보인다. 줄을 눌렀으면 그 줄의 문단 */
   cursor: number | null;
-  /** 범위의 한쪽 끝 - Shift로 넓힐 때 여기서부터 */
+  /** 범위의 한쪽 끝 - Shift로 넓힐 때 여기서부터(줄이면 lineAnchor가 그 줄) */
   anchor: number | null;
-  /** 고른 문단들(커서 포함, 목록 차례) */
+  /** 고름이 닿은 문단들(커서 포함, 목록 차례) - 문단째 골랐거나 그 안의 줄을 골랐다 */
   paragraphs: readonly number[];
-  /** 커서 문단 안에서 고른 줄들 - 있으면 보내는 대상은 문단이 아니라 이 줄들이다 */
+  /** 그 가운데 문단째(제목) 고른 것 */
+  titles: readonly number[];
+  /** 고른 줄들(목록 차례, 여러 문단의 것일 수 있다) */
   lines: readonly number[];
   lineAnchor: number | null;
 }
 
-export const EMPTY_PICK: PickState = { cursor: null, anchor: null, paragraphs: [], lines: [], lineAnchor: null };
+export const EMPTY_PICK: PickState = { cursor: null, anchor: null, paragraphs: [], titles: [], lines: [], lineAnchor: null };
+
+/** 누를 수 있는 줄 하나 - 문단 행(lineId null) 또는 그 문단에서 고를 수 있는 줄. 차례는 Tree에 그린 차례다(listPickRows) */
+export interface PickRow {
+  paragraphId: number;
+  lineId: number | null;
+  /** 그림(캡션 · 표 자리)의 열쇠 - 다른 것과 함께 고르지 않는다(사용자 결정 2026-12-29: 그림은 하나씩). 아니면 null */
+  figureKey: string | null;
+  /** 표 상자의 열쇠 - 행은 보통 줄처럼 섞이고(사용자 결정 2026-12-30), 표 전체를 고른 채 더하면 행으로 바뀐 것을 알리려고 본다. 아니면 null */
+  tableKey: string | null;
+  /** 지금 펼쳐져 보이는가 - Shift 범위는 보이는 줄만 담는다 */
+  isShown: boolean;
+}
+
+/** 알릴 것 - alone 그림은 따로만 골라 고름이 그대로다, table 표 전체도 따로만(표 머리), skipped 범위 안의 그림을 빼고 골랐다, rows 표 전체가 행들로 바뀌었다 */
+export type PickNote = "alone" | "table" | "skipped" | "rows";
+
+/** 누른 뒤의 고름 */
+export interface PickChange {
+  pick: PickState;
+  note: PickNote | null;
+  /** 고르지 못한 줄 - 눌렀거나 범위에서 빠진 그림. 화면이 그 자리를 짚는다 */
+  refused?: readonly number[];
+}
+
+type LineOwner = (lineId: number) => number | undefined;
 
 function pickRange(order: readonly number[], from: number, to: number): number[] {
   const a = order.indexOf(from);
@@ -198,7 +231,21 @@ function pickRange(order: readonly number[], from: number, to: number): number[]
 
 /** 문단 하나만 고른다 */
 export function pickParagraph(paragraphId: number): PickState {
-  return { cursor: paragraphId, anchor: paragraphId, paragraphs: [paragraphId], lines: [], lineAnchor: null };
+  return { cursor: paragraphId, anchor: paragraphId, paragraphs: [paragraphId], titles: [paragraphId], lines: [], lineAnchor: null };
+}
+
+/** 한 문단의 줄만 고른다 - 줄 하나, 또는 표 머리로 고른 그 표의 줄 전부 */
+export function pickLines(paragraphId: number, lineIds: readonly number[]): PickState {
+  if (lineIds.length === 0) return pickParagraph(paragraphId);
+  return { cursor: paragraphId, anchor: paragraphId, paragraphs: [paragraphId], titles: [], lines: [...lineIds], lineAnchor: lineIds[0] };
+}
+
+/** 줄 고름만 비운다 - 문단째 고른 것이 없으면 커서 문단이 남는다(조작 뒤 줄 id가 사라졌을 때) */
+export function dropPickedLines(pick: PickState): PickState {
+  if (pick.lines.length === 0) return pick;
+  if (pick.titles.length === 0) return pick.cursor === null ? EMPTY_PICK : pickParagraph(pick.cursor);
+  const cursor = pick.cursor !== null && pick.titles.includes(pick.cursor) ? pick.cursor : pick.titles[pick.titles.length - 1];
+  return { cursor, anchor: cursor, paragraphs: pick.titles, titles: pick.titles, lines: [], lineAnchor: null };
 }
 
 /** 화면을 열 때의 고름과 굴릴 자리 */
@@ -253,7 +300,8 @@ export function extendPick(pick: PickState, order: readonly number[], delta: num
   const at = order.indexOf(pick.cursor);
   if (at < 0) return moveCursor(pick, order, delta);
   const cursor = order[Math.min(order.length - 1, Math.max(0, at + delta))];
-  return { cursor, anchor: pick.anchor, paragraphs: pickRange(order, pick.anchor, cursor), lines: [], lineAnchor: null };
+  const range = pickRange(order, pick.anchor, cursor);
+  return { cursor, anchor: pick.anchor, paragraphs: range, titles: range, lines: [], lineAnchor: null };
 }
 
 export interface ClickMods {
@@ -287,31 +335,117 @@ export function isParagraphReclick(pick: PickState, paragraphId: number, mods: C
   return !mods.shift && !mods.ctrl && pick.cursor === paragraphId && pick.paragraphs.length === 1 && pick.lines.length === 0;
 }
 
-/** 문단을 눌렀다 - 그냥이면 하나만, Shift면 닻부터 범위, Ctrl이면 낱개를 더하거나 뺀다 */
-export function clickParagraph(pick: PickState, order: readonly number[], paragraphId: number, mods: ClickMods): PickState {
-  if (mods.shift && pick.anchor !== null) {
-    return { cursor: paragraphId, anchor: pick.anchor, paragraphs: pickRange(order, pick.anchor, paragraphId), lines: [], lineAnchor: null };
+/**
+ * Tree에서 누를 수 있는 줄들 - 목록 차례의 문단마다 문단 행과 그 안에서 고를 수 있는 줄. 그려지지 않은 줄(접힌 문단 · 찾기로 접힌 줄 · "+ n more")도 담되 isShown이 거짓이다(고름의 차례만 정한다). readShown은 shown-lines.readShownLineIds.
+ * 표 상자로 그린 표의 줄은 그 상자, 그림 · 캡션 · 표 자리 줄은 그 줄이 열쇠다 - 문단 뼈대인 표(WI 틀 등)의 줄은 보통 줄이다
+ */
+export function listPickRows(order: readonly number[], index: ParagraphIndex, readShown: (info: ParagraphInfo) => ReadonlySet<number>): PickRow[] {
+  const rows: PickRow[] = [];
+  for (const paragraphId of order) {
+    rows.push({ paragraphId, lineId: null, figureKey: null, tableKey: null, isShown: true });
+    const info = index.get(paragraphId);
+    if (info === undefined) continue;
+    const pickable = new Set(listPickableLines(info));
+    const shown = readShown(info);
+    for (const line of info.lines) {
+      if (!pickable.has(line.id)) continue;
+      const key = readObjectKey(info, line);
+      const isTable = readTableBox(info.document, line) !== null;
+      rows.push({ paragraphId, lineId: line.id, figureKey: isTable ? null : key, tableKey: isTable ? key : null, isShown: shown.has(line.id) });
+    }
   }
-  if (mods.ctrl && pick.cursor !== null) {
-    const has = pick.paragraphs.includes(paragraphId);
-    const paragraphs = has ? pick.paragraphs.filter((id) => id !== paragraphId) : order.filter((id) => id === paragraphId || pick.paragraphs.includes(id));
-    if (paragraphs.length === 0) return EMPTY_PICK;
-    const cursor = has ? (pick.cursor === paragraphId ? paragraphs[paragraphs.length - 1] : pick.cursor) : paragraphId;
-    return { cursor, anchor: paragraphId, paragraphs, lines: [], lineAnchor: null };
-  }
-  return pickParagraph(paragraphId);
+  return rows;
 }
 
-/** 줄을 눌렀다 - 그 줄의 문단이 커서가 되고, 줄은 그냥이면 하나, Shift면 범위, Ctrl이면 낱개. lineOrder는 그 문단에서 고를 수 있는 줄(내용 줄) 차례 */
-export function clickLine(pick: PickState, paragraphId: number, lineOrder: readonly number[], lineId: number, mods: ClickMods): PickState {
-  const base = pick.cursor === paragraphId ? pick : { ...pickParagraph(paragraphId) };
-  if (mods.shift && base.lineAnchor !== null) return { ...base, paragraphs: [paragraphId], lines: pickRange(lineOrder, base.lineAnchor, lineId) };
-  if (mods.ctrl && base.lines.length > 0) {
-    const has = base.lines.includes(lineId);
-    const lines = has ? base.lines.filter((id) => id !== lineId) : lineOrder.filter((id) => id === lineId || base.lines.includes(id));
-    return { ...base, paragraphs: [paragraphId], lines, lineAnchor: lineId };
+/** 표 상자 · 그림의 열쇠 - 보통 줄이면 null. 문단 뼈대인 표(WI 틀 등)의 칸에 든 그림도 그림이다 */
+export function readObjectKey(info: ParagraphInfo, line: ParagraphLine): string | null {
+  const box = readTableBox(info.document, line);
+  if (box !== null) return `table:${info.document.id}:${box}`;
+  return line.object == null ? null : `object:${line.id}`;
+}
+
+/**
+ * 고른 줄들이 표 하나 전체이거나 그림 하나인가 - 보낼 때 오브젝트 하나로 센다(짝 창을 거치지 않고 이름 창으로). 표의 행 일부는 보통 줄이고, 첫 행이 문단 제목인 표도
+ * 그 행을 고를 수 없어 일부다. 거르기일 뿐 판정은 서버 게이트가 한다(paragraph_edit.read_object_pick) - 오브젝트가 아니라고 답하면 짝 창으로 돌아간다
+ */
+export function isWholeObjectPick(pick: PickState, index: ParagraphIndex): boolean {
+  const info = pick.titles.length > 0 || pick.paragraphs.length !== 1 ? undefined : index.get(pick.paragraphs[0]);
+  if (info === undefined || pick.lines.length === 0) return false;
+  const first = info.lines.find((line) => line.id === pick.lines[0]);
+  const key = first === undefined ? null : readObjectKey(info, first);
+  if (key === null) return false;
+  const picked = new Set(pick.lines);
+  return info.lines.every((line) => line.hidden || !isPickableLine(line) || (readObjectKey(info, line) === key) === picked.has(line.id));
+}
+
+function isRowPicked(pick: PickState, row: PickRow): boolean {
+  return row.lineId === null ? pick.titles.includes(row.paragraphId) : pick.lines.includes(row.lineId);
+}
+
+/** 고른 줄들로 고름을 짓는다 - rows는 목록 차례 */
+function buildPick(rows: readonly PickRow[], cursor: number, anchor: PickRow): PickState {
+  const lines = rows.flatMap((row) => (row.lineId === null ? [] : [row.lineId]));
+  return {
+    cursor,
+    anchor: anchor.paragraphId,
+    paragraphs: [...new Set(rows.map((row) => row.paragraphId))],
+    titles: rows.flatMap((row) => (row.lineId === null ? [row.paragraphId] : [])),
+    lines,
+    lineAnchor: anchor.lineId,
+  };
+}
+
+/**
+ * 문단 행이나 줄을 눌렀다(두 Tree 같은 규칙) - 그냥이면 그것만, Ctrl이면 하나를 더하거나 빼고, Shift면 닻부터 누른 곳까지 보이는 것.
+ * Shift의 두 끝이 모두 문단이면 문단만, 한쪽이라도 줄이면 그 사이의 문단과 줄을 함께 고른다. 표의 행은 보통 줄이고(사용자 결정 2026-12-30), 그림은 다른 것과 섞지 않는다.
+ * 표 전체를 고른 채 다른 것을 더하면 그 표는 행으로 간다 - 막지 않고 알린다(rows)
+ */
+export function pressRow(pick: PickState, rows: readonly PickRow[], paragraphId: number, lineId: number | null, mods: ClickMods): PickChange {
+  const plain: PickChange = { pick: lineId === null ? pickParagraph(paragraphId) : pickLines(paragraphId, [lineId]), note: null };
+  const at = rows.findIndex((row) => row.paragraphId === paragraphId && row.lineId === lineId);
+  if (at < 0 || pick.cursor === null || (!mods.shift && !mods.ctrl)) return plain;
+  const target = rows[at];
+  if (mods.shift) {
+    const from = rows.findIndex((row) => row.paragraphId === pick.anchor && row.lineId === pick.lineAnchor);
+    if (from < 0) return plain;
+    const anchor = rows[from];
+    if (anchor.figureKey !== target.figureKey) return refuse(pick, target);
+    const isTitlesOnly = anchor.lineId === null && target.lineId === null;
+    const between = rows.slice(Math.min(from, at), Math.max(from, at) + 1).filter((row) => row === anchor || row === target || (row.isShown && (row.lineId === null || !isTitlesOnly)));
+    const range = between.filter((row) => row.figureKey === anchor.figureKey);
+    const left = anchor.figureKey === null ? between.flatMap((row) => (row.figureKey === null || row.lineId === null ? [] : [row.lineId])) : [];
+    const next = buildPick(range, paragraphId, anchor);
+    if (left.length > 0) return { pick: next, note: "skipped", refused: left };
+    return { pick: next, note: isTableOpened(rows, pick, range) ? "rows" : null };
   }
-  return { cursor: paragraphId, anchor: paragraphId, paragraphs: [paragraphId], lines: [lineId], lineAnchor: lineId };
+  const held = rows.filter((row) => isRowPicked(pick, row));
+  if (held.includes(target)) {
+    const left = held.filter((row) => row !== target);
+    if (left.length === 0) return { pick: EMPTY_PICK, note: null };
+    const cursor = left.some((row) => row.paragraphId === pick.cursor) ? pick.cursor : left[left.length - 1].paragraphId;
+    return { pick: buildPick(left, cursor, target), note: null };
+  }
+  if (held.some((row) => row.figureKey !== target.figureKey)) return refuse(pick, target);
+  const all = rows.filter((row) => row === target || isRowPicked(pick, row));
+  return { pick: buildPick(all, paragraphId, target), note: isTableOpened(rows, pick, all) ? "rows" : null };
+}
+
+function refuse(pick: PickState, target: PickRow): PickChange {
+  return { pick, note: "alone", refused: target.lineId === null ? [] : [target.lineId] };
+}
+
+/** 표 하나 전체를 골랐던 것이 다른 것과 함께 골라졌다 - 이제 표 하나가 아니라 행들로 간다 */
+function isTableOpened(rows: readonly PickRow[], before: PickState, after: readonly PickRow[]): boolean {
+  const held = rows.filter((row) => isRowPicked(before, row));
+  const key = held[0]?.tableKey ?? null;
+  if (key === null || held.length < 2 || held.length !== rows.filter((row) => row.tableKey === key).length || held.some((row) => row.tableKey !== key)) return false;
+  return held.every((row) => after.includes(row)) && after.length > held.length;
+}
+
+/** 표 상자 머리를 눌렀다 - 표 전체는 하나씩이다(사용자 결정 2026-12-30). 그냥이면 그 표만, Shift · Ctrl로 다른 것에 더하려 하면 고름을 두고 알린다(행을 고르면 섞인다) */
+export function pressTableHead(pick: PickState, paragraphId: number, lineIds: readonly number[], mods: ClickMods): PickChange {
+  const isAdding = (mods.shift || mods.ctrl) && (pick.titles.length > 0 || pick.lines.some((id) => !lineIds.includes(id)));
+  return isAdding ? { pick, note: "table", refused: [] } : { pick: pickLines(paragraphId, lineIds), note: null };
 }
 
 /**
@@ -319,56 +453,86 @@ export function clickLine(pick: PickState, paragraphId: number, lineOrder: reado
  * 움직이는 끝은 닻의 반대쪽 끝이다. 그 문단의 고를 줄 차례(lineOrder) 밖으로는 가지 않는다. 고른 줄이 없으면 그대로
  */
 export function extendLines(pick: PickState, lineOrder: readonly number[], delta: number): PickState {
-  if (pick.lineAnchor === null || pick.lines.length === 0) return pick;
+  if (pick.anchor === null || pick.lineAnchor === null || pick.lines.length === 0) return pick;
   const anchorAt = lineOrder.indexOf(pick.lineAnchor);
   if (anchorAt < 0) return pick;
-  const firstAt = lineOrder.indexOf(pick.lines[0]);
-  const lastAt = lineOrder.indexOf(pick.lines[pick.lines.length - 1]);
+  const picked = lineOrder.filter((id) => pick.lines.includes(id)); // 여러 문단에 걸친 고름이면 닻의 문단 안 줄로 좁힌다
+  const firstAt = lineOrder.indexOf(picked[0]);
+  const lastAt = lineOrder.indexOf(picked[picked.length - 1]);
   const endAt = firstAt < anchorAt ? firstAt : lastAt;
   const next = lineOrder[Math.min(lineOrder.length - 1, Math.max(0, endAt + delta))];
-  return { ...pick, lines: pickRange(lineOrder, pick.lineAnchor, next) };
-}
-
-/** 지금 고름이 보내는 As-is 대상 - 줄을 골랐으면 그 줄들, 아니면 고른 문단들 */
-export function listPickSources(pick: PickState, canSendLine: (lineId: number) => boolean = () => true): SourceRef[] {
-  // 고른 줄 가운데 내용 줄만 보낸다 - 그림 · 캡션 줄은 고를 수 있어도(Shift+N 오브젝트 만들기) 진행 수 · 상태 · Excel이 세지 않는 줄이다(L-objline)
-  if (pick.lines.length > 0) return pick.lines.filter(canSendLine).map((id) => ({ kind: "line", id }));
-  return pick.paragraphs.map((id) => ({ kind: "paragraph", id }));
+  return { ...pickLines(pick.anchor, pickRange(lineOrder, pick.lineAnchor, next)), lineAnchor: pick.lineAnchor };
 }
 
 /**
- * 원본 보기(Original)가 보일 문서와 칠할 줄들 - 문서는 커서 문단의 것이다. 줄을 골랐으면 그 줄들, 아니면 고른 문단들의 줄 전부
+ * 지금 고름이 보내는(받는) 것 - 목록 차례로 문단은 문단, 고른 줄은 줄. 문단과 그 문단의 줄을 함께 골랐으면 문단이 먼저다.
+ * 고른 줄 가운데 보낼 수 있는 줄(내용 줄)만 - 그림 · 캡션 줄은 고를 수 있어도(Shift+N 오브젝트 만들기) 진행 수 · 상태 · Excel이 세지 않는 줄이다(L-objline)
+ */
+export function listPickSources(pick: PickState, readOwner: LineOwner, canSendLine: (lineId: number) => boolean = () => true): (SourceRef & { kind: "paragraph" | "line" })[] {
+  const lines = pick.lines.filter(canSendLine).map((id) => ({ kind: "line" as const, id }));
+  if (pick.titles.length === 0) return lines;
+  const byOwner = new Map<number | undefined, typeof lines>();
+  for (const line of lines) {
+    const owner = readOwner(line.id);
+    const list = byOwner.get(owner);
+    if (list === undefined) byOwner.set(owner, [line]);
+    else list.push(line);
+  }
+  const titles = new Set(pick.titles);
+  return pick.paragraphs.flatMap((id) => [...(titles.has(id) ? [{ kind: "paragraph" as const, id }] : []), ...(byOwner.get(id) ?? [])]);
+}
+
+/** 고른 줄을 문단마다 - Tree의 행은 제 문단의 것만 받는다 */
+export function groupPickedLines(lines: readonly number[], readOwner: LineOwner): ReadonlyMap<number, readonly number[]> {
+  const groups = new Map<number, number[]>();
+  for (const id of lines) {
+    const owner = readOwner(id);
+    if (owner === undefined) continue;
+    const list = groups.get(owner);
+    if (list === undefined) groups.set(owner, [id]);
+    else list.push(id);
+  }
+  return groups;
+}
+
+/**
+ * 원본 보기(Original)가 보일 문서와 칠할 줄들 - 문서는 커서 문단의 것이다. 문단째 고른 것은 그 줄 전부, 줄을 고른 문단은 그 줄들
  * (커서 문단이 맨 앞 - 원본은 그 첫 줄의 자리로 간다). 다른 문서의 문단은 뺀다. 커서가 없으면 null
  */
 export function readOriginalPick(pick: PickState, index: ParagraphIndex): { document: SideDocument; lineIds: number[] } | null {
   const head = pick.cursor === null ? undefined : index.get(pick.cursor);
   if (head === undefined) return null;
-  if (pick.lines.length > 0) return { document: head.document, lineIds: [...pick.lines] };
+  const titles = new Set(pick.titles);
+  const picked = new Set(pick.lines);
   const others = pick.paragraphs.flatMap((id) => {
     const info = id === head.paragraph.id ? undefined : index.get(id);
     return info !== undefined && info.document.id === head.document.id ? [info] : [];
   });
-  return { document: head.document, lineIds: [head, ...others].flatMap((info) => info.lines.map((line) => line.id)) };
+  const listLines = (info: ParagraphInfo) => info.lines.filter((line) => titles.has(info.paragraph.id) || picked.has(line.id)).map((line) => line.id);
+  return { document: head.document, lineIds: [head, ...others].flatMap(listLines) };
 }
 
-/** 거름이 바뀌어 목록에서 사라진 것을 고름에서 뺀다 - 커서가 사라졌으면 고름을 비운다 */
-/**
- * To-be 여럿 고름(사용자 요청 2026-12-10 — As-is와 같은 Shift 범위 · Ctrl 낱개) - 고른 문단(pickedTargetId)이 그 고름 안에 있을 때만 그 문단들, 아니면 고른 문단 하나.
- * 보이지 않는 문단(접힘 · 거름)은 뺀다. Assign · Also는 이 문단 전부로 보내고, 문단 메뉴의 숨기기 · 보이기도 이 문단들에 닿는다
- */
-export function readTargetSelection(multi: PickState, pickedTargetId: number | null, order: readonly number[]): readonly number[] {
-  if (pickedTargetId === null) return [];
-  if (multi.paragraphs.length < 2 || !multi.paragraphs.includes(pickedTargetId)) return [pickedTargetId];
-  const visible = new Set(order);
-  return multi.paragraphs.filter((id) => id === pickedTargetId || visible.has(id));
-}
-
-export function keepVisiblePick(pick: PickState, order: readonly number[]): PickState {
+/** 거름이 바뀌어 목록에서 사라진 문단과 그 문단의 줄을 고름에서 뺀다 - 커서가 사라졌으면 고름을 비운다 */
+export function keepVisiblePick(pick: PickState, order: readonly number[], readOwner: LineOwner): PickState {
   if (pick.cursor === null) return pick;
   const visible = new Set(order);
   if (!visible.has(pick.cursor)) return EMPTY_PICK;
   if (pick.paragraphs.every((id) => visible.has(id))) return pick;
-  return { ...pick, paragraphs: pick.paragraphs.filter((id) => visible.has(id)), anchor: pick.anchor !== null && visible.has(pick.anchor) ? pick.anchor : pick.cursor };
+  const isAnchorShown = pick.anchor !== null && visible.has(pick.anchor);
+  return {
+    cursor: pick.cursor,
+    anchor: isAnchorShown ? pick.anchor : pick.cursor,
+    paragraphs: pick.paragraphs.filter((id) => visible.has(id)),
+    titles: pick.titles.filter((id) => visible.has(id)),
+    lines: pick.lines.filter((id) => visible.has(readOwner(id) ?? -1)),
+    lineAnchor: isAnchorShown ? pick.lineAnchor : null,
+  };
+}
+
+/** 보이는 To-be 고름 - 찾기가 숨겼으면(pickedTargetId null) 없는 것, 아니면 커서 문단과 보이는 나머지(접힘 · 거름으로 안 보이는 것은 뺀다) */
+export function readShownTargets(pick: PickState, pickedTargetId: number | null, order: readonly number[], readOwner: LineOwner): PickState {
+  if (pickedTargetId === null) return EMPTY_PICK;
+  return keepVisiblePick(pick, [...order, pickedTargetId], readOwner);
 }
 
 /**
@@ -406,14 +570,15 @@ function findStartAfter(order: readonly number[], from: number | null, allOrder:
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noSummary" | "noJustification" | "targetRemoved";
+export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noSummary" | "noJustification" | "targetRemoved" | "recheck";
 
 /**
  * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 고장 › 상태 › 할 일(사용자 결정 2026-12-11): Target removed › 보낸 곳 · Split · Partial · Deleted · N/A ›
  * No change summary · No justification. 할 일은 보통 상태 칩 안의 주황 점이고(Chip.todos), 상태 칩이 없을 때만 칩으로 남는다.
+ * 고장 자리에는 Recheck(파일이 바뀐 문단 - ParagraphState.recheck)도 선다.
  * Target removed는 서버가 보낸 ParagraphState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
-export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, split: 1, partial: 1, node: 1, deleted: 1, empty: 1, noSummary: 2, noJustification: 2, unassigned: 3 };
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, recheck: 0, split: 1, partial: 1, node: 1, deleted: 1, empty: 1, noSummary: 2, noJustification: 2, unassigned: 3 };
 
 /** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
 export function sortChips(chips: readonly Chip[]): Chip[] {
@@ -432,6 +597,8 @@ export interface Chip {
   isPending: boolean;
   /** Target removed 칩만: 어느 문서를 언제 누가 지웠나(서버 값 그대로 - 툴팁이 읽는다) */
   removal?: TargetRemoved;
+  /** Recheck 칩만: 어느 문서의 파일이 언제 누가 바꿨나(서버 값) */
+  recheck?: Pick<Recheck, "document_name" | "at" | "actor">;
   /** 보낸 행에 아직 빈 칸(Change summary · Justification) - 칩 따로가 아니라 이 칩 안의 주황 점 하나(사용자 결정 2026-12-11). 없으면 빈 칸 없음 */
   todos?: readonly TodoTone[];
 }
@@ -594,6 +761,7 @@ export function buildParagraphChips(state: ParagraphState | undefined, pending: 
   const chips: Chip[] = [];
   const removal = state?.target_removed ?? null;
   if (removal !== null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "targetRemoved", removal });
+  if (state?.recheck != null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "recheck", recheck: state.recheck });
   const main = buildParagraphChip(state, pending, index);
   if (main.tone !== "unassigned") chips.push(todos.length > 0 ? { ...main, todos } : main);
   else for (const tone of todos) chips.push({ ...NO_CHIP, tone });
@@ -753,9 +921,9 @@ export function countSourcesByTarget(states: Iterable<ParagraphState>): Map<numb
 
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
-  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo) */
-  | { type: "undo"; expect?: UndoEntry }
+  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null; isSheet?: true } // isSheet - 바닥 시트의 표에서 쓴 것
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo), onlySheet면 맨 위가 바닥 시트의 표에서 쓴 것일 때만(그 칸의 Ctrl+Z) */
+  | { type: "undo"; expect?: UndoEntry; onlySheet?: true }
   /** Ctrl+Y의 자리 - 무엇을 다시 할지는 보낼 때 다시 하기 차례에서 고른다. 앞의 되돌리기 · 새 쓰기의 답이 그 차례를 바꾼 뒤에(검토 M1, 되돌리기와 같은 방식) */
   | { type: "redo" }
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */
@@ -829,6 +997,16 @@ export function buildPairSendCommand({ items, mode, justificationExtra, justific
   return { type: "save", ops: [op], sources: items.flatMap((item) => item.sources), pick: null };
 }
 
+/** 다시 확인할 문단을 이전에 보낸 곳 그대로 보낸다(op restore) - 글까지 서버가 되살린다. 칩의 낙관 표시는 이전 대상 */
+export function buildRestoreCommand(paragraphId: number, recheck: Pick<Recheck, "ids" | "targets">): AssignCommand {
+  const targets = recheck.targets.flatMap((target): TargetInput[] => {
+    if (target.kind === "deleted") return [{ kind: "deleted" }];
+    const id = target.kind === "line" ? target.line_id : target.paragraph_id;
+    return id === null ? [] : [{ kind: target.kind, id }];
+  });
+  return { type: "save", ops: [{ op: "restore", recheck_ids: recheck.ids }], sources: [{ kind: "paragraph", id: paragraphId }], pick: { mode: "set", targets } };
+}
+
 export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand {
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
@@ -875,6 +1053,19 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
     for (const source of save.sources) pending.set(getSourceKey(source), save.pick);
   }
   return pending;
+}
+
+/** 보내는 중인 것들이 가는 To-be 문단(줄로 보내면 그 줄의 문단) */
+export function listPendingTargetIds(pending: ReadonlyMap<string, PendingPick>, readOwner: (lineId: number) => number | undefined): number[] {
+  const ids = new Set<number>();
+  for (const { mode, targets } of pending.values()) {
+    if (mode === "clear") continue;
+    for (const target of targets) {
+      const id = target.kind === "paragraph" ? target.id : target.kind === "line" ? readOwner(target.id) : undefined;
+      if (id !== undefined) ids.add(id);
+    }
+  }
+  return [...ids];
 }
 
 /** 줄 선 명령이 보낸 문단들 - 다음 미배정을 찾을 때 건너뛴다 */

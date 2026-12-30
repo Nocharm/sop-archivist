@@ -29,12 +29,15 @@ OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")
 # table · figure는 오브젝트 문단(0018 — 사람이 줄 범위로 만든 표 · 그림, 이름은 doc_paragraphs.name)
 PARAGRAPH_LABEL_KINDS = ("clause", "chapter", "step", "letter", "front_number", "appendix", "title", "none", "table", "figure")
 PARAGRAPH_LABEL_MAX = 100  # doc_paragraphs.label 글자 수 — 번호(9마디 · 4자리) · "Document Relationships" · "Appendix n"이 든다
+LINE_NUMBER_MAX = 40  # doc_lines.number 글자 수 — 파서가 이 길이에서 자른다(postgres는 넘는 값을 거절한다). 늘리면 칸을 넓히는 리비전도
 # 구조 조작의 종류(structure_edits.op) — 기록 하나가 되돌리기 한 번이다(스텝 4 paragraph_edit). 값을 더하면 CHECK를 넓히는 리비전도
 STRUCTURE_EDIT_OPS = (
     "new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table", "make_object", "release_object",
     "rename",
 )
 OBJECT_NAME_MAX = 80  # doc_paragraphs.name 글자 수 — "Table 12 (Reagent list)"처럼 번호 뒤 짧은 설명까지
+# Bundle 초기화의 단계(bundle_reset) — 뒤의 것이 앞의 것을 품는다: 매핑 → 문단 손질까지 → 숨김까지. 값을 더하면 CHECK를 넓히는 리비전도
+RESET_LEVELS = ("mappings", "edits", "all")
 # --- 매핑(N09) ---
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 문단 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터. 값을 바꾸면 CHECK 리비전도
 # 뒤의 둘은 As-is가 아니라 To-be 문단에 건 표시다(0023, 새로 더함 설계 §4) — added는 Excel에 실은 것, no_row는 뺀 것. 매핑을 읽는 곳은
@@ -67,6 +70,9 @@ AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상�
 TEMPLATE_KINDS = ("SOP", "WI", "general")  # 관리자가 올리는 공식 템플릿 종류 — 종류마다 가장 최근 것이 활성이다
 # 문서 종류가 어디서 왔는지 — guess(업로드 때 짐작) · human(사람이 고침 — 다시 짐작하지 않는다)
 KIND_SOURCES = ("guess", "human")
+# 결과 표 · Excel의 행 묶기(사용자 결정 2026-12-30) — one: As-is 한 구간이 간 To-be를 한 행에, each: To-be 문단마다 한 행. 보내는 매핑과 글은 그대로다
+ROW_LAYOUTS = ("one", "each")
+ROW_LAYOUT_ONE, ROW_LAYOUT_EACH = ROW_LAYOUTS
 # --- 아이콘 사전(N06) ---
 ICON_ORIGINS = ("template", "admin")  # 사전 행이 어디서 왔는지 — template(공식 템플릿의 작은 그림 씨앗) · admin(관리자가 묶음 이름에서 올림)
 ICON_ORIGIN_TEMPLATE, ICON_ORIGIN_ADMIN = ICON_ORIGINS
@@ -94,6 +100,7 @@ EXAMPLE_SOURCES = ("bundle",)
 SUMMARY_SOURCES = ("compare", "ai", "picklist", "edited", "manual")
 SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_PICKLIST, SUMMARY_EDITED, SUMMARY_MANUAL = SUMMARY_SOURCES
 SUMMARY_STYLES = ("brief", "itemized", "standard")  # AI 글의 세 꼴
+NOT_APPLICABLE_TEXT = "N/A"  # 바뀌지 않은 행 채우기의 기본 글(사용자 결정 2026-12-29) — 말이 아니라 표시라 Pick list 후보 · AI 본보기로 모으지 않는다
 # Pick list가 어느 칸의 것인가
 PICK_FIELDS = ("justification", "change_summary")
 PICK_JUSTIFICATION, PICK_CHANGE_SUMMARY = PICK_FIELDS

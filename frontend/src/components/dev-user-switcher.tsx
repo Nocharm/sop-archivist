@@ -4,7 +4,10 @@
 import { Select } from "@/components/ui/select";
 
 import { clearBundleStore } from "@/lib/bundle-store";
+import { clearAiTextWatches } from "@/lib/ai-text-watch";
+import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
+import { clearUploads } from "@/lib/upload-store";
 import { useI18n } from "@/lib/i18n";
 import { getStoredDevUser, LOCAL_USERS, storeDevUser } from "@/lib/dev-auth";
 import { useSession } from "@/lib/session";
@@ -18,7 +21,10 @@ export function DevUserSwitcher() {
   // 화면은 앱 틀이 사용자마다 다시 그려 새 사용자로 다시 불러온다
   const handleChange = (loginId: string) => {
     storeDevUser(loginId);
+    clearUploads();
     clearBundleStore();
+    clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     reloadMe();
   };

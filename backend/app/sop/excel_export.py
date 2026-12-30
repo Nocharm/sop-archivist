@@ -19,6 +19,8 @@ from openpyxl.cell.text import InlineFont
 from openpyxl.drawing.image import Image as SheetImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.xml.constants import XML_NS
 
@@ -28,7 +30,7 @@ from app.sop.bundle_code import format_bundle_code
 if TYPE_CHECKING:  # sheet_model이 이 모듈의 칸 쓰기·파일 이름을 불러 쓰므로 타입만 가져온다
     from collections.abc import Sequence
 
-    from app.sop.sheet_model import ChangeSegment, Sheet, SheetCell, WorkbookModel
+    from app.sop.sheet_model import ChangeSegment, LeadRow, Sheet, SheetCell, WorkbookModel
 
 CELL_TEXT_LIMIT = 32767  # Excel 칸 하나의 글자 수 한계(UTF-16 단위)
 MAX_FILE_NAME_TITLE_CHARS = 150
@@ -55,10 +57,23 @@ _SEGMENT_FONTS = {
     "del": InlineFont(color=DELETED_COLOR, strike=True),
     "add": InlineFont(color=ADDED_COLOR),
 }
+_ROW_TOPS = {"group_start": Side("medium", color="FF5F6368"), "in_group": Side("thin", color=FAINT_COLOR)}
+_DIVIDER_SIDE = Side("medium", color="FF5F6368")  # 열 사이 세로선(Sheet.divider_columns) — 묶음 머리 테두리와 같은 굵기 · 색
+# (줄 종류, 세로선이 있는 열인가)마다 테두리 하나 — 칸마다 새로 만들지 않는다
 _ROW_BORDERS = {
-    "group_start": Border(top=Side("medium", color="FF5F6368")),
-    "in_group": Border(top=Side("thin", color=FAINT_COLOR)),
+    (kind, has_divider): Border(top=top, left=_DIVIDER_SIDE if has_divider else None)
+    for kind, top in _ROW_TOPS.items() for has_divider in (False, True)
 }
+_HEADER_BORDERS = {False: _HEADER_BORDER, True: Border(bottom=_HEADER_BORDER.bottom, left=_DIVIDER_SIDE)}
+# 결과표 위의 문서 정보(Sheet.lead, 사용자 결정 2026-12-30) — 줄 종류마다 글꼴 · 한 줄 높이(pt), 띠는 화면의 As-is · To-be 띠처럼 옅은 바탕
+_LEAD_FONTS = {
+    "title": Font(bold=True, size=16), "note": Font(color="FF5F6368"), "section": Font(bold=True, size=13), "band": Font(bold=True),
+    "labels": Font(bold=True, color="FF5F6368"), "document": Font(), "blank": Font(),
+}
+_LEAD_HEIGHTS = {"title": 24, "note": 16, "section": 22, "band": 18, "labels": 16, "document": 15, "blank": 10}
+_LEAD_FILLS = {"asis": PatternFill("solid", fgColor="FFECEFF3"), "tobe": PatternFill("solid", fgColor="FFDBE6F2")}
+_LEAD_BOTTOMS = {"band": _DIVIDER_SIDE, "labels": Side("thin", color=FAINT_COLOR), "document": Side("hair", color=FAINT_COLOR)}
+_PAPER_A4 = 9
 
 
 class _PreservedRichText(CellRichText):
@@ -150,15 +165,22 @@ def format_kst(value: datetime) -> str:
     return _to_kst(value).strftime("%Y-%m-%d %H:%M")
 
 
-def build_export_file_name(bundle_id: int, title: str, at: datetime) -> str:
-    """`BND-0004_<묶음 제목>_<KST yyyymmdd-HHmm>.xlsx`, 제목이 비면 `BND-0004_<KST yyyymmdd-HHmm>.xlsx`.
-
-    제목은 NFC로 맞추고 파일 이름에 못 쓰는 글자·제어 문자는 `_`, 150자까지 — 미리보기와 받기가 이 한 곳에서 이름을 짓는다.
-    """
+def _clean_file_title(title: str) -> str:
+    """파일 이름에 넣는 제목 — NFC로 맞추고 못 쓰는 글자 · 제어 문자는 `_`, 150자까지."""
     normalized = unicodedata.normalize("NFC", title)
     cleaned = "".join("_" if unicodedata.category(char) == "Cc" else char for char in normalized)
-    cleaned = _FILE_NAME_FORBIDDEN_RE.sub("_", cleaned).strip()[:MAX_FILE_NAME_TITLE_CHARS].strip()
-    parts = [format_bundle_code(bundle_id), cleaned, f"{_to_kst(at):%Y%m%d-%H%M}"]
+    return _FILE_NAME_FORBIDDEN_RE.sub("_", cleaned).strip()[:MAX_FILE_NAME_TITLE_CHARS].strip()
+
+
+def build_result_file_name(title: str, at: datetime) -> str:
+    """결과 Excel `Restructuring_<KST yyyymmdd-HHmm>_<묶음 제목>.xlsx`(사용자 결정 2026-12-30) — 미리보기와 받기가 이 한 곳에서 짓는다."""
+    parts = ["Restructuring", f"{_to_kst(at):%Y%m%d-%H%M}", _clean_file_title(title)]
+    return "_".join(part for part in parts if part) + ".xlsx"
+
+
+def build_export_file_name(bundle_id: int, title: str, at: datetime) -> str:
+    """`BND-0004_<묶음 제목>_<KST yyyymmdd-HHmm>.xlsx`, 제목이 비면 `BND-0004_<KST yyyymmdd-HHmm>.xlsx`."""
+    parts = [format_bundle_code(bundle_id), _clean_file_title(title), f"{_to_kst(at):%Y%m%d-%H%M}"]
     return "_".join(part for part in parts if part) + ".xlsx"
 
 
@@ -187,11 +209,53 @@ def _count_frozen_rows(freeze: str | None) -> int:
     return int(found.group()) - 1 if found is not None else 0
 
 
+def _write_lead(sheet: Worksheet, lead: "Sequence[LeadRow]", *, is_folded: bool) -> None:
+    """결과표 위의 줄(문서 정보) — 띠 · 이름표 · 문서 줄은 열 전체에 아래 선을 긋고, 접는 줄은 바로 위 띠의 +/−가 여닫는다."""
+    sheet.sheet_properties.outlinePr.summaryBelow = False
+    for row_no, row in enumerate(lead, start=1):
+        dimension = sheet.row_dimensions[row_no]
+        dimension.height = _LEAD_HEIGHTS[row.kind] * row.lines
+        if row.folds:
+            dimension.outlineLevel, dimension.hidden = 1, is_folded
+        elif is_folded and row_no < len(lead) and lead[row_no].folds:
+            dimension.collapsed = True
+        for item in row.cells:
+            cell = sheet.cell(row_no, item.column)
+            if item.text:
+                write_text_cell(cell, item.text)
+            cell.font = _LEAD_FONTS[row.kind]
+            cell.alignment = Alignment(wrap_text=True, vertical="center" if row.kind in ("title", "section", "band") else "top")
+            for column in range(item.column, item.column + item.span):
+                part = sheet.cell(row_no, column)
+                part.border = Border(bottom=_LEAD_BOTTOMS.get(row.kind))
+                if item.tone in _LEAD_FILLS:
+                    part.fill = _LEAD_FILLS[item.tone]
+            if item.span > 1:
+                sheet.merge_cells(start_row=row_no, start_column=item.column, end_row=row_no, end_column=item.column + item.span - 1)
+
+
+def _set_print(sheet: Worksheet, footer: str, header_row: int | None) -> None:
+    """바로 인쇄해도 읽히게 — A4 가로, 모든 열이 한 쪽 폭에, 쪽마다 표 머리 줄, 바닥글에 묶음과 쪽 번호."""
+    sheet.page_setup.orientation, sheet.page_setup.paperSize = "landscape", _PAPER_A4
+    sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0  # 0 = 쪽 수는 길이대로
+    sheet.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.6, header=0.3, footer=0.3)
+    sheet.print_options.horizontalCentered = True
+    if header_row is not None:
+        sheet.print_title_rows = f"{header_row}:{header_row}"
+    sheet.oddFooter.left.text = clean_cell_text(footer).replace("&", "&&")  # &는 바닥글 명령 글자다
+    sheet.oddFooter.right.text = "&P / &N"
+
+
 def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     """줄마다 칸 글과 모양을 모델 그대로 — 머리 모양은 칸의 head, 접기는 줄의 wrap, 묶음 줄은 줄 종류대로 열 전체에 위 테두리."""
-    for row_no, row in enumerate(model.rows, start=1):
-        border = _ROW_BORDERS.get(row.kind)
+    dividers = frozenset(model.divider_columns)
+    n_lead = len(model.lead)
+    if model.lead:
+        _write_lead(sheet, model.lead, is_folded=model.is_lead_folded)
+    for row_no, row in enumerate(model.rows, start=n_lead + 1):
         for column, cell_model in enumerate(row.cells, start=1):
+            border = _ROW_BORDERS.get((row.kind, column in dividers))
             if not cell_model.text and border is None:
                 continue
             cell = sheet.cell(row_no, column)
@@ -208,19 +272,22 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
             if row.wrap:
                 cell.alignment = Alignment(wrap_text=True, vertical="top", indent=cell_model.indent) if cell_model.indent else _WRAP_TOP
             if cell_model.head:
-                cell.font, cell.fill, cell.border = _HEADER_FONT, _HEADER_FILL, _HEADER_BORDER
+                cell.font, cell.fill, cell.border = _HEADER_FONT, _HEADER_FILL, _HEADER_BORDERS[column in dividers]
             elif (font := _get_font(cell_model)) is not None:
                 cell.font = font
             if cell_model.over_limit:
                 cell.fill = _OVER_LIMIT_FILL
     for column, width in enumerate(model.widths, start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
-    if model.freeze is not None:
-        sheet.freeze_panes = model.freeze
+    n_frozen = _count_frozen_rows(model.freeze)
+    if n_frozen:
+        sheet.freeze_panes = f"A{n_lead + n_frozen + 1}"
+    # 머리 줄은 고정한 줄의 마지막 줄이다 — freeze "A2"면 1행, 머리 위에 줄이 하나 더 있는 "A3"이면 2행
+    header_row = n_lead + max(n_frozen, 1)
+    if model.print_footer is not None:
+        _set_print(sheet, model.print_footer, header_row if n_frozen else None)
     if model.filter_columns:
-        # 자동 거름은 고정한 줄의 마지막 줄(머리 줄)에 건다 — freeze "A2"면 1행, 머리 위에 줄이 하나 더 있는 "A3"이면 2행
-        header_row = max(_count_frozen_rows(model.freeze), 1)
-        last_row = max(len(model.rows), header_row + 1)
+        last_row = max(n_lead + len(model.rows), header_row + 1)
         sheet.auto_filter.ref = f"A{header_row}:{get_column_letter(model.filter_columns)}{last_row}"
     if model.image_png is not None and model.image_row is not None:
         sheet.add_image(SheetImage(BytesIO(base64.b64decode(model.image_png))), f"A{model.image_row}")

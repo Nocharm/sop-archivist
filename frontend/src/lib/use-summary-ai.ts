@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 
-import { getSummaryState, requestSummary, type SummaryState } from "./api-assign";
+import { getSummaryState, requestSummary, type EnteredTexts, type SummaryState } from "./api-assign";
 import { pokeAiJobs, useAiBundleSignature } from "./use-ai-jobs";
 import { useLoaded } from "./use-loaded";
 
@@ -20,8 +20,8 @@ export interface SummaryAi {
   state: SummaryState | null;
   /** 청하는 요청이 나가 있다 */
   isStarting: boolean;
-  /** 제안을 청한다 - force면 새로 만든다, model은 사람이 고른 모델(없으면 기능의 모델). 거절되면 던진다(부르는 쪽이 알린다) */
-  start: (cardId: number, force: boolean, model?: string) => Promise<void>;
+  /** 제안을 청한다 - force면 새로 만든다, model은 사람이 고른 모델(없으면 기능의 모델), entered는 참고할 글. 답은 청한 뒤의 상태(청하지 않았으면 null), 거절되면 던진다(부르는 쪽이 알린다) */
+  start: (cardId: number, ask: { force: boolean; model?: string; entered?: EnteredTexts }) => Promise<SummaryState | null>;
 }
 
 /** cardId가 null이면 받지 않는다. revision - 매핑이 바뀌면 글이 달라졌을 수 있어 다시 읽는다 */
@@ -36,17 +36,18 @@ export function useSummaryAi(bundleId: number, cardId: number | null, revision: 
 
   const read = loaded.data !== null && loaded.data.cardId === cardId ? loaded.data : null;
 
-  async function start(target: number, force: boolean, model?: string) {
-    if (starting !== null) return;
+  async function start(target: number, ask: { force: boolean; model?: string; entered?: EnteredTexts }) {
+    if (starting !== null) return null;
     setStarting(target);
     try {
       // AI가 꺼진 서버면 청하지 않는다 - 창은 Pick list만 보인다(상태 off). 전에는 Shift+C가 곧바로 청해 503이 콘솔에 남았다
       const known = read !== null && read.cardId === target ? read.state : await getSummaryState(bundleId, target);
-      if (known.state === "off") return;
-      const state = await requestSummary(bundleId, target, force, model);
+      if (known.state === "off") return null;
+      const state = await requestSummary(bundleId, target, ask);
       setPosted({ cardId: target, asked: asked + 1, state });
       setAsked(asked + 1);
       pokeAiJobs();
+      return state;
     } finally {
       setStarting(null);
     }

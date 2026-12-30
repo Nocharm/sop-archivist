@@ -49,22 +49,14 @@ export function listMeaningLines(hits: readonly { line_id: number; level: Simila
   return new Set(hits.filter((hit) => SIMILAR_LEVELS.indexOf(hit.level) >= widest).map((hit) => hit.line_id));
 }
 
-/**
- * 찾기 결과 없음(사용자 요청 2026-12-06) - 그 Tree에 찾는 글이 걸렸는데 맞은 것이 하나도 없다. 두 Tree가 이것으로 빈 상태를 가른다(한쪽만 0이면 그쪽만).
- * isPending - 찾기 글을 아직 받는 중(To-be 줄 글)이면 아니다: 받기 전 맞춤은 라벨 · 제목 · 첫 줄뿐이라 "없음"이 잠깐 떴다 사라진다
- */
-export function isSearchEmpty(query: SearchQuery | null, nMatches: number | null | undefined, isPending = false): boolean {
-  return query !== null && !isPending && nMatches === 0;
-}
-
 /** 빈 Tree의 까닭 - find: 찾기에 맞은 것이 없다 · filter: 상태 거름에 드는 문단이 없다 · outside: 찾기에는 걸렸는데 모두 거름 밖이다(nFound = 거름 없이 걸린 문단 수) */
 export type TreeEmptyCause = { kind: "find" } | { kind: "filter" } | { kind: "outside"; nFound: number };
 
 /**
- * As-is Tree가 빈 까닭(사용자 2026-12-13 F4) - 빈 상태가 까닭을 말하고 그에 맞는 단추(Clear find · Clear filter · Show all)를 둔다. 비지 않았으면 null.
- * nFoundUnfiltered - 거름 없이 찾기에만 걸린 문단 수(거름 · 찾기가 함께 걸려 맞은 것이 0일 때만 센다, 아니면 null). 찾기 글을 받는 중이면 isSearchEmpty처럼 기다린다
+ * 거르는 Tree(As-is의 상태 거름, To-be의 Unassigned)가 빈 까닭(사용자 2026-12-13 F4) - 빈 상태가 까닭을 말하고 그에 맞는 단추(Clear find · Clear filter · Show all)를 둔다. 비지 않았으면 null.
+ * nFoundUnfiltered - 거름 없이 찾기에만 걸린 문단 수(거름 · 찾기가 함께 걸려 맞은 것이 0일 때만 센다, 아니면 null). isPending - 찾기 글을 아직 받는 중이면 기다린다: 받기 전 맞춤은 라벨 · 제목 · 첫 줄뿐이라 "없음"이 잠깐 떴다 사라진다
  */
-export function readAsisEmptyCause(query: SearchQuery | null, nMatches: number | null | undefined, isFiltered: boolean, nFoundUnfiltered: number | null, isPending = false): TreeEmptyCause | null {
+export function readTreeEmptyCause(query: SearchQuery | null, nMatches: number | null | undefined, isFiltered: boolean, nFoundUnfiltered: number | null, isPending = false): TreeEmptyCause | null {
   if (nMatches !== 0) return null;
   if (query === null) return isFiltered ? { kind: "filter" } : null;
   if (isPending) return null;

@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
 from app.sop.asis_lines import AsisLineDraft, SourceBlock, SourceTable, build_asis_lines
-from app.sop.constants import OUTPUT_LANGS, OUTSIDE_FLOW_PARTS, PARAGRAPH_LABEL_KINDS
+from app.sop.constants import LINE_NUMBER_MAX, OUTPUT_LANGS, OUTSIDE_FLOW_PARTS, PARAGRAPH_LABEL_KINDS
 from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
 from app.sop.numbering import NUMBER_AUTO, NUMBER_PAIR
 from app.sop.segment import (
@@ -652,7 +652,8 @@ def _convert_line(index: int, draft: AsisLineDraft, facts: _DocFacts) -> ParsedL
     line_style = style if isinstance(style, str) else ""
     label = facts.first_labels.get(draft.block_seq)
     if number is None and label is not None and draft.spans and draft.spans[0][1] <= _find_first_char(block.text):
-        number, source = label, NUMBER_AUTO
+        # 글 없는 자동 번호는 60자까지 신호에 실린다(이미 저장된 추출도) — 번호 칸 길이에서 자른다, 넘으면 postgres가 쓰기를 거절한다
+        number, source = label[:LINE_NUMBER_MAX].rstrip(), NUMBER_AUTO
         line_style = facts.label_styles.get(draft.block_seq) or line_style
     return ParsedLine(
         order_index=index, part=draft.part, kind=draft.kind, lang=draft.lang, text=draft.text, number=number,

@@ -30,14 +30,14 @@ export function HelpPanel({ screen, keys, marks, keysFooter, headerTool }: HelpP
     <div className="help-panel" data-testid={testId}>
       <div className="flex items-center gap-1">
         {isOpen ? (
-          <div className="flex min-w-0 flex-1 gap-0.5 rounded-md bg-sunken p-0.5" role="tablist" aria-label={t("split.help")}>
+          <div className="line-tabs flex-1" role="tablist" aria-label={t("split.help")}>
             {TABS.map((key) => (
               <button
                 key={key}
                 type="button"
                 role="tab"
                 aria-selected={tab === key}
-                className={`h-[24px] min-w-0 flex-1 truncate rounded-sm px-2 text-xs ${tab === key ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2"}`}
+                className="line-tab min-w-0"
                 data-testid={`${testId}-tab-${key}`}
                 onClick={() => setHelpTab(screen, key)}
               >

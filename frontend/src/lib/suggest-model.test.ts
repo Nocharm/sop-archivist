@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { RecommendCandidate } from "./api-assign";
+import type { RecommendCandidate, Recommendations } from "./api-assign";
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
 import {
@@ -12,6 +12,7 @@ import {
   isAiRankWaiting,
   isSuggestAuto,
   isSuggestShown,
+  keepStaleFocusItem,
   shouldTellFocus,
   pressSuggestion,
   readPointedLines,
@@ -248,5 +249,39 @@ describe("readReasonLine", () => {
   it("asks the Tree to draw lines up to the last reason line, hidden lines counted", () => {
     expect(readReasonReach(info!, [14])).toBe(4);
     expect(readReasonReach(info!, [])).toBe(0);
+  });
+});
+
+describe("keepStaleFocusItem", () => {
+  type Item = Recommendations["items"][number];
+  const makeItem = (id: number, target: number, extra: Partial<Item> = {}): Item => ({
+    paragraph_id: id, line_ids: [], candidates: [{ paragraph_id: target, basis: ["ai"] }], deleted_hint: false, ai_pending: false, ai_model: "glm", ai_switched_from: "", ...extra,
+  });
+  const answer = (...items: Item[]): Recommendations => ({ items, axis_relaxed: false, ai: { state: "pending" } });
+
+  it("keeps the old answer of the picked paragraph while it is being looked at", () => {
+    const shown = answer(makeItem(1, 10, { ai_stale: true }), makeItem(2, 20, { ai_stale: true }));
+    const incoming = answer(makeItem(1, 11), makeItem(2, 21));
+
+    const next = keepStaleFocusItem(shown, incoming, 1);
+
+    expect(next.items[0]).toBe(shown.items[0]); // 보고 있는 문단은 그대로
+    expect(next.items[1]).toBe(incoming.items[1]); // 다른 문단은 새 답
+    expect(next.ai).toBe(incoming.ai);
+  });
+
+  it("takes the new answer when the picked paragraph was waiting or showed a current answer", () => {
+    const incoming = answer(makeItem(1, 11));
+
+    expect(keepStaleFocusItem(answer(makeItem(1, 10, { ai_pending: true })), incoming, 1)).toBe(incoming);
+    expect(keepStaleFocusItem(answer(makeItem(1, 10)), incoming, 1)).toBe(incoming);
+    expect(keepStaleFocusItem(answer(makeItem(1, 10, { ai_stale: true })), incoming, null)).toBe(incoming);
+    expect(keepStaleFocusItem(null, incoming, 1)).toBe(incoming);
+  });
+
+  it("does not bring back a paragraph the new answer left out", () => {
+    const incoming = answer(makeItem(2, 21));
+
+    expect(keepStaleFocusItem(answer(makeItem(1, 10, { ai_stale: true })), incoming, 1)).toBe(incoming);
   });
 });

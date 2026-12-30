@@ -22,6 +22,9 @@
 | [superpowers/handoff/2026-11-19-paragraph-split-requests.md](superpowers/handoff/2026-11-19-paragraph-split-requests.md) | 문서 문단 분리 · 문단 엑셀 개선 요청(사용자, 2026-11-19, 사진에서 옮김) 16항목 + 공통 요구(제로베이스 통일 설계)와 시안 1 · 2 결정. 작은 것 · 시안 1(v1.2.11) · 시안 2(v1.2.12~v1.3.2) 됨 — 남은 것은 끝 "다음 순서"의 4번 2차(매핑 · 비교 엑셀) |
 | [qa/2026-12-10-structure-edits-count.sql](qa/2026-12-10-structure-edits-count.sql) | 실사례 문단 고친 수 db-viewer 조회문 — 문서마다 문단 조작 종류(op)별 `structure_edits` 건수 · 쪽/종류별 합계 · 고치지 않은 문서 수(한 문단 모델 설계 §5.3, 다음 규칙 조정의 근거) |
 | [qa/2026-12-11-table-box-baseline.md](qa/2026-12-11-table-box-baseline.md) | 표 상자(보이는 상자 = 빠지는 단위, v2.3.93) 실사례 기준 값 — 구현 전 파서로 잰 4묶음 여덟 쪽의 바깥 표 상자 · 뼈대 · 그림 수. **구현 뒤 다시 재지 못했다(남은 일)** — 실사례 docx가 있는 곳에서 다시 재어 견준다 |
+| [qa/2026-12-16-project-review.md](qa/2026-12-16-project-review.md) | 프로젝트 전체 검토와 고도화 후보(v2.5.66) — 단단한 곳 · 확인한 위험 R1~R21 · 주제별 스텝 · 2026-12-19에 정한 것과 미룬 것(미룬 주제가 끝나면 정한 것을 제품 명세 §2.3으로 옮기고 지운다) |
+| [qa/2026-12-31-v2.6.59-feedback-replies.html](qa/2026-12-31-v2.6.59-feedback-replies.html) | v2.6.59를 운영에 올릴 때 쓸 글 — 피드백 Excel 49~66번에 옮겨 적을 답변(복사 단추) · 배포 전에 보낼 안내 메일(그림이 든 `.eml` 받기) · 앱 공지. 받아서 브라우저로 연다. 다 옮겨 적으면 지운다 |
+| [qa/2026-12-23-v2.6-summary.html](qa/2026-12-23-v2.6-summary.html) | 운영 v2.5.66과 dev v2.6.8 사이에 달라진 점 요약 — 쓰는 사람이 느끼는 것(화면 그림) · 뒤에서 바뀐 것 · 운영에 올릴 때 확인할 것. 그림까지 든 한 파일이라 받아서 브라우저로 연다. v2.6이 운영에 올라가면 지운다 |
 | [qa/feature-map.md](qa/feature-map.md) | 기능 맵(에이전트용, v2) — 화면마다 도달 주소·조작 요점(testid)·알려진 함정·스모크 `ONLY` 머리·설명서 자리. 앱이 원본, 맵은 색인(화면을 바꾸면 같은 커밋에서 고친다) |
 | [../frontend/docs/design/2026-11-07-frontend-design-foundations.md](../frontend/docs/design/2026-11-07-frontend-design-foundations.md) | 프런트 디자인 기초 — 토큰(색 값의 단일 소스는 `frontend/src/styles/tokens.css`)·글꼴·화면 구조·상태 표현·동작 규칙·언어. 화면 코드 주석이 "디자인 문서 N절"로 절 번호를 참조한다 |
 | [domain/restructuring-rules.md](domain/restructuring-rules.md) | (v1 기준) SOP 재구성 판단 기준(R01–R13, SOP 일곱 칸, WI Instruction/Why, 고쳐 쓰기 원칙) — AI 지침의 원문·테스트 정답의 근거 |
@@ -36,9 +39,6 @@
 | [deploy/backup.md](deploy/backup.md) | 일간 DB 백업 정책(덤프에 SOP 원문·원본 파일이 들어 있어 대외비), 기존 스택 복구·신규 서버 복구, 오프서버 사본 |
 | [deploy/db-viewer-readonly.md](deploy/db-viewer-readonly.md) | db-viewer 읽기 전용 연결(`dbviewer_ro`, 별칭 `sop-archivist-db`) |
 | [qa/2026-11-sop-parse-dependencies.md](qa/2026-11-sop-parse-dependencies.md) | 파싱 의존성·메모리 실측 — MarkItDown 새 패키지 목록, 메인이 될 수 없는 이유, 자식 프로세스 RSS, backend 메모리 상한 결정, Task 8에 넘기는 주의 |
-| [qa/2026-12-03-v1650-review/](qa/2026-12-03-v1650-review/) | v1.6.50 피드백 검토표 읽기 전용 사본 — `checks/index.html`(3~6단계 기능 확인표, 장면 사진) · `design/index.html`(디자인 검토 48건, 지휘 세션이 고친 21건 표시). 브라우저로 파일을 열어 본다, 고르기는 claude.ai 표에서. `/release` 뒤 지운다 |
-| [qa/2026-11-26-release-frontend-checklist.html](qa/2026-11-26-release-frontend-checklist.html) | 정식 업데이트 화면 체크리스트 — v1.5.0 → v1.6.31 프런트 변경을 화면에서 볼 것(브라우저에서 열어 체크, 정식 업데이트 뒤 지운다) |
-| [qa/2026-12-04-v2-todo.md](qa/2026-12-04-v2-todo.md) | v2 사용자가 할 일(dev v2.0.9) — :4444 전 DB 비우기, 남은 물음(아침 확인판 · 숫자 칸 ⚠ 설명판 링크), 화면 확인, 실자료 PC에서만 볼 것(묶음 열쇠 점검 명령). 첫 운영 배포 뒤 지운다 |
 | [qa/2026-12-04-v2-fix-checks.html](qa/2026-12-04-v2-fix-checks.html) | v2 후속 수정 확인판 사본(dev v2.0.25) — 원본 문서 모양과 앱 화면의 전 · 후를 움직임으로 보이는 페이지. 체크 저장은 아티팩트(https://claude.ai/artifact/T3jo6KMEbutgMuMwDXDr6q)에서만, 이 사본은 브라우저로 열어 보기만 한다 |
 | [qa/2026-12-03-responsiveness-investigation.md](qa/2026-12-03-responsiveness-investigation.md) | 반응 속도 · 충돌 경고 · DRM 업로드 조사(v1.7.29, 코드 안 고침) — 편집 · 잇기가 응답 뒤에야 바뀌는 까닭, 문서 단위 잠금과 큐 멈춤, 여러 파일 업로드의 읽는 시점. 제로베이스 재설계의 입력 |
 | [qa/2026-11-assign-perf.md](qa/2026-11-assign-perf.md) | Assign 반응 시간 실측 — 명령 큐 · 필터 덩어리 앞뒤의 글쇠 → 다음 박스, 연타, 번호 입력, 스크롤 튐(합성 자료, 로컬 운영 빌드) |

@@ -49,7 +49,7 @@ function PracticeRun({ recording, exitHref }: { recording: Recording; exitHref: 
   return (
     <>
       {/* data-nav - 안쪽 링크를 NavHost가 먼저 이동으로 바꾸지 않게(창 capture에 먼저 걸려 있다). 막는 것은 usePractice다 */}
-      <div ref={deskRef} data-nav="native" className="h-full" data-testid="practice-desk" data-scene={scene}>
+      <div ref={deskRef} data-nav="native" className="prac-desk h-full" data-testid="practice-desk" data-scene={scene}>
         <BundleIdContext.Provider value={recording.bundleId}>
           <BundleStage testId="practice" fill>
             <AssignBoard key={run} bundleId={recording.bundleId} start={{ paragraph: String(recording.targets[seat.cursor]), doc: null, tobe: null, tab: null }} />

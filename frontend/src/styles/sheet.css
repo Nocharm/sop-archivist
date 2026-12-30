@@ -3,26 +3,30 @@
 @layer components {
   .sv { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   /* container-type: 열 폭 식(lib/export-model.ts buildColumnWidths)이 틀의 폭(cqw)으로 SOP No. · Doc No. 칸의 최소 폭을 뺀 나머지를 나눈다 - col의 %는 calc 안에서 먹지 않는다 */
-  .sv-frame { container-type: inline-size; overflow: auto; max-height: min(70vh, 760px); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
+  /* 높이 - 화면에서 위 줄들(상단 막대 · 머리 · 카드 · 시트 탭)을 뺀 나머지. 큰 화면에서 아래가 비지 않게(바닥 시트는 제 높이를 따로 정한다) */
+  .sv-frame { position: relative; container-type: inline-size; overflow: auto; max-height: max(360px, calc(100dvh - 220px)); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); }
 
   /* 표 - 열 폭은 비율(%). 9열 시트(data-wide)는 보이는 폭이 1,000px보다 좁으면 가로로 굴려 본다 */
   .sv-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; }
   .sv-t[data-wide] { min-width: 1000px; }
   .sv-t { --sv-w: 100cqw; }
   .sv-t[data-wide] { --sv-w: max(100cqw, 1000px); }
-  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 읽을 폭의 합(--sv-total, sheet-preview.tsx READABLE_PX)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
+  /* 읽을 폭 배치(H1, 폭에 맞추기를 끈 9열 시트) - 칸마다 가장 좁은 폭의 합(--sv-total, sheet-preview.tsx SHRINK_STEPS)보다 창이 좁으면 표가 그 폭이 되어 가로로 굴린다 */
   .sv-t[data-layout="readable"] { min-width: var(--sv-total); --sv-w: max(100cqw, var(--sv-total)); }
   /* 넓은 표는 상자 어디든 끌어 옮긴다(lib/use-grab-pan.ts) - 끄는 동안은 글이 긁히지 않는다. Alt+끌기는 글 긁기 */
   .sv-frame[data-pan] { cursor: grab; }
   .sv-frame[data-panning] { cursor: grabbing; user-select: none; }
   .sv-frame[data-pan] :is(button, a) { cursor: pointer; }
+  /* To-be 문서 번호 - 올리면 손가락, 누르면 다른 칸처럼 잡는다(가는 것은 오른쪽 단추 메뉴) */
+  .sv-frame[data-pan] :is(td[data-id][data-doc], .sv-open) { cursor: pointer; }
+  .sv-frame[data-pan] :is(td[data-id][data-doc], .sv-open):active, .sv-frame[data-panning] :is(td, button) { cursor: grabbing; }
   /* 앞 번호 칸(SOP No. · Ver. · Step No.)은 끌어 옮겨도 왼쪽에 붙는다 - 자리(left)는 sheet-preview.tsx가 읽을 폭으로 준다. 바탕을 채워 밑으로 지나가는 글을 가리고, 마지막 칸 오른쪽에 선 */
   .sv-t :is(td, th)[data-freeze] { position: sticky; z-index: 1; }
   .sv-t tbody td[data-freeze] { background-color: var(--sheet-paper); }
   .sv-t thead th[data-freeze] { z-index: 2; }
   .sv-t th.sv-band[data-freeze] { left: 0; }
   /* 옮긴 표에서도 To-be 띠 라벨이 붙은 칸 바로 오른쪽에 남는다(아니면 붙은 칸 밑으로 들어가 "-be"로 잘린다) */
-  .sv-t[data-layout="readable"] th.sv-band:not([data-freeze]) > .sv-band-label { display: inline-block; position: sticky; left: calc(var(--sv-frozen) + 5px); }
+  .sv-t[data-layout="readable"] th.sv-band:not([data-freeze]) .sv-band-label { display: inline-block; position: sticky; left: calc(var(--sv-frozen) + 5px); }
   .sv-t :is(td, th)[data-freeze="last"] { box-shadow: inset -1px 0 0 var(--sheet-line-medium); }
   .sv-t tbody tr[data-cur] > td[data-freeze="last"]:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent), inset -1px 0 0 var(--sheet-line-medium); }
   /* 고른 행으로 굴릴 때 붙어 있는 머리(띠 + 머리 줄, 9열에서 42~54px) 밑에 행 머리가 오게 */
@@ -43,19 +47,247 @@
   /* Change summary 조각(서버가 계산) - 파일의 서식 있는 글과 같은 색: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글은 칸 글색 그대로 */
   .sv-seg[data-kind="del"] { color: var(--sheet-del); text-decoration: line-through; text-decoration-color: var(--sheet-del); }
   .sv-seg[data-kind="add"] { color: var(--sheet-add); }
-  /* As-is가 없는 행의 문서 번호 - 누르면 Assign에서 그 To-be 문단을 연다 */
-  .sv-open { color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--sheet-faint); text-underline-offset: 2px; cursor: pointer; }
-  .sv-open:hover { color: var(--sheet-accent); text-decoration-color: currentColor; }
+  /* 지운 글 바로 뒤의 새 글은 살짝 띄운다 - 한 낱말로 읽혔다. 시트 칸은 파일과 같은 모양이라 그대로 */
+  .sv-seg[data-kind="del"] + .sv-seg[data-kind="add"]:not(.sv-t *, .xl-t *) { margin-left: 0.3em; }
+  /* As-is가 없는 행의 문서 번호 - 글쇠로만 누르는 단추라 글처럼 보인다(target-cells.tsx renderOpen) */
+  .sv-open { color: inherit; font: inherit; text-align: left; }
+  /* 세로줄(파일과 같은 자리 - 서버의 divider_cols): 첫 Step No. 뒤 · To-be 앞 · 둘째 Step No. 앞. 붙은 칸 옆은 그 칸의 선이 대신한다 */
+  .sv-t :is(td, th)[data-divide] { border-left: 1px solid var(--sheet-line-medium); }
+  .sv-t [data-freeze="last"] + [data-divide] { border-left: 0; }
+  /* 한 행에 모인 To-be(components/export/target-cells.tsx) - 문서마다 표의 줄 하나. 같은 묶음 안은 선 없이, 묶음 사이는 점선.
+     마지막 줄만 남는 높이를 받는다 - 옆 칸의 글이 길어도 문서들이 벌어지지 않게 */
+  .sv-t tbody tr[data-more] > td { border-top: 0; }
+  .sv-t tbody tr[data-more] > td[data-part="split"] { border-top: 1px dashed var(--sheet-line-medium); }
+  .sv-t tbody tr[data-lines]:has(+ tr[data-more]) > td:not([rowspan]) { height: 1px; }
+  .sv-steps { display: flex; flex-wrap: wrap; gap: 4px 5px; }
+  .sv-step { padding: 0 5px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); line-height: 13px; }
+  /* 누르는 필(components/export/step-pills.tsx) - ▾는 올리거나 포커스가 갈 때만(손가락 화면은 늘) 필 오른쪽 끝에 얹는다: 자리를 차지하면 필이 다음 줄로 밀려 포인터 밑에서 달아난다. 윗 단계로 줄여 쓴 필은 파란 글, 윗 단계가 없는 필은 회색 */
+  button.sv-step { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: inherit; font: inherit; line-height: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  button.sv-step > svg { position: absolute; top: 50%; right: -10px; z-index: 1; width: 13px; height: 13px; padding: 1px; border-radius: 50%; background: var(--sheet-accent); color: var(--sheet-paper); transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-enter); }
+  button.sv-step:is(:hover, :focus-visible) > svg { opacity: 1; }
+  .sv[data-shift] button.sv-step > svg { opacity: 0; }
+  button.sv-step:is(:hover, :focus-visible) { border-color: var(--sheet-accent); }
+  button.sv-step[data-short] { border-color: color-mix(in oklab, var(--sheet-accent) 45%, var(--sheet-paper)); background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
+  button.sv-step[data-fixed] { border-color: var(--sheet-repeat-line); color: var(--sheet-faint); }
+  .sv-frame[data-pan] button.sv-step[data-fixed] { cursor: default; }
+  button.sv-step[data-picked] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--sheet-accent) 45%, var(--sheet-paper)); border-color: var(--sheet-accent); }
+  button.sv-step[data-preview="on"] { border-color: var(--sheet-accent); background: var(--sheet-accent); color: var(--sheet-paper); font-weight: 600; }
+  button.sv-step[data-preview="on"] > span { animation: sv-step-in 160ms var(--ease-enter); }
+  button.sv-step[data-preview="no"] { border-color: var(--sheet-line-thin); background: var(--sheet-rail); color: var(--sheet-faint); font-weight: 400; }
+  button.sv-step[data-preview="no"]::before { content: "="; margin-right: 3px; }
+  @keyframes sv-step-in { from { opacity: 0; transform: translateY(5px); } }
+  /* Shift를 누르고 있는 동안 - 틀 안 어디서든 끌기를 시작하고(십자), 고를 수 있는 필이 점선으로 선다 */
+  .sv[data-shift] .sv-frame, .sv[data-shift] .sv-frame[data-pan] :is(button, a, td) { cursor: crosshair; }
+  .sv[data-shift] .sv-frame { user-select: none; }
+  /* 끄는 영역(step-pills.tsx drawArea) - 붙은 칸 위, 머리 아래 */
+  .sv-area { position: absolute; z-index: 2; border: 1px solid var(--sheet-accent); background: color-mix(in oklab, var(--sheet-accent) 16%, transparent); pointer-events: none; }
+  .sv[data-shift] button.sv-step:not([data-picked]) { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; }
+  .sv-step-head { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; margin: 0 -3px; border-radius: var(--r-1); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .sv-step-head:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--sheet-head-ink) 18%, var(--sheet-head-bg)); }
+  @media (hover: none) { button.sv-step:not([data-fixed]) > svg { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { button.sv-step[data-preview="on"] > span { animation: none; } }
+
+  /* Step 창(components/export/step-window.tsx) - 폭은 늘 같고 머리를 끌어 옮긴다. 선택지는 표의 필과 같은 꼴이라 --sheet-* 색을 쓴다 */
+  .stw { position: fixed; z-index: 55; display: grid; width: 336px; max-height: calc(100dvh - 16px); overflow: hidden auto; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--raised); box-shadow: var(--shadow-2); color: var(--ink); font-size: var(--fs-ui); line-height: var(--lh-ui); outline: none; }
+  .stw-head { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 6px 0 8px; background: var(--chrome); color: var(--chrome-ink); cursor: grab; touch-action: none; user-select: none; }
+  .stw-head:active { cursor: grabbing; }
+  .stw-head > svg { flex: none; color: var(--chrome-ink-2); }
+  .stw-head > b { flex: none; font-weight: 600; }
+  .stw-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-cap); color: var(--chrome-ink-2); }
+  .stw-head > button { display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--r-1); color: var(--chrome-ink); cursor: pointer; }
+  .stw-head > button:is(:hover, :focus-visible) { background: var(--chrome-hover); }
+  .stw-doc { display: flex; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); }
+  .stw-doc > b { flex: none; font-weight: 600; }
+  .stw-doc > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+  .stw > .stw-doc { padding: 10px 12px 0; }
+  .stw-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); font-size: 13px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+  .stw-pill:is([data-on], [aria-pressed="true"]) { border-color: var(--sheet-accent); background: var(--sheet-accent); color: var(--sheet-paper); font-weight: 600; }
+  .stw-pill[data-same] { border-style: dashed; background: transparent; color: var(--ink-3); }
+  button.stw-pill { cursor: pointer; }
+  button.stw-pill:is(:hover, :focus-visible):not([aria-pressed="true"]) { border-color: var(--sheet-accent); box-shadow: 0 0 0 1px var(--sheet-accent); }
+  .stw-list { display: grid; gap: 2px; padding: 6px; }
+  .stw-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 4px 8px 4px 6px; border-radius: var(--r-2); text-align: left; cursor: pointer; }
+  .stw-option:is(:hover, :focus-visible) { background: var(--menu-hover); }
+  .stw-option > small { flex: none; font-size: var(--fs-cap); color: var(--ink-3); }
+  .stw-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .stw-all { display: grid; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .stw-all > strong { font-size: var(--fs-cap); font-weight: 600; }
+  .stw-find { height: 30px; margin: 8px 12px 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }
+  .stw-docs { max-height: 208px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px; }
+  .stw-place { display: grid; gap: 4px; padding: 8px 0; }
+  .stw-place + .stw-place { border-top: 1px solid var(--line); }
+  .stw-place > small { font-size: var(--fs-cap); color: var(--ink-3); }
+  /* 규칙 하나 - 바뀌는 몫(파란 칸)과 그대로인 몫(회색 빗금 칸)이 그 수만큼 폭을 나눈다 */
+  .stw-rules { display: grid; gap: 6px; padding: 10px 12px; }
+  .stw-rule { display: flex; min-height: 54px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); text-align: left; cursor: pointer; }
+  .stw-rule:not(:disabled):is(:hover, :focus-visible) { border-color: var(--sheet-accent); box-shadow: 0 0 0 1px var(--sheet-accent); }
+  .stw-rule:disabled { cursor: default; }
+  .stw-share { display: grid; flex: 1 1 0; align-content: center; gap: 3px; min-width: 88px; padding: 5px 8px; }
+  .stw-share > strong { font-size: var(--fs-cap); font-weight: 600; white-space: nowrap; }
+  .stw-share[data-share="on"] { min-width: 206px; background: var(--accent-tint); color: var(--accent); }
+  .stw-share[data-share="off"] { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--line) 5px 6px), var(--sunken); color: var(--ink-3); }
+  .stw-share[data-share="on"] + .stw-share { border-left: 1px solid var(--line-2); }
+  .stw-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+  .stw-swap > svg { flex: none; }
+  .stw-swap > em { font-size: var(--fs-cap); font-style: normal; color: var(--ink-3); }
+  .stw-swap > .stw-pill { padding: 0 5px; font-size: 11px; line-height: 16px; }
+  .stw-foot { min-height: 32px; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); }
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
-  .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
+  .sv-t tbody tr[data-cur]:not([data-more]) > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
   /* 윗행과 같은 칸(서버의 shared_cols) - 미리보기에서만 글을 흐리고 위 선을 거의 지워 윗칸과 병합된 듯 보인다(파일에는 값이 그대로 있다).
      묶음 첫 행에는 shared_cols가 없어 굵은 선은 그대로다. 고른 행(data-cur)의 글은 진한 그대로 둔다 */
   .sv-t tbody tr > td[data-shared] { border-top-color: var(--sheet-repeat-line); }
   .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
+  /* 문단 시트(배정 화면 바닥 시트) - 문단 하나가 한 덩이로: 문단 안은 옅은 선, 문단 사이만 진한 선, 제목 줄은 굵게.
+     고른 문단은 안의 선을 아예 걷는다 - 줄마다 왼쪽 막대가 끊기지 않게(걷은 1px은 여백으로) */
+  .sv-t[data-paragraphs] tbody tr:not([data-group-start]) > td { border-top-color: var(--sheet-repeat-line); }
+  .sv-t[data-paragraphs] tbody tr[data-cur]:not([data-group-start]) > td { padding-top: 4px; border-top: 0; }
+  .sv-t[data-paragraphs] tbody tr[data-title] > td[data-c="2"] { font-weight: 600; }
+  .sv-t td b { font-weight: 600; }
   /* Excel 칸 한계에서 잘린 칸 - 파일과 같은 경고 바탕(excel_export OVER_LIMIT_COLOR), 고른 행 · 붙은 칸 바탕보다 뒤에 둬 이긴다 */
   .sv-t tbody tr > td[data-over-limit] { background: var(--sheet-over-limit); }
+  /* 두 글 칸에서 바로 쓰기(components/export/use-sheet-writer.tsx, Export · 바닥 시트) - 여는 것은 단추뿐이라 칸의 포인터는 표 그대로(잡고 옮기기)다.
+     단추는 칸에 올리거나 포커스가 가면 오른쪽 위에(빈 칸도 같다, 사용자 결정 2026-12-30). 손가락으로 쓰는 화면에서는 늘 */
+  .sv-t td[data-edit] { position: relative; }
+  .sv-t td[data-edit]:hover { box-shadow: inset 0 0 0 1px var(--sheet-accent); } /* 단추가 여는 칸의 범위(사용자 결정 2026-12-29) */
+  .sv-tools { position: absolute; top: 2px; right: 2px; z-index: 2; display: inline-flex; gap: 2px; white-space: nowrap; opacity: 0; }
+  .sv-t td[data-edit]:hover > .sv-tools, .sv-tools:focus-within { opacity: 1; }
+  .sv-tool { display: inline-grid; place-items: center; width: 22px; height: 18px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-accent); cursor: pointer; }
+  .sv-tool:hover { background: var(--sheet-picked); }
+  @media (hover: none) {
+    .sv-tools { opacity: 1; }
+    .sv-t td[data-edit]:has(> .sv-tools) { padding-top: 23px; } /* 늘 보이는 단추가 첫 줄을 덮지 않게 */
+  }
+  /* 써야 하는 빈 칸의 점(서버의 missing_cols) */
+  .sv-todo { display: inline-block; width: 7px; height: 7px; margin: 4px 0 0 1px; border-radius: 50%; background: var(--sheet-warn); }
+  /* 쓰는 칸 - 행 높이를 바꾸지 않고 칸 위에 얹는다. 낮은 표에서도 입력과 추천이 보이게 틀이 자란다 */
+  .sv-t td[data-active] { z-index: 6; }
+  .sv-frame:has(.sv-ed) { min-height: 280px; }
+  .sv-frame:has(.edt-sug) { min-height: 400px; }
+  /* 칸 크기 그대로의 자리 - 글 칸이 채우고, 칸보다 넓은 것은 왼쪽으로 자란다(오른쪽 끝 칸에서 표가 넓어지지 않게) */
+  .sv-ed { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; color: var(--ink); white-space: normal; cursor: default; }
+  /* 글 칸 - 여백 · 줄 높이가 표의 칸과 같아 열어도 글이 움직이지 않는다. 작은 칸(data-low · data-narrow)은 키우고, 칸보다 큰 동안(data-float)은 떠 보이게 - 붙이는 것은 cell-editor.tsx fitToCell */
+  .sv-ed-box { position: relative; display: flex; flex: none; width: 100%; min-height: 100%; background: var(--sheet-paper); color: var(--sheet-ink); box-shadow: 0 0 0 2px var(--sheet-accent) inset; }
+  .sv-ed-box[data-low] { min-height: 54px; }
+  .sv-ed-box[data-narrow] { width: 240px; }
+  .sv-ed-box[data-float] { border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); } /* 종이색 테 4px - 아래 줄과의 틈으로 밑의 글이 비치지 않게 */
+  .sv-ed-area { flex: 1; min-width: 0; max-height: max(180px, var(--sv-cell-h, 0px)); padding: 3px 5px; scroll-margin-top: 60px; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; line-height: 15px; field-sizing: content; cursor: text; }
+  .sv-ed-area::placeholder { color: var(--sheet-faint); }
+  /* 빈 칸이었다는 점 - 표의 점이 글 칸 오른쪽 위로 온다(사용자 결정 2026-12-30). 글을 쓰면 사라지고 다 지우면 돌아온다 */
+  .sv-ed-todo { position: absolute; top: 7px; left: calc(100% - 15px); width: 7px; height: 7px; border-radius: 50%; background: var(--sheet-warn); transition: opacity var(--dur-base), scale var(--dur-base); }
+  .sv-ed-todo[data-off] { opacity: 0; scale: 0.4; pointer-events: none; }
+  .sv-ed-box:has(> .sv-ed-todo:not([data-off])) > .sv-ed-area { padding-right: 18px; }
+  /* 칸에서 칸으로 옮겨 가는 동안(lib/use-cell-glide.ts) - 크기를 프레임마다 정하고, 늘 떠 있는 모양이다 */
+  .sv-ed[data-gliding] { will-change: transform; }
+  .sv-ed[data-gliding] > .sv-ed-box { min-height: 0; overflow: hidden; border-radius: var(--r-2); box-shadow: 0 0 0 2px var(--sheet-accent) inset, 0 0 0 4px var(--sheet-paper), var(--shadow-2); }
+  /* 글 칸 아래에 따로 떠 있는 줄과 영문 추천 - 추천은 줄 아래의 넓은 상자라, 떠도 단추 자리가 움직이지 않는다 */
+  .sv-ed-panel { flex: none; width: 100%; margin-top: 4px; overflow: hidden; scroll-margin: 120px 0 8px 240px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); box-shadow: var(--shadow-2); }
+  .sv-ed-box[data-narrow] + .sv-ed-panel { width: 240px; }
+  .sv-ed-bar { position: relative; display: grid; gap: 4px; padding: 4px; background: var(--sunken); }
+  .sv-ed-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .sv-ed-bar button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer; }
+  .sv-ed-bar button:not(:disabled):hover, .sv-ed-bar button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  /* 꺼진 단추는 누름을 감싼 것에 넘긴다 - 단추가 받으면 Chrome이 mousedown을 올리지 않아 포커스가 표로 가고, 쓰던 칸이 닫힌다 */
+  .sv-ed-bar button:disabled { pointer-events: none; }
+  .sv-ed-bar span:has(> button:disabled) { cursor: not-allowed; }
+  /* Enter 키(사용자 결정 2026-12-29) - 두 줄에 걸친 키보드 모양. 윤곽 밖은 비어 있어 누름도 받지 않는다. 턱(side) 위에 윗면(top)이 얹혀, 누르면 내려간다 */
+  .sv-ed-bar button[data-next] { position: absolute; top: 4px; right: 4px; height: auto; padding: 0; border: 0; border-radius: var(--r-1); background: none; pointer-events: none; }
+  .sv-ed-bar button[data-next] svg { display: block; overflow: visible; }
+  /* 초점 테두리도 키 윤곽을 따라 - 네모 테두리는 옆 단추를 덮는다 */
+  .sv-ed-bar button[data-next]:focus-visible { outline: 0; box-shadow: none; }
+  .sv-ed-bar button[data-next]:focus-visible .sv-key-side { stroke: var(--accent); stroke-width: 6; }
+  .sv-ed-bar button[data-next]:focus-visible .sv-key-top > path { stroke: var(--surface); stroke-width: 2; }
+  .sv-ed-bar button[data-next] path { pointer-events: auto; }
+  .sv-key-side { fill: color-mix(in oklab, var(--accent) 65%, black); }
+  .sv-key-top { color: var(--on-accent); transition: transform var(--dur-fast); }
+  .sv-key-top > path { fill: var(--accent); transition: fill var(--dur-fast); }
+  .sv-key-top > text { fill: currentColor; text-anchor: middle; }
+  .sv-key-top > :not(path) { pointer-events: none; }
+  .sv-ed-bar button[data-next]:hover .sv-key-top > path { fill: color-mix(in oklab, var(--accent) 88%, black); }
+  .sv-ed-bar button[data-next]:hover .sv-key-top { transform: translateY(-1px); } /* 올리면 떠오르고 누르면 내려간다 */
+  .sv-ed-bar button[data-next]:active .sv-key-top { transform: translateY(2px); }
+  .sv-ed-sug .edt-sug-h > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sv-ed-sug { flex: none; scroll-margin: 120px 0 8px 240px; }
+  .sv-ed-sug > .edt-sug { width: 440px; margin-top: 4px; /* 칸 폭을 따르면 문구가 두세 줄로 꺾인다 */ box-shadow: var(--shadow-2); font-size: 12px; line-height: 17px; }
+  .sv-ed-sug .edt-sug-item { padding: 4px 8px; }
+  .sv-ed-sug .edt-sug-h { padding: 3px 8px; }
+  .sv-ed-sug > .edt-en { width: 440px; margin-top: 4px; box-shadow: var(--shadow-2); }
+  /* 떠난 칸에서 이어지는 영문으로 바꾸기 - 글 아래 한 줄이라 오른쪽 위의 단추와 겹치지 않는다. 도착하면 그 아래에 영문이 뜬다 */
+  .sv-en { display: flex; align-items: center; gap: 3px; width: fit-content; margin-top: 2px; color: var(--sheet-accent); font: 600 10px / 14px var(--font-ui); white-space: nowrap; }
+  button.sv-en { padding: 0 3px 0 5px; border: 1px solid var(--sheet-accent); border-radius: var(--r-1); background: var(--sheet-paper); cursor: pointer; }
+  button.sv-en[aria-expanded="true"] { background: var(--sheet-accent); color: var(--sheet-paper); }
+  .sv-en-box { position: absolute; top: calc(100% + 3px); right: 0; z-index: 5; width: 340px; white-space: normal; cursor: default; }
+  .sv-en-box > .edt-en { box-shadow: var(--shadow-2); }
+  /* 저장되지 않은 내 글(cell-editor.tsx MineMark) */
+  .sv-en[data-mine] { border-color: var(--sheet-warn); color: var(--sheet-warn); }
+  .sv-en[data-mine][aria-expanded="true"] { background: var(--sheet-warn); color: var(--sheet-paper); }
+  .sv-en-box[data-mine] > .edt-en { border-left-color: var(--sheet-warn); }
+  .sv-frame:has(.sv-en-box) { min-height: 200px; }
+  /* 지금 자리 - 행 전체 칠 + 굵은 왼쪽 막대 + Step No. + 칸 머리. 다 쓰고 닫아도 남는다 */
+  .sv-t tbody tr[data-here] > td { background: color-mix(in oklab, var(--sheet-accent) 18%, var(--sheet-paper)); color: var(--sheet-ink); }
+  .sv-t tbody tr[data-here]:not([data-more]) > td:first-child { box-shadow: inset 5px 0 0 var(--sheet-accent); }
+  .sv-t tbody tr[data-here]:not([data-more]) > td:nth-child(3) { color: var(--sheet-accent); font-weight: 700; }
+  .sv-t th.sv-head[data-here] { border-bottom-color: var(--hl); color: var(--hl); }
+  /* 글이 같은 행 채우기(components/export/fill-unchanged.tsx) - 머리 바로 아래 줄에서 글을 정하고, 대상 행은 행째로, 글이 들어갈 칸은 더 진하게. 나머지 행은 흐리게 */
+  .sv-fill > td { padding: 5px; border-bottom: 2px solid var(--sheet-accent); background: var(--sheet-band-tobe); vertical-align: middle; }
+  .sv-fill-lead { display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
+  .sv-fill-lead b { position: sticky; left: 5px; }
+  .sv-fill-field { display: flex; height: 26px; border: 1px solid var(--accent); border-radius: var(--r-1); background: var(--surface); }
+  .sv-fill-field:focus-within { box-shadow: 0 0 0 2px var(--accent-line); }
+  .sv-fill-field input { flex: 1; min-width: 0; padding: 0 7px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 12px; }
+  .sv-fill-field input::placeholder { color: var(--ink-4); }
+  .sv-fill-field button { display: grid; flex: none; place-items: center; width: 28px; border-left: 1px solid var(--line); color: var(--accent); cursor: pointer; }
+  .sv-fill-field button:hover { background: var(--accent-tint); }
+  .sv-t[data-filling] tbody tr { scroll-margin-top: 96px; }
+  .sv-t[data-filling] tbody tr:not([data-target]) > td { color: var(--sheet-repeat-ink); }
+  .sv-t[data-filling] tbody tr[data-target] > td { background: color-mix(in oklab, var(--sheet-accent) 10%, var(--sheet-paper)); color: var(--sheet-ink); }
+  .sv-t[data-filling] tbody tr[data-target] > td[data-fill] { background: color-mix(in oklab, var(--sheet-accent) 20%, var(--sheet-paper)); color: var(--sheet-accent); font-weight: 600; }
+  /* 표 위의 행 묶기(One row | Row each) */
+  .sv-layout { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--ink-3); white-space: nowrap; }
+  .sv-layout button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; font-size: 12px; }
+  .sv-layout button:disabled { cursor: not-allowed; opacity: 0.6; }
+  /* 표 위의 "빈 칸만 n" */
+  .sv-missing { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .sv-missing i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn-ink); }
+  .sv-missing[data-zero] i { background: var(--accent); }
+  .sv-missing b { font-variant-numeric: tabular-nums; }
+  .sv-missing:hover:not(:disabled) { border-color: var(--accent); }
+  .sv-missing:disabled { color: var(--ink-3); cursor: default; }
+  .sv-missing[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
+  /* 마우스가 있는 자리(components/export/sheet-pointer.ts) - 칸의 제 바탕 위에 겹쳐 칠한다: 행은 파랑, 열은 회색, 같은 To-be 문서는 이 행이 파랑 · 다른 행이 자주.
+     .sv-t를 겹쳐 쓴 것은 칸 바탕을 정하는 앞의 규칙(고른 행 · 지금 자리 · 띠)이 무늬를 지우지 않게 */
+  .sv-t.sv-t.sv-t tbody :is(tr[data-over] > td, td[data-over-col], td[data-same]) { background-image: linear-gradient(var(--sv-doc, transparent), var(--sv-doc, transparent)), linear-gradient(var(--sv-row, transparent), var(--sv-row, transparent)), linear-gradient(var(--sv-col, transparent), var(--sv-col, transparent)); }
+  .sv-t tbody tr[data-over] { --sv-row: color-mix(in oklab, var(--sheet-accent) 13%, transparent); }
+  .sv-t tbody td[data-over-col] { --sv-col: color-mix(in oklab, var(--sheet-ink) 7%, transparent); }
+  .sv-t th.sv-head[data-over-col] { background: color-mix(in oklab, var(--sheet-head-ink) 24%, var(--sheet-head-bg)); }
+  .sv-t td[data-same="here"] { --sv-doc: color-mix(in oklab, var(--sheet-accent) 16%, transparent); }
+  .sv-t td[data-same="other"] { --sv-doc: color-mix(in oklab, var(--sheet-accent) 8%, transparent); }
+  .sv-t.sv-t tbody td[data-id][data-same] { color: var(--sheet-accent); font-weight: 600; }
+  .sv-t.sv-t tbody td[data-id][data-same="other"] { font-weight: inherit; }
+  /* 메뉴로 간 행 - 한 번 반짝인다 */
+  .sv-t tbody tr[data-flash] { animation: sv-flash 1400ms var(--ease-enter); }
+  .sv-t.sv-t.sv-t tbody tr[data-flash] > td { box-shadow: inset 0 2px 0 var(--sheet-accent), inset 0 -2px 0 var(--sheet-accent); }
+  @keyframes sv-flash { 0%, 70% { opacity: 1; } 15%, 45% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { @keyframes sv-flash { from { opacity: 1; } } }
+  /* 오른쪽 단추 메뉴(components/export/sheet-menu.tsx) */
+  .sv-menu-at { position: fixed; width: 0; height: 0; }
+  .sv-menu-places { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; } /* 하위 메뉴를 품은 메뉴는 제 안에서 굴리지 못한다 - 간 곳이 많은 행만 여기서 굴린다 */
+  .menu-item.sv-menu-place > small { flex: none; width: 34px; font-size: var(--fs-micro); color: var(--ink-3); }
+  .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > b { flex: none; font-weight: 600; }
+  .menu-item:is(.sv-menu-place, .sv-menu-rows > *) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+  /* 문서마다의 행 목록 - 옆으로 펼친다. ::before는 항목과의 틈을 메우는 투명 다리(components.css .tb-more-ai와 같다) */
+  .menu.flyout.sv-menu-fly { width: 392px; max-height: none; overflow: visible; }
+  .menu.flyout.sv-menu-fly[data-rising] { top: auto; bottom: -5px; }
+  .sv-menu-fly::before { content: ""; position: absolute; top: 0; width: 8px; height: 40px; }
+  .sv-menu-fly[data-rising]::before { top: auto; bottom: 0; }
+  .sv-menu-fly[data-side="right"]::before { right: 100%; }
+  .sv-menu-fly[data-side="left"]::before { left: 100%; }
+  .sv-menu-rows { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+  .sv-menu-rows > .menu-item > b { min-width: 40px; }
+  .sv-menu-rows > .menu-item > small { flex: none; max-width: 120px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
+  .sv-menu-rows > .menu-item > small + .check { margin-left: 0; }
 
   /* Export 맨 위(components/export/export-board.tsx): 머리 글 · 목록 펼치기 · Download 한 줄(띠 없이 본문 위에) + 종류마다 카드(사용자 요청 2026-12-11 "폭을 다 쓰지 말고 아이템별 카드를 가로로").
      카드는 중립 타일 + 왼쪽 주황 막대(막대 쪽 모서리 직각), 수는 크게 · 이름 · 가는 곳 두 줄. 카드 폭은 내용만큼 - 줄이 넘치면 다음 줄로 */
@@ -86,6 +318,8 @@
   .exp-remain-more { font-size: var(--fs-cap); color: var(--ink-3); }
   /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
   .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  /* 표 아래 - 흐린 칸의 뜻 · 앞 500행 안내 */
+  .exp-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 16px; }
   .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }
   .exp-legend i { width: 14px; height: 10px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--sheet-paper); }
 
@@ -96,4 +330,25 @@
   .sv-band[data-tone="tobe"] { background: var(--sheet-band-tobe); }
   .sv-band[data-tone="decision"] { background: var(--sheet-band-decision); }
   .sv-band[data-tone="tracking"] { background: var(--sheet-band-tracking); }
+  /* 띠 오른쪽의 "Excel 모양" 단추 - 가로로 굴려도 화면 오른쪽에 붙어 있다. 띠를 높이지 않게 낮고, 누를 자리는 위아래로 넓힌다 */
+  .sv-band-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -1px; }
+  .sv-look { position: sticky; right: 4px; display: inline-flex; align-items: center; gap: 4px; flex: none; height: 18px; padding: 0 7px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .sv-look::after { content: ""; position: absolute; inset: -3px -4px; }
+  .sv-look:is(:hover, :focus-visible) { border-color: var(--sheet-accent); color: var(--sheet-accent); }
+
+  /* "Excel 모양" 창(components/export/excel-look.tsx) - 칸 폭은 파일의 폭(100% 보기의 px) × --xl-u. 창이 좁으면 65%까지 함께 줄고, 그 밑은 가로로 굴린다.
+     글꼴 크기 · 줄 높이도 같은 배율이라 줄이 꺾이는 자리가 100%와 같다. 굴림대가 자리를 차지하는 PC에서도 맞게 틀의 안쪽 폭(cqw)으로 잰다 */
+  .xl-frame { container-type: inline-size; min-height: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; background: var(--sheet-paper); outline-offset: -2px; }
+  .xl-frame[data-landing] { outline: none; }
+  .xl-t { --xl-u: clamp(.65px, calc((100cqw - 1px) / var(--xl-total)), 1px); table-layout: fixed; width: calc(var(--xl-total) * var(--xl-u)); border-collapse: separate; border-spacing: 0; background: var(--sheet-paper); color: var(--sheet-ink); font-family: Calibri, Carlito, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; font-size: calc(14.67 * var(--xl-u)); line-height: calc(20 * var(--xl-u)); }
+  .xl-t :is(td, th) { padding: 0 calc(3 * var(--xl-u)); border-top: 1px solid var(--sheet-line-thin); border-left: 1px solid var(--sheet-rail); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+  .xl-t tr > :first-child { border-left: 0; }
+  .xl-t tr[data-group-start] > td { border-top: 2px solid var(--sheet-line-medium); }
+  .xl-t tbody tr:first-child > td { border-top: 0; }
+  .xl-t tr > [data-divide] { border-left: 2px solid var(--sheet-line-medium); }
+  .xl-t td[data-over-limit] { background: var(--sheet-over-limit); }
+  .xl-t thead { position: sticky; top: 0; z-index: 1; }
+  .xl-letters > th { border-top: 0; background: var(--sheet-band-asis); color: var(--sheet-faint); font-weight: 400; text-align: center; }
+  .xl-t th.xl-head { border-top: 0; border-left-color: var(--sheet-head-bg); border-bottom: 3px solid var(--sheet-line-thick); background: var(--sheet-head-bg); color: var(--sheet-head-ink); font-weight: 700; }
+  .xl-t th.xl-head[data-divide] { border-left-color: var(--sheet-line-medium); }
 }

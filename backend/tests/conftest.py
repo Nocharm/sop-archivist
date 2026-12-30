@@ -1,17 +1,42 @@
-"""Test fixtures — fresh sqlite DB per session, app client with lifespan (migrations)."""
+"""Test fixtures — fresh DB per session (sqlite, or postgres with TEST_POSTGRES_URL), app client with lifespan (migrations)."""
 
 import asyncio
 import os
 import pathlib
 from collections.abc import Iterator
 
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
 # app.settings import 전에 테스트 DB로 고정 — 개발용 dev.db를 건드리지 않는다.
 # cwd와 무관하게 backend/ 아래 같은 파일을 쓰고(.gitignore의 test_*.db), 세션마다 새로 시작한다.
 # pytest-xdist 작업자(gw0, gw1 …)는 저마다 파일을 따로 써서 서로의 정리·시드를 밟지 않는다.
 _WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
 _TEST_DB = pathlib.Path(__file__).resolve().parent.parent / (f"test_sopa_{_WORKER}.db" if _WORKER else "test_sopa.db")
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB}"
+# TEST_POSTGRES_URL을 주면 운영과 같은 postgres에서 돈다(postgresql+asyncpg://…/postgres — 빈 시험 서버만, 작업자마다 DB를 지우고 새로 만든다).
+# sqlite가 못 잡는 것(길이 상한 · FOR UPDATE · 부분 유일 색인 · 시간대)을 본다 — docs/qa/verification-commands.md
+_POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL", "")
+IS_POSTGRES = bool(_POSTGRES_URL)
 _TEST_DB.unlink(missing_ok=True)
+
+
+async def _recreate_postgres_db(name: str) -> None:
+    admin = create_async_engine(_POSTGRES_URL, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    try:
+        async with admin.connect() as connection:
+            await connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            await connection.execute(text(f'CREATE DATABASE "{name}"'))
+    finally:
+        await admin.dispose()
+
+
+if IS_POSTGRES:
+    _db_name = f"test_sopa_{_WORKER or 'main'}"  # 이 이름의 DB만 지운다
+    asyncio.run(_recreate_postgres_db(_db_name))
+    os.environ["DATABASE_URL"] = make_url(_POSTGRES_URL).set(database=_db_name).render_as_string(hide_password=False)
+else:
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB}"
 
 # backend/.env(로컬 개발값)가 테스트에 새지 않도록 baseline 고정. 환경 변수가 .env보다 우선한다.
 # 권한 강제가 필요한 테스트는 enforce 픽스처가 런타임에 settings를 켠다.
@@ -27,6 +52,14 @@ os.environ["N8N_HR_TOKEN"] = ""
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import delete  # noqa: E402
+
+import app.db as app_db  # noqa: E402
+
+if IS_POSTGRES:
+    # asyncpg 연결은 만든 이벤트 루프에 묶인다 — 시험은 asyncio.run마다 루프가 새로라 풀에 둔 연결을 다시 못 쓴다. engine을 가져가는
+    # 모듈(app.main · app.activity.export)을 들이기 전에 바꾼다
+    app_db.engine = create_async_engine(os.environ["DATABASE_URL"], hide_parameters=True, poolclass=NullPool)
+    app_db.SessionLocal.configure(bind=app_db.engine)
 
 from app.ai_client import forget_known_model_entries  # noqa: E402
 from app.ai_health import forget_streaks  # noqa: E402
@@ -58,6 +91,15 @@ from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
 def pytest_configure(config: pytest.Config) -> None:
     # 규모 시험(최악 합성 묶음) — 한 번에 수 초가 든다. `-m "not slow"`로 뺄 수 있다
     config.addinivalue_line("markers", "slow: scale test on the worst synthetic bundle (takes seconds)")
+    config.addinivalue_line("markers", "sqlite_only: checks something only the sqlite setup has (skipped with TEST_POSTGRES_URL)")
+    config.addinivalue_line("markers", "postgres_only: checks something sqlite cannot show (runs only with TEST_POSTGRES_URL)")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    skipped, reason = ("sqlite_only", "sqlite only") if IS_POSTGRES else ("postgres_only", "needs TEST_POSTGRES_URL")
+    for item in items:
+        if item.get_closest_marker(skipped):
+            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture(scope="session")

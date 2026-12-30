@@ -1,7 +1,7 @@
 // 연습(/practice)을 이끄는 훅 - 녹화 재생을 끼우고, 지금 스텝이 허락한 글쇠와 누르기만 배정 화면으로 보내고, 밝힐 자리를 재고, 장면을 넘긴다.
 // 막이는 useLayoutEffect로 건다: 배정 화면의 글쇠 훅들도 창 capture로 듣고(바닥 시트 · 숨은 줄) 자료도 이펙트에서 받는데, 부모의 layout 이펙트는
 // 자식의 이펙트보다 먼저 돌아 막이와 재생이 늘 앞에 선다.
-// 상단 막대 · 창(Modal)은 막지 않는다 - 늘 나갈 길이 있다.
+// 상단 막대 · 창(Modal)은 막지 않는다 - 늘 나갈 길이 있다. 비교를 보이는 글쓰기 창만 배정 화면의 것으로 다룬다(보기만 하는 스텝).
 "use client";
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -29,7 +29,7 @@ export interface PracticeSpots {
   stepKey: string;
   /** 밝힐 자리(화면 좌표) */
   holes: readonly Box[];
-  /** 할 자리가 메뉴 · 플라이아웃 안이다 - 막을 그 위로 올려 나머지 항목을 흐리고 할 항목만 밝힌다 */
+  /** 할 자리가 메뉴 · 플라이아웃 · 글쓰기 창 안이다 - 막을 그 위로 올려 나머지 항목을 흐리고 할 항목만 밝힌다 */
   isOverMenu: boolean;
   coach: { left: number; top: number };
 }
@@ -54,12 +54,15 @@ const FLYOUT_SELECTOR = ".fly";
 /** 두 Tree의 ⋯ 메뉴와 상태 필터 ▾ 메뉴 - body에 그려진다. 누르기만 막고 글쇠(↑↓ · Esc로 닫기)는 메뉴의 것으로 둔다 */
 const MENU_SELECTOR = '.menu[data-testid^="assign-menu-"], .menu[data-testid="assign-filter-menu"]';
 
+/** 글쓰기 창 - 연습은 그 안의 비교를 보이기만 한다. 쓰는 칸에 치거나 저장하면 녹화와 어긋난다 */
+const TEXT_WINDOW = '[data-testid="assign-edit-texts"]';
+
 /** 누를 자리가 이만큼(프레임) 사라져 있으면 닫힌 것으로 보고 여는 스텝으로 돌아간다 - 다시 그리는 한두 프레임은 넘긴다 */
 const GONE_FRAMES = 12;
 
-/** 창(Modal)이 떠 있다 - 그동안의 누르기와 글쇠는 창의 것이다(표 이름 창은 배정 화면 안에 그려진다) */
+/** 창(Modal)이 떠 있다 - 그동안의 누르기와 글쇠는 창의 것이다(표 이름 창은 배정 화면 안에 그려진다). 글쓰기 창은 아니다 */
 function isModalOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null;
+  return document.querySelector(`[aria-modal="true"]:not(${TEXT_WINDOW})`) !== null;
 }
 
 /** 다음 스텝의 자리 - 장면의 마지막이면 다음 장면. 마지막 장면의 끝이면 null */
@@ -134,7 +137,7 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
 
   const isBoardTarget = useEffectEvent((target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false;
-    return target === document.body || deskRef.current?.contains(target) === true || target.closest(FLYOUT_SELECTOR) !== null;
+    return target === document.body || deskRef.current?.contains(target) === true || target.closest(FLYOUT_SELECTOR) !== null || target.querySelector(TEXT_WINDOW) !== null || target.closest(TEXT_WINDOW) !== null;
   });
 
   const handleMouse = useEffectEvent((event: MouseEvent) => {
@@ -173,6 +176,13 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
     if (event.key === "Escape" && !step.keys.includes("clear_find")) {
       block();
       onAskQuit();
+      return;
+    }
+    // 글쓰기 창은 보기만 - Tab과 밝힌 단추의 Enter · Space만 듣고, 글자도 저장(Ctrl+Enter)도 막는다
+    if (target instanceof Element && target.closest(TEXT_WINDOW) !== null) {
+      const isPress = (event.key === "Enter" || event.key === " ") && canPress(target);
+      const isBrowserKey = event.key === "Tab" || /^F\d+$/.test(event.key) || ((event.ctrlKey || event.metaKey) && event.key !== "Enter" && !["v", "x", "z", "y"].includes(event.key.toLowerCase()));
+      if (!isPress && !isBrowserKey) block();
       return;
     }
     const hit = findAssignKey(event);
@@ -239,7 +249,7 @@ export function usePractice(recording: Recording, onFinish: () => void, onAskQui
         const box = clipBox(element.getBoundingClientRect(), view);
         return box === null ? [] : [box];
       });
-      const isOverMenu = focus.some((selector) => document.querySelector(selector)?.closest(`${FLYOUT_SELECTOR}, ${MENU_SELECTOR}`) != null);
+      const isOverMenu = focus.some((selector) => document.querySelector(selector)?.closest(`${FLYOUT_SELECTOR}, ${MENU_SELECTOR}, ${TEXT_WINDOW}`) != null);
       const next = { stepKey, holes, isOverMenu, coach: placeCoach(holes, { width: coach.offsetWidth, height: coach.offsetHeight }, view) };
       setSpots((previous) => (isSameSpots(previous, next) ? previous : next));
     };

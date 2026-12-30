@@ -443,17 +443,22 @@ MAPPING_READERS = {
     ("app/sop/examples.py", "_plan_rows"),
     ("app/sop/exact_match.py", "find_bundle_exact_matches"),
     ("app/sop/object_send.py", "_list_line_rows_to_clear"),
-    ("app/sop/export.py", "load_snapshot"),
+    ("app/sop/export.py", "_read_snapshot"),
     ("app/sop/paragraph_edit.py", "_load_line_rows"),
     # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
     ("app/sop/tobe_marks.py", "load_marks"),
     ("app/sop/tobe_marks.py", "load_live_marks"),
     ("app/sop/mappings.py", "_load_source_rows"),
+    ("app/sop/bundle_reset.py", "_load_all_rows"),
     ("app/sop/mappings.py", "_load_rows_by_id"),
     ("app/sop/mappings.py", "count_document_mappings"),
     ("app/sop/mappings.py", "delete_document_mappings"),
+    ("app/sop/mappings.py", "list_document_rows"),
     ("app/sop/bundles.py", "build_bundle_out"),
     ("app/sop/change_summary_ai.py", "_load_bundle_texts"),
+    # 표시까지 — 파일을 바꾸거나 되돌리면 그 문서에 닿는 행을 표시까지 옮기고 되살린다
+    ("app/sop/document_replace.py", "_load_rows_of"),
+    ("app/sop/document_replace.py", "_plan_revert"),
     # 표시까지 — 문단 조작은 사라지는 문단 · 줄의 표시도 지우고 되살린다
     ("app/sop/paragraph_edit.py", "_load_line_targets"),
     ("app/sop/paragraph_edit.py", "_drop_paragraph"),
@@ -463,6 +468,7 @@ MAPPING_READERS = {
     ("app/sop/paragraph_edit.py", "_check_undo_mappings"),
     ("app/sop/paragraph_edit.py", "_check_rehidden_mappings"),
     ("app/sop/paragraph_edit.py", "_reverse_edit"),
+    ("app/sop/pick_suggest.py", "_load_target_titles"),  # 부른 카드의 행만 — 새로 더함의 제목도 쓴다
 }
 
 

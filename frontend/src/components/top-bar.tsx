@@ -11,7 +11,7 @@ import { AiJobsIndicator } from "@/components/ai-jobs-indicator";
 import { BundleBar } from "@/components/bundles/bundle-bar";
 import { BundleMembersButton } from "@/components/bundles/bundle-members-button";
 import { ManualChatWindow } from "@/components/manual-chat/manual-chat-window";
-import { BrandMark } from "@/components/brand-mark";
+import { BrandLogo } from "@/components/brand-mark";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { LangToggle } from "@/components/lang-toggle";
 import { BackLink, NavProgress } from "@/components/nav-host";
@@ -63,8 +63,8 @@ export function TopBar() {
   return (
     <header className="tb" data-testid="top-bar">
       <Link href="/" data-testid="top-bar-service" className="tb-brand shrink-0 whitespace-nowrap">
-        <BrandMark size={22} />
-        SOP Archivist
+        <BrandLogo height={17} />
+        <span className="sr-only">SOP Archivist</span>
       </Link>
       {/* system.view가 있으면 버전이 관리 > Updates로 가는 길 - 지금 올라간 번호에서 바로 기록을 본다 */}
       {me !== null && hasPermission(me, "system.view") ? (

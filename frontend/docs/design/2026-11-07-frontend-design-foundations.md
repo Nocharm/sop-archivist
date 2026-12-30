@@ -135,7 +135,7 @@ SOP Archivist는 품질 조직의 SOP Restructuring T/F가 옛 GMP SOP를 새 SO
 
 크기는 시안 값이다(1248 × 720 프레임).
 
-**공통 상단 막대 44px**, `--chrome` 배경. 왼쪽부터 워드마크(강조 700, 16/24, `--brand-ink`, 묶음 목록으로 이동), 버전, 구분선, 묶음 제목, Synthetic data 표시, 빈 공간, 사용자 이름과 부서, 배치 버튼, 언어 버튼, 관리, 로그아웃이다.
+**공통 상단 막대 44px**, `--chrome` 배경. 왼쪽부터 로고(높이 17px, 글자 `--chrome-ink` · 책 `--hl`, 묶음 목록으로 이동. `components/brand-mark.tsx`, 2026-12-31), 버전, 구분선, 묶음 제목, Synthetic data 표시, 빈 공간, 사용자 이름과 부서, 배치 버튼, 언어 버튼, 관리, 로그아웃이다.
 
 **왼쪽 레일(기본)** 72px, `--chrome` 배경. 항목은 60 × 54px이고 아이콘이나 번호 위, 11px 라벨 아래다. 순서는 Overview, Documents, 1 Split, 2 To-Be, 3 Classify, 3 Match, 4 Outputs, Review다. 현재 항목은 `--hl` 번호 칸과 `--chrome-hover` 배경으로 표시한다. 묶음 목록 화면에서는 숨긴다. 번호 없는 보는 화면 Map · History는 레일 아래에 모은다(2026-11-17).
 
@@ -216,6 +216,20 @@ SOP Archivist는 품질 조직의 SOP Restructuring T/F가 옛 GMP SOP를 새 SO
 
 - 지금 보는 문장: 2px `--accent` 막대를 줄마다 그린다. `background-image`와 `box-decoration-break: clone`을 쓴다. `text-decoration`은 물결 경고가 쓰므로 비워 둔다.
 - 제목 밑줄: `linear-gradient(transparent 88%, var(--accent) 88%)`, `padding-bottom: .16em`. 화면당 하나만 쓰고 표 안에는 쓰지 않는다. 글자에 닿으면 취소선처럼 보인다. 취소선은 삭제 의미라 띄워야 한다.
+
+### 고르기 단추의 톤은 다섯
+
+하나를 고르는 단추의 톤은 "고르면 무엇이 달라지나"로 정한다(사용자 결정 2026-12-23). 셋으로만 줄였더니 거의 모두 검정이 되어, 큰 선택과 가벼운 선택이 똑같이 세 보였다. 가장 진한 검정은 작업 대상에만 쓴다. 새 모양을 만들지 않는다.
+
+| 고르면 달라지는 것 | 톤 | 클래스 | 쓰는 곳 |
+| --- | --- | --- | --- |
+| 다른 내용으로 옮긴다 | 밑줄 | `.line-tab` · `.bsh-tab` · `.adm-picktabs` | Export 시트, Assign 아래 칸, Pick lists, 사용 현황 표 |
+| 손댈 대상이 바뀐다 | 이어 붙은 칸, 고른 칸은 검정 | `.asg-scope` · `.asg-pvseg` | Both · As-is · To-be, Batch 갈래와 뜻, New의 남은 것 / 정한 것 |
+| 같은 내용을 달리 본다 | 회색 홈에 흰 칸 | `.view-seg`(크기는 `.view-toggle` · `.upd-switch` · `.cmp-seg` · `.asg-viewseg` · `.fly-langs`) | 표 / 카드, Updates, 비교, Preview 보기 |
+| 목록을 거른다 | 알약, 고른 것은 연파랑 | `.chip-toggle` · `.adm-pill` | Unassigned, Batch 문서, 권한 부여, 사용 기간 |
+| 저장할 값을 고른다 | 이어 붙은 칸, 고른 칸은 파란 테 | `grant-form-modal.tsx` `SEGMENT_CLASS` | 권한 부여 창 |
+
+Assign 오른쪽 칸의 아이콘 탭과 상단 막대의 언어 고르기는 제 자리의 모양 그대로다.
 
 ## 11. 동작 규칙
 

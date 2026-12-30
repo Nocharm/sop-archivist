@@ -1,16 +1,16 @@
 // 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06, 넓힘 2026-12-15) - 보내지 않은 As-is 문단 가운데 Same text(보내면 바뀌지 않음)와 Similar(제목만 다름 · 낱말이
 // 적중률 이상 든 곳)를 적중률 높은 차례로 훑어보고 한 번에 보낸다. 무엇이 후보인지 · 차례 · 처음 체크는 서버(GET /exact-matches - exact_match.match_batch_paragraphs)가
 // 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음). 조절값 셋(낱말 적중률 · 글자 하한 슬라이더, 뜻 거름)은 사람마다 브라우저에 기억한다(ui-prefs).
-// 위: 조절값과 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 꼬리표, 줄 수 - 처음 체크는 한 곳인 Same text만,
+// 위: 조절값과 가벼운 요약(애매 수, As-is 문서마다의 수 - 누르면 그 문서만, 전체 칩이 후보 수). 가운데: 목록(문단 번호 · 제목 → To-be 문서 › 문단, 꼬리표, 줄 수 - 처음 체크는 한 곳인 Same text만,
 // 줄 단위 후보(2단계 - 줄마다 제자리로 나눠 보내 Split이 된다)는 Split 표와 갈 곳 여럿(앞 셋 + 외 n곳). 긴 섹션으로 가는 Same text는 섹션 뒤에 "줄 4–5"(그 줄로 보낸다),
 // Similar는 갈 곳 밑에 근거 줄(보여 주기만 - 사용자 결정 2026-12-15 줄 추천 Q7 A · Q8 A, 판정은 서버),
-// 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
+// 줄을 누르면 그 문단으로 커서가 가고 To-be Tree는 그 문단을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(이 탭의 보내기는 이것 하나 - Enter도 같다, 사용자 결정 2026-12-23. 쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 머리 오른쪽 ↻(사용자 결정 2026-12-15 시안 q3)는
 // 매핑을 다시 읽어(남이 고친 것까지 - 이 화면은 그 전엔 모른다) revision을 따른 뒤 목록을 새로 센다. 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
 "use client";
 
 import { ArrowRight, CopyCheck, RotateCw, Send } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 
 import { BatchKnobs } from "@/components/assign/batch-knobs";
 
@@ -84,13 +84,15 @@ interface BatchPanelProps {
   onSend: (items: readonly ExactMatch[], params: BatchParams) => void;
   /** 줄을 눌렀다 - 그 As-is 문단으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 첫 갈 곳을 보이게 하고 갈 곳마다 선을 잇는다(lib/batch-model.readBatchFocus) */
   onPick: (focus: BatchFocus) => void;
+  /** Enter가 부르는 보내기 - 단추와 같은 일. 보낼 수 없거나 판이 숨은 동안(<Activity>)은 null */
+  sendRef: Ref<(() => void) | null>;
   /** 위에 서는 갈래 고르기(batch-tab.tsx) */
   switcher?: ReactNode;
   /** 매핑을 다시 읽는다(useAssignData reload - 끝나면 풀린다) - ↻가 부른 뒤 목록도 다시 받는다 */
   onRefresh: () => Promise<void>;
 }
 
-export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, switcher, onRefresh }: BatchPanelProps) {
+export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagraphId, canWrite, isSending, result, onSend, onPick, sendRef, switcher, onRefresh }: BatchPanelProps) {
   const { t } = useI18n();
   const params = readBatchParams(useUiPref("batchHit"), useUiPref("batchMinChars"), useUiPref("batchMeaning"));
   const loaded = useLoaded((signal) => getExactMatches(bundleId, params, signal), `${bundleId}:${revision}:${params.hit}:${params.min_chars}:${params.meaning}`);
@@ -108,9 +110,19 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
     }
   }
   const isBusy = isRefreshing || loaded.isLoading;
+  const items = data?.items ?? [];
+  const shownDocument = readShownDocument(items, documentFilter);
+  const shown = listShownMatches(items, shownDocument);
+  const checked = listCheckedMatches(shown, overrides);
+  const canSend = canWrite && checked.length > 0 && !isSending && !loaded.isLoading;
+  const send = () => onSend(checked, params);
+  useImperativeHandle<(() => void) | null, (() => void) | null>(sendRef, () => (canSend ? send : null));
   const top = (
     <div className="asg-bat-top">
-      {switcher}
+      <span className="inline-flex min-w-0 items-center gap-2">
+        {switcher}
+        <InfoTip text={t("assign.batch.intro")} testId="assign-batch-intro" />
+      </span>
       <Tooltip label={t("assign.batch.refresh")} align="end">
         <button type="button" className={BUTTON_ICON + " asg-bat-refresh"} aria-label={t("assign.batch.refresh")} disabled={isBusy} data-busy={isBusy ? "" : undefined} data-testid="assign-batch-refresh" onClick={() => void refresh()}>
           <RotateCw size={15} strokeWidth={1.5} aria-hidden />
@@ -127,34 +139,23 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
       </div>
     );
   }
-  const items = data.items;
   const documentNames = new Map(asis.map((document) => [document.id, document.doc_no || document.title]));
   const byDocument = countByDocument(items);
-  const shownDocument = readShownDocument(items, documentFilter);
-  const shown = listShownMatches(items, shownDocument);
-  const checked = listCheckedMatches(shown, overrides);
   const checkAll = readCheckAll(shown, overrides);
-  const canSend = canWrite && checked.length > 0 && !isSending && !loaded.isLoading;
 
   return (
     <div className="asg-bat" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch" data-loading={loaded.isLoading ? "" : undefined}>
       <header className="asg-ihd" data-testid="assign-batch-summary">
         {top}
-        <p className="asg-bat-intro">{t("assign.batch.intro")}</p>
         <BatchKnobs params={params} isMeaningOn={data.meaning === "on"} />
-        <div className="asg-imeta">
-          <span className="asg-pill" data-tone={items.length > 0 ? "acc" : undefined} data-testid="assign-batch-candidates">
-            {t("assign.batch.candidates", { n: data.counts.candidates })}
-          </span>
-          {data.counts.ambiguous > 0 && (
-            <>
-              <span className="asg-pill" data-testid="assign-batch-ambiguous">
-                {t("assign.batch.ambiguous", { n: data.counts.ambiguous })}
-              </span>
-              <InfoTip text={t("assign.batch.ambiguousTip")} testId="assign-batch-ambiguous-tip" />
-            </>
-          )}
-        </div>
+        {data.counts.ambiguous > 0 && (
+          <div className="asg-imeta">
+            <span className="asg-pill" data-testid="assign-batch-ambiguous">
+              {t("assign.batch.ambiguous", { n: data.counts.ambiguous })}
+            </span>
+            <InfoTip text={t("assign.batch.ambiguousTip")} testId="assign-batch-ambiguous-tip" />
+          </div>
+        )}
         {byDocument.length > 0 && (
           <div className="asg-bat-docs" role="group" aria-label={t("assign.batch.documents")}>
             <button type="button" className="chip-toggle asg-fchip" aria-pressed={shownDocument === null} data-testid="assign-batch-doc-all" onClick={() => setDocumentFilter(null)}>
@@ -282,9 +283,10 @@ export function BatchPanel({ bundleId, revision, asis, tobeIndex, cursorParagrap
         )}
         {canWrite && (
           <div className="flex min-w-0 items-center gap-2">
-            <button type="button" className="btn pri" disabled={!canSend} data-testid="assign-batch-send" onClick={() => onSend(checked, params)}>
+            <button type="button" className="btn pri asg-bat-send" disabled={!canSend} data-testid="assign-batch-send" onClick={send}>
               <Send size={15} strokeWidth={1.5} aria-hidden />
               {t("assign.batch.send", { n: checked.length })}
+              <kbd>{formatAssignKey("assign")}</kbd>
             </button>
             <span className="asg-bat-hint">{t("assign.batch.undoHint", { key: formatAssignKey("undo") })}</span>
           </div>

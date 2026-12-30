@@ -1,63 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PlaceMark } from "./original-place-model";
-import {
-  PAGE_SLACK_PX,
-  type FlowBox,
-  isFollowMissed,
-  pickFollowTarget,
-  planPageBreaks,
-  planRowBreaks,
-  readCssLength,
-  readFollowMotion,
-} from "./original-page-model";
-
-const stack = (heights: readonly number[], floating: readonly boolean[] = []): FlowBox[] => {
-  let top = 0;
-  return heights.map((height, i) => {
-    const box = { top, bottom: top + height, floating: floating[i] ?? false };
-    top += height;
-    return box;
-  });
-};
-
-describe("planPageBreaks", () => {
-  it("starts a new page at the first child that runs past the paper", () => {
-    expect(planPageBreaks(stack(Array(12).fill(100)), 400)).toEqual([4, 8]);
-  });
-
-  it("keeps a child that spills only into the bottom slack", () => {
-    const boxes = stack([100, 100, 100, 100 + PAGE_SLACK_PX - 2, 100]);
-    expect(planPageBreaks(boxes, 400)).toEqual([4]);
-  });
-
-  it("does not break for a floating box that reaches past the end", () => {
-    const boxes = stack([100, 100, 100]);
-    boxes.splice(1, 0, { top: 100, bottom: 900, floating: true });
-    expect(planPageBreaks(boxes, 400)).toEqual([]);
-  });
-
-  it("puts a child taller than a page on its own page", () => {
-    expect(planPageBreaks(stack([100, 900, 100]), 400)).toEqual([1, 2]);
-    expect(planPageBreaks(stack([900, 100]), 400)).toEqual([1]);
-  });
-
-  it("measures each page from its first child", () => {
-    const boxes = stack([100, 100, 100]).map((box) => ({ ...box, top: box.top + 50, bottom: box.bottom + 50 }));
-    expect(planPageBreaks(boxes, 250)).toEqual([2]);
-  });
-});
-
-describe("planRowBreaks", () => {
-  it("splits rows by the first page's room, then whole pages", () => {
-    const bottoms = Array.from({ length: 12 }, (_, i) => 50 * (i + 1));
-    expect(planRowBreaks(bottoms, 150, 400)).toEqual([3, 11]);
-  });
-
-  it("returns a break at 0 when not even the first row fits", () => {
-    expect(planRowBreaks([300, 350], 100, 400)).toEqual([0]);
-  });
-});
+import { isFollowMissed, pickFollowTarget, readCssLength, readFollowMotion, readGridLine } from "./original-page-model";
 
 describe("readFollowMotion", () => {
   const view = { scrollTop: 1000, viewHeight: 600, repeating: false, reduced: false };
@@ -147,5 +91,19 @@ describe("readCssLength", () => {
     expect(readCssLength("10px")).toBe(10);
     expect(readCssLength("1in")).toBe(96);
     expect(Number.isNaN(readCssLength("auto"))).toBe(true);
+  });
+});
+
+describe("readGridLine", () => {
+  // Word에서 잰 값(18pt 격자) - 맑은 고딕 한 줄은 1.729em, 바탕은 1.3em
+  it("snaps lines to the grid the way Word does", () => {
+    const line = (natural: number, multiple: number) => Number(readGridLine(natural, 18, { multiple }).toFixed(2));
+    expect([line(17.29, 1), line(17.29, 1.08), line(17.29, 1.5)]).toEqual([18, 19.44, 27]);
+    expect([line(18.15, 1), line(18.15, 1.5)]).toEqual([36, 36]);
+    expect([line(15.6, 1), line(18.2, 1.15), line(13.8, 0.8)]).toEqual([18, 36, 18]);
+  });
+
+  it("takes the larger of 'at least' and the grid", () => {
+    expect([12, 20, 0].map((least) => readGridLine(13.8, 18, { least }))).toEqual([18, 20, 13.8]);
   });
 });

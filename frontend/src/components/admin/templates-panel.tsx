@@ -122,7 +122,6 @@ export function TemplatesPanel() {
         <Select<TemplateKind>
           testId="templates-kind"
           ariaLabel={t("admin.templates.kind")}
-          size="sm"
           value={kind}
           options={TEMPLATE_KINDS.map((item) => ({ value: item, label: t(`admin.templates.kind.${item}`) }))}
           onChange={setKind}

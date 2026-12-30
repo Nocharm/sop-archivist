@@ -101,6 +101,19 @@ export function readBundleRevision(bundleId: number): number | null {
   return entries.get(bundleId)?.bundle?.revision ?? null;
 }
 
+// 묶음마다 이 탭에서 초기화하거나 그것을 되돌린 횟수 - 단계 화면이 이 값을 열쇠로 처음부터 다시 선다(읽은 매핑 · 되돌리기 차례가 모두 초기화 앞의 것이라)
+const resets = new Map<number, number>();
+
+/** 묶음을 초기화했거나 되돌렸다 - 열린 단계(Documents · Assign · Export)가 새로 읽는다. 매핑만 비웠으면 Assign의 다음 Ctrl+Z가 이 초기화를 되돌린다 */
+export function noteBundleReset(bundleId: number): void {
+  resets.set(bundleId, (resets.get(bundleId) ?? 0) + 1);
+  emit();
+}
+
+export function useBundleResets(bundleId: number): number {
+  return useSyncExternalStore(subscribe, () => resets.get(bundleId) ?? 0, () => 0);
+}
+
 export function useBundle(bundleId: number | null): Entry & { reload: () => void } {
   const entry = useSyncExternalStore(
     subscribe,

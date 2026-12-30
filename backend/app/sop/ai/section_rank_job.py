@@ -13,7 +13,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_models import CallPlan
-from app.sop.ai.constants import AI_JOB_TOTAL_SECONDS
+from app.sop.ai.constants import AI_JOB_TOTAL_SECONDS, REASK_KEY
+from app.sop.ai.jobs import RUN_NOTE_KEYS
 from app.sop.ai.llm import build_messages, call_llm, ensure_llm_enabled, list_tried, note_job_answer, resolve_job_plan
 from app.sop.ai.rank_rules import (
     AI_LINE_CANDIDATES,
@@ -46,6 +47,7 @@ class RankLoaded:
     line_ids: tuple[int, ...] | None  # 고른 줄 작업이면 그 줄(payload) — 문단 전체 작업은 None
     line_key: str  # 제안 행의 줄 열쇠 — 문단 전체 작업은 빈 값
     hashes: Mapping[int, str]
+    inputs: Mapping[int, RankInput]  # 물은 문단의 읽은 때 입력 — apply가 답이 선 바탕이 그대로인지 견준다
     request: Mapping[int, tuple[int, ...]]
     payload: Mapping[str, object]
     plan: CallPlan | None  # 부를 모델의 차례(app.ai_models) — 물을 것이 없으면 None
@@ -188,6 +190,15 @@ def build_line_picks(result: RankResult, shown: Mapping[int, Sequence[int]]) -> 
     }
 
 
+def _build_reask_job(job: AiJob, paragraph_ids: list[int]) -> AiJob:
+    """답에서 빠진 문단만 다시 묻는 작업 — 요청 · 사람 · 순위 · 고른 모델은 처음 작업 그대로(상단 바 목록에서도 한 요청이다)."""
+    return AiJob(
+        bundle_id=job.bundle_id, kind=job.kind, status="queued", paragraph_ids=paragraph_ids,
+        payload={**{key: value for key, value in (job.payload or {}).items() if key not in RUN_NOTE_KEYS}, REASK_KEY: True},
+        requested_by=job.requested_by, request_id=job.request_id, priority=job.priority, background=job.background,
+    )
+
+
 class SectionRankHandler:
     """N12-R3의 세 단계."""
 
@@ -214,7 +225,7 @@ class SectionRankHandler:
         paragraphs, shown_lines = await load_prompt_paragraphs(session, todo, with_lines=with_lines)
         return RankLoaded(
             login_id=job.requested_by, tobe_doc_ids=tobe_doc_ids, line_ids=line_ids, line_key=line_key,
-            hashes={item.paragraph_id: item.input_hash for item in todo},
+            hashes={item.paragraph_id: item.input_hash for item in todo}, inputs={item.paragraph_id: item for item in todo},
             request={paragraph.id: tuple(candidate.id for candidate in paragraph.candidates) for paragraph in paragraphs},
             payload=build_rank_payload(collect_examples(todo), paragraphs),
             # 사람이 고른 모델(payload.model)도 실행 때 다시 판정한다 — 그사이 꺼졌으면 차례의 다음 모델이 답한다
@@ -232,8 +243,11 @@ class SectionRankHandler:
         )
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: object, computed: object) -> str:
-        """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다른 문단은 쓰지 않는다 — 하나도 못 쓰면 stale.
-        답이 없거나 비어 있는 문단도 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게)."""
+        """문단마다(고른 줄 작업이면 그 줄 묶음에) 제안 한 행(같은 열쇠의 앞 제안은 지운다). 입력을 다시 읽어 해시가 지금과 다르고 답이 선 바탕
+        (RankInput.compute_basis)도 달라진 문단은 쓰지 않는다 — 하나도 못 쓰면 stale. 해시만 달라진 답(묻는 사이 앞 문단을 보냈다)은 물은 때의
+        해시로 남긴다 — 추천이 옛 답으로 보이고 새 답을 다시 묻는다(사용자 결정 2026-12-19).
+        비어 있는 답은 빈 제안으로 남긴다(같은 질문을 되풀이하지 않게). 답에서 아예 빠진 문단은 그 문단만 든 작업으로 한 번 더 묻고(같은 요청 ·
+        같은 순위), 다시 물은 작업에서도 빠지면 빈 제안으로 남긴다 — 그동안 받아 둔 옛 답은 그대로다."""
         if not isinstance(loaded, RankLoaded) or not isinstance(computed, RankAnswer):
             raise TypeError("section_rank apply expects RankLoaded and RankAnswer")
         if not loaded.request:
@@ -244,20 +258,36 @@ class SectionRankHandler:
         if bundle is None:
             return "stale"
         current = {
-            item.paragraph_id: item.input_hash
+            item.paragraph_id: item
             for item in await load_rank_inputs(session, bundle, list(loaded.hashes), loaded.tobe_doc_ids, line_ids=loaded.line_ids)
             if item.line_key == loaded.line_key
         }
-        fresh = [paragraph_id for paragraph_id, expected in loaded.hashes.items() if current.get(paragraph_id) == expected]
+        missing = [] if (job.payload or {}).get(REASK_KEY) else [key for key in loaded.request if key not in results and key in current]
+        if missing:
+            session.add(_build_reask_job(job, missing))
+        stored = await _load_suggestion_hashes(session, list(current), loaded.line_key)
+        bases: dict[int, str] = {}  # 쓸 문단 → 지금 입력에서 그 답이 선 바탕
+        for paragraph_id, expected in loaded.hashes.items():
+            item = current.get(paragraph_id)
+            if item is None or paragraph_id in missing:
+                continue
+            ranking = results.get(paragraph_id, NO_SUGGESTION).ranking
+            basis = item.compute_basis(ranking)
+            if item.input_hash == expected:
+                bases[paragraph_id] = basis
+            # 해시만 달라진 답 — 그사이 다른 작업이 지금 해시에 맞는 답을 이미 남겼으면 덮지 않는다(맞는 답이 옛 답으로 돌아간다)
+            elif stored.get(paragraph_id) != item.input_hash and basis == loaded.inputs[paragraph_id].compute_basis(ranking):
+                bases[paragraph_id] = basis
+        fresh = list(bases)
         if not fresh:
-            return "stale"
+            return "done" if missing else "stale"
         await session.execute(delete(AiSuggestion).where(AiSuggestion.paragraph_id.in_(fresh), AiSuggestion.line_key == loaded.line_key))
         session.add_all(
             AiSuggestion(
                 bundle_id=job.bundle_id, paragraph_id=paragraph_id, line_key=loaded.line_key, job_id=job.id,
                 ranking=list(results.get(paragraph_id, NO_SUGGESTION).ranking),
                 deleted_likely=results.get(paragraph_id, NO_SUGGESTION).deleted_likely,
-                input_hash=loaded.hashes[paragraph_id], model=computed.model, switched_from=computed.switched_from,
+                input_hash=loaded.hashes[paragraph_id], basis_hash=bases[paragraph_id], model=computed.model, switched_from=computed.switched_from,
                 line_picks=build_line_picks(results.get(paragraph_id, NO_SUGGESTION), loaded.shown_lines.get(paragraph_id, {}))
                 if loaded.with_lines else None,
             )

@@ -10,7 +10,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
-import { findAssignKey, isTypingTarget, readKeyName } from "./assign-keys";
+import { findAssignKey, isKeyTaken, readKeyName } from "./assign-keys";
 import { readPinMotion, readTreePins, restoreTreePins, type TreePin } from "./tree-pin";
 
 export const HOLD_PEEK_MS = 600; // H를 누르고 있어 숨은 줄이 보이기까지(ms) - 단추에 색이 차오르는 시간. 줄이면 H를 스치기만 해도 줄이 번쩍인다, 늘리면 기다림이 길다(사용자 요청 "1초보다 빠르게")
@@ -19,7 +19,7 @@ const HIDDEN_IN_MS = 180; // 숨은 줄이 옅게 나타나는 시간(ms) - styl
 const HIDDEN_SELECTOR = ":is(.asg-line, .asg-para)[data-hidden]";
 const LIST_SELECTOR = "[data-fold-motion]"; // 두 Tree의 줄 목록(굴리는 칸)
 
-const LAYER_SELECTOR = '[aria-modal="true"], .menu'; // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다(assign-board와 같은 판정)
+const LAYER_SELECTOR = '[aria-modal="true"], .menu, .stw'; // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다(assign-board와 같은 판정)
 
 export interface HiddenViewSource {
   /** 눈 단추로 켠 보기 */
@@ -178,7 +178,7 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || findAssignKey(event)?.id !== "peek_hidden") return;
-    if (isTypingTarget(event.target) || document.querySelector(LAYER_SELECTOR) !== null) return;
+    if (isKeyTaken(event) || document.querySelector(LAYER_SELECTOR) !== null) return;
     event.preventDefault();
     if (!event.repeat && pressedAt.current === null) pressedAt.current = Date.now();
     // 누르는 동안의 키 반복은 처음 누름의 타이머를 그대로 둔다. 이미 보이면(켰거나 보는 중) 차오를 것이 없다

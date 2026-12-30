@@ -27,7 +27,7 @@ from app.sop.export_rows import (
     list_row_sources,
     resolve_paragraphs,
 )
-from app.sop.sheet_model import ChangeSegment, find_shared_cols
+from app.sop.sheet_model import ChangeSegment, SheetRow, find_shared_cols
 
 _ids = iter(range(1000, 100_000))
 
@@ -268,12 +268,12 @@ def _segments(row) -> list[tuple[str, str]]:  # noqa: ANN001 -- SheetRow
 
 
 def test_change_summary_shows_only_the_text_a_person_entered_on_a_changed_row() -> None:
-    # 1 같음(글을 넣어도 빈칸) · 2 바뀜+직접 넣은 글 · 3 바뀜+비교에서 넣은 서식 조각 · 4 바뀜인데 넣은 글 없음(기계 비교 · "Revised" 없이 빈칸)
+    # 1 같음(사람이 쓴 글은 보인다, 사용자 결정 2026-12-29) · 2 바뀜+직접 넣은 글 · 3 바뀜+비교에서 넣은 서식 조각 · 4 바뀜인데 넣은 글 없음(기계 비교 · "Revised" 없이 빈칸)
     # · 5 바뀜+글 · 6 Deleted(빈칸). 1:다(7.5)는 덮는 매핑 행마다 제 글이다
     pieces = (ChangeSegment(kind="same", text="Zero the balance "), ChangeSegment(kind="add", text="after warm-up"))
     base = _with_states("same", "changed", "changed", "changed", "changed", None)
     mappings = (
-        replace(base[0], change_summary="Ignored on a same row."),
+        replace(base[0], change_summary="N/A"),
         replace(base[1], change_summary="Warm-up added."),
         replace(base[2], change_summary="Zero the balance after warm-up", change_summary_segments=pieces),
         base[3],
@@ -283,7 +283,7 @@ def test_change_summary_shows_only_the_text_a_person_entered_on_a_changed_row() 
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
-    assert [row.cells[7].text for row in rows] == ["", "Warm-up added.", "Zero the balance after warm-up", "", "Kept for 5 years.", "", ""]
+    assert [row.cells[7].text for row in rows] == ["N/A", "Warm-up added.", "Zero the balance after warm-up", "", "Kept for 5 years.", "", ""]
     assert [_segments(row) for row in rows] == [[], [], [("same", "Zero the balance "), ("add", "after warm-up")], [], [], [], []]
     assert rows[1].cells[7].segments is None  # 직접 넣은 평문은 조각이 없다
 
@@ -321,13 +321,30 @@ def test_a_run_mixing_a_paragraph_row_and_a_line_row_judges_the_justification_li
     assert count("") == ("1", "1")
 
 
-def test_a_same_row_leaves_the_summary_out_even_if_a_text_was_entered() -> None:
-    # 사람이 "바뀌지 않음"으로 되돌렸으면(실효 상태 same) 넣어 둔 글이 있어도 빈칸이다(U4)
-    mappings = tuple(replace(item, change_summary="Entered before.") for item in _with_states("changed", "changed", "changed", "changed", "same", None))
+def test_a_same_row_leaves_out_the_summary_taken_from_the_comparison() -> None:
+    # 바뀌었을 때 비교에서 넣어 둔 글(조각이 남은 글)은 글이 같아지면 맞지 않는다 — 빈칸이고, 채우기의 대상이다
+    pieces = (ChangeSegment(kind="add", text="Entered before."),)
+    states = _with_states("changed", "changed", "changed", "changed", "same", None)
+    mappings = tuple(replace(item, change_summary="Entered before.", change_summary_segments=pieces) for item in states)
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
     assert rows[4].cells[7].text == "" and rows[4].cells[7].segments is None
+    assert rows[4].meta.fill_cols == [7, 8]
+
+
+def test_meta_tells_which_cells_a_person_can_edit_and_which_the_fill_takes() -> None:
+    base = _with_states("same", "changed", "changed", "same", "same", None)
+    mappings = (replace(base[0], justification_extra="Kept."), *base[1:4], replace(base[4], source_kind="document", source_id=ASIS.id), base[5])
+
+    metas = [row.meta for row in build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))]
+
+    # 같음 + 사유 있음 · 바뀜 둘 · 같음 · Deleted(사유만). 문서째 매핑뿐인 행(8.1)은 고치지 못한다
+    assert [(meta.card_id, meta.edit_cols, meta.fill_cols) for meta in metas] == [
+        (1, [7, 8], [7]), (2, [7, 8], []), (3, [7, 8], []), (4, [7, 8], [7, 8]), (6, [8], []), (None, [], []),
+    ]
+    # 써야 하는 빈 칸은 바뀐 행에만(셋째 행은 사유가 이미 있다) — 같음 · Deleted · 미배정은 없다
+    assert [meta.missing_cols for meta in metas] == [[], [7, 8], [7], [], [], []]
 
 
 def test_info_counts_changed_rows_and_those_without_a_justification() -> None:
@@ -552,14 +569,14 @@ def mark(paragraph_id: int, mapping_id: int = 90, **fields: object) -> SnapMark:
     return SnapMark(mapping_id=mapping_id, paragraph_id=paragraph_id, **fields)
 
 
-def list_places(sent: dict[str, list[int]], *marks: SnapMark) -> list[str]:
+def list_places(sent: dict[str, list[int]], *marks: SnapMark, row_layout: str = "each") -> list[str]:
     """시트 차례 — As-is 행은 그 label, To-be에만 있는 행은 "+<To-be 문단>"."""
     sources = {"A": A, "B": B, "C": C}
     mappings = tuple(
         SnapMapping(at * 10 + offset, "paragraph", sources[label].id, "paragraph", target, offset)
         for at, (label, targets) in enumerate(sent.items(), 1) for offset, target in enumerate(targets)
     )
-    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), marks=marks))
+    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), marks=marks, row_layout=row_layout))
     return [f"+{row.meta.tobe_paragraph_id}" if row.meta.paragraph_id is None else row.cells[2].text for row in rows]
 
 
@@ -577,6 +594,140 @@ def test_added_rows_follow_the_row_before_them(sent: dict[str, list[int]], marke
     assert list_places(sent, *(mark(paragraph_id, 90 + at) for at, paragraph_id in enumerate(marked))) == expected
 
 
+def test_added_rows_find_any_target_of_a_row_that_holds_several() -> None:
+    # 한 행에 모으면 매핑 행 하나로는 받은 문단을 다 알 수 없다 — 둘째 To-be(404)도 닻이 된다
+    assert list_places({"A": [401, 404], "B": [402]}, mark(403), row_layout="one") == ["A", "B", "+403", "C"]
+    assert list_places({"A": [501, 402]}, mark(403), row_layout="one") == ["A", "+403", "B", "C"]
+
+
+def test_one_row_holds_every_target_and_joins_their_texts() -> None:
+    mappings = (
+        SnapMapping(1, "paragraph", A.id, "paragraph", 501, 0, justification_extra="Moved.", change_summary="Steps split.", unchanged_state="changed"),
+        SnapMapping(2, "paragraph", A.id, "paragraph", 401, 1, justification_extra="Moved.", change_summary="", unchanged_state="changed"),
+        SnapMapping(
+            3, "paragraph", A.id, "paragraph", 403, 2, justification_extra="Own reason.", change_summary="Hidden.",
+            change_summary_segments=(ChangeSegment(kind="add", text="Hidden."),), unchanged_state="same",
+        ),
+        SnapMapping(4, "paragraph", B.id, "paragraph", 401, 0),
+        SnapMapping(5, "paragraph", B.id, "deleted", None, 1),
+    )
+    shot = replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), row_layout="one")
+
+    rows = build_restructuring_rows(shot)
+
+    assert [row.cells[2].text for row in rows] == ["A", "B", "B", "C"]  # Deleted는 제 행이다
+    first = rows[0]
+    assert first.meta.card_ids == [1, 2, 3] and first.meta.card_id == 1 and first.meta.mapping_id == 1
+    # 글이 같은 쪽(403)에 비교에서 넣어 둔 글은 행이 바뀌었어도 보이지 않는다 — To-be마다의 상태로 고른다
+    # 글은 보낸 차례(501 · 401 · 403)가 아니라 To-be 차례고, 같은 글은 한 번 적고 괄호에 여러 곳을 모은다
+    assert (first.cells[7].text, first.cells[8].text) == ("Steps split. (Chapter 1)", "Moved. (1, Chapter 1)\nOwn reason. (3)")
+    assert [[step.paragraph_ids for step in group.steps] for group in first.meta.groups] == [[[401]], [[403]], [[501]]]  # 나뉜 행은 한 곳마다 묶음 하나
+    assert [place.model_dump() for place in first.meta.places] == [
+        {"card_id": 2, "texts": {7: "", 8: "Moved."}}, {"card_id": 3, "texts": {7: "", 8: "Own reason."}},
+        {"card_id": 1, "texts": {7: "Steps split.", 8: "Moved."}},
+    ]
+    assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (1, 0)
+
+
+@pytest.mark.parametrize(("first", "second", "expected"), [
+    ({"justification_extra": "Form number changed.", "change_summary": "Same."}, {"justification_extra": "Rule 7 applied.", "change_summary": "Same."}, [8]),
+    ({"change_summary": "Steps split."}, {"change_summary": "Steps joined."}, [7]),
+    ({"justification_extra": "Moved."}, {"justification_extra": "Moved."}, []),
+    ({"justification_extra": "Moved."}, {}, [8]),  # 한쪽에만 썼다 — 빈 곳도 다른 것이다(사용자 결정 2026-12-31)
+    ({"justification_extra": "Moved."}, {"justification_extra": " "}, [8]),
+    ({}, {}, []),
+    # 글이 같은 쪽에 비교에서 넣어 둔 글은 보이지 않는다 — 그쪽은 빈 곳이다
+    ({"change_summary": "Steps split."}, {"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, [7]),
+    ({"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, {}, []),
+])
+def test_one_row_tells_which_texts_differ_between_its_targets(first: dict, second: dict, expected: list[int]) -> None:
+    mappings = tuple(
+        SnapMapping(at, "paragraph", A.id, "paragraph", target, at, **{"unchanged_state": "changed"} | fields)
+        for at, target, fields in ((1, 401, first), (2, 501, second))
+    )
+    shot = snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings)
+
+    one, each = (build_restructuring_rows(replace(shot, row_layout=layout)) for layout in ("one", "each"))
+
+    assert one[0].meta.card_ids == [1, 2] and one[0].meta.mixed_cols == expected
+    assert not any(row.meta.mixed_cols for row in each)  # To-be마다 한 행이면 글도 제 것이다
+
+
+def test_texts_of_a_whole_document_mapping_split_without_a_card() -> None:
+    # 문서째 보낸 곳도 글이 다르면 나눈다 — 여기서 고칠 수 없어 부를 카드가 없을 뿐이다
+    mappings = tuple(
+        SnapMapping(at, "document", PUMP_ASIS.id, "paragraph", target, at, justification_extra=f"Reason {at}.", unchanged_state="changed")
+        for at, target in ((1, 401), (2, 501))
+    )
+
+    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), row_layout="one"))
+
+    assert rows[0].cells[8].text == "Reason 1. (1)\nReason 2. (Chapter 1)" and rows[0].meta.edit_cols == []
+    assert [place.model_dump() for place in rows[0].meta.places] == [{"card_id": None, "texts": {8: "Reason 1."}}, {"card_id": None, "texts": {8: "Reason 2."}}]
+
+
+def build_one_row(*mappings: SnapMapping, asis: tuple[SnapParagraph, ...] = (A,), **fields: object) -> list[SheetRow]:
+    return build_restructuring_rows(replace(snapshot(replace(PUMP_ASIS, paragraphs=asis), NEW_SOP, NEW_WI, mappings=mappings), row_layout="one", **fields))
+
+
+def send(at: int, target: int, summary: str = "", justification: str = "", **fields: object) -> SnapMapping:
+    return SnapMapping(at, "paragraph", A.id, "paragraph", target, at, change_summary=summary, justification_extra=justification, **{"unchanged_state": "changed"} | fields)
+
+
+def test_each_text_column_splits_on_its_own() -> None:
+    row = build_one_row(send(1, 501, "Steps split.", "Moved."), send(2, 401, "Rule kept.", "Moved."))[0]
+
+    assert (row.cells[7].text, row.cells[8].text) == ("Rule kept. (1)\nSteps split. (Chapter 1)", "Moved.")  # 모두 같은 칸은 괄호가 없다
+    assert row.meta.mixed_cols == [7] and [place.texts for place in row.meta.places] == [{7: "Rule kept."}, {7: "Steps split."}]
+    assert row.cells[4].text == "① SOP-QA-0400\n② WI-QA-0500"  # Excel의 To-be 세 칸은 나누기 전과 같다
+
+
+def test_a_row_with_the_same_texts_stays_whole() -> None:
+    row = build_one_row(send(1, 401, "Steps split.", "Moved."), send(2, 403, "Steps split.", "Moved."))[0]
+
+    assert (row.cells[7].text, row.cells[8].text) == ("Steps split.", "Moved.")
+    assert len(row.meta.groups) == 1 and not {"places", "mixed_cols"} & row.meta.model_dump().keys()  # 없으면 응답에서 키째 빠진다
+
+
+def test_compared_text_keeps_its_colour_and_the_name_has_none() -> None:
+    pieces = (ChangeSegment(kind="del", text="old "), ChangeSegment(kind="add", text="new"))
+    row = build_one_row(send(1, 401, "old new", change_summary_segments=pieces), send(2, 501, "Typed."))[0]
+
+    assert [(piece.kind, piece.text) for piece in row.cells[7].segments] == [("del", "old "), ("add", "new"), ("same", " (1)\nTyped. (Chapter 1)")]
+    assert row.cells[7].text == "old new (1)\nTyped. (Chapter 1)"
+    assert [place.segments for place in row.meta.places] == [{7: list(pieces)}, {}]
+
+
+def test_the_name_follows_the_shortened_step() -> None:
+    shot = {"documents": (replace(PUMP_ASIS, paragraphs=(A,)), WI)}
+    full, short = (build_one_row(send(1, 104, "One."), send(2, 202, "Two.", step_level=level), **shot)[0] for level in (0, 1))
+    levels = full.meta.groups[0].steps[0].places[0].levels
+
+    assert levels[0] == "C (Chapter 1, 1.1)" and len(levels) > 1
+    assert (full.cells[7].text, short.cells[7].text) == (f"Two. ({levels[0]})\nOne. (Chapter 3)", f"Two. ({levels[1]})\nOne. (Chapter 3)")
+    assert short.meta.groups[0].steps[0].text == levels[1]
+
+
+def test_a_split_cell_is_never_faint() -> None:
+    twice = replace(A, lines=(line("A Synthetic step A.", hidden_len=2), line("Synthetic second line.")))
+    first, second = (item.id for item in twice.lines)
+    mappings = tuple(
+        SnapMapping(at, "line", source, "paragraph", target, at, justification_extra=text, unchanged_state="changed")
+        for at, source, target, text in ((1, first, 401, "Moved."), (2, first, 402, "Own."), (3, second, 402, "Own."), (4, second, 401, "Moved."), (5, second, 501, "Own."))
+    )
+
+    rows = build_one_row(*mappings, asis=(twice,))
+
+    assert [row.meta.mixed_cols for row in rows] == [[8], [8]] and all(8 not in row.meta.shared_cols for row in rows)
+
+
+def test_a_place_in_an_unread_document_keeps_its_text_without_a_name() -> None:
+    row = build_one_row(send(1, 501, "Lost."), send(2, 401, "Kept."), documents=(replace(PUMP_ASIS, paragraphs=(A,)), NEW_SOP, replace(NEW_WI, status="failed")))[0]
+
+    assert row.cells[7].text == "Kept. (1)\nLost."
+    assert [(len(group.docs), len(group.steps)) for group in row.meta.groups] == [(1, 1), (0, 0)] and [place.card_id for place in row.meta.places] == [2, 1]
+
+
 def test_added_row_cells() -> None:
     pieces = (ChangeSegment(kind="add", text="Wipe the pump."),)
     shot = replace(
@@ -590,7 +741,7 @@ def test_added_row_cells() -> None:
         "-", "-", "-", "-", "WI-QA-0201", "Balance Operation", "C (Chapter 1, 1.1)", "Wipe the pump.", "New step.",
     ]
     assert list(row.cells[7].segments) == list(pieces) and row.kind == "group_start"
-    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "shared_cols": []}
+    assert row.meta.model_dump(exclude={"groups"}) == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "card_id": 90, "card_ids": [90], "edit_cols": [7, 8], "fill_cols": [], "missing_cols": [], "shared_cols": []}
 
 
 def test_info_counts_added_rows() -> None:

@@ -118,7 +118,7 @@ export function ManualChatWindow({ screen, onClose }: ManualChatWindowProps) {
     inputRef.current?.focus(); // 창을 그사이 닫았으면 없다
   };
 
-  // 기다리는 동안 창 안의 Esc는 묻기를 끊는다 - 창은 aria-modal이 아니라 기다리지 않을 때의 Esc는 그대로 뒤 화면으로 간다
+  // 기다리는 동안 창 안의 Esc는 묻기를 끊는다 - 창은 aria-modal이 아니지만 창 안에서 누른 글쇠는 뒤 화면이 받지 않는다(assign-keys isKeyTaken)
   const handleWindowKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !isAsking || event.nativeEvent.isComposing) return;
     event.preventDefault();

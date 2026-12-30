@@ -27,7 +27,7 @@ interface PeopleTableProps {
 }
 
 export function PeopleTable({ people, today, view, isStale }: PeopleTableProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const columns: DataColumn<UsagePerson>[] = [
     {
       key: "person",
@@ -38,8 +38,8 @@ export function PeopleTable({ people, today, view, isStale }: PeopleTableProps) 
       // 이름 · 아이디는 칩 하나로(누르면 사람 창), 부서는 그 아래 한 줄
       cell: (person) => (
         <span className="adm-two items-start">
-          <PersonChip loginId={person.login_id} name={person.name} />
-          {person.department && <span className="adm-t2">{person.department}</span>}
+          <PersonChip loginId={person.login_id} person={person} />
+          {person.department && <span className="adm-t2">{(lang === "ko" && person.korean_dept) || person.department}</span>}
         </span>
       ),
     },

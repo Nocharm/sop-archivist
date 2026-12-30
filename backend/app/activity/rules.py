@@ -47,6 +47,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("admin.ai_models", ("PUT", "/api/admin/ai/models/{selector:path}"), ("PUT", "/api/admin/ai/features/{feature}"),
              ("POST", "/api/admin/ai/model-check")),
     **_write("ai.retry", ("POST", "/api/ai/jobs/{request_id}/retry")),
+    **_read("pick.translate", ("POST", "/api/bundles/{bundle_id}/pick-lists/translate")),  # 쓴 글은 남기지 않는다 — 경로만
     **_read("manual.ask", ("POST", "/api/manual/ask")),  # 질문 글은 남기지 않는다 — 경로만(사용자 결정 2026-12-14)
     **_write(
         "admin.reference",
@@ -72,13 +73,18 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("document.upload", ("POST", f"{_B}/documents")),
     **_write("document.edit", ("PATCH", _D), ("POST", f"{_D}/side-answer")),
     **_write("document.reread", ("POST", f"{_D}/reread")),
+    **_write("document.replace", ("POST", f"{_D}/replace"), ("POST", f"{_D}/revert")),
+    **_read("document.replace_check", ("POST", f"{_D}/replace-preview"), ("POST", f"{_B}/documents/same-number")),
     **_write("document.delete", ("DELETE", _D)),
     **_write("paragraph.edit", ("POST", f"{_B}/paragraph-edits"), ("POST", f"{_B}/paragraph-edits/undo")),
     **_write("object.send", ("POST", f"{_B}/object-sends"), ("POST", f"{_B}/object-sends/undo")),
     **_write("mapping.save", ("POST", f"{_B}/mappings/save")),
+    **_write("mapping.reset", ("POST", f"{_B}/reset"), ("POST", f"{_B}/reset/undo")),
     **_write("mapping.undo", ("POST", f"{_B}/mappings/undo")),
     **_write("batch.send", ("POST", f"{_B}/exact-matches/send")),
     **_write("justification.replace", ("POST", f"{_B}/justifications/replace")),
+    **_write("step.level", ("POST", f"{_B}/mappings/step-levels")),
+    **_write("unchanged.fill", ("POST", f"{_B}/mappings/fill-unchanged")),
     **_write("icon.name", ("PUT", f"{_B}/icons/{{md5}}")),
     **_write("ai.change_summary", ("POST", f"{_B}/mappings/{{mapping_id}}/change-summary/suggest")),
     **_read("suggest", ("POST", f"{_B}/recommendations"), ("POST", f"{_B}/object-gate")),
@@ -95,6 +101,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
         ("GET", f"{_D}/drawings"),
         ("GET", f"{_D}/drawings/{{key}}.png"),
     ),
+    **_write("export.layout", ("PUT", f"{_B}/export/layout")),
     **_read("export.preview", ("GET", f"{_B}/export/preview")),
     # 덤프(대외비)를 누가 받았는지 사용 현황에 이름으로 남긴다
     **_read("admin.backup_download", ("GET", "/api/admin/backups/{name}")),
@@ -120,6 +127,8 @@ EXCLUDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/ai/jobs/recent"),
         ("GET", "/api/me"),
         ("GET", "/api/auth/mode"),
+        # 글을 쓰는 동안 멈출 때마다 부른다(영문 문구 추천)
+        ("POST", "/api/pick-lists/suggest"),
         # 앱을 열 때(와 탭이 다시 보일 때) 상단 바 확성기가 부른다
         ("GET", "/api/notices"),
     }

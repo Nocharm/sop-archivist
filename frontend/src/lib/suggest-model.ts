@@ -17,6 +17,9 @@ export interface SuggestPointer {
   lines?: boolean;
 }
 
+/** 이전에 보낸 곳 카드(Recheck)를 사람이 가리켰다 - 실제 To-be 문단 id와 겹치지 않는 SuggestPointer.targetId */
+export const RECHECK_POINT = 0;
+
 /** 카드의 어디를 눌렀나 - 카드 · 근거 줄의 줄 보내기 단추 · 숫자 글쇠(가리킨 그대로 보낸다) */
 export type SuggestPart = "card" | "lines" | "key";
 
@@ -182,6 +185,19 @@ export interface FocusTellInput {
 export function shouldTellFocus({ focusParagraphId, aiState, candidates, isSent, isLinePicked }: FocusTellInput): boolean {
   if (focusParagraphId === null || isLinePicked || isSent || aiState === null || aiState === "off" || candidates === undefined) return false;
   return !candidates.some((candidate) => candidate.basis.includes("ai"));
+}
+
+/**
+ * AI 순위가 끝나 같은 덩이를 다시 받았을 때 보일 답 - 고른 문단이 받아 둔 옛 답(ai_stale)을 보이는 중이면 그 문단의 항목은 앞의 것 그대로 둔다
+ * (사용자 결정 2026-12-19: 옛 답을 기다림 없이 보이되, 보고 있는 목록을 새 답으로 갈아 끼우지 않는다 - v2.5.64와 같은 까닭). 새 답은 그 문단을 떠난 뒤의
+ * 다음 받기에 들어온다. 다른 문단과 기다리던 문단(ai_pending)은 받은 그대로다
+ */
+export function keepStaleFocusItem(shown: Recommendations | null, incoming: Recommendations, focusParagraphId: number | null): Recommendations {
+  if (shown === null || focusParagraphId === null) return incoming;
+  const held = shown.items.find((item) => item.paragraph_id === focusParagraphId);
+  if (held === undefined || held.ai_stale !== true) return incoming;
+  if (!incoming.items.some((item) => item.paragraph_id === focusParagraphId)) return incoming;
+  return { ...incoming, items: incoming.items.map((item) => (item.paragraph_id === focusParagraphId ? held : item)) };
 }
 
 /** 카드 둘째 줄의 근거 줄(사용자 결정 2026-12-15 줄 추천 Q1) - 서버가 고른 줄(reason_line_ids) 가운데 첫 줄의 글과, Tree가 펼쳐 보이는 본문 줄(숨은 줄 뺌)에서의

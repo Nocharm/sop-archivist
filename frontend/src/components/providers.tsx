@@ -1,13 +1,14 @@
 // 인증 게이트 - 부팅 시 백엔드가 알려준 모드(dev|keycloak)로 DevGate/AuthGate를 고르고, 로그인한 화면에만 세션·앱 셸을 씌운다. layout이 LangProvider 안에서 한 번 쓴다.
 "use client";
 
+import { UserManager } from "oidc-client-ts";
 import { AuthProvider, useAuth, type ErrorContext } from "react-oidc-context";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { AuthLoadingScreen } from "@/components/auth-loading";
-import { setAuthToken } from "@/lib/api";
+import { setAuthToken, setTokenRenewer } from "@/lib/api";
 import { getCachedAuthMode, type AuthModeInfo } from "@/lib/auth-mode";
 import {
   clearAuthRetry,
@@ -19,7 +20,10 @@ import {
   tryConsumeAuthRetry,
 } from "@/lib/auth-return";
 import { clearBundleStore } from "@/lib/bundle-store";
+import { clearAiTextWatches } from "@/lib/ai-text-watch";
+import { clearTranslations } from "@/lib/translations";
 import { clearDirectoryCache } from "@/lib/directory-cache";
+import { clearUploads } from "@/lib/upload-store";
 import { getStoredDevUser, storeDevUser } from "@/lib/dev-auth";
 import { buildOidcSettings } from "@/lib/keycloak-login";
 import { SessionProvider } from "@/lib/session";
@@ -104,6 +108,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     signingOutRef.current = true;
+    clearUploads(); // 토큰을 지우기 전에 - 남은 파일이 토큰 없이 나가지 않게
     // removeUser는 로컬 토큰만 지우고 Keycloak SSO 세션은 살아 있다 - 로그인 페이지가 바로 되살리지 않게 억제한다
     setAutoLoginSkip();
     // 로그인 페이지의 "모든 세션 종료" 패널이 쓸 id_token - removeUser 뒤에는 사라지므로 먼저 보관한다
@@ -112,6 +117,8 @@ function AuthGate({ children }: { children: ReactNode }) {
     }
     await auth.removeUser();
     clearBundleStore();
+    clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     router.replace(LOGIN_PATH);
   };
@@ -134,6 +141,21 @@ function AuthGate({ children }: { children: ReactNode }) {
   );
 }
 
+// AuthProvider가 쓸 UserManager를 여기서 만들어 api.ts의 401 다시 받기와 함께 쓴다. 매니저의 signinSilent를 그대로 부르는 까닭:
+// react-oidc-context가 감싼 auth.signinSilent는 isLoading을 세워 AuthGate가 화면(쓰던 글)을 내리고, 실패하면 error를 세워 로그인으로 보낸다.
+// 매니저를 바로 부르면 성공은 자동 갱신과 같은 userLoaded로 auth.user만 바뀌고, 실패는 아무 상태도 바꾸지 않는다(지금처럼 401).
+function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children: ReactNode }) {
+  const [userManager] = useState(() => new UserManager(buildOidcSettings(modeInfo)));
+  const renewToken = useCallback(async () => (await userManager.signinSilent())?.access_token ?? null, [userManager]);
+  // 렌더 단계에서 꽂는다 - setAuthToken과 같은 까닭(자식 페이지의 첫 요청이 이 컴포넌트의 effect보다 먼저 나간다)
+  setTokenRenewer(renewToken);
+  return (
+    <AuthProvider userManager={userManager} onSigninCallback={handleSigninCallback}>
+      <AuthGate>{children}</AuthGate>
+    </AuthProvider>
+  );
+}
+
 function DevGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -150,7 +172,10 @@ function DevGate({ children }: { children: ReactNode }) {
 
   const signOut = () => {
     storeDevUser(null);
+    clearUploads();
     clearBundleStore();
+    clearTranslations();
+    clearAiTextWatches();
     clearDirectoryCache();
     router.replace(LOGIN_PATH);
   };
@@ -189,9 +214,5 @@ export function Providers({ children }: { children: ReactNode }) {
   if (modeInfo.mode === "dev") {
     return <DevGate>{children}</DevGate>;
   }
-  return (
-    <AuthProvider {...buildOidcSettings(modeInfo)} onSigninCallback={handleSigninCallback}>
-      <AuthGate>{children}</AuthGate>
-    </AuthProvider>
-  );
+  return <KeycloakAuth modeInfo={modeInfo}>{children}</KeycloakAuth>;
 }

@@ -5,7 +5,7 @@
 import type { ParagraphState, RecommendCandidate } from "@/lib/api-assign";
 import { hasOwnTargets } from "@/lib/assign-model";
 import type { ParagraphIndex } from "@/lib/paragraph-model";
-import type { TreeItem } from "@/lib/tree-model";
+import type { TreeDrawItem, TreeItem } from "@/lib/tree-model";
 
 /** 선 · 밝힘 · 차례 표시에 쓰는 추천 수 - Send 탭이 보이는 셋(숫자 글쇠 1~3)과 같다 */
 export const SUGGEST_LINKS = 3;
@@ -43,9 +43,9 @@ export interface TobeAnchor {
   id: number;
 }
 
-/** As-is Tree에서 선이 나가는 줄(P8) - 문단 줄, 또는 자기 대상을 가진 내용 줄(`assign-line-<id>`) */
+/** As-is Tree에서 선이 나가는 줄(P8) - 문단 줄, 또는 자기 대상을 가진 내용 줄(`assign-line-<id>`). 틈 · 문서 머리는 펼친 보기(lib/link-spread.ts)에서 접히거나 걸러진 문단의 것 */
 export interface AsisAnchor {
-  kind: "paragraph" | "line";
+  kind: "paragraph" | "line" | "gap" | "document";
   id: number;
 }
 
@@ -81,7 +81,7 @@ export function buildTobeShown(items: readonly TreeItem[], isSearching: boolean)
   for (const item of items) {
     if (item.type === "paragraph") paragraphs.add(item.info.paragraph.id);
     else if (item.type === "gap") for (const id of item.ids) gaps.set(id, item.ids[0]);
-    else documents.add(item.document.id);
+    else if (item.type === "document") documents.add(item.document.id);
   }
   return { paragraphs, documents, gaps, isSearching };
 }
@@ -135,7 +135,7 @@ export function listSentOrigins(state: ParagraphState | undefined, isOpen: boole
   return [...fromHead, ...fromLines.filter((sent) => !fromHead.some((item) => item.targetId === sent.targetId && item.targetLine === sent.targetLine))];
 }
 
-const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { paragraph: "g", line: "l" };
+const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { paragraph: "g", line: "l", gap: "s", document: "d" };
 
 /** As-is 시작 줄의 열쇠(`g12` 문단 · `l34` 줄) - 호버 연결의 data-hv(g: · l:)와 같은 글자 */
 export function getAsisAnchorKey(anchor: AsisAnchor): string {
@@ -144,13 +144,13 @@ export function getAsisAnchorKey(anchor: AsisAnchor): string {
 
 /** 시작 줄을 찾는 선택자 - As-is Tree의 문단 줄 · 내용 줄 testid(두 Tree가 같은 이름 - 문단 id는 두 쪽에 걸쳐 하나다) */
 export function selectAsisAnchor(anchor: AsisAnchor): string {
-  return anchor.kind === "paragraph" ? `[data-testid="assign-para-${anchor.id}"]` : `[data-testid="assign-line-${anchor.id}"]`;
+  return anchor.kind === "line" ? `[data-testid="assign-line-${anchor.id}"]` : selectTreeRow("asis", { kind: anchor.kind, id: anchor.id });
 }
 
 /**
  * 보낸 To-be 문단들의 끝 - 같은 To-be 줄에 문단 줄에서 이미 닿았으면 줄에서는 긋지 않는다(접혀 윗문단에 함께 닿는 것 포함). reached는 이미 그은 끝(열쇠 → 시작 줄 열쇠)
  */
-function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, paragraphId: number, origins: readonly SentOrigin[], index: ParagraphIndex, shown: TobeShown) {
+export function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, paragraphId: number, origins: readonly SentOrigin[], index: ParagraphIndex, shown: TobeShown) {
   const headKey = getAsisAnchorKey({ kind: "paragraph", id: paragraphId });
   for (const { targetId, origin, targetLine } of origins) {
     const anchor = findTobeAnchor(targetId, index, shown);
@@ -229,15 +229,58 @@ export function parseAnchorKey(key: string): TobeAnchor | null {
 
 /** 끝 줄을 찾는 선택자 - To-be Tree의 문단 줄 · "⋯ n hidden" · 문서 머리 testid(두 Tree가 같은 이름 - 문단 · 문서 id는 두 쪽에 걸쳐 하나다) */
 export function selectTobeAnchor(anchor: TobeAnchor): string {
-  if (anchor.kind === "gap") return `[data-testid="assign-tobe-gap-${anchor.id}"]`;
+  return selectTreeRow("tobe", anchor);
+}
+
+/** 한 Tree에서 그 줄을 찾는 선택자 - 틈만 쪽마다 이름이 다르다 */
+export function selectTreeRow(side: "asis" | "tobe", anchor: TobeAnchor): string {
+  if (anchor.kind === "gap") return `[data-testid="assign-${side}-gap-${anchor.id}"]`;
   return anchor.kind === "paragraph" ? `[data-testid="assign-para-${anchor.id}"]` : `[data-testid="assign-doc-${anchor.id}"]`;
 }
 
-/** 줄 열쇠(getAnchorKey) → To-be Tree의 줄 차례 - 아직 붙이지 않은 구간의 끝도 그려 두게(useProgressiveList minVisible) */
-export function buildTobeRowIndex(items: readonly TreeItem[]): Map<string, number> {
+/** 그 줄의 열쇠(getAnchorKey) - 접힌 빈 문서 덩이는 선이 닿지 않아 열쇠가 없다 */
+function readRowKey(item: TreeDrawItem): string | null {
+  if (item.type === "paragraph") return getAnchorKey({ kind: "paragraph", id: item.info.paragraph.id });
+  if (item.type === "gap") return getAnchorKey({ kind: "gap", id: item.ids[0] });
+  return item.type === "document" ? getAnchorKey({ kind: "document", id: item.document.id }) : null;
+}
+
+/** 줄 열쇠(getAnchorKey) → Tree 줄 차례 - 아직 그리지 않은 구간의 줄을 부를 때(고름 · 따라가기 닻 · ↓ 칩) 그 줄 둘레를 그리고(lib/use-row-window.ts pins), 빈 칸 속 자리 표지를 놓는다 */
+export function buildRowIndex(items: readonly TreeDrawItem[]): Map<string, number> {
   const index = new Map<string, number>();
-  items.forEach((item, at) => index.set(item.type === "paragraph" ? `n${item.info.paragraph.id}` : item.type === "gap" ? `g${item.ids[0]}` : `d${item.document.id}`, at));
+  items.forEach((item, row) => {
+    const key = readRowKey(item);
+    if (key !== null) index.set(key, row);
+  });
   return index;
+}
+
+/** 빈 칸(그리지 않은 구간) 속 줄의 자리 표지 - 선의 끝이나 호버로 짚힌 줄이 거기 있으면 어림한 자리에 빈 요소를 둔다. 그래야 선 띠 · 판 가장자리가 그 줄이 위인지 아래인지 센다 */
+export interface SpaceMark {
+  row: number;
+  key: string;
+  /** 호버로 짚힌 줄 - 판 가장자리 "n more above · below"가 센다 */
+  isLinked: boolean;
+}
+
+/** 자리 표지를 찾는 선택자 - 줄이 그려져 있으면 selectTobeAnchor가 먼저다 */
+export function selectSpaceMark(key: string): string {
+  return `[data-space-mark="${key}"]`;
+}
+
+/** 자리 표지를 둘 줄 - 선의 끝(ends)과 호버로 짚힌 줄(linkedKeys), As-is 쪽에서 선이 나가는 줄(originKeys - lib/link-spread.ts). Tree에 없는 열쇠(접힌 곳)는 뺀다. 줄 차례로 */
+export function listSpaceMarks(rowIndex: ReadonlyMap<string, number>, ends: readonly LinkEnd[], linkedKeys: Iterable<string>, originKeys: Iterable<string> = []): SpaceMark[] {
+  const marks = new Map<string, SpaceMark>();
+  const add = (key: string, isLinked: boolean) => {
+    const row = rowIndex.get(key);
+    if (row === undefined) return;
+    const held = marks.get(key);
+    marks.set(key, { row, key, isLinked: isLinked || held?.isLinked === true });
+  };
+  for (const end of ends) add(getAnchorKey(end.anchor), false);
+  for (const key of originKeys) add(key, false);
+  for (const key of linkedKeys) add(key, true);
+  return [...marks.values()].sort((a, b) => a.row - b.row);
 }
 
 /** 커서 문단에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */
@@ -257,6 +300,8 @@ export interface TobeLinkView {
   ends: readonly LinkEnd[];
   /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳만. 추천 · Enter가 갈 곳으로는 저절로 굴리지 않는다(산만하다 - 사용자 요청 2026-12-11) */
   follow: TobeAnchor | null;
+  /** 펼친 보기(As-is 여럿 · To-be만 고름) - 화면 밖 끝을 ↑ · ↓ 칩 대신 꼬리로 그린다(lib/link-spread.ts) */
+  isSpread?: true;
 }
 
 export interface TobeLinkInput {
@@ -387,6 +432,8 @@ export function listHoverEnds(
   if (paragraphId === null || paragraphId === view.cursorParagraphId) return [];
   const ends: LinkEnd[] = [];
   addSentEnds(ends, new Map(), "hov", paragraphId, listSentOrigins(state, openParagraphs.has(paragraphId)), index, shown);
+  // 펼친 보기에서 이미 그은 짝은 다시 긋지 않는다
+  if (view.isSpread) return ends.filter((end) => !view.ends.some((held) => held.kind === "to" && held.paragraphId === paragraphId && held.targetId === end.targetId));
   return ends;
 }
 
@@ -432,10 +479,25 @@ export interface LinkPaint {
   originSpan: Band | null;
 }
 
-function isInBand(y: number, band: Band): "in" | "up" | "down" {
+export function isInBand(y: number, band: Band): "in" | "up" | "down" {
   if (y < band.top + LINK_EDGE_PX) return "up";
   if (y > band.bottom - LINK_EDGE_PX) return "down";
   return "in";
+}
+
+/** 끝 하나의 실제 두 줄과 자리 - 그려지지 않은 내용 줄은 문단 줄로 옮긴다(folded는 To-be 줄이 접혀 문단 줄에 닿음) */
+export function resolveLinkEnd(end: LinkEnd, measure: LinkMeasure): { from: string; y1: number | null; key: string; y2: number | null; folded: boolean } {
+  let from = getAsisAnchorKey(end.origin);
+  let y1 = measure.origins.get(from) ?? null;
+  if (y1 === null && end.origin.kind === "line") {
+    from = getAsisAnchorKey({ kind: "paragraph", id: end.paragraphId });
+    y1 = measure.origins.get(from) ?? null;
+  }
+  // 줄 대상은 그 To-be 줄이 그려져 있으면 줄에, 아니면 문단 줄(anchor)에 점선으로
+  const lineKey = end.tobeLine === undefined ? null : getLineAnchorKey(end.tobeLine);
+  const lineY = lineKey === null ? null : (measure.ends.get(lineKey) ?? null);
+  const key = lineKey !== null && lineY !== null ? lineKey : getAnchorKey(end.anchor);
+  return { from, y1, key, y2: lineY ?? measure.ends.get(key) ?? null, folded: lineKey !== null && lineY === null };
 }
 
 /**
@@ -457,21 +519,10 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, fo
   const counted = new Set<string>();
   for (const end of ends) {
     if (found !== null && !found.has(end.targetId)) continue;
-    let from = getAsisAnchorKey(end.origin);
-    let y1 = measure.origins.get(from) ?? null;
-    if (y1 === null && end.origin.kind === "line") {
-      from = getAsisAnchorKey({ kind: "paragraph", id: end.paragraphId });
-      y1 = measure.origins.get(from) ?? null;
-    }
+    const { from, y1, key, y2, folded } = resolveLinkEnd(end, measure);
     if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
-    // 줄 대상은 그 To-be 줄이 그려져 있으면 줄에, 아니면 문단 줄(anchor)에 점선으로
-    const lineKey = end.tobeLine === undefined ? null : getLineAnchorKey(end.tobeLine);
-    const lineY = lineKey === null ? null : (measure.ends.get(lineKey) ?? null);
-    const key = lineKey !== null && lineY !== null ? lineKey : getAnchorKey(end.anchor);
-    const folded = lineKey !== null && lineY === null;
     if (drawn.has(`${end.kind}:${from}>${key}`)) continue;
     drawn.add(`${end.kind}:${from}>${key}`);
-    const y2 = lineY ?? measure.ends.get(key) ?? null;
     const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
     if (where === "in" && y2 !== null) {
       paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2, ...(folded ? { folded: true as const } : {}) });

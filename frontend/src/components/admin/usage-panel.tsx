@@ -18,6 +18,7 @@ import { formatCount, translateOrRaw } from "@/lib/admin-format";
 import { getRecording, getUsageSummary, type UsageDays, type UsageKpi, type UsageSummary } from "@/lib/api-usage";
 import { humanizeApiError } from "@/lib/api-errors";
 import { formatKstShort } from "@/lib/datetime";
+import { getDisplayName } from "@/lib/display-name";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
@@ -38,7 +39,7 @@ const KPI_ICONS: Record<UsageKpi["key"], LucideIcon> = {
 };
 
 export function UsagePanel() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const me = useMe();
   const canEdit = hasPermission(me, "permission.manage");
   const [days, setDays] = useState<UsageDays>(DEFAULT_DAYS);
@@ -70,7 +71,7 @@ export function UsagePanel() {
         : (bundle.title ?? t("usage.bundle.hiddenOption", { id: bundle.bundle_id })),
     })),
   ];
-  const personList: PickedOption[] = [{ value: "", label: t("usage.person.all") }, ...(data?.people ?? []).map((person) => ({ value: person.login_id, label: person.name || person.login_id }))];
+  const personList: PickedOption[] = [{ value: "", label: t("usage.person.all") }, ...(data?.people ?? []).map((person) => ({ value: person.login_id, label: getDisplayName(person, lang) }))];
   // 고른 칸의 이름을 기억한다 - 기간을 좁혀 그 Bundle · 사람이 목록에서 빠져도 맨 id 대신 이름이 남게(렌더 중 맞춤, 같으면 같은 값이라 다시 그리지 않는다)
   const bundleMemory = rememberPicked(bundleList, bundleId, bundleSeen);
   if (bundleMemory !== bundleSeen) setBundleSeen(bundleMemory);

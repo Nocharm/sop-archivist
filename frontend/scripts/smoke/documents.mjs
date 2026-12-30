@@ -34,6 +34,21 @@ const FLOW_DOCX_PY = [
   "open(sys.argv[1], 'wb').write(build_docx(body))",
 ].join("\n");
 
+// 고친 파일로 바꾸기 - 번호가 같고 글 한 줄만 다른 합성 문서 둘을 단계가 그 자리에서 쓴다(인자: 폴더)
+const EDITED_FILES = ["SYNTHETIC_SOP-QA-0106 Edited file v1.0.docx", "SYNTHETIC_SOP-QA-0106 Edited file v2.0.docx"];
+const EDITED_TEXTS = ["Synthetic sentence of the first file.", "Synthetic sentence of the edited file."];
+const EDITED_DOCX_PY = [
+  "import pathlib, sys",
+  "from tests.docx_factory import build_docx, p",
+  `for name, text in zip(${JSON.stringify(EDITED_FILES)}, ${JSON.stringify(EDITED_TEXTS)}):`,
+  "    body = p('1. Purpose') + p(text) + p('2. Scope') + p('Synthetic sentence both files share.')",
+  "    pathlib.Path(sys.argv[1], name).write_bytes(build_docx(body))",
+].join("\n");
+
+function writeEditedFiles(dir) {
+  execFileSync(findBackendPython(), ["-c", EDITED_DOCX_PY, dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+}
+
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
   const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-docs-"));
@@ -63,10 +78,17 @@ async function sendParagraphToChapter3(page, bundleId) {
   return source;
 }
 
+/** 문서 줄의 ⋯에서 항목 하나를 누른다 */
+async function pickRowMenu(page, documentId, action) {
+  await page.locator(`[data-testid="documents-row-${documentId}-more"]`).click();
+  await page.locator(`[data-testid="documents-row-${documentId}-${action}"]`).click();
+}
+
 export async function run() {
-  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청 하나만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다)
+  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다) - 같은 번호의 문서라 바꾸기가 먼저 같은 파일이라 거절하고(v2.6.14), 이어 업로드가 거절한다
+  const sameFileReplace = { method: "POST", path: /^\/api\/documents\/\d+\/replace-preview$/, status: 409, count: 1 };
   const duplicateUpload = { method: "POST", path: /^\/api\/bundles\/\d+\/documents$/, status: 409, count: 1 };
-  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload] }, async ({ page, takeShot }) => {
+  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload, sameFileReplace] }, async ({ page, takeShot }) => {
     let bundleId = null;
     const dir = writeSmokeFiles();
     try {
@@ -151,11 +173,15 @@ export async function run() {
     check("each To-be document has its seeded number of visible paragraphs", shape === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 17], ["WI-QA-0202", 18]]), shape);
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
-    // 행 단추는 두 쪽이 같다(lib/document-model listRowActions) - 읽은 문서 줄마다 Paragraph Excel · Re-read · Original
+    // 행 단추는 두 쪽이 같다(lib/document-model listRowActions) - 읽은 문서 줄마다 Original과 ⋯, ⋯에는 덜 쓰는 넷
     for (const side of ["asis", "tobe"]) {
       const ready = await page.locator(`[data-testid="documents-list-${side}"] [data-testid^="documents-row-"][data-status="ready"]`).count();
-      const counts = await Promise.all(["paragraph-excel", "reread", "original"].map((action) => page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-${action}"]`).count()));
-      check(`every Ready ${side} row has Paragraph Excel, Re-read and Original`, ready === (side === "asis" ? 6 : 3) && counts.every((count) => count === ready), JSON.stringify([ready, counts]));
+      const counts = await Promise.all(["more", "original"].map((action) => page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-${action}"]`).count()));
+      check(`every Ready ${side} row has Original and ⋯`, ready === (side === "asis" ? 6 : 3) && counts.every((count) => count === ready), JSON.stringify([ready, counts]));
+      await page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-more"]`).first().click();
+      const items = await page.locator('[role="menuitem"]').evaluateAll((els) => els.map((el) => el.dataset.testid.replace(/^documents-row-\d+-/, "")));
+      check(`⋯ of a ${side} row has the four other actions`, items.join(" · ") === "paragraph-excel · reread · replace · delete", items.join(" · "));
+      await page.keyboard.press("Escape");
       const excel = await callApi(page, "GET", `/bundles/${koBundleId}/paragraph-excel?side=${side}`);
       check(`the ${side} paragraph Excel of the bundle downloads as an xlsx`, excel.status() === 200 && (excel.headers()["content-disposition"] ?? "").includes("_Paragraphs_"), String(excel.status()));
     }
@@ -215,9 +241,183 @@ export async function run() {
     check("the file is drawn as pages inside the shadow root, with a page chip", (await pages.count()) >= 1 && (await pages.evaluateAll((all) => all.every((one) => one.getRootNode() instanceof ShadowRoot))) && (await page.locator('[data-testid="documents-original-page-chip"]').count()) === 1);
     check("the window names the file and paints nothing", (await getText(page, "documents-original-modal")).includes(tobe.file_name) && (await page.locator('[data-testid="documents-original"] .is-ov-picked').count()) === 0);
     await takeShot("documents-original.png");
+
+    // 머리말은 문서 처음에 한 번 - 화면에서 벗어나면 구석 아이콘에 올려 본다(사용자 요청 2026-12-30)
+    const bands = page.locator('[data-testid="documents-original-bands"]');
+    check("the header icon stays away while the header is on screen", (await bands.count()) === 0);
+    await page.locator('[data-testid="documents-original"] .ov-scroll').evaluate((port) => port.scrollTo(0, port.scrollHeight));
+    await bands.waitFor({ timeout: T });
+    await bands.hover();
+    await wait(page, "documents-original-bands-box");
+    const boxText = await page.locator('[data-testid="documents-original-bands-box"]').evaluate((box) => [...box.querySelectorAll("*")].map((el) => el.shadowRoot?.textContent ?? "").join(" "));
+    check("pointing at the icon shows the header of the document", boxText.includes("Work Instruction"), boxText.slice(-120));
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
     check("Esc closes the window", true);
+  });
+
+  // 바꾸기 · 되돌리기는 문서 id를 지킨다 - 그려 둔 옛 파일이 새 이름 아래 다시 보이면 안 된다. 자기 묶음을 만들고 지운다
+  await runStep("documents: Original shows the new file after a replace, and the first one after going back", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-edited-"));
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke edited file", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [doc] = await listDocuments(page, bundleId);
+      const checkOriginal = async (at, when) => {
+        await page.locator(`[data-testid="documents-row-${doc.id}-original"]`).click();
+        await page.locator('[data-testid="documents-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+        const text = (await page.locator('[data-testid="documents-original"] section.sopa-ov').allTextContents()).join(" ");
+        check(`Original shows the right file ${when}`, text.includes(EDITED_TEXTS[at]) && !text.includes(EDITED_TEXTS[1 - at]), text.slice(0, 200));
+        check(`its window names that file ${when}`, (await getText(page, "documents-original-modal")).includes(EDITED_FILES[at]));
+        await takeShot(`documents-original-edited-${at}.png`);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
+      };
+      await checkOriginal(0, "after the upload");
+
+      const chooser = page.waitForEvent("filechooser");
+      await pickRowMenu(page, doc.id, "replace");
+      await (await chooser).setFiles(join(dir, EDITED_FILES[1]));
+      await wait(page, "documents-replace-summary");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(1, "after the replace");
+
+      await pickRowMenu(page, doc.id, "revert");
+      await wait(page, "documents-revert-body");
+      await page.locator('[data-testid="documents-revert-confirm-confirm"]').click();
+      await page.locator('[data-testid="documents-revert-confirm"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      await checkOriginal(0, "after going back");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  // 올리는 중에 탭을 닫으려 하면 브라우저가 묻고, 앱 안에서 옮겨 가면 묻지 않고 보내기가 이어진다(v2.6.7). 자기 묶음을 만들고 지운다
+  await runStep("documents: closing the tab while files upload asks first, moving inside the app keeps sending", {}, async ({ page }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    const dialogs = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.dismiss();
+    });
+    const tryClose = async () => {
+      await page.close({ runBeforeUnload: true });
+      await page.waitForTimeout(500);
+    };
+    let release = () => {};
+    const gate = new Promise((done) => {
+      release = done;
+    });
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke leave", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.route(`**/api/bundles/${bundleId}/documents`, async (route) => {
+        if (route.request().method() === "POST") await gate;
+        await route.continue();
+      });
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-drop-asis"]').click({ position: { x: 4, y: 4 } }); // 브라우저는 사람이 한 번이라도 누른 페이지에서만 묻는다
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles(ASIS_FILES.map((name) => join(dir, name)));
+      await page.locator('[data-testid^="documents-upload-"][data-state="sending"]').first().waitFor({ timeout: T });
+      await tryClose();
+      check("closing the tab while files upload asks first", dialogs.join() === "beforeunload" && !page.isClosed(), dialogs.join());
+
+      await page.locator(`a[href="/bundles/${bundleId}/assign"]`).first().click();
+      await page.waitForURL(`**/bundles/${bundleId}/assign`, { timeout: T });
+      check("moving inside the app does not ask", dialogs.length === 1, dialogs.join());
+      release();
+      let ready = 0;
+      for (const until = Date.now() + UPLOAD_T; ready < ASIS_FILES.length && Date.now() < until; await page.waitForTimeout(200)) {
+        ready = (await listDocuments(page, bundleId)).filter((doc) => doc.status === "ready").length;
+      }
+      check("every picked file still arrives after moving away", ready === ASIS_FILES.length, String(ready));
+    } finally {
+      release();
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  // 떠난 사이 같은 번호 파일은 기다리고 나머지는 올라간다 - 알림 한 번, 돌아오면 바꾸기 창. 자기 묶음을 만들고 지운다
+  await runStep("documents: a same-number file waits while Documents is closed, and the window opens on return", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    const dialogs = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      dialog.dismiss();
+    });
+    let release = () => {};
+    const gate = new Promise((done) => {
+      release = done;
+    });
+    try {
+      writeEditedFiles(dir);
+      bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke same number", output_lang: "en" } })).json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-drop-asis"]').click({ position: { x: 4, y: 4 } }); // 브라우저는 사람이 한 번이라도 누른 페이지에서만 묻는다
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, EDITED_FILES[0])]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [first] = await listDocuments(page, bundleId);
+
+      await page.route(`**/api/bundles/${bundleId}/documents`, async (route) => {
+        if (route.request().method() === "POST") await gate;
+        await route.continue();
+      });
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([EDITED_FILES[1], ASIS_FILES[0]].map((name) => join(dir, name)));
+      await page.locator('[data-testid^="documents-upload-"][data-state="sending"]').first().waitFor({ timeout: T });
+      check("no window opens while a file is uploading", (await page.locator('[data-testid="documents-replace"]').count()) === 0);
+      await page.locator(`a[href="/bundles/${bundleId}/assign"]`).first().click();
+      await page.waitForURL(`**/bundles/${bundleId}/assign`, { timeout: T });
+      const notice = page.locator('[data-testid="toast-info"]', { hasText: "Files not uploaded: 1 - check needed" });
+      check("nothing is said while the other file uploads", (await notice.count()) === 0);
+      release();
+      await notice.waitFor({ timeout: UPLOAD_T });
+      await takeShot("documents-upload-left.png");
+      const names = (await listDocuments(page, bundleId)).map((doc) => doc.file_name);
+      check("the other file arrived and the same-number file did not", names.length === 2 && names.includes(ASIS_FILES[0]) && !names.includes(EDITED_FILES[1]), names.join(", "));
+      await page.close({ runBeforeUnload: true });
+      await page.waitForTimeout(500);
+      check("closing the tab on Assign asks while a file waits", dialogs.join() === "beforeunload" && !page.isClosed(), dialogs.join());
+
+      await notice.locator('[data-testid^="toast-action-"]').click();
+      await page.waitForURL(`**/bundles/${bundleId}`, { timeout: T });
+      await wait(page, "documents-replace-summary");
+      check("the window asks about the file picked before leaving", (await getText(page, "documents-replace-file")).trim() === EDITED_FILES[1] && (await page.locator('[data-testid="documents-replace-new"]').count()) === 1);
+      check("its row is still in the column", (await page.locator('[data-testid^="documents-upload-"][data-state="waiting"]').count()) === 1);
+      await takeShot("documents-upload-return.png");
+      await page.locator('[data-testid="documents-replace-confirm"]').click();
+      await page.locator('[data-testid="documents-replace"]').waitFor({ state: "detached", timeout: UPLOAD_T });
+      const after = await listDocuments(page, bundleId);
+      check("Replace puts the file on the same document", after.length === 2 && after.find((doc) => doc.id === first.id)?.file_name === EDITED_FILES[1], JSON.stringify(after.map((doc) => [doc.id, doc.file_name])));
+      check("no row is left", (await page.locator('[data-testid^="documents-upload-"][data-state]').count()) === 0);
+    } finally {
+      release();
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
   });
 
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다
@@ -283,7 +483,7 @@ export async function run() {
 
       // Documents에서 WI를 지운다 - 매핑이 하나라 몇 개가 함께 지워지는지 먼저 묻는다
       await page.reload();
-      await page.locator(`[data-testid="documents-row-${wi.id}-delete"]`).click();
+      await pickRowMenu(page, wi.id, "delete");
       await wait(page, "documents-delete-confirm");
       // 파일 이름(WI-QA-0201)에도 1이 있다 - 수 문구 자체를 본다(en · ko documents.deleteSummary)
       check("the delete dialog counts the one mapping", /(^|\D)1 mappings that point at this document|매핑 1개가/.test(await getText(page, "documents-delete-confirm")), await getText(page, "documents-delete-confirm"));
@@ -361,9 +561,10 @@ export async function run() {
       }
     }
   });
-  // 다시 읽기는 두 쪽이 같다(v3 스텝 6) - 행의 Re-read가 서버의 지울 수(GET /documents/{id}/impact)를 확인 창에 보이고, 확인하면 저장된 추출로
-  // 줄 · 문단을 새로 짓는다. 그 문서의 매핑과 문단 조작은 지워지고, To-be면 그리로 보냈던 As-is 문단이 Target removed로 돌아온다
-  await runStep("documents: Re-read on either side shows what it removes, then rebuilds the document", {}, async ({ page, takeShot }) => {
+  // 다시 읽기는 두 쪽이 같다(v3 스텝 6) - 행의 Re-read가 남고 지워질 수(GET /documents/{id}/reread-impact)를 확인 창에 보이고, 확인하면 저장된
+  // 추출로 줄 · 문단을 새로 짓는다. 똑같이 나온 문단의 매핑은 남고(사용자 결정 2026-12-23), 손으로 나눈 문단의 매핑과 문단 조작은 지워진다 -
+  // 그리로 보냈던 As-is 문단은 Target removed로 돌아온다
+  await runStep("documents: Re-read on either side shows what stays and what goes, then rebuilds the document", {}, async ({ page, takeShot }) => {
     let bundleId = null;
     const dir = writeSmokeFiles();
     try {
@@ -379,42 +580,52 @@ export async function run() {
       const wi = docs.find((doc) => doc.file_name === TOBE_FILE);
       check("both documents are Ready", asisDoc?.status === "ready" && wi?.status === "ready", JSON.stringify(docs.map((doc) => [doc.file_name, doc.status])));
 
-      // 매핑 하나(As-is 문단 → WI Chapter 3)와 WI 문단 조작 하나(Hide - 매핑이 없는 문단의 대표 줄)를 API로
+      // 매핑 둘 - As-is 문단 → WI Chapter 3(다시 읽어도 똑같이 나온다), 다른 As-is 문단 → 손으로 나눈 WI 문단(조작 하나, 다시 읽으면 합쳐진다)
       const source = await sendParagraphToChapter3(page, bundleId);
-      const tobe = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json());
-      const wiLines = tobe.documents[0].lines;
-      const hideAt = wiLines.find((line) => !line.hidden && !line.is_head && line.kind === "sentence" && line.part === "body");
-      const hidden = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
-        data: { op: "hide", document_id: wi.id, line_ids: [hideAt.id], base_revision: tobe.revision, confirm: true },
+      const tobe = await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json();
+      const shownOf = (id) => tobe.documents[0].lines.filter((line) => line.paragraph_id === id && !line.hidden);
+      const host = tobe.documents[0].paragraphs.find((item) => item.label !== "Chapter 3" && shownOf(item.id).length >= 3);
+      const cutAt = shownOf(host.id).at(-1);
+      const cut = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
+        data: { op: "new_paragraph", document_id: wi.id, line_ids: [cutAt.id], base_revision: tobe.revision, confirm: true },
       });
-      check("the paragraph edit (Hide on one WI line) is saved", hidden.status() === 200 && (await hidden.json()).applied === true, String(hidden.status()));
+      const cutBody = await cut.json();
+      check("the paragraph edit (one WI line split off) is saved", cut.status() === 200 && cutBody.applied === true && cutBody.edits === 1, JSON.stringify(cutBody));
+      const made = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json()).documents[0].lines.find((line) => line.id === cutAt.id).paragraph_id;
+      const asisSide = await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=asis`)).json();
+      const other = asisSide.documents[0].paragraphs.find((item) => item.id !== source.id && !item.hidden && asisSide.documents[0].lines.some((line) => line.paragraph_id === item.id && line.is_content));
+      const sent = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        data: { revision: asisSide.revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: other.id }], targets: [{ kind: "paragraph", id: made }] }] },
+      });
+      check("another As-is paragraph is sent to the split-off WI paragraph", sent.status() === 200, String(sent.status()));
+      const readCounts = async () => Promise.all(["kept", "mappings", "edits"].map(async (key) => (await getText(page, `documents-reread-${key}`)).trim()));
 
-      // As-is 행: 지울 매핑 1 · 조작 0을 묻고, 닫으면 아무것도 바뀌지 않는다
+      // As-is 행: 매핑 둘이 다 남는다고 보이고, 닫으면 아무것도 바뀌지 않는다
       await page.reload();
-      await page.locator(`[data-testid="documents-row-${asisDoc.id}-reread"]`).click();
-      await wait(page, "documents-reread-confirm");
-      check("the As-is confirm counts one mapping and no edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 0$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
+      await pickRowMenu(page, asisDoc.id, "reread");
+      await wait(page, "documents-reread-kept");
+      const asisCounts = await readCounts();
+      check("the As-is confirm keeps both mappings", asisCounts.join(" · ") === "Mappings kept: 2 · Mappings removed: 0 · Paragraph edits removed: 0", asisCounts.join(" · "));
       await page.locator('[data-testid="documents-reread-confirm-cancel"]').click();
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
-      check("Cancel keeps the mapping", (await (await callApi(page, "GET", `/documents/${asisDoc.id}/impact`)).json()).mappings === 1);
 
-      // To-be 행: 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
-      await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
-      await wait(page, "documents-reread-confirm");
-      check("the To-be confirm counts one mapping and one paragraph edit", /^Mappings removed: 1$/.test((await getText(page, "documents-reread-mappings")).trim()) && /^Paragraph edits removed: 1$/.test((await getText(page, "documents-reread-edits")).trim()), await getText(page, "documents-reread-confirm"));
+      // To-be 행: 남는 매핑 1 · 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
+      await pickRowMenu(page, wi.id, "reread");
+      await wait(page, "documents-reread-kept");
+      const tobeCounts = await readCounts();
+      check("the To-be confirm keeps one mapping and removes one with the edit", tobeCounts.join(" · ") === "Mappings kept: 1 · Mappings removed: 1 · Paragraph edits removed: 1", tobeCounts.join(" · "));
       await takeShot("documents-reread.png");
       const applied = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}/reread`) && response.request().method() === "POST");
       await page.locator('[data-testid="documents-reread-confirm-confirm"]').click();
       const result = await (await applied).json();
-      check("Re-read removes the one mapping and the one edit", result.mappings_removed === 1 && result.edits_removed === 1, JSON.stringify(result));
+      check("Re-read does what the confirm said", result.mappings_kept === 1 && result.mappings_removed === 1 && result.edits_removed === 1, JSON.stringify(result));
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
-      const after = await (await callApi(page, "GET", `/documents/${wi.id}/impact`)).json();
-      check("nothing is left to remove after the re-read", after.mappings === 0 && after.edits === 0, JSON.stringify(after));
       const rebuilt = (await (await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`)).json()).documents[0];
-      const shownAgain = rebuilt.lines.find((line) => line.xml_path === hideAt.xml_path && line.text === hideAt.text);
-      check("the hidden line is shown again - the edit is gone", shownAgain !== undefined && !shownAgain.hidden, JSON.stringify([hideAt.text, shownAgain?.hidden]));
-      const back = (await (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json()).paragraphs.find((item) => item.id === source.id);
-      check("the As-is paragraph went back to to-do with Target removed", back?.state === "unassigned" && back.target_removed?.document_name === "WI-QA-0201", JSON.stringify(back));
+      check("the split-off line is back in one paragraph", !rebuilt.paragraphs.some((item) => item.id === made) && rebuilt.paragraphs.length === tobe.documents[0].paragraphs.length, String(rebuilt.paragraphs.length));
+      const after = (await (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json()).paragraphs;
+      const [kept, back] = [source.id, other.id].map((id) => after.find((item) => item.id === id));
+      check("the paragraph sent to Chapter 3 is still sent", kept?.state === "assigned" && kept.target_removed === null, JSON.stringify(kept));
+      check("the other As-is paragraph went back to to-do with Target removed", back?.state === "unassigned" && back.target_removed?.document_name === "WI-QA-0201", JSON.stringify(back));
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (bundleId !== null) {

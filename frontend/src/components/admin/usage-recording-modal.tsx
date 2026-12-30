@@ -1,7 +1,7 @@
 // 관리 > Usage > Recording settings 창 - 갈래 셋(오류 · 느림 / 쓰기 / 읽기)을 켜고 끄고, 펼치면 기능 하나씩도. 맨 아래 바뀐 이력. 바꾸기는 permission.manage만(없으면 읽기만).
 "use client";
 
-import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
 import { useState } from "react";
 
 import { InlineNotice } from "@/components/inline-notice";
@@ -12,6 +12,7 @@ import { translateOrRaw } from "@/lib/admin-format";
 import { putRecording, type Recording, type RecordingChange, type RecordingGroup } from "@/lib/api-usage";
 import { humanizeApiError } from "@/lib/api-errors";
 import { formatKstShort } from "@/lib/datetime";
+import { getDisplayName } from "@/lib/display-name";
 import { useI18n } from "@/lib/i18n";
 import { BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import {
@@ -85,6 +86,7 @@ export function UsageRecordingModal({ recording, canEdit, onClose, onSaved }: Us
       footer={
         <>
           <button type="button" className={BUTTON_SECONDARY} data-testid="usage-recording-cancel" disabled={isSaving} onClick={onClose}>
+            <X size={16} strokeWidth={1.5} aria-hidden />
             {t("common.cancel")}
           </button>
           {canEdit ? saveButton : <Tooltip label={t("usage.recording.needManage")} align="end">{saveButton}</Tooltip>}
@@ -187,7 +189,7 @@ function RecordingGroupRow({ group, features, draft, canEdit, isOpen, nameOf, on
 }
 
 function RecordingHistory({ history, nameOf }: { history: readonly RecordingChange[]; nameOf: (key: string) => string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   // 서버는 오래된 것부터 - 최근 바꾼 것이 위에
   const newestFirst = [...history].reverse();
   const describeChange = (change: RecordingChange) => {
@@ -207,7 +209,7 @@ function RecordingHistory({ history, nameOf }: { history: readonly RecordingChan
           {newestFirst.map((change, index) => (
             <li key={`${change.at}-${index}`} data-testid={`usage-recording-change-${index}`}>
               <span className="adm-meta">{formatKstShort(change.at)}</span>
-              <span className="adm-usage-history-who">{change.name || change.by}</span>
+              <span className="adm-usage-history-who">{getDisplayName({ ...change, login_id: change.by }, lang)}</span>
               <span className="adm-usage-history-what">{describeChange(change)}</span>
             </li>
           ))}

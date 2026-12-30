@@ -218,9 +218,11 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     notices = {"notices", "notice_reads"}  # 0026
     ai_models = {"ai_model_settings", "ai_feature_models"}  # 0027
     ai_health = {"ai_model_events"}  # 0032
+    replaced = {"document_previous", "mapping_rechecks"}  # 0034
+    resets = {"bundle_reset_states"}  # 0035
     assert tables == (
         baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs | summaries | vectors | activity | notices
-        | ai_models | ai_health
+        | ai_models | ai_health | replaced | resets
     )
 
 
@@ -1416,3 +1418,32 @@ def test_0029_and_0030_downgrade_drops_only_what_the_older_code_cannot_hold(tmp_
             ))
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(("before", "after", "tables"), [
+    ("0033", "0034", {"document_previous", "mapping_rechecks"}),  # 고친 파일로 바꾸기
+    ("0034", "0035", {"bundle_reset_states"}),  # Bundle 초기화의 되돌리기
+])
+def test_a_revision_that_only_adds_tables(tmp_path: pathlib.Path, before: str, after: str, tables: set[str]) -> None:
+    # 표를 더하기만 한다 — 다른 표의 정의와 행은 그대로이고, 내려가면 그 표만 사라진다
+    db_path = tmp_path / "added_tables.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    read_tables = text("SELECT name, tbl_name, sql FROM sqlite_master ORDER BY name")
+    seen = []
+    for revision in (before, after, before):
+        (command.downgrade if len(seen) == 2 else command.upgrade)(config, revision)
+        engine = _create_fk_engine(db_path)
+        try:
+            with engine.begin() as conn:
+                if not seen:
+                    conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+                    conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+                added = tables & set(inspect(conn).get_table_names())
+                others = [row for row in conn.execute(read_tables).all() if row.tbl_name not in tables]
+                seen.append((others, conn.execute(text("SELECT * FROM documents")).all(), added))
+        finally:
+            engine.dispose()
+    assert [added for *_, added in seen] == [set(), tables, set()]
+    assert seen[0][:2] == seen[1][:2] == seen[2][:2]

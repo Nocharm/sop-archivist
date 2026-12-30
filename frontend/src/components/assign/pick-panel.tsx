@@ -1,31 +1,35 @@
 // 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 문단 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
 // 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - sent-card.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
-// → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
+// → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알리고, To-be만 골랐으면 받은 곳을 보인다(received-panel.tsx).
 // 문단 안 줄을 골랐으면 머리 · 글 상자도 그 줄의 것이다(사용자 결정 2026-12-14 안 A - 추천은 줄을 따르는데 위쪽이 문단 그대로라 엇갈렸다): 문단은 경로 줄로
 // 물러나고, 큰 제목은 고른 첫 줄 글(+ 외 n줄), 알약은 그 줄의 상태, 글 상자는 고른 줄만 + 문단의 다른 줄 수. 줄을 놓으면 문단 그대로.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
-import { Check, ChevronRight, CornerDownRight, MousePointerClick, SquarePlus } from "lucide-react";
+import { Check, ChevronRight, CornerDownRight, MousePointerClick, SkipForward, SquarePlus } from "lucide-react";
 import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
 import { MultiPickHead } from "@/components/assign/multi-pick-head";
+import { ReceivedPanel } from "@/components/assign/received-panel";
+import { RecheckCard, RecheckDiff } from "@/components/assign/recheck-card";
 import { RecommendList } from "@/components/assign/recommend-list";
 import { SentCards, type CardActions } from "@/components/assign/sent-card";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { ShowMore } from "@/components/ui/show-more";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { TFunc } from "@/lib/api-errors";
-import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
+import type { MappingRow, ParagraphState, Recheck, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { buildLineChip, formatFollowTip, type Chip } from "@/lib/assign-model";
 import { formatAssignKey } from "@/lib/assign-keys";
 import type { MultiPick } from "@/lib/multi-pick-model";
 import { useI18n } from "@/lib/i18n";
 import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { ReceivedPlan } from "@/lib/received-model";
 import type { SuggestPart } from "@/lib/suggest-model";
 import type { AiModelChoice } from "@/lib/use-ai-model-choice";
 
@@ -51,7 +55,12 @@ export interface PanelSubject {
 }
 
 interface PickPanelProps {
+  /** 고른 것이 없을 때 할 일 - 다음 Unassigned로(G). 남은 것이 없으면 null */
+  onNextUnassigned: (() => void) | null;
   subject: PanelSubject | null;
+  /** As-is 없이 고른 To-be 문단이 받은 것(components/assign/received-panel.tsx) - 없으면 null */
+  received: { targets: readonly ParagraphInfo[]; plan: ReceivedPlan } | null;
+  onShowReceived: (side: "asis" | "tobe", paragraphId: number) => void;
   /** 여럿 고름(한쪽이라도 둘 이상) - 머리를 진한 띠로 바꾼다(lib/multi-pick-model.ts). 아니면 null */
   multi: MultiPick | null;
   tobeIndex: ParagraphIndex;
@@ -63,6 +72,12 @@ interface PickPanelProps {
   /** 고른 To-be 문서(비어 있으면 전부) */
   tobeFilter: readonly string[];
   pickedTargetId: number | null;
+  /** 파일이 바뀌어 다시 확인할 문단이면 까닭과 이전에 보낸 곳 - 그 밖에는 null */
+  recheck: Recheck | null;
+  /** Enter가 이전에 보낸 곳으로 간다 · 사람이 그 카드를 가리켰다 */
+  recheckPointed: boolean;
+  recheckArmed: boolean;
+  onPressRecheck: (isDouble: boolean) => void;
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
@@ -128,7 +143,8 @@ function ScanNext({ onScan, t }: { onScan: () => void; t: TFunc }) {
 
 /** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다.
  *  그 줄이 문단 · 문서의 보낸 곳을 따르면(lineChip.inherited - Tree 줄 칩과 같은 판정) Tree 칩처럼 ↳ + 점선 테, 툴팁은 무엇을 따르는지 */
-function StatePill({ state, lineTargets, lineChip, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; lineChip: Chip | null; t: TFunc }) {
+function StatePill({ state, lineTargets, lineChip, isRecheck, t }: { state: ParagraphState | undefined; lineTargets: readonly ResolvedTarget[] | null; lineChip: Chip | null; isRecheck: boolean; t: TFunc }) {
+  if (isRecheck) return <span className="asg-pill" data-tone="warn" data-testid="assign-panel-state" data-state="recheck">{t("assign.chip.recheck")}</span>;
   const name = lineTargets !== null ? (lineTargets.length === 0 ? "unassigned" : "assigned") : (state?.state ?? "unassigned");
   if (name === "unassigned") return <span className="asg-pill" data-testid="assign-panel-state" data-state={name}>{t("assign.inspector.notSent")}</span>;
   if (name !== "assigned") return <span className="asg-pill" data-tone={name === "empty" ? undefined : "acc"} data-testid="assign-panel-state" data-state={name}>{t(`assign.chip.${name}`)}</span>;
@@ -153,14 +169,28 @@ export function PickPanel(props: PickPanelProps) {
   const { t } = useI18n();
   const { subject, tobeIndex, pickedTargetId, canWrite, cardActions } = props;
   const [isNoteOpen, setIsNoteOpen] = useState(false);
+  const tip = useDelegatedTip(); // 글 칸의 단추 · 섹션 번호
   const isNoteShown = isNoteOpen || props.extraDraft !== "";
   const isSingle = subject !== null && subject.nParagraphs === 1 && subject.nLines <= 1;
   const hasSent = subject !== null && subject.nParagraphs === 1 && (subject.cards.length > 0 || subject.inherited.length > 0);
 
+  if (subject === null && props.received !== null) {
+    return <ReceivedPanel targets={props.received.targets} plan={props.received.plan} onShow={props.onShowReceived} onNextUnassigned={props.onNextUnassigned} />;
+  }
   if (subject === null) {
     return (
       <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
-        <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })} />
+        <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })}
+          action={
+            props.onNextUnassigned !== null && (
+              <button type="button" className="btn pri" data-testid="assign-panel-next-unassigned" onClick={props.onNextUnassigned}>
+                <SkipForward size={15} strokeWidth={1.5} aria-hidden />
+                {t("assign.nextUnassigned")}
+                <kbd>{formatAssignKey("next_unassigned")}</kbd>
+              </button>
+            )
+          }
+        />
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
       </div>
     );
@@ -209,17 +239,18 @@ export function PickPanel(props: PickPanelProps) {
         {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
         {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
       </h3>
-      <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
+      <SentCards key={paragraph.id} cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
     </section>
   );
   if (props.multi !== null) {
     // 여럿 고름 - 머리는 진한 띠, 추천 · Selected section · 문서 거름은 쉰다(사용자 결정 2026-12-15). As-is 하나(1:N)면 그 글과 보낸 곳은 남긴다 - Enter가 그 보낸 곳을 바꾼다
     const isOneAsis = props.multi.shape === "one_many";
     return (
-      <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
+      <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined} {...tip.handlers}>
+      {tip.node}
         <MultiPickHead pick={props.multi} isNoteShown={isNoteShown} onToggleNote={() => setIsNoteOpen(!isNoteShown)} t={t} />
         <div className="asg-ibd">
-          <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
+          <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPick("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
           {isOneAsis && quote}
           {isOneAsis && sentSection}
           <p className="asg-mh-empty" data-testid="assign-multi-empty">
@@ -230,11 +261,12 @@ export function PickPanel(props: PickPanelProps) {
     );
   }
   return (
-    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
+    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined} {...tip.handlers}>
+      {tip.node}
       <header className="asg-ihd" data-testid="assign-panel-head">
         <div className="asg-icrumb">
           <span className="asg-ellipsis asg-icrumb-doc">{document.doc_no || document.title}</span>
-          {!isLineHead && document.doc_no !== "" && document.title !== "" && <span className="asg-ellipsis text-ink-4">{document.title}</span>}
+          {!isLineHead && document.doc_no !== "" && document.title !== "" && <span className="asg-icrumb-title asg-ellipsis text-ink-4">{document.title}</span>}
           {isLineHead && (
             <>
               <ChevronRight size={12} strokeWidth={1.75} className="flex-none" aria-hidden />
@@ -261,21 +293,26 @@ export function PickPanel(props: PickPanelProps) {
           </div>
         )}
         <div className="asg-imeta">
-          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} lineChip={lineChip} t={t} />}
+          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} lineChip={lineChip} isRecheck={props.recheck !== null} t={t} />}
           <span className="asg-pill" data-testid="assign-panel-count">
             {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nParagraphs > 1 ? t("assign.panel.paragraphs", { n: subject.nParagraphs }) : t("assign.panel.lineCount", { n: paragraph.counts.lines })}
           </span>
           {/* 숨은 줄 수는 문단의 것 - 줄을 고른 동안은 뺀다 */}
           {nHidden > 0 && !isLineHead && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
-        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
+        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPick("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
       </header>
 
       <div className="asg-ibd">
         {props.onScanNext !== null && <ScanNext onScan={props.onScanNext} t={t} />}
-        {quote}
+        {props.recheck !== null && <RecheckDiff recheck={props.recheck} />}
+        {/* As-is 글이 바뀐 문단은 위 상자가 그 글을 이미 보인다 - To-be가 바뀐 것이면 As-is 글도 함께 */}
+        {(props.recheck === null || props.recheck.side === "tobe" || props.recheck.segments.length === 0) && quote}
 
         {sentSection}
+        {props.recheck !== null && (
+          <RecheckCard recheck={props.recheck} tobeIndex={tobeIndex} pointed={props.recheckPointed} armed={props.recheckArmed} disabled={!canWrite} onPress={props.onPressRecheck} />
+        )}
         {/* 읽기만 하는 사람에게는 추천 칸이 없다 - 추천은 구성원만 묻는다 */}
         {canWrite && (
           <RecommendList
@@ -289,6 +326,9 @@ export function PickPanel(props: PickPanelProps) {
             armed={props.armed}
             armedLines={props.armedLines}
             revealMs={props.revealMs}
+            source={subject.info}
+            pickedTargetId={props.recheckPointed ? null : pickedTargetId}
+            onShow={props.onShowReceived}
             tobeIndex={tobeIndex}
             disabled={!canWrite}
             deletedHint={props.deletedHint}
