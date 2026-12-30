@@ -72,7 +72,7 @@ describe("planParagraphRows", () => {
 
 describe("planParagraphRows with a filter", () => {
   it("draws the context rows dimmed with their parents, and leaves them out of the key order", () => {
-    const plan = planParagraphRows(DOCS, INDEX, view({ filter: { matches: new Set([2]), openedGaps: new Set(), context: new Set([2, 4]), kept: new Set([7]) } }));
+    const plan = planParagraphRows(DOCS, INDEX, view({ filter: { matches: new Set([2]), openedGaps: new Map(), context: new Set([2, 4]), kept: new Set([7]) } }));
 
     expect(plan.items.flatMap((item) => (item.type === "paragraph" ? [[item.info.paragraph.id, item.tone]] : []))).toEqual([[2, "match"], [3, "ancestor"], [4, "context"], [7, "kept"]]);
     expect(plan.order).toEqual([2, 7]);
@@ -83,29 +83,36 @@ describe("planFilterView", () => {
   // Chapter 1(1) › 1.1(2) › 1.1.1(3) · 1.2(4) / Chapter 2(5) › 2.1(6)
   const rows = (matches: number[], kept: number | null = null) =>
     [[1, 0], [2, 1], [3, 2], [4, 1], [5, 0], [6, 1]].map(([id, depth]) => ({ id, depth, isMatch: matches.includes(id), isKept: id === kept }));
-  const show = (steps: ReturnType<typeof planFilterView>) => steps.map((step) => (step.type === "gap" ? `gap${step.ids.join("-")}@${step.depth}` : `${step.at + 1}:${step.tone}`));
+  const show = (steps: ReturnType<typeof planFilterView>) => steps.map((step) => (step.type === "gap" ? `gap${step.ids.join("-")}@${step.depth}` : step.type === "opened" ? `opened${step.group}x${step.count}@${step.depth}` : `${step.at + 1}:${step.tone}`));
 
   it("keeps the matching rows and the parents above them, and folds each run of the rest into one gap at its first depth", () => {
-    expect(show(planFilterView(rows([3]), new Set()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4-5-6@1"]);
-    expect(show(planFilterView(rows([4, 6]), new Set()))).toEqual(["1:ancestor", "gap2-3@1", "4:match", "5:ancestor", "6:match"]);
+    expect(show(planFilterView(rows([3]), new Map()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4-5-6@1"]);
+    expect(show(planFilterView(rows([4, 6]), new Map()))).toEqual(["1:ancestor", "gap2-3@1", "4:match", "5:ancestor", "6:match"]);
   });
 
   it("keeps the cursor row even when it does not match", () => {
-    expect(show(planFilterView(rows([3], 6), new Set()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4@1", "5:ancestor", "6:kept"]);
+    expect(show(planFilterView(rows([3], 6), new Map()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4@1", "5:ancestor", "6:kept"]);
   });
 
-  it("opens only the gap that was pressed, named by its first row", () => {
-    expect(show(planFilterView(rows([3]), new Set([4])))).toEqual(["1:ancestor", "2:ancestor", "3:match", "4:opened", "5:opened", "6:opened"]);
-    expect(show(planFilterView(rows([]), new Set()))).toEqual(["gap1-2-3-4-5-6@0"]);
+  it("opens only the gap that was pressed and keeps one line over it, so it can be hidden again", () => {
+    expect(show(planFilterView(rows([3]), new Map([[4, 4], [5, 4], [6, 4]])))).toEqual(["1:ancestor", "2:ancestor", "3:match", "opened4x3@1", "4:opened", "5:opened", "6:opened"]);
+    expect(show(planFilterView(rows([]), new Map()))).toEqual(["gap1-2-3-4-5-6@0"]);
+  });
+
+  it("keeps the rest of an opened gap open when a row in it is picked, and takes in a row that came between", () => {
+    const opened = new Map([[4, 4], [6, 4]]); // 5는 펼 때 없던 줄(숨은 줄 보기)
+    expect(show(planFilterView(rows([3], 4), opened))).toEqual(["1:ancestor", "2:ancestor", "3:match", "opened4x3@1", "4:kept", "5:opened", "6:opened"]);
+    expect(show(planFilterView(rows([3, 4, 5, 6]), opened))).toEqual(["1:ancestor", "2:ancestor", "3:match", "4:match", "5:match", "6:match"]); // 모두 맞으면 머리도 없다
+    expect(show(planFilterView(rows([]), new Map([[5, 5], [6, 5]])))).toEqual(["gap1-2-3-4@0", "opened5x2@0", "5:opened", "6:opened"]); // 앞 틈은 그대로 숨어 있다
   });
 });
 
 describe("planParagraphRows with a filtered view", () => {
   const show = (plan: ReturnType<typeof planParagraphRows>) =>
     plan.items.map((item) =>
-      item.type === "paragraph" ? `${item.info.paragraph.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : `d${item.document.id}(${item.nMatches})`,
+      item.type === "paragraph" ? `${item.info.paragraph.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : item.type === "opened" ? `opened${item.group}` : `d${item.document.id}(${item.nMatches})`,
     );
-  const filter = (matches: number[], openedGaps: number[] = []) => ({ matches: new Set(matches), openedGaps: new Set(openedGaps) });
+  const filter = (matches: number[], openedGaps: number[] = []) => ({ matches: new Set(matches), openedGaps: new Map(openedGaps.map((id) => [id, openedGaps[0]])) });
 
   it("draws matches, their parent paragraphs and gap rows per document, and keys move over the matches only - not the toned parents", () => {
     const plan = planParagraphRows(DOCS, INDEX, view({ filter: filter([4]) }));
@@ -117,9 +124,9 @@ describe("planParagraphRows with a filtered view", () => {
   });
 
   it("keeps the cursor paragraph, opens a pressed gap and does not let a folded paragraph hide a match", () => {
-    const plan = planParagraphRows(DOCS, INDEX, view({ folds: folds([3]), keep: 9, filter: filter([4], [5]) }));
+    const plan = planParagraphRows(DOCS, INDEX, view({ folds: folds([3]), keep: 9, filter: filter([4], [5, 6, 7]) }));
 
-    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "5:opened", "6:opened", "7:opened", "d2(0)", "8:ancestor", "9:kept"]);
+    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "opened5", "5:opened", "6:opened", "7:opened", "d2(0)", "8:ancestor", "9:kept"]);
     expect(plan.order).toEqual([4, 5, 6, 7, 9]);
   });
 
@@ -131,7 +138,7 @@ describe("planParagraphRows with a filtered view", () => {
 describe("foldEmptyDocuments", () => {
   // 문서 1 · 3 · 4 · 6은 맞는 것 없음, 2 · 5는 맞음 - 빈 문서가 둘 이상 이어진 3-4만 접힌다
   const docs = [1, 2, 3, 4, 5, 6].map((id) => makeDocument(id, "asis", `SOP-${id}`, [{ id: id * 10, level: 1, label: "1" }]));
-  const plan = planParagraphRows(docs, buildParagraphIndex(docs), view({ filter: { matches: new Set([20, 50]), openedGaps: new Set() } }));
+  const plan = planParagraphRows(docs, buildParagraphIndex(docs), view({ filter: { matches: new Set([20, 50]), openedGaps: new Map() } }));
   const show = (items: ReturnType<typeof foldEmptyDocuments>) => items.map((item) => (item.type === "empties" ? `e${item.documents.map((document) => document.id).join("-")}` : item.type === "paragraph" ? item.info.paragraph.id : `${item.type[0]}${item.document.id}`));
 
   it("folds a run of two or more empty document heads into one row and leaves a lone one as it is", () => {

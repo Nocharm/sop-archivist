@@ -81,7 +81,7 @@ export function buildTobeShown(items: readonly TreeItem[], isSearching: boolean)
   for (const item of items) {
     if (item.type === "paragraph") paragraphs.add(item.info.paragraph.id);
     else if (item.type === "gap") for (const id of item.ids) gaps.set(id, item.ids[0]);
-    else documents.add(item.document.id);
+    else if (item.type === "document") documents.add(item.document.id);
   }
   return { paragraphs, documents, gaps, isSearching };
 }
