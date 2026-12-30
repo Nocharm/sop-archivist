@@ -29,7 +29,7 @@ import { dismissUndoToasts, sendExportWrite } from "@/lib/export-undo";
 import { useI18n } from "@/lib/i18n";
 import { readRowPlace } from "@/lib/place-label";
 import { chunkRowEdits, isFieldWritten, listBundleSummaries, mergeRowCards, readSavedTexts, readTextLang, saveTextLang, type BundleText, type DialogDraft, type RowEdit, type TextDraft } from "@/lib/row-card-model";
-import { listRowCards } from "@/lib/sheet-edit-model";
+import { listRowCards, readTextField } from "@/lib/sheet-edit-model";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 
 interface Opened {
@@ -122,6 +122,14 @@ function isTakenOver(cards: readonly RowCard[], { seen, opened }: TextTarget, ed
   return PICK_FIELDS.some((field) => seen[field] !== undefined && seen[field] !== now[field]);
 }
 
+/** 표가 보이던 이 칸의 글이 지금 저장된 글과 다른가 - Excel 한계에서 잘린 칸은 견줄 수 없다 */
+function isCellMoved(sheet: PreviewSheet, row: PreviewRow, field: PickField, cards: readonly RowCard[]): boolean {
+  const column = row.cells.findIndex((_, index) => readTextField(sheet, index) === field);
+  const card = mergeRowCards(cards);
+  if (column < 0 || card === null || row.over_limit?.includes(column) === true) return false;
+  return readSavedTexts(card)[field].text.trim() !== row.cells[column].trim();
+}
+
 /** 쓴 글만 - 행이 사라져 저장할 곳이 없을 때 복사해 갈 수 있게 */
 function joinTexts(edits: readonly RowEdit[]): string {
   return edits.flatMap(({ change }) => [change.change_summary?.text, change.justification_extra]).filter((text) => text !== undefined && text !== "").join("\n\n");
@@ -192,7 +200,13 @@ export function useTextEdit({ bundleId, outputLang, onSave, onChanged, onRepick 
         onChanged();
         return;
       }
-      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept, asksCard, from: describeAsis(sheet, row) });
+      // 칸에서 글을 들고 왔는데 표가 보이던 글이 그새 바뀌었다 - 창은 지금 글을 읽어 저장 때 어긋나지 않으니 여기서 알린다. To-be마다 달라졌으면 남은 내 글처럼 따로 쓰기로 연다
+      const isMoved = draft !== null && isCellMoved(sheet, row, field, read.cards);
+      if (isMoved) {
+        showToast(t("export.edit.takenOver"), "error");
+        onChanged();
+      }
+      setOpened({ cards: read.cards, revision: read.revision, summaries: read.summaries, lists, justifications: own.items, row, field, draft, isKept: isKept || isMoved, asksCard, from: describeAsis(sheet, row) });
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
     } finally {

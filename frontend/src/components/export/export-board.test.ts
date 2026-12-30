@@ -474,6 +474,33 @@ describe("ExportBoard", () => {
       expect(find("sheet-cell-mine")).toBeNull();
     });
 
+    it("says so when the text carried from a cell into the window meets a newer one, and opens on Separate texts when the To-be now differ", async () => {
+      for (const toast of listToasts()) dismissToast(toast.id);
+      assign.getPickLists.mockResolvedValue({ justification: [], change_summary: [] });
+      assign.getMappingCompare.mockResolvedValue({ missing: [], summary: [], places: [] });
+      assign.listBundleJustifications.mockResolvedValue({ items: [] });
+      const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      const carry = async (bundleId: number, row: (typeof writing.rows)[number], cards: unknown[]) => {
+        api.getExportPreview.mockResolvedValue({ ...WRITING, sheets: [{ ...writing, rows: [row, ...writing.rows.slice(1)] }, ...others] });
+        assign.getBundleMappings.mockResolvedValue({ revision: 12, paragraphs: [{ cards }] });
+        await mount(bundleId);
+        await openCell(0, 1);
+        await type("Mine.");
+        await act(async () => find("sheet-cell-editor-window")?.click());
+        await vi.waitFor(() => expect(at("assign-edit-save")).not.toBeNull());
+      };
+      const [row] = writing.rows;
+
+      await carry(46, row, [makeTheirs("Theirs.")]);
+      expect((at("assign-edit-change_summary") as HTMLTextAreaElement).value).toBe("Mine.");
+      expect(readToasts().map((toast) => toast.text)).toEqual(["Someone else changed this first - your text is not saved, but kept"]);
+      await act(async () => root.unmount());
+
+      root = createRoot(host);
+      await carry(47, { ...row, meta: { ...row.meta!, card_ids: [3, 4] } }, [makeTheirs("Theirs."), { ...makeTheirs("Other."), id: 4 }]);
+      expect(["3", "4"].map((id) => (at(`assign-edit-change_summary-${id}`) as HTMLTextAreaElement | null)?.value)).toEqual(["Theirs.", "Other."]);
+    });
+
     it("hands my text to a Copy button when the row itself is gone, without saying it was kept", async () => {
       await refuse(42, [], { ...THEIRS, sheets: [{ ...writing, rows: writing.rows.slice(1), total: 2 }, ...others] });
 
@@ -638,6 +665,7 @@ describe("ExportBoard", () => {
       await tap("assign-edit-save");
 
       expect([3, 4].map((id) => [area(`assign-edit-change_summary-${id}`).value, area(`assign-edit-justification-${id}`).value])).toEqual([["Mine.", "New form."], ["Mine.", "Theirs."]]);
+      expect(document.activeElement).toBe(area("assign-edit-change_summary-3")); // 쓰던 칸이 사라져도 Ctrl+Enter가 이어진다
       await tap("assign-edit-save");
       expect(sentOps().at(-1)).toEqual([3, 4].map((id) => ({ op: "edit_row", mapping_id: id, change_summary: { source: "manual", text: "Mine." } })));
     });

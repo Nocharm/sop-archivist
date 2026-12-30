@@ -261,6 +261,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
   const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
   const [base, setBase] = useState(cards); // 지금 draft가 견주는 카드
+  const [isRebased, setRebased] = useState(false); // 거절된 뒤 따로 쓰기로 옮겨 쓰던 칸이 사라졌다 - 새 칸이 초점을 받는다
   const compare = useLoaded((signal) => getMappingCompare(props.bundleId, merged?.id ?? 0, signal), hasCompare ? `${merged.id}@${props.revision}` : null);
   const readAiCard = (card: number | null) => (card === null ? merged : (cards.find((item) => item.id === card) ?? null));
   /** 그 카드가 바뀐 행인가 - 머리에서 뒤집었으면 저장 전이라도 그 값 */
@@ -294,6 +295,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
     if (next.mode !== draft.mode) {
       setAiView(undefined);
       setGate(null);
+      setRebased(true);
     }
   }
   if (aiView === undefined && ai.isWaiting) setAiView({ card: aiPlace, fields: [fields[0], ...listAlsoFields(draft, aiPlace, fields[0])] });
@@ -430,7 +432,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           label={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
           note={field === "justification" && props.together.length > 1 ? t("assign.edit.forSelected", { n: props.together.length }) : undefined}
           // 먼저 묻는 창은 글 칸에 초점을 두지 않는다 - 번호 글쇠가 칸에 써지지 않게
-          autoFocus={!isGatedStart && draft === initial && field === start.field && (card === null || card === cards[0].id)}
+          autoFocus={(isRebased || (!isGatedStart && draft === initial)) && field === start.field && (card === null || card === cards[0].id)}
           isListOpen={isOpen}
           onList={() => setOpenList(isOpen ? null : ref)}
           onAskAi={ai.isOn && canAskAi(aiCard) ? () => pressAi(ref, isAiOpen) : null}
