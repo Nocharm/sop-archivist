@@ -84,6 +84,7 @@ from app.sop.row_cards import CardContext, RowCardOut, make_card_context
 from app.sop.row_groups import RowCard, build_row_cards, list_row_siblings
 from app.sop.schemas import NO_NUL
 from app.sop.sheet_model import ChangeSegment
+from app.sop.step_levels import MAX_STEP_LEVEL
 from app.sop.tobe_coverage import CoverageOut, ParagraphCoverage, list_paragraph_coverage, load_coverage
 from app.sop.tobe_marks import (
     build_mark_segments,
@@ -270,6 +271,15 @@ class MarkOp(_StrictModel):
     paragraph_ids: Annotated[list[MappingId], Field(min_length=1, max_length=MAX_MARKS)]
 
 
+class StepLevelOp(_StrictModel):
+    """결과 표 · Excel의 To-be Step No.를 그 단계로 줄여 쓴다(사용자 결정 2026-12-30) — 카드마다 덮는 행 전부에. 단계가 여럿이면 op를 단계마다 하나씩.
+    보낸 곳과 글은 그대로다."""
+
+    op: Literal["step_level"]
+    mapping_ids: Annotated[list[MappingId], Field(min_length=1, max_length=MAX_SOURCES)]
+    level: Annotated[int, Field(ge=0, le=MAX_STEP_LEVEL)]
+
+
 class RestoreOp(_StrictModel):
     """다시 확인(Recheck)할 As-is를 이전에 보낸 그대로 되살린다 — 보낸 곳 · 사유 · Change summary(사용자 결정 2026-12-29). 무엇을 되살릴지는
     서버가 든 것(rechecks.py)이라 화면은 id만 보낸다."""
@@ -288,6 +298,13 @@ class JustificationReplaceIn(_StrictModel):
     to: ExtraText
 
 
+class StepLevelsIn(_StrictModel):
+    """묶음의 To-be Step No. 전부를 규칙 하나로 — 표에 다 실리지 않는 긴 묶음의 머리 단추가 부른다."""
+
+    revision: Revision
+    rule: Literal["full", "number", "up", "top"]  # step_levels.STEP_RULES
+
+
 class FillUnchangedIn(_StrictModel):
     """바뀌지 않은 행 채우기 — 글이 같은 행의 빈 칸마다 넣을 글. 빈 글인 칸은 채우지 않는다."""
 
@@ -302,7 +319,7 @@ class FillUnchangedIn(_StrictModel):
         return self
 
 
-MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp | RestoreOp, Field(discriminator="op")]
+MappingOp = Annotated[SetOp | AddOp | PairOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp | RestoreOp, Field(discriminator="op")]
 
 
 class MappingSaveIn(_StrictModel):
@@ -874,8 +891,8 @@ _SUMMARY_DEFAULTS: dict[str, Any] = {
 }
 
 
-# 사람이 그 행에 쓴 글에 딸린 칸 전부(0021의 사유 출처까지)
-_WRITTEN_DEFAULTS: dict[str, Any] = {**_SUMMARY_DEFAULTS, "justification_derived": False}
+# 사람이 그 행에 쓴 글에 딸린 칸 전부(0021의 사유 출처까지)와 고른 Step No. 단계(0037)
+_WRITTEN_DEFAULTS: dict[str, Any] = {**_SUMMARY_DEFAULTS, "justification_derived": False, "step_level": 0}
 
 
 def copy_written_fields(row: Mapping) -> dict[str, Any]:
@@ -912,7 +929,7 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "target_line_id", "position", "justification_extra",
     "unchanged_override", "origin", "change_summary", "change_summary_source", "change_summary_style", "change_summary_lang",
-    "change_summary_hash", "change_summary_segments", "justification_derived",
+    "change_summary_hash", "change_summary_segments", "justification_derived", "step_level",
 )
 
 
@@ -1321,7 +1338,7 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
     return await apply_mapping_ops(session, bundle, body.revision, body.ops, actor=actor)
 
 
-SaveOp = SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp
+SaveOp = SetOp | AddOp | ClearOp | RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp
 # 저장이 받는 op — restore · pairs는 맨 앞에서 set · add로 펼친다(_expand_restore_ops · _expand_pair_ops)
 RequestOp = SaveOp | PairOp | RestoreOp
 
@@ -1389,7 +1406,7 @@ def _expand_pair_ops(ops: Sequence[RequestOp]) -> tuple[list[SaveOp], set[int]]:
 
 def _list_op_keys(op: SaveOp) -> list[SourceKey]:
     """op이 이름으로 가리킨 As-is 대상 — 행 id나 To-be 문단으로 부르는 op는 없다."""
-    return [] if isinstance(op, RemoveOp | EditOp | EditRowOp | MarkOp) else _list_keys(op.sources)
+    return [] if isinstance(op, RemoveOp | EditOp | EditRowOp | MarkOp | StepLevelOp) else _list_keys(op.sources)
 
 
 def _build_compare_values(pieces: Sequence[ChangeSegment], text_hash: str, *, actor: str) -> dict[str, Any]:
@@ -1488,7 +1505,7 @@ async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequen
     texts: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
     bases: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
     for op in ops:
-        if isinstance(op, RemoveOp | ClearOp | MarkOp):
+        if isinstance(op, RemoveOp | ClearOp | MarkOp | StepLevelOp):
             continue
         texts[PICK_JUSTIFICATION].add(op.justification_extra or "")
         bases[PICK_JUSTIFICATION].add(getattr(op, "justification_base", None) or "")
@@ -1517,7 +1534,7 @@ def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, list[tuple[
     by_hand = {text for text, is_derived in written if not is_derived} - {text for text, is_derived in written if is_derived}
     texts: dict[tuple[str, str], bool] = {}
     for at, op in enumerate(ops):
-        if isinstance(op, RemoveOp | ClearOp | MarkOp):
+        if isinstance(op, RemoveOp | ClearOp | MarkOp | StepLevelOp):
             continue
         if op.justification_extra:
             texts[(PICK_JUSTIFICATION, op.justification_extra)] = op.justification_extra in by_hand
@@ -1590,7 +1607,10 @@ async def apply_mapping_ops(
     check_revision("bundle", bundle.id, revision, bundle.revision)
     requested, restored = await _expand_restore_ops(session, bundle.id, requested)
     ops, unflushed = _expand_pair_ops(requested)
-    cards = await load_cards(session, bundle, [card_id for op in ops if isinstance(op, EditRowOp) for card_id in _list_card_ids(op)])
+    cards = await load_cards(session, bundle, [
+        card_id for op in ops if isinstance(op, EditRowOp | StepLevelOp)
+        for card_id in (_list_card_ids(op) if isinstance(op, EditRowOp) else op.mapping_ids)
+    ])
     derived = await _find_derived_texts(session, bundle.id, ops)
     row_values = {  # 쓰기 앞의 글로 한 번에 정한다 — 화면은 누른 한 번에 op 하나를 보낸다
         at: [
@@ -1641,6 +1661,9 @@ async def apply_mapping_ops(
         elif isinstance(op, EditRowOp):
             for card, values in row_values[at]:
                 writer.write_row([edited[mapping_id] for mapping_id in card.writable_ids], values)
+        elif isinstance(op, StepLevelOp):
+            for card in {cards[card_id].card.id: cards[card_id].card for card_id in op.mapping_ids}.values():
+                writer.write_row([edited[mapping_id] for mapping_id in card.writable_ids], {"step_level": op.level})
         elif isinstance(op, MarkOp):
             to_fill = await writer.mark(op, plan)
             if to_fill:
@@ -1780,6 +1803,21 @@ async def fill_unchanged(
             ))
     if not ops:
         raise_rule(404, "fill_nothing")
+    return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
+
+
+async def set_step_levels(session: AsyncSession, bundle: Bundle, body: StepLevelsIn, levels: MappingOf[int, int], *, actor: str) -> MappingWriteOut:
+    """묶음의 Step No. 전부를 한 규칙으로 — 매핑 저장 길 한 번이라 되돌리기 한 번이다. levels는 카드마다 설 단계(export.list_rule_cards)."""
+    check_revision("bundle", bundle.id, body.revision, bundle.revision)
+    by_level: dict[int, list[int]] = {}
+    for card_id, level in levels.items():
+        by_level.setdefault(level, []).append(card_id)
+    ops = [
+        StepLevelOp(op="step_level", mapping_ids=card_ids[start:start + MAX_SOURCES], level=level)
+        for level, card_ids in by_level.items() for start in range(0, len(card_ids), MAX_SOURCES)
+    ]
+    if not ops:  # 문서째 보낸 행뿐이다
+        raise_rule(422, "row_not_editable", mapping_ids=[])
     return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
 
 

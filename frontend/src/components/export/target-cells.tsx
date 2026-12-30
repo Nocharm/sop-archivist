@@ -4,8 +4,10 @@
 
 import type { ReactNode, TdHTMLAttributes } from "react";
 
+import { StepPill, StepText, type SheetSteps } from "@/components/export/step-pills";
 import type { TargetLine } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
+import { getPillId } from "@/lib/step-level-model";
 
 type CellProps = TdHTMLAttributes<HTMLTableCellElement> & Partial<Record<`data-${string}`, string | undefined>>;
 
@@ -21,20 +23,24 @@ interface TargetCellProps {
   /** To-be에만 있는 행 - 문서 번호가 Assign을 여는 단추다 */
   onOpen?: () => void;
   openTestId: string;
+  /** Step No.를 줄여 쓴다(use-step-levels.tsx) - 없으면 읽기만 */
+  steps?: SheetSteps;
+  /** 이 묶음의 자리(행 · 묶음) - 필의 id */
+  at: { row: number; group: number };
 }
 
-export function TargetCell({ line, columnKey, isSplit, isTitleHidden, cellProps, onOpen, openTestId }: TargetCellProps) {
+export function TargetCell({ line, columnKey, isSplit, isTitleHidden, cellProps, onOpen, openTestId, steps, at }: TargetCellProps) {
   const { t } = useI18n();
   const part = isSplit ? "split" : line.isHead ? undefined : "more";
   if (columnKey === "to_step_no") {
     return (
       <td {...cellProps} data-part={part}>
         {line.isHead && <span className="sv-steps">
-          {line.group.steps.filter((step) => step.text !== "").map((step) => (
-            <span key={step.text} className="sv-step">
-              {step.text}
-            </span>
-          ))}
+          {line.group.steps.map((step, index) => {
+            if (step.text === "") return null;
+            const id = getPillId(at.row, at.group, index);
+            return steps === undefined ? <StepText key={id} step={step} /> : <StepPill key={id} id={id} step={step} steps={steps} />;
+          })}
         </span>}
       </td>
     );

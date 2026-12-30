@@ -316,6 +316,27 @@ export async function run() {
     check("Undo takes the text back", undone.status() === 200 && (await readMissing()) === missing.length, String(undone.status()));
   });
 
+  // 바닥 시트의 Step No. 줄여 쓰기(사용자 결정 2026-12-30) - Undo로 되돌려 시드의 매핑을 그대로 둔다
+  await runStep("assign: a Step No. of the bottom sheet is written shorter through the write line - Esc closes only the window, Undo takes it back", {}, async ({ page, takeShot }) => {
+    const readPlaces = async () => (await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`))).sheets[0].rows.flatMap((row) => (row.meta?.groups ?? []).flatMap((group) => group.steps.flatMap((step) => step.places.map((place) => ({ ...place, paragraphId: row.meta.paragraph_id })))));
+    const target = (await readPlaces()).find((place) => place.card_id !== null && place.rules[1] > 0 && place.paragraphId !== null);
+    const readLevel = async () => (await readPlaces()).find((place) => place.card_id === target.card_id).level;
+    await openAssign(page, enBundleId);
+    await page.locator(`[data-testid="assign-para-${target.paragraphId}"]`).click();
+    await page.keyboard.press("Space");
+    const pill = page.locator(`[data-testid="assign-sheet-result-sheet"] tr[data-hv="g:${target.paragraphId}"] [data-pill]`, { hasText: target.levels[0] }).first();
+    await pill.click();
+    await wait(page, "step-window");
+    await takeShot("assign-sheet-step.png");
+    await page.keyboard.press("Escape");
+    check("Esc closes the window and keeps the sheet", (await page.locator('[data-testid="step-window"]').count()) === 0 && (await page.locator('[data-testid="assign-sheet"]').count()) === 1);
+    await pill.click();
+    const [saved] = await Promise.all([page.waitForResponse((response) => response.url().includes("/mappings/save"), { timeout: T }), page.locator(`[data-testid="step-window-level-${target.rules[1]}"]`).click()]);
+    check("the level is saved", saved.status() === 200 && (await readLevel()) === target.rules[1], String(saved.status()));
+    const [undone] = await Promise.all([page.waitForResponse((response) => response.url().includes("/undo"), { timeout: T }), page.locator(".toast-action").last().click()]);
+    check("Undo takes the level back", undone.status() === 200 && (await readLevel()) === 0, String(undone.status()));
+  });
+
   // 바닥 시트(D23): 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
   await runStep("assign: the bottom sheet - a Space tap keeps Result preview, M turns to Match, Esc closes, holding Space only peeks", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);

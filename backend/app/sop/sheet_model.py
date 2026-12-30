@@ -74,11 +74,22 @@ class TargetDoc(BaseModel):
     paragraph_ids: list[int] = []  # 이 행이 그 문서에서 간 문단 — 글쓰기 창이 카드마다 어느 문서인지 찾는다
 
 
+class StepPlace(BaseModel):
+    """Step No. 필이 가리키는 To-be 하나와 고를 수 있는 단계(step_levels.py) — 화면은 이 글들을 그대로 선택지로 그린다."""
+
+    card_id: int | None  # 단계를 바꿀 때 부르는 카드(op step_level) — 문서째 보낸 곳은 None
+    document_id: int
+    levels: list[str]  # 첫째가 전체 글
+    level: int  # 지금 단계(levels 자리)
+    rules: list[int]  # 한꺼번에 바꾸는 규칙(step_levels.STEP_RULES 차례)마다 설 단계
+
+
 class TargetStep(BaseModel):
-    """To-be Step No. 하나 — 화면이 필 하나로 그린다. 같은 번호를 쓰는 문단 · 문서가 여럿이면 paragraph_ids에 모은다."""
+    """To-be Step No. 하나 — 화면이 필 하나로 그린다. 고른 단계의 글이 같은 문단 · 문서가 여럿이면 하나에 모은다."""
 
     text: str
     paragraph_ids: list[int]
+    places: list[StepPlace] = []
 
 
 class TargetGroup(BaseModel):

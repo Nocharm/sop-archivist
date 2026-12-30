@@ -12,6 +12,7 @@ import { SheetFitToggle, SheetPreview } from "@/components/export/sheet-preview"
 import { RowLayoutToggle, SheetTitleToggle } from "@/components/export/sheet-toggles";
 import { RemainingCards, RemainingHeadline, UnresolvedList, hasUnresolvedList } from "@/components/export/unresolved-list";
 import { MissingToggle, useSheetWriter } from "@/components/export/use-sheet-writer";
+import { useLevelSaver, useStepLevels } from "@/components/export/use-step-levels";
 import { useTextSaver } from "@/components/export/use-text-edit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -93,7 +94,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
   // 칸에 쓰는 중이면 그 칸의 되돌리기, 창 · 메뉴가 떠 있으면 그 층의 것이다
   useKeyHandler((event) => {
     if (event.defaultPrevented || event.repeat || findAssignKey(event)?.id !== "undo") return;
-    if (isTypingTarget(event.target) || document.querySelector('[aria-modal="true"], .menu') !== null) return;
+    if (isTypingTarget(event.target) || document.querySelector('[aria-modal="true"], .menu, .stw') !== null) return;
     event.preventDefault();
     undo();
   }, canWrite && undoing.canUndo);
@@ -110,8 +111,15 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
     total: preview.missing.change_summary + preview.missing.justification,
   });
   const filling = useFillUnchanged({ bundleId, revision: preview.revision, fillable: preview.fillable, sheet: textSheet, onChanged, undo });
+  const levels = useStepLevels({
+    sheet: writer.sheet,
+    revision: preview.revision,
+    canWrite,
+    save: useLevelSaver(bundleId, preview.revision, onChanged, undo),
+    all: !writer.isFiltered && textSheet !== null && isSheetCut(textSheet) ? preview.steps : null,
+  });
   const isTextSheet = picked !== undefined && picked === textSheet;
-  const sheet = isTextSheet ? (writer.sheet ?? picked) : picked;
+  const sheet = isTextSheet ? (levels.sheet ?? picked) : picked;
 
   async function handleDownload() {
     setDownloading(true);
@@ -229,6 +237,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
               onOpenTobe={(id) => navigate(`/bundles/${bundleId}/assign?tobe=${id}`)}
               cells={isTextSheet ? writer.cells : undefined}
               fill={canFill ? filling.fill : undefined}
+              steps={isTextSheet ? levels.steps : undefined}
             />
           </div>
         )}
@@ -241,6 +250,7 @@ function ExportDesk({ bundleId, preview, onChanged, onFilter }: ExportDeskProps)
         </div>
       </section>
       {writer.node}
+      {isTextSheet && levels.node}
       {filling.node}
     </div>
   );

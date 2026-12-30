@@ -29,6 +29,7 @@ const PREVIEW: ExportPreview = {
   row_layout: "one",
   fillable: { rows: 0, change_summary: 0, justification: 0 },
   missing: { change_summary: 0, justification: 0, locked_rows: 0 },
+  steps: { total: 0, changes: [0, 0, 0, 0] },
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
@@ -265,6 +266,39 @@ describe("ExportBoard", () => {
       [7, { revision: 7, ops: [{ op: "edit_row", mapping_id: 3, change_summary: { source: "manual", text: "Reworded." } }] }],
       [7, { revision: 8, ops: [{ op: "edit_row", mapping_id: 3, justification_extra: "New rule." }] }],
     ]);
+  });
+
+  it("previews a Step level on the pill, saves it once and shows it before the table is read again", async () => {
+    const levels = ["A (Chapter 2, 2.1)", "2.1", "Chapter 2"];
+    const row = (cardId: number, texts: string[], rules: number[]) => ({
+      cells: ["7.1", texts[0]],
+      meta: { paragraph_id: cardId, mapping_id: cardId, card_id: cardId, shared_cols: [], groups: [{ docs: [{ document_id: 5, doc_no: "SOP-1", title: "Cleaning", paragraph_ids: [cardId] }], steps: [{ text: texts[0], paragraph_ids: [cardId], places: [{ card_id: cardId, document_id: 5, levels: texts, level: 0, rules }] }] }] },
+    });
+    const steps = { ...FIRST, headers: ["Step No.", "Step No.", "Justification"], column_keys: ["step_no", "to_step_no", "justification"], widths: [1, 1, 1], total: 3, rows: [row(3, levels, [0, 1, 1, 2]), row(4, levels, [0, 1, 1, 2]), row(5, ["7"], [0, 0, 0, 0])] };
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [steps, ...REST] });
+    assign.saveMappings.mockResolvedValue({ revision: 8, event_id: 91 });
+    await mount(9);
+    const at = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    const pill = (index: number) => at(`step-pill-${index}:0:0`);
+
+    await act(async () => pill(2)?.click());
+    expect(at("step-window")).toBeNull(); // 윗 단계가 없다
+    await act(async () => pill(0)?.click());
+    expect(pill(0)?.dataset.picked).toBe("");
+    await act(async () => at("step-window-level-1")?.focus());
+    expect([pill(0)?.textContent, pill(0)?.dataset.preview, pill(1)?.textContent]).toEqual(["2.1", "on", levels[0]]);
+    await act(async () => pill(1)?.click()); // 창은 그대로 두고 다른 필로
+    expect([pill(0)?.dataset.picked, pill(1)?.dataset.picked]).toEqual([undefined, ""]);
+    await act(async () => at("step-window-level-1")?.click());
+    expect(at("step-window")).toBeNull();
+    expect(assign.saveMappings.mock.calls).toEqual([[9, { revision: 7, ops: [{ op: "step_level", mapping_ids: [4], level: 1 }] }]]);
+    expect([pill(0)?.textContent, pill(1)?.textContent]).toEqual([levels[0], "2.1"]);
+
+    await act(async () => at("export-restructuring-step-head")?.click());
+    expect(at("step-window-rule-number")?.textContent).toContain("Stays2.1+1");
+    expect((at("step-window-rule-full") as HTMLButtonElement).disabled).toBe(false); // 방금 줄인 필을 되돌린다
+    await act(async () => at("step-window-rule-top")?.click());
+    expect(assign.saveMappings.mock.calls[1]).toEqual([9, { revision: 8, ops: [{ op: "step_level", mapping_ids: [3, 4], level: 2 }] }]);
   });
 
   it("keeps the typed text when the save is refused, and never writes over what someone else just wrote there", async () => {

@@ -211,6 +211,59 @@ export async function run() {
     check("the send is taken back", undo.status() === 200, String(undo.status()));
   });
 
+  // Step No. 줄여 쓰기(사용자 결정 2026-12-30) - 하나 · Shift 끌기로 바꾼 것은 Undo로, 보낸 것은 끝에 되돌려 시드의 매핑을 그대로 둔다
+  await runStep("export: a Step No. is written shorter - one by its window, several by Shift + drag, all by the header, and Undo takes each back", {}, async ({ page, takeShot }) => {
+    const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const listPlaces = (preview) => preview.sheets[0].rows.flatMap((row) => (row.meta?.groups ?? []).flatMap((group) => group.steps.flatMap((step) => step.places)));
+    const before = await readPreview();
+    const target = listPlaces(before).find((place) => place.card_id !== null && place.rules[1] > 0);
+    check("the seed has a Step No. with higher levels, all in full", target !== undefined && listPlaces(before).every((place) => place.level === 0) && before.steps.changes[0] === 0, JSON.stringify(before.steps));
+    const full = target.levels[0];
+    const number = target.levels[target.rules[1]];
+    await openExport(page);
+    const pills = page.locator('[data-testid="export-restructuring-sheet"] [data-pill]:not([data-fixed])');
+    const texts = async () => pills.locator("span").allInnerTexts();
+    const start = await texts();
+    const at = start.indexOf(full);
+    const window_ = page.locator('[data-testid="step-window"]');
+    const save = (action) => Promise.all([page.waitForResponse((response) => /\/mappings\/(save|step-levels|undo)/.test(response.url()), { timeout: T }), action()]).then(([response]) => response.status());
+    const isBack = () => page.waitForFunction((wanted) => JSON.stringify([...document.querySelectorAll('[data-testid="export-restructuring-sheet"] [data-pill]:not([data-fixed]) > span')].map((el) => el.textContent)) === wanted, JSON.stringify(start), { timeout: T });
+
+    await pills.nth(at).click();
+    await wait(page, "step-window");
+    await page.locator(`[data-testid="step-window-level-${target.rules[1]}"]`).hover();
+    check("pointing at a choice shows it in the table without saving", (await pills.nth(at).innerText()).trim() === number && (await readPreview()).revision === before.revision);
+    await takeShot("export-step-window.png");
+    check("the choice is saved", (await save(() => page.locator(`[data-testid="step-window-level-${target.rules[1]}"]`).click())) === 200 && (await window_.count()) === 0);
+    const one = await readPreview();
+    const column = one.sheets[0].column_keys.indexOf("to_step_no");
+    check("the server writes the shorter Step No. in that row only", listPlaces(one).filter((place) => place.level > 0).length >= 1 && one.sheets[0].rows.some((row) => row.meta?.card_ids?.includes(target.card_id) && String(row.cells[column]).includes(number) && !String(row.cells[column]).includes(full)));
+    check("Ctrl+Z takes it back", (await save(() => page.keyboard.press("Control+z"))) === 200);
+    await isBack();
+
+    const [from, to] = [await pills.first().boundingBox(), await pills.last().boundingBox()];
+    await page.keyboard.down("Shift");
+    await page.mouse.move(from.x + 4, from.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 4, to.y + 4, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await wait(page, "step-window");
+    check("Shift + drag picks every Step in between and no text", (await page.locator("[data-pill][data-picked]").count()) >= start.length && (await page.evaluate(() => String(getSelection()))) === "");
+    await page.locator('[data-testid="step-window-rule-number"]').hover();
+    await takeShot("export-step-rules.png");
+    check("Full is off while every Step is in full", await page.locator('[data-testid="step-window-rule-full"]').isDisabled());
+    await page.keyboard.press("Escape");
+    check("Esc closes the window and the preview goes", (await window_.count()) === 0 && JSON.stringify(await texts()) === JSON.stringify(start));
+
+    await page.locator('[data-testid="export-restructuring-step-head"]').click();
+    check("the header changes every Step No.", (await save(() => page.locator('[data-testid="step-window-rule-top"]').click())) === 200);
+    const all = await readPreview();
+    check("every Step No. is at its top level", listPlaces(all).every((place) => place.card_id === null || place.level === place.rules[3]) && all.steps.changes[3] === 0, JSON.stringify(all.steps));
+    check("one Undo takes them all back", (await save(() => page.locator('[data-testid="export-undo"]').click())) === 200 && listPlaces(await readPreview()).every((place) => place.level === 0));
+    await isBack();
+  });
+
   // 결과 표의 칸에서 바로 쓰기(사용자 결정 2026-12-29) - 쓴 글은 알림의 Undo로 되돌려 시드의 매핑을 그대로 둔다
   await runStep("export: the two text cells are written in the table - Enter goes to the next empty cell, Empty only, Fill shows what goes in", {}, async ({ page, takeShot }) => {
     const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));

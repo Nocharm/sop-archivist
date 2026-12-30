@@ -83,6 +83,7 @@ FEATURES: dict[tuple[str, str], Feature] = {
     **_write("mapping.undo", ("POST", f"{_B}/mappings/undo")),
     **_write("batch.send", ("POST", f"{_B}/exact-matches/send")),
     **_write("justification.replace", ("POST", f"{_B}/justifications/replace")),
+    **_write("step.level", ("POST", f"{_B}/mappings/step-levels")),
     **_write("unchanged.fill", ("POST", f"{_B}/mappings/fill-unchanged")),
     **_write("icon.name", ("PUT", f"{_B}/icons/{{md5}}")),
     **_write("ai.change_summary", ("POST", f"{_B}/mappings/{{mapping_id}}/change-summary/suggest")),

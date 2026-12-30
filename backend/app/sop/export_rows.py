@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import PurePath
 
 from app.sop.change_summary import cap_cell_text, join_summaries, list_shown_summaries
-from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, PICK_CHANGE_SUMMARY, PICK_FIELDS, PICK_JUSTIFICATION, ROW_LAYOUT_EACH, ROW_LAYOUT_ONE, SOURCE_DOCUMENT, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, PICK_CHANGE_SUMMARY, PICK_FIELDS, PICK_JUSTIFICATION, ROW_LAYOUT_EACH, ROW_LAYOUT_ONE, SOURCE_DOCUMENT, SOURCE_PARAGRAPH, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.mapping_rules import (
@@ -39,6 +39,7 @@ from app.sop.row_groups import RowTarget, Run, group_row_targets, join_justifica
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
 from app.sop.row_targets import TargetPlace, format_target_cells, group_targets
+from app.sop.step_levels import build_step_levels, clamp_level, join_step_parts
 from app.sop.sheet_model import (
     R_BANDS,
     R_COLUMN_KEYS,
@@ -160,10 +161,6 @@ def list_step_parts(paragraph: StepParagraph, preceding: Sequence[StepParagraph]
     return [label]
 
 
-def _join_step_parts(parts: Sequence[str]) -> str:
-    return parts[0] if len(parts) == 1 else f"{parts[0]} ({', '.join(parts[1:])})"
-
-
 def format_line_step_no(markers: Sequence[str], paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> str:
     """줄 대상(같은 To-be 문단의 줄 묶음)의 Step No. — 번호 있는 줄의 표지(`1)`, 문서 차례)를 쉼표로 잇고 그 문단의 자리를 괄호에 쉼표 꼴로
     편다: `1), 2) (B, Chapter 2, 2.1)`(사용자 결정 2026-12-10, 줄 단위 매핑 설계 §5.2 L-step). 번호 없는 줄은 표지를 내지 않고, 표지가
@@ -171,7 +168,7 @@ def format_line_step_no(markers: Sequence[str], paragraph: StepParagraph, preced
     shown = [marker for marker in markers if marker]
     parts = [part for part in list_step_parts(paragraph, preceding) if part]
     if not shown:
-        return _join_step_parts(parts) if parts else ""
+        return join_step_parts(parts) if parts else ""
     head = ", ".join(shown)
     return f"{head} ({', '.join(parts)})" if parts else head
 
@@ -186,7 +183,13 @@ def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph])
     번호 문단(원래 문단이 글자 B여도 괄호가 겹치지 않게 그 위 단계), 없으면 이름만(설계 2026-12-10 T-excel). 두 쪽 같은 꼴이고, 번호 없는
     문단 · 글자 문단은 오브젝트를 윗 문단으로 보지 않는다.
     """
-    return _join_step_parts(list_step_parts(paragraph, preceding))
+    return join_step_parts(list_step_parts(paragraph, preceding))
+
+
+def list_step_levels(markers: Sequence[str], paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> tuple[str, ...]:
+    """To-be Step No.를 줄여 쓸 수 있는 글 전부 — 첫째가 전체 글(format_line_step_no)이다."""
+    full = format_line_step_no(markers, paragraph, preceding)
+    return build_step_levels(full, list_step_parts(paragraph, preceding), has_markers=any(markers))
 
 
 # --- 앞에서 한 번 읽은 묶음 ---
@@ -253,6 +256,7 @@ class SnapMapping:
     change_summary: str = ""  # 사람이 넣은 Change summary(비교 · AI · Pick list · 직접)
     change_summary_segments: tuple[ChangeSegment, ...] = ()  # 비교에서 넣고 고치지 않은 글의 조각 — Excel이 서식 있는 글로 쓴다
     unchanged_state: str | None = None  # 바뀌지 않음 실효 상태(N10, unchanged.judge_rows) — same | changed, 판정하지 않은 행은 None
+    step_level: int = 0  # 고른 To-be Step No. 단계(step_levels.py) — 0이 전체
     target_line_id: int | None = None  # 줄 대상의 To-be 줄(0019) — Excel의 줄 대상 풀이는 스텝 3(Task 3.2)
 
 
@@ -274,6 +278,7 @@ class SnapMark:
     justification: str = ""
     change_summary: str = ""
     change_summary_segments: tuple[ChangeSegment, ...] = ()
+    step_level: int = 0
 
     @property
     def lacks_justification(self) -> bool:
@@ -397,6 +402,7 @@ class StepPlaces:
             for at, paragraph in enumerate(document.paragraphs):
                 self._where[paragraph.id] = (document, at)
         self._cache: dict[int, str] = {}
+        self._levels: dict[int, tuple[str, ...]] = {}
 
     def find_document(self, paragraph_id: int) -> SnapDocument | None:
         found = self._where.get(paragraph_id)
@@ -415,37 +421,40 @@ class StepPlaces:
             found = self._cache[paragraph_id] = format_step_no(steps[at], _Prefix(steps, at))
         return found
 
-    def get_line_step_no(self, paragraph_id: int, markers: Sequence[str]) -> str:
-        """줄 묶음의 Step No.(format_line_step_no) — 표지가 없으면 문단의 것(캐시)."""
-        if not any(markers):
-            return self.get_step_no(paragraph_id)
-        document, at = self._where[paragraph_id]
-        steps = self._steps[document.id]
-        return format_line_step_no(markers, steps[at], _Prefix(steps, at))
+    def get_step_levels(self, paragraph_id: int, markers: Sequence[str] = ()) -> tuple[str, ...]:
+        """Step No.와 그 윗 단계(list_step_levels) — 줄 표지가 없으면 문단의 것(캐시)."""
+        found = None if any(markers) else self._levels.get(paragraph_id)
+        if found is None:
+            document, at = self._where[paragraph_id]
+            steps = self._steps[document.id]
+            found = list_step_levels(markers, steps[at], _Prefix(steps, at))
+            if not any(markers):
+                self._levels[paragraph_id] = found
+        return found
 
 
-def _find_target_place(target: RowTarget | None, places: StepPlaces, line_places: Mapping[int, SnapTargetLine]) -> TargetPlace | None:
-    """행 대상 하나의 To-be 자리 — 미배정 · 삭제 · 읽지 않은 문서면 None. 줄 묶음의 Step No.는 format_line_step_no."""
-    document = places.find_document(target.paragraph_id) if target is not None and target.paragraph_id is not None else None
-    if target is None or target.paragraph_id is None or document is None:
+def _find_target_place(part: "RowPart", places: StepPlaces, line_places: Mapping[int, SnapTargetLine]) -> TargetPlace | None:
+    """행이 담은 To-be 하나의 자리 — 삭제 · 읽지 않은 문서면 None. 줄 묶음의 Step No.는 줄 표지까지(format_line_step_no)."""
+    target = part.target
+    document = places.find_document(target.paragraph_id) if target.paragraph_id is not None else None
+    if target.paragraph_id is None or document is None:
         return None
-    if target.kind == TARGET_LINE:
-        step = places.get_line_step_no(target.paragraph_id, [line_places[line_id].marker for line_id in target.line_ids])
-    else:
-        step = places.get_step_no(target.paragraph_id)
+    markers = [line_places[line_id].marker for line_id in target.line_ids] if target.kind == TARGET_LINE else []
+    levels = places.get_step_levels(target.paragraph_id, markers)
+    level = clamp_level(part.step_level, levels)
     return TargetPlace(
         order=places.get_order(target.paragraph_id), document_id=document.id, doc_no=get_doc_label(document), title=document.title,
-        step_no=step, paragraph_id=target.paragraph_id,
+        step_no=levels[level], paragraph_id=target.paragraph_id, card_id=part.card_id, levels=levels, level=level,
     )
 
 
 def _build_target_cells(
-    targets: Sequence[RowTarget], places: StepPlaces, line_places: Mapping[int, SnapTargetLine],
+    parts: Sequence["RowPart"], places: StepPlaces, line_places: Mapping[int, SnapTargetLine],
 ) -> tuple[tuple[str, str, str], list[TargetGroup]]:
     """To-be Doc No. · Title · Step No. 칸 글과 화면이 그릴 묶음 — 미배정은 빈칸, 삭제는 `Deleted`(범위 밖은 숨김이라 행이 없다)."""
-    if any(target.kind == TARGET_DELETED for target in targets):  # Deleted는 늘 제 행이다(list_row_sources)
+    if any(part.target.kind == TARGET_DELETED for part in parts):  # Deleted는 늘 제 행이다(list_row_sources)
         return (DELETED_TEXT, "", DELETED_TEXT), []
-    groups = group_targets(filter(None, (_find_target_place(target, places, line_places) for target in targets)))
+    groups = group_targets(filter(None, (_find_target_place(part, places, line_places) for part in parts)))
     return format_target_cells(groups), groups
 
 
@@ -471,6 +480,11 @@ class RowPart:
     def card_id(self) -> int | None:
         """이 To-be의 카드를 부르는 매핑 행(row_groups.RowCard.id와 같은 값) — 문서째 매핑뿐이면 문서 전체가 바뀌어 고치지 못하니 None."""
         return min((item.id for item in self.covering if item.source_kind != SOURCE_DOCUMENT), default=None)
+
+    @property
+    def step_level(self) -> int:
+        """고른 Step No. 단계 — 카드를 부르는 행의 것. 뒤에 같은 곳으로 더 보낸 줄이 이미 고른 표기를 되돌리지 않는다."""
+        return next((item.step_level for item in self.covering if item.id == self.card_id), 0)
 
 
 @dataclass(frozen=True)
@@ -614,7 +628,8 @@ def insert_added_rows(rows: Sequence[SheetRow], snapshot: BundleSnapshot) -> lis
 def _build_added_row(mark: SnapMark, places: StepPlaces) -> SheetRow:
     """To-be에만 있는 행 — As-is 네 칸은 "-", 새 줄의 행도 Step No.는 그 문단의 것이다."""
     target = RowTarget(kind=TARGET_PARAGRAPH, paragraph_id=mark.paragraph_id, line_ids=(), mapping_id=mark.mapping_id)
-    cells, groups = _build_target_cells([target], places, {})
+    row = SnapMapping(mark.mapping_id, SOURCE_PARAGRAPH, mark.paragraph_id, TARGET_PARAGRAPH, mark.paragraph_id, 0, step_level=mark.step_level)
+    cells, groups = _build_target_cells([RowPart(target=target, covering=(row,))], places, {})
     texts = [*[NO_ASIS_TEXT] * 4, *cells, mark.change_summary, mark.justification]
     row = make_row("group_start", texts, segments={R_COLUMN_KEYS.index("change") + 1: list(mark.change_summary_segments)})
     return row.model_copy(update={"meta": RowMeta(
@@ -652,7 +667,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
                 else build_simple_description(first_line, snapshot.icon_names)
             )
         mapping = rows_by_id.get(source.targets[0].mapping_id) if source.targets else None
-        target_cells, groups = _build_target_cells(source.targets, places, snapshot.tobe_line_places)
+        target_cells, groups = _build_target_cells(source.parts, places, snapshot.tobe_line_places)
         summary, segments = source.change_summary
         texts = [
             get_doc_label(source.resolved.document), source.resolved.document.version,

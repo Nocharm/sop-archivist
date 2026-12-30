@@ -19,7 +19,7 @@ const HIDDEN_IN_MS = 180; // 숨은 줄이 옅게 나타나는 시간(ms) - styl
 const HIDDEN_SELECTOR = ":is(.asg-line, .asg-para)[data-hidden]";
 const LIST_SELECTOR = "[data-fold-motion]"; // 두 Tree의 줄 목록(굴리는 칸)
 
-const LAYER_SELECTOR = '[aria-modal="true"], .menu'; // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다(assign-board와 같은 판정)
+const LAYER_SELECTOR = '[aria-modal="true"], .menu, .stw'; // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다(assign-board와 같은 판정)
 
 export interface HiddenViewSource {
   /** 눈 단추로 켠 보기 */
