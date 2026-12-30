@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { GROW_KEYS, READABLE_PX, SHRINK_STEPS } from "@/components/export/sheet-preview";
 import type { PreviewRow, UnresolvedParagraph, UnresolvedItem } from "./api-export";
-import { buildRemainingModel, groupUnresolved, hideBandColumns, isGroupStart, isSharedCell, listTargetLines,
+import { buildRemainingModel, groupUnresolved, hideBandColumns, isGroupStart, isSharedCell, listTargetLines, readPlaceText,
   readCellSegments, listBandTones, splitInHalf, toColumnPercents, buildColumnWidths, buildReadableColumns, listFrozenOffsets, splitBandsAt } from "./export-model";
 
 const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?paragraph=${count}`, notice: false, paragraphs: [], paragraphs_truncated: false, ...extra });
@@ -72,8 +72,18 @@ describe("To-be places in one row", () => {
     const groups = [{ docs: [doc(1), doc(2)], steps: [{ text: "1.2", paragraph_ids: [5, 6], places: [] }] }, { docs: [doc(3)], steps: [{ text: "6.1", paragraph_ids: [7], places: [] }] }];
     const together = { ...row(7), meta: { paragraph_id: 7, mapping_id: 1, shared_cols: [], groups } };
 
-    expect(listTargetLines(together).map((line) => [line.doc.document_id, line.isHead])).toEqual([[1, true], [2, false], [3, true]]);
+    expect(listTargetLines(together).map((line) => [line.doc?.document_id, line.isHead])).toEqual([[1, true], [2, false], [3, true]]);
     expect(listTargetLines(row(7))).toEqual([]);
+  });
+
+  it("lets one document cell cover the sections of that document in a split row, and keeps a place it cannot name", () => {
+    const place = (documentId: number, step: string) => ({ docs: [{ document_id: documentId, doc_no: `WI-${documentId}`, title: "", paragraph_ids: [] }], steps: [{ text: step, paragraph_ids: [], places: [] }] });
+    const texts = (card_id: number | null, text: string, segments?: Record<string, { kind: "add"; text: string }[]>) => ({ card_id, texts: { "7": text }, ...(segments === undefined ? {} : { segments }) });
+    const split: PreviewRow = { ...row(7), meta: { paragraph_id: 7, mapping_id: 1, shared_cols: [], groups: [place(1, "6.1"), place(1, "6.2"), place(2, "6.1"), { docs: [], steps: [] }], mixed_cols: [7], places: [texts(1, "One."), texts(2, "", { "7": [{ kind: "add", text: "New." }] }), texts(null, "Whole."), texts(4, "Lost.")] } };
+
+    expect(listTargetLines(split).map((line) => [line.doc?.document_id ?? null, line.docSpan, line.isHead])).toEqual([[1, 2, true], [1, 0, true], [2, 1, true], [null, 1, true]]);
+    expect([0, 1, 2].map((line) => readPlaceText(split, 7, line))).toEqual([{ cardId: 1, text: "One.", segments: null }, { cardId: 2, text: "", segments: [{ kind: "add", text: "New." }] }, { cardId: null, text: "Whole.", segments: null }]);
+    expect(readPlaceText(split, 8, 0)).toBeNull(); // 나뉘지 않은 칸
   });
 
   it("narrows the band over a hidden column", () => {

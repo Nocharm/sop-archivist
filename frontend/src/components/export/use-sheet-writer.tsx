@@ -13,7 +13,7 @@ import type { PickField, TextLang } from "@/lib/api-assign";
 import type { PreviewRow, PreviewSheet } from "@/lib/api-export";
 import { useI18n } from "@/lib/i18n";
 import { buildTextChange, getFlyAnchor, isFieldWritten, readTextLang, saveTextLang, type RowEdit, type TextDraft } from "@/lib/row-card-model";
-import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, isPartialCell, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findRow, findSideCell, getTextKey, isPartialCell, isSplitCell, listRowCards, listRowKeys, readTextField, type CellRef } from "@/lib/sheet-edit-model";
 import { useAiTextOpener } from "@/lib/use-ai-text-watch";
 import { useCellGlide } from "@/lib/use-cell-glide";
 import { dropTranslation, getTranslationKey, readAskedText, settleTranslation, useTranslations, type Translation } from "@/lib/translations";
@@ -26,7 +26,8 @@ export interface SheetCells {
   /** 쓰고 있는 칸과 그 입력 */
   active: CellRef | null;
   editor: ReactNode;
-  onOpen: (cell: CellRef, how: OpenHow) => void;
+  /** cardId - 나뉜 칸에서 누른 줄의 To-be. 창이 그 입력 칸에서 시작한다 */
+  onOpen: (cell: CellRef, how: OpenHow, cardId?: number) => void;
   /** 떠난 칸에 남는 표시 - 저장되지 않은 내 글, 이어지는 영문으로 바꾸기 */
   renderMark: (cell: CellRef) => ReactNode;
 }
@@ -250,7 +251,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     return since;
   }
 
-  function open(cell: CellRef, how: OpenHow, draft?: TextDraft) {
+  function open(cell: CellRef, how: OpenHow, draft?: TextDraft, cardId?: number) {
     const row = sheet === null ? null : findRow(sheet, cell.row);
     const field = sheet === null ? null : readTextField(sheet, cell.column);
     if (sheet === null || row === null || field === null) return;
@@ -261,7 +262,7 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const start = draft ?? kept;
     if (how === "window" || isPartialCell(row, cell.column)) {
       setActive(null);
-      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
+      void saving.current.then(() => dialog.open(sheet, row, field, start, kept !== undefined || isSplitCell(row, cell.column), cardId)); // 창은 서버의 글을 읽는다 - 방금 쓴 칸의 저장이 끝난 뒤에
       return;
     }
     glide.depart();
@@ -286,6 +287,13 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
     const text = draft.text.trim();
     settleTranslation(getTranslationKey(bundleId, field, listRowCards(row)), text);
     setOpenMark(null);
+    if (isSplitCell(row, cell.column)) {
+      // 쓰는 사이 다른 사람이 To-be마다 다르게 썼다 - 한 글로 저장하면 그 글들을 덮으니 내 글로 남긴다(표시의 Save가 창을 연다)
+      if (active === null || text === active.start.text.trim()) return;
+      setMine((prev) => new Map([...prev, [getMineKey(listRowCards(row)[0], cell.column), draft]]));
+      showToast(t("export.edit.takenOver"), "error");
+      return;
+    }
     const isChanged = text !== row.cells[cell.column].trim();
     if (isChanged) void write(cell, row, field, draft);
     else dropMine(row, cell.column);
@@ -397,9 +405,9 @@ export function useSheetWriter(input: SheetWriterInput): SheetWriter {
           {renderTranslation(cell)}
         </>
       ),
-      onOpen: (cell, how) => {
+      onOpen: (cell, how, cardId) => {
         editor.current?.close();
-        open(cell, how);
+        open(cell, how, undefined, cardId);
       },
       editor: active !== null && activeField !== null && (
         <CellEditor

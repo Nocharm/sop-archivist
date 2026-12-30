@@ -57,6 +57,10 @@ export interface EditStart {
   asksAi?: boolean;
   /** 물을 카드 - 청해 둔 글을 알림에서 다시 열 때. 없으면 행을 이끄는 카드 */
   asksCard?: number;
+  /** 표에서 글 칸이 나뉜 행이다 - 따로 쓰기로 연다(한 글로 열면 빈 곳까지 채운다). 글이 To-be마다 다르지 않아도 */
+  isApart?: boolean;
+  /** 따로 쓰기에서 초점을 둘 카드 - 표에서 누른 줄. 없으면 첫 카드 */
+  atCard?: number;
 }
 
 const MODE_ICONS = { one: Merge, each: Split } as const;
@@ -237,11 +241,12 @@ function listAlsoFields(draft: DialogDraft, card: number | null, pressed: PickFi
   return PICK_FIELDS.filter((field) => field !== pressed && readWrittenText(readDrafts(draft, card)[field]) === "");
 }
 
-/** 창을 연 때의 글 - 알림에서 다시 연 창이 행을 이끄는 카드가 아닌 것을 물었으면 따로 쓰기로 */
+/** 창을 연 때의 글 - 표에서 나뉜 행이거나, 알림에서 다시 연 창이 행을 이끄는 카드가 아닌 것을 물었으면 따로 쓰기로 */
 function openStartDraft({ cards, start, nextText }: EditTextsDialogProps, lead: RowCard | null): DialogDraft {
   if (start.saved !== undefined) return start.saved;
   const opened = openDialogDraft(cards, cards.length === 0 && start.drafts.justification === undefined ? { justification: { text: nextText, picked: null } } : start.drafts, start.kept);
-  return start.asksCard !== undefined && start.asksCard !== lead?.id ? { ...opened, mode: "each" } : opened;
+  const isApart = cards.length > 1 && (start.isApart === true || (start.asksCard !== undefined && start.asksCard !== lead?.id));
+  return isApart ? { ...opened, mode: "each" } : opened;
 }
 
 function getFieldId({ card, field }: FieldRef): string {
@@ -257,6 +262,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   const [openList, setOpenList] = useState<FieldRef | null>(null);
   // 초점이 있는(있었던) 자리 - 따로 쓰는 동안 왼쪽 비교에서 짚는다
   const [activeCard, setActiveCard] = useState<number | null>(null);
+  const firstCard = (cards.find((card) => card.id === start.atCard) ?? cards[0])?.id ?? null; // 따로 쓰기에서 초점을 받는 자리
   const hasSummary = merged !== null && merged.state !== null; // 글이 같은 행도 쓴다(사용자 결정 2026-12-29) - Deleted만 없다
   const fields: PickField[] = hasSummary ? ["change_summary", "justification"] : ["justification"];
   const hasCompare = merged !== null && merged.state !== null && hasAsisLines(merged);
@@ -432,7 +438,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
           label={t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title")}
           note={field === "justification" && props.together.length > 1 ? t("assign.edit.forSelected", { n: props.together.length }) : undefined}
           // 먼저 묻는 창은 글 칸에 초점을 두지 않는다 - 번호 글쇠가 칸에 써지지 않게
-          autoFocus={(isRebased || (!isGatedStart && draft === initial)) && field === start.field && (card === null || card === cards[0].id)}
+          autoFocus={(isRebased || (!isGatedStart && draft === initial)) && field === start.field && (card === null || card === firstCard)}
           isListOpen={isOpen}
           onList={() => setOpenList(isOpen ? null : ref)}
           onAskAi={ai.isOn && canAskAi(aiCard) ? () => pressAi(ref, isAiOpen) : null}

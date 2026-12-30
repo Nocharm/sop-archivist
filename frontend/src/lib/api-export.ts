@@ -50,8 +50,18 @@ export interface PreviewRowMeta {
   fill_cols?: number[];
   /** 써야 하는데 빈 칸(cells 자리 0부터, 서버 판정) - 주황 점 · "빈 칸만" · Enter가 갈 다음 칸 */
   missing_cols?: number[];
-  /** 한 행에 모인 To-be마다 글이 다른 칸(cells 자리 0부터, 서버 판정) - 여기서 한 글로 쓰면 다른 글을 덮는다. 없으면 키가 없다 */
+  /** To-be마다 글이 달라 나누어 그리는 칸(cells 자리 0부터, 서버 판정 - 쓴 곳과 빈 곳이 섞인 것도) - 여기서 한 글로 쓰면 다른 글을 덮는다. 그 칸의 cells 글은 To-be 이름을 붙인 Excel 글이다. 없으면 키가 없다 */
   mixed_cols?: number[];
+  /** 나뉜 행의 To-be마다 쓴 글 - groups와 길이 · 차례가 같다. 없으면 키가 없다 */
+  places?: RowPlace[];
+}
+
+/** 나뉜 행의 To-be 한 곳에 쓴 글 - 나뉜 칸만(칸 자리는 JSON 열쇠라 글) */
+export interface RowPlace {
+  /** 이 곳의 글을 고칠 카드 - 문서째 보낸 곳은 null */
+  card_id: number | null;
+  texts: Record<string, string>;
+  segments?: Record<string, ChangeSegment[]>;
 }
 
 /** 결과 표의 To-be 문서 하나 */

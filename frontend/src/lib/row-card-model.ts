@@ -72,6 +72,11 @@ export function listWriteIds(cards: readonly RowCard[]): number[] {
   return [...cards.filter((card) => card.state === "changed"), ...cards.filter((card) => card.state !== "changed")].map((card) => card.id);
 }
 
+/** To-be마다 글이 다른가 - 쓰지 않은 곳도 다른 것으로 친다(서버의 나누기 판정과 같다) */
+function isWrittenApart(cards: readonly RowCard[], field: PickField): boolean {
+  return new Set(cards.map((card) => readSavedTexts(card)[field].text.trim())).size > 1;
+}
+
 export interface PlaceText {
   text: string;
   segments: readonly TextSegment[] | null;
@@ -430,11 +435,12 @@ export function readSavedTexts(card: RowCard): TextDrafts {
 /** 창을 열 때 - To-be마다 글이 다르면 따로 쓰기로. 비교 글은 그 To-be의 것이라 다른 빈 곳에 채우지 않으니, 빈 칸이 보이게 이때도 따로다. given은 들고 온 글(Pick list의 빈칸 문구 · 표의 칸에서 쓰던 글)이라 모두에 쓰는 글이다. mine은 저장되지 않고 남아 있던 내 글 - 그 칸의 글이 To-be마다 다르면 따로 쓰기에 저마다의 글을 두고, 내 글은 한 글을 고를 때 보인다 */
 export function openDialogDraft(cards: readonly RowCard[], given: Partial<TextDrafts>, mine: Partial<TextDrafts> = {}): DialogDraft {
   const merged = mergeRowCards(cards);
-  const parked = PICK_FIELDS.find((field) => mine[field] !== undefined && listPlaceTexts(cards, field).length > 1);
+  const parked = PICK_FIELDS.find((field) => mine[field] !== undefined && isWrittenApart(cards, field));
   const parkedDraft = parked === undefined ? undefined : mine[parked];
   const drafts = { ...given, ...mine };
   if (parked !== undefined) delete drafts[parked];
   const isSplit =
+    parked !== undefined ||
     (["change_summary", "justification"] as const).some((field) => drafts[field] === undefined && listPlaceTexts(cards, field).length > 1) ||
     (drafts.change_summary === undefined && merged?.change_summary?.segments != null && merged.no_change_summary);
   const each = Object.fromEntries(cards.map((card) => [card.id, { ...readSavedTexts(card), ...drafts }]));

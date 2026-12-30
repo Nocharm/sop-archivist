@@ -271,6 +271,41 @@ export async function run() {
     check("the menu opens the As-is in Assign", new URL(page.url()).searchParams.get("paragraph") === String(rows[at].meta.paragraph_id), page.url());
   });
 
+  // 글 칸 나누기(사용자 결정 2026-12-31) - 보낸 것과 쓴 글은 끝에 되돌린다
+  await runStep("export: a text that differs by To-be splits its cell, and a split line opens the window at that To-be", {}, async ({ page, takeShot }) => {
+    const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const post = async (path, data) => (await callApi(page, "POST", `/bundles/${enBundleId}/mappings/${path}`, { data: { revision: (await readPreview()).revision, ...data } })).status();
+    const before = await readPreview();
+    const [sheet] = before.sheets;
+    const [summary, justification] = ["change", "justification"].map((key) => sheet.column_keys.indexOf(key));
+    const sent = sheet.rows.filter((row) => row.meta?.paragraph_id != null && (row.meta.groups?.length ?? 0) > 0);
+    const places = [...new Set(sent.flatMap((row) => row.meta.groups.flatMap((group) => group.steps.flatMap((step) => step.paragraph_ids))))].slice(0, 2);
+    const paragraph = sent[0]?.meta.paragraph_id ?? 0;
+    const readRow = (preview) => preview.sheets[0].rows.map((row, index) => ({ row, index })).find(({ row }) => row.meta?.paragraph_id === paragraph);
+    const statuses = [await post("save", { ops: [{ op: "set", sources: [{ kind: "paragraph", id: paragraph }], targets: places.map((id) => ({ kind: "paragraph", id })) }] })];
+    const ids = readRow(await readPreview()).row.meta.card_ids;
+    statuses.push(await post("save", { ops: ids.map((id, at) => ({ op: "edit_row", mapping_id: id, change_summary: { source: "manual", text: "Same smoke text." }, justification_extra: `Smoke ${at + 1}.` })) }));
+    const { row, index } = readRow(await readPreview());
+    check("two places get one summary and two justifications", ids.length === 2 && statuses.every((status) => status === 200), JSON.stringify(statuses));
+    check("the server splits only the text that differs, place by place", JSON.stringify(row.meta.mixed_cols) === JSON.stringify([justification]) && row.meta.places.length === 2 && row.meta.groups.length === 2, JSON.stringify(row.meta.places));
+
+    await openExport(page);
+    const line = (at, column) => page.locator(`[data-testid="export-restructuring-row-${index}${at === 0 ? "" : `-line-${at}`}-cell-${column}"]`);
+    const shown = [await line(0, justification).innerText(), await line(1, justification).innerText()].map((text) => text.trim());
+    check("each line shows the text of its own To-be, without the names Excel adds", JSON.stringify(shown) === JSON.stringify(row.meta.places.map((place) => place.texts[justification])), JSON.stringify(shown));
+    check("the same text stays one cell over both lines", (await line(0, summary).getAttribute("rowspan")) === "2" && (await line(1, summary).count()) === 0);
+    check("the split is a dashed line", (await line(1, justification).evaluate((cell) => getComputedStyle(cell).borderTopStyle)) === "dashed" || (await line(1, justification).evaluate((cell) => getComputedStyle(cell).backgroundImage)) !== "none");
+    await takeShot("export-split.png");
+
+    await line(1, justification).dblclick();
+    await wait(page, "assign-edit-save");
+    const focused = await page.evaluate(() => document.activeElement?.dataset.testid);
+    check("the window starts at the To-be of that line", focused === `assign-edit-justification-${row.meta.places[1].card_id}`, String(focused));
+    await takeShot("export-split-window.png");
+    await page.locator('[data-testid="assign-edit-cancel"]').click();
+    check("the texts and the sending are taken back", (await post("undo", {})) === 200 && (await post("undo", {})) === 200 && readRow(await readPreview()).row.meta.mixed_cols === undefined);
+  });
+
   await runStep("export: a Step No. is written shorter - one by its window, several by Shift + drag, all by the header, and Undo takes each back", {}, async ({ page, takeShot }) => {
     const readPreview = async () => json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const listPlaces = (preview) => preview.sheets[0].rows.flatMap((row) => (row.meta?.groups ?? []).flatMap((group) => group.steps.flatMap((step) => step.places)));

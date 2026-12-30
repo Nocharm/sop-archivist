@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-31 — 결과 표의 글 칸 나누기(`feat/split-text-cells`)
+
+- To-be마다 다른 글이 한 칸에 이어 나와 어느 글이 어디 것인지 알 수 없었다(사용자 결정, 시안 https://claude.ai/artifact/XpzYmsGTRWQk49SYV7W4z8). 화면은 점선으로 나누고, Excel은 한 칸에 `글 (Step No.)`를 잇는다.
+- 미리보기 `cells`는 Excel 글 그대로(괄호 포함), 원문은 `meta.places`로 따로 보낸다 - 괄호가 저장될 길을 없앴다. 나누기 판정은 서버 `mixed_fields` 한 곳이고, 쓴 곳과 빈 곳이 섞인 것도 넣었다(표에서 바로 열면 한 글이 빈 곳까지 덮었다).
+
 ## 2026-12-30 — 배포 전 검토에서 나온 13가지(`fix/v2.6.56-check`, v2.6.57)
 
 - v2.5.66과 v2.6.56을 브라우저로 대조해 찾은 것(보고 https://claude.ai/artifact/F5XFaAPmWt5n5R2SwWgA6f)을 지금/고친 뒤 화면으로 보이고 사용자가 모두 추천안으로 골랐다(https://claude.ai/artifact/REQaYGQwBAAr3CKnjpwA6g). 운영에 올릴 번호를 v2.6.57로 옮기고 공지 · 메일 · 답변의 번호와 "글이 다른 칸" 문장을 함께 고쳤다.

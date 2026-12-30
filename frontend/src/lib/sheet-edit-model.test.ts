@@ -49,13 +49,14 @@ describe("sheet editing", () => {
   });
 
   it("keeps a cell whose To-be texts differ out of writing in place until one text is written over them", () => {
-    const mixed: PreviewRow = { ...row(4, [], ["7.1", "A\nB", "Same."]), meta: { ...row(4, []).meta, card_ids: [4, 5], mixed_cols: [1] } as PreviewRow["meta"] };
+    const mixed: PreviewRow = { ...row(4, [], ["7.1", "A\nB", "Same."]), meta: { ...row(4, []).meta, card_ids: [4, 5], mixed_cols: [1], places: [{ card_id: 4, texts: { "1": "A" } }, { card_id: 5, texts: { "1": "B" } }] } as PreviewRow["meta"] };
     const sheet = sheetOf(row(1, [1]), mixed, row(3, [1]));
 
     expect([1, 2].map((column) => isPartialCell(mixed, column))).toEqual([true, false]);
     expect(findCellBelow(sheet, { row: "1#0", column: 1 })).toEqual({ row: "3#0", column: 1 });
     expect(findCellBelow(sheet, { row: "1#0", column: 2 })).toEqual({ row: "4#0", column: 2 });
     expect(isPartialCell(applyTexts(sheet, new Map([[getTextKey(mixed, 1), "One."]])).rows[1], 1)).toBe(false);
+    expect(applyTexts(sheet, new Map([[getTextKey(mixed, 1), "One."]])).rows[1].meta?.places?.map((place) => place.texts)).toEqual([{}, {}]);
   });
 
   it("leaves only rows to write and those just written, and drops the faded look when the row above is gone", () => {

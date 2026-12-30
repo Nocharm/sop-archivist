@@ -1,4 +1,5 @@
 // 결과 표의 To-be 세 칸(Doc No. · Title · Step No.) - 한 As-is가 여러 To-be로 갔으면 문서마다 한 줄로 그리고, Step No.가 다른 문서끼리는 점선으로 가른다(사용자 결정 2026-12-30).
+// 글 칸이 나뉜 행은 To-be 한 곳이 한 줄이다 - 한 문서의 두 섹션이면 문서 번호 · 제목은 한 번이고 Step No.부터 나뉜다(사용자 결정 2026-12-31).
 // 묶음은 서버가 짓는다(meta.groups). ① ② 표시와 쉼표는 Excel에만 있다 - 화면은 줄과 알약으로 갈린다. 같은 문서 번호는 올리면 표 전체에서 함께 칠한다(sheet-pointer.ts).
 "use client";
 
@@ -45,10 +46,13 @@ export function TargetCell({ line, columnKey, isSplit, isTitleHidden, cellProps,
       </td>
     );
   }
-  const { doc } = line;
+  const { doc, docSpan } = line;
+  if (docSpan === 0) return null; // 윗줄의 칸이 덮는다
+  const rowSpan = docSpan > 1 ? docSpan : undefined;
+  if (doc === null) return <td {...cellProps} data-part={part} />;
   if (columnKey === "title") {
     return (
-      <td {...cellProps} data-part={part} data-doc={doc.document_id}>
+      <td {...cellProps} rowSpan={rowSpan} data-part={part} data-doc={doc.document_id}>
         {doc.title}
       </td>
     );
@@ -56,6 +60,7 @@ export function TargetCell({ line, columnKey, isSplit, isTitleHidden, cellProps,
   return (
     <td
       {...cellProps}
+      rowSpan={rowSpan}
       data-part={part}
       data-id=""
       data-doc={doc.document_id}

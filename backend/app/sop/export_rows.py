@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import PurePath
 
-from app.sop.change_summary import cap_cell_text, join_shown_summaries, join_summaries, list_shown_summaries
+from app.sop.change_summary import cap_cell_text, join_place_texts, join_shown_summaries, join_summaries, list_shown_summaries
 from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, PICK_CHANGE_SUMMARY, PICK_FIELDS, PICK_JUSTIFICATION, ROW_LAYOUT_EACH, ROW_LAYOUT_ONE, SOURCE_DOCUMENT, SOURCE_PARAGRAPH, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
@@ -38,7 +38,7 @@ from app.sop.paragraphs import is_content_line, is_object_caption, is_object_kin
 from app.sop.row_groups import RowTarget, Run, group_row_targets, join_justifications, list_covering_ids, split_runs
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
-from app.sop.row_targets import TargetPlace, format_target_cells, group_targets
+from app.sop.row_targets import TargetPlace, format_target_cells, group_targets, label_places
 from app.sop.step_levels import build_step_levels, clamp_level, join_step_parts
 from app.sop.sheet_model import (
     R_BANDS,
@@ -51,6 +51,7 @@ from app.sop.sheet_model import (
     SHEET_RESTRUCTURING,
     ChangeSegment,
     RowMeta,
+    RowPlace,
     Sheet,
     SheetBand,
     SheetRow,
@@ -459,6 +460,39 @@ def _build_target_cells(
     return format_target_cells(groups), groups
 
 
+@dataclass(frozen=True)
+class SplitTexts:
+    """글 칸이 나뉜 행의 두 모습 — 화면은 To-be마다 한 줄(groups · places), Excel은 칸 하나의 글(cells — 글 뒤에 To-be 이름)."""
+
+    groups: list[TargetGroup]
+    places: list[RowPlace]
+    cells: dict[str, tuple[str, list[ChangeSegment]]]
+
+
+def _split_texts(source: "RowSource", places: StepPlaces, line_places: Mapping[int, SnapTargetLine]) -> SplitTexts:
+    """나뉜 칸(source.mixed_fields)의 글을 To-be 차례로 — 같은 문단이면 문단째 보낸 것이 먼저, 그다음 줄 차례다. 자리를 모르는 곳(읽지 않은 문서)의
+    글은 끝에 이름 없이 남긴다."""
+    def get_order(item: tuple[RowPart, TargetPlace | None]) -> tuple:
+        part, place = item
+        return (place is None, place.order if place is not None else (0, 0), [line_places[line_id].order for line_id in part.target.line_ids])
+
+    listed = sorted(((part, _find_target_place(part, places, line_places)) for part in source.parts), key=get_order)
+    labels = iter(label_places([place for _, place in listed if place is not None]))
+    named = [(part, place, next(labels) if place is not None else "") for part, place in listed]
+    texts = {name: [part.read_shown(name) for part, _, _ in named] for name in source.mixed_fields}
+    return SplitTexts(
+        groups=[group_targets([place])[0] if place is not None else TargetGroup(docs=[], steps=[]) for _, place, _ in named],
+        places=[
+            RowPlace(
+                card_id=part.card_id, texts={_TEXT_COLUMNS[name]: found[at][0].strip() for name, found in texts.items()},
+                segments={_TEXT_COLUMNS[name]: found[at][1] for name, found in texts.items() if found[at][1]},
+            )
+            for at, (part, _, _) in enumerate(named)
+        ],
+        cells={name: join_place_texts((*shown, label) for shown, (_, _, label) in zip(found, named, strict=True)) for name, found in texts.items()},
+    )
+
+
 def list_run_mappings(run: Run[SnapLine], target: RowTarget, rows_by_id: Mapping[int, SnapMapping]) -> list[SnapMapping]:
     """구간의 줄들에게 그 행 대상을 준 매핑 행 전부 — 판정은 row_groups.list_covering_ids."""
     return [rows_by_id[mapping_id] for mapping_id in list_covering_ids(run.line_targets, target) if mapping_id in rows_by_id]
@@ -487,11 +521,11 @@ class RowPart:
         """고른 Step No. 단계 — 카드를 부르는 행의 것. 뒤에 같은 곳으로 더 보낸 줄이 이미 고른 표기를 되돌리지 않는다."""
         return next((item.step_level for item in self.covering if item.id == self.card_id), 0)
 
-    def read_text(self, name: str) -> str:
-        """이 To-be의 글(PICK_FIELDS의 칸 하나) — 카드(row_cards.CardContext.build_out)와 같은 셈이라 글쓰기 창이 보이는 글과 같다."""
+    def read_shown(self, name: str) -> tuple[str, list[ChangeSegment]]:
+        """이 To-be의 글(PICK_FIELDS의 칸 하나)과 조각 — 카드(row_cards.CardContext.build_out)와 같은 셈이라 글쓰기 창이 보이는 글과 같다."""
         if name == PICK_JUSTIFICATION:
-            return join_justifications((item.source_kind, item.justification_extra) for item in self.covering)
-        return join_shown_summaries(_read_state(self.covering), ((item.change_summary, item.change_summary_segments) for item in self.covering))[0]
+            return join_justifications((item.source_kind, item.justification_extra) for item in self.covering), []
+        return join_shown_summaries(_read_state(self.covering), ((item.change_summary, item.change_summary_segments) for item in self.covering))
 
 
 @dataclass(frozen=True)
@@ -555,11 +589,8 @@ class RowSource:
 
     @property
     def mixed_fields(self) -> tuple[str, ...]:
-        """To-be마다 글이 다른 칸 — 고칠 수 있는 To-be끼리만 견주고 빈 글은 치지 않는다(한쪽에만 있으면 그 글이 행의 글이다)."""
-        parts = [part for part in self.parts if part.card_id is not None]
-        return tuple(
-            name for name in (PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION) if len({text for part in parts if (text := part.read_text(name))}) > 1
-        )
+        """To-be마다 글이 달라 나누는 칸 — 칸마다 따로 정하고, 쓰지 않은 곳도 다른 것으로 친다(사용자 결정 2026-12-31). 나누기 판정은 여기 하나다(G15)."""
+        return tuple(name for name in (PICK_CHANGE_SUMMARY, PICK_JUSTIFICATION) if len({part.read_shown(name)[0].strip() for part in self.parts}) > 1)
 
     @property
     def fill_fields(self) -> tuple[str, ...]:
@@ -657,6 +688,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 문단 하나의 구간 하나이고, 그 구간이 간 To-be를 한 행에 모을지 대상 문단마다 나눌지는
     snapshot.row_layout(사용자 결정 2026-12-30). To-be에만 있는 행은 다 지은 뒤 끼운다(insert_added_rows).
 
+    To-be마다 글이 다른 칸(RowSource.mixed_fields)은 화면이 나누어 그리고 Excel 칸에는 글마다 To-be 이름을 붙인다(_split_texts, 사용자 결정 2026-12-31).
     Change summary는 사람이 넣은 글만(RowSource.change_summary — 넣은 것이 없으면 빈칸). Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
     (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_paragraphs(없으면 여기서 푼다). meta는 화면만 읽는다: paragraph_id · mapping_id(첫 줄의
     행, 미배정 행은 None) · shared_cols(같은 As-is 문단의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
@@ -683,22 +715,27 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
             )
         mapping = rows_by_id.get(source.targets[0].mapping_id) if source.targets else None
         target_cells, groups = _build_target_cells(source.parts, places, snapshot.tobe_line_places)
-        summary, segments = source.change_summary
+        written = {PICK_CHANGE_SUMMARY: source.change_summary, PICK_JUSTIFICATION: (source.justification, [])}
+        split = _split_texts(source, places, snapshot.tobe_line_places) if source.mixed_fields else None
+        if split is not None:
+            groups, written = split.groups, written | split.cells
+        summary, segments = written[PICK_CHANGE_SUMMARY]
+        mixed_cols = [_TEXT_COLUMNS[name] for name in source.mixed_fields]
         texts = [
             get_doc_label(source.resolved.document), source.resolved.document.version,
             # 보통 문단은 문서에 적힌 번호 그대로 — 오브젝트 · 이름 넣은 번호 없는 문단은 Step No. 꼴(`Rinse (7.2)`, L-name)
             asis_places.get_step_no(paragraph_id) if is_object or (paragraph.label_kind == KIND_NONE and paragraph.name) else paragraph.label,
             description, *target_cells,
             summary,  # 조각이 있으면 make_row가 조각 글로 채운다(같은 글)
-            source.justification,
+            written[PICK_JUSTIFICATION][0],
         ]
         row = make_row("group_start" if previous is None else "in_group", texts, segments={change_col: segments})
         shown = [cell.text for cell in row.cells]
-        shared = find_shared_cols(shown, previous, (col - 1 for col in R_SHARED_COLUMNS))
+        shared = find_shared_cols(shown, previous, (col - 1 for col in R_SHARED_COLUMNS if col - 1 not in mixed_cols))
         rows.append(row.model_copy(update={"meta": RowMeta(
             paragraph_id=paragraph_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
             card_id=source.card_id, card_ids=source.card_ids, groups=groups, fill_cols=[_TEXT_COLUMNS[name] for name in source.fill_fields], edit_cols=[_TEXT_COLUMNS[name] for name in source.edit_fields],
-            missing_cols=_list_missing_cols(source) if source.card_id is not None else [], mixed_cols=[_TEXT_COLUMNS[name] for name in source.mixed_fields],
+            missing_cols=_list_missing_cols(source) if source.card_id is not None else [], mixed_cols=mixed_cols, places=split.places if split is not None else [],
         )}))
         previous = shown
     return insert_added_rows(rows, snapshot)

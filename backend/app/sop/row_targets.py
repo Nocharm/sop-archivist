@@ -58,6 +58,25 @@ def group_targets(places: Iterable[TargetPlace]) -> list[TargetGroup]:
     return list(groups.values())
 
 
+def label_places(places: Sequence[TargetPlace]) -> list[str]:
+    """나뉜 글 뒤 괄호에 적을 To-be의 이름 — places와 같은 차례(사용자 결정 2026-12-31). Step No. 칸에 보이는 글 그대로(줄여 쓴 단계도)이고, 한
+    문서 안에서 줄인 글이 같아지면 원래 번호로 적는다. 번호가 같은 다른 문서가 하나라도 있으면 그 행은 모두 문서 번호(그 문서가 여러 곳이면 번호까지)다.
+    원래 번호로도 갈리지 않는 두 곳(번호 없는 문단)은 같은 이름이다."""
+    def is_clash(steps: Sequence[str]) -> bool:
+        owners: dict[str, set[int]] = {}
+        for place, step in zip(places, steps, strict=True):
+            owners.setdefault(step, set()).add(place.document_id)
+        return any(len(documents) > 1 for documents in owners.values())
+
+    shown = [place.step_no for place in places]
+    spots = [(place.document_id, place.step_no) for place in places]
+    steps = [place.levels[0] if place.levels and spots.count(spot) > 1 else place.step_no for place, spot in zip(places, spots, strict=True)]
+    if not is_clash(shown) and not is_clash(steps):
+        return [step or place.doc_no for place, step in zip(places, steps, strict=True)]
+    documents = [place.document_id for place in places]
+    return [f"{place.doc_no} {step}".strip() if documents.count(place.document_id) > 1 else place.doc_no for place, step in zip(places, steps, strict=True)]
+
+
 def _get_mark(at: int) -> str:
     return chr(_FIRST_MARK + at) if at < _N_MARKS else f"({at + 1})"
 

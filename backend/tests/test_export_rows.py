@@ -27,7 +27,7 @@ from app.sop.export_rows import (
     list_row_sources,
     resolve_paragraphs,
 )
-from app.sop.sheet_model import ChangeSegment, find_shared_cols
+from app.sop.sheet_model import ChangeSegment, SheetRow, find_shared_cols
 
 _ids = iter(range(1000, 100_000))
 
@@ -619,8 +619,13 @@ def test_one_row_holds_every_target_and_joins_their_texts() -> None:
     first = rows[0]
     assert first.meta.card_ids == [1, 2, 3] and first.meta.card_id == 1 and first.meta.mapping_id == 1
     # 글이 같은 쪽(403)에 비교에서 넣어 둔 글은 행이 바뀌었어도 보이지 않는다 — To-be마다의 상태로 고른다
-    assert (first.cells[7].text, first.cells[8].text) == ("Steps split.", "Moved.\nOwn reason.")
-    assert [[step.paragraph_ids for step in group.steps] for group in first.meta.groups] == [[[401], [403]], [[501]]]  # 문서 · 문단 차례
+    # 글은 보낸 차례(501 · 401 · 403)가 아니라 To-be 차례고, 같은 글은 한 번 적고 괄호에 여러 곳을 모은다
+    assert (first.cells[7].text, first.cells[8].text) == ("Steps split. (Chapter 1)", "Moved. (1, Chapter 1)\nOwn reason. (3)")
+    assert [[step.paragraph_ids for step in group.steps] for group in first.meta.groups] == [[[401]], [[403]], [[501]]]  # 나뉜 행은 한 곳마다 묶음 하나
+    assert [place.model_dump() for place in first.meta.places] == [
+        {"card_id": 2, "texts": {7: "", 8: "Moved."}}, {"card_id": 3, "texts": {7: "", 8: "Own reason."}},
+        {"card_id": 1, "texts": {7: "Steps split.", 8: "Moved."}},
+    ]
     assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (1, 0)
 
 
@@ -628,9 +633,12 @@ def test_one_row_holds_every_target_and_joins_their_texts() -> None:
     ({"justification_extra": "Form number changed.", "change_summary": "Same."}, {"justification_extra": "Rule 7 applied.", "change_summary": "Same."}, [8]),
     ({"change_summary": "Steps split."}, {"change_summary": "Steps joined."}, [7]),
     ({"justification_extra": "Moved."}, {"justification_extra": "Moved."}, []),
-    ({"justification_extra": "Moved."}, {}, []),  # 한쪽에만 있으면 표에서 써도 덮어 잃는 글이 없다
-    # 글이 같은 쪽에 비교에서 넣어 둔 글은 보이지 않는다 — 카드에도 없는 글이라 다르다고 하지 않는다
-    ({"change_summary": "Steps split."}, {"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, []),
+    ({"justification_extra": "Moved."}, {}, [8]),  # 한쪽에만 썼다 — 빈 곳도 다른 것이다(사용자 결정 2026-12-31)
+    ({"justification_extra": "Moved."}, {"justification_extra": " "}, [8]),
+    ({}, {}, []),
+    # 글이 같은 쪽에 비교에서 넣어 둔 글은 보이지 않는다 — 그쪽은 빈 곳이다
+    ({"change_summary": "Steps split."}, {"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, [7]),
+    ({"change_summary": "Hidden.", "change_summary_segments": (ChangeSegment(kind="add", text="Hidden."),), "unchanged_state": "same"}, {}, []),
 ])
 def test_one_row_tells_which_texts_differ_between_its_targets(first: dict, second: dict, expected: list[int]) -> None:
     mappings = tuple(
@@ -645,8 +653,8 @@ def test_one_row_tells_which_texts_differ_between_its_targets(first: dict, secon
     assert not any(row.meta.mixed_cols for row in each)  # To-be마다 한 행이면 글도 제 것이다
 
 
-def test_texts_of_a_whole_document_mapping_are_not_told_apart() -> None:
-    # 문서째 보낸 행은 여기서 고칠 수 없다 — 열 창이 없으니 다르다고 하지 않는다
+def test_texts_of_a_whole_document_mapping_split_without_a_card() -> None:
+    # 문서째 보낸 곳도 글이 다르면 나눈다 — 여기서 고칠 수 없어 부를 카드가 없을 뿐이다
     mappings = tuple(
         SnapMapping(at, "document", PUMP_ASIS.id, "paragraph", target, at, justification_extra=f"Reason {at}.", unchanged_state="changed")
         for at, target in ((1, 401), (2, 501))
@@ -654,8 +662,70 @@ def test_texts_of_a_whole_document_mapping_are_not_told_apart() -> None:
 
     rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), row_layout="one"))
 
-    assert rows[0].cells[8].text == "Reason 1.\nReason 2." and rows[0].meta.edit_cols == []
-    assert not any("mixed_cols" in row.meta.model_dump() for row in rows)  # 없으면 응답에서 키째 빠진다
+    assert rows[0].cells[8].text == "Reason 1. (1)\nReason 2. (Chapter 1)" and rows[0].meta.edit_cols == []
+    assert [place.model_dump() for place in rows[0].meta.places] == [{"card_id": None, "texts": {8: "Reason 1."}}, {"card_id": None, "texts": {8: "Reason 2."}}]
+
+
+def build_one_row(*mappings: SnapMapping, asis: tuple[SnapParagraph, ...] = (A,), **fields: object) -> list[SheetRow]:
+    return build_restructuring_rows(replace(snapshot(replace(PUMP_ASIS, paragraphs=asis), NEW_SOP, NEW_WI, mappings=mappings), row_layout="one", **fields))
+
+
+def send(at: int, target: int, summary: str = "", justification: str = "", **fields: object) -> SnapMapping:
+    return SnapMapping(at, "paragraph", A.id, "paragraph", target, at, change_summary=summary, justification_extra=justification, **{"unchanged_state": "changed"} | fields)
+
+
+def test_each_text_column_splits_on_its_own() -> None:
+    row = build_one_row(send(1, 501, "Steps split.", "Moved."), send(2, 401, "Rule kept.", "Moved."))[0]
+
+    assert (row.cells[7].text, row.cells[8].text) == ("Rule kept. (1)\nSteps split. (Chapter 1)", "Moved.")  # 모두 같은 칸은 괄호가 없다
+    assert row.meta.mixed_cols == [7] and [place.texts for place in row.meta.places] == [{7: "Rule kept."}, {7: "Steps split."}]
+    assert row.cells[4].text == "① SOP-QA-0400\n② WI-QA-0500"  # Excel의 To-be 세 칸은 나누기 전과 같다
+
+
+def test_a_row_with_the_same_texts_stays_whole() -> None:
+    row = build_one_row(send(1, 401, "Steps split.", "Moved."), send(2, 403, "Steps split.", "Moved."))[0]
+
+    assert (row.cells[7].text, row.cells[8].text) == ("Steps split.", "Moved.")
+    assert len(row.meta.groups) == 1 and not {"places", "mixed_cols"} & row.meta.model_dump().keys()  # 없으면 응답에서 키째 빠진다
+
+
+def test_compared_text_keeps_its_colour_and_the_name_has_none() -> None:
+    pieces = (ChangeSegment(kind="del", text="old "), ChangeSegment(kind="add", text="new"))
+    row = build_one_row(send(1, 401, "old new", change_summary_segments=pieces), send(2, 501, "Typed."))[0]
+
+    assert [(piece.kind, piece.text) for piece in row.cells[7].segments] == [("del", "old "), ("add", "new"), ("same", " (1)\nTyped. (Chapter 1)")]
+    assert row.cells[7].text == "old new (1)\nTyped. (Chapter 1)"
+    assert [place.segments for place in row.meta.places] == [{7: list(pieces)}, {}]
+
+
+def test_the_name_follows_the_shortened_step() -> None:
+    shot = {"documents": (replace(PUMP_ASIS, paragraphs=(A,)), WI)}
+    full, short = (build_one_row(send(1, 104, "One."), send(2, 202, "Two.", step_level=level), **shot)[0] for level in (0, 1))
+    levels = full.meta.groups[0].steps[0].places[0].levels
+
+    assert levels[0] == "C (Chapter 1, 1.1)" and len(levels) > 1
+    assert (full.cells[7].text, short.cells[7].text) == (f"Two. ({levels[0]})\nOne. (Chapter 3)", f"Two. ({levels[1]})\nOne. (Chapter 3)")
+    assert short.meta.groups[0].steps[0].text == levels[1]
+
+
+def test_a_split_cell_is_never_faint() -> None:
+    twice = replace(A, lines=(line("A Synthetic step A.", hidden_len=2), line("Synthetic second line.")))
+    first, second = (item.id for item in twice.lines)
+    mappings = tuple(
+        SnapMapping(at, "line", source, "paragraph", target, at, justification_extra=text, unchanged_state="changed")
+        for at, source, target, text in ((1, first, 401, "Moved."), (2, first, 402, "Own."), (3, second, 402, "Own."), (4, second, 401, "Moved."), (5, second, 501, "Own."))
+    )
+
+    rows = build_one_row(*mappings, asis=(twice,))
+
+    assert [row.meta.mixed_cols for row in rows] == [[8], [8]] and all(8 not in row.meta.shared_cols for row in rows)
+
+
+def test_a_place_in_an_unread_document_keeps_its_text_without_a_name() -> None:
+    row = build_one_row(send(1, 501, "Lost."), send(2, 401, "Kept."), documents=(replace(PUMP_ASIS, paragraphs=(A,)), NEW_SOP, replace(NEW_WI, status="failed")))[0]
+
+    assert row.cells[7].text == "Kept. (1)\nLost."
+    assert [(len(group.docs), len(group.steps)) for group in row.meta.groups] == [(1, 1), (0, 0)] and [place.card_id for place in row.meta.places] == [2, 1]
 
 
 def test_added_row_cells() -> None:
