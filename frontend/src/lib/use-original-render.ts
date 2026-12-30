@@ -24,6 +24,7 @@ import {
   stripUnsafeLinks,
   type DrawingFill,
 } from "@/components/original/original-render";
+import { fitLineHeights } from "@/components/original/original-type";
 import { ApiError } from "@/lib/api";
 import { fetchDocumentFile, fetchDrawingPng, listDrawings, type DrawingPlace } from "@/lib/api-documents";
 import { useI18n } from "@/lib/i18n";
@@ -270,6 +271,7 @@ export function useOriginalRender(
       }
       // 쪽 나누기 전에 - 번호 글자 폭도 종이 높이 셈에 들고, 복제한 머리말 · 꼬리말이 번호를 함께 가져간다
       const unnumbered = applyNumbers(body, marks);
+      fitLineHeights(body);
       const pageCount = paginateRendered(body);
       const fill = createDrawingFill();
       keepRender(shelf, key, { styles, body, byPath: planted.byPath, pageCount, drawings: fill });
