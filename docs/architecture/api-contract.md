@@ -49,6 +49,7 @@ interface BundleListItem {
   progress: { paragraphs: number; assigned: number };   // 진행 수에 드는 As-is 문단 수와 그 가운데 To-be가 정해진 수
   updated_at: string;
   member_names: { login_id: string; name: string; korean_name: string }[];   // owner 먼저, 그 안에서는 login_id 순 — Bundle 카드의 멤버 줄(이름이 비면 login_id). 상세 응답에서는 `members`와 같은 구성원을 줄인 꼴로 따로 담는다(둘은 같은 순서)
+  can_delete: boolean;       // 초기화 · 삭제 라우트와 같은 판정(owner · bundle.admin) — 목록의 ⋯와 상단 막대 메뉴가 두 항목을 연다
 }
 
 interface Bundle extends BundleListItem {
@@ -56,7 +57,6 @@ interface Bundle extends BundleListItem {
   members: Member[];         // owner 먼저, 그 안에서는 login_id 순
   revision: number;
   can_manage_members: boolean; // owner이거나 bundle.admin(구성원 넣고 빼기)
-  can_delete: boolean;         // 삭제 라우트와 같은 판정(owner · bundle.admin) — 화면은 이 값으로 묶음 지우기를 연다
   can_read: boolean;           // 내용(원본 · 문단 · 매핑 · 결과)을 읽는가 — 구성원이거나 bundle.view. 거짓이면 화면은 Assign · Export 대신 까닭을 보인다
   n_documents: number;         // 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지)
   n_mappings: number;          // 지울 때 함께 사라지는 매핑 행 수

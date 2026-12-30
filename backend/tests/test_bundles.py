@@ -70,7 +70,7 @@ def test_creator_becomes_the_owner_and_sees_the_bundle_at_once(client: TestClien
         (bundle["id"], bundle["code"], "en", "owner")
     ]
     assert set(listed[0]) == {
-        "id", "code", "title", "output_lang", "my_role", "n_asis_docs", "n_tobe_docs", "progress", "updated_at", "member_names",
+        "id", "code", "title", "output_lang", "my_role", "n_asis_docs", "n_tobe_docs", "progress", "updated_at", "member_names", "can_delete",
     }
     assert [(member["login_id"], member["name"] != "" or member["korean_name"] != "") for member in listed[0]["member_names"]] == [
         ("qa.member", True)
@@ -158,6 +158,7 @@ def test_non_member_gets_404_and_bundle_admin_reads(client: TestClient) -> None:
     assert (admin.status_code, admin.json()["my_role"]) == (200, None)
     assert _list_ids(client, OPS) == [bundle["id"]]
     assert _list_ids(client, OUTSIDER) == []
+    assert client.get("/api/bundles", headers=OPS).json()[0]["can_delete"] is True  # 목록의 ⋯ — 상세와 같은 판정
     assert client.get(f"{url}/members", headers=OPS).status_code == 200
 
 
@@ -186,6 +187,7 @@ def test_editor_reads_but_only_the_owner_writes(client: TestClient) -> None:
     deleted = client.delete(url, params={"revision": 2}, headers=EDITOR)
 
     assert (read.status_code, read.json()["my_role"]) == (200, "editor")
+    assert client.get("/api/bundles", headers=EDITOR).json()[0]["can_delete"] is False
     for response in (patched, added, deleted):
         assert (response.status_code, response.json()["detail"]) == (403, {"code": "role_required", "roles": ["owner"]})
 

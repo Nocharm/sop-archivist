@@ -68,7 +68,7 @@ Bundle은 한 번의 재구성 일입니다. As-is 문서 여럿과 To-be 문서
 | **Assigned** | To-be가 정해진 As-is 문단 수 / 전체 As-is 문단 수 |
 | **Updated** | 마지막으로 고친 시각 |
 
-처음에는 **카드형**으로 보입니다. 카드 하나가 Bundle 하나이고, 위 줄에 코드 · 출력 언어 · 내 역할, 그 아래에 제목(두 줄까지), 진행 막대와 수(**assigned** · 모두 정해지면 **ready to export**) · 문서 수, 맨 아래에 구성원 이름과 마지막으로 고친 시각이 있습니다. 카드의 아무 데나 누르면 그 Bundle이 열립니다. 오른쪽 위 단추로 위 표(목록형)와 카드형을 바꿔 볼 수 있고, 고른 보기는 이 브라우저가 기억합니다.
+처음에는 **카드형**으로 보입니다. 카드 하나가 Bundle 하나이고, 위 줄에 코드 · 출력 언어 · 내 역할, 그 아래에 제목(두 줄까지), 진행 막대와 수(**assigned** · 모두 정해지면 **ready to export**) · 문서 수, 맨 아래에 구성원 이름과 마지막으로 고친 시각이 있습니다. 카드의 아무 데나 누르면 그 Bundle이 열립니다. 카드 오른쪽 위(표에서는 줄 끝)의 `⋯`에서 **Edit bundle** · **Reset bundle** · **Delete bundle**을 바로 엽니다 — 역할에 따라 할 수 있는 항목만 나오고, 하나도 없으면 `⋯`가 없습니다. 오른쪽 위 단추로 위 표(목록형)와 카드형을 바꿔 볼 수 있고, 고른 보기는 이 브라우저가 기억합니다.
 
 ![Bundles 화면 — 카드형 목록과 New bundle 단추](img/home.png)
 
@@ -92,7 +92,7 @@ Bundle을 열면 맨 위 막대 왼쪽에 Bundle 제목 · 출력 언어가, 오
 
 ### Bundle 초기화 {#reset-bundle}
 
-처음부터 다시 하려면 제목 메뉴의 **Reset bundle**을 누릅니다(**Owner**와 `bundle.admin` 권한이 있는 사람). **How far back**에서 어디까지 되돌릴지 고릅니다. 뒤의 단계는 앞의 것을 품습니다.
+처음부터 다시 하려면 제목 메뉴나 Bundle 목록 `⋯`의 **Reset bundle**을 누릅니다(**Owner**와 `bundle.admin` 권한이 있는 사람). **How far back**에서 어디까지 되돌릴지 고릅니다. 뒤의 단계는 앞의 것을 품습니다.
 
 1. **Mappings**: 이 Bundle의 모든 매핑, 거기 쓴 `Change summary` · `Justification`, **New** 표시, **Recheck** 표시
 2. **Paragraph edits too**: 여기에 문단 손질까지(새 문단 · 붙이기 · 나누기 · 이름 · 표 읽기). 숨기거나 다시 보이게 한 줄은 그대로입니다
@@ -104,7 +104,7 @@ Bundle을 열면 맨 위 막대 왼쪽에 Bundle 제목 · 출력 언어가, 오
 
 ### Bundle 지우기 {#delete-bundle}
 
-**Owner**와 `bundle.admin` 권한이 있는 사람은 제목 메뉴 맨 아래의 빨간 **Delete bundle**로 Bundle을 지울 수 있습니다. 구성원이 아닌 `bundle.admin`의 메뉴에는 **Edit bundle**이 없고 **Reset bundle** · **Delete bundle**만 있습니다. 확인 창이 문서 수와 매핑 수 — 함께 사라지는 것 — 를 알려 주고, 결과가 아직 필요하면 먼저 Excel을 받도록 **Go to Export**로 가는 길을 둡니다. Bundle 제목을 그대로 입력해야 **Delete**가 켜집니다. 휴지통은 없고, 지우면 문서 · 매핑 · AI 제안 · 기록이 모두 사라져 되돌릴 수 없습니다. 지운 뒤에는 Bundle 목록으로 돌아갑니다. 그사이 다른 사람이 Bundle을 고쳤으면 지우지 않고 알립니다 — 다시 열어 확인한 뒤 지우세요.
+**Owner**와 `bundle.admin` 권한이 있는 사람은 제목 메뉴나 Bundle 목록 `⋯` 맨 아래의 빨간 **Delete bundle**로 Bundle을 지울 수 있습니다. 구성원이 아닌 `bundle.admin`의 메뉴에는 **Edit bundle**이 없고 **Reset bundle** · **Delete bundle**만 있습니다. 확인 창이 문서 수와 매핑 수 — 함께 사라지는 것 — 를 알려 주고, 결과가 아직 필요하면 먼저 Excel을 받도록 **Go to Export**로 가는 길을 둡니다. Bundle 제목을 그대로 입력해야 **Delete**가 켜집니다. 휴지통은 없고, 지우면 문서 · 매핑 · AI 제안 · 기록이 모두 사라져 되돌릴 수 없습니다. 지운 뒤에는 Bundle 목록으로 돌아갑니다. 그사이 다른 사람이 Bundle을 고쳤으면 지우지 않고 알립니다 — 다시 열어 확인한 뒤 지우세요.
 
 다른 사람이 먼저 고친 뒤에 저장하면 저장되지 않고 알림이 뜹니다. 창을 닫았다 다시 열어 새 값을 보고 다시 고칩니다.
 
