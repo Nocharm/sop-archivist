@@ -1,6 +1,7 @@
-// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기, 오른쪽에 두 줄 높이의 Enter 키). Enter는 저장하고 다음 빈 칸, Shift+Enter 줄바꿈,
+// 결과 표의 칸에서 바로 쓰는 입력(사용자 결정 2026-12-29) - 칸과 같은 크기의 글 칸(칸이 작거나 글이 넘치면 그림자를 두고 떠서 커진다)과 그 아래 떠 있는 줄(Pick list · 비교 · 영문으로 바꾸기, 오른쪽에 두 줄 높이의 Enter 키). Enter는 저장하고 바로 아래 칸(빈 칸만을 켰으면 다음 빈 칸), Shift+Enter 줄바꿈,
 // Tab 옆 칸, Esc 취소, 칸을 떠나도 저장. 한글로 쓰면 창과 같은 영문 추천이 아래에 뜨고, ↓로 가리킨 뒤의 Enter만 그 문구를 넣는다.
-// 영문으로 바꾸는 동안 칸을 떠나도 된다 - 떠난 칸에는 작은 표시(TranslationMark)가 남고, 도착하면 그 칸 아래에 영문과 넣기가 뜬다(사용자 결정 2026-12-30).
+// 영문으로 바꾸는 동안 칸을 떠나도 된다 - 떠난 칸에는 작은 표시(TranslationMark)가 남고, 도착하면 그 칸 아래에 영문과 넣기가 뜬다. 바깥을 누르거나 Esc면 접혀 표시만 남는다(사용자 결정 2026-12-30).
+// 써야 하는 빈 칸이면 표의 점이 글 칸 오른쪽 위로 옮겨 와 있고, 글을 쓰면 사라진다. 칸에서 칸으로 미끄러지는 움직임은 lib/use-cell-glide.ts.
 // 무엇을 저장하고 어디로 갈지는 use-sheet-writer.tsx가 정한다. Pick list 플라이아웃도 그쪽이 그린다(표의 끌기 · 칸 누르기로 새지 않게).
 "use client";
 
@@ -16,10 +17,11 @@ import { useI18n } from "@/lib/i18n";
 import { getFlyAnchor, type PickItem, type TextDraft } from "@/lib/row-card-model";
 import { selectBlank } from "@/lib/select-blank";
 import type { Translation } from "@/lib/translations";
+import { useDismiss } from "@/lib/use-dismiss";
 
 /** 칸을 여는 법 - 그 자리에서 쓰기 · Pick list를 편 채 · 비교가 있는 창 */
 export type OpenHow = "write" | "list" | "window";
-/** 칸을 떠나는 법 - 다음 빈 칸 · 옆 칸 · 앞 칸 · 그냥 닫기 */
+/** 칸을 떠나는 법 - 다음 칸(바로 아래, 빈 칸만이면 다음 빈 칸) · 옆 칸 · 앞 칸 · 그냥 닫기 */
 export type LeaveHow = "next" | "side" | "back" | "close";
 
 export interface CellEditorHandle {
@@ -38,7 +40,13 @@ interface CellEditorProps {
   /** Tab · Shift+Tab으로 갈 칸이 있나 - 없으면 Tab은 아래 단추로 간다 */
   hasSide: boolean;
   hasBack: boolean;
+  /** 써야 하는데 빈 칸(서버의 missing_cols) - 글 칸에도 점을 보인다 */
+  isMissing: boolean;
+  /** 빈 칸만을 켰다 - Next의 설명이 달라진다 */
+  isMissingOnly: boolean;
   isListOpen: boolean;
+  /** 입력 칸이 붙었다 - 앞 칸에서 미끄러져 온다 */
+  onArrive: (editor: HTMLElement | null) => (() => void) | undefined;
   testId: string;
   onList: (isOpen: boolean) => void;
   onLeave: (draft: TextDraft, how: LeaveHow) => void;
@@ -82,7 +90,7 @@ function revealBelow(element: HTMLElement | null) {
   if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
-export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListOpen, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
+export function CellEditor({ ref, field, place, start, hasSide, hasBack, isMissing, isMissingOnly, isListOpen, onArrive, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(start);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +99,7 @@ export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListO
   const suggest = usePickSuggest(field, draft.text, place, setDraft);
   const hasList = (suggest.suggestions?.items.length ?? 0) > 0;
   const label = t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title");
+  const nextTip = t(isMissingOnly ? "export.cell.nextTip" : "export.cell.belowTip");
 
   useImperativeHandle(ref, () => ({
     put: (item) => {
@@ -124,7 +133,7 @@ export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListO
     if (!event.shiftKey && suggest.handleKey({ key: event.key, atEnd: selectionStart === value.length && selectionEnd === value.length })) event.preventDefault();
     else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!event.repeat) leave("next"); // 꾹 누르고 있으면 빈 칸을 줄줄이 지나친다
+      if (!event.repeat) leave("next"); // 꾹 누르고 있으면 칸을 줄줄이 지나친다
     } else if (event.key === "Tab" && (event.shiftKey ? hasBack : hasSide)) {
       event.preventDefault();
       leave(event.shiftKey ? "back" : "side");
@@ -133,6 +142,7 @@ export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListO
 
   return (
     <div
+      ref={onArrive}
       className="sv-ed"
       data-testid={`${testId}-editor`}
       onPointerDown={(event) => event.stopPropagation()} // 표 끌기가 포커스를 가져가지 않게
@@ -170,6 +180,7 @@ export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListO
           onChange={(event) => setDraft({ text: event.target.value, picked: draft.picked })}
           onKeyDown={handleKeyDown}
         />
+        {isMissing && <i className="sv-ed-todo" role="img" aria-label={t("export.cell.todo")} data-tip={t("export.cell.todo")} data-off={draft.text.trim() === "" ? undefined : ""} data-testid={`${testId}-todo`} />}
       </div>
       <div ref={revealBelow} className="sv-ed-panel">
         <div className="sv-ed-bar">
@@ -198,7 +209,7 @@ export function CellEditor({ ref, field, place, start, hasSide, hasBack, isListO
           <div className="sv-ed-line">
             <TranslateButton suggest={suggest} testId={`${testId}-suggest`} />
           </div>
-          <button type="button" data-next="" aria-label={t("export.cell.nextTip")} data-tip={t("export.cell.nextTip")} data-testid={`${testId}-next`} onClick={() => leave("next")}>
+          <button type="button" data-next="" aria-label={nextTip} data-tip={nextTip} data-testid={`${testId}-next`} onClick={() => leave("next")}>
             <svg width={KEY_SIZE.width} height={KEY_SIZE.height} aria-hidden>
               <path className="sv-key-side" d={KEY_PATH} transform="translate(0 3)" />
               <g className="sv-key-top">
@@ -223,13 +234,17 @@ interface TranslationMarkProps {
   isOpen: boolean;
   testId: string;
   onToggle: () => void;
+  /** 바깥을 누르거나 Esc - 영문은 표시에 남는다 */
+  onFold: () => void;
   onPut: () => void;
   onDismiss: () => void;
 }
 
 /** 떠난 칸의 영문으로 바꾸기 - 기다리는 동안은 도는 표시, 도착하면 누를 수 있는 표시와 그 아래의 영문 */
-export function TranslationMark({ translation, isOpen, testId, onToggle, onPut, onDismiss }: TranslationMarkProps) {
+export function TranslationMark({ translation, isOpen, testId, onToggle, onFold, onPut, onDismiss }: TranslationMarkProps) {
   const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(box, isOpen && translation.english !== null, onFold, "button.sv-en");
   if (translation.english === null)
     return (
       <span className="sv-en" role="status" data-tip={t("assign.suggest.translatingTip")} data-testid={`${testId}-wait`}>
@@ -244,7 +259,7 @@ export function TranslationMark({ translation, isOpen, testId, onToggle, onPut, 
         <ChevronDown size={11} strokeWidth={2} aria-hidden />
       </button>
       {isOpen && (
-        <div className="sv-en-box" onPointerDown={(event) => event.stopPropagation() /* 표 끌기가 단추 누르기를 가져가지 않게 */}>
+        <div ref={box} className="sv-en-box" onPointerDown={(event) => event.stopPropagation() /* 표 끌기가 단추 누르기를 가져가지 않게 */}>
           <TranslationCard translation={translation} testId={`${testId}-card`} onPut={onPut} onDismiss={onDismiss} />
         </div>
       )}

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, PreviewSheet } from "./api-export";
-import { applyTexts, countMissing, filterMissingRows, findFirstMissing, findNextMissing, findSideCell, getTextKey, listRowKeys } from "./sheet-edit-model";
+import { applyTexts, countMissing, filterMissingRows, findCellBelow, findFirstMissing, findNextMissing, findSideCell, getTextKey, listRowKeys } from "./sheet-edit-model";
 
 const row = (cardId: number | null, missing: number[], cells = ["7.1", "", ""]): PreviewRow => ({
   cells,
@@ -18,6 +18,17 @@ describe("sheet editing", () => {
     expect(findNextMissing(SHEET, { row: "1#1", column: 1 })).toEqual({ row: "1#0", column: 2 });
     expect(findNextMissing(SHEET, { row: "1#0", column: 2 })).toBeNull();
     expect(findFirstMissing(SHEET, "justification")).toEqual({ row: "1#0", column: 2 });
+  });
+
+  it("goes to the cell right below, written or not, past what cannot be written here", () => {
+    const window = { ...row(4, [], ["7.1", "old new", ""]), segments: { "1": [{ kind: "add" as const, text: "new" }] } };
+    const deleted = { ...row(5, []), meta: { ...row(5, []).meta, edit_cols: [2] } as PreviewRow["meta"] };
+    const sheet = sheetOf(row(1, [1, 2]), row(1, [1, 2]), row(2, [], ["7.1", "Kept.", "Kept."]), row(null, []), window, deleted, row(3, [1]));
+
+    expect(findCellBelow(sheet, { row: "1#0", column: 1 })).toEqual({ row: "2#0", column: 1 });
+    expect(findCellBelow(sheet, { row: "2#0", column: 1 })).toEqual({ row: "3#0", column: 1 });
+    expect(findCellBelow(sheet, { row: "2#0", column: 2 })).toEqual({ row: "4#0", column: 2 });
+    expect(findCellBelow(sheet, { row: "3#0", column: 1 })).toBeNull();
   });
 
   it("lays the written text over every row of the card, as plain text, and an emptied cell stays to be written", () => {

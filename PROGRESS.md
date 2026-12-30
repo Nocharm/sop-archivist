@@ -2,6 +2,12 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-30 — 결과 표에서 칸을 이어 쓰기(`feat/cell-move`, v2.6.48)
+
+- Enter가 늘 빈 칸만 찾아 건너뛰어 어디로 갔는지 놓쳤다(사용자 의견). 빈 칸만을 켰을 때만 그렇게 하고, 평소에는 바로 아래로 간다. 색 있는 글은 창에서만 고치므로 지나간다 - 열면 이어 쓰던 손이 창에서 끊긴다. 시안 https://claude.ai/artifact/78kVMhknkzbx7v8c1xXqQk.
+- 새 칸은 붙는 순간 포커스가 표를 굴려 놓는다. 그 자리를 목표로 읽고 되돌린 뒤 프레임마다 옮긴다(`lib/use-cell-glide.ts`) - 다른 굴림이 끼면 굴리기만 놓는다.
+- 도착한 영문은 바깥 누르기로 접고, 접은 것은 다시 저절로 펼치지 않는다. 바닥 시트의 Esc도 시트보다 영문이 먼저다.
+
 ## 2026-12-30 — AI가 두 칸을 한 번에, 다 되면 알림(`feat/ai-both-texts`, v2.6.47)
 
 - AI는 전부터 두 칸의 글을 한 번에 썼지만 화면은 누른 칸의 것만 보였다. 빈 다른 칸에도 함께 보이고, 칸에 쓴 글(저장 전도)을 실어 참고하게 했다. 단추는 칸마다 그대로(사용자 답). 시안 https://claude.ai/artifact/5S9iwSBUQ1aeZJMru7QETn.
