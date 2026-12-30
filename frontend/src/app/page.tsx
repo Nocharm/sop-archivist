@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { BundleCards } from "@/components/bundles/bundle-cards";
+import { BundleRowMenu, hasBundleMenu } from "@/components/bundles/bundle-row-menu";
 import { NewBundleModal } from "@/components/bundles/new-bundle-modal";
 import { RoleTag } from "@/components/status";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
@@ -138,6 +139,9 @@ export default function BundleListPage() {
       cell: (bundle) => <span className="tabular-nums text-ink-2">{formatKst(bundle.updated_at)}</span>,
     },
   ];
+  if (data?.some(hasBundleMenu)) {
+    columns.push({ key: "menu", header: <span className="sr-only">{t("bundles.menu")}</span>, align: "end", nowrap: true, cell: (bundle) => <BundleRowMenu bundle={bundle} onChanged={reload} /> });
+  }
 
   return (
     <div className="dense min-h-full bg-surface">
@@ -184,6 +188,7 @@ export default function BundleListPage() {
         <BundleCards
           rows={data === null ? null : rows.visible}
           onOpen={(bundle) => navigate(`/bundles/${bundle.id}`)}
+          onChanged={reload}
           more={{ hasMore: rows.hasMore, sentinelRef: rows.sentinelRef, testId: "bundles-more" }}
           testId="bundles-list"
         />

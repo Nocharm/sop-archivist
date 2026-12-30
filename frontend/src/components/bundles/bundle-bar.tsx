@@ -3,13 +3,11 @@
 // 막대의 연필 아이콘을 걷고 지우기를 편집 창 밖으로). 막대의 Members(수) 단추는 오른쪽 무리 앞 bundle-members-button.tsx. 화면 본문 위에 줄을 두지 않아 Assign의 높이를 지킨다.
 "use client";
 
-import { ChevronDown, Eraser, Pencil, Trash2, Users } from "lucide-react";
+import { ChevronDown, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { BundleDeleteModal } from "@/components/bundles/bundle-delete-modal";
-import { BundleEditModal } from "@/components/bundles/bundle-edit-modal";
-import { BundleResetModal } from "@/components/bundles/bundle-reset-modal";
+import { BundleActionWindow, BundleMenuItems, type BundleAction } from "@/components/bundles/bundle-menu-items";
 import { MembersModal } from "@/components/bundles/members-modal";
 import { RoleTag } from "@/components/status";
 import { Menu } from "@/components/ui/menu";
@@ -18,14 +16,12 @@ import type { Bundle } from "@/lib/api-bundles";
 import { getBundleLabel } from "@/lib/bundle-label";
 import { useI18n } from "@/lib/i18n";
 
-type OpenPanel = "info" | "edit" | "members" | "reset" | "delete" | null;
+type OpenPanel = "info" | "members" | BundleAction | null;
 
 export function BundleBar({ bundle }: { bundle: Bundle }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<OpenPanel>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
-  // 고치기는 owner만(구성원이 아닌 bundle.admin은 서버가 403) - 지우기는 서버가 보낸 can_delete(owner · bundle.admin)
-  const canEdit = bundle.my_role === "owner";
   return (
     <>
       <button
@@ -76,33 +72,13 @@ export function BundleBar({ bundle }: { bundle: Bundle }) {
             {t("members.title")}
             <span className="ml-auto tabular-nums text-ink-3">{bundle.members.length}</span>
           </button>
-          {canEdit && (
-            <button type="button" role="menuitem" className="menu-item" data-testid="bundle-info-edit" onClick={() => setOpen("edit")}>
-              <Pencil size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
-              {t("bundles.edit")}
-            </button>
-          )}
-          {bundle.can_delete && (
-            <>
-              <div className="menu-sep" role="separator" />
-              <button type="button" role="menuitem" className="menu-item" data-testid="bundle-info-reset" onClick={() => setOpen("reset")}>
-                <Eraser size={15} strokeWidth={1.5} className="text-ink-3" aria-hidden />
-                {t("bundles.reset.open")}
-              </button>
-              <div className="menu-sep" role="separator" />
-              <button type="button" role="menuitem" className="menu-item danger" data-testid="bundle-info-delete" onClick={() => setOpen("delete")}>
-                <Trash2 size={15} strokeWidth={1.5} aria-hidden />
-                {t("bundles.delete.open")}
-              </button>
-            </>
-          )}
+          <BundleMenuItems bundle={bundle} testId="bundle-info" hasItemsAbove onPick={setOpen} />
         </Menu>
       )}
       {/* 창은 body로 - 상단 막대(.tb) 안에 그리면 막대의 글 색 · 단추 색을 물려받는다(라이트에서 흰 글) */}
-      {open === "edit" && createPortal(<BundleEditModal bundle={bundle} onClose={() => setOpen(null)} />, document.body)}
       {open === "members" && createPortal(<MembersModal bundle={bundle} onClose={() => setOpen(null)} />, document.body)}
-      {open === "reset" && createPortal(<BundleResetModal bundle={bundle} onClose={() => setOpen(null)} />, document.body)}
-      {open === "delete" && createPortal(<BundleDeleteModal bundle={bundle} onClose={() => setOpen(null)} />, document.body)}
+      {(open === "edit" || open === "reset" || open === "delete") &&
+        createPortal(<BundleActionWindow action={open} bundle={bundle} onClose={() => setOpen(null)} />, document.body)}
     </>
   );
 }

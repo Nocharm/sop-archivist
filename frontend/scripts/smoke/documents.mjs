@@ -63,6 +63,12 @@ async function sendParagraphToChapter3(page, bundleId) {
   return source;
 }
 
+/** 문서 줄의 ⋯에서 항목 하나를 누른다 */
+async function pickRowMenu(page, documentId, action) {
+  await page.locator(`[data-testid="documents-row-${documentId}-more"]`).click();
+  await page.locator(`[data-testid="documents-row-${documentId}-${action}"]`).click();
+}
+
 export async function run() {
   // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다) - 같은 번호의 문서라 바꾸기가 먼저 같은 파일이라 거절하고(v2.6.14), 이어 업로드가 거절한다
   const sameFileReplace = { method: "POST", path: /^\/api\/documents\/\d+\/replace-preview$/, status: 409, count: 1 };
@@ -152,11 +158,15 @@ export async function run() {
     check("each To-be document has its seeded number of visible paragraphs", shape === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 17], ["WI-QA-0202", 18]]), shape);
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
-    // 행 단추는 두 쪽이 같다(lib/document-model listRowActions) - 읽은 문서 줄마다 Paragraph Excel · Re-read · Original
+    // 행 단추는 두 쪽이 같다(lib/document-model listRowActions) - 읽은 문서 줄마다 Original과 ⋯, ⋯에는 덜 쓰는 넷
     for (const side of ["asis", "tobe"]) {
       const ready = await page.locator(`[data-testid="documents-list-${side}"] [data-testid^="documents-row-"][data-status="ready"]`).count();
-      const counts = await Promise.all(["paragraph-excel", "reread", "original"].map((action) => page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-${action}"]`).count()));
-      check(`every Ready ${side} row has Paragraph Excel, Re-read and Original`, ready === (side === "asis" ? 6 : 3) && counts.every((count) => count === ready), JSON.stringify([ready, counts]));
+      const counts = await Promise.all(["more", "original"].map((action) => page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-${action}"]`).count()));
+      check(`every Ready ${side} row has Original and ⋯`, ready === (side === "asis" ? 6 : 3) && counts.every((count) => count === ready), JSON.stringify([ready, counts]));
+      await page.locator(`[data-testid="documents-list-${side}"] [data-testid$="-more"]`).first().click();
+      const items = await page.locator('[role="menuitem"]').evaluateAll((els) => els.map((el) => el.dataset.testid.replace(/^documents-row-\d+-/, "")));
+      check(`⋯ of a ${side} row has the four other actions`, items.join(" · ") === "paragraph-excel · reread · replace · delete", items.join(" · "));
+      await page.keyboard.press("Escape");
       const excel = await callApi(page, "GET", `/bundles/${koBundleId}/paragraph-excel?side=${side}`);
       check(`the ${side} paragraph Excel of the bundle downloads as an xlsx`, excel.status() === 200 && (excel.headers()["content-disposition"] ?? "").includes("_Paragraphs_"), String(excel.status()));
     }
@@ -336,7 +346,7 @@ export async function run() {
 
       // Documents에서 WI를 지운다 - 매핑이 하나라 몇 개가 함께 지워지는지 먼저 묻는다
       await page.reload();
-      await page.locator(`[data-testid="documents-row-${wi.id}-delete"]`).click();
+      await pickRowMenu(page, wi.id, "delete");
       await wait(page, "documents-delete-confirm");
       // 파일 이름(WI-QA-0201)에도 1이 있다 - 수 문구 자체를 본다(en · ko documents.deleteSummary)
       check("the delete dialog counts the one mapping", /(^|\D)1 mappings that point at this document|매핑 1개가/.test(await getText(page, "documents-delete-confirm")), await getText(page, "documents-delete-confirm"));
@@ -455,7 +465,7 @@ export async function run() {
 
       // As-is 행: 매핑 둘이 다 남는다고 보이고, 닫으면 아무것도 바뀌지 않는다
       await page.reload();
-      await page.locator(`[data-testid="documents-row-${asisDoc.id}-reread"]`).click();
+      await pickRowMenu(page, asisDoc.id, "reread");
       await wait(page, "documents-reread-kept");
       const asisCounts = await readCounts();
       check("the As-is confirm keeps both mappings", asisCounts.join(" · ") === "Mappings kept: 2 · Mappings removed: 0 · Paragraph edits removed: 0", asisCounts.join(" · "));
@@ -463,7 +473,7 @@ export async function run() {
       await page.locator('[data-testid="documents-reread-confirm"]').waitFor({ state: "detached", timeout: T });
 
       // To-be 행: 남는 매핑 1 · 지울 매핑 1 · 조작 1 - 확인하면 다시 읽는다
-      await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
+      await pickRowMenu(page, wi.id, "reread");
       await wait(page, "documents-reread-kept");
       const tobeCounts = await readCounts();
       check("the To-be confirm keeps one mapping and removes one with the edit", tobeCounts.join(" · ") === "Mappings kept: 1 · Mappings removed: 1 · Paragraph edits removed: 1", tobeCounts.join(" · "));

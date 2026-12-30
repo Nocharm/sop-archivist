@@ -167,6 +167,42 @@ export async function run() {
     }
   });
 
+  await runStep("bundles: the list opens Edit and Delete from ⋯, in cards and in the table", {}, async ({ page, takeShot }) => {
+    const title = "SYNTHETIC smoke list menu";
+    const createdId = (await (await callApi(page, "POST", "/bundles", { data: { title, output_lang: "en" } })).json()).id;
+    let deleted = false;
+    try {
+      await page.goto(`${BASE}/`);
+      await wait(page, `bundles-menu-${createdId}`);
+      await page.locator(`[data-testid="bundles-menu-${createdId}"]`).click();
+      await wait(page, `bundles-menu-${createdId}-delete`);
+      await takeShot("bundles-list-menu.png");
+      await page.locator(`[data-testid="bundles-menu-${createdId}-edit"]`).click();
+      await wait(page, "bundle-edit-window");
+      check("the card's ⋯ does not open the bundle", new URL(page.url()).pathname === "/", page.url());
+      await page.locator('[data-testid="bundle-edit-title"]').fill(`${title} 2`);
+      await page.locator('[data-testid="bundle-edit-save"]').click();
+      await page.locator(`[data-testid="bundles-link-${createdId}"]`, { hasText: `${title} 2` }).waitFor({ timeout: T });
+      await page.locator('[data-testid="bundles-view-table"]').click();
+      await page.locator(`[data-testid="bundles-menu-${createdId}"]`).click();
+      await wait(page, `bundles-menu-${createdId}-delete`);
+      await takeShot("bundles-table-menu.png");
+      await page.locator(`[data-testid="bundles-menu-${createdId}-delete"]`).click();
+      await wait(page, "bundle-delete-window");
+      await page.locator('[data-testid="bundle-delete-type"]').fill(`${title} 2`);
+      await page.locator('[data-testid="bundle-delete-confirm"]').click();
+      await page.locator(`[data-testid="bundles-row-${createdId}"]`).waitFor({ state: "detached", timeout: T });
+      deleted = (await callApi(page, "GET", `/bundles/${createdId}`)).status() === 404;
+      check("the deleted bundle leaves the table, and the window closes", deleted && (await page.locator('[data-testid="bundle-delete-window"]').count()) === 0);
+    } finally {
+      if (!deleted) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${createdId}`)).json();
+        await callApi(page, "DELETE", `/bundles/${createdId}?revision=${bundle.revision}`);
+      }
+      await page.evaluate(() => localStorage.removeItem("sopa.listView.bundles"));
+    }
+  });
+
   await runStep("bundles: Reset bundle empties the open Assign, and one Ctrl+Z brings every mapping back", {}, async ({ page, takeShot }) => {
     // 시드의 영어 묶음(매핑이 있다)에서 하고 되돌려 놓는다
     const path = `/bundles/${enBundleId}/mappings`;

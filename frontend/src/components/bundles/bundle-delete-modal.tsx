@@ -15,7 +15,14 @@ import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 import { INPUT_FIELD } from "@/lib/ui-classes";
 
-export function BundleDeleteModal({ bundle, onClose }: { bundle: Bundle; onClose: () => void }) {
+interface BundleDeleteModalProps {
+  bundle: Bundle;
+  onClose: () => void;
+  /** 지운 뒤 - 없으면 Bundle 목록으로 간다(목록에서 지울 때는 이미 목록이다) */
+  onDeleted?: () => void;
+}
+
+export function BundleDeleteModal({ bundle, onClose, onDeleted }: BundleDeleteModalProps) {
   const { t } = useI18n();
   const [typed, setTyped] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -34,9 +41,10 @@ export function BundleDeleteModal({ bundle, onClose }: { bundle: Bundle; onClose
       onClose();
       return;
     }
-    removeBundle(bundle.id);
     showToast(t("bundles.delete.done", { title: bundle.title }));
-    navigate("/", { immediate: true });
+    if (onDeleted) onDeleted();
+    else navigate("/", { immediate: true });
+    removeBundle(bundle.id);
   };
 
   return (
