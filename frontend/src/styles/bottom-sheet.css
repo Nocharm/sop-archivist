@@ -11,13 +11,17 @@
   .bsh-grip { position: relative; flex: none; height: 10px; cursor: ns-resize; touch-action: none; }
   .bsh-grip::before { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-2); }
   .bsh-grip:hover::before, .bsh-grip[data-active]::before { background: var(--ink-3); }
-  .bsh-head { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 14px 8px; font-size: 12.5px; white-space: nowrap; }
+  /* 폭이 모자라면 범위 글(.bsh-scope)이 먼저 줄고, 1080 창에서는 탭의 글쇠 칸을 빼고, 그래도 넘치면 줄을 바꾼다 - 끝의 받기 단추가 창 밖으로 나가지 않게 */
+  .bsh-head { container: bsh-head / inline-size; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 0 14px 8px; font-size: 12.5px; white-space: nowrap; }
   .bsh-tabs { display: flex; flex: none; align-items: stretch; }
   .bsh-tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-bottom: 2px solid transparent; color: var(--ink-3); }
   .bsh-tab:hover { color: var(--ink); }
   .bsh-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
-  .bsh-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
-  .bsh-sp { flex: 1; }
+  @container bsh-head (width < 1100px) {
+    .bsh-tab > kbd { display: none; }
+    :root:lang(en) .bsh-head:has(+ [data-tab="result"]) > .bsh-scope { visibility: hidden; } /* 영어 단추가 길어 한 글자("f.")만 남는다 */
+  }
+  .bsh-scope { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
   /* 다시 받는 중 - 옛 표 위 반투명 막 + 가운데 알약(사용자 요청 2026-12-15, 머리 글만으로는 잘 안 보였다). 짧은 받기(대개 0.2초 안)에는 깜박이지 않게 늦게 나타나고,
      굴리기 · 끌기 · 글쇠는 막지 않는다(pointer-events: none) */
   .bsh-body[data-tab="result"] { position: relative; }

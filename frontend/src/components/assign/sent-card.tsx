@@ -9,6 +9,7 @@
 import { Check, ChevronDown, ChevronRight, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { DocName } from "@/components/assign/doc-name";
 import { DocPicture, type ShowParagraph } from "@/components/assign/doc-picture";
 import { StatusChip } from "@/components/assign/status-chip";
 import { Segments, TextBlock } from "@/components/assign/text-block";
@@ -257,12 +258,7 @@ export function SentCard({ group, places, from, isConfirmed, canWrite, actions, 
           <section key={doc.places[0].cardId} className="asg-doc">
             {(doc.docNo !== "" || (at === 0 && status !== false)) && (
               <div className="asg-doc-h">
-                {doc.docNo !== "" && <b>{doc.docNo}</b>}
-                {doc.docTitle !== "" && (
-                  <span className="asg-ellipsis" data-tip={doc.docTitle} data-tip-clip="">
-                    {doc.docTitle}
-                  </span>
-                )}
+                {doc.docNo !== "" && <DocName docNo={doc.docNo} title={doc.docTitle} />}
                 {at === 0 && status}
               </div>
             )}

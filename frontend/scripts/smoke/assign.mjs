@@ -3679,7 +3679,7 @@ export async function run() {
         await clickAsis(page, source);
         await wait(page, `assign-place-${second.id}`);
         const label = page.locator(`[data-testid="assign-target-${first.id}-label"]`);
-        check("one document is named once above its two section numbers", (await label.locator(".asg-doc-h > b").count()) === 1 && (await label.locator(".asg-step").allInnerTexts()).map((text) => text.trim().split(" ").pop()).join() === "1.1,1.2", await label.innerText());
+        check("one document is named once above its two section numbers", (await label.locator(".asg-doc-n > b").count()) === 1 && (await label.locator(".asg-step").allInnerTexts()).map((text) => text.trim().split(" ").pop()).join() === "1.1,1.2", await label.innerText());
         check("both places are in one card with one pair of texts", (await page.locator('[data-testid="assign-targets"] > li').count()) === 1 && (await page.locator('[data-testid="assign-targets"] .asg-tf').count()) === 2);
 
         const revision = (await readMappings(page, bundleId)).revision;

@@ -100,7 +100,7 @@ export function AxisCell({ document, values, canWrite, canManage, onSave }: Axis
         {hasUnlistedRaw(document, axis) && (
           <span className="doc-axis-raw inline-flex min-w-0 items-center gap-1" data-testid={`documents-row-${id}-axis-raw`}>
             <span className="inline-flex min-w-0 items-center gap-1 text-xs text-ink-3">
-              <Info size={12} strokeWidth={1.5} aria-hidden />
+              <Info size={12} strokeWidth={1.5} className="flex-none" aria-hidden />
               {/* 원문은 한 글자로 줄지 않게 최소 6em, 잘리면 툴팁(WI-QA-8003의 "N…") */}
               <Truncate className="min-w-[6em]" text={t("documents.axis.unlisted", { raw: axis.raw ?? "" })} />
             </span>

@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.7.0 — 2026-12-31: **Nothing runs out of a narrow column** (user report). In Assign, a To-be document **without a number** showed its whole title in the **Sent to** card, so the title ran off the screen and pushed `Unchanged` and `3 lines together` out of sight. The title is now cut with `…` (point at it for all of it), and those marks go to the next line when there is no room; the same in the suggestions and **Edit texts**. The **Preview** tab keeps its buttons, **Fold** included, inside the column. In a 1080px window: **Download Excel** in the bottom sheet, **Unassigned** on the To-be Tree, the "not in the list" note in **Documents** and the titles in the list of what is left in **Export**. Frontend only, no Alembic revision, no new env — 좁은 칸에서 긴 제목 · 칩 · 단추가 밖으로 나가지 않게
+
 ## v2.6.62 — 2026-12-31
 
 - **운영 배포 2026-12-31.** 사용자가 사내 GitLab 파이프라인으로 올리고 안내 메일을 보냈다. 운영은 v2.5.66에서 이 번호로 바로 왔고, 리비전 `0033` ~ `0038`(더하기만)이 이때 적용됐다. **공지 게시 2026-12-31.**

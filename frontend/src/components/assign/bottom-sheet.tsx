@@ -285,7 +285,6 @@ export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, 
             ? t("assign.sheet.paragraphsScope", { doc: paragraphDocument === null ? "" : paragraphDocument.doc_no || paragraphDocument.title })
             : t(state.tab === "result" ? "assign.sheet.resultScope" : "assign.sheet.matchScope")}
         </span>
-        <span className="bsh-sp" />
         {state.tab === "paragraphs" && (
           <span className="view-seg asg-viewseg" role="group" aria-label={t("assign.sheet.paragraphsSide")} data-testid="assign-sheet-paragraphs-side">
             {PARAGRAPH_SIDES.map((side) => (
