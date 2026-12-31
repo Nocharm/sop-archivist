@@ -52,16 +52,18 @@ def test_english_texts_come_closest_first_and_their_vectors_are_kept(
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         sent.append(read_payload(request)["input"])
-        return httpx2.Response(200, json=build_embed_body([VECTORS.get(text, [0.0, 1.0]) for text in sent[-1]]))
+        return httpx2.Response(200, json=build_embed_body([VECTORS.get(text, [-1.0, 0.0]) for text in sent[-1]]))
 
     install_ai_transport(monkeypatch, answer)
 
+    fourth = client.post("/api/admin/pick-lists", json={"field": "justification", "text": "Out of scope.", "lang": "en"}, headers=ADMIN).json()["id"]
     first = _suggest(client)
     n_calls = len(sent)
     _suggest(client)
+    client.patch(f"/api/admin/pick-lists/{fourth}", json={"active": False}, headers=ADMIN)
 
     assert [item["text"] for item in first["items"]][:2] == ["Merged because of duplicate content.", "Moved to the WI."]
-    assert {item["lang"] for item in first["items"]} == {"en"} and len(first["items"]) == 3
+    assert {item["lang"] for item in first["items"]} == {"en"} and first["items"][-1]["text"] == "Out of scope."  # 셋 뒤의 것도 모두 온다
     assert first["can_translate"] is False
     assert sent[n_calls:] == [[ENTERED]]  # 두 번째부터는 쓴 글만 묻는다
 

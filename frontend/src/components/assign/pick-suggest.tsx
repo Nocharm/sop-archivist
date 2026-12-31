@@ -1,11 +1,12 @@
 // 한글로 쓴 글 아래의 영문 추천(사용자 결정 2026-12-29) - 두 칸은 영어로 내는 자리라, 한글로 쓰다 멈추면 등록된 영문 문구를 뜻이 가까운 차례로 셋 보인다.
+// 셋 가운데 맞는 것이 없으면 아래 단추나 셋째에서 ↓로 나머지를 모두 편다(사용자 요청 2026-12-31).
 // 누르거나 글 끝에서 ↓ · Enter로 넣으면 한글이 그 영문으로 바뀐다. 맞는 문구가 없으면 사내 모델로 바꾼다 - 그 단추(TranslateButton)는 추천과 따로 늘 보인다.
 // 바꾸는 동안 칸을 떠나도 이어지고(lib/translations.ts), 도착한 영문은 TranslationCard로 보여 주기만 한다 - 넣기를 눌러야 글이 바뀐다(사용자 결정 2026-12-30).
 // 차례는 서버가 정한다(임베딩). 임베딩이 꺼졌거나 받지 못하면 조용히 비고, 저장은 어디까지나 창의 Save다.
 "use client";
 
-import { Languages, Loader2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Languages, Loader2, Undo2 } from "lucide-react";
+import { useState, type Ref } from "react";
 
 import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -19,6 +20,7 @@ import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useLoaded } from "@/lib/use-loaded";
 
 const SETTLE_MS = 450; // 글쇠가 이만큼 멈추면 묻는다 - 줄이면 글자마다 임베딩을 부른다
+const FIRST_COUNT = 3; // 펴기 전에 보이는 문구 수
 const MAX_CARDS = 200; // 서버가 받는 카드 수(backend pick_suggest.MAX_CARDS)
 
 /** 글이 들어갈 곳 - 카드가 없으면(다음에 보낼 것의 사유) 빈 목록 */
@@ -31,7 +33,12 @@ export interface PickPlace {
 class TranslateRefused extends Error {}
 
 export interface PickSuggest {
-  suggestions: PickSuggestions | null;
+  /** 지금 보이는 문구 - 가까운 셋이나 모두 */
+  shown: PickSuggestions["items"];
+  /** 등록된 영문 문구 수 */
+  total: number;
+  isAll: boolean;
+  toggleAll: () => void;
   /** ↓로 가리킨 문구 - 없으면 null(Enter는 줄바꿈 그대로) */
   active: number | null;
   /** 영문으로 바뀌기 전의 한글 - 바뀐 글을 더 고치지 않은 동안만 */
@@ -66,11 +73,15 @@ export function usePickSuggest(field: PickField, text: string, place: PickPlace,
   const loaded = useLoaded((signal) => suggestPicks({ field, text: asked }, signal), isSettled ? asked : null);
   const model = useAiModelChoice("change_summary");
   const [pointed, setPointed] = useState<{ text: string; index: number } | null>(null);
+  const [openedFor, setOpenedFor] = useState<string | null>(null); // 모두 편 글 - 글을 더 쓰면 차례가 바뀌니 다시 셋만
   const [swap, setSwap] = useState<{ before: string; after: string } | null>(null);
   const arrived = isKorean && translation !== null && translation.english !== null ? translation : null;
   const suggestions = isKorean ? loaded.data : null;
   const hasModel = suggestions?.can_translate ?? (model.models?.enabled === true && model.models.models.length > 0);
-  const active = pointed !== null && pointed.text === text && suggestions !== null && pointed.index < suggestions.items.length ? pointed.index : null;
+  const items = suggestions?.items ?? [];
+  const isAll = openedFor === asked;
+  const shown = isAll ? items : items.slice(0, FIRST_COUNT);
+  const active = pointed !== null && pointed.text === text && pointed.index < shown.length ? pointed.index : null;
 
   function replaceWith(next: TextDraft) {
     setSwap({ before: text, after: next.text });
@@ -91,7 +102,10 @@ export function usePickSuggest(field: PickField, text: string, place: PickPlace,
 
   const pick = (item: PickItem) => replaceWith({ text: item.text, picked: item });
   return {
-    suggestions,
+    shown,
+    total: items.length,
+    isAll,
+    toggleAll: () => setOpenedFor(isAll ? null : asked),
     active,
     before: swap !== null && swap.after === text ? swap.before : null,
     isTranslating: translation !== null && translation.english === null,
@@ -111,14 +125,16 @@ export function usePickSuggest(field: PickField, text: string, place: PickPlace,
       setSwap(null);
     },
     handleKey: ({ key, atEnd }) => {
-      const items = suggestions?.items ?? [];
       if (items.length === 0) return false;
       if (key === "ArrowDown" && (active !== null || atEnd)) {
-        setPointed({ text, index: active === null ? 0 : Math.min(items.length - 1, active + 1) });
+        const next = active === null ? 0 : Math.min(items.length - 1, active + 1);
+        if (next >= shown.length) setOpenedFor(asked);
+        setPointed({ text, index: next });
         return true;
       }
       if (active === null) return false;
       if (key === "ArrowUp") {
+        if (active === 0) setOpenedFor(null); // 글로 돌아오면 다시 셋만
         setPointed(active === 0 ? null : { text, index: active - 1 });
         return true;
       }
@@ -182,31 +198,45 @@ export function TranslationCard({ translation, isStale = false, testId, onPut, o
 // 낮은 바닥 시트에서는 추천이 다 보이지 않는다 - 가리킨 문구는 보이게 민다
 const revealActive = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-export function PickSuggestList({ suggest, testId }: { suggest: PickSuggest; testId: string }) {
+interface PickSuggestListProps {
+  suggest: PickSuggest;
+  testId: string;
+  /** 모두 폈을 때 보이게 미는 법 - 결과 표의 칸은 글 칸까지 함께 보이게 스스로 민다(null) */
+  openRef?: Ref<HTMLDivElement> | null;
+}
+
+export function PickSuggestList({ suggest, testId, openRef = revealActive }: PickSuggestListProps) {
   const { t } = useI18n();
-  const items = suggest.suggestions?.items ?? [];
-  if (items.length === 0) return null;
+  if (suggest.total === 0) return null;
   return (
-    <div className="edt-sug" data-testid={testId}>
+    <div ref={suggest.isAll ? openRef : null} className="edt-sug" data-testid={testId}>
       <div className="edt-sug-h">
         <span>{t("assign.suggest.title")}</span>
         <span className="edt-sug-keys" aria-hidden>
           <kbd>↓</kbd> <kbd>Enter</kbd>
         </span>
       </div>
-      {items.map((item, index) => (
-        <button
-          key={item.id}
-          ref={index === suggest.active ? revealActive : undefined}
-          type="button"
-          className="edt-sug-item"
-          data-active={index === suggest.active ? "" : undefined}
-          data-testid={`${testId}-${index + 1}`}
-          onClick={() => suggest.pick(buildListItem(item))}
-        >
-          {item.text}
+      <div className="edt-sug-list">
+        {suggest.shown.map((item, index) => (
+          <button
+            key={item.id}
+            ref={index === suggest.active ? revealActive : undefined}
+            type="button"
+            className="edt-sug-item"
+            data-active={index === suggest.active ? "" : undefined}
+            data-testid={`${testId}-${index + 1}`}
+            onClick={() => suggest.pick(buildListItem(item))}
+          >
+            {item.text}
+          </button>
+        ))}
+      </div>
+      {suggest.total > FIRST_COUNT && (
+        <button type="button" className="edt-sug-more" aria-expanded={suggest.isAll} data-testid={`${testId}-all`} onClick={suggest.toggleAll}>
+          <ChevronDown size={13} strokeWidth={1.75} aria-hidden />
+          {suggest.isAll ? t("assign.suggest.few", { n: FIRST_COUNT }) : t("assign.suggest.all", { n: suggest.total })}
         </button>
-      ))}
+      )}
     </div>
   );
 }

@@ -25,7 +25,7 @@ vi.mock("@/lib/nav-buffer", async (importOriginal) => ({ ...(await importOrigina
 const store = vi.hoisted(() => ({ role: "owner" as "owner" | null }));
 vi.mock("@/lib/bundle-store", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/bundle-store")>()), useBundle: () => ({ bundle: { my_role: store.role, output_lang: "en" }, error: null, reload: () => {} }) }));
 
-const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn(), getMappingCompare: vi.fn() }));
+const assign = vi.hoisted(() => ({ fillUnchanged: vi.fn(), getPickLists: vi.fn(), saveMappings: vi.fn(), getBundleMappings: vi.fn(), undoMappings: vi.fn(), suggestPicks: vi.fn(), translatePick: vi.fn(), listBundleJustifications: vi.fn(), getMappingCompare: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...assign }));
 
 const ai = vi.hoisted(() => ({ getUserAiModels: vi.fn() }));
@@ -965,6 +965,52 @@ describe("ExportBoard", () => {
     expect(translate()).toBeNull();
     await act(async () => find("sheet-cell-suggest-restore")?.click());
     expect(readInput().value).toBe("문구만 고침");
+  });
+
+  describe("the listed English texts under a Korean one", () => {
+    const LISTED = ["One.", "Two.", "Three.", "Four.", "Five."];
+    const listShown = () => [...document.querySelectorAll(".edt-sug-item")].map((item) => item.textContent);
+
+    async function writeKorean(texts: string[]) {
+      api.getExportPreview.mockResolvedValue(WRITING);
+      assign.suggestPicks.mockResolvedValue({ items: texts.map((text, at) => ({ id: at + 1, text, lang: "en" })), can_translate: false });
+      await mount();
+      await openCell(0, 1);
+      await type("문구만 고침");
+      await vi.waitFor(() => expect(find("sheet-cell-suggest")).not.toBeNull());
+    }
+
+    it("shows the closest three, and all of them when asked", async () => {
+      await writeKorean(LISTED);
+
+      expect([listShown(), find("sheet-cell-suggest-all")?.textContent]).toEqual([LISTED.slice(0, 3), "Show all 5"]);
+      await act(async () => find("sheet-cell-suggest-all")?.click());
+      expect(listShown()).toEqual(LISTED);
+      await act(async () => find("sheet-cell-suggest-all")?.click());
+      expect(listShown()).toEqual(LISTED.slice(0, 3));
+      await act(async () => find("sheet-cell-suggest-all")?.click());
+      await act(async () => find("sheet-cell-suggest-5")?.click());
+      expect(readInput().value).toBe("Five.");
+    });
+
+    it("opens the rest when the down arrow goes past the third", async () => {
+      await writeKorean(LISTED);
+      readInput().setSelectionRange(readInput().value.length, readInput().value.length);
+      for (let step = 0; step < 4; step += 1) await press("ArrowDown");
+
+      expect([listShown().length, find("sheet-cell-suggest-4")?.dataset.active]).toEqual([5, ""]);
+      for (let step = 0; step < 4; step += 1) await press("ArrowUp");
+      expect(listShown()).toEqual(LISTED.slice(0, 3)); // 글로 돌아오면 다시 셋만
+      for (let step = 0; step < 4; step += 1) await press("ArrowDown");
+      await press("Enter");
+      expect(readInput().value).toBe("Four.");
+    });
+
+    it("has no button when three hold them all", async () => {
+      await writeKorean(LISTED.slice(0, 3));
+
+      expect([listShown().length, find("sheet-cell-suggest-all")]).toEqual([3, null]);
+    });
   });
 
   it("goes on turning into English after the cell is left, and saves the English when it is put in from the cell", async () => {

@@ -558,7 +558,7 @@ export function getPickLists(signal?: AbortSignal): Promise<PickLists> {
 }
 
 export interface PickSuggestions {
-  /** 뜻이 가까운 차례 - 임베딩이 꺼졌으면 빈 목록 */
+  /** 등록된 영문 문구 모두, 뜻이 가까운 차례 - 임베딩이 꺼졌으면 빈 목록 */
   items: PickText[];
   /** 사내 모델이 켜져 있어 영문으로 바꿀 수 있다 */
   can_translate: boolean;

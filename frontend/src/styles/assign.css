@@ -1016,6 +1016,10 @@
   .edt-sug-keys { flex: none; }
   .edt-sug-item { display: block; width: 100%; padding: 5px 10px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; white-space: pre-line; cursor: pointer; }
   .edt-sug-item:is(:hover, :focus-visible, [data-active]) { background: var(--menu-hover); box-shadow: inset 3px 0 0 var(--accent); outline: none; }
+  .edt-sug-list { max-height: min(260px, 40vh); overflow-y: auto; } /* 모두 폈을 때 - 셋은 다 들어간다. 끝까지 굴리면 표도 이어 굴러 아래 단추가 보인다 */
+  .edt-sug-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 28px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--ink-2); cursor: pointer; }
+  .edt-sug-more:is(:hover, :focus-visible) { background: var(--menu-hover); outline: none; }
+  .edt-sug-more[aria-expanded="true"] > svg { rotate: 180deg; }
   /* 도착한 영문 - 넣기를 눌러야 글이 바뀐다(왼쪽 막대, 그 쪽 모서리 직각) */
   .edt-en { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 0 var(--r-2) var(--r-2) 0; background: var(--raised); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
   .edt-en > p { font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
