@@ -569,9 +569,11 @@ async def _seed_mappings(session: AsyncSession, bundle_id: int, out: MainBundle,
 
 
 async def _seed_document_fields(session: AsyncSession, bundle_id: int, out: MainBundle, axis: dict[str, list[int]]) -> None:
-    """Max-length number · version · title and 50 plants + 50 instruments on one As-is; three max-length plants on a To-be."""
+    """Max-length number · version · title and 50 plants + 50 instruments on one As-is; three max-length plants on a To-be;
+    the 20-target To-be has no number, so its long title stands where a number would (cards, suggestions, comparison)."""
     meta_id = next(doc_id for name, doc_id in out.documents.items() if "SOP-QA-7006" in name)
     tobe_id = next(doc_id for name, doc_id in out.documents.items() if "SOP-QA-8001" in name)
+    unnumbered_id = next(doc_id for name, doc_id in out.documents.items() if "WI-QA-8002" in name)
     changes_by_doc = {
         meta_id: {
             "doc_no": make_unbroken(DOC_NO_MAX, "SOP-QA-7006-EXT"), "version": pad("v1.0 EXT", DOC_VERSION_MAX),
@@ -579,6 +581,7 @@ async def _seed_document_fields(session: AsyncSession, bundle_id: int, out: Main
             "axis_plants": axis["plant"][:AXIS_IDS_MAX], "axis_instruments": axis["instrument"][:AXIS_IDS_MAX],
         },
         tobe_id: {"title": pad_ko("EXT 가장 긴 한국어 문서 제목", DOC_TITLE_MAX), "axis_plants": axis["plant"][:3]},
+        unnumbered_id: {"doc_no": "", "title": pad("EXT document without a number", DOC_TITLE_MAX)},
     }
     for document_id, changes in changes_by_doc.items():
         bundle = await session.get(Bundle, bundle_id, populate_existing=True)

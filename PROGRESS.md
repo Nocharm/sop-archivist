@@ -2,6 +2,11 @@
 
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.6.8(2026-12-23)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
+## 2026-12-31 — 좁은 칸에서 밖으로 나가던 것들(`fix/narrow-overflow`, v2.7.0)
+
+- 좁은 인스펙터의 보낸 곳 카드에서 제목과 칩이 화면 밖으로 나갔다(사용자 지적). 번호 없는 To-be의 제목이 줄지 않는 번호 자리에 섰기 때문 - 문서 이름을 부품 하나(`doc-name.tsx`)로 모았다.
+- 같은 종류를 전 화면에서 찾아 함께 고쳤다(목록은 CHANGELOG). 놓친 까닭은 점검이 기본 폭과 번호 있는 To-be만 봐서다 - `pw-worst-scan.mjs`에 `RIGHT_WIDTH`와 상자 밖 재기, 극단 자료에 번호 없는 To-be를 더했다.
+
 ## 2026-12-31 — v2.6.62 운영 배포
 
 - 사용자가 GitLab으로 올리고 메일 · 공지까지 끝냈다. 다 쓴 `docs/qa/`의 v2.6 요약과 피드백 답변 HTML을 지웠다.

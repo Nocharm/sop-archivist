@@ -18,6 +18,7 @@ import { CornerDownRight, Lightbulb, MousePointerClick, Sparkles } from "lucide-
 import { useState, type CSSProperties } from "react";
 
 import { AiModelChip, AiSwitchMark, formatSelectorLabel } from "@/components/ai-model-chip";
+import { DocName } from "@/components/assign/doc-name";
 import { DocPicture, type ShowParagraph } from "@/components/assign/doc-picture";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -196,12 +197,7 @@ export function RecommendList(props: RecommendListProps) {
                 >
                   {isNewDoc && (
                     <div className="asg-doc-h" data-testid={`assign-recommend-${index + 1}-doc`}>
-                      <b>{info.document.doc_no || info.document.title}</b>
-                      {info.document.doc_no !== "" && (
-                        <span className="asg-ellipsis" data-tip={info.document.title} data-tip-clip="">
-                          {info.document.title}
-                        </span>
-                      )}
+                      <DocName docNo={info.document.doc_no || info.document.title} title={info.document.doc_no === "" ? "" : info.document.title} />
                     </div>
                   )}
                   <button

@@ -3,6 +3,7 @@
 // other visible text or controls, one-character columns and runaway table rows. Each run also leaves a screenshot for a human pass.
 // Premise: reset_db → seed_v2_demo → seed_v2_extremes on the DB the backend runs (DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin).
 //   Read only - scenes open menus, tabs and windows but never save.
+//   RIGHT_WIDTH=360 opens the Assign right column at its narrowest - look at the assign-* scenes with and without it.
 // Run (from frontend/): BASE_URL=http://localhost:3787 WIDTHS=1080,2560 LANGS=en,ko ONLY=home,documents node scripts/pw-worst-scan.mjs
 //   Writes ../.shots/worst/<scene>-<width>-<lang>-<theme>.png and ../.shots/worst/report.json; exit 1 when anything was flagged.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,6 +22,8 @@ const only = process.env.ONLY ? new Set(process.env.ONLY.split(",")) : null;
 const [shardIndex, shardCount] = (process.env.SHARD ?? "0/1").split("/").map(Number);
 const HEIGHTS = { 1080: 720, 1280: 800, 1728: 1117, 1920: 1080, 2560: 1440 };
 const SETTLE_MS = 900;
+// 360 is the narrowest a person can drag it to (lib/assign-layout.ts)
+const rightWidth = process.env.RIGHT_WIDTH ?? null;
 
 mkdirSync(OUT, { recursive: true });
 
@@ -184,6 +187,25 @@ function measureInPage() {
     if (r.width > 0 && r.width < 28 && r.height > lh * 3.5 && el.innerText.trim().length > 3) add("narrow-column", el, `${Math.round(r.width)}x${Math.round(r.height)}`);
   }
 
+  // text or controls past the right edge of a box around them - a row that neither shrinks nor wraps (each element fits its own box,
+  // so text-spills does not see it). Stops at the first scrolling ancestor; an ancestor that clips counts as cut
+  for (const el of new Set([...texty, ...controls])) {
+    const style = getComputedStyle(el);
+    if (style.position === "absolute" || style.position === "fixed") continue;
+    const right = el.getBoundingClientRect().right + Math.min(parseFloat(style.marginRight) || 0, 0); // a negative margin is a wider press area, not an escape
+    for (let cur = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      const box = getComputedStyle(cur);
+      if (["auto", "scroll"].includes(box.overflowX) || box.position === "absolute" || box.position === "fixed") break;
+      if (box.display === "inline" || box.display === "contents") continue;
+      const over = right - cur.getBoundingClientRect().right;
+      if (over > 2) {
+        if (box.overflowX === "visible" || box.textOverflow !== "ellipsis") add(box.overflowX === "visible" ? "escapes-box" : "cut-by-box", el, `+${Math.round(over)}px past ${cur.tagName.toLowerCase()}.${String(cur.className).split(" ")[0]}`);
+        break;
+      }
+      if (box.overflowX !== "visible") break;
+    }
+  }
+
   // text over text/controls - only pairs both visible at their own centre, neither containing the other
   const atoms = [...new Set([...texty, ...controls])].filter(isOnTop).slice(0, 1500);
   const boxes = atoms.map((el) => ({ el, r: clipRect(el) })).filter((b) => b.r.width > 3 && b.r.height > 3).sort((a, b) => a.r.left - b.r.left);
@@ -224,7 +246,8 @@ async function main() {
             localStorage.setItem("sopa.lang", init.lang);
             localStorage.setItem("sopa.theme", init.theme);
             localStorage.setItem("sopa.practice.seen", "1");
-          }, { user, lang, theme });
+            if (init.rightWidth !== null) localStorage.setItem("sopa.assign.rightWidth", init.rightWidth);
+          }, { user, lang, theme, rightWidth });
           const page = await ctx.newPage();
           const tag = `${scene.name}-${width}-${lang}-${theme}`;
           let entry;

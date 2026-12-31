@@ -19,6 +19,7 @@
   /* 칩 줄은 남은 머리 폭만 쓰고 넘치면 옆으로 굴린다(F1, measureChipRow) - 가려진 끝은 흐리게. 위아래 2px은 초점 고리가 잘리지 않을 자리 */
   .asg-fpick { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; margin: -2px 0; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .asg-fpick::-webkit-scrollbar { display: none; }
+  .asg-col[data-side="tobe"] .asg-fpick { flex: none; } /* 칩이 하나뿐이라 굴리지 않는다 - 옆의 수 글(.tree-meta)이 먼저 줄어든다 */
   .asg-fpick > * { flex: none; }
   .asg-fpick[data-clip="end"] { mask-image: linear-gradient(to right, black calc(100% - 16px), transparent); }
   .asg-fpick[data-clip="start"] { mask-image: linear-gradient(to left, black calc(100% - 16px), transparent); }
@@ -165,7 +166,11 @@
   .asg-right { display: grid; min-width: 0; min-height: 0; }
   .asg-right-main { display: grid; grid-template-rows: 40px minmax(0, 1fr); grid-auto-rows: auto; min-width: 0; min-height: 0; }
   .asg-right[data-folded] > .asg-right-main { display: none; }
-  .asg-rtabs { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--line); }
+  .asg-rtabs { container: asg-rtabs / inline-size; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--line); }
+  /* Preview는 보기 고르기까지 서서 안쪽 424px이 든다 - 좁은 칸(1280 창의 기본 폭도)에서는 고른 탭의 이름 · 글쇠를 빼 끝의 접기 단추가 칸 안에 남게 */
+  @container asg-rtabs (width < 432px) {
+    .asg-rtabs:has(.asg-viewseg) .asg-rtab[aria-selected="true"] > :is(span, kbd) { display: none; }
+  }
   .asg-rtab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-2); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-3); white-space: nowrap; cursor: pointer; }
   .asg-rtab:hover { background: var(--hover); color: var(--ink); }
   .asg-rtab[aria-selected="true"] { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
@@ -847,9 +852,14 @@
   /* 간 곳 - 문서마다 번호 · 제목 한 줄, 그 아래 섹션 번호 필(결과 표의 필과 같은 꼴). ×는 필에 올리거나 포커스가 가면 오른쪽 위에 얹힌다 - 자리를 차지하면 필이 밀려 포인터 밑에서 달아난다 */
   .asg-docs { grid-column: 2 / -1; display: grid; gap: 8px; min-width: 0; }
   .asg-doc { display: grid; gap: 5px; min-width: 0; }
-  .asg-doc-h { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 18px; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
-  .asg-doc-h > b { flex: none; font: 600 12px / 18px var(--font-mono); color: var(--accent); }
-  .asg-doc-h > .asg-tcard-st { flex: none; flex-wrap: nowrap; margin-left: auto; }
+  /* 이름과 상태(바뀜 칩 · n줄 함께)가 한 줄에 서되, 이름에 140px(번호 하나와 제목 조금)도 남지 않으면 상태가 아랫줄로 내려간다 - 카드 밖으로 밀지 않는다 */
+  .asg-doc-h { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; min-height: 18px; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
+  .asg-doc-h > .asg-tcard-st { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+  .asg-doc-h > .asg-tcard-st:only-child { margin-left: auto; }
+  /* 문서 이름(components/assign/doc-name.tsx) - 번호 자리에 제목이 올 수 있어 둘 다 말줄임. 제목이 따로 있으면 번호를 지키고 제목부터 줄인다 */
+  .asg-doc-n { display: flex; flex: 1 1 140px; align-items: baseline; gap: 8px; min-width: 0; }
+  .asg-doc-n > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px / 18px var(--font-mono); color: var(--accent); }
+  .asg-doc-n > b:not(:last-child) { flex: none; max-width: 70%; }
   .asg-steps { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .asg-step { position: relative; flex: none; min-width: 28px; max-width: 70%; text-align: center; padding: 0 7px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--surface); font-size: 12.5px; line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
   .asg-step:is(:hover, :focus-within, [data-linked], [data-open]) { border-color: var(--accent); }
@@ -905,7 +915,7 @@
   /* 문서 하나 - 번호와 제목은 여기 한 번만 */
   .cmp-doc { display: grid; gap: 8px; min-width: 0; }
   .cmp-doc > h4 { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-top: 4px; font-size: var(--fs-ui); font-weight: 400; line-height: 20px; color: var(--ink-3); }
-  .cmp-doc > h4 b { flex: none; font: 600 13px / 20px var(--font-mono); color: var(--ink); }
+  .cmp-doc > h4 b { font: 600 13px / 20px var(--font-mono); color: var(--ink); }
   .cmp-g { scroll-margin: 56px 0 12px; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
   .cmp-g[data-active] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-line); }
   .cmp-g[data-active] > .cmp-gh { background: var(--accent-tint); }
@@ -968,7 +978,7 @@
   .edw-from { flex: 0 1 auto; font-weight: 600; color: var(--ink); }
   .edw-to { display: inline-flex; flex: 0 1 auto; gap: 6px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); line-height: 22px; white-space: nowrap; }
   .edw-to > * { overflow: hidden; text-overflow: ellipsis; }
-  .edw-to b { flex: none; font: 600 12px / 22px var(--font-mono); color: var(--ink); }
+  .edw-to b { flex: 0 1 auto; min-width: 3em; font: 600 12px / 22px var(--font-mono); color: var(--ink); }
   .edt-field { display: grid; gap: 6px; min-width: 0; }
   .edt-h { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
   /* 한글로 쓴 글의 영문 추천(components/assign/pick-suggest.tsx) - 글 칸에 붙어 선다. 가리킨 것은 왼쪽 막대(그 쪽 모서리 직각) */

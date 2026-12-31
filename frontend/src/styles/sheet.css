@@ -97,7 +97,7 @@
   .stw-head > button { display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--r-1); color: var(--chrome-ink); cursor: pointer; }
   .stw-head > button:is(:hover, :focus-visible) { background: var(--chrome-hover); }
   .stw-doc { display: flex; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); }
-  .stw-doc > b { flex: none; font-weight: 600; }
+  .stw-doc > b { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .stw-doc > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
   .stw > .stw-doc { padding: 10px 12px 0; }
   .stw-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--sheet-line-thin); border-radius: var(--r-1); background: var(--sheet-paper); color: var(--sheet-ink); font-size: 13px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
@@ -311,6 +311,9 @@
   .exp-remain-col + .exp-remain-col { border-left: 1px solid var(--line); }
   .exp-remain-col .tree-row:last-child { border-bottom: 0; }
   /* 문서 번호는 정보성 - 12em에서 말줄임 + 툴팁(Truncate). 번호가 줄 폭을 다 쓰면 옆 열 제목이 한 글자씩 접혔다(극단 자료 100자) */
+  /* 상태 칩과 긴 단추(Write the texts)가 제목을 한 글자 폭까지 누르지 않게 - 제목에 12em을 지키고, 모자라면 칩 아래로 단추를 내린다 */
+  .exp-remain-col .tree-row { grid-template-columns: calc(var(--d, 0) * var(--ind)) 16px minmax(44px, max-content) minmax(12em, 1fr) auto; }
+  .exp-remain-col .tree-rt { flex-wrap: wrap; }
   .exp-remain-doc { display: inline-block; max-width: 12em; margin-left: 4px; vertical-align: bottom; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); }
   .exp-remain-go { flex: none; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
   .exp-remain-go:hover { text-decoration: underline; }

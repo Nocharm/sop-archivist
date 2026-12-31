@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 
+import { DocName } from "@/components/assign/doc-name";
 import { Segments } from "@/components/assign/text-block";
 import { LoadError } from "@/components/ui/load-error";
 import type { CompareLine, MappingCompare } from "@/lib/api-assign";
@@ -114,8 +115,7 @@ export function CompareView({ loaded, places, activeCard = null, testId }: Compa
       {groupPlaces(found).map((doc) => (
         <div key={doc.places[0].cardId} className="cmp-doc">
           <h4>
-            <b>{doc.docNo}</b>
-            <span className="asg-ellipsis">{doc.docTitle}</span>
+            <DocName docNo={doc.docNo} title={doc.docTitle} />
           </h4>
           {doc.places.map(renderPlace)}
         </div>
