@@ -93,6 +93,9 @@ function revealBelow(element: HTMLElement | null) {
   if (area && head && area.getBoundingClientRect().top < head.getBoundingClientRect().bottom) area.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
+// 추천을 모두 펴고 접을 때도 다시 민다 - 함수가 바뀌어야 붙은 채로 ref가 다시 불린다
+const revealOpened = (element: HTMLElement | null) => revealBelow(element);
+
 export function CellEditor({ ref, field, place, start, typed, hasSide, hasBack, isMissing, isMissingOnly, isListOpen, onArrive, testId, onList, onLeave, onCancel, onUndo, onWindow }: CellEditorProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useDraft(start, typed);
@@ -224,9 +227,9 @@ export function CellEditor({ ref, field, place, start, typed, hasSide, hasBack, 
           </button>
         </div>
       </div>
-      <div key={`${hasList}${suggest.arrived !== null}`} ref={revealBelow} className="sv-ed-sug">
+      <div key={`${hasList}${suggest.arrived !== null}`} ref={suggest.isAll ? revealOpened : revealBelow} className="sv-ed-sug">
         {suggest.arrived !== null && <TranslationCard translation={suggest.arrived} isStale={suggest.isStale} testId={`${testId}-english`} onPut={suggest.put} onDismiss={suggest.dismiss} />}
-        <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} />
+        <PickSuggestList suggest={suggest} testId={`${testId}-suggest`} openRef={null} />
       </div>
     </div>
   );

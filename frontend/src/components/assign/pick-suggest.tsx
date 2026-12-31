@@ -6,7 +6,7 @@
 "use client";
 
 import { ChevronDown, Languages, Loader2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 
 import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -134,6 +134,7 @@ export function usePickSuggest(field: PickField, text: string, place: PickPlace,
       }
       if (active === null) return false;
       if (key === "ArrowUp") {
+        if (active === 0) setOpenedFor(null); // 글로 돌아오면 다시 셋만
         setPointed(active === 0 ? null : { text, index: active - 1 });
         return true;
       }
@@ -197,11 +198,18 @@ export function TranslationCard({ translation, isStale = false, testId, onPut, o
 // 낮은 바닥 시트에서는 추천이 다 보이지 않는다 - 가리킨 문구는 보이게 민다
 const revealActive = (element: HTMLElement | null) => element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-export function PickSuggestList({ suggest, testId }: { suggest: PickSuggest; testId: string }) {
+interface PickSuggestListProps {
+  suggest: PickSuggest;
+  testId: string;
+  /** 모두 폈을 때 보이게 미는 법 - 결과 표의 칸은 글 칸까지 함께 보이게 스스로 민다(null) */
+  openRef?: Ref<HTMLDivElement> | null;
+}
+
+export function PickSuggestList({ suggest, testId, openRef = revealActive }: PickSuggestListProps) {
   const { t } = useI18n();
   if (suggest.total === 0) return null;
   return (
-    <div ref={suggest.isAll ? revealActive : undefined} className="edt-sug" data-testid={testId}>
+    <div ref={suggest.isAll ? openRef : null} className="edt-sug" data-testid={testId}>
       <div className="edt-sug-h">
         <span>{t("assign.suggest.title")}</span>
         <span className="edt-sug-keys" aria-hidden>

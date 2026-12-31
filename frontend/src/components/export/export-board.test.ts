@@ -999,6 +999,9 @@ describe("ExportBoard", () => {
       for (let step = 0; step < 4; step += 1) await press("ArrowDown");
 
       expect([listShown().length, find("sheet-cell-suggest-4")?.dataset.active]).toEqual([5, ""]);
+      for (let step = 0; step < 4; step += 1) await press("ArrowUp");
+      expect(listShown()).toEqual(LISTED.slice(0, 3)); // 글로 돌아오면 다시 셋만
+      for (let step = 0; step < 4; step += 1) await press("ArrowDown");
       await press("Enter");
       expect(readInput().value).toBe("Four.");
     });
