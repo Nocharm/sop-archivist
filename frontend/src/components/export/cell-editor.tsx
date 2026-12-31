@@ -100,7 +100,7 @@ export function CellEditor({ ref, field, place, start, typed, hasSide, hasBack, 
   const isClosing = useRef(false); // 닫히며 오는 blur가 한 번 더 저장하지 않게
   const isSpaceHeld = useRef(true); // 바닥 시트를 Space로 누른 채 칸을 열면 그 키 반복이 글로 들어온다 - 여기서 새로 누를 때까지 막는다
   const suggest = usePickSuggest(field, draft.text, place, setDraft);
-  const hasList = (suggest.suggestions?.items.length ?? 0) > 0;
+  const hasList = suggest.total > 0;
   const label = t(field === "change_summary" ? "assign.card.summary" : "assign.extra.title");
   const nextTip = t(isMissingOnly ? "export.cell.nextTip" : "export.cell.belowTip");
 
