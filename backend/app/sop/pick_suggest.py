@@ -38,7 +38,6 @@ TRANSLATE_FEATURE = "pick_translate"  # 채팅 사용량 행의 기능 이름 �
 TRANSLATE_PROMPT_FILE = Path(__file__).resolve().parent.parent / "prompt.pick_translate.md"
 TASK_PICK_TRANSLATE = "pick_translate"  # data 구간의 task 이름표
 TRANSLATE_TIMEOUT_SECONDS = 30.0  # 사람이 창 앞에서 기다리는 상한(초) — 모델을 넘겨 가며 모두 합쳐
-SUGGEST_COUNT = 3  # 보이는 문구 수
 EMBED_CHARS = 500  # 벡터를 만들 때 쓰는 글자 수(문구 · 쓴 글 모두 앞에서부터)
 VECTOR_CACHE_MAX = 1000  # 기억하는 문구 벡터 수 — 두 칸의 목록(200개씩)과 고친 문구가 넉넉히 든다
 WORDING_POOL = 60  # 뜻이 가까운 차례를 매길 이 묶음의 영문 수(많이 쓴 것부터) — 임베딩 한두 번에 든다
@@ -142,10 +141,10 @@ async def _rank_texts(texts: list[str], entered: str, login_id: str) -> list[int
 
 
 async def rank_picks(picks: list[PickOut], entered: str, login_id: str) -> list[PickOut]:
-    """영문 문구를 쓴 글과 뜻이 가까운 차례로 SUGGEST_COUNT개 — 임베딩이 꺼졌거나 답하지 않으면 빈 목록."""
+    """영문 문구 모두를 쓴 글과 뜻이 가까운 차례로(화면이 앞의 셋만 먼저 보인다) — 임베딩이 꺼졌거나 답하지 않으면 빈 목록."""
     english = [pick for pick in picks if pick.lang == "en"]
     order = await _rank_texts([pick.text for pick in english], entered, login_id)
-    return [english[at] for at in order[:SUGGEST_COUNT]]
+    return [english[at] for at in order]
 
 
 async def _load_target_titles(session: AsyncSession, bundle_id: int, mapping_ids: list[int]) -> list[str]:

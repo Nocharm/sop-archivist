@@ -28,6 +28,7 @@
   .bsh-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding: 0 14px 10px; overflow: hidden; }
   .bsh-body > .sv { flex: 1 1 auto; min-height: 0; }
   .bsh-body .sv-frame { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .bsh-body .edt-sug-list { max-height: 112px; } /* 낮은 시트 - 다 펴도 쓰던 글과 함께 보이게 */
   .bsh-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
   /* 시트가 열린 동안 두 Tree 본문은 시트가 덮는 높이(--bsh-h, lib/use-bottom-sheet.ts useSheetInset이 .asg-board에 싣는다)만큼 아래를 비운다 -
      글쇠 · Match 행으로 옮긴 커서 줄(scrollIntoView nearest)이 시트 밑에 가려지지 않고, 마지막 문서 끝도 시트 위로 올라온다 */
